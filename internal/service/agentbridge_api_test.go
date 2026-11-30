@@ -6,6 +6,7 @@ import (
 
 	v1 "aranea-agents/api/kratos/agentbridge/v1"
 	"aranea-agents/internal/biz/agentbridge"
+	"aranea-agents/internal/workspace"
 )
 
 // ---------- M1-10 管理 API（proto 处理器） ----------
@@ -55,7 +56,7 @@ func TestAgentBridgeAPI_UpsertKeepsMaskedSecrets(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("toggle: %v", err)
 	}
-	stored := e.agents.byKey[agentBridgeWorkspace+"/shim"].Env
+	stored := e.agents.byKey[workspace.DefaultWorkspaceID+"/shim"].Env
 	if stored["OPENAI_API_KEY"] != "sk-real" {
 		t.Fatalf("secret overwritten: %+v", stored)
 	}
@@ -131,6 +132,20 @@ func TestAgentBridgeAPI_ProjectCRUD(t *testing.T) {
 	}
 }
 
+func TestAgentBridgeAPI_DeleteProjectCannotCrossWorkspace(t *testing.T) {
+	e := newABSvcEnv()
+	foreign := &agentbridge.CodingProject{Workspace: "other", Name: "foreign", Path: `F:\foreign`}
+	if err := e.projects.Upsert(context.Background(), foreign); err != nil {
+		t.Fatalf("seed foreign project: %v", err)
+	}
+	if _, err := e.api.DeleteProject(context.Background(), &v1.DeleteProjectRequest{Id: foreign.ID}); err == nil {
+		t.Fatal("cross-workspace project delete must be rejected")
+	}
+	if _, err := e.projects.GetByName(context.Background(), "other", "foreign"); err != nil {
+		t.Fatalf("foreign project was deleted: %v", err)
+	}
+}
+
 func TestAgentBridgeAPI_ListTasksResolvesNames(t *testing.T) {
 	e := newABSvcEnv()
 	e.seedAgent("codebuddy")
@@ -156,6 +171,41 @@ func TestAgentBridgeAPI_ListTasksResolvesNames(t *testing.T) {
 	}
 	if item.SessionId != "sess-1" || item.Prompt != "x" {
 		t.Fatalf("item = %+v", item)
+	}
+}
+
+func TestAgentBridgeAPI_TaskAccessIsWorkspaceScoped(t *testing.T) {
+	e := newABSvcEnv()
+	own := &agentbridge.CodingTask{Workspace: "default", SessionID: "shared-session", Status: agentbridge.StatusRunning}
+	foreign := &agentbridge.CodingTask{Workspace: "other", SessionID: "shared-session", Status: agentbridge.StatusRunning}
+	for _, task := range []*agentbridge.CodingTask{own, foreign} {
+		if err := e.tasks.Create(context.Background(), task); err != nil {
+			t.Fatalf("seed task: %v", err)
+		}
+	}
+	other := workspace.WithContext(context.Background(), "other")
+	if _, err := e.api.GetTask(other, &v1.GetTaskRequest{Id: own.ID}); err == nil {
+		t.Fatal("cross-workspace GetTask must be rejected")
+	}
+	if _, err := e.api.CancelTask(other, &v1.CancelTaskRequest{Id: own.ID}); err == nil {
+		t.Fatal("cross-workspace CancelTask must be rejected")
+	}
+	if _, err := e.api.ReviewTask(other, &v1.ReviewTaskRequest{Id: own.ID, Action: "approve"}); err == nil {
+		t.Fatal("cross-workspace ReviewTask must be rejected")
+	}
+	if _, err := e.api.ConfirmTaskPermission(other, &v1.ConfirmTaskPermissionRequest{Id: own.ID, Decision: "approve"}); err == nil {
+		t.Fatal("cross-workspace ConfirmTaskPermission must be rejected")
+	}
+	if _, err := e.api.ListTaskEvents(other, &v1.ListTaskEventsRequest{TaskId: own.ID}); err == nil {
+		t.Fatal("cross-workspace ListTaskEvents must be rejected")
+	}
+	listed, err := e.api.ListTasks(other, &v1.ListTasksRequest{SessionId: "shared-session"})
+	if err != nil || len(listed.Items) != 1 || listed.Items[0].Id != foreign.ID {
+		t.Fatalf("workspace task list = %+v, err=%v", listed, err)
+	}
+	stored, err := e.tasks.Get(context.Background(), own.ID)
+	if err != nil || stored.Status != agentbridge.StatusRunning || stored.ReviewStatus != "" {
+		t.Fatalf("cross-workspace request mutated task: %+v, err=%v", stored, err)
 	}
 }
 
@@ -256,7 +306,7 @@ func TestAgentBridgeAPI_DeleteAgentGuardsHistory(t *testing.T) {
 	if _, err := e.api.DeleteAgent(ctx, &v1.DeleteAgentRequest{AgentKey: "typo"}); err != nil {
 		t.Fatalf("delete unused: %v", err)
 	}
-	if _, ok := e.agents.byKey[agentBridgeWorkspace+"/typo"]; ok {
+	if _, ok := e.agents.byKey[workspace.DefaultWorkspaceID+"/typo"]; ok {
 		t.Fatal("unused agent should be gone")
 	}
 	if err := e.tasks.Create(ctx, &agentbridge.CodingTask{ID: "t1", AgentID: "agent-used"}); err != nil {
@@ -265,7 +315,7 @@ func TestAgentBridgeAPI_DeleteAgentGuardsHistory(t *testing.T) {
 	if _, err := e.api.DeleteAgent(ctx, &v1.DeleteAgentRequest{AgentKey: "used"}); err == nil {
 		t.Fatal("agent with task history must not be deleted")
 	}
-	if _, ok := e.agents.byKey[agentBridgeWorkspace+"/used"]; !ok {
+	if _, ok := e.agents.byKey[workspace.DefaultWorkspaceID+"/used"]; !ok {
 		t.Fatal("agent with history must survive")
 	}
 	if _, err := e.api.DeleteAgent(ctx, &v1.DeleteAgentRequest{AgentKey: "missing"}); err == nil {

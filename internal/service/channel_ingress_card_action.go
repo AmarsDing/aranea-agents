@@ -7,6 +7,7 @@ import (
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/channel/lark"
 	"aranea-agents/internal/channel/port"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -36,13 +37,15 @@ func (h *ChannelIngress) HandleFeishuCardAction(ctx context.Context, chRow biz.C
 // 归属由 peer 绑定解析；状态机复用 RPC 同核（ConfirmToolGateForCard）；
 // 结果卡 PATCH 由 ChannelGateCards 的 step 事件订阅驱动。
 func (h *ChannelIngress) handleFeishuCardGateConfirm(ctx context.Context, chRow biz.Channel, action lark.CardActionPayload) *lark.CardActionHTTPResponse {
-	sessionID, ok := h.resolveCardActionSessionID(ctx, chRow, action)
+	session, ok := h.resolveCardActionSession(ctx, chRow, action)
 	if !ok {
 		return lark.NewCardActionToast(channelBackgroundReplyDenied)
 	}
 	if h.gateCards == nil {
 		return lark.NewCardActionToast(channelCardActionServiceUnavailable)
 	}
+	ctx = cardActionContext(ctx, session, action.OperatorOpenID)
+	sessionID := session.ID
 	reply := h.gateCards.HandleConfirmClick(ctx, sessionID, action.StepID, action.Reply)
 	h.lg.Info("飞书卡片工具确认",
 		loggateway.StepID(flowStepChannelCardAction),
@@ -66,13 +69,15 @@ func (h *ChannelIngress) handleFeishuCardGateConfirm(ctx context.Context, chRow 
 // handleFeishuCardGateClarify 处理澄清卡片选项点击（gate_clarify）。
 // 选择累积与自动提交由 ChannelGateCards 负责。
 func (h *ChannelIngress) handleFeishuCardGateClarify(ctx context.Context, chRow biz.Channel, action lark.CardActionPayload) *lark.CardActionHTTPResponse {
-	sessionID, ok := h.resolveCardActionSessionID(ctx, chRow, action)
+	session, ok := h.resolveCardActionSession(ctx, chRow, action)
 	if !ok {
 		return lark.NewCardActionToast(channelBackgroundReplyDenied)
 	}
 	if h.gateCards == nil {
 		return lark.NewCardActionToast(channelCardActionServiceUnavailable)
 	}
+	ctx = cardActionContext(ctx, session, action.OperatorOpenID)
+	sessionID := session.ID
 	reply := h.gateCards.SelectClarifyOption(ctx, sessionID, action.StepID, action.QuestionIndex, action.Option)
 	h.lg.Info("飞书卡片澄清选择",
 		loggateway.StepID(flowStepChannelCardAction),
@@ -90,10 +95,12 @@ func (h *ChannelIngress) handleFeishuCardBackground(ctx context.Context, chRow b
 	if sessionRunID == "" {
 		return lark.NewCardActionToast(channelBackgroundReplyNoActiveRun)
 	}
-	sessionID, ok := h.resolveCardActionSessionID(ctx, chRow, action)
+	session, ok := h.resolveCardActionSession(ctx, chRow, action)
 	if !ok {
 		return lark.NewCardActionToast(channelBackgroundReplyDenied)
 	}
+	ctx = cardActionContext(ctx, session, action.OperatorOpenID)
+	sessionID := session.ID
 	reply, err := h.chat.EscalateSessionRun(ctx, sessionRunID, sessionID)
 	if err != nil {
 		h.lg.Warn("飞书卡片回调失败",
@@ -122,10 +129,12 @@ func (h *ChannelIngress) handleFeishuCardBackground(ctx context.Context, chRow b
 }
 
 func (h *ChannelIngress) handleFeishuCardCancel(ctx context.Context, chRow biz.Channel, action lark.CardActionPayload) *lark.CardActionHTTPResponse {
-	sessionID, ok := h.resolveCardActionSessionID(ctx, chRow, action)
+	session, ok := h.resolveCardActionSession(ctx, chRow, action)
 	if !ok {
 		return lark.NewCardActionToast(channelBackgroundReplyDenied)
 	}
+	ctx = cardActionContext(ctx, session, action.OperatorOpenID)
+	sessionID := session.ID
 	sessionRunID := strings.TrimSpace(action.SessionRunID)
 	cancelled, reply := h.chat.CancelSessionRunForCard(ctx, sessionRunID, sessionID)
 	if !cancelled {
@@ -147,26 +156,57 @@ func (h *ChannelIngress) handleFeishuCardCancel(ctx context.Context, chRow biz.C
 	return lark.NewCardActionToast(reply)
 }
 
-func (h *ChannelIngress) resolveCardActionSessionID(ctx context.Context, chRow biz.Channel, action lark.CardActionPayload) (string, bool) {
+func (h *ChannelIngress) resolveCardActionSession(ctx context.Context, chRow biz.Channel, action lark.CardActionPayload) (biz.Session, bool) {
 	if h == nil {
-		return "", false
+		return biz.Session{}, false
 	}
-	peerSession, ok := h.resolvePeerSessionID(ctx, chRow, action)
-	if !ok {
-		return "", false
+	candidates := h.resolvePeerSessionCandidates(ctx, chRow, action)
+	if len(candidates) == 0 {
+		return biz.Session{}, false
 	}
-	if cardSID := strings.TrimSpace(action.SessionID); cardSID != "" && cardSID != peerSession {
-		return "", false
+	ownerID := strings.TrimSpace(action.SessionID)
+	if ownerID == "" && strings.TrimSpace(action.StepID) != "" {
+		if h.gateCards == nil || h.gateCards.steps == nil {
+			return biz.Session{}, false
+		}
+		step, err := h.gateCards.steps.GetStep(ctx, strings.TrimSpace(action.StepID))
+		if err != nil {
+			return biz.Session{}, false
+		}
+		ownerID = strings.TrimSpace(step.SessionID)
+		if ownerID == "" {
+			ownerID = strings.TrimSpace(step.SpiritSessionID)
+		}
+		if ownerID == "" {
+			return biz.Session{}, false
+		}
 	}
-	return peerSession, true
+	if ownerID == "" {
+		return candidates[0], true
+	}
+	for _, session := range candidates {
+		if session.ID == ownerID {
+			return session, true
+		}
+	}
+	return biz.Session{}, false
 }
 
-func (h *ChannelIngress) resolvePeerSessionID(ctx context.Context, chRow biz.Channel, action lark.CardActionPayload) (string, bool) {
-	if h == nil || h.channels == nil {
-		return "", false
+func (h *ChannelIngress) resolvePeerSession(ctx context.Context, chRow biz.Channel, action lark.CardActionPayload) (biz.Session, bool) {
+	candidates := h.resolvePeerSessionCandidates(ctx, chRow, action)
+	if len(candidates) == 0 {
+		return biz.Session{}, false
 	}
-	// Align with message inbound: operator open_id before chat_id (DM peer bind uses ou_*, not oc_*).
-	seen := map[string]struct{}{}
+	return candidates[0], true
+}
+
+func (h *ChannelIngress) resolvePeerSessionCandidates(ctx context.Context, chRow biz.Channel, action lark.CardActionPayload) []biz.Session {
+	if h == nil || h.channels == nil || h.sessions == nil {
+		return nil
+	}
+	var sessions []biz.Session
+	seenPeers := map[string]struct{}{}
+	seenSessions := map[string]struct{}{}
 	for _, peerID := range []string{
 		strings.TrimSpace(action.OperatorOpenID),
 		strings.TrimSpace(action.OpenChatID),
@@ -174,10 +214,10 @@ func (h *ChannelIngress) resolvePeerSessionID(ctx context.Context, chRow biz.Cha
 		if peerID == "" {
 			continue
 		}
-		if _, dup := seen[peerID]; dup {
+		if _, dup := seenPeers[peerID]; dup {
 			continue
 		}
-		seen[peerID] = struct{}{}
+		seenPeers[peerID] = struct{}{}
 		peerKey, perr := h.inboundPeerKey(chRow, port.InboundEvent{PeerID: peerID})
 		if perr != nil {
 			continue
@@ -186,11 +226,45 @@ func (h *ChannelIngress) resolvePeerSessionID(ctx context.Context, chRow biz.Cha
 		if err != nil || strings.TrimSpace(bind.SessionID) == "" {
 			continue
 		}
-		sessionID := strings.TrimSpace(bind.SessionID)
-		if _, verr := h.sessions.Get(ctx, sessionID); verr != nil {
+		session, err := h.sessions.Get(ctx, strings.TrimSpace(bind.SessionID))
+		if err != nil {
 			continue
 		}
-		return sessionID, true
+		if chRow.WorkspaceID != "" {
+			if err := workspace.AssertWorkspace(chRow.WorkspaceID, session.WorkspaceID); err != nil {
+				continue
+			}
+		}
+		if _, dup := seenSessions[session.ID]; dup {
+			continue
+		}
+		seenSessions[session.ID] = struct{}{}
+		sessions = append(sessions, session)
 	}
-	return "", false
+	return sessions
+}
+
+type cardActionActorKey struct{}
+
+func cardActionActorFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	actor, _ := ctx.Value(cardActionActorKey{}).(string)
+	return strings.TrimSpace(actor)
+}
+
+func cardActionContext(ctx context.Context, session biz.Session, operatorOpenID string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	workspaceID := strings.TrimSpace(session.WorkspaceID)
+	if workspaceID == "" {
+		workspaceID = workspace.DefaultWorkspaceID
+	}
+	ctx = workspace.WithContext(ctx, workspaceID)
+	if actor := strings.TrimSpace(operatorOpenID); actor != "" {
+		ctx = context.WithValue(ctx, cardActionActorKey{}, actor)
+	}
+	return ctx
 }

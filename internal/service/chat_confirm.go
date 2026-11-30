@@ -205,13 +205,6 @@ func (s *ChatService) confirmToolGate(ctx context.Context, step biz.Step, replyM
 		if err := s.bridge.ConfirmBridgeLivenessFromStep(ctx, step, replyMsg, approved); err != nil {
 			return false, "", err
 		}
-	} else if IsExternalCodingConfirm(step) {
-		if s.bridge == nil {
-			return false, "", apierror.Internal(apierror.DomainChat, "coding bridge approval not wired")
-		}
-		if err := s.bridge.ConfirmBridgePermissionFromStep(ctx, step, replyMsg, approved); err != nil {
-			return false, "", err
-		}
 	}
 
 	transitionEvent := biz.ActivityTransitionDone
@@ -223,6 +216,16 @@ func (s *ChatService) confirmToolGate(ctx context.Context, step biz.Step, replyM
 		return false, "", apierror.BadRequest(apierror.DomainChat,
 			"illegal activity transition from %s via %s: %v",
 			step.Status, transitionEvent, err)
+	}
+	if IsExternalCodingConfirm(step) {
+		if s.bridge == nil {
+			return false, "", apierror.Internal(apierror.DomainChat, "coding bridge approval not wired")
+		}
+		release, err := s.bridge.prepareBridgePermissionFromStep(ctx, step, replyMsg, approved)
+		if err != nil {
+			return false, "", err
+		}
+		defer release()
 	}
 
 	// BUG-02 (chat-e2e-20260823): deliver BEFORE persisting. Previously the

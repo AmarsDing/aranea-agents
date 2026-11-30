@@ -16,6 +16,7 @@ import (
 	"aranea-agents/internal/biz/agentbridge"
 	"aranea-agents/internal/event"
 	"aranea-agents/internal/event/contract"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 )
 
@@ -163,9 +164,11 @@ func (f *abFakeProjects) Delete(_ context.Context, id string) error {
 }
 
 type abFakeTasks struct {
-	mu   sync.Mutex
-	byID map[string]*agentbridge.CodingTask
-	seq  int
+	mu               sync.Mutex
+	byID             map[string]*agentbridge.CodingTask
+	seq              int
+	listActiveHook   func()
+	updateStatusHook func(id string, from, to agentbridge.TaskStatus) error
 }
 
 func newABFakeTasks() *abFakeTasks { return &abFakeTasks{byID: map[string]*agentbridge.CodingTask{}} }
@@ -173,6 +176,9 @@ func newABFakeTasks() *abFakeTasks { return &abFakeTasks{byID: map[string]*agent
 func (f *abFakeTasks) Create(_ context.Context, t *agentbridge.CodingTask) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if t.Workspace == "" {
+		t.Workspace = workspace.DefaultWorkspaceID
+	}
 	f.seq++
 	t.ID = fmt.Sprintf("task-%d", f.seq)
 	cp := *t
@@ -180,11 +186,11 @@ func (f *abFakeTasks) Create(_ context.Context, t *agentbridge.CodingTask) error
 	return nil
 }
 
-func (f *abFakeTasks) Get(_ context.Context, id string) (*agentbridge.CodingTask, error) {
+func (f *abFakeTasks) Get(ctx context.Context, id string) (*agentbridge.CodingTask, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	t, ok := f.byID[id]
-	if !ok {
+	if !ok || !abFakeTaskVisible(ctx, t) {
 		return nil, apierror.NotFound(apierror.DomainAgentBridge, "task not found")
 	}
 	cp := *t
@@ -197,6 +203,11 @@ func (f *abFakeTasks) UpdateStatus(_ context.Context, id string, from, to agentb
 	t, ok := f.byID[id]
 	if !ok {
 		return apierror.NotFound(apierror.DomainAgentBridge, "task not found")
+	}
+	if f.updateStatusHook != nil {
+		if err := f.updateStatusHook(id, from, to); err != nil {
+			return err
+		}
 	}
 	if t.Status != from {
 		return apierror.Conflict(apierror.DomainAgentBridge, "status conflict")
@@ -235,12 +246,12 @@ func (f *abFakeTasks) UpdateStatus(_ context.Context, id string, from, to agentb
 	return nil
 }
 
-func (f *abFakeTasks) ListBySession(_ context.Context, sessionID string, limit int) ([]*agentbridge.CodingTask, error) {
+func (f *abFakeTasks) ListBySession(ctx context.Context, sessionID string, limit int) ([]*agentbridge.CodingTask, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []*agentbridge.CodingTask
 	for _, t := range f.byID {
-		if t.SessionID == sessionID {
+		if t.SessionID == sessionID && abFakeTaskVisible(ctx, t) {
 			cp := *t
 			out = append(out, &cp)
 		}
@@ -250,7 +261,6 @@ func (f *abFakeTasks) ListBySession(_ context.Context, sessionID string, limit i
 
 func (f *abFakeTasks) ListActive(_ context.Context) ([]*agentbridge.CodingTask, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	var out []*agentbridge.CodingTask
 	for _, t := range f.byID {
 		if !t.Status.IsTerminal() {
@@ -258,22 +268,34 @@ func (f *abFakeTasks) ListActive(_ context.Context) ([]*agentbridge.CodingTask, 
 			out = append(out, &cp)
 		}
 	}
+	hook := f.listActiveHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	return out, nil
 }
 
 // ListRecent 03 P0：按创建时间倒序返回全部（fake 无 agent 过滤需求）。
-func (f *abFakeTasks) ListRecent(_ context.Context, limit int, _ string) ([]*agentbridge.CodingTask, error) {
+func (f *abFakeTasks) ListRecent(ctx context.Context, limit int, _ string) ([]*agentbridge.CodingTask, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := make([]*agentbridge.CodingTask, 0, len(f.byID))
 	for _, t := range f.byID {
-		cp := *t
-		out = append(out, &cp)
+		if abFakeTaskVisible(ctx, t) {
+			cp := *t
+			out = append(out, &cp)
+		}
 	}
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+func abFakeTaskVisible(ctx context.Context, task *agentbridge.CodingTask) bool {
+	workspaceID, scoped := workspace.FromContext(ctx)
+	return !scoped || workspaceID == workspace.SystemWorkspaceID || task.Workspace == workspaceID
 }
 
 // UpdateReview 03 P0：验收落库。W1b CAS 防线：已被决议的任务返回冲突。
@@ -390,14 +412,16 @@ func (b *abFakeBus) waitNoticeType(t *testing.T, typ string, n int) []*biz.Syste
 // ---------- 测试环境 ----------
 
 type abSvcEnv struct {
-	agents   *abFakeAgents
-	projects *abFakeProjects
-	tasks    *abFakeTasks
-	factory  *abFakeFactory
-	bus      *abFakeBus
-	clock    *abFakeClock
-	svc      *AgentBridgeService
-	api      *AgentBridgeAPI
+	agents    *abFakeAgents
+	projects  *abFakeProjects
+	tasks     *abFakeTasks
+	factory   *abFakeFactory
+	bus       *abFakeBus
+	clock     *abFakeClock
+	approvals *abFakeApprovals
+	steps     *abFakeConfirmSink
+	svc       *AgentBridgeService
+	api       *AgentBridgeAPI
 }
 
 type abFakeClock struct {
@@ -421,20 +445,25 @@ func newABSvcEnv() *abSvcEnv { return newABSvcEnvWithInfra(nil) }
 
 func newABSvcEnvWithInfra(infra *event.Infra) *abSvcEnv {
 	e := &abSvcEnv{
-		agents:   &abFakeAgents{byKey: map[string]*agentbridge.CodingAgent{}},
-		projects: &abFakeProjects{byName: map[string]*agentbridge.CodingProject{}},
-		tasks:    newABFakeTasks(),
-		factory:  &abFakeFactory{},
-		bus:      &abFakeBus{},
-		clock:    &abFakeClock{now: time.Now()},
+		agents:    &abFakeAgents{byKey: map[string]*agentbridge.CodingAgent{}},
+		projects:  &abFakeProjects{byName: map[string]*agentbridge.CodingProject{}},
+		tasks:     newABFakeTasks(),
+		factory:   &abFakeFactory{},
+		bus:       &abFakeBus{},
+		clock:     &abFakeClock{now: time.Now()},
+		approvals: newABFakeApprovals(),
+		steps:     newABFakeConfirmSink(),
 	}
+	e.approvals.now = e.clock.Now
 	e.svc = NewAgentBridgeService(AgentBridgeServiceDeps{
-		Agents:   e.agents,
-		Projects: e.projects,
-		Bus:      e.bus,
-		Infra:    infra,
-		Clock:    e.clock.Now,
+		Agents:    e.agents,
+		Projects:  e.projects,
+		Approvals: e.approvals,
+		Bus:       e.bus,
+		Infra:     infra,
+		Clock:     e.clock.Now,
 	})
+	e.svc.SetConfirmSink(e.steps)
 	uc := agentbridge.NewAgentBridgeUsecase(agentbridge.UsecaseDeps{
 		Agents:   e.agents,
 		Projects: e.projects,

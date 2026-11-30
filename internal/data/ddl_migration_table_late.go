@@ -744,4 +744,10 @@ var ddlMigrationsLate = []ddlMigration{
 	// 20261341 office_task_executions（任务 ↔ 执行关联）：一个任务挂多次执行（会话、团队运行、流程运行、
 	// 编码任务、运行台终端 / 编排、定时任务一轮），取代记在会话 metadata 里的关系。任务删除级联。幂等。
 	{Version: 20261341, Name: "office_task_executions", SQL: "sql/migrations/20261341_office_task_executions.sql"},
+	// 20261342 control_plane_command_receipt（88-agent-control-plane Slice 1）：
+	// 命令 receipt 与 accepted intent 同事务；request_hash 防幂等键改写，
+	// dispatch token/lease  fencing 支撑提交后、派发前崩溃的安全重试。
+	{Version: 20261342, Name: "control_plane_command_receipt", SQL: "sql/migrations/20261342_control_plane_command_receipt.sql"},
+	// 20261344 agent_bridge_approval：持久审批是真相源，终态 CAS 与唯一审计同事务。
+	{Version: 20261344, Name: "agent_bridge_approval", SQL: "sql/migrations/20261344_agent_bridge_approval.sql"},
 }

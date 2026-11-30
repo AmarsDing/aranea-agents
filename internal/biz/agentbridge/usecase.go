@@ -2,6 +2,7 @@ package agentbridge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -343,21 +344,42 @@ func (u *AgentBridgeUsecase) ResumeFromApproval(taskID string) error {
 
 // CancelFromApprovalTimeout 审批超时：awaiting_approval → cancelled。
 func (u *AgentBridgeUsecase) CancelFromApprovalTimeout(taskID string) error {
+	return u.CancelFromApprovalFailure(taskID, "approval_timeout")
+}
+
+func (u *AgentBridgeUsecase) CancelFromApprovalFailure(taskID, reason string) error {
 	if u == nil {
 		return apierror.Internal(apierror.DomainAgentBridge, "usecase not bound")
 	}
+	task, err := u.tasks.Get(context.Background(), taskID)
+	if err != nil {
+		return err
+	}
+	if task.Status.IsTerminal() || task.Status == StatusCancelling {
+		return nil
+	}
+	if task.Status == StatusRunning {
+		return u.Cancel(context.Background(), taskID)
+	}
+	if task.Status != StatusAwaitingApproval {
+		return apierror.Conflict(apierror.DomainAgentBridge,
+			"task %s in status %s cannot be cancelled after approval failure", taskID, task.Status)
+	}
+	if reason == "" {
+		reason = "approval_failed"
+	}
 	now := nowRFC3339()
-	reason := "approval_timeout"
 	if err := u.transition(taskID, StatusAwaitingApproval, StatusCancelled, TaskPatch{
 		Error: &reason, CompletedAt: &now,
 	}); err != nil {
 		return err
 	}
+	var cancelErr error
 	if sess := u.sessionOf(taskID); sess != nil {
-		_ = sess.Cancel(context.Background())
+		cancelErr = sess.Cancel(context.Background())
 	}
 	u.notifyTerminal(taskID)
-	return nil
+	return cancelErr
 }
 
 // Cancel 推进 running/awaiting_approval → cancelling 并向 ACP 会话发取消。
@@ -449,6 +471,8 @@ func (u *AgentBridgeUsecase) RecoverActiveTasks(ctx context.Context) error {
 		return err
 	}
 	now := nowRFC3339()
+	var recoveryErr error
+	recovered := 0
 	for _, t := range active {
 		if t.ChildPID > 0 && u.reaper != nil {
 			if rerr := u.reaper(t.ChildPID); rerr != nil {
@@ -462,13 +486,17 @@ func (u *AgentBridgeUsecase) RecoverActiveTasks(ctx context.Context) error {
 		if err := u.tasks.UpdateStatus(ctx, t.ID, t.Status, StatusFailed, TaskPatch{
 			Error: &reason, CompletedAt: &now,
 		}); err != nil {
+			recoveryErr = errors.Join(recoveryErr,
+				fmt.Errorf("recover task %s: %w", t.ID, err))
 			u.lg.Warn("agentbridge recover task failed", loggateway.Str("task_id", t.ID), loggateway.Err(err))
+			continue
 		}
+		recovered++
 	}
-	if len(active) > 0 {
-		u.lg.Info("agentbridge recovered active tasks as failed", loggateway.Int("count", len(active)))
+	if recovered > 0 {
+		u.lg.Info("agentbridge recovered active tasks as failed", loggateway.Int("count", recovered))
 	}
-	return nil
+	return recoveryErr
 }
 
 // transition 先校验状态机再 CAS 落库。

@@ -8,6 +8,7 @@ import (
 	dataent "aranea-agents/internal/data/ent"
 	"aranea-agents/internal/data/ent/codingagent"
 	"aranea-agents/internal/data/ent/codingtask"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 
 	"github.com/google/uuid"
@@ -94,7 +95,11 @@ func (r *codingTaskRepo) Create(ctx context.Context, t *bridge.CodingTask) error
 }
 
 func (r *codingTaskRepo) Get(ctx context.Context, id string) (*bridge.CodingTask, error) {
-	row, err := r.data.RW().Read(ctx).CodingTask.Get(ctx, id)
+	q := r.data.RW().Read(ctx).CodingTask.Query().Where(codingtask.ID(id))
+	if workspaceID, ok := workspace.FromContext(ctx); ok && workspaceID != workspace.SystemWorkspaceID {
+		q = q.Where(codingtask.WorkspaceEQ(workspaceID))
+	}
+	row, err := q.Only(ctx)
 	if err != nil {
 		return nil, entErrToBizErr(err, apierror.DomainAgentBridge)
 	}
@@ -162,6 +167,9 @@ func (r *codingTaskRepo) ListBySession(ctx context.Context, sessionID string, li
 	q := r.data.RW().Read(ctx).CodingTask.Query().
 		Where(codingtask.SessionIDEQ(sessionID)).
 		Order(dataent.Desc(codingtask.FieldCreatedAt), dataent.Desc(codingtask.FieldID))
+	if workspaceID, ok := workspace.FromContext(ctx); ok && workspaceID != workspace.SystemWorkspaceID {
+		q = q.Where(codingtask.WorkspaceEQ(workspaceID))
+	}
 	if limit > 0 {
 		q = q.Limit(limit)
 	}
@@ -182,9 +190,18 @@ func (r *codingTaskRepo) ListBySession(ctx context.Context, sessionID string, li
 func (r *codingTaskRepo) ListRecent(ctx context.Context, limit int, agentKey string) ([]*bridge.CodingTask, error) {
 	q := r.data.RW().Read(ctx).CodingTask.Query().
 		Order(dataent.Desc(codingtask.FieldCreatedAt), dataent.Desc(codingtask.FieldID))
+	workspaceID, scoped := workspace.FromContext(ctx)
+	scoped = scoped && workspaceID != workspace.SystemWorkspaceID
+	if scoped {
+		q = q.Where(codingtask.WorkspaceEQ(workspaceID))
+	}
 	if agentKey != "" {
-		agentRow, err := r.data.RW().Read(ctx).CodingAgent.Query().
-			Where(codingagent.AgentKeyEQ(agentKey)).First(ctx)
+		agentQuery := r.data.RW().Read(ctx).CodingAgent.Query().
+			Where(codingagent.AgentKeyEQ(agentKey))
+		if scoped {
+			agentQuery = agentQuery.Where(codingagent.WorkspaceEQ(workspaceID))
+		}
+		agentRow, err := agentQuery.First(ctx)
 		if err != nil {
 			if dataent.IsNotFound(err) {
 				return []*bridge.CodingTask{}, nil

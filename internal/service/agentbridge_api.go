@@ -13,9 +13,6 @@ import (
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
 
-// agentBridgeWorkspace M1 固定单工作区（管理 API 不带 workspace 参数）。
-const agentBridgeWorkspace = "default"
-
 // AgentBridgeAPI 是 kratos agentbridge.v1 的 gRPC/HTTP 处理器，
 // 包装 AgentBridgeService 做 proto ↔ biz 转换（域名方法与 RPC 签名
 // 存在冲突——GetTask/CancelTask/ProbeAgent——故不直接内嵌实现）。
@@ -37,7 +34,7 @@ func (a *AgentBridgeAPI) UpsertAgent(ctx context.Context, req *v1.UpsertAgentReq
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "agent_key is required")
 	}
 	agent := &agentbridge.CodingAgent{
-		Workspace:   agentBridgeWorkspace,
+		Workspace:   agentBridgeCallerWorkspace(ctx),
 		AgentKey:    strings.TrimSpace(req.AgentKey),
 		DisplayName: req.DisplayName,
 		Command:     strings.TrimSpace(req.Command),
@@ -74,7 +71,7 @@ func (a *AgentBridgeAPI) UpsertAgent(ctx context.Context, req *v1.UpsertAgentReq
 	if err := a.svc.UpsertAgent(ctx, agent); err != nil {
 		return nil, err
 	}
-	stored, err := a.svc.agents.GetByKey(ctx, agentBridgeWorkspace, agent.AgentKey)
+	stored, err := a.svc.agents.GetByKey(ctx, agentBridgeCallerWorkspace(ctx), agent.AgentKey)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +79,7 @@ func (a *AgentBridgeAPI) UpsertAgent(ctx context.Context, req *v1.UpsertAgentReq
 }
 
 func (a *AgentBridgeAPI) ListAgents(ctx context.Context, _ *emptypb.Empty) (*v1.ListAgentsResponse, error) {
-	agents, err := a.svc.ListAgents(ctx, agentBridgeWorkspace)
+	agents, err := a.svc.ListAgents(ctx, agentBridgeCallerWorkspace(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -97,10 +94,10 @@ func (a *AgentBridgeAPI) ProbeAgent(ctx context.Context, req *v1.ProbeAgentReque
 	if strings.TrimSpace(req.AgentKey) == "" {
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "agent_key is required")
 	}
-	if err := a.svc.ProbeAgent(ctx, agentBridgeWorkspace, req.AgentKey); err != nil {
+	if err := a.svc.ProbeAgent(ctx, agentBridgeCallerWorkspace(ctx), req.AgentKey); err != nil {
 		return nil, err
 	}
-	stored, err := a.svc.agents.GetByKey(ctx, agentBridgeWorkspace, req.AgentKey)
+	stored, err := a.svc.agents.GetByKey(ctx, agentBridgeCallerWorkspace(ctx), req.AgentKey)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +114,7 @@ func (a *AgentBridgeAPI) UpsertProject(ctx context.Context, req *v1.UpsertProjec
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "path is required")
 	}
 	p := &agentbridge.CodingProject{
-		Workspace:   agentBridgeWorkspace,
+		Workspace:   agentBridgeCallerWorkspace(ctx),
 		Name:        strings.TrimSpace(req.Name),
 		Path:        strings.TrimSpace(req.Path),
 		Description: req.Description,
@@ -125,7 +122,7 @@ func (a *AgentBridgeAPI) UpsertProject(ctx context.Context, req *v1.UpsertProjec
 	if err := a.svc.UpsertProject(ctx, p); err != nil {
 		return nil, err
 	}
-	stored, err := a.svc.projects.GetByName(ctx, agentBridgeWorkspace, p.Name)
+	stored, err := a.svc.projects.GetByName(ctx, agentBridgeCallerWorkspace(ctx), p.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +130,7 @@ func (a *AgentBridgeAPI) UpsertProject(ctx context.Context, req *v1.UpsertProjec
 }
 
 func (a *AgentBridgeAPI) ListProjects(ctx context.Context, _ *emptypb.Empty) (*v1.ListProjectsResponse, error) {
-	projects, err := a.svc.ListProjects(ctx, agentBridgeWorkspace)
+	projects, err := a.svc.ListProjects(ctx, agentBridgeCallerWorkspace(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -148,6 +145,21 @@ func (a *AgentBridgeAPI) DeleteProject(ctx context.Context, req *v1.DeleteProjec
 	if strings.TrimSpace(req.Id) == "" {
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "id is required")
 	}
+	workspaceID := agentBridgeCallerWorkspace(ctx)
+	projects, err := a.svc.ListProjects(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	found := false
+	for _, project := range projects {
+		if project.ID == req.Id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, apierror.NotFound(apierror.DomainAgentBridge, "coding project not found")
+	}
 	if err := a.svc.DeleteProject(ctx, req.Id); err != nil {
 		return nil, err
 	}
@@ -157,6 +169,7 @@ func (a *AgentBridgeAPI) DeleteProject(ctx context.Context, req *v1.DeleteProjec
 // --- tasks ---
 
 func (a *AgentBridgeAPI) ListTasks(ctx context.Context, req *v1.ListTasksRequest) (*v1.ListTasksResponse, error) {
+	ctx = withAgentBridgeWorkspace(ctx)
 	// 03 P0：session_id 空=跨会话看板视图（按创建时间倒序，可按 agent_key 过滤）。
 	if strings.TrimSpace(req.SessionId) == "" {
 		tasks, err := a.svc.ListRecentTasks(ctx, int(req.Limit), strings.TrimSpace(req.AgentKey))
@@ -181,6 +194,7 @@ func (a *AgentBridgeAPI) ListTasks(ctx context.Context, req *v1.ListTasksRequest
 }
 
 func (a *AgentBridgeAPI) GetTask(ctx context.Context, req *v1.GetTaskRequest) (*v1.CodingTask, error) {
+	ctx = withAgentBridgeWorkspace(ctx)
 	if strings.TrimSpace(req.Id) == "" {
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "id is required")
 	}
@@ -193,6 +207,7 @@ func (a *AgentBridgeAPI) GetTask(ctx context.Context, req *v1.GetTaskRequest) (*
 
 // ConfirmTaskPermission 对话里的确认卡：和审批中心、聊天确认卡走同一个 ConfirmBridgePermission。
 func (a *AgentBridgeAPI) ConfirmTaskPermission(ctx context.Context, req *v1.ConfirmTaskPermissionRequest) (*v1.CodingTask, error) {
+	ctx = withAgentBridgeWorkspace(ctx)
 	if strings.TrimSpace(req.Id) == "" {
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "id is required")
 	}
@@ -211,8 +226,12 @@ func (a *AgentBridgeAPI) ConfirmTaskPermission(ctx context.Context, req *v1.Conf
 }
 
 func (a *AgentBridgeAPI) CancelTask(ctx context.Context, req *v1.CancelTaskRequest) (*v1.CodingTask, error) {
+	ctx = withAgentBridgeWorkspace(ctx)
 	if strings.TrimSpace(req.Id) == "" {
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "id is required")
+	}
+	if _, err := a.svc.GetTask(ctx, req.Id); err != nil {
+		return nil, err
 	}
 	if err := a.svc.CancelTask(ctx, req.Id); err != nil {
 		return nil, err
@@ -227,6 +246,7 @@ func (a *AgentBridgeAPI) CancelTask(ctx context.Context, req *v1.CancelTaskReque
 // DispatchTask 03 P0：工作台表单直发（不经 LLM）。agent_key 空=自动路由；
 // 项目名歧义时不落任务、返回 candidates 由前端消歧重发。
 func (a *AgentBridgeAPI) DispatchTask(ctx context.Context, req *v1.DispatchTaskRequest) (*v1.DispatchTaskResponse, error) {
+	ctx = withAgentBridgeWorkspace(ctx)
 	if strings.TrimSpace(req.ProjectQuery) == "" {
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "project_query is required")
 	}
@@ -240,7 +260,7 @@ func (a *AgentBridgeAPI) DispatchTask(ctx context.Context, req *v1.DispatchTaskR
 	agentKey := strings.TrimSpace(req.AgentKey)
 	if agentKey == "" {
 		var err error
-		agentKey, err = a.svc.AutoRouteAgentKey(ctx, agentBridgeWorkspace)
+		agentKey, err = a.svc.AutoRouteAgentKey(ctx, agentBridgeCallerWorkspace(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -265,8 +285,12 @@ func (a *AgentBridgeAPI) DispatchTask(ctx context.Context, req *v1.DispatchTaskR
 
 // ListTaskEvents 03 P0 ④：任务步骤事件增量拉取（after_seq 回放游标）。
 func (a *AgentBridgeAPI) ListTaskEvents(ctx context.Context, req *v1.ListTaskEventsRequest) (*v1.ListTaskEventsResponse, error) {
+	ctx = withAgentBridgeWorkspace(ctx)
 	if strings.TrimSpace(req.TaskId) == "" {
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "task_id is required")
+	}
+	if _, err := a.svc.GetTask(ctx, req.TaskId); err != nil {
+		return nil, err
 	}
 	events, err := a.svc.ListTaskEvents(ctx, req.TaskId, req.AfterSeq, int(req.Limit))
 	if err != nil {
@@ -289,11 +313,15 @@ func (a *AgentBridgeAPI) ListTaskEvents(ctx context.Context, req *v1.ListTaskEve
 
 // ReviewTask 03 P0：验收三动作（approve/reject/archive）。
 func (a *AgentBridgeAPI) ReviewTask(ctx context.Context, req *v1.ReviewTaskRequest) (*v1.CodingTask, error) {
+	ctx = withAgentBridgeWorkspace(ctx)
 	if strings.TrimSpace(req.Id) == "" {
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "id is required")
 	}
 	if strings.TrimSpace(req.Action) == "" {
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "action is required")
+	}
+	if _, err := a.svc.GetTask(ctx, req.Id); err != nil {
+		return nil, err
 	}
 	t, err := a.svc.ReviewTask(ctx, req.Id, req.Action, req.Comment)
 	if err != nil {
@@ -327,7 +355,7 @@ func (a *AgentBridgeAPI) DeleteAgent(ctx context.Context, req *v1.DeleteAgentReq
 	if key == "" {
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "agent_key is required")
 	}
-	if _, err := a.svc.agents.GetByKey(ctx, agentBridgeWorkspace, key); err != nil {
+	if _, err := a.svc.agents.GetByKey(ctx, agentBridgeCallerWorkspace(ctx), key); err != nil {
 		return nil, err
 	}
 	tasks, err := a.svc.ListRecentTasks(ctx, 1, key)
@@ -337,7 +365,7 @@ func (a *AgentBridgeAPI) DeleteAgent(ctx context.Context, req *v1.DeleteAgentReq
 	if len(tasks) > 0 {
 		return nil, apierror.Conflict(apierror.DomainAgentBridge, "这个编码工具已经有任务记录，删除会让历史任务对不上工具；请改为停用")
 	}
-	if err := a.svc.agents.Delete(ctx, agentBridgeWorkspace, key); err != nil {
+	if err := a.svc.agents.Delete(ctx, agentBridgeCallerWorkspace(ctx), key); err != nil {
 		return nil, err
 	}
 	return &emptypb.Empty{}, nil

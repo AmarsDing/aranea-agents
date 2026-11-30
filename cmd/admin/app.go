@@ -33,6 +33,11 @@ import (
 	"github.com/go-kratos/kratos/v2/transport/http"
 )
 
+const (
+	commandDispatcherShutdownTimeout = 15 * time.Second
+	postReadinessShutdownTimeout     = 15 * time.Second
+)
+
 func newApp(
 	logger log.Logger,
 	lg loggateway.Logger,
@@ -123,6 +128,15 @@ func newApp(
 	}
 
 	consumerCtx, consumerCancel := context.WithCancel(context.Background())
+	postReadinessCtx, postReadinessCancel := context.WithCancel(consumerCtx)
+	postReadinessDone := make(chan struct{})
+	commandCtx, commandCancel := context.WithCancel(context.Background())
+	var commandDispatcher *service.CommandDispatcher
+	if d != nil && chatSvc != nil {
+		commands := biz.NewCommandService(data.NewCommandReceiptRepoFromData(d))
+		service.NewControlPlaneCommandService(commands, chatSvc)
+		commandDispatcher = service.NewCommandDispatcher(commands, lg)
+	}
 
 	// DB 版权限解析器周期刷新（60s：RBAC 三小表变更低频；F 期角色管理台落地后
 	// 可在变更路径上直接 Refresh 获得即时生效）。失败保旧缓存,不致命。
@@ -170,6 +184,14 @@ func newApp(
 			if agentBridgeSvc != nil && decisions != nil {
 				agentBridgeSvc.SetDecisionCollector(decisions)
 			}
+			if agentBridgeSvc != nil && d != nil {
+				agentBridgeSvc.SetApprovalRepo(data.NewAgentBridgeApprovalRepoFromData(d))
+			}
+			if agentBridgeSvc != nil {
+				if err := agentBridgeSvc.BeginRecovery(); err != nil {
+					return err
+				}
+			}
 			// P1-④（2026-08-30）：team run 恢复（hitl_approval 留痕）与
 			// output_policy 输出拦截（system_guard 留痕）的证据通道接线。
 			if teamSvc != nil {
@@ -203,35 +225,45 @@ func newApp(
 				// 不阻塞启动）。依赖 TeamCompiler 无法放入 data 层 L3 迁移
 				// 注册表，故在 readiness 门控后以后台任务执行。
 				if teamUC != nil {
-					safego.Go(consumerCtx, "startup.team_graph_migration", func() {
-						teamUC.MigrateLegacyEmbeddedGraphs(consumerCtx)
+					safego.Go(postReadinessCtx, "startup.team_graph_migration", func() {
+						teamUC.MigrateLegacyEmbeddedGraphs(postReadinessCtx)
 					})
 				}
 				// SP1-D：readiness 后全量构建知识链接内存图（派生索引，
 				// 失败仅降级——反链查询 DB 兜底，不阻塞启动）。
 				if knowledgeSvc != nil {
-					safego.Go(consumerCtx, "startup.knowledge_link_index", func() {
-						_ = knowledgeSvc.LoadKnowledgeLinkIndex(consumerCtx)
+					safego.Go(postReadinessCtx, "startup.knowledge_link_index", func() {
+						_ = knowledgeSvc.LoadKnowledgeLinkIndex(postReadinessCtx)
 					})
 				}
 				// 76：编程桥接活跃任务恢复——服务重启后残留的 dispatched/running
 				// 任务全部标记 failed（reason=service_restart），幂等。
 				if agentBridgeSvc != nil {
-					safego.Go(consumerCtx, "startup.agentbridge_recover", func() {
-						if err := agentBridgeSvc.RecoverActiveTasks(consumerCtx); err != nil {
+					safego.Go(postReadinessCtx, "startup.agentbridge_recover", func() {
+						if err := agentBridgeSvc.RecoverActiveTasks(postReadinessCtx); err != nil {
 							lg.Warn("agentbridge active-task recovery failed", loggateway.StepID("startup.agentbridge_recover"), loggateway.Err(err))
 						}
 					})
 				}
-				startReadinessDependentServices(consumerCtx, guard, orchCache, sideConsumers, sessions, eventInfra, pipeline, loggingSinks, spiritUC, vaultSyncSup, graphBuildDeps, chatSvc, embedder, gateCards, lg)
-				emitStartupFlows(consumerCtx, eventInfra, lg, startupBegin)
+				startReadinessDependentServices(postReadinessCtx, guard, orchCache, sideConsumers, sessions, eventInfra, pipeline, loggingSinks, spiritUC, vaultSyncSup, graphBuildDeps, chatSvc, embedder, gateCards, lg)
+				if commandDispatcher != nil {
+					commandDispatcher.Start(commandCtx)
+				}
+				emitStartupFlows(postReadinessCtx, eventInfra, lg, startupBegin)
 			}
 			if d != nil {
 				if gate := d.Readiness(); gate != nil {
-					safego.Go(ctx, "startup.post_readiness", func() {
-						if err := gate.Wait(ctx); err != nil {
+					safego.Go(postReadinessCtx, "startup.post_readiness", func() {
+						defer close(postReadinessDone)
+						if err := gate.Wait(postReadinessCtx); err != nil {
+							if postReadinessCtx.Err() != nil {
+								return
+							}
 							lg.Warn("post-readiness: data readiness wait failed", loggateway.StepID("startup.gate"), loggateway.Err(err))
-							emitStartupMigrationFailure(consumerCtx, eventInfra, lg, gate.FailedReason())
+							emitStartupMigrationFailure(postReadinessCtx, eventInfra, lg, gate.FailedReason())
+							return
+						}
+						if postReadinessCtx.Err() != nil {
 							return
 						}
 						lg.Info("post-readiness: data ready, starting dependent services", loggateway.StepID("startup.gate"))
@@ -240,10 +272,12 @@ func newApp(
 				} else {
 					// No readiness gate (unlikely), start immediately.
 					runPostReadiness()
+					close(postReadinessDone)
 				}
 			} else {
 				// No data layer (unlikely), start immediately.
 				runPostReadiness()
+				close(postReadinessDone)
 			}
 			return nil
 		}),
@@ -271,6 +305,7 @@ func newApp(
 		}),
 		kratos.AfterStop(func(ctx context.Context) error {
 			shutdownFlow := newSystemFlowEmitter(ctx, eventInfra, lg)
+			shutdownStartupAndCommandDispatcher(postReadinessDone, commandDispatcher, postReadinessCancel, commandCancel, lg, postReadinessShutdownTimeout, commandDispatcherShutdownTimeout)
 			// M82: stop pool/gc loops. Live sandboxes are intentionally NOT
 			// destroyed here — the next boot's reconcile pass reaps them.
 			if sandboxMgr != nil {
@@ -324,6 +359,27 @@ func newApp(
 		}),
 	)
 	return app
+}
+
+func shutdownStartupAndCommandDispatcher(postReadinessDone <-chan struct{}, dispatcher *service.CommandDispatcher, postReadinessCancel, commandCancel context.CancelFunc, lg loggateway.Logger, startupTimeout, dispatcherTimeout time.Duration) bool {
+	postReadinessCancel()
+	commandCancel()
+	clean := true
+	startupWaitCtx, startupWaitCancel := context.WithTimeout(context.Background(), startupTimeout)
+	select {
+	case <-postReadinessDone:
+	case <-startupWaitCtx.Done():
+		clean = false
+		lg.Warn("post-readiness shutdown timed out", loggateway.StepID("shutdown.post_readiness"), loggateway.Err(startupWaitCtx.Err()))
+	}
+	startupWaitCancel()
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), dispatcherTimeout)
+	if err := dispatcher.Wait(waitCtx); err != nil {
+		clean = false
+		lg.Warn("command dispatcher shutdown timed out", loggateway.StepID("shutdown.command_dispatcher"), loggateway.Err(err))
+	}
+	waitCancel()
+	return clean
 }
 
 // initialPermRefreshTimeout 启动首刷预算（评审 2026-11-09 D-LOW）：首刷位于

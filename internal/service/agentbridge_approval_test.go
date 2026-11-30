@@ -2,10 +2,10 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"testing"
 	"time"
-
-	"encoding/json"
 
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/biz/agentbridge"
@@ -202,6 +202,39 @@ func TestAgentBridgeService_CancelDuringApprovalUnblocksPermission(t *testing.T)
 			t.Fatalf("task did not reach cancelled (status=%s)", st)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestAgentBridgeApproval_CancellingTaskRejectsConfirmBeforeWaiterRelease(t *testing.T) {
+	e := newABSvcEnv()
+	e.seedAgent("codex")
+	e.seedProject("aranea", `F:\aranea`)
+	taskID := dispatchPermissionTask(t, e, bridgePermOpts)
+	pending, err := e.approvals.ListPendingByTask(context.Background(), taskID)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("pending approvals = %+v, err=%v", pending, err)
+	}
+	p := e.svc.loadPending(pending[0].ID)
+	if p == nil {
+		t.Fatal("live waiter not found")
+	}
+	defer e.svc.rejectPending(taskID, context.Canceled)
+	if err := e.tasks.UpdateStatus(context.Background(), taskID,
+		agentbridge.StatusAwaitingApproval, agentbridge.StatusCancelling, agentbridge.TaskPatch{}); err != nil {
+		t.Fatalf("move task to cancelling: %v", err)
+	}
+	optionID, changed, err := e.svc.decidePendingApproval(context.Background(), p, agentbridge.DecisionApprove)
+	if !errors.Is(err, agentbridge.ErrApprovalConflict) || changed || optionID != "" {
+		t.Fatalf("decision during cancellation option=%q changed=%v err=%v", optionID, changed, err)
+	}
+	if got := requireApproval(t, e.approvals, p.approvalID).Status; got != agentbridge.ApprovalStatusPending {
+		t.Fatalf("approval status = %q, want pending", got)
+	}
+	if got := len(e.approvals.records); got != 0 {
+		t.Fatalf("cancellation window wrote %d decision audits", got)
+	}
+	if len(p.done) != 0 {
+		t.Fatal("rejected confirmation released the ACP waiter")
 	}
 }
 

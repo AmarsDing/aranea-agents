@@ -124,9 +124,10 @@ func equalFoldAt(s string, off int, sub string) bool {
 }
 
 type mockTaskRepo struct {
-	mu   sync.Mutex
-	byID map[string]*CodingTask
-	seq  int
+	mu               sync.Mutex
+	byID             map[string]*CodingTask
+	seq              int
+	updateStatusHook func(string) error
 }
 
 func newMockTaskRepo() *mockTaskRepo { return &mockTaskRepo{byID: map[string]*CodingTask{}} }
@@ -160,6 +161,11 @@ func (m *mockTaskRepo) UpdateStatus(_ context.Context, id string, from, to TaskS
 	t, ok := m.byID[id]
 	if !ok {
 		return errTestNotFound
+	}
+	if m.updateStatusHook != nil {
+		if err := m.updateStatusHook(id); err != nil {
+			return err
+		}
 	}
 	if t.Status != from {
 		return errTestConflict
@@ -894,6 +900,34 @@ func TestUsecase_PromptPanicRecovered(t *testing.T) {
 }
 
 // ---------- 启动恢复 ----------
+
+func TestUsecase_RecoverActiveTasksReportsUpdateFailures(t *testing.T) {
+	e := newTestEnv()
+	failed := &CodingTask{Workspace: "default", SessionID: "s", AgentID: "a", ProjectID: "p", Status: StatusRunning}
+	recovered := &CodingTask{Workspace: "default", SessionID: "s", AgentID: "a", ProjectID: "p", Status: StatusAwaitingApproval}
+	for _, task := range []*CodingTask{failed, recovered} {
+		if err := e.tasks.Create(context.Background(), task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	updateErr := errors.New("task update unavailable")
+	e.tasks.updateStatusHook = func(id string) error {
+		if id == failed.ID {
+			return updateErr
+		}
+		return nil
+	}
+	err := e.uc.RecoverActiveTasks(context.Background())
+	if !errors.Is(err, updateErr) || !strings.Contains(err.Error(), failed.ID) {
+		t.Fatalf("recover error = %v, want task-wrapped update failure", err)
+	}
+	if got := e.tasks.byID[failed.ID].Status; got != StatusRunning {
+		t.Fatalf("failed task status = %s, want still running", got)
+	}
+	if got := e.tasks.byID[recovered.ID].Status; got != StatusFailed {
+		t.Fatalf("other task status = %s, want recovered as failed", got)
+	}
+}
 
 // TestUsecase_RecoverReapsOrphanPIDs M4 P0-4（S4）：重启恢复先按 child_pid
 // 收割孤儿进程树再标记 failed；未配 reaper 时保持旧行为（仅标记）。

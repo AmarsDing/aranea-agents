@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -12,13 +13,34 @@ import (
 	"aranea-agents/internal/biz/decision"
 	"aranea-agents/internal/biz/fleet"
 	"aranea-agents/internal/event"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
+	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 )
 
 // bridgeProgressWindow 进度事件限流窗口（每任务 leading-edge，设计 §11：
 // session/update 每任务 5s 窗口聚合 1 条，禁止每事件一条）。
 const bridgeProgressWindow = 5 * time.Second
+
+func agentBridgeCallerWorkspace(ctx context.Context) string {
+	if ctx != nil {
+		if principal, ok := auth.FromContext(ctx); ok && principal != nil {
+			return principal.EffectiveWorkspaceID()
+		}
+		if id, ok := workspace.FromContext(ctx); ok {
+			return id
+		}
+	}
+	return workspace.DefaultWorkspaceID
+}
+
+func withAgentBridgeWorkspace(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return workspace.WithContext(ctx, agentBridgeCallerWorkspace(ctx))
+}
 
 // 前端 WS 通知类型（设计 §9：coding_task_progress / coding_task_completed 等）。
 const (
@@ -33,14 +55,49 @@ const (
 // AgentBridgeServiceDeps 是 AgentBridgeService 的构造依赖。
 // 用例经 BindUsecase 二次绑定（构造环：usecase 的 TaskListener 是 service 自身）。
 type AgentBridgeServiceDeps struct {
-	Agents   agentbridge.AgentRepo
-	Projects agentbridge.ProjectRepo
+	Agents    agentbridge.AgentRepo
+	Projects  agentbridge.ProjectRepo
+	Approvals agentbridge.ApprovalRepo
 	// Events 03 P0 ④：统一步骤事件持久化（可选：nil 时仅 WS 进度通知不落库回放）。
 	Events agentbridge.TaskEventRepo
 	Bus    biz.EventBus
 	Infra  *event.Infra      // 可选：nil 时流程日志仅落进程日志
 	Clock  func() time.Time  // 可选：默认 time.Now（测试注入假时钟）
 	Logger loggateway.Logger // 可选：默认 Noop
+}
+
+type taskLockEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
+type taskLockRegistry struct {
+	mu    sync.Mutex
+	locks map[string]*taskLockEntry
+}
+
+func (r *taskLockRegistry) Lock(taskID string) func() {
+	r.mu.Lock()
+	if r.locks == nil {
+		r.locks = make(map[string]*taskLockEntry)
+	}
+	entry := r.locks[taskID]
+	if entry == nil {
+		entry = &taskLockEntry{}
+		r.locks[taskID] = entry
+	}
+	entry.refs++
+	r.mu.Unlock()
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		r.mu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(r.locks, taskID)
+		}
+		r.mu.Unlock()
+	}
 }
 
 // AgentBridgeService 对 tools/proto 暴露编程桥接用例，并负责：
@@ -59,10 +116,17 @@ type AgentBridgeService struct {
 	mu sync.RWMutex
 	uc *agentbridge.AgentBridgeUsecase
 
-	pending         sync.Map // taskID → *pendingApproval
+	recoveryMu      sync.Mutex
+	recoveryDone    chan struct{}
+	recoveryErr     error
+	recoveryStarted bool
+
+	pending         sync.Map // approvalID → *pendingApproval
 	pendingLiv      sync.Map // taskID → *pendingLiveness（M4 P3-5：失联确认卡）
 	always          sync.Map // taskID → true (本任务 allow_always)
+	permissionLocks taskLockRegistry
 	confirmSink     ConfirmSink
+	approvals       agentbridge.ApprovalRepo
 	approvalTimeout time.Duration
 	// decisions 是 M80 决策记录采集器（设计 §3.2 row 2 AgentBridge 链）。
 	// 可选：nil 时审批决议不双写 decision_records。
@@ -80,13 +144,14 @@ func NewAgentBridgeService(deps AgentBridgeServiceDeps) *AgentBridgeService {
 		lg = loggateway.NewNoop()
 	}
 	return &AgentBridgeService{
-		agents:   deps.Agents,
-		projects: deps.Projects,
-		events:   deps.Events,
-		bus:      deps.Bus,
-		infra:    deps.Infra,
-		clock:    clock,
-		lg:       lg.With(loggateway.Domain("agentbridge")),
+		agents:    deps.Agents,
+		projects:  deps.Projects,
+		approvals: deps.Approvals,
+		events:    deps.Events,
+		bus:       deps.Bus,
+		infra:     deps.Infra,
+		clock:     clock,
+		lg:        lg.With(loggateway.Domain("agentbridge")),
 	}
 }
 
@@ -127,6 +192,68 @@ func (s *AgentBridgeService) BindUsecase(uc *agentbridge.AgentBridgeUsecase) {
 	s.uc = uc
 }
 
+// BeginRecovery closes the startup window before HTTP traffic is admitted.
+func (s *AgentBridgeService) BeginRecovery() error {
+	if s == nil {
+		return nil
+	}
+	s.recoveryMu.Lock()
+	defer s.recoveryMu.Unlock()
+	if s.recoveryDone == nil {
+		s.recoveryDone = make(chan struct{})
+	}
+	return nil
+}
+
+func (s *AgentBridgeService) startRecovery() error {
+	s.recoveryMu.Lock()
+	defer s.recoveryMu.Unlock()
+	if s.recoveryStarted {
+		return apierror.Internal(apierror.DomainAgentBridge, "agentbridge recovery already started")
+	}
+	s.recoveryStarted = true
+	if s.recoveryDone == nil {
+		s.recoveryDone = make(chan struct{})
+	}
+	return nil
+}
+
+func (s *AgentBridgeService) finishRecovery(err error) {
+	s.recoveryMu.Lock()
+	defer s.recoveryMu.Unlock()
+	if s.recoveryDone == nil {
+		return
+	}
+	s.recoveryErr = err
+	close(s.recoveryDone)
+	s.recoveryDone = nil
+}
+
+func (s *AgentBridgeService) waitForRecovery(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.recoveryMu.Lock()
+	done := s.recoveryDone
+	s.recoveryMu.Unlock()
+	if done == nil {
+		s.recoveryMu.Lock()
+		defer s.recoveryMu.Unlock()
+		return s.recoveryErr
+	}
+	select {
+	case <-done:
+		s.recoveryMu.Lock()
+		defer s.recoveryMu.Unlock()
+		return s.recoveryErr
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (s *AgentBridgeService) usecase() (*agentbridge.AgentBridgeUsecase, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -145,6 +272,10 @@ func (s *AgentBridgeService) DispatchTask(ctx context.Context, sessionID, agentK
 // DispatchTaskWithOrigin 03 P0：同 DispatchTask，额外落发起来源
 // （chat=会话内 LLM 派发 / workbench=看板表单直发）。
 func (s *AgentBridgeService) DispatchTaskWithOrigin(ctx context.Context, sessionID, agentKey, projectQuery, prompt, origin string) (*agentbridge.DispatchResult, error) {
+	if err := s.waitForRecovery(ctx); err != nil {
+		return nil, err
+	}
+	ctx = withAgentBridgeWorkspace(ctx)
 	uc, err := s.usecase()
 	if err != nil {
 		return nil, err
@@ -152,6 +283,7 @@ func (s *AgentBridgeService) DispatchTaskWithOrigin(ctx context.Context, session
 	h := newBridgeProgressHandler(s, sessionID)
 	res, err := uc.Dispatch(ctx, agentbridge.DispatchInput{
 		SessionID:    sessionID,
+		Workspace:    workspace.IDFromContext(ctx),
 		AgentKey:     agentKey,
 		ProjectQuery: projectQuery,
 		Prompt:       prompt,
@@ -180,6 +312,10 @@ func (s *AgentBridgeService) DispatchTaskWithOrigin(ctx context.Context, session
 
 // GetTask 查询单个任务。
 func (s *AgentBridgeService) GetTask(ctx context.Context, id string) (*agentbridge.CodingTask, error) {
+	if err := s.waitForRecovery(ctx); err != nil {
+		return nil, err
+	}
+	ctx = withAgentBridgeWorkspace(ctx)
 	uc, err := s.usecase()
 	if err != nil {
 		return nil, err
@@ -189,6 +325,10 @@ func (s *AgentBridgeService) GetTask(ctx context.Context, id string) (*agentbrid
 
 // ListSessionTasks 列出会话任务（按创建时间倒序）。
 func (s *AgentBridgeService) ListSessionTasks(ctx context.Context, sessionID string, limit int) ([]*agentbridge.CodingTask, error) {
+	if err := s.waitForRecovery(ctx); err != nil {
+		return nil, err
+	}
+	ctx = withAgentBridgeWorkspace(ctx)
 	uc, err := s.usecase()
 	if err != nil {
 		return nil, err
@@ -198,6 +338,10 @@ func (s *AgentBridgeService) ListSessionTasks(ctx context.Context, sessionID str
 
 // ListRecentTasks 03 P0：跨会话看板（agentKey 空=全部工具）。
 func (s *AgentBridgeService) ListRecentTasks(ctx context.Context, limit int, agentKey string) ([]*agentbridge.CodingTask, error) {
+	if err := s.waitForRecovery(ctx); err != nil {
+		return nil, err
+	}
+	ctx = withAgentBridgeWorkspace(ctx)
 	uc, err := s.usecase()
 	if err != nil {
 		return nil, err
@@ -207,6 +351,9 @@ func (s *AgentBridgeService) ListRecentTasks(ctx context.Context, limit int, age
 
 // ListTaskEvents 03 P0 ④：任务步骤事件增量拉取（afterSeq 回放游标）。
 func (s *AgentBridgeService) ListTaskEvents(ctx context.Context, taskID string, afterSeq int64, limit int) ([]*agentbridge.CodingTaskEvent, error) {
+	if err := s.waitForRecovery(ctx); err != nil {
+		return nil, err
+	}
 	if s.events == nil {
 		return []*agentbridge.CodingTaskEvent{}, nil
 	}
@@ -216,6 +363,10 @@ func (s *AgentBridgeService) ListTaskEvents(ctx context.Context, taskID string, 
 // ReviewTask 03 P0：验收三动作（approve/reject/archive），落库后向发起会话
 // 发 WS 通知（看板/会话即时刷新）。
 func (s *AgentBridgeService) ReviewTask(ctx context.Context, id, action, comment string) (*agentbridge.CodingTask, error) {
+	if err := s.waitForRecovery(ctx); err != nil {
+		return nil, err
+	}
+	ctx = withAgentBridgeWorkspace(ctx)
 	uc, err := s.usecase()
 	if err != nil {
 		return nil, err
@@ -270,6 +421,10 @@ func (s *AgentBridgeService) AutoRouteAgentKey(ctx context.Context, workspace st
 // CancelTask 取消任务（running/awaiting_approval → cancelling → cancelled）。
 // S5（M4 P0-3）：取消落地后解除挂起审批（拒成语义），OnPermission 不再僵等到超时。
 func (s *AgentBridgeService) CancelTask(ctx context.Context, id string) error {
+	if err := s.waitForRecovery(ctx); err != nil {
+		return err
+	}
+	ctx = withAgentBridgeWorkspace(ctx)
 	uc, err := s.usecase()
 	if err != nil {
 		return err
@@ -288,6 +443,7 @@ func (s *AgentBridgeService) OnTaskTerminal(t *agentbridge.CodingTask) {
 	if t == nil {
 		return
 	}
+	s.always.Delete(t.ID)
 	agentKey, projectName := s.resolveNames(t.Workspace, t.AgentID, t.ProjectID)
 	meta := map[string]any{
 		"task_id":      t.ID,
@@ -372,13 +528,104 @@ func (s *AgentBridgeService) ProbeAgent(ctx context.Context, workspace, agentKey
 	return nil
 }
 
-// RecoverActiveTasks 服务重启恢复：活跃任务标记 failed（启动钩子调用）。
-func (s *AgentBridgeService) RecoverActiveTasks(ctx context.Context) error {
+// RecoverActiveTasks expires or cancels durable approvals left by a restart,
+// then fails orphaned tasks. It never approves a permission or replays ACP.
+func (s *AgentBridgeService) RecoverActiveTasks(ctx context.Context) (retErr error) {
+	if err := s.startRecovery(); err != nil {
+		return err
+	}
+	defer func() { s.finishRecovery(retErr) }()
 	uc, err := s.usecase()
 	if err != nil {
 		return err
 	}
-	return uc.RecoverActiveTasks(ctx)
+	repo := s.approvalRepo()
+	if repo == nil {
+		return uc.RecoverActiveTasks(ctx)
+	}
+	var recoveryErr error
+	for {
+		now, err := repo.Now(ctx)
+		if err != nil {
+			recoveryErr = errors.Join(recoveryErr, err)
+			break
+		}
+		expired, err := repo.ExpirePending(ctx, now, 1000)
+		for _, approval := range expired {
+			s.emitStoredApprovalDecision(ctx, approval)
+		}
+		if err != nil {
+			recoveryErr = errors.Join(recoveryErr, err)
+			break
+		}
+		if len(expired) < 1000 {
+			break
+		}
+	}
+	reconcilePending := func(awaitingLostOnly bool) {
+		var after time.Time
+		var afterID string
+		for {
+			pending, err := repo.ListAllPending(ctx, after, afterID, 1000)
+			if err != nil {
+				recoveryErr = errors.Join(recoveryErr, err)
+				break
+			}
+			for _, approval := range pending {
+				task, err := uc.GetTask(ctx, approval.TaskID)
+				if err != nil {
+					recoveryErr = errors.Join(recoveryErr, err)
+					continue
+				}
+				reason := ""
+				if awaitingLostOnly {
+					if task.Status == agentbridge.StatusAwaitingApproval && s.loadPending(approval.ID) == nil {
+						reason = "acp_process_lost_after_restart"
+					}
+				} else {
+					switch {
+					case task.Status.IsTerminal():
+						reason = "task_terminated_after_restart"
+					case task.Status == agentbridge.StatusAwaitingApproval && s.loadPending(approval.ID) == nil:
+						reason = "acp_process_lost_after_restart"
+					}
+				}
+				if reason == "" {
+					continue
+				}
+				now, err := repo.Now(ctx)
+				if err != nil {
+					recoveryErr = errors.Join(recoveryErr, err)
+					continue
+				}
+				decided, changed, err := repo.Decide(ctx, approval.ID, agentbridge.ApprovalDecision{
+					Status:       agentbridge.ApprovalStatusCancelled,
+					ActorKey:     "system",
+					DecidedBy:    "system:service_restart",
+					DecidedAt:    now,
+					CancelReason: reason,
+				})
+				if err != nil {
+					recoveryErr = errors.Join(recoveryErr, err)
+					continue
+				}
+				if changed {
+					s.emitStoredApprovalDecision(ctx, decided)
+				}
+			}
+			if len(pending) < 1000 {
+				break
+			}
+			last := pending[len(pending)-1]
+			after, afterID = last.RequestedAt, last.ID
+		}
+	}
+	reconcilePending(true)
+	if err := uc.RecoverActiveTasks(ctx); err != nil {
+		recoveryErr = errors.Join(recoveryErr, err)
+	}
+	reconcilePending(false)
+	return recoveryErr
 }
 
 // --- 管理 API 支撑（agentbridge_api.go 的 proto 处理器调用） ---
