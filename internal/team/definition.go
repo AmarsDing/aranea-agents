@@ -51,6 +51,7 @@ type Definition struct {
 	LoopMaxIterations      int               `json:"loop_max_iterations,omitempty"`
 	RuntimeEngine          string            `json:"runtime_engine,omitempty"`
 	TeamGraphRuntime       bool              `json:"team_graph_runtime,omitempty"`
+	SharedProjectWorkspace bool              `json:"shared_project_workspace,omitempty"`
 	CriticLoop             *CriticLoopConfig `json:"critic_loop,omitempty"`
 	IntentAnchorAgentID    string            `json:"intent_anchor_agent_id,omitempty"`
 	Swarm                  *SwarmConfigDef   `json:"swarm,omitempty"`

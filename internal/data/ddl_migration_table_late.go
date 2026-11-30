@@ -748,6 +748,9 @@ var ddlMigrationsLate = []ddlMigration{
 	// 命令 receipt 与 accepted intent 同事务；request_hash 防幂等键改写，
 	// dispatch token/lease  fencing 支撑提交后、派发前崩溃的安全重试。
 	{Version: 20261342, Name: "control_plane_command_receipt", SQL: "sql/migrations/20261342_control_plane_command_receipt.sql"},
+	// 20261343 team_graph_project_workspace：共享 Team 项目根随 Graph 会话持久化，
+	// resume/孤儿恢复重注同一受信任根，避免 TeamKey 改名或重启导致工作区漂移。
+	{Version: 20261343, Name: "team_graph_project_workspace", SQL: "sql/migrations/20261343_team_graph_project_workspace.sql"},
 	// 20261344 agent_bridge_approval：持久审批是真相源，终态 CAS 与唯一审计同事务。
 	{Version: 20261344, Name: "agent_bridge_approval", SQL: "sql/migrations/20261344_agent_bridge_approval.sql"},
 }

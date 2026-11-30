@@ -12,13 +12,18 @@ type Pack struct {
 
 // ManifestSpec 定义 .arpack 包的元数据。
 type ManifestSpec struct {
-	APIVersion  string `yaml:"api_version"`
-	Kind        string `yaml:"kind"` // agent | team | industry
-	Name        string `yaml:"name"`
-	Description string `yaml:"description,omitempty"`
-	Version     string `yaml:"version"`
-	Author      string `yaml:"author,omitempty"`
-	CreatedAt   string `yaml:"created_at,omitempty"`
+	APIVersion       string `yaml:"api_version"`
+	Kind             string `yaml:"kind"` // agent | team | industry
+	Name             string `yaml:"name"`
+	Description      string `yaml:"description,omitempty"`
+	Version          string `yaml:"version"`
+	Author           string `yaml:"author,omitempty"`
+	CreatedAt        string `yaml:"created_at,omitempty"`
+	Source           string `yaml:"source,omitempty"`
+	SourceCommit     string `yaml:"source_commit,omitempty"`
+	License          string `yaml:"license,omitempty"`
+	Profile          string `yaml:"profile,omitempty"`
+	GeneratorVersion string `yaml:"generator_version,omitempty"`
 
 	Dependencies *PackDependencies `yaml:"dependencies,omitempty"`
 	Contents     *PackContents     `yaml:"contents,omitempty"`
@@ -246,15 +251,16 @@ type TeamPackSpec struct {
 	Mode        string `yaml:"mode"` // coordinator | sequential | parallel
 
 	// 编排配置
-	MaxConcurrency      int    `yaml:"max_concurrency,omitempty"`
-	TimeoutSeconds      int    `yaml:"timeout_seconds,omitempty"`
-	RunTimeoutSec       int    `yaml:"run_timeout_sec,omitempty"`
-	TurnTimeoutSec      int    `yaml:"turn_timeout_sec,omitempty"`
-	FirstByteTimeoutSec int    `yaml:"first_byte_timeout_sec,omitempty"`
-	LoopMaxIter         int    `yaml:"loop_max_iter,omitempty"`
-	EnableCheckpoint    bool   `yaml:"enable_checkpoint,omitempty"`
-	RuntimeEngine       string `yaml:"runtime_engine,omitempty"`
-	TeamGraphRuntime    bool   `yaml:"team_graph_runtime,omitempty"`
+	MaxConcurrency         int    `yaml:"max_concurrency,omitempty"`
+	TimeoutSeconds         int    `yaml:"timeout_seconds,omitempty"`
+	RunTimeoutSec          int    `yaml:"run_timeout_sec,omitempty"`
+	TurnTimeoutSec         int    `yaml:"turn_timeout_sec,omitempty"`
+	FirstByteTimeoutSec    int    `yaml:"first_byte_timeout_sec,omitempty"`
+	LoopMaxIter            int    `yaml:"loop_max_iter,omitempty"`
+	EnableCheckpoint       bool   `yaml:"enable_checkpoint,omitempty"`
+	RuntimeEngine          string `yaml:"runtime_engine,omitempty"`
+	TeamGraphRuntime       bool   `yaml:"team_graph_runtime,omitempty"`
+	SharedProjectWorkspace bool   `yaml:"shared_project_workspace,omitempty"`
 
 	// 成员通过 agent_key 引用
 	Members []TeamMemberPackSpec `yaml:"members,omitempty"`

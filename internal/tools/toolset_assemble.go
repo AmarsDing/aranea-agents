@@ -25,7 +25,6 @@ import (
 	trpcfile "aranea-agents/internal/tools/file"
 	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 	trpcagenttool "trpc.group/trpc-go/trpc-agent-go/tool/agent"
-	trpcclaudecode "trpc.group/trpc-go/trpc-agent-go/tool/claudecode"
 	trpcgooglesearch "trpc.group/trpc-go/trpc-agent-go/tool/google/search"
 	trpcopenapi "trpc.group/trpc-go/trpc-agent-go/tool/openapi"
 	trpcgeminifetch "trpc.group/trpc-go/trpc-agent-go/tool/webfetch/geminifetch"
@@ -177,53 +176,6 @@ func (ac *assembleContext) assembleSearchTools() error {
 		}
 	}
 
-	return nil
-}
-
-// assembleClaudeCodeToolset creates the claudecode toolset with sandbox.
-func (ac *assembleContext) assembleClaudeCodeToolset() error {
-	if !ac.enabled["claudecode"] {
-		return nil
-	}
-
-	var opts []trpcclaudecode.Option
-	if ac.cfg.ClaudeCode.Dir != "" {
-		opts = append(opts, trpcclaudecode.WithBaseDir(ac.cfg.ClaudeCode.Dir))
-	}
-	if ac.cfg.ClaudeCode.ReadOnly {
-		opts = append(opts, trpcclaudecode.WithReadOnly(true))
-	}
-	if ac.cfg.ClaudeCode.MaxFileSize > 0 {
-		opts = append(opts, trpcclaudecode.WithMaxFileSize(ac.cfg.ClaudeCode.MaxFileSize))
-	}
-	if ac.cfg.ClaudeCode.WebFetch != nil {
-		opts = append(opts, trpcclaudecode.WithWebFetchOptions(trpcclaudecode.WebFetchOptions{
-			AllowAll:         ac.cfg.ClaudeCode.WebFetch.AllowAll,
-			AllowedDomains:   ac.cfg.ClaudeCode.WebFetch.AllowedDomains,
-			BlockedDomains:   ac.cfg.ClaudeCode.WebFetch.BlockedDomains,
-			Timeout:          ac.cfg.ClaudeCode.WebFetch.Timeout,
-			MaxContentLength: ac.cfg.ClaudeCode.WebFetch.MaxContentLength,
-		}))
-	}
-	if ac.cfg.ClaudeCode.WebSearch != nil {
-		opts = append(opts, trpcclaudecode.WithWebSearchOptions(trpcclaudecode.WebSearchOptions{
-			Provider: ac.cfg.ClaudeCode.WebSearch.Provider,
-			BaseURL:  ac.cfg.ClaudeCode.WebSearch.BaseURL,
-			APIKey:   ac.cfg.ClaudeCode.WebSearch.APIKey,
-			EngineID: ac.cfg.ClaudeCode.WebSearch.EngineID,
-		}))
-	}
-
-	ts, err := trpcclaudecode.NewToolSet(opts...)
-	if err != nil {
-		return apierror.Internal(apierror.DomainTool, "claudecode: "+err.Error())
-	}
-	if len(ac.cfg.ClaudeCode.CommandAllowList) > 0 {
-		ts = SandboxedToolSet(ts, ClaudeCodeSandboxConfig{
-			CommandAllowList: ac.cfg.ClaudeCode.CommandAllowList,
-		})
-	}
-	ac.out.ToolSets = append(ac.out.ToolSets, ts)
 	return nil
 }
 
@@ -454,11 +406,12 @@ func (ac *assembleContext) assembleSubagentTools() {
 }
 
 // assembleBrowserToolset creates the browser MCP toolset wrapped with a
-// navigation SSRF guard. The guard validates URLs in browser_navigate calls
-// against PlaywrightMCPConfig.Navigation before forwarding to the MCP server.
-// When EnabledSubGroups is configured, a FilteringToolSet wraps the guarded
-// set so only tools in the allowed sub-groups are exposed. WrapSession then
-// serializes calls and stamps next_tool=browser_snapshot after mutating actions.
+// navigation SSRF guard. The guard validates direct navigation URLs, including
+// tab creation, and removes arbitrary browser code execution tools that could
+// bypass the policy. When EnabledSubGroups is configured, a FilteringToolSet
+// wraps the guarded set so only tools in the allowed sub-groups are exposed.
+// WrapSession then serializes calls and stamps next_tool=browser_snapshot after
+// mutating actions.
 func (ac *assembleContext) assembleBrowserToolset() error {
 	if !ac.enabled["browser"] || ac.cfg.Browser == nil {
 		return nil

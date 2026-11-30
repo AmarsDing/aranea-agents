@@ -4,9 +4,9 @@ import (
 	"os"
 	"time"
 
+	localexec "aranea-agents/internal/agent/codeexecutor"
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/biz/decision"
-	localexec "aranea-agents/internal/agent/codeexecutor"
 	rt "aranea-agents/internal/runtime"
 	"aranea-agents/pkg/appctx"
 	"aranea-agents/pkg/loggateway"
@@ -18,8 +18,9 @@ import (
 
 // ProvideTeamGraphRunCoordinator wires a singleton coordinator for team graph HITL/resume
 // and starts a background ticker that evicts sessions older than sessionMaxAge.
-func ProvideTeamGraphRunCoordinator(graphs *biz.GraphUsecase, teamRunReader biz.TeamRunReader, teamRunWriter biz.TeamRunWriter, runTransitioner biz.TeamRunStatusTransitioner, eventBus biz.EventBus, seq rt.EventPublisher, sessionRepo biz.TeamGraphSessionRepo, flowLog biz.FlowLogWriter, decisions decision.Collector, lg loggateway.Logger) *TeamGraphRunCoordinator {
+func ProvideTeamGraphRunCoordinator(graphs *biz.GraphUsecase, teamRunReader biz.TeamRunReader, teamRunWriter biz.TeamRunWriter, runTransitioner biz.TeamRunStatusTransitioner, eventBus biz.EventBus, seq rt.EventPublisher, sessionRepo biz.TeamGraphSessionRepo, flowLog biz.FlowLogWriter, decisions decision.Collector, roots biz.ModelRegistryRootResolver, lg loggateway.Logger) *TeamGraphRunCoordinator {
 	coord := NewTeamGraphRunCoordinator(graphs, teamRunReader, teamRunWriter, runTransitioner, eventBus, seq, sessionRepo, nil, lg)
+	coord.SetWorkspaceRootResolver(roots)
 	// 83 §4.1：崩溃续跑审计通道（flowlog + decision 双写）。
 	coord.SetRecoveryAudit(flowLog, decisions)
 	// 83-长时运行韧性：TEAM_RUN_CRASH_RESUME_DISABLED=1 时启动对账回退旧判死路径。
@@ -76,5 +77,12 @@ func ProvideRunner(
 	return r
 }
 
+func ProvideWorkspaceRootResolver(sys biz.SystemSettingRepo) biz.ModelRegistryRootResolver {
+	if sys == nil {
+		return nil
+	}
+	return biz.NewSystemSettingRootAdapter(sys)
+}
+
 // ProviderSet wires team runtime.
-var ProviderSet = wire.NewSet(ProvideRunner, ProvideTeamGraphRunCoordinator, NewTeamRunMediator)
+var ProviderSet = wire.NewSet(ProvideRunner, ProvideTeamGraphRunCoordinator, NewTeamRunMediator, ProvideWorkspaceRootResolver)

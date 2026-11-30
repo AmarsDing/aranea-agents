@@ -65,7 +65,7 @@ func (u *AgentUsecase) toolStateFor(s agentPolicySnap, tool Tool, ov *ToolAgentO
 	overrideMode := ""
 	if ov != nil {
 		overrideMode = strings.ToLower(strings.TrimSpace(ov.Mode))
-		applyOverrideToEffectiveItem(&item, *ov, s.settings.ToolsEnabled)
+		applyOverrideToEffectiveItem(&item, *ov, s.settings.ToolsEnabled, s.denied)
 	}
 	// Web research readiness gate: mirror applyWebResearchEffectiveGate (allowed → denied when API key is missing).
 	if tool.Key == ToolKeyWebResearch && item.EffectiveState == "allowed" && u.webResearchChecker != nil && platform != nil {

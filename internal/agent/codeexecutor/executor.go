@@ -40,6 +40,11 @@ var (
 		Help: "Code blocks executed (one ExecuteCode may include multiple blocks).",
 	}, []string{"kind", "status"})
 
+	codeExecProfileRunsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "aranea_codeexec_profile_runs_total",
+		Help: "Code execution runs by sandbox profile.",
+	}, []string{"kind", "profile", "status"})
+
 	// codeExecEnforcementPartialTotal counts runs whose requested isolated
 	// backend degraded to the unisolated local executor (review 2026-10-21 ⑥).
 	codeExecEnforcementPartialTotal = promauto.NewCounterVec(prometheus.CounterOpts{
@@ -68,12 +73,16 @@ const (
 
 // Result holds the outcome of one code execution.
 type Result struct {
-	Stdout      string
-	Stderr      string
-	ExitCode    int
-	TimedOut    bool
-	OOM         bool
-	ArtifactDir string // path to output directory (may be empty)
+	Stdout   string
+	Stderr   string
+	ExitCode int
+	TimedOut bool
+	OOM      bool
+	// StdoutTruncated reports output capped by the sandbox stream limit.
+	StdoutTruncated bool
+	// StderrTruncated reports stderr capped by the sandbox stream limit.
+	StderrTruncated bool
+	ArtifactDir     string // path to output directory (may be empty)
 	// Enforcement is the actual isolation grade (full|partial) — honest
 	// grading: what the code ran under, not what was requested (§2.4).
 	Enforcement string

@@ -48,6 +48,7 @@ func validateAgentUpdate(ctx context.Context, u *AgentUsecase, agent *Agent, set
 // validateAgentSettings is the shared validation logic for both Create and Update paths.
 // It validates provider/model pairs, settings fields, and force-disables A2A-incompatible features.
 func validateAgentSettings(ctx context.Context, u *AgentUsecase, agent *Agent, settings *AgentRuntimeSettings, logStepID string, skipProviderValidate bool) error {
+	EnforceCCGSAgentSettings(agent.AgentKey, settings)
 	// Validate that the provider+model pair exists in the catalog (non-A2A agents only).
 	// Skip validation when provider/model is empty — the agent will inherit
 	// the model from the chat interface at runtime (resolved via WithModel RunOption).

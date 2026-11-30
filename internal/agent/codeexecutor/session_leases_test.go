@@ -1,9 +1,9 @@
 package codeexecutor
 
 import (
+	"bytes"
 	"context"
 	"io"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -21,6 +21,7 @@ type fakeSandboxEngine struct {
 	mu        sync.Mutex
 	created   []string
 	destroyed []string
+	copyData  []byte
 	execFunc  func(h sandbox.Handle, spec sandbox.ExecSpec) (sandbox.ExecResult, error)
 }
 
@@ -39,7 +40,7 @@ func (f *fakeSandboxEngine) Exec(ctx context.Context, h sandbox.Handle, spec san
 }
 
 func (f *fakeSandboxEngine) CopyFrom(ctx context.Context, h sandbox.Handle, path string) (io.ReadCloser, error) {
-	return io.NopCloser(strings.NewReader("")), nil
+	return io.NopCloser(bytes.NewReader(f.copyData)), nil
 }
 
 func (f *fakeSandboxEngine) Destroy(ctx context.Context, h sandbox.Handle) error {

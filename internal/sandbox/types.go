@@ -26,6 +26,7 @@ type Profile struct {
 	CPUs           float64 // docker --cpus (default 0.5)
 	MemoryBytes    int64   // container memory limit (default 256 MiB)
 	PidsLimit      int64   // docker --pids-limit (default 256)
+	User           string  // docker --user; game-web is forced to 1000:1000
 	Network        NetworkMode
 	ReadOnlyRootfs bool   // default true
 	TmpSize        string // tmpfs size for /tmp (default 128m)
@@ -46,6 +47,9 @@ type Profile struct {
 }
 
 func (p Profile) withDefaults() Profile {
+	if p.Name == GameWebProfileName {
+		p.User = GameWebUser
+	}
 	if p.CPUs <= 0 {
 		p.CPUs = 0.5
 	}
@@ -106,9 +110,9 @@ type ExecSpec struct {
 	Stdin   string        // streamed to the process stdin
 	Timeout time.Duration // 0 = engine default (30s)
 	// StdoutLimit caps how many stdout bytes are retained in ExecResult.Stdout
-	// (0 = unlimited, the historical behavior). Excess output is drained and
+	// (0 = StdoutLimitDefault; <0 = unlimited). Excess output is drained and
 	// discarded so the process never blocks on a full pipe, while host memory
-	// stays bounded regardless of in-sandbox output size (ReadFile contract).
+	// stays bounded regardless of in-sandbox output size.
 	StdoutLimit int64
 	// StderrLimit caps how many stderr bytes are retained in ExecResult.Stderr
 	// (0 = StderrLimitDefault; <0 = unlimited). Unlike StdoutLimit the default
@@ -120,9 +124,15 @@ type ExecSpec struct {
 	StderrLimit int64
 }
 
-// StderrLimitDefault is the fallback stderr retention cap (256 KiB, aligned
-// with the sandboxfs readHardMaxBytes ceiling, review §2.5 #5).
-const StderrLimitDefault = 256 * 1024
+// StreamLimitDefault caps retained stdout/stderr (256 KiB, aligned with the
+// sandbox_fs readHardMaxBytes ceiling). The process output is still drained.
+const StreamLimitDefault = 256 * 1024
+
+// StderrLimitDefault is the fallback stderr retention cap.
+const StderrLimitDefault = StreamLimitDefault
+
+// StdoutLimitDefault is the fallback stdout retention cap.
+const StdoutLimitDefault = StreamLimitDefault
 
 // Enforcement grades on ExecResult (诚实分级 review 2026-10-21 §2.4).
 // EnforcementFull marks execution that ran under the engine's isolation
@@ -139,7 +149,9 @@ type ExecResult struct {
 	ExitCode int
 	TimedOut bool
 	OOM      bool
-	// StderrTruncated reports stderr输出被 StderrLimit 截断（行内尾注见 Stderr）。
+	// StdoutTruncated reports stdout output capped by StdoutLimit.
+	StdoutTruncated bool
+	// StderrTruncated reports stderr output capped by StderrLimit.
 	StderrTruncated bool
 	// Enforcement is the isolation grade the command actually ran under
 	// ("full" for every engine-issued execution; see note on EnforcementFull).
@@ -170,6 +182,8 @@ var (
 	ErrDisabled = errors.New("sandbox: disabled")
 	// ErrProfileUnknown is returned for an unconfigured profile name.
 	ErrProfileUnknown = errors.New("sandbox: unknown profile")
+	// ErrProfileMismatch is returned when a cached lease belongs to another profile.
+	ErrProfileMismatch = errors.New("sandbox: lease profile mismatch")
 	// ErrConfirmationRequired is returned when acquiring a profile marked
 	// RequiresConfirmation without AcquireReq.Confirmed (P2-4 fail-closed).
 	ErrConfirmationRequired = errors.New("sandbox: profile requires confirmation")

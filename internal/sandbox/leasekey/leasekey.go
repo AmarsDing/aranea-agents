@@ -20,14 +20,29 @@ import (
 // 无会话上下文返回 TrimSpace(executionID)（codeexecutor ephemeral 兜底语义；
 // sandboxfs 调用方对 "" 报错，维持现状语义）。
 func FromContext(ctx context.Context, executionID string) string {
+	profile, _ := sandbox.ProfileFromContext(ctx)
+	return FromContextForProfile(ctx, executionID, profile)
+}
+
+// FromContextForProfile keeps non-default profiles in separate lease namespaces.
+func FromContextForProfile(ctx context.Context, executionID, profile string) string {
 	inv, ok := trpcagent.InvocationFromContext(ctx)
 	if !ok || inv == nil || inv.Session == nil || inv.Session.ID == "" {
-		return strings.TrimSpace(executionID)
+		key := strings.TrimSpace(executionID)
+		return withProfile(key, profile)
 	}
 	s := inv.Session
 	key := s.AppName + "/" + s.UserID + "/" + s.ID
 	if runID := sandbox.RunIDFromContext(ctx); runID != "" && inv.AgentName != "" {
 		key += "#run:" + runID + "#agent:" + inv.AgentName
 	}
-	return key
+	return withProfile(key, profile)
+}
+
+func withProfile(key, profile string) string {
+	profile = strings.TrimSpace(profile)
+	if key == "" || profile == "" || profile == sandbox.DefaultProfileName {
+		return key
+	}
+	return key + "#profile:" + profile
 }

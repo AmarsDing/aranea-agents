@@ -12,11 +12,16 @@ import (
 var exitCodePattern = regexp.MustCompile(`\[exit (\d+)\]`)
 
 type metricsExecutor struct {
-	inner trpcagentcodeexec.CodeExecutor
-	kind  string
+	inner   trpcagentcodeexec.CodeExecutor
+	kind    string
+	profile string
 }
 
 func wrapMetrics(inner trpcagentcodeexec.CodeExecutor, kind string) trpcagentcodeexec.CodeExecutor {
+	return wrapMetricsWithProfile(inner, kind, "")
+}
+
+func wrapMetricsWithProfile(inner trpcagentcodeexec.CodeExecutor, kind, profile string) trpcagentcodeexec.CodeExecutor {
 	if inner == nil {
 		return nil
 	}
@@ -24,7 +29,7 @@ func wrapMetrics(inner trpcagentcodeexec.CodeExecutor, kind string) trpcagentcod
 	if k == "" {
 		k = TypeLocal
 	}
-	return &metricsExecutor{inner: inner, kind: k}
+	return &metricsExecutor{inner: inner, kind: k, profile: strings.TrimSpace(profile)}
 }
 
 func (m *metricsExecutor) CodeBlockDelimiter() trpcagentcodeexec.CodeBlockDelimiter {
@@ -46,6 +51,9 @@ func (m *metricsExecutor) ExecuteCode(ctx context.Context, input trpcagentcodeex
 	}
 	codeExecRunsTotal.WithLabelValues(m.kind, status).Inc()
 	codeExecBlocksTotal.WithLabelValues(m.kind, status).Add(float64(blockCount))
+	if m.profile != "" {
+		codeExecProfileRunsTotal.WithLabelValues(m.kind, m.profile, status).Inc()
+	}
 	if status == "oom" {
 		codeExecOOMTotal.WithLabelValues(m.kind).Inc()
 	}

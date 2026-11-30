@@ -154,7 +154,8 @@ func cleanWritablePath(p string) (string, error) {
 // （新租约是全新空状态，符合用完即毁契约）。
 func withLease(ctx context.Context, store *sandbox.SessionLeases, key string, op func(*sandbox.Lease) (any, error)) (any, error) {
 	for attempt := 0; attempt < 2; attempt++ {
-		lease, err := store.Acquire(ctx, key, agentKeyFromCtx(ctx))
+		profile, _ := sandbox.ProfileFromContext(ctx)
+		lease, err := store.AcquireWithProfile(ctx, key, agentKeyFromCtx(ctx), profile)
 		if err != nil {
 			return nil, fmt.Errorf("sandbox_fs acquire: %w", err)
 		}

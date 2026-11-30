@@ -5,11 +5,14 @@ import (
 )
 
 // ApplyAgentToolOverrides adjusts effective tool rows using per-agent overrides.
-// Priority: override (deny / allow) wins over profile/catalog policy; inherit preserves original state.
+// Priority: agent deny > override (deny / allow) > profile/catalog policy; inherit preserves original state.
 func ApplyAgentToolOverrides(eff *AgentEffectiveTools, catalog []Tool, overrides []ToolAgentOverride) {
 	if eff == nil || len(overrides) == 0 {
 		return
 	}
+	denied := computePolicyDenySet(eff.Deny, catalog)
+	applyRegistryAdminDenials(catalog, denied)
+	applySpiritReservedDenials(eff.Profile, nil, denied)
 	catalogByKey := make(map[string]Tool, len(catalog))
 	for _, t := range catalog {
 		catalogByKey[t.Key] = t
@@ -24,7 +27,7 @@ func ApplyAgentToolOverrides(eff *AgentEffectiveTools, catalog []Tool, overrides
 			continue
 		}
 		if i, ok := index[key]; ok {
-			applyOverrideToEffectiveItem(&eff.Items[i], o, eff.ToolsEnabled)
+			applyOverrideToEffectiveItem(&eff.Items[i], o, eff.ToolsEnabled, denied)
 			continue
 		}
 		tool, ok := catalogByKey[key]
@@ -44,14 +47,21 @@ func ApplyAgentToolOverrides(eff *AgentEffectiveTools, catalog []Tool, overrides
 			EffectiveState: st,
 			Reason:         rsn,
 		}
-		applyOverrideToEffectiveItem(&item, o, eff.ToolsEnabled)
+		applyOverrideToEffectiveItem(&item, o, eff.ToolsEnabled, denied)
 		eff.Items = append(eff.Items, item)
 		index[key] = len(eff.Items) - 1
 	}
 }
 
-func applyOverrideToEffectiveItem(item *EffectiveAgentTool, o ToolAgentOverride, toolsEnabled bool) {
+func applyOverrideToEffectiveItem(item *EffectiveAgentTool, o ToolAgentOverride, toolsEnabled bool, denied map[string]bool) {
 	if item == nil {
+		return
+	}
+	if denied[item.ToolKey] {
+		item.Enabled = false
+		item.EffectiveState = "denied"
+		item.Reason = "agent_deny"
+		item.Origin = ""
 		return
 	}
 	mode := strings.ToLower(strings.TrimSpace(o.Mode))

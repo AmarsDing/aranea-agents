@@ -113,6 +113,23 @@ func TestApplyRuntimeConfigMaps_claudeCodeDir(t *testing.T) {
 	}
 }
 
+func TestApplyRuntimeConfigMaps_claudeCodeSafety(t *testing.T) {
+	cfg := &ToolsetConfig{}
+	ApplyRuntimeConfigMaps(cfg, map[string]map[string]any{
+		"claude_code": {
+			"read_only":         true,
+			"max_file_size":     1024,
+			"command_allowlist": []any{"git", "pwd"},
+		},
+	})
+	if !cfg.ClaudeCodeReadOnly || cfg.ClaudeCodeMaxFileSize != 1024 {
+		t.Fatalf("claude safety config not applied: %#v", cfg)
+	}
+	if len(cfg.ClaudeCodeCommandAllow) != 2 || cfg.ClaudeCodeCommandAllow[0] != "git" {
+		t.Fatalf("command allowlist = %#v", cfg.ClaudeCodeCommandAllow)
+	}
+}
+
 func TestApplyRuntimeConfigMaps_shellExecDirAliases(t *testing.T) {
 	tests := []struct {
 		name string

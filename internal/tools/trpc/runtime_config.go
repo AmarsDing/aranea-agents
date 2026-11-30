@@ -45,6 +45,19 @@ func applyConfigMap(cfg *ToolsetConfig, toolKey string, m map[string]any) {
 		if v := tools.ConfigString(m, "base_dir", "claude_code_dir", "working_dir"); v != "" {
 			cfg.ClaudeCodeDir = v
 		}
+		if v, ok := configBool(m, "read_only"); ok {
+			cfg.ClaudeCodeReadOnly = v
+		}
+		if v, ok := configInt(m, "max_file_size"); ok && v > 0 {
+			cfg.ClaudeCodeMaxFileSize = int64(v)
+		}
+		allowed := configStringSlice(m, "command_allowlist")
+		if len(allowed) == 0 {
+			allowed = configStringSlice(m, "allowed_commands")
+		}
+		if len(allowed) > 0 {
+			cfg.ClaudeCodeCommandAllow = allowed
+		}
 	case toolKey == "shell_exec":
 		if v := tools.ConfigString(m, "base_dir", "shell_root", "filesystem_dir", "working_dir", "root_dir"); v != "" {
 			cfg.ShellExecDir = v

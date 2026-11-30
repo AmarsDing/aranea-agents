@@ -110,52 +110,51 @@ func TestRequiresURLValidation_SuffixButNotNavigation(t *testing.T) {
 // --- extractURL ---
 
 func TestExtractURL_Empty(t *testing.T) {
-	if got := extractURL(nil); got != "" {
-		t.Fatalf("expected empty URL for nil args, got %q", got)
-	}
-	if got := extractURL([]byte{}); got != "" {
-		t.Fatalf("expected empty URL for empty args, got %q", got)
-	}
-}
-
-func TestExtractURL_InvalidJSON(t *testing.T) {
-	if got := extractURL([]byte("not-json")); got != "" {
-		t.Fatalf("expected empty URL for invalid JSON, got %q", got)
-	}
-}
-
-func TestExtractURL_NoURLField(t *testing.T) {
-	if got := extractURL([]byte(`{"selector":"#btn"}`)); got != "" {
-		t.Fatalf("expected empty URL when no url field, got %q", got)
-	}
-}
-
-func TestExtractURL_URLField(t *testing.T) {
-	got := extractURL([]byte(`{"url":"https://example.com"}`))
-	if got != "https://example.com" {
-		t.Fatalf("expected https://example.com, got %q", got)
-	}
-}
-
-func TestExtractURL_AlternateKeyCase(t *testing.T) {
-	// "URL" and "Url" alternates should be honored.
-	for _, key := range []string{"URL", "Url"} {
-		input := []byte(`{"` + key + `":"https://example.com"}`)
-		if got := extractURL(input); got != "https://example.com" {
-			t.Fatalf("expected https://example.com for key %s, got %q", key, got)
+	for _, args := range [][]byte{nil, {}} {
+		got, err := extractURL(args)
+		if err != nil || got != "" {
+			t.Fatalf("extractURL(%q) = (%q, %v), want empty URL and nil error", args, got, err)
 		}
 	}
 }
 
-func TestExtractURL_NonStringValue(t *testing.T) {
-	if got := extractURL([]byte(`{"url":123}`)); got != "" {
-		t.Fatalf("expected empty URL for non-string value, got %q", got)
+func TestExtractURL_InvalidJSON(t *testing.T) {
+	if _, err := extractURL([]byte("not-json")); err == nil {
+		t.Fatal("expected invalid JSON to fail closed")
 	}
 }
 
-func TestExtractURL_NullValue(t *testing.T) {
-	if got := extractURL([]byte(`{"url":null}`)); got != "" {
-		t.Fatalf("expected empty URL for null value, got %q", got)
+func TestExtractURL_NoURLField(t *testing.T) {
+	got, err := extractURL([]byte(`{"selector":"#btn"}`))
+	if err != nil || got != "" {
+		t.Fatalf("expected empty URL and nil error, got (%q, %v)", got, err)
+	}
+}
+
+func TestExtractURL_URLField(t *testing.T) {
+	got, err := extractURL([]byte(`{"url":"https://example.com"}`))
+	if err != nil || got != "https://example.com" {
+		t.Fatalf("expected https://example.com, got (%q, %v)", got, err)
+	}
+}
+
+func TestExtractURL_AlternateKeyCase(t *testing.T) {
+	for _, key := range []string{"URL", "Url"} {
+		input := []byte(`{"` + key + `":"https://example.com"}`)
+		got, err := extractURL(input)
+		if err != nil || got != "https://example.com" {
+			t.Fatalf("expected https://example.com for key %s, got (%q, %v)", key, got, err)
+		}
+	}
+}
+
+func TestExtractURL_RejectsNonStringAndNull(t *testing.T) {
+	for _, args := range []string{`{"url":123}`, `{"url":null}`, `{"url":{}}`, `[]`, `null`} {
+		t.Run(args, func(t *testing.T) {
+			if _, err := extractURL([]byte(args)); err == nil {
+				t.Fatal("expected non-object arguments or non-string URL to fail closed")
+			}
+		})
 	}
 }
 
@@ -544,7 +543,6 @@ func TestUrlValidatingCallable_Call_NotInAllowedDomains(t *testing.T) {
 }
 
 func TestUrlValidatingCallable_Call_InvalidJSON(t *testing.T) {
-	// Invalid JSON yields empty URL, which is allowed (no-op navigation).
 	innerCalled := false
 	inner := &mockCallableTool{
 		callFn: func(_ context.Context, _ []byte) (any, error) {
@@ -552,16 +550,13 @@ func TestUrlValidatingCallable_Call_InvalidJSON(t *testing.T) {
 			return "ok", nil
 		},
 	}
-	c := &urlValidatingCallable{
-		inner:  inner,
-		policy: NavigationPolicy{},
-	}
+	c := &urlValidatingCallable{inner: inner, policy: NavigationPolicy{}}
 	_, err := c.Call(context.Background(), []byte("not-json"))
-	if err != nil {
-		t.Fatalf("unexpected error for invalid JSON: %v", err)
+	if !apierror.IsCode(err, apierror.CodeBadRequest) {
+		t.Fatalf("expected BadRequest for invalid JSON, got %v", err)
 	}
-	if !innerCalled {
-		t.Fatal("inner should be called when URL extraction fails (treated as empty)")
+	if innerCalled {
+		t.Fatal("inner tool must not be called when arguments are malformed")
 	}
 }
 

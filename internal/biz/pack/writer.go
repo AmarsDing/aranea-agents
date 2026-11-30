@@ -4,7 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"io"
-	"path/filepath"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -16,40 +16,53 @@ import (
 
 // WritePack 将内存模型打包为 tar.gz 写出。
 func WritePack(p *Pack, w io.Writer) error {
+	return writePack(p, w, time.Now().Unix(), false)
+}
+
+// WritePackDeterministic 使用固定归档元数据写出可复现的 tar.gz。
+func WritePackDeterministic(p *Pack, w io.Writer) error {
+	return writePack(p, w, 0, true)
+}
+
+func writePack(p *Pack, w io.Writer, modTime int64, deterministic bool) error {
 	gzw := gzip.NewWriter(w)
-	defer gzw.Close()
-
+	if deterministic {
+		gzw.Header.ModTime = time.Unix(0, 0)
+		gzw.Header.OS = 255
+	}
 	tw := tar.NewWriter(gzw)
-	defer tw.Close()
 
-	now := time.Now().Unix()
-
-	// 1. 写入 manifest.yaml
-	if err := writeYAMLFile(tw, manifestFile, p.Manifest, now); err != nil {
+	if err := writeYAMLFile(tw, manifestFile, p.Manifest, modTime); err != nil {
+		_ = tw.Close()
+		_ = gzw.Close()
 		return apierror.Internal(apierror.DomainPack, "write manifest.yaml failed: %s", err.Error())
 	}
-
-	// 2. 写入 taxonomy.yaml
 	if p.Organization != nil {
-		if err := writeYAMLFile(tw, taxonomyFile, p.Organization, now); err != nil {
+		if err := writeYAMLFile(tw, taxonomyFile, p.Organization, modTime); err != nil {
+			_ = tw.Close()
+			_ = gzw.Close()
 			return apierror.Internal(apierror.DomainPack, "write taxonomy.yaml failed: %s", err.Error())
 		}
 	}
 
-	// 3. 写入 agents/ 目录
-	sort.Slice(p.Agents, func(i, j int) bool {
-		return p.Agents[i].Key < p.Agents[j].Key
-	})
-	for _, agent := range p.Agents {
-		path := agentsDir + agent.Key + ".yaml"
-		if err := writeYAMLFile(tw, path, agent, now); err != nil {
-			return apierror.Internal(apierror.DomainPack, "write %s failed: %s", path, err.Error())
+	agents := append([]AgentPackSpec(nil), p.Agents...)
+	sort.Slice(agents, func(i, j int) bool { return agents[i].Key < agents[j].Key })
+	for _, agent := range agents {
+		name := agentsDir + agent.Key + ".yaml"
+		if err := writeYAMLFile(tw, name, agent, modTime); err != nil {
+			_ = tw.Close()
+			_ = gzw.Close()
+			return apierror.Internal(apierror.DomainPack, "write %s failed: %s", name, err.Error())
 		}
 	}
 
-	// 4. 写入 Agent 文件
-	for agentKey, files := range p.AgentFiles {
-		// 按文件名排序保证确定性输出
+	agentKeys := make([]string, 0, len(p.AgentFiles))
+	for agentKey := range p.AgentFiles {
+		agentKeys = append(agentKeys, agentKey)
+	}
+	sort.Strings(agentKeys)
+	for _, agentKey := range agentKeys {
+		files := p.AgentFiles[agentKey]
 		names := make([]string, 0, len(files))
 		for name := range files {
 			names = append(names, name)
@@ -57,34 +70,43 @@ func WritePack(p *Pack, w io.Writer) error {
 		sort.Strings(names)
 		for _, name := range names {
 			path := agentsDir + agentKey + "/" + name
-			if err := writeRawFile(tw, path, []byte(files[name]), now); err != nil {
+			if err := writeRawFile(tw, path, []byte(files[name]), modTime); err != nil {
+				_ = tw.Close()
+				_ = gzw.Close()
 				return apierror.Internal(apierror.DomainPack, "write %s failed: %s", path, err.Error())
 			}
 		}
 	}
 
-	// 5. 写入 teams/ 目录
-	sort.Slice(p.Teams, func(i, j int) bool {
-		return p.Teams[i].Key < p.Teams[j].Key
-	})
-	for _, team := range p.Teams {
-		path := teamsDir + team.Key + ".yaml"
-		if err := writeYAMLFile(tw, path, team, now); err != nil {
-			return apierror.Internal(apierror.DomainPack, "write %s failed: %s", path, err.Error())
+	teams := append([]TeamPackSpec(nil), p.Teams...)
+	sort.Slice(teams, func(i, j int) bool { return teams[i].Key < teams[j].Key })
+	for _, team := range teams {
+		name := teamsDir + team.Key + ".yaml"
+		if err := writeYAMLFile(tw, name, team, modTime); err != nil {
+			_ = tw.Close()
+			_ = gzw.Close()
+			return apierror.Internal(apierror.DomainPack, "write %s failed: %s", name, err.Error())
 		}
 	}
 
-	// 6. 写入 graphs/ 目录
-	sort.Slice(p.Graphs, func(i, j int) bool {
-		return p.Graphs[i].ID < p.Graphs[j].ID
-	})
-	for _, graph := range p.Graphs {
-		path := graphsDir + graph.ID + ".yaml"
-		if err := writeYAMLFile(tw, path, graph, now); err != nil {
-			return apierror.Internal(apierror.DomainPack, "write %s failed: %s", path, err.Error())
+	graphs := append([]GraphPackSpec(nil), p.Graphs...)
+	sort.Slice(graphs, func(i, j int) bool { return graphs[i].ID < graphs[j].ID })
+	for _, graph := range graphs {
+		name := graphsDir + graph.ID + ".yaml"
+		if err := writeYAMLFile(tw, name, graph, modTime); err != nil {
+			_ = tw.Close()
+			_ = gzw.Close()
+			return apierror.Internal(apierror.DomainPack, "write %s failed: %s", name, err.Error())
 		}
 	}
 
+	if err := tw.Close(); err != nil {
+		_ = gzw.Close()
+		return apierror.Internal(apierror.DomainPack, "close tar writer failed: %s", err.Error())
+	}
+	if err := gzw.Close(); err != nil {
+		return apierror.Internal(apierror.DomainPack, "close gzip writer failed: %s", err.Error())
+	}
 	return nil
 }
 
@@ -97,14 +119,18 @@ func writeYAMLFile(tw *tar.Writer, name string, v any, modTime int64) error {
 }
 
 func writeRawFile(tw *tar.Writer, name string, data []byte, modTime int64) error {
-	// 确保路径使用正斜杠（tar 规范）
-	name = strings.ReplaceAll(name, string(filepath.Separator), "/")
-
+	name = strings.ReplaceAll(name, "\\", "/")
+	clean := path.Clean(name)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || path.IsAbs(clean) ||
+		clean != name || strings.ContainsAny(name, ":\x00") {
+		return apierror.BadRequest("PACK_ARCHIVE_PATH", "unsafe archive path %q", name)
+	}
 	hdr := &tar.Header{
-		Name:    name,
-		Mode:    0644,
-		Size:    int64(len(data)),
-		ModTime: time.Unix(modTime, 0),
+		Name:     name,
+		Mode:     0o644,
+		Size:     int64(len(data)),
+		ModTime:  time.Unix(modTime, 0).UTC(),
+		Typeflag: tar.TypeReg,
 	}
 	if err := tw.WriteHeader(hdr); err != nil {
 		return err

@@ -200,6 +200,12 @@ func newApp(
 					monBus = eventInfra.MonitorEventBus
 				}
 				teamSvc.SetDecisionEvidence(decisions, monBus)
+				if d != nil {
+					teamSvc.SetTeamGraphSessionReader(data.NewTeamGraphSessionRepo(d))
+				}
+				if graphBuildDeps != nil && graphBuildDeps.Sys != nil {
+					teamSvc.SetWorkspaceRootResolver(biz.NewSystemSettingRootAdapter(graphBuildDeps.Sys))
+				}
 			}
 			if pluginRT != nil && decisions != nil {
 				pluginRT.SetDecisionCollector(decisions)

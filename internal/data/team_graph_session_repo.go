@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"aranea-agents/internal/biz"
@@ -33,8 +34,8 @@ func (r *teamGraphSessionRepo) writeDB(ctx context.Context) execer {
 }
 
 const teamGraphSessionSelectSQL = `
-SELECT exec_id, team_run_id, team_id, session_id, spirit_session_id, input_preview, definition_json,
-  status, registered_at, last_activity_at, created_at, updated_at
+SELECT exec_id, team_run_id, team_id, team_key, session_id, spirit_session_id, input_preview, definition_json,
+  workspace_id, project_root, status, registered_at, last_activity_at, created_at, updated_at
 FROM team_graph_sessions`
 
 func scanTeamGraphSessionRow(scanner interface {
@@ -42,8 +43,8 @@ func scanTeamGraphSessionRow(scanner interface {
 }) (biz.TeamGraphSession, error) {
 	var s biz.TeamGraphSession
 	err := scanner.Scan(
-		&s.ExecID, &s.TeamRunID, &s.TeamID, &s.SessionID, &s.SpiritSessionID,
-		&s.InputPreview, &s.DefinitionJSON,
+		&s.ExecID, &s.TeamRunID, &s.TeamID, &s.TeamKey, &s.SessionID, &s.SpiritSessionID,
+		&s.InputPreview, &s.DefinitionJSON, &s.WorkspaceID, &s.ProjectRoot,
 		&s.Status, &s.RegisteredAt, &s.LastActivityAt,
 		&s.CreatedAt, &s.UpdatedAt,
 	)
@@ -70,22 +71,25 @@ func (r *teamGraphSessionRepo) SaveSession(ctx context.Context, sess biz.TeamGra
 	}
 	_, err := db.ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(`
 INSERT INTO team_graph_sessions
-  (exec_id, team_run_id, team_id, session_id, spirit_session_id, input_preview, definition_json,
-   status, registered_at, last_activity_at, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  (exec_id, team_run_id, team_id, team_key, session_id, spirit_session_id, input_preview, definition_json,
+   workspace_id, project_root, status, registered_at, last_activity_at, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(exec_id) DO UPDATE SET
   team_run_id=excluded.team_run_id,
   team_id=excluded.team_id,
+  team_key=excluded.team_key,
   session_id=excluded.session_id,
   spirit_session_id=excluded.spirit_session_id,
   input_preview=excluded.input_preview,
   definition_json=excluded.definition_json,
+  workspace_id=excluded.workspace_id,
+  project_root=excluded.project_root,
   status=excluded.status,
   registered_at=excluded.registered_at,
   last_activity_at=excluded.last_activity_at,
   updated_at=excluded.updated_at`),
-		sess.ExecID, sess.TeamRunID, sess.TeamID, sess.SessionID, sess.SpiritSessionID,
-		sess.InputPreview, sess.DefinitionJSON,
+		sess.ExecID, sess.TeamRunID, sess.TeamID, sess.TeamKey, sess.SessionID, sess.SpiritSessionID,
+		sess.InputPreview, sess.DefinitionJSON, sess.WorkspaceID, sess.ProjectRoot,
 		sess.Status, sess.RegisteredAt, sess.LastActivityAt,
 		sess.CreatedAt, sess.UpdatedAt,
 	)
@@ -160,20 +164,38 @@ func (r *teamGraphSessionRepo) DeleteSession(ctx context.Context, execID string)
 	return entErrToBizErr(err, "TEAM_GRAPH_SESSION")
 }
 
-func (r *teamGraphSessionRepo) MarkOrphanedSessionsTerminal(ctx context.Context) (int, error) {
+func (r *teamGraphSessionRepo) MarkOrphanedSessionsTerminal(ctx context.Context, execIDs []string) (int, error) {
 	db := r.writeDB(ctx)
 	if db == nil {
 		return 0, nil
 	}
+	ids := make([]string, 0, len(execIDs))
+	seen := make(map[string]struct{}, len(execIDs))
+	for _, execID := range execIDs {
+		execID = strings.TrimSpace(execID)
+		if execID == "" {
+			continue
+		}
+		if _, ok := seen[execID]; ok {
+			continue
+		}
+		seen[execID] = struct{}{}
+		ids = append(ids, execID)
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
 	now := nowRFC3339()
-	res, err := db.ExecContext(ctx,
-		r.data.Dialect().RenumberPlaceholders(`
+	args := make([]any, 0, len(ids)+4)
+	args = append(args, biz.TeamRunStatusCancelled, now, now, biz.TeamRunStatusRunning)
+	for _, execID := range ids {
+		args = append(args, execID)
+	}
+	query := r.data.Dialect().RenumberPlaceholders(fmt.Sprintf(`
 UPDATE team_graph_sessions
 SET status=?, last_activity_at=?, updated_at=?
-WHERE status=?`),
-		biz.TeamRunStatusCancelled, now, now,
-		biz.TeamRunStatusRunning,
-	)
+WHERE status=? AND exec_id IN (%s)`, strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")))
+	res, err := db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return 0, entErrToBizErr(err, "TEAM_GRAPH_SESSION")
 	}

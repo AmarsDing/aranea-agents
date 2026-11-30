@@ -75,6 +75,7 @@ func (u *AgentUsecase) GetEffectiveTools(ctx context.Context, agentID string) (A
 	if err != nil {
 		return AgentEffectiveTools{}, err
 	}
+	EnforceCCGSAgentSettings(ag.AgentKey, &settings)
 	ClampSpecialistToolFace(&settings, ag)
 	// P3-1 (2026-10-19): lean single-scan catalog — the effective computation
 	// consumes only Items, so the admin list path's COUNT/SUMMARY/stats
@@ -144,28 +145,29 @@ func (u *AgentUsecase) UpdateAgentToolPolicy(ctx context.Context, agentID string
 	if err != nil {
 		return AgentEffectiveTools{}, AgentToolPolicyChange{}, err
 	}
+	before := settings
 	var change AgentToolPolicyChange
-	if settings.ToolsEnabled != in.ToolsEnabled {
-		change.StructureChanged = true
-	}
 	settings.ToolsEnabled = in.ToolsEnabled
 	if p := strings.TrimSpace(in.Profile); p != "" {
-		if settings.ToolsProfile != p {
-			change.StructureChanged = true
-		}
 		settings.ToolsProfile = p
 	}
 	allowJSON, _ := json.Marshal(in.Allow)
 	denyJSON, _ := json.Marshal(in.Deny)
-	if settings.ToolsAllowJSON != string(allowJSON) || settings.ToolsDenyJSON != string(denyJSON) {
-		change.StructureChanged = true
-	}
 	settings.ToolsAllowJSON = string(allowJSON)
 	settings.ToolsDenyJSON = string(denyJSON)
-	if in.ExecutionTimeoutSec != nil && int(*in.ExecutionTimeoutSec) != settings.ToolsExecutionTimeoutSec {
-		change.PolicyChanged = true
-		change.NewExecutionTimeoutSec = int(*in.ExecutionTimeoutSec)
+	if in.ExecutionTimeoutSec != nil {
 		settings.ToolsExecutionTimeoutSec = int(*in.ExecutionTimeoutSec)
+	}
+	EnforceCCGSAgentSettings(ag.AgentKey, &settings)
+	if settings.ToolsEnabled != before.ToolsEnabled ||
+		settings.ToolsProfile != before.ToolsProfile ||
+		settings.ToolsAllowJSON != before.ToolsAllowJSON ||
+		settings.ToolsDenyJSON != before.ToolsDenyJSON {
+		change.StructureChanged = true
+	}
+	if settings.ToolsExecutionTimeoutSec != before.ToolsExecutionTimeoutSec {
+		change.PolicyChanged = true
+		change.NewExecutionTimeoutSec = settings.ToolsExecutionTimeoutSec
 	}
 	if _, err := u.settings.UpsertAgentRuntimeSettings(ctx, settings); err != nil {
 		return AgentEffectiveTools{}, AgentToolPolicyChange{}, err

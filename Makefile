@@ -175,7 +175,7 @@ smoke:
 	go build -o bin/admin-smoke ./cmd/admin 2>&1 && echo "smoke: build OK" && rm -f bin/admin-smoke
 
 # ---- Docker 部署（参照 TwinMonitor 全量 Docker 化方案，脚本位于 docker/）----
-.PHONY: docker-config docker-build docker-up docker-migrate docker-monitor docker-down
+.PHONY: docker-config docker-build docker-up docker-migrate docker-monitor docker-down sandbox-game-web
 docker-config:
 	powershell -NoProfile -ExecutionPolicy Bypass -File docker/gen-config.ps1
 
@@ -190,6 +190,9 @@ docker-migrate:
 
 docker-monitor:
 	powershell -NoProfile -ExecutionPolicy Bypass -File docker/register-monitor.ps1
+
+sandbox-game-web:
+	powershell -NoProfile -ExecutionPolicy Bypass -File docker/sandbox-game-web/build-sandbox-game-web.ps1
 
 docker-down:
 	docker compose -f docker-compose.yaml down

@@ -16,8 +16,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -314,7 +312,7 @@ func (t *execCommandTool) Call(
 		return nil, errors.New(errCommandRequired)
 	}
 
-	workdir, err := resolveWorkdir(in.Workdir, t.baseDir)
+	workdir, err := resolveExecWorkdir(in.Workdir, t.baseDir)
 	if err != nil {
 		return nil, err
 	}
@@ -638,48 +636,6 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func resolveBaseDir(raw string) (string, error) {
-	baseDir, err := resolveWorkdir(raw, "")
-	if err != nil {
-		return "", err
-	}
-	if baseDir == "" {
-		return "", nil
-	}
-	return filepath.Abs(baseDir)
-}
-
-func resolveWorkdir(
-	raw string,
-	baseDir string,
-) (string, error) {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return baseDir, nil
-	}
-	if s == "~" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		return home, nil
-	}
-	if strings.HasPrefix(s, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		s = filepath.Join(home, strings.TrimPrefix(s, "~/"))
-	}
-	if baseDir != "" && !filepath.IsAbs(s) {
-		return filepath.Join(baseDir, s), nil
-	}
-	if filepath.IsAbs(s) {
-		return s, nil
-	}
-	return filepath.Abs(s)
 }
 
 func cloneEnvMap(env map[string]string) map[string]string {

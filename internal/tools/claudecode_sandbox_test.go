@@ -42,7 +42,8 @@ func TestFirstCommandToken(t *testing.T) {
 		wantOK bool
 	}{
 		{"simple command", "git status", "git", true},
-		{"command with args", "ls -la /tmp", "ls", true},
+		{"command with args", "ls -la", "ls", true},
+		{"absolute path argument", "ls -la /tmp", "", false},
 		{"piped commands", "cat file.txt | grep foo", "", false},
 		{"shell operator and", "echo hello && ls", "", false},
 		{"shell operator or", "echo hello || ls", "", false},
@@ -51,12 +52,17 @@ func TestFirstCommandToken(t *testing.T) {
 		{"input redirect", "sort < /etc/passwd", "", false},
 		{"subshell with chaining", "(cd /tmp && ls)", "", false},
 		{"subshell simple", "(cd /tmp)", "", false},
-		{"empty string", "", "", true},
-		{"whitespace only", "   \t\n  ", "", true},
+		{"empty string", "", "", false},
+		{"whitespace only", "   \t\n  ", "", false},
 		{"leading pipe", "| grep foo", "", false},
 		{"leading ampersand", "&& echo hi", "", false},
 		{"single command no args", "git", "git", true},
-		{"command with equals", "VAR=1 command", "VAR=1", true},
+		{"command with equals", "VAR=1 command", "", false},
+		{"quoted argument", "echo \"hello\"", "", false},
+		{"backslash escape", "echo hello\\ world", "", false},
+		{"glob argument", "ls *.go", "", false},
+		{"variable expansion", "echo $HOME", "", false},
+		{"tilde expansion", "ls ~", "", false},
 		{"command substitution", "echo $(whoami)", "", false},
 		{"backtick substitution", "echo `whoami`", "", false},
 		{"newline injection", "git status\nrm -rf /", "", false},
@@ -167,6 +173,12 @@ func TestWhitelistedBashTool_Call_Disallowed(t *testing.T) {
 		{"newline bypass", "git status\nrm -rf /"},
 		{"redirect bypass", "git status > /etc/passwd"},
 		{"input redirect bypass", "git status < /etc/shadow"},
+		{"git config alias bypass", "git -c alias.pwn=id pwn"},
+		{"git unknown alias", "git pwn"},
+		{"git option assignment", "git --no-pager log --format=%H"},
+		{"command indirection env", "env id"},
+		{"command indirection xargs", "xargs id"},
+		{"find exec bypass", "find . -exec id +"},
 	}
 
 	for _, tt := range tests {
@@ -193,25 +205,24 @@ func TestWhitelistedBashTool_Call_EdgeCases(t *testing.T) {
 		allowList: []string{"git"},
 	}
 
-	t.Run("empty command passes through", func(t *testing.T) {
+	t.Run("empty command is rejected", func(t *testing.T) {
 		args, _ := json.Marshal(map[string]string{"command": ""})
-		result, err := w.Call(context.Background(), args)
-		if err != nil {
-			t.Errorf("unexpected error: %v", err)
-		}
-		if result != "executed" {
-			t.Errorf("result = %v, want \"executed\"", result)
+		if _, err := w.Call(context.Background(), args); err == nil {
+			t.Fatal("expected error for empty command")
 		}
 	})
 
-	t.Run("whitespace-only command passes through", func(t *testing.T) {
+	t.Run("whitespace-only command is rejected", func(t *testing.T) {
 		args, _ := json.Marshal(map[string]string{"command": "   "})
-		result, err := w.Call(context.Background(), args)
-		if err != nil {
-			t.Errorf("unexpected error: %v", err)
+		if _, err := w.Call(context.Background(), args); err == nil {
+			t.Fatal("expected error for whitespace-only command")
 		}
-		if result != "executed" {
-			t.Errorf("result = %v, want \"executed\"", result)
+	})
+
+	t.Run("background command is rejected", func(t *testing.T) {
+		args, _ := json.Marshal(map[string]any{"command": "git status", "run_in_background": true})
+		if _, err := w.Call(context.Background(), args); err == nil {
+			t.Fatal("expected error for background command")
 		}
 	})
 
@@ -239,12 +250,17 @@ func TestWhitelistedBashTool_Call_EdgeCases(t *testing.T) {
 }
 
 func TestSandboxedToolSet(t *testing.T) {
-	t.Run("empty allowlist returns original toolset", func(t *testing.T) {
-		inner := &mockToolSet{name: "test", tools: nil}
-		cfg := ClaudeCodeSandboxConfig{CommandAllowList: nil}
-		result := SandboxedToolSet(inner, cfg)
-		if result != inner {
-			t.Error("expected original toolset when allowlist is empty")
+	t.Run("empty allowlist removes bash", func(t *testing.T) {
+		bashTool := &mockCallableTool{decl: &trpctool.Declaration{Name: "Bash"}}
+		otherTool := &mockCallableTool{decl: &trpctool.Declaration{Name: "Read"}}
+		inner := &mockToolSet{name: "test", tools: []trpctool.Tool{bashTool, otherTool}}
+		result := SandboxedToolSet(inner, ClaudeCodeSandboxConfig{})
+		tools := result.Tools(context.Background())
+		if len(tools) != 1 {
+			t.Fatalf("expected only non-shell tool, got %#v", tools)
+		}
+		if _, ok := tools[0].(*guardedClaudeFileTool); !ok {
+			t.Fatalf("expected file tool to be guarded, got %T", tools[0])
 		}
 	})
 
@@ -272,9 +288,8 @@ func TestSandboxedToolSet(t *testing.T) {
 			t.Error("expected first tool to be *whitelistedBashTool")
 		}
 
-		// Second tool should be unchanged
-		if tools[1] != otherTool {
-			t.Error("expected second tool to be the original otherTool")
+		if _, ok := tools[1].(*guardedClaudeFileTool); !ok {
+			t.Errorf("expected second tool to be guarded, got %T", tools[1])
 		}
 
 		// Name and Close should delegate to inner
@@ -286,33 +301,40 @@ func TestSandboxedToolSet(t *testing.T) {
 		}
 	})
 
-	t.Run("no bash tool returns original toolset", func(t *testing.T) {
-		otherTool := &mockCallableTool{
-			decl: &trpctool.Declaration{Name: "read"},
-		}
-		inner := &mockToolSet{
-			name:  "test",
-			tools: []trpctool.Tool{otherTool},
-		}
-		cfg := ClaudeCodeSandboxConfig{CommandAllowList: []string{"git"}}
-		result := SandboxedToolSet(inner, cfg)
-		if result != inner {
-			t.Error("expected original toolset when no bash tool found")
+	t.Run("no bash tool still applies wrapper", func(t *testing.T) {
+		otherTool := &mockCallableTool{decl: &trpctool.Declaration{Name: "Read"}}
+		inner := &mockToolSet{name: "test", tools: []trpctool.Tool{otherTool}}
+		result := SandboxedToolSet(inner, ClaudeCodeSandboxConfig{CommandAllowList: []string{"git"}})
+		if _, ok := result.(*sandboxedToolSet); !ok {
+			t.Fatal("expected sandboxed wrapper")
 		}
 	})
 
-	t.Run("bash tool not callable is kept as-is", func(t *testing.T) {
-		bashDecl := &mockToolWithDecl{decl: &trpctool.Declaration{Name: "bash"}}
-		inner := &mockToolSet{
-			name:  "test",
-			tools: []trpctool.Tool{bashDecl},
+	t.Run("non-callable bash is removed", func(t *testing.T) {
+		bashDecl := &mockToolWithDecl{decl: &trpctool.Declaration{Name: "Bash"}}
+		inner := &mockToolSet{name: "test", tools: []trpctool.Tool{bashDecl}}
+		result := SandboxedToolSet(inner, ClaudeCodeSandboxConfig{CommandAllowList: []string{"git"}})
+		if tools := result.Tools(context.Background()); len(tools) != 0 {
+			t.Fatalf("expected non-callable bash to be removed, got %d tools", len(tools))
 		}
-		cfg := ClaudeCodeSandboxConfig{CommandAllowList: []string{"git"}}
-		result := SandboxedToolSet(inner, cfg)
-		// Since bash tool is not CallableTool, it's kept as-is and replaced=false,
-		// so the original toolset is returned
-		if result != inner {
-			t.Error("expected original toolset when bash tool is not CallableTool")
+	})
+
+	t.Run("read-only removes shell and write tools", func(t *testing.T) {
+		readTool := &mockCallableTool{decl: &trpctool.Declaration{Name: "Read"}}
+		inner := &mockToolSet{name: "test", tools: []trpctool.Tool{
+			&mockCallableTool{decl: &trpctool.Declaration{Name: "Bash"}},
+			&mockCallableTool{decl: &trpctool.Declaration{Name: "Write"}},
+			&mockCallableTool{decl: &trpctool.Declaration{Name: "Edit"}},
+			&mockCallableTool{decl: &trpctool.Declaration{Name: "NotebookEdit"}},
+			readTool,
+		}}
+		result := SandboxedToolSet(inner, ClaudeCodeSandboxConfig{ReadOnly: true, CommandAllowList: []string{"git"}})
+		tools := result.Tools(context.Background())
+		if len(tools) != 1 {
+			t.Fatalf("expected only read tool, got %d tools", len(tools))
+		}
+		if _, ok := tools[0].(*guardedClaudeFileTool); !ok {
+			t.Fatalf("expected read tool to be guarded, got %T", tools[0])
 		}
 	})
 }

@@ -108,7 +108,9 @@ func (f *Factory) getLocal(workDir string) trpcagentcodeexec.CodeExecutor {
 // output carries the honest enforcement grade (review §2.4 ②: enforcement 只能
 // 落内部 Result + Output 尾注)。事件与计数在降级决策点发（emitEnforcementPartial），
 // 尾注逐次打标——消灭"裸跑 local 无可见性"的静默区。
-type partialMarker struct{ inner trpcagentcodeexec.CodeExecutor }
+type partialMarker struct {
+	inner trpcagentcodeexec.CodeExecutor
+}
 
 func (p partialMarker) CodeBlockDelimiter() trpcagentcodeexec.CodeBlockDelimiter {
 	return p.inner.CodeBlockDelimiter()
@@ -158,7 +160,13 @@ func (f *Factory) getContainer() trpcagentcodeexec.CodeExecutor {
 
 // Resolve returns the executor for agentType with env fallback and availability checks.
 func (f *Factory) Resolve(ctx context.Context, agentType, workDir string) trpcagentcodeexec.CodeExecutor {
+	if _, ok := sandbox.ProfileFromContext(ctx); ok {
+		return f.resolveGameWeb(ctx)
+	}
 	typ := ResolveType(agentType, f.env.Backend)
+	if typ == TypeSandbox && sandbox.SandboxRequiredFromContext(ctx) {
+		return f.resolvePooled(ctx, sandbox.DefaultProfileName)
+	}
 	if typ == TypeAuto {
 		if DockerAvailable() {
 			typ = TypeDocker
@@ -175,12 +183,8 @@ func (f *Factory) Resolve(ctx context.Context, agentType, workDir string) trpcag
 	case TypeDisabled:
 		return nil
 	case TypeSandbox:
-		f.mu.RLock()
-		mgr := f.sandboxMgr
-		store := f.sandboxStore
-		f.mu.RUnlock()
-		if mgr != nil && mgr.Available() {
-			return wrapMetrics(newPooledAdapter(mgr, f.env.Timeout, store), TypeSandbox)
+		if exec := f.resolvePooled(ctx, sandbox.DefaultProfileName); exec != nil {
+			return exec
 		}
 		// 防御性二次检查：applyAvailabilityFallback 通常已把 sandbox→docker；
 		// 运行期 Manager 不可用时走与 docker 相同的运行时回退链。
@@ -235,6 +239,30 @@ func (f *Factory) Resolve(ctx context.Context, agentType, workDir string) trpcag
 	default:
 		return f.getLocal(workDir)
 	}
+}
+
+func (f *Factory) resolvePooled(ctx context.Context, profile string) trpcagentcodeexec.CodeExecutor {
+	f.mu.RLock()
+	mgr := f.sandboxMgr
+	store := f.sandboxStore
+	f.mu.RUnlock()
+	if mgr == nil || !mgr.Available() || !mgr.HasProfile(profile) {
+		f.logger().Error("pooled sandbox profile unavailable",
+			loggateway.StepID("codeexec.sandbox_unavailable"),
+			loggateway.Str("profile", profile))
+		return nil
+	}
+	return wrapMetricsWithProfile(newPooledAdapterForProfile(mgr, f.env.Timeout, store, profile), TypeSandbox, profile)
+}
+
+func (f *Factory) resolveGameWeb(ctx context.Context) trpcagentcodeexec.CodeExecutor {
+	exec := f.resolvePooled(ctx, sandbox.GameWebProfileName)
+	if exec == nil {
+		f.logger().Error("game-web QA requires the pooled sandbox; fallback refused",
+			loggateway.StepID("codeexec.game_web_refused"),
+			loggateway.Str("profile", sandbox.GameWebProfileName))
+	}
+	return exec
 }
 
 func (f *Factory) logger() loggateway.Logger {
@@ -375,19 +403,22 @@ func (f *Factory) StrictFallback() bool { return f.env.StrictFallback() }
 //   - enforce：隔离优先 sandbox→docker（docker 直出、不挂 local 运行期回退），
 //     均不可用返回 nil（fail-closed 交由调用点明示 skipped）。
 func (f *Factory) ResolveForSurface(ctx context.Context, s Surface, workDir string) trpcagentcodeexec.CodeExecutor {
-	switch f.env.Policy.For(s) {
-	case PolicyRefuse:
+	if f.env.Policy.For(s) == PolicyRefuse {
 		f.logger().Warn("surface policy refuse：拒绝该面代码执行",
 			loggateway.StepID("codeexec.surface_refused"),
 			loggateway.Str("surface", string(s)))
 		return nil
+	}
+	if _, ok := sandbox.ProfileFromContext(ctx); ok {
+		return f.resolveGameWeb(ctx)
+	}
+	if sandbox.SandboxRequiredFromContext(ctx) {
+		return f.resolvePooled(ctx, sandbox.DefaultProfileName)
+	}
+	switch f.env.Policy.For(s) {
 	case PolicyEnforce:
-		f.mu.RLock()
-		mgr := f.sandboxMgr
-		store := f.sandboxStore
-		f.mu.RUnlock()
-		if mgr != nil && mgr.Available() {
-			return wrapMetrics(newPooledAdapter(mgr, f.env.Timeout, store), TypeSandbox)
+		if exec := f.resolvePooled(ctx, sandbox.DefaultProfileName); exec != nil {
+			return exec
 		}
 		if DockerAvailable() {
 			return wrapMetrics(f.getDocker(), TypeDocker)

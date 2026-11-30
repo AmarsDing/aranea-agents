@@ -3,6 +3,7 @@ package pack
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"aranea-agents/internal/biz"
@@ -67,7 +68,6 @@ func (e *Exporter) ExportAgent(ctx context.Context, agentID string) (*Pack, erro
 		AgentFiles: agentFiles,
 	}
 
-	// 收集依赖
 	e.collectDependencies(p)
 
 	return p, nil
@@ -147,13 +147,11 @@ func (e *Exporter) ExportIndustry(ctx context.Context, industryKey string) (*Pac
 		return nil, err
 	}
 
-	// 4. 收集关联 Team
 	teamSpecs, err := e.collectIndustryTeamSpecs(ctx, industryNode, agentSpecs)
 	if err != nil {
 		return nil, err
 	}
 
-	// 5. 收集关联 Graph
 	graphSpecs, err := e.collectGraphSpecs(ctx, teamSpecs)
 	if err != nil {
 		return nil, err
@@ -203,15 +201,14 @@ func (e *Exporter) buildAgentSpec(ctx context.Context, agent biz.Agent) (AgentPa
 		TeamRole:           "", // 从 Team 成员定义中获取
 	}
 
-	// position_key 路径转换
 	if agent.PositionID != "" {
 		ancestors, err := e.repo.GetOrgAncestors(ctx, agent.PositionID)
-		if err == nil {
-			spec.PositionKey = BuildOrgKey(ancestors.Company.Key, ancestors.Department.Key, ancestors.Position.Key)
+		if err != nil {
+			return AgentPackSpec{}, nil, fmt.Errorf("pack export: resolve position for agent %s: %w", agent.AgentKey, err)
 		}
+		spec.PositionKey = BuildOrgKey(ancestors.Company.Key, ancestors.Department.Key, ancestors.Position.Key)
 	}
 
-	// A2A Proxy
 	if agent.A2AProxy != nil {
 		spec.A2AProxy = &A2AProxyPackSpec{
 			RemoteURL:       agent.A2AProxy.RemoteURL,
@@ -222,8 +219,8 @@ func (e *Exporter) buildAgentSpec(ctx context.Context, agent biz.Agent) (AgentPa
 		}
 	}
 
-	// RuntimeSettings 可移植字段
 	if agent.Settings != nil {
+		var err error
 		spec.Runtime = buildRuntimePackSpec(agent.Settings)
 		spec.ToolsProfile = agent.Settings.ToolsProfile
 		spec.SubagentsEnabled = boolPtr(agent.Settings.SubagentsEnabled)
@@ -232,20 +229,32 @@ func (e *Exporter) buildAgentSpec(ctx context.Context, agent biz.Agent) (AgentPa
 		spec.CodeExecutor = agent.Settings.CodeExecutorType
 
 		// Tools
-		spec.ToolsAllow = jsonListToSlice(agent.Settings.ToolsAllowJSON)
-		spec.ToolsDeny = jsonListToSlice(agent.Settings.ToolsDenyJSON)
+		spec.ToolsAllow, err = jsonListToSlice(agent.Settings.ToolsAllowJSON)
+		if err != nil {
+			return AgentPackSpec{}, nil, fmt.Errorf("pack export: decode tools_allow for agent %s: %w", agent.AgentKey, err)
+		}
+		spec.ToolsDeny, err = jsonListToSlice(agent.Settings.ToolsDenyJSON)
+		if err != nil {
+			return AgentPackSpec{}, nil, fmt.Errorf("pack export: decode tools_deny for agent %s: %w", agent.AgentKey, err)
+		}
 		if agent.Settings.ToolsParallelEnabled {
 			spec.ToolsParallel = boolPtr(true)
 		}
 
 		// Skills
-		skillRuntime := parseSkillRuntime(agent.Settings.SkillRuntimeJSON)
+		skillRuntime, err := parseSkillRuntime(agent.Settings.SkillRuntimeJSON)
+		if err != nil {
+			return AgentPackSpec{}, nil, fmt.Errorf("pack export: decode skills for agent %s: %w", agent.AgentKey, err)
+		}
+		if skillRuntime == nil && agent.Settings.SkillLoadMode != "" {
+			skillRuntime = &AgentSkillsSpec{}
+		}
 		if skillRuntime != nil {
+			skillRuntime.LoadMode = agent.Settings.SkillLoadMode
 			spec.Skills = skillRuntime
 		}
 	}
 
-	// Files
 	agentFiles := make(map[string]map[string]string)
 	if len(agent.Files) > 0 {
 		spec.Files = make([]AgentFileRef, 0, len(agent.Files))
@@ -269,7 +278,6 @@ func (e *Exporter) buildTeamSpec(ctx context.Context, team biz.Team) (TeamPackSp
 		Source:        team.Source,
 	}
 
-	// 解析 definition_json
 	ospec, err := biz.ParseOrchestrationSpec(team.DefinitionJSON)
 	if err != nil {
 		return spec, apierror.BadRequest("PACK_TEAM_DEFINITION", "pack export: 解析 Team %s 的 definition_json 失败: %s", team.TeamKey, err.Error())
@@ -285,14 +293,12 @@ func (e *Exporter) buildTeamSpec(ctx context.Context, team biz.Team) (TeamPackSp
 	spec.LoopMaxIter = ospec.LoopMaxIterations
 	spec.EnableCheckpoint = ospec.EnableCheckpoint
 	spec.RuntimeEngine = ospec.RuntimeEngine
-	spec.TeamGraphRuntime = ospec.TeamGraphRuntime
+	spec.TeamGraphRuntime, spec.SharedProjectWorkspace = ospec.TeamGraphRuntime, ospec.SharedProjectWorkspace
 
-	// FailurePolicy
 	if ospec.FailurePolicy != nil {
 		spec.FailurePolicy = buildFailurePolicySpec(ospec.FailurePolicy)
 	}
 
-	// 成员：agent_id → agent_key 转换
 	for _, m := range ospec.Members {
 		memberSpec := TeamMemberPackSpec{
 			Role:       m.Role,
@@ -304,35 +310,38 @@ func (e *Exporter) buildTeamSpec(ctx context.Context, team biz.Team) (TeamPackSp
 		// 解析 agent_key
 		agentKey, err := e.resolveAgentKey(ctx, m.AgentID)
 		if err != nil {
-			memberSpec.AgentKey = m.AgentID // 回退到 ID
-		} else {
-			memberSpec.AgentKey = agentKey
+			return spec, fmt.Errorf("pack export: resolve member %s for team %s: %w", m.AgentID, team.TeamKey, err)
 		}
+		memberSpec.AgentKey = agentKey
 		spec.Members = append(spec.Members, memberSpec)
 	}
 
 	// IntentAnchor / Synthesizer
 	if ospec.IntentAnchorAgentID != "" {
 		key, err := e.resolveAgentKey(ctx, ospec.IntentAnchorAgentID)
-		if err == nil {
-			spec.IntentAnchorKey = key
+		if err != nil {
+			return spec, fmt.Errorf("pack export: resolve intent anchor for team %s: %w", team.TeamKey, err)
 		}
+		spec.IntentAnchorKey = key
 	}
 	if ospec.SynthesizerAgentID != "" {
 		key, err := e.resolveAgentKey(ctx, ospec.SynthesizerAgentID)
-		if err == nil {
-			spec.SynthesizerKey = key
+		if err != nil {
+			return spec, fmt.Errorf("pack export: resolve synthesizer for team %s: %w", team.TeamKey, err)
 		}
+		spec.SynthesizerKey = key
 	}
 
-	// Graph
 	if ospec.LinkedGraphID != "" {
 		spec.Graph = &TeamGraphPackSpec{
 			Linked:        true,
 			LinkedGraphID: ospec.LinkedGraphID,
 		}
 	} else if ospec.Graph != nil {
-		spec.Graph = e.buildEmbeddedGraphSpec(ctx, ospec.Graph)
+		spec.Graph, err = e.buildEmbeddedGraphSpec(ctx, ospec.Graph)
+		if err != nil {
+			return spec, err
+		}
 	}
 
 	// CriticLoop
@@ -347,40 +356,30 @@ func (e *Exporter) buildTeamSpec(ctx context.Context, team biz.Team) (TeamPackSp
 }
 
 // buildEmbeddedGraphSpec 从 EmbeddedGraphSpec 构建 TeamGraphPackSpec。
-func (e *Exporter) buildEmbeddedGraphSpec(ctx context.Context, eg *biz.EmbeddedGraphSpec) *TeamGraphPackSpec {
-	spec := &TeamGraphPackSpec{Linked: false}
-	spec.Layout = eg.Layout
+func (e *Exporter) buildEmbeddedGraphSpec(ctx context.Context, eg *biz.EmbeddedGraphSpec) (*TeamGraphPackSpec, error) {
+	spec := &TeamGraphPackSpec{Linked: false, Layout: eg.Layout}
 	for _, n := range eg.Nodes {
 		nodeSpec := TeamGraphNodeSpec{
-			ID:               n.ID,
-			Type:             n.Type,
-			Label:            n.Label,
-			Role:             n.Role,
-			InterruptBefore:  n.InterruptBefore,
-			InterruptAfter:   n.InterruptAfter,
-			Destinations:     n.Destinations,
-			RetryMaxAttempts: n.RetryMaxAttempts,
-			FallbackAgent:    n.FallbackAgent,
+			ID: n.ID, Type: n.Type, Label: n.Label, Role: n.Role,
+			TaskPrompt: n.TaskPrompt, Enabled: n.Enabled,
+			InterruptBefore: n.InterruptBefore, InterruptAfter: n.InterruptAfter,
+			Destinations: n.Destinations, RetryMaxAttempts: n.RetryMaxAttempts, FallbackAgent: n.FallbackAgent,
 		}
-		// agent_id → agent_key
 		if n.AgentID != "" {
 			key, err := e.resolveAgentKey(ctx, n.AgentID)
-			if err == nil {
-				nodeSpec.AgentKey = key
+			if err != nil {
+				return nil, fmt.Errorf("pack export: resolve graph node %s agent %s: %w", n.ID, n.AgentID, err)
 			}
+			nodeSpec.AgentKey = key
 		}
 		spec.Nodes = append(spec.Nodes, nodeSpec)
 	}
 	for _, edge := range eg.Edges {
 		spec.Edges = append(spec.Edges, TeamGraphEdgeSpec{
-			ID:        edge.ID,
-			Source:    edge.Source,
-			Target:    edge.Target,
-			Label:     edge.Label,
-			Condition: edge.Condition,
+			ID: edge.ID, Source: edge.Source, Target: edge.Target, Label: edge.Label, Condition: edge.Condition,
 		})
 	}
-	return spec
+	return spec, nil
 }
 
 // buildOrganizationSpec 从 industry 节点构建 OrganizationPackSpec。
@@ -443,7 +442,7 @@ func (e *Exporter) collectIndustryAgentSpecs(ctx context.Context, companyNode bi
 		for _, posNode := range posNodes {
 			result, err := e.repo.SearchAgents(ctx, biz.AgentListQuery{OrgNodeID: posNode.ID, Limit: 1000})
 			if err != nil {
-				continue
+				return nil, nil, err
 			}
 			for _, a := range result.Items {
 				if seen[a.AgentKey] {
@@ -453,11 +452,11 @@ func (e *Exporter) collectIndustryAgentSpecs(ctx context.Context, companyNode bi
 				// 需要水合 Files 和 Settings
 				full, err := e.repo.GetAgent(ctx, a.ID)
 				if err != nil {
-					continue
+					return nil, nil, err
 				}
 				spec, agentFiles, err := e.buildAgentSpec(ctx, full)
 				if err != nil {
-					continue
+					return nil, nil, err
 				}
 				specs = append(specs, spec)
 				for k, v := range agentFiles {
@@ -488,12 +487,15 @@ func (e *Exporter) collectIndustryTeamSpecs(ctx context.Context, companyNode biz
 		// 检查 Team 是否包含已导出的 Agent
 		ospec, err := biz.ParseOrchestrationSpec(team.DefinitionJSON)
 		if err != nil {
-			continue
+			return nil, err
 		}
 		hasMatch := false
 		for _, m := range ospec.Members {
 			key, err := e.resolveAgentKey(ctx, m.AgentID)
-			if err == nil && agentKeys[key] {
+			if err != nil {
+				return nil, err
+			}
+			if agentKeys[key] {
 				hasMatch = true
 				break
 			}
@@ -501,7 +503,7 @@ func (e *Exporter) collectIndustryTeamSpecs(ctx context.Context, companyNode biz
 		if hasMatch {
 			spec, err := e.buildTeamSpec(ctx, team)
 			if err != nil {
-				continue
+				return nil, err
 			}
 			specs = append(specs, spec)
 		}
@@ -524,7 +526,7 @@ func (e *Exporter) collectTeamAgentSpecs(ctx context.Context, team biz.Team) ([]
 	for _, m := range ospec.Members {
 		agent, err := e.repo.GetAgent(ctx, m.AgentID)
 		if err != nil {
-			continue
+			return nil, nil, err
 		}
 		if seen[agent.AgentKey] {
 			continue
@@ -533,7 +535,7 @@ func (e *Exporter) collectTeamAgentSpecs(ctx context.Context, team biz.Team) ([]
 
 		spec, agentFiles, err := e.buildAgentSpec(ctx, agent)
 		if err != nil {
-			continue
+			return nil, nil, err
 		}
 		spec.TeamRole = m.Role
 		specs = append(specs, spec)
@@ -562,7 +564,7 @@ func (e *Exporter) collectGraphSpecs(ctx context.Context, teamSpecs []TeamPackSp
 
 		def, err := e.repo.GetGraph(ctx, graphID)
 		if err != nil {
-			continue
+			return nil, err
 		}
 		spec := graphDefToPackSpec(def)
 		specs = append(specs, spec)
@@ -755,35 +757,32 @@ func graphDefToPackSpec(def *biz.GraphDefinition) GraphPackSpec {
 	return spec
 }
 
-func parseSkillRuntime(jsonStr string) *AgentSkillsSpec {
+func parseSkillRuntime(jsonStr string) (*AgentSkillsSpec, error) {
 	if jsonStr == "" {
-		return nil
+		return nil, nil
 	}
 	var policy struct {
 		AllowedSlugs []string `json:"allowed_slugs"`
 		DeniedSlugs  []string `json:"denied_slugs"`
 	}
 	if err := json.Unmarshal([]byte(jsonStr), &policy); err != nil {
-		return nil
+		return nil, err
 	}
 	if len(policy.AllowedSlugs) == 0 && len(policy.DeniedSlugs) == 0 {
-		return nil
+		return nil, nil
 	}
-	return &AgentSkillsSpec{
-		Allowed: policy.AllowedSlugs,
-		Denied:  policy.DeniedSlugs,
-	}
+	return &AgentSkillsSpec{Allowed: policy.AllowedSlugs, Denied: policy.DeniedSlugs}, nil
 }
 
-func jsonListToSlice(jsonStr string) []string {
+func jsonListToSlice(jsonStr string) ([]string, error) {
 	if jsonStr == "" || jsonStr == "[]" || jsonStr == "null" {
-		return nil
+		return nil, nil
 	}
 	var slice []string
 	if err := json.Unmarshal([]byte(jsonStr), &slice); err != nil {
-		return nil
+		return nil, err
 	}
-	return slice
+	return slice, nil
 }
 
 func boolPtr(b bool) *bool { return &b }

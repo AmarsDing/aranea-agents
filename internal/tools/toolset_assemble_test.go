@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -54,6 +55,20 @@ func TestAssemble_openapiWithoutSpecsDegrades(t *testing.T) {
 	for _, ts := range out.ToolSets {
 		if ts.Name() == "openapi" {
 			t.Fatal("openapi toolset should be absent without specs")
+		}
+	}
+}
+
+func TestAssemble_claudeCodeWithoutAllowlistDisablesBash(t *testing.T) {
+	out, err := Assemble(context.Background(), AssemblyConfig{EnabledTools: []string{"claudecode"}})
+	if err != nil {
+		t.Fatalf("Assemble: %v", err)
+	}
+	for _, ts := range out.ToolSets {
+		for _, tool := range ts.Tools(context.Background()) {
+			if decl := tool.Declaration(); decl != nil && strings.EqualFold(decl.Name, "Bash") {
+				t.Fatal("Bash must be absent without an explicit command allowlist")
+			}
 		}
 	}
 }

@@ -74,6 +74,34 @@ func TestPooledRuntimePreservesStderrTruncationNote(t *testing.T) {
 	}
 }
 
+func TestPooledRuntimeCapsAndPropagatesStdout(t *testing.T) {
+	eng := &fakeSandboxEngine{}
+	eng.execFunc = func(h sandbox.Handle, spec sandbox.ExecSpec) (sandbox.ExecResult, error) {
+		if spec.StdoutLimit != sandbox.StdoutLimitDefault {
+			t.Fatalf("StdoutLimit=%d, want %d", spec.StdoutLimit, sandbox.StdoutLimitDefault)
+		}
+		return sandbox.ExecResult{
+			Stdout:          "partial\n[stdout truncated at 262144 bytes]",
+			StdoutTruncated: true,
+			Enforcement:     sandbox.EnforcementFull,
+		}, nil
+	}
+	mgr := newPooledManager(t, eng)
+	lease, err := mgr.Acquire(context.Background(), sandbox.AcquireReq{AgentKey: "a1"})
+	if err != nil {
+		t.Fatalf("Acquire: %v", err)
+	}
+	defer func() { _ = lease.Release(context.Background()) }()
+
+	out, err := newPooledRuntime(mgr).Run(context.Background(), lease, "python", "print('x')", 10*time.Second)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !out.StdoutTruncated || !contains(out.Stdout, "[stdout truncated at 262144 bytes]") {
+		t.Fatalf("stdout truncation lost: truncated=%v output=%q", out.StdoutTruncated, out.Stdout)
+	}
+}
+
 func contains(s, sub string) bool {
 	for i := 0; i+len(sub) <= len(s); i++ {
 		if s[i:i+len(sub)] == sub {

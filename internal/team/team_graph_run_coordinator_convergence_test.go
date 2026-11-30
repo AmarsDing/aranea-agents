@@ -22,7 +22,7 @@ func TestTeamGraphRunCoordinator_finalizeTeamRun(t *testing.T) {
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 	ctx := context.Background()
 
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 
@@ -66,7 +66,7 @@ func TestTeamGraphRunCoordinator_nodeEndRecordsGraphStep(t *testing.T) {
 	coord := NewTeamGraphRunCoordinator(backend, repo, repo, repo, nil, nil, nil, nil, loggateway.NewNoop())
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "member-1", Type: "agent", AgentName: "a1"}}}, nil, nil, nil)
 	ctx := context.Background()
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	sess := coord.session("exec-1")
@@ -113,7 +113,7 @@ func TestTeamGraphRunCoordinator_finalizeTeamRun_convergesGraphExecution(t *test
 	coord := NewTeamGraphRunCoordinator(backend, repo, repo, repo, nil, nil, nil, nil, loggateway.NewNoop())
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "member-1", Type: "agent", AgentName: "a1"}}}, nil, nil, nil)
 	ctx := context.Background()
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	coord.finalizeTeamRun(ctx, coord.session("exec-1"), false, "")
@@ -126,7 +126,7 @@ func TestTeamGraphRunCoordinator_finalizeTeamRun_convergesGraphExecution(t *test
 	}
 
 	// 失败路径：failed + error_message。
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-2", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-2", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	// run-1 已被上一个 finalize 置为 success；重置为 running 供失败分支。

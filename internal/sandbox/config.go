@@ -49,8 +49,14 @@ type TTLConfig struct {
 	IdleTimeout time.Duration // leased idle eviction (default 10m)
 }
 
-// DefaultProfileName is the built-in codeexec portrait (M32 parity).
-const DefaultProfileName = "codeexec"
+const (
+	// DefaultProfileName is the built-in codeexec portrait (M32 parity).
+	DefaultProfileName = "codeexec"
+	// GameWebProfileName is the cold-only Chromium QA portrait.
+	GameWebProfileName = "game-web"
+	// GameWebUser is the mandatory non-root UID/GID for Chromium QA.
+	GameWebUser = "1000:1000"
+)
 
 // DefaultConfig returns production-safe defaults (design §7).
 func DefaultConfig() Config {
@@ -87,6 +93,16 @@ func DefaultConfig() Config {
 				Network:        NetworkNone,
 				ReadOnlyRootfs: true,
 				TmpSize:        "128m",
+			},
+			GameWebProfileName: {
+				Name:           GameWebProfileName,
+				Image:          "aranea-sandbox-game-web:local",
+				CPUs:           1,
+				MemoryBytes:    1024 * 1024 * 1024,
+				PidsLimit:      512,
+				Network:        NetworkNone,
+				ReadOnlyRootfs: true,
+				TmpSize:        "256m",
 			},
 		},
 		GCInterval: 30 * time.Second,
@@ -150,10 +166,22 @@ func (c Config) normalize() Config {
 			// The default profile must always resolve; fall back to the built-in.
 			out[c.DefaultProfile] = d.Profiles[DefaultProfileName]
 		}
+		if _, ok := out[GameWebProfileName]; !ok {
+			out[GameWebProfileName] = d.Profiles[GameWebProfileName]
+		}
 		c.Profiles = out
 	}
 	// P2 invariants (apply to built-in defaults too):
 	for name, p := range c.Profiles {
+		if name == GameWebProfileName {
+			p.User = GameWebUser
+			p.Network = NetworkNone
+			p.ReadOnlyRootfs = true
+			p.RequiresConfirmation = false
+			p.EgressNetwork = ""
+			p.EgressProxy = ""
+			c.Profiles[name] = p
+		}
 		switch p.Network {
 		case NetworkFull:
 			// P2-4 fail-closed: full-network profiles are always

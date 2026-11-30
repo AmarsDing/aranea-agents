@@ -20,7 +20,11 @@ func (r *policyAgentReader) GetAgentByID(_ context.Context, id string) (Agent, e
 	if id == "missing" {
 		return Agent{}, apierror.NotFound("AGENT", "not found")
 	}
-	return Agent{ID: id, AgentKey: "k-" + id, Status: "active"}, nil
+	key := "k-" + id
+	if id == "ccgs-agent" {
+		key = "ccgs-agent"
+	}
+	return Agent{ID: id, AgentKey: key, Status: "active"}, nil
 }
 
 type policySettingsRepo struct {
@@ -47,10 +51,11 @@ func (r *policySettingsRepo) UpsertAgentRuntimeSettings(_ context.Context, v Age
 
 type policyToolReader struct {
 	ToolRegistryReader
+	items []Tool
 }
 
 func (r *policyToolReader) SearchTools(context.Context, ToolListQuery) (ToolListResult, error) {
-	return ToolListResult{}, nil
+	return ToolListResult{Items: append([]Tool(nil), r.items...)}, nil
 }
 
 func (r *policyToolReader) ListToolAgentOverridesByAgent(context.Context, string) ([]ToolAgentOverride, error) {
@@ -179,4 +184,117 @@ func TestUpdateAgentToolPolicy_ChangeClassification(t *testing.T) {
 			t.Fatalf("persisted timeout must stay 60, got %+v", repo.saved)
 		}
 	})
+}
+
+func TestUpdateAgentToolPolicy_CCGSPolicyCannotBeWeakened(t *testing.T) {
+	repo := &policySettingsRepo{byAgent: map[string]AgentRuntimeSettings{
+		"ccgs-agent": {
+			AgentID:                  "ccgs-agent",
+			ToolsEnabled:             true,
+			ToolsProfile:             "coding",
+			ToolsAllowJSON:           `["web_fetch"]`,
+			ToolsDenyJSON:            `["custom_deny"]`,
+			ToolsExecutionTimeoutSec: 60,
+			CodeExecutorType:         "sandbox",
+		},
+	}}
+	uc := newPolicyUsecase(repo)
+	_, change, err := uc.UpdateAgentToolPolicy(context.Background(), "ccgs-agent", AgentToolPolicyInput{
+		ToolsEnabled:        true,
+		Profile:             "full",
+		Allow:               []string{"group:web"},
+		Deny:                []string{},
+		ExecutionTimeoutSec: int32p(300),
+	})
+	if err != nil {
+		t.Fatalf("UpdateAgentToolPolicy: %v", err)
+	}
+	if repo.saved == nil {
+		t.Fatal("settings were not persisted")
+	}
+	assertCCGSSettings(t, *repo.saved)
+	deny, err := JSONStringList(repo.saved.ToolsDenyJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasWebGroup := false
+	for _, key := range deny {
+		if key == "group:web" {
+			hasWebGroup = true
+		}
+	}
+	if !hasWebGroup {
+		t.Fatalf("group:web allow must not escape CCGS web denials: %v", deny)
+	}
+	if !change.StructureChanged || !change.PolicyChanged || change.NewExecutionTimeoutSec != 300 {
+		t.Fatalf("unexpected change classification: %+v", change)
+	}
+}
+
+func TestUpdateAgentToolPolicy_CCGSTamperedRowRepairMarksStructureChanged(t *testing.T) {
+	repo := &policySettingsRepo{byAgent: map[string]AgentRuntimeSettings{
+		"ccgs-agent": {
+			AgentID:          "ccgs-agent",
+			ToolsEnabled:     true,
+			ToolsProfile:     "full",
+			ToolsAllowJSON:   `[]`,
+			ToolsDenyJSON:    `[]`,
+			CodeExecutorType: "local",
+		},
+	}}
+	uc := newPolicyUsecase(repo)
+	_, change, err := uc.UpdateAgentToolPolicy(context.Background(), "ccgs-agent", AgentToolPolicyInput{
+		ToolsEnabled: true,
+		Profile:      "full",
+		Allow:        []string{},
+		Deny:         []string{},
+	})
+	if err != nil {
+		t.Fatalf("UpdateAgentToolPolicy: %v", err)
+	}
+	assertCCGSSettings(t, *repo.saved)
+	if !change.StructureChanged {
+		t.Fatal("repairing a tampered persisted policy must invalidate the built agent")
+	}
+}
+
+func TestGetEffectiveTools_RepairsTamperedCCGSPolicy(t *testing.T) {
+	repo := &policySettingsRepo{byAgent: map[string]AgentRuntimeSettings{
+		"ccgs-agent": {
+			AgentID:          "ccgs-agent",
+			ToolsEnabled:     true,
+			ToolsProfile:     "full",
+			ToolsAllowJSON:   `["web_fetch"]`,
+			ToolsDenyJSON:    `[]`,
+			CodeExecutorType: "local",
+		},
+	}}
+	uc := newPolicyUsecase(repo)
+	uc.tools = &policyToolReader{items: []Tool{
+		{Key: "shell_exec", Enabled: true},
+		{Key: "web_fetch", Enabled: true},
+		{Key: "web_research", Enabled: true},
+		{Key: "duckduckgo_search", Enabled: true},
+	}}
+	eff, err := uc.GetEffectiveTools(context.Background(), "ccgs-agent")
+	if err != nil {
+		t.Fatalf("GetEffectiveTools: %v", err)
+	}
+	if eff.Profile != "coding" {
+		t.Fatalf("Profile = %q, want coding", eff.Profile)
+	}
+	states := make(map[string]string, len(eff.Items))
+	for _, item := range eff.Items {
+		states[item.ToolKey] = item.EffectiveState
+	}
+	for key, want := range map[string]string{
+		"shell_exec":        "denied",
+		"web_fetch":         "allowed",
+		"web_research":      "denied",
+		"duckduckgo_search": "denied",
+	} {
+		if got := states[key]; got != want {
+			t.Errorf("%s state = %q, want %q", key, got, want)
+		}
+	}
 }

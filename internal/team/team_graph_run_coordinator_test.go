@@ -19,7 +19,8 @@ func (s *stubCoordEventPublisher) Publish(_ context.Context, e biz.Event) {
 }
 
 type memTeamRunRepoCoord struct {
-	runs map[string]biz.TeamRunRecord
+	runs   map[string]biz.TeamRunRecord
+	getErr error
 }
 
 func (m *memTeamRunRepoCoord) ListTeamRuns(context.Context, string, int) ([]biz.TeamRunRecord, error) {
@@ -32,6 +33,9 @@ func (m *memTeamRunRepoCoord) HasActiveTeamRun(context.Context, string) (bool, e
 	return false, nil
 }
 func (m *memTeamRunRepoCoord) GetTeamRunByID(_ context.Context, id string) (biz.TeamRunRecord, error) {
+	if m.getErr != nil {
+		return biz.TeamRunRecord{}, m.getErr
+	}
 	if r, ok := m.runs[id]; ok {
 		return r, nil
 	}
@@ -64,7 +68,9 @@ func (m *memTeamRunRepoCoord) UpdateTeamRunTraceID(context.Context, string, stri
 func (m *memTeamRunRepoCoord) UpdateTeamRunSummaryJSON(context.Context, string, string) error {
 	return nil
 }
-func (m *memTeamRunRepoCoord) UpdateTeamRunStepTokens(context.Context, string, int, int, int64) error { return nil }
+func (m *memTeamRunRepoCoord) UpdateTeamRunStepTokens(context.Context, string, int, int, int64) error {
+	return nil
+}
 func (m *memTeamRunRepoCoord) CreateTeamRunStep(context.Context, biz.TeamRunStep) (biz.TeamRunStep, error) {
 	return biz.TeamRunStep{}, nil
 }
@@ -78,56 +84,6 @@ func (m *memTeamRunRepoCoord) TransitionRunStatus(_ context.Context, runID strin
 	return r, nil
 }
 
-type memSessionRepo struct {
-	sessions map[string]biz.TeamGraphSession
-}
-
-func newMemSessionRepo() *memSessionRepo {
-	return &memSessionRepo{sessions: make(map[string]biz.TeamGraphSession)}
-}
-
-func (m *memSessionRepo) SaveSession(_ context.Context, s biz.TeamGraphSession) error {
-	m.sessions[s.ExecID] = s
-	return nil
-}
-func (m *memSessionRepo) UpdateSessionStatus(_ context.Context, execID, status string) error {
-	if s, ok := m.sessions[execID]; ok {
-		s.Status = status
-		m.sessions[execID] = s
-	}
-	return nil
-}
-func (m *memSessionRepo) GetSession(_ context.Context, execID string) (biz.TeamGraphSession, error) {
-	if s, ok := m.sessions[execID]; ok {
-		return s, nil
-	}
-	return biz.TeamGraphSession{}, biz.ErrNotFound
-}
-func (m *memSessionRepo) ListActiveSessions(_ context.Context) ([]biz.TeamGraphSession, error) {
-	var out []biz.TeamGraphSession
-	for _, s := range m.sessions {
-		if s.Status == biz.TeamRunStatusRunning || s.Status == biz.TeamRunStatusWaitingHuman {
-			out = append(out, s)
-		}
-	}
-	return out, nil
-}
-func (m *memSessionRepo) DeleteSession(_ context.Context, execID string) error {
-	delete(m.sessions, execID)
-	return nil
-}
-func (m *memSessionRepo) MarkOrphanedSessionsTerminal(_ context.Context) (int, error) {
-	n := 0
-	for id, s := range m.sessions {
-		if s.Status == biz.TeamRunStatusRunning {
-			s.Status = "cancelled"
-			m.sessions[id] = s
-			n++
-		}
-	}
-	return n, nil
-}
-
 func TestShouldCreateTeamGraphTaskNode_onlyHumanNodes(t *testing.T) {
 	if !biz.ShouldCreateTeamGraphTaskNode(&biz.NodeDef{Type: "review"}) {
 		t.Fatal("review should create task")
@@ -138,8 +94,9 @@ func TestShouldCreateTeamGraphTaskNode_onlyHumanNodes(t *testing.T) {
 }
 
 type coordGraphBackend struct {
-	repo *memGraphRunRepoCoord
-	uc   *biz.GraphUsecase
+	repo        *memGraphRunRepoCoord
+	uc          *biz.GraphUsecase
+	registerErr error
 }
 
 type memGraphRunRepoCoord struct {
@@ -174,6 +131,9 @@ func (m *memGraphRunRepoCoord) UpdateRun(_ context.Context, exec *biz.GraphExecu
 }
 
 func (b *coordGraphBackend) RegisterTeamGraphExecution(ctx context.Context, execID, sessionID, spiritSessionID, teamID, teamRunID, linkedGraphID string, ct *biz.CompiledTeam) error {
+	if b.registerErr != nil {
+		return b.registerErr
+	}
 	return b.uc.RegisterTeamGraphExecution(ctx, execID, sessionID, spiritSessionID, teamID, teamRunID, linkedGraphID, ct)
 }
 
@@ -211,7 +171,7 @@ func TestTeamGraphRunCoordinator_DeferTeamRunSuccessIfHITL(t *testing.T) {
 	repo := &memTeamRunRepoCoord{runs: map[string]biz.TeamRunRecord{"run-1": {ID: "run-1", Status: biz.TeamRunStatusRunning}}}
 	coord := NewTeamGraphRunCoordinator(backend, repo, repo, repo, nil, nil, nil, nil, loggateway.NewNoop())
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
-	if err := coord.RegisterTeamGraphExecution(context.Background(), "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(context.Background(), "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	if err := coord.MarkTeamGraphInterrupt(context.Background(), "exec-1", "review-1", "lineage-1"); err != nil {
@@ -235,7 +195,7 @@ func TestTeamGraphRunCoordinator_persistSession(t *testing.T) {
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 	ctx := context.Background()
 
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	dbSess, err := sessRepo.GetSession(ctx, "exec-1")
@@ -258,7 +218,7 @@ func TestTeamGraphRunCoordinator_evictDeletesFromDB(t *testing.T) {
 	ctx := context.Background()
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sessRepo.GetSession(ctx, "exec-1"); err != nil {
@@ -281,7 +241,7 @@ func TestTeamGraphRunCoordinator_FinalizeConcludesSession(t *testing.T) {
 	ctx := context.Background()
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	// 模拟 runner 终态路径：直接 FinalizeTeamGraphExecution（不走 finalizeTeamRun）。
@@ -306,7 +266,7 @@ func TestTeamGraphRunCoordinator_FinalizeRetainsWaitingHumanSession(t *testing.T
 	ctx := context.Background()
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	coord.updateSessionStatus(ctx, "exec-1", biz.TeamRunStatusWaitingHuman)
@@ -332,7 +292,7 @@ func TestTeamGraphRunCoordinator_MarkInterruptUpdatesDB(t *testing.T) {
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 	ctx := context.Background()
 
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	if err := coord.MarkTeamGraphInterrupt(ctx, "exec-1", "review-1", "lineage-1"); err != nil {
@@ -358,7 +318,7 @@ func TestHandleGraphWatchNotice_Interrupt_MarksWaitingHuman(t *testing.T) {
 	coord := NewTeamGraphRunCoordinator(backend, repo, repo, repo, nil, nil, sessRepo, nil, loggateway.NewNoop())
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 	ctx := context.Background()
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	sess := coord.session("exec-1")
@@ -394,7 +354,7 @@ func TestHandleGraphWatchNotice_PregelError_ReturnsFailed(t *testing.T) {
 	coord := NewTeamGraphRunCoordinator(backend, repo, repo, repo, nil, nil, sessRepo, nil, loggateway.NewNoop())
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 	ctx := context.Background()
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	sess := coord.session("exec-1")
@@ -421,7 +381,7 @@ func TestTeamGraphRunCoordinator_CleanupStaleDeletesFromDB(t *testing.T) {
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 	ctx := context.Background()
 
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	sess := coord.session("exec-1")
@@ -472,7 +432,7 @@ func TestTeamGraphRunCoordinator_HandleTaskCompleted_ResumeFail(t *testing.T) {
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 	ctx := context.Background()
 
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	if err := coord.MarkTeamGraphInterrupt(ctx, "exec-1", "review-1", "lineage-1"); err != nil {
@@ -512,7 +472,7 @@ func TestTeamGraphRunCoordinator_ResumeFailTeamStageID_RunIsolated(t *testing.T)
 
 	// Registration ctx carries the run's RootTaskActivityID (runner run ctx).
 	regCtx := chatagent.ContextWithRootTaskActivityID(context.Background(), chatagent.RootTaskActivityID("root-task-1"))
-	if err := coord.RegisterTeamGraphExecution(regCtx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(regCtx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	if err := coord.MarkTeamGraphInterrupt(regCtx, "exec-1", "review-1", "lineage-1"); err != nil {
@@ -546,7 +506,7 @@ func TestTeamGraphRunCoordinator_HandleTaskCompleted_ResumeSuccess(t *testing.T)
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 	ctx := context.Background()
 
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	if err := coord.MarkTeamGraphInterrupt(ctx, "exec-1", "review-1", "lineage-1"); err != nil {
@@ -574,10 +534,10 @@ func TestTeamGraphRunCoordinator_RegisterExecutionIdempotent(t *testing.T) {
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 	ctx := context.Background()
 
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	sess := coord.session("exec-1")
@@ -603,7 +563,7 @@ func TestTeamGraphRunCoordinator_DeferTeamRunSuccessIfHITL_NoInterrupt(t *testin
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 	ctx := context.Background()
 
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	run := biz.TeamRunRecord{ID: "run-1", Status: biz.TeamRunStatusRunning}
@@ -624,7 +584,7 @@ func TestTeamGraphRunCoordinator_CleanupStale_LeavesActiveSessions(t *testing.T)
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
 	ctx := context.Background()
 
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	coord.CleanupStaleSessions()
@@ -654,7 +614,7 @@ func TestSuspendIdleWaits_SuspendsOnlyIdleWaitingHuman(t *testing.T) {
 		{"exec-fresh", "run-fresh", "sess-2"},
 		{"exec-running", "run-running", "sess-3"},
 	} {
-		if err := coord.RegisterTeamGraphExecution(ctx, tc.execID, tc.sessID, tc.sessID, "team-1", tc.runID, "", ct); err != nil {
+		if err := coord.RegisterTeamGraphExecution(ctx, tc.execID, tc.sessID, tc.sessID, "team-1", "team-1", tc.runID, "", ct); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -758,7 +718,7 @@ func TestHandleTeamGraphTaskCompleted_WakesSuspendedSession(t *testing.T) {
 	ctx := context.Background()
 
 	// 注册 + HITL 中断 → waiting_human（graph execution 行随之建立）。
-	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "run-1", "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(ctx, "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
 		t.Fatal(err)
 	}
 	if err := coord.MarkTeamGraphInterrupt(ctx, "exec-1", "review-1", "lineage-1"); err != nil {
@@ -794,14 +754,17 @@ func TestHandleTeamGraphTaskCompleted_WakesSuspendedSession(t *testing.T) {
 // 会话不被误清；最后活动超龄的会话才清理。
 func TestCleanupStaleSessions_AgesByLastActivity(t *testing.T) {
 	backend := newCoordTestBackend()
-	repo := &memTeamRunRepoCoord{runs: map[string]biz.TeamRunRecord{}}
+	repo := &memTeamRunRepoCoord{runs: map[string]biz.TeamRunRecord{
+		"run-exec-active": {ID: "run-exec-active", Status: biz.TeamRunStatusRunning},
+		"run-exec-stale":  {ID: "run-exec-stale", Status: biz.TeamRunStatusRunning},
+	}}
 	sessRepo := newMemSessionRepo()
 	coord := NewTeamGraphRunCoordinator(backend, repo, repo, repo, nil, nil, sessRepo, nil, loggateway.NewNoop())
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "n1", Type: "agent"}}}, nil, nil, nil)
 	ctx := context.Background()
 
 	for _, id := range []string{"exec-active", "exec-stale"} {
-		if err := coord.RegisterTeamGraphExecution(ctx, id, "sess-"+id, "sess-"+id, "team-1", "run-"+id, "", ct); err != nil {
+		if err := coord.RegisterTeamGraphExecution(ctx, id, "sess-"+id, "sess-"+id, "team-1", "team-1", "run-"+id, "", ct); err != nil {
 			t.Fatal(err)
 		}
 	}

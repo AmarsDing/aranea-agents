@@ -34,39 +34,42 @@ import (
 type ReplyFunc = serviceawaitreply.ReplyFunc
 
 type ToolsetConfig struct {
-	Filesystem        bool
-	FilesystemDir     string
-	ShellExec         bool
-	ShellExecDir      string
-	ShellExecEnv      map[string]string
-	WebFetch          bool
-	WebSearch         bool
-	WebResearch       bool
-	WebResearchCfg    webresearchpkg.Config
-	GeminiFetch       bool
-	GeminiModel       string
-	GoogleSearch      bool
-	GoogleAPIKey      string
-	GoogleCX          string
-	ArxivSearch       bool
-	Wikipedia         bool
-	Email             bool
-	Todo              bool
-	AwaitReply        bool
-	AwaitHook         ReplyFunc
-	ClaudeCode        bool
-	ClaudeCodeDir     string
-	OpenAPISpecs      []OpenAPISpecConfig
-	AgentTools        []AgentToolConfig
-	MCPServers        []MCPServerConfig
-	MCPBroker         *MCPBrokerConfig
-	MCPBrokerFallback *MCPBrokerConfig
-	CustomTools       []trpctool.Tool
-	KnowledgeSearch   bool
-	KnowledgeReflect  bool
-	CallAgent         bool
-	Kanban            bool
-	KanbanBridge      kanbanpkg.Bridge
+	Filesystem             bool
+	FilesystemDir          string
+	ShellExec              bool
+	ShellExecDir           string
+	ShellExecEnv           map[string]string
+	WebFetch               bool
+	WebSearch              bool
+	WebResearch            bool
+	WebResearchCfg         webresearchpkg.Config
+	GeminiFetch            bool
+	GeminiModel            string
+	GoogleSearch           bool
+	GoogleAPIKey           string
+	GoogleCX               string
+	ArxivSearch            bool
+	Wikipedia              bool
+	Email                  bool
+	Todo                   bool
+	AwaitReply             bool
+	AwaitHook              ReplyFunc
+	ClaudeCode             bool
+	ClaudeCodeDir          string
+	ClaudeCodeReadOnly     bool
+	ClaudeCodeMaxFileSize  int64
+	ClaudeCodeCommandAllow []string
+	OpenAPISpecs           []OpenAPISpecConfig
+	AgentTools             []AgentToolConfig
+	MCPServers             []MCPServerConfig
+	MCPBroker              *MCPBrokerConfig
+	MCPBrokerFallback      *MCPBrokerConfig
+	CustomTools            []trpctool.Tool
+	KnowledgeSearch        bool
+	KnowledgeReflect       bool
+	CallAgent              bool
+	Kanban                 bool
+	KanbanBridge           kanbanpkg.Bridge
 	// Credential enables the vault credential verbs (credential_login_execute /
 	// credential_token_issue, E 阶段凭据托管). Requires CredentialVault; when nil
 	// the flag is pruned. CredentialExecutor nil = 执行面未接线，工具诚实返回
@@ -341,7 +344,10 @@ func BuildToolsets(ctx context.Context, cfg ToolsetConfig, lg loggateway.Logger)
 			GoogleCX:     cfg.GoogleCX,
 		},
 		ClaudeCode: tools.ClaudeCodeConfig{
-			Dir: cfg.ClaudeCodeDir,
+			Dir:              cfg.ClaudeCodeDir,
+			ReadOnly:         cfg.ClaudeCodeReadOnly,
+			MaxFileSize:      cfg.ClaudeCodeMaxFileSize,
+			CommandAllowList: cfg.ClaudeCodeCommandAllow,
 		},
 		OpenAPISpecs: openAPISpecs,
 		AgentTools:   agentTools,

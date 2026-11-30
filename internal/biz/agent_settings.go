@@ -144,7 +144,7 @@ type SkillsCfg struct {
 
 // CodeExecutorCfg holds per-agent code execution backend selection.
 type CodeExecutorCfg struct {
-	Type string `json:"code_executor_type,omitempty"` // local | docker | e2b | container
+	Type string `json:"code_executor_type,omitempty"` // local | docker | e2b | container | sandbox
 }
 
 // RalphLoopCfg holds Ralph Loop verification-cycle settings.
@@ -207,13 +207,13 @@ type ContextCfg struct {
 	// hard<0 关闸；hard=0 profile 默认（Spirit/chat 40K/60K，专项 64K/96K）；hard>0 显式。
 	// soft 超线注容量告警 cue（R2 MemGPT），hard 超线按保护序截断
 	// 并落 flowlog prompt.assembly.trimmed。
-	AssemblyBudgetSoftTokens  int    `json:"assembly_budget_soft_tokens,omitempty"`
-	AssemblyBudgetHardTokens  int    `json:"assembly_budget_hard_tokens,omitempty"`
-	SessionSummaryEnabled     bool   `json:"session_summary_enabled,omitempty"`
-	OutputSchemaJSON           string  `json:"output_schema_json,omitempty"`
-	ModelSelector              string  `json:"model_selector,omitempty"`
-	PlannerKind                string  `json:"planner_kind,omitempty"`
-	PlannerConfigJSON          string  `json:"planner_config_json,omitempty"`
+	AssemblyBudgetSoftTokens int    `json:"assembly_budget_soft_tokens,omitempty"`
+	AssemblyBudgetHardTokens int    `json:"assembly_budget_hard_tokens,omitempty"`
+	SessionSummaryEnabled    bool   `json:"session_summary_enabled,omitempty"`
+	OutputSchemaJSON         string `json:"output_schema_json,omitempty"`
+	ModelSelector            string `json:"model_selector,omitempty"`
+	PlannerKind              string `json:"planner_kind,omitempty"`
+	PlannerConfigJSON        string `json:"planner_config_json,omitempty"`
 	// VerificationTruncateChars is the max character count for truncating team output in verification gate prompts (default 2000).
 	VerificationTruncateChars int `json:"verification_truncate_chars,omitempty"`
 	// ClarificationEnabled enables the clarification gate: when the intent pass

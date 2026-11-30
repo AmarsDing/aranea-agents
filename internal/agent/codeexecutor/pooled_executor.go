@@ -72,17 +72,20 @@ func (e *pooledRuntime) Run(ctx context.Context, lease *sandbox.Lease, language,
 	// cat, then the interpreter replaces the shell (PID signal hygiene).
 	script := fmt.Sprintf("cat > /tmp/main%s && exec %s /tmp/main%s", ext, runner, ext)
 	res, err := lease.Exec(ctx, sandbox.ExecSpec{
-		Argv:    []string{"sh", "-c", script},
-		Stdin:   code,
-		Timeout: timeout,
+		Argv:        []string{"sh", "-c", script},
+		Stdin:       code,
+		Timeout:     timeout,
+		StdoutLimit: sandbox.StdoutLimitDefault,
 	})
 	out := Result{
-		Stdout:      res.Stdout,
-		Stderr:      res.Stderr,
-		ExitCode:    res.ExitCode,
-		TimedOut:    res.TimedOut,
-		OOM:         res.OOM,
-		ArtifactDir: outDir,
+		Stdout:          res.Stdout,
+		Stderr:          res.Stderr,
+		ExitCode:        res.ExitCode,
+		TimedOut:        res.TimedOut,
+		OOM:             res.OOM,
+		StdoutTruncated: res.StdoutTruncated,
+		StderrTruncated: res.StderrTruncated,
+		ArtifactDir:     outDir,
 		// 沙箱池执行恒为隔离执行域（sandbox.ExecResult.Enforcement="full"）——
 		// 原样透传绝不在此虚构 partial（§2.4 诚实分级：按实际运行面打标）。
 		Enforcement: res.Enforcement,
@@ -118,6 +121,9 @@ func collectSandboxArtifacts(ctx context.Context, lease *sandbox.Lease, outDir s
 		if strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
 			return nil // skip traversal attempts silently
 		}
+		if lease.Profile() == sandbox.GameWebProfileName && clean != gameWebArtifactName {
+			return nil
+		}
 		dest := filepath.Join(outDir, clean)
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return err
@@ -134,10 +140,18 @@ type pooledAdapter struct {
 	runtime *pooledRuntime
 	timeout time.Duration
 	store   *sandbox.SessionLeases
+	profile string
 }
 
 func newPooledAdapter(mgr *sandbox.Manager, timeout time.Duration, store *sandbox.SessionLeases) *pooledAdapter {
-	return &pooledAdapter{runtime: newPooledRuntime(mgr), timeout: timeout, store: store}
+	return newPooledAdapterForProfile(mgr, timeout, store, sandbox.DefaultProfileName)
+}
+
+func newPooledAdapterForProfile(mgr *sandbox.Manager, timeout time.Duration, store *sandbox.SessionLeases, profile string) *pooledAdapter {
+	if profile == "" {
+		profile = sandbox.DefaultProfileName
+	}
+	return &pooledAdapter{runtime: newPooledRuntime(mgr), timeout: timeout, store: store, profile: profile}
 }
 
 func (a *pooledAdapter) CodeBlockDelimiter() trpcagentcodeexec.CodeBlockDelimiter {
@@ -154,7 +168,7 @@ func (a *pooledAdapter) CodeBlockDelimiter() trpcagentcodeexec.CodeBlockDelimite
 // 83-长时运行韧性 FR-4：键派生单点化在 internal/sandbox/leasekey；team run
 // 上下文追加成员维度（同 run 不同成员各持沙箱），详见 leasekey.FromContext。
 func (a *pooledAdapter) sessionKey(ctx context.Context, executionID string) string {
-	return leasekey.FromContext(ctx, executionID)
+	return leasekey.FromContextForProfile(ctx, executionID, a.profile)
 }
 
 // agentKeyFromCtx derives the per-agent quota attribution key (review
@@ -178,7 +192,7 @@ func (a *pooledAdapter) ExecuteCode(ctx context.Context, input trpcagentcodeexec
 	// lease; the fresh lease starts with empty state per the use-and-destroy
 	// contract.
 	for attempt := 0; attempt < 2; attempt++ {
-		lease, err := a.store.Acquire(ctx, key, agentKeyFromCtx(ctx))
+		lease, err := a.store.AcquireWithProfile(ctx, key, agentKeyFromCtx(ctx), a.profile)
 		if err != nil {
 			return trpcagentcodeexec.CodeExecutionResult{}, fmt.Errorf("sandbox executor acquire: %w", err)
 		}
@@ -200,7 +214,7 @@ func (a *pooledAdapter) ExecuteCode(ctx context.Context, input trpcagentcodeexec
 // session context: one lease per ExecuteCode, destroyed on return.
 func (a *pooledAdapter) executeEphemeral(ctx context.Context, input trpcagentcodeexec.CodeExecutionInput) (trpcagentcodeexec.CodeExecutionResult, error) {
 	lease, err := a.runtime.mgr.Acquire(ctx, sandbox.AcquireReq{
-		Profile:  sandbox.DefaultProfileName,
+		Profile:  a.profile,
 		TTL:      a.timeout + time.Minute, // exec window + collection margin
 		AgentKey: agentKeyFromCtx(ctx),    // review 2026-08-26 #1: per-agent quota
 		// review 2026-08-26 #4: team runs tag the ctx — ephemeral creations
@@ -215,6 +229,11 @@ func (a *pooledAdapter) executeEphemeral(ctx context.Context, input trpcagentcod
 }
 
 func (a *pooledAdapter) runBlocks(ctx context.Context, lease *sandbox.Lease, blocks []trpcagentcodeexec.CodeBlock) (trpcagentcodeexec.CodeExecutionResult, error) {
+	if a.profile == sandbox.GameWebProfileName {
+		if err := stageGameWebWorkspace(ctx, lease); err != nil {
+			return trpcagentcodeexec.CodeExecutionResult{}, err
+		}
+	}
 	var sb strings.Builder
 	var outFiles []trpcagentcodeexec.File
 	for i, block := range blocks {

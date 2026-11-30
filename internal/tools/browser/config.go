@@ -13,9 +13,9 @@ type PlaywrightMCPConfig struct {
 	Isolated   *bool
 
 	// SSRF protection policy. When non-nil, the assembled browser ToolSet
-	// is wrapped with a NavigationGuardedToolSet that validates URLs in
-	// browser_navigate/browser_navigate_back/browser_navigate_forward
-	// calls before forwarding them to the Playwright MCP Server.
+	// is wrapped with a NavigationGuardedToolSet that validates direct URL
+	// navigation, including tab creation, before forwarding to the MCP server.
+	// Arbitrary browser JavaScript/code tools are not exposed.
 	//
 	// Defaults are security-first: loopback/private network/file URLs
 	// are all blocked. Set the corresponding Allow* flags to relax.

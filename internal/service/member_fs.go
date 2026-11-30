@@ -45,8 +45,16 @@ func (r *memberDirResolver) ResolveDir(ctx context.Context, agentKey string) (st
 	}
 	base := memberWorkspaceBase(ctx, r.sys)
 	wsID := workspace.IDFromContext(ctx)
-	if strings.TrimSpace(wsID) == "" {
-		wsID = workspace.DefaultWorkspaceID
+	if projectRoot, ok := workspace.ProjectRootFromContext(ctx); ok {
+		root, err := workspace.ValidateProjectRoot(projectRoot, base, wsID)
+		if err != nil {
+			return "", fmt.Errorf("invalid shared project workspace: %w", err)
+		}
+		st, err := os.Stat(root)
+		if err != nil || !st.IsDir() {
+			return "", fmt.Errorf("shared project workspace not found")
+		}
+		return root, nil
 	}
 	dir := filepath.Join(base, "workspace", wsID, agentKey)
 	st, err := os.Stat(dir)

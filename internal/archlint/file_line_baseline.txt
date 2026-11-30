@@ -18,7 +18,6 @@ internal/agent/stream_consumer.go 567
 internal/agent/task_orchestrator_impl.go 762
 internal/agent/task_planner_impl.go 981
 internal/agent/task_planner_impl_test.go 1238
-internal/agent/tool_assembly.go 595
 internal/agent/tool_loop_guard_test.go 535
 internal/agent/trpc_build.go 727
 internal/agent/v2/projector.go 1483

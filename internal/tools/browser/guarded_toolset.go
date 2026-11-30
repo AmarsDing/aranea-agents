@@ -24,15 +24,30 @@ var navigateToolSuffixes = []string{
 	"browser_navigate",
 	"browser_navigate_back",
 	"browser_navigate_forward",
+	"browser_tab_create",
+	"browser_tab_new",
+	"browser_tabs",
 }
 
-// requiresURLValidation reports whether the tool with the given declaration
-// name should have its URL argument validated against the navigation policy.
+var unsafeBrowserToolSuffixes = []string{
+	"browser_run_code",
+	"browser_run_code_unsafe",
+	"browser_evaluate",
+}
+
 func requiresURLValidation(toolName string) bool {
+	return matchesBrowserToolSuffix(toolName, navigateToolSuffixes)
+}
+
+func isUnsafeBrowserTool(toolName string) bool {
+	return matchesBrowserToolSuffix(toolName, unsafeBrowserToolSuffixes)
+}
+
+func matchesBrowserToolSuffix(toolName string, suffixes []string) bool {
 	if toolName == "" {
 		return false
 	}
-	for _, suffix := range navigateToolSuffixes {
+	for _, suffix := range suffixes {
 		if toolName == suffix || strings.HasSuffix(toolName, "_"+suffix) {
 			return true
 		}
@@ -47,22 +62,29 @@ var urlArgNames = []string{"url", "URL", "Url"}
 // extractURL reads the URL argument from a JSON-encoded tool call payload.
 // Returns "" when no URL field is present (the caller treats "" as a no-op
 // navigation which the policy allows).
-func extractURL(jsonArgs []byte) string {
+func extractURL(jsonArgs []byte) (string, error) {
 	if len(jsonArgs) == 0 {
-		return ""
+		return "", nil
 	}
-	var raw map[string]any
+	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(jsonArgs, &raw); err != nil {
-		return ""
+		return "", apierror.BadRequest(apierror.DomainTool, "invalid browser tool arguments: %v", err)
+	}
+	if raw == nil {
+		return "", apierror.BadRequest(apierror.DomainTool, "browser tool arguments must be an object")
 	}
 	for _, key := range urlArgNames {
-		if v, ok := raw[key]; ok {
-			if s, ok := v.(string); ok {
-				return s
-			}
+		value, ok := raw[key]
+		if !ok {
+			continue
 		}
+		var url *string
+		if err := json.Unmarshal(value, &url); err != nil || url == nil {
+			return "", apierror.BadRequest(apierror.DomainTool, "browser url must be a string")
+		}
+		return *url, nil
 	}
-	return ""
+	return "", nil
 }
 
 // NavigationGuardedToolSet wraps a trpctool.ToolSet so that navigation tools
@@ -117,22 +139,26 @@ func (s *NavigationGuardedToolSet) Tools(ctx context.Context) []trpctool.Tool {
 	if len(raw) == 0 {
 		return raw
 	}
-	out := make([]trpctool.Tool, len(raw))
-	for i, t := range raw {
+	out := make([]trpctool.Tool, 0, len(raw))
+	for _, t := range raw {
 		if t == nil {
+			out = append(out, nil)
 			continue
 		}
 		decl := t.Declaration()
+		if decl != nil && isUnsafeBrowserTool(decl.Name) {
+			continue
+		}
 		if decl != nil && requiresURLValidation(decl.Name) {
 			if ct, ok := t.(trpctool.CallableTool); ok {
-				out[i] = &urlValidatingCallable{
+				out = append(out, &urlValidatingCallable{
 					inner:  ct,
 					policy: s.policy,
-				}
+				})
 				continue
 			}
 		}
-		out[i] = t
+		out = append(out, t)
 	}
 	return out
 }
@@ -166,7 +192,10 @@ func (c *urlValidatingCallable) Call(ctx context.Context, jsonArgs []byte) (any,
 	if c == nil || c.inner == nil {
 		return nil, apierror.Internal(apierror.DomainTool, "browser guard unavailable")
 	}
-	url := extractURL(jsonArgs)
+	url, err := extractURL(jsonArgs)
+	if err != nil {
+		return nil, err
+	}
 	if err := c.policy.Validate(url); err != nil {
 		return nil, apierror.BadRequest(apierror.DomainTool, err.Error())
 	}

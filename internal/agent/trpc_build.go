@@ -15,6 +15,7 @@ import (
 	"aranea-agents/internal/agent/reposkills"
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/provider"
+	"aranea-agents/internal/sandbox"
 	"aranea-agents/internal/skill/storage"
 	skilltrpc "aranea-agents/internal/skill/trpc"
 	"aranea-agents/internal/tools"
@@ -72,6 +73,11 @@ func BuildTRPCLLMAgent(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps, 
 func buildTRPCLLMAgentWithToolSets(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps, lg loggateway.Logger) (trpcagent.Agent, []trpctool.ToolSet, *faceMeta, error) {
 	if strings.TrimSpace(ag.AgentKey) == "" {
 		return nil, nil, nil, apierror.BadRequest(apierror.DomainAgent, "agent_key required")
+	}
+	if ag.Settings != nil && biz.IsCCGSAgentKey(ag.AgentKey) {
+		settings := *ag.Settings
+		biz.EnforceCCGSAgentSettings(ag.AgentKey, &settings)
+		ag.Settings = &settings
 	}
 	// Always use the Agent's own provider/model for the cached build.
 	// Per-request provider/model overrides are applied via RunOption
@@ -510,9 +516,15 @@ func buildSkillDeps(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps) (tr
 	if runtime != nil {
 		execType = runtime.GetCodeExecutor().Type
 	}
+	if biz.IsCCGSAgentKey(ag.AgentKey) {
+		execType = localexec.TypeSandbox
+	}
 	factory := deps.CodeExecFactory
 	if factory == nil {
 		factory = localexec.NewFactoryWithLogger(deps.Logger())
+	}
+	if biz.IsCCGSAgentKey(ag.AgentKey) {
+		ctx = sandbox.WithRequiredSandbox(ctx)
 	}
 	exec := skilltrpc.NewExecutorForAgent(ctx, factory, execType, rootDir, deps.Logger())
 	lg.Info("技能构建完成",

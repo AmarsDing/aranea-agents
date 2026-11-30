@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 
 	"aranea-agents/internal/biz"
@@ -209,5 +211,79 @@ func TestApplyImport_happyPath(t *testing.T) {
 	}
 	if len(repo.deletedIDs) != 0 {
 		t.Errorf("expected no compensating deletes on success, got %v", repo.deletedIDs)
+	}
+}
+
+func TestCCGSGeneratedSkillsImport(t *testing.T) {
+	skillsDir := filepath.Join("..", "..", "..", "assets", "ccgs", "v1.3.0-abc0de7", "skills")
+	entries, err := os.ReadDir(skillsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archives := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".zip") {
+			archives = append(archives, entry.Name())
+		}
+	}
+	sort.Strings(archives)
+	if len(archives) != 79 {
+		t.Fatalf("generated skill count = %d, want 79", len(archives))
+	}
+
+	repo := &stubSkillRepo{}
+	eng, storageRoot := setupEngineWithTempRoot(t, repo)
+	for _, archive := range archives {
+		t.Run(archive, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join(skillsDir, archive))
+			if err != nil {
+				t.Fatal(err)
+			}
+			job, err := eng.ImportZip(context.Background(), archive, data)
+			if err != nil {
+				t.Fatalf("ImportZip: %v", err)
+			}
+			if job.Status != "completed" || job.ValidationStatus != "pass" {
+				t.Fatalf("import job did not pass: %#v", job)
+			}
+			if len(job.Candidates) != 1 {
+				t.Fatalf("candidate count = %d, want 1", len(job.Candidates))
+			}
+			candidate := job.Candidates[0]
+			if candidate.ValidationStatus != "pass" {
+				t.Fatalf("candidate did not pass: %#v", candidate)
+			}
+			if want := strings.TrimSuffix(archive, ".zip"); candidate.Slug != want {
+				t.Fatalf("candidate slug = %q, want %q", candidate.Slug, want)
+			}
+			result, err := eng.ApplyImport(context.Background(), job.JobID, biz.SkillImportApplyRequest{
+				Decisions: []biz.SkillImportDecision{{Action: "import_passed", CandidateID: candidate.CandidateID}},
+			})
+			if err != nil {
+				t.Fatalf("ApplyImport: %v", err)
+			}
+			if len(result.CreatedSkillIDs) != 1 {
+				t.Fatalf("created skill IDs = %v", result.CreatedSkillIDs)
+			}
+			files, err := ReadSkillDirFiles(filepath.Join(storageRoot, candidate.Slug))
+			if err != nil {
+				t.Fatalf("read imported skill: %v", err)
+			}
+			body := string(files["SKILL.md"])
+			for _, marker := range []string{"source: imported", "trust_level: T4"} {
+				if !strings.Contains(body, marker) {
+					t.Fatalf("imported SKILL.md is missing %q", marker)
+				}
+			}
+			provenance := string(files["CCGS-PROVENANCE.md"])
+			for _, marker := range []string{"# CCGS provenance", "abc0de79d6ceb0b5d7aa693945849b3937afbe6a", "License: MIT"} {
+				if !strings.Contains(provenance, marker) {
+					t.Fatalf("imported provenance is missing %q", marker)
+				}
+			}
+		})
+	}
+	if repo.createCalls != len(archives) {
+		t.Fatalf("created skills = %d, want %d", repo.createCalls, len(archives))
 	}
 }

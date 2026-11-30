@@ -2,9 +2,13 @@ package pack
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
+	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	pathpkg "path"
 	"path/filepath"
 	"strings"
 
@@ -85,124 +89,202 @@ func validatePackManifest(p *Pack) error {
 	return nil
 }
 
-// ReadPack 从 tar.gz 读取 .arpack 并解析为内存模型。
-func ReadPack(r io.Reader) (*Pack, error) {
-	// 使用 LimitedReader 限制总解压大小，防止 gzip 炸弹
-	lr := io.LimitReader(r, MaxTotalSize)
+type packReadLimits struct {
+	maxTotal   int64
+	maxEntry   int64
+	maxEntries int
+}
 
-	gzr, err := gzip.NewReader(lr)
+var errPackDecompressedLimit = errors.New("pack decompressed size exceeds limit")
+
+func ReadPack(r io.Reader) (*Pack, error) {
+	return readCompressedPack(r, MaxPackSize)
+}
+
+func readCompressedPack(r io.Reader, maxCompressed int64) (*Pack, error) {
+	compressed, err := io.ReadAll(io.LimitReader(r, maxCompressed+1))
+	if err != nil {
+		return nil, apierror.BadRequest(apierror.DomainPack, "read pack failed: %s", err.Error())
+	}
+	if int64(len(compressed)) > maxCompressed {
+		return nil, apierror.BadRequest(apierror.DomainPack, "compressed pack size exceeds limit %d", maxCompressed)
+	}
+	return readPackLimited(bytes.NewReader(compressed), packReadLimits{
+		maxTotal:   MaxTotalSize,
+		maxEntry:   MaxEntrySize,
+		maxEntries: MaxTarEntries,
+	})
+}
+
+func readPackLimited(r io.Reader, limits packReadLimits) (*Pack, error) {
+	gzr, err := gzip.NewReader(r)
 	if err != nil {
 		return nil, apierror.BadRequest(apierror.DomainPack, "gzip decompression failed: %s", err.Error())
 	}
 	defer gzr.Close()
 
-	tr := tar.NewReader(gzr)
-	p := &Pack{
-		AgentFiles: make(map[string]map[string]string),
-	}
-
+	tr := tar.NewReader(&limitedCountingReader{reader: gzr, limit: limits.maxTotal})
+	p := &Pack{AgentFiles: make(map[string]map[string]string)}
 	entryCount := 0
-
+	var declaredTotal int64
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
+			if errors.Is(err, errPackDecompressedLimit) {
+				return nil, apierror.BadRequest(apierror.DomainPack, "decompressed pack size exceeds limit %d", limits.maxTotal)
+			}
 			return nil, apierror.BadRequest(apierror.DomainPack, "read tar entry failed: %s", err.Error())
 		}
-
 		entryCount++
-		if entryCount > MaxTarEntries {
-			return nil, apierror.BadRequest(apierror.DomainPack, "tar entry count exceeds limit %d", MaxTarEntries)
+		if entryCount > limits.maxEntries {
+			return nil, apierror.BadRequest(apierror.DomainPack, "tar entry count exceeds limit %d", limits.maxEntries)
 		}
-
-		// 路径遍历检查：清洗路径后验证
-		cleanName := filepath.ToSlash(filepath.Clean(hdr.Name))
-		// filepath.Clean 已解析 ..，所以检查清洗前原始路径是否包含 ..
-		// 同时验证清洗后路径不以 / 开头（绝对路径）
-		if strings.Contains(hdr.Name, "..") || strings.HasPrefix(cleanName, "/") {
-			return nil, apierror.BadRequest(apierror.DomainPack, "entry path contains illegal traversal: %s", hdr.Name)
-		}
-
-		// 跳过符号链接和硬链接
-		if hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
-			continue
-		}
-
-		// 单条目大小检查
-		if hdr.Size > MaxEntrySize {
-			return nil, apierror.BadRequest(apierror.DomainPack, "entry %s size %d exceeds limit %d", hdr.Name, hdr.Size, MaxEntrySize)
-		}
-
-		// 使用 LimitedReader 读取条目内容
-		data, err := io.ReadAll(io.LimitReader(tr, MaxEntrySize+1))
+		cleanName, err := cleanPackEntryPath(hdr.Name)
 		if err != nil {
+			return nil, apierror.BadRequest(apierror.DomainPack, "%s", err.Error())
+		}
+		switch hdr.Typeflag {
+		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeDir:
+			continue
+		default:
+			return nil, apierror.BadRequest(apierror.DomainPack, "entry %s has unsupported type %d", hdr.Name, hdr.Typeflag)
+		}
+		if hdr.Size < 0 || hdr.Size > limits.maxEntry {
+			return nil, apierror.BadRequest(apierror.DomainPack, "entry %s size %d exceeds limit %d", hdr.Name, hdr.Size, limits.maxEntry)
+		}
+		declaredTotal += hdr.Size
+		if declaredTotal > limits.maxTotal {
+			return nil, apierror.BadRequest(apierror.DomainPack, "decompressed pack size exceeds limit %d", limits.maxTotal)
+		}
+		data, err := io.ReadAll(io.LimitReader(tr, limits.maxEntry+1))
+		if err != nil {
+			if errors.Is(err, errPackDecompressedLimit) {
+				return nil, apierror.BadRequest(apierror.DomainPack, "decompressed pack size exceeds limit %d", limits.maxTotal)
+			}
 			return nil, apierror.BadRequest(apierror.DomainPack, "read %s content failed: %s", hdr.Name, err.Error())
 		}
-		if int64(len(data)) > MaxEntrySize {
+		if int64(len(data)) > limits.maxEntry {
 			return nil, apierror.BadRequest(apierror.DomainPack, "entry %s content exceeds size limit", hdr.Name)
 		}
-
 		if err := parsePackEntry(cleanName, data, p); err != nil {
 			return nil, err
 		}
 	}
-
 	if err := validatePackManifest(p); err != nil {
 		return nil, err
 	}
-
 	return p, nil
+}
+
+type limitedCountingReader struct {
+	reader io.Reader
+	limit  int64
+	total  int64
+}
+
+func (r *limitedCountingReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if r.total >= r.limit {
+		var one [1]byte
+		n, err := r.reader.Read(one[:])
+		if n > 0 {
+			return 0, errPackDecompressedLimit
+		}
+		return 0, err
+	}
+	if remaining := r.limit - r.total; int64(len(p)) > remaining {
+		p = p[:remaining]
+	}
+	n, err := r.reader.Read(p)
+	r.total += int64(n)
+	return n, err
+}
+
+func cleanPackEntryPath(name string) (string, error) {
+	if name == "" || strings.Contains(name, `\`) || strings.Contains(name, "..") {
+		return "", fmt.Errorf("entry path contains illegal traversal: %s", name)
+	}
+	clean := pathpkg.Clean(name)
+	if clean == "." || strings.HasPrefix(clean, "/") {
+		return "", fmt.Errorf("entry path is illegal: %s", name)
+	}
+	return clean, nil
 }
 
 // ReadPackFromFS 从 fs.FS（如 embed.FS）读取 .arpack 目录结构并解析为内存模型。
 // root 是 fs.FS 中 Pack 目录的根路径（如 "builtin-templates"）。
 func ReadPackFromFS(fsys fs.FS, root string) (*Pack, error) {
-	p := &Pack{
-		AgentFiles: make(map[string]map[string]string),
+	return readPackFromFSLimited(fsys, root, MaxEntrySize, MaxTotalSize, MaxTarEntries)
+}
+
+func readPackFromFSLimited(fsys fs.FS, root string, maxEntry, maxTotal int64, maxEntries int) (*Pack, error) {
+	if !fs.ValidPath(root) {
+		return nil, apierror.BadRequest(apierror.DomainPack, "invalid pack root %q", root)
 	}
-
+	p := &Pack{AgentFiles: make(map[string]map[string]string)}
 	entryCount := 0
-
-	err := fs.WalkDir(fsys, root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	var total int64
+	err := fs.WalkDir(fsys, root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
 		}
-		if d.IsDir() {
+		if entry.IsDir() {
 			return nil
 		}
-
 		entryCount++
-		if entryCount > MaxTarEntries {
-			return apierror.Internal(apierror.DomainPack, "fs entry count exceeds limit %d", MaxTarEntries)
+		if entryCount > maxEntries {
+			return apierror.BadRequest(apierror.DomainPack, "fs entry count exceeds limit %d", maxEntries)
 		}
-
-		// 获取相对于 root 的路径
-		relPath := strings.TrimPrefix(path, root+"/")
-		relPath = filepath.ToSlash(relPath)
-
-		data, readErr := fs.ReadFile(fsys, path)
+		if entry.Type()&fs.ModeSymlink != 0 {
+			return apierror.BadRequest(apierror.DomainPack, "fs entry %s is a symlink", path)
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return apierror.Internal(apierror.DomainPack, "stat %s failed: %s", path, err.Error())
+		}
+		if !info.Mode().IsRegular() {
+			return apierror.BadRequest(apierror.DomainPack, "fs entry %s is not a regular file", path)
+		}
+		if info.Size() > maxEntry {
+			return apierror.BadRequest(apierror.DomainPack, "entry %s size %d exceeds limit %d", path, info.Size(), maxEntry)
+		}
+		total += info.Size()
+		if total > maxTotal {
+			return apierror.BadRequest(apierror.DomainPack, "fs pack size exceeds limit %d", maxTotal)
+		}
+		file, err := fsys.Open(path)
+		if err != nil {
+			return apierror.Internal(apierror.DomainPack, "open %s failed: %s", path, err.Error())
+		}
+		data, readErr := io.ReadAll(io.LimitReader(file, maxEntry+1))
+		closeErr := file.Close()
 		if readErr != nil {
 			return apierror.Internal(apierror.DomainPack, "read %s failed: %s", path, readErr.Error())
 		}
-		if int64(len(data)) > MaxEntrySize {
-			return apierror.Internal(apierror.DomainPack, "entry %s content exceeds size limit", path)
+		if closeErr != nil {
+			return apierror.Internal(apierror.DomainPack, "close %s failed: %s", path, closeErr.Error())
 		}
-
-		if parseErr := parsePackEntry(relPath, data, p); parseErr != nil {
-			return parseErr
+		if int64(len(data)) > maxEntry {
+			return apierror.BadRequest(apierror.DomainPack, "entry %s content exceeds size limit", path)
 		}
-
-		return nil
+		relPath := path
+		if root != "." {
+			relPath = strings.TrimPrefix(path, root+"/")
+		}
+		relPath = filepath.ToSlash(relPath)
+		return parsePackEntry(relPath, data, p)
 	})
 	if err != nil {
 		return nil, err
 	}
-
 	if err := validatePackManifest(p); err != nil {
 		return nil, err
 	}
-
 	return p, nil
 }

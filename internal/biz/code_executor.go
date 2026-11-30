@@ -11,6 +11,7 @@ const (
 	CodeExecutorDocker    = "docker"
 	CodeExecutorE2B       = "e2b"
 	CodeExecutorContainer = "container"
+	CodeExecutorSandbox   = "sandbox"
 	CodeExecutorAuto      = "auto"
 )
 
@@ -21,6 +22,7 @@ func ValidCodeExecutorTypes() []string {
 		CodeExecutorDocker,
 		CodeExecutorE2B,
 		CodeExecutorContainer,
+		CodeExecutorSandbox,
 		CodeExecutorAuto,
 	}
 }
@@ -36,5 +38,5 @@ func ValidateCodeExecutorType(raw string) error {
 			return nil
 		}
 	}
-	return apierror.BadRequest("AGENT", "invalid code_executor_type %q; allowed: local, docker, e2b, container, auto", raw)
+	return apierror.BadRequest("AGENT", "invalid code_executor_type %q; allowed: local, docker, e2b, container, sandbox, auto", raw)
 }

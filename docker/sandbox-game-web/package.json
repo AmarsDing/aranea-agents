@@ -1,0 +1,12 @@
+{
+  "name": "aranea-sandbox-game-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test run-qa.test.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.60.0"
+  }
+}

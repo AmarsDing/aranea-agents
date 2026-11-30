@@ -19,6 +19,7 @@ func (u *AgentUsecase) hydrate(ctx context.Context, agent Agent) (Agent, error) 
 // computes config_json (with defaults and evaluation/knowledge legacy overlay)
 // and runtime kind flags. Shared by the single-Get and batch-hydrate paths.
 func (u *AgentUsecase) assembleHydrated(agent Agent, settings AgentRuntimeSettings, files []AgentPromptFile) (Agent, error) {
+	EnforceCCGSAgentSettings(agent.AgentKey, &settings)
 	agent.Settings = &settings
 	agent.Files = files
 	HydrateAgentKind(&agent)

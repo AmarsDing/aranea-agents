@@ -41,15 +41,26 @@ func NewSessionLeases(mgr *Manager) *SessionLeases {
 // agentKey feeds the per-agent concurrency quota (review 2026-08-26 #1);
 // callers derive it from the invocation context ("" skips the per-agent gate).
 func (s *SessionLeases) Acquire(ctx context.Context, key, agentKey string) (*Lease, error) {
+	return s.AcquireWithProfile(ctx, key, agentKey, DefaultProfileName)
+}
+
+// AcquireWithProfile returns a cached lease only when it belongs to the requested profile.
+func (s *SessionLeases) AcquireWithProfile(ctx context.Context, key, agentKey, profile string) (*Lease, error) {
+	if profile == "" {
+		profile = DefaultProfileName
+	}
 	s.mu.Lock()
 	if l, ok := s.leases[key]; ok {
 		s.mu.Unlock()
+		if l.Profile() != profile {
+			return nil, ErrProfileMismatch
+		}
 		return l, nil
 	}
 	s.mu.Unlock()
 
 	lease, err := s.mgr.Acquire(ctx, AcquireReq{
-		Profile:   DefaultProfileName,
+		Profile:   profile,
 		AgentKey:  agentKey,
 		SessionID: key,
 		// P2-2: first-creation is attributed to the owning team run's
@@ -64,6 +75,9 @@ func (s *SessionLeases) Acquire(ctx context.Context, key, agentKey string) (*Lea
 	if prev, ok := s.leases[key]; ok {
 		s.mu.Unlock()
 		_ = lease.Release(context.Background())
+		if prev.Profile() != profile {
+			return nil, ErrProfileMismatch
+		}
 		return prev, nil
 	}
 	s.leases[key] = lease

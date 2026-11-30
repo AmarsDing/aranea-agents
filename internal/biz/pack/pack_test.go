@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
+	"errors"
 	"testing"
 )
 
@@ -202,6 +204,43 @@ func TestKeyMapper(t *testing.T) {
 		t.Errorf("GraphID = %q, %v; want %q, true", gid, ok, "graph-789")
 	}
 }
+
+func TestValidate_AnyErrorInvalidatesPack(t *testing.T) {
+	manifest := ManifestSpec{APIVersion: "v1", Kind: "agent", Name: "valid"}
+	tests := []struct {
+		name string
+		pack *Pack
+		repo ValidatorRepo
+	}{
+		{name: "manifest name", pack: &Pack{Manifest: ManifestSpec{APIVersion: "v1", Kind: "agent"}}},
+		{name: "agent display name", pack: &Pack{Manifest: manifest, Agents: []AgentPackSpec{{Key: "agent"}}}},
+		{name: "team fields", pack: &Pack{Manifest: manifest, Teams: []TeamPackSpec{{Key: "team"}}}},
+		{name: "graph fields", pack: &Pack{Manifest: manifest, Graphs: []GraphPackSpec{{ID: "graph"}}}},
+		{name: "member reference", pack: &Pack{Manifest: manifest, Teams: []TeamPackSpec{{Key: "team", DisplayName: "Team", Mode: "sequential", Members: []TeamMemberPackSpec{{AgentKey: "missing"}}}}}},
+		{name: "dependency lookup", pack: &Pack{Manifest: ManifestSpec{APIVersion: "v1", Kind: "agent", Name: "valid", Dependencies: &PackDependencies{Skills: []string{"missing"}}}}, repo: errorValidatorRepo{err: errors.New("lookup failed")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := Validate(context.Background(), tt.pack, tt.repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Valid || len(result.Errors) == 0 {
+				t.Fatalf("invalid pack reported valid: %#v", result)
+			}
+		})
+	}
+}
+
+type errorValidatorRepo struct{ err error }
+
+func (r errorValidatorRepo) AgentKeyExists(context.Context, string) (bool, error) {
+	return false, r.err
+}
+func (r errorValidatorRepo) TeamKeyExists(context.Context, string) (bool, error) { return false, r.err }
+func (r errorValidatorRepo) OrgKeyExists(context.Context, string) (bool, error)  { return false, r.err }
+func (r errorValidatorRepo) SkillExists(context.Context, string) (bool, error)   { return false, r.err }
+func (r errorValidatorRepo) FuncRefExists(string) bool                           { return false }
 
 func TestParseOrgKeyPath(t *testing.T) {
 	tests := []struct {

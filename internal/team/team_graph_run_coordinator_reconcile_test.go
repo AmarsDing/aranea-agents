@@ -16,7 +16,7 @@ import (
 func registerReconcileTestSession(t *testing.T, coord *TeamGraphRunCoordinator, execID, runID string) {
 	t.Helper()
 	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "member-1", Type: "agent", AgentName: "a1"}}}, nil, nil, nil)
-	if err := coord.RegisterTeamGraphExecution(context.Background(), execID, "sess-1", "sess-1", "team-1", runID, "", ct); err != nil {
+	if err := coord.RegisterTeamGraphExecution(context.Background(), execID, "sess-1", "sess-1", "team-1", "team-1", runID, "", ct); err != nil {
 		t.Fatal(err)
 	}
 }

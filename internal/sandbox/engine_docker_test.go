@@ -73,8 +73,11 @@ func TestDockerHelperProcess(t *testing.T) {
 	}
 	mode := args[sep+1]
 	n, _ := strconv.Atoi(args[sep+2])
-	if mode == "stderr" {
+	switch mode {
+	case "stderr":
 		_, _ = os.Stderr.Write(make([]byte, n))
+	case "stdout":
+		_, _ = os.Stdout.Write(make([]byte, n))
 	}
 	os.Exit(0)
 }
@@ -89,12 +92,12 @@ func helperCmd(t *testing.T, ctx context.Context, mode string, n int64) *exec.Cm
 
 func TestDockerEngineExecCapsStderr(t *testing.T) {
 	tests := []struct {
-		name           string
-		stderrBytes    int64
-		specLimit      int64 // 0 = default
-		wantTruncated  bool
-		wantMaxLen     int // includes tail note when truncated
-		wantNote       bool
+		name                 string
+		stderrBytes          int64
+		specLimit            int64 // 0 = default
+		wantTruncated        bool
+		wantMaxLen           int // includes tail note when truncated
+		wantNote             bool
 		wantTotalStderrFloor int
 	}{
 		{
@@ -166,6 +169,78 @@ func TestDockerEngineExecCapsStderr(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDockerEngineExecCapsStdout(t *testing.T) {
+	tests := []struct {
+		name          string
+		stdoutBytes   int64
+		specLimit     int64
+		wantTruncated bool
+		wantLen       int
+	}{
+		{name: "small output", stdoutBytes: 128, wantLen: 128},
+		{name: "default cap", stdoutBytes: StdoutLimitDefault + 4096, wantTruncated: true, wantLen: StdoutLimitDefault + 64},
+		{name: "explicit cap", stdoutBytes: 4096, specLimit: 1024, wantTruncated: true, wantLen: 1024 + 64},
+		{name: "exact fit", stdoutBytes: 512, specLimit: 512, wantLen: 512},
+		{name: "negative unlimited", stdoutBytes: StdoutLimitDefault + 4096, specLimit: -1, wantLen: StdoutLimitDefault + 4096},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			eng := &DockerEngine{}
+			eng.run = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+				return helperCmd(t, ctx, "stdout", tc.stdoutBytes)
+			}
+			res, err := eng.Exec(context.Background(), Handle{ID: "c1"}, ExecSpec{
+				Argv: []string{"true"}, Timeout: 10 * time.Second, StdoutLimit: tc.specLimit,
+			})
+			if err != nil {
+				t.Fatalf("Exec: %v", err)
+			}
+			if res.StdoutTruncated != tc.wantTruncated {
+				t.Fatalf("StdoutTruncated=%v, want %v", res.StdoutTruncated, tc.wantTruncated)
+			}
+			if len(res.Stdout) > tc.wantLen {
+				t.Fatalf("stdout length=%d, want ≤ %d", len(res.Stdout), tc.wantLen)
+			}
+			if tc.wantTruncated {
+				limit := tc.specLimit
+				if limit == 0 {
+					limit = StdoutLimitDefault
+				}
+				if len(res.Stdout) < int(limit) {
+					t.Fatalf("stdout unexpectedly short: %d", len(res.Stdout))
+				}
+				if !strings.HasSuffix(res.Stdout, "\n[stdout truncated at "+strconv.FormatInt(limit, 10)+" bytes]") {
+					t.Fatalf("stdout tail=%q", tailOf(res.Stdout, 64))
+				}
+			}
+		})
+	}
+}
+
+func TestDockerEngineCreateForcesGameWebUser(t *testing.T) {
+	eng := &DockerEngine{}
+	var calls [][]string
+	eng.run = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		calls = append(calls, append([]string(nil), args...))
+		return helperCmd(t, ctx, "stdout", 0)
+	}
+	_, err := eng.Create(context.Background(), "game-test", Profile{
+		Name: GameWebProfileName, Image: "game:test", User: "0:0",
+	}, nil)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if len(calls) == 0 {
+		t.Fatal("docker create was not called")
+	}
+	for i, arg := range calls[0] {
+		if arg == "--user" && i+1 < len(calls[0]) && calls[0][i+1] == GameWebUser {
+			return
+		}
+	}
+	t.Fatalf("docker create args missing --user %s: %v", GameWebUser, calls[0])
 }
 
 func tailOf(s string, n int) string {

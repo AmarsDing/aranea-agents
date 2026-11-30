@@ -1,6 +1,7 @@
 package biz
 
 import (
+	"encoding/json"
 	"strings"
 
 	"aranea-agents/pkg/loggateway"
@@ -9,6 +10,77 @@ import (
 // searchToolsAllLimit is the page size used when fetching all tools for effective-tools computation.
 // Must be large enough to cover the full tool catalog in a single page.
 const searchToolsAllLimit = 5000
+
+var CCGSRequiredDeniedTools = []string{
+	"group:runtime",
+	"shell_exec",
+	"exec_command",
+	"claude_code",
+	"group:browser",
+	"group:computeruse",
+	"group:subagent",
+	"subagents_spawn",
+	"group:messaging",
+	"message",
+	"send_email",
+	"group:integration",
+	"call_agent",
+	"group:cli_admin",
+}
+
+func IsCCGSAgentKey(key string) bool {
+	return strings.HasPrefix(strings.TrimSpace(key), "ccgs-")
+}
+
+// CCGSWebDenials prevents the coding profile's broad web group from granting
+// more than the explicit web tools named by the converted agent.
+func CCGSWebDenials(allow []string) []string {
+	explicit := make(map[string]bool, len(allow))
+	for _, key := range allow {
+		explicit[NormalizeToolPolicyKey(key)] = true
+	}
+	hasExplicit := false
+	for _, key := range toolStaticGroups["web"] {
+		if explicit[key] {
+			hasExplicit = true
+			break
+		}
+	}
+	if !hasExplicit {
+		return []string{"group:web"}
+	}
+	denied := make([]string, 0, len(toolStaticGroups["web"]))
+	for _, key := range toolStaticGroups["web"] {
+		if !explicit[key] {
+			denied = append(denied, key)
+		}
+	}
+	return denied
+}
+
+func EnforceCCGSAgentSettings(agentKey string, settings *AgentRuntimeSettings) {
+	if settings == nil || !IsCCGSAgentKey(agentKey) {
+		return
+	}
+	settings.CodeExecutorType = "sandbox"
+	settings.ToolsProfile = "coding"
+	allow, _ := JSONStringList(strings.TrimSpace(settings.ToolsAllowJSON))
+	deny, _ := JSONStringList(strings.TrimSpace(settings.ToolsDenyJSON))
+	seen := make(map[string]struct{}, len(deny)+len(CCGSRequiredDeniedTools)+len(toolStaticGroups["web"]))
+	for _, key := range deny {
+		seen[key] = struct{}{}
+	}
+	required := append(append([]string{}, CCGSRequiredDeniedTools...), CCGSWebDenials(allow)...)
+	for _, key := range required {
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		deny = append(deny, key)
+		seen[key] = struct{}{}
+	}
+	raw, _ := json.Marshal(deny)
+	settings.ToolsDenyJSON = string(raw)
+}
 
 func jsonStringList(raw string, lg loggateway.Logger) []string {
 	list, err := JSONStringList(raw)

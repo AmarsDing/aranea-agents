@@ -63,6 +63,20 @@ func (r *Runner) runTeamTRPCFromInput(ctx context.Context, sess biz.Session, inp
 		return biz.ChatMessage{}, biz.ChatMessage{}, err
 	}
 
+	if def.SharedProjectWorkspace {
+		workspaceDeps := agent.TRPCBuilderDeps{}
+		workspaceDeps.Sys = r.td.ReadDeps.Settings
+		ctx, _, err = agent.PrepareSharedProjectWorkspace(ctx, workspaceDeps, teamRow.TeamKey, sess.ID)
+		if err != nil {
+			turnStatus = biz.TeamMemberStepStatusError
+			r.finishRunErr(ctx, &run, t0, err.Error())
+			return biz.ChatMessage{}, biz.ChatMessage{}, err
+		}
+		if strings.HasPrefix(teamRow.TeamKey, "ccgs-") {
+			ctx = sandbox.WithGameWebProfile(ctx)
+		}
+	}
+
 	pendingIntent := r.startTeamIntentPass(ctx, ar, ti.content)
 	defer pendingIntent.stop()
 

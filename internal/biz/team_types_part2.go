@@ -25,6 +25,7 @@ type TeamGraphSession struct {
 	ExecID    string `json:"exec_id"`
 	TeamRunID string `json:"team_run_id"`
 	TeamID    string `json:"team_id"`
+	TeamKey   string `json:"team_key"`
 	SessionID string `json:"session_id"`
 	// SpiritSessionID is the watch subscription filter key
 	// (EventSubscribeOptions.SpiritSessionID). Persisted (Y5) so
@@ -32,6 +33,8 @@ type TeamGraphSession struct {
 	SpiritSessionID string `json:"spirit_session_id"`
 	InputPreview    string `json:"input_preview"`
 	DefinitionJSON  string `json:"definition_json"`
+	WorkspaceID     string `json:"workspace_id"`
+	ProjectRoot     string `json:"project_root"`
 	Status          string `json:"status"`
 	RegisteredAt    string `json:"registered_at"`
 	LastActivityAt  string `json:"last_activity_at"`
@@ -52,7 +55,7 @@ type TeamGraphSessionWriter interface {
 	SaveSession(ctx context.Context, sess TeamGraphSession) error
 	UpdateSessionStatus(ctx context.Context, execID, status string) error
 	DeleteSession(ctx context.Context, execID string) error
-	MarkOrphanedSessionsTerminal(ctx context.Context) (int, error)
+	MarkOrphanedSessionsTerminal(ctx context.Context, execIDs []string) (int, error)
 }
 
 // TeamGraphSessionRepo combines read and write access for backward compatibility.

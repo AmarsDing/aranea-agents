@@ -70,13 +70,14 @@ type TeamGraphRunCoordinator struct {
 	teamRunWriter   biz.TeamRunWriter
 	runTransitioner biz.TeamRunStatusTransitioner
 	// v2 EventBus: subscribe SystemNoticeEvent for graph watch; publish via seq.
-	eventBus    biz.EventBus
-	seq         rt.EventPublisher // Publish via v2 Sequencer (FIFO + retry); eventBus retained for Subscribe
-	finisher    *TeamRunMediator
-	sessionRepo biz.TeamGraphSessionRepo
-	cfg         CoordinatorConfig
-	lg          loggateway.Logger
-	agentKeyFn  func(agentID string) string
+	eventBus       biz.EventBus
+	seq            rt.EventPublisher // Publish via v2 Sequencer (FIFO + retry); eventBus retained for Subscribe
+	finisher       *TeamRunMediator
+	sessionRepo    biz.TeamGraphSessionRepo
+	cfg            CoordinatorConfig
+	lg             loggateway.Logger
+	agentKeyFn     func(agentID string) string
+	workspaceRoots biz.ModelRegistryRootResolver
 
 	// crashResumeEnabled 崩溃续跑开关（83-长时运行韧性，默认开）；
 	// TEAM_RUN_CRASH_RESUME_DISABLED=1 时启动对账回退旧判死路径。
@@ -97,12 +98,15 @@ type TeamGraphRunCoordinator struct {
 type teamGraphRunSession struct {
 	teamRunID       string
 	teamID          string
+	teamKey         string
 	sessionID       string
 	spiritSessionID string
 	rootTaskID      string
 	execID          string
 	inputPreview    string
 	definitionJSON  string
+	workspaceID     string
+	projectRoot     string
 	watchStop       context.CancelFunc
 	// emitter is the run-scoped TraceEmitter captured at registration, used to
 	// emit team.member.* flow logs on the resume path where the incoming ctx
@@ -155,8 +159,12 @@ func NewTeamGraphRunCoordinator(graphs TeamGraphExecutionBackend, teamRunReader 
 // SetCrashResumeEnabled / WasStartupResumed live in team_graph_run_recovery.go
 // (83-长时运行韧性, AS-COG-01 split).
 
-// publishEvent routes a v2 Event through the Sequencer when available;
-// falls back to EventBus.Publish when Sequencer is nil.
+func (c *TeamGraphRunCoordinator) SetWorkspaceRootResolver(roots biz.ModelRegistryRootResolver) {
+	if c != nil {
+		c.workspaceRoots = roots
+	}
+}
+
 func (c *TeamGraphRunCoordinator) publishEvent(ctx context.Context, e biz.Event) {
 	if c == nil {
 		return
@@ -176,51 +184,6 @@ func (c *TeamGraphRunCoordinator) SetFinisher(m *TeamRunMediator) {
 		return
 	}
 	c.finisher = m
-}
-
-func (c *TeamGraphRunCoordinator) RegisterTeamGraphExecution(ctx context.Context, execID, sessionID, spiritSessionID, teamID, teamRunID, linkedGraphID string, ct *biz.CompiledTeam) error {
-	if c == nil || c.graphs == nil {
-		return nil
-	}
-	// Create graph execution child span (P3-2): Trace propagation across Spirit→Team→Graph.
-	if bridge := turntrace.FromContext(ctx); bridge != nil {
-		var span trace.Span
-		ctx, span = bridge.StartChild(ctx, "graph.execute.register")
-		defer turntrace.EndChild(span, nil)
-	}
-	if err := c.graphs.RegisterTeamGraphExecution(ctx, execID, sessionID, spiritSessionID, teamID, teamRunID, linkedGraphID, ct); err != nil {
-		return err
-	}
-	execID = strings.TrimSpace(execID)
-	now := time.Now()
-	sess := &teamGraphRunSession{
-		teamRunID:       strings.TrimSpace(teamRunID),
-		teamID:          strings.TrimSpace(teamID),
-		sessionID:       strings.TrimSpace(sessionID),
-		spiritSessionID: strings.TrimSpace(spiritSessionID),
-		// S-3: capture the run-dimension at registration; the finisher's ctx
-		// (resume/finalize path) never carries RootTaskActivityID.
-		rootTaskID:     string(agent.RootTaskActivityIDFromCtx(ctx)),
-		execID:         execID,
-		emitter:        event.TraceEmitterFromContext(ctx),
-		stepDedup:      newGraphStepDedup(),
-		nodeStarts:     newGraphNodeStartTracker(),
-		registeredAt:   now,
-		status:         biz.TeamRunStatusRunning,
-		lastActivityAt: now,
-	}
-	if c.teamRunReader != nil {
-		if run, err := c.teamRunReader.GetTeamRunByID(ctx, sess.teamRunID); err == nil {
-			sess.inputPreview = strings.TrimSpace(run.InputPreview)
-			sess.definitionJSON = strings.TrimSpace(run.DefinitionSnapshotJSON)
-			sess.restoreAttribution(ct, c.agentKeyFn, c.lg)
-		}
-	}
-	c.mu.Lock()
-	c.sessions[execID] = sess
-	c.mu.Unlock()
-	c.persistSession(ctx, sess, biz.TeamRunStatusRunning)
-	return nil
 }
 
 func (c *TeamGraphRunCoordinator) MarkTeamGraphInterrupt(ctx context.Context, execID, nodeID, lineageID string) error {
@@ -311,6 +274,10 @@ func (c *TeamGraphRunCoordinator) HandleTeamGraphTaskCompleted(ctx context.Conte
 	// 理）：Kanban 驱动的 resume 同样用新 ctx 重建 runtime，必须重注闸事件
 	// run 归属与沙箱预算归属，否则恢复后成员闸事件 RunGateStats 恒漏计、
 	// loop guard 隔离键跨执行清零。
+	ctx, err = c.resumeContext(ctx, sess)
+	if err != nil {
+		return true, err
+	}
 	ctx = decision.WithGateRunID(ctx, sess.teamRunID)
 	ctx = decision.WithGateSessionID(ctx, sess.sessionID)
 	ctx = sandbox.WithRunID(ctx, sess.teamRunID)
@@ -822,19 +789,28 @@ func (c *TeamGraphRunCoordinator) stopWatch(execID string) {
 	}
 }
 
-func (c *TeamGraphRunCoordinator) persistSession(ctx context.Context, sess *teamGraphRunSession, status string) {
-	if c == nil || c.sessionRepo == nil || sess == nil {
-		return
+func (c *TeamGraphRunCoordinator) persistSession(ctx context.Context, sess *teamGraphRunSession, status string) error {
+	if c == nil || sess == nil {
+		return nil
+	}
+	if c.sessionRepo == nil {
+		if strings.TrimSpace(sess.workspaceID) != "" || strings.TrimSpace(sess.projectRoot) != "" {
+			return fmt.Errorf("team graph session repository is required for shared workspace persistence")
+		}
+		return nil
 	}
 	now := agent.RFC3339Now()
 	dbSess := biz.TeamGraphSession{
 		ExecID:          sess.execID,
 		TeamRunID:       sess.teamRunID,
 		TeamID:          sess.teamID,
+		TeamKey:         sess.teamKey,
 		SessionID:       sess.sessionID,
 		SpiritSessionID: sess.spiritSessionID,
 		InputPreview:    sess.inputPreview,
 		DefinitionJSON:  sess.definitionJSON,
+		WorkspaceID:     sess.workspaceID,
+		ProjectRoot:     sess.projectRoot,
 		Status:          status,
 		RegisteredAt:    now,
 		LastActivityAt:  now,
@@ -846,11 +822,9 @@ func (c *TeamGraphRunCoordinator) persistSession(ctx context.Context, sess *team
 		dbSess.CreatedAt = now
 	}
 	if err := c.sessionRepo.SaveSession(ctx, dbSess); err != nil {
-		c.lg.Warn("persistSession: SaveSession failed",
-			loggateway.StepID("team.session.persist_fail"),
-			loggateway.Str("exec_id", sess.execID),
-			loggateway.Err(err))
+		return fmt.Errorf("persist team graph session: %w", err)
 	}
+	return nil
 }
 
 func (c *TeamGraphRunCoordinator) updateSessionStatus(ctx context.Context, execID, status string) {
@@ -917,10 +891,13 @@ func (c *TeamGraphRunCoordinator) restoreSession(dbSess biz.TeamGraphSession) *t
 	sess := &teamGraphRunSession{
 		teamRunID:      dbSess.TeamRunID,
 		teamID:         dbSess.TeamID,
+		teamKey:        dbSess.TeamKey,
 		sessionID:      dbSess.SessionID,
 		execID:         dbSess.ExecID,
 		inputPreview:   dbSess.InputPreview,
 		definitionJSON: dbSess.DefinitionJSON,
+		workspaceID:    dbSess.WorkspaceID,
+		projectRoot:    dbSess.ProjectRoot,
 		// Y5: restore the watch subscription filter key — without it a
 		// recovered waiting_human session silently drops every graph_stage
 		// notice (EventSubscribeOptions.SpiritSessionID mismatch).

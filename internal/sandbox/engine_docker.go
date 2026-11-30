@@ -190,6 +190,9 @@ func (e *DockerEngine) Create(ctx context.Context, sandboxID string, p Profile, 
 		// the M32 agent-facing contract (/workspace/out).
 		"--volume", "/workspace/out",
 	}
+	if p.User != "" {
+		args = append(args, "--user", p.User)
+	}
 	// P2-1 egress lane: the bridge has no NAT masquerade, so the only way out
 	// is the CONNECT proxy (injected via env; upper+lowercase variants cover
 	// curl/python/node/git conventions). Domain whitelist enforced proxy-side.
@@ -252,8 +255,14 @@ func (e *DockerEngine) Exec(ctx context.Context, h Handle, spec ExecSpec) (ExecR
 	cmd := e.cmd(ctx, args...)
 	cmd.Stdin = strings.NewReader(spec.Stdin)
 	var stdout, stderr bytes.Buffer
-	if spec.StdoutLimit > 0 {
-		cmd.Stdout = &cappedBuffer{buf: &stdout, limit: spec.StdoutLimit}
+	stdoutLimit := spec.StdoutLimit
+	if stdoutLimit == 0 {
+		stdoutLimit = StdoutLimitDefault
+	}
+	var stdoutCap *cappedBuffer
+	if stdoutLimit > 0 {
+		stdoutCap = &cappedBuffer{buf: &stdout, limit: stdoutLimit}
+		cmd.Stdout = stdoutCap
 	} else {
 		cmd.Stdout = &stdout
 	}
@@ -273,6 +282,10 @@ func (e *DockerEngine) Exec(ctx context.Context, h Handle, spec ExecSpec) (ExecR
 
 	err := cmd.Run()
 	res := ExecResult{Stdout: stdout.String(), Stderr: stderr.String(), Enforcement: EnforcementFull}
+	if stdoutCap != nil && stdoutCap.truncated {
+		res.StdoutTruncated = true
+		res.Stdout += fmt.Sprintf("\n[stdout truncated at %d bytes]", stdoutLimit)
+	}
 	if stderrCap != nil && stderrCap.truncated {
 		res.StderrTruncated = true
 		// 截断必须带行内尾注（§2.5 #5 反作用缓解：无提示截断会让 agent 拿着

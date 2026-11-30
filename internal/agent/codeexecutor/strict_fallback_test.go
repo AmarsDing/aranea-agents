@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"aranea-agents/internal/sandbox"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -56,5 +57,34 @@ func TestDegradePolicyKeepsDockerToLocalFallback(t *testing.T) {
 	f := NewFactoryWithLogger(loggateway.NewNoop())
 	if exec := f.Resolve(context.Background(), TypeDocker, t.TempDir()); exec == nil {
 		t.Fatal("degrade policy must keep docker→local fallback")
+	}
+}
+
+func TestRequiredSandboxRefusesFallback(t *testing.T) {
+	stubDockerProbeHooks(t, true)
+	t.Setenv("CODE_EXECUTOR_FALLBACK_POLICY", "degrade")
+	t.Setenv("ARANEA_ENV", "")
+	f := NewFactoryWithLogger(loggateway.NewNoop())
+	ctx := sandbox.WithRequiredSandbox(context.Background())
+	if exec := f.Resolve(ctx, TypeSandbox, t.TempDir()); exec != nil {
+		t.Fatalf("required sandbox without pool returned %T, want nil", exec)
+	}
+	if exec := f.ResolveForSurface(ctx, SurfaceChatCodeexec, t.TempDir()); exec != nil {
+		t.Fatalf("required sandbox surface without pool returned %T, want nil", exec)
+	}
+	if exec := f.Resolve(context.Background(), TypeSandbox, t.TempDir()); exec == nil {
+		t.Fatal("ordinary sandbox fallback behavior must remain unchanged")
+	}
+}
+
+func TestRequiredSandboxResolvesPooledProfile(t *testing.T) {
+	t.Setenv("CODE_EXECUTOR_FALLBACK_POLICY", "degrade")
+	f := NewFactoryWithLogger(loggateway.NewNoop())
+	mgr := newPooledManager(t, &fakeSandboxEngine{})
+	f.SetSandboxManager(mgr, sandbox.NewSessionLeases(mgr))
+	exec := f.Resolve(sandbox.WithRequiredSandbox(context.Background()), TypeSandbox, t.TempDir())
+	metrics, ok := exec.(*metricsExecutor)
+	if !ok || metrics.kind != TypeSandbox || metrics.profile != sandbox.DefaultProfileName {
+		t.Fatalf("required sandbox resolved %T, want default pooled profile", exec)
 	}
 }

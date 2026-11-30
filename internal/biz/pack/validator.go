@@ -39,6 +39,7 @@ func Validate(ctx context.Context, p *Pack, repo ValidatorRepo) (*ValidationResu
 	// 5. 引用完整性
 	validateReferences(p, result)
 
+	result.Valid = len(result.Errors) == 0
 	return result, nil
 }
 
@@ -68,6 +69,14 @@ func validateAgentSpecs(agents []AgentPackSpec, result *ValidationResult) {
 		}
 		if a.DisplayName == "" {
 			result.Errors = append(result.Errors, fmt.Sprintf("Agent %s 缺少 display_name", a.Key))
+		}
+		if err := validateAgentExecutor(a.CodeExecutor); err != nil {
+			result.Valid = false
+			result.Errors = append(result.Errors, fmt.Sprintf("Agent %s: %v", a.Key, err))
+		}
+		if _, err := enforceCCGSAgentPolicy(a); err != nil {
+			result.Valid = false
+			result.Errors = append(result.Errors, err.Error())
 		}
 	}
 }

@@ -234,19 +234,38 @@ func (l *Lease) Release(ctx context.Context) error {
 // UntarFiles walks a tar stream (from CopyDirFrom) and hands each regular
 // file to writeFile with its archive-relative path. Symlinks/hardlinks are
 // skipped (sandbox artifacts are regular files/dirs; links are an escape
-// risk). The cumulative payload is capped at maxTotalBytes (review 2026-08-26
-// r2 #5 — a runaway sandbox writing unbounded output must not OOM the host
-// during artifact collection); exceeding it aborts with ErrTooLarge.
+// risk). Payload, entry count, path length and total tar metadata are bounded
+// so a runaway sandbox cannot exhaust host memory, CPU or inode metadata.
 func UntarFiles(r io.Reader, maxTotalBytes int64, writeFile func(relPath string, content []byte) error) error {
-	tr := tar.NewReader(r)
+	const (
+		maxTarEntries      = 10000
+		maxTarPathBytes    = 4096
+		maxTarMetadataSize = 8 << 20
+	)
+	if maxTotalBytes < 0 {
+		return ErrTooLarge
+	}
+	limited := &io.LimitedReader{R: r, N: maxTotalBytes + maxTarMetadataSize}
+	tr := tar.NewReader(limited)
 	var total int64
+	entries := 0
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
+			if limited.N <= 0 {
+				return ErrTooLarge
+			}
 			return nil
 		}
 		if err != nil {
+			if err == io.ErrUnexpectedEOF && limited.N <= 0 {
+				return ErrTooLarge
+			}
 			return err
+		}
+		entries++
+		if entries > maxTarEntries || len(hdr.Name) > maxTarPathBytes || len(hdr.Linkname) > maxTarPathBytes {
+			return ErrTooLarge
 		}
 		if hdr.Typeflag != tar.TypeReg {
 			continue
@@ -258,6 +277,9 @@ func UntarFiles(r io.Reader, maxTotalBytes int64, writeFile func(relPath string,
 		// +1 byte detects overflow of this file against the remaining budget.
 		content, err := io.ReadAll(io.LimitReader(tr, remaining+1))
 		if err != nil {
+			if err == io.ErrUnexpectedEOF && limited.N <= 0 {
+				return ErrTooLarge
+			}
 			return err
 		}
 		if int64(len(content)) > remaining {

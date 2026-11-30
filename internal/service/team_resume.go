@@ -2,12 +2,17 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 
 	v1 "aranea-agents/api/kratos/team/v1"
+	"aranea-agents/internal/biz"
 	"aranea-agents/internal/biz/decision"
 	"aranea-agents/internal/event"
 	"aranea-agents/internal/sandbox"
+	"aranea-agents/internal/team"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
@@ -29,6 +34,10 @@ func (s *TeamService) ResumeTeamRunExecution(ctx context.Context, req *v1.Resume
 	}
 	if s.graphUC == nil {
 		return nil, apierror.Internal("TEAM", "graph runtime unavailable")
+	}
+	ctx, err = restoreTeamResumeWorkspace(ctx, run, s.workspaceDeps.teamGraphSessions, s.workspaceDeps.workspaceRoots)
+	if err != nil {
+		return nil, apierror.Internal("TEAM", "shared team workspace unavailable")
 	}
 	var resume map[string]any
 	if req.GetResumeValue() != nil {
@@ -72,6 +81,55 @@ func (s *TeamService) ResumeTeamRunExecution(ctx context.Context, req *v1.Resume
 		GraphExecutionId: execID,
 		Status:           exec.Status,
 	}, nil
+}
+
+func restoreTeamResumeWorkspace(ctx context.Context, run biz.TeamRunRecord, reader biz.TeamGraphSessionReader, roots workspace.RootResolver) (context.Context, error) {
+	var def team.Definition
+	if raw := strings.TrimSpace(run.DefinitionSnapshotJSON); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &def); err != nil {
+			return ctx, fmt.Errorf("invalid team definition for workspace restore: %w", err)
+		}
+	}
+	execID := strings.TrimSpace(run.GraphExecutionID)
+	if !def.SharedProjectWorkspace && execID == "" {
+		return ctx, nil
+	}
+	if execID == "" {
+		return ctx, fmt.Errorf("graph execution ID is missing")
+	}
+	if reader == nil {
+		return ctx, fmt.Errorf("graph session reader unavailable")
+	}
+	sess, err := reader.GetSession(ctx, execID)
+	if err != nil {
+		return ctx, err
+	}
+	if sess.ExecID != execID || sess.TeamRunID != run.ID || sess.TeamID != run.TeamID || sess.SessionID != run.SessionID {
+		return ctx, fmt.Errorf("graph session identity mismatch")
+	}
+	if !def.SharedProjectWorkspace {
+		if strings.TrimSpace(sess.WorkspaceID) != "" || strings.TrimSpace(sess.ProjectRoot) != "" {
+			return ctx, fmt.Errorf("workspace metadata is present for a non-shared team")
+		}
+		return ctx, nil
+	}
+	if strings.TrimSpace(sess.ProjectRoot) == "" || strings.TrimSpace(sess.WorkspaceID) == "" || strings.TrimSpace(sess.TeamKey) == "" {
+		return ctx, fmt.Errorf("graph session workspace metadata is incomplete")
+	}
+	if sess.WorkspaceID != workspace.IDFromContext(ctx) {
+		return ctx, fmt.Errorf("graph session workspace mismatch")
+	}
+	base, err := workspace.ResolveBase(ctx, roots)
+	if err != nil {
+		return ctx, err
+	}
+	root, err := workspace.ValidateProjectRootIdentity(base, sess.WorkspaceID, sess.TeamKey, run.SessionID, sess.ProjectRoot)
+	if err != nil {
+		return ctx, fmt.Errorf("invalid shared project workspace on resume: %w", err)
+	}
+	ctx = workspace.WithContext(ctx, sess.WorkspaceID)
+	ctx = workspace.WithProjectRoot(ctx, root)
+	return team.WithCCGSGameWebProfile(ctx, root), nil
 }
 
 // emitResumeDecision 把「用户触发 team run 恢复执行」双写到决策层

@@ -52,6 +52,8 @@ type TRPCModelRouteDeps struct {
 
 // TRPCToolAssemblyDeps documents tool/MCP assembly on TRPCBuilderDeps.
 type TRPCToolAssemblyDeps struct {
+	// ProjectRoot is populated from the trusted context for cache isolation.
+	ProjectRoot  string
 	ToolUC       biz.TeamToolLookup
 	MCPTooling   *biz.AgentMCPTooling
 	AwaitHook    tooltrpc.ReplyFunc

@@ -13,7 +13,6 @@ import (
 	"aranea-agents/internal/biz"
 	bizmedia "aranea-agents/internal/biz/media"
 	"aranea-agents/internal/tools"
-	"aranea-agents/internal/tools/browser"
 	credentialpkg "aranea-agents/internal/tools/credential"
 	kanbanpkg "aranea-agents/internal/tools/kanban"
 	knowledgetool "aranea-agents/internal/tools/knowledge"
@@ -21,7 +20,6 @@ import (
 	"aranea-agents/internal/tools/officecli"
 	tooltrpc "aranea-agents/internal/tools/trpc"
 	"aranea-agents/internal/tools/twinops"
-	webresearchpkg "aranea-agents/internal/tools/webresearch"
 	"aranea-agents/pkg/loggateway"
 
 	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
@@ -108,62 +106,6 @@ func shardFingerprint(group string, v any) string {
 }
 
 // ---------- 指纹投影结构体（仅含影响构建产物的 JSON 安全字段） ----------
-
-// coreShardFP 是 core 分片的指纹投影：core 受限 ToolsetConfig 的全部
-// 可序列化字段 + 不可序列化依赖（hook/桥/单例服务）的存在性布尔。
-type coreShardFP struct {
-	AgentID string // 保守：工作区目录按 agent 解析，core 放弃跨 agent 共享
-
-	Filesystem     bool
-	FilesystemDir  string
-	ShellExec      bool
-	ShellExecDir   string
-	ShellExecEnv   map[string]string
-	WebFetch       bool
-	WebSearch      bool
-	WebResearch    bool
-	WebResearchCfg webresearchpkg.Config
-	GeminiFetch    bool
-	GeminiModel    string
-	GoogleSearch   bool
-	GoogleAPIKey   string
-	GoogleCX       string
-	ArxivSearch    bool
-	Wikipedia      bool
-	Email          bool
-	Todo           bool
-	AwaitReply     bool
-	HasAwaitHook   bool
-	ClaudeCode     bool
-	ClaudeCodeDir  string
-	// OpenAPISpecs / AgentTools 当前构建路径恒空；保留投影防未来接线漂移
-	// （一旦接线，值变化自动反映进指纹）。
-	OpenAPISpecs       []tooltrpc.OpenAPISpecConfig
-	NumAgentTools      int
-	CallAgent          bool
-	Kanban             bool
-	HasKanbanBridge    bool
-	Credential         bool
-	HasCredentialVault bool
-	ReadDocument       bool
-	ReadSpreadsheet    bool
-	Datetime           bool
-	Message            bool
-	HasOutboundRouter  bool
-	SubAgent           bool
-	HasSubAgentService bool
-	ClientBridge       bool
-	HasClientBridgeSvc bool
-	CodingBridge       bool
-	HasCodingBridgeSvc bool
-	BrowserEnabled     bool
-	Browser            *browser.PlaywrightMCPConfig
-	ComputerUse        bool
-	HasComputerUseUC   bool
-	SandboxFS          bool
-	HasSandboxFSStore  bool
-	HasBlobReader      bool
-}
 
 // mcpServerShardFP 是单个直连 MCP server 分片的指纹投影。
 // HeaderInjector 不进指纹：其存在即 cacheable=false（指纹仅用于缓存键，
@@ -446,57 +388,7 @@ func computeShardPlan(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps, p
 	coreCfg.CustomTools = nil
 	coreCfg.DeferredTools = nil
 	if coreShardActive(coreCfg) {
-		fp := shardFingerprint(shardGroupCore, coreShardFP{
-			AgentID: ag.ID,
-
-			Filesystem:         coreCfg.Filesystem,
-			FilesystemDir:      coreCfg.FilesystemDir,
-			ShellExec:          coreCfg.ShellExec,
-			ShellExecDir:       coreCfg.ShellExecDir,
-			ShellExecEnv:       coreCfg.ShellExecEnv,
-			WebFetch:           coreCfg.WebFetch,
-			WebSearch:          coreCfg.WebSearch,
-			WebResearch:        coreCfg.WebResearch,
-			WebResearchCfg:     coreCfg.WebResearchCfg,
-			GeminiFetch:        coreCfg.GeminiFetch,
-			GeminiModel:        coreCfg.GeminiModel,
-			GoogleSearch:       coreCfg.GoogleSearch,
-			GoogleAPIKey:       coreCfg.GoogleAPIKey,
-			GoogleCX:           coreCfg.GoogleCX,
-			ArxivSearch:        coreCfg.ArxivSearch,
-			Wikipedia:          coreCfg.Wikipedia,
-			Email:              coreCfg.Email,
-			Todo:               coreCfg.Todo,
-			AwaitReply:         coreCfg.AwaitReply,
-			HasAwaitHook:       coreCfg.AwaitHook != nil,
-			ClaudeCode:         coreCfg.ClaudeCode,
-			ClaudeCodeDir:      coreCfg.ClaudeCodeDir,
-			OpenAPISpecs:       coreCfg.OpenAPISpecs,
-			NumAgentTools:      len(coreCfg.AgentTools),
-			CallAgent:          coreCfg.CallAgent,
-			Kanban:             coreCfg.Kanban,
-			HasKanbanBridge:    coreCfg.KanbanBridge != nil,
-			Credential:         coreCfg.Credential,
-			HasCredentialVault: coreCfg.CredentialVault != nil,
-			ReadDocument:       coreCfg.ReadDocument,
-			ReadSpreadsheet:    coreCfg.ReadSpreadsheet,
-			Datetime:           coreCfg.Datetime,
-			Message:            coreCfg.Message,
-			HasOutboundRouter:  coreCfg.OutboundRouter != nil,
-			SubAgent:           coreCfg.SubAgent,
-			HasSubAgentService: coreCfg.SubAgentService != nil,
-			ClientBridge:       coreCfg.ClientBridge,
-			HasClientBridgeSvc: coreCfg.ClientBridgeSvc != nil,
-			CodingBridge:       coreCfg.CodingBridge,
-			HasCodingBridgeSvc: coreCfg.CodingBridgeSvc != nil,
-			BrowserEnabled:     coreCfg.BrowserEnabled,
-			Browser:            coreCfg.Browser,
-			ComputerUse:        coreCfg.ComputerUse,
-			HasComputerUseUC:   coreCfg.ComputerUseUC != nil,
-			SandboxFS:          coreCfg.SandboxFS,
-			HasSandboxFSStore:  coreCfg.SandboxFSStore != nil,
-			HasBlobReader:      coreCfg.BlobReader != nil,
-		})
+		fp := shardFingerprint(shardGroupCore, coreShardFPFromConfig(ag.ID, coreCfg))
 		buildCfg := coreCfg
 		buildCfg.SkipMCPGovernance = true
 		buildCfg.SkipPostProcess = true

@@ -1,0 +1,3 @@
+ALTER TABLE team_graph_sessions ADD COLUMN IF NOT EXISTS team_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE team_graph_sessions ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE team_graph_sessions ADD COLUMN IF NOT EXISTS project_root TEXT NOT NULL DEFAULT '';

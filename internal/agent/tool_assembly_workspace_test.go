@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"aranea-agents/internal/biz"
+	tooltrpc "aranea-agents/internal/tools/trpc"
 	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 )
@@ -127,5 +128,96 @@ func TestEnsureFilesystemWorkspaceDir_EmptyRejected(t *testing.T) {
 	}
 	if err := ensureFilesystemWorkspaceDir("   "); err == nil {
 		t.Fatal("expected error for whitespace dir")
+	}
+}
+
+func TestApplyToolWorkspaceDirs_ClaudeCodeDirContained(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("ARANEA_WORKSPACE_ROOT", base)
+	t.Setenv("WORKSPACE_ROOT", "")
+	ctx := workspace.WithContext(context.Background(), "ws-claude")
+	ag := biz.Agent{ID: "a1", AgentKey: "coder"}
+	deps := TRPCBuilderDeps{}
+	deps.LG = loggateway.NewNoop()
+	outside := t.TempDir()
+	cfg := &tooltrpc.ToolsetConfig{ClaudeCode: true, ClaudeCodeDir: outside}
+	if err := applyToolWorkspaceDirs(ctx, ag, deps, cfg); err != nil {
+		t.Fatalf("applyToolWorkspaceDirs: %v", err)
+	}
+	want := filepath.Join(base, "workspace", "ws-claude", "coder")
+	if cfg.ClaudeCodeDir != want {
+		t.Fatalf("ClaudeCodeDir = %q, want safe root %q", cfg.ClaudeCodeDir, want)
+	}
+
+	inside := filepath.Join(base, "workspace", "ws-claude", "shared")
+	if err := os.MkdirAll(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg = &tooltrpc.ToolsetConfig{ClaudeCode: true, ClaudeCodeDir: inside}
+	if err := applyToolWorkspaceDirs(ctx, ag, deps, cfg); err != nil {
+		t.Fatalf("applyToolWorkspaceDirs inside: %v", err)
+	}
+	if cfg.ClaudeCodeDir != inside {
+		t.Fatalf("ClaudeCodeDir = %q, want %q", cfg.ClaudeCodeDir, inside)
+	}
+}
+
+func TestSharedProjectWorkspaceOverridesAllToolRoots(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("ARANEA_WORKSPACE_ROOT", base)
+	t.Setenv("WORKSPACE_ROOT", "")
+	ctx := workspace.WithContext(context.Background(), "ws-shared")
+	projectRoot, err := workspace.DeriveProjectRoot(base, "ws-shared", "team-a", "session-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = workspace.WithProjectRoot(ctx, projectRoot)
+	ag := biz.Agent{ID: "a1", AgentKey: "coder"}
+	deps := TRPCBuilderDeps{}
+	deps.LG = loggateway.NewNoop()
+	cfg := &tooltrpc.ToolsetConfig{
+		Filesystem: true, FilesystemDir: filepath.Join(base, "workspace", "ws-shared", "custom"),
+		ShellExec: true, ShellExecDir: filepath.Join(base, "workspace", "ws-shared", "shell"),
+		ClaudeCode: true, ClaudeCodeDir: filepath.Join(base, "workspace", "ws-shared", "claude"),
+	}
+	if err := applyToolWorkspaceDirs(ctx, ag, deps, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.FilesystemDir != projectRoot || cfg.ShellExecDir != projectRoot || cfg.ClaudeCodeDir != projectRoot {
+		t.Fatalf("tool roots not unified: %+v", cfg)
+	}
+	got, err := resolveAgentFilesystemDir(ctx, ag, deps, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gi, _ := os.Stat(got)
+	wi, _ := os.Stat(projectRoot)
+	if gi == nil || wi == nil || !os.SameFile(gi, wi) {
+		t.Fatalf("resolved root=%q, want %q", got, projectRoot)
+	}
+}
+
+func TestSharedProjectWorkspaceRejectsInvalidContextRoot(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("ARANEA_WORKSPACE_ROOT", base)
+	t.Setenv("WORKSPACE_ROOT", "")
+	ctx := workspace.WithContext(context.Background(), "ws-shared")
+	ctx = workspace.WithProjectRoot(ctx, t.TempDir())
+	deps := TRPCBuilderDeps{}
+	deps.LG = loggateway.NewNoop()
+	if _, err := resolveAgentFilesystemDir(ctx, biz.Agent{AgentKey: "coder"}, deps, ""); err == nil {
+		t.Fatal("expected invalid project root rejection")
+	}
+}
+
+func TestContainPathUnderRoot_RejectsSymlinkParentForMissingFile(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	candidate := filepath.Join(root, "escape", "new.txt")
+	if _, err := containPathUnderRoot(candidate, root); err == nil {
+		t.Fatal("expected missing file under escaping symlink parent to be rejected")
 	}
 }

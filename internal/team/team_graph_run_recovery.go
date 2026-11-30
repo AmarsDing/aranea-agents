@@ -58,17 +58,30 @@ func (c *TeamGraphRunCoordinator) RecoverSessions(ctx context.Context) {
 	}
 	recovered := 0
 	resumed := 0
+	orphaned := make([]string, 0, len(active))
 	for _, dbSess := range active {
 		if dbSess.Status == biz.TeamRunStatusRunning {
 			// 开关关闭时走旧判死路径（下方 MarkOrphanedSessionsTerminal 兜底）。
 			if c.crashResumeEnabled && c.graphs != nil {
 				if c.tryResumeOrphanedRun(ctx, dbSess) {
 					resumed++
+					continue
 				}
 			}
+			orphaned = append(orphaned, dbSess.ExecID)
 			continue
 		}
 		sess := c.restoreSession(dbSess)
+		if _, err := c.resumeContext(ctx, sess); err != nil {
+			reason := fmt.Sprintf("workspace restore failed: %v", err)
+			c.lg.Warn("RecoverSessions: shared workspace restore failed, finalize as failed",
+				loggateway.StepID("team.session.recover_fail"),
+				loggateway.Str("exec_id", dbSess.ExecID),
+				loggateway.Err(err))
+			c.finalizeTeamRun(ctx, sess, true, reason)
+			c.emitRecoveryAudit(ctx, sess, false, reason)
+			continue
+		}
 		c.mu.Lock()
 		c.sessions[dbSess.ExecID] = sess
 		c.mu.Unlock()
@@ -77,8 +90,9 @@ func (c *TeamGraphRunCoordinator) RecoverSessions(ctx context.Context) {
 		}
 		recovered++
 	}
-	// 兜底：仍残留的 running 会话行（开关关闭 / 恢复失败未走 finalize 的边角）。
-	cancelled, err := c.sessionRepo.MarkOrphanedSessionsTerminal(ctx)
+	// 仅清理本次启动快照中未成功接管的 running 行，避免误杀已续跑会话
+	// 或恢复期间新注册的执行。
+	cancelled, err := c.sessionRepo.MarkOrphanedSessionsTerminal(ctx, orphaned)
 	if err != nil {
 		c.lg.Warn("RecoverSessions: MarkOrphanedSessionsTerminal failed",
 			loggateway.StepID("team.session.recover_fail"),
@@ -104,7 +118,17 @@ func (c *TeamGraphRunCoordinator) tryResumeOrphanedRun(ctx context.Context, dbSe
 	sess := c.restoreSession(dbSess)
 	// 79-runtime-governance 同款重注（team_resume.go:43-48）：恢复执行的成员闸
 	// 事件 run 归属 + 沙箱创建预算 run 口径，否则随原执行终结丢失。
-	resumeCtx := decision.WithGateRunID(ctx, dbSess.TeamRunID)
+	resumeCtx, ctxErr := c.resumeContext(ctx, sess)
+	if ctxErr != nil {
+		reason := fmt.Sprintf("crash resume failed: %v", ctxErr)
+		c.lg.Warn("RecoverSessions: shared workspace restore failed, finalize as failed",
+			loggateway.StepID("team.session.crash_resume_fail"),
+			loggateway.Str("exec_id", dbSess.ExecID), loggateway.Err(ctxErr))
+		c.finalizeTeamRun(ctx, sess, true, reason)
+		c.emitRecoveryAudit(ctx, sess, false, reason)
+		return false
+	}
+	resumeCtx = decision.WithGateRunID(resumeCtx, dbSess.TeamRunID)
 	resumeCtx = decision.WithGateSessionID(resumeCtx, dbSess.SessionID)
 	resumeCtx = sandbox.WithRunID(resumeCtx, dbSess.TeamRunID)
 	if _, err := c.graphs.RecoverOrphanedExecution(resumeCtx, dbSess.ExecID); err != nil {

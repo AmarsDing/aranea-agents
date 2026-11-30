@@ -1,7 +1,12 @@
 package pack
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"aranea-agents/internal/biz"
@@ -15,6 +20,7 @@ type stubImporterRepo struct {
 	graphs          map[string]*biz.GraphDefinition // name → definition
 	createdSettings map[string]biz.AgentRuntimeSettings
 	updatedSettings map[string]*biz.AgentRuntimeSettings
+	createdFiles    map[string][]biz.AgentPromptFile
 }
 
 func newStubImporterRepo() *stubImporterRepo {
@@ -24,6 +30,7 @@ func newStubImporterRepo() *stubImporterRepo {
 		graphs:          make(map[string]*biz.GraphDefinition),
 		createdSettings: make(map[string]biz.AgentRuntimeSettings),
 		updatedSettings: make(map[string]*biz.AgentRuntimeSettings),
+		createdFiles:    make(map[string][]biz.AgentPromptFile),
 	}
 }
 
@@ -65,6 +72,7 @@ func (r *stubImporterRepo) CreateAgentAtomic(_ context.Context, a biz.Agent, fil
 		settings.AgentID = a.ID
 	}
 	r.createdSettings[a.AgentKey] = settings
+	r.createdFiles[a.AgentKey] = append([]biz.AgentPromptFile(nil), files...)
 	return a, nil
 }
 func (r *stubImporterRepo) UpdateAgentAtomic(_ context.Context, a biz.Agent, _ []biz.AgentPromptFile, settings *biz.AgentRuntimeSettings) (biz.Agent, error) {
@@ -359,5 +367,126 @@ func TestImportAgent_Overwrite_ToolsPolicyReasserted(t *testing.T) {
 	}
 	if !sp.ToolsEnabled {
 		t.Error("ToolsEnabled must be rebuilt from platform defaults, not zero values")
+	}
+}
+
+func TestImportAgent_DuplicatePreservesPromptFiles(t *testing.T) {
+	repo := newStubImporterRepo()
+	repo.agents["copy"] = biz.Agent{ID: "agent-existing", AgentKey: "copy"}
+	p := &Pack{
+		Agents: []AgentPackSpec{{Key: "copy", DisplayName: "Copy", Provider: "deepseek", Model: "deepseek-chat"}},
+		AgentFiles: map[string]map[string]string{
+			"copy": {"IDENTITY.md": "duplicated identity\n"},
+		},
+	}
+	if _, err := NewImporter(repo).Import(context.Background(), p, ConflictDuplicate); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	files := repo.createdFiles["copy-copy"]
+	if len(files) != 1 || files[0].Name != "IDENTITY.md" || files[0].Body != "duplicated identity\n" {
+		t.Fatalf("duplicate prompt files = %#v", files)
+	}
+}
+
+func TestCCGSGeneratedPacksImport(t *testing.T) {
+	tests := []struct {
+		profile    string
+		archive    string
+		agentCount int
+		teamCount  int
+	}{
+		{profile: "minimal", archive: "ccgs-game-studio-minimal.arpack", agentCount: 5, teamCount: 2},
+		{profile: "full", archive: "ccgs-game-studio-full.arpack", agentCount: 38, teamCount: 12},
+	}
+	for _, tt := range tests {
+		t.Run(tt.profile, func(t *testing.T) {
+			archivePath := filepath.Join("..", "..", "..", "assets", "ccgs", "v1.3.0-abc0de7", tt.profile, tt.archive)
+			data, err := os.ReadFile(archivePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := ReadPack(bytes.NewReader(data))
+			if err != nil {
+				t.Fatalf("ReadPack: %v", err)
+			}
+			if p.Manifest.Profile != tt.profile || p.Manifest.SourceCommit != "abc0de79d6ceb0b5d7aa693945849b3937afbe6a" {
+				t.Fatalf("unexpected manifest: %#v", p.Manifest)
+			}
+			if len(p.Agents) != tt.agentCount || len(p.Teams) != tt.teamCount {
+				t.Fatalf("pack counts = %d agents/%d teams, want %d/%d", len(p.Agents), len(p.Teams), tt.agentCount, tt.teamCount)
+			}
+			validation, err := Validate(context.Background(), p, nil)
+			if err != nil {
+				t.Fatalf("Validate: %v", err)
+			}
+			if !validation.Valid {
+				t.Fatalf("generated pack is invalid: %v", validation.Errors)
+			}
+
+			repo := newStubImporterRepo()
+			result, err := NewImporter(repo).Import(context.Background(), p, ConflictOverwrite, WithKindOverride("system_builtin"))
+			if err != nil {
+				t.Fatalf("Import: %v", err)
+			}
+			if len(result.Failures) != 0 {
+				t.Fatalf("import failures: %#v", result.Failures)
+			}
+			if result.AgentsCreated != tt.agentCount || result.TeamsCreated != tt.teamCount {
+				t.Fatalf("import counts = %d agents/%d teams, want %d/%d", result.AgentsCreated, result.TeamsCreated, tt.agentCount, tt.teamCount)
+			}
+
+			for _, spec := range p.Agents {
+				settings, ok := repo.createdSettings[spec.Key]
+				if !ok {
+					t.Fatalf("missing runtime settings for %s", spec.Key)
+				}
+				if settings.CodeExecutorType != "sandbox" || settings.ToolsProfile != "coding" || !settings.ToolsEnabled {
+					t.Fatalf("unsafe runtime settings for %s: %#v", spec.Key, settings)
+				}
+				var denied []string
+				if err := json.Unmarshal([]byte(settings.ToolsDenyJSON), &denied); err != nil {
+					t.Fatalf("decode deny list for %s: %v", spec.Key, err)
+				}
+				deniedSet := make(map[string]bool, len(denied))
+				for _, tool := range denied {
+					deniedSet[tool] = true
+				}
+				for _, tool := range []string{"shell_exec", "claude_code", "group:browser", "group:subagent", "group:messaging", "group:runtime"} {
+					if !deniedSet[tool] {
+						t.Fatalf("%s does not deny %q: %v", spec.Key, tool, denied)
+					}
+				}
+				for _, tool := range biz.CCGSWebDenials(spec.ToolsAllow) {
+					if !deniedSet[tool] {
+						t.Fatalf("%s does not enforce web denial %q: allow=%v deny=%v", spec.Key, tool, spec.ToolsAllow, denied)
+					}
+				}
+				if repo.agents[spec.Key].Kind != "system_builtin" {
+					t.Fatalf("%s ownership kind = %q", spec.Key, repo.agents[spec.Key].Kind)
+				}
+			}
+
+			for _, spec := range p.Teams {
+				team, ok := repo.teams[spec.Key]
+				if !ok {
+					t.Fatalf("missing imported team %s", spec.Key)
+				}
+				var definition biz.OrchestrationSpec
+				if err := json.Unmarshal([]byte(team.DefinitionJSON), &definition); err != nil {
+					t.Fatalf("decode team %s: %v", spec.Key, err)
+				}
+				if !definition.SharedProjectWorkspace || !definition.TeamGraphRuntime || !definition.EnableCheckpoint {
+					t.Fatalf("team %s lost workspace/runtime settings: %#v", spec.Key, definition)
+				}
+				if definition.Mode != "sequential" || definition.MaxConcurrency != 1 || definition.Graph == nil {
+					t.Fatalf("team %s is not a serial embedded graph: %#v", spec.Key, definition)
+				}
+				for _, node := range definition.Graph.Nodes {
+					if strings.TrimSpace(node.TaskPrompt) != "" {
+						t.Fatalf("team %s node %s has unsupported runtime task prompt", spec.Key, node.ID)
+					}
+				}
+			}
+		})
 	}
 }

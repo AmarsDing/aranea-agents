@@ -125,6 +125,12 @@ func (m *Manager) Available() bool {
 	return m.cfg.Enabled && m.engine != nil
 }
 
+// HasProfile reports whether a profile is configured for cold acquisition.
+func (m *Manager) HasProfile(name string) bool {
+	_, ok := m.cfg.Profiles[strings.TrimSpace(name)]
+	return ok
+}
+
 // Close stops the background loops. Live sandboxes are intentionally NOT
 // destroyed here — process shutdown orphans them, and the next boot's
 // reconcile pass reaps them (design §3.3).
@@ -328,5 +334,3 @@ func (m *Manager) refreshGauges() {
 		activeGauge.WithLabelValues(name).Set(float64(leased[name]))
 	}
 }
-
-

@@ -30,6 +30,9 @@ func (m *Manager) poolLoop(ctx context.Context) {
 
 func (m *Manager) replenish(ctx context.Context) {
 	for name := range m.cfg.Profiles {
+		if name == GameWebProfileName {
+			continue
+		}
 		ready := m.registry.countReady(name)
 		deficit := m.cfg.Pool.MinReady - ready
 		if deficit <= 0 {

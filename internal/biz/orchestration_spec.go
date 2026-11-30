@@ -25,15 +25,16 @@ type OrchestrationSpec struct {
 	Graph         *EmbeddedGraphSpec    `json:"graph,omitempty"`
 	LinkedGraphID string                `json:"linked_graph_id,omitempty"`
 	// Source 标记拓扑来源（preset/custom/linked_external），缺省按 preset 处理（见 GraphSource）。
-	Source              string             `json:"source,omitempty"`
-	FailurePolicy       *TeamFailurePolicy `json:"failure_policy,omitempty"`
-	RuntimeEngine       string             `json:"runtime_engine,omitempty"`
-	TeamGraphRuntime    bool               `json:"team_graph_runtime,omitempty"`
-	TurnTimeoutSec      int                `json:"turn_timeout_sec,omitempty"`
-	FirstByteTimeoutSec int                `json:"first_byte_timeout_sec,omitempty"`
-	IntentAnchorAgentID string             `json:"intent_anchor_agent_id,omitempty"`
-	Description         string             `json:"description,omitempty"`
-	MaxConcurrency      int                `json:"max_concurrency,omitempty"`
+	Source                 string             `json:"source,omitempty"`
+	FailurePolicy          *TeamFailurePolicy `json:"failure_policy,omitempty"`
+	RuntimeEngine          string             `json:"runtime_engine,omitempty"`
+	TeamGraphRuntime       bool               `json:"team_graph_runtime,omitempty"`
+	SharedProjectWorkspace bool               `json:"shared_project_workspace,omitempty"`
+	TurnTimeoutSec         int                `json:"turn_timeout_sec,omitempty"`
+	FirstByteTimeoutSec    int                `json:"first_byte_timeout_sec,omitempty"`
+	IntentAnchorAgentID    string             `json:"intent_anchor_agent_id,omitempty"`
+	Description            string             `json:"description,omitempty"`
+	MaxConcurrency         int                `json:"max_concurrency,omitempty"`
 	// Deprecated: use RunTimeoutSec
 	TimeoutSeconds     int             `json:"timeout_seconds,omitempty"`
 	RunTimeoutSec      int             `json:"run_timeout_sec,omitempty"`

@@ -107,6 +107,14 @@ sandbox:
       memory_bytes: 268435456   # 256MiB
       pids_limit: 256
       network: none             # none | egress | full
+      tmp_size: 128m
+    game-web:
+      image: aranea-sandbox-game-web:local
+      cpus: 1
+      memory_bytes: 1073741824   # 1GiB
+      pids_limit: 512
+      network: none
+      tmp_size: 256m
 # Platform self-improvement (V3) pipeline (73-self-iteration-v3). Default off;
 # enable only after reviewing the governance model (design §6).
 # Default off. Enable only in overlay / config.local after reviewing governance.
