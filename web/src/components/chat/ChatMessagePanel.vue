@@ -88,7 +88,7 @@
     </div>
     <ChatTeamMemberStrip v-if="isTeamSession" :members="teamMemberLanes" />
     <div
-      v-if="spiritLoadingMessage && (!panelMode || panelMode === 'spirit')"
+      v-if="spiritLoadingMessage && (isTeamSession || Boolean(spiritTeam)) && (!panelMode || panelMode === 'spirit')"
       class="contextual-loading-bar q-mx-md q-mt-sm"
       :style="{ borderLeftColor: spiritLoadingMessage.color }"
     >
