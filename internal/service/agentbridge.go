@@ -211,6 +211,7 @@ func ProvideAgentBridgeService(agents agentbridge.AgentRepo, projects agentbridg
 		Hints:   svc,
 	})
 	svc.BindUsecase(uc)
+	fleet.SetCodingDelegator(svc) // 运行台终端里的编码任务可 fleetctl delegate 转派给别的工具
 	return svc
 }
 
@@ -305,7 +306,8 @@ func (s *AgentBridgeService) DispatchTaskWithOrigin(ctx context.Context, session
 	return s.dispatchCodingInput(ctx, agentbridge.DispatchInput{SessionID: sessionID, AgentKey: agentKey, ProjectQuery: projectQuery, Prompt: prompt, Origin: origin})
 }
 
-func (s *AgentBridgeService) dispatchCodingInput(ctx context.Context, input agentbridge.DispatchInput) (*agentbridge.DispatchResult, error) {
+// dispatchCodingInput 派单；notes 是写在任务过程最前面的平台说明（为什么选这个工具、接着谁做的）。
+func (s *AgentBridgeService) dispatchCodingInput(ctx context.Context, input agentbridge.DispatchInput, notes ...string) (*agentbridge.DispatchResult, error) {
 	if err := s.waitForRecovery(ctx); err != nil {
 		return nil, err
 	}
@@ -328,7 +330,14 @@ func (s *AgentBridgeService) dispatchCodingInput(ctx context.Context, input agen
 		return res, err
 	}
 	agentKeyResolved, projectName := s.resolveNames(res.Task.Workspace, res.Task.AgentID, res.Task.ProjectID)
-	h.bind(res.Task.ID, agentKeyResolved, projectName)
+	if !res.Replayed {
+		if res.RouteReason != "" {
+			notes = append(notes, res.RouteReason)
+		}
+		h.bindWithNotes(res.Task.ID, agentKeyResolved, projectName, notes)
+	} else {
+		h.bind(res.Task.ID, agentKeyResolved, projectName)
+	}
 	if res.Replayed || res.Task.Status != agentbridge.StatusRunning {
 		return res, nil
 	}
@@ -499,36 +508,6 @@ func (s *AgentBridgeService) ReviewTaskWithEvidence(ctx context.Context, id, act
 		event.P("task_id", task.ID), event.P("review_status", task.ReviewStatus))
 	s.recordReviewedCodingMemory(ctx, task, action, comment, projectName)
 	return redactCodingTask(task), nil
-}
-
-// autoRoutePreference 03 P0 ②：自动路由分工表（先写死）——agent_key 空时
-// 按序挑首个 enabled 工具；都不命中则取任意 enabled；无 enabled 报"去添加工具"。
-var autoRoutePreference = []string{"codex", "claude_code", "claude-code", "codebuddy", "deepseek", "grok"}
-
-// AutoRouteAgentKey 自动路由：为未指定工具的派发挑选 agent_key。
-func (s *AgentBridgeService) AutoRouteAgentKey(ctx context.Context, workspace string) (string, error) {
-	agents, err := s.agents.List(ctx, workspace)
-	if err != nil {
-		return "", err
-	}
-	enabled := map[string]bool{}
-	for _, a := range agents {
-		if a.Enabled {
-			enabled[a.AgentKey] = true
-		}
-	}
-	for _, key := range autoRoutePreference {
-		if enabled[key] {
-			return key, nil
-		}
-	}
-	for _, a := range agents {
-		if a.Enabled {
-			return a.AgentKey, nil
-		}
-	}
-	return "", apierror.NotFound(apierror.DomainAgentBridge,
-		"no enabled coding agent; add one in coding tools settings")
 }
 
 // CancelTask 取消任务（running/awaiting_approval → cancelling → cancelled）。
@@ -890,13 +869,28 @@ func newBridgeProgressHandler(svc *AgentBridgeService, sessionID string) *bridge
 }
 
 func (h *bridgeProgressHandler) bind(taskID, agentKey, projectName string) {
+	h.bindWithNotes(taskID, agentKey, projectName, nil)
+}
+
+// bindWithNotes 绑定任务，并在放行进度事件之前先落平台说明（它们因此排在过程最前面）。
+func (h *bridgeProgressHandler) bindWithNotes(taskID, agentKey, projectName string, notes []string) {
 	h.bindOnce.Do(func() {
 		h.taskID = taskID
 		h.agentKey = agentKey
 		h.project = projectName
+		if taskID != "" {
+			for _, n := range notes {
+				if n = strings.TrimSpace(n); n != "" {
+					h.persistEvent(araneaNoteKind, preview.RedactAndTruncate(n, acpSummaryLimit))
+				}
+			}
+		}
 		close(h.ready)
 	})
 }
+
+// araneaNoteKind 是平台自己的说明（会话中心按「说明」显示，不算 agent 的进展）。
+const araneaNoteKind = "_aranea/note"
 
 // OnUpdate 实现 agentbridge.EventHandler（在 run goroutine 上调用）。
 func (h *bridgeProgressHandler) OnUpdate(kind, text string) {

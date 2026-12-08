@@ -52,6 +52,7 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	// ── agentbridge ──
 	requireRPC(r, "agentbridge", "AgentBridgeService", "CancelTask", "POST", "/v1/agentbridge/tasks/{id}/cancel", "coding.dispatch")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "ConfirmTaskPermission", "POST", "/v1/agentbridge/tasks/{id}/permission", "coding.dispatch")
+	requireRPC(r, "agentbridge", "AgentBridgeService", "ContinueTask", "POST", "/v1/agentbridge/tasks/{id}/continue", "coding.dispatch")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "CreateDraftPullRequest", "POST", "/v1/agentbridge/tasks/{id}/draft-pull-request", "coding.manage")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "DeleteAgent", "DELETE", "/v1/agentbridge/agents/{agent_key}", "coding.manage")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "DeleteProject", "DELETE", "/v1/agentbridge/projects/{id}", "coding.manage")
@@ -59,12 +60,16 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	requireRPC(r, "agentbridge", "AgentBridgeService", "GetDraftPullRequestStatus", "GET", "/v1/agentbridge/tasks/{id}/draft-pull-request", "coding.manage")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "GetTask", "GET", "/v1/agentbridge/tasks/{id}")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListAgents", "GET", "/v1/agentbridge/agents")
+	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListDispatchTargets", "GET", "/v1/agentbridge/dispatch-targets")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListProjects", "GET", "/v1/agentbridge/projects")
+	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListTaskCheckpoints", "GET", "/v1/agentbridge/tasks/{id}/checkpoints")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListTaskEvents", "GET", "/v1/agentbridge/tasks/{task_id}/events")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListTasks", "GET", "/v1/agentbridge/tasks")
+	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "PreviewDispatch", "GET", "/v1/agentbridge/dispatch-preview")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "ProbeAgent", "POST", "/v1/agentbridge/agents/probe", "coding.manage")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "ResumeCodingSession", "POST", "/v1/agentbridge/tasks/{id}/resume-session", "coding.manage")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "ReviewTask", "POST", "/v1/agentbridge/tasks/{id}/review", "coding.dispatch")
+	requireRPC(r, "agentbridge", "AgentBridgeService", "SetDispatchChoice", "POST", "/v1/agentbridge/dispatch-choice", "coding.dispatch")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "UpsertAgent", "POST", "/v1/agentbridge/agents", "coding.manage")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "UpsertProject", "POST", "/v1/agentbridge/projects", "coding.manage")
 
@@ -431,4 +436,4 @@ var generatedPublicRPCs = []string{
 	"/kratos.office.v1.OfficeScheduleService/GetICalFeed",
 }
 
-// 统计:permission=292 authenticated=68 public=4
+// 统计:permission=294 authenticated=71 public=4

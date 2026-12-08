@@ -320,8 +320,14 @@ func (h *toolConfirmationBeforeHook) HandleBeforeTool(ctx context.Context, args 
 		if toolConfirmApproved(reply) {
 			h.applyGrantOutcome(ctx, sessionID, toolKey, reply)
 			h.maybeSessionGrantBatchTool(sessionID, toolKey)
+			// 用户在确认卡上改选了参数（如换一个编码工具）：按改选后的参数执行
+			modified := applyConfirmArgsOverride(ctx, toolKey, sessionID, args.ToolCallID, args.Arguments)
 			if !follower {
-				h.emitToolConfirmDecisionRecord(ctx, toolKey, args.ToolCallID, decision.reason, "approved", reply, args.Arguments, "", confirmActivityID, decision.policyAskDriven)
+				recordArgs := args.Arguments
+				if modified != nil {
+					recordArgs = modified
+				}
+				h.emitToolConfirmDecisionRecord(ctx, toolKey, args.ToolCallID, decision.reason, "approved", reply, recordArgs, "", confirmActivityID, decision.policyAskDriven)
 				metrics.PluginInvokeTotal.WithLabelValues("confirm_gate", "before_tool", "success").Inc()
 				h.deps.Logger().Info("tool confirmation approved",
 					loggateway.StepID("agent.tool_confirm"),
@@ -329,7 +335,7 @@ func (h *toolConfirmationBeforeHook) HandleBeforeTool(ctx context.Context, args 
 					loggateway.Str("agent_id", h.ag.ID),
 					loggateway.Str("decision_reason", decision.reason))
 			}
-			return &trpctool.BeforeToolResult{Context: plugintrpc.WithToolConfirmHandled(ctx)}, nil
+			return &trpctool.BeforeToolResult{Context: plugintrpc.WithToolConfirmHandled(ctx), ModifiedArguments: modified}, nil
 		}
 		// P2-③：用户明确否决——归还守卫 inflight 槽位并登记 denied 签名，
 		// 本节点生命周期内同参重发由守卫首次即拦（守卫侧拼方案 C 引导）。

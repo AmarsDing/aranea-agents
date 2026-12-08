@@ -49,8 +49,9 @@ func ToolsetConfigFromEffectiveKeys(eff map[string]bool) ToolsetConfig {
 		ClientBridge:     has("client_open_app") || has("client_open_url"),
 		ComputerUse: has(computerusepkg.ToolObserve) || has(computerusepkg.ToolScreenshot) ||
 			has(computerusepkg.ToolAct) || has(computerusepkg.ToolLaunch) || has(computerusepkg.ToolSession),
-		CodingBridge: has("coding_dispatch_task") || has("coding_check_task") || has("coding_cancel_task"),
-		SandboxFS:    has(sandboxfspkg.ToolWrite) || has(sandboxfspkg.ToolRead),
+		CodingBridge: has("coding_dispatch_task") || has("coding_check_task") || has("coding_cancel_task") ||
+			has("coding_list_targets") || has("coding_continue_task"),
+		SandboxFS: has(sandboxfspkg.ToolWrite) || has(sandboxfspkg.ToolRead),
 	}
 	return cfg
 }

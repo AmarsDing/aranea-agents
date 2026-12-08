@@ -89,6 +89,13 @@
         </p>
         <p v-else-if="loaded && !blocks.length && !live" class="cc-xview__empty">{{ t('cc.bridge.noEvents') }}</p>
         <p v-if="exec.status === 'failed' && exec.detail" class="cc-err">{{ exec.detail }}</p>
+        <!-- 结束了：接着做 / 换工具 / 从检查点重来（新任务，原任务不动） -->
+        <CcBridgeNext
+          v-if="loaded && ended && agentKey"
+          :task-id="exec.refId"
+          :agent-key="agentKey"
+          @continued="emit('changed')"
+        />
       </div>
     </div>
   </div>
@@ -99,6 +106,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Notify } from 'quasar';
 import CcGlyph from '../../../components/conversations/CcGlyph.vue';
+import CcBridgeNext from './CcBridgeNext.vue';
 import {
   cancelCodingTask,
   confirmCodingPermission,
@@ -119,6 +127,8 @@ const { t } = useI18n();
 const prompt = ref('');
 const excerpt = ref('');
 const taskStatus = ref('');
+const agentKey = ref('');
+const ended = computed(() => ['done', 'failed', 'cancelled'].includes(taskStatus.value));
 const pendingApprovalId = ref('');
 const events = ref<CodingTaskEvent[]>([]);
 const loaded = ref(false);
@@ -168,12 +178,14 @@ async function loadMore() {
 }
 async function load(id: string) {
   events.value = [];
+  agentKey.value = '';
   pendingApprovalId.value = '';
   loaded.value = false;
   try {
     const [task] = await Promise.all([getCodingTask(id), loadMore()]);
     prompt.value = task.prompt ?? '';
     taskStatus.value = task.status ?? '';
+    agentKey.value = task.agentKey ?? '';
   } catch (err) {
     Notify.create({ type: 'negative', message: parseKratosApiError(err).message });
   } finally {

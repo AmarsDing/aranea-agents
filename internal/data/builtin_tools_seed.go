@@ -130,9 +130,11 @@ var builtinPlatformToolSeeds = []platformToolSeed{
 	{key: "computer_use_launch", displayName: "启动桌面应用", description: "启动桌面应用：target 为应用名或完整路径（如 notepad.exe）。", category: "computeruse", riskLevel: "high", enabled: false, reqConfirm: true, paramsSchema: `{"type":"object","properties":{"target":{"type":"string"},"args":{"type":"string"},"work_dir":{"type":"string"},"confirmed_by":{"type":"string"}},"required":["target"]}`},
 	{key: "computer_use_session", displayName: "桌面会话管理", description: "管理桌面自动化会话：action=start(可选预算与 goal)|stop|status|kill(急停)。会话累计步数预算，超限自动拒绝动作。", category: "computeruse", riskLevel: "low", enabled: false, readonly: true, paramsSchema: `{"type":"object","properties":{"action":{"type":"string","enum":["start","stop","status","kill"]},"session_id":{"type":"string","description":"stop/kill 时必填"},"max_steps":{"type":"integer","description":"start 时步数预算，默认 50"},"duration_minutes":{"type":"integer","description":"start 时会话时长预算（分钟），默认 30"},"goal":{"type":"string","description":"start 时写入的任务约束原文，后续 observe/act 回灌"}},"required":["action"]}`},
 	// Coding agent bridge（76-coding-agent-bridge §13）：向已注册的外部编程 CLI 派发编程任务。
-	{key: "coding_dispatch_task", displayName: "派发编程任务", description: "将编程任务派发给外部编程 Agent（Claude Code / Codex / CodeBuddy），在已注册的本地项目上后台执行。返回 task_id，完成后自动通知结果。", category: "coding", riskLevel: "high", enabled: true, reqConfirm: true, paramsSchema: `{"type":"object","properties":{"agent_key":{"type":"string","description":"编程 Agent 标识，如 claude-code / codex / codebuddy"},"project":{"type":"string","description":"目标项目名称（模糊匹配，歧义时返回候选列表）"},"prompt":{"type":"string","description":"编程任务描述"}},"required":["agent_key","project","prompt"]}`, registryName: "coding"},
+	{key: "coding_dispatch_task", displayName: "派发编程任务", description: "把编程任务交给一个已登记的编码工具（Claude Code / Codex / Gemini / Cursor 等），在已登记的本地项目上后台执行；Git 项目自动建隔离工作树。agent_key 可省略，由系统按登录状态、额度与忙闲挑选并说明理由。返回 task_id，完成后自动通知结果。", category: "coding", riskLevel: "high", enabled: true, reqConfirm: true, paramsSchema: `{"type":"object","properties":{"agent_key":{"type":"string","description":"编码工具标识（先用 coding_list_targets 查可派对象）；省略=系统自动挑选"},"project_name":{"type":"string","description":"目标项目名称（模糊匹配，歧义时返回候选列表）"},"task":{"type":"string","description":"编程任务描述"}},"required":["project_name","task"]}`, registryName: "coding"},
 	{key: "coding_check_task", displayName: "查询编程任务", description: "查询编程任务状态和结果。省略 task_id 时返回当前会话最近的一条编程任务。", category: "coding", riskLevel: "low", enabled: false, readonly: true, paramsSchema: `{"type":"object","properties":{"task_id":{"type":"string","description":"dispatch_task 返回的任务 ID；省略时查最近任务"}}}`, registryName: "coding"},
-	{key: "coding_cancel_task", displayName: "取消编程任务", description: "取消正在运行的编程任务（best-effort）。", category: "coding", riskLevel: "medium", enabled: false, reqConfirm: true, paramsSchema: `{"type":"object","properties":{"task_id":{"type":"string","description":"要取消的任务 ID"}},"required":["task_id"]}`, registryName: "coding"},
+	{key: "coding_cancel_task", displayName: "取消编程任务", description: "取消正在运行的编程任务（best-effort）。", category: "coding", riskLevel: "medium", enabled: false, reqConfirm: true, paramsSchema: `{"type":"object","properties":{"task_id":{"type":"string","description":"要取消的任务 ID；省略时取消本会话最近一个在跑的任务"}}}`, registryName: "coding"},
+	{key: "coding_list_targets", displayName: "查看可派的编码工具", description: "列出可以派活的编码工具（是否启用、能否直接干活、额度节奏、手上任务数、权限档位）和已登记的项目，并给出系统推荐。只读。", category: "coding", riskLevel: "low", enabled: false, readonly: true, paramsSchema: `{"type":"object","properties":{}}`, registryName: "coding"},
+	{key: "coding_continue_task", displayName: "接着做编程任务", description: "在一个已结束的编程任务的进度上接着做：同一个工具继续、换一个工具接手，或从它的某个检查点重新做。新任务有自己的隔离工作树，原任务不动。", category: "coding", riskLevel: "high", enabled: false, reqConfirm: true, paramsSchema: `{"type":"object","properties":{"task_id":{"type":"string","description":"原任务 ID；省略时取本会话最近一个编程任务"},"agent_key":{"type":"string","description":"接手的编码工具；省略=原工具接着做"},"task":{"type":"string","description":"这次要做的事"},"checkpoint":{"type":"string","description":"从哪个检查点重新做（检查点引用）；省略=从当前进度接着做"}},"required":["task"]}`, registryName: "coding"},
 	// 会话沙箱文件工具族（M82 P1-2）：与本会话 execute_code 共享同一用完即毁沙箱
 	// （internal/tools/sandboxfs，经共享 sandbox.SessionLeases 装配为 customTools，
 	// 无 registryName）。沙箱子系统禁用或 docker daemon 不可用时装配层整体裁剪，
@@ -233,6 +235,9 @@ func ensureBuiltinPlatformTools(ctx context.Context, client *ent.Client, d Diale
 	if err := syncBuiltinComputerUseToolCatalogPatches(ctx, client, d); err != nil {
 		lg.Warn("内置 Computer Use 工具元数据同步失败", loggateway.StepID("data.builtin_tool_sync"), loggateway.Err(err))
 	}
+	if err := syncBuiltinCodingToolCatalogPatches(ctx, client, d); err != nil {
+		lg.Warn("内置编程任务工具元数据同步失败", loggateway.StepID("data.builtin_tool_sync"), loggateway.Err(err))
+	}
 	if err := syncBuiltinMCPToolCatalogPatches(ctx, client, d); err != nil {
 		lg.Warn("内置 MCP 工具元数据同步失败", loggateway.StepID("data.builtin_tool_sync"), loggateway.Err(err))
 	}
@@ -315,6 +320,30 @@ func syncBuiltinComputerUseToolCatalogPatches(ctx context.Context, client *ent.C
 		applyPlatformToolDefaults(&row)
 		if _, err := client.ExecContext(ctx, updDialect, row.description, row.paramsSchema, now, row.key); err != nil {
 			return fmt.Errorf("sync computeruse tool %q: %w", row.key, err)
+		}
+	}
+	return nil
+}
+
+// syncBuiltinCodingToolCatalogPatches 把 coding_* 的说明与参数结构刷到存量库：
+// 旧目录行的参数名（project / prompt）与运行时声明（project_name / task）对不上，
+// agent_key 也已改为可省略。只改元数据，不动 enabled（运营显式选择）。
+func syncBuiltinCodingToolCatalogPatches(ctx context.Context, client *ent.Client, d Dialect) error {
+	if client == nil {
+		return nil
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	const upd = `UPDATE tools SET
+		description = ?, parameters_schema_json = ?, updated_at = ?
+		WHERE tool_key = ? AND source = 'builtin' AND deleted_at = ''`
+	updDialect := d.RenumberPlaceholders(upd)
+	for _, row := range builtinPlatformToolSeeds {
+		if !strings.HasPrefix(row.key, "coding_") {
+			continue
+		}
+		applyPlatformToolDefaults(&row)
+		if _, err := client.ExecContext(ctx, updDialect, row.description, row.paramsSchema, now, row.key); err != nil {
+			return fmt.Errorf("sync coding tool %q: %w", row.key, err)
 		}
 	}
 	return nil

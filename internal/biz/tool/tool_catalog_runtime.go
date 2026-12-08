@@ -81,7 +81,7 @@ var registryBackedToolKeys = map[string]struct{}{
 	"claude_code": {},
 	// 以下按 internal/tools/trpc/effective_config.go 的开关装配（目录键 → 运行时工具集）
 	ToolKeyKanban: {}, ToolKeyCredential: {}, ToolKeyCalendar: {}, ToolKeyMail: {}, ToolKeyMailTask: {}, ToolKeyOfficeTask: {},
-	"coding_dispatch_task": {}, "coding_check_task": {}, "coding_cancel_task": {},
+	"coding_dispatch_task": {}, "coding_check_task": {}, "coding_cancel_task": {}, "coding_list_targets": {}, "coding_continue_task": {},
 }
 
 // spiritOrchestrationToolKeys are orchestration tools injected via CustomTools path

@@ -22,6 +22,7 @@ const _ = http.SupportPackageIsVersion1
 
 const OperationAgentBridgeServiceCancelTask = "/kratos.agentbridge.v1.AgentBridgeService/CancelTask"
 const OperationAgentBridgeServiceConfirmTaskPermission = "/kratos.agentbridge.v1.AgentBridgeService/ConfirmTaskPermission"
+const OperationAgentBridgeServiceContinueTask = "/kratos.agentbridge.v1.AgentBridgeService/ContinueTask"
 const OperationAgentBridgeServiceCreateDraftPullRequest = "/kratos.agentbridge.v1.AgentBridgeService/CreateDraftPullRequest"
 const OperationAgentBridgeServiceDeleteAgent = "/kratos.agentbridge.v1.AgentBridgeService/DeleteAgent"
 const OperationAgentBridgeServiceDeleteProject = "/kratos.agentbridge.v1.AgentBridgeService/DeleteProject"
@@ -29,12 +30,16 @@ const OperationAgentBridgeServiceDispatchTask = "/kratos.agentbridge.v1.AgentBri
 const OperationAgentBridgeServiceGetDraftPullRequestStatus = "/kratos.agentbridge.v1.AgentBridgeService/GetDraftPullRequestStatus"
 const OperationAgentBridgeServiceGetTask = "/kratos.agentbridge.v1.AgentBridgeService/GetTask"
 const OperationAgentBridgeServiceListAgents = "/kratos.agentbridge.v1.AgentBridgeService/ListAgents"
+const OperationAgentBridgeServiceListDispatchTargets = "/kratos.agentbridge.v1.AgentBridgeService/ListDispatchTargets"
 const OperationAgentBridgeServiceListProjects = "/kratos.agentbridge.v1.AgentBridgeService/ListProjects"
+const OperationAgentBridgeServiceListTaskCheckpoints = "/kratos.agentbridge.v1.AgentBridgeService/ListTaskCheckpoints"
 const OperationAgentBridgeServiceListTaskEvents = "/kratos.agentbridge.v1.AgentBridgeService/ListTaskEvents"
 const OperationAgentBridgeServiceListTasks = "/kratos.agentbridge.v1.AgentBridgeService/ListTasks"
+const OperationAgentBridgeServicePreviewDispatch = "/kratos.agentbridge.v1.AgentBridgeService/PreviewDispatch"
 const OperationAgentBridgeServiceProbeAgent = "/kratos.agentbridge.v1.AgentBridgeService/ProbeAgent"
 const OperationAgentBridgeServiceResumeCodingSession = "/kratos.agentbridge.v1.AgentBridgeService/ResumeCodingSession"
 const OperationAgentBridgeServiceReviewTask = "/kratos.agentbridge.v1.AgentBridgeService/ReviewTask"
+const OperationAgentBridgeServiceSetDispatchChoice = "/kratos.agentbridge.v1.AgentBridgeService/SetDispatchChoice"
 const OperationAgentBridgeServiceUpsertAgent = "/kratos.agentbridge.v1.AgentBridgeService/UpsertAgent"
 const OperationAgentBridgeServiceUpsertProject = "/kratos.agentbridge.v1.AgentBridgeService/UpsertProject"
 
@@ -42,6 +47,8 @@ type AgentBridgeServiceHTTPServer interface {
 	CancelTask(context.Context, *CancelTaskRequest) (*CodingTask, error)
 	// ConfirmTaskPermission ConfirmTaskPermission 回答挂起的确认请求；没有挂起的请求时返回冲突（已经被别处回答过）。
 	ConfirmTaskPermission(context.Context, *ConfirmTaskPermissionRequest) (*CodingTask, error)
+	// ContinueTask 接着做：同工具继续 / 换工具接手 / 从检查点重来
+	ContinueTask(context.Context, *ContinueTaskRequest) (*DispatchTaskResponse, error)
 	CreateDraftPullRequest(context.Context, *CreateDraftPullRequestRequest) (*DraftPullRequest, error)
 	DeleteAgent(context.Context, *DeleteAgentRequest) (*emptypb.Empty, error)
 	DeleteProject(context.Context, *DeleteProjectRequest) (*emptypb.Empty, error)
@@ -50,13 +57,20 @@ type AgentBridgeServiceHTTPServer interface {
 	GetDraftPullRequestStatus(context.Context, *GetTaskRequest) (*DraftPullRequestStatus, error)
 	GetTask(context.Context, *GetTaskRequest) (*CodingTask, error)
 	ListAgents(context.Context, *emptypb.Empty) (*ListAgentsResponse, error)
+	// ListDispatchTargets 可派的编码工具与项目，附系统推荐
+	ListDispatchTargets(context.Context, *emptypb.Empty) (*ListDispatchTargetsResponse, error)
 	ListProjects(context.Context, *emptypb.Empty) (*ListProjectsResponse, error)
+	ListTaskCheckpoints(context.Context, *GetTaskRequest) (*ListTaskCheckpointsResponse, error)
 	ListTaskEvents(context.Context, *ListTaskEventsRequest) (*ListTaskEventsResponse, error)
 	// ListTasks 任务查询/取消
 	ListTasks(context.Context, *ListTasksRequest) (*ListTasksResponse, error)
+	// PreviewDispatch 派单预览：交给谁、为什么、在哪做
+	PreviewDispatch(context.Context, *PreviewDispatchRequest) (*PreviewDispatchResponse, error)
 	ProbeAgent(context.Context, *ProbeAgentRequest) (*ProbeAgentResponse, error)
 	ResumeCodingSession(context.Context, *ResumeCodingSessionRequest) (*CodingTask, error)
 	ReviewTask(context.Context, *ReviewTaskRequest) (*CodingTask, error)
+	// SetDispatchChoice 精灵派单确认卡上的改选
+	SetDispatchChoice(context.Context, *SetDispatchChoiceRequest) (*emptypb.Empty, error)
 	// UpsertAgent 工具注册管理。有任务记录的工具只能停用（enabled=false），保住历史；从没跑过任务的可以删除（登记错了、重复了）
 	UpsertAgent(context.Context, *UpsertAgentRequest) (*CodingAgent, error)
 	// UpsertProject 项目目录注册管理
@@ -66,8 +80,8 @@ type AgentBridgeServiceHTTPServer interface {
 func RegisterAgentBridgeServiceHTTPServer(s *http.Server, srv AgentBridgeServiceHTTPServer) {
 	r := s.Route("/")
 	r.POST("/v1/agentbridge/agents", _AgentBridgeService_UpsertAgent0_HTTP_Handler(srv))
-	r.GET("/v1/agentbridge/agents", _AgentBridgeService_ListAgents1_HTTP_Handler(srv))
-	r.DELETE("/v1/agentbridge/agents/{agent_key}", _AgentBridgeService_DeleteAgent1_HTTP_Handler(srv))
+	r.GET("/v1/agentbridge/agents", _AgentBridgeService_ListAgents0_HTTP_Handler(srv))
+	r.DELETE("/v1/agentbridge/agents/{agent_key}", _AgentBridgeService_DeleteAgent0_HTTP_Handler(srv))
 	r.POST("/v1/agentbridge/agents/probe", _AgentBridgeService_ProbeAgent0_HTTP_Handler(srv))
 	r.POST("/v1/agentbridge/projects", _AgentBridgeService_UpsertProject0_HTTP_Handler(srv))
 	r.GET("/v1/agentbridge/projects", _AgentBridgeService_ListProjects0_HTTP_Handler(srv))
@@ -82,6 +96,11 @@ func RegisterAgentBridgeServiceHTTPServer(s *http.Server, srv AgentBridgeService
 	r.POST("/v1/agentbridge/tasks/{id}/draft-pull-request", _AgentBridgeService_CreateDraftPullRequest0_HTTP_Handler(srv))
 	r.GET("/v1/agentbridge/tasks/{id}/draft-pull-request", _AgentBridgeService_GetDraftPullRequestStatus0_HTTP_Handler(srv))
 	r.POST("/v1/agentbridge/tasks/{id}/resume-session", _AgentBridgeService_ResumeCodingSession0_HTTP_Handler(srv))
+	r.GET("/v1/agentbridge/dispatch-targets", _AgentBridgeService_ListDispatchTargets0_HTTP_Handler(srv))
+	r.GET("/v1/agentbridge/dispatch-preview", _AgentBridgeService_PreviewDispatch0_HTTP_Handler(srv))
+	r.POST("/v1/agentbridge/dispatch-choice", _AgentBridgeService_SetDispatchChoice0_HTTP_Handler(srv))
+	r.GET("/v1/agentbridge/tasks/{id}/checkpoints", _AgentBridgeService_ListTaskCheckpoints0_HTTP_Handler(srv))
+	r.POST("/v1/agentbridge/tasks/{id}/continue", _AgentBridgeService_ContinueTask0_HTTP_Handler(srv))
 }
 
 func _AgentBridgeService_UpsertAgent0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
@@ -106,7 +125,7 @@ func _AgentBridgeService_UpsertAgent0_HTTP_Handler(srv AgentBridgeServiceHTTPSer
 	}
 }
 
-func _AgentBridgeService_ListAgents1_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
+func _AgentBridgeService_ListAgents0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in emptypb.Empty
 		if err := ctx.BindQuery(&in); err != nil {
@@ -125,7 +144,7 @@ func _AgentBridgeService_ListAgents1_HTTP_Handler(srv AgentBridgeServiceHTTPServ
 	}
 }
 
-func _AgentBridgeService_DeleteAgent1_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
+func _AgentBridgeService_DeleteAgent0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in DeleteAgentRequest
 		if err := ctx.BindQuery(&in); err != nil {
@@ -464,10 +483,119 @@ func _AgentBridgeService_ResumeCodingSession0_HTTP_Handler(srv AgentBridgeServic
 	}
 }
 
+func _AgentBridgeService_ListDispatchTargets0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in emptypb.Empty
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAgentBridgeServiceListDispatchTargets)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListDispatchTargets(ctx, req.(*emptypb.Empty))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListDispatchTargetsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _AgentBridgeService_PreviewDispatch0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in PreviewDispatchRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAgentBridgeServicePreviewDispatch)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.PreviewDispatch(ctx, req.(*PreviewDispatchRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*PreviewDispatchResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _AgentBridgeService_SetDispatchChoice0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in SetDispatchChoiceRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAgentBridgeServiceSetDispatchChoice)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.SetDispatchChoice(ctx, req.(*SetDispatchChoiceRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*emptypb.Empty)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _AgentBridgeService_ListTaskCheckpoints0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in GetTaskRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAgentBridgeServiceListTaskCheckpoints)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListTaskCheckpoints(ctx, req.(*GetTaskRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListTaskCheckpointsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _AgentBridgeService_ContinueTask0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ContinueTaskRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAgentBridgeServiceContinueTask)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ContinueTask(ctx, req.(*ContinueTaskRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*DispatchTaskResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type AgentBridgeServiceHTTPClient interface {
 	CancelTask(ctx context.Context, req *CancelTaskRequest, opts ...http.CallOption) (rsp *CodingTask, err error)
 	// ConfirmTaskPermission ConfirmTaskPermission 回答挂起的确认请求；没有挂起的请求时返回冲突（已经被别处回答过）。
 	ConfirmTaskPermission(ctx context.Context, req *ConfirmTaskPermissionRequest, opts ...http.CallOption) (rsp *CodingTask, err error)
+	// ContinueTask 接着做：同工具继续 / 换工具接手 / 从检查点重来
+	ContinueTask(ctx context.Context, req *ContinueTaskRequest, opts ...http.CallOption) (rsp *DispatchTaskResponse, err error)
 	CreateDraftPullRequest(ctx context.Context, req *CreateDraftPullRequestRequest, opts ...http.CallOption) (rsp *DraftPullRequest, err error)
 	DeleteAgent(ctx context.Context, req *DeleteAgentRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	DeleteProject(ctx context.Context, req *DeleteProjectRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
@@ -476,13 +604,20 @@ type AgentBridgeServiceHTTPClient interface {
 	GetDraftPullRequestStatus(ctx context.Context, req *GetTaskRequest, opts ...http.CallOption) (rsp *DraftPullRequestStatus, err error)
 	GetTask(ctx context.Context, req *GetTaskRequest, opts ...http.CallOption) (rsp *CodingTask, err error)
 	ListAgents(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListAgentsResponse, err error)
+	// ListDispatchTargets 可派的编码工具与项目，附系统推荐
+	ListDispatchTargets(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListDispatchTargetsResponse, err error)
 	ListProjects(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListProjectsResponse, err error)
+	ListTaskCheckpoints(ctx context.Context, req *GetTaskRequest, opts ...http.CallOption) (rsp *ListTaskCheckpointsResponse, err error)
 	ListTaskEvents(ctx context.Context, req *ListTaskEventsRequest, opts ...http.CallOption) (rsp *ListTaskEventsResponse, err error)
 	// ListTasks 任务查询/取消
 	ListTasks(ctx context.Context, req *ListTasksRequest, opts ...http.CallOption) (rsp *ListTasksResponse, err error)
+	// PreviewDispatch 派单预览：交给谁、为什么、在哪做
+	PreviewDispatch(ctx context.Context, req *PreviewDispatchRequest, opts ...http.CallOption) (rsp *PreviewDispatchResponse, err error)
 	ProbeAgent(ctx context.Context, req *ProbeAgentRequest, opts ...http.CallOption) (rsp *ProbeAgentResponse, err error)
 	ResumeCodingSession(ctx context.Context, req *ResumeCodingSessionRequest, opts ...http.CallOption) (rsp *CodingTask, err error)
 	ReviewTask(ctx context.Context, req *ReviewTaskRequest, opts ...http.CallOption) (rsp *CodingTask, err error)
+	// SetDispatchChoice 精灵派单确认卡上的改选
+	SetDispatchChoice(ctx context.Context, req *SetDispatchChoiceRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	// UpsertAgent 工具注册管理。有任务记录的工具只能停用（enabled=false），保住历史；从没跑过任务的可以删除（登记错了、重复了）
 	UpsertAgent(ctx context.Context, req *UpsertAgentRequest, opts ...http.CallOption) (rsp *CodingAgent, err error)
 	// UpsertProject 项目目录注册管理
@@ -516,6 +651,20 @@ func (c *AgentBridgeServiceHTTPClientImpl) ConfirmTaskPermission(ctx context.Con
 	pattern := "/v1/agentbridge/tasks/{id}/permission"
 	path := binding.EncodeURL(pattern, in, false)
 	opts = append(opts, http.Operation(OperationAgentBridgeServiceConfirmTaskPermission))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ContinueTask 接着做：同工具继续 / 换工具接手 / 从检查点重来
+func (c *AgentBridgeServiceHTTPClientImpl) ContinueTask(ctx context.Context, in *ContinueTaskRequest, opts ...http.CallOption) (*DispatchTaskResponse, error) {
+	var out DispatchTaskResponse
+	pattern := "/v1/agentbridge/tasks/{id}/continue"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationAgentBridgeServiceContinueTask))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
@@ -616,11 +765,38 @@ func (c *AgentBridgeServiceHTTPClientImpl) ListAgents(ctx context.Context, in *e
 	return &out, nil
 }
 
+// ListDispatchTargets 可派的编码工具与项目，附系统推荐
+func (c *AgentBridgeServiceHTTPClientImpl) ListDispatchTargets(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*ListDispatchTargetsResponse, error) {
+	var out ListDispatchTargetsResponse
+	pattern := "/v1/agentbridge/dispatch-targets"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationAgentBridgeServiceListDispatchTargets))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *AgentBridgeServiceHTTPClientImpl) ListProjects(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*ListProjectsResponse, error) {
 	var out ListProjectsResponse
 	pattern := "/v1/agentbridge/projects"
 	path := binding.EncodeURL(pattern, in, true)
 	opts = append(opts, http.Operation(OperationAgentBridgeServiceListProjects))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *AgentBridgeServiceHTTPClientImpl) ListTaskCheckpoints(ctx context.Context, in *GetTaskRequest, opts ...http.CallOption) (*ListTaskCheckpointsResponse, error) {
+	var out ListTaskCheckpointsResponse
+	pattern := "/v1/agentbridge/tasks/{id}/checkpoints"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationAgentBridgeServiceListTaskCheckpoints))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {
@@ -648,6 +824,20 @@ func (c *AgentBridgeServiceHTTPClientImpl) ListTasks(ctx context.Context, in *Li
 	pattern := "/v1/agentbridge/tasks"
 	path := binding.EncodeURL(pattern, in, true)
 	opts = append(opts, http.Operation(OperationAgentBridgeServiceListTasks))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// PreviewDispatch 派单预览：交给谁、为什么、在哪做
+func (c *AgentBridgeServiceHTTPClientImpl) PreviewDispatch(ctx context.Context, in *PreviewDispatchRequest, opts ...http.CallOption) (*PreviewDispatchResponse, error) {
+	var out PreviewDispatchResponse
+	pattern := "/v1/agentbridge/dispatch-preview"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationAgentBridgeServicePreviewDispatch))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {
@@ -687,6 +877,20 @@ func (c *AgentBridgeServiceHTTPClientImpl) ReviewTask(ctx context.Context, in *R
 	pattern := "/v1/agentbridge/tasks/{id}/review"
 	path := binding.EncodeURL(pattern, in, false)
 	opts = append(opts, http.Operation(OperationAgentBridgeServiceReviewTask))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SetDispatchChoice 精灵派单确认卡上的改选
+func (c *AgentBridgeServiceHTTPClientImpl) SetDispatchChoice(ctx context.Context, in *SetDispatchChoiceRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
+	var out emptypb.Empty
+	pattern := "/v1/agentbridge/dispatch-choice"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationAgentBridgeServiceSetDispatchChoice))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {

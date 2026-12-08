@@ -169,6 +169,46 @@ func (r *codingTaskRepo) CreateDispatch(ctx context.Context, t *bridge.CodingTas
 	return false, err
 }
 
+var _ bridge.OfficeLinkRepo = (*codingTaskRepo)(nil)
+
+// OfficeTaskOfCodingTask 找编码任务登记在哪条工作台任务下（任务 ↔ 执行关联表）。
+func (r *codingTaskRepo) OfficeTaskOfCodingTask(ctx context.Context, codingTaskID string) (string, error) {
+	return r.scanOne(ctx, `SELECT task_id FROM office_task_executions
+		WHERE kind='coding_task' AND ref_id=? ORDER BY created_at ASC LIMIT 1`, codingTaskID)
+}
+
+// OfficeTaskOfSession 找本人以这段会话为承载的交办登记（最近一条）。
+func (r *codingTaskRepo) OfficeTaskOfSession(ctx context.Context, workspaceID, userID, sessionID string) (string, error) {
+	return r.scanOne(ctx, `SELECT id FROM office_tasks
+		WHERE workspace_id=? AND user_id=? AND source='delegate' AND source_ref=?
+		ORDER BY created_at DESC LIMIT 1`, workspaceID, userID, sessionID)
+}
+
+// DispatchActorOf 返回派单回执里的发起人（转派的子任务沿用它，可见范围与父任务一致）。
+func (r *codingTaskRepo) DispatchActorOf(ctx context.Context, codingTaskID string) (string, error) {
+	return r.scanOne(ctx, `SELECT actor FROM coding_dispatch_receipts WHERE task_id=?`, codingTaskID)
+}
+
+func (r *codingTaskRepo) scanOne(ctx context.Context, query string, args ...any) (string, error) {
+	db := r.data.RWDB().WriteDB(ctx)
+	if db == nil {
+		return "", apierror.Internal(apierror.DomainAgentBridge, "coding task store unavailable")
+	}
+	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(query), args...)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return "", rows.Err()
+	}
+	var id string
+	if err := rows.Scan(&id); err != nil {
+		return "", err
+	}
+	return id, rows.Err()
+}
+
 func codingViewer(ctx context.Context) string {
 	if caller, ok := auth.FromContext(ctx); ok && caller != nil && !caller.HasPermission("coding.manage") {
 		return strconv.FormatInt(caller.UserID, 10)

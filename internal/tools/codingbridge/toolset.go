@@ -1,5 +1,5 @@
 // Package codingbridge 把编程 Agent 桥接能力暴露为精灵工具：
-// 派发/查询/取消外部编程 CLI（Claude Code / Codex / CodeBuddy）任务。
+// 看可派对象、派发 / 查询 / 取消 / 接着做外部编码工具（Claude Code / Codex / Gemini …）的任务。
 package codingbridge
 
 import (
@@ -15,8 +15,8 @@ import (
 	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
-// ToolSetName 是 codingbridge 组名（框架 NamedToolSet 前缀后得到
-// coding_dispatch_task / coding_check_task / coding_cancel_task）。
+// ToolSetName 是 codingbridge 组名（框架 NamedToolSet 前缀后得到 coding_dispatch_task /
+// coding_check_task / coding_cancel_task / coding_list_targets / coding_continue_task）。
 const ToolSetName = "coding"
 
 // 结构化错误码（LLM 可读的机器语义，设计 §7.4）。
@@ -57,11 +57,18 @@ func (s *ToolSet) Close() error { return nil }
 
 // Tools implements trpctool.ToolSet.
 func (s *ToolSet) Tools(_ context.Context) []trpctool.Tool {
-	return []trpctool.Tool{
+	tools := []trpctool.Tool{
 		newDispatchTool(s.svc),
 		newCheckTool(s.svc),
 		newCancelTool(s.svc),
 	}
+	if l, ok := s.svc.(TargetLister); ok {
+		tools = append(tools, &listTargetsTool{svc: l})
+	}
+	if c, ok := s.svc.(TaskContinuer); ok {
+		tools = append(tools, &continueTool{svc: c})
+	}
+	return tools
 }
 
 // sessionIDFromCtx 从调用上下文取精灵会话 ID（工具调用必须挂在会话上）。
@@ -172,10 +179,16 @@ func (t *dispatchTool) Call(ctx context.Context, jsonArgs []byte) (any, error) {
 	if err := json.Unmarshal(jsonArgs, &args); err != nil {
 		return errEnvelope(errCodeInvalidArgs, fmt.Sprintf("invalid JSON args: %v", err)), nil
 	}
-	if args.AgentKey == "" || args.ProjectName == "" || args.Task == "" {
-		return errEnvelope(errCodeInvalidArgs, "agent_key, project_name and task are all required"), nil
+	if args.ProjectName == "" || args.Task == "" {
+		return errEnvelope(errCodeInvalidArgs, "project_name and task are required"), nil
 	}
-	res, err := t.svc.DispatchTask(ctx, sessionID, args.AgentKey, args.ProjectName, args.Task)
+	var res *agentbridge.DispatchResult
+	if d, ok := t.svc.(ChatDispatcher); ok {
+		callID, _ := trpctool.ToolCallIDFromContext(ctx)
+		res, err = d.DispatchFromChat(ctx, sessionID, callID, args.AgentKey, args.ProjectName, args.Task)
+	} else {
+		res, err = t.svc.DispatchTask(ctx, sessionID, args.AgentKey, args.ProjectName, args.Task)
+	}
 	if err != nil {
 		return errEnvelope(errCodeDispatchFailed, err.Error()), nil
 	}
@@ -194,7 +207,14 @@ func (t *dispatchTool) Call(ctx context.Context, jsonArgs []byte) (any, error) {
 	if res.Task == nil {
 		return errEnvelope(errCodeDispatchFailed, "dispatch returned no task"), nil
 	}
-	return envelope("ok", true, "task_id", res.Task.ID, "status", string(res.Task.Status)), nil
+	out := envelope("ok", true, "task_id", res.Task.ID, "status", string(res.Task.Status))
+	if res.RouteReason != "" {
+		out["route_reason"] = res.RouteReason
+	}
+	if res.Replayed {
+		out["replayed"] = true
+	}
+	return out, nil
 }
 
 // --- check_task ---
@@ -355,4 +375,6 @@ var (
 	_ trpctool.CallableTool = (*checkTool)(nil)
 	_ trpctool.Tool         = (*cancelTool)(nil)
 	_ trpctool.CallableTool = (*cancelTool)(nil)
+	_ trpctool.CallableTool = (*listTargetsTool)(nil)
+	_ trpctool.CallableTool = (*continueTool)(nil)
 )

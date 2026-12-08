@@ -36,6 +36,7 @@ var writeToolSignals = map[string]bool{
 	"computer_use_act":      true,
 	"computer_use_launch":   true,
 	"coding_dispatch_task":  true,
+	"coding_continue_task":  true,
 	"group:filesystem":      true,
 	"group:runtime":         true,
 	"group:computeruse":     true,
@@ -50,6 +51,7 @@ var approvalToolSignals = map[string]bool{
 	"computer_use_act":      true,
 	"computer_use_launch":   true,
 	"coding_dispatch_task":  true,
+	"coding_continue_task":  true,
 	"group:runtime":         true,
 	"group:computeruse":     true,
 }

@@ -131,6 +131,62 @@ export async function confirmCodingPermission(
   return bridge.ConfirmTaskPermission({ id, approvalId, decision });
 }
 
+// —— 交给谁、接着做、检查点 ——
+
+export type {
+  CodingCheckpoint,
+  DispatchTarget,
+  PreviewDispatchResponse,
+} from '../../services/kratos/agentbridge/v1/index';
+
+/** 可派的编码工具与项目，附系统推荐（谁能直接干活、额度节奏、手上任务数） */
+export async function listDispatchTargets() {
+  return createAgentBridgeService({ skipErrorNotify: true }).ListDispatchTargets({});
+}
+
+/** 派单预览：交给谁、为什么、在哪个项目、怎么隔离（不落数据） */
+export async function previewDispatch(agentKey: string, projectQuery: string) {
+  return createAgentBridgeService({ skipErrorNotify: true }).PreviewDispatch({
+    agentKey: agentKey || undefined,
+    projectQuery: projectQuery || undefined,
+  });
+}
+
+/** 精灵派单确认卡上改选了工具 / 项目：批准前先记下，批准时按改选执行 */
+export async function setDispatchChoice(sessionId: string, toolCallId: string, agentKey: string, project: string) {
+  await createAgentBridgeService({ skipErrorNotify: true }).SetDispatchChoice({
+    sessionId,
+    toolCallId,
+    agentKey: agentKey || undefined,
+    project: project || undefined,
+  });
+}
+
+export async function listTaskCheckpoints(id: string) {
+  const res = await createAgentBridgeService({ skipErrorNotify: true }).ListTaskCheckpoints({ id });
+  return res.items ?? [];
+}
+
+export type ContinueMode = 'follow_up' | 'handoff' | 'redo';
+
+/** 接着做：同工具继续 / 换工具接手 / 从检查点重来。新任务、新工作树，原任务不动 */
+export async function continueCodingTask(req: {
+  id: string;
+  prompt: string;
+  agentKey?: string;
+  checkpoint?: string;
+  requestId: string;
+}): Promise<DispatchTaskResponse> {
+  return createAgentBridgeService({ skipErrorNotify: true }).ContinueTask({
+    id: req.id,
+    mode: undefined, // 由后端按是否换工具、是否给了检查点推断
+    prompt: req.prompt,
+    agentKey: req.agentKey || undefined,
+    checkpoint: req.checkpoint || undefined,
+    requestId: req.requestId,
+  });
+}
+
 // —— 展示辅助（纯函数，页面/卡片共用） ——
 
 export const TERMINAL_STATUSES = ['done', 'failed', 'cancelled'];

@@ -2824,3 +2824,125 @@
     bottom: auto
     flex-direction: row
     transform: translateY(-50%)
+
+// 编码任务结束后：接着做 / 换工具接手 / 从检查点重来（CcBridgeNext）
+.cc-next
+  margin: var(--nt-space-4) 0 0 34px
+  padding: var(--nt-space-3) var(--nt-space-4)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-l)
+
+.cc-next__head
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-height: 24px
+  margin-bottom: var(--nt-space-2)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-body)
+  line-height: 1.35
+
+.cc-next__row
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-2)
+
+.cc-next__to
+  flex: 0 0 200px
+  min-width: 0
+
+.cc-next__prompt
+  flex: 1
+  min-width: 0
+
+.cc-next__send
+  flex: none
+  min-height: 40px
+  white-space: nowrap
+
+.cc-next__link
+  min-height: 28px
+  padding: 0 var(--nt-space-2)
+  background: none
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-accent)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+  cursor: pointer
+
+  &:hover:not(:disabled)
+    background: var(--nt-accent-soft)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-focus-ring)
+    outline-offset: 2px
+
+  &:disabled
+    color: var(--nt-text-3)
+    cursor: default
+
+.cc-next__cps
+  margin-top: var(--nt-space-3)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+  > summary
+    display: flex
+    align-items: center
+    gap: var(--nt-space-1)
+    min-height: 28px
+    cursor: pointer
+
+  ol
+    margin: var(--nt-space-1) 0 0
+    padding: 0
+    list-style: none
+
+  li
+    display: flex
+    align-items: center
+    gap: var(--nt-space-2)
+    min-height: 32px
+    padding: 0 var(--nt-space-2)
+    border-radius: var(--nt-radius-m)
+
+    &:hover
+      background: var(--nt-accent-soft)
+
+.cc-next__cp--on
+  background: var(--nt-accent-soft)
+
+.cc-next__seq, .cc-next__time, .cc-next__diff
+  flex: none
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+
+.cc-next__kind
+  flex: none
+  color: var(--nt-text-1)
+
+.cc-next__lbl
+  flex: 1
+  min-width: 0
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.cc-next__time
+  color: var(--nt-text-3)
+
+@media (max-width: 640px)
+  .cc-next
+    margin-left: 0
+
+  .cc-next__row
+    flex-wrap: wrap
+
+  .cc-next__to
+    flex-basis: 100%
+
+  .cc-next__send
+    min-height: 44px

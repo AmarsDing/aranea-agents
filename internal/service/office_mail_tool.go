@@ -34,7 +34,9 @@ func ProvideOfficeMailTool(m *office.MailMessageUsecase, sessions *biz.SessionUs
 	if m == nil || sessions == nil {
 		return nil
 	}
-	return &officeMailTool{messages: m, sessions: sessions}
+	t := &officeMailTool{messages: m, sessions: sessions}
+	codingOfficeTool.Store(t) // 精灵派编码活时解析会话属主、登记交办
+	return t
 }
 
 func (a *officeMailTool) resolveOwner(ctx context.Context, sessionID string) (string, string, error) {

@@ -318,6 +318,13 @@ var registryOptInOnlyKeys = map[string]bool{
 	// calendar / mail_task 种子 enabled=false，个人助理（spirit）与显式授权岗位通过 profile/allow 启用。
 	"calendar":  true,
 	"mail_task": true,
+	// coding_* 查询 / 取消 / 可派对象 / 接着做（76-coding-agent-bridge）种子 enabled=false：
+	// spirit profile 命名即启用，让精灵能把编码活派给编码工具并跟进；其他岗位经 allow JSON 或
+	// per-agent override 授予。派发与接着做仍逐次弹确认卡（reqConfirm）。
+	"coding_check_task":    true,
+	"coding_cancel_task":   true,
+	"coding_list_targets":  true,
+	"coding_continue_task": true,
 }
 
 func applyRegistryAdminDenials(catalog []Tool, deny map[string]bool) {
@@ -378,7 +385,9 @@ var toolProfiles = map[string][]string{
 	// （非核心常驻），由 knowledge_intent promote hook 在显式知识库意图轮次激活
 	// （P2-④/R4-Q7：此前 spirit 面外 → catalog 缺席 → hook 静默 skip，S03 零检索）。
 	// knowledge_reflect 种子 enabled=false，维持 admin deny，不在此命名。
-	"spirit": {"plan_and_execute", "cancel_orchestration", "synthesize_results", "get_team_deliverable", "build_orchestration_graph", "memory_search", "group:subagent", "datetime", "web_research", "duckduckgo_search", "web_fetch", "knowledge_search", "calendar", "mail", "mail_task", "office_task", "save_file", "read_file", "list_file", "replace_content", "diff_edit"},
+	"spirit": {"plan_and_execute", "cancel_orchestration", "synthesize_results", "get_team_deliverable", "build_orchestration_graph", "memory_search", "group:subagent", "datetime", "web_research", "duckduckgo_search", "web_fetch", "knowledge_search", "calendar", "mail", "mail_task", "office_task", "save_file", "read_file", "list_file", "replace_content", "diff_edit",
+		// 编码活交给编码工具（Claude Code / Codex …）：派发、查进度、取消、看可派对象、接着做
+		"coding_list_targets", "coding_dispatch_task", "coding_check_task", "coding_cancel_task", "coding_continue_task"},
 }
 
 // CanonicalToolProfile 归一化 profile 别名/空值到策略桶（general→coding、

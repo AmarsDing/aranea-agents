@@ -8,11 +8,21 @@
         <span v-if="countdownText" class="confirm-block__countdown">{{ countdownText }}</span>
       </div>
       <div class="confirm-block__content">{{ step.Content }}</div>
+      <!-- 派编码任务：交给谁 / 为什么 / 哪个项目 / 在哪做 / 什么权限，可改选 -->
+      <CodingDispatchConfirm
+        v-if="isCodingDispatch"
+        ref="dispatchEl"
+        :session-id="step.SessionID"
+        :tool-call-id="step.ToolCallID"
+        :args="step.ToolArgs"
+        :disabled="confirming || expired"
+      />
       <div class="confirm-block__tool-name">
         <span class="confirm-block__tool-label">{{ t('chat.confirm.tool', '工具') }}</span>
         <span class="confirm-block__tool-value">{{ step.ToolName }}</span>
       </div>
-      <div v-if="toolArgumentsJson" class="confirm-block__args">
+      <p v-if="choiceError" class="confirm-block__error" role="alert">{{ choiceError }}</p>
+      <div v-if="toolArgumentsJson && !isCodingDispatch" class="confirm-block__args">
         <div class="confirm-block__detail-label">{{ t('chat.confirm.arguments', '参数') }}</div>
         <JsonCodeViewer :text="toolArgumentsJson" />
       </div>
@@ -89,6 +99,7 @@ import { useI18n } from 'vue-i18n';
 import type { Step } from '../../features/chat/v2Types';
 import { TOOL_CONFIRM_REPLY, type ToolConfirmReply, type ConfirmStepPayload } from '../../features/chat/types';
 import JsonCodeViewer from '../common/JsonCodeViewer.vue';
+import CodingDispatchConfirm from '../../features/coding/CodingDispatchConfirm.vue';
 
 const props = defineProps<{
   step: Step;
@@ -196,8 +207,23 @@ const toolArgumentsJson = computed(() => {
   }
 });
 
-function onConfirm(reply: ToolConfirmReply) {
+// 精灵派编码任务的确认卡：显示交给谁 / 为什么，可改选工具和项目（批准前先把改选记到后端）
+const isCodingDispatch = computed(() => /(^|_)coding_dispatch_task$/.test(props.step.ToolName ?? ''));
+const dispatchEl = ref<InstanceType<typeof CodingDispatchConfirm> | null>(null);
+const choiceError = ref('');
+
+async function onConfirm(reply: ToolConfirmReply) {
   if (confirming.value) return;
+  choiceError.value = '';
+  if (reply !== TOOL_CONFIRM_REPLY.deny && dispatchEl.value) {
+    confirming.value = true;
+    const ok = await dispatchEl.value.commitChoice();
+    confirming.value = false;
+    if (ok !== true) {
+      choiceError.value = ok;
+      return;
+    }
+  }
   confirming.value = true;
   confirmTimer = setTimeout(() => {
     confirming.value = false;
@@ -317,6 +343,11 @@ function onConfirm(reply: ToolConfirmReply) {
 
   &__args
     margin-bottom: var(--nt-space-2)
+
+  &__error
+    margin: 0 0 var(--nt-space-2)
+    color: var(--nt-danger)
+    font-size: var(--nt-fs-caption)
 
   &__actions
     display: flex

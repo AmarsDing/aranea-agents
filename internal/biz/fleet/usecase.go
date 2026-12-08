@@ -584,6 +584,9 @@ func (u *Usecase) DeleteWorkspace(ctx context.Context, id string, forceBranch bo
 				msg = "worktree 已删除；分支 " + w.Branch + " 有未合并的提交，已保留（" + err.Error() + "）"
 			}
 		}
+		if !kept && w.CodingTaskID != "" { // 分支已删：检查点不再有人能用，别让它们一直占着对象库
+			deleteCheckpointRefs(ctx, p.Path, w.ID)
+		}
 	} else if perr != nil {
 		return false, "", apierror.FailedPrecondition(domain, "项目不可用，保留工作树记录")
 	} else {
@@ -686,6 +689,10 @@ func (u *Usecase) startTerminal(w Workspace, spec sessionSpec) (TerminalInfo, er
 	spec.Env = append(u.terminalEnv(id, token), u.toolKeyEnv(preset)...)
 	if spec.Agent != "shell" && (spec.RunID != "" || spec.TaskID != "" || spec.Role != "") && len(spec.Argv) == 0 {
 		spec.Args, spec.Env = NativeMemoryIsolation(spec.Agent, spec.Args, spec.Env)
+	}
+	if spec.Agent != "shell" && len(spec.Argv) == 0 {
+		// 支持钩子的工具自己报状态（在做 / 等你 / 做完了），画面推断只做兜底
+		spec.Args = u.withStatusHooks(spec.Agent, spec.Args)
 	}
 	argv := spec.Argv
 	if len(argv) == 0 {

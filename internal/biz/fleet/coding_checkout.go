@@ -17,9 +17,18 @@ func codingWorktreeID(taskID string) string {
 	return fmt.Sprintf("coding-%x", sum[:16])
 }
 
+// codingStart 是「接着做」时新工作树的起点：起点提交、沿用的基线和来源工作树。
+type codingStart struct {
+	commit, baseSHA, baseRef, parentID string
+}
+
 // PrepareCodingCheckout uses a stable ID and a fixed starting commit for an
 // admitted encoding task. Non-Git directories retain their existing behavior.
 func (u *Usecase) PrepareCodingCheckout(ctx context.Context, taskID, projectID, projectPath string) (Workspace, error) {
+	return u.prepareCodingCheckout(ctx, taskID, projectID, projectPath, nil)
+}
+
+func (u *Usecase) prepareCodingCheckout(ctx context.Context, taskID, projectID, projectPath string, start *codingStart) (Workspace, error) {
 	u.workspaceMu.Lock()
 	defer u.workspaceMu.Unlock()
 	if info, err := os.Stat(projectPath); err != nil || !info.IsDir() {
@@ -28,6 +37,9 @@ func (u *Usecase) PrepareCodingCheckout(ctx context.Context, taskID, projectID, 
 	if !isGitRepo(ctx, projectPath) {
 		if _, err := os.Lstat(filepath.Join(projectPath, ".git")); !os.IsNotExist(err) {
 			return Workspace{}, apierror.FailedPrecondition(domain, "无法读取编码项目的 Git 登记")
+		}
+		if start != nil {
+			return Workspace{}, apierror.FailedPrecondition(domain, "项目不是 Git 仓库，不能从快照接着做")
 		}
 		return Workspace{}, nil
 	}
@@ -48,6 +60,7 @@ func (u *Usecase) PrepareCodingCheckout(ctx context.Context, taskID, projectID, 
 	if err != nil {
 		return Workspace{}, err
 	}
+	startAt := ""
 	if !exists {
 		base, err := runGit(ctx, p.Path, "rev-parse", "--verify", "--end-of-options", p.DefaultBranch+"^{commit}")
 		if err != nil {
@@ -56,8 +69,23 @@ func (u *Usecase) PrepareCodingCheckout(ctx context.Context, taskID, projectID, 
 		w = Workspace{ID: id, ProjectID: projectID, Name: p.Name + " · " + id[7:15], Path: path, Branch: branch,
 			BaseRef: strings.TrimSpace(base), BaseSHA: strings.TrimSpace(base), Kind: KindWorktree, Status: WorkspaceCreating,
 			Origin: "coding_task", CodingTaskID: taskID, CodingActive: true, CreatedAt: nowString(), UpdatedAt: nowString()}
+		if start != nil {
+			// 接着做：分支从来源快照起步，基线沿用来源工作树的，审阅时看到整条接力的改动
+			w.BaseRef, w.BaseSHA, w.ParentID = start.baseRef, start.baseSHA, start.parentID
+			startAt = start.commit
+		}
 		if err := putDoc(ctx, u.store, kindWorkspace, id, w); err != nil {
 			return Workspace{}, err
+		}
+	}
+	if startAt == "" {
+		startAt = w.BaseSHA
+		if w.ParentID != "" { // 重试准备一个接着做的工作树：起点仍是来源快照
+			if lin, ok, _ := getDoc[CodingLineage](ctx, u.store, kindCodingLineage, taskID); ok && lin.CommitSHA != "" {
+				startAt = lin.CommitSHA
+			} else if start != nil {
+				startAt = start.commit
+			}
 		}
 	}
 	if w.ProjectID != projectID || w.CodingTaskID != taskID || !sameCheckoutPath(w.Path, path) || w.Branch != branch || w.Archived {
@@ -67,7 +95,7 @@ func (u *Usecase) PrepareCodingCheckout(ctx context.Context, taskID, projectID, 
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return Workspace{}, err
 		}
-		if _, err := runGit(ctx, p.Path, "-c", "core.hooksPath="+os.DevNull, "worktree", "add", "-b", branch, path, w.BaseSHA); err != nil {
+		if _, err := runGit(ctx, p.Path, "-c", "core.hooksPath="+os.DevNull, "worktree", "add", "-b", branch, path, startAt); err != nil {
 			return Workspace{}, fmt.Errorf("create isolated checkout: %w", err)
 		}
 	}

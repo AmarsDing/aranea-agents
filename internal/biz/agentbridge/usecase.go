@@ -32,6 +32,40 @@ type CheckoutRuntime interface {
 	FinishCheckout(context.Context, string) error
 }
 
+// 接着做的三种方式（新任务从另一任务的某个快照起步，原任务与它的工作树都不动）。
+const (
+	ContinueFollowUp = "follow_up" // 同一个工具在当前进度上接着做
+	ContinueHandoff  = "handoff"   // 换一个工具在当前进度上接着做
+	ContinueRedo     = "redo"      // 回到某个检查点重新做
+	ContinueDelegate = "delegate"  // 运行中的任务把一块活转派给另一个工具（在它当前进度的副本上做）
+)
+
+// CheckoutStart 让新任务的隔离工作树从另一任务的快照提交起步。
+type CheckoutStart struct {
+	FromTaskID string
+	CommitSHA  string
+	Kind       string
+	Checkpoint string // 起点检查点引用（redo）；空 = 来源任务的当前进度
+}
+
+// CheckoutFromRuntime is optional: prepares a task checkout that starts at
+// another task's snapshot commit instead of the project's default branch.
+type CheckoutFromRuntime interface {
+	PrepareCheckoutFrom(context.Context, *CodingTask, *CodingProject, CheckoutStart) (string, error)
+}
+
+// 检查点种类：每次运行前后各记一个工作树快照。
+const (
+	CheckpointRunStart = "run_start"
+	CheckpointRunEnd   = "run_end"
+)
+
+// CheckpointRuntime is optional: snapshots a task's isolated checkout around
+// each run so the user can later restart from any of those points.
+type CheckpointRuntime interface {
+	CheckpointTask(ctx context.Context, taskID, kind, label string) error
+}
+
 // UsecaseDeps 是 AgentBridgeUsecase 的构造依赖。
 type UsecaseDeps struct {
 	Agents   AgentRepo
@@ -98,10 +132,11 @@ func NewAgentBridgeUsecase(deps UsecaseDeps) *AgentBridgeUsecase {
 
 // DispatchInput 是派发入参。
 type DispatchInput struct {
-	SessionID      string // 精灵会话 ID（审批卡片路由目标）
-	Workspace      string // 缺省 default
-	AgentKey       string
-	AutoRouteAgent func(context.Context, string) (string, error)
+	SessionID string // 精灵会话 ID（审批卡片路由目标）
+	Workspace string // 缺省 default
+	AgentKey  string
+	// AutoRouteAgent 在 AgentKey 为空时挑工具并给出理由（service 注入；nil = 必须指定工具）。
+	AutoRouteAgent func(context.Context, string) (RouteDecision, error)
 	ProjectQuery   string // 项目名（语音解析键）
 	Prompt         string
 	RequestID      string
@@ -111,6 +146,11 @@ type DispatchInput struct {
 	// Origin 03 P0：发起来源（chat=会话内 LLM 派发 / workbench=看板表单直发）；空=chat。
 	Origin  string
 	Handler EventHandler // 进度/审批回调（service 注入）；nil 时丢弃
+	// ContinueFrom 非空 = 新任务的工作树从另一任务的快照起步（接着做 / 换工具 / 从这里重来）。
+	ContinueFrom *CheckoutStart
+	// CheckpointLabel 是这次运行的检查点说明（给人看的那句要求）；空 = RawPrompt，再空 = Prompt。
+	// Prompt 可能已补了编码记忆或是一整份交接说明，不适合拿来当「从这里重来」的预填。
+	CheckpointLabel string
 }
 
 // DispatchResult 是派发出参。Candidates 非空表示项目名歧义（未落任务）。
@@ -118,6 +158,32 @@ type DispatchResult struct {
 	Task       *CodingTask
 	Candidates []ProjectCandidate
 	Replayed   bool
+	// RouteReason 是自动选工具时的理由（指定了工具时为空）。
+	RouteReason string
+}
+
+// DispatchTaskID 是带请求号的派单落库时用的任务 ID（同一工作区、同一发起人、同一请求号恒定）。
+func DispatchTaskID(workspaceID, actor, requestID string) string {
+	key := sha256.Sum256([]byte(workspaceID + "\x00" + actor + "\x00" + requestID))
+	return fmt.Sprintf("codingtask_%x", key[:16])
+}
+
+// LookupDispatch 查同一请求号是否已经派过（不比对入参指纹）：调用方据此决定要不要先建关联对象。
+func (u *AgentBridgeUsecase) LookupDispatch(ctx context.Context, workspaceID, actor, requestID string) (*CodingTask, error) {
+	if workspaceID == "" {
+		workspaceID = "default"
+	}
+	if strings.TrimSpace(actor) == "" || strings.TrimSpace(requestID) == "" {
+		return nil, nil
+	}
+	task, err := u.tasks.Get(ctx, DispatchTaskID(workspaceID, actor, requestID))
+	if err != nil {
+		if apierror.IsCode(err, apierror.CodeNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return task, nil
 }
 
 // Dispatch 解析项目 → 校验并发 → 落任务 → spawn ACP 会话 → 异步执行 Prompt。
@@ -138,13 +204,18 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 		if in.RequestActor == "" || len(in.RequestID) > 128 {
 			return nil, apierror.BadRequest(apierror.DomainAgentBridge, "invalid coding request identity")
 		}
-		key := sha256.Sum256([]byte(in.Workspace + "\x00" + in.RequestActor + "\x00" + in.RequestID))
-		taskID = fmt.Sprintf("codingtask_%x", key[:16])
+		taskID = DispatchTaskID(in.Workspace, in.RequestActor, in.RequestID)
 		raw := in.RawPrompt
 		if raw == "" {
 			raw = in.Prompt
 		}
-		payload, _ := json.Marshal([]string{in.SessionID, in.ProjectQuery, in.AgentKey, raw, in.Origin, in.OfficeTaskID})
+		fields := []string{in.SessionID, in.ProjectQuery, in.AgentKey, raw, in.Origin, in.OfficeTaskID}
+		// 老请求不带这几项，指纹保持原样。快照提交不进指纹：同一次「接着做」重试时会重新存快照，
+		// 提交号每次都不同，但仍是同一个请求。
+		if c := in.ContinueFrom; c != nil {
+			fields = append(fields, c.FromTaskID, c.Kind, c.Checkpoint)
+		}
+		payload, _ := json.Marshal(fields)
 		request = DispatchIdentity{Fingerprint: fmt.Sprintf("%x", sha256.Sum256(payload)), Actor: in.RequestActor, OfficeTaskID: in.OfficeTaskID}
 	}
 	var repository DispatchRepo
@@ -162,16 +233,22 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 			return &DispatchResult{Task: prior, Replayed: true}, nil
 		}
 	}
+	routeReason := ""
 	if in.AgentKey == "" && in.AutoRouteAgent != nil {
-		key, err := in.AutoRouteAgent(ctx, in.Workspace)
+		decision, err := in.AutoRouteAgent(ctx, in.Workspace)
 		if err != nil {
 			return nil, err
 		}
-		in.AgentKey = key
+		in.AgentKey, routeReason = decision.AgentKey, decision.Reason
 	}
 	agent, project, candidates, err := u.resolveTarget(ctx, in)
 	if err != nil || candidates != nil {
 		return &DispatchResult{Candidates: candidates}, err
+	}
+	if in.ContinueFrom != nil {
+		if _, ok := u.sessions.(CheckoutFromRuntime); !ok {
+			return nil, apierror.FailedPrecondition(apierror.DomainAgentBridge, "接着做需要运行台的工作树服务")
+		}
 	}
 	task := &CodingTask{
 		Workspace: in.Workspace,
@@ -211,7 +288,15 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 	cwd := project.Path
 	prepareCtx, cancelPrepare := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancelPrepare()
-	if checkout, ok := u.sessions.(CheckoutRuntime); ok {
+	if from, ok := u.sessions.(CheckoutFromRuntime); ok && in.ContinueFrom != nil {
+		cwd, err = from.PrepareCheckoutFrom(prepareCtx, task, project, *in.ContinueFrom)
+		if err != nil {
+			u.failTaskFrom(StatusDispatched, task.ID, fmt.Sprintf("workspace preparation failed: %v", err))
+			u.finishCheckout(task.ID)
+			u.notifyTerminal(task.ID)
+			return u.dispatchFailure(prepareCtx, task.ID, err, repository != nil)
+		}
+	} else if checkout, ok := u.sessions.(CheckoutRuntime); ok {
 		cwd, err = checkout.PrepareCheckout(prepareCtx, task, project)
 		if err != nil {
 			u.failTaskFrom(StatusDispatched, task.ID, fmt.Sprintf("workspace preparation failed: %v", err))
@@ -263,8 +348,67 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 	sup := u.trackSuper(newLivenessSupervisor(u, task, sess,
 		ResolveLivenessConfig(u.livenessCfg, agent.LivenessOverride)))
 	safego.GoBackground("agentbridge.liveness.watch", sup.run)
-	safego.GoBackground("agentbridge.task.run", func() { u.run(task, sess, sup, cwd, in.Prompt, in.Handler) })
-	return &DispatchResult{Task: task}, nil
+	label := in.CheckpointLabel
+	if label == "" {
+		label = in.RawPrompt
+	}
+	if label == "" {
+		label = in.Prompt
+	}
+	safego.GoBackground("agentbridge.task.run", func() { u.run(task, sess, sup, cwd, in.Prompt, label, in.Handler) })
+	return &DispatchResult{Task: task, RouteReason: routeReason}, nil
+}
+
+// ActiveTaskCounts 返回每个工具（按 agent ID）手上没结束的任务数。
+func (u *AgentBridgeUsecase) ActiveTaskCounts(ctx context.Context) (map[string]int, error) {
+	active, err := u.tasks.ListActive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int{}
+	for _, t := range active {
+		out[t.AgentID]++
+	}
+	return out, nil
+}
+
+// OfficeTaskOfCodingTask 返回编码任务登记所在的工作台任务（没有 / 仓储不支持 = 空）。
+func (u *AgentBridgeUsecase) OfficeTaskOfCodingTask(ctx context.Context, codingTaskID string) (string, error) {
+	if link, ok := u.tasks.(OfficeLinkRepo); ok {
+		return link.OfficeTaskOfCodingTask(ctx, codingTaskID)
+	}
+	return "", nil
+}
+
+// DispatchActorOf 返回任务派单回执里的发起人（没有 / 仓储不支持 = 空）。
+func (u *AgentBridgeUsecase) DispatchActorOf(ctx context.Context, codingTaskID string) (string, error) {
+	if link, ok := u.tasks.(OfficeLinkRepo); ok {
+		return link.DispatchActorOf(ctx, codingTaskID)
+	}
+	return "", nil
+}
+
+// OfficeTaskOfSession 返回以这段会话为承载的交办登记（没有 / 仓储不支持 = 空）。
+func (u *AgentBridgeUsecase) OfficeTaskOfSession(ctx context.Context, workspaceID, userID, sessionID string) (string, error) {
+	if link, ok := u.tasks.(OfficeLinkRepo); ok {
+		return link.OfficeTaskOfSession(ctx, workspaceID, userID, sessionID)
+	}
+	return "", nil
+}
+
+// checkpoint 记一个工作树快照（没有隔离工作树的任务由运行时自己跳过）。失败只记日志：
+// 检查点是「能回到这里」的便利，不能因为它让任务失败。
+func (u *AgentBridgeUsecase) checkpoint(taskID, kind, label string) {
+	cp, ok := u.sessions.(CheckpointRuntime)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := cp.CheckpointTask(ctx, taskID, kind, label); err != nil {
+		u.lg.Warn("agentbridge checkpoint failed", loggateway.Str("task_id", taskID),
+			loggateway.Str("kind", kind), loggateway.Err(err))
+	}
 }
 
 // A durable request can return its recorded failure. A caller can inspect it
@@ -339,7 +483,7 @@ func (u *AgentBridgeUsecase) checkConcurrency(ctx context.Context, agentID strin
 // 调用方 ctx 随工具调用返回即取消，任务必须脱离之运行。M4 P3-6（ADR-88）：
 // 单任务硬超时已废除——长任务合法性由活跃性阶梯保障（liveness.go，
 // 静默→探测→失联处置），ctx 仅随 cancel/kill 经 ACP 会话作用于 Prompt。
-func (u *AgentBridgeUsecase) run(task *CodingTask, sess ACPSession, sup *livenessSupervisor, cwd, prompt string, h EventHandler) {
+func (u *AgentBridgeUsecase) run(task *CodingTask, sess ACPSession, sup *livenessSupervisor, cwd, prompt, label string, h EventHandler) {
 	// 退出时先关闭会话并释放工作树，再发布终态通知。
 	// recover 必须先于 notifyTerminal：panic 路径在此推进 failed，listener 才能收到终态。
 	defer func() {
@@ -403,7 +547,13 @@ func (u *AgentBridgeUsecase) run(task *CodingTask, sess ACPSession, sup *livenes
 		}
 	}
 prompt:
+	u.checkpoint(task.ID, CheckpointRunStart, label)
 	summary, err := sess.Prompt(ctx, cwd, prompt, counter)
+	endLabel := summary
+	if err != nil {
+		endLabel = err.Error()
+	}
+	u.checkpoint(task.ID, CheckpointRunEnd, endLabel)
 	now := nowRFC3339()
 	progress := counter.count
 
@@ -895,7 +1045,7 @@ func (u *AgentBridgeUsecase) ResumeTask(ctx context.Context, taskID, continuatio
 	sup := u.trackSuper(newLivenessSupervisor(u, task, sess,
 		ResolveLivenessConfig(u.livenessCfg, agent.LivenessOverride)))
 	safego.GoBackground("agentbridge.liveness.watch", sup.run)
-	safego.GoBackground("agentbridge.task.run", func() { u.run(task, sess, sup, cwd, continuation, handler) })
+	safego.GoBackground("agentbridge.task.run", func() { u.run(task, sess, sup, cwd, continuation, continuation, handler) })
 	return nil
 }
 

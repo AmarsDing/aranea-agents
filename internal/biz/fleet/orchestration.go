@@ -563,7 +563,15 @@ func (u *Usecase) HandleCLI(ctx context.Context, token, cmd string, args map[str
 	}
 	info := s.Info()
 	if cmd == "hook-status" {
-		if _, err := u.ReportHookStatus(token, args["status"], args["detail"]); err != nil {
+		status, detail := args["status"], args["detail"]
+		if payload := args["payload"]; payload != "" {
+			mapped, d, ok := MapAgentHookPayload(args["source"], payload)
+			if !ok {
+				return "", nil // 这类钩子事件不改状态
+			}
+			status, detail = mapped, d
+		}
+		if _, err := u.ReportHookStatus(token, status, detail); err != nil {
 			return "", apierror.BadRequest(domain, err.Error())
 		}
 		return "状态已同步", nil
@@ -587,6 +595,9 @@ func (u *Usecase) HandleCLI(ctx context.Context, token, cmd string, args map[str
 	}
 	if cmd == "memory" {
 		return u.cliMemoryLookup(ctx, info, args["query"])
+	}
+	if info.Role == "coding" && info.TaskID != "" && (cmd == "delegate" || cmd == "delegate-status") {
+		return u.cliDelegate(ctx, info, cmd, args)
 	}
 	if info.Role == "coding" && info.TaskID != "" && cmd == "report" {
 		outcome := strings.TrimSpace(args["outcome"])

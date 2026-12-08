@@ -36,6 +36,8 @@ const { task } = vi.hoisted(() => ({
     draftPullRequestUrl: undefined,
     sessionResumeAvailable: undefined,
     reviewProgress: undefined,
+    continuedFromTaskId: undefined,
+    continueKind: undefined,
   } satisfies CodingTask,
 }));
 

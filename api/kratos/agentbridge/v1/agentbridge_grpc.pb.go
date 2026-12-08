@@ -37,6 +37,11 @@ const (
 	AgentBridgeService_CreateDraftPullRequest_FullMethodName    = "/kratos.agentbridge.v1.AgentBridgeService/CreateDraftPullRequest"
 	AgentBridgeService_GetDraftPullRequestStatus_FullMethodName = "/kratos.agentbridge.v1.AgentBridgeService/GetDraftPullRequestStatus"
 	AgentBridgeService_ResumeCodingSession_FullMethodName       = "/kratos.agentbridge.v1.AgentBridgeService/ResumeCodingSession"
+	AgentBridgeService_ListDispatchTargets_FullMethodName       = "/kratos.agentbridge.v1.AgentBridgeService/ListDispatchTargets"
+	AgentBridgeService_PreviewDispatch_FullMethodName           = "/kratos.agentbridge.v1.AgentBridgeService/PreviewDispatch"
+	AgentBridgeService_SetDispatchChoice_FullMethodName         = "/kratos.agentbridge.v1.AgentBridgeService/SetDispatchChoice"
+	AgentBridgeService_ListTaskCheckpoints_FullMethodName       = "/kratos.agentbridge.v1.AgentBridgeService/ListTaskCheckpoints"
+	AgentBridgeService_ContinueTask_FullMethodName              = "/kratos.agentbridge.v1.AgentBridgeService/ContinueTask"
 )
 
 // AgentBridgeServiceClient is the client API for AgentBridgeService service.
@@ -70,6 +75,15 @@ type AgentBridgeServiceClient interface {
 	CreateDraftPullRequest(ctx context.Context, in *CreateDraftPullRequestRequest, opts ...grpc.CallOption) (*DraftPullRequest, error)
 	GetDraftPullRequestStatus(ctx context.Context, in *GetTaskRequest, opts ...grpc.CallOption) (*DraftPullRequestStatus, error)
 	ResumeCodingSession(ctx context.Context, in *ResumeCodingSessionRequest, opts ...grpc.CallOption) (*CodingTask, error)
+	// 可派的编码工具与项目，附系统推荐
+	ListDispatchTargets(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListDispatchTargetsResponse, error)
+	// 派单预览：交给谁、为什么、在哪做
+	PreviewDispatch(ctx context.Context, in *PreviewDispatchRequest, opts ...grpc.CallOption) (*PreviewDispatchResponse, error)
+	// 精灵派单确认卡上的改选
+	SetDispatchChoice(ctx context.Context, in *SetDispatchChoiceRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	ListTaskCheckpoints(ctx context.Context, in *GetTaskRequest, opts ...grpc.CallOption) (*ListTaskCheckpointsResponse, error)
+	// 接着做：同工具继续 / 换工具接手 / 从检查点重来
+	ContinueTask(ctx context.Context, in *ContinueTaskRequest, opts ...grpc.CallOption) (*DispatchTaskResponse, error)
 }
 
 type agentBridgeServiceClient struct {
@@ -250,6 +264,56 @@ func (c *agentBridgeServiceClient) ResumeCodingSession(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *agentBridgeServiceClient) ListDispatchTargets(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListDispatchTargetsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListDispatchTargetsResponse)
+	err := c.cc.Invoke(ctx, AgentBridgeService_ListDispatchTargets_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentBridgeServiceClient) PreviewDispatch(ctx context.Context, in *PreviewDispatchRequest, opts ...grpc.CallOption) (*PreviewDispatchResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PreviewDispatchResponse)
+	err := c.cc.Invoke(ctx, AgentBridgeService_PreviewDispatch_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentBridgeServiceClient) SetDispatchChoice(ctx context.Context, in *SetDispatchChoiceRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, AgentBridgeService_SetDispatchChoice_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentBridgeServiceClient) ListTaskCheckpoints(ctx context.Context, in *GetTaskRequest, opts ...grpc.CallOption) (*ListTaskCheckpointsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListTaskCheckpointsResponse)
+	err := c.cc.Invoke(ctx, AgentBridgeService_ListTaskCheckpoints_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentBridgeServiceClient) ContinueTask(ctx context.Context, in *ContinueTaskRequest, opts ...grpc.CallOption) (*DispatchTaskResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DispatchTaskResponse)
+	err := c.cc.Invoke(ctx, AgentBridgeService_ContinueTask_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentBridgeServiceServer is the server API for AgentBridgeService service.
 // All implementations must embed UnimplementedAgentBridgeServiceServer
 // for forward compatibility.
@@ -281,6 +345,15 @@ type AgentBridgeServiceServer interface {
 	CreateDraftPullRequest(context.Context, *CreateDraftPullRequestRequest) (*DraftPullRequest, error)
 	GetDraftPullRequestStatus(context.Context, *GetTaskRequest) (*DraftPullRequestStatus, error)
 	ResumeCodingSession(context.Context, *ResumeCodingSessionRequest) (*CodingTask, error)
+	// 可派的编码工具与项目，附系统推荐
+	ListDispatchTargets(context.Context, *emptypb.Empty) (*ListDispatchTargetsResponse, error)
+	// 派单预览：交给谁、为什么、在哪做
+	PreviewDispatch(context.Context, *PreviewDispatchRequest) (*PreviewDispatchResponse, error)
+	// 精灵派单确认卡上的改选
+	SetDispatchChoice(context.Context, *SetDispatchChoiceRequest) (*emptypb.Empty, error)
+	ListTaskCheckpoints(context.Context, *GetTaskRequest) (*ListTaskCheckpointsResponse, error)
+	// 接着做：同工具继续 / 换工具接手 / 从检查点重来
+	ContinueTask(context.Context, *ContinueTaskRequest) (*DispatchTaskResponse, error)
 	mustEmbedUnimplementedAgentBridgeServiceServer()
 }
 
@@ -341,6 +414,21 @@ func (UnimplementedAgentBridgeServiceServer) GetDraftPullRequestStatus(context.C
 }
 func (UnimplementedAgentBridgeServiceServer) ResumeCodingSession(context.Context, *ResumeCodingSessionRequest) (*CodingTask, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResumeCodingSession not implemented")
+}
+func (UnimplementedAgentBridgeServiceServer) ListDispatchTargets(context.Context, *emptypb.Empty) (*ListDispatchTargetsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListDispatchTargets not implemented")
+}
+func (UnimplementedAgentBridgeServiceServer) PreviewDispatch(context.Context, *PreviewDispatchRequest) (*PreviewDispatchResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PreviewDispatch not implemented")
+}
+func (UnimplementedAgentBridgeServiceServer) SetDispatchChoice(context.Context, *SetDispatchChoiceRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetDispatchChoice not implemented")
+}
+func (UnimplementedAgentBridgeServiceServer) ListTaskCheckpoints(context.Context, *GetTaskRequest) (*ListTaskCheckpointsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListTaskCheckpoints not implemented")
+}
+func (UnimplementedAgentBridgeServiceServer) ContinueTask(context.Context, *ContinueTaskRequest) (*DispatchTaskResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ContinueTask not implemented")
 }
 func (UnimplementedAgentBridgeServiceServer) mustEmbedUnimplementedAgentBridgeServiceServer() {}
 func (UnimplementedAgentBridgeServiceServer) testEmbeddedByValue()                            {}
@@ -669,6 +757,96 @@ func _AgentBridgeService_ResumeCodingSession_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentBridgeService_ListDispatchTargets_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBridgeServiceServer).ListDispatchTargets(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBridgeService_ListDispatchTargets_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBridgeServiceServer).ListDispatchTargets(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentBridgeService_PreviewDispatch_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PreviewDispatchRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBridgeServiceServer).PreviewDispatch(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBridgeService_PreviewDispatch_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBridgeServiceServer).PreviewDispatch(ctx, req.(*PreviewDispatchRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentBridgeService_SetDispatchChoice_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetDispatchChoiceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBridgeServiceServer).SetDispatchChoice(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBridgeService_SetDispatchChoice_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBridgeServiceServer).SetDispatchChoice(ctx, req.(*SetDispatchChoiceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentBridgeService_ListTaskCheckpoints_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetTaskRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBridgeServiceServer).ListTaskCheckpoints(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBridgeService_ListTaskCheckpoints_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBridgeServiceServer).ListTaskCheckpoints(ctx, req.(*GetTaskRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentBridgeService_ContinueTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ContinueTaskRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBridgeServiceServer).ContinueTask(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBridgeService_ContinueTask_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBridgeServiceServer).ContinueTask(ctx, req.(*ContinueTaskRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentBridgeService_ServiceDesc is the grpc.ServiceDesc for AgentBridgeService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -743,6 +921,26 @@ var AgentBridgeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ResumeCodingSession",
 			Handler:    _AgentBridgeService_ResumeCodingSession_Handler,
+		},
+		{
+			MethodName: "ListDispatchTargets",
+			Handler:    _AgentBridgeService_ListDispatchTargets_Handler,
+		},
+		{
+			MethodName: "PreviewDispatch",
+			Handler:    _AgentBridgeService_PreviewDispatch_Handler,
+		},
+		{
+			MethodName: "SetDispatchChoice",
+			Handler:    _AgentBridgeService_SetDispatchChoice_Handler,
+		},
+		{
+			MethodName: "ListTaskCheckpoints",
+			Handler:    _AgentBridgeService_ListTaskCheckpoints_Handler,
+		},
+		{
+			MethodName: "ContinueTask",
+			Handler:    _AgentBridgeService_ContinueTask_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

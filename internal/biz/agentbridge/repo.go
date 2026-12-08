@@ -66,6 +66,15 @@ type DispatchRepo interface {
 	CreateDispatch(context.Context, *CodingTask, DispatchIdentity) (replay bool, err error)
 }
 
+// OfficeLinkRepo is optional: finds the workbench task (office_tasks) that a
+// coding run or a chat session is registered under. Empty ID = none.
+type OfficeLinkRepo interface {
+	OfficeTaskOfCodingTask(ctx context.Context, codingTaskID string) (string, error)
+	OfficeTaskOfSession(ctx context.Context, workspaceID, userID, sessionID string) (string, error)
+	// DispatchActorOf 返回带请求号派单时记下的发起人（没有回执 = 空）。
+	DispatchActorOf(ctx context.Context, codingTaskID string) (string, error)
+}
+
 // TaskEventRepo 03 P0 ④：统一步骤事件持久化（回放游标=任务内单调 seq）。
 type TaskEventRepo interface {
 	Append(ctx context.Context, ev *CodingTaskEvent) error

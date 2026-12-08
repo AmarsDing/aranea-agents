@@ -19,6 +19,7 @@ var workingContractWriteSignals = map[string]bool{
 	"coding_dispatch_task":    true,
 	"coding_check_task":       true,
 	"coding_cancel_task":      true,
+	"coding_continue_task":    true,
 	"computer_use_act":        true,
 	"computer_use_launch":     true,
 	"computer_use_observe":    true,

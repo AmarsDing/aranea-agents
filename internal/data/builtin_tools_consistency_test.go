@@ -101,9 +101,7 @@ var overrideOnlyDisabledSeeds = map[string]string{
 	"knowledge_reflect":    "跨库反思：集成面默认收敛，按 agent 逐个 override 授予",
 	"client_open_app":      "74-voice-companion §6：桌面客户端桥，per-agent override 授予",
 	"client_open_url":      "74-voice-companion §6：同上",
-	"coding_dispatch_task": "76-coding-agent-bridge §13：外部编程 CLI 桥，per-agent override 授予",
-	"coding_check_task":    "76-coding-agent-bridge §13：同上",
-	"coding_cancel_task":   "76-coding-agent-bridge §13：同上",
+	"coding_dispatch_task": "76-coding-agent-bridge §13：外部编程 CLI 桥（查询 / 取消 / 可派对象 / 接着做已入 opt-in 表，spirit profile 命名启用）",
 	"credential":           "E 阶段 §3 V-1：凭据托管执行动词（高风险），默认关闭 + 环境闸，per-agent override 授予",
 }
 

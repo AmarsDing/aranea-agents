@@ -126,6 +126,9 @@ message CodingTask {
   string draft_pull_request_url = 28;
   bool session_resume_available = 29;
   CodingReviewProgress review_progress = 30;
+  // 接着做：这个任务接着哪个任务做的、怎么接的（follow_up / handoff / redo），只在单个任务详情里给
+  string continued_from_task_id = 31;
+  string continue_kind = 32;
 }
 
 message CodingReviewProgress {
@@ -205,6 +208,83 @@ message ProjectCandidate {
 message DispatchTaskResponse {
   CodingTask task = 1; // 歧义时为空
   repeated ProjectCandidate candidates = 2; // 项目名歧义候选（未落任务）
+  string route_reason = 3; // 没指定工具时，系统为什么选了它
+}
+
+// DispatchTarget 是一个可派的编码工具此刻的状况（交给谁之前看得见的事实）。
+message DispatchTarget {
+  string agent_key = 1;
+  string display_name = 2;
+  bool enabled = 3;
+  string readiness = 4; // ready / need_login / need_trust / 空（没看到过）
+  string quota = 5; // underused / on_track / unknown / fast / exhausted
+  double quota_used_pct = 6; // 最紧窗口已用百分比；<0 未知
+  string quota_window = 7; // 5h / 7d …
+  bool structured = 8; // 走 ACP 结构化协议
+  int32 active_tasks = 9;
+  string permission_mode = 10; // manual / auto_edit / full
+  string model = 11;
+}
+
+message ListDispatchTargetsResponse {
+  repeated DispatchTarget agents = 1;
+  repeated CodingProject projects = 2;
+  string recommended_agent_key = 3;
+  string recommend_reason = 4;
+  string route_error = 5; // 推荐不出来的原因（都停用 / 都忙满）
+}
+
+message PreviewDispatchRequest {
+  string agent_key = 1; // 空 = 让系统挑
+  string project_query = 2;
+}
+
+// PreviewDispatchResponse：派单会交给谁、为什么、在哪个项目、怎么隔离、什么权限（不落数据）。
+message PreviewDispatchResponse {
+  DispatchTarget agent = 1;
+  string reason = 2;
+  bool auto_routed = 3;
+  CodingProject project = 4;
+  repeated ProjectCandidate candidates = 5;
+  string workspace_mode = 6; // isolated_worktree / project_dir
+  string problem = 7; // 派不出去的原因
+  repeated DispatchTarget agents = 8;
+  repeated CodingProject projects = 9;
+}
+
+// SetDispatchChoiceRequest：用户在精灵派单的确认卡上改选了工具 / 项目，批准时按改选执行。
+message SetDispatchChoiceRequest {
+  string session_id = 1 [(google.api.field_behavior) = REQUIRED];
+  string tool_call_id = 2 [(google.api.field_behavior) = REQUIRED];
+  string agent_key = 3;
+  string project = 4;
+}
+
+// CodingCheckpoint 是任务隔离工作树的一个快照（每次运行前后各一个）。
+message CodingCheckpoint {
+  string ref = 1;
+  string sha = 2;
+  int32 seq = 3;
+  string kind = 4; // run_start / run_end / continue_from
+  string label = 5;
+  string created_at = 6;
+  int32 files_changed = 7;
+  int32 insertions = 8;
+  int32 deletions = 9;
+}
+
+message ListTaskCheckpointsResponse {
+  repeated CodingCheckpoint items = 1;
+}
+
+// ContinueTaskRequest：在已结束的任务上接着做（新任务、新工作树，原任务不动）。
+message ContinueTaskRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string mode = 2; // follow_up / handoff / redo；空 = 按 agent_key 与 checkpoint 推断
+  string agent_key = 3; // 空 = 原工具
+  string prompt = 4;
+  string checkpoint = 5; // redo 的起点检查点
+  string request_id = 6;
 }
 
 // CodingTaskEvent 是统一步骤事件（03 P0 ④：所有工具输出归一化为同一套
@@ -350,5 +430,40 @@ service AgentBridgeService {
   rpc ResumeCodingSession(ResumeCodingSessionRequest) returns (CodingTask) {
     option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
     option (google.api.http) = {post: "/v1/agentbridge/tasks/{id}/resume-session" body: "*"};
+  }
+
+  // 可派的编码工具与项目，附系统推荐
+  rpc ListDispatchTargets(google.protobuf.Empty) returns (ListDispatchTargetsResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
+    option (google.api.http) = {get: "/v1/agentbridge/dispatch-targets"};
+  }
+
+  // 派单预览：交给谁、为什么、在哪做
+  rpc PreviewDispatch(PreviewDispatchRequest) returns (PreviewDispatchResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
+    option (google.api.http) = {get: "/v1/agentbridge/dispatch-preview"};
+  }
+
+  // 精灵派单确认卡上的改选
+  rpc SetDispatchChoice(SetDispatchChoiceRequest) returns (google.protobuf.Empty) {
+    option (aranea.auth.v1.requirement) = {permission: "coding.dispatch"};
+    option (google.api.http) = {
+      post: "/v1/agentbridge/dispatch-choice"
+      body: "*"
+    };
+  }
+
+  rpc ListTaskCheckpoints(GetTaskRequest) returns (ListTaskCheckpointsResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
+    option (google.api.http) = {get: "/v1/agentbridge/tasks/{id}/checkpoints"};
+  }
+
+  // 接着做：同工具继续 / 换工具接手 / 从检查点重来
+  rpc ContinueTask(ContinueTaskRequest) returns (DispatchTaskResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "coding.dispatch"};
+    option (google.api.http) = {
+      post: "/v1/agentbridge/tasks/{id}/continue"
+      body: "*"
+    };
   }
 }

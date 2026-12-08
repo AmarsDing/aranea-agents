@@ -283,7 +283,7 @@ func (a *AgentBridgeAPI) DispatchTask(ctx context.Context, req *v1.DispatchTaskR
 	if origin == "" {
 		origin = "workbench"
 	}
-	input := agentbridge.DispatchInput{SessionID: req.SessionId, AgentKey: strings.TrimSpace(req.AgentKey), AutoRouteAgent: a.svc.AutoRouteAgentKey, ProjectQuery: req.ProjectQuery,
+	input := agentbridge.DispatchInput{SessionID: req.SessionId, AgentKey: strings.TrimSpace(req.AgentKey), AutoRouteAgent: a.svc.RouteAgent, ProjectQuery: req.ProjectQuery,
 		Prompt: req.Prompt, Origin: origin, RequestID: strings.TrimSpace(req.GetRequestId()), OfficeTaskID: strings.TrimSpace(req.GetOfficeTaskId())}
 	if input.OfficeTaskID != "" && input.RequestID == "" {
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "office_task_id requires request_id")
@@ -310,6 +310,7 @@ func (a *AgentBridgeAPI) DispatchTask(ctx context.Context, req *v1.DispatchTaskR
 		return out, nil
 	}
 	out.Task = a.taskToProto(res.Task)
+	out.RouteReason = res.RouteReason
 	return out, nil
 }
 
@@ -603,6 +604,9 @@ func (a *AgentBridgeAPI) taskWithCheckout(ctx context.Context, t *agentbridge.Co
 	if fl := fleetBridge.Load(); fl != nil {
 		if w, err := fl.CodingWorkspace(ctx, t.ID, t.ProjectID); err == nil {
 			out.WorktreeId, out.BaseSha, out.WorktreeBranch = w.ID, w.BaseSHA, w.Branch
+		}
+		if lin, ok, err := fl.CodingLineageOf(ctx, t.ID); err == nil && ok {
+			out.ContinuedFromTaskId, out.ContinueKind = lin.FromTaskID, lin.Kind
 		}
 	}
 	return out

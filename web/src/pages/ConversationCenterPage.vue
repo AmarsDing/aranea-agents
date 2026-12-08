@@ -811,8 +811,11 @@ function setView(v: View) {
   q.value = '';
   picked.value = new Set();
 }
-// 选中的任务不在当前范围里了（切视图、归档了）→ 换成第一个
+// 选中的任务不在当前范围里了（切视图、归档了）→ 换成第一个。
+// 地址里带着 ?session= 正在定位时不抢：首次加载时列表一到这里就会选第一行并改写地址，
+// 把还在等列表的深链接顶掉，页面落到别的对话上（2026-12-08 走查发现）。
 watch(visible, (list) => {
+  if (deepLinkPending.value) return;
   if (!list.some((x) => x.id === selId.value)) selectTask(list[0]?.id ?? '');
   else if (task.value && !flat(task.value).some((e) => e.id === execId.value))
     selectExec(defaultExecution(task.value)?.id ?? '');
@@ -853,11 +856,26 @@ watch(
 
 // 从别处带着 ?session= 进来（含页面已挂载时通过指令条/派单弹窗跳入新 session）：持续监听并自动刷新定位
 let sessionLinkSeq = 0;
+/** 深链接定位进行中：期间列表变化不自动改选第一行（见上方 watch(visible)） */
+const deepLinkPending = ref(false);
 
 async function focusSessionDeepLink(sid: string) {
   const cleanId = sid.trim();
   if (!cleanId) return;
   const seq = ++sessionLinkSeq;
+  deepLinkPending.value = true;
+  try {
+    await locateSessionDeepLink(cleanId, seq);
+  } finally {
+    // 只有最后一次定位负责收尾；定位不到（会话不存在、无权）时退回选第一行
+    if (seq === sessionLinkSeq) {
+      deepLinkPending.value = false;
+      if (!visible.value.some((x) => x.id === selId.value)) selectTask(visible.value[0]?.id ?? '');
+    }
+  }
+}
+
+async function locateSessionDeepLink(cleanId: string, seq: number) {
   if (composerOpen.value) composerOpen.value = false;
 
   // 若当前已经聚焦在该执行流上，仅确保对话区挂载展示，避免内部点选列表行时重复触发 refresh
@@ -913,15 +931,6 @@ async function focusSessionDeepLink(sid: string) {
     selectTask(found.id);
   }
 }
-
-watch(
-  () => route.query.session,
-  (rawSession) => {
-    const sid = typeof rawSession === 'string' ? rawSession.trim() : '';
-    if (sid) void focusSessionDeepLink(sid);
-  },
-  { immediate: true },
-);
 
 // 从任务页、看板带着 ?task= 进来（没有承载会话的任务，如派给流程 / 运行台的）：持续监听并选中这条任务
 watch(
@@ -1302,6 +1311,18 @@ function onKey(event: KeyboardEvent) {
     });
   }
 }
+// 地址里的 ?session= 定位必须在所有状态声明之后注册：它是立即执行的，定位过程要读
+// composerOpen 等后面才声明的状态。此前注册在前面，首次挂载时访问未初始化的变量直接
+// 抛错，深链接在首次打开页面时总是失效、落到列表第一行（2026-12-08 走查发现）。
+watch(
+  () => route.query.session,
+  (rawSession) => {
+    const sid = typeof rawSession === 'string' ? rawSession.trim() : '';
+    if (sid) void focusSessionDeepLink(sid);
+  },
+  { immediate: true },
+);
+
 onMounted(() => {
   listMaxW.value = computeListMaxW();
   if (listWidth.value != null) listWidth.value = clampListW(listWidth.value);
@@ -1318,10 +1339,7 @@ onUnmounted(() => {
   if (clockTimer) clearInterval(clockTimer);
 });
 
-type CcCtxTarget =
-  | { kind: 'row'; row: ConvTask }
-  | { kind: 'exec'; exec: Execution }
-  | { kind: 'list' };
+type CcCtxTarget = { kind: 'row'; row: ConvTask } | { kind: 'exec'; exec: Execution } | { kind: 'list' };
 
 const ctxMenu = ref<{ visible: boolean; x: number; y: number; target: CcCtxTarget | null }>({
   visible: false,
@@ -1412,7 +1430,12 @@ const ctxMenuItems = computed<AppContextMenuItem[]>(() => {
       disabled: busy.value,
     });
   }
-  items.push({ key: 'copyTitle', label: t('workbenchCtx.copyTitle'), icon: 'content_copy', dividerBefore: items.length > 0 });
+  items.push({
+    key: 'copyTitle',
+    label: t('workbenchCtx.copyTitle'),
+    icon: 'content_copy',
+    dividerBefore: items.length > 0,
+  });
   if (bucket === 'active') {
     items.push({
       key: 'archive',

@@ -131,6 +131,9 @@ export type CodingTask = {
   draftPullRequestUrl: string | undefined;
   sessionResumeAvailable: boolean | undefined;
   reviewProgress: CodingReviewProgress | undefined;
+  // 接着做：这个任务接着哪个任务做的、怎么接的（follow_up / handoff / redo），只在单个任务详情里给
+  continuedFromTaskId: string | undefined;
+  continueKind: string | undefined;
 };
 
 export type CodingReviewProgress = {
@@ -228,6 +231,89 @@ export type ProjectCandidate = {
 export type DispatchTaskResponse = {
   task: CodingTask | undefined;
   candidates: ProjectCandidate[] | undefined;
+  routeReason: string | undefined;
+};
+
+// DispatchTarget 是一个可派的编码工具此刻的状况（交给谁之前看得见的事实）。
+export type DispatchTarget = {
+  agentKey: string | undefined;
+  displayName: string | undefined;
+  enabled: boolean | undefined;
+  readiness: string | undefined;
+  quota: string | undefined;
+  quotaUsedPct: number | undefined;
+  quotaWindow: string | undefined;
+  structured: boolean | undefined;
+  activeTasks: number | undefined;
+  permissionMode: string | undefined;
+  model: string | undefined;
+};
+
+export type ListDispatchTargetsResponse = {
+  agents: DispatchTarget[] | undefined;
+  projects: CodingProject[] | undefined;
+  recommendedAgentKey: string | undefined;
+  recommendReason: string | undefined;
+  routeError: string | undefined;
+};
+
+export type PreviewDispatchRequest = {
+  agentKey: string | undefined;
+  projectQuery: string | undefined;
+};
+
+// PreviewDispatchResponse：派单会交给谁、为什么、在哪个项目、怎么隔离、什么权限（不落数据）。
+export type PreviewDispatchResponse = {
+  agent: DispatchTarget | undefined;
+  reason: string | undefined;
+  autoRouted: boolean | undefined;
+  project: CodingProject | undefined;
+  candidates: ProjectCandidate[] | undefined;
+  workspaceMode: string | undefined;
+  problem: string | undefined;
+  agents: DispatchTarget[] | undefined;
+  projects: CodingProject[] | undefined;
+};
+
+// SetDispatchChoiceRequest：用户在精灵派单的确认卡上改选了工具 / 项目，批准时按改选执行。
+export type SetDispatchChoiceRequest = {
+  //
+  // Behaviors: REQUIRED
+  sessionId: string | undefined;
+  //
+  // Behaviors: REQUIRED
+  toolCallId: string | undefined;
+  agentKey: string | undefined;
+  project: string | undefined;
+};
+
+// CodingCheckpoint 是任务隔离工作树的一个快照（每次运行前后各一个）。
+export type CodingCheckpoint = {
+  ref: string | undefined;
+  sha: string | undefined;
+  seq: number | undefined;
+  kind: string | undefined;
+  label: string | undefined;
+  createdAt: string | undefined;
+  filesChanged: number | undefined;
+  insertions: number | undefined;
+  deletions: number | undefined;
+};
+
+export type ListTaskCheckpointsResponse = {
+  items: CodingCheckpoint[] | undefined;
+};
+
+// ContinueTaskRequest：在已结束的任务上接着做（新任务、新工作树，原任务不动）。
+export type ContinueTaskRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+  mode: string | undefined;
+  agentKey: string | undefined;
+  prompt: string | undefined;
+  checkpoint: string | undefined;
+  requestId: string | undefined;
 };
 
 // CodingTaskEvent 是统一步骤事件（03 P0 ④：所有工具输出归一化为同一套
@@ -308,6 +394,15 @@ export interface AgentBridgeService {
   CreateDraftPullRequest(request: CreateDraftPullRequestRequest): Promise<DraftPullRequest>;
   GetDraftPullRequestStatus(request: GetTaskRequest): Promise<DraftPullRequestStatus>;
   ResumeCodingSession(request: ResumeCodingSessionRequest): Promise<CodingTask>;
+  // 可派的编码工具与项目，附系统推荐
+  ListDispatchTargets(request: wellKnownEmpty): Promise<ListDispatchTargetsResponse>;
+  // 派单预览：交给谁、为什么、在哪做
+  PreviewDispatch(request: PreviewDispatchRequest): Promise<PreviewDispatchResponse>;
+  // 精灵派单确认卡上的改选
+  SetDispatchChoice(request: SetDispatchChoiceRequest): Promise<wellKnownEmpty>;
+  ListTaskCheckpoints(request: GetTaskRequest): Promise<ListTaskCheckpointsResponse>;
+  // 接着做：同工具继续 / 换工具接手 / 从检查点重来
+  ContinueTask(request: ContinueTaskRequest): Promise<DispatchTaskResponse>;
 }
 
 type RequestType = {
@@ -655,6 +750,103 @@ export function createAgentBridgeServiceClient(
         service: "AgentBridgeService",
         method: "ResumeCodingSession",
       }) as Promise<CodingTask>;
+    },
+    ListDispatchTargets(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/agentbridge/dispatch-targets`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AgentBridgeService",
+        method: "ListDispatchTargets",
+      }) as Promise<ListDispatchTargetsResponse>;
+    },
+    PreviewDispatch(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/agentbridge/dispatch-preview`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.agentKey) {
+        queryParams.push(`agentKey=${encodeURIComponent(request.agentKey.toString())}`)
+      }
+      if (request.projectQuery) {
+        queryParams.push(`projectQuery=${encodeURIComponent(request.projectQuery.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AgentBridgeService",
+        method: "PreviewDispatch",
+      }) as Promise<PreviewDispatchResponse>;
+    },
+    SetDispatchChoice(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/agentbridge/dispatch-choice`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AgentBridgeService",
+        method: "SetDispatchChoice",
+      }) as Promise<wellKnownEmpty>;
+    },
+    ListTaskCheckpoints(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/agentbridge/tasks/${request.id}/checkpoints`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AgentBridgeService",
+        method: "ListTaskCheckpoints",
+      }) as Promise<ListTaskCheckpointsResponse>;
+    },
+    ContinueTask(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/agentbridge/tasks/${request.id}/continue`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AgentBridgeService",
+        method: "ContinueTask",
+      }) as Promise<DispatchTaskResponse>;
     },
   };
 }

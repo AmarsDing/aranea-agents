@@ -20,7 +20,7 @@ const usage = `fleetctl <命令> [--键 值 ...]
 
 协调者：task-create  worker-start [--runner ID]  runners  status  check [--all]  worker-read  send  answer  worker-stop  done
 worker：report  ask [--human]  check  status  checkpoint [--status S --comment C | --read]
-钩子：hook-status --status working|needs_input|done|idle [--detail D]
+钩子：hook-status --status working|needs_input|done|idle [--detail D]   （或 --source claude --stdin / --source codex --payload JSON，由运行台注入）
 编码任务：report  checkpoint
 编码记忆：memory --query "<报错首行、文件或函数名>"   查本仓库同类问题的已验证修法
 
@@ -35,6 +35,10 @@ func main() {
 		return
 	}
 	url, token := os.Getenv("ARANEA_FLEET_URL"), os.Getenv("ARANEA_FLEET_TOKEN")
+	if os.Args[1] == "hook-status" {
+		hookStatus(url, token, os.Args[2:])
+		return
+	}
 	if url == "" || token == "" {
 		fail("fleetctl 只能在运行台起的终端里使用（缺少 ARANEA_FLEET_URL / ARANEA_FLEET_TOKEN）")
 	}
@@ -80,6 +84,35 @@ func main() {
 		fail(out.Error)
 	}
 	fmt.Println(out.Output)
+}
+
+// hookStatus 是编码命令行钩子调用的状态回报：不打印任何东西（Claude 会把某些钩子的输出当成上下文）、
+// 最多等 3 秒、无论成败都以 0 退出（非 0 会让 agent 显示错误，Stop 钩子退出 2 还会阻止它停下）。
+// --stdin 时从标准输入读钩子数据（Claude），--payload 带在参数里（Codex 的 notify 会把 JSON 追加为最后一个参数）。
+func hookStatus(url, token string, raw []string) {
+	if url == "" || token == "" {
+		return
+	}
+	args, err := parseArgs(raw)
+	if err != nil {
+		return
+	}
+	if args["stdin"] == "true" {
+		data, _ := io.ReadAll(io.LimitReader(os.Stdin, 256<<10))
+		delete(args, "stdin")
+		args["payload"] = string(data)
+	}
+	body, _ := json.Marshal(map[string]any{"cmd": "hook-status", "args": args})
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	if resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req); err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
 }
 
 // parseArgs 支持 --k v 与 --k=v；值缺省视为 "true"。

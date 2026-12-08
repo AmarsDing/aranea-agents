@@ -114,6 +114,10 @@ func (b *BridgeSession) Prompt(ctx context.Context, cwd, prompt string, h agentb
 	if w.CodingTaskID != "" {
 		prompt += "\n\n完成后使用 fleetctl report --outcome succeeded --body \"结果与验证\" 汇报；失败或无法执行请使用 --outcome failed。" +
 			"\n测试失败或遇到看不懂的报错时，可运行 fleetctl memory --query \"<报错首行>\" 查本仓库是否有同类问题的已验证修法；查到的做法要先对照当前代码确认再用。"
+		if b.u.codingDelegator() != nil {
+			prompt += fmt.Sprintf("\n需要另一个编码工具帮忙（换个模型复核、并行调研一块）时，可运行 fleetctl delegate --agent <工具 key> --task \"<要它做的事>\"："+
+				"它在你当前进度的副本上单独做，不会改你的工作树；之后用 fleetctl delegate-status --task <返回的任务 id> 看结果。最多同时转派 %d 个。", MaxDelegatesPerTask)
+		}
 	}
 	info, err := b.u.startTerminal(w, sessionSpec{WorkspaceID: w.ID, Agent: b.preset.ID, Prompt: prompt, Mode: b.mode, Args: b.args,
 		TrustKey: b.preset.TrustKey, Title: title, TaskID: w.CodingTaskID, Role: "coding"})
