@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { buildBoard, companyLeadId, shortTime, type AgentInput, type OrgTreeInput, type WorkInput } from '../tree';
+import {
+  buildBoard,
+  companyLeadId,
+  matchCompanySignal,
+  matchDeptSignal,
+  normalizeBoardSignalPath,
+  shortTime,
+  type AgentInput,
+  type OrgTreeInput,
+  type WorkInput,
+} from '../tree';
 
 // 本地时间 2026-11-16 10:00；用本地构造避免依赖运行机时区。
 const NOW = new Date(2026, 10, 16, 10, 0, 0);
@@ -172,5 +182,47 @@ describe('companyLeadId / shortTime', () => {
     expect(shortTime(at(9), NOW)).toBe('09:00');
     expect(shortTime(at(9, 14), NOW)).toBe('11-14 09:00');
     expect(shortTime('', NOW)).toBe('');
+  });
+});
+
+describe('normalizeBoardSignalPath / matchDeptSignal / matchCompanySignal', () => {
+  it('把空路径与 /ceo/overview 归一到 /ceo/oncall，避免重定向死循环', () => {
+    expect(normalizeBoardSignalPath('')).toBe('/ceo/oncall');
+    expect(normalizeBoardSignalPath('/ceo/overview')).toBe('/ceo/oncall');
+    expect(normalizeBoardSignalPath('/ceo/oncall?tab=dead')).toBe('/ceo/oncall?tab=dead');
+  });
+
+  it('按部门词干、模块关键词与公司规模匹配异常信号', () => {
+    const board = build();
+    const co1 = board.companies[0]!;
+    const contentDept = co1.depts[1]!;
+    const tradeDept = co1.depts[0]!;
+    const signal = {
+      id: 'sig-1',
+      code: 'contentStall',
+      level: 'yellow',
+      module: 'content',
+      text: '内容池过去 24 小时无新增',
+    };
+    expect(matchDeptSignal(signal, co1, contentDept, '内容,创作', signal.text)).toBe(true);
+    expect(matchDeptSignal(signal, co1, tradeDept, '内容,创作', signal.text)).toBe(false);
+    expect(
+      matchCompanySignal(
+        signal,
+        co1,
+        board.companies.length,
+        () => '内容,创作',
+        (s) => s.text,
+      ),
+    ).toBe(true);
+    expect(
+      matchCompanySignal(
+        signal,
+        board.companies[1]!,
+        board.companies.length,
+        () => '内容,创作',
+        (s) => s.text,
+      ),
+    ).toBe(false);
   });
 });

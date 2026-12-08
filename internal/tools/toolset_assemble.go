@@ -445,7 +445,11 @@ func (ac *assembleContext) assembleBrowserToolset() error {
 
 // assembleBlobAndResultTools creates read_tool_result and deferred tools.
 func (ac *assembleContext) assembleBlobAndResultTools() error {
-	if ac.cfg.Session.BlobReader != nil && ac.enabled["read_tool_result"] {
+	// Always mount read_tool_result whenever a blob reader or spill store is
+	// wired so oversized/offloaded/pruned tool outputs remain retrievable by
+	// the model (previously gated on ac.enabled["read_tool_result"] which no
+	// production path ever enabled, stranding every spill/blob pointer).
+	if ac.cfg.Session.BlobReader != nil || ac.cfg.Session.SpillStore != nil {
 		// P0-2 批 B：消费口接 skills locator（nil SpillStore → read 工具走老
 		// blob repo 兜底, 与现状字节级一致）。
 		var rtOpts *custom.ReadToolResultOptions

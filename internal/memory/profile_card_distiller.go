@@ -34,7 +34,7 @@ const (
 )
 
 // profileCardFactKinds are the fact kinds distilled into the resident card.
-var profileCardFactKinds = []string{"profile", "preference", "goal", "constraint"}
+var profileCardFactKinds = []string{"user_identity", "profile", "preference", "goal", "constraint"}
 
 // ProfileCardDistiller distills active profile-class facts into the resident
 // profile card (Sleep-time Phase 3). All operations are best-effort with

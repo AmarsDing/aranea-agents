@@ -1,80 +1,109 @@
 <!--
   Pure presentation: Runs 列表（APM 风）。
   筛选/分页状态由父级 useMonitorTraces 持有（v-model 回写），变更后由 composable watcher 统一发起服务端查询。
-  详情弹窗见 TraceDetailDialog.vue（由 MonitorPage 直接接线）。
+  顶部整合为紧凑两行：Row 1 运行域胶囊 + 搜索/实时状态/操作；Row 2 状态胶囊 + 总数计数。
 -->
 <template>
   <q-card flat bordered class="monitor-card trace-list">
-    <!-- 标题由页签承担（追踪与日志 › 运行追踪），这里只留搜索与实时状态 -->
-    <q-card-section class="trace-list__head row items-center justify-between no-wrap">
-      <div class="row items-center q-gutter-sm no-wrap">
-        <q-input
-          :model-value="keyword"
-          class="trace-list__search"
-          dense
-          outlined
-          clearable
-          debounce="300"
-          :placeholder="t('monitorPage.traces.searchPlaceholder')"
-          @update:model-value="emit('update:keyword', String($event ?? ''))"
-        >
-          <template #prepend><q-icon name="search" size="16px" /></template>
-        </q-input>
-        <span class="trace-live-pill" :class="`trace-live-pill--${liveTone}`">
-          <span class="trace-live-pill__dot" />
-          {{ livePill.label }}
-        </span>
-        <q-btn flat round dense icon="restart_alt" @click="emit('reset')">
-          <q-tooltip>{{ t('monitorPage.traces.reset') }}</q-tooltip>
-        </q-btn>
-        <q-btn flat round dense icon="refresh" :loading="loading" @click="emit('refresh')">
-          <q-tooltip>{{ t('monitorPage.traces.refresh') }}</q-tooltip>
-        </q-btn>
-      </div>
-    </q-card-section>
+    <div class="trace-toolbar">
+      <!-- Row 1：运行域（左）+ 搜索、实时状态、重置与刷新（右） -->
+      <div class="trace-toolbar__row">
+        <div class="trace-toolbar__filter">
+          <span class="trace-filters__label">{{ t('monitorPage.traces.filterDomain') }}</span>
+          <div class="trace-filters__group">
+            <button
+              v-for="opt in domainOptions"
+              :key="opt.value || 'all'"
+              class="trace-filter-pill"
+              :class="{ 'trace-filter-pill--active': domain === opt.value }"
+              type="button"
+              @click="emit('update:domain', opt.value)"
+            >
+              {{ opt.label }}
+              <span class="trace-filter-pill__count">{{ formatCompactInt(opt.count) }}</span>
+            </button>
+          </div>
+        </div>
 
-    <!-- 筛选胶囊组：类型（默认排除内部域）+ 状态；计数来自服务端聚合（忽略自身维度） -->
-    <div class="trace-filters">
-      <div class="trace-filters__row row items-center q-gutter-sm">
-        <span class="trace-filters__label">{{ t('monitorPage.traces.filterDomain') }}</span>
-        <div class="trace-filters__group">
-          <button
-            v-for="opt in domainOptions"
-            :key="opt.value || 'all'"
-            class="trace-filter-pill"
-            :class="{ 'trace-filter-pill--active': domain === opt.value }"
-            type="button"
-            @click="emit('update:domain', opt.value)"
+        <div class="trace-toolbar__controls">
+          <q-input
+            :model-value="keyword"
+            class="trace-list__search"
+            dense
+            outlined
+            clearable
+            debounce="300"
+            :placeholder="t('monitorPage.traces.searchPlaceholder')"
+            @update:model-value="emit('update:keyword', String($event ?? ''))"
           >
-            {{ opt.label }}
-            <span class="trace-filter-pill__count">{{ formatCompactInt(opt.count) }}</span>
-          </button>
+            <template #prepend><q-icon name="search" size="16px" /></template>
+          </q-input>
+          <span class="trace-live-pill" :class="`trace-live-pill--${liveTone}`">
+            <span class="trace-live-pill__dot" />
+            {{ livePill.label }}
+          </span>
+          <q-btn
+            flat
+            round
+            dense
+            icon="restart_alt"
+            class="trace-list__action-btn"
+            :disable="!filtersActive"
+            :aria-label="t('monitorPage.traces.reset')"
+            @click="emit('reset')"
+          >
+            <q-tooltip>{{ t('monitorPage.traces.reset') }}</q-tooltip>
+          </q-btn>
+          <q-btn
+            flat
+            round
+            dense
+            icon="refresh"
+            class="trace-list__action-btn"
+            :loading="loading"
+            :aria-label="t('monitorPage.traces.refresh')"
+            @click="emit('refresh')"
+          >
+            <q-tooltip>{{ t('monitorPage.traces.refresh') }}</q-tooltip>
+          </q-btn>
         </div>
       </div>
-      <div class="trace-filters__row row items-center q-gutter-sm">
-        <span class="trace-filters__label">{{ t('monitorPage.traces.filterStatus') }}</span>
-        <div class="trace-filters__group">
-          <button
-            v-for="opt in statusOptions"
-            :key="opt.value || 'all'"
-            class="trace-filter-pill"
-            :class="{ 'trace-filter-pill--active': status === opt.value }"
-            type="button"
-            @click="emit('update:status', opt.value)"
-          >
-            {{ opt.label }}
-            <span class="trace-filter-pill__count">{{ formatCompactInt(opt.count) }}</span>
-          </button>
+
+      <!-- Row 2：状态筛选（左）+ 当前命中总数（右） -->
+      <div class="trace-toolbar__row">
+        <div class="trace-toolbar__filter">
+          <span class="trace-filters__label">{{ t('monitorPage.traces.filterStatus') }}</span>
+          <div class="trace-filters__group">
+            <button
+              v-for="opt in statusOptions"
+              :key="opt.value || 'all'"
+              class="trace-filter-pill"
+              :class="{ 'trace-filter-pill--active': status === opt.value }"
+              type="button"
+              @click="emit('update:status', opt.value)"
+            >
+              {{ opt.label }}
+              <span class="trace-filter-pill__count">{{ formatCompactInt(opt.count) }}</span>
+            </button>
+          </div>
         </div>
+
+        <span class="app-stat-chip op-num trace-toolbar__total">
+          {{ t('ops.traces.events.totalCount', { n: total }) }}
+        </span>
       </div>
     </div>
+
+    <q-separator />
 
     <div class="app-registry-table-shell">
       <AppRegistryTable
         :shell="false"
+        view="table"
         table-class="monitor-traces-table"
         :rows="rows"
         :columns="columns"
+        :total="total"
         row-key="id"
         :loading="loading"
         filter=""
@@ -287,7 +316,7 @@ const emit = defineEmits<{
 
 const pageMax = computed(() => Math.max(1, Math.ceil(props.total / props.pageSize)));
 
-/** 有任一筛选条件激活（空态展示「重置」引导用） */
+/** 有任一筛选条件激活（重置按钮与空态引导用） */
 const filtersActive = computed(() => props.keyword.trim() !== '' || props.status !== '' || props.domain !== '');
 
 /** 类型 pills：'' = 默认视图（排除内部域）；计数 = 非内部域合计 */
@@ -299,21 +328,25 @@ const domainOptions = computed(() => {
   );
   return TRACE_DOMAIN_FILTERS.map((value) => ({
     value,
-    // 默认视图排除系统 / 技能内部运行，叫「全部」会误导，改叫「业务运行」
     label: value === '' ? t('ops.traces.businessRuns') : traceDomainLabel(t, value) || value,
     count: value === '' ? allCount : (counts[value] ?? 0),
   }));
 });
 
-/** 状态 pills：'' = 全部；计数 = 各状态合计 */
+/** 状态 pills：'' = 全部；ok 合并历史 success 计数与后端对齐 */
 const statusOptions = computed(() => {
   const counts = props.statusCounts;
   const allCount = Object.values(counts).reduce((sum, value) => sum + value, 0);
-  return TRACE_STATUS_FILTERS.map((value) => ({
-    value,
-    label: value === '' ? t('monitorPage.traces.filterAll') : traceStatusLabel(t, value),
-    count: value === '' ? allCount : (counts[value] ?? 0),
-  }));
+  return TRACE_STATUS_FILTERS.map((value) => {
+    let count = counts[value] ?? 0;
+    if (value === '') count = allCount;
+    else if (value === 'ok') count = (counts.ok ?? 0) + (counts.success ?? 0);
+    return {
+      value,
+      label: value === '' ? t('monitorPage.traces.filterAll') : traceStatusLabel(t, value),
+      count,
+    };
+  });
 });
 
 /** 实时状态 pill：connected（已连接监听中）与 live（事件流动中）都视为实时可用 */
@@ -352,21 +385,60 @@ function tryOpenHighlightedRun() {
   if (row) emit('openTrace', row);
 }
 
-watch(() => props.highlightUsageEventId, tryOpenHighlightedRun);
-watch(() => props.rows.length, tryOpenHighlightedRun);
+watch([() => props.rows, () => props.highlightUsageEventId], tryOpenHighlightedRun, { immediate: true });
 </script>
 
 <style scoped>
-.trace-list__head {
-  padding-bottom: var(--nt-space-3);
+/* ── 紧凑两行筛选工具栏 ── */
+.trace-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nt-space-2);
+  padding: var(--nt-space-2) var(--nt-space-4);
 }
 
-.trace-list__subtitle {
-  color: var(--color-text-secondary);
+.trace-toolbar__row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nt-space-3);
+  min-height: 36px;
+}
+
+.trace-toolbar__filter {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--nt-space-2);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.trace-toolbar__filter::-webkit-scrollbar {
+  display: none;
+}
+
+.trace-toolbar__controls {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--nt-space-2);
+}
+
+.trace-toolbar__total {
+  flex-shrink: 0;
+}
+
+.trace-list__action-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .trace-list__search {
-  width: 300px;
+  width: 248px;
 }
 
 /* ── 实时状态 pill ── */
@@ -374,38 +446,41 @@ watch(() => props.rows.length, tryOpenHighlightedRun);
   display: inline-flex;
   align-items: center;
   gap: var(--nt-space-2);
-  padding: var(--nt-space-1) var(--nt-space-3);
-  border-radius: 999px;
-  font-size: 11px;
-  border: 1px solid var(--glass-border);
-  color: var(--color-text-secondary);
-  background: color-mix(in srgb, var(--glass-surface) 60%, transparent);
+  height: 28px;
+  padding: 0 var(--nt-space-3);
+  border-radius: var(--nt-radius-pill);
+  font-size: var(--nt-fs-micro);
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid var(--nt-glass-border);
+  color: var(--nt-text-2);
+  background: color-mix(in srgb, var(--nt-glass-bg) 60%, transparent);
 }
 
 .trace-live-pill__dot {
   width: 7px;
   height: 7px;
-  border-radius: 50%;
-  background: var(--color-text-icon-muted);
+  border-radius: var(--nt-radius-pill);
+  background: var(--nt-text-3);
 }
 
 .trace-live-pill--live {
-  color: var(--color-success);
-  border-color: color-mix(in srgb, var(--color-success) 40%, transparent);
+  color: var(--nt-success);
+  border-color: color-mix(in srgb, var(--nt-success) 40%, transparent);
 }
 
 .trace-live-pill--live .trace-live-pill__dot {
-  background: var(--color-success);
+  background: var(--nt-success);
   animation: trace-live-pulse 1.6s ease-in-out infinite;
 }
 
 .trace-live-pill--error {
-  color: var(--color-danger);
-  border-color: color-mix(in srgb, var(--color-danger) 40%, transparent);
+  color: var(--nt-danger);
+  border-color: color-mix(in srgb, var(--nt-danger) 40%, transparent);
 }
 
 .trace-live-pill--error .trace-live-pill__dot {
-  background: var(--color-danger);
+  background: var(--nt-danger);
 }
 
 @keyframes trace-live-pulse {
@@ -420,70 +495,74 @@ watch(() => props.rows.length, tryOpenHighlightedRun);
 }
 
 /* ── 筛选胶囊组 ── */
-.trace-filters {
-  display: flex;
-  flex-direction: column;
-  gap: var(--nt-space-2);
-  padding: 0 var(--nt-space-4) var(--nt-space-3);
-}
-
 .trace-filters__label {
-  min-width: 44px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
+  min-width: 40px;
+  font-size: var(--nt-fs-caption);
+  color: var(--nt-text-2);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .trace-filters__group {
   display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--nt-space-1);
+  flex-wrap: nowrap;
+  gap: calc(var(--nt-space-1) / 2);
   padding: var(--nt-space-1);
-  border-radius: 12px;
-  border: 1px solid var(--glass-border);
-  background: color-mix(in srgb, var(--glass-surface) 55%, transparent);
+  border-radius: var(--nt-radius-m);
+  border: 1px solid var(--nt-glass-border);
+  background: color-mix(in srgb, var(--nt-glass-bg) 55%, transparent);
 }
 
 .trace-filter-pill {
   appearance: none;
   border: none;
   background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 12px;
+  color: var(--nt-text-2);
+  font-size: var(--nt-fs-caption);
   line-height: 1;
-  padding: var(--nt-space-2) var(--nt-space-3);
-  border-radius: 9px;
+  height: 26px;
+  padding: 0 var(--nt-space-2);
+  border-radius: var(--nt-radius-s);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: var(--nt-space-2);
+  gap: var(--nt-space-1);
+  white-space: nowrap;
+  flex-shrink: 0;
   transition:
-    background 0.15s ease,
-    color 0.15s ease;
+    background var(--nt-transition),
+    color var(--nt-transition);
 }
 
 .trace-filter-pill:hover {
-  color: var(--color-text-primary);
-  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  color: var(--nt-text-0);
+  background: color-mix(in srgb, var(--nt-accent) 10%, transparent);
+}
+
+.trace-filter-pill:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .trace-filter-pill--active,
 .trace-filter-pill--active:hover {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  background: var(--nt-accent);
+  color: var(--nt-on-accent);
 }
 
 .trace-filter-pill__count {
-  font-size: 10px;
+  font-family: var(--nt-font-mono);
+  font-size: var(--nt-fs-micro);
   font-variant-numeric: tabular-nums;
-  opacity: 65%;
+  opacity: 70%;
 }
 
 /* ── 表格单元格 ── */
 .trace-num {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-family: var(--nt-font-mono);
+  font-size: var(--nt-fs-caption);
   font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
+  color: var(--nt-text-2);
 }
 
 .trace-time {
@@ -494,57 +573,57 @@ watch(() => props.rows.length, tryOpenHighlightedRun);
   display: inline-flex;
   align-items: center;
   gap: var(--nt-space-2);
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
   white-space: nowrap;
 }
 
 .trace-status__dot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
-  background: var(--color-text-icon-muted);
+  border-radius: var(--nt-radius-pill);
+  background: var(--nt-text-3);
 }
 
 .trace-status--ok {
-  color: var(--color-success);
+  color: var(--nt-success);
 }
 
 .trace-status--ok .trace-status__dot {
-  background: var(--color-success);
+  background: var(--nt-success);
 }
 
 .trace-status--error {
-  color: var(--color-danger);
+  color: var(--nt-danger);
 }
 
 .trace-status--error .trace-status__dot {
-  background: var(--color-danger);
+  background: var(--nt-danger);
 }
 
 .trace-status--warn {
-  color: var(--color-warning);
+  color: var(--nt-warn);
 }
 
 .trace-status--warn .trace-status__dot {
-  background: var(--color-warning);
+  background: var(--nt-warn);
 }
 
 .trace-status--running {
-  color: var(--color-accent);
+  color: var(--nt-accent);
 }
 
 .trace-status--running .trace-status__dot {
-  background: var(--color-accent);
+  background: var(--nt-accent);
   animation: trace-live-pulse 1.4s ease-in-out infinite;
 }
 
 .monitor-traces-table :deep(tbody tr) {
   cursor: pointer;
-  transition: background 0.12s ease;
+  transition: background var(--nt-transition);
 }
 
 .monitor-traces-table :deep(tbody tr:hover td:first-child) {
-  box-shadow: inset 2px 0 0 var(--color-accent);
+  box-shadow: inset 2px 0 0 var(--nt-accent);
 }
 
 .trace-name-cell {
@@ -552,11 +631,21 @@ watch(() => props.rows.length, tryOpenHighlightedRun);
 }
 
 .text-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-family: var(--nt-font-mono);
+  font-size: var(--nt-fs-caption);
 }
 
 .trace-list__empty {
-  color: var(--color-text-secondary);
+  color: var(--nt-text-2);
+}
+
+@media (width <= 1120px) {
+  .trace-toolbar__row {
+    flex-wrap: wrap;
+  }
+
+  .trace-list__search {
+    width: 200px;
+  }
 }
 </style>

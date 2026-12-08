@@ -67,3 +67,45 @@ func TestUsageWhere_effortFilter(t *testing.T) {
 		t.Fatalf("empty effort must not filter: %q", whereAll)
 	}
 }
+
+func TestUsageWhere_teamTurnFilterSkipsBillableExclusion(t *testing.T) {
+	where, args := usageWhere(DialectPostgres, biz.UsageQuery{UsageKind: biz.UsageKindTeamTurn}, true)
+	if strings.Contains(where, "<> 'team_turn'") {
+		t.Fatalf("explicit team_turn filter must skip billable exclusion: %q", where)
+	}
+	if !strings.Contains(where, "usage_kind = ?") || len(args) != 1 || args[0] != biz.UsageKindTeamTurn {
+		t.Fatalf("expected usage_kind = 'team_turn', got where=%q args=%v", where, args)
+	}
+	dailyWhere, dailyArgs := usageDailyWhere(biz.UsageQuery{UsageKind: biz.UsageKindTeamTurn})
+	if strings.Contains(dailyWhere, "<> 'team_turn'") {
+		t.Fatalf("daily query with explicit team_turn filter must skip billable exclusion: %q", dailyWhere)
+	}
+	if !strings.Contains(dailyWhere, "usage_kind = ?") || len(dailyArgs) != 1 || dailyArgs[0] != biz.UsageKindTeamTurn {
+		t.Fatalf("expected daily usage_kind = 'team_turn', got where=%q args=%v", dailyWhere, dailyArgs)
+	}
+}
+
+func TestUsageWhere_failedMatchesLegacyError(t *testing.T) {
+	where, args := usageWhere(DialectPostgres, biz.UsageQuery{Status: "failed"}, false)
+	if !strings.Contains(where, "status IN ('failed', 'error')") {
+		t.Fatalf("failed filter should include legacy 'error' status: %q", where)
+	}
+	if len(args) != 0 {
+		t.Fatalf("expected 0 args for failed status filter, got %v", args)
+	}
+}
+
+func TestUsageExportLimitVsStandardLimit(t *testing.T) {
+	if got := usageLimit(5000); got != 200 {
+		t.Fatalf("usageLimit(5000) = %d, want 200", got)
+	}
+	if got := usageExportLimit(5000); got != 5000 {
+		t.Fatalf("usageExportLimit(5000) = %d, want 5000", got)
+	}
+	if got := usageExportLimit(10000); got != 5000 {
+		t.Fatalf("usageExportLimit(10000) = %d, want 5000", got)
+	}
+	if got := usageExportLimit(350); got != 350 {
+		t.Fatalf("usageExportLimit(350) = %d, want 350", got)
+	}
+}

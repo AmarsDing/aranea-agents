@@ -1,6 +1,5 @@
 <template>
   <q-page class="app-standard-page app-registry-page">
-    <AppPageHero :title="t('uiSystem.operations.contentTitle')" :subtitle="t('uiSystem.operations.contentSubtitle')" />
     <!-- 五态：已有内容但刷新失败 → 局部失败横幅，列表照常渲染 -->
     <AppStatePanel
       v-if="(error || forbidden) && rows.length > 0"
@@ -152,7 +151,6 @@ import { computed, onMounted, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';
 import { useContentInboxStore } from '../stores/mvp';
-import AppPageHero from '../components/layout/AppPageHero.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 import AppRegistryTable from '../components/layout/AppRegistryTable.vue';
 import { createMvpUi } from '../features/mvp/mvpUi';

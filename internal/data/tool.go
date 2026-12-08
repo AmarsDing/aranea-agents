@@ -855,11 +855,18 @@ func (r *toolRepo) ListToolAgentOverrides(ctx context.Context, toolKey string) (
 	if client == nil {
 		return nil, apierror.Internal("TOOL", "ent client unavailable")
 	}
-	rows, err := client.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(`
-		SELECT id, COALESCE(tool_id, ''), tool_key, agent_id, enabled, mode, config_override_json, requires_confirmation, created_at, updated_at
-		FROM tool_agent_overrides
-		WHERE tool_key = ? AND deleted_at = ''
-		ORDER BY agent_id`), toolKey)
+	query := `
+		SELECT o.id, COALESCE(o.tool_id, ''), o.tool_key, o.agent_id, o.enabled, o.mode, o.config_override_json, o.requires_confirmation, o.created_at, o.updated_at
+		FROM tool_agent_overrides o
+		WHERE o.tool_key = ? AND o.deleted_at = ''`
+	args := []any{toolKey}
+	// C-25: hide overrides belonging to other tenants' private agents.
+	if ids := workspaceSharedOrOwnIDs(ctx); ids != nil {
+		query += ` AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.id = o.agent_id AND a.workspace_id NOT IN (?, ?))`
+		args = append(args, ids[0], ids[1])
+	}
+	query += ` ORDER BY o.agent_id`
+	rows, err := client.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(query), args...)
 	if err != nil {
 		return nil, entErrToBizErr(err, "TOOL")
 	}
@@ -971,11 +978,22 @@ func (r *toolRepo) GetToolInvocationParams(ctx context.Context, invocationID str
 	if client == nil {
 		return biz.ToolInvocationParam{}, apierror.Internal("TOOL", "ent client unavailable")
 	}
-	rows, err := client.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(`
-		SELECT id, invocation_id, tool_key, params_json, redaction_applied, created_at
-		FROM tool_invocation_params
-		WHERE invocation_id = ?
-		LIMIT 1`), invocationID)
+	query := `
+		SELECT p.id, p.invocation_id, p.tool_key, p.params_json, p.redaction_applied, p.created_at
+		FROM tool_invocation_params p
+		WHERE p.invocation_id = ?`
+	args := []any{invocationID}
+	// C-25 / IDOR: tenant callers may only read invocation params belonging to
+	// their own workspace (derived from parent tool_invocations row).
+	if ids := workspacePrivateIDs(ctx); ids != nil {
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		query += ` AND EXISTS (SELECT 1 FROM tool_invocations ti WHERE ti.invocation_id = p.invocation_id AND ti.workspace_id IN (` + placeholders + `))`
+		for _, id := range ids {
+			args = append(args, id)
+		}
+	}
+	query += ` LIMIT 1`
+	rows, err := client.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(query), args...)
 	if err != nil {
 		return biz.ToolInvocationParam{}, entErrToBizErr(err, "TOOL")
 	}

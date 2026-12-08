@@ -8,6 +8,7 @@ import (
 
 	chatv1 "aranea-agents/api/kratos/chat/v1"
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/ctxuser"
 	"aranea-agents/pkg/loggateway"
@@ -42,52 +43,49 @@ func (s *ChatService) ConfirmPlan(ctx context.Context, req *chatv1.ConfirmPlanRe
 		return nil, apierror.BadRequest(apierror.DomainChat, "plan_id and session_id are required")
 	}
 
+	// Authenticate and verify session workspace + ownership BEFORE loading the
+	// plan so unauthorized callers cannot probe plan existence or status.
+	userID := ctxuser.FromContext(ctx)
+	if userID == ctxuser.DefaultUserID {
+		return nil, apierror.Unauthorized(apierror.DomainChat, "user authentication required for plan confirmation")
+	}
+	sessions := s.orch.td().Sessions
+	if sessions == nil {
+		return nil, apierror.Internal(apierror.DomainChat, "session store unavailable, cannot verify ownership")
+	}
+	session, err := sessions.Get(ctx, sessionID)
+	if err != nil {
+		return nil, apierror.NotFound(apierror.DomainChat, "session not found")
+	}
+	if !workspace.IsSystem(ctx) {
+		if err := workspace.AssertWorkspace(workspace.IDFromContext(ctx), session.WorkspaceID); err != nil {
+			return nil, apierror.Forbidden(apierror.DomainChat, "session does not belong to the active workspace")
+		}
+	}
+	if session.UserID != "" && session.UserID != userID {
+		s.lg.Warn("confirm plan ownership denied",
+			loggateway.Str("session_id", sessionID),
+			loggateway.Str("plan_id", planID),
+			loggateway.Str("user_id", userID),
+			loggateway.Str("owner_id", session.UserID),
+		)
+		return nil, apierror.Forbidden(apierror.DomainChat, "only the session owner can confirm plans")
+	}
+
 	planner := s.orch.team().TaskPlanner
 	if planner == nil {
 		return nil, apierror.Internal(apierror.DomainChat, "task planner unavailable")
 	}
 
-	// Load the plan first to validate session ownership before mutating state.
 	plan, err := planner.GetPlan(ctx, planID)
 	if err != nil {
 		return nil, err
 	}
-	if plan == nil {
+	if plan == nil || plan.SpiritSessionID != sessionID {
 		return nil, apierror.NotFound(apierror.DomainChat, "plan not found")
-	}
-	if plan.SpiritSessionID != sessionID {
-		return nil, apierror.BadRequest(apierror.DomainChat, "plan does not belong to session %s", sessionID)
 	}
 	if plan.Status != biz.TaskPlanStatusDraft {
 		return nil, apierror.BadRequest(apierror.DomainChat, "plan is not in draft status (current: %s)", plan.Status)
-	}
-
-	// Authorization: reject anonymous users.
-	userID := ctxuser.FromContext(ctx)
-	if userID == ctxuser.DefaultUserID {
-		return nil, apierror.Unauthorized(apierror.DomainChat, "user authentication required for plan confirmation")
-	}
-
-	// Authorization: only the session owner may confirm/reject a plan.
-	sessions := s.orch.td().Sessions
-	if sessions != nil {
-		session, err := sessions.Get(ctx, sessionID)
-		if err != nil {
-			return nil, apierror.NotFound(apierror.DomainChat, "session not found")
-		}
-		// 与 chat_clarify.go 同语义：空 UserID 的会话（dev bypass/渠道入口
-		// 创建）放行，仅拒绝跨用户访问。严格相等会让 API 创建会话确认 plan 被 403。
-		if session.UserID != "" && session.UserID != userID {
-			s.lg.Warn("confirm plan ownership denied",
-				loggateway.Str("session_id", sessionID),
-				loggateway.Str("plan_id", planID),
-				loggateway.Str("user_id", userID),
-				loggateway.Str("owner_id", session.UserID),
-			)
-			return nil, apierror.Forbidden(apierror.DomainChat, "only the session owner can confirm plans")
-		}
-	} else {
-		return nil, apierror.Internal(apierror.DomainChat, "session store unavailable, cannot verify ownership")
 	}
 
 	// Rejection path: leave the plan in draft status and publish an event.

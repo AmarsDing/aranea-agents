@@ -80,17 +80,17 @@ func MMRRerankTexts(texts []string, scores []float64, limit int, lambda float64)
 	return result
 }
 
-// tokenizeToWordSet converts text to a set of lowercase words.
+// tokenizeToWordSet converts text to a set of lowercase words and CJK bigrams
+// so MMR diversity deduplication works equally well on Chinese and English.
 func tokenizeToWordSet(text string) map[string]struct{} {
 	if text == "" {
 		return nil
 	}
-	words := strings.Fields(strings.ToLower(text))
-	set := make(map[string]struct{}, len(words))
-	for _, w := range words {
-		// Strip common punctuation from word edges.
+	tokens := lexicalTokensMixed(strings.ToLower(text))
+	set := make(map[string]struct{}, len(tokens))
+	for _, w := range tokens {
 		w = strings.Trim(w, ".,;:!?()[]{}\"'")
-		if len(w) >= 2 {
+		if len([]rune(w)) >= 2 || hasCJKRunes(w) {
 			set[w] = struct{}{}
 		}
 	}

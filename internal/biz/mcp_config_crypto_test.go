@@ -145,3 +145,65 @@ func TestMergeMCPConfigJSONForUpdate_PreservesEncryptedOnRedactedPatch(t *testin
 		t.Fatalf("client_id=%v", auth["client_id"])
 	}
 }
+
+func TestMergeMCPConfigJSONForUpdate_DropsRemovedKeys(t *testing.T) {
+	cur := `{"transport":"sse","headers":{"Authorization":"enc:tok","X-Old":"1"},"auth":{"api_key":"enc:preserved"}}`
+	patch := `{"transport":"sse","headers":{"X-New":"2"}}`
+	out, err := MergeMCPConfigJSONForUpdate(cur, patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(out), &m); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasAuth := m["auth"]; hasAuth {
+		t.Fatalf("removed auth object must not resurrect: %s", out)
+	}
+	hdrs, _ := m["headers"].(map[string]any)
+	if _, hasOld := hdrs["X-Old"]; hasOld {
+		t.Fatalf("removed header X-Old must not resurrect: %s", out)
+	}
+	if _, hasOldAuth := hdrs["Authorization"]; hasOldAuth {
+		t.Fatalf("removed sensitive header Authorization must not resurrect: %s", out)
+	}
+	if hdrs["X-New"] != "2" {
+		t.Fatalf("expected X-New=2, got %#v", hdrs["X-New"])
+	}
+}
+
+func TestValidateMCPConfigURLs_AliasesAndValidateConfigSSRF(t *testing.T) {
+	for _, raw := range []string{
+		`{"transport":"http","url":"http://127.0.0.1:8080/mcp"}`,
+		`{"transport":"streamablehttp","url":"http://169.254.169.254/latest/meta-data/"}`,
+		`{"transport":"stdio","command":"npx;id"}`,
+		`{"transport":"stdio","command":"npx","args":["a;rm -rf /"]}`,
+	} {
+		if err := validateMCPConfigURLs(raw); err == nil {
+			t.Errorf("validateMCPConfigURLs(%s) expected error, got nil", raw)
+		}
+	}
+
+	repo := &stubMCPRepo{}
+	uc := NewMCPServerUsecase(repo, stubMCPCredRepo{}, stubMCPProber{}, mcpMetadataAdapter{}, nil)
+	res := uc.ValidateConfig(context.Background(), `{"transport":"http","url":"http://127.0.0.1:5436"}`)
+	if res.OK {
+		t.Fatalf("ValidateConfig must block SSRF on http alias, got %+v", res)
+	}
+}
+
+func TestMCPServerUsecase_UpsertUserCredential_NilCryptoFailClosed(t *testing.T) {
+	repo := &stubMCPRepo{
+		rows: []MCPServer{
+			{ID: "s1", Key: "k1", Name: "S1"},
+		},
+	}
+	uc := NewMCPServerUsecase(repo, stubMCPCredRepo{}, nil, mcpMetadataAdapter{}, nil)
+	_, err := uc.UpsertUserCredential(context.Background(), "s1", "1", MCPServerUserCredentialInput{
+		CredentialKey: "Authorization",
+		Secret:        "sk-secret",
+	})
+	if err == nil {
+		t.Fatal("expected error when crypto is nil, got nil")
+	}
+}

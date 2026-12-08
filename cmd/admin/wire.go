@@ -1,8 +1,4 @@
-//go:build wireinject
-// +build wireinject
-
-// The build tag makes sure the stub is not built in the final build.
-
+// Provider helpers and wireOut consumed by both wire_part2.go (wireinject) and generated wire_gen.go.
 package main
 
 import (
@@ -223,7 +219,7 @@ func provideCredentialUsecase(repo biz.CredentialRepo, crypto *biz.CredentialCry
 }
 
 func provideLlmProviderModelUsecaseWithDeps(repo biz.LlmProviderModelRepo, inspector biz.LLMInspector, crypto *biz.CredentialCrypto, agentRefs biz.AgentReferenceChecker, statsInjector *biz.ModelStatsInjector, lg loggateway.Logger) *biz.LlmProviderModelUsecase {
-	return biz.NewLlmProviderModelUsecase(repo, repo, repo, repo, inspector, crypto, agentRefs, statsInjector, lg)
+	return officeRuntimeWiring.registerCatalog(biz.NewLlmProviderModelUsecase(repo, repo, repo, repo, inspector, crypto, agentRefs, statsInjector, lg))
 }
 
 // provideModelStatsInjector 构造统计注入器，绑定到 usage.AnalyticsRepo（已绑定为 biz.UsageRepo）。
@@ -377,7 +373,9 @@ func provideLLMFinishObserverHooks(decisions decision.Lifecycle, lg loggateway.L
 // wire graph unchanged).
 func provideMCPServerUsecaseWithDeps(repo biz.MCPServerRepo, credRepo biz.MCPServerUserCredentialRepo, prober biz.MCPProber, metaEdit biz.MCPMetadataEditor, crypto *biz.CredentialCrypto) *biz.MCPServerUsecase {
 	uc := biz.NewMCPServerUsecase(repo, credRepo, prober, metaEdit, crypto)
-	uc.SetToolDiscoverer(mcpToolDiscovererAdapter{})
+	adapter := mcpToolDiscovererAdapter{}
+	uc.SetToolDiscoverer(adapter)
+	uc.SetToolInspector(adapter)
 	return uc
 }
 
@@ -1677,11 +1675,12 @@ func provideAutoMemoryWorker(
 		CaseExtractor:   caseExtractor,
 		CaseReader:      caseReader,
 		CaseWriter:      caseWriter,
-		WriteBack:       writeBack,
-		ReviewQueue:     review,
-		WriteBackOutbox: writeBackOutbox,
-		MemoryProjector: proj,
-		Logger:          lg,
+		WriteBack:        writeBack,
+		ReviewQueue:      review,
+		WriteBackOutbox:  writeBackOutbox,
+		MemoryProjector:  proj,
+		MultimodalBridge: biz.NewMultimodalMemoryBridge(nil, data.NewMediaCaptionCacheRepo(d)),
+		Logger:           lg,
 	})
 }
 
@@ -1879,32 +1878,75 @@ func provideVaultSyncSupervisor(
 	applier.SetDiffStatsHook(func(collectionID, docID string, stats bizknowledge.ChunkDiffStats) {
 		service.PublishKnowledgeChunksDiffFrame(eventBus, collectionID, docID, stats, "vault")
 	})
+	// B3/B6：抽取任务（实体、关系、摘要）统一入队，固定并发上限 2（D5：本机模型不设金额预算，限并发），
+	// 仅甲档文档触发（由 VaultSyncApplier 档位闸门控制）。
+	extractQueue := knowledge.NewExtractQueue(knowledge.ExtractQueueConfig{
+		MaxConcurrent: 2,
+	}, func(ctx context.Context, task knowledge.ExtractTask) error {
+		switch task.Kind {
+		case knowledge.ExtractTaskEntity:
+			if entityPipeline != nil {
+				_, err := entityPipeline.ProcessDoc(ctx, task.CollectionID, task.DocID)
+				return err
+			}
+		case knowledge.ExtractTaskRelation:
+			if relationExtractor != nil {
+				_, err := relationExtractor.ExtractDoc(ctx, task.DocID)
+				return err
+			}
+		case knowledge.ExtractTaskSummary:
+			if task.DocID != "" {
+				return knowledge.RefreshDocSummaryIfStale(ctx, uc, task.CollectionID, task.DocID)
+			}
+			if task.CollectionID != "" && task.RelPath != "" {
+				if doc, err := uc.GetDocumentByRelPath(ctx, task.CollectionID, task.RelPath); err == nil {
+					return knowledge.RefreshDocSummaryIfStale(ctx, uc, task.CollectionID, doc.ID)
+				}
+			}
+		}
+		return nil
+	}, lg)
+	extractQueue.Start(appctx.Ctx())
+
 	if entityPipeline != nil {
 		applier.SetEntityHook(func(collectionID, docID string) {
-			safego.Go(appctx.Ctx(), "knowledge.entity_pipeline", func() {
-				if _, err := entityPipeline.ProcessDoc(appctx.Ctx(), collectionID, docID); err != nil {
-					lg.Warn("entity pipeline failed",
-						loggateway.Str("collection_id", collectionID),
-						loggateway.Str("doc_id", docID),
-						loggateway.Err(err),
-					)
-				}
+			extractQueue.Enqueue(knowledge.ExtractTask{
+				Kind:         knowledge.ExtractTaskEntity,
+				CollectionID: collectionID,
+				DocID:        docID,
+				Priority:     10,
 			})
 		})
 	}
 	if relationExtractor != nil {
 		applier.SetRelationHook(func(collectionID, docID string) {
-			safego.Go(appctx.Ctx(), "knowledge.relation_extract", func() {
-				if _, err := relationExtractor.ExtractDoc(appctx.Ctx(), docID); err != nil {
-					lg.Warn("vault relation extract failed",
-						loggateway.Str("collection_id", collectionID),
-						loggateway.Str("doc_id", docID),
-						loggateway.Err(err),
-					)
-				}
+			extractQueue.Enqueue(knowledge.ExtractTask{
+				Kind:         knowledge.ExtractTaskRelation,
+				CollectionID: collectionID,
+				DocID:        docID,
+				Priority:     10,
 			})
 		})
 	}
+	// B6：摘要生成接线（仅甲档触发，经同一有界队列执行）。
+	applier.SetSummaryHook(func(root, relPath string) {
+		cols, _, err := uc.ListCollections(appctx.Ctx(), "", 1000, 0)
+		if err != nil {
+			return
+		}
+		for _, c := range cols {
+			if c.RootPath == root {
+				extractQueue.Enqueue(knowledge.ExtractTask{
+					Kind:         knowledge.ExtractTaskSummary,
+					CollectionID: c.ID,
+					RootPath:     root,
+					RelPath:      relPath,
+					Priority:     20,
+				})
+				break
+			}
+		}
+	})
 	uc.SetVaultApplier(applier)
 	runner := knowledge.NewVaultSyncRunner(engine, applier, uc, lg)
 	return knowledge.NewVaultSyncSupervisor(runner, uc, lg)
@@ -2825,6 +2867,8 @@ func provideSkillEvolutionOrchestrator(
 		orch.RegisterTrigger(biz.NewTestFailureTrigger(siTestRuns, 0, 0, lg))
 		// P3-1 编排轨迹 MAST 标注：终态编排 + flow-log 错误聚合 → 失败模式聚类建议。
 		orch.RegisterTrigger(biz.NewOrchestrationTraceTrigger(siTraces, 0, 0, lg))
+		// Phase 1 运行日志问题聚类：从 flow_log_events 提取脱敏现场证据包 → 四路分诊。
+		orch.RegisterTrigger(biz.NewFlowErrorClusterTrigger(siSignals, 0, 0, 0, lg))
 	}
 	return orch
 }
@@ -3011,20 +3055,21 @@ func provideSIApplier(sandbox *service.RepoSandboxRunner, lg loggateway.Logger) 
 }
 
 // provideSIRiskRules loads the admin-configured risk-classification rules
-// (P5 console) once at startup. Raw (un-normalized) rules are returned so
-// consumers keep the "zero = inherit code default" semantics; load failures
-// degrade to zero rules (= D6/D10 code defaults).
-func provideSIRiskRules(siConf *conf.SelfImprovement, repo biz.SIRiskRuleRepo, lg loggateway.Logger) biz.SIRiskRules {
+// (P5 console) into a hot-reloadable LiveSIRiskRules container at startup.
+// Raw (un-normalized) rules are stored so consumers keep the "zero = inherit
+// code default" semantics; load failures degrade to zero rules (= D6/D10 code
+// defaults). UpdateRiskRules refreshes this container in-place without restart.
+func provideSIRiskRules(siConf *conf.SelfImprovement, repo biz.SIRiskRuleRepo, lg loggateway.Logger) *biz.LiveSIRiskRules {
 	if !siConf.SIEnabled() || repo == nil {
-		return biz.SIRiskRules{}
+		return biz.NewLiveSIRiskRules(biz.SIRiskRules{})
 	}
 	rules, err := repo.GetSIRiskRules(context.Background())
 	if err != nil {
 		lg.Warn("self-improve risk rules load failed, using code defaults",
 			loggateway.StepID("si_risk_rules.load"), loggateway.Err(err))
-		return biz.SIRiskRules{}
+		return biz.NewLiveSIRiskRules(biz.SIRiskRules{})
 	}
-	return rules
+	return biz.NewLiveSIRiskRules(rules)
 }
 
 // provideSelfImprovementPipelineUsecase assembles the Meta Team pipeline
@@ -3041,7 +3086,8 @@ func provideSelfImprovementPipelineUsecase(
 	runWriter biz.SelfImprovementRunWriter,
 	activitySink biz.SIActivitySink,
 	control *biz.SIControlPlane,
-	riskRules biz.SIRiskRules,
+	riskRules *biz.LiveSIRiskRules,
+	events biz.MonitorEventRepo,
 	lg loggateway.Logger,
 ) *biz.SelfImprovementPipelineUsecase {
 	if !siConf.SIEnabled() {
@@ -3061,9 +3107,10 @@ func provideSelfImprovementPipelineUsecase(
 		Suggestions:  unifiedRepo,
 		RunReader:    runReader,
 		RunWriter:    runWriter,
-		Classifier:   biz.NewSIRiskClassifierWithRules(riskRules),
+		Classifier:   biz.NewSIRiskClassifierWithLiveRules(riskRules),
 		ActivitySink: activitySink,
 		Control:      control,
+		AgentEvoSink: service.NewSIAgentEvoMonitorSink(events, lg),
 		MaxAttempts:  siConf.SIMaxAttempts(),
 		MaxDiffLines: siConf.SIMaxDiffLines(),
 		Lg:           lg,
@@ -3071,18 +3118,23 @@ func provideSelfImprovementPipelineUsecase(
 }
 
 // provideSelfImprovementApplyUsecase assembles the apply orchestrator (T4.5):
-// kind routing + conflict escalation + observing-window admission.
+// kind routing + conflict escalation + observing-window admission + deploy check + hot reload.
 func provideSelfImprovementApplyUsecase(
 	siConf *conf.SelfImprovement,
 	runReader biz.SelfImprovementRunReader,
 	runWriter biz.SelfImprovementRunWriter,
 	applier biz.SIApplier,
 	approvals biz.SIApprovalSink,
-	riskRules biz.SIRiskRules,
+	riskRules *biz.LiveSIRiskRules,
+	events biz.MonitorEventRepo,
 	lg loggateway.Logger,
 ) (*biz.SelfImprovementApplyUsecase, error) {
 	if !siConf.SIEnabled() || applier == nil {
 		return nil, nil
+	}
+	var deployChecker biz.SICommitDeploymentChecker
+	if dc, ok := applier.(biz.SICommitDeploymentChecker); ok {
+		deployChecker = dc
 	}
 	return biz.NewSelfImprovementApplyUsecase(biz.SelfImprovementApplyUsecaseDeps{
 		RunReader:              runReader,
@@ -3091,7 +3143,9 @@ func provideSelfImprovementApplyUsecase(
 		Approvals:              approvals,
 		MaxConcurrentObserving: siConf.SIMaxConcurrentObserving(),
 		ObserveWindow:          siConf.SIObserveWindowDuration(),
-		RiskRules:              riskRules,
+		LiveRiskRules:          riskRules,
+		Reloader:               service.NewSIRepoRuntimeReloader(events, lg),
+		DeployChecker:          deployChecker,
 		Lg:                     lg,
 	})
 }
@@ -3106,7 +3160,7 @@ func provideSIGovernanceRouter(
 	notifier biz.SINotifier,
 	approvals biz.SIApprovalSink,
 	apply *biz.SelfImprovementApplyUsecase,
-	riskRules biz.SIRiskRules,
+	riskRules *biz.LiveSIRiskRules,
 	lg loggateway.Logger,
 ) *biz.SIGovernanceRouter {
 	if !siConf.SIEnabled() {
@@ -3118,8 +3172,8 @@ func provideSIGovernanceRouter(
 	}
 	// 日配额优先级：DB 管理配置正数（P5）> config.yaml 正数 > 代码默认 0（关闭 auto-apply）。
 	quota := int32(siConf.SIDailyAutoApplyQuota())
-	if riskRules.DailyAutoQuota > 0 {
-		quota = riskRules.DailyAutoQuota
+	if r := riskRules.Get(); r.DailyAutoQuota > 0 {
+		quota = r.DailyAutoQuota
 	}
 	return biz.NewSIGovernanceRouter(biz.SIGovernanceRouterDeps{
 		RunReader:            runReader,
@@ -3128,6 +3182,7 @@ func provideSIGovernanceRouter(
 		Approvals:            approvals,
 		ApplyDriver:          driver,
 		AutoApplyQuotaPerDay: quota,
+		LiveRiskRules:        riskRules,
 		Lg:                   lg,
 	})
 }
@@ -3175,6 +3230,7 @@ func provideSelfImprovementWatchdogUsecase(
 	siSignals *data.SelfImprovementSignalRepo,
 	applier biz.SIApplier,
 	notifier biz.SINotifier,
+	events biz.MonitorEventRepo,
 	lg loggateway.Logger,
 ) (*biz.SelfImprovementWatchdogUsecase, error) {
 	if !siConf.SIEnabled() || applier == nil {
@@ -3185,6 +3241,8 @@ func provideSelfImprovementWatchdogUsecase(
 		RunWriter:       runWriter,
 		Metrics:         siSignals,
 		Applier:         applier,
+		Recurrence:      siSignals,
+		Reloader:        service.NewSIRepoRuntimeReloader(events, lg),
 		Notifier:        notifier,
 		ErrorRateFactor: siConf.SIObserveErrorRateFactor(),
 		P95Factor:       siConf.SIObserveP95Factor(),
@@ -3224,9 +3282,11 @@ func provideSelfImprovementAdminUsecase(
 	runReader biz.SelfImprovementRunReader,
 	runWriter biz.SelfImprovementRunWriter,
 	runRepo *data.SelfImprovementRunRepo,
+	siSignals *data.SelfImprovementSignalRepo,
 	applier biz.SIApplier,
 	apply *biz.SelfImprovementApplyUsecase,
 	riskRules biz.SIRiskRuleRepo,
+	liveRiskRules *biz.LiveSIRiskRules,
 	lg loggateway.Logger,
 ) (*biz.SelfImprovementAdminUsecase, error) {
 	if !siConf.SIEnabled() || applier == nil {
@@ -3237,13 +3297,16 @@ func provideSelfImprovementAdminUsecase(
 		driver = apply
 	}
 	return biz.NewSelfImprovementAdminUsecase(biz.SelfImprovementAdminDeps{
-		RunReader:   runReader,
-		RunWriter:   runWriter,
-		Applier:     applier,
-		ApplyDriver: driver,
-		StatsReader: runRepo,
-		RiskRules:   riskRules,
-		Lg:          lg,
+		RunReader:     runReader,
+		RunWriter:     runWriter,
+		Applier:       applier,
+		ApplyDriver:   driver,
+		StatsReader:   runRepo,
+		RiskRules:     riskRules,
+		LiveRiskRules: liveRiskRules,
+		TraceEvidence: siSignals,
+		ObserveWindow: siConf.SIObserveWindowDuration(),
+		Lg:            lg,
 	})
 }
 
@@ -3326,14 +3389,12 @@ func provideLearningLoopUsecase(
 ) *biz.LearningLoopUsecase {
 	uc := biz.NewLearningLoopUsecase(obs, pat, prop, agents, lg)
 	uc.SetOrchestrator(orch)
-	return uc
+	return officeRuntimeWiring.registerLearningLoopUsecase(uc)
 }
 
-// provideEvolutionDrafter wires the EVO-20 LLM draft generator: a post-pass of
-// EvolutionOrchestratorWorker that turns notification-only L3 persona/prompt
-// suggestions into applicable drafts (apply_payload + diff_preview).
-// biz.AgentRepository satisfies both EvolutionDraftAgentReader and
-// AgentEvolutionSettingsReader via its composite interfaces.
+// provideEvolutionDrafter wires the EVO-20 LLM draft generator (post-pass of
+// EvolutionOrchestratorWorker turning L3 persona/prompt suggestions into drafts).
+// biz.AgentRepository satisfies both EvolutionDraftAgentReader and AgentEvolutionSettingsReader.
 func provideEvolutionDrafter(
 	unifiedRepo *data.UnifiedEvolutionRepo,
 	agents biz.AgentRepository,
@@ -3341,6 +3402,7 @@ func provideEvolutionDrafter(
 	sys *biz.SystemSettingUsecase,
 	lg loggateway.Logger,
 ) *biz.EvolutionDrafter {
+	officeRuntimeWiring.registerLLMClients(caller, sys, lg)
 	return biz.NewEvolutionDrafter(unifiedRepo, agents, agents, caller, sys, lg)
 }
 
@@ -3754,6 +3816,8 @@ type wireOut struct {
 	// IDLE 监听（E-5）与每日摘要（E-4）；workers.go 消费。
 	OfficeMailIdleSupervisor *office.MailIdleSupervisor
 	OfficeMailDigestWorker   *office.MailDigestWorker
+	// Phase3Runtime 持久化 AI 网关、MCP Hub 桥接、Redis 探活与周期巡检（2026-12-06）。
+	Phase3Runtime *phase3Runtime
 }
 
 func provideWireOut(
@@ -3827,6 +3891,7 @@ func provideWireOut(
 	officeReminderWorker *office.ReminderWorker,
 	officeMailIdleSupervisor *office.MailIdleSupervisor,
 	officeMailDigestWorker *office.MailDigestWorker,
+	phase3RT *phase3Runtime,
 ) wireOut {
 	return wireOut{
 		App: app, Data: dataData, CronRunner: runner, SkillWatch: skillWatch, AutoMemory: autoMem,
@@ -3881,6 +3946,7 @@ func provideWireOut(
 		OfficeReminderWorker:        officeReminderWorker,
 		OfficeMailIdleSupervisor:    officeMailIdleSupervisor,
 		OfficeMailDigestWorker:      officeMailDigestWorker,
+		Phase3Runtime:               phase3RT,
 	}
 }
 

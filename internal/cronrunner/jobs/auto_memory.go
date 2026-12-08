@@ -7,16 +7,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"aranea-agents/internal/biz"
+	artifactbiz "aranea-agents/internal/biz/artifact"
+	"aranea-agents/internal/compress"
 	"aranea-agents/internal/conf"
 	"aranea-agents/internal/event"
 	"aranea-agents/internal/event/contract"
 	memtrpc "aranea-agents/internal/memory/trpc"
 	servmetrics "aranea-agents/internal/metrics"
+	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/safego"
 
@@ -69,9 +74,253 @@ type AutoMemoryWorker struct {
 	reviewQueue   biz.KnowledgeWriteBackReview
 	// writeBackOutbox G-10：写回失败批次的持久化重试队列（nil 退回 Warn-only
 	// 旧行为——装配期必须注入，否则 AS-EVT-01 Important 分级失守）。
-	writeBackOutbox biz.KnowledgeWriteBackOutboxRepo
-	memoryProj      biz.KnowledgeAgentMemoryProjector
-	lg              loggateway.Logger
+	writeBackOutbox  biz.KnowledgeWriteBackOutboxRepo
+	memoryProj       biz.KnowledgeAgentMemoryProjector
+	hooksMu          sync.RWMutex
+	multimodalBridge *biz.MultimodalMemoryBridge
+	crossModalUC     *biz.CrossModalRecallUsecase
+	entityBridge     biz.EntityFactBridgeStore
+	gateFactLister   biz.MemoryPreferenceLister
+	gateRecaller     biz.MemoryL3Recaller
+	evidence         *biz.EvidenceUsecase
+	artifactLoader   func(ctx context.Context, id string, version int) (artifactbiz.Artifact, []byte, error)
+	lg               loggateway.Logger
+}
+
+// SetEvidenceIndexer wires the verbatim evidence layer. Every processed batch
+// of messages is stored verbatim (redacted) whether or not LLM extraction
+// runs, so details the extractor drops stay retrievable.
+func (w *AutoMemoryWorker) SetEvidenceIndexer(ev *biz.EvidenceUsecase) {
+	if w == nil {
+		return
+	}
+	w.hooksMu.Lock()
+	w.evidence = ev
+	w.hooksMu.Unlock()
+}
+
+// indexMediaEvidence puts each attachment's description into the evidence
+// layer right next to the message it arrived with, so a question about an
+// image finds the description and, through neighbour expansion, what was said
+// around it. Captions are indexed as text (caption-first retrieval beats raw
+// media indexing, OmniMemBench arXiv 2611.41580); the original image is
+// re-attached at read time from the fact's artifact metadata.
+func (w *AutoMemoryWorker) indexMediaEvidence(ctx context.Context, userID, agentID, sessionID string, msgs []biz.ChatMessage, cands []biz.FactWriteCandidate) {
+	if len(cands) == 0 {
+		return
+	}
+	order := make(map[string]biz.ChatMessage, len(msgs))
+	for _, m := range msgs {
+		order[m.ID] = m
+	}
+	var media []biz.ChatMessage
+	for i, c := range cands {
+		src, ok := order[c.SourceMessageID]
+		if !ok || strings.TrimSpace(c.Statement) == "" {
+			continue
+		}
+		label := "[附件]"
+		if env := biz.ParseFactMetadataEnvelope(c.MetadataJSON); len(env.Media) > 0 {
+			short := env.Media[0].ArtifactID
+			if len(short) > 8 {
+				short = short[:8]
+			}
+			kind := "附件"
+			if env.Media[0].Type == "image" {
+				kind = "图片"
+			}
+			label = "[" + kind + " #" + short + "]"
+		}
+		media = append(media, biz.ChatMessage{
+			ID:              src.ID + "#media" + strconv.Itoa(i),
+			Role:            "user",
+			ContentMarkdown: label + " " + c.Statement,
+			TurnNumber:      src.TurnNumber,
+			SeqInTurn:       src.SeqInTurn,
+			CreatedAt:       src.CreatedAt,
+		})
+	}
+	w.indexEvidence(ctx, userID, agentID, sessionID, media)
+}
+
+// evidenceIndexTimeout bounds evidence indexing inside one memory job.
+const evidenceIndexTimeout = 30 * time.Second
+
+func (w *AutoMemoryWorker) indexEvidence(ctx context.Context, userID, agentID, sessionID string, msgs []biz.ChatMessage) {
+	w.hooksMu.RLock()
+	ev := w.evidence
+	w.hooksMu.RUnlock()
+	if ev == nil || len(msgs) == 0 {
+		return
+	}
+	in := make([]biz.EvidenceMessage, 0, len(msgs))
+	for _, m := range msgs {
+		in = append(in, biz.EvidenceMessage{
+			ID:        m.ID,
+			Role:      m.Role,
+			Content:   m.ContentMarkdown,
+			TurnOrder: m.TurnNumber*1000 + m.SeqInTurn,
+			CreatedAt: m.CreatedAt,
+		})
+	}
+	ictx, cancel := context.WithTimeout(ctx, evidenceIndexTimeout)
+	defer cancel()
+	if _, err := ev.IndexMessages(ictx, userID, agentID, sessionID, in); err != nil {
+		w.lg.With(loggateway.SessionID(sessionID)).Warn("verbatim evidence indexing failed", loggateway.Err(err))
+	}
+}
+
+// SetPredictionGateRecaller wires an L3 recaller so the prediction-error gate
+// compares an incoming turn against the memories recalled FOR THAT TURN. The
+// active-fact lister alone returns an arbitrary first page of preferences,
+// which says nothing about whether this particular turn is already known.
+func (w *AutoMemoryWorker) SetPredictionGateRecaller(r biz.MemoryL3Recaller) {
+	if w == nil {
+		return
+	}
+	w.hooksMu.Lock()
+	w.gateRecaller = r
+	w.hooksMu.Unlock()
+}
+
+// predictionGateRecallLimit bounds the per-scope recall the gate compares with.
+const predictionGateRecallLimit = 20
+
+// predictionGateStatements returns the existing memory statements the gate
+// should compare userText with: facts recalled for userText from the user and
+// agent scopes when a recaller is wired, otherwise the active-fact listing.
+func (w *AutoMemoryWorker) predictionGateStatements(ctx context.Context, appName, userID, userText string) []string {
+	w.hooksMu.RLock()
+	recaller := w.gateRecaller
+	lister := w.gateFactLister
+	w.hooksMu.RUnlock()
+
+	statements := func(rows [][]byte, into []string, seen map[string]struct{}) []string {
+		for _, raw := range rows {
+			var fr struct {
+				Statement string `json:"statement"`
+			}
+			if json.Unmarshal(raw, &fr) != nil {
+				continue
+			}
+			s := strings.TrimSpace(fr.Statement)
+			if s == "" {
+				continue
+			}
+			if _, dup := seen[s]; dup {
+				continue
+			}
+			seen[s] = struct{}{}
+			into = append(into, s)
+		}
+		return into
+	}
+	seen := map[string]struct{}{}
+	var out []string
+	query := []rune(strings.TrimSpace(userText))
+	if len(query) > 500 {
+		query = query[:500]
+	}
+	if recaller != nil && userID != "" && len(query) > 0 {
+		recalledOK := false
+		for _, scope := range [][2]string{{"user", userID}, {"agent", appName}} {
+			if strings.TrimSpace(scope[1]) == "" {
+				continue
+			}
+			rows, err := recaller.RecallFacts(ctx, biz.L3RecallQuery{
+				ScopeType: scope[0],
+				ScopeID:   scope[1],
+				UserID:    userID,
+				Query:     string(query),
+				Limit:     predictionGateRecallLimit,
+			})
+			if err != nil {
+				continue
+			}
+			recalledOK = true
+			out = statements(rows, out, seen)
+		}
+		if recalledOK {
+			return out
+		}
+	}
+	if lister != nil && userID != "" {
+		gateKinds := []string{"user_identity", "profile", "preference", "goal", "constraint", "decision", "relationship", "note"}
+		if rows, err := lister.ListActivePreferenceFacts(ctx, appName, userID, gateKinds, 30); err == nil {
+			out = statements(rows, out, seen)
+		}
+	}
+	return out
+}
+
+// SetPredictionGateFactLister wires an active-fact lister so the Nemori
+// prediction-error gate compares incoming turns against real persisted user
+// memory statements rather than running with an empty baseline.
+func (w *AutoMemoryWorker) SetPredictionGateFactLister(lister biz.MemoryPreferenceLister) {
+	if w == nil {
+		return
+	}
+	w.hooksMu.Lock()
+	w.gateFactLister = lister
+	w.hooksMu.Unlock()
+}
+
+// SetEntityFactBridge wires the L3 <-> L4 memory_entity_facts bridge so V3
+// co-extracted triples populate HippoRAG 2 bipartite edges on auto-memory turns.
+func (w *AutoMemoryWorker) SetEntityFactBridge(bridge biz.EntityFactBridgeStore) {
+	if w == nil {
+		return
+	}
+	w.hooksMu.Lock()
+	w.entityBridge = bridge
+	w.hooksMu.Unlock()
+}
+
+// SetMultimodalBridge replaces the multimodal attachment bridge at runtime
+// (composition-root hook wiring ArtifactMediaCaptioner + MediaCaptionCacheRepo).
+func (w *AutoMemoryWorker) SetMultimodalBridge(bridge *biz.MultimodalMemoryBridge) {
+	if w == nil || bridge == nil {
+		return
+	}
+	w.hooksMu.Lock()
+	w.multimodalBridge = bridge
+	w.hooksMu.Unlock()
+}
+
+// SetCrossModalIndexer wires Phase-4 visual vector indexing so newly persisted
+// visual_observation facts with artifact_id are also embedded into the shared
+// SigLIP2/VL cross-modal vector space asynchronously.
+func (w *AutoMemoryWorker) SetCrossModalIndexer(
+	uc *biz.CrossModalRecallUsecase,
+	loader func(ctx context.Context, id string, version int) (artifactbiz.Artifact, []byte, error),
+) {
+	if w == nil {
+		return
+	}
+	w.hooksMu.Lock()
+	w.crossModalUC = uc
+	w.artifactLoader = loader
+	w.hooksMu.Unlock()
+}
+
+func (w *AutoMemoryWorker) snapshotRuntimeHooks() (
+	gateLister biz.MemoryPreferenceLister,
+	mmBridge *biz.MultimodalMemoryBridge,
+	entBridge biz.EntityFactBridgeStore,
+	cmUC *biz.CrossModalRecallUsecase,
+	artLoader func(ctx context.Context, id string, version int) (artifactbiz.Artifact, []byte, error),
+) {
+	if w == nil {
+		return
+	}
+	w.hooksMu.RLock()
+	gateLister = w.gateFactLister
+	mmBridge = w.multimodalBridge
+	entBridge = w.entityBridge
+	cmUC = w.crossModalUC
+	artLoader = w.artifactLoader
+	w.hooksMu.RUnlock()
+	return
 }
 
 // AutoMemoryWorkerConfig holds all dependencies for AutoMemoryWorker.
@@ -114,7 +363,10 @@ type AutoMemoryWorkerConfig struct {
 	WriteBackOutbox biz.KnowledgeWriteBackOutboxRepo
 	// MemoryProjector L3 → agents/{id}.md 只读投影（SP7 G1；nil 跳过）。
 	MemoryProjector biz.KnowledgeAgentMemoryProjector
-	Logger          loggateway.Logger
+	// MultimodalBridge bridges chat message attachments (images/docs/audio) into
+	// unified FactWriteCandidates (defaults to caption-passthrough bridge when nil).
+	MultimodalBridge *biz.MultimodalMemoryBridge
+	Logger           loggateway.Logger
 }
 
 // NewAutoMemoryWorker creates an AutoMemoryWorker. // WIRE: needs *conf.Runtime
@@ -139,32 +391,37 @@ func NewAutoMemoryWorker(cfg AutoMemoryWorkerConfig) (*AutoMemoryWorker, error) 
 	if consolidator == nil {
 		consolidator = biz.DefaultMemoryConsolidator(nil)
 	}
+	mmBridge := cfg.MultimodalBridge
+	if mmBridge == nil {
+		mmBridge = biz.NewMultimodalMemoryBridge(nil, nil)
+	}
 	return &AutoMemoryWorker{
-		interval:      interval,
-		sessions:      cfg.Sessions,
-		agents:        cfg.Agents,
-		writer:        cfg.Writer,
-		indexSync:     cfg.IndexSync,
-		episodeSync:   cfg.EpisodeSync,
-		l4:            cfg.L4,
-		consolidator:  consolidator,
-		feedback:      biz.NewFeedbackConsolidator(),
-		queue:         cfg.Queue,
-		deadLetter:    cfg.DeadLetterSink,
-		factPipeline:  cfg.FactPipeline,
-		memConf:       cfg.RuntimeConf.AutoMemoryConfig(),
-		stats:         cfg.Stats,
-		monitorBus:    cfg.MonitorBus,
-		retrySlots:    make(chan struct{}, autoMemoryRetryConcurrency),
-		retryBackoff:  autoMemoryRetryBackoff,
-		caseExtractor: cfg.CaseExtractor,
-		caseReader:    cfg.CaseReader,
-		caseWriter:    cfg.CaseWriter,
-		writeBack:       cfg.WriteBack,
-		reviewQueue:     cfg.ReviewQueue,
-		writeBackOutbox: cfg.WriteBackOutbox,
-		memoryProj:      cfg.MemoryProjector,
-		lg:            cfg.Logger,
+		interval:         interval,
+		sessions:         cfg.Sessions,
+		agents:           cfg.Agents,
+		writer:           cfg.Writer,
+		indexSync:        cfg.IndexSync,
+		episodeSync:      cfg.EpisodeSync,
+		l4:               cfg.L4,
+		consolidator:     consolidator,
+		feedback:         biz.NewFeedbackConsolidator(),
+		queue:            cfg.Queue,
+		deadLetter:       cfg.DeadLetterSink,
+		factPipeline:     cfg.FactPipeline,
+		memConf:          cfg.RuntimeConf.AutoMemoryConfig(),
+		stats:            cfg.Stats,
+		monitorBus:       cfg.MonitorBus,
+		retrySlots:       make(chan struct{}, autoMemoryRetryConcurrency),
+		retryBackoff:     autoMemoryRetryBackoff,
+		caseExtractor:    cfg.CaseExtractor,
+		caseReader:       cfg.CaseReader,
+		caseWriter:       cfg.CaseWriter,
+		writeBack:        cfg.WriteBack,
+		reviewQueue:      cfg.ReviewQueue,
+		writeBackOutbox:  cfg.WriteBackOutbox,
+		memoryProj:       cfg.MemoryProjector,
+		multimodalBridge: mmBridge,
+		lg:               cfg.Logger,
 	}, nil
 }
 
@@ -280,8 +537,15 @@ func (w *AutoMemoryWorker) processWithRetry(ctx context.Context, req memtrpc.Aut
 		select {
 		case slots <- struct{}{}:
 			safego.Go(ctx, "auto_memory.retry", func() {
-				defer func() { <-slots }()
+				completed := false
+				defer func() {
+					if !completed {
+						w.queue.AckDone(req)
+					}
+					<-slots
+				}()
 				w.retryRemaining(ctx, req, episodeID, flow, 1)
+				completed = true
 			})
 			return
 		default:
@@ -413,7 +677,12 @@ func (w *AutoMemoryWorker) extractWithEpisode(ctx context.Context, req memtrpc.A
 	agentID := strings.TrimSpace(sess.AgentID)
 	var memoryPolicy biz.MemoryRuntimePolicy
 	if w.agents != nil && agentID != "" {
-		if ag, err := w.agents.Get(ctx, agentID); err == nil && ag.Settings != nil {
+		ag, gerr := w.agents.Get(ctx, agentID)
+		if gerr != nil {
+			if ae, ok := apierror.From(gerr); !ok || ae.Code != apierror.CodeNotFound {
+				return gerr
+			}
+		} else if ag.Settings != nil {
 			memoryPolicy = biz.ResolveMemoryRuntimePolicy(ag.Settings)
 		}
 	}
@@ -435,6 +704,8 @@ func (w *AutoMemoryWorker) extractWithEpisode(ctx context.Context, req memtrpc.A
 		userID = strings.TrimSpace(sess.UserID)
 	}
 
+	w.indexEvidence(ctx, userID, appName, sid, msgs)
+
 	in := biz.ConsolidateInput{
 		SessionID: sid,
 		AgentID:   agentID,
@@ -443,22 +714,48 @@ func (w *AutoMemoryWorker) extractWithEpisode(ctx context.Context, req memtrpc.A
 	}
 	for _, msg := range msgs {
 		in.Messages = append(in.Messages, biz.ConsolidateMessage{
-			Role:      msg.Role,
-			Content:   msg.ContentMarkdown,
-			MessageID: msg.ID,
-			ToolName:  chatMessageToolName(msg),
+			Role:        msg.Role,
+			Content:     msg.ContentMarkdown,
+			MessageID:   msg.ID,
+			ToolName:    chatMessageToolName(msg),
+			Attachments: chatMessageAttachments(msg),
+			CreatedAt:   msg.CreatedAt,
 		})
 	}
 
-	proposals, err := biz.ExtractWithFallbackHook(w.consolidator, ctx, in, func(primaryErr error) {
-		servmetrics.AutoMemoryLLMFallbackTotal.Inc()
-		w.stats.RecordLLMFallback()
-		if primaryErr != nil && !errors.Is(primaryErr, biz.ErrLLMExtractorUnavailable) {
-			w.lg.With(loggateway.SessionID(sid)).Warn("LLM 记忆提取失败，已降级启发式", loggateway.Err(primaryErr))
+	// Nemori / SimpleMem prediction-error gate: if this turn has no media
+	// attachments and all user utterances are empty or pure low-salience filler
+	// already covered by existing memory, skip the redundant LLM extraction call.
+	hasAttachments := false
+	var userTextBuilder strings.Builder
+	for _, m := range in.Messages {
+		if len(m.Attachments) > 0 {
+			hasAttachments = true
 		}
-	})
-	if err != nil {
-		return err
+		if strings.EqualFold(m.Role, "user") && strings.TrimSpace(m.Content) != "" {
+			userTextBuilder.WriteString(m.Content)
+			userTextBuilder.WriteByte('\n')
+		}
+	}
+	var proposals []biz.MemoryProposal
+	skipLLMExtract := false
+	if !hasAttachments {
+		existingStmts := w.predictionGateStatements(ctx, appName, userID, userTextBuilder.String())
+		if gate := biz.EvaluatePredictionErrorGate(userTextBuilder.String(), existingStmts, 0.35); !gate.ShouldExtract {
+			skipLLMExtract = true
+		}
+	}
+	if !skipLLMExtract {
+		proposals, err = biz.ExtractWithFallbackHook(w.consolidator, ctx, in, func(primaryErr error) {
+			servmetrics.AutoMemoryLLMFallbackTotal.Inc()
+			w.stats.RecordLLMFallback()
+			if primaryErr != nil && !errors.Is(primaryErr, biz.ErrLLMExtractorUnavailable) {
+				w.lg.With(loggateway.SessionID(sid)).Warn("LLM 记忆提取失败，已降级启发式", loggateway.Err(primaryErr))
+			}
+		})
+		if err != nil {
+			return err
+		}
 	}
 
 	lastUserMsgID := lastUserMessageID(msgs)
@@ -480,8 +777,13 @@ func (w *AutoMemoryWorker) extractWithEpisode(ctx context.Context, req memtrpc.A
 			if confidence <= 0 {
 				confidence = 0.85
 			}
+			var slotMeta string
+			if slot := biz.NormalizeFactSlotKey(p.SlotKey); slot != "" {
+				slotMeta = biz.MergeFactMetadataJSON("", biz.FactMetadataEnvelope{SlotKey: slot})
+			}
 			candidates = append(candidates, biz.FactWriteCandidate{
 				Statement:       stmt,
+				MetadataJSON:    slotMeta,
 				FactKind:        biz.CanonicalizeFactKind(biz.FactKindForSubjectType(p.SubjectType), stmt),
 				Confidence:      confidence,
 				Importance:      0.6,
@@ -495,6 +797,23 @@ func (w *AutoMemoryWorker) extractWithEpisode(ctx context.Context, req memtrpc.A
 				SourceSessionID: sid,
 				SourceMessageID: msgID,
 			})
+		}
+		// Unified multimodal memory bridge: ingest chat attachments (images,
+		// documents, audio) as independent aligned visual_observation /
+		// media_transcript candidates through the same FactWritePipeline.
+		if _, mmBridge, _, _, _ := w.snapshotRuntimeHooks(); mmBridge != nil {
+			mmScopeType, mmScopeID := resolveFactScope("user", userID, appName)
+			mmCandidates := mmBridge.BuildWriteCandidates(ctx, biz.MultimodalIngestInput{
+				Messages:        in.Messages,
+				ScopeType:       mmScopeType,
+				ScopeID:         mmScopeID,
+				UserID:          userID,
+				AgentID:         appName,
+				SourceSessionID: sid,
+				SourceEpisodeID: episodeID,
+			})
+			candidates = append(candidates, mmCandidates...)
+			w.indexMediaEvidence(ctx, userID, appName, sid, msgs, mmCandidates)
 		}
 	}
 
@@ -565,10 +884,43 @@ func (w *AutoMemoryWorker) extractWithEpisode(ctx context.Context, req memtrpc.A
 		}
 	}
 	added := factsWritten
+	var linkedFacts []LinkedFactSummary
 	for _, raw := range writeRes.FactRows {
 		if w.indexSync != nil {
 			if serr := w.indexSync.SyncFactIndexFromRow(ctx, raw); serr != nil {
 				w.lg.Warn("auto_memory index sync failed", loggateway.Err(serr))
+			}
+		}
+		w.maybeIndexCrossModalFact(ctx, raw, userID, appName)
+		var frow struct {
+			ID        string `json:"id"`
+			Statement string `json:"statement"`
+		}
+		if json.Unmarshal(raw, &frow) == nil && strings.TrimSpace(frow.ID) != "" {
+			linkedFacts = append(linkedFacts, LinkedFactSummary{ID: frow.ID, Statement: frow.Statement})
+		}
+	}
+	// Persist V3 co-extracted entity-relation triples into L4 + memory_entity_facts
+	// when WriteL4Graph is enabled and PathBL4Writer is available so HippoRAG 2
+	// bipartite PPR stays populated.
+	if memoryPolicy.WriteL4Graph && w.l4 != nil && len(linkedFacts) > 0 {
+		if pathB, ok := w.l4.(biz.PathBL4Writer); ok {
+			var triples []compress.ExtractedMemoryTriple
+			for _, p := range proposals {
+				for _, t := range p.Triples {
+					triples = append(triples, compress.ExtractedMemoryTriple{
+						Subject:     t.Subject,
+						Relation:    t.Relation,
+						Object:      t.Object,
+						ValidFrom:   t.ValidFrom,
+						Confidence:  t.Confidence,
+						FactIndices: t.FactIndices,
+					})
+				}
+			}
+			if len(triples) > 0 {
+				_, _, entBridge, _, _ := w.snapshotRuntimeHooks()
+				PersistExtractedTriplesWithFacts(ctx, appName, userID, triples, linkedFacts, pathB, entBridge, w.lg)
 			}
 		}
 	}
@@ -703,6 +1055,42 @@ func chatMessageToolName(msg biz.ChatMessage) string {
 	return opts.ToolName
 }
 
+// chatMessageAttachments extracts multimodal attachment refs merged into
+// ChatMessage.OptionsJSON by artifactbiz.MergeRefsIntoOptionsJSON.
+func chatMessageAttachments(msg biz.ChatMessage) []biz.ConsolidateAttachment {
+	if strings.TrimSpace(msg.OptionsJSON) == "" {
+		return nil
+	}
+	var opts struct {
+		Attachments []struct {
+			ID       string `json:"id"`
+			Name     string `json:"name"`
+			MimeType string `json:"mime_type"`
+			Size     int    `json:"size"`
+			SHA256   string `json:"sha256"`
+			Caption  string `json:"caption"`
+		} `json:"attachments"`
+	}
+	if json.Unmarshal([]byte(msg.OptionsJSON), &opts) != nil || len(opts.Attachments) == 0 {
+		return nil
+	}
+	out := make([]biz.ConsolidateAttachment, 0, len(opts.Attachments))
+	for _, a := range opts.Attachments {
+		if strings.TrimSpace(a.ID) == "" && strings.TrimSpace(a.Caption) == "" {
+			continue
+		}
+		out = append(out, biz.ConsolidateAttachment{
+			ArtifactID: strings.TrimSpace(a.ID),
+			Name:       strings.TrimSpace(a.Name),
+			MimeType:   strings.TrimSpace(a.MimeType),
+			ByteSize:   a.Size,
+			SHA256:     strings.TrimSpace(a.SHA256),
+			Caption:    strings.TrimSpace(a.Caption),
+		})
+	}
+	return out
+}
+
 func (w *AutoMemoryWorker) extractFeedback(ctx context.Context, req memtrpc.AutoMemoryJobRequest) error {
 	sid := strings.TrimSpace(req.SessionID)
 	msgID := strings.TrimSpace(req.FeedbackMessageID)
@@ -733,7 +1121,12 @@ func (w *AutoMemoryWorker) extractFeedback(ctx context.Context, req memtrpc.Auto
 	agentID := strings.TrimSpace(sess.AgentID)
 	var memoryPolicy biz.MemoryRuntimePolicy
 	if w.agents != nil && agentID != "" {
-		if ag, gerr := w.agents.Get(ctx, agentID); gerr == nil && ag.Settings != nil {
+		ag, gerr := w.agents.Get(ctx, agentID)
+		if gerr != nil {
+			if ae, ok := apierror.From(gerr); !ok || ae.Code != apierror.CodeNotFound {
+				return gerr
+			}
+		} else if ag.Settings != nil {
 			memoryPolicy = biz.ResolveMemoryRuntimePolicy(ag.Settings)
 		}
 	}
@@ -1024,4 +1417,47 @@ func parseFactTagsJSON(raw string) []string {
 		}
 	}
 	return out
+}
+
+// maybeIndexCrossModalFact embeds newly persisted visual_observation facts into
+// the shared cross-modal vector store (SigLIP2 / VL) when configured.
+func (w *AutoMemoryWorker) maybeIndexCrossModalFact(ctx context.Context, raw []byte, userID, agentID string) {
+	_, _, _, cmUC, artLoader := w.snapshotRuntimeHooks()
+	if w == nil || cmUC == nil || artLoader == nil || len(raw) == 0 {
+		return
+	}
+	var row struct {
+		ID           string `json:"id"`
+		FactKind     string `json:"fact_kind"`
+		Statement    string `json:"statement"`
+		MetadataJSON string `json:"metadata_json"`
+	}
+	if json.Unmarshal(raw, &row) != nil {
+		return
+	}
+	if biz.MemoryDomainForFactKind(row.FactKind) != biz.MemoryDomainMultimodal || strings.TrimSpace(row.ID) == "" {
+		return
+	}
+	env := biz.ParseFactMetadataEnvelope(row.MetadataJSON)
+	if len(env.Media) == 0 {
+		return
+	}
+	for _, m := range env.Media {
+		if m.Type != "image" || strings.TrimSpace(m.ArtifactID) == "" {
+			continue
+		}
+		art, imgBytes, err := artLoader(ctx, m.ArtifactID, 0)
+		if err != nil || len(imgBytes) == 0 || len(imgBytes) > 8<<20 {
+			continue
+		}
+		mime := strings.TrimSpace(m.Mime)
+		if mime == "" {
+			mime = strings.TrimSpace(art.MimeType)
+		}
+		if err := cmUC.IndexVisualFact(ctx, row.ID, userID, agentID, m.ArtifactID, row.Statement, imgBytes, mime); err != nil {
+			w.lg.Warn("auto_memory cross-modal visual index failed",
+				loggateway.Str("fact_id", row.ID), loggateway.Str("artifact_id", m.ArtifactID), loggateway.Err(err))
+		}
+		break
+	}
 }

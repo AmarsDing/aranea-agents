@@ -155,6 +155,7 @@ export function hydrateRuntimeFromSettings(
       decay_interval_hours: settings.l3_decay_interval_hours ?? config.memoryL3.decay_interval_hours,
       archive_threshold: settings.l3_archive_threshold ?? config.memoryL3.archive_threshold,
       max_per_recall_chars: settings.l3_max_per_recall_chars ?? config.memoryL3.max_per_recall_chars,
+      pii_policy: config.memoryL3.pii_policy || 'redact',
     },
     memoryL4: {
       enabled: settings.l4_enabled ?? config.memoryL4.enabled,
@@ -163,6 +164,13 @@ export function hydrateRuntimeFromSettings(
       graph_max_hops: settings.l4_graph_max_hops ?? config.memoryL4.graph_max_hops,
       identity_inject: settings.l4_identity_inject ?? config.memoryL4.identity_inject,
       strategy_inject: settings.l4_strategy_inject ?? config.memoryL4.strategy_inject,
+      decay_interval_hours:
+        (settings.l4_decay_interval_hours && settings.l4_decay_interval_hours > 0
+          ? settings.l4_decay_interval_hours
+          : undefined) ??
+        config.memoryL4.decay_interval_hours ??
+        168,
+      decay_overrides_json: settings.l4_decay_overrides_json || config.memoryL4.decay_overrides_json || '',
     },
     evolutionSettings: {
       enabled: settings.evo_enabled ?? config.evolutionSettings.enabled,
@@ -211,6 +219,10 @@ export function hydrateAgentRuntime(
   agent: Agent,
   files?: AgentFileLike[],
 ) {
+  // Always reset to clean defaults before hydrating so switching between agents
+  // never leaks evaluation/knowledge/parallel_config/advancedState across agents.
+  Object.assign(config, defaultAgentRuntimeConfig());
+  Object.assign(advanced, defaultAgentAdvancedSettings());
   if (agent.settings) {
     hydrateRuntimeFromSettings(config, advanced, agent.settings);
     // Spirit parallel_config lives in config_json, not agent_runtime_settings.
@@ -227,6 +239,20 @@ export function hydrateAgentRuntime(
         }
         if (parsed.knowledge) {
           config.knowledge = { ...config.knowledge, ...parsed.knowledge };
+        }
+        if (parsed.memoryL3?.pii_policy) {
+          config.memoryL3.pii_policy = parsed.memoryL3.pii_policy;
+        }
+        if (parsed.memoryL4) {
+          if (
+            !(agent.settings.l4_decay_interval_hours && agent.settings.l4_decay_interval_hours > 0) &&
+            typeof parsed.memoryL4.decay_interval_hours === 'number'
+          ) {
+            config.memoryL4.decay_interval_hours = parsed.memoryL4.decay_interval_hours;
+          }
+          if (!agent.settings.l4_decay_overrides_json && typeof parsed.memoryL4.decay_overrides_json === 'string') {
+            config.memoryL4.decay_overrides_json = parsed.memoryL4.decay_overrides_json;
+          }
         }
       } catch {
         // ignore

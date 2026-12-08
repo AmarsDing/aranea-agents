@@ -2,6 +2,7 @@ package heal
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -31,11 +32,13 @@ const healPersistErrInterval = 10 * time.Second
 // ADR-4（2026-08-20）：legacy SelfHealUsecase（Phase 1 执行器）已下线，本组件
 // 为唯一自愈组件；真正的修复执行由 trpc-agent-go runtime 承担，本组件只观测与告警。
 type SelfHealObserver struct {
-	repo     HealRecordRepo
-	engine   *RootCauseEngine
-	notifier alert.AlertNotifier
-	lg       loggateway.Logger
-	healConf conf.RuntimeSelfHealConfig
+	repo       HealRecordRepo
+	engine     *RootCauseEngine
+	notifier   alert.AlertNotifier
+	eventSink  alert.EventSink
+	monitorBus contract.MonitorBus
+	lg         loggateway.Logger
+	healConf   conf.RuntimeSelfHealConfig
 
 	// healErrThrottle limits the persist-failure Error log. Only the log
 	// line is throttled — every record still attempts the insert.
@@ -46,6 +49,27 @@ type SelfHealObserver struct {
 	healEvents map[string][]time.Time // stepID → timestamps of recent heal events (sliding window)
 }
 
+// SetEventSink wires an optional monitor_events writer for self-heal alerts.
+func (o *SelfHealObserver) SetEventSink(sink alert.EventSink) {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	o.eventSink = sink
+	o.mu.Unlock()
+}
+
+// SetMonitorBus wires an optional MonitorBus used to emit alert notifications
+// when no AlertNotifier is configured.
+func (o *SelfHealObserver) SetMonitorBus(bus contract.MonitorBus) {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	o.monitorBus = bus
+	o.mu.Unlock()
+}
+
 // NewSelfHealObserver creates a new SelfHealObserver. // WIRE: needs *conf.Runtime
 func NewSelfHealObserver(runtimeConf *conf.Runtime, repo HealRecordRepo, engine *RootCauseEngine, notifier alert.AlertNotifier, lg loggateway.Logger) (*SelfHealObserver, error) {
 	if repo == nil {
@@ -53,6 +77,9 @@ func NewSelfHealObserver(runtimeConf *conf.Runtime, repo HealRecordRepo, engine 
 	}
 	if engine == nil {
 		return nil, apierror.Internal("MONITOR", "RootCauseEngine is required")
+	}
+	if lg == nil {
+		lg = loggateway.NewNoop()
 	}
 	return &SelfHealObserver{
 		repo:            repo,
@@ -91,7 +118,7 @@ func (o *SelfHealObserver) ObserveFlowLogEvent(ctx context.Context, meta map[str
 	autoHealed, _ := meta["auto_healed"].(bool)
 	healSuccess, _ := meta["heal_success"].(bool)
 	healStrategy, _ := meta["heal_strategy"].(string)
-	healAttempts, _ := meta["heal_attempts"].(int)
+	healAttempts := metaInt(meta, "heal_attempts")
 
 	now := time.Now().UTC()
 
@@ -229,6 +256,11 @@ func (o *SelfHealObserver) StartEventDrivenObservation(ctx context.Context, buse
 		if bus == nil {
 			continue
 		}
+		o.mu.Lock()
+		if o.monitorBus == nil {
+			o.monitorBus = bus
+		}
+		o.mu.Unlock()
 		name := "self-heal-observer"
 		if len(buses) > 1 {
 			name = fmt.Sprintf("self-heal-observer-%d", i)
@@ -259,6 +291,9 @@ func (o *SelfHealObserver) StartEventDrivenObservation(ctx context.Context, buse
 func (o *SelfHealObserver) GetHealStats(ctx context.Context) (HealStats, error) {
 	if o == nil || o.repo == nil {
 		return HealStats{}, nil
+	}
+	if agg, ok := o.repo.(HealStatsAggregator); ok {
+		return agg.AggregateHealStats(ctx)
 	}
 
 	const pageSize = 500
@@ -300,6 +335,9 @@ func (o *SelfHealObserver) GetHealStats(ctx context.Context) (HealStats, error) 
 
 	if stats.TotalHeals > 0 {
 		stats.SuccessRate = float64(successCount) / float64(stats.TotalHeals)
+		if stats.SuccessRate > 1 {
+			stats.SuccessRate = 1
+		}
 	}
 
 	// Top 5 failing rules
@@ -374,19 +412,24 @@ func (o *SelfHealObserver) fireAlert(ctx context.Context, ruleID, stepID, sessio
 
 	// Cooldown is set atomically by checkAndSetCooldown before calling fireAlert.
 
+	payload := map[string]any{
+		"source":     "self_heal",
+		"rule_id":    ruleID,
+		"step_id":    stepID,
+		"session_id": sessionID,
+		"root_cause": rootCause,
+		"severity":   severity,
+	}
+	name := "Self-heal alert: " + ruleID
+	o.emitAlertEvent(ctx, ruleID, name, rootCause, payload)
+
 	// Notify via AlertNotifier
 	if o.notifier != nil {
 		o.notifier.Notify(ctx, alert.AlertRule{
 			ID:       ruleID,
-			Name:     "Self-heal alert: " + ruleID,
+			Name:     name,
 			Severity: severity,
-		}, map[string]any{
-			"rule_id":    ruleID,
-			"step_id":    stepID,
-			"session_id": sessionID,
-			"root_cause": rootCause,
-			"severity":   severity,
-		})
+		}, payload)
 	}
 }
 
@@ -417,23 +460,67 @@ func (o *SelfHealObserver) fireCircuitOpenAlert(ctx context.Context, ruleID, ste
 
 	// Cooldown is set atomically by checkAndSetCooldown before calling fireCircuitOpenAlert.
 
+	payload := map[string]any{
+		"source":           "self_heal",
+		"rule_id":          ruleID,
+		"step_id":          stepID,
+		"session_id":       sessionID,
+		"root_cause":       rootCause,
+		"severity":         severity,
+		"circuit_breaker":  true,
+		"window":           o.healConf.CircuitBreakerWindow.String(),
+		"threshold":        o.healConf.CircuitBreakerThreshold,
+		"auto_reset_after": o.healConf.CircuitBreakerResetAfter.String(),
+	}
+	name := "Circuit breaker open: " + ruleID
+	o.emitAlertEvent(ctx, ruleID, name, "circuit breaker open: "+rootCause, payload)
+
 	// Notify via AlertNotifier
 	if o.notifier != nil {
 		o.notifier.Notify(ctx, alert.AlertRule{
 			ID:       ruleID,
-			Name:     "Circuit breaker open: " + ruleID,
+			Name:     name,
 			Severity: severity,
-		}, map[string]any{
-			"rule_id":          ruleID,
-			"step_id":          stepID,
-			"session_id":       sessionID,
-			"root_cause":       rootCause,
-			"severity":         severity,
-			"circuit_breaker":  true,
-			"window":           o.healConf.CircuitBreakerWindow.String(),
-			"threshold":        o.healConf.CircuitBreakerThreshold,
-			"auto_reset_after": o.healConf.CircuitBreakerResetAfter.String(),
-		})
+		}, payload)
+	}
+}
+
+// emitAlertEvent persists an alert.fired monitor_events row (so self-heal
+// alerts are never silently dropped when webhook/channel targets are empty)
+// and publishes a MonitorEvent when no AlertNotifier is wired.
+func (o *SelfHealObserver) emitAlertEvent(ctx context.Context, ruleID, name, description string, payload map[string]any) {
+	o.mu.Lock()
+	sink := o.eventSink
+	bus := o.monitorBus
+	o.mu.Unlock()
+
+	if sink == nil {
+		if repoSink, ok := o.repo.(alert.EventSink); ok {
+			sink = repoSink
+		}
+	}
+	if sink != nil {
+		metaJSON := "{}"
+		if raw, err := json.Marshal(payload); err == nil {
+			metaJSON = string(raw)
+		}
+		if err := sink.RecordAlertEvent(ctx, "alert.fired", name, description, "error", metaJSON); err != nil {
+			o.lg.Warn("SelfHealObserver: failed to persist alert.fired monitor event",
+				loggateway.StepID("monitor.heal_alert_event_persist_fail"),
+				loggateway.Str("rule_id", ruleID),
+				loggateway.Err(err))
+		}
+	}
+	if o.notifier == nil && bus != nil {
+		ev := contract.NewMonitorEvent(contract.MonitorEventTypeAlertNotify, "self_heal")
+		ev.Metadata = make(map[string]any, len(payload)+3)
+		for k, v := range payload {
+			ev.Metadata[k] = v
+		}
+		ev.Metadata["event_type"] = "alert.fired"
+		ev.Metadata["name"] = name
+		ev.Metadata["status"] = "error"
+		bus.Publish(ctx, ev)
 	}
 }
 
@@ -587,15 +674,35 @@ func (o *SelfHealObserver) pruneStaleCooldowns() {
 		return
 	}
 	now := time.Now().UTC()
-	// Use the longest cooldown (critical) as the threshold to avoid
-	// prematurely deleting active cooldowns for higher-severity rules.
+	// Use the true longest cooldown across all severities so longer low/medium
+	// cooldowns are not prematurely deleted when critical has a shorter cooldown.
 	maxCooldown := o.severityCooldown("critical")
+	for _, sev := range []string{"high", "medium", "low"} {
+		if d := o.severityCooldown(sev); d > maxCooldown {
+			maxCooldown = d
+		}
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for ruleID, lastTime := range o.cooldowns {
 		if now.Sub(lastTime) > maxCooldown*2 {
 			delete(o.cooldowns, ruleID)
 		}
+	}
+}
+
+func metaInt(meta map[string]any, key string) int {
+	switch v := meta[key].(type) {
+	case int:
+		return v
+	case int32:
+		return int(v)
+	case int64:
+		return int(v)
+	case float64:
+		return int(v)
+	default:
+		return 0
 	}
 }
 

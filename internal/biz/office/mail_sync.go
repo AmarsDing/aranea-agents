@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -47,6 +48,7 @@ type MailSyncUsecase struct {
 	audit       MailAuditSink // nil=不记审计
 	lg          loggateway.Logger
 	now         func() time.Time
+	accountLock sync.Map // map[string]*sync.Mutex，单账号同步互斥防并发重拉/游标回退
 }
 
 func NewMailSyncUsecase(accounts MailAccountRepo, messages MailMessageRepo, crypto MailSecretCrypto, dialer MailImapDialer, audit MailAuditSink, lg loggateway.Logger) *MailSyncUsecase {
@@ -109,11 +111,28 @@ func (u *MailSyncUsecase) markAccountStatus(ctx context.Context, acc *MailAccoun
 	acc.Status, acc.LastError = status, lastErr
 }
 
+// lockAccount 返回并加锁单账号互斥锁，避免手动收信 / IDLE / 轮询并发同步同一账号。
+func (u *MailSyncUsecase) lockAccount(accountID string) func() {
+	if accountID == "" {
+		return func() {}
+	}
+	v, _ := u.accountLock.LoadOrStore(accountID, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
 // syncOne 进程内同步（IDLE 推送后复用；属主已由调用方解析）。
 // 按 IMAP UID 增量：首次按 sync_since（空 = 全部），之后只取游标之后的 UID；
 // 抓取时带回 \Seen / \Flagged，手机上读过的信进来就是已读。
 // shortcut: 服务器换了 UIDVALIDITY（邮箱重建）没处理，出现时清掉账号游标重同步即可。
 func (u *MailSyncUsecase) syncOne(ctx context.Context, acc *MailAccount) (int, int, error) {
+	unlock := u.lockAccount(acc.ID)
+	defer unlock()
+	// 加锁后重读一次最新账号配置与游标，防止并发同步后的第二个调用方拿旧 LastUID 覆盖游标。
+	if fresh, err := u.accounts.GetMailAccount(ctx, acc.ID, acc.UserID); err == nil && fresh != nil {
+		*acc = *fresh
+	}
 	password, err := u.crypto.DecryptSecret(ctx, acc.PasswordEnc)
 	if err != nil {
 		return 0, 0, ErrMailUpstream.WithCause(fmt.Errorf("decrypt account password: %w", err))
@@ -159,6 +178,9 @@ func (u *MailSyncUsecase) syncOne(ctx context.Context, acc *MailAccount) (int, i
 		if blocked[senderAddr(msg.Sender)] {
 			msg.Spam = true // 拒收名单里的发件人：直接进垃圾邮件
 		}
+		if strings.TrimSpace(msg.Quadrant) == "" {
+			msg.Quadrant = ClassifyMailQuadrant(ctx, msg, nil).Quadrant
+		}
 		inserted, err := u.messages.InsertMessageWithAttachmentsTx(ctx, msg)
 		if err != nil {
 			// 邮件+附件同生共死：整体未提交，下个同步周期可重试。
@@ -177,11 +199,13 @@ func (u *MailSyncUsecase) syncOne(ctx context.Context, acc *MailAccount) (int, i
 			if err := u.accounts.UpdateMailSyncCursor(ctx, acc.ID, maxUID, u.now()); err != nil {
 				return imported, skipped, fmt.Errorf("update sync cursor: %w", err)
 			}
+			acc.LastUID = maxUID
 		}
 	}
 	if err := u.accounts.UpdateMailSyncCursor(ctx, acc.ID, maxUID, u.now()); err != nil {
 		return imported, skipped, fmt.Errorf("update sync cursor: %w", err)
 	}
+	acc.LastUID = maxUID
 	u.syncJunk(ctx, cli, acc)
 	u.markAccountStatus(ctx, acc, "")
 	return imported, skipped, nil
@@ -290,9 +314,18 @@ func NewMailIdleSupervisor(accounts MailAccountRepo, syncer *MailSyncUsecase, lg
 	}
 }
 
+// accountIdleConfigKey 账号连接配置指纹：主机/端口/加密/用户名/密文变更时热重启 IDLE 协程。
+func accountIdleConfigKey(a *MailAccount) string {
+	return fmt.Sprintf("%s|%d|%s|%s|%s", a.Host, a.Port, a.TLSMode, a.Username, a.PasswordEnc)
+}
+
 // Start 阻塞运行直到 ctx 取消。
 func (s *MailIdleSupervisor) Start(ctx context.Context) {
-	running := map[string]context.CancelFunc{}
+	type worker struct {
+		stop context.CancelFunc
+		key  string
+	}
+	running := map[string]worker{}
 	rescan := func() {
 		accs, err := s.accounts.ListAllMailAccounts(ctx)
 		if err != nil {
@@ -302,17 +335,22 @@ func (s *MailIdleSupervisor) Start(ctx context.Context) {
 		seen := map[string]bool{}
 		for _, acc := range accs {
 			seen[acc.ID] = true
-			if _, ok := running[acc.ID]; ok {
-				continue
+			key := accountIdleConfigKey(acc)
+			if cur, ok := running[acc.ID]; ok {
+				if cur.key == key {
+					continue
+				}
+				cur.stop()
+				delete(running, acc.ID)
 			}
-			a := acc
+			a := *acc
 			cctx, stop := context.WithCancel(ctx)
-			running[acc.ID] = stop
-			go s.idleLoop(cctx, a)
+			running[acc.ID] = worker{stop: stop, key: key}
+			go s.idleLoop(cctx, &a)
 		}
-		for id, stop := range running {
+		for id, w := range running {
 			if !seen[id] {
-				stop()
+				w.stop()
 				delete(running, id)
 			}
 		}
@@ -326,8 +364,8 @@ func (s *MailIdleSupervisor) Start(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			for _, stop := range running {
-				stop()
+			for _, w := range running {
+				w.stop()
 			}
 			return
 		case <-rescanTk.C:

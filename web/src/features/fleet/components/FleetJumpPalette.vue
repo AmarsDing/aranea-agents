@@ -1,14 +1,14 @@
 <template>
   <!-- 不要开场动画：Quasar 等动画结束才给输入框焦点，期间按键会丢，键盘面板等不起。 -->
   <q-dialog v-model="state.jumpOpen" position="top" :transition-duration="0" @before-show="onShow">
-    <q-card class="fleet-jump" role="dialog" aria-label="跳转">
+    <q-card class="fleet-jump" role="dialog" :aria-label="$t('fleet.jump.title')">
       <q-input
         v-model="query"
         autofocus
         dense
         borderless
         class="fleet-jump__input"
-        placeholder="项目/worktree、agent 或终端…"
+        :placeholder="$t('fleet.jump.search')"
         @keydown.down.prevent="move(1)"
         @keydown.up.prevent="move(-1)"
         @keydown.enter.prevent="choose(items[cursor])"
@@ -38,15 +38,16 @@
             </q-item-section>
           </q-item>
         </template>
-        <q-item v-if="items.length === 0" disable><q-item-section>没有匹配项</q-item-section></q-item>
+        <q-item v-if="items.length === 0" disable><q-item-section>{{ $t('fleet.jump.noMatches') }}</q-item-section></q-item>
       </q-list>
     </q-card>
   </q-dialog>
 </template>
 
 <script setup lang="ts">
+import { i18n as workflowI18n } from '../../../i18n';
 import { computed, ref, watch } from 'vue';
-import { ago, useFleet, STATUS_TEXT } from '../useFleet';
+import { ago, fleetStatusLabel, useFleet } from '../useFleet';
 import StatusGlyph from './StatusGlyph.vue';
 
 interface Item {
@@ -85,9 +86,9 @@ const items = computed<Item[]>(() => {
   terms.forEach((t, i) =>
     out.push({
       key: `t-${t.id}`,
-      section: i === 0 ? '终端与 agent' : undefined,
+      section: i === 0 ? workflowI18n.global.t('fleet.jump.terminalAgent') : undefined,
       label: `${agentLabel(t.agent)}${t.title ? ' · ' + t.title : ''}`,
-      caption: `${wsName(t.workspaceId)} · ${STATUS_TEXT[t.status] ?? t.status} · ${ago(t.lastActivityAt || t.startedAt)}`,
+      caption: `${wsName(t.workspaceId)} · ${fleetStatusLabel(t.status)} · ${ago(t.lastActivityAt || t.startedAt)}`,
       status: t.status,
       run: () => focusTerminal(t.id),
     }),
@@ -111,9 +112,9 @@ const items = computed<Item[]>(() => {
   if (q && !wss.some((w) => w.name.toLowerCase() === q)) {
     out.push({
       key: 'create',
-      section: '新建',
-      label: `新建 worktree「${query.value.trim()}」`,
-      caption: '在当前项目',
+      section: workflowI18n.global.t('schedulePage.btnNew'),
+      label: workflowI18n.global.t('fleet.jump.createNamed', { name: query.value.trim() }),
+      caption: workflowI18n.global.t('fleet.jump.currentProject'),
       icon: 'add',
       run: () => {
         state.createProjectId =

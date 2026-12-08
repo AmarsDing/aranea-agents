@@ -176,6 +176,20 @@ func (_c *TaskDeadLetterCreate) SetNillableResolvedAt(v *string) *TaskDeadLetter
 	return _c
 }
 
+// SetWorkspaceID sets the "workspace_id" field.
+func (_c *TaskDeadLetterCreate) SetWorkspaceID(v string) *TaskDeadLetterCreate {
+	_c.mutation.SetWorkspaceID(v)
+	return _c
+}
+
+// SetNillableWorkspaceID sets the "workspace_id" field if the given value is not nil.
+func (_c *TaskDeadLetterCreate) SetNillableWorkspaceID(v *string) *TaskDeadLetterCreate {
+	if v != nil {
+		_c.SetWorkspaceID(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *TaskDeadLetterCreate) SetID(v string) *TaskDeadLetterCreate {
 	_c.mutation.SetID(v)
@@ -261,6 +275,10 @@ func (_c *TaskDeadLetterCreate) defaults() {
 		v := taskdeadletter.DefaultResolvedAt
 		_c.mutation.SetResolvedAt(v)
 	}
+	if _, ok := _c.mutation.WorkspaceID(); !ok {
+		v := taskdeadletter.DefaultWorkspaceID
+		_c.mutation.SetWorkspaceID(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -297,6 +315,14 @@ func (_c *TaskDeadLetterCreate) check() error {
 	}
 	if _, ok := _c.mutation.ResolvedAt(); !ok {
 		return &ValidationError{Name: "resolved_at", err: errors.New(`ent: missing required field "TaskDeadLetter.resolved_at"`)}
+	}
+	if _, ok := _c.mutation.WorkspaceID(); !ok {
+		return &ValidationError{Name: "workspace_id", err: errors.New(`ent: missing required field "TaskDeadLetter.workspace_id"`)}
+	}
+	if v, ok := _c.mutation.WorkspaceID(); ok {
+		if err := taskdeadletter.WorkspaceIDValidator(v); err != nil {
+			return &ValidationError{Name: "workspace_id", err: fmt.Errorf(`ent: validator failed for field "TaskDeadLetter.workspace_id": %w`, err)}
+		}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := taskdeadletter.IDValidator(v); err != nil {
@@ -382,6 +408,10 @@ func (_c *TaskDeadLetterCreate) createSpec() (*TaskDeadLetter, *sqlgraph.CreateS
 	if value, ok := _c.mutation.ResolvedAt(); ok {
 		_spec.SetField(taskdeadletter.FieldResolvedAt, field.TypeString, value)
 		_node.ResolvedAt = value
+	}
+	if value, ok := _c.mutation.WorkspaceID(); ok {
+		_spec.SetField(taskdeadletter.FieldWorkspaceID, field.TypeString, value)
+		_node.WorkspaceID = value
 	}
 	return _node, _spec
 }
@@ -564,6 +594,18 @@ func (u *TaskDeadLetterUpsert) SetResolvedAt(v string) *TaskDeadLetterUpsert {
 // UpdateResolvedAt sets the "resolved_at" field to the value that was provided on create.
 func (u *TaskDeadLetterUpsert) UpdateResolvedAt() *TaskDeadLetterUpsert {
 	u.SetExcluded(taskdeadletter.FieldResolvedAt)
+	return u
+}
+
+// SetWorkspaceID sets the "workspace_id" field.
+func (u *TaskDeadLetterUpsert) SetWorkspaceID(v string) *TaskDeadLetterUpsert {
+	u.Set(taskdeadletter.FieldWorkspaceID, v)
+	return u
+}
+
+// UpdateWorkspaceID sets the "workspace_id" field to the value that was provided on create.
+func (u *TaskDeadLetterUpsert) UpdateWorkspaceID() *TaskDeadLetterUpsert {
+	u.SetExcluded(taskdeadletter.FieldWorkspaceID)
 	return u
 }
 
@@ -766,6 +808,20 @@ func (u *TaskDeadLetterUpsertOne) SetResolvedAt(v string) *TaskDeadLetterUpsertO
 func (u *TaskDeadLetterUpsertOne) UpdateResolvedAt() *TaskDeadLetterUpsertOne {
 	return u.Update(func(s *TaskDeadLetterUpsert) {
 		s.UpdateResolvedAt()
+	})
+}
+
+// SetWorkspaceID sets the "workspace_id" field.
+func (u *TaskDeadLetterUpsertOne) SetWorkspaceID(v string) *TaskDeadLetterUpsertOne {
+	return u.Update(func(s *TaskDeadLetterUpsert) {
+		s.SetWorkspaceID(v)
+	})
+}
+
+// UpdateWorkspaceID sets the "workspace_id" field to the value that was provided on create.
+func (u *TaskDeadLetterUpsertOne) UpdateWorkspaceID() *TaskDeadLetterUpsertOne {
+	return u.Update(func(s *TaskDeadLetterUpsert) {
+		s.UpdateWorkspaceID()
 	})
 }
 
@@ -1135,6 +1191,20 @@ func (u *TaskDeadLetterUpsertBulk) SetResolvedAt(v string) *TaskDeadLetterUpsert
 func (u *TaskDeadLetterUpsertBulk) UpdateResolvedAt() *TaskDeadLetterUpsertBulk {
 	return u.Update(func(s *TaskDeadLetterUpsert) {
 		s.UpdateResolvedAt()
+	})
+}
+
+// SetWorkspaceID sets the "workspace_id" field.
+func (u *TaskDeadLetterUpsertBulk) SetWorkspaceID(v string) *TaskDeadLetterUpsertBulk {
+	return u.Update(func(s *TaskDeadLetterUpsert) {
+		s.SetWorkspaceID(v)
+	})
+}
+
+// UpdateWorkspaceID sets the "workspace_id" field to the value that was provided on create.
+func (u *TaskDeadLetterUpsertBulk) UpdateWorkspaceID() *TaskDeadLetterUpsertBulk {
+	return u.Update(func(s *TaskDeadLetterUpsert) {
+		s.UpdateWorkspaceID()
 	})
 }
 

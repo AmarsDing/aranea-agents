@@ -13,6 +13,15 @@
         @click="load()"
       />
       <q-btn
+        outline
+        dense
+        no-caps
+        color="primary"
+        icon="rocket_launch"
+        :label="t('domains.orgSolo.wizardBtn')"
+        @click="openSoloWizard"
+      />
+      <q-btn
         unelevated
         dense
         no-caps
@@ -65,16 +74,28 @@
           @action="load()"
         />
 
-        <AppStatePanel
-          v-if="!company"
-          variant="empty"
-          icon="account_tree"
-          :title="t('orgChart.emptyTitle')"
-          :description="t('orgChart.emptyBody')"
-          :action-label="t('orgChart.newCompany')"
-          action-icon="add"
-          @action="openCreate('company', null)"
-        />
+        <div v-if="!company" class="org-solo-empty">
+          <AppStatePanel
+            variant="empty"
+            icon="account_tree"
+            :title="t('orgChart.emptyTitle')"
+            :description="t('orgChart.emptyBody')"
+            :action-label="t('domains.orgSolo.wizardBtn')"
+            action-icon="rocket_launch"
+            @action="openSoloWizard"
+          />
+          <div class="org-solo-empty__sub">
+            <q-btn
+              flat
+              dense
+              no-caps
+              color="primary"
+              icon="add"
+              :label="t('orgChart.newCompany')"
+              @click="openCreate('company', null)"
+            />
+          </div>
+        </div>
 
         <template v-else-if="current">
           <!-- 页头：公司概览时是公司；进了部门时上面一行可以点回公司 -->
@@ -243,7 +264,12 @@
                       <q-icon name="smart_toy" size="14px" aria-hidden="true" />
                       <span class="org-relation__who">{{ item.agents.map((a) => a.display_name).join('、') }}</span>
                     </span>
-                    <router-link v-else :to="{ name: 'agents' }" class="org-vacant" @click.stop>
+                    <router-link
+                      v-else
+                      :to="{ name: 'agents', query: { scope: dept.id } }"
+                      class="org-vacant"
+                      @click.stop
+                    >
                       <q-icon name="person_add" size="14px" />{{ t('orgChart.vacantSeat') }}
                     </router-link>
                   </template>
@@ -337,6 +363,7 @@
           :system="inspected ? isSystem(inspected) : false"
           :saving="saving"
           :refine-fn="refinePromptField"
+          :agents="agents"
           @save="save"
           @cancel="inspected ? inspect(inspected) : closeInspector()"
           @refine-error="(m: string) => $q.notify({ type: 'negative', message: m })"
@@ -360,6 +387,89 @@
           @open-teams="(teamId?: string) => openTeams(inspected!, teamId)"
         />
       </AppRegistryInspector>
+
+      <AppDialog
+        v-model="soloWizardOpen"
+        :title="t('domains.orgSolo.wizardTitle')"
+        :subtitle="t('domains.orgSolo.wizardSubtitle')"
+        icon="rocket_launch"
+        size="md"
+        :persistent="wizardSaving"
+        :loading="wizardSaving"
+      >
+        <div class="org-solo-wizard">
+          <div class="org-solo-wizard__field">
+            <span class="org-solo-wizard__label">{{ t('domains.orgSolo.presetLabel') }}</span>
+            <div class="org-solo-wizard__presets" role="radiogroup" :aria-label="t('domains.orgSolo.presetLabel')">
+              <button
+                v-for="preset in soloPresets"
+                :key="preset.key"
+                type="button"
+                role="radio"
+                :aria-checked="wizardForm.preset === preset.key"
+                class="org-solo-card"
+                :class="{ 'org-solo-card--active': wizardForm.preset === preset.key }"
+                @click="selectSoloPreset(preset.key)"
+              >
+                <div class="org-solo-card__head">
+                  <strong class="org-solo-card__title">{{ preset.title }}</strong>
+                  <span class="org-solo-card__badge">{{ preset.badge }}</span>
+                </div>
+                <p class="org-solo-card__desc">{{ preset.companyDescription }}</p>
+              </button>
+            </div>
+          </div>
+
+          <q-input
+            v-model="wizardForm.companyName"
+            dense
+            outlined
+            maxlength="120"
+            :label="t('domains.orgSolo.companyNameLabel')"
+            :disable="wizardSaving"
+          />
+
+          <q-select
+            :model-value="wizardForm.leadAgentId || null"
+            dense
+            outlined
+            clearable
+            emit-value
+            map-options
+            :label="t('domains.orgSolo.leadLabel')"
+            :hint="t('domains.orgSolo.leadAutoHint')"
+            :options="wizardLeadOptions"
+            :disable="wizardSaving"
+            @update:model-value="(v: string | null) => (wizardForm.leadAgentId = v ?? '')"
+          />
+
+          <div v-if="activePresetSpec" class="org-solo-preview">
+            <span class="org-solo-wizard__label">{{ t('domains.orgSolo.previewTitle') }}</span>
+            <div class="org-solo-preview__list">
+              <div v-for="dSpec in activePresetSpec.departments" :key="dSpec.name" class="org-solo-preview__dept">
+                <strong class="org-solo-preview__dept-name">{{ dSpec.name }}</strong>
+                <div class="org-solo-preview__roles">
+                  <span v-for="pos in dSpec.positions" :key="pos.name" class="org-solo-preview__chip">
+                    {{ pos.name }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <template #actions>
+          <q-btn flat no-caps :label="t('orgChart.cancel')" :disable="wizardSaving" @click="soloWizardOpen = false" />
+          <q-btn
+            unelevated
+            no-caps
+            color="primary"
+            icon="rocket_launch"
+            :loading="wizardSaving"
+            :label="t('domains.orgSolo.createAction')"
+            @click="submitSoloWizard"
+          />
+        </template>
+      </AppDialog>
     </template>
   </q-page>
 </template>
@@ -368,6 +478,7 @@
 import { computed } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import AppDialog from '../components/common/AppDialog.vue';
 import AppRegistryInspector from '../components/layout/AppRegistryInspector.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 import CapCard from '../components/capability/CapCard.vue';
@@ -444,7 +555,27 @@ const {
   openAgent,
   openTeams,
   isSystem,
+  soloWizardOpen,
+  wizardSaving,
+  wizardForm,
+  soloPresets,
+  openSoloWizard,
+  selectSoloPreset,
+  submitSoloWizard,
 } = useOrgChart();
+
+const activePresetSpec = computed(
+  () => soloPresets.value.find((p) => p.key === wizardForm.preset) ?? soloPresets.value[0],
+);
+
+const wizardLeadOptions = computed(() =>
+  agents.value
+    .filter((a) => !a.deleted_at)
+    .map((a) => ({
+      label: a.display_name ? `${a.display_name} (${a.agent_key})` : a.agent_key,
+      value: a.id,
+    })),
+);
 
 /** 页头说的是谁：进了部门是部门，否则是公司 */
 const current = computed<OrgNode | null>(() => dept.value ?? company.value);
@@ -569,3 +700,113 @@ const inspectedCounts = computed(() => {
     : deptCounts(node, byNode.value, byDept.value);
 });
 </script>
+
+<style scoped lang="sass">
+.org-solo-empty
+  display: grid
+  justify-items: center
+  gap: var(--nt-space-2)
+
+.org-solo-empty__sub
+  display: flex
+  justify-content: center
+
+.org-solo-wizard
+  display: grid
+  gap: var(--nt-space-4)
+
+.org-solo-wizard__field
+  display: grid
+  gap: var(--nt-space-2)
+
+.org-solo-wizard__label
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  color: var(--nt-text-2)
+
+.org-solo-wizard__presets
+  display: grid
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr))
+  gap: var(--nt-space-3)
+
+.org-solo-card
+  display: grid
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3)
+  text-align: left
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-l)
+  color: var(--nt-text-1)
+  cursor: pointer
+  transition: border-color var(--nt-transition), background-color var(--nt-transition)
+  &:hover
+    background: var(--nt-bg-2)
+    border-color: var(--nt-border-2)
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 4px
+  &--active
+    background: var(--nt-bg-2)
+    border-color: var(--nt-accent-border)
+
+.org-solo-card__head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+
+.org-solo-card__title
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-panel)
+
+.org-solo-card__badge
+  padding: 2px var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-bg-3)
+  color: var(--nt-accent)
+  font-size: var(--nt-fs-micro)
+  white-space: nowrap
+
+.org-solo-card__desc
+  margin: 0
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.45
+
+.org-solo-preview
+  display: grid
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3)
+  border-radius: var(--nt-radius-m)
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-data-bg)
+
+.org-solo-preview__list
+  display: grid
+  gap: var(--nt-space-2)
+
+.org-solo-preview__dept
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+
+.org-solo-preview__dept-name
+  font-size: var(--nt-fs-caption)
+  color: var(--nt-text-1)
+  min-width: 112px
+
+.org-solo-preview__roles
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-1)
+
+.org-solo-preview__chip
+  padding: 2px var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-bg-2)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+</style>

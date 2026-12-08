@@ -14,7 +14,7 @@ const router = createRouter({
 
 // 守卫/钩子依赖一律动态 import：静态引入会让 router chunk 与入口 chunk 互为循环静态依赖，
 // Rolldown 下 router 顶层先于入口执行，跨 chunk 顶层调用读到未初始化 binding 而启动崩溃。
-router.beforeEach(async (to) => {
+router.beforeEach(async (to, from) => {
   // Android shell without a configured upstream must land on the setup page
   // first. Outside the Tauri embedded proxy fetchBackendConfig() is null and
   // this guard is a no-op.
@@ -29,11 +29,10 @@ router.beforeEach(async (to) => {
   const requiresAuth = to.matched.some((r) => r.meta.requiresAuth === true);
   if (!requiresAuth) return true;
 
-  // Breakpoint guard (<600px): narrow screens use the mobile layout, wide
-  // screens use the desktop one. Evaluated per navigation (no live switching
-  // on resize, per design §3.1). The public setup page is exempt, as is the
-  // force-reset page (must stay reachable on every form factor).
-  if (to.path !== '/force-reset-password') {
+  // Breakpoint guard (<600px): do not trap narrow screens out of desktop
+  // Workbench pages; only map legacy mobile entries or return wide screens
+  // from /mobile/* back to desktop routes. Public setup and force-reset stay exempt.
+  if (to.path !== '/force-reset-password' && (to.path !== from.path || from.matched.length === 0)) {
     const { chatBreakpointTarget } = await import('../features/chat/taskWorkspaceNavigation');
     const breakpointTarget = chatBreakpointTarget(to.path, to.query, Screen.lt.sm);
     if (breakpointTarget) return breakpointTarget;
@@ -89,7 +88,8 @@ router.beforeEach(async (to) => {
  * 之前全站没有任何 document.title 赋值，多标签页无法区分；焦点停留在侧栏项上
  * 会让键盘用户每次跳转都要重新 Tab 一遍。
  */
-router.afterEach(async (to) => {
+router.afterEach(async (to, from, failure) => {
+  if (failure || (from.matched.length > 0 && to.path === from.path)) return;
   const { i18n } = await import('../i18n');
   const appTitle = i18n.global.t('common.appTitle');
   const titleKey = to.meta.titleKey as string | undefined;
@@ -97,7 +97,8 @@ router.afterEach(async (to) => {
   document.title = pageTitle && pageTitle !== titleKey ? `${pageTitle} · ${appTitle}` : appTitle;
 
   requestAnimationFrame(() => {
-    document.getElementById('app-main-content')?.focus({ preventScroll: true });
+    const content = document.getElementById('app-main-content');
+    if (content && !content.contains(document.activeElement)) content.focus({ preventScroll: true });
   });
 });
 

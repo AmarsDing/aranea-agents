@@ -22,6 +22,7 @@ const _ = http.SupportPackageIsVersion1
 
 const OperationComputerUseServiceGetComputerUseStatus = "/kratos.computeruse.v1.ComputerUseService/GetComputerUseStatus"
 const OperationComputerUseServiceKillComputerUseSession = "/kratos.computeruse.v1.ComputerUseService/KillComputerUseSession"
+const OperationComputerUseServiceListComputerUseSessions = "/kratos.computeruse.v1.ComputerUseService/ListComputerUseSessions"
 const OperationComputerUseServiceListComputerUseSteps = "/kratos.computeruse.v1.ComputerUseService/ListComputerUseSteps"
 
 type ComputerUseServiceHTTPServer interface {
@@ -29,15 +30,37 @@ type ComputerUseServiceHTTPServer interface {
 	GetComputerUseStatus(context.Context, *emptypb.Empty) (*GetComputerUseStatusResponse, error)
 	// KillComputerUseSession 急停：取消进行中动作并将会话置为 cancelled。
 	KillComputerUseSession(context.Context, *KillComputerUseSessionRequest) (*KillComputerUseSessionResponse, error)
+	// ListComputerUseSessions 会话列表（活跃内存态 + 持久化审计聚合，监控页桌面会话面板）。
+	ListComputerUseSessions(context.Context, *ListComputerUseSessionsRequest) (*ListComputerUseSessionsResponse, error)
 	// ListComputerUseSteps 审计步骤查询（监控页）。
 	ListComputerUseSteps(context.Context, *ListComputerUseStepsRequest) (*ListComputerUseStepsResponse, error)
 }
 
 func RegisterComputerUseServiceHTTPServer(s *http.Server, srv ComputerUseServiceHTTPServer) {
 	r := s.Route("/")
+	r.GET("/v1/computeruse/sessions", _ComputerUseService_ListComputerUseSessions0_HTTP_Handler(srv))
 	r.POST("/v1/computeruse/sessions/{id}/kill", _ComputerUseService_KillComputerUseSession0_HTTP_Handler(srv))
 	r.GET("/v1/computeruse/sessions/{id}/steps", _ComputerUseService_ListComputerUseSteps0_HTTP_Handler(srv))
 	r.GET("/v1/computeruse/status", _ComputerUseService_GetComputerUseStatus0_HTTP_Handler(srv))
+}
+
+func _ComputerUseService_ListComputerUseSessions0_HTTP_Handler(srv ComputerUseServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListComputerUseSessionsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationComputerUseServiceListComputerUseSessions)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListComputerUseSessions(ctx, req.(*ListComputerUseSessionsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListComputerUseSessionsResponse)
+		return ctx.Result(200, reply)
+	}
 }
 
 func _ComputerUseService_KillComputerUseSession0_HTTP_Handler(srv ComputerUseServiceHTTPServer) func(ctx http.Context) error {
@@ -108,6 +131,8 @@ type ComputerUseServiceHTTPClient interface {
 	GetComputerUseStatus(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *GetComputerUseStatusResponse, err error)
 	// KillComputerUseSession 急停：取消进行中动作并将会话置为 cancelled。
 	KillComputerUseSession(ctx context.Context, req *KillComputerUseSessionRequest, opts ...http.CallOption) (rsp *KillComputerUseSessionResponse, err error)
+	// ListComputerUseSessions 会话列表（活跃内存态 + 持久化审计聚合，监控页桌面会话面板）。
+	ListComputerUseSessions(ctx context.Context, req *ListComputerUseSessionsRequest, opts ...http.CallOption) (rsp *ListComputerUseSessionsResponse, err error)
 	// ListComputerUseSteps 审计步骤查询（监控页）。
 	ListComputerUseSteps(ctx context.Context, req *ListComputerUseStepsRequest, opts ...http.CallOption) (rsp *ListComputerUseStepsResponse, err error)
 }
@@ -142,6 +167,20 @@ func (c *ComputerUseServiceHTTPClientImpl) KillComputerUseSession(ctx context.Co
 	opts = append(opts, http.Operation(OperationComputerUseServiceKillComputerUseSession))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListComputerUseSessions 会话列表（活跃内存态 + 持久化审计聚合，监控页桌面会话面板）。
+func (c *ComputerUseServiceHTTPClientImpl) ListComputerUseSessions(ctx context.Context, in *ListComputerUseSessionsRequest, opts ...http.CallOption) (*ListComputerUseSessionsResponse, error) {
+	var out ListComputerUseSessionsResponse
+	pattern := "/v1/computeruse/sessions"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationComputerUseServiceListComputerUseSessions))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

@@ -20,8 +20,8 @@ export function defaultAgentAdvancedSettings() {
     workspace: '',
     reasoning_mode: 'provider_default',
     reasoning_level: 'off',
-    context_compaction_enabled: false,
-    session_summary_enabled: false,
+    context_compaction_enabled: true,
+    session_summary_enabled: true,
   };
 }
 

@@ -25,6 +25,12 @@ function countBy(ws: WorkflowView[], h: string): number {
 // 值班视图拆分：异常(红/黄)恒展开；健康(绿/灰)收进一行摘要
 const hot = computed(() => props.lane.workflows.filter((w) => w.health === 'red' || w.health === 'yellow'));
 const calm = computed(() => props.lane.workflows.filter((w) => w.health === 'green' || w.health === 'gray'));
+
+function openCalmWorkflow(wf: WorkflowView) {
+  const firstNodeId = wf.nodes[0]?.id;
+  if (!firstNodeId) return;
+  emit('openNode', wf.id, firstNodeId);
+}
 </script>
 
 <template>
@@ -65,10 +71,11 @@ const calm = computed(() => props.lane.workflows.filter((w) => w.health === 'gre
             v-for="wf in calm"
             :key="wf.id"
             class="ceo-calm-item"
-            role="button"
-            tabindex="0"
-            @click="emit('openNode', wf.id, wf.nodes[0]?.id ?? '')"
-            @keydown.enter.prevent="emit('openNode', wf.id, wf.nodes[0]?.id ?? '')"
+            :role="wf.nodes.length ? 'button' : undefined"
+            :tabindex="wf.nodes.length ? 0 : undefined"
+            @click="openCalmWorkflow(wf)"
+            @keydown.enter.prevent="openCalmWorkflow(wf)"
+            @keydown.space.prevent="openCalmWorkflow(wf)"
           >
             {{ wf.name }}<span class="ceo-dim ceo-mono">({{ wf.volume_1h }})</span>
           </span>

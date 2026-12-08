@@ -7,7 +7,17 @@ export type CapFact = { label: string; value: string | number; tone?: CapTone; h
 
 export type CapTag = { label: string; tone?: CapTone | 'ai' };
 
-export type CapStat = { key: string; label: string; value: string | number; tone?: CapTone; hint?: string };
+export type CapStat = {
+  key: string;
+  label: string;
+  value: string | number;
+  tone?: CapTone;
+  hint?: string;
+  /** 可选副文本（如技能根目录路径），单行截断放在 label 同行，不额外撑高 */
+  sub?: string;
+  /** 副文本是否等宽（路径/代码等） */
+  subMono?: boolean;
+};
 
 /** 风险等级 → 语气：高、严重算异常色，中算关注，低算正常 */
 export function riskTone(level?: string): CapTone {

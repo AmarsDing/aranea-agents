@@ -8,6 +8,7 @@ import (
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/data/ent"
 	"aranea-agents/internal/data/testhelper"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -466,5 +467,106 @@ func TestDDLUsageWaitMSColumnsBackfill(t *testing.T) {
 	}
 	if waitMS != 300000 || modelMS != 20000 {
 		t.Fatalf("backfill wait_ms=%d model_latency_ms=%d", waitMS, modelMS)
+	}
+}
+
+func TestPurgeUsageEventsOlderThan_WorkspaceIsolation(t *testing.T) {
+	rawDB := testhelper.SetupTestPGRaw(t)
+	ctx := context.Background()
+	for _, stmt := range []string{
+		`CREATE TABLE model_token_usage_events (
+		  id TEXT PRIMARY KEY,
+		  occurred_at TEXT NOT NULL,
+		  date_key TEXT NOT NULL,
+		  hour_key TEXT NOT NULL,
+		  workspace_id TEXT NOT NULL DEFAULT '',
+		  agent_id TEXT NOT NULL DEFAULT '',
+		  provider_code TEXT NOT NULL DEFAULT '',
+		  model_api_id TEXT NOT NULL DEFAULT '',
+		  usage_kind TEXT NOT NULL DEFAULT 'chat_turn',
+		  call_count INTEGER NOT NULL DEFAULT 1,
+		  input_tokens INTEGER NOT NULL DEFAULT 0,
+		  output_tokens INTEGER NOT NULL DEFAULT 0,
+		  total_tokens INTEGER NOT NULL DEFAULT 0,
+		  total_cost_micro_usd INTEGER NOT NULL DEFAULT 0,
+		  latency_ms INTEGER NOT NULL DEFAULT 0,
+		  tokens_per_second REAL NOT NULL DEFAULT 0,
+		  status TEXT NOT NULL DEFAULT 'success',
+		  created_at TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE TABLE model_token_usage_daily (
+		  id TEXT PRIMARY KEY,
+		  date_key TEXT NOT NULL,
+		  workspace_id TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE TABLE model_token_usage_hourly (
+		  id TEXT PRIMARY KEY,
+		  hour_key TEXT NOT NULL,
+		  workspace_id TEXT NOT NULL DEFAULT ''
+		)`,
+	} {
+		if _, err := rawDB.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, rawDB)))
+	defer client.Close()
+	repo := &usageRepo{data: &Data{entClient: client, rawDB: rawDB, readDB: rawDB, rwDB: NewReadWriteDB(rawDB, rawDB), rw: NewReadWriteClient(client, client), dialect: DialectPostgres}}
+
+	oldDate := time.Now().UTC().AddDate(0, 0, -10).Format("2006-01-02")
+	oldHour := time.Now().UTC().AddDate(0, 0, -10).Format("2006-01-02T15")
+	nowTS := time.Now().UTC().Format(time.RFC3339)
+	for _, ws := range []string{"ws-a", "ws-b"} {
+		if _, err := rawDB.ExecContext(ctx,
+			`INSERT INTO model_token_usage_events(id, occurred_at, date_key, hour_key, workspace_id, latency_ms, tokens_per_second, status, created_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, 'success', $2)`,
+			"evt-"+ws, nowTS, oldDate, oldHour, ws, 0, 0.0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rawDB.ExecContext(ctx, `INSERT INTO model_token_usage_daily(id, date_key, workspace_id) VALUES ($1, $2, $3)`, "d-"+ws, oldDate, ws); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rawDB.ExecContext(ctx, `INSERT INTO model_token_usage_hourly(id, hour_key, workspace_id) VALUES ($1, $2, $3)`, "h-"+ws, oldHour, ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Also test AVG exclusion of latency_ms <= 0 / tokens_per_second <= 0.
+	if _, err := rawDB.ExecContext(ctx,
+		`INSERT INTO model_token_usage_events(id, occurred_at, date_key, hour_key, workspace_id, latency_ms, tokens_per_second, status, created_at)
+		 VALUES ('evt-measured', $1, $2, $3, 'ws-a', 400, 25.0, 'success', $1)`,
+		nowTS, oldDate, oldHour); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := repo.GetModelUsageSummary(ctx, biz.UsageQuery{WorkspaceID: "ws-a"})
+	if err != nil {
+		t.Fatalf("GetModelUsageSummary: %v", err)
+	}
+	if sum.AvgLatencyMS != 400 || sum.AvgTokensPerSecond != 25.0 {
+		t.Fatalf("expected avg latency=400 tps=25 excluding 0 rows, got lat=%v tps=%v", sum.AvgLatencyMS, sum.AvgTokensPerSecond)
+	}
+
+	// Non-system caller in ws-a must only purge ws-a, preserving ws-b.
+	deleted, err := repo.PurgeUsageEventsOlderThan(workspace.WithContext(ctx, "ws-a"), 7)
+	if err != nil {
+		t.Fatalf("PurgeUsageEventsOlderThan(ws-a): %v", err)
+	}
+	if deleted != 2 {
+		t.Fatalf("expected 2 deleted in ws-a, got %d", deleted)
+	}
+	var remainingB int
+	if err := rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM model_token_usage_events WHERE workspace_id = 'ws-b'`).Scan(&remainingB); err != nil {
+		t.Fatal(err)
+	}
+	if remainingB != 1 {
+		t.Fatalf("ws-b event should survive ws-a purge, got %d", remainingB)
+	}
+
+	// System caller purges remaining ws-b rows across all workspaces.
+	deletedSys, err := repo.PurgeUsageEventsOlderThan(workspace.WithSystemWorkspace(ctx), 7)
+	if err != nil {
+		t.Fatalf("PurgeUsageEventsOlderThan(system): %v", err)
+	}
+	if deletedSys != 1 {
+		t.Fatalf("expected 1 deleted by system purge, got %d", deletedSys)
 	}
 }

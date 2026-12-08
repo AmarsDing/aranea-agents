@@ -87,13 +87,13 @@ const SECTION_DEFS: Record<string, SectionDef[]> = {
     {
       key: 'today',
       labelKey: 'shell.nav.section.today',
-      paths: ['/workbench', '/overview', '/task-workspace', '/approvals'],
+      paths: ['/workbench', '/overview', '/approvals'],
       derived: [TASKS_ENTRY],
     },
     {
       key: 'collab',
       labelKey: 'shell.nav.section.collab',
-      paths: ['/chat', '/sessions', '/coding-tasks', '/fleet', '/companion'],
+      paths: ['/chat', '/fleet', '/companion'],
     },
     {
       key: 'office',
@@ -103,7 +103,7 @@ const SECTION_DEFS: Record<string, SectionDef[]> = {
     {
       key: 'insight',
       labelKey: 'shell.nav.section.insight',
-      paths: ['/ceo/company', '/ceo/overview', '/ceo/oncall', '/usage/events', '/memory'],
+      paths: ['/ceo/company', '/ceo/oncall', '/usage/events', '/memory'],
     },
   ],
   'menu.groupAgents': [
@@ -193,7 +193,10 @@ export type NavTrail = { group: NavGroupView; section: NavSection; item: NavLeaf
  * 路由前缀与导航入口不一致时的别名（详情页路径 → 导航入口前缀）。
  * 例如 /teams/:id/orchestrate 属于侧栏的 /team「协作团队」。
  */
-const PATH_ALIASES: Array<[string, string]> = [['/teams', '/team']];
+const PATH_ALIASES: Array<[string, string]> = [
+  ['/teams', '/team'],
+  ['/sessions', '/chat'],
+];
 
 function normalizePath(path: string): string {
   for (const [from, to] of PATH_ALIASES) {

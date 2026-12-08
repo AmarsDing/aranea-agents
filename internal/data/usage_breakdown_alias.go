@@ -9,6 +9,14 @@ import (
 )
 
 func mergeUsageBreakdownByAlias(rows []biz.UsageBreakdownRow) []biz.UsageBreakdownRow {
+	return mergeUsageBreakdownByAliasSorted(rows, "total_cost_micro_usd", "desc")
+}
+
+// mergeUsageBreakdownByAliasSorted merges rows sharing a canonical provider/model
+// alias and sorts the merged result according to sortField/sortDir so dynamic
+// server-side sorting in ListAllModelsBreakdown* is never clobbered by a hardcoded
+// cost sort.
+func mergeUsageBreakdownByAliasSorted(rows []biz.UsageBreakdownRow, sortField, sortDir string) []biz.UsageBreakdownRow {
 	if len(rows) == 0 {
 		return rows
 	}
@@ -17,15 +25,28 @@ func mergeUsageBreakdownByAlias(rows []biz.UsageBreakdownRow) []biz.UsageBreakdo
 		model    string
 	}
 	merged := make(map[key]*biz.UsageBreakdownRow, len(rows))
+	order := make([]key, 0, len(rows))
 	for _, row := range rows {
 		p, m := modelregistry.UsageDisplayAlias(row.ProviderCode, row.ModelAPIID)
 		k := key{provider: p, model: m}
 		if ex, ok := merged[k]; ok {
-			ex.CallCount += row.CallCount
+			prevCalls := ex.CallCount
+			newCalls := prevCalls + row.CallCount
+			if newCalls > 0 {
+				ex.AvgLatencyMS = (ex.AvgLatencyMS*float64(prevCalls) + row.AvgLatencyMS*float64(row.CallCount)) / float64(newCalls)
+				ex.AvgTTFTMS = (ex.AvgTTFTMS*float64(prevCalls) + row.AvgTTFTMS*float64(row.CallCount)) / float64(newCalls)
+				ex.AvgTokensPerSecond = (ex.AvgTokensPerSecond*float64(prevCalls) + row.AvgTokensPerSecond*float64(row.CallCount)) / float64(newCalls)
+				ex.SuccessRate = (ex.SuccessRate*float64(prevCalls) + row.SuccessRate*float64(row.CallCount)) / float64(newCalls)
+			}
+			ex.CallCount = newCalls
+			ex.FailedCount += row.FailedCount
 			ex.InputTokens += row.InputTokens
 			ex.OutputTokens += row.OutputTokens
+			ex.CachedInputTokens += row.CachedInputTokens
+			ex.CacheWriteTokens += row.CacheWriteTokens
 			ex.TotalTokens += row.TotalTokens
 			ex.TotalCostMicroUSD += row.TotalCostMicroUSD
+			ex.CacheHitRate = computeCacheHitRate(ex.CachedInputTokens, ex.InputTokens)
 			if row.ModelDisplayName != "" {
 				ex.ModelDisplayName = row.ModelDisplayName
 			}
@@ -34,20 +55,63 @@ func mergeUsageBreakdownByAlias(rows []biz.UsageBreakdownRow) []biz.UsageBreakdo
 			}
 			continue
 		}
-		copy := row
-		copy.ProviderCode = p
-		copy.ModelAPIID = m
-		merged[k] = &copy
+		cp := row
+		cp.ProviderCode = p
+		cp.ModelAPIID = m
+		merged[k] = &cp
+		order = append(order, k)
 	}
-	out := make([]biz.UsageBreakdownRow, 0, len(merged))
-	for _, row := range merged {
-		out = append(out, *row)
+	out := make([]biz.UsageBreakdownRow, 0, len(order))
+	for _, k := range order {
+		out = append(out, *merged[k])
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].TotalCostMicroUSD == out[j].TotalCostMicroUSD {
-			return out[i].CallCount > out[j].CallCount
+	field := strings.ToLower(strings.TrimSpace(sortField))
+	asc := strings.EqualFold(strings.TrimSpace(sortDir), "asc")
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		cmp := 0
+		switch field {
+		case "total_tokens":
+			if a.TotalTokens < b.TotalTokens {
+				cmp = -1
+			} else if a.TotalTokens > b.TotalTokens {
+				cmp = 1
+			}
+		case "total_cost_micro_usd":
+			if a.TotalCostMicroUSD < b.TotalCostMicroUSD {
+				cmp = -1
+			} else if a.TotalCostMicroUSD > b.TotalCostMicroUSD {
+				cmp = 1
+			}
+		case "success_rate":
+			if a.SuccessRate < b.SuccessRate {
+				cmp = -1
+			} else if a.SuccessRate > b.SuccessRate {
+				cmp = 1
+			}
+		case "avg_latency_ms":
+			if a.AvgLatencyMS < b.AvgLatencyMS {
+				cmp = -1
+			} else if a.AvgLatencyMS > b.AvgLatencyMS {
+				cmp = 1
+			}
+		default: // "call_count" or unknown
+			if a.CallCount < b.CallCount {
+				cmp = -1
+			} else if a.CallCount > b.CallCount {
+				cmp = 1
+			}
 		}
-		return out[i].TotalCostMicroUSD > out[j].TotalCostMicroUSD
+		if cmp != 0 {
+			if asc {
+				return cmp < 0
+			}
+			return cmp > 0
+		}
+		if field == "call_count" || field == "" {
+			return a.TotalCostMicroUSD > b.TotalCostMicroUSD
+		}
+		return a.CallCount > b.CallCount
 	})
 	return out
 }

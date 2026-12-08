@@ -3,10 +3,23 @@
  * **`SetCookie`** 由服务端经 **`access_token`**（可 `KRATOS_AUTH_COOKIE`）下发；前端 **`kratosApi.withCredentials`** 携带。
  */
 import { createAdminService } from '../../services';
-import type { Admin, LoginRequest, MenusReply } from '../../services/kratos/admin/v1/index';
+import { requestHandler } from '../../services/axiosHandler';
+import {
+  createAdminServiceClient,
+  type Admin,
+  type LoginRequest,
+  type MenusReply,
+} from '../../services/kratos/admin/v1/index';
 import type { AdminSession } from './types';
 
 const adminSvc = createAdminService();
+const silentAdminSvc = createAdminServiceClient((req) =>
+  requestHandler(req, { service: 'AdminService', method: 'Login', skipErrorNotify: true }),
+);
+
+export interface AdminLoginOptions {
+  silent?: boolean;
+}
 
 function mapAdmin(raw: unknown): AdminSession {
   const r = raw as Record<string, unknown>;
@@ -23,15 +36,25 @@ function mapAdmin(raw: unknown): AdminSession {
   };
 }
 
-export async function loginAdminByUsername(username: string, password: string): Promise<AdminSession> {
+export async function loginAdminByUsername(
+  username: string,
+  password: string,
+  options?: AdminLoginOptions,
+): Promise<AdminSession> {
   const req: LoginRequest = { password, username: username.trim() };
-  const data = await adminSvc.Login(req);
+  const svc = options?.silent ? silentAdminSvc : adminSvc;
+  const data = await svc.Login(req);
   return mapAdmin(data);
 }
 
-export async function loginAdminByEmail(email: string, password: string): Promise<AdminSession> {
+export async function loginAdminByEmail(
+  email: string,
+  password: string,
+  options?: AdminLoginOptions,
+): Promise<AdminSession> {
   const req: LoginRequest = { password, email: email.trim() };
-  const data = await adminSvc.Login(req);
+  const svc = options?.silent ? silentAdminSvc : adminSvc;
+  const data = await svc.Login(req);
   return mapAdmin(data);
 }
 

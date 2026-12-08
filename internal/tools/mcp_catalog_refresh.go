@@ -22,12 +22,20 @@ func CollectMCPCacheInvalidators(sets []trpctool.ToolSet) []MCPCacheInvalidator 
 	return out
 }
 
+type toolSetUnwrapper interface {
+	Unwrap() trpctool.ToolSet
+}
+
 func asMCPCacheInvalidator(s trpctool.ToolSet) MCPCacheInvalidator {
-	if s == nil {
-		return nil
-	}
-	if v, ok := s.(MCPCacheInvalidator); ok {
-		return v
+	for depth := 0; s != nil && depth < 16; depth++ {
+		if v, ok := s.(MCPCacheInvalidator); ok {
+			return v
+		}
+		u, ok := s.(toolSetUnwrapper)
+		if !ok {
+			return nil
+		}
+		s = u.Unwrap()
 	}
 	return nil
 }

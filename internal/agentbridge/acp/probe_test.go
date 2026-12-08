@@ -4,6 +4,7 @@ package acp
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -34,6 +35,28 @@ func withHandshakeBudget(t *testing.T, b time.Duration) {
 	prev := probeHandshakeBudget
 	probeHandshakeBudget = func(time.Duration) time.Duration { return b }
 	t.Cleanup(func() { probeHandshakeBudget = prev })
+}
+
+func TestFakeACPAgentSecretStderr(t *testing.T) {
+	if os.Getenv("GO_WANT_ACP_FAKE_SECRET_STDERR") != "1" {
+		return
+	}
+	fmt.Fprintln(os.Stderr, "Bearer top-secret-probe-token")
+	os.Exit(1)
+}
+
+func TestProbe_SpawnFailed_RedactsStderr(t *testing.T) {
+	level, detail := Probe(context.Background(), SpawnOptions{
+		Command: os.Args[0],
+		Args:    []string{"-test.run=^TestFakeACPAgentSecretStderr$"},
+		Env:     map[string]string{"GO_WANT_ACP_FAKE_SECRET_STDERR": "1"},
+	}, 0)
+	if level != ProbeSpawnFailed {
+		t.Fatalf("level = %s, detail = %q", level, detail)
+	}
+	if strings.Contains(detail, "top-secret-probe-token") || !strings.Contains(detail, "[secret redacted]") {
+		t.Fatalf("probe detail not redacted: %q", detail)
+	}
 }
 
 func TestProbe_NotInstalled(t *testing.T) {

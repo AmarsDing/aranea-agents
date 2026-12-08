@@ -41,9 +41,10 @@ describe('chatMessageMarkdown fence rule', () => {
   it('escapes HTML in code content', () => {
     const md = '```html\n<div class="test">&amp;</div>\n```';
     const html = renderChatMarkdownForMessage('test-msg-5', md);
-    // The raw HTML should be escaped, not interpreted
+    // The raw HTML should be escaped, not interpreted (hljs wraps tag names in spans)
     expect(html).not.toContain('<div class="test">');
-    expect(html).toContain('&lt;div');
+    expect(html).toContain('&lt;');
+    expect(html).toContain('&amp;amp;');
   });
 
   it('renders inline code with <code> tag', () => {
@@ -525,6 +526,31 @@ describe('chatMessageMarkdown 流式增量渲染（块级冻结）', () => {
       const restarted = renderChatMarkdownParts('p-13', '新内容。\n\n第二段。', true);
       expect(restarted.frozenEpoch).toBe(0);
       expect(restarted.frozenHtml + restarted.tailHtml).toBe(renderChatMarkdown('新内容。\n\n第二段。'));
+    });
+
+    it('未闭合的长代码块在流式输出中不折叠也不跑高亮，闭合后与全量渲染一致', () => {
+      const longHtmlBody = Array.from({ length: 30 }, (_, i) => `  <div class="row-${i}">line ${i}</div>`).join('\n');
+      const unclosed = `以下是完整代码：\n\n\`\`\`html\n<!DOCTYPE html>\n<html>\n<body>\n${longHtmlBody}\n`;
+      const streamingParts = renderChatMarkdownParts('p-stream-fence', unclosed, true);
+      expect(streamingParts.tailHtml).not.toContain('code-block--collapsed');
+      expect(streamingParts.tailHtml).not.toContain('hljs-tag');
+      expect(streamingParts.tailHtml).toContain('data-lang="html"');
+
+      // 闭合后若紧接单换行（尚未形成空行冻结边界），仍留在可变尾段：先高亮但不折叠，防止与展开点击互斥
+      const closedStillMutable = `${unclosed}</body>\n</html>\n\`\`\`\n紧跟说明文字`;
+      const mutableParts = renderChatMarkdownParts('p-stream-fence', closedStillMutable, true);
+      expect(mutableParts.tailHtml).not.toContain('code-block--collapsed');
+      expect(mutableParts.tailHtml).toContain('hljs-');
+
+      // 出现空行边界后代码块冻结进 frozenSegments，恢复折叠且与全量渲染一致
+      const closed = `${unclosed}</body>\n</html>\n\`\`\`\n\n完成。`;
+      const closedParts = renderChatMarkdownParts('p-stream-fence', closed, true);
+      const normalizeIdx = (html: string) => html.replace(/data-code-index="\d+"/g, 'data-code-index="X"');
+      expect(normalizeIdx(closedParts.frozenHtml + closedParts.tailHtml)).toBe(
+        normalizeIdx(renderChatMarkdown(closed)),
+      );
+      expect(closedParts.frozenHtml + closedParts.tailHtml).toContain('code-block--collapsed');
+      expect(closedParts.frozenHtml + closedParts.tailHtml).toContain('hljs-');
     });
   });
 });

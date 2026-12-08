@@ -66,4 +66,13 @@ describe('teamRunEventFromV2Event', () => {
   it('returns null when the cancelled payload lacks TeamRun', () => {
     expect(teamRunEventFromV2Event(env('team_run.cancelled', {}), 'team-1')).toBeNull();
   });
+
+  it('prefers wire TeamID over defaultTeamID to prevent global WS cross-team attribution', () => {
+    const ev = teamRunEventFromV2Event(
+      env('team_run.started', { TeamRun: mkV2TeamRun({ Status: 'running', TeamID: 'team-real' }) }),
+      'team-default',
+    );
+    expect(ev?.team_id).toBe('team-real');
+    expect(ev?.run?.team_id).toBe('team-real');
+  });
 });

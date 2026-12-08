@@ -34,6 +34,11 @@ New-Item -ItemType Directory -Force $dstDir | Out-Null
 
 $t = [IO.File]::ReadAllText($src, [Text.Encoding]::UTF8)
 
+# 部署（容器与宿主机两种）都不预热沙箱：要执行代码时才建、用完即删，Docker 里平时
+# 不留空转的 sbx-* 容器（Docker Desktop 不会把它们归到 aranea 分组，2026-12-07 用户
+# 要求去掉）。负数 = 不预热（0 会被当成未配置而取默认 2）。
+$t = [regex]::Replace($t, '(?m)^(\s*min_ready:\s*)\d+[^\r\n]*', '${1}-1                # 不预热：用时才建、用完即删')
+
 if ($Target -eq 'host') {
   # 宿主机上有运行台（能在本机开终端），所以只绑回环，不对局域网开放
   $t = $t.Replace('0.0.0.0:8800', '127.0.0.1:8810')
@@ -47,6 +52,8 @@ if ($Target -eq 'host') {
   return
 }
 
+# 0) 容器里没有挂仓库，自我改进的沙箱/应用补丁无处可改：容器部署保持关闭（与此前生成物一致）
+$t = [regex]::Replace($t, '(?m)^(self_improvement:\s*\r?\n\s*enabled:\s*)true[^\r\n]*', '${1}false                  # 容器内无仓库，自我改进关闭（宿主机模式才开）')
 # 1) 监听端口（dev → 部署版）
 $t = $t.Replace('0.0.0.0:8800', '0.0.0.0:8810')
 $t = $t.Replace('0.0.0.0:9900', '0.0.0.0:9910')

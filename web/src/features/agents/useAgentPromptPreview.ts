@@ -23,10 +23,20 @@ export function useAgentPromptPreview(agentId: Ref<string>, systemPromptMode: Re
   const previewMode = ref<PromptMode>('complete');
   const promptPreview = ref<AgentPromptPreview>(emptyPromptPreview());
 
+  let previewSeq = 0;
+
   async function loadPromptPreview() {
     const id = agentId.value.trim();
     if (!id) return;
-    promptPreview.value = await detailStore.fetchPromptPreview(id, previewMode.value);
+    const seq = ++previewSeq;
+    try {
+      const preview = await detailStore.fetchPromptPreview(id, previewMode.value);
+      if (seq !== previewSeq) return;
+      promptPreview.value = preview;
+    } catch {
+      if (seq !== previewSeq) return;
+      promptPreview.value = emptyPromptPreview();
+    }
   }
 
   function syncPreviewModeFromAgent(mode?: string) {

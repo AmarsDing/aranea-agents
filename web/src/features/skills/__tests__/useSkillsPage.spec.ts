@@ -8,14 +8,19 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { defineComponent } from 'vue';
 import { useSkillsPage } from '../useSkillsPage';
 import { useSkillsStore } from '../../../stores/skills';
-import { listSkills, toggleSkillEnabled, deleteSkill } from '../api';
+import { listSkills, toggleSkillEnabled, deleteSkill, publishSkill, getSkillFilesystemHealth } from '../api';
 import type { Skill, SkillListQuery } from '../types';
+
+vi.mock('../../../composables/useAppConfirm', () => ({
+  confirm: vi.fn(async () => true),
+}));
 
 vi.mock('quasar', () => ({
   useQuasar: () => ({ notify: vi.fn(), dialog: vi.fn(() => ({ onOk: vi.fn(), onCancel: vi.fn() })) }),
 }));
 
-vi.mock('vue-i18n', () => ({
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-i18n')>()),
   useI18n: () => ({ t: (key: string) => key }),
 }));
 
@@ -161,5 +166,46 @@ describe('useSkillsPage', () => {
     await page.onToggleEnabled(skillA, false);
     expect(page.rows.value[0]?.enabled).toBe(false);
     expect(store.skills[0]?.enabled).toBe(false);
+  });
+
+  it('单个发布成功后刷新磁盘健康计数', async () => {
+    const draftA: Skill = { ...skillA, status: 'draft', enabled: false };
+    vi.mocked(listSkills).mockResolvedValue({ items: [draftA], total: 1, page: 1, page_size: 20 });
+    vi.mocked(publishSkill).mockResolvedValue({ ...draftA, status: 'published', enabled: true });
+    const page = setupPage();
+    await flushPromises();
+    const healthCallsBefore = vi.mocked(getSkillFilesystemHealth).mock.calls.length;
+
+    await page.onPublishSkill(draftA);
+    await flushPromises();
+
+    expect(publishSkill).toHaveBeenCalledWith('s1');
+    expect(vi.mocked(getSkillFilesystemHealth).mock.calls.length).toBeGreaterThan(healthCallsBefore);
+  });
+
+  it('批量发布拉取全部待发布磁盘草稿并逐条发布后刷新列表', async () => {
+    const draftA: Skill = { ...skillA, id: 'd1', status: 'draft', enabled: false, sync_origin: 'filesystem' };
+    const draftB: Skill = { ...skillB, id: 'd2', status: 'draft', enabled: false, sync_origin: 'filesystem' };
+    vi.mocked(listSkills).mockImplementation(async (query?: SkillListQuery) => {
+      if (query?.sync_origin === 'filesystem' && query?.status === 'draft') {
+        return { items: [draftA, draftB], total: 2, page: 1, page_size: 100 };
+      }
+      return { items: [draftA, draftB], total: 2, page: 1, page_size: 20 };
+    });
+    vi.mocked(publishSkill).mockImplementation(async (id: string) => ({
+      ...(id === 'd1' ? draftA : draftB),
+      status: 'published',
+      enabled: true,
+    }));
+
+    const page = setupPage();
+    await flushPromises();
+    await page.onBatchPublishPending();
+    await flushPromises();
+
+    expect(publishSkill).toHaveBeenCalledTimes(2);
+    expect(publishSkill).toHaveBeenCalledWith('d1');
+    expect(publishSkill).toHaveBeenCalledWith('d2');
+    expect(page.batchPublishing.value).toBe(false);
   });
 });

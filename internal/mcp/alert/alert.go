@@ -31,6 +31,9 @@ type Publisher struct {
 }
 
 func NewPublisher(monitorBus contract.MonitorBus, uc *biz.MCPServerUsecase, lg loggateway.Logger) *Publisher {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &Publisher{monitorBus: monitorBus, uc: uc, lg: lg}
 }
 

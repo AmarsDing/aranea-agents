@@ -15,11 +15,14 @@ import { Dark } from 'quasar';
  */
 export default defineBoot(() => {
   if (import.meta.env.SSR) return;
-  const raw = localStorage.getItem('theme');
-  if (raw === 'dark') {
+  const saved = localStorage.getItem('theme');
+  if (saved === 'dark') {
     Dark.set(true);
-  } else if (raw === 'light') {
+  } else if (saved === 'light') {
     Dark.set(false);
+  } else if (saved === 'auto') {
+    const prefersLight = Boolean(window.matchMedia?.('(prefers-color-scheme: light)').matches);
+    Dark.set(!prefersLight);
   } else {
     // Default to dark mode for a better out-of-box experience.
     Dark.set(true);

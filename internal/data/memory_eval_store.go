@@ -396,7 +396,7 @@ func (s *evalMemoryStore) SearchMemories(ctx context.Context, userID, query stri
 		if int(topK) > 0 && int(topK) < l2lim {
 			l2lim = int(topK)
 		}
-		episodes, epErr := s.episodes.RecallL2Episodes(ctx, userID, "", query, embedding, int32(l2lim))
+		episodes, epErr := s.episodes.RecallL2Episodes(ctx, userID, "", "", query, embedding, int32(l2lim))
 		if epErr != nil {
 			s.lg.Warn("eval L2 search skipped",
 				loggateway.StepID("memoryeval.l2_search"), loggateway.Err(epErr))
@@ -1153,7 +1153,11 @@ func evalFactEnvelope(raw []byte, fallback float64) (evalCollectedItem, bool) {
 		Structured bool               `json:"structured"`
 		CaseScope  string             `json:"case_scope"`
 		Media      []struct {
-			Type string `json:"type"`
+			Type   string `json:"type"`
+			Index  int    `json:"index"`
+			Mime   string `json:"mime"`
+			Bytes  int    `json:"bytes"`
+			SHA256 string `json:"sha256"`
 		} `json:"media"`
 		MessageIndex int `json:"message_index"`
 		AtomIndex    int `json:"atom_index"`
@@ -1188,6 +1192,18 @@ func evalFactEnvelope(raw []byte, fallback float64) (evalCollectedItem, bool) {
 	}
 	if json.Unmarshal(raw, &scores) != nil {
 		scores.Scores.Vector = 0
+	}
+	if len(metadata.Media) > 0 {
+		item.Media = make([]biz.EvalContentPart, 0, len(metadata.Media))
+		for _, m := range metadata.Media {
+			item.Media = append(item.Media, biz.EvalContentPart{
+				Type:   m.Type,
+				Index:  m.Index,
+				Mime:   m.Mime,
+				Bytes:  m.Bytes,
+				SHA256: m.SHA256,
+			})
+		}
 	}
 	return evalCollectedItem{item: item, day: day, sess: sess, raw: raw, spans: metadata.Spans,
 		sourceTime: sourceTime, messageIndex: metadata.MessageIndex, atomIndex: metadata.AtomIndex,

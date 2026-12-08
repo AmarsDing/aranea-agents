@@ -47,10 +47,9 @@ const statusLabel = computed(() => {
   display: inline-flex;
   align-items: center;
   padding: var(--nt-space-1) var(--nt-space-2);
-  border-radius: 4px;
+  border-radius: var(--nt-radius-s);
   margin: var(--nt-space-1) 0;
 
-  backdrop-filter: blur(var(--glass-blur-default));
 
   &--optimizing {
     background: color-mix(in srgb, var(--color-warning) 10%, transparent);

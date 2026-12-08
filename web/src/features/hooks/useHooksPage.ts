@@ -44,31 +44,50 @@ export function useHooksPage() {
   const pagedRows = computed(() => storeRows.value);
   const pageMax = computed(() => Math.max(1, Math.ceil(Math.max(0, total.value) / pageSize.value)));
 
+  let reqSeq = 0;
+  let skipNextPageWatch = false;
+
   async function loadRows() {
+    const seq = ++reqSeq;
     error.value = '';
     forbidden.value = false;
+    const query = {
+      page: page.value,
+      page_size: pageSize.value,
+      search: String(search.value ?? '').trim(),
+      callback_point: String(filterPoint.value ?? '').trim(),
+    };
     try {
-      await hooksStore.loadHooks({
-        page: page.value,
-        page_size: pageSize.value,
-        search: search.value,
-        callback_point: filterPoint.value,
-      });
-      if (page.value > pageMax.value) page.value = pageMax.value;
+      await hooksStore.loadHooks(query);
+      if (seq !== reqSeq) return;
+      if (page.value > pageMax.value) {
+        const clamped = pageMax.value;
+        skipNextPageWatch = true;
+        page.value = clamped;
+        // 仅在总条数 > 0 且当前页落空时补拉一次，避免空列表时多余二次请求。
+        if (total.value > 0) {
+          await hooksStore.loadHooks({ ...query, page: clamped });
+        }
+      }
     } catch (e) {
+      if (seq !== reqSeq) return;
       error.value = e instanceof Error ? e.message : String(e);
       forbidden.value = isForbiddenApiError(e);
     }
   }
 
   function resetFilters() {
+    const filtersChanged = Boolean(search.value || filterPoint.value);
     search.value = '';
     filterPoint.value = '';
-    page.value = 1;
-    void loadRows();
+    if (page.value !== 1) {
+      if (filtersChanged) skipNextPageWatch = true;
+      page.value = 1;
+    } else if (!filtersChanged) {
+      void loadRows();
+    }
   }
 
-  let skipNextPageWatch = false;
   watch([search, filterPoint], () => {
     if (page.value !== 1) {
       skipNextPageWatch = true;
@@ -76,9 +95,13 @@ export function useHooksPage() {
     }
     void loadRows();
   });
-  watch([page, pageSize], () => {
+  watch([page, pageSize], ([, nextSize], [, prevSize]) => {
     if (skipNextPageWatch) {
       skipNextPageWatch = false;
+      return;
+    }
+    if (nextSize !== prevSize && page.value !== 1) {
+      page.value = 1;
       return;
     }
     void loadRows();
@@ -127,14 +150,17 @@ export function useHooksPage() {
           rule: form.rule,
         });
       } else {
-        await hooksStore.addHook({
-          key: form.key,
-          name: form.name,
-          description: form.description,
-          enabled: form.enabled,
-          sort_order: form.sort_order,
-          rule: form.rule,
-        });
+        await hooksStore.addHook(
+          {
+            key: form.key,
+            name: form.name,
+            description: form.description,
+            enabled: form.enabled,
+            sort_order: form.sort_order,
+            rule: form.rule,
+          },
+          { optimistic: false },
+        );
       }
       editorOpen.value = false;
       $q.notify({ type: 'positive', message: t('hooksPage.notifySaved') });
@@ -166,6 +192,10 @@ export function useHooksPage() {
     if (!ok) return;
     try {
       await hooksStore.removeHook(row.id);
+      if (page.value > pageMax.value) {
+        skipNextPageWatch = true;
+        page.value = pageMax.value;
+      }
       await loadRows();
     } catch (e) {
       $q.notify({ type: 'negative', message: e instanceof Error ? e.message : String(e) });

@@ -3,10 +3,14 @@ package data
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
+	"aranea-agents/internal/biz/monitor/alert"
 	"aranea-agents/internal/biz/monitor/heal"
 	"aranea-agents/pkg/apierror"
+
+	"github.com/google/uuid"
 )
 
 type healRecordRepo struct {
@@ -14,6 +18,8 @@ type healRecordRepo struct {
 }
 
 var _ heal.HealRecordRepo = (*healRecordRepo)(nil)
+var _ heal.HealStatsAggregator = (*healRecordRepo)(nil)
+var _ alert.EventSink = (*healRecordRepo)(nil)
 
 // NewHealRecordRepo creates a new HealRecordRepo backed by raw SQL.
 func NewHealRecordRepo(d *Data) heal.HealRecordRepo {
@@ -143,6 +149,71 @@ func (r *healRecordRepo) DeleteHealRecordsOlderThan(ctx context.Context, olderTh
 	}
 	n, _ := res.RowsAffected()
 	return int(n), nil
+}
+
+// AggregateHealStats computes heal totals, success rate, and top-5 failing rules
+// directly in SQL to avoid paginating the entire heal_records table in Go.
+func (r *healRecordRepo) AggregateHealStats(ctx context.Context) (heal.HealStats, error) {
+	if r == nil || r.data == nil {
+		return heal.HealStats{}, apierror.Internal("HEAL_RECORD", "database not configured")
+	}
+
+	var total, success int
+	const summarySQL = `SELECT COUNT(*), COALESCE(SUM(CASE WHEN status IN ('observed_healed', 'applied') THEN 1 ELSE 0 END), 0) FROM heal_records`
+	if err := queryRowScan(ctx, r.data.RWDB().ReadDB(ctx), summarySQL, nil, &total, &success); err != nil {
+		return heal.HealStats{}, entErrToBizErr(err, "HEAL_RECORD")
+	}
+
+	stats := heal.HealStats{TotalHeals: total}
+	if total > 0 {
+		stats.SuccessRate = float64(success) / float64(total)
+		if stats.SuccessRate > 1 {
+			stats.SuccessRate = 1
+		}
+	}
+
+	const topFailSQL = `SELECT rule_id, COUNT(*) AS cnt
+		FROM heal_records
+		WHERE status IN ('observed_failed', 'failed') AND rule_id <> ''
+		GROUP BY rule_id
+		ORDER BY cnt DESC, rule_id ASC
+		LIMIT 5`
+	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx, topFailSQL)
+	if err != nil {
+		return heal.HealStats{}, entErrToBizErr(err, "HEAL_RECORD")
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var item heal.RuleFailCount
+		if err := rows.Scan(&item.RuleID, &item.Count); err != nil {
+			return heal.HealStats{}, entErrToBizErr(err, "HEAL_RECORD")
+		}
+		stats.TopFailRules = append(stats.TopFailRules, item)
+	}
+	if err := rows.Err(); err != nil {
+		return heal.HealStats{}, entErrToBizErr(err, "HEAL_RECORD")
+	}
+	return stats, nil
+}
+
+// RecordAlertEvent persists a self-heal alert.fired monitor_events row so
+// alerts remain visible in the Monitor Events/Alerts stream even when no
+// external webhook or channel is configured.
+func (r *healRecordRepo) RecordAlertEvent(ctx context.Context, key, name, description, status, metadataJSON string) error {
+	if r == nil || r.data == nil {
+		return nil
+	}
+	if strings.TrimSpace(status) == "" {
+		status = "error"
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx,
+		r.data.Dialect().RenumberPlaceholders(`INSERT INTO monitor_events (id, event_key, name, description, status, metadata_json, created_at, updated_at, deleted_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, '')`),
+		uuid.NewString(), key, name, description, status, metadataJSON, now, now,
+	)
+	return entErrToBizErr(err, "MONITOR")
 }
 
 func healRecordWhere(q heal.HealRecordQuery) (string, []any) {

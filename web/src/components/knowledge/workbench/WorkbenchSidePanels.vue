@@ -159,7 +159,7 @@ function toggle(key: PanelKey) {
 .kb-side-panels
   display: flex
   flex-direction: column
-  gap: 10px
+  gap: var(--nt-space-3)
   height: 100%
   min-height: 0
   overflow-y: auto
@@ -172,10 +172,10 @@ function toggle(key: PanelKey) {
     flex-direction: column
     align-items: center
     justify-content: center
-    gap: 10px
+    gap: var(--nt-space-3)
     height: 100%
     color: var(--kb-text-dim)
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
 
   &__panel
     flex: none

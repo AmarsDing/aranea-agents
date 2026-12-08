@@ -5,7 +5,12 @@
       <h2 class="op-panel__title">
         {{ title }}<span class="op-panel__count op-num">{{ total }}</span>
       </h2>
-      <span v-if="hint" class="op-panel__meta">{{ hint }}</span>
+      <button v-if="hint" type="button" class="app-hint-btn" :aria-label="title">
+        <q-icon name="error_outline" size="16px" aria-hidden="true" />
+        <q-tooltip anchor="bottom middle" self="top middle" :offset="[0, 8]" max-width="360px">
+          {{ hint }}
+        </q-tooltip>
+      </button>
     </header>
     <p v-if="error" class="op-note op-note--danger" role="alert">{{ t('ops.common.loadFailed', { msg: error }) }}</p>
     <p v-else-if="!reasons.length && !loading" class="op-empty">{{ t('ops.failures.none') }}</p>
@@ -25,7 +30,7 @@
               {{ t('ops.failures.fixCredentials') }}
             </router-link>
             <span v-if="r.fix !== 'agent' && r.agents.length" class="op-row__sub">
-              {{ r.agents.map((a) => a.name).join('、') }}
+              {{ r.agents.map((a) => a.name).join(t('ops.common.separator')) }}
             </span>
           </span>
         </span>

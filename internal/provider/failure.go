@@ -72,6 +72,7 @@ var authMarkers = []string{
 var stallMarkers = []string{
 	"first byte timeout",
 	"first-byte timeout",
+	"llm stream liveness exhausted",
 }
 
 // ClassifyFailure maps a provider/stream error to a UI-facing failure kind.

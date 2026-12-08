@@ -155,6 +155,57 @@ func (s *MemoryService) assertAgentScopeIfAgent(ctx context.Context, scopeType, 
 	return s.assertOptionalAgentMemoryAccess(ctx, scopeID)
 }
 
+// assertFactWriteAccess enforces scope + tenant ownership on fact-ID mutations
+// (ReviewMemoryFact / ReviewPIIFact) via PeekFactScope. System workspace callers
+// bypass so internal jobs and system-scoped unit tests remain unaffected.
+func (s *MemoryService) assertFactWriteAccess(ctx context.Context, factID string) error {
+	if workspace.IsSystem(ctx) {
+		return nil
+	}
+	if _, ok := auth.FromContext(ctx); !ok {
+		return auth.ErrUnauthorized
+	}
+	srcScopeType, srcScopeID, _, err := s.admin.PeekFactScope(ctx, factID)
+	if err != nil {
+		return err
+	}
+	if err := s.assertAgentScopeIfAgent(ctx, srcScopeType, srcScopeID); err != nil {
+		return err
+	}
+	_, err = authorizeMemoryScope(ctx, srcScopeType, srcScopeID, true)
+	return err
+}
+
+// authorizeMemoryUserField ensures non-admin callers cannot query or write
+// facts/entities tagged with another user's ID.
+func authorizeMemoryUserField(ctx context.Context, scopeType, scopeID, reqUserID string) (string, error) {
+	reqUserID = strings.TrimSpace(reqUserID)
+	if workspace.IsSystem(ctx) {
+		return reqUserID, nil
+	}
+	a, ok := auth.FromContext(ctx)
+	if !ok || a == nil {
+		return "", auth.ErrUnauthorized
+	}
+	if a.HasAdminAccess() {
+		return reqUserID, nil
+	}
+	uid := strconv.FormatInt(a.UserID, 10)
+	if strings.EqualFold(strings.TrimSpace(scopeType), "user") {
+		if reqUserID != "" && reqUserID != uid {
+			return "", apierror.Forbidden(apierror.DomainMemory, "cannot write another user's memory")
+		}
+		if scopeID != "" {
+			return scopeID, nil
+		}
+		return uid, nil
+	}
+	if reqUserID != "" && reqUserID != uid {
+		return "", apierror.Forbidden(apierror.DomainMemory, "cannot access another user's memory")
+	}
+	return reqUserID, nil
+}
+
 func memoryHTTPQuery(ctx context.Context, keys ...string) string {
 	r, ok := khttp.RequestFromServerContext(ctx)
 	if !ok || r == nil {

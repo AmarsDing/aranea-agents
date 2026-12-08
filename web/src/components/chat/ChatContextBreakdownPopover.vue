@@ -26,7 +26,7 @@
 
     <div class="ctx-breakdown__list">
       <div v-for="cat in breakdown.categories" :key="cat.key" class="ctx-breakdown__row row items-center no-wrap">
-        <span class="ctx-breakdown__dot" :class="`ctx-breakdown__dot--${cat.key}`" />
+        <span class="ctx-breakdown__dot" :class="`ctx-breakdown__dot--${cat.key.replaceAll('_', '-')}`" />
         <span class="ctx-breakdown__label col ellipsis">{{ cat.label }}</span>
         <span class="ctx-breakdown__tokens text-caption">{{ formatTokenCount(cat.estTokens) }}</span>
         <span class="ctx-breakdown__pct text-caption text-weight-medium">{{
@@ -103,14 +103,14 @@ function barWidth(tokens: number): string {
 }
 
 .ctx-breakdown__title {
-  font-size: 13px;
+  font-size: var(--nt-fs-panel);
   color: var(--color-text-primary);
 }
 
 .ctx-breakdown__badge {
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: 4px;
+  font-size: var(--nt-fs-micro);
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2);
+  border-radius: var(--nt-radius-s);
 }
 
 .ctx-breakdown__ring {
@@ -126,12 +126,12 @@ function barWidth(tokens: number): string {
 }
 
 .ctx-breakdown__ring-pct {
-  font-size: 16px;
+  font-size: var(--nt-fs-title);
   color: var(--color-text-primary);
 }
 
 .ctx-breakdown__ring-label {
-  font-size: 10px;
+  font-size: var(--nt-fs-micro);
   color: var(--color-text-secondary);
   line-height: 1;
 }
@@ -139,12 +139,12 @@ function barWidth(tokens: number): string {
 .ctx-breakdown__list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--nt-space-2);
 }
 
 .ctx-breakdown__row {
   gap: var(--nt-space-2);
-  padding: 2px 0;
+  padding: calc(var(--nt-space-1) / 2) 0;
 }
 
 .ctx-breakdown__dot {
@@ -155,7 +155,7 @@ function barWidth(tokens: number): string {
 }
 
 /* 分项色：与 features/chat/contextBreakdown.ts BREAKDOWN_COLORS 一一对应 */
-.ctx-breakdown__dot--system_prompt {
+.ctx-breakdown__dot--system-prompt {
   background: var(--chart-color-system-prompt);
 }
 
@@ -167,15 +167,15 @@ function barWidth(tokens: number): string {
   background: var(--chart-color-memory);
 }
 
-.ctx-breakdown__dot--intent_pass {
+.ctx-breakdown__dot--intent-pass {
   background: var(--chart-color-intent-pass);
 }
 
-.ctx-breakdown__dot--session_summary {
+.ctx-breakdown__dot--session-summary {
   background: var(--chart-color-session-summary);
 }
 
-.ctx-breakdown__dot--tool_results {
+.ctx-breakdown__dot--tool-results {
   background: var(--chart-color-tool-results);
 }
 
@@ -183,12 +183,12 @@ function barWidth(tokens: number): string {
   background: var(--chart-color-history);
 }
 
-.ctx-breakdown__dot--user_message {
+.ctx-breakdown__dot--user-message {
   background: var(--chart-color-user-message);
 }
 
 .ctx-breakdown__label {
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
   color: var(--color-text-primary);
   min-width: 0;
 }
@@ -196,12 +196,12 @@ function barWidth(tokens: number): string {
 .ctx-breakdown__tokens {
   flex-shrink: 0;
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: var(--nt-fs-micro);
 }
 
 .ctx-breakdown__pct {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: var(--nt-fs-micro);
   color: var(--color-text-primary);
   min-width: 32px;
   text-align: right;
@@ -211,14 +211,14 @@ function barWidth(tokens: number): string {
   flex-shrink: 0;
   width: 48px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--nt-radius-s);
   background: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
   overflow: hidden;
 }
 
 .ctx-breakdown__bar-fill {
   height: 100%;
-  border-radius: 2px;
+  border-radius: var(--nt-radius-s);
   transition: width 0.3s ease;
 }
 

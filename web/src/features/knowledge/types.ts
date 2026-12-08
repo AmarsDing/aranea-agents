@@ -20,6 +20,8 @@ export type KnowledgeCollection = {
   vault_backend: string;
   /** 工作台 › 资料：mine（我的资料）| company（公司资料）；旧后端不返回时为空。 */
   space?: string;
+  /** B4：root_path 已设但后端进程访问不到（如容器没挂载本机目录），不能用作 Agent 工作目录。 */
+  root_path_unavailable?: boolean;
 };
 
 export type KnowledgeDocument = {

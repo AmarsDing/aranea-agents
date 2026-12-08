@@ -202,6 +202,11 @@ func cascadeDeleteByTeam(ctx context.Context, d *Data, teamID string) error {
 	}
 	execer := d.RWDB().WriteDB(ctx)
 
+	// Hard-delete orchestration_steps referencing this team's runs before deleting team_runs
+	if _, err := execer.ExecContext(ctx, d.Dialect().RenumberPlaceholders(`DELETE FROM orchestration_steps WHERE team_run_id IN (SELECT id FROM team_runs WHERE team_id = ?)`), teamID); err != nil {
+		return err
+	}
+
 	// Hard-delete team_run_steps (child of team_runs)
 	if _, err := execer.ExecContext(ctx, d.Dialect().RenumberPlaceholders(`DELETE FROM team_run_steps WHERE team_id = ?`), teamID); err != nil {
 		return err
@@ -214,6 +219,14 @@ func cascadeDeleteByTeam(ctx context.Context, d *Data, teamID string) error {
 
 	// Hard-delete compiled_teams
 	if _, err := execer.ExecContext(ctx, d.Dialect().RenumberPlaceholders(`DELETE FROM compiled_teams WHERE team_id = ?`), teamID); err != nil {
+		return err
+	}
+
+	// Hard-delete task_dead_letters and borrow_requests scoped to this team
+	if _, err := execer.ExecContext(ctx, d.Dialect().RenumberPlaceholders(`DELETE FROM task_dead_letters WHERE team_id = ?`), teamID); err != nil {
+		return err
+	}
+	if _, err := execer.ExecContext(ctx, d.Dialect().RenumberPlaceholders(`DELETE FROM borrow_requests WHERE team_id = ?`), teamID); err != nil {
 		return err
 	}
 

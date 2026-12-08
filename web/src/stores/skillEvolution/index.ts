@@ -19,6 +19,8 @@ export const useSkillEvolutionStore = defineStore('skillEvolution', () => {
   /** 列表 403：列表页据此渲染 forbidden 态（无重试）。 */
   const forbidden = ref(false);
 
+  let loadSeq = 0;
+
   async function loadSuggestions(params: {
     targetType?: EvolutionTargetType;
     targetId?: string;
@@ -26,16 +28,19 @@ export const useSkillEvolutionStore = defineStore('skillEvolution', () => {
     page?: number;
     pageSize?: number;
   }) {
+    const seq = ++loadSeq;
     loading.value = true;
     error.value = null;
     forbidden.value = false;
     try {
       const res = await listUnifiedEvolutionSuggestions(params);
+      if (seq !== loadSeq) return;
       suggestions.value = res.items;
       total.value = res.total;
       skillTotal.value = res.skillTotal;
       agentTotal.value = res.agentTotal;
     } catch (e: unknown) {
+      if (seq !== loadSeq) return;
       const msg = e instanceof Error ? e.message : String(e);
       // 失败时清空旧数据，避免错误横幅与过期列表/计数并存。
       suggestions.value = [];
@@ -45,7 +50,7 @@ export const useSkillEvolutionStore = defineStore('skillEvolution', () => {
       forbidden.value = isForbiddenApiError(e);
       error.value = msg;
     } finally {
-      loading.value = false;
+      if (seq === loadSeq) loading.value = false;
     }
   }
 

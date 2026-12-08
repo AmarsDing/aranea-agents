@@ -241,7 +241,7 @@ func TestSoftTriggerTokens(t *testing.T) {
 		reserved := profileBasedDefault("")
 		bufRatio := biz.DefaultCompressionBufferRatio
 		budget := effectiveBudget(window, reserved, bufRatio)
-		want := reserved + int(float64(budget)*biz.DefaultSoftTriggerRatio) + int(float64(window)*bufRatio)
+		want := reserved + int(float64(budget)*biz.DefaultSoftTriggerRatio)
 		if got != want {
 			t.Errorf("softTriggerTokens(default, 100000) = %d, want %d", got, want)
 		}
@@ -254,7 +254,7 @@ func TestSoftTriggerTokens(t *testing.T) {
 		reserved := profileBasedDefault("")
 		bufRatio := biz.DefaultCompressionBufferRatio
 		budget := effectiveBudget(window, reserved, bufRatio)
-		want := reserved + int(float64(budget)*0.50) + int(float64(window)*bufRatio)
+		want := reserved + int(float64(budget)*0.50)
 		if got != want {
 			t.Errorf("softTriggerTokens(custom, 100000) = %d, want %d", got, want)
 		}
@@ -278,7 +278,7 @@ func TestHardTriggerTokens(t *testing.T) {
 		reserved := profileBasedDefault("")
 		bufRatio := biz.DefaultCompressionBufferRatio
 		budget := effectiveBudget(window, reserved, bufRatio)
-		want := reserved + int(float64(budget)*biz.DefaultHardTriggerRatio) + int(float64(window)*bufRatio)
+		want := reserved + int(float64(budget)*biz.DefaultHardTriggerRatio)
 		if got != want {
 			t.Errorf("hardTriggerTokens(default, 100000) = %d, want %d", got, want)
 		}
@@ -291,7 +291,7 @@ func TestHardTriggerTokens(t *testing.T) {
 		reserved := profileBasedDefault("")
 		bufRatio := biz.DefaultCompressionBufferRatio
 		budget := effectiveBudget(window, reserved, bufRatio)
-		want := reserved + int(float64(budget)*0.80) + int(float64(window)*bufRatio)
+		want := reserved + int(float64(budget)*0.80)
 		if got != want {
 			t.Errorf("hardTriggerTokens(custom, 100000) = %d, want %d", got, want)
 		}
@@ -749,9 +749,12 @@ func TestSoftTriggerTokensWithRatio(t *testing.T) {
 	got := softTriggerTokensWithRatio(ag, window, ratio)
 	reserved := profileBasedDefault("")
 	budget := effectiveBudget(window, reserved, ratio)
-	want := reserved + int(float64(budget)*biz.DefaultSoftTriggerRatio) + int(float64(window)*ratio)
+	want := reserved + int(float64(budget)*biz.DefaultSoftTriggerRatio)
 	if got != want {
 		t.Errorf("softTriggerTokensWithRatio(_, 100000, 0.20) = %d, want %d", got, want)
+	}
+	if lower := softTriggerTokensWithRatio(ag, window, 0.10); got >= lower {
+		t.Errorf("higher buffer ratio must lower soft trigger threshold: buf=0.20 gave %d >= buf=0.10 gave %d", got, lower)
 	}
 }
 
@@ -763,8 +766,11 @@ func TestHardTriggerTokensWithRatio(t *testing.T) {
 	got := hardTriggerTokensWithRatio(ag, window, ratio)
 	reserved := profileBasedDefault("")
 	budget := effectiveBudget(window, reserved, ratio)
-	want := reserved + int(float64(budget)*biz.DefaultHardTriggerRatio) + int(float64(window)*ratio)
+	want := reserved + int(float64(budget)*biz.DefaultHardTriggerRatio)
 	if got != want {
 		t.Errorf("hardTriggerTokensWithRatio(_, 100000, 0.20) = %d, want %d", got, want)
+	}
+	if lower := hardTriggerTokensWithRatio(ag, window, 0.10); got >= lower {
+		t.Errorf("higher buffer ratio must lower hard trigger threshold: buf=0.20 gave %d >= buf=0.10 gave %d", got, lower)
 	}
 }

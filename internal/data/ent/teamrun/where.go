@@ -168,6 +168,11 @@ func TeamRunV2ID(v string) predicate.TeamRun {
 	return predicate.TeamRun(sql.FieldEQ(FieldTeamRunV2ID, v))
 }
 
+// WorkspaceID applies equality check predicate on the "workspace_id" field. It's identical to WorkspaceIDEQ.
+func WorkspaceID(v string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldEQ(FieldWorkspaceID, v))
+}
+
 // TeamIDEQ applies the EQ predicate on the "team_id" field.
 func TeamIDEQ(v string) predicate.TeamRun {
 	return predicate.TeamRun(sql.FieldEQ(FieldTeamID, v))
@@ -1431,6 +1436,71 @@ func TeamRunV2IDEqualFold(v string) predicate.TeamRun {
 // TeamRunV2IDContainsFold applies the ContainsFold predicate on the "team_run_v2_id" field.
 func TeamRunV2IDContainsFold(v string) predicate.TeamRun {
 	return predicate.TeamRun(sql.FieldContainsFold(FieldTeamRunV2ID, v))
+}
+
+// WorkspaceIDEQ applies the EQ predicate on the "workspace_id" field.
+func WorkspaceIDEQ(v string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldEQ(FieldWorkspaceID, v))
+}
+
+// WorkspaceIDNEQ applies the NEQ predicate on the "workspace_id" field.
+func WorkspaceIDNEQ(v string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldNEQ(FieldWorkspaceID, v))
+}
+
+// WorkspaceIDIn applies the In predicate on the "workspace_id" field.
+func WorkspaceIDIn(vs ...string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldIn(FieldWorkspaceID, vs...))
+}
+
+// WorkspaceIDNotIn applies the NotIn predicate on the "workspace_id" field.
+func WorkspaceIDNotIn(vs ...string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldNotIn(FieldWorkspaceID, vs...))
+}
+
+// WorkspaceIDGT applies the GT predicate on the "workspace_id" field.
+func WorkspaceIDGT(v string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldGT(FieldWorkspaceID, v))
+}
+
+// WorkspaceIDGTE applies the GTE predicate on the "workspace_id" field.
+func WorkspaceIDGTE(v string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldGTE(FieldWorkspaceID, v))
+}
+
+// WorkspaceIDLT applies the LT predicate on the "workspace_id" field.
+func WorkspaceIDLT(v string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldLT(FieldWorkspaceID, v))
+}
+
+// WorkspaceIDLTE applies the LTE predicate on the "workspace_id" field.
+func WorkspaceIDLTE(v string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldLTE(FieldWorkspaceID, v))
+}
+
+// WorkspaceIDContains applies the Contains predicate on the "workspace_id" field.
+func WorkspaceIDContains(v string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldContains(FieldWorkspaceID, v))
+}
+
+// WorkspaceIDHasPrefix applies the HasPrefix predicate on the "workspace_id" field.
+func WorkspaceIDHasPrefix(v string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldHasPrefix(FieldWorkspaceID, v))
+}
+
+// WorkspaceIDHasSuffix applies the HasSuffix predicate on the "workspace_id" field.
+func WorkspaceIDHasSuffix(v string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldHasSuffix(FieldWorkspaceID, v))
+}
+
+// WorkspaceIDEqualFold applies the EqualFold predicate on the "workspace_id" field.
+func WorkspaceIDEqualFold(v string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldEqualFold(FieldWorkspaceID, v))
+}
+
+// WorkspaceIDContainsFold applies the ContainsFold predicate on the "workspace_id" field.
+func WorkspaceIDContainsFold(v string) predicate.TeamRun {
+	return predicate.TeamRun(sql.FieldContainsFold(FieldWorkspaceID, v))
 }
 
 // And groups predicates with the AND operator between them.

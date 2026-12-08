@@ -3,6 +3,7 @@ package approval
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"aranea-agents/internal/biz"
@@ -17,7 +18,7 @@ import (
 // CodingTaskReviewReader 是 agentbridge 任务验收待办的窄读口。
 // Stability:evolving
 type CodingTaskReviewReader interface {
-	// ListPendingReview 返回待验收（review_status=''）的终态编码任务，
+	// ListPendingReview 返回首次待验收或已重新开启验收的终态编码任务，
 	// 按创建时间倒序；workspaceID 非空时按租户过滤。
 	ListPendingReview(ctx context.Context, workspaceID string, limit int) ([]*bridge.CodingTask, int, error)
 }
@@ -74,14 +75,21 @@ func (s *taskReviewSource) Count(ctx context.Context, v Viewer) (int64, error) {
 }
 
 func codingTaskToItem(t *bridge.CodingTask) Item {
-	ctxJSON, _ := json.Marshal(map[string]any{
+	ctxMap := map[string]any{
 		"workspace":  t.Workspace,
 		"agent_id":   t.AgentID,
 		"session_id": t.SessionID,
 		"status":     string(t.Status),
 		"origin":     t.Origin,
 		"error":      t.Error,
-	})
+	}
+	if p := trimRunes(t.Prompt, 2000); p != "" {
+		ctxMap["prompt"] = p
+	}
+	if s := trimRunes(t.Summary, 2000); s != "" {
+		ctxMap["diagnosis"] = s
+	}
+	ctxJSON, _ := json.Marshal(ctxMap)
 	return Item{
 		Kind:        KindTaskReview,
 		ID:          t.ID,
@@ -98,7 +106,7 @@ func codingTaskToItem(t *bridge.CodingTask) Item {
 
 // evolutionSource 统一进化存储源（target=agent → 进化建议类；target=skill
 // → 技能审批类）。可见性闸门=PermSelfImprovement（自改进控制台同档）；
-// 租户过滤由存储层 ListByTarget 的 workspaceID 语义承担（自有 + '' 共享行）。
+// 租户过滤由存储层 ListByTarget 的 workspaceID 语义承担（自有 + ” 共享行）。
 type evolutionSource struct {
 	kind       string
 	targetType string
@@ -157,7 +165,17 @@ func evolutionToItem(kind string, s *biz.UnifiedEvolutionSuggestion) Item {
 	if title == "" {
 		title = s.TargetID
 	}
-	ctxJSON, _ := json.Marshal(map[string]any{
+	legacyType := s.MetaString(biz.EvoMetaLegacyType)
+	diffPreview := s.MetaString(biz.EvoMetaDiffPreview)
+	applyPayload := s.MetaString(biz.EvoMetaApplyPayload)
+	evolutionReason := s.MetaString(biz.EvoMetaEvolutionReason)
+	patternDesc := s.MetaString(biz.EvoMetaPatternDesc)
+	draftOrigin := s.MetaString(biz.EvoMetaDraftOrigin)
+
+	applicable := kind == KindSkillApproval ||
+		((legacyType == "persona" || legacyType == "prompt") && strings.TrimSpace(applyPayload) != "")
+
+	ctxMap := map[string]any{
 		"target_type":      string(s.TargetType),
 		"target_id":        s.TargetID,
 		"action_type":      string(s.ActionType),
@@ -166,12 +184,58 @@ func evolutionToItem(kind string, s *biz.UnifiedEvolutionSuggestion) Item {
 		"sandbox_passed":   s.SandboxPassed,
 		"merge_target_id":  s.MergeTargetID,
 		"workspace_id":     s.WorkspaceID,
-	})
+		"applicable":       applicable,
+	}
+	if body := trimRunes(s.DraftBody, 4000); body != "" {
+		ctxMap["diagnosis"] = body
+	}
+	if reason := trimRunes(s.TriggerReason, 500); reason != "" {
+		ctxMap["trigger_reason"] = reason
+	}
+	if legacyType != "" {
+		ctxMap["suggestion_type"] = legacyType
+	}
+	if diff := trimRunes(diffPreview, 4000); diff != "" {
+		ctxMap["diff_preview"] = diff
+	}
+	if evolutionReason != "" {
+		ctxMap["evolution_reason"] = trimRunes(evolutionReason, 1000)
+	}
+	if patternDesc != "" {
+		ctxMap["pattern_desc"] = trimRunes(patternDesc, 1000)
+	}
+	if draftOrigin != "" {
+		ctxMap["draft_origin"] = draftOrigin
+	}
+	if rawRate := s.MetaRaw(biz.EvoMetaBaselineSuccessRate); len(rawRate) > 0 {
+		var rate float64
+		if err := json.Unmarshal(rawRate, &rate); err == nil {
+			ctxMap["baseline_success_rate"] = rate
+		}
+	}
+	if len(s.SandboxResult) > 0 {
+		var parsed any
+		if err := json.Unmarshal(s.SandboxResult, &parsed); err == nil && parsed != nil {
+			ctxMap["sandbox_result"] = parsed
+		}
+	}
+	ctxJSON, _ := json.Marshal(ctxMap)
+
+	// 优先把实质诊断内容放进 Summary，避免 TriggerReason 与 Title 同字导致摘要重复。
+	summarySrc := s.TriggerReason
+	if strings.TrimSpace(summarySrc) == "" || strings.TrimSpace(summarySrc) == strings.TrimSpace(title) {
+		if strings.TrimSpace(s.DraftBody) != "" {
+			summarySrc = s.DraftBody
+		} else if strings.TrimSpace(evolutionReason) != "" {
+			summarySrc = evolutionReason
+		}
+	}
+
 	item := Item{
 		Kind:        kind,
 		ID:          s.ID,
 		Title:       firstLine(title, 80),
-		Summary:     firstLine(s.TriggerReason, 200),
+		Summary:     firstLine(summarySrc, 240),
 		ContextJSON: string(ctxJSON),
 		RiskLevel:   evolutionRisk(s.Priority),
 		Requester:   s.TriggerSource,
@@ -183,6 +247,18 @@ func evolutionToItem(kind string, s *biz.UnifiedEvolutionSuggestion) Item {
 		item.AgentKey = s.TargetID
 	}
 	return item
+}
+
+func trimRunes(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if max <= 0 || len(s) == 0 {
+		return s
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max]) + "…"
 }
 
 // evolutionRisk 由 priority（0=低 1=中 2=高 3=紧急）映射三级风险。

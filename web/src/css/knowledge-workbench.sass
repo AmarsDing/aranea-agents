@@ -13,7 +13,7 @@
   --kb-bg-glass-strong: var(--glass-elevated)
   --kb-glass-border: var(--glass-border)
   --kb-glass-border-strong: var(--glass-border-hover)
-  --kb-glass-highlight: rgba(255, 255, 255, 0.08)
+  --kb-glass-highlight: var(--nt-glass-highlight)
   --kb-accent-cyan: var(--color-accent)
   --kb-accent-violet: var(--color-neon-violet)
   --kb-accent-cyan-dim: color-mix(in srgb, var(--color-accent) 35%, transparent)
@@ -29,7 +29,7 @@
   --kb-bg-hover: color-mix(in srgb, var(--kb-text-primary) 6%, transparent)
   --kb-bg-active: color-mix(in srgb, var(--color-accent) 10%, transparent)
   --kb-accent-glow: color-mix(in srgb, var(--color-accent) 22%, transparent)
-  --kb-radius-glass: 14px
+  --kb-radius-glass: var(--nt-radius-l)
   --kb-blur: var(--glass-blur-default)
 
 .kb-workbench
@@ -62,7 +62,6 @@
     border: 0
     border-radius: 0
     background: transparent
-    backdrop-filter: none
     box-shadow: none
     min-height: 0
 
@@ -82,7 +81,7 @@
 
   ::-webkit-scrollbar-thumb
     background: color-mix(in srgb, var(--color-accent) 18%, transparent)
-    border-radius: 4px
+    border-radius: var(--nt-radius-s)
 
     &:hover
       background: color-mix(in srgb, var(--color-accent) 32%, transparent)
@@ -103,6 +102,7 @@
     background: color-mix(in srgb, var(--color-accent) 32%, transparent)
     color: var(--kb-text-primary)
 
-  :where(button, a, input, textarea, select, [tabindex]:not([tabindex='-1']), .q-btn, .q-tab, .q-item):focus-visible
-    outline: none
-    box-shadow: 0 0 0 2px var(--canvas-base), 0 0 0 4px color-mix(in srgb, var(--color-accent) 60%, transparent)
+  :where(button, a, [tabindex]:not([tabindex='-1']), .q-btn, .q-tab, .q-item):focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+    box-shadow: none

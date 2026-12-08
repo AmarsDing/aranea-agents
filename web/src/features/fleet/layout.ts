@@ -1,7 +1,7 @@
 // 运行台的分屏模型（照 Orca：标签归属窗格，窗格可横竖嵌套切分；
 // 每个 worktree 一套独立布局，切换 worktree 整体换布局）。纯函数，便于测试。
 
-export type TabKind = 'terminal' | 'diff' | 'scm';
+export type TabKind = 'terminal' | 'diff' | 'scm' | 'files' | 'preview';
 
 export interface Tab {
   id: string;

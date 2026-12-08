@@ -19,10 +19,10 @@ import (
 )
 
 // 平台积分（大屏显示「积分与额度」）。只用合规来源：
-//   - deepseek：官方余额接口 GET /user/balance，密钥取后端环境变量 DEEPSEEK_API_KEY（DeepSeek 终端用的同一个）；
-//   - codex：本机日志 ~/.codex/sessions 里 token_count 事件的 rate_limits.credits 与 plan_type；
-//   - claude / codebuddy / qoder / trae / cursor：没有公开接口。复用 claude.ai 登录是本项目合规红线，
-//     WorkBuddy 逆向接口被 ADR-88 D3 禁止，其余只有未公开的登录态接口——一律由用户手填。
+//   - deepseek：官方余额接口 GET /user/balance，密钥优先取环境变量 DEEPSEEK_API_KEY，空则读「连接 › 凭据」；
+//   - codex：优先 codex app-server 的 account/rateLimits/read，降级读本机日志 ~/.codex/sessions；
+//   - claude：claude CLI 控制协议 get_usage（5h/7d 订阅窗口 + extra_usage/spend 预算）；
+//   - codebuddy / qoder / trae / cursor：没有公开余额接口或官方 CLI 协议，由用户手填。
 
 // PlatformCredit 是一个平台的积分 / 余额。Total、Remaining 为 -1 表示未知。
 type PlatformCredit struct {
@@ -59,7 +59,7 @@ const (
 )
 
 // ManualCreditPlatforms 是只能手填的平台，顺序即界面顺序。
-var ManualCreditPlatforms = []string{"claude", "codebuddy", "qoder", "trae", "cursor"}
+var ManualCreditPlatforms = []string{"codebuddy", "qoder", "trae", "cursor"}
 
 // deepseekBalanceURL 测试里换成 httptest 地址。
 var deepseekBalanceURL = "https://api.deepseek.com/user/balance"
@@ -78,7 +78,20 @@ func (u *Usecase) ListCredits(ctx context.Context) ([]PlatformCredit, error) {
 	if !fresh {
 		// 锁外取数（DeepSeek 最慢 10 秒，不能把并发请求都卡住）；用脱离请求的上下文，
 		// 否则浏览器取消请求会把「连不上」缓存 60 秒。并发未命中最多多取一次，可以接受。
-		out = []PlatformCredit{deepseekCredit(context.WithoutCancel(ctx), os.Getenv("DEEPSEEK_API_KEY")), u.codexCredit()}
+		var ds PlatformCredit
+		var usage []AgentUsage
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			ds = deepseekCredit(context.WithoutCancel(ctx), u.deepseekAPIKey())
+		}()
+		go func() {
+			defer wg.Done()
+			usage = u.Usage()
+		}()
+		wg.Wait()
+		out = []PlatformCredit{ds, codexCreditFromUsage(usage), claudeCreditFromUsage(usage)}
 		creditMu.Lock()
 		creditAuto, creditAutoAt = out, time.Now()
 		creditMu.Unlock()
@@ -182,11 +195,22 @@ func isManualCreditPlatform(p string) bool {
 	return false
 }
 
+// deepseekAPIKey 优先读环境变量 DEEPSEEK_API_KEY，空则回退读取「连接 › 凭据」里为 DeepSeek 保存的 API Key。
+func (u *Usecase) deepseekAPIKey() string {
+	if key := strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")); key != "" {
+		return key
+	}
+	if p, ok := findPreset("deepseek"); ok {
+		return strings.TrimSpace(u.toolKey(p))
+	}
+	return ""
+}
+
 // deepseekCredit 调官方余额接口。取不到时 Note 写原因，不报错（大屏上如实显示）。
 func deepseekCredit(ctx context.Context, key string) PlatformCredit {
 	c := PlatformCredit{Platform: "deepseek", Source: "auto", Total: -1, Remaining: -1, Unit: "CNY"}
 	if key == "" {
-		c.Note = "后端没有配置 DEEPSEEK_API_KEY"
+		c.Note = "未配置 DeepSeek API Key（可在「连接 › 凭据」或 DEEPSEEK_API_KEY 配置）"
 		return c
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -236,20 +260,42 @@ func deepseekCredit(ctx context.Context, key string) PlatformCredit {
 }
 
 // codexCredit 取运行台用量扫描（与 /v1/fleet/usage 同一次扫描、同一份缓存）里最近一次 Codex 额度快照，
-// 跨近 7 天的所有会话日志取最新的那次，不会因为刚开的新会话还没有快照就读不到。
+// 优先采用 codex app-server 实时探测结果，降级回跨近 7 天会话日志的最新快照。
 func (u *Usecase) codexCredit() PlatformCredit {
+	return codexCreditFromUsage(u.Usage())
+}
+
+func codexCreditFromUsage(usage []AgentUsage) PlatformCredit {
 	c := PlatformCredit{Platform: "codex", Source: "auto", Total: -1, Remaining: -1, Unit: "credits"}
-	for _, a := range u.Usage() {
+	for _, a := range usage {
 		if a.Agent != "codex" {
 			continue
 		}
 		if a.codexLimits == nil {
-			c.Note = "Codex 日志里还没有额度快照"
+			c.Note = "Codex 暂未返回额度快照"
 			return c
 		}
 		return codexCreditFrom(*a.codexLimits, time.Unix(a.codexAt, 0))
 	}
-	c.Note = "本机没有 Codex 会话日志"
+	c.Note = "本机没有 Codex 会话日志或 CLI 未登录"
+	return c
+}
+
+func claudeCreditFromUsage(usage []AgentUsage) PlatformCredit {
+	c := PlatformCredit{Platform: "claude", Source: "auto", Total: -1, Remaining: -1, Unit: "USD"}
+	for _, a := range usage {
+		if a.Agent != "claude" {
+			continue
+		}
+		if a.claudeCredit != nil {
+			return *a.claudeCredit
+		}
+	}
+	if p, ok := findPreset("claude"); !ok || !p.Available {
+		c.Note = "本机未安装 Claude Code CLI"
+		return c
+	}
+	c.Note = "Claude CLI 未返回额度信息（检查登录状态）"
 	return c
 }
 

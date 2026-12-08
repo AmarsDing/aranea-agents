@@ -198,6 +198,7 @@ func (a *SpiritTeamAssembler) publishV2TeamRunAndMemberSessions(
 		Status:          biz.TeamRunV2StatusRunning,
 		StartedAt:       now,
 		Version:         1,
+		TeamID:          team.ID,
 	}
 	a.seq.Publish(ctx, biz.NewTeamRunStartedEvent(tr))
 	// 为每个成员发布 MemberSessionCreatedEvent。
@@ -236,6 +237,7 @@ func (a *SpiritTeamAssembler) publishV2TeamRunAndMemberSessions(
 			Status:          biz.MemberSessionStatusRunning,
 			StartedAt:       now,
 			Version:         biz.MemberSessionVersionCreated,
+			TeamID:          team.ID,
 		}
 		a.seq.Publish(ctx, biz.NewMemberSessionCreatedEvent(ms))
 	}

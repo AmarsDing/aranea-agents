@@ -31,21 +31,14 @@ func (s *SkillDedupService) ListSkillDuplicateGroups(ctx context.Context, req *v
 		return nil, err
 	}
 
-	// Apply pagination.
+	// Apply pagination safely (avoid int32 multiplication overflow).
 	total := int64(len(groups))
-	page := req.GetPage()
-	pageSize := req.GetPageSize()
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 20
-	}
-	start := int((page - 1) * pageSize)
-	end := int(page * pageSize)
+	limit, offset, _, _ := biz.PageToLimitOffset(req.GetPage(), req.GetPageSize())
+	start := offset
 	if start > len(groups) {
 		start = len(groups)
 	}
+	end := start + limit
 	if end > len(groups) {
 		end = len(groups)
 	}
@@ -76,6 +69,10 @@ func (s *SkillDedupService) MergeSkills(ctx context.Context, req *v1.MergeSkills
 	if err != nil {
 		return nil, err
 	}
+	if s.uc != nil {
+		s.uc.InvalidateCache()
+	}
+	invalidateAllAgentBuildCaches()
 	return &v1.MergeSkillsResponse{
 		Message: fmt.Sprintf("skills merged successfully (new version: %s, transferred: %d)", result.NewVersionID, result.TransferredCount),
 	}, nil

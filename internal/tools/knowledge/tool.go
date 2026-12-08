@@ -30,6 +30,17 @@ type federatedKey struct{}
 
 type evaluatorKey struct{}
 
+type usecaseKey struct{}
+
+func WithKnowledgeUsecase(ctx context.Context, uc *biz.KnowledgeUsecase) context.Context {
+	return context.WithValue(ctx, usecaseKey{}, uc)
+}
+
+func KnowledgeUsecaseFromContext(ctx context.Context) *biz.KnowledgeUsecase {
+	uc, _ := ctx.Value(usecaseKey{}).(*biz.KnowledgeUsecase)
+	return uc
+}
+
 func WithRetriever(ctx context.Context, r *knowledge.Retriever) context.Context {
 	return context.WithValue(ctx, contextKey{}, r)
 }
@@ -127,11 +138,23 @@ func retrievalWorkspace(ctx context.Context) string {
 	return workspace.ReadableFilterID(ctx)
 }
 
+// SearchCoverage C5 覆盖范围声明（2611.41869 MExAS）：
+// 让 Agent 与用户明确知道查了哪些库、返回了多少条、是否截断。
+type SearchCoverage struct {
+	SearchedCollections []string `json:"searched_collections,omitempty"`
+	TotalDocsScanned    int      `json:"total_docs_scanned,omitempty"`
+	ReturnedCount       int      `json:"returned_count"`
+	Truncated           bool     `json:"truncated"`
+	Depth               string   `json:"depth,omitempty"`
+	Note                string   `json:"note,omitempty"`
+}
+
 // searchInput is the JSON schema for the knowledge_search tool.
 // US-14：collection_id 可选——留空时按 scoped（Agent 绑定）/全库智能路由，用户无需选库。
 type searchInput struct {
 	CollectionID string  `json:"collection_id,omitempty" jsonschema:"description=The knowledge collection ID to search. Omit to smart-route across all accessible collections"`
 	Query        string  `json:"query" jsonschema:"description=Natural-language search query,required"`
+	Depth        string  `json:"depth,omitempty" jsonschema:"description=Retrieval depth: fast (single hybrid search), deep (rerank + broader top_k), or research (multi-hop deep search)"`
 	TopK         int     `json:"top_k,omitempty" jsonschema:"description=Maximum number of results to return"`
 	MinScore     float32 `json:"min_score,omitempty" jsonschema:"description=Minimum similarity score threshold"`
 	FilterJSON   string  `json:"filter_json,omitempty" jsonschema:"description=JSON metadata filter, e.g. {\"category\":\"tech\"}"`
@@ -141,7 +164,11 @@ type searchInput struct {
 // searchOutput is the structured result returned to the model.
 type searchOutput struct {
 	Chunks []chunkSummary `json:"chunks"`
-	// Note is a model-facing instruction when retrieval is empty (P0/P1 2026-08-21).
+	// Coverage C5 检索覆盖范围声明。
+	Coverage *SearchCoverage `json:"coverage,omitempty"`
+	// FullContextMode C4 小库整篇读标记。
+	FullContextMode bool `json:"full_context_mode,omitempty"`
+	// Note is a model-facing instruction when retrieval is empty or requires verification.
 	Note string `json:"note,omitempty"`
 }
 
@@ -172,8 +199,30 @@ func NewSearchTool(lg loggateway.Logger) trpctool.CallableTool {
 		if in.Query == "" {
 			return searchOutput{}, apierror.BadRequest(apierror.DomainKnowledge, "knowledge_search: query is required")
 		}
-		if in.TopK <= 0 {
-			in.TopK = 5
+		// C3 检索深度三档：fast / deep / research
+		depth := strings.ToLower(strings.TrimSpace(in.Depth))
+		switch depth {
+		case "deep":
+			if in.TopK <= 0 {
+				in.TopK = 10
+			}
+			if in.UseRerank == nil {
+				t := true
+				in.UseRerank = &t
+			}
+		case "research":
+			if in.TopK <= 0 {
+				in.TopK = 15
+			}
+			if in.UseRerank == nil {
+				t := true
+				in.UseRerank = &t
+			}
+		default:
+			depth = "fast"
+			if in.TopK <= 0 {
+				in.TopK = 5
+			}
 		}
 
 		scoped := knowledgeCollectionsFromContext(ctx)
@@ -199,6 +248,31 @@ func NewSearchTool(lg loggateway.Logger) trpctool.CallableTool {
 		case in.CollectionID != "":
 			if !collectionAllowed(scoped, in.CollectionID) {
 				return searchOutput{}, apierror.BadRequest(apierror.DomainKnowledge, fmt.Sprintf("knowledge_search: collection_id %q is not in scoped knowledge_bases", in.CollectionID))
+			}
+			// C4 小库整篇读：目标库总量低于阈值时直接返回全部文档正文，绕过分块碎片化。
+			if fullDocs, ok := TryReadSmallCollectionFullContext(ctx, KnowledgeUsecaseFromContext(ctx), in.CollectionID); ok {
+				out := searchOutput{
+					Chunks:          make([]chunkSummary, 0, len(fullDocs)),
+					FullContextMode: true,
+					Coverage: &SearchCoverage{
+						SearchedCollections: []string{in.CollectionID},
+						TotalDocsScanned:    len(fullDocs),
+						ReturnedCount:       len(fullDocs),
+						Truncated:           false,
+						Depth:               depth,
+						Note:                "小库整篇读模式：已返回该知识库全部文档完整内容。",
+					},
+				}
+				for _, d := range fullDocs {
+					MarkOpenedDoc(ctx, d.DocID)
+					out.Chunks = append(out.Chunks, chunkSummary{
+						ID:      d.DocID + "-full",
+						DocID:   d.DocID,
+						Score:   1.0,
+						Content: fmt.Sprintf("# %s (%s)\n%s", d.RelPath, d.UpdatedAt, d.Content),
+					})
+				}
+				return out, nil
 			}
 			q.CollectionID = in.CollectionID
 			chunks, err = searchSingleCollection(ctx, q)
@@ -236,7 +310,24 @@ func NewSearchTool(lg loggateway.Logger) trpctool.CallableTool {
 		// notice 携带返回 chunk 集合，供引用回填 worker 度量命中率闭环。
 		emitKnowledgeRecalledNotice(ctx, chunks, false)
 
-		out := searchOutput{Chunks: make([]chunkSummary, 0, len(chunks))}
+		out := searchOutput{
+			Chunks: make([]chunkSummary, 0, len(chunks)),
+			Coverage: &SearchCoverage{
+				ReturnedCount: len(chunks),
+				Truncated:     len(chunks) >= in.TopK,
+				Depth:         depth,
+			},
+		}
+		if q.CollectionID != "" {
+			out.Coverage.SearchedCollections = []string{q.CollectionID}
+		} else if len(scoped) > 0 {
+			out.Coverage.SearchedCollections = scoped
+		}
+		if isExhaustiveQuery(in.Query) {
+			out.Coverage.Note = "此查询涉及穷尽性枚举，当前仅返回按相关性截断的前若干分段；如需完整清单请调用 knowledge_list 或 knowledge_find 核对并说明覆盖范围。"
+		}
+
+		searchedDocIDs := make([]string, 0, len(chunks))
 		for _, ch := range chunks {
 			out.Chunks = append(out.Chunks, chunkSummary{
 				ID: ch.ID,
@@ -247,9 +338,18 @@ func NewSearchTool(lg loggateway.Logger) trpctool.CallableTool {
 				DocID:        ch.DocID,
 				EvidenceKind: chunkEvidenceKind(ch.ID),
 			})
+			if ch.DocID != "" {
+				searchedDocIDs = append(searchedDocIDs, ch.DocID)
+			}
 		}
 		if len(out.Chunks) == 0 {
 			out.Note = emptyKnowledgeSearchNote(ctx)
+		} else {
+			// C2 先读后答：登记已搜索文档，并引导模型用 knowledge_open 核对完整段落。
+			MarkSearchedDocs(ctx, searchedDocIDs)
+			if depth == "research" {
+				out.Note = "Research mode: verify key claims by calling knowledge_open on the returned doc_ids and follow references with knowledge_links before answering."
+			}
 		}
 		return out, nil
 	}

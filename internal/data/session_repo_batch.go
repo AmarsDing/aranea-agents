@@ -10,6 +10,7 @@ import (
 	"aranea-agents/internal/data/ent"
 	"aranea-agents/internal/data/ent/predicate"
 	entsession "aranea-agents/internal/data/ent/session"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 
 	entsql "entgo.io/ent/dialect/sql"
@@ -81,6 +82,9 @@ func (r *sessionRepo) ArchiveSessionsByIDs(ctx context.Context, ids []string) (i
 	})
 }
 
+// DeleteSessionsByIDs soft-deletes sessions into the recycle bin without
+// cascading content so RestoreSession can recover full history; queued work
+// rows are cleared so they never run against a trashed session.
 func (r *sessionRepo) DeleteSessionsByIDs(ctx context.Context, ids []string) (int, []string, error) {
 	processed, failed, err := r.batchUpdateSessions(ctx, ids, "delete", func(upd *ent.SessionUpdate, now string) *ent.SessionUpdate {
 		return upd.SetDeletedAt(now).SetUpdatedAt(now)
@@ -88,29 +92,27 @@ func (r *sessionRepo) DeleteSessionsByIDs(ctx context.Context, ids []string) (in
 	if err != nil {
 		return processed, failed, err
 	}
-
-	// Cascade: clean up related records for successfully deleted sessions
-	failedSet := make(map[string]struct{}, len(failed))
-	for _, f := range failed {
-		failedSet[f] = struct{}{}
+	if len(ids) == 0 {
+		return processed, failed, nil
 	}
-	var cascadeFailed []string
-	for _, id := range ids {
-		if _, ok := failedSet[id]; ok {
-			continue
-		}
-		if err := cascadeDeleteBySession(ctx, r.data, id); err != nil {
-			r.data.lg.Warn("cascade: delete session related records failed",
+	// Only sessions that actually landed in the trash: the update predicate skips
+	// running / awaiting_confirmation rows, whose queued follow-ups must survive.
+	trashed, qerr := r.data.RW().Read(ctx).Session.Query().
+		Where(entsession.IDIn(ids...), entsession.DeletedAtNEQ("")).
+		IDs(ctx)
+	if qerr != nil {
+		r.data.lg.Warn("list trashed sessions for transient cleanup failed",
+			loggateway.StepID("data.session.batch"), loggateway.Err(qerr))
+		return processed, failed, nil
+	}
+	for _, id := range trashed {
+		if err := clearSessionTransientRows(ctx, r.data, id); err != nil {
+			r.data.lg.Warn("clear transient rows for trashed session failed",
 				loggateway.StepID("data.session.batch"),
 				loggateway.Err(err),
 				loggateway.Str("session_id", id))
-			cascadeFailed = append(cascadeFailed, id)
 		}
 	}
-	if len(cascadeFailed) > 0 {
-		failed = append(failed, cascadeFailed...)
-	}
-
 	return processed, failed, nil
 }
 
@@ -166,10 +168,19 @@ func (r *sessionRepo) batchUpdateSessions(
 
 // sessionSearchWheres builds predicates shared by SearchSessions and batch list.
 func sessionSearchWheres(q biz.SessionSearchQuery) []predicate.Session {
-	wheres := []predicate.Session{entsession.DeletedAtEQ("")}
+	var wheres []predicate.Session
+	if q.Status == "deleted" {
+		wheres = append(wheres, entsession.DeletedAtNEQ(""))
+	} else {
+		wheres = append(wheres, entsession.DeletedAtEQ(""))
+	}
 	// P2-C: workspace tenancy filter. Empty WorkspaceID = no filter (system caller bypass).
 	// Service layer is responsible for setting WorkspaceID from ctx via workspace.IDFromContext.
-	if q.WorkspaceID != "" {
+	// C7：会话的空 workspace_id 在鉴权（workspace.AssertWorkspace）里等同 default，
+	// 列表过滤必须同口径，否则这些会话「按编号访问得到、列表里列不出来」。
+	if q.WorkspaceID == workspace.DefaultWorkspaceID {
+		wheres = append(wheres, entsession.WorkspaceIDIn(workspace.DefaultWorkspaceID, ""))
+	} else if q.WorkspaceID != "" {
 		wheres = append(wheres, entsession.WorkspaceIDEQ(q.WorkspaceID))
 	}
 	if q.OwnerType != "" {
@@ -196,11 +207,11 @@ func sessionSearchWheres(q biz.SessionSearchQuery) []predicate.Session {
 	if q.Status != "" {
 		switch q.Status {
 		case "active":
-			wheres = append(wheres, entsession.ArchivedAtEQ(""), entsession.DeletedAtEQ(""))
+			wheres = append(wheres, entsession.ArchivedAtEQ(""))
 		case "archived":
 			wheres = append(wheres, entsession.ArchivedAtNEQ(""))
 		case "deleted":
-			wheres = append(wheres, entsession.DeletedAtNEQ(""))
+			// 已在顶部添加 DeletedAtNEQ("")
 		default:
 			wheres = append(wheres, entsession.StatusEQ(q.Status))
 		}

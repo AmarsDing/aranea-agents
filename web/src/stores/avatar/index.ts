@@ -9,6 +9,19 @@ import type { AvatarAsset } from '../../features/avatar/types';
 import { isAvatarAssetRef } from '../../features/avatar/iconModel';
 import { onSessionMutation } from '../sessionMutationBus';
 
+/** 按 store 实例隔离并发去重表（防止多组件同时挂载重复请求，同时保证单测创建新 Pinia 实例互不污染） */
+const inflightCatalogByStore = new WeakMap<object, Promise<void>>();
+const inflightThumbsByStore = new WeakMap<object, Map<string, Promise<void>>>();
+
+function getThumbInflightMap(store: object): Map<string, Promise<void>> {
+  let map = inflightThumbsByStore.get(store);
+  if (!map) {
+    map = new Map();
+    inflightThumbsByStore.set(store, map);
+  }
+  return map;
+}
+
 /** 头像域：目录缓存 + 缩略图缓存 + 上传；对外业务均由 actions 经 api 层访问后端 */
 export const useAvatarCatalogStore = defineStore('avatarCatalog', {
   state: () => ({
@@ -23,8 +36,18 @@ export const useAvatarCatalogStore = defineStore('avatarCatalog', {
   actions: {
     async ensureAgentsCatalog() {
       if (this.agentsCatalogLoaded) return;
-      this.agentsCatalog = await listAvatarAssets();
-      this.agentsCatalogLoaded = true;
+      const pending = inflightCatalogByStore.get(this);
+      if (pending) return pending;
+      const req = listAvatarAssets()
+        .then((items) => {
+          this.agentsCatalog = items;
+          this.agentsCatalogLoaded = true;
+        })
+        .finally(() => {
+          inflightCatalogByStore.delete(this);
+        });
+      inflightCatalogByStore.set(this, req);
+      return req;
     },
     async ensurePickerAssets(force = false) {
       if (this.pickerLoaded && !force) return;
@@ -38,18 +61,26 @@ export const useAvatarCatalogStore = defineStore('avatarCatalog', {
       const trimmed = String(rawId || '').trim();
       if (!trimmed) return;
       if (!Object.prototype.hasOwnProperty.call(this.thumbnailById, trimmed)) return;
-      const next = { ...this.thumbnailById };
-      delete next[trimmed];
-      this.thumbnailById = next;
+      delete this.thumbnailById[trimmed];
     },
-    /** 拉取并写入缩略图缓存（幂等：已有 key 则跳过，含空串表示已请求过） */
+    /** 拉取并写入缩略图缓存（幂等 + 并发去重：已有 key 则跳过，含空串表示已请求过） */
     async ensureThumbnail(rawId: string) {
       const trimmed = String(rawId || '').trim();
       if (!trimmed || /^(https?:|data:|blob:)/i.test(trimmed)) return;
       if (!isAvatarAssetRef(trimmed)) return;
       if (Object.prototype.hasOwnProperty.call(this.thumbnailById, trimmed)) return;
-      const dataUrl = await getAvatarThumbnailDataUrl(trimmed);
-      this.thumbnailById = { ...this.thumbnailById, [trimmed]: dataUrl };
+      const inflight = getThumbInflightMap(this);
+      const pending = inflight.get(trimmed);
+      if (pending) return pending;
+      const req = getAvatarThumbnailDataUrl(trimmed)
+        .then((dataUrl) => {
+          this.thumbnailById[trimmed] = dataUrl;
+        })
+        .finally(() => {
+          inflight.delete(trimmed);
+        });
+      inflight.set(trimmed, req);
+      return req;
     },
     mergeUploaded(asset: AvatarAsset) {
       this.pickerMine = [asset, ...this.pickerMine.filter((a) => a.id !== asset.id)];
@@ -65,6 +96,8 @@ export const useAvatarCatalogStore = defineStore('avatarCatalog', {
       return asset;
     },
     invalidateAll() {
+      inflightCatalogByStore.delete(this);
+      inflightThumbsByStore.delete(this);
       this.agentsCatalogLoaded = false;
       this.pickerLoaded = false;
       this.agentsCatalog = [];

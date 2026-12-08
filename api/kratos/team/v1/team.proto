@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package kratos.team.v1;
 
+import "aranea/auth/v1/requirement.proto";
 import "google/api/annotations.proto";
 import "google/api/field_behavior.proto";
 import "google/protobuf/empty.proto";
@@ -720,87 +721,107 @@ message InjectTeamMessageResponse {
 
 service TeamService {
   rpc ListTeams(ListTeamsRequest) returns (ListTeamsResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/teams"};
   }
   rpc CreateTeam(CreateTeamRequest) returns (Team) {
+    option (aranea.auth.v1.requirement) = {permission: "team.manage"};
     option (google.api.http) = {
       post: "/v1/teams"
       body: "*"
     };
   }
   rpc GetTeam(GetTeamRequest) returns (Team) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/teams/{id}"};
   }
   rpc UpdateTeam(UpdateTeamRequest) returns (Team) {
+    option (aranea.auth.v1.requirement) = {permission: "team.manage"};
     option (google.api.http) = {
       patch: "/v1/teams/{id}"
       body: "team"
     };
   }
   rpc DeleteTeam(DeleteTeamRequest) returns (google.protobuf.Empty) {
+    option (aranea.auth.v1.requirement) = {permission: "team.manage"};
     option (google.api.http) = {delete: "/v1/teams/{id}"};
   }
   rpc DuplicateTeam(DuplicateTeamRequest) returns (Team) {
+    option (aranea.auth.v1.requirement) = {permission: "team.manage"};
     option (google.api.http) = {
       post: "/v1/teams/{id}/duplicate"
       body: "*"
     };
   }
   rpc ListTeamRuns(ListTeamRunsRequest) returns (ListTeamRunsResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/team-runs"};
   }
   rpc ListTeamRunSteps(ListTeamRunStepsRequest) returns (ListTeamRunStepsResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/team-runs/{run_id}/steps"};
   }
   rpc GetTeamRun(GetTeamRunRequest) returns (TeamRun) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/team-runs/{id}"};
   }
   rpc CancelTeamRun(CancelTeamRunRequest) returns (TeamRun) {
+    option (aranea.auth.v1.requirement) = {permission: "team.run"};
     option (google.api.http) = {
       post: "/v1/team-runs/{id}/cancel"
       body: "*"
     };
   }
   rpc RunTeamTest(RunTeamTestRequest) returns (RunTeamTestResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "team.manage"};
     option (google.api.http) = {
       post: "/v1/teams/{id}/run-test"
       body: "*"
     };
   }
   rpc UpdateSwarmMembers(UpdateSwarmMembersRequest) returns (UpdateSwarmMembersResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "team.manage"};
     option (google.api.http) = {
       post: "/v1/teams/{team_id}/swarm-members"
       body: "*"
     };
   }
   rpc ExportTeamStructure(ExportTeamStructureRequest) returns (ExportTeamStructureResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/teams/{team_id}/structure"};
   }
   rpc GetTeamRunSummary(GetTeamRunSummaryRequest) returns (GetTeamRunSummaryResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/team-runs/{id}/summary"};
   }
   rpc GetTeamRunObservatory(GetTeamRunObservatoryRequest) returns (GetTeamRunObservatoryResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/team-runs/{run_id}/observatory"};
   }
   rpc GetTeamRunObservatoryTimeline(GetTeamRunObservatoryTimelineRequest) returns (GetTeamRunObservatoryTimelineResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/team-runs/{run_id}/observatory/timeline"};
   }
   rpc ResumeTeamRunExecution(ResumeTeamRunExecutionRequest) returns (ResumeTeamRunExecutionResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "team.run"};
     option (google.api.http) = {
       post: "/v1/team-runs/{run_id}/resume"
       body: "*"
     };
   }
   rpc CompileTeamGraph(CompileTeamGraphRequest) returns (CompileTeamGraphResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {
       post: "/v1/teams/{team_id}/compile-graph"
       body: "*"
     };
   }
   rpc ListTaskDeadLetters(ListTaskDeadLettersRequest) returns (ListTaskDeadLettersResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/task-dead-letters"};
   }
   rpc ResolveTaskDeadLetter(ResolveTaskDeadLetterRequest) returns (ResolveTaskDeadLetterResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "team.run"};
     option (google.api.http) = {
       post: "/v1/task-dead-letters/{id}/resolve"
       body: "*"
@@ -808,10 +829,12 @@ service TeamService {
   }
   // ListSpiritTeams returns teams belonging to a spirit session.
   rpc ListSpiritTeams(ListSpiritTeamsRequest) returns (ListSpiritTeamsResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/spirit/{spirit_session_id}/teams"};
   }
   // SynthesizeResults merges results from multiple teams into a unified output.
   rpc SynthesizeResults(SynthesizeResultsRequest) returns (SynthesizeResultsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "team.run"};
     option (google.api.http) = {
       post: "/v1/spirit/{spirit_session_id}/synthesize"
       body: "*"
@@ -819,6 +842,7 @@ service TeamService {
   }
   // ArchiveTeam archives a completed/failed/cancelled team.
   rpc ArchiveTeam(ArchiveTeamRequest) returns (ArchiveTeamResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "team.run"};
     option (google.api.http) = {
       post: "/v1/teams/{team_id}/archive"
       body: "*"
@@ -826,6 +850,7 @@ service TeamService {
   }
   // RetryTeam retries a failed/cancelled team by resetting its status and re-starting.
   rpc RetryTeam(RetryTeamRequest) returns (RetryTeamResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "team.run"};
     option (google.api.http) = {
       post: "/v1/teams/{team_id}/retry"
       body: "*"
@@ -834,6 +859,7 @@ service TeamService {
   // PauseTeamRun pauses a running team run (running → paused).
   // User-initiated pause; the current member step completes before pausing.
   rpc PauseTeamRun(PauseTeamRunRequest) returns (PauseTeamRunResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "team.run"};
     option (google.api.http) = {
       post: "/v1/team-runs/{id}/pause"
       body: "*"
@@ -842,6 +868,7 @@ service TeamService {
   // UnpauseTeamRun resumes a paused team run (paused → running).
   // User-initiated resume; distinct from ResumeTeamRunExecution (HITL graph recovery).
   rpc UnpauseTeamRun(UnpauseTeamRunRequest) returns (UnpauseTeamRunResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "team.run"};
     option (google.api.http) = {
       post: "/v1/team-runs/{id}/unpause"
       body: "*"
@@ -850,6 +877,7 @@ service TeamService {
   // InjectTeamMessage injects a user message into a team run's pending queue.
   // The message is processed at the next step boundary during execution.
   rpc InjectTeamMessage(InjectTeamMessageRequest) returns (InjectTeamMessageResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "team.run"};
     option (google.api.http) = {
       post: "/v1/teams/{team_id}/inject"
       body: "*"
@@ -859,11 +887,13 @@ service TeamService {
   // (79-runtime-governance R7). Read-only aggregation over existing
   // accounting points; no new tables.
   rpc GetTeamRunStats(GetTeamRunStatsRequest) returns (GetTeamRunStatsResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/team-runs/{id}/stats"};
   }
   // ExportTeamRunStats lists per-run stats over a created_at window as JSONL
   // (79-runtime-governance R7). Distinct prefix avoids {id} path-param clash.
   rpc ExportTeamRunStats(ExportTeamRunStatsRequest) returns (ExportTeamRunStatsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "team.manage"};
     option (google.api.http) = {get: "/v1/team-run-stats/export"};
   }
 }

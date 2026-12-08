@@ -3,8 +3,11 @@ package agent
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 
+	v2 "aranea-agents/internal/agent/v2"
+	"aranea-agents/internal/biz"
 	"aranea-agents/pkg/loggateway"
 
 	trpcevent "trpc.group/trpc-go/trpc-agent-go/event"
@@ -159,5 +162,63 @@ func TestStreamOutputGuardLimitsFromEnv(t *testing.T) {
 	reasoning, output = StreamOutputGuardLimitsFromEnv(prefix, 100, 200)
 	if reasoning != 100 || output != 0 {
 		t.Fatalf("fallback/disable semantics broken: got (%d, %d)", reasoning, output)
+	}
+}
+
+type outputBudgetTestSequencer struct {
+	mu     sync.Mutex
+	events []biz.Event
+}
+
+func (s *outputBudgetTestSequencer) Publish(_ context.Context, e biz.Event) {
+	s.mu.Lock()
+	s.events = append(s.events, e)
+	s.mu.Unlock()
+}
+
+func TestStreamConsumer_OutputBudget_SingleFailedTerminalEvent(t *testing.T) {
+	seq := &outputBudgetTestSequencer{}
+	proj := v2.NewActivityProjector(seq, nil, nil)
+	meta := ProjectMeta{
+		SessionID:    "sess-ob-term",
+		RequestID:    "task-ob-term",
+		InvocationID: "turn-ob-term",
+		AgentID:      "agent-1",
+	}
+	proj.Configure(V2ProjectMetaFromV1(meta))
+
+	events := make(chan *trpcevent.Event, 16)
+	for i := 0; i < 5; i++ {
+		events <- outputBudgetDeltaEvent("", distinctChunk(i, 100))
+	}
+	close(events)
+
+	result := ConsumeEventStream(context.Background(), events, meta, &StreamConsumeOptions{
+		MaxReasoningChars: 150,
+		V2Projector:       proj,
+	}, loggateway.NewNoop())
+
+	if !result.OutputBudgetExceeded {
+		t.Fatal("expected OutputBudgetExceeded=true")
+	}
+	// Simulate persistTurn -> handleEmptyReply -> ProjectTurnFailure after consumer exits.
+	proj.ProjectTurnFailure(context.Background(), result.LastError, "output_budget_exceeded", "")
+
+	seq.mu.Lock()
+	defer seq.mu.Unlock()
+	var failedCount, cancelledCount int
+	for _, ev := range seq.events {
+		switch ev.(type) {
+		case *biz.TaskFailedEvent:
+			failedCount++
+		case *biz.TaskCancelledEvent:
+			cancelledCount++
+		}
+	}
+	if failedCount != 1 {
+		t.Fatalf("expected exactly 1 task.failed event, got %d", failedCount)
+	}
+	if cancelledCount != 0 {
+		t.Fatalf("expected 0 task.cancelled events on OutputBudgetExceeded, got %d", cancelledCount)
 	}
 }

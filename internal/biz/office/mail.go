@@ -274,21 +274,23 @@ type MailMessageRepo interface {
 	CountMailbox(ctx context.Context, userID string) (*MailboxCounts, error)
 	// MarkMailMessages 批量标已读 / 星标 / 归档（nil = 不改）；返回改到的行数。
 	MarkMailMessages(ctx context.Context, userID string, ids []string, m MailMark) (int64, error)
-	// ListThread 同一会话：主题去掉 Re: / 回复: 等前缀后等于 subjectKey（小写）的本人邮件（不含已删除），按时间正序。
-	ListThread(ctx context.Context, userID, subjectKey string, limit int) ([]*MailMessage, error)
+	// ListThread 同一会话：同账户下主题去掉 Re: / 回复: 等前缀后等于 subjectKey（小写）的本人邮件（不含已删除），按时间正序。
+	ListThread(ctx context.Context, userID, accountID, subjectKey string, limit int) ([]*MailMessage, error)
 	// ListRecentAddressFields 最近 limit 封信的发件人 / 收件人 / 抄送原文（收件人联想用）。
 	ListRecentAddressFields(ctx context.Context, userID string, limit int) ([]string, error)
-	// MarkViewSeen 视图（可限定账户）里的未读全部标已读，返回改到的 id。
-	MarkViewSeen(ctx context.Context, userID, view, accountID string) ([]string, error)
+	// MarkViewSeen 视图（可限定账户和标签）里的未读全部标已读，返回改到的 id。
+	MarkViewSeen(ctx context.Context, userID, view, accountID, label string) ([]string, error)
 	// PurgeTrashedBefore 删掉在「已删除」里放了超过期限的信（跨用户，后台任务用）。
 	PurgeTrashedBefore(ctx context.Context, before time.Time) (int64, error)
+	// ClaimDueScheduledDrafts 原子抢占到点的定时草稿（清掉 send_at 防并发/重入重复发信；跨用户，后台任务用）。
+	ClaimDueScheduledDrafts(ctx context.Context, now time.Time, limit int) ([]*MailMessage, error)
 	// ListDueScheduledDrafts 到点的定时草稿（跨用户，后台任务用）。
 	ListDueScheduledDrafts(ctx context.Context, now time.Time, limit int) ([]*MailMessage, error)
 	// ClearDraftSendAt 定时发送失败：退回普通草稿。
 	ClearDraftSendAt(ctx context.Context, id string) error
-	// 拒收名单（地址小写）。BlockSender 顺手把这个发件人已有的收件箱邮件标成垃圾邮件，返回标了几封。
+	// 拒收名单（地址小写）。BlockSender 顺手把这个发件人已有的收件箱邮件标成垃圾邮件，返回被标为垃圾邮件的 id 列表。
 	ListBlockedSenders(ctx context.Context, userID string) ([]string, error)
-	BlockSender(ctx context.Context, userID, address string) (int64, error)
+	BlockSender(ctx context.Context, userID, address string) ([]string, error)
 	UnblockSender(ctx context.Context, userID, address string) error
 	// PurgeMailMessages 彻底删除「已删除」或「垃圾邮件」里的信：ids 空 = 整个视图清空，
 	// 非空 = 只删其中这些（不在该视图里的 id 不动）。返回删掉的行数。
@@ -301,6 +303,7 @@ type MailMessageRepo interface {
 const (
 	MailViewInbox       = "inbox"       // 收件箱（未归档）
 	MailViewUnread      = "unread"      // 收件箱未读
+	MailViewAction      = "action"      // 需要处理（Q1/Q2/Q3）
 	MailViewFlagged     = "flagged"     // 星标（不含草稿）
 	MailViewTask        = "task"        // 已转任务
 	MailViewAttachments = "attachments" // 有附件
@@ -323,8 +326,9 @@ type MailQuery struct {
 
 // MailboxCounts 左栏计数。
 type MailboxCounts struct {
-	InboxUnread  int64
-	Flagged      int64
+	InboxUnread   int64
+	ActionNeeded  int64
+	Flagged       int64
 	Task         int64
 	Attachments  int64
 	Sent         int64

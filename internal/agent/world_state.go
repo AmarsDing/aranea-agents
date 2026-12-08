@@ -56,6 +56,20 @@ func resolveWorldStateCue(ctx context.Context, cue string) (payload, kind string
 	return cue, worldStateKindFull
 }
 
+// resolveWorldStateCueForMessages resolves the dynamic world-state cue against
+// the live BeforeModel request slice. Unchanged fingerprints stay skipped per
+// WP-1/E7 so tool-loop re-entries do not restack identical blobs; however, if
+// the world state CHANGED mid-turn (e.g. tool_load / MCP reconnect) and
+// trpc-agent-go rebuilt args.Request.Messages without the ephemeral baseline,
+// upgrade an orphan diff to the full cue so the model sees complete state.
+func resolveWorldStateCueForMessages(ctx context.Context, msgs []trpcmodel.Message, cue string) (payload, kind string) {
+	payload, kind = resolveWorldStateCue(ctx, cue)
+	if kind == worldStateKindDiff && !messagesHaveWorldState(msgs) {
+		return strings.TrimSpace(cue), worldStateKindFull
+	}
+	return payload, kind
+}
+
 func lastWorldStateCue(ctx context.Context) string {
 	inv, ok := trpcagent.InvocationFromContext(ctx)
 	if !ok || inv == nil {
@@ -144,9 +158,10 @@ func messagesHaveWorldState(msgs []trpcmodel.Message) bool {
 		if !isDynamicCueMessage(m) && m.Role != trpcmodel.RoleSystem && m.Role != trpcmodel.RoleUser {
 			continue
 		}
-		if strings.Contains(m.Content, worldStateOpen) ||
-			strings.Contains(m.Content, worldStateDiffOpen) ||
-			strings.Contains(m.Content, "Effective tool keys") {
+		text := dynamicCueText(m)
+		if strings.Contains(text, worldStateOpen) ||
+			strings.Contains(text, worldStateDiffOpen) ||
+			strings.Contains(text, "Effective tool keys") {
 			return true
 		}
 	}

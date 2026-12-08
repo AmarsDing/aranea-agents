@@ -271,6 +271,7 @@ func (m *mcpSessionManager) connect(ctx context.Context) error {
 			log.ErrorContext(ctx, "Failed to close client after initialization failure",
 				"client_close_error", closeErr, "error", err)
 		}
+		m.client = nil
 		return fmt.Errorf("failed to initialize MCP session: %w", err)
 	}
 
@@ -346,7 +347,9 @@ func (m *mcpSessionManager) buildHTTPOptions() []mcp.ClientOption {
 // Returns the context and a cancel function. The caller should defer the cancel function.
 func (m *mcpSessionManager) createTimeoutContext(ctx context.Context, operation string) (context.Context, context.CancelFunc) {
 	if m.config.Timeout > 0 {
-		if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		// Enforce per-server timeout even when the outer tool execution hook
+		// already attached a looser global deadline (e.g. 10m).
+		if deadline, hasDeadline := ctx.Deadline(); !hasDeadline || time.Until(deadline) > m.config.Timeout {
 			timeoutCtx, cancel := context.WithTimeout(ctx, m.config.Timeout)
 			log.DebugContext(ctx, "Applied MCP timeout", "timeout", m.config.Timeout, "operation", operation)
 			return timeoutCtx, cancel

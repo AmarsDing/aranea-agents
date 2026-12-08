@@ -18,6 +18,25 @@ import (
 	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
+type awaitHookCtxKey struct{}
+
+// withAwaitHookContext attaches the outer turn context to a short-lived build
+// context (e.g. errgroup ctx) so BuildTRPCDeps binds AwaitHook to the turn
+// lifetime instead of a context that is cancelled as soon as eg.Wait() returns.
+func withAwaitHookContext(ctx, turnCtx context.Context) context.Context {
+	if turnCtx == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, awaitHookCtxKey{}, turnCtx)
+}
+
+func awaitHookContextFrom(ctx context.Context) context.Context {
+	if v, ok := ctx.Value(awaitHookCtxKey{}).(context.Context); ok && v != nil {
+		return v
+	}
+	return ctx
+}
+
 // AgentBuildParams aggregates the parameters for building TRPC agent deps.
 // Introduced to satisfy BI1 (parameter count ≤ 5) while preserving call-site clarity.
 // Stability:evolving
@@ -155,7 +174,7 @@ func (d *chatAgentBuildDirector) BuildTRPCDeps(ctx context.Context, p AgentBuild
 		TRPCToolAssemblyDeps: chatagent.TRPCToolAssemblyDeps{
 			ToolUC:               d.td.ReadDeps.ToolUC,
 			MCPTooling:           d.td.Persist.AgentMCP,
-			AwaitHook:            d.awaitCoord.MakeAwaitReplyFunc(ctx, sessionID, p.RunID),
+			AwaitHook:            d.awaitCoord.MakeAwaitReplyFunc(awaitHookContextFrom(ctx), sessionID, p.RunID),
 			CustomTools:          customTools,
 			KanbanBridge:         d.rt.Bridges.Kanban,
 			CredentialVault:      d.rt.Bridges.Credential,

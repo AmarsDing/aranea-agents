@@ -8,6 +8,8 @@ import (
 
 	"aranea-agents/internal/biz"
 
+	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
+	trpcsession "trpc.group/trpc-go/trpc-agent-go/session"
 	trpcfunction "trpc.group/trpc-go/trpc-agent-go/tool/function"
 )
 
@@ -85,13 +87,40 @@ func TestNewBuildOrchestrationGraphTool_emptyAgentsReturnsError(t *testing.T) {
 }
 
 type stubGraphBuilder struct {
-	execID string
-	called bool
+	execID    string
+	called    bool
+	sessionID string
 }
 
 func (s *stubGraphBuilder) BuildAndExecute(ctx context.Context, config biz.GraphBuildConfig, sessionID string) (string, error) {
 	s.called = true
+	s.sessionID = sessionID
 	return s.execID, nil
+}
+
+// P1-9: build_orchestration_graph must extract sessionID from invocation context
+// instead of always passing "".
+func TestNewBuildOrchestrationGraphTool_PropagatesSessionID(t *testing.T) {
+	stub := &stubGraphBuilder{execID: "exec-sess"}
+	tool := NewBuildOrchestrationGraphTool(stub)
+	args, err := json.Marshal(BuildOrchestrationGraphInput{
+		TaskDescription: "test task",
+		Agents: []AgentAssignment{
+			{AgentKey: "agent_a", Role: "worker", SubTask: "do A"},
+		},
+		Mode: "sequential",
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	inv := trpcagent.NewInvocation(trpcagent.WithInvocationSession(&trpcsession.Session{ID: "sess-orch-42"}))
+	ctx := trpcagent.NewInvocationContext(context.Background(), inv)
+	if _, err := tool.Call(ctx, args); err != nil {
+		t.Fatalf("tool.Call: %v", err)
+	}
+	if stub.sessionID != "sess-orch-42" {
+		t.Fatalf("sessionID = %q, want %q", stub.sessionID, "sess-orch-42")
+	}
 }
 
 // TestBuildGraphConfig_FunctionNodesHaveFuncRef 回归：2026-09-03 108 实证
@@ -135,5 +164,33 @@ func TestBuildGraphConfig_StateFieldsHaveType(t *testing.T) {
 		if strings.TrimSpace(sf.Type) == "" {
 			t.Errorf("state field %q has empty Type (compile would fail: field has nil type)", sf.Name)
 		}
+	}
+}
+
+func TestBuildGraphConfig_CycleFallbackConnectsMergeAndFinish(t *testing.T) {
+	cfg, warnings := BuildGraphConfig(BuildOrchestrationGraphInput{
+		TaskDescription: "cyclic task",
+		Agents: []AgentAssignment{
+			{AgentKey: "agent_a", Role: "a", SubTask: "A", DependsOn: []string{"agent_b"}},
+			{AgentKey: "agent_b", Role: "b", SubTask: "B", DependsOn: []string{"agent_a"}},
+		},
+		Mode: "sequential",
+	})
+	if len(warnings) == 0 {
+		t.Fatal("expected cycle warning")
+	}
+	hasEdge := func(from, to string) bool {
+		for _, e := range cfg.Edges {
+			if e.From == from && e.To == to {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasEdge("entry", "agent_a") || !hasEdge("agent_a", "agent_b") {
+		t.Fatalf("expected sequential fallback entry->agent_a->agent_b, got edges=%+v", cfg.Edges)
+	}
+	if !hasEdge("agent_b", "merge_results") || !hasEdge("merge_results", "finish") {
+		t.Fatalf("expected merge_results and finish connected after cycle fallback, got edges=%+v", cfg.Edges)
 	}
 }

@@ -109,6 +109,15 @@ func (u *AgentUsecase) PeekAgentKey(ctx context.Context, id string) (string, err
 	return a.AgentKey, nil
 }
 
+// AgentRowLocker acquires an exclusive row lock on the target agent inside an
+// active transaction (SELECT ... FOR UPDATE on PostgreSQL) so concurrent
+// read-modify-write updates serialize cleanly under READ COMMITTED.
+// Optional: the production repo implements it; test fakes may omit it.
+// Stability:evolving
+type AgentRowLocker interface {
+	LockAgentForUpdate(ctx context.Context, id string) error
+}
+
 // Stability:stable
 type AgentWriter interface {
 	CreateAgent(ctx context.Context, a Agent) (Agent, error)
@@ -400,7 +409,7 @@ func (u *AgentUsecase) create(ctx context.Context, in Agent, skipProviderValidat
 	}
 	readCtx := ctx
 	if ctx.Err() != nil {
-		readCtx = context.Background()
+		readCtx = context.WithoutCancel(ctx)
 	}
 	return u.Get(readCtx, in.ID)
 }
@@ -415,6 +424,11 @@ func (u *AgentUsecase) Update(ctx context.Context, id string, patch Agent) (Agen
 		return Agent{}, err
 	}
 	if err := u.tx.ExecInTx(ctx, func(txCtx context.Context) error {
+		if locker, ok := u.reader.(AgentRowLocker); ok {
+			if err := locker.LockAgentForUpdate(txCtx, id); err != nil {
+				return err
+			}
+		}
 		current, err := u.Get(txCtx, id)
 		if err != nil {
 			return err
@@ -435,16 +449,25 @@ func (u *AgentUsecase) Update(ctx context.Context, id string, patch Agent) (Agen
 		merged := mergeAgentCatalog(current, patch)
 		// AS-FSM-01: Validate state transition when status changes.
 		if merged.Status != current.Status && strings.TrimSpace(merged.Status) != "" {
+			if err := canTransitionProtectedAgentStatus(current, merged.Status); err != nil {
+				return err
+			}
 			if _, err := u.agentSM.Transition(ParseAgentState(current.Status), agentEventForTarget(ParseAgentState(merged.Status))); err != nil {
 				return apierror.BadRequest("AGENT", "invalid status transition from "+current.Status+" to "+merged.Status)
 			}
 		}
-		settings := withSettingDefaults(settingsFromAgentInput(merged))
+		var settings AgentRuntimeSettings
+		if merged.Settings != nil {
+			settings = *merged.Settings
+		} else {
+			settings = settingsFromLegacyConfig(merged.ConfigJSON)
+		}
 		settings.AgentID = id
-		// P0 root-fix: columns the fat Update API cannot express are inherited
-		// from the persisted row instead of being reset to zero/defaults by the
-		// full-row upsert (see inheritAPIUncoveredSettings).
+		// P0 root-fix: inherit API-uncovered and omitted optional columns BEFORE
+		// withSettingDefaults so persisted custom values (e.g. L4DecayIntervalHours=48)
+		// are preserved instead of being pre-filled with defaults.
 		inheritAPIUncoveredSettings(&settings, current.Settings)
+		settings = withSettingDefaults(settings)
 		if err := validateAgentUpdate(txCtx, u, &merged, &settings); err != nil {
 			return err
 		}
@@ -460,9 +483,11 @@ func (u *AgentUsecase) Update(ctx context.Context, id string, patch Agent) (Agen
 		merged.Settings = &settings
 		merged.Files = files
 		HydrateAgentKind(&merged)
-		overlay := extractConfigJSONKeys(patch.ConfigJSON, "evaluation", "knowledge")
-		if overlay == "{}" {
-			overlay = extractConfigJSONKeys(current.ConfigJSON, "evaluation", "knowledge")
+		baseOverlay := extractConfigJSONKeys(current.ConfigJSON, "evaluation", "knowledge", "parallel_config", "memoryL3")
+		patchOverlay := extractConfigJSONKeys(patch.ConfigJSON, "evaluation", "knowledge", "parallel_config", "memoryL3")
+		overlay := baseOverlay
+		if patchOverlay != "{}" {
+			overlay = MergeAgentConfigJSON(baseOverlay, patchOverlay)
 		}
 		merged.ConfigJSON = persistedConfigJSON(overlay, merged, u.lg)
 		if _, err := u.writer.UpdateAgent(txCtx, merged); err != nil {
@@ -484,10 +509,23 @@ func (u *AgentUsecase) Update(ctx context.Context, id string, patch Agent) (Agen
 	// agent data to return to the frontend.
 	readCtx := ctx
 	if ctx.Err() != nil {
-		readCtx = context.Background()
+		readCtx = context.WithoutCancel(ctx)
 	}
 	out, err := u.Get(readCtx, id)
 	return out, err
+}
+
+// canTransitionProtectedAgentStatus guards system_builtin / readonly / core
+// system agents against irreversible archiving or disabling core system agents.
+func canTransitionProtectedAgentStatus(a Agent, targetStatus string) error {
+	target := ParseAgentState(targetStatus)
+	if target == AgentStateArchived && (a.Kind == "system_builtin" || a.Readonly || IsSystemAgentKey(a.AgentKey)) {
+		return apierror.Forbidden("AGENT", "cannot archive protected system or readonly agent")
+	}
+	if target == AgentStateInactive && IsSystemAgentKey(a.AgentKey) {
+		return apierror.Forbidden("AGENT", "cannot deactivate built-in system agent")
+	}
+	return nil
 }
 
 // Delete soft-deletes the agent.

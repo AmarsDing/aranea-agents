@@ -6,38 +6,75 @@
       <span class="overview-section-caption">{{ t('selfImprovementPage.statsUnavailable') }}</span>
     </div>
     <template v-else>
-      <div class="overview-stats-row q-mb-md">
-        <div class="overview-stat-card">
-          <div class="overview-stat-card__label">{{ t('selfImprovementPage.statsTotal') }}</div>
-          <div class="overview-stat-card__value">{{ stats?.total ?? 0 }}</div>
+      <div class="op-kpis q-mb-md">
+        <div class="op-kpi">
+          <div class="op-kpi__label outcome-stats__kpi-head">
+            <span>{{ t('selfImprovementPage.statsTotal') }}</span>
+            <button type="button" class="app-hint-btn" :aria-label="t('selfImprovementPage.statsTotal')">
+              <q-icon name="error_outline" size="15px" aria-hidden="true" />
+              <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="300px">
+                {{ t('selfImprovementPage.statsTotalHint') }}
+              </q-tooltip>
+            </button>
+          </div>
+          <div class="op-kpi__value op-num">{{ stats?.total ?? 0 }}</div>
         </div>
-        <div class="overview-stat-card">
-          <div class="overview-stat-card__label">{{ t('selfImprovementPage.statsEffectiveRate') }}</div>
-          <div class="overview-stat-card__value text-positive">{{ formatPct(stats?.effectiveRate) }}</div>
+        <div class="op-kpi op-kpi--ok">
+          <div class="op-kpi__label outcome-stats__kpi-head">
+            <span>{{ t('selfImprovementPage.statsEffectiveRate') }}</span>
+            <button type="button" class="app-hint-btn" :aria-label="t('selfImprovementPage.statsEffectiveRate')">
+              <q-icon name="error_outline" size="15px" aria-hidden="true" />
+              <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="300px">
+                {{ t('selfImprovementPage.statsEffectiveRateHint') }}
+              </q-tooltip>
+            </button>
+          </div>
+          <div class="op-kpi__value op-num outcome-stats__val--ok">{{ formatPct(stats?.effectiveRate) }}</div>
         </div>
-        <div class="overview-stat-card">
-          <div class="overview-stat-card__label">{{ t('selfImprovementPage.statsRollbackRate') }}</div>
-          <div class="overview-stat-card__value text-negative">{{ formatPct(stats?.rollbackRate) }}</div>
+        <div class="op-kpi op-kpi--alert">
+          <div class="op-kpi__label outcome-stats__kpi-head">
+            <span>{{ t('selfImprovementPage.statsRollbackRate') }}</span>
+            <button type="button" class="app-hint-btn" :aria-label="t('selfImprovementPage.statsRollbackRate')">
+              <q-icon name="error_outline" size="15px" aria-hidden="true" />
+              <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="300px">
+                {{ t('selfImprovementPage.statsRollbackRateHint') }}
+              </q-tooltip>
+            </button>
+          </div>
+          <div class="op-kpi__value op-num outcome-stats__val--alert">{{ formatPct(stats?.rollbackRate) }}</div>
         </div>
-        <div class="overview-stat-card">
-          <div class="overview-stat-card__label">{{ t('selfImprovementPage.statsVerdicts') }}</div>
-          <div class="overview-stat-card__value outcome-stats__verdicts">
-            <span class="text-positive">{{ stats?.effective ?? 0 }}</span>
-            <span class="overview-section-caption">/</span>
+        <div class="op-kpi op-kpi--watch">
+          <div class="op-kpi__label outcome-stats__kpi-head">
+            <span>{{ t('selfImprovementPage.statsVerdicts') }}</span>
+            <button type="button" class="app-hint-btn" :aria-label="t('selfImprovementPage.statsVerdicts')">
+              <q-icon name="error_outline" size="15px" aria-hidden="true" />
+              <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="320px">
+                {{ t('selfImprovementPage.statsVerdictsHint') }}
+              </q-tooltip>
+            </button>
+          </div>
+          <div class="op-kpi__value outcome-stats__verdicts op-num">
+            <span class="outcome-stats__val--ok">{{ stats?.effective ?? 0 }}</span>
+            <span class="outcome-stats__sep">/</span>
             <span>{{ stats?.neutral ?? 0 }}</span>
-            <span class="overview-section-caption">/</span>
-            <span class="text-negative">{{ stats?.regressed ?? 0 }}</span>
+            <span class="outcome-stats__sep">/</span>
+            <span class="outcome-stats__val--alert">{{ stats?.regressed ?? 0 }}</span>
           </div>
         </div>
       </div>
 
       <div class="outcome-stats__charts">
         <q-card flat class="overview-panel outcome-stats__chart-card">
-          <q-card-section>
-            <div class="overview-section-title">{{ t('selfImprovementPage.statsVerdictDist') }}</div>
-            <div class="overview-section-caption">{{ t('selfImprovementPage.statsVerdictDistHint') }}</div>
+          <q-card-section class="outcome-stats__card-head">
+            <h3 class="outcome-stats__card-title">{{ t('selfImprovementPage.statsVerdictDist') }}</h3>
+            <button type="button" class="app-hint-btn" :aria-label="t('selfImprovementPage.statsVerdictDist')">
+              <q-icon name="error_outline" size="15px" aria-hidden="true" />
+              <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="320px">
+                {{ t('selfImprovementPage.statsVerdictDistHint') }}
+              </q-tooltip>
+            </button>
           </q-card-section>
-          <q-card-section>
+          <q-card-section class="outcome-stats__card-body">
             <div v-if="!hasVerdicts" class="outcome-stats__empty overview-section-caption">
               {{ t('selfImprovementPage.statsEmpty') }}
             </div>
@@ -46,11 +83,16 @@
         </q-card>
 
         <q-card flat class="overview-panel outcome-stats__chart-card">
-          <q-card-section>
-            <div class="overview-section-title">{{ t('selfImprovementPage.statsByTrigger') }}</div>
-            <div class="overview-section-caption">{{ t('selfImprovementPage.statsByTriggerHint') }}</div>
+          <q-card-section class="outcome-stats__card-head">
+            <h3 class="outcome-stats__card-title">{{ t('selfImprovementPage.statsByTrigger') }}</h3>
+            <button type="button" class="app-hint-btn" :aria-label="t('selfImprovementPage.statsByTrigger')">
+              <q-icon name="error_outline" size="15px" aria-hidden="true" />
+              <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="320px">
+                {{ t('selfImprovementPage.statsByTriggerHint') }}
+              </q-tooltip>
+            </button>
           </q-card-section>
-          <q-card-section>
+          <q-card-section class="outcome-stats__card-body">
             <div v-if="!triggerRows.length" class="outcome-stats__empty overview-section-caption">
               {{ t('selfImprovementPage.statsEmpty') }}
             </div>
@@ -67,7 +109,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { EChartsCoreOption } from 'echarts/core';
 import type { SIOutcomeStats } from '../../features/self-improvement/types';
-import { usageChartPalette } from '../../features/usage/usageEcharts';
+import { readCssVar, usageChartPalette } from '../../features/usage/usageEcharts';
 import { useUsageChart } from '../../features/usage/useUsageChart';
 import { siTriggerLabel } from './selfImprovementUi';
 
@@ -95,8 +137,13 @@ function formatPct(v: number | undefined): string {
   return `${Math.round((v ?? 0) * 100)}%`;
 }
 
+function neutralSeriesColor(palette: ReturnType<typeof usageChartPalette>): string {
+  return readCssVar('--nt-info', palette.series[0]);
+}
+
 function verdictOption(): EChartsCoreOption {
   const palette = usageChartPalette();
+  const neutralColor = neutralSeriesColor(palette);
   const s = props.stats;
   return {
     textStyle: { color: palette.text, fontFamily: 'inherit' },
@@ -119,7 +166,7 @@ function verdictOption(): EChartsCoreOption {
           {
             name: t('selfImprovementPage.verdict.neutral'),
             value: s?.neutral ?? 0,
-            itemStyle: { color: palette.text },
+            itemStyle: { color: neutralColor },
           },
           {
             name: t('selfImprovementPage.verdict.regressed'),
@@ -134,6 +181,7 @@ function verdictOption(): EChartsCoreOption {
 
 function triggerOption(): EChartsCoreOption {
   const palette = usageChartPalette();
+  const neutralColor = neutralSeriesColor(palette);
   const rows = triggerRows.value;
   const names = rows.map((r) => siTriggerLabel(t, r.triggerSource));
   const mk = (label: string, pick: (r: (typeof rows)[number]) => number, color: string) => ({
@@ -163,7 +211,7 @@ function triggerOption(): EChartsCoreOption {
     },
     series: [
       mk(t('selfImprovementPage.verdict.effective'), (r) => r.effective, palette.positive),
-      mk(t('selfImprovementPage.verdict.neutral'), (r) => r.neutral, palette.text),
+      mk(t('selfImprovementPage.verdict.neutral'), (r) => r.neutral, neutralColor),
       mk(t('selfImprovementPage.verdict.regressed'), (r) => r.regressed, palette.negative),
     ],
   };
@@ -174,33 +222,66 @@ useUsageChart(triggerEl, triggerOption, () => [props.stats]);
 </script>
 
 <style scoped lang="sass">
+.outcome-stats__kpi-head
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+
+.outcome-stats__val--ok
+  color: var(--nt-success)
+
+.outcome-stats__val--alert
+  color: var(--nt-danger)
+
+.outcome-stats__sep
+  color: var(--nt-text-3)
+  font-weight: 400
+
 .outcome-stats__charts
   display: grid
-  gap: 16px
+  gap: var(--nt-space-4)
   grid-template-columns: repeat(2, minmax(0, 1fr))
 
   @media (width <= 1023px)
     grid-template-columns: 1fr
+
+.outcome-stats__card-head
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-height: 36px
+  padding: var(--nt-space-2) var(--nt-space-4)
+  border-bottom: 1px solid var(--nt-border-1)
+
+.outcome-stats__card-title
+  margin: 0
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-title)
+  font-weight: 600
+  line-height: 1.35
+
+.outcome-stats__card-body
+  padding: var(--nt-space-3) var(--nt-space-4)
 
 .outcome-stats__chart
   width: 100%
   height: 260px
 
 .outcome-stats__empty
-  padding: 32px 0
+  padding: var(--nt-space-8) 0
   text-align: center
 
 .outcome-stats__verdicts
   display: flex
-  gap: 6px
+  gap: var(--nt-space-2)
   align-items: baseline
 
 .outcome-stats__unavailable
   display: flex
-  gap: 8px
+  gap: var(--nt-space-2)
   align-items: center
   justify-content: center
-  padding: 24px 16px
+  padding: var(--nt-space-6) var(--nt-space-4)
   border-radius: 12px
 
 .outcome-stats__unavailable-icon

@@ -471,10 +471,10 @@ func (a *Aggregator) evalSource(ctx context.Context, wf *registry.Workflow, n *r
 			}
 		}
 	case adapter.KindWebhook:
-		cnt := a.Receiver.CountSince(ctx, webhookSourceOf(n), "", now.Add(-24*time.Hour))
+		cnt := a.Receiver.CountSince(ctx, WebhookSourceOf(n), "", now.Add(-24*time.Hour))
 		sv.MsgCount = int64(cnt)
 		evOK = true // 接收端常驻;不代表源可达(无对账时按流量分级)
-		if last := a.lastDeliveryAt(ctx, webhookSourceOf(n)); !last.IsZero() {
+		if last := a.lastDeliveryAt(ctx, WebhookSourceOf(n)); !last.IsZero() {
 			t := last
 			sv.LastEventAt = &t
 		}
@@ -877,7 +877,7 @@ func (a *Aggregator) countEnterExit(ctx context.Context, wf *registry.Workflow, 
 		if !strings.HasPrefix(n.Enter, "webhook(") || !enter {
 			return 0, "webhook 节点仅 enter 可计数", false
 		}
-		v := float64(a.Receiver.CountSince(ctx, webhookSourceOf(n), webhookEventOf(n), now.Add(-win)))
+		v := float64(a.Receiver.CountSince(ctx, WebhookSourceOf(n), webhookEventOf(n), now.Add(-win)))
 		note := ""
 		if v == 0 {
 			note = "窗口内未收到 webhook"
@@ -1040,7 +1040,7 @@ func (a *Aggregator) nodeVolume1h(ctx context.Context, wf *registry.Workflow, n 
 	}
 	switch n.Source.Adapter {
 	case adapter.KindWebhook:
-		return a.Receiver.CountSince(ctx, webhookSourceOf(n), "", now.Add(-time.Hour))
+		return a.Receiver.CountSince(ctx, WebhookSourceOf(n), "", now.Add(-time.Hour))
 	case adapter.KindNATS, adapter.KindHybrid:
 		if a.Store == nil {
 			return 0
@@ -1061,20 +1061,70 @@ func (a *Aggregator) nodeVolume1h(ctx context.Context, wf *registry.Workflow, n 
 	return 0
 }
 
-// webhookSourceOf 返回节点 webhook 投递的归账源名。
-// 评审 2026-11-09 L5:原实现「按 enter 表达式 event 前缀推源名」两个分支
-// 恒返回 "aranea"(死分支,自 ceo-dashboard 移植前即如此)——当前部署只有
-// 一个 webhook 生产源(aranea 进程内 outbox 直投;HTTP 入口
-// /v1/ceoboard/webhooks/{source} 联调外也只有 aranea 在投),归账恒为该源,
-// 收敛为常量。将来接入第二个生产源时须在 Source 声明补源名字段并恢复映射。
-func webhookSourceOf(n *registry.Node) string {
+var (
+	webhookSourceCondRe = regexp.MustCompile(`webhook\([^)]*source=['"]([^'"]+)['"]`)
+	webhookEventCondRe  = regexp.MustCompile(`webhook\([^)]*event=['"]([^'"]+)['"]`)
+)
+
+// WebhookSourceOf 返回节点 webhook 投递的归账源名。
+// 解析优先级:
+//  1. source.webhook_source 显式声明;
+//  2. source.endpoint(支持 "/v1/ceoboard/webhooks/<source>"、"POST /api/v1/webhooks/<source>" 或裸源名 "<source>");
+//  3. enter 表达式中 webhook(source='...', ...) 的显式声明;
+//  4. 缺省回退 "aranea"(保持既有单生产源声明向后兼容)。
+func WebhookSourceOf(n *registry.Node) string {
+	if n != nil && n.Source != nil {
+		if s := strings.TrimSpace(n.Source.WebhookSource); s != "" {
+			return s
+		}
+		if s := webhookSourceFromEndpoint(n.Source.Endpoint); s != "" {
+			return s
+		}
+	}
+	if n != nil {
+		if m := webhookSourceCondRe.FindStringSubmatch(n.Enter); len(m) == 2 {
+			if s := strings.TrimSpace(m[1]); s != "" {
+				return s
+			}
+		}
+	}
 	return "aranea"
+}
+
+func webhookSourceFromEndpoint(endpoint string) string {
+	ep := strings.TrimSpace(endpoint)
+	if ep == "" {
+		return ""
+	}
+	if parts := strings.Fields(ep); len(parts) == 2 {
+		ep = parts[1]
+	}
+	if idx := strings.IndexByte(ep, '?'); idx >= 0 {
+		ep = ep[:idx]
+	}
+	ep = strings.TrimRight(ep, "/")
+	if ep == "" {
+		return ""
+	}
+	if idx := strings.Index(ep, "/webhooks/"); idx >= 0 {
+		seg := ep[idx+len("/webhooks/"):]
+		if slash := strings.IndexByte(seg, '/'); slash >= 0 {
+			seg = seg[:slash]
+		}
+		return strings.TrimSpace(seg)
+	}
+	if !strings.Contains(ep, "://") && !strings.Contains(ep, "/") {
+		return ep
+	}
+	if slash := strings.LastIndexByte(ep, '/'); slash >= 0 && slash+1 < len(ep) {
+		return strings.TrimSpace(ep[slash+1:])
+	}
+	return ""
 }
 
 // webhookEventOf 解析 webhook(event='x') 的事件名(投递计数按事件名前缀过滤)。
 func webhookEventOf(n *registry.Node) string {
-	re := regexp.MustCompile(`webhook\(event='([^']+)'\)`)
-	if m := re.FindStringSubmatch(n.Enter); len(m) == 2 {
+	if m := webhookEventCondRe.FindStringSubmatch(n.Enter); len(m) == 2 {
 		return m[1]
 	}
 	return ""

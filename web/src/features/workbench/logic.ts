@@ -139,6 +139,7 @@ export function groupRoster(
 export function liveKindFromStep(kind: string, status: string, errorCode: string, waitingConfirm: boolean): LiveKind {
   if (waitingConfirm) return 'waiting';
   if (status === 'failed' || errorCode) return 'error';
+  if (status === 'completed' || status === 'cancelled') return 'idle';
   switch (kind) {
     case 'thinking':
       return 'thinking';

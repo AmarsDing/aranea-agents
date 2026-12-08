@@ -38,27 +38,37 @@ message UsageSummary {
   int32 success_count = 3;
   int32 failed_count = 4;
   int32 cancelled_count = 5;
-  int32 input_tokens = 6;
-  int32 output_tokens = 7;
-  int32 total_tokens = 8;
+  int64 input_tokens = 6;
+  int64 output_tokens = 7;
+  int64 total_tokens = 8;
   int64 total_cost_micro_usd = 9;
   double avg_latency_ms = 10;
   double avg_tokens_per_second = 11;
   double success_rate = 12;
+  int64 cached_input_tokens = 13;
+  int64 cache_write_tokens = 14;
+  int64 reasoning_tokens = 15;
+  int64 embedding_tokens = 16;
+  double avg_ttft_ms = 17;
+  double cache_hit_rate = 18;
 }
 
 message UsageTrendPoint {
   string date_key = 1;
   int32 call_count = 2;
-  int32 input_tokens = 3;
-  int32 output_tokens = 4;
-  int32 total_tokens = 5;
+  int64 input_tokens = 3;
+  int64 output_tokens = 4;
+  int64 total_tokens = 5;
   int64 total_cost_micro_usd = 6;
   int32 success_count = 7;
   int32 failed_count = 8;
   int32 cancelled_count = 9;
   double avg_latency_ms = 10;
   double avg_tokens_per_second = 11;
+  int64 cached_input_tokens = 12;
+  int64 cache_write_tokens = 13;
+  double cache_hit_rate = 14;
+  double avg_ttft_ms = 15;
 }
 
 message UsageBreakdownRow {
@@ -68,13 +78,18 @@ message UsageBreakdownRow {
   string agent_id = 4;
   string agent_key = 5;
   int32 call_count = 6;
-  int32 input_tokens = 7;
-  int32 output_tokens = 8;
-  int32 total_tokens = 9;
+  int64 input_tokens = 7;
+  int64 output_tokens = 8;
+  int64 total_tokens = 9;
   int64 total_cost_micro_usd = 10;
   double avg_latency_ms = 11;
   double avg_tokens_per_second = 12;
   double success_rate = 13;
+  int64 cached_input_tokens = 14;
+  int64 cache_write_tokens = 15;
+  double cache_hit_rate = 16;
+  double avg_ttft_ms = 17;
+  int32 failed_count = 18;
 }
 
 // UsageModelInsight marks models with high cost and poor efficiency (low TPS / failures).
@@ -83,7 +98,7 @@ message UsageModelInsight {
   string model_api_id = 2;
   string model_display_name = 3;
   int32 call_count = 4;
-  int32 total_tokens = 5;
+  int64 total_tokens = 5;
   int64 total_cost_micro_usd = 6;
   double avg_latency_ms = 7;
   double avg_tokens_per_second = 8;
@@ -147,6 +162,8 @@ message TokenUsageEvent {
   string agent_name = 51;
   string session_title = 52;
   string team_name = 53;
+  int32 cache_write_tokens = 54;
+  int64 cache_write_cost_micro_usd = 55;
 }
 
 message UsageQuotaDashboard {

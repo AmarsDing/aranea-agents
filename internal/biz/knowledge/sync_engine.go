@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"aranea-agents/pkg/loggateway"
@@ -74,28 +73,61 @@ func defaultHashFile(path string) (string, error) {
 	return HashContent(string(data)), nil
 }
 
-// Scan 扫描 vault root，返回可摄取文件的当前快照。
-// 忽略规则：任何以 `.` 开头的目录/文件（含 .aranea）、不在可摄取白名单（IsIngestibleExt）、超过 maxBytes。
-// M0：白名单由「仅 .md」扩为文本直读 ∪ 需抽取（office/图片），后者由 applier 编译为 Markdown。
-// prev 非空时：mtime+size 未变的文件复用旧 hash（mtime 预筛，避免全量重算）。
+// Scan 扫描 vault root，使用默认三层收录策略（A2）。
 func (e *SyncEngine) Scan(root string, prev []FileSnapshot) ([]FileSnapshot, error) {
+	return e.ScanWithPolicy(root, prev, DefaultIngestPolicy())
+}
+
+// ScanWithPolicy 扫描 vault root，按三层收录策略（内置排除 + .gitignore + 库级包含/排除）返回可摄取文件快照。
+// prev 非空时：mtime+size 未变的文件复用旧 hash（mtime 预筛，避免全量重算）。
+func (e *SyncEngine) ScanWithPolicy(root string, prev []FileSnapshot, policy IngestPolicy) ([]FileSnapshot, error) {
+	effectiveRoot, _ := ResolveVaultRoot(root)
 	prevByPath := make(map[string]FileSnapshot, len(prev))
 	for _, p := range prev {
 		prevByPath[p.RelPath] = p
 	}
+	var gi *gitignoreMatcher
+	if policy.RespectGitignore {
+		gi = &gitignoreMatcher{}
+	}
 	var snaps []FileSnapshot
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(effectiveRoot, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if path != root && strings.HasPrefix(name, ".") {
+			if path == effectiveRoot {
+				if gi != nil {
+					gi.loadDir(path, "")
+				}
+				return nil
+			}
+			relDir, relErr := filepath.Rel(effectiveRoot, path)
+			if relErr != nil {
 				return filepath.SkipDir
+			}
+			relDir = filepath.ToSlash(relDir)
+			if policy.ShouldSkipDir(relDir, name, path) {
+				return filepath.SkipDir
+			}
+			if gi != nil && gi.ignored(relDir, true) {
+				return filepath.SkipDir
+			}
+			if gi != nil {
+				gi.loadDir(path, relDir)
 			}
 			return nil
 		}
-		if strings.HasPrefix(name, ".") || !IsIngestibleExt(name) {
+		rel, err := filepath.Rel(effectiveRoot, path)
+		if err != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		if !policy.AllowRelPath(rel) {
+			return nil
+		}
+		if gi != nil && gi.ignored(rel, false) {
 			return nil
 		}
 		info, err := d.Info()
@@ -116,11 +148,6 @@ func (e *SyncEngine) Scan(root string, prev []FileSnapshot) ([]FileSnapshot, err
 				loggateway.Str("path", path), loggateway.Str("size", strconv.FormatInt(info.Size(), 10)))
 			return nil
 		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return nil
-		}
-		rel = filepath.ToSlash(rel)
 		snap := FileSnapshot{RelPath: rel, ModTime: info.ModTime(), Size: info.Size()}
 		if p, ok := prevByPath[rel]; ok && p.Size == snap.Size && p.ModTime.Equal(snap.ModTime) && p.Hash != "" {
 			snap.Hash = p.Hash // mtime 预筛：复用

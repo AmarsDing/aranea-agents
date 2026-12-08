@@ -69,6 +69,8 @@ const (
 	FieldMissionStatement = "mission_statement"
 	// FieldDomainPath holds the string denoting the domain_path field in the database.
 	FieldDomainPath = "domain_path"
+	// FieldMetadataJSON holds the string denoting the metadata_json field in the database.
+	FieldMetadataJSON = "metadata_json"
 	// Table holds the table name of the agent in the database.
 	Table = "agents"
 )
@@ -104,6 +106,7 @@ var Columns = []string{
 	FieldWorkspaceID,
 	FieldMissionStatement,
 	FieldDomainPath,
+	FieldMetadataJSON,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -167,6 +170,8 @@ var (
 	DefaultDomainPath string
 	// DomainPathValidator is a validator for the "domain_path" field. It is called by the builders before save.
 	DomainPathValidator func(string) error
+	// DefaultMetadataJSON holds the default value on creation for the "metadata_json" field.
+	DefaultMetadataJSON string
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.
 	IDValidator func(string) error
 )
@@ -373,4 +378,9 @@ func ByMissionStatement(opts ...sql.OrderTermOption) OrderOption {
 // ByDomainPath orders the results by the domain_path field.
 func ByDomainPath(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDomainPath, opts...).ToFunc()
+}
+
+// ByMetadataJSON orders the results by the metadata_json field.
+func ByMetadataJSON(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldMetadataJSON, opts...).ToFunc()
 }

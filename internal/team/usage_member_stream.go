@@ -2,7 +2,9 @@ package team
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"time"
 
 	"aranea-agents/internal/agent"
 	"aranea-agents/internal/biz"
@@ -135,4 +137,68 @@ func (r *Runner) recordGraphMemberUsageFromResult(ctx context.Context, in TeamRu
 		wrote = true
 	}
 	return wrote
+}
+
+// recordFailedTeamRunUsage persists burned token usage when a team run fails,
+// times out, or produces an invalid/empty reply after consuming LLM tokens.
+// Uses a detached context so cancelled run contexts never drop usage billing.
+func (r *Runner) recordFailedTeamRunUsage(
+	ctx context.Context,
+	run biz.TeamRunRecord,
+	teamRow biz.Team,
+	ar anchorResolution,
+	ti teamTurnInput,
+	result agent.EventStreamResult,
+	graphExecID string,
+	runErr error,
+) {
+	if r == nil || r.usage == nil {
+		return
+	}
+	if result.PromptTok <= 0 && result.CompletionTok <= 0 && len(result.MemberUsage) == 0 {
+		return
+	}
+	usageCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+
+	asst := biz.ChatMessage{
+		Status:   biz.TeamMemberStepStatusError,
+		TokenIn:  result.PromptTok,
+		TokenOut: result.CompletionTok,
+	}
+	if runErr != nil {
+		asst.ErrorMessage = runErr.Error()
+	}
+	if run.Status == "" || run.Status == biz.TeamRunStatusRunning {
+		if errors.Is(runErr, context.Canceled) {
+			run.Status = biz.TeamRunStatusCancelled
+		} else {
+			run.Status = biz.TeamRunStatusFailed
+		}
+	}
+	finishIn := TeamRunFinishInput{
+		Run:            run,
+		TeamID:         teamRow.ID,
+		DefinitionJSON: teamRow.DefinitionJSON,
+		Content:        ti.content,
+		AssistantMsg:   asst,
+		Result:         result,
+		PromptTok:      result.PromptTok,
+		CompletionTok:  result.CompletionTok,
+		UsageSource:    agent.UsageSourceStreaming,
+		Prov:           ar.prov,
+		Mod:            ar.mod,
+		DialogMode:     ti.dialogMode,
+		GraphExecID:    graphExecID,
+		AnchorMem:      ar.member,
+		AnchorAg:       ar.agent,
+	}
+	wrote := r.recordGraphMemberUsageFromResult(usageCtx, finishIn)
+	if !wrote && (result.PromptTok > 0 || result.CompletionTok > 0) {
+		r.recordMemberUsage(usageCtx, run, teamRow.ID, ar.agent, asst, ar.prov, ar.mod, ti.dialogMode, run.ID,
+			result.CachedTok, result.CacheWriteTok, result.ReasoningTok, agent.UsageSourceStreaming, biz.UsageAttributionRunLevelAnchorFallback)
+	}
+	r.recordTeamRunUsage(usageCtx, run, teamRow.ID, ar.agent,
+		result.PromptTok, result.CompletionTok, result.CachedTok, result.CacheWriteTok, result.ReasoningTok,
+		ar.prov, ar.mod, ti.dialogMode, agent.UsageSourceStreaming)
 }

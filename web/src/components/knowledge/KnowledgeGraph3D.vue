@@ -622,7 +622,7 @@ const nodeLegend = computed(() => {
   position: fixed;
   inset: 0;
   z-index: 3000;
-  padding: 16px;
+  padding: var(--nt-space-4);
   // 覆盖层底色：工作台深空（组件在 .kb-workbench 内时取令牌，独立使用时退化为同值常量）。
   background: var(--canvas-base);
   grid-template-rows: minmax(0, 1fr);
@@ -635,13 +635,13 @@ const nodeLegend = computed(() => {
 .knowledge-graph {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 16px;
+  gap: var(--nt-space-4);
   align-items: stretch;
 
   &__stage {
     position: relative;
     min-height: 560px;
-    padding: 8px;
+    padding: var(--nt-space-2);
     display: flex;
   }
 
@@ -653,8 +653,8 @@ const nodeLegend = computed(() => {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    font-size: 13px;
+    gap: var(--nt-space-2);
+    font-size: var(--nt-fs-panel);
     color: var(--color-text-secondary);
 
     &--error {
@@ -669,11 +669,11 @@ const nodeLegend = computed(() => {
     transform: translateX(-50%);
     bottom: 12px;
     z-index: 4;
-    font-size: 11px;
+    font-size: var(--nt-fs-micro);
     color: var(--color-text-secondary);
     background: var(--interaction-surface-hover);
     border-radius: 6px;
-    padding: 2px 8px;
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2);
     white-space: nowrap;
   }
 
@@ -685,8 +685,8 @@ const nodeLegend = computed(() => {
     z-index: 4;
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 11px;
+    gap: var(--nt-space-2);
+    font-size: var(--nt-fs-micro);
     letter-spacing: 0.1em;
   }
 
@@ -733,7 +733,7 @@ const nodeLegend = computed(() => {
   }
 
   &__sys-back {
-    margin-left: 8px;
+    margin-left: var(--nt-space-2);
   }
 
   // D5：顶部居中括号大标题 + 副标
@@ -750,7 +750,7 @@ const nodeLegend = computed(() => {
   }
 
   &__title-main {
-    font-size: 15px;
+    font-size: var(--nt-fs-title);
     font-weight: 600;
     letter-spacing: 0.22em;
     white-space: nowrap;
@@ -758,7 +758,7 @@ const nodeLegend = computed(() => {
 
   &__title-sub {
     pointer-events: auto;
-    font-size: 10px;
+    font-size: var(--nt-fs-micro);
     letter-spacing: 0.18em;
 
     :deep(.q-btn__content) {
@@ -787,16 +787,16 @@ const nodeLegend = computed(() => {
     bottom: 12px;
     z-index: 4;
     display: flex;
-    gap: 6px;
+    gap: var(--nt-space-2);
     flex-wrap: wrap;
     max-width: 46%;
   }
 
   &__hint {
-    font-size: 10px;
+    font-size: var(--nt-fs-micro);
     letter-spacing: 0.06em;
-    padding: 2px 7px;
-    border-radius: 4px;
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2);
+    border-radius: var(--nt-radius-s);
     border: 1px solid var(--color-border-soft);
     color: var(--color-text-secondary);
     background: var(--interaction-surface-hover);
@@ -812,7 +812,7 @@ const nodeLegend = computed(() => {
   &__console-body {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--nt-space-3);
     height: 100%;
     // UX：不再限死 560px——全屏模式下跟stage 拉满视口高，内容超出时整板滚动兜底；
     // 旧值 560 会把 --grow 节点列表压成细条、选中卡溢出盖住列表（点不中列表项）。
@@ -823,7 +823,7 @@ const nodeLegend = computed(() => {
   &__section {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--nt-space-2);
 
     &--row {
       flex-direction: row;
@@ -838,7 +838,7 @@ const nodeLegend = computed(() => {
   }
 
   &__section-title {
-    font-size: 11px;
+    font-size: var(--nt-fs-micro);
     font-weight: 600;
     letter-spacing: 0.04em;
     color: var(--color-text-secondary);
@@ -848,7 +848,7 @@ const nodeLegend = computed(() => {
   &__chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: var(--nt-space-1);
   }
 
   &__chip-dot {
@@ -856,7 +856,7 @@ const nodeLegend = computed(() => {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    margin-right: 4px;
+    margin-right: var(--nt-space-1);
   }
 
   &__chip--off {
@@ -878,9 +878,9 @@ const nodeLegend = computed(() => {
   }
 
   &__nodes-empty {
-    font-size: 12px;
+    font-size: var(--nt-fs-caption);
     color: var(--color-text-secondary);
-    padding: 8px 0;
+    padding: var(--nt-space-2) 0;
   }
 
   // 实体治理（G5-G）：合并建议列表限高滚动，避免挤压节点列表。
@@ -890,7 +890,7 @@ const nodeLegend = computed(() => {
   }
 
   &__merge-names {
-    font-size: 12px;
+    font-size: var(--nt-fs-caption);
   }
 
   &__merge-arrow {
@@ -900,14 +900,14 @@ const nodeLegend = computed(() => {
   &__merge-meta {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--nt-space-2);
   }
 
   &__merge-badge {
-    font-size: 10px;
+    font-size: var(--nt-fs-micro);
     line-height: 1.4;
-    padding: 0 5px;
-    border-radius: 3px;
+    padding: 0 var(--nt-space-1);
+    border-radius: var(--nt-radius-s);
     border: 1px solid var(--color-border-soft);
     color: var(--color-text-secondary);
     white-space: nowrap;
@@ -916,26 +916,26 @@ const nodeLegend = computed(() => {
   // SP1-I（I-2）：库选择器 team 徽标（与树节点团队徽标同语言）。
   &__team-badge {
     flex: none;
-    font-size: 10px;
+    font-size: var(--nt-fs-micro);
     line-height: 16px;
-    padding: 0 6px;
+    padding: 0 var(--nt-space-2);
     border-radius: 8px;
     color: var(--color-primary);
     border: 1px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
   }
 
   &__merge-feedback {
-    font-size: 11px;
+    font-size: var(--nt-fs-micro);
     color: var(--q-positive);
   }
 
   &__selected {
     border-top: 1px solid var(--color-border-soft);
-    padding-top: 10px;
+    padding-top: var(--nt-space-3);
   }
 
   &__selected-name {
-    font-size: 14px;
+    font-size: var(--nt-fs-body);
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -943,7 +943,7 @@ const nodeLegend = computed(() => {
   }
 
   &__selected-path {
-    font-size: 12px;
+    font-size: var(--nt-fs-caption);
     color: var(--color-text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -953,17 +953,17 @@ const nodeLegend = computed(() => {
   &__selected-meta {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-top: 6px;
+    gap: var(--nt-space-2);
+    margin-top: var(--nt-space-2);
   }
 
   &__selected-degree {
-    font-size: 12px;
+    font-size: var(--nt-fs-caption);
     color: var(--color-text-secondary);
   }
 
   &__selected-empty {
-    font-size: 12px;
+    font-size: var(--nt-fs-caption);
     color: var(--color-text-secondary);
   }
 }
@@ -1062,7 +1062,7 @@ const nodeLegend = computed(() => {
 
   // 图例发光色块（currentColor 由 --nt-graph-link-* 令牌着色，见下方修饰符）
   .knowledge-graph__chip-dot {
-    box-shadow: 0 0 6px currentColor;
+    box-shadow: var(--nt-glow-soft);
   }
 
   // 边类型色：与 graphLinkColor 的取值域（--nt-graph-link-*）一一对应
@@ -1143,13 +1143,13 @@ const nodeLegend = computed(() => {
   // HUD 括号式开关
   &__switch {
     font: inherit;
-    font-size: 11px;
+    font-size: var(--nt-fs-micro);
     letter-spacing: 0.08em;
     background: transparent;
     border: 1px solid var(--kg-edge);
-    border-radius: 4px;
+    border-radius: var(--nt-radius-s);
     color: var(--kg-text-dim);
-    padding: 3px 8px;
+    padding: var(--nt-space-1) var(--nt-space-2);
     cursor: pointer;
     white-space: nowrap;
 
@@ -1182,22 +1182,22 @@ const nodeLegend = computed(() => {
   &__hood {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--nt-space-2);
   }
 
   &__hops {
     display: flex;
-    gap: 2px;
+    gap: calc(var(--nt-space-1) / 2);
   }
 
   &__hop {
     font: inherit;
-    font-size: 11px;
+    font-size: var(--nt-fs-micro);
     width: 24px;
     height: 24px;
     background: transparent;
     border: 1px solid var(--kg-edge);
-    border-radius: 4px;
+    border-radius: var(--nt-radius-s);
     color: var(--kg-text-dim);
     cursor: pointer;
 

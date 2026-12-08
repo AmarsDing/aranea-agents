@@ -83,11 +83,12 @@ func Label(invocationID string) string {
 	}
 	mu.Lock()
 	e := entries[invocationID]
-	mu.Unlock()
-	if e == nil {
-		return ""
+	var gen int64
+	if e != nil {
+		gen = e.gen
 	}
-	return labelOf(e.gen)
+	mu.Unlock()
+	return labelOf(gen)
 }
 
 func labelOf(gen int64) string {

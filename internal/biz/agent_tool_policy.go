@@ -315,6 +315,9 @@ var registryOptInOnlyKeys = map[string]bool{
 	// applyRegistryAdminDenials 全员硬 deny。沙箱子系统不可用时装配层另行裁剪。
 	"sandbox_fs_write": true,
 	"sandbox_fs_read":  true,
+	// calendar / mail_task 种子 enabled=false，个人助理（spirit）与显式授权岗位通过 profile/allow 启用。
+	"calendar":  true,
+	"mail_task": true,
 }
 
 func applyRegistryAdminDenials(catalog []Tool, deny map[string]bool) {
@@ -369,11 +372,13 @@ var toolProfiles = map[string][]string{
 	"system_memory": {"datetime"},
 	"system_skills": {"datetime"},
 	// Spirit 编排者：只编排与沟通，不直接执行 shell / 桌面自动化（与 CAPABILITIES.md 契约一致）。
+	// 开放受控工作区文件工具（save_file/read_file/list_file/replace_content/diff_edit）放进延迟目录，
+	// 仅在文件意图轮次按需激活，且写入本地工作区走 HITL 权限确认门禁；继续严禁 shell_exec / delete_file / computer_use_*。
 	// knowledge_search（种子 enabled=true/readonly/low）入面即落 deferred catalog
 	// （非核心常驻），由 knowledge_intent promote hook 在显式知识库意图轮次激活
 	// （P2-④/R4-Q7：此前 spirit 面外 → catalog 缺席 → hook 静默 skip，S03 零检索）。
 	// knowledge_reflect 种子 enabled=false，维持 admin deny，不在此命名。
-	"spirit": {"plan_and_execute", "cancel_orchestration", "synthesize_results", "get_team_deliverable", "build_orchestration_graph", "memory_search", "group:subagent", "datetime", "web_research", "duckduckgo_search", "web_fetch", "knowledge_search"},
+	"spirit": {"plan_and_execute", "cancel_orchestration", "synthesize_results", "get_team_deliverable", "build_orchestration_graph", "memory_search", "group:subagent", "datetime", "web_research", "duckduckgo_search", "web_fetch", "knowledge_search", "calendar", "mail", "mail_task", "office_task", "save_file", "read_file", "list_file", "replace_content", "diff_edit"},
 }
 
 // CanonicalToolProfile 归一化 profile 别名/空值到策略桶（general→coding、

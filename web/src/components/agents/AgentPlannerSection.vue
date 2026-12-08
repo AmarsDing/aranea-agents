@@ -6,7 +6,8 @@
           <span class="section-title__text">规划模式</span>
           <q-icon name="info_outline" size="16px" class="section-title__info cursor-help">
             <q-tooltip max-width="360px" anchor="top middle" self="bottom middle">
-              规划模式为 Agent 级配置，保存后长期生效，与聊天页的「对话模式」互不影响。不选择策略时：保存不允许附带规划参数，仅当会话开启「深思考」时才临时启用内置规划；聊天记录仍会根据消息内容展示
+              规划模式为 Agent
+              级配置，保存后长期生效，与聊天页的「对话模式」互不影响。不选择策略时：保存不允许附带规划参数，仅当会话开启「深思考」时才临时启用内置规划；聊天记录仍会根据消息内容展示
               ReAct / A2UI 步骤标记，与此处配置无关。
             </q-tooltip>
           </q-icon>
@@ -17,7 +18,7 @@
 
     <q-select
       v-model="form.kind"
-      class="app-field-md"
+      class="as-field-md"
       dense
       outlined
       emit-value

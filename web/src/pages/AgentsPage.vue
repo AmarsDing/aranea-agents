@@ -96,25 +96,6 @@
           </div>
         </div>
 
-        <div class="ar-cols" aria-hidden="true">
-          <span class="ar-row__check">
-            <q-checkbox
-              v-if="selectableCount"
-              dense
-              :model-value="allVisibleSelected ? true : selectedAgentIds.length ? null : false"
-              :aria-label="t('agentRoster.selectAll')"
-              @update:model-value="toggleSelectAllVisible"
-            />
-          </span>
-          <span>{{ t('agentRoster.col.name') }}</span>
-          <span>{{ t('agentRoster.col.position') }}</span>
-          <span>{{ t('agentRoster.col.role') }}</span>
-          <span>{{ t('agentRoster.col.model') }}</span>
-          <span>{{ t('agentRoster.col.status') }}</span>
-          <span>{{ t('agentRoster.col.run') }}</span>
-          <span />
-        </div>
-
         <div class="ar-list__body">
           <AppStatePanel v-if="loading && !agents.length" variant="loading" dense :rows="8" />
           <AppStatePanel
@@ -137,24 +118,20 @@
                   {{ t('agentRoster.groupLead', { name: g.lead.display_name }) }}
                 </span>
               </div>
-              <AgentRosterRow
-                v-for="a in g.agents"
-                :key="a.id"
-                :agent="a"
-                :role="rosterRole(a)"
-                :position-name="positionName(a)"
-                :active="selectedId === a.id"
-                :selected="selectedAgentIds.includes(a.id)"
-                :selectable="canToggleAgent(a)"
-                :deletable="canDeleteAgent(a)"
-                @open="selectAgent"
-                @toggle-select="toggleAgentSelected"
-                @toggle-favorite="toggleFavorite"
-                @copy-key="copyAgentKey"
-                @duplicate="duplicateListedAgent"
-                @set-status="setAgentStatus"
-                @delete="confirmDelete"
-              />
+              <div class="ar-card-grid">
+                <AgentRosterCard
+                  v-for="a in g.agents"
+                  :key="a.id"
+                  :agent="a"
+                  :role="rosterRole(a)"
+                  :active="selectedId === a.id"
+                  :selected="selectedAgentIds.includes(a.id)"
+                  :selectable="canToggleAgent(a)"
+                  @open="selectAgent"
+                  @inspect-dialog="openQuickConfig"
+                  @toggle-select="toggleAgentSelected"
+                />
+              </div>
             </section>
           </template>
         </div>
@@ -175,6 +152,7 @@
       <aside v-if="selectedAgent" class="ar-panel ar-insp">
         <AgentRosterInspector
           :agent="selectedAgent"
+          :detail="inspectedDetail"
           :role="rosterRole(selectedAgent)"
           :path="orgPath(orgIndex, selectedAgent.taxonomy_position_id)"
           :boss="reportsTo(rail, orgIndex, selectedAgent)"
@@ -183,6 +161,7 @@
           :deletable="canDeleteAgent(selectedAgent)"
           @close="selectAgent(null)"
           @open="selectAgent"
+          @quick-config="(a, tab) => openQuickConfig(a, tab)"
           @scope="setScope"
           @copy-key="copyAgentKey"
           @toggle-favorite="toggleFavorite"
@@ -192,6 +171,25 @@
         />
       </aside>
     </template>
+
+    <AgentQuickConfigDialog
+      v-model="quickConfigOpen"
+      :agent="quickConfigAgent"
+      :detail="inspectedDetail"
+      :loading-detail="detailLoading"
+      :load-error="detailError"
+      :saving="detailSaving"
+      :provider-options="providerOptions"
+      :provider-models="providerModels"
+      :role="quickConfigAgent ? rosterRole(quickConfigAgent) : 'specialist'"
+      :path="quickConfigAgent ? orgPath(orgIndex, quickConfigAgent.taxonomy_position_id) : []"
+      :boss="quickConfigAgent ? reportsTo(rail, orgIndex, quickConfigAgent) : undefined"
+      :initial-tab="quickConfigTab"
+      @save="onQuickConfigSave"
+      @retry="reloadInspectedDetail"
+      @toggle-favorite="toggleFavorite"
+      @copy-key="copyAgentKey"
+    />
 
     <agent-create-dialog
       v-model="createOpen"
@@ -232,11 +230,17 @@
 
 <script setup lang="ts">
 /** 路由容器：组装编制树 / 花名册 / 检视三栏；用例在 features/agents/useAgentsPage.ts，口径在 roster.ts。 */
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useQuasar } from 'quasar';
+import { storeToRefs } from 'pinia';
 import AgentCreateDialog from '../components/agents/AgentCreateDialog.vue';
-import AgentRosterRow from '../components/agents/AgentRosterRow.vue';
+import AgentQuickConfigDialog, { type QuickConfigTab } from '../components/agents/AgentQuickConfigDialog.vue';
+import AgentRosterCard from '../components/agents/AgentRosterCard.vue';
 import AgentRosterInspector from '../components/agents/AgentRosterInspector.vue';
+import { useAgentDetailStore } from '../stores/agents/detail';
+import { useAgentsPageStore } from '../stores/agents';
+import { useAppStore } from '../stores/app';
 import CapStats from '../components/capability/CapStats.vue';
 import type { CapStat } from '../components/capability/capTypes';
 import OrgTreeRail from '../components/organization/OrgTreeRail.vue';
@@ -260,6 +264,11 @@ import {
 import type { Agent } from '../features/agents/types';
 
 const { t } = useI18n();
+const $q = useQuasar();
+const detailStore = useAgentDetailStore();
+const pageStore = useAgentsPageStore();
+const appStore = useAppStore();
+const { providerModels } = storeToRefs(pageStore);
 
 const {
   agents,
@@ -288,8 +297,6 @@ const {
   runLoadList,
   selectedAgentIds,
   deletableSelected,
-  allVisibleSelected,
-  toggleSelectAllVisible,
   toggleAgentSelected,
   clearAgentSelection,
   batchBusy,
@@ -393,17 +400,11 @@ const statusTabs = computed(() => {
 });
 
 const hasFilters = computed(() => Boolean(keyword.value || role.value || status.value));
-const selectableCount = computed(() => visible.value.filter(canToggleAgent).length);
 
 function groupTitle(key: string, title: string) {
   if (key === 'butlers') return t('agentRoster.butlers');
   if (key === 'unassigned') return t('agentRoster.unassigned');
   return title;
-}
-
-function positionName(a: Agent) {
-  const place = placementOf(orgIndex.value, a);
-  return place.position?.name ?? (rosterRole(a) === 'dept_lead' ? (place.department?.name ?? '') : '');
 }
 
 /** 领导岗的下属人数（同部门 / 同公司在编减去本人） */
@@ -443,5 +444,82 @@ const batchActions = computed<BulkAction[]>(() => [
 
 function onBatchRun(key: string) {
   if (key === 'enable' || key === 'disable' || key === 'delete') void runBatch(key);
+}
+
+const quickConfigOpen = ref(false);
+const quickConfigAgentId = ref('');
+const quickConfigTab = ref<QuickConfigTab>('overview');
+const quickConfigAgent = computed(() => agents.value.find((a) => a.id === quickConfigAgentId.value) ?? null);
+
+const inspectedDetail = ref<Agent | null>(null);
+const detailLoading = ref(false);
+const detailError = ref('');
+const detailSaving = ref(false);
+
+async function loadInspectedDetail(id: string) {
+  detailLoading.value = true;
+  detailError.value = '';
+  try {
+    const tasks: Promise<unknown>[] = [detailStore.fetchById(id)];
+    if (!providerModels.value.length) {
+      tasks.push(pageStore.loadAgentsDependencies().catch(() => {}));
+    }
+    const [full] = (await Promise.all(tasks)) as [Agent];
+    if (selectedId.value === id || quickConfigAgentId.value === id) {
+      inspectedDetail.value = full;
+    }
+  } catch (err) {
+    detailError.value = err instanceof Error ? err.message : t('agentRoster.actionFailed');
+  } finally {
+    detailLoading.value = false;
+  }
+}
+
+watch(
+  () => [selectedAgent.value?.id, selectedAgent.value?.updated_at] as const,
+  ([id]) => {
+    if (!id) {
+      inspectedDetail.value = null;
+      detailError.value = '';
+      return;
+    }
+    if (inspectedDetail.value?.id !== id) inspectedDetail.value = null;
+    void loadInspectedDetail(id);
+  },
+  { immediate: true },
+);
+
+function reloadInspectedDetail() {
+  const id = quickConfigAgentId.value || selectedId.value;
+  if (id) void loadInspectedDetail(id);
+}
+
+function openQuickConfig(agent: Agent, tab: QuickConfigTab = 'overview') {
+  selectAgent(agent);
+  quickConfigAgentId.value = agent.id;
+  quickConfigTab.value = tab;
+  quickConfigOpen.value = true;
+  if (inspectedDetail.value?.id !== agent.id && !detailLoading.value) {
+    void loadInspectedDetail(agent.id);
+  }
+}
+
+async function onQuickConfigSave(id: string, payload: Partial<Agent>) {
+  if (detailSaving.value) return;
+  detailSaving.value = true;
+  try {
+    const updated = await detailStore.patch(id, payload);
+    inspectedDetail.value = updated;
+    appStore.upsertAgent(updated);
+    await runLoadList();
+    $q.notify({ type: 'positive', message: t('agentRoster.quickConfig.saveSuccess') });
+  } catch (err) {
+    $q.notify({
+      type: 'negative',
+      message: err instanceof Error ? err.message : t('agentRoster.actionFailed'),
+    });
+  } finally {
+    detailSaving.value = false;
+  }
 }
 </script>

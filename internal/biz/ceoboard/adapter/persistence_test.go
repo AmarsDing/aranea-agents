@@ -246,6 +246,7 @@ func TestWebhookRejectsOversizedBodyWithoutPersisting(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 	r := NewWebhookReceiver(st, "")
+	r.SetAllowEmptyKey(true)
 	body := bytes.Repeat([]byte("x"), (1<<20)+1)
 	req := httptest.NewRequest(http.MethodPost, "/v1/ceoboard/webhooks/aranea", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -273,6 +274,7 @@ func TestWebhookDeliveryFailureSpoolsEventButReturns503(t *testing.T) {
 		}
 	}
 	r := NewWebhookReceiver(st, "")
+	r.SetAllowEmptyKey(true)
 	send := func() *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/v1/ceoboard/webhooks/aranea", strings.NewReader(`{"event_id":"delivery-spool","event":"opportunity.created"}`))
 		rec := httptest.NewRecorder()
@@ -311,6 +313,7 @@ func TestWebhookBadJSONDeadLetterFailureRetriesWithoutDuplicates(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := NewWebhookReceiver(st, "")
+	r.SetAllowEmptyKey(true)
 	send := func() *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/v1/ceoboard/webhooks/aranea", strings.NewReader(`{"event_id":"bad-json","event":`))
 		rec := httptest.NewRecorder()
@@ -400,6 +403,7 @@ func TestWebhookDBAndSpoolFailureReturns503(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := NewWebhookReceiver(st, "")
+	r.SetAllowEmptyKey(true)
 	req := httptest.NewRequest(http.MethodPost, "/v1/ceoboard/webhooks/aranea", strings.NewReader(`{"event_id":"dual-failure","event":"opportunity.created"}`))
 	rec := httptest.NewRecorder()
 	r.Handler("aranea").ServeHTTP(rec, req)

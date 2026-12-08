@@ -63,7 +63,7 @@ func TestG32Migration20261294_RepairSeedIdempotent(t *testing.T) {
 	var hasContentKey bool
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM information_schema.columns
-		WHERE table_name = 'knowledge_chunks' AND column_name = 'content_key')`).Scan(&hasContentKey); err != nil || !hasContentKey {
+		WHERE table_schema = current_schema() AND table_name = 'knowledge_chunks' AND column_name = 'content_key')`).Scan(&hasContentKey); err != nil || !hasContentKey {
 		t.Fatalf("knowledge_chunks.content_key missing after migration: exists=%v err=%v", hasContentKey, err)
 	}
 

@@ -116,7 +116,7 @@ function paraHtml(p: Element): string {
       c.localName === 'r' ? runHtml(c) : c.localName === 'hyperlink' ? kids(c, 'r').map(runHtml).join('') : '',
     )
     .join('');
-  const level = /^(heading|标题)\s*([1-6])$/.exec(style)?.[2] ?? (style === 'title' ? '1' : '');
+  const level = /^(heading|标题)\s*([1-6])$/.exec(style)?.[2] ?? (style === 'title' ? '1' : ''); // i18n-exempt: Word style identifier.
   if (level) return `<h${level}>${inner || '&nbsp;'}</h${level}>`;
   if (pr && kids(pr, 'numPr').length) return `<p class="ofc-li">• ${inner}</p>`;
   return `<p>${inner || '&nbsp;'}</p>`;
@@ -169,7 +169,10 @@ function sheetList(files: Map<string, string>): Array<{ name: string; path: stri
   });
 }
 
-export function xlsxHtml(files: Map<string, string>): string {
+export type OfficeSheetRow = { rowNum: number; cells: string[] };
+export type OfficeSheet = { name: string; rows: OfficeSheetRow[]; colCount: number };
+
+export function xlsxSheets(files: Map<string, string>): OfficeSheet[] {
   const ss = xml(files.get('xl/sharedStrings.xml'));
   const shared = ss
     ? all(ss, 'si').map((si) =>
@@ -178,7 +181,7 @@ export function xlsxHtml(files: Map<string, string>): string {
           .join(''),
       )
     : [];
-  const out: string[] = [];
+  const sheets: OfficeSheet[] = [];
   for (const sheet of sheetList(files).slice(0, MAX_SHEETS)) {
     const doc = xml(files.get(sheet.path));
     if (!doc) continue;
@@ -207,17 +210,31 @@ export function xlsxHtml(files: Map<string, string>): string {
         width = Math.max(width, ci + 1);
       });
     }
-    const head = `<tr><th></th>${Array.from({ length: width }, (_, i) => `<th>${colName(i)}</th>`).join('')}</tr>`;
-    const body = Array.from(grid.entries())
+    const rows: OfficeSheetRow[] = Array.from(grid.entries())
       .filter(([, cells]) => cells?.some((x) => x !== undefined && x !== ''))
-      .map(
-        ([r, cells]) =>
-          `<tr><th>${r + 1}</th>${Array.from({ length: width }, (_, i) => `<td>${esc(cells[i] ?? '')}</td>`).join('')}</tr>`,
-      )
-      .join('');
-    out.push(`<h3>${esc(sheet.name)}</h3><table class="ofc-table ofc-sheet">${head}${body}</table>`);
+      .map(([r, cells]) => ({
+        rowNum: r + 1,
+        cells: Array.from({ length: width }, (_, i) => cells[i] ?? ''),
+      }));
+    sheets.push({ name: sheet.name, rows, colCount: width });
   }
-  return out.join('');
+  return sheets;
+}
+
+export function xlsxHtml(files: Map<string, string>): string {
+  return xlsxSheets(files)
+    .map((sheet) => {
+      const head = `<tr><th></th>${Array.from({ length: sheet.colCount }, (_, i) => `<th>${colName(i)}</th>`).join('')}</tr>`;
+      const body = sheet.rows
+        .map((row) => `<tr><th>${row.rowNum}</th>${row.cells.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`)
+        .join('');
+      return `<h3>${esc(sheet.name)}</h3><table class="ofc-table ofc-sheet">${head}${body}</table>`;
+    })
+    .join('');
+}
+
+export function colLabel(i: number): string {
+  return colName(i);
 }
 
 // ---------- PowerPoint ----------
@@ -263,4 +280,10 @@ export async function officeToHtml(kind: OfficeKind, blob: Blob): Promise<string
   const prefix = { docx: 'word/', xlsx: 'xl/', pptx: 'ppt/' }[kind];
   const files = await unzip(await blob.arrayBuffer(), (n) => n.startsWith(prefix) && /\.(xml|rels)$/.test(n));
   return kind === 'docx' ? docxHtml(files) : kind === 'xlsx' ? xlsxHtml(files) : pptxHtml(files);
+}
+
+/** 取回 Excel 工作表结构（供多表标签页切换 + 筛选）。 */
+export async function officeToSheets(blob: Blob): Promise<OfficeSheet[]> {
+  const files = await unzip(await blob.arrayBuffer(), (n) => n.startsWith('xl/') && /\.(xml|rels)$/.test(n));
+  return xlsxSheets(files);
 }

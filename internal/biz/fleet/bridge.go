@@ -43,6 +43,10 @@ type BridgeSession struct {
 	seen map[string]bool
 	// promptHead 是提示的开头：屏幕上回显提示的行不算回复
 	promptHead string
+	// promptText 是整句提示（空白归一）：输入框把提示折成几行回显时，每一行都是它的一段
+	promptText string
+	// cwd 是工作目录：带着它的行是各家的状态栏
+	cwd string
 
 	mu        sync.Mutex
 	term      string
@@ -93,7 +97,9 @@ func (b *BridgeSession) Prompt(ctx context.Context, cwd, prompt string, h agentb
 	if err != nil {
 		return "", err
 	}
-	if r := []rune(strings.Join(strings.Fields(prompt), " ")); len(r) > 24 {
+	b.cwd = w.Path
+	b.promptText = strings.Join(strings.Fields(prompt), " ")
+	if r := []rune(b.promptText); len(r) > 24 {
 		b.promptHead = string(r[:24])
 	} else {
 		b.promptHead = string(r)
@@ -104,8 +110,13 @@ func (b *BridgeSession) Prompt(ctx context.Context, cwd, prompt string, h agentb
 		b.effective = b.u.GetAgentSetting(ctx, b.preset.ID).Mode
 	}
 	// 目录是用户自己登记的工作目录：目录信任框自动过，不再当成一次确认来问人
+	title := "编码任务 · " + truncate(prompt, 24)
+	if w.CodingTaskID != "" {
+		prompt += "\n\n完成后使用 fleetctl report --outcome succeeded --body \"结果与验证\" 汇报；失败或无法执行请使用 --outcome failed。" +
+			"\n测试失败或遇到看不懂的报错时，可运行 fleetctl memory --query \"<报错首行>\" 查本仓库是否有同类问题的已验证修法；查到的做法要先对照当前代码确认再用。"
+	}
 	info, err := b.u.startTerminal(w, sessionSpec{WorkspaceID: w.ID, Agent: b.preset.ID, Prompt: prompt, Mode: b.mode, Args: b.args,
-		TrustKey: b.preset.TrustKey, Title: "编码任务 · " + truncate(prompt, 24)})
+		TrustKey: b.preset.TrustKey, Title: title, TaskID: w.CodingTaskID, Role: "coding"})
 	if err != nil {
 		return "", err
 	}
@@ -127,6 +138,7 @@ var bridgePoll = time.Second
 func (b *BridgeSession) watch(ctx context.Context, id string, h agentbridge.EventHandler) (string, error) {
 	var lastExcerpt string
 	var lastUpdate, lastBeat time.Time
+	var unconfirmedSince time.Time
 	snapped := false
 	tick := time.NewTicker(bridgePoll)
 	defer tick.Stop()
@@ -145,6 +157,28 @@ func (b *BridgeSession) watch(ctx context.Context, id string, h agentbridge.Even
 		}
 		ti := s.Info()
 		now := time.Now()
+		if ti.Role == "coding" && ti.TaskID != "" {
+			s.mu.Lock()
+			outcome, summary := s.codingOutcome, s.codingSummary
+			s.mu.Unlock()
+			if outcome == "succeeded" {
+				return summary, nil
+			}
+			if outcome == "failed" {
+				return "", fmt.Errorf("编码工具汇报失败: %s", summary)
+			}
+			if ti.Status == StatusWorking {
+				unconfirmedSince = time.Time{}
+			}
+			if ti.Status == StatusDone && s.promptSent() {
+				if unconfirmedSince.IsZero() {
+					unconfirmedSince = now
+				}
+				if now.Sub(unconfirmedSince) > 2*time.Minute {
+					return "", errors.New("执行中断：编码工具未汇报可确认的结果，工作树可供检查")
+				}
+			}
+		}
 		// 画面快照只用来刷新「最近一句」：TUI 的框线、转圈每次重绘都不一样，当成回复会把对话刷成乱码
 		if ex := transcriptTail(s.ReadText(6), 3); ex != "" && ex != lastExcerpt && now.Sub(lastUpdate) >= 3*bridgePoll {
 			h.OnUpdate(bridgeScreenKind, ex)
@@ -157,15 +191,27 @@ func (b *BridgeSession) watch(ctx context.Context, id string, h agentbridge.Even
 		if blocked := strings.ToLower(strings.Join(strings.Fields(s.ReadText(20)), " ")); strings.Contains(blocked, "show again") {
 			return "", fmt.Errorf("%s 停在它自己的提示框上（订阅 / 额度提示，带「Don't show again」），不会继续做。在运行台里打开这个终端处理一次后再派活", b.preset.Label)
 		}
-		// 提示发出、开始干活时，屏幕上的启动画面记下来：最后的回复不要它
-		if !snapped && ti.Status == StatusWorking {
-			b.remember(s.ReadText(400))
-			snapped = true
+		// 提示发出之前屏幕上的东西（启动画面、额度提醒、上次的建议）都记下来：最后的回复不要它。
+		// 只记到发出前一刻——发出后一秒内就出现的字可能已经是回复
+		if !snapped {
+			if s.promptSent() {
+				snapped = true
+			} else {
+				b.remember(s.ReadText(400))
+			}
 		}
 		switch ti.Status {
 		case StatusExited, StatusFailed:
 			return "", fmt.Errorf("%s 已退出（%d）：%s", b.preset.Label, ti.ExitCode, s.ReadText(8))
 		case StatusDone:
+			if ti.Role == "coding" && ti.TaskID != "" {
+				continue
+			}
+			// 提示还没送进去就「做完」了：那是自动过目录信任框时按的回车被算成了一轮（Qoder，2026-11-22 实测，
+			// 把启动画面当回复交了回来）。等提示发出、真做完一轮再收
+			if !s.promptSent() {
+				continue
+			}
 			return b.answer(s.ReadText(400)), nil
 		case StatusNeedsInput:
 			if err := b.ask(ctx, s, h); err != nil {
@@ -261,20 +307,58 @@ func (b *BridgeSession) remember(text string) {
 
 // answer 是做完时的回复：屏幕最后一段里，提示发出、确认之后才出现的行；一行都没有就退回整段尾部。
 func (b *BridgeSession) answer(text string) string {
-	all := transcriptTail(text, 30)
-	if len(b.seen) == 0 {
-		return all
-	}
+	all := transcriptTail(text, answerMaxLines)
 	var fresh []string
 	for _, l := range strings.Split(all, "\n") {
-		if l != "" && !b.seen[l] && (b.promptHead == "" || !strings.Contains(l, b.promptHead)) {
-			fresh = append(fresh, l)
+		if b.seen[l] {
+			continue
 		}
+		// Grok 在回复右边贴一列时间（「…近4000亿元    10:33 PM」）
+		l = strings.TrimSpace(clockTail.ReplaceAllString(l, ""))
+		if l == "" || b.seen[l] || b.isEcho(l) || isStepLine(l) {
+			continue
+		}
+		fresh = append(fresh, l)
 	}
 	if len(fresh) == 0 {
 		return all
 	}
 	return strings.Join(fresh, "\n")
+}
+
+// answerMaxLines 是回复最多取的行数（屏幕一行算一行）。
+const answerMaxLines = 200
+
+var (
+	// clockTail 行尾的时间戳
+	clockTail = regexp.MustCompile(`\s{2,}\d{1,2}:\d{2}(?:\s?[AP]M)?$`)
+	// toolCallLine 工具调用的过程行：「● Web Search("…")」「• Searched the web for …」
+	toolCallLine = regexp.MustCompile(`^[●•]\s+(?:(?:[A-Z][A-Za-z]*\s?)+\(|(?:Searched|Browsing|Explored|Ran|Read|Edited|Called)\b)|^Found \d+ results? for `)
+)
+
+// isEcho 这一行是提示的回显、输入框（含工具给的下一句建议），或带工作目录的状态栏。
+func (b *BridgeSession) isEcho(l string) bool {
+	if strings.HasPrefix(l, "❯") || strings.HasPrefix(l, "›") || strings.HasPrefix(l, "> ") {
+		return true
+	}
+	if b.promptHead != "" && strings.Contains(l, b.promptHead) {
+		return true
+	}
+	if b.cwd != "" && strings.Contains(strings.ToLower(l), strings.ToLower(b.cwd)) {
+		return true
+	}
+	n := strings.Join(strings.Fields(l), " ")
+	return len([]rune(n)) >= 6 && strings.Contains(b.promptText, n)
+}
+
+// isStepLine 过程行（搜了什么、想了多久、用了多久）：过程在运行台终端里看，对话里只留回复。
+func isStepLine(l string) bool {
+	for _, p := range []string{"⎿", "♦", "◈", "◇", "∴", "▣", "✻", "✔", "+ Thought"} {
+		if strings.HasPrefix(l, p) {
+			return true
+		}
+	}
+	return toolCallLine.MatchString(l)
 }
 
 // contentOf 去掉一行两头的框线（TUI 把回复、输入框画在 │ … │ 里），只留里面的字；整行都是框线的返回空。
@@ -298,6 +382,8 @@ var uiChrome = []string{
 	"to toggle", "↵ send", "tip:",
 	// 想 / 答的过程行和空输入框的占位字（Grok、Codex、CodeBuddy、豆包，2026-11-21 实测）
 	"thinking…", "thinking...", "responding…", "thought for", "worked for", "to do anything", "for the next task",
+	// 状态栏（Grok、Codex，2026-11-22 实测）
+	"[dashboard]", "click here to upgrade", "help improve grok", "/status",
 }
 
 // progressLine 是「Waking… (2s · streaming)」「Responding… (0s • esc…)」这类进度行（CodeBuddy、豆包，2026-11-21 实测）。
@@ -380,7 +466,28 @@ func (b *BridgeSession) ProcessPID() int {
 }
 
 // Close 结束进程，免得每次派活都留下一个空闲的 CLI 进程；终端输出留在运行台。
-func (b *BridgeSession) Close() error { return b.Kill(context.Background()) }
+func (b *BridgeSession) Close() error {
+	s, ok := b.session()
+	if !ok {
+		return nil
+	}
+	s.Kill()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	tick := time.NewTicker(40 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		status := s.Info().Status
+		if status == StatusExited || status == StatusFailed {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
 
 // workspaceByPath 找路径与 cwd 相同的 worktree（含主检出）。编码工具与运行台共用项目登记，主检出总能找到。
 func (u *Usecase) workspaceByPath(ctx context.Context, cwd string) (Workspace, error) {

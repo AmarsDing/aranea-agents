@@ -2,6 +2,8 @@ package team
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -784,5 +786,58 @@ func TestCleanupStaleSessions_AgesByLastActivity(t *testing.T) {
 	}
 	if coord.session("exec-stale") != nil {
 		t.Error("exec-stale 最后活动超龄，应被清理")
+	}
+}
+
+type strictFSMRunRepoCoord struct {
+	*memTeamRunRepoCoord
+}
+
+func (r *strictFSMRunRepoCoord) TransitionRunStatus(ctx context.Context, id, status string) (biz.TeamRunRecord, error) {
+	run, ok := r.runs[id]
+	if !ok {
+		return biz.TeamRunRecord{}, errors.New("not found")
+	}
+	sm := biz.NewTeamRunStateMachine()
+	if !sm.CanTransition(biz.TeamRunState(run.Status), biz.TeamRunState(status)) {
+		return biz.TeamRunRecord{}, fmt.Errorf("illegal transition %s -> %s", run.Status, status)
+	}
+	run.Status = status
+	r.runs[id] = run
+	return run, nil
+}
+
+// P0-1: MarkTeamGraphInterrupt transitions DB team_run to waiting_human inline
+// during the stream. DeferTeamRunSuccessIfHITL must handle already-waiting_human
+// idempotently (both when caller passes stale running snapshot and when caller
+// passes waiting_human) instead of failing waiting_human -> waiting_human.
+func TestTeamGraphRunCoordinator_DeferTeamRunSuccessIfHITL_AlreadyWaitingHumanIdempotent(t *testing.T) {
+	backend := newCoordTestBackend()
+	base := &memTeamRunRepoCoord{runs: map[string]biz.TeamRunRecord{
+		"run-1": {ID: "run-1", Status: biz.TeamRunStatusRunning},
+	}}
+	repo := &strictFSMRunRepoCoord{memTeamRunRepoCoord: base}
+	coord := NewTeamGraphRunCoordinator(backend, repo, repo, repo, nil, nil, nil, nil, loggateway.NewNoop())
+	ct := biz.NewCompiledTeam(biz.GraphBuildConfig{Nodes: []biz.NodeDef{{ID: "review-1", Type: "review"}}}, nil, nil, nil)
+	if err := coord.RegisterTeamGraphExecution(context.Background(), "exec-1", "sess-1", "sess-1", "team-1", "team-1", "run-1", "", ct); err != nil {
+		t.Fatal(err)
+	}
+	if err := coord.MarkTeamGraphInterrupt(context.Background(), "exec-1", "review-1", "lineage-1"); err != nil {
+		t.Fatal(err)
+	}
+	// Case 1: caller holds stale local running snapshot while DB is already waiting_human.
+	staleRun := biz.TeamRunRecord{ID: "run-1", Status: biz.TeamRunStatusRunning}
+	deferred, err := coord.DeferTeamRunSuccessIfHITL(context.Background(), "exec-1", &staleRun)
+	if err != nil || !deferred {
+		t.Fatalf("stale snapshot: deferred=%v err=%v run=%+v", deferred, err, staleRun)
+	}
+	if staleRun.Status != biz.TeamRunStatusWaitingHuman {
+		t.Fatalf("stale snapshot: status=%q, want waiting_human", staleRun.Status)
+	}
+	// Case 2: caller already has waiting_human snapshot.
+	waitingRun := biz.TeamRunRecord{ID: "run-1", Status: biz.TeamRunStatusWaitingHuman}
+	deferred, err = coord.DeferTeamRunSuccessIfHITL(context.Background(), "exec-1", &waitingRun)
+	if err != nil || !deferred {
+		t.Fatalf("waiting snapshot: deferred=%v err=%v run=%+v", deferred, err, waitingRun)
 	}
 }

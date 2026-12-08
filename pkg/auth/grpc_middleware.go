@@ -23,6 +23,7 @@ func GRPCMiddleware(lg loggateway.Logger) middleware.Middleware {
 	if lg == nil {
 		lg = loggateway.NewNoop()
 	}
+	_ = currentAuthSecret()
 	return func(handler middleware.Handler) middleware.Handler {
 		return func(ctx context.Context, req interface{}) (interface{}, error) {
 			// Bypass mode: inject dev principal and continue.
@@ -46,7 +47,7 @@ func GRPCMiddleware(lg loggateway.Logger) middleware.Middleware {
 				return handler(ctx, req)
 			}
 
-			auth, err := ParseToken(token, authSecretKey)
+			auth, err := ParseToken(token, currentAuthSecret())
 			if err != nil {
 				// K2: 登录失败 Warn 需节流防爆破刷屏（与 HTTP 共享 10s 窗口）。
 				if ok, suppressed := tokenInvalidThrottle.allow(); ok {

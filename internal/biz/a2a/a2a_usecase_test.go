@@ -23,6 +23,8 @@ type mockUsecaseRepo struct {
 	getRemoteAgentFn          func(context.Context, string) (RemoteAgent, error)
 	discoverRemoteCardFn      func(context.Context, RemoteCardDiscoverInput) (AgentCard, error)
 	updateRemoteAgentHealthFn func(context.Context, string, bool, string) error
+	updateRemoteAgentFn       func(context.Context, RemoteAgent) (RemoteAgent, error)
+	updateRemoteAgentCardFn   func(context.Context, string, AgentCard) error
 }
 
 func (m *mockUsecaseRepo) UpsertAgentCard(ctx context.Context, card AgentCard) (AgentCard, error) {
@@ -119,6 +121,20 @@ func (m *mockUsecaseRepo) DiscoverRemoteCard(ctx context.Context, in RemoteCardD
 func (m *mockUsecaseRepo) UpdateRemoteAgentHealth(ctx context.Context, id string, ok bool, errMsg string) error {
 	if m.updateRemoteAgentHealthFn != nil {
 		return m.updateRemoteAgentHealthFn(ctx, id, ok, errMsg)
+	}
+	return nil
+}
+
+func (m *mockUsecaseRepo) UpdateRemoteAgent(ctx context.Context, agent RemoteAgent) (RemoteAgent, error) {
+	if m.updateRemoteAgentFn != nil {
+		return m.updateRemoteAgentFn(ctx, agent)
+	}
+	return agent, nil
+}
+
+func (m *mockUsecaseRepo) UpdateRemoteAgentCard(ctx context.Context, id string, card AgentCard) error {
+	if m.updateRemoteAgentCardFn != nil {
+		return m.updateRemoteAgentCardFn(ctx, id, card)
 	}
 	return nil
 }
@@ -571,5 +587,102 @@ func TestMapEndpointEnabled(t *testing.T) {
 				tt.check(t, m)
 			}
 		})
+	}
+}
+
+func TestUsecase_UpdateRemoteAgent(t *testing.T) {
+	existing := RemoteAgent{
+		ID:          "rem-1",
+		DisplayName: "Old Name",
+		Workspace:   "ws-1",
+		Enabled:     true,
+		OrgID:       "",
+	}
+	var saved RemoteAgent
+	repo := &mockUsecaseRepo{
+		getRemoteAgentFn: func(_ context.Context, id string) (RemoteAgent, error) {
+			if id != "rem-1" {
+				return RemoteAgent{}, apierror.NotFound("A2A", "not found")
+			}
+			return existing, nil
+		},
+		updateRemoteAgentFn: func(_ context.Context, agent RemoteAgent) (RemoteAgent, error) {
+			saved = agent
+			return agent, nil
+		},
+	}
+	uc := NewUsecase(repo, repo, repo, repo, nil)
+	newName := "New Name"
+	disabled := false
+	orgID := "org-b"
+	got, err := uc.UpdateRemoteAgent(context.Background(), UpdateRemoteAgentInput{
+		ID:          "rem-1",
+		DisplayName: &newName,
+		Enabled:     &disabled,
+		OrgID:       &orgID,
+	})
+	if err != nil {
+		t.Fatalf("UpdateRemoteAgent() error = %v", err)
+	}
+	if got.DisplayName != "New Name" || got.Enabled || got.OrgID != "org-b" || got.Workspace != "ws-1" {
+		t.Errorf("got = %+v", got)
+	}
+	if saved.OrgID != "org-b" {
+		t.Errorf("saved.OrgID = %q, want org-b", saved.OrgID)
+	}
+}
+
+func TestUsecase_ProbeRemoteAgent(t *testing.T) {
+	existing := RemoteAgent{
+		ID:        "rem-1",
+		RemoteURL: "https://remote.example.com/a2a",
+		AuthType:  AuthTypeNone,
+		Enabled:   true,
+	}
+	var healthOK bool
+	var healthErr string
+	var cardUpdated bool
+	repo := &mockUsecaseRepo{
+		getRemoteAgentFn: func(_ context.Context, id string) (RemoteAgent, error) {
+			copyItem := existing
+			copyItem.LastHealthOK = healthOK
+			copyItem.LastHealthError = healthErr
+			if healthOK || healthErr != "" {
+				copyItem.LastHealthAt = "2026-12-07T00:00:00Z"
+			}
+			return copyItem, nil
+		},
+		discoverRemoteCardFn: func(_ context.Context, _ RemoteCardDiscoverInput) (AgentCard, error) {
+			return AgentCard{AgentID: "rem-1", DisplayName: "Remote", Enabled: true}, nil
+		},
+		updateRemoteAgentCardFn: func(_ context.Context, _ string, _ AgentCard) error {
+			cardUpdated = true
+			return nil
+		},
+		updateRemoteAgentHealthFn: func(_ context.Context, _ string, ok bool, errMsg string) error {
+			healthOK = ok
+			healthErr = errMsg
+			return nil
+		},
+	}
+	uc := NewUsecase(repo, repo, repo, repo, nil)
+	got, err := uc.ProbeRemoteAgent(context.Background(), "rem-1")
+	if err != nil {
+		t.Fatalf("ProbeRemoteAgent() error = %v", err)
+	}
+	if !got.LastHealthOK || !cardUpdated {
+		t.Errorf("expected healthy probe and card update, got=%+v cardUpdated=%v", got, cardUpdated)
+	}
+
+	// Simulate probe failure -> still returns updated row with LastHealthOK=false & error message
+	repo.discoverRemoteCardFn = func(_ context.Context, _ RemoteCardDiscoverInput) (AgentCard, error) {
+		return AgentCard{}, errors.New("connection refused")
+	}
+	gotFail, err := uc.ProbeRemoteAgent(context.Background(), "rem-1")
+	if err != nil {
+		t.Fatalf("ProbeRemoteAgent(fail) error = %v", err)
+	}
+	if gotFail.LastHealthOK || gotFail.LastHealthError == "" {
+		t.Errorf("expected unhealthy probe with error, got=%+v", gotFail)
 	}
 }

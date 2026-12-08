@@ -49,6 +49,7 @@ func (TeamRun) Fields() []ent.Field {
 		// 导致 team_run_steps.run_id 无法 join team_runs_v2（取证断裂）。
 		// 空 = 无 root task 上下文无法派生（legacy/测试路径）。
 		field.String("team_run_v2_id").Default("").MaxLen(64),
+		field.String("workspace_id").Default("").MaxLen(256),
 	}
 }
 
@@ -57,5 +58,6 @@ func (TeamRun) Indexes() []ent.Index {
 		index.Fields("team_id", "created_at").StorageKey("idx_team_runs_team_created"),
 		index.Fields("session_id", "created_at").StorageKey("idx_team_runs_session"),
 		index.Fields("trace_id", "created_at").StorageKey("idx_team_runs_trace"),
+		index.Fields("workspace_id", "created_at").StorageKey("idx_team_runs_workspace_created"),
 	}
 }

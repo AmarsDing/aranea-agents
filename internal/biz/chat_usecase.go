@@ -112,7 +112,9 @@ type PendingQueueEntry struct {
 	CreatedAt string
 	// Kind 注入级别（P2-3）："" / ChatEnqueueKindFollowup = 追问；
 	// ChatEnqueueKindInject = 静默上下文。空值兼容旧快照。
-	Kind string
+	Kind         string
+	ParentTaskID string
+	Synthesis    bool
 }
 
 type ChatAwaitMeta struct {
@@ -338,6 +340,20 @@ func (uc *ChatUsecase) CancelPendingMessage(sessionID, pendingID string) bool {
 
 func (uc *ChatUsecase) UpdatePendingMessage(sessionID, pendingID, content string) bool {
 	return uc.pending.Update(sessionID, pendingID, content)
+}
+
+// SetPendingEntryMeta attaches TurnInput metadata (ParentTaskID / Synthesis) to an
+// enqueued pending entry when the underlying queue supports it.
+func (uc *ChatUsecase) SetPendingEntryMeta(sessionID, pendingID, parentTaskID string, synthesis bool) bool {
+	if uc == nil || uc.pending == nil {
+		return false
+	}
+	if setter, ok := uc.pending.(interface {
+		SetEntryMeta(sessionID, pendingID, parentTaskID string, synthesis bool) bool
+	}); ok {
+		return setter.SetEntryMeta(sessionID, pendingID, parentTaskID, synthesis)
+	}
+	return false
 }
 
 func (uc *ChatUsecase) DequeuePendingMessage(sessionID string) (PendingQueueEntry, bool) {

@@ -72,26 +72,32 @@ func TestMonitorTracesWhereKeywordAndExcludeInternal(t *testing.T) {
 		t.Fatalf("exclude_internal takes no args, got %v", args)
 	}
 
-	where, args = monitorTracesWhere(biz.MonitorTracesQuery{Keyword: " gpt "}, d, traceWhereOmit{})
-	if !strings.Contains(where, "trace_key LIKE ?") || !strings.Contains(where, "model LIKE ?") {
-		t.Fatalf("keyword should search name/trace_key/agent_id/provider/model, got %q", where)
+	where, args = monitorTracesWhere(biz.MonitorTracesQuery{Keyword: " GPT "}, d, traceWhereOmit{})
+	if !strings.Contains(where, "LOWER(trace_key) LIKE ?") || !strings.Contains(where, "LOWER(model) LIKE ?") {
+		t.Fatalf("keyword should search name/trace_key/agent_id/provider/model case-insensitively, got %q", where)
 	}
 	// 5 裸列 + 4 显示名 EXISTS（agents/sessions/teams/session→agent 回退），与列表名称解析对齐。
-	for _, want := range []string{"agents ka", "sessions ks", "teams kt", "ks2 JOIN agents ka2", "display_name LIKE ?", "title LIKE ?"} {
+	for _, want := range []string{"agents ka", "sessions ks", "teams kt", "ks2 JOIN agents ka2", "LOWER(ka.display_name) LIKE ?", "LOWER(ks.title) LIKE ?"} {
 		if !strings.Contains(where, want) {
 			t.Fatalf("keyword display-name EXISTS missing %q: %q", want, where)
 		}
 	}
-	if len(args) != 10 {
-		t.Fatalf("keyword args = %v, want 9 like patterns + exact session_id", args)
+	if len(args) != 12 {
+		t.Fatalf("keyword args = %v, want 9 like patterns + exact session_id + exact id + exact run_id", args)
 	}
 	for _, a := range args[:9] {
 		if a != "%gpt%" {
-			t.Fatalf("keyword should be trimmed and wrapped, got %v", a)
+			t.Fatalf("keyword should be trimmed, lowercased and wrapped, got %v", a)
 		}
 	}
-	if args[9] != "gpt" || !strings.Contains(where, "session_id = ?") {
+	if args[9] != "GPT" || !strings.Contains(where, "session_id = ?") {
 		t.Fatalf("keyword should also match session_id exactly, got %v / %q", args[9], where)
+	}
+	if args[10] != "GPT" || !strings.Contains(where, "id = ?") {
+		t.Fatalf("keyword should also match id exactly, got %v / %q", args[10], where)
+	}
+	if args[11] != "GPT" || !strings.Contains(where, "run_id = ?") {
+		t.Fatalf("keyword should also match run_id exactly, got %v / %q", args[11], where)
 	}
 
 	// 组合：status + exclude_internal + keyword 同时生效。
@@ -129,13 +135,13 @@ func TestMonitorTracesWhereDomainAndOmit(t *testing.T) {
 	}
 	_ = args
 
-	// omit.domain：Domain 与 ExcludeInternal 一并摘除。
+	// omit.domain：Domain 与 ExcludeInternal 一并摘除；status=ok 兼容 ok 与 success。
 	where, _ = monitorTracesWhere(biz.MonitorTracesQuery{Domain: "chat", ExcludeInternal: true, Status: "ok"}, d, traceWhereOmit{domain: true})
 	if strings.Contains(where, "name = ?") || strings.Contains(where, "NOT IN") {
 		t.Fatalf("omit.domain should drop domain clauses, got %q", where)
 	}
-	if !strings.Contains(where, "status = ?") {
-		t.Fatalf("omit.domain must keep status clause, got %q", where)
+	if !strings.Contains(where, "status IN ('ok', 'success')") {
+		t.Fatalf("omit.domain must keep normalized ok/success status clause, got %q", where)
 	}
 }
 
@@ -144,5 +150,72 @@ func TestEscapeLikePattern(t *testing.T) {
 	want := `50\%\_\\"`
 	if got := escapeLikePattern(`50%_\"`); got != want {
 		t.Fatalf("escapeLikePattern = %q, want %q", got, want)
+	}
+}
+
+func TestAuditWhereKeywordAndLikeEscaping(t *testing.T) {
+	where, args := auditWhere(biz.AuditQuery{Action: "del_%", Keyword: "100%_Admin"})
+	if !strings.Contains(where, `action LIKE ? ESCAPE '\'`) {
+		t.Fatalf("action prefix should use ESCAPE clause, got %q", where)
+	}
+	for _, col := range []string{"LOWER(actor) LIKE ?", "LOWER(request_id) LIKE ?", "LOWER(ip) LIKE ?"} {
+		if !strings.Contains(where, col) {
+			t.Fatalf("audit keyword should search %s, got %q", col, where)
+		}
+	}
+	if len(args) != 8 {
+		t.Fatalf("args len = %d, want 8 (1 action + 7 keyword cols): %v", len(args), args)
+	}
+	if args[0] != `del\_\%.%%`[:len(`del\_\%.%`)] {
+		t.Fatalf("args[0] = %v, want escaped prefix", args[0])
+	}
+	for i := 1; i < len(args); i++ {
+		if args[i] != `%100\%\_admin%` {
+			t.Fatalf("args[%d] = %v, want %%100\\%%\\_admin%%", i, args[i])
+		}
+	}
+}
+
+func TestMonitorEventsWhereStatusAliasesAndKeyword(t *testing.T) {
+	cases := []struct {
+		status string
+		want   string
+	}{
+		{"error", "LOWER(status) IN ('error', 'critical', 'fatal')"},
+		{"critical", "LOWER(status) IN ('error', 'critical', 'fatal')"},
+		{"warn", "LOWER(status) IN ('warn', 'warning')"},
+		{"warning", "LOWER(status) IN ('warn', 'warning')"},
+		{"ok", "LOWER(status) IN ('ok', 'success', 'recovered')"},
+		{"recovered", "LOWER(status) IN ('ok', 'success', 'recovered')"},
+		{"info", "LOWER(status) = ?"},
+	}
+	for _, tc := range cases {
+		where, _ := monitorEventsWhere(biz.MonitorEventsQuery{Status: tc.status}, DialectPostgres)
+		if !strings.Contains(where, tc.want) {
+			t.Fatalf("status=%q: where=%q missing %q", tc.status, where, tc.want)
+		}
+	}
+
+	where, args := monitorEventsWhere(biz.MonitorEventsQuery{Keyword: "Runner_Err"}, DialectPostgres)
+	for _, col := range []string{"LOWER(event_key) LIKE ?", "LOWER(name) LIKE ?", "LOWER(description) LIKE ?"} {
+		if !strings.Contains(where, col) {
+			t.Fatalf("events keyword missing %q: %q", col, where)
+		}
+	}
+	if len(args) != 3 || args[0] != `%runner\_err%` {
+		t.Fatalf("events keyword args = %v", args)
+	}
+}
+
+func TestMonitorEventsWhereLikeEscaping(t *testing.T) {
+	where, args := monitorEventsWhere(biz.MonitorEventsQuery{
+		EventType:         "alert_%",
+		ExcludeEventTypes: []string{"skill_%"},
+	}, DialectPostgres)
+	if !strings.Contains(where, `event_key LIKE ? ESCAPE '\'`) || !strings.Contains(where, `event_key NOT LIKE ? ESCAPE '\'`) {
+		t.Fatalf("monitorEventsWhere should escape LIKE patterns, got %q", where)
+	}
+	if len(args) != 2 || args[0] != `alert\_\%%` || args[1] != `skill\_\%%` {
+		t.Fatalf("args = %v, want [alert\\_\\%% skill\\_\\%%]", args)
 	}
 }

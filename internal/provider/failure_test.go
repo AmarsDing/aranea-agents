@@ -28,12 +28,25 @@ func TestClassifyFailure_billingMarkers(t *testing.T) {
 }
 
 func TestClassifyFailure_stall(t *testing.T) {
-	got := ClassifyFailure("", errors.New("first byte timeout after 30s"))
-	if got.Kind != FailureStall {
-		t.Fatalf("Kind = %q, want stall", got.Kind)
+	for _, msg := range []string{
+		"first byte timeout after 30s",
+		"llm stream liveness exhausted: phase=stall reconnects=5/5 stall_timeout=90s",
+	} {
+		got := ClassifyFailure("", errors.New(msg))
+		if got.Kind != FailureStall {
+			t.Fatalf("ClassifyFailure(%q).Kind = %q, want stall", msg, got.Kind)
+		}
+		if got.Notice != NoticeLLMStall {
+			t.Fatalf("ClassifyFailure(%q).Notice = %q, want %q", msg, got.Notice, NoticeLLMStall)
+		}
 	}
-	if got.Notice != NoticeLLMStall {
-		t.Fatalf("Notice = %q, want %q", got.Notice, NoticeLLMStall)
+}
+
+func TestStallBackoff_LargeNNoOverflow(t *testing.T) {
+	for _, n := range []int{6, 10, 35, 64, 100} {
+		if got := stallBackoff(n); got != stallBackoffCap {
+			t.Fatalf("stallBackoff(%d) = %v, want %v", n, got, stallBackoffCap)
+		}
 	}
 }
 

@@ -70,6 +70,11 @@ func (r *Runner) Start(ctx context.Context, interval time.Duration) {
 	}
 }
 
+const (
+	maxHealthProbeConcurrency = 5
+	perProbeTimeout           = 30 * time.Second
+)
+
 func (r *Runner) probeAll(ctx context.Context) {
 	if r == nil || r.deps.A2A == nil {
 		return
@@ -84,18 +89,32 @@ func (r *Runner) probeAll(ctx context.Context) {
 		r.lg.Error("A2A 远程网关列表失败", loggateway.StepID("a2a.health_list_fail"), loggateway.Err(err))
 		return
 	}
+	sem := make(chan struct{}, maxHealthProbeConcurrency)
+	var wg sync.WaitGroup
 	for _, ag := range agents {
 		if ctx.Err() != nil {
-			return
+			break
 		}
 		if !ag.Enabled {
 			continue
 		}
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			wg.Wait()
+			return
+		}
+		wg.Add(1)
 		item := ag
 		safego.Go(ctx, "a2a.health.probe."+item.ID, func() {
-			r.probeOne(ctx, item)
+			defer wg.Done()
+			defer func() { <-sem }()
+			probeCtx, cancel := context.WithTimeout(ctx, perProbeTimeout)
+			defer cancel()
+			r.probeOne(probeCtx, item)
 		})
 	}
+	wg.Wait()
 }
 
 func (r *Runner) probeOne(ctx context.Context, ag biz.A2ARemoteAgent) {
@@ -123,7 +142,9 @@ func (r *Runner) probeOne(ctx context.Context, ag biz.A2ARemoteAgent) {
 	if err != nil {
 		errMsg = err.Error()
 	}
-	if persistErr := r.deps.A2A.PersistRemoteHealth(ctx, ag.ID, ok, errMsg); persistErr != nil {
+	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if persistErr := r.deps.A2A.PersistRemoteHealth(persistCtx, ag.ID, ok, errMsg); persistErr != nil {
 		r.lg.Error("A2A 健康状态保存失败",
 			loggateway.StepID("a2a.health_persist_fail"),
 			loggateway.Str("registry_id", ag.ID),

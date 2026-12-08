@@ -120,12 +120,11 @@ const detailText = computed(() => {
 .llm-retry-banner
   display: flex
   align-items: center
-  gap: 10px
+  gap: var(--nt-space-3)
   margin: var(--nt-space-2) var(--nt-space-3) 0
-  padding: 10px 14px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 12px
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   border: 1px solid var(--glass-border)
   color: var(--color-text-primary)
 
@@ -160,15 +159,15 @@ const detailText = computed(() => {
     min-width: 0
     display: flex
     flex-direction: column
-    gap: 2px
+    gap: calc(var(--nt-space-1) / 2)
 
   &__title
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     font-weight: 600
     line-height: 1.3
 
   &__detail
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
     white-space: nowrap
     overflow: hidden
@@ -178,7 +177,7 @@ const detailText = computed(() => {
     opacity: 0.75
 
   &__hint
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--color-icon-muted)
 
   &__spinner

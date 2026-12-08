@@ -579,12 +579,23 @@ export async function listPlatformResources(resource: PlatformResourceName): Pro
     }
     case 'hooks': {
       const svc = createHookService();
-      const res = await svc.ListHooks({ page: undefined, pageSize: undefined, search: undefined, callbackPoint: undefined });
+      const res = await svc.ListHooks({
+        page: undefined,
+        pageSize: undefined,
+        search: undefined,
+        callbackPoint: undefined,
+      });
       return (res.items ?? []).map((row: unknown) => hookWireToPlatform(row));
     }
     case 'channels': {
       const svc = createChannelService();
-      const res = await svc.ListChannels({ page: undefined, pageSize: undefined, search: undefined, type: undefined, status: undefined });
+      const res = await svc.ListChannels({
+        page: undefined,
+        pageSize: undefined,
+        search: undefined,
+        type: undefined,
+        status: undefined,
+      });
       return (res.items ?? []).map((row: unknown) => channelWireToPlatform(row));
     }
     case 'mcp-servers': {
@@ -610,6 +621,7 @@ export async function listPlatformResources(resource: PlatformResourceName): Pro
         eventTypes: undefined,
         excludeEventTypes: undefined,
         hideLinkedCompletions: undefined,
+        keyword: undefined,
       });
       return (res.items ?? []).map((row: unknown) => monitorEventWireToPlatform(row));
     }
@@ -701,7 +713,7 @@ export async function createPlatformResource(
         ownerUserId: undefined,
         configJson: payload.config_json ?? '{}',
         metadataJson: payload.metadata_json ?? '{}',
-        deptLeadAgentId: undefined,
+        deptLeadAgentId: payload.dept_lead_agent_id || undefined,
         deptLeadConfigJson: '{}',
       });
       return organizationWireToPlatform(row);
@@ -849,7 +861,8 @@ export async function updatePlatformResource(
         isSystem: curIsSystem,
         configJson: payload.config_json ?? cur.configJson,
         metadataJson: payload.metadata_json ?? cur.metadataJson,
-        deptLeadAgentId: cur.deptLeadAgentId,
+        deptLeadAgentId:
+          payload.dept_lead_agent_id !== undefined ? payload.dept_lead_agent_id || undefined : cur.deptLeadAgentId,
         deptLeadConfigJson: cur.deptLeadConfigJson,
         createdAt: cur.createdAt,
         updatedAt: cur.updatedAt,

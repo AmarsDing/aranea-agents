@@ -1,6 +1,13 @@
 // Container: approved — 层级全景单层卡片；数据来自 MemoryPanoramaTab via props。
 <template>
-  <div class="layer-card" @click="emit('drill', stat.layer)">
+  <div
+    class="layer-card"
+    role="button"
+    tabindex="0"
+    @click="emit('drill', stat.layer)"
+    @keydown.enter.prevent="emit('drill', stat.layer)"
+    @keydown.space.prevent="emit('drill', stat.layer)"
+  >
     <div class="layer-card__header">
       <q-avatar size="32px" text-color="white" :icon="meta.icon" />
       <div class="col">
@@ -107,9 +114,9 @@ const headlineChips = computed(() => {
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--nt-space-2);
   min-width: 180px;
-  padding: 12px 14px;
+  padding: var(--nt-space-3) var(--nt-space-4);
   transition:
     box-shadow 0.2s ease,
     transform 0.2s ease;
@@ -123,14 +130,14 @@ const headlineChips = computed(() => {
 .layer-card__header {
   align-items: center;
   display: flex;
-  gap: 8px;
+  gap: var(--nt-space-2);
 }
 
 .layer-card__key {
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: var(--nt-fs-micro);
   font-weight: 400;
-  margin-left: 4px;
+  margin-left: var(--nt-space-1);
 }
 
 .layer-card__health {
@@ -138,7 +145,7 @@ const headlineChips = computed(() => {
 }
 
 .layer-card__count {
-  font-size: 28px;
+  font-size: var(--nt-fs-hero);
   font-weight: 700;
   line-height: 1.1;
 }
@@ -146,16 +153,16 @@ const headlineChips = computed(() => {
 .layer-card__stats {
   color: var(--color-text-secondary);
   display: flex;
-  gap: 12px;
+  gap: var(--nt-space-3);
 }
 
 .layer-card__stats b {
-  margin-left: 2px;
+  margin-left: calc(var(--nt-space-1) / 2);
 }
 
 .layer-card__headline {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--nt-space-1);
 }
 </style>

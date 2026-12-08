@@ -35,7 +35,7 @@ func (f *fakeL2RecallStore) ListEpisodeRowsForRecall(_ context.Context, _ string
 	return out, nil
 }
 
-func (f *fakeL2RecallStore) RecallL2Episodes(_ context.Context, _ string, _ string, _ string, _ []float32, _ int32) ([][]byte, error) {
+func (f *fakeL2RecallStore) RecallL2Episodes(_ context.Context, _ string, _ string, _ string, _ string, _ []float32, _ int32) ([][]byte, error) {
 	return nil, nil
 }
 

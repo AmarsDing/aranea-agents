@@ -113,11 +113,17 @@ func stringSimilarity(a, b string) float64 {
 	if aLower == bLower {
 		return 1.0
 	}
-	if len(aLower) < 3 || len(bLower) < 3 {
-		// For very short strings, use simple containment check.
+	aRunes := []rune(aLower)
+	bRunes := []rune(bLower)
+	if len(aRunes) < 3 || len(bRunes) < 3 {
+		// For very short strings (measured in runes so short CJK strings work),
+		// use simple containment check.
 		if strings.Contains(aLower, bLower) || strings.Contains(bLower, aLower) {
-			minLen := float64(min(len(aLower), len(bLower)))
-			maxLen := float64(max(len(aLower), len(bLower)))
+			minLen := float64(min(len(aRunes), len(bRunes)))
+			maxLen := float64(max(len(aRunes), len(bRunes)))
+			if maxLen == 0 {
+				return 0
+			}
 			return minLen / maxLen
 		}
 		return 0

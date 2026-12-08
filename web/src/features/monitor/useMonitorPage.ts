@@ -36,8 +36,8 @@ export function useMonitorPage() {
 
   const { openRunsTab } = useMonitorRunNavigation();
 
-  // ── Realtime Events (pulse 条 + 历史表，见 useMonitorRealtimeEvents) ──
-  const realtimeEvents = useMonitorRealtimeEvents();
+  // ── Realtime Events (pulse 条 + 历史表，共享 runs.rows 以保持 completion 关联新鲜) ──
+  const realtimeEvents = useMonitorRealtimeEvents(runs.rows);
 
   // ── Trace Flow (was in TraceList.vue) ──
   const traceDetail = ref<MonitorTrace | null>(null);
@@ -45,7 +45,7 @@ export function useMonitorPage() {
   const traceFlow = useMonitorTraceFlow(traceDetail, traceDetailOpen);
 
   // ── Log Stream (was in LogStreamPanel.vue) ──
-  const logStream = useMonitorLogStreamPanel();
+  const logStream = useMonitorLogStreamPanel(computed(() => tab.value === 'logs'));
 
   // ── Notify handler (was inline in MonitorPage.vue) ──
   function notify(payload: { message: string; type: 'positive' | 'negative' | 'warning' }) {
@@ -56,6 +56,7 @@ export function useMonitorPage() {
   let refreshTimer: ReturnType<typeof setInterval> | null = null;
 
   function refreshActiveTab() {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
     if (tab.value === 'audit') void loadAudit();
     else if (tab.value === 'events') void loadEvents();
     else if (tab.value === 'traces') void runs.refresh();
@@ -63,18 +64,47 @@ export function useMonitorPage() {
 
   /**
    * 下钻进来的定位参数：trace / trace_id（运行 ID）、session（会话 ID）、status（只看某种状态）。
-   * 运行 ID 与会话 ID 都走关键词（服务端关键词匹配 trace_key 与 session_id）；带运行 ID 时找到就直接打开详情。
+   * 运行 ID 与会话 ID 都走关键词（服务端关键词匹配 id / trace_key / session_id）；带运行 ID 时找到就直接打开详情。
    */
-  const deepTrace = String(route.query.trace || route.query.trace_id || '').trim();
-  const deepSession = String(route.query.session || '').trim();
-  if (deepTrace || deepSession) runs.keyword.value = deepTrace || deepSession;
-  if (route.query.status) runs.status.value = String(route.query.status);
+  function readDeepParams() {
+    return {
+      trace: String(route.query.trace || route.query.trace_id || '').trim(),
+      session: String(route.query.session || '').trim(),
+      status: String(route.query.status || '').trim(),
+    };
+  }
+
+  const initialDeep = readDeepParams();
+  if (initialDeep.trace || initialDeep.session) runs.keyword.value = initialDeep.trace || initialDeep.session;
+  if (initialDeep.status) runs.status.value = initialDeep.status;
+
+  async function openDeepTraceIfMatched(traceId: string) {
+    if (!traceId) return;
+    const hit = runs.rows.value.find((r) => r.id === traceId || r.key === traceId);
+    if (hit) {
+      await traceFlow.openTraceDetail(hit);
+      return;
+    }
+    // Not on current page (e.g. system/skill internal trace or older page): fetch directly by id.
+    try {
+      const detailRes = await monitorStore.fetchTraceDetail(traceId);
+      if (detailRes?.trace && (detailRes.trace.id || detailRes.trace.key)) {
+        const merged: MonitorTrace = {
+          ...detailRes.trace,
+          config_json: detailRes.config_json || detailRes.trace.config_json,
+          metadata_json: detailRes.metadata_json || detailRes.trace.metadata_json,
+        };
+        await traceFlow.openTraceDetail(merged, detailRes);
+      }
+    } catch {
+      // Trace not found or inaccessible; keep list view visible.
+    }
+  }
 
   onMounted(async () => {
     refreshTimer = setInterval(refreshActiveTab, autoRefreshMs);
     await loadAll();
-    const hit = deepTrace ? runs.rows.value.find((r) => r.id === deepTrace) : undefined;
-    if (hit) void traceFlow.openTraceDetail(hit);
+    await openDeepTraceIfMatched(initialDeep.trace);
   });
 
   onUnmounted(() => {
@@ -113,12 +143,46 @@ export function useMonitorPage() {
     },
   );
 
+  // 已停留在本页时通过链接下钻（?trace= / ?trace_id= / ?session= / ?status=）仍须同步筛选并自动打开详情。
+  watch(
+    () => [route.query.trace, route.query.trace_id, route.query.session, route.query.status] as const,
+    async () => {
+      const { trace, session, status } = readDeepParams();
+      if (!trace && !session && !status) return;
+      if (tab.value !== 'traces') tab.value = 'traces';
+      const nextKw = trace || session;
+      if (runs.page.value !== 1) runs.page.value = 1;
+      if (nextKw && runs.keyword.value !== nextKw) runs.keyword.value = nextKw;
+      if (status && runs.status.value !== status) runs.status.value = status;
+      if (trace) {
+        await runs.refresh();
+        await openDeepTraceIfMatched(trace);
+      }
+    },
+  );
+
+  async function resetTraceFilters() {
+    runs.resetFilters();
+    highlightUsageEventId.value = '';
+    const nextQuery = { ...route.query };
+    let changed = false;
+    for (const k of ['trace', 'trace_id', 'session', 'status', 'usage_event_id']) {
+      if (k in nextQuery) {
+        delete nextQuery[k];
+        changed = true;
+      }
+    }
+    if (changed) {
+      await router.replace({ query: nextQuery });
+    }
+  }
+
   async function loadAll() {
     error.value = '';
     try {
       await Promise.all([loadAudit(), loadEvents(), runs.refresh()]);
     } catch (err) {
-      error.value = err instanceof Error ? err.message : '加载监控数据失败';
+      error.value = err instanceof Error ? err.message : t('ops.traces.loadFailed');
     }
   }
 
@@ -177,13 +241,20 @@ export function useMonitorPage() {
     });
   }
 
+  function openTraceById(traceId: string) {
+    const tid = String(traceId || '').trim();
+    if (!tid) return;
+    tab.value = 'traces';
+    void openDeepTraceIfMatched(tid);
+  }
+
   return {
     tab,
     highlightUsageEventId,
     auditRows: auditLogs,
     auditTotal,
     loadingAudit,
-    error: computed(() => error.value || realtimeEvents.historyError.value),
+    error: computed(() => error.value || realtimeEvents.historyError.value || runs.error.value),
     loading,
     loadAll,
     loadAudit,
@@ -202,12 +273,20 @@ export function useMonitorPage() {
     tracePageSize: runs.pageSize,
     runsLiveState: runsLive.state,
     loadTraces: runs.refresh,
-    resetTraceFilters: runs.resetFilters,
+    resetTraceFilters,
     openRunsTab,
+    openTraceById,
     // Realtime events (pulse + history + actions，含 openChatSession/openLinkedRun)
     ...realtimeEvents,
     // Trace flow
-    ...traceFlow,
+    flowLines: traceFlow.flowLines,
+    detailSpans: traceFlow.detailSpans,
+    traceDetailLoading: traceFlow.loading,
+    activeCorrelation: traceFlow.activeCorrelation,
+    loadFlowHistory: traceFlow.loadFlowHistory,
+    startFlowStream: traceFlow.startFlowStream,
+    stopFlowStream: traceFlow.stopFlowStream,
+    openTraceDetail: traceFlow.openTraceDetail,
     traceDetail,
     traceDetailOpen,
     // Log stream

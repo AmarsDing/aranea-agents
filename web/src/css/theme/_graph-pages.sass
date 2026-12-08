@@ -1,76 +1,76 @@
 // Graph 列表 / 编辑器 / 运行页共享样式（对齐 entity-pages 玻璃体系）
 
 :root
-  --graph-node-function-fill: color-mix(in srgb, #9c27b0 8%, var(--glass-elevated))
-  --graph-node-function-border: color-mix(in srgb, #9c27b0 42%, var(--glass-border))
-  --graph-node-llm-fill: color-mix(in srgb, #1565c0 8%, var(--glass-elevated))
-  --graph-node-llm-border: color-mix(in srgb, #1565c0 38%, var(--glass-border))
-  --graph-node-tool-fill: color-mix(in srgb, #e65100 8%, var(--glass-elevated))
-  --graph-node-tool-border: color-mix(in srgb, #e65100 40%, var(--glass-border))
-  --graph-node-agent-fill: color-mix(in srgb, #2e7d32 8%, var(--glass-elevated))
-  --graph-node-agent-border: color-mix(in srgb, #2e7d32 38%, var(--glass-border))
-  --graph-node-router-fill: color-mix(in srgb, #6a1b9a 8%, var(--glass-elevated))
-  --graph-node-router-border: color-mix(in srgb, #6a1b9a 38%, var(--glass-border))
-  --graph-node-join-fill: color-mix(in srgb, #546e7a 8%, var(--glass-elevated))
-  --graph-node-join-border: color-mix(in srgb, #546e7a 35%, var(--glass-border))
-  --graph-node-hitl-fill: color-mix(in srgb, #f57f17 10%, var(--glass-elevated))
-  --graph-node-hitl-border: color-mix(in srgb, #f57f17 42%, var(--glass-border))
-  --graph-edge-normal: color-mix(in srgb, var(--color-accent) 50%, var(--color-text-secondary))
-  --graph-edge-conditional: #c2185b
-  --graph-edge-transfer: #e65100
-  --graph-edge-dispatch: #2e7d32
-  --graph-status-running: #0277bd
-  --graph-status-completed: #2e7d32
-  --graph-status-failed: #c62828
-  --graph-status-interrupted: #f57f17
-  --graph-progress-from: #2e7d32
-  --graph-progress-to: #0277bd
-  --graph-ctx-bg: rgba(255,253,245,0.95)
-  --graph-ctx-border: rgba(0,0,0,0.08)
-  --graph-ctx-text: #3A322C
-  --graph-ctx-accent: #0277bd
-  --graph-ctx-danger: #c62828
-  --graph-ctx-success: #2e7d32
-  --graph-ctx-glow: rgba(2,119,189,0.4)
-  --graph-ctx-danger-glow: rgba(198,40,40,0.4)
-  --graph-ctx-success-glow: rgba(46,125,50,0.4)
-  --graph-cond-edge-label-stroke: rgba(194,24,91,0.15)
+  --graph-node-function-fill: color-mix(in srgb, var(--nt-ai) 10%, var(--glass-elevated))
+  --graph-node-function-border: color-mix(in srgb, var(--nt-ai) 42%, var(--glass-border))
+  --graph-node-llm-fill: color-mix(in srgb, var(--nt-accent) 10%, var(--glass-elevated))
+  --graph-node-llm-border: color-mix(in srgb, var(--nt-accent) 42%, var(--glass-border))
+  --graph-node-tool-fill: color-mix(in srgb, var(--nt-line-1) 10%, var(--glass-elevated))
+  --graph-node-tool-border: color-mix(in srgb, var(--nt-line-1) 42%, var(--glass-border))
+  --graph-node-agent-fill: color-mix(in srgb, var(--nt-line-5) 10%, var(--glass-elevated))
+  --graph-node-agent-border: color-mix(in srgb, var(--nt-line-5) 42%, var(--glass-border))
+  --graph-node-router-fill: color-mix(in srgb, var(--nt-line-4) 10%, var(--glass-elevated))
+  --graph-node-router-border: color-mix(in srgb, var(--nt-line-4) 42%, var(--glass-border))
+  --graph-node-join-fill: color-mix(in srgb, var(--nt-text-3) 10%, var(--glass-elevated))
+  --graph-node-join-border: color-mix(in srgb, var(--nt-text-3) 38%, var(--glass-border))
+  --graph-node-hitl-fill: color-mix(in srgb, var(--nt-warn) 12%, var(--glass-elevated))
+  --graph-node-hitl-border: color-mix(in srgb, var(--nt-warn) 44%, var(--glass-border))
+  --graph-edge-normal: color-mix(in srgb, var(--nt-accent) 60%, var(--nt-text-2))
+  --graph-edge-conditional: var(--nt-line-4)
+  --graph-edge-transfer: var(--nt-line-1)
+  --graph-edge-dispatch: var(--nt-line-5)
+  --graph-status-running: var(--nt-accent)
+  --graph-status-completed: var(--nt-success)
+  --graph-status-failed: var(--nt-danger)
+  --graph-status-interrupted: var(--nt-warn)
+  --graph-progress-from: var(--nt-success)
+  --graph-progress-to: var(--nt-accent)
+  --graph-ctx-bg: var(--nt-glass-bg)
+  --graph-ctx-border: var(--nt-glass-border)
+  --graph-ctx-text: var(--nt-text-1)
+  --graph-ctx-accent: var(--nt-accent)
+  --graph-ctx-danger: var(--nt-danger)
+  --graph-ctx-success: var(--nt-success)
+  --graph-ctx-glow: color-mix(in srgb, var(--nt-accent) 40%, transparent)
+  --graph-ctx-danger-glow: color-mix(in srgb, var(--nt-danger) 40%, transparent)
+  --graph-ctx-success-glow: color-mix(in srgb, var(--nt-success) 40%, transparent)
+  --graph-cond-edge-label-stroke: color-mix(in srgb, var(--nt-line-4) 22%, transparent)
 
 body.body--dark
-  --graph-node-function-fill: color-mix(in srgb, #a78bfa 12%, var(--glass-surface))
-  --graph-node-function-border: #a78bfa
-  --graph-node-llm-fill: color-mix(in srgb, #22d3ee 12%, var(--glass-surface))
-  --graph-node-llm-border: #22d3ee
-  --graph-node-tool-fill: color-mix(in srgb, #fbbf24 12%, var(--glass-surface))
-  --graph-node-tool-border: #fbbf24
-  --graph-node-agent-fill: color-mix(in srgb, #34d399 12%, var(--glass-surface))
-  --graph-node-agent-border: #34d399
-  --graph-node-router-fill: color-mix(in srgb, #f472b6 12%, var(--glass-surface))
-  --graph-node-router-border: #f472b6
-  --graph-node-join-fill: color-mix(in srgb, #94a3b8 12%, var(--glass-surface))
-  --graph-node-join-border: #94a3b8
-  --graph-node-hitl-fill: color-mix(in srgb, #fb923c 12%, var(--glass-surface))
-  --graph-node-hitl-border: #fb923c
-  --graph-status-running: #22d3ee
-  --graph-status-completed: #34d399
-  --graph-status-failed: #f472b6
-  --graph-status-interrupted: #fbbf24
-  --graph-progress-from: #34d399
-  --graph-progress-to: #22d3ee
-  --graph-edge-normal: #22d3ee
-  --graph-edge-conditional: #f472b6
-  --graph-edge-transfer: #fbbf24
-  --graph-edge-dispatch: #34d399
-  --graph-ctx-bg: rgba(3,7,18,0.97)
-  --graph-ctx-border: rgba(34,211,238,0.12)
-  --graph-ctx-text: #a5f3fc
-  --graph-ctx-accent: #22d3ee
-  --graph-ctx-danger: #f472b6
-  --graph-ctx-success: #34d399
-  --graph-ctx-glow: rgba(34,211,238,0.6)
-  --graph-ctx-danger-glow: rgba(244,114,182,0.6)
-  --graph-ctx-success-glow: rgba(52,211,153,0.6)
-  --graph-cond-edge-label-stroke: rgba(244,114,182,0.25)
+  --graph-node-function-fill: color-mix(in srgb, var(--nt-ai) 12%, var(--glass-surface))
+  --graph-node-function-border: var(--nt-ai)
+  --graph-node-llm-fill: color-mix(in srgb, var(--nt-accent) 12%, var(--glass-surface))
+  --graph-node-llm-border: var(--nt-accent)
+  --graph-node-tool-fill: color-mix(in srgb, var(--nt-warn) 12%, var(--glass-surface))
+  --graph-node-tool-border: var(--nt-warn)
+  --graph-node-agent-fill: color-mix(in srgb, var(--nt-success) 12%, var(--glass-surface))
+  --graph-node-agent-border: var(--nt-success)
+  --graph-node-router-fill: color-mix(in srgb, var(--nt-line-4) 12%, var(--glass-surface))
+  --graph-node-router-border: var(--nt-line-4)
+  --graph-node-join-fill: color-mix(in srgb, var(--nt-text-3) 12%, var(--glass-surface))
+  --graph-node-join-border: var(--nt-text-3)
+  --graph-node-hitl-fill: color-mix(in srgb, var(--nt-line-1) 12%, var(--glass-surface))
+  --graph-node-hitl-border: var(--nt-line-1)
+  --graph-status-running: var(--nt-accent)
+  --graph-status-completed: var(--nt-success)
+  --graph-status-failed: var(--nt-danger)
+  --graph-status-interrupted: var(--nt-warn)
+  --graph-progress-from: var(--nt-success)
+  --graph-progress-to: var(--nt-accent)
+  --graph-edge-normal: var(--nt-accent)
+  --graph-edge-conditional: var(--nt-line-4)
+  --graph-edge-transfer: var(--nt-warn)
+  --graph-edge-dispatch: var(--nt-success)
+  --graph-ctx-bg: var(--nt-glass-bg)
+  --graph-ctx-border: var(--nt-glass-border)
+  --graph-ctx-text: var(--nt-text-0)
+  --graph-ctx-accent: var(--nt-accent)
+  --graph-ctx-danger: var(--nt-danger)
+  --graph-ctx-success: var(--nt-success)
+  --graph-ctx-glow: color-mix(in srgb, var(--nt-accent) 55%, transparent)
+  --graph-ctx-danger-glow: color-mix(in srgb, var(--nt-danger) 55%, transparent)
+  --graph-ctx-success-glow: color-mix(in srgb, var(--nt-success) 55%, transparent)
+  --graph-cond-edge-label-stroke: color-mix(in srgb, var(--nt-line-4) 25%, transparent)
 
 .graphs-page
   @extend .app-entity-page
@@ -81,9 +81,9 @@ body.body--dark
 .graphs-filter-bar
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
   flex-wrap: wrap
-  margin-bottom: 12px
+  margin-bottom: var(--nt-space-3)
 
 .graphs-filter-bar__search
   min-width: 200px
@@ -107,25 +107,24 @@ body.body--dark
 .graphs-grid
   display: grid
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr))
-  gap: 14px
+  gap: var(--nt-space-4)
   align-items: stretch
 
 .graph-card
   cursor: pointer
   overflow: hidden
   border: 1px solid var(--glass-border)
-  border-radius: 18px
+  border-radius: var(--nt-radius-l)
   background: var(--glass-surface)
   box-shadow: var(--shadow-entity-panel)
-  backdrop-filter: blur(var(--glass-blur-medium))
   transition: transform 160ms ease, background 160ms ease, border-color 160ms ease
   animation: graph-card-in 0.3s ease-out both
   position: relative
 
 body:not(.body--dark) .graph-card
-  background: rgba(255, 252, 243, 0.88)
-  border-color: rgba(200, 178, 148, 0.52)
-  box-shadow: 0 2px 8px rgba(93, 64, 55, 0.07), 0 8px 24px rgba(93, 64, 55, 0.04)
+  background: var(--nt-bg-1)
+  border-color: var(--nt-border-1)
+  box-shadow: var(--shadow-panel)
 
 .graph-card::before
   content: ""
@@ -136,7 +135,7 @@ body:not(.body--dark) .graph-card
   height: 3px
   background: linear-gradient(90deg, var(--graph-node-agent-border), var(--graph-node-llm-border), var(--graph-node-tool-border))
   opacity: 0.6
-  border-radius: 18px 18px 0 0
+  border-radius: var(--nt-radius-l) var(--nt-radius-l) 0 0
 
 body:not(.body--dark) .graph-card::before
   height: 4px
@@ -151,24 +150,24 @@ body:not(.body--dark) .graph-card::before
   transform: translateY(-2px)
   background: var(--glass-surface-hover)
   border-color: color-mix(in srgb, var(--color-accent) 28%, var(--glass-border))
-  box-shadow: 0 0 12px color-mix(in srgb, var(--color-accent) 8%, transparent), var(--shadow-entity-panel)
+  box-shadow: var(--nt-glow-soft), var(--shadow-entity-panel)
 
 body:not(.body--dark) .graph-card:hover
-  background: rgba(255, 250, 238, 0.95)
-  border-color: rgba(220, 160, 62, 0.45)
-  box-shadow: 0 4px 16px rgba(220, 160, 62, 0.12), 0 2px 8px rgba(93, 64, 55, 0.06)
+  background: var(--nt-bg-1)
+  border-color: var(--nt-accent-border)
+  box-shadow: var(--nt-shadow-depth)
 
 .graph-card__inner
   display: flex
   flex-direction: column
-  gap: 6px
-  padding: 10px 14px 8px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3) var(--nt-space-4)
 
 .graph-card__name
   margin: 0
   color: var(--color-text-heading)
-  font-size: 14px
-  font-weight: 900
+  font-size: var(--nt-fs-body)
+  font-weight: 700
   line-height: 1.25
 
 // R2-A.2 状态徽章（呼吸点 + 文案）
@@ -176,10 +175,10 @@ body:not(.body--dark) .graph-card:hover
   flex-shrink: 0
   display: inline-flex
   align-items: center
-  gap: 4px
-  padding: 2px 8px
+  gap: var(--nt-space-1)
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 999px
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   line-height: 1.4
   white-space: nowrap
@@ -202,24 +201,24 @@ body:not(.body--dark) .graph-card:hover
   border: 1px solid color-mix(in srgb, var(--graph-status-completed) 24%, transparent)
 
 body:not(.body--dark) .graph-card__status--draft
-  background: rgba(93, 64, 55, 0.06)
+  background: color-mix(in srgb, var(--nt-text-2) 8%, transparent)
 
 body:not(.body--dark) .graph-card__status--ready
-  background: rgba(46, 125, 50, 0.08)
+  background: color-mix(in srgb, var(--nt-success) 10%, transparent)
 
 .graph-card--selected
   border-color: color-mix(in srgb, var(--color-accent) 45%, var(--glass-border))
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 35%, transparent), 0 0 16px color-mix(in srgb, var(--color-accent) 12%, transparent)
 
 body:not(.body--dark) .graph-card--selected
-  border-color: rgba(220, 160, 62, 0.6)
-  box-shadow: 0 0 0 1px rgba(220, 160, 62, 0.4), 0 4px 16px rgba(220, 160, 62, 0.14)
+  border-color: var(--color-accent-border)
+  box-shadow: 0 0 0 1px var(--color-accent-border), var(--shadow-panel)
 
 // R2-A.4 描述两行截断，空描述占位弱化
 .graph-card__desc
   margin: 0
   color: var(--color-text-secondary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   line-height: 1.4
   display: -webkit-box
   -webkit-box-orient: vertical
@@ -234,17 +233,17 @@ body:not(.body--dark) .graph-card--selected
 .graph-card__chips
   display: flex
   flex-wrap: wrap
-  gap: 4px
+  gap: var(--nt-space-1)
 
 .graph-card__chip
   display: inline-flex
   align-items: center
-  gap: 4px
-  padding: 1px 6px
+  gap: var(--nt-space-1)
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border: 1px solid var(--glass-border)
   border-radius: 999px
   background: color-mix(in srgb, var(--glass-elevated) 60%, transparent)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   line-height: 1.4
   white-space: nowrap
@@ -284,30 +283,30 @@ body:not(.body--dark) .graph-card--selected
   border-style: dashed
 
 body:not(.body--dark) .graph-card__chip
-  background: rgba(255, 255, 255, 0.72)
-  border-color: color-mix(in srgb, currentColor 22%, rgba(200, 178, 148, 0.4))
+  background: color-mix(in srgb, var(--surface-base) 76%, transparent)
+  border-color: color-mix(in srgb, currentColor 22%, var(--glass-border))
 
 // R2-A.5 meta 行（10px tertiary，末项右对齐）
 .graph-card__meta
   display: flex
   align-items: center
   flex-wrap: wrap
-  gap: 4px 10px
-  padding-top: 6px
+  gap: var(--nt-space-1) var(--nt-space-3)
+  padding-top: var(--nt-space-2)
   border-top: 1px solid var(--glass-border)
   color: var(--color-text-tertiary)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   line-height: 1.4
 
 body:not(.body--dark) .graph-card__meta
-  border-top-color: rgba(200, 178, 148, 0.35)
+  border-top-color: var(--glass-border)
 
 // M53 Phase 11 F5：team-owned 徽章（属主 Team 名）
 .graph-card__team-badge
   display: inline-flex
   align-items: center
-  gap: 3px
-  padding: 1px 7px
+  gap: var(--nt-space-1)
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 999px
   font-weight: 700
   color: var(--color-accent)
@@ -319,8 +318,8 @@ body:not(.body--dark) .graph-card__meta
   white-space: nowrap
 
 body:not(.body--dark) .graph-card__team-badge
-  background: rgba(220, 160, 62, 0.1)
-  border-color: rgba(220, 160, 62, 0.3)
+  background: var(--color-accent-soft)
+  border-color: var(--color-accent-border)
 
 .graph-card__meta-total
   margin-left: auto
@@ -331,25 +330,24 @@ body:not(.body--dark) .graph-card__team-badge
   border: 2px dashed var(--glass-border)
   background: transparent
   box-shadow: none
-  backdrop-filter: none
   transition: border-color 160ms ease, background 160ms ease
 
 body:not(.body--dark) .graph-card--add
-  border-color: rgba(200, 178, 148, 0.45)
-  background: rgba(255, 252, 243, 0.4)
+  border-color: var(--glass-border)
+  background: color-mix(in srgb, var(--surface-muted) 45%, transparent)
 
 .graph-card--add:hover
   border-color: var(--color-accent)
   background: color-mix(in srgb, var(--color-accent) 4%, var(--glass-elevated))
 
 body:not(.body--dark) .graph-card--add:hover
-  background: rgba(220, 160, 62, 0.08)
-  border-color: rgba(220, 160, 62, 0.55)
+  background: var(--color-accent-soft)
+  border-color: var(--color-accent-border)
 
 .graph-card--add__label
-  margin-top: 4px
+  margin-top: var(--nt-space-1)
   color: var(--color-text-tertiary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
 
 @keyframes graph-card-in
@@ -426,7 +424,7 @@ body:not(.body--dark) .graph-card--add:hover
 
 .graph-card--dragging
   opacity: 0.9
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15), 0 0 16px color-mix(in srgb, var(--color-accent) 12%, transparent)
+  box-shadow: var(--nt-shadow-depth), var(--nt-glow-soft)
   transform: rotate(1deg)
 
 .graphs-empty
@@ -436,29 +434,28 @@ body:not(.body--dark) .graph-card--add:hover
 .graph-run-page__toolbar
   display: flex
   align-items: center
-  gap: 8px
-  padding: 8px 16px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-4)
   border-bottom: 1px solid var(--glass-border)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
 
 // P0-2：工具栏分组
 .graph-editor-page__toolbar-group
   display: flex
   align-items: center
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
 
   &--actions
-    gap: 6px
+    gap: var(--nt-space-2)
 
 .graph-editor-page__toolbar-sep
   height: 24px
-  margin: 0 4px
+  margin: 0 var(--nt-space-1)
   opacity: 0.4
 
 .graph-editor-page__title,
 .graph-run-page__title
-  font-size: 15px
+  font-size: var(--nt-fs-title)
   font-weight: 700
   color: var(--color-text-heading)
 
@@ -471,7 +468,6 @@ body:not(.body--dark) .graph-card--add:hover
   border: 2px solid var(--node-accent, var(--color-accent))
   border-radius: 12px
   background: var(--glass-elevated)
-  backdrop-filter: blur(var(--glass-blur-default))
   box-shadow: 0 0 8px color-mix(in srgb, var(--node-accent, var(--color-accent)) 12%, transparent), var(--shadow-entity-panel)
   overflow: hidden
   transition: border-color 300ms ease, box-shadow 300ms ease, transform 160ms ease
@@ -504,13 +500,13 @@ body:not(.body--dark) .graph-card--add:hover
   box-shadow: 0 0 6px var(--node-accent, var(--color-accent))
 
 .graph-flow-node__body
-  padding: 10px 12px 12px
+  padding: var(--nt-space-3) var(--nt-space-3) var(--nt-space-3)
 
 .graph-flow-node__header
   display: flex
   align-items: center
-  gap: 6px
-  margin-bottom: 8px
+  gap: var(--nt-space-2)
+  margin-bottom: var(--nt-space-2)
 
 .graph-flow-node__icon-wrap
   display: inline-flex
@@ -527,13 +523,13 @@ body:not(.body--dark) .graph-card--add:hover
   min-width: 0
   font-weight: 700
   text-transform: uppercase
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   letter-spacing: 0.08em
   color: var(--color-text-secondary)
 
 .graph-flow-node__status-badge
-  font-size: 10px
-  padding: 2px 6px
+  font-size: var(--nt-fs-micro)
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   background: color-mix(in srgb, var(--color-accent) 12%, var(--glass-surface))
   color: var(--color-text-secondary)
 
@@ -559,62 +555,62 @@ body:not(.body--dark) .graph-card--add:hover
 
 .graph-flow-node__label
   font-weight: 700
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   line-height: 1.35
   color: var(--color-text-heading)
   overflow-wrap: anywhere
 
 .graph-flow-node__role
-  margin-top: 4px
+  margin-top: var(--nt-space-1)
   display: inline-flex
-  padding: 2px 7px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 999px
   background: color-mix(in srgb, var(--node-accent, var(--color-accent)) 10%, var(--glass-surface))
   color: var(--color-text-secondary)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   text-transform: lowercase
 
 .graph-flow-node__agent-key
-  margin-top: 4px
-  font-size: 10px
+  margin-top: var(--nt-space-1)
+  font-size: var(--nt-fs-micro)
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
   color: var(--color-text-tertiary)
 
 .graph-flow-node__hint
-  margin-top: 6px
+  margin-top: var(--nt-space-2)
   color: var(--color-text-secondary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   line-height: 1.45
 
 .graph-flow-node__tools
   display: flex
   flex-wrap: wrap
-  gap: 3px
-  margin-top: 6px
+  gap: var(--nt-space-1)
+  margin-top: var(--nt-space-2)
 
 .graph-flow-node__tool-chip
   display: inline-flex
-  padding: 1px 5px
-  border-radius: 3px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
+  border-radius: var(--nt-radius-s)
   background: color-mix(in srgb, var(--node-accent, var(--color-accent)) 10%, var(--glass-surface))
   color: var(--node-accent, var(--color-accent))
-  font-size: 9px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
   line-height: 1.3
 
 .graph-flow-node__io
-  margin-top: 6px
-  padding-top: 6px
+  margin-top: var(--nt-space-2)
+  padding-top: var(--nt-space-2)
   border-top: 1px dashed color-mix(in srgb, var(--glass-border) 80%, transparent)
   color: var(--color-text-secondary)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   line-height: 1.45
 
 .graph-flow-node__fine-status
-  margin-top: 6px
-  font-size: 10px
+  margin-top: var(--nt-space-2)
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   color: var(--color-text-tertiary)
 
@@ -678,7 +674,6 @@ body:not(.body--dark) .graph-card--add:hover
   border: 2px solid var(--node-border)
   border-radius: 8px
   background: var(--node-fill)
-  backdrop-filter: blur(var(--glass-blur-subtle))
   box-shadow: 0 0 6px color-mix(in srgb, var(--node-border) 15%, transparent)
   transition: box-shadow 0.2s, border-color 0.2s
   position: relative
@@ -756,19 +751,19 @@ body:not(.body--dark) .graph-card--add:hover
   align-items: center
   justify-content: center
   height: 100%
-  gap: 4px
-  padding: 4px
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-1)
 
 .graph-flow-diamond__label
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   text-align: center
   overflow-wrap: break-word
   line-height: 1.2
 
 .graph-flow-diamond__status-badge
-  font-size: 8px
-  padding: 1px 4px
+  font-size: var(--nt-fs-micro)
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
   background: color-mix(in srgb, var(--color-accent) 12%, var(--glass-surface))
   color: var(--color-text-secondary)
 
@@ -794,7 +789,7 @@ body:not(.body--dark) .graph-card--add:hover
 
 .graph-flow-diamond__branch-label
   position: absolute
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   line-height: 1
   transform: rotate(-45deg)
@@ -821,7 +816,6 @@ body:not(.body--dark) .graph-card--add:hover
 .graph-run-inspector
   border-left: 1px solid var(--glass-border)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
 
 .graph-run-sidebar.is-dark,
 .graph-property-panel.is-dark,
@@ -831,17 +825,16 @@ body:not(.body--dark) .graph-card--add:hover
 
 .graph-run-sidebar
   width: 320px
-  padding: 16px
+  padding: var(--nt-space-4)
   overflow-y: auto
 
 .graph-run-sidebar--embedded
   width: 100%
   border-left: none
   background: transparent
-  backdrop-filter: none
 
 .graph-run-sidebar__header
-  margin-bottom: 12px
+  margin-bottom: var(--nt-space-3)
 
 .graph-run-inspector
   width: 400px
@@ -850,7 +843,7 @@ body:not(.body--dark) .graph-card--add:hover
   overflow: hidden
 
 .graph-run-inspector__tabs
-  padding: 0 8px
+  padding: 0 var(--nt-space-2)
 
 .graph-run-inspector__panels
   flex: 1
@@ -858,16 +851,16 @@ body:not(.body--dark) .graph-card--add:hover
 
 .graph-property-panel
   width: 360px
-  padding: 16px 14px
+  padding: var(--nt-space-4) var(--nt-space-4)
   overflow-y: auto
-  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.04)
+  box-shadow: var(--shadow-panel)
   transition: width 0.25s ease, padding 0.25s ease
   flex-shrink: 0
 
   // P0-1：折叠态 — 窄条仅显示展开按钮
   &--collapsed
     width: 44px
-    padding: 8px 4px
+    padding: var(--nt-space-2) var(--nt-space-1)
     overflow: hidden
     cursor: pointer
 
@@ -875,11 +868,11 @@ body:not(.body--dark) .graph-card--add:hover
   display: flex
   align-items: flex-start
   justify-content: center
-  padding-top: 8px
+  padding-top: var(--nt-space-2)
   height: 100%
 
 .graph-property-panel.is-dark
-  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.2)
+  box-shadow: var(--nt-shadow-depth)
 
 // 域色来源与 features/graph/types.ts NODE_TYPE_STYLES 一一对应
 .graph-property-panel--node-function
@@ -907,18 +900,18 @@ body:not(.body--dark) .graph-card--add:hover
   display: flex
   align-items: center
   justify-content: space-between
-  gap: 8px
-  margin-bottom: 10px
-  padding: 4px 4px 10px
+  gap: var(--nt-space-2)
+  margin-bottom: var(--nt-space-3)
+  padding: var(--nt-space-1) var(--nt-space-1) var(--nt-space-3)
   border-bottom: 1px solid color-mix(in srgb, var(--node-accent, var(--color-accent)) 20%, var(--glass-border))
   background: linear-gradient(135deg, color-mix(in srgb, var(--node-accent, var(--color-accent)) 6%, transparent), transparent)
   border-radius: 8px 8px 0 0
   margin: -4px -4px 12px
-  padding: 10px 10px 12px
+  padding: var(--nt-space-3) var(--nt-space-3) var(--nt-space-3)
 
 .graph-property-panel__title
   position: relative
-  padding-left: 12px
+  padding-left: var(--nt-space-3)
 
 .graph-property-panel__title::before
   content: ""
@@ -928,27 +921,27 @@ body:not(.body--dark) .graph-card--add:hover
   transform: translateY(-50%)
   width: 4px
   height: 16px
-  border-radius: 2px
+  border-radius: var(--nt-radius-s)
   background: linear-gradient(180deg, var(--node-accent, var(--color-accent)), color-mix(in srgb, var(--node-accent, var(--color-accent)) 50%, transparent))
 
 .graph-property-panel__body
-  padding-top: 4px
+  padding-top: var(--nt-space-1)
 
 .graph-property-panel__section
   display: grid
-  gap: 10px
-  padding: 12px 0
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) 0
   border-top: 1px solid color-mix(in srgb, var(--glass-border) 60%, transparent)
 
 .graph-property-panel__section-title
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 800
   letter-spacing: 0.08em
   text-transform: uppercase
   color: var(--color-text-secondary)
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
 
 .graph-property-panel__section-title::after
   content: ""
@@ -958,8 +951,8 @@ body:not(.body--dark) .graph-card--add:hover
 
 .graph-property-panel__group
   border-left: 3px solid var(--group-accent, var(--node-accent, var(--color-accent)))
-  margin: 8px 0
-  border-radius: 0 10px 10px 0
+  margin: var(--nt-space-2) 0
+  border-radius: 0 var(--nt-radius-m) var(--nt-radius-m) 0
   overflow: hidden
   background: color-mix(in srgb, var(--group-accent, var(--node-accent, var(--color-accent))) 3%, transparent)
   border: 1px solid color-mix(in srgb, var(--group-accent, var(--node-accent, var(--color-accent))) 12%, transparent)
@@ -985,21 +978,21 @@ body:not(.body--dark) .graph-card--add:hover
 .graph-property-panel__group--advanced
   --group-accent: var(--graph-node-router-border)
 
-.graph-property-panel__group-header
-  font-size: 11px !important
-  font-weight: 800 !important
-  letter-spacing: 0.08em !important
-  text-transform: uppercase !important
-  color: var(--color-text-secondary) !important
-  padding: 10px 12px !important
-  min-height: 38px !important
+.graph-property-panel .q-item.graph-property-panel__group-header
+  font-size: var(--nt-fs-micro)
+  font-weight: 800
+  letter-spacing: 0.08em
+  text-transform: uppercase
+  color: var(--color-text-secondary)
+  padding: var(--nt-space-3)
+  min-height: 38px
   transition: color 160ms ease
 
-.graph-property-panel__group-header:hover
-  color: var(--group-accent, var(--node-accent, var(--color-accent))) !important
+.graph-property-panel .q-item.graph-property-panel__group-header:hover
+  color: var(--group-accent, var(--node-accent, var(--color-accent)))
 
 .graph-property-panel__group-body
-  padding: 6px 12px 14px
+  padding: var(--nt-space-2) var(--nt-space-3) var(--nt-space-4)
 
 .graph-property-panel__empty
   display: flex
@@ -1008,10 +1001,10 @@ body:not(.body--dark) .graph-card--add:hover
   justify-content: center
   height: 200px
   text-align: center
-  gap: 8px
+  gap: var(--nt-space-2)
 
 .graph-property-panel .state-field-row
-  padding: 8px 10px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: 8px
   background: color-mix(in srgb, var(--glass-elevated) 50%, transparent)
@@ -1030,10 +1023,10 @@ body:not(.body--dark) .graph-card--add:hover
 
 .graph-checkpoint-panel__preview
   border-top: 1px solid var(--glass-border)
-  padding-top: 8px
+  padding-top: var(--nt-space-2)
 
 .graph-checkpoint-panel__preview-title
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   text-transform: uppercase
   letter-spacing: 0.06em
@@ -1041,18 +1034,18 @@ body:not(.body--dark) .graph-card--add:hover
 
 .graph-checkpoint-panel__json
   font-family: ui-monospace, 'Cascadia Code', monospace
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   max-height: 160px
   overflow: auto
   background: var(--glass-surface)
   border: 1px solid var(--glass-border)
   border-radius: 8px
-  padding: 8px
+  padding: var(--nt-space-2)
   white-space: pre-wrap
-  margin-top: 4px
+  margin-top: var(--nt-space-1)
 
 .graph-checkpoint-panel__next
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
 
 .graph-validation-panel__title,
 .graph-checkpoint-panel__title,
@@ -1060,7 +1053,7 @@ body:not(.body--dark) .graph-card--add:hover
 .graph-time-travel-panel__title,
 .graph-run-sidebar__title,
 .graph-property-panel__title
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 800
   text-transform: uppercase
   letter-spacing: 0.08em
@@ -1069,14 +1062,14 @@ body:not(.body--dark) .graph-card--add:hover
 .graph-run-sidebar__error
   display: flex
   align-items: flex-start
-  gap: 6px
-  margin: 0 0 12px
-  padding: 8px 10px
+  gap: var(--nt-space-2)
+  margin: 0 0 var(--nt-space-3)
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 1px solid color-mix(in srgb, var(--nt-danger) 45%, transparent)
   border-radius: 8px
   background: color-mix(in srgb, var(--nt-danger) 10%, transparent)
   color: var(--nt-danger)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.5
   word-break: break-word
 
@@ -1085,7 +1078,7 @@ body:not(.body--dark) .graph-card--add:hover
 .graph-time-travel-panel__mono,
 .graph-hitl-dialog__mono
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   word-break: break-all
 
 .graph-hitl-dialog__mono
@@ -1113,27 +1106,27 @@ body:not(.body--dark) .graph-card--add:hover
   color: var(--color-success)
 
 .graph-run-page__step-counter
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   color: var(--color-text-secondary)
   letter-spacing: 0.02em
   white-space: nowrap
 
 .graph-run-progress
-  padding: 0 16px 6px
+  padding: 0 var(--nt-space-4) var(--nt-space-2)
   background: var(--glass-surface)
 
 .graph-run-progress__bar
   position: relative
   height: 2px
   background: color-mix(in srgb, var(--glass-border) 80%, transparent)
-  border-radius: 1px
+  border-radius: var(--nt-radius-pill)
   overflow: visible
 
 .graph-run-progress__fill
   height: 100%
   background: linear-gradient(90deg, var(--graph-progress-from), var(--graph-progress-to))
-  border-radius: 1px
+  border-radius: var(--nt-radius-pill)
   box-shadow: 0 0 6px color-mix(in srgb, var(--graph-progress-to) 40%, transparent), 0 0 12px color-mix(in srgb, var(--graph-progress-from) 20%, transparent)
   transition: width 400ms ease
 
@@ -1158,9 +1151,9 @@ body:not(.body--dark) .graph-card--add:hover
 .graph-run-progress__stats
   display: flex
   align-items: center
-  gap: 10px
-  margin-top: 4px
-  font-size: 11px
+  gap: var(--nt-space-3)
+  margin-top: var(--nt-space-1)
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   line-height: 1
 
@@ -1180,11 +1173,11 @@ body:not(.body--dark) .graph-card--add:hover
 @media (max-width: 1024px)
   .graph-node-palette
     width: 200px
-    padding: 10px 8px
+    padding: var(--nt-space-3) var(--nt-space-2)
 
   .graph-property-panel
     width: 260px
-    padding: 12px 8px
+    padding: var(--nt-space-3) var(--nt-space-2)
 
   .graph-run-inspector
     width: 320px
@@ -1236,11 +1229,11 @@ body:not(.body--dark) .graph-card--add:hover
 .graph-workbench__toolbar-meta
   display: flex
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   min-width: 0
 
 .graph-workbench__subtitle
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-secondary)
 
 .graph-editor-canvas
@@ -1328,8 +1321,8 @@ body:not(.body--dark) .graph-card--add:hover
   left: 16px
   display: flex
   align-items: center
-  gap: 2px
-  padding: 4px 8px
+  gap: calc(var(--nt-space-1) / 2)
+  padding: var(--nt-space-1) var(--nt-space-2)
   border: 1px solid var(--glass-border)
   border-radius: 8px
   background: var(--glass-surface)
@@ -1339,13 +1332,21 @@ body:not(.body--dark) .graph-card--add:hover
 
 .graph-editor-canvas__zoom-text
   min-width: 42px
+  padding: 0 var(--nt-space-1)
+  border: 0
+  background: transparent
   text-align: center
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   font-variant-numeric: tabular-nums
   color: var(--color-text-secondary)
   cursor: pointer
   user-select: none
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+    border-radius: var(--nt-radius-s)
 
   &:hover
     color: var(--color-accent)
@@ -1356,33 +1357,33 @@ body:not(.body--dark) .graph-card--add:hover
 
   .q-timeline__content
     border-left: 3px solid var(--q-negative)
-    padding-left: 8px
-    border-radius: 4px
+    padding-left: var(--nt-space-2)
+    border-radius: var(--nt-radius-s)
 
 .graph-run-step__error
   color: var(--q-negative)
-  font-size: 12px
-  background: rgba(194, 54, 54, 0.08)
+  font-size: var(--nt-fs-caption)
+  background: color-mix(in srgb, var(--nt-danger) 10%, transparent)
   border-radius: 6px
-  padding: 4px 8px
+  padding: var(--nt-space-1) var(--nt-space-2)
   word-break: break-word
 
 .graph-run-step__status-badge
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
 
 .graph-run-step__detail
   animation: graph-step-expand 0.15s ease-out
 
 .graph-run-step__json
   font-family: ui-monospace, 'Cascadia Code', monospace
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   line-height: 1.4
   max-height: 200px
   overflow: auto
   background: var(--glass-surface)
   border: 1px solid var(--glass-border)
   border-radius: 8px
-  padding: 8px
+  padding: var(--nt-space-2)
   margin: 0
   white-space: pre-wrap
   word-break: break-all
@@ -1425,30 +1426,29 @@ body:not(.body--dark) .graph-card--add:hover
   width: 260px
   display: flex
   flex-direction: column
-  gap: 12px
+  gap: var(--nt-space-3)
   height: 100%
-  padding: 14px 12px
+  padding: var(--nt-space-4) var(--nt-space-3)
   border-right: 1px solid var(--glass-border)
   background: color-mix(in srgb, var(--glass-surface) 88%, transparent)
-  backdrop-filter: blur(var(--glass-blur-default))
   overflow-y: auto
 
 .graph-node-palette__head
-  padding: 0 2px
+  padding: 0 calc(var(--nt-space-1) / 2)
 
 .graph-node-palette__title
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   font-weight: 800
   color: var(--color-text-heading)
 
 .graph-node-palette__subtitle
-  margin-top: 2px
-  font-size: 11px
+  margin-top: calc(var(--nt-space-1) / 2)
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-secondary)
 
 .graph-node-palette__group-title
-  margin: 0 2px 8px
-  font-size: 11px
+  margin: 0 calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   letter-spacing: 0.08em
   text-transform: uppercase
@@ -1457,14 +1457,14 @@ body:not(.body--dark) .graph-card--add:hover
 .graph-node-palette__list
   display: flex
   flex-direction: column
-  gap: 8px
+  gap: var(--nt-space-2)
 
 .graph-node-palette__item
   display: flex
   align-items: center
-  gap: 10px
+  gap: var(--nt-space-3)
   width: 100%
-  padding: 10px
+  padding: var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: 12px
   background: color-mix(in srgb, var(--glass-elevated) 72%, transparent)
@@ -1519,13 +1519,13 @@ body:not(.body--dark) .graph-card--add:hover
   min-width: 0
 
 .graph-node-palette__name
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 700
   color: var(--color-text-heading)
 
 .graph-node-palette__desc
-  margin-top: 2px
-  font-size: 10px
+  margin-top: calc(var(--nt-space-1) / 2)
+  font-size: var(--nt-fs-micro)
   line-height: 1.35
   color: var(--color-text-secondary)
 
@@ -1552,7 +1552,7 @@ body:not(.body--dark) .graph-card--add:hover
   border-color: color-mix(in srgb, var(--color-on-accent) 8%, transparent)
 
 .graph-kanban-empty
-  padding: 12px 14px
+  padding: var(--nt-space-3) var(--nt-space-4)
   border-radius: 12px
   background: color-mix(in srgb, var(--glass-surface) 88%, transparent)
   border: 1px dashed var(--color-border-subtle, color-mix(in srgb, var(--glass-border) 72%, transparent))
@@ -1572,9 +1572,9 @@ body:not(.body--dark) .graph-card--add:hover
   background: var(--graph-ctx-bg)
   backdrop-filter: blur(var(--glass-blur-heavy))
   border: 1px solid var(--graph-ctx-border)
-  border-radius: 8px
-  box-shadow: 0 0 32px color-mix(in srgb, var(--graph-ctx-accent) 5%, transparent), 0 12px 48px rgba(0, 0, 0, 0.8)
-  padding: 6px 0
+  border-radius: var(--nt-radius-m)
+  box-shadow: var(--nt-shadow-depth), var(--nt-glow-soft)
+  padding: var(--nt-space-2) 0
   overflow: hidden
   animation: ctx-menu-in 0.12s ease-out
 
@@ -1607,10 +1607,10 @@ body:not(.body--dark) .graph-card--add:hover
 .graph-ctx-menu__item
   display: flex
   align-items: center
-  gap: 10px
-  padding: 9px 14px
-  margin: 2px 5px
-  border-radius: 4px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-2) var(--nt-space-4)
+  margin: calc(var(--nt-space-1) / 2) var(--nt-space-1)
+  border-radius: var(--nt-radius-s)
   cursor: pointer
   position: relative
   transition: background 0.1s, transform 0.08s, box-shadow 0.1s
@@ -1622,7 +1622,7 @@ body:not(.body--dark) .graph-card--add:hover
   top: 3px
   bottom: 3px
   width: 2px
-  border-radius: 0 1px 1px 0
+  border-radius: 0 var(--nt-radius-pill) var(--nt-radius-pill) 0
   background: var(--graph-ctx-accent)
   opacity: 0
   transition: opacity 0.12s
@@ -1674,9 +1674,9 @@ body:not(.body--dark) .graph-card--add:hover
 .graph-ctx-menu__icon
   width: 18px
   text-align: center
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   flex-shrink: 0
-  padding-left: 2px
+  padding-left: calc(var(--nt-space-1) / 2)
   transition: filter 0.12s
   color: var(--graph-ctx-text)
 
@@ -1693,18 +1693,18 @@ body:not(.body--dark) .graph-card--add:hover
 .graph-ctx-menu__label
   flex: 1
   color: var(--graph-ctx-text)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 500
   letter-spacing: 0.03em
   white-space: nowrap
 
 // 快捷键徽章（等宽字体 + 边框）
 .graph-ctx-menu__shortcut
-  padding: 1px 5px
-  border-radius: 3px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
+  border-radius: var(--nt-radius-s)
   background: color-mix(in srgb, var(--graph-ctx-accent) 6%, transparent)
   color: var(--graph-ctx-accent)
-  font-size: 9px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   border: 1px solid color-mix(in srgb, var(--graph-ctx-accent) 12%, transparent)
   font-family: ui-monospace, monospace
@@ -1720,34 +1720,33 @@ body:not(.body--dark) .graph-card--add:hover
   background: var(--glass-surface)
   backdrop-filter: blur(var(--glass-blur-default))
   border: 1px solid var(--glass-border)
-  border-radius: 8px
-  padding: 6px 8px
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15)
+  border-radius: var(--nt-radius-m)
+  padding: var(--nt-space-2) var(--nt-space-2)
+  box-shadow: var(--nt-shadow-depth)
 
 .graph-node-search__count
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   color: var(--color-text-tertiary)
-  margin-right: 4px
+  margin-right: var(--nt-space-1)
 
 .graph-executions-page__list
   max-width: 720px
   margin: 0 auto
   display: flex
   flex-direction: column
-  gap: 8px
+  gap: var(--nt-space-2)
 
 .graph-executions-page__card
   background: var(--glass-surface)
   border: 1px solid var(--glass-border)
   border-radius: 12px
-  backdrop-filter: blur(var(--glass-blur-default))
   cursor: pointer
   transition: border-color 0.2s, box-shadow 0.2s
 
   &:hover
     border-color: var(--color-accent)
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06)
+    box-shadow: var(--shadow-panel)
 
 .graph-executions-page__card-id
   color: var(--color-text-primary)
@@ -1756,13 +1755,12 @@ body:not(.body--dark) .graph-card--add:hover
   color: var(--color-text-secondary)
 
 .graph-executions-page__badge
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
 
 .graph-executions-page__empty
   background: var(--glass-surface)
   border: 1px solid var(--glass-border)
   border-radius: 12px
-  backdrop-filter: blur(var(--glass-blur-default))
 
 .graphs-page__body
   display: flex
@@ -1778,15 +1776,15 @@ body:not(.body--dark) .graph-card--add:hover
   display: flex
   flex-direction: column
   align-items: center
-  padding: 40px 24px 24px
+  padding: var(--nt-space-10) var(--nt-space-6) var(--nt-space-6)
 
 .graphs-page__empty-head
-  margin-bottom: 8px
+  margin-bottom: var(--nt-space-2)
 
 .graphs-page__templates-grid
   display: grid
   grid-template-columns: repeat(3, 1fr)
-  gap: 14px
+  gap: var(--nt-space-4)
   width: 100%
   max-width: 800px
 
@@ -1796,13 +1794,12 @@ body:not(.body--dark) .graph-card--add:hover
   border-radius: 12px
   background: var(--glass-surface)
   box-shadow: var(--shadow-entity-panel)
-  backdrop-filter: blur(var(--glass-blur-medium))
   transition: transform 160ms ease, background 160ms ease, border-color 160ms ease
 
 body:not(.body--dark) .template-example-card
-  background: rgba(255, 252, 243, 0.88)
-  border-color: rgba(200, 178, 148, 0.52)
-  box-shadow: 0 2px 8px rgba(93, 64, 55, 0.07), 0 8px 24px rgba(93, 64, 55, 0.04)
+  background: var(--glass-surface)
+  border-color: var(--glass-border)
+  box-shadow: var(--shadow-panel)
 
 .template-example-card:hover
   transform: translateY(-2px)
@@ -1811,23 +1808,23 @@ body:not(.body--dark) .template-example-card
   box-shadow: 0 0 12px color-mix(in srgb, var(--color-accent) 8%, transparent), var(--shadow-entity-panel)
 
 body:not(.body--dark) .template-example-card:hover
-  background: rgba(255, 250, 238, 0.95)
-  border-color: rgba(220, 160, 62, 0.45)
+  background: var(--glass-surface-hover)
+  border-color: var(--color-accent-border)
 
 .template-example-card__inner
   display: flex
   flex-direction: column
-  gap: 6px
-  padding: 14px 14px 10px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-4) var(--nt-space-4) var(--nt-space-3)
 
 .template-example-card__name
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   font-weight: 800
   color: var(--color-text-heading)
   line-height: 1.25
 
 .template-example-card__desc
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   line-height: 1.45
   color: var(--color-text-secondary)
   display: -webkit-box
@@ -1837,16 +1834,16 @@ body:not(.body--dark) .template-example-card:hover
 
 .template-example-card__meta
   display: flex
-  gap: 10px
-  font-size: 10px
+  gap: var(--nt-space-3)
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
   font-weight: 600
 
 .template-example-card__action
   align-self: flex-start
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
-  padding: 2px 0
+  padding: calc(var(--nt-space-1) / 2) 0
 
 .template-card
   transition: transform 160ms ease, background 160ms ease, border-color 160ms ease, box-shadow 160ms ease
@@ -1858,31 +1855,31 @@ body:not(.body--dark) .template-example-card:hover
   box-shadow: 0 0 12px color-mix(in srgb, var(--color-accent) 8%, transparent), var(--shadow-entity-panel)
 
 body:not(.body--dark) .template-card:hover
-  background: rgba(255, 250, 238, 0.95)
-  border-color: rgba(220, 160, 62, 0.45)
+  background: var(--glass-surface-hover)
+  border-color: var(--color-accent-border)
 
 .template-card--selected
-  border-color: var(--color-accent) !important
-  background: color-mix(in srgb, var(--color-accent) 6%, var(--glass-surface)) !important
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 30%, transparent), 0 0 16px color-mix(in srgb, var(--color-accent) 12%, transparent), var(--shadow-entity-panel) !important
+  border-color: var(--color-accent)
+  background: color-mix(in srgb, var(--color-accent) 6%, var(--glass-surface))
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 30%, transparent), var(--nt-glow-soft), var(--shadow-entity-panel)
 
 body:not(.body--dark) .template-card--selected
-  border-color: rgba(220, 160, 62, 0.7) !important
-  background: rgba(220, 160, 62, 0.06) !important
-  box-shadow: 0 0 0 1px rgba(220, 160, 62, 0.25), 0 0 16px rgba(220, 160, 62, 0.1), 0 2px 8px rgba(93, 64, 55, 0.07) !important
+  border-color: var(--color-accent-border)
+  background: var(--color-accent-soft)
+  box-shadow: 0 0 0 1px var(--color-accent-border), var(--shadow-panel)
 
 .graph-card--selected
-  border-color: var(--color-accent) !important
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 30%, transparent), 0 0 16px color-mix(in srgb, var(--color-accent) 12%, transparent), var(--shadow-entity-panel) !important
+  border-color: var(--color-accent)
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 30%, transparent), var(--nt-glow-soft), var(--shadow-entity-panel)
 
 body:not(.body--dark) .graph-card--selected
-  border-color: rgba(220, 160, 62, 0.7) !important
-  box-shadow: 0 0 0 1px rgba(220, 160, 62, 0.25), 0 0 16px rgba(220, 160, 62, 0.1), 0 2px 8px rgba(93, 64, 55, 0.07) !important
+  border-color: var(--color-accent-border)
+  box-shadow: 0 0 0 1px var(--color-accent-border), var(--shadow-panel)
 
 .graph-detail-panel
   width: 340px
   flex-shrink: 0
-  margin-left: 14px
+  margin-left: var(--nt-space-4)
   align-self: flex-start
   position: sticky
   top: 0
@@ -1890,22 +1887,21 @@ body:not(.body--dark) .graph-card--selected
   border: 1px solid var(--glass-border)
   border-radius: 12px
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   display: flex
   flex-direction: column
   overflow-y: auto
   transition: width 200ms ease
-  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.04)
+  box-shadow: var(--shadow-panel)
 
 .graph-detail-panel.is-dark
   background: color-mix(in srgb, var(--glass-surface) 65%, transparent)
-  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.2)
+  box-shadow: var(--nt-shadow-depth)
 
 .graph-detail-panel__header
   display: flex
   align-items: center
-  gap: 8px
-  padding: 14px 12px 12px 16px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-4) var(--nt-space-3) var(--nt-space-3) var(--nt-space-4)
   border-bottom: 1px solid var(--glass-border)
   background: linear-gradient(135deg, color-mix(in srgb, var(--color-accent) 8%, transparent), color-mix(in srgb, var(--color-accent) 2%, transparent))
   position: relative
@@ -1921,7 +1917,7 @@ body:not(.body--dark) .graph-card--selected
   opacity: 0.5
 
 .graph-detail-panel__title
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   font-weight: 800
   letter-spacing: 0.01em
   color: var(--color-text-heading)
@@ -1932,12 +1928,12 @@ body:not(.body--dark) .graph-card--selected
   flex: 1
 
 .graph-detail-panel__version
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
   color: var(--color-text-tertiary)
-  padding: 1px 6px
-  border-radius: 4px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
   border: 1px solid color-mix(in srgb, var(--glass-border) 70%, transparent)
   background: color-mix(in srgb, var(--glass-elevated) 60%, transparent)
   flex-shrink: 0
@@ -1945,8 +1941,8 @@ body:not(.body--dark) .graph-card--selected
 .graph-detail-panel__status
   display: inline-flex
   align-items: center
-  gap: 5px
-  font-size: 11px
+  gap: var(--nt-space-1)
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   flex-shrink: 0
 
@@ -1959,29 +1955,29 @@ body:not(.body--dark) .graph-card--selected
 .graph-detail-panel__status--draft
   color: var(--color-text-tertiary)
   .graph-detail-panel__status-dot
-    background: #9ca3af
+    background: var(--nt-text-3)
 
 .graph-detail-panel__status--ready
-  color: #34d399
+  color: var(--nt-success)
   .graph-detail-panel__status-dot
-    background: #34d399
-    box-shadow: 0 0 6px color-mix(in srgb, #34d399 60%, transparent)
+    background: var(--nt-success)
+    box-shadow: 0 0 6px color-mix(in srgb, var(--nt-success) 60%, transparent)
 
 body:not(.body--dark) .graph-detail-panel__status--ready
-  color: #059669
+  color: var(--nt-success)
 
 // R2-B.1 紧凑操作条：单行 5 操作，30px 高
 .graph-detail-panel__actionbar
   display: flex
   align-items: center
-  gap: 2px
-  padding: 4px 8px
+  gap: calc(var(--nt-space-1) / 2)
+  padding: var(--nt-space-1) var(--nt-space-2)
   border-bottom: 1px solid var(--glass-border)
 
   .q-btn
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     min-height: 26px
-    padding: 0 7px
+    padding: 0 var(--nt-space-2)
 
 // R2-B.2 统计行：4 格
 .graph-detail-panel__stats-row
@@ -1993,29 +1989,29 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   display: flex
   flex-direction: column
   align-items: center
-  gap: 1px
-  padding: 8px 4px
+  gap: calc(var(--nt-space-1) / 2)
+  padding: var(--nt-space-2) var(--nt-space-1)
 
   & + .graph-detail-panel__stat-cell
     border-left: 1px solid color-mix(in srgb, var(--glass-border) 60%, transparent)
 
 .graph-detail-panel__stat-num
-  font-size: 15px
+  font-size: var(--nt-fs-title)
   font-weight: 800
   color: var(--color-text-heading)
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
   line-height: 1.2
 
 .graph-detail-panel__stat-label
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
   font-weight: 600
 
 .graph-detail-panel__body
-  padding: 6px 12px 18px
+  padding: var(--nt-space-2) var(--nt-space-3) var(--nt-space-4)
   display: flex
   flex-direction: column
-  gap: 4px
+  gap: var(--nt-space-1)
   overflow-y: auto
   flex: 1
   min-height: 0
@@ -2024,14 +2020,14 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 .graph-detail-panel__info
   display: flex
   flex-direction: column
-  padding: 6px 0 2px
+  padding: var(--nt-space-2) 0 calc(var(--nt-space-1) / 2)
 
 .graph-detail-panel__field
   display: flex
   align-items: baseline
   justify-content: space-between
-  gap: 10px
-  padding: 4px 6px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-1) var(--nt-space-2)
   border-radius: 6px
   transition: background 140ms ease
 
@@ -2039,13 +2035,13 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   background: color-mix(in srgb, var(--color-accent) 4%, transparent)
 
 .graph-detail-panel__label
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
   flex-shrink: 0
   font-weight: 600
 
 .graph-detail-panel__value
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 600
   color: var(--color-text-primary)
   text-align: right
@@ -2056,26 +2052,26 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 
 .graph-detail-panel__value--mono
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-secondary)
 
 // R2-B.6 可折叠 section
 .graph-detail-panel__section
   display: flex
   flex-direction: column
-  padding: 6px 0 2px
+  padding: var(--nt-space-2) 0 calc(var(--nt-space-1) / 2)
   border-top: 1px solid color-mix(in srgb, var(--glass-border) 60%, transparent)
 
 .graph-detail-panel__section-head
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   width: 100%
-  padding: 4px 6px
+  padding: var(--nt-space-1) var(--nt-space-2)
   border: none
   background: transparent
   cursor: pointer
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 800
   letter-spacing: 0.06em
   text-transform: uppercase
@@ -2089,11 +2085,11 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 
 .graph-detail-panel__section-count
   margin-left: auto
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
   color: var(--color-text-tertiary)
-  padding: 0 6px
+  padding: 0 var(--nt-space-2)
   border-radius: 999px
   background: color-mix(in srgb, var(--glass-elevated) 70%, transparent)
   border: 1px solid color-mix(in srgb, var(--glass-border) 60%, transparent)
@@ -2101,13 +2097,13 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 .graph-detail-panel__section-body
   display: flex
   flex-direction: column
-  gap: 6px
-  padding: 6px 2px 4px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) calc(var(--nt-space-1) / 2) var(--nt-space-1)
 
 .graph-detail-panel__section-empty
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
-  padding: 6px 8px
+  padding: var(--nt-space-2) var(--nt-space-2)
   text-align: center
 
 // R2-B.3 节点搜索
@@ -2115,18 +2111,18 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   .q-field__control
     min-height: 30px
     height: 30px
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
 
 // R2-B.4 类型过滤 chips
 .graph-detail-panel__type-chips
   display: flex
   flex-wrap: wrap
-  gap: 4px
+  gap: var(--nt-space-1)
 
 .graph-detail-panel__type-chip
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
-  padding: 2px 8px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 999px
   border: 1px solid
   border-color: var(--detail-type-color)
@@ -2159,7 +2155,7 @@ body:not(.body--dark) .graph-detail-panel__status--ready
     width: 6px
   &::-webkit-scrollbar-thumb
     background: color-mix(in srgb, var(--color-accent) 25%, transparent)
-    border-radius: 3px
+    border-radius: var(--nt-radius-s)
   &::-webkit-scrollbar-track
     background: transparent
 
@@ -2174,9 +2170,9 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   height: 32px
   display: flex
   align-items: center
-  gap: 7px
-  padding: 0 8px
-  font-size: 11px
+  gap: var(--nt-space-2)
+  padding: 0 var(--nt-space-2)
+  font-size: var(--nt-fs-micro)
   border-bottom: 1px solid color-mix(in srgb, var(--glass-border) 35%, transparent)
   transition: background 120ms ease
 
@@ -2233,7 +2229,7 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   color: var(--color-text-primary)
 
 .graph-detail-panel__node-type
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
   flex-shrink: 0
 
@@ -2243,10 +2239,10 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   border: none
   background: color-mix(in srgb, var(--color-accent) 14%, transparent)
   color: var(--color-accent)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
-  padding: 1px 7px
-  border-radius: 4px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
   cursor: pointer
   opacity: 0
   transition: opacity 120ms ease, background 120ms ease
@@ -2258,10 +2254,10 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 .graph-detail-panel__field-row
   display: flex
   align-items: center
-  gap: 8px
-  padding: 5px 8px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-1) var(--nt-space-2)
   border: 1px solid var(--glass-border)
-  border-radius: 7px
+  border-radius: var(--nt-radius-m)
   background: color-mix(in srgb, var(--glass-elevated) 50%, transparent)
   transition: border-color 140ms ease, background 140ms ease
 
@@ -2270,7 +2266,7 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   background: color-mix(in srgb, var(--glass-elevated) 70%, transparent)
 
 .graph-detail-panel__state-name
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   color: var(--color-text-primary)
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
@@ -2280,23 +2276,23 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   white-space: nowrap
 
 .graph-detail-panel__state-type
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   color: var(--color-on-accent)
   background: color-mix(in srgb, var(--color-accent) 70%, transparent)
-  padding: 1px 6px
-  border-radius: 4px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
   font-weight: 700
   letter-spacing: 0.02em
   flex-shrink: 0
 
 .graph-detail-panel__state-reducer
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-secondary)
   margin-left: auto
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
-  padding: 1px 6px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   background: color-mix(in srgb, var(--glass-elevated) 70%, transparent)
-  border-radius: 4px
+  border-radius: var(--nt-radius-s)
   border: 1px solid color-mix(in srgb, var(--glass-border) 60%, transparent)
   flex-shrink: 0
 
@@ -2306,10 +2302,10 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   border: none
   background: transparent
   color: var(--color-accent)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
-  padding: 3px 6px
-  border-radius: 5px
+  padding: var(--nt-space-1) var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
   cursor: pointer
   transition: background 120ms ease
 
@@ -2320,9 +2316,9 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 .graph-detail-panel__exec-row
   display: flex
   align-items: center
-  gap: 7px
-  padding: 4px 8px
-  font-size: 11px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-1) var(--nt-space-2)
+  font-size: var(--nt-fs-micro)
   border-radius: 6px
   transition: background 120ms ease
 
@@ -2337,7 +2333,7 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 .graph-detail-panel__exec-time
   margin-left: auto
   color: var(--color-text-tertiary)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
 
 .graph-detail-panel__empty
   display: flex
@@ -2347,16 +2343,16 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   height: 100%
   min-height: 240px
   text-align: center
-  padding: 32px 16px
-  gap: 10px
+  padding: var(--nt-space-8) var(--nt-space-4)
+  gap: var(--nt-space-3)
 
 .graph-detail-panel__empty-text
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 600
   color: var(--color-text-secondary)
 
 .graph-detail-panel__empty-hint
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
   line-height: 1.5
 
@@ -2366,7 +2362,7 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 
   .graph-detail-panel
     width: 100%
-    margin: 12px 0 0
+    margin: var(--nt-space-3) 0 0
     position: static
     max-height: 50vh
 
@@ -2377,8 +2373,8 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 // --- 工具栏校验按钮 ---
 .graph-editor-page__validation-btn
   border-radius: 8px
-  padding: 2px 10px
-  font-size: 12px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-3)
+  font-size: var(--nt-fs-caption)
   font-weight: 700
   letter-spacing: 0.01em
 
@@ -2397,12 +2393,12 @@ body:not(.body--dark) .graph-detail-panel__status--ready
     background: color-mix(in srgb, var(--q-warning) 20%, transparent)
 
 .graph-editor-page__validation-btn--active
-  box-shadow: inset 0 0 0 1px currentColor
+  box-shadow: inset 0 0 0 1px var(--color-accent)
 
 .graph-editor-page__validation-pass
   color: var(--q-positive)
   background: color-mix(in srgb, var(--q-positive) 10%, transparent)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 600
 
 // --- 底部校验 dock（覆盖画布下缘，不挤压布局） ---
@@ -2421,13 +2417,13 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   border-top: 1px solid var(--glass-border)
   background: var(--glass-elevated)
   backdrop-filter: blur(var(--glass-blur-default))
-  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.18)
+  box-shadow: var(--nt-shadow-depth)
 
 .graph-validation-dock__header
   display: flex
   align-items: center
-  gap: 8px
-  padding: 8px 12px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-bottom: 1px solid color-mix(in srgb, var(--glass-border) 70%, transparent)
   flex-shrink: 0
 
@@ -2435,20 +2431,20 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   color: var(--color-accent)
 
 .graph-validation-dock__title
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 800
   color: var(--color-text-heading)
 
 .graph-validation-dock__filters
   display: flex
-  gap: 4px
-  margin-left: 8px
+  gap: var(--nt-space-1)
+  margin-left: var(--nt-space-2)
 
 .graph-validation-dock__filter
   border: 1px solid transparent
   border-radius: 999px
-  padding: 2px 10px
-  font-size: 11px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-3)
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   color: var(--color-text-secondary)
   background: transparent
@@ -2465,16 +2461,16 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 
 .graph-validation-dock__list
   overflow-y: auto
-  padding: 6px 8px 10px
+  padding: var(--nt-space-2) var(--nt-space-2) var(--nt-space-3)
   display: flex
   flex-direction: column
-  gap: 4px
+  gap: var(--nt-space-1)
 
 .graph-validation-dock__row
   display: flex
   align-items: flex-start
-  gap: 8px
-  padding: 7px 10px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 8px
   border: 1px solid transparent
   cursor: pointer
@@ -2491,11 +2487,11 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 
 .graph-validation-dock__row-icon--error
   color: var(--q-negative)
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
 
 .graph-validation-dock__row-icon--warning
   color: var(--q-warning)
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
 
 .graph-validation-dock__row-main
   flex: 1
@@ -2504,11 +2500,11 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 .graph-validation-dock__row-head
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
   min-width: 0
 
 .graph-validation-dock__node
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 700
   color: var(--color-text-primary)
   overflow: hidden
@@ -2516,33 +2512,33 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   white-space: nowrap
 
 .graph-validation-dock__code
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
   color: var(--color-text-tertiary)
   background: color-mix(in srgb, var(--glass-surface) 80%, transparent)
   border: 1px solid color-mix(in srgb, var(--glass-border) 70%, transparent)
-  border-radius: 4px
-  padding: 0 5px
+  border-radius: var(--nt-radius-s)
+  padding: 0 var(--nt-space-1)
   flex-shrink: 0
 
 .graph-validation-dock__message
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   color: var(--color-text-secondary)
   line-height: 1.45
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
 
 .graph-validation-dock__suggestion
   display: flex
   align-items: center
-  gap: 4px
-  margin-top: 4px
-  font-size: 11px
+  gap: var(--nt-space-1)
+  margin-top: var(--nt-space-1)
+  font-size: var(--nt-fs-micro)
   color: var(--color-accent)
 
 .graph-validation-dock__empty
-  padding: 18px
+  padding: var(--nt-space-4)
   text-align: center
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   color: var(--color-text-tertiary)
 
 // dock 滑入/滑出
@@ -2588,9 +2584,9 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 .graph-flow-node__issue-bar
   display: flex
   align-items: center
-  gap: 5px
-  padding: 4px 10px
-  font-size: 10px
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-1) var(--nt-space-3)
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   line-height: 1.3
 
@@ -2616,10 +2612,10 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   overflow: visible
 
 .graph-flow-node__accent
-  border-radius: 12px 14px 0 0
+  border-radius: var(--nt-radius-l) var(--nt-radius-l) 0 0
 
 .graph-flow-node__issue-bar:last-child
-  border-radius: 0 0 14px 14px
+  border-radius: 0 0 var(--nt-radius-l) var(--nt-radius-l)
 
 .graph-flow-node__bubble
   position: absolute
@@ -2629,12 +2625,12 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   z-index: 30
   width: max-content
   max-width: 260px
-  padding: 8px 10px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 8px
   border: 1px solid var(--glass-border)
   background: var(--glass-elevated)
   backdrop-filter: blur(var(--glass-blur-default))
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22)
+  box-shadow: var(--nt-shadow-depth)
   animation: gnode-bubble-in 200ms cubic-bezier(0.22, 1, 0.36, 1)
   pointer-events: none
 
@@ -2646,12 +2642,12 @@ body:not(.body--dark) .graph-detail-panel__status--ready
   z-index: 30
   width: max-content
   max-width: 260px
-  padding: 8px 10px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 8px
   border: 1px solid var(--glass-border)
   background: var(--glass-elevated)
   backdrop-filter: blur(var(--glass-blur-default))
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22)
+  box-shadow: var(--nt-shadow-depth)
   animation: gnode-bubble-in 200ms cubic-bezier(0.22, 1, 0.36, 1)
   pointer-events: none
 
@@ -2666,18 +2662,18 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 .graph-flow-node__bubble-code,
 .graph-flow-diamond__bubble-code
   display: inline-block
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
   font-weight: 700
   color: var(--q-negative)
   border: 1px solid color-mix(in srgb, var(--q-negative) 35%, transparent)
-  border-radius: 4px
-  padding: 0 5px
-  margin-bottom: 4px
+  border-radius: var(--nt-radius-s)
+  padding: 0 var(--nt-space-1)
+  margin-bottom: var(--nt-space-1)
 
 .graph-flow-node__bubble-message,
 .graph-flow-diamond__bubble-message
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   line-height: 1.45
   color: var(--color-text-primary)
   white-space: normal
@@ -2687,9 +2683,9 @@ body:not(.body--dark) .graph-detail-panel__status--ready
 .graph-flow-diamond__bubble-suggestion
   display: flex
   align-items: center
-  gap: 4px
-  margin-top: 5px
-  font-size: 11px
+  gap: var(--nt-space-1)
+  margin-top: var(--nt-space-1)
+  font-size: var(--nt-fs-micro)
   color: var(--color-accent)
 
 // --- 聚光灯下其余节点压暗 ---

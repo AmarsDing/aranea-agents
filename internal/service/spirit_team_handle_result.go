@@ -92,6 +92,7 @@ func (s *TeamStarter) HandleTeamTurnResult(ctx context.Context, spiritSessionID,
 		}
 		if gateErr != nil || !has {
 			status = biz.TeamStatusFailed
+			gateFlipped = true
 			errMsg = "团队未通过 set_deliverable 提交真实交付物（completed 回调无产出，已翻转为 failed）"
 			s.lg.Info("DAG 团队 completed 回调无真实交付物，翻转为 failed",
 				loggateway.StepID("spirit.team.deliverable_gate"),

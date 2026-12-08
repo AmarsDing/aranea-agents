@@ -104,8 +104,11 @@ func (r *channelRepo) channelListQuery(ctx context.Context, q biz.ChannelListQue
 		pq = pq.Where(platformchannel.StatusEQ(status))
 	}
 	if t := strings.TrimSpace(q.Type); t != "" {
-		// config_json typically contains `"type":"<channel-type>"`.
-		pq = pq.Where(platformchannel.ConfigJSONContainsFold(`"type":"` + t + `"`))
+		// config_json may be compact (`"type":"<t>"`) or formatted (`"type": "<t>"`).
+		pq = pq.Where(platformchannel.Or(
+			platformchannel.ConfigJSONContainsFold(`"type":"`+t+`"`),
+			platformchannel.ConfigJSONContainsFold(`"type": "`+t+`"`),
+		))
 	}
 	return pq
 }

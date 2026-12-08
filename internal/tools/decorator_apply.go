@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"reflect"
 	"sync"
 
 	"aranea-agents/pkg/loggateway"
@@ -90,6 +91,8 @@ func (s *decoratedToolSet) Name() string {
 	return s.inner.Name()
 }
 
+func (s *decoratedToolSet) Unwrap() trpctool.ToolSet { return s.inner }
+
 func (s *decoratedToolSet) Close() error {
 	if s.inner == nil {
 		return nil
@@ -128,7 +131,7 @@ func (s *decoratedToolSet) Tools(ctx context.Context) []trpctool.Tool {
 			out[i] = NewToolDecorator(ct, s.cfg)
 			continue
 		}
-		if existing, ok := s.decorators[name]; ok {
+		if existing, ok := s.decorators[name]; ok && sameCallableTool(decoratedInnerTool(existing), ct) {
 			out[i] = existing
 			continue
 		}
@@ -137,4 +140,29 @@ func (s *decoratedToolSet) Tools(ctx context.Context) []trpctool.Tool {
 		out[i] = dec
 	}
 	return out
+}
+
+func decoratedInnerTool(t trpctool.CallableTool) trpctool.CallableTool {
+	switch d := t.(type) {
+	case *ToolDecorator:
+		if d != nil {
+			return d.inner
+		}
+	case *streamableToolDecorator:
+		if d != nil && d.ToolDecorator != nil {
+			return d.ToolDecorator.inner
+		}
+	}
+	return nil
+}
+
+func sameCallableTool(a, b trpctool.CallableTool) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	ta, tb := reflect.TypeOf(a), reflect.TypeOf(b)
+	if ta != tb || !ta.Comparable() {
+		return false
+	}
+	return a == b
 }

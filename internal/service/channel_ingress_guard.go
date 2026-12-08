@@ -38,6 +38,7 @@ func (h *ChannelIngress) shouldProcessInbound(ctx context.Context, chRow biz.Cha
 	}
 	claimed, err := h.channels.TryClaimInbound(ctx, chRow.ID, platform, ev.IdempotencyKey, ev.PeerID, ev.Text)
 	if err != nil {
+		h.deduplicator.ReleaseInflight(dedupKey)
 		return false, "", err
 	}
 	if !claimed {

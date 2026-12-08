@@ -71,6 +71,7 @@ func openSweeperTestData(t *testing.T) (*sql.DB, *Data) {
  valid_from TEXT NOT NULL DEFAULT '', valid_until TEXT NOT NULL DEFAULT '',
  links TEXT NOT NULL DEFAULT '[]', keywords TEXT NOT NULL DEFAULT '[]', tags TEXT NOT NULL DEFAULT '[]',
  decay_score REAL NOT NULL DEFAULT 1.0, context_note TEXT NOT NULL DEFAULT '',
+ content_enc TEXT NOT NULL DEFAULT '', embedder_epoch TEXT NOT NULL DEFAULT '',
  UNIQUE(scope_type, scope_id, fingerprint))`); err != nil {
 		t.Fatal(err)
 	}
@@ -231,5 +232,36 @@ func TestMemoryFactIndexSweeper_BatchSyncerFastPath(t *testing.T) {
 		if !picked[id] {
 			t.Fatalf("row %s not picked: %v", id, rec.picked())
 		}
+	}
+}
+
+// 2026-12-06 P0-2 regression: active facts disabled under an older/empty
+// embedder_epoch (index_attempts >= maxAttempts) MUST be recovered once a new
+// ARANEA_EMBEDDER_EPOCH is configured, while rows already stamped with the
+// current epoch remain capped.
+func TestMemoryFactIndexSweeper_EpochDriftRecoversDisabled(t *testing.T) {
+	t.Setenv("ARANEA_EMBEDDER_EPOCH", "spark:bge-m3:1024:v1")
+	db, d := openSweeperTestData(t)
+	// Old-epoch disabled row (hit maxAttempts=5 when no embedder was configured) -> MUST recover.
+	insertSweeperFact(t, db, "old-disabled", "disabled", 5, "2026-11-01T00:00:00Z", "active")
+	// Old-epoch fresh row -> MUST re-embed under new epoch.
+	insertSweeperFact(t, db, "old-fresh", "fresh", 0, "2026-11-01T00:00:00Z", "active")
+	// Current-epoch disabled row -> MUST stay capped (no infinite loop).
+	insertSweeperFact(t, db, "cur-disabled", "disabled", 5, "2026-11-01T00:00:00Z", "active")
+	if _, err := db.ExecContext(context.Background(), `UPDATE memory_facts SET embedder_epoch = 'spark:bge-m3:1024:v1' WHERE id = 'cur-disabled'`); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := &recordingFactIndexBatchSyncer{}
+	sw := NewMemoryFactIndexSweeper(d, rec, loggateway.NewNoop(), time.Minute, 10, 5)
+	if got := sw.sweepOnce(context.Background()); got != 2 {
+		t.Fatalf("expected 2 drifted rows picked, got %d (%v)", got, rec.picked())
+	}
+	picked := map[string]bool{}
+	for _, id := range rec.picked() {
+		picked[id] = true
+	}
+	if !picked["old-disabled"] || !picked["old-fresh"] || picked["cur-disabled"] {
+		t.Fatalf("unexpected epoch-drift pickup set: %v", rec.picked())
 	}
 }

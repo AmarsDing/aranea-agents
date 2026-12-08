@@ -29,12 +29,14 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { useFleet } from '../../fleet/useFleet';
 import { COMMAND_DONE_EVENT, type CommandDoneDetail } from '../../today/useCommandRunner';
 import { useNavStore } from '../../../stores/nav';
 import { OPEN_ASSIGN_EVENT, pushRecent, readRecent, type AssignRequest } from '../assign';
 import CcComposer from './CcComposer.vue';
 
+const router = useRouter();
 const nav = useNavStore();
 const fleet = useFleet();
 const canFleet = computed(() => nav.permissions.includes('*') || nav.permissions.includes('coding.manage'));
@@ -53,13 +55,18 @@ function onOpen(event: Event) {
   if (canFleet.value && !fleet.state.presets.length) void fleet.refreshAll().catch(() => undefined);
 }
 
-function onSent(r: { executor: string }) {
+async function onSent(r: { anchorId?: string; sessionId?: string; executor: string }) {
   if (r.executor.startsWith('agent:') || r.executor.startsWith('team:')) pushRecent(r.executor);
   open.value = false;
   // 任务页、今日页、会话中心听这个事件刷新
   window.dispatchEvent(
     new CustomEvent<CommandDoneDetail>(COMMAND_DONE_EVENT, { detail: { intent: 'delegate', task: null } }),
   );
+  const targetSession = r.sessionId || r.anchorId || '';
+  const isConversational = Boolean(r.sessionId) || r.executor.startsWith('agent:') || r.executor.startsWith('team:');
+  if (targetSession && isConversational) {
+    await router.push({ name: 'chat', query: { session: targetSession } });
+  }
 }
 
 onMounted(() => window.addEventListener(OPEN_ASSIGN_EVENT, onOpen));

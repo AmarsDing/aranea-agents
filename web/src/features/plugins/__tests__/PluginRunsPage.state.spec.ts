@@ -1,10 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { createI18n } from 'vue-i18n';
 import PluginRunsPage from '../../../pages/PluginRunsPage.vue';
 import AppStatePanel from '../../../components/common/AppStatePanel.vue';
 import zhCN from '../../../i18n/locales/zh-CN';
 import { uiShellZh } from '../../../i18n/locales/ui-shell';
+
+enableAutoUnmount(afterEach);
 
 const loadRows = vi.fn();
 
@@ -68,10 +70,14 @@ const i18n = createI18n({
 });
 
 const stubs = {
+  teleport: true,
   'q-page': { template: '<div><slot /></div>' },
   'q-btn': { props: ['label'], template: '<button type="button">{{ label }}</button>' },
+  'q-icon': true,
   'q-select': true,
   'q-input': true,
+  'q-skeleton': true,
+  'q-td': true,
   AppPageHero: { template: '<div><slot /></div>' },
   AppPageToolbar: { template: '<div><slot /></div>' },
   AppRegistryTable: { template: '<div data-test="registry-table" />' },

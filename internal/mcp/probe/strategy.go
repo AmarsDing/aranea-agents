@@ -33,12 +33,12 @@ type ConnectivityProbe struct{}
 
 func (ConnectivityProbe) Name() string { return string(ProbeModeConnectivity) }
 
-func (ConnectivityProbe) Probe(_ context.Context, cfg config.ServerConfig) TestResult {
+func (ConnectivityProbe) Probe(ctx context.Context, cfg config.ServerConfig) TestResult {
 	switch cfg.Transport {
 	case config.TransportStdio:
 		return evaluateStdio(cfg)
 	case config.TransportSSE:
-		return evaluateHTTP(cfg)
+		return evaluateHTTP(ctx, cfg)
 	case config.TransportStreamable:
 		// 2026-11-03 44 实录：trpc-mcp-go streamable 服务对裸 GET 回 400，
 		// 但真实握手 POST initialize 返回 200。streamable 探针改走 POST initialize。
@@ -46,7 +46,7 @@ func (ConnectivityProbe) Probe(_ context.Context, cfg config.ServerConfig) TestR
 		if errResult != nil {
 			return *errResult
 		}
-		return doStreamableInitializeProbe(rawURL, cfg.Headers, newProbeClient(timeout))
+		return doStreamableInitializeProbeCtx(ctx, rawURL, cfg.Headers, newProbeClient(timeout))
 	default:
 		return TestResult{
 			OK:      false,
@@ -99,13 +99,13 @@ func (a *AuthAwareProbe) Probe(ctx context.Context, cfg config.ServerConfig) Tes
 
 	// 2026-11-03 44 实录：trpc-mcp-go streamable 服务对裸 GET 回 400，
 	// 但真实握手 POST initialize 返回 200。streamable 探针改走 POST initialize。
-	probeFn := doHTTPProbe
+	probeFn := doHTTPProbeCtx
 	if cfg.Transport == config.TransportStreamable {
-		probeFn = doStreamableInitializeProbe
+		probeFn = doStreamableInitializeProbeCtx
 	}
 
 	if !hasAuth {
-		result := probeFn(rawURL, cfg.Headers, newProbeClient(timeout))
+		result := probeFn(ctx, rawURL, cfg.Headers, newProbeClient(timeout))
 		if result.Status == "auth_required" {
 			result.OK = false
 			result.Status = "auth_required"
@@ -125,7 +125,7 @@ func (a *AuthAwareProbe) Probe(ctx context.Context, cfg config.ServerConfig) Tes
 
 	headers := a.buildAuthHeaders(cfg, token)
 
-	result := probeFn(rawURL, headers, newProbeClient(timeout))
+	result := probeFn(ctx, rawURL, headers, newProbeClient(timeout))
 	if result.Status == "auth_required" {
 		result.OK = false
 		result.Status = "auth_failed"
@@ -140,8 +140,20 @@ func (a *AuthAwareProbe) buildAuthHeaders(cfg config.ServerConfig, token string)
 		headers[k] = v
 	}
 	headerName := strings.TrimSpace(cfg.Auth.HeaderName)
+	targetKey := headerName
+	if targetKey == "" {
+		targetKey = "Authorization"
+	}
+	// Remove case-variant conflicts so map iteration order cannot overwrite auth header.
+	for k := range headers {
+		if strings.EqualFold(k, targetKey) && k != targetKey {
+			delete(headers, k)
+		}
+	}
 	if headerName != "" {
 		headers[headerName] = token
+	} else if strings.HasPrefix(strings.ToLower(strings.TrimSpace(token)), "bearer ") {
+		headers["Authorization"] = strings.TrimSpace(token)
 	} else {
 		headers["Authorization"] = "Bearer " + token
 	}
@@ -190,8 +202,12 @@ func (f *FullHandshakeProbe) Probe(ctx context.Context, cfg config.ServerConfig)
 		return TestResult{OK: false, Status: "error", Message: "full_handshake 探针未配置握手能力（服务未注入 HandshakeFunc）"}
 	}
 	// 2026-11-03 44 实录：streamable 服务对裸 GET 回 400，但真实握手可用。
-	// 跳过 GET 前置探针，直接走 initialize + tools/list。
-	if cfg.Transport != config.TransportStreamable {
+	// 跳过 GET 前置探针，直接走 initialize + tools/list，但仍必须先通过 URL/SSRF 校验。
+	if cfg.Transport == config.TransportStreamable {
+		if _, _, errResult := validateHTTPConfig(cfg); errResult != nil {
+			return *errResult
+		}
+	} else {
 		inner := f.inner.Probe(ctx, cfg)
 		if !inner.OK {
 			return inner

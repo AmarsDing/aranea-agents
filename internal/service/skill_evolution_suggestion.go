@@ -50,6 +50,14 @@ func NewSkillEvolutionSuggestionService(
 // （避免泄露 skill 存在性）；系统 caller（cron/admin）绕过；空 workspace_id
 // 的 skill 视为全局共享。
 func (s *SkillEvolutionSuggestionService) assertSkillAccess(ctx context.Context, skillID string) error {
+	return s.checkSkillAccess(ctx, skillID, false)
+}
+
+func (s *SkillEvolutionSuggestionService) assertSkillMutateAccess(ctx context.Context, skillID string) error {
+	return s.checkSkillAccess(ctx, skillID, true)
+}
+
+func (s *SkillEvolutionSuggestionService) checkSkillAccess(ctx context.Context, skillID string, mutate bool) error {
 	if skillID == "" {
 		return nil
 	}
@@ -60,11 +68,21 @@ func (s *SkillEvolutionSuggestionService) assertSkillAccess(ctx context.Context,
 		}
 		return err
 	}
-	if err := workspace.AssertWorkspaceOrShared(workspace.IDFromContext(ctx), sk.WorkspaceID); err != nil {
+	callerWS := workspace.IDFromContext(ctx)
+	if mutate {
+		err = workspace.AssertWorkspaceMutate(callerWS, sk.WorkspaceID)
+		if err != nil && sk.WorkspaceID == "" && canMutateSharedResource(ctx, callerWS) {
+			err = nil
+		}
+	} else {
+		err = workspace.AssertWorkspaceOrShared(callerWS, sk.WorkspaceID)
+	}
+	if err != nil {
 		s.lg.Warn("skill evolution suggestion access denied: workspace mismatch",
 			loggateway.StepID("skill_evo_suggestion.idor"),
 			loggateway.Str("skill_id", skillID),
-			loggateway.Str("caller_ws", workspace.IDFromContext(ctx)))
+			loggateway.Str("caller_ws", callerWS),
+			loggateway.Bool("mutate", mutate))
 		return apierror.NotFound("SKILL", "skill not found")
 	}
 	return nil
@@ -75,6 +93,14 @@ func (s *SkillEvolutionSuggestionService) assertSkillAccess(ctx context.Context,
 // caller 绕过；空 workspace_id 的 agent 视为全局共享。agentUC 未注入时（测试
 // 装配）fail-closed 返回 NotFound。
 func (s *SkillEvolutionSuggestionService) assertAgentAccess(ctx context.Context, agentID string) error {
+	return s.checkAgentAccess(ctx, agentID, false)
+}
+
+func (s *SkillEvolutionSuggestionService) assertAgentMutateAccess(ctx context.Context, agentID string) error {
+	return s.checkAgentAccess(ctx, agentID, true)
+}
+
+func (s *SkillEvolutionSuggestionService) checkAgentAccess(ctx context.Context, agentID string, mutate bool) error {
 	if agentID == "" {
 		return nil
 	}
@@ -88,11 +114,21 @@ func (s *SkillEvolutionSuggestionService) assertAgentAccess(ctx context.Context,
 		}
 		return err
 	}
-	if err := workspace.AssertWorkspaceOrShared(workspace.IDFromContext(ctx), a.WorkspaceID); err != nil {
+	callerWS := workspace.IDFromContext(ctx)
+	if mutate {
+		err = workspace.AssertWorkspaceMutate(callerWS, a.WorkspaceID)
+		if err != nil && a.WorkspaceID == "" && canMutateSharedResource(ctx, callerWS) {
+			err = nil
+		}
+	} else {
+		err = workspace.AssertWorkspaceOrShared(callerWS, a.WorkspaceID)
+	}
+	if err != nil {
 		s.lg.Warn("agent evolution suggestion access denied: workspace mismatch",
 			loggateway.StepID("skill_evo_suggestion.idor"),
 			loggateway.Str("agent_id", agentID),
-			loggateway.Str("caller_ws", workspace.IDFromContext(ctx)))
+			loggateway.Str("caller_ws", callerWS),
+			loggateway.Bool("mutate", mutate))
 		return apierror.NotFound(apierror.DomainAgent, "agent not found")
 	}
 	return nil
@@ -100,16 +136,24 @@ func (s *SkillEvolutionSuggestionService) assertAgentAccess(ctx context.Context,
 
 // assertTargetAccess 按建议的 target 维度分派 IDOR 断言（ADR-3）。
 // 空 TargetType（历史行）按 skill 维度处理。
-func (s *SkillEvolutionSuggestionService) assertTargetAccess(ctx context.Context, suggestion *biz.SkillEvolutionSuggestion) error {
+func (s *SkillEvolutionSuggestionService) assertTargetAccess(ctx context.Context, suggestion *biz.SkillEvolutionSuggestion, mutate bool) error {
 	if suggestion.TargetType == string(biz.EvolutionTargetAgent) {
-		return s.assertAgentAccess(ctx, suggestion.TargetID)
+		return s.checkAgentAccess(ctx, suggestion.TargetID, mutate)
 	}
-	return s.assertSkillAccess(ctx, suggestion.SkillID)
+	return s.checkSkillAccess(ctx, suggestion.SkillID, mutate)
 }
 
 // assertSuggestionAccess 读取建议并断言 caller 可访问其宿主 target。
 // 建议不存在或跨租户均返回 NotFound。
 func (s *SkillEvolutionSuggestionService) assertSuggestionAccess(ctx context.Context, suggestionID string) (*biz.SkillEvolutionSuggestion, error) {
+	return s.checkSuggestionAccess(ctx, suggestionID, false)
+}
+
+func (s *SkillEvolutionSuggestionService) assertSuggestionMutateAccess(ctx context.Context, suggestionID string) (*biz.SkillEvolutionSuggestion, error) {
+	return s.checkSuggestionAccess(ctx, suggestionID, true)
+}
+
+func (s *SkillEvolutionSuggestionService) checkSuggestionAccess(ctx context.Context, suggestionID string, mutate bool) (*biz.SkillEvolutionSuggestion, error) {
 	suggestion, err := s.uc.GetEvolutionSuggestion(ctx, suggestionID)
 	if err != nil {
 		return nil, err
@@ -117,7 +161,7 @@ func (s *SkillEvolutionSuggestionService) assertSuggestionAccess(ctx context.Con
 	if suggestion == nil {
 		return nil, apierror.NotFound("SKILL_EVO_SUGGESTION", "suggestion %s not found", suggestionID)
 	}
-	if err := s.assertTargetAccess(ctx, suggestion); err != nil {
+	if err := s.assertTargetAccess(ctx, suggestion, mutate); err != nil {
 		return nil, err
 	}
 	return suggestion, nil
@@ -178,7 +222,7 @@ func (s *SkillEvolutionSuggestionService) GetSkillEvolutionSuggestion(ctx contex
 }
 
 func (s *SkillEvolutionSuggestionService) ApproveSkillEvolutionSuggestion(ctx context.Context, req *v1.ApproveSkillEvolutionSuggestionRequest) (*v1.ApproveSkillEvolutionSuggestionResponse, error) {
-	suggestion, err := s.assertSuggestionAccess(ctx, req.GetId())
+	suggestion, err := s.assertSuggestionMutateAccess(ctx, req.GetId())
 	if err != nil {
 		return nil, err
 	}
@@ -197,12 +241,10 @@ func (s *SkillEvolutionSuggestionService) ApproveSkillEvolutionSuggestion(ctx co
 			loggateway.Str("lifecycle_status", string(suggestion.LifecycleStatus)),
 			loggateway.Bool("sandbox_passed", suggestion.SandboxPassed))
 		suggestionID := req.GetId()
-		if s.curator != nil || s.sandbox != nil {
-			bgCtx := context.WithoutCancel(ctx)
-			safego.Go(bgCtx, "skill_evo_suggestion.revalidate.async", func() {
-				s.runPostApproveAsync(bgCtx, suggestionID)
-			})
-		}
+		bgCtx := context.WithoutCancel(ctx)
+		safego.Go(bgCtx, "skill_evo_suggestion.revalidate.async", func() {
+			s.runPostApproveAsync(bgCtx, suggestionID)
+		})
 		return &v1.ApproveSkillEvolutionSuggestionResponse{}, nil
 	}
 
@@ -215,12 +257,10 @@ func (s *SkillEvolutionSuggestionService) ApproveSkillEvolutionSuggestion(ctx co
 	// synchronous, blocking the approval response). Use context.WithoutCancel
 	// so the background work survives HTTP response delivery.
 	suggestionID := req.GetId()
-	if s.curator != nil || s.sandbox != nil {
-		bgCtx := context.WithoutCancel(ctx)
-		safego.Go(bgCtx, "skill_evo_suggestion.approve.async", func() {
-			s.runPostApproveAsync(bgCtx, suggestionID)
-		})
-	}
+	bgCtx := context.WithoutCancel(ctx)
+	safego.Go(bgCtx, "skill_evo_suggestion.approve.async", func() {
+		s.runPostApproveAsync(bgCtx, suggestionID)
+	})
 
 	return &v1.ApproveSkillEvolutionSuggestionResponse{}, nil
 }
@@ -253,7 +293,9 @@ func (s *SkillEvolutionSuggestionService) runPostApproveAsync(ctx context.Contex
 			loggateway.StepID("skill_evo_suggestion.approve"),
 			loggateway.Str("suggestion_id", suggestionID),
 			loggateway.Err(err))
+		return
 	}
+	invalidateAllAgentBuildCaches()
 }
 
 // suggestionHasDraft reports whether the suggestion currently carries a
@@ -271,7 +313,7 @@ func (s *SkillEvolutionSuggestionService) suggestionHasDraft(ctx context.Context
 }
 
 func (s *SkillEvolutionSuggestionService) RejectSkillEvolutionSuggestion(ctx context.Context, req *v1.RejectSkillEvolutionSuggestionRequest) (*v1.RejectSkillEvolutionSuggestionResponse, error) {
-	if _, err := s.assertSuggestionAccess(ctx, req.GetId()); err != nil {
+	if _, err := s.assertSuggestionMutateAccess(ctx, req.GetId()); err != nil {
 		return nil, err
 	}
 	if err := s.uc.RejectSuggestion(ctx, req.GetId(), req.GetRejectedBy(), req.GetRejectionReason()); err != nil {
@@ -283,7 +325,7 @@ func (s *SkillEvolutionSuggestionService) RejectSkillEvolutionSuggestion(ctx con
 // TriggerCuratorFlow runs the full Curator Agent semi-automatic evolution
 // pipeline for a skill: trigger detection → draft generation → sandbox verification.
 func (s *SkillEvolutionSuggestionService) TriggerCuratorFlow(ctx context.Context, req *v1.TriggerCuratorFlowRequest) (*v1.TriggerCuratorFlowResponse, error) {
-	if err := s.assertSkillAccess(ctx, req.GetSkillId()); err != nil {
+	if err := s.assertSkillMutateAccess(ctx, req.GetSkillId()); err != nil {
 		return nil, err
 	}
 	if s.curator == nil {

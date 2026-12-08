@@ -6,7 +6,11 @@ import { useI18n } from 'vue-i18n';
 import type { EvolutionMetrics, EvolutionSuggestion } from './types';
 import { useAgentDetailStore } from '../../stores/agents/detail';
 
-export function useAgentEvolutionPanel(agentId: () => string, range: () => string) {
+export function useAgentEvolutionPanel(
+  agentId: () => string,
+  range: () => string,
+  onFilesChanged?: () => void,
+) {
   const $q = useQuasar();
   const { t } = useI18n();
   const agentDetailStore = useAgentDetailStore();
@@ -25,25 +29,45 @@ export function useAgentEvolutionPanel(agentId: () => string, range: () => strin
 
   const pendingSuggestionsCount = computed(() => suggestions.value.filter((s) => s.status === 'pending').length);
 
+  let metricsSeq = 0;
+  let suggestionsSeq = 0;
+
   async function fetchMetrics() {
     const id = agentId();
-    if (!id) return;
+    const seq = ++metricsSeq;
+    if (!id) {
+      metricsLoading.value = false;
+      metrics.value = null;
+      return;
+    }
     metricsLoading.value = true;
     try {
-      metrics.value = await agentDetailStore.fetchEvolutionMetrics(id, range());
+      const next = await agentDetailStore.fetchEvolutionMetrics(id, range());
+      if (seq !== metricsSeq) return;
+      metrics.value = next;
     } catch {
+      if (seq !== metricsSeq) return;
       metrics.value = null;
     } finally {
-      metricsLoading.value = false;
+      if (seq === metricsSeq) {
+        metricsLoading.value = false;
+      }
     }
   }
 
   async function fetchSuggestions() {
     const id = agentId();
-    if (!id) return;
+    const seq = ++suggestionsSeq;
+    if (!id) {
+      suggestions.value = [];
+      return;
+    }
     try {
-      suggestions.value = await agentDetailStore.fetchEvolutionSuggestions(id);
+      const next = await agentDetailStore.fetchEvolutionSuggestions(id);
+      if (seq !== suggestionsSeq) return;
+      suggestions.value = next;
     } catch {
+      if (seq !== suggestionsSeq) return;
       suggestions.value = [];
     }
   }
@@ -62,6 +86,7 @@ export function useAgentEvolutionPanel(agentId: () => string, range: () => strin
       await agentDetailStore.applyEvolution(aid, id);
       await fetchSuggestions();
       await fetchMetrics();
+      onFilesChanged?.();
     } catch (e: unknown) {
       // 后端会拒绝通知类建议（无可应用内容）——把原因告知用户。
       const msg = e instanceof Error ? e.message : String(e);
@@ -114,6 +139,7 @@ export function useAgentEvolutionPanel(agentId: () => string, range: () => strin
       await agentDetailStore.rollbackEvolution(aid, id);
       await fetchSuggestions();
       await fetchMetrics();
+      onFilesChanged?.();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       $q.notify({ type: 'warning', message: msg || t('agentSettings.evolution.operationFailed') });

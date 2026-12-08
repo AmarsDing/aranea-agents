@@ -102,12 +102,10 @@ func RunPolling(
 				loggateway.Int("consecutive", consecutiveErrors),
 				loggateway.Err(httpErr),
 			)
-			select {
-			case <-ctx.Done():
+			if !sleepOrDone(ctx, backoff) {
 				return ctx.Err()
-			case <-time.After(backoff):
-				continue
 			}
+			continue
 		}
 
 		r, decodeErr := decodeJSON[getUpdatesResp](resp)
@@ -215,10 +213,12 @@ func pollingBackoff(consecutive int) time.Duration {
 
 // sleepOrDone returns false when ctx is done during the wait.
 func sleepOrDone(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return false
-	case <-time.After(d):
+	case <-timer.C:
 		return true
 	}
 }

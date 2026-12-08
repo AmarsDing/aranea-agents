@@ -25,6 +25,7 @@
               drag-class="workflow-kanban-card--dragging"
               :group="groupName"
               :animation="200"
+              :disabled="readonly"
               @update:model-value="(items: unknown[]) => onReorder(column.key, items)"
             >
               <template #item="{ element }">
@@ -47,16 +48,18 @@ export type WorkflowKanbanColumn<T> = {
   items: T[];
 };
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     columns: WorkflowKanbanColumn<unknown>[];
     isDark: boolean;
     emptyLabel?: string;
     groupName?: string;
+    readonly?: boolean;
   }>(),
   {
     emptyLabel: undefined,
     groupName: 'workflow-kanban',
+    readonly: false,
   },
 );
 
@@ -65,6 +68,7 @@ const emit = defineEmits<{
 }>();
 
 function onReorder(columnKey: string, items: unknown[]) {
+  if (props.readonly) return;
   emit('reorder', { columnKey, items });
 }
 </script>

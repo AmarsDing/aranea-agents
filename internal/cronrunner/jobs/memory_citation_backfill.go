@@ -147,6 +147,7 @@ func (w *MemoryCitationBackfillWorker) RunOnce(ctx context.Context) {
 			loggateway.Err(err))
 		return
 	}
+	biz.GlobalMemoryTelemetry.RecordCitedFacts(len(citations))
 	w.lg.Info("memory citation backfill pass completed",
 		loggateway.StepID("memory.citation_backfill"),
 		loggateway.Int("candidates", len(candidates)),

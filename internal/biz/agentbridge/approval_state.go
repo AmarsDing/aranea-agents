@@ -63,6 +63,10 @@ type ApprovalDecision struct {
 	GrantScope   string
 }
 
+type ApprovalThreadReader interface {
+	ListForThread(ctx context.Context, sessionID, workspaceID string, limit int) ([]Approval, error)
+}
+
 type ApprovalRepo interface {
 	Now(ctx context.Context) (time.Time, error)
 	Create(ctx context.Context, approval Approval) (Approval, error)
@@ -73,6 +77,7 @@ type ApprovalRepo interface {
 	ListPending(ctx context.Context, workspaceID string, now time.Time, limit int) ([]Approval, error)
 	CountPending(ctx context.Context, workspaceID string, now time.Time) (int64, error)
 	ListAllPending(ctx context.Context, after time.Time, afterID string, limit int) ([]Approval, error)
+	ListTerminalWithBlockedSteps(ctx context.Context, limit int) ([]Approval, error)
 	Decide(ctx context.Context, id string, decision ApprovalDecision) (Approval, bool, error)
 	Expire(ctx context.Context, id string, now time.Time) (Approval, bool, error)
 	ExpirePending(ctx context.Context, now time.Time, limit int) ([]Approval, error)

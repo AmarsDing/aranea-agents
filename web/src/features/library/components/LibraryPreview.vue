@@ -106,18 +106,56 @@
         </div>
       </header>
 
-      <div class="lb-pv__body" :class="{ 'lb-pv__body--fill': fills }">
+      <div class="lb-pv__body" :class="{ 'lb-pv__body--fill': fills, 'lb-pv__body--edit': editing }">
         <q-linear-progress v-if="loading" indeterminate size="2px" color="primary" />
         <p v-else-if="loadError" class="lb-hint lb-pv__msg" role="alert">{{ loadError }}</p>
         <template v-else>
-          <NoteEditor
-            v-if="editing"
-            class="lb-pv__editor lb-pv__doc"
-            :content="draft"
-            :document-id="node.doc_id"
-            @update-content="onDraft"
-            @save="save"
-          />
+          <!-- 可视化编辑区：Markdown 带格式化工具栏 + 分屏实时预览；纯文本直接编辑 -->
+          <div v-if="editing" class="lb-ed">
+            <div v-if="mode === 'markdown'" class="lb-ed__bar" role="toolbar" :aria-label="t('library.editor.toolbar')">
+              <div class="lb-ed__grp">
+                <button
+                  v-for="btn in FORMAT_BTNS"
+                  :key="btn.action"
+                  type="button"
+                  class="lb-ed__btn"
+                  :title="t(`library.editor.${btn.action}`)"
+                  :aria-label="t(`library.editor.${btn.action}`)"
+                  @mousedown.prevent
+                  @click="onFormat(btn.action)"
+                >
+                  <q-icon v-if="btn.icon" :name="btn.icon" size="16px" aria-hidden="true" />
+                  <span v-else class="lb-ed__txt">{{ btn.text }}</span>
+                </button>
+              </div>
+              <span class="lb-sp" />
+              <span class="lb-ed__stat lb-mono">{{ t('library.editor.stats', draftStats) }}</span>
+              <button
+                type="button"
+                class="lb-ed__mode"
+                :class="{ 'lb-ed__mode--on': splitPreview }"
+                :aria-pressed="splitPreview"
+                @click="splitPreview = !splitPreview"
+              >
+                <q-icon name="vertical_split" size="15px" aria-hidden="true" />
+                <span>{{ t('library.editor.split') }}</span>
+              </button>
+            </div>
+            <div class="lb-ed__panes" :class="{ 'lb-ed__panes--split': splitPreview && mode === 'markdown' }">
+              <NoteEditor
+                ref="editorRef"
+                class="lb-pv__editor lb-pv__doc"
+                :content="draft"
+                :document-id="node.doc_id"
+                @update-content="onDraft"
+                @save="save"
+              />
+              <div v-if="splitPreview && mode === 'markdown'" ref="previewPaneRef" class="lb-ed__preview">
+                <NotePreview class="lb-pv__md lb-pv__doc" :content="draft" />
+              </div>
+            </div>
+          </div>
+
           <div v-else-if="mode === 'markdown'" class="lb-pv__mdwrap">
             <!-- 目录：点标题滚到对应位置 -->
             <nav v-if="showToc && headings.length" class="lb-pv__toc" :aria-label="t('library.preview.toc')">
@@ -138,9 +176,64 @@
               :content="content?.raw_content || content?.content_text || ''"
             />
           </div>
-          <!-- Word / Excel / PPT：浏览器里解开文件按原结构出（标题、表格、工作表、每页幻灯片），只含转义过的文字 -->
+
+          <!-- Excel：多工作表标签页切换 + 表内搜索筛选 -->
+          <div v-else-if="excelSheets.length" class="lb-office lb-pv__doc lb-pv__doc--wide">
+            <div class="lb-xlsx__bar">
+              <div class="lb-xlsx__tabs" role="tablist">
+                <button
+                  v-for="(s, idx) in excelSheets"
+                  :key="s.name + idx"
+                  type="button"
+                  role="tab"
+                  class="lb-xlsx__tab"
+                  :class="{ 'lb-xlsx__tab--on': idx === activeSheet }"
+                  :aria-selected="idx === activeSheet"
+                  @click="activeSheet = idx"
+                >
+                  {{ s.name }}
+                </button>
+              </div>
+              <q-input
+                v-model="sheetQuery"
+                dense
+                outlined
+                clearable
+                class="lb-xlsx__search"
+                :placeholder="t('library.preview.sheetFilter')"
+                @update:model-value="sheetQuery = String($event ?? '')"
+              >
+                <template #prepend><q-icon name="search" size="16px" /></template>
+              </q-input>
+              <span class="lb-hint lb-mono">{{
+                t('library.preview.sheetStats', { rows: filteredSheetRows.length, cols: currentSheet?.colCount ?? 0 })
+              }}</span>
+            </div>
+            <div class="lb-xlsx__scroll">
+              <table v-if="currentSheet" class="ofc-table ofc-sheet">
+                <thead>
+                  <tr>
+                    <th />
+                    <th v-for="ci in currentSheet.colCount" :key="ci">{{ colLabel(ci - 1) }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in filteredSheetRows" :key="row.rowNum">
+                    <th>{{ row.rowNum }}</th>
+                    <td v-for="(cell, ci) in row.cells" :key="ci">{{ cell }}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p v-if="currentSheet && !filteredSheetRows.length" class="lb-hint lb-pv__msg">
+                {{ t('library.preview.sheetEmpty') }}
+              </p>
+            </div>
+          </div>
+
+          <!-- Word / PPT：浏览器里解开文件按原结构出（标题、表格、每页幻灯片），只含转义过的文字 -->
           <!-- eslint-disable-next-line vue/no-v-html -->
           <div v-else-if="officeHtml" class="lb-office lb-pv__doc lb-pv__doc--wide" v-html="officeHtml" />
+
           <iframe v-else-if="mode === 'pdf' && assetUrl" class="lb-pv__frame" :src="assetUrl" :title="node.name" />
           <img
             v-else-if="mode === 'image' && assetUrl"
@@ -151,15 +244,15 @@
             :title="zoomed ? t('library.preview.zoomFit') : t('library.preview.zoomFull')"
             @click="zoomed = !zoomed"
           />
-          <video v-else-if="mode === 'media' && assetUrl && isVideo" class="lb-pv__img" :src="assetUrl" controls />
+          <video v-else-if="mode === 'media' && assetUrl && isVideo" class="lb-pv__video" :src="assetUrl" controls />
           <audio v-else-if="mode === 'media' && assetUrl" :src="assetUrl" controls />
           <template v-else-if="mode === 'text'">
             <p v-if="node.status === 'error'" class="lb-hint lb-pv__msg" role="alert">
               {{ t('library.preview.errorText', { reason: node.error_message || node.status }) }}
             </p>
-            <div v-else-if="content?.content_text" class="lb-pv__doc">
-              <p class="lb-hint">{{ t('library.preview.textNote') }}</p>
-              <div class="lb-pv__text">{{ content.content_text }}</div>
+            <div v-else-if="content?.raw_content || content?.content_text" class="lb-pv__doc">
+              <p v-if="!canEdit" class="lb-hint">{{ t('library.preview.textNote') }}</p>
+              <div class="lb-pv__text">{{ content?.raw_content || content?.content_text }}</div>
             </div>
             <p v-else class="lb-hint lb-pv__msg">{{ t('library.preview.noText') }}</p>
           </template>
@@ -170,12 +263,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { copyToClipboard, useQuasar } from 'quasar';
 import AppStatePanel from '../../../components/common/AppStatePanel.vue';
 import { confirm } from '../../../composables/useAppConfirm';
-import NoteEditor from '../../../components/knowledge/workbench/NoteEditor.vue';
+import NoteEditor, { type NoteFormatAction } from '../../../components/knowledge/workbench/NoteEditor.vue';
 import NotePreview from '../../../components/knowledge/workbench/NotePreview.vue';
 import {
   fetchDocumentAsset,
@@ -187,7 +280,7 @@ import type { KnowledgeCollection, KnowledgeDocumentContent, VaultTreeNode } fro
 import { fileSize, fullTime } from '../../mail/model';
 import { parseKratosApiError } from '../../../utils/kratosError';
 import { fileKind, isLocalLibrary, KIND_LABEL, localPathOf, mdHeadings, previewMode } from '../model';
-import { officeKindOf, officeToHtml } from '../office';
+import { colLabel, officeKindOf, officeToHtml, officeToSheets, type OfficeSheet } from '../office';
 
 const props = defineProps<{
   node: VaultTreeNode | null;
@@ -196,6 +289,8 @@ const props = defineProps<{
   localEnabled: boolean;
   /** 已收藏 */
   favorite: boolean;
+  /** 正在将只读文档转为可编辑 Markdown */
+  converting?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -210,6 +305,7 @@ const emit = defineEmits<{
   history: [];
   visibility: [];
   copyLink: [];
+  convertMd: [];
 }>();
 
 const { t } = useI18n();
@@ -235,8 +331,29 @@ const localPath = computed(() =>
 );
 const canOpenLocal = computed(() => local.value && props.localEnabled);
 const movable = computed(() => local.value);
-const canEdit = computed(() => mode.value === 'markdown' && !!(content.value?.raw_content || content.value?.base_hash));
-const dirty = computed(() => editing.value && draft.value !== (content.value?.raw_content ?? ''));
+const isEditableTextFile = computed(() => {
+  if (!props.node) return false;
+  return kind.value === 'md' || kind.value === 'txt' || /\.(csv|tsv)$/i.test(props.node.name);
+});
+const baseContent = computed(() => content.value?.raw_content || content.value?.content_text || '');
+const canEdit = computed(
+  () =>
+    isEditableTextFile.value &&
+    !officeHtml.value &&
+    !excelSheets.value.length &&
+    content.value !== null,
+);
+const canConvertEdit = computed(
+  () => !isEditableTextFile.value && local.value && ['doc', 'xls', 'ppt', 'pdf'].includes(kind.value),
+);
+function onClickEdit() {
+  if (canEdit.value) {
+    startEdit();
+  } else if (canConvertEdit.value) {
+    emit('convertMd');
+  }
+}
+const dirty = computed(() => editing.value && draft.value !== baseContent.value);
 const statusLabel = computed(() => {
   const s = props.node?.status ?? '';
   return ['indexed', 'pending', 'indexing', 'error'].includes(s) ? t(`library.status.${s}`) : s || '—';
@@ -287,7 +404,6 @@ const actions = computed<PreviewAction[]>(() => {
       {
         key: 'save',
         icon: 'save',
-        color: 'primary',
         label: t('library.preview.saveKey'),
         loading: saving.value,
         disable: !dirty.value,
@@ -295,8 +411,15 @@ const actions = computed<PreviewAction[]>(() => {
       },
       { key: 'stop', icon: 'edit_off', label: t('library.preview.stopEdit'), run: () => void stopEdit() },
     );
-  } else if (canEdit.value) {
-    out.push({ key: 'edit', icon: 'edit', label: t('library.preview.editHere'), run: startEdit });
+  } else if (canEdit.value || canConvertEdit.value) {
+    out.push({
+      key: 'edit',
+      icon: 'edit',
+      label: canEdit.value ? t('library.preview.editHere') : t('library.preview.convertMd'),
+      loading: !!props.converting,
+      disable: loading.value || !!props.converting,
+      run: onClickEdit,
+    });
   }
   if (canOpenLocal.value)
     out.push({
@@ -371,9 +494,203 @@ function scrollToHeading(i: number) {
 }
 
 const officeHtml = ref('');
+const excelSheets = ref<OfficeSheet[]>([]);
+const activeSheet = ref(0);
+const sheetQuery = ref('');
+const currentSheet = computed(() => excelSheets.value[activeSheet.value] ?? null);
+const filteredSheetRows = computed(() => {
+  const s = currentSheet.value;
+  if (!s) return [];
+  const k = sheetQuery.value.trim().toLowerCase();
+  if (!k) return s.rows;
+  return s.rows.filter((row) => row.cells.some((c) => c.toLowerCase().includes(k)));
+});
 const zoomed = ref(false);
 
+// ---------- 可视化编辑器工具栏 + 分屏双向滚动同步 ----------
+const editorRef = ref<InstanceType<typeof NoteEditor> | null>(null);
+const previewPaneRef = ref<HTMLElement | null>(null);
+const splitPreview = ref(true);
+
+let detachScrollSync: (() => void) | null = null;
+
+function teardownScrollSync() {
+  detachScrollSync?.();
+  detachScrollSync = null;
+}
+
+function setupScrollSync() {
+  teardownScrollSync();
+  if (!editing.value || !splitPreview.value || mode.value !== 'markdown') return;
+  const edEl = editorRef.value?.getScrollElement() ?? null;
+  const pvEl = previewPaneRef.value;
+  if (!edEl || !pvEl) return;
+
+  let activeSide: 'ed' | 'pv' | null = null;
+  let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+  let rafId = 0;
+
+  const getAnchors = (): Array<{ line: number; top: number }> => {
+    const pvRect = pvEl.getBoundingClientRect();
+    const list: Array<{ line: number; top: number }> = [];
+    for (const node of Array.from(pvEl.querySelectorAll<HTMLElement>('[data-line]'))) {
+      const ln = Number(node.dataset.line);
+      if (!Number.isFinite(ln) || ln <= 0) continue;
+      const top = node.getBoundingClientRect().top - pvRect.top + pvEl.scrollTop;
+      list.push({ line: ln, top });
+    }
+    return list;
+  };
+
+  const lockSide = (side: 'ed' | 'pv') => {
+    if (activeSide && activeSide !== side) return false;
+    activeSide = side;
+    if (releaseTimer) clearTimeout(releaseTimer);
+    releaseTimer = setTimeout(() => {
+      activeSide = null;
+    }, 100);
+    return true;
+  };
+
+  const onEdScroll = () => {
+    if (!lockSide('ed')) return;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(() => {
+      const edMax = edEl.scrollHeight - edEl.clientHeight;
+      const pvMax = pvEl.scrollHeight - pvEl.clientHeight;
+      if (edMax <= 0 || pvMax <= 0) return;
+      if (edEl.scrollTop <= 1) {
+        pvEl.scrollTop = 0;
+        return;
+      }
+      if (edEl.scrollTop >= edMax - 1) {
+        pvEl.scrollTop = pvMax;
+        return;
+      }
+      const topLine = editorRef.value?.getTopVisibleLine() ?? 1;
+      const anchors = getAnchors();
+      if (!anchors.length) {
+        pvEl.scrollTop = Math.round((edEl.scrollTop / edMax) * pvMax);
+        return;
+      }
+      let prev = { line: 1, top: 0 };
+      let next: { line: number; top: number } | null = null;
+      for (const a of anchors) {
+        if (a.line <= topLine) prev = a;
+        else {
+          next = a;
+          break;
+        }
+      }
+      if (!next) {
+        const totalLines = Math.max(prev.line + 1, draft.value.split('\n').length);
+        const span = Math.max(1, totalLines - prev.line);
+        const frac = Math.min(1, Math.max(0, (topLine - prev.line) / span));
+        pvEl.scrollTop = Math.round(prev.top + frac * Math.max(0, pvMax - prev.top));
+        return;
+      }
+      const span = Math.max(1, next.line - prev.line);
+      const frac = Math.min(1, Math.max(0, (topLine - prev.line) / span));
+      pvEl.scrollTop = Math.round(prev.top + frac * Math.max(0, next.top - prev.top));
+    });
+  };
+
+  const onPvScroll = () => {
+    if (!lockSide('pv')) return;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(() => {
+      const edMax = edEl.scrollHeight - edEl.clientHeight;
+      const pvMax = pvEl.scrollHeight - pvEl.clientHeight;
+      if (edMax <= 0 || pvMax <= 0) return;
+      if (pvEl.scrollTop <= 1) {
+        edEl.scrollTop = 0;
+        return;
+      }
+      if (pvEl.scrollTop >= pvMax - 1) {
+        edEl.scrollTop = edMax;
+        return;
+      }
+      const curTop = pvEl.scrollTop;
+      const anchors = getAnchors();
+      if (!anchors.length) {
+        edEl.scrollTop = Math.round((curTop / pvMax) * edMax);
+        return;
+      }
+      let prev = { line: 1, top: 0 };
+      let next: { line: number; top: number } | null = null;
+      for (const a of anchors) {
+        if (a.top <= curTop) prev = a;
+        else {
+          next = a;
+          break;
+        }
+      }
+      if (!next) {
+        const totalLines = Math.max(prev.line + 1, draft.value.split('\n').length);
+        const span = Math.max(1, pvMax - prev.top);
+        const frac = Math.min(1, Math.max(0, (curTop - prev.top) / span));
+        editorRef.value?.scrollToLine(prev.line + frac * Math.max(0, totalLines - prev.line));
+        return;
+      }
+      const span = Math.max(1, next.top - prev.top);
+      const frac = Math.min(1, Math.max(0, (curTop - prev.top) / span));
+      editorRef.value?.scrollToLine(prev.line + frac * Math.max(0, next.line - prev.line));
+    });
+  };
+
+  edEl.addEventListener('scroll', onEdScroll, { passive: true });
+  pvEl.addEventListener('scroll', onPvScroll, { passive: true });
+
+  detachScrollSync = () => {
+    edEl.removeEventListener('scroll', onEdScroll);
+    pvEl.removeEventListener('scroll', onPvScroll);
+    if (releaseTimer) clearTimeout(releaseTimer);
+    if (rafId) cancelAnimationFrame(rafId);
+  };
+}
+
+watch(
+  [editing, splitPreview, () => props.node?.doc_id],
+  () => {
+    teardownScrollSync();
+    if (editing.value && splitPreview.value && mode.value === 'markdown') {
+      void nextTick(setupScrollSync);
+    }
+  },
+  { flush: 'post' },
+);
+onBeforeUnmount(teardownScrollSync);
+const FORMAT_BTNS: Array<{ action: NoteFormatAction; icon?: string; text?: string }> = [
+  { action: 'h1', text: 'H1' },
+  { action: 'h2', text: 'H2' },
+  { action: 'h3', text: 'H3' },
+  { action: 'bold', icon: 'format_bold' },
+  { action: 'italic', icon: 'format_italic' },
+  { action: 'strike', icon: 'strikethrough_s' },
+  { action: 'code', icon: 'code' },
+  { action: 'codeblock', icon: 'data_object' },
+  { action: 'quote', icon: 'format_quote' },
+  { action: 'ul', icon: 'format_list_bulleted' },
+  { action: 'ol', icon: 'format_list_numbered' },
+  { action: 'task', icon: 'checklist' },
+  { action: 'table', icon: 'table_chart' },
+  { action: 'link', icon: 'link' },
+  { action: 'hr', icon: 'horizontal_rule' },
+  { action: 'undo', icon: 'undo' },
+  { action: 'redo', icon: 'redo' },
+];
+const draftStats = computed(() => {
+  const txt = draft.value;
+  const chars = txt.replace(/\s/g, '').length;
+  const lines = txt ? txt.split('\n').length : 0;
+  return { chars, lines };
+});
+function onFormat(action: NoteFormatAction) {
+  editorRef.value?.applyFormat(action);
+}
+
 let loadSeq = 0;
+let pendingEdit = false;
 async function load() {
   const node = props.node;
   const seq = ++loadSeq;
@@ -381,13 +698,30 @@ async function load() {
   content.value = null;
   loadError.value = '';
   officeHtml.value = '';
+  excelSheets.value = [];
+  activeSheet.value = 0;
+  sheetQuery.value = '';
   zoomed.value = false;
   revokeAsset();
-  if (!node?.doc_id) return;
+  if (!node?.doc_id) {
+    pendingEdit = false;
+    return;
+  }
   loading.value = true;
   try {
     const office = officeKindOf(node.name);
-    if (office) {
+    if (office === 'xlsx') {
+      try {
+        const { blob } = await fetchDocumentAsset(node.doc_id);
+        const sheets = await officeToSheets(blob);
+        if (seq === loadSeq && sheets.length) {
+          excelSheets.value = sheets;
+          return;
+        }
+      } catch {
+        // 往下走抽出来的文字
+      }
+    } else if (office) {
       // 先按原结构出；文件坏了 / 加密了就退回看抽出来的文字
       try {
         const { blob } = await fetchDocumentAsset(node.doc_id);
@@ -413,15 +747,27 @@ async function load() {
   } catch {
     if (seq === loadSeq) loadError.value = t('library.preview.loadFailed');
   } finally {
-    if (seq === loadSeq) loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+      if (pendingEdit) {
+        pendingEdit = false;
+        if (canEdit.value) startEdit();
+      }
+    }
   }
 }
 
 watch(() => props.node?.doc_id, load, { immediate: true });
 onBeforeUnmount(revokeAsset);
+defineExpose({ reload: load, startEdit });
 
 function startEdit() {
-  draft.value = content.value?.raw_content ?? '';
+  if (loading.value) {
+    pendingEdit = true;
+    return;
+  }
+  if (!canEdit.value) return;
+  draft.value = baseContent.value;
   editing.value = true;
 }
 
@@ -443,6 +789,7 @@ function onDraft(text: string) {
 }
 
 async function save() {
+  editorRef.value?.flushPendingContent();
   if (!props.node || !dirty.value || saving.value) return;
   saving.value = true;
   try {

@@ -142,6 +142,12 @@ func siAnalystUserMessage(run *biz.SelfImprovementRun, sug *biz.UnifiedEvolution
 	var b strings.Builder
 	if run != nil {
 		fmt.Fprintf(&b, "run_id: %s\ntrigger_source: %s\nbase_ref: %s\n", run.ID, run.TriggerSource, run.BaseRef)
+		if rawMeta := strings.TrimSpace(string(run.Metadata)); rawMeta != "" && rawMeta != "null" && rawMeta != "{}" {
+			if len(rawMeta) > siAnalystEvidenceBudget {
+				rawMeta = rawMeta[:siAnalystEvidenceBudget] + "\n…[truncated]"
+			}
+			fmt.Fprintf(&b, "运行现场证据(JSON):\n%s\n", rawMeta)
+		}
 	}
 	if sug != nil {
 		fmt.Fprintf(&b, "建议标题: %s\n触发原因: %s\n", sug.DraftName, sug.TriggerReason)

@@ -96,6 +96,11 @@ const {
           />
         </div>
       </header>
+      <div class="ec-demo-banner" role="note">
+        <q-icon name="warning_amber" size="18px" aria-hidden="true" />
+        <span class="ec-demo-banner__badge">{{ t('ecommerceLoop.demoBannerBadge') }}</span>
+        <span class="ec-demo-banner__text">{{ t('ecommerceLoop.demoBannerText') }}</span>
+      </div>
       <CommerceWorkbench
         v-if="viewMode === 'workbench'"
         :selected-shop="selectedShop"
@@ -242,3 +247,30 @@ const {
     />
   </q-page>
 </template>
+
+<style scoped>
+.ec-demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nt-space-2);
+  padding: var(--nt-space-2) var(--nt-space-4);
+  background: color-mix(in srgb, var(--nt-warn) 12%, var(--nt-bg-1));
+  border-top: 1px solid color-mix(in srgb, var(--nt-warn) 40%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--nt-warn) 40%, transparent);
+  color: var(--nt-warn);
+  font-size: var(--nt-fs-caption);
+}
+
+.ec-demo-banner__badge {
+  padding: 2px var(--nt-space-2);
+  border-radius: var(--nt-radius-pill);
+  background: color-mix(in srgb, var(--nt-warn) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--nt-warn) 50%, transparent);
+  font-weight: 600;
+}
+
+.ec-demo-banner__text {
+  color: var(--nt-text-1);
+}
+</style>

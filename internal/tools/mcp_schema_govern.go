@@ -286,16 +286,18 @@ type mcpSchemaGovernedToolSet struct {
 
 var _ trpctool.ToolSet = (*mcpSchemaGovernedToolSet)(nil)
 
-func (s *mcpSchemaGovernedToolSet) Name() string { return s.inner.Name() }
-func (s *mcpSchemaGovernedToolSet) Close() error { return s.inner.Close() }
+func (s *mcpSchemaGovernedToolSet) Name() string            { return s.inner.Name() }
+func (s *mcpSchemaGovernedToolSet) Close() error            { return s.inner.Close() }
+func (s *mcpSchemaGovernedToolSet) Unwrap() trpctool.ToolSet { return s.inner }
 
-// InvalidateToolsCache forwards to the inner MCP ToolSet so mid-turn
-// catalog refresh (E8) can expire the 5-minute tools/list cache.
+// InvalidateToolsCache forwards to the inner MCP ToolSet (unwrapping pooled /
+// nested wrappers) so mid-turn catalog refresh (E8) expires the 5-minute
+// tools/list cache.
 func (s *mcpSchemaGovernedToolSet) InvalidateToolsCache() {
 	if s == nil {
 		return
 	}
-	if v, ok := s.inner.(MCPCacheInvalidator); ok {
+	if v := asMCPCacheInvalidator(s.inner); v != nil {
 		v.InvalidateToolsCache()
 	}
 }

@@ -4,12 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 
 	"aranea-agents/internal/agent/callbacks"
 
 	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
 	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 )
+
+// shellOnFailureSlot is a per-invocation atomic flag stored as a pointer in
+// inv.State during BeforeAgent. Shallow-copying inv.State into parallel tool
+// worker views preserves the pointer so worker writes are visible on the parent
+// invocation without any process-global map or split-brain state.
+type shellOnFailureSlot struct {
+	armed atomic.Bool
+}
 
 // shellOnFailureStateKey marks this invocation so the next shell_exec needs
 // a confirmation card (F2). Codex asks again after a failed exec; Aranea
@@ -18,11 +27,32 @@ const shellOnFailureStateKey = "aranea:shell_on_failure"
 
 const shellOnFailureAfterHookPriority = 4
 
+func newShellOnFailureBeforeAgentHook() callbacks.Callback {
+	return callbacks.NewBeforeAgentHook(1, func(ctx context.Context, _ *trpcagent.BeforeAgentArgs) (*trpcagent.BeforeAgentResult, error) {
+		if inv, ok := trpcagent.InvocationFromContext(ctx); ok && inv != nil {
+			if _, exists := inv.GetState(shellOnFailureStateKey); !exists {
+				inv.SetState(shellOnFailureStateKey, &shellOnFailureSlot{})
+			}
+		}
+		return &trpcagent.BeforeAgentResult{Context: ctx}, nil
+	})
+}
+
 func newShellOnFailureAfterHook() callbacks.Callback {
 	return callbacks.NewAfterToolHook(shellOnFailureAfterHookPriority, func(ctx context.Context, args *trpctool.AfterToolArgs) (*trpctool.AfterToolResult, error) {
 		recordShellOnFailure(ctx, args)
 		return &trpctool.AfterToolResult{}, nil
 	})
+}
+
+func setShellOnFailureState(inv *trpcagent.Invocation, armed bool) {
+	if v, ok := inv.GetState(shellOnFailureStateKey); ok {
+		if slot, ok := v.(*shellOnFailureSlot); ok && slot != nil {
+			slot.armed.Store(armed)
+			return
+		}
+	}
+	inv.SetState(shellOnFailureStateKey, armed)
 }
 
 func recordShellOnFailure(ctx context.Context, args *trpctool.AfterToolArgs) {
@@ -34,14 +64,14 @@ func recordShellOnFailure(ctx context.Context, args *trpctool.AfterToolArgs) {
 		return
 	}
 	if args.Error != nil {
-		inv.SetState(shellOnFailureStateKey, true)
+		setShellOnFailureState(inv, true)
 		return
 	}
 	code, ok := extractToolExitCode(args.Result)
 	if !ok {
 		return
 	}
-	inv.SetState(shellOnFailureStateKey, code != 0)
+	setShellOnFailureState(inv, code != 0)
 }
 
 func shellOnFailureArmed(ctx context.Context) bool {
@@ -52,6 +82,9 @@ func shellOnFailureArmed(ctx context.Context) bool {
 	v, ok := inv.GetState(shellOnFailureStateKey)
 	if !ok {
 		return false
+	}
+	if slot, ok := v.(*shellOnFailureSlot); ok && slot != nil {
+		return slot.armed.Load()
 	}
 	armed, _ := v.(bool)
 	return armed

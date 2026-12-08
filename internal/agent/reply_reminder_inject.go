@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"sync/atomic"
 
 	"aranea-agents/internal/agent/callbacks"
 
@@ -9,6 +10,13 @@ import (
 	trpcmodel "trpc.group/trpc-go/trpc-agent-go/model"
 	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 )
+
+// replyReminderSlot is a per-invocation atomic flag stored as a pointer in
+// inv.State during BeforeAgent so parallel tool worker views share it without
+// global maps or memory leaks.
+type replyReminderSlot struct {
+	pending atomic.Bool
+}
 
 // replyReminderStateKey is the invocation state key set by the AfterTool hook
 // to signal that the next BeforeModel call should inject a reply reminder.
@@ -22,6 +30,17 @@ const replyReminderCue = `[系统提醒] 你刚刚执行了一个工具。在调
 1. 已完成：工具执行了什么、结果如何
 2. 下一步：接下来准备做什么
 这能提高可观测性，让用户实时了解执行进度。`
+
+func newReplyReminderBeforeAgentHook() callbacks.Callback {
+	return callbacks.NewBeforeAgentHook(1, func(ctx context.Context, _ *trpcagent.BeforeAgentArgs) (*trpcagent.BeforeAgentResult, error) {
+		if inv, ok := trpcagent.InvocationFromContext(ctx); ok && inv != nil {
+			if _, exists := inv.GetState(replyReminderStateKey); !exists {
+				inv.SetState(replyReminderStateKey, &replyReminderSlot{})
+			}
+		}
+		return &trpcagent.BeforeAgentResult{Context: ctx}, nil
+	})
+}
 
 // newReplyReminderAfterHook returns an AfterTool hook that sets invocation
 // state after each tool call. The companion BeforeModel hook
@@ -39,6 +58,12 @@ func newReplyReminderAfterHook() callbacks.AfterToolHook {
 		inv, ok := trpcagent.InvocationFromContext(ctx)
 		if !ok || inv == nil {
 			return &trpctool.AfterToolResult{}, nil
+		}
+		if v, found := inv.GetState(replyReminderStateKey); found {
+			if slot, ok := v.(*replyReminderSlot); ok && slot != nil {
+				slot.pending.Store(true)
+				return &trpctool.AfterToolResult{}, nil
+			}
 		}
 		inv.SetState(replyReminderStateKey, true)
 		return &trpctool.AfterToolResult{}, nil
@@ -58,15 +83,18 @@ func newReplyReminderBeforeHook() callbacks.Callback {
 		if !ok || inv == nil {
 			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
 		}
-		v, found := inv.GetState(replyReminderStateKey)
-		if !found {
-			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
+		need := false
+		if v, found := inv.GetState(replyReminderStateKey); found {
+			if slot, ok := v.(*replyReminderSlot); ok && slot != nil {
+				need = slot.pending.Swap(false)
+			} else {
+				inv.SetState(replyReminderStateKey, false)
+				if b, ok := v.(bool); ok && b {
+					need = true
+				}
+			}
 		}
-		// Clear state so the reminder is only injected once per tool call.
-		inv.SetState(replyReminderStateKey, false)
-
-		need, ok := v.(bool)
-		if !ok || !need {
+		if !need {
 			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
 		}
 

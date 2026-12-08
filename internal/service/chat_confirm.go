@@ -9,6 +9,7 @@ import (
 	chatv1 "aranea-agents/api/kratos/chat/v1"
 	"aranea-agents/internal/biz"
 	serviceawaitreply "aranea-agents/internal/tools/serviceawaitreply"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/ctxuser"
 	"aranea-agents/pkg/loggateway"
@@ -48,6 +49,38 @@ func (s *ChatService) ConfirmActivity(ctx context.Context, req *chatv1.ConfirmAc
 		return nil, apierror.BadRequest(apierror.DomainChat, "session_id and activity_id are required")
 	}
 
+	// Authenticate and verify session workspace + ownership BEFORE reading any
+	// target activity so unauthenticated or cross-tenant callers cannot probe
+	// activity existence or state (IDOR oracle defense).
+	userID := ctxuser.FromContext(ctx)
+	if userID == ctxuser.DefaultUserID {
+		return nil, apierror.Unauthorized(apierror.DomainChat, "user authentication required for activity confirmation")
+	}
+	sessions := s.orch.td().Sessions
+	if sessions == nil {
+		return nil, apierror.Internal(apierror.DomainChat, "session store unavailable, cannot verify ownership")
+	}
+	session, err := sessions.Get(ctx, sessionID)
+	if err != nil {
+		return nil, apierror.NotFound(apierror.DomainChat, "session not found")
+	}
+	if !workspace.IsSystem(ctx) {
+		if err := workspace.AssertWorkspace(workspace.IDFromContext(ctx), session.WorkspaceID); err != nil {
+			return nil, apierror.Forbidden(apierror.DomainChat, "session does not belong to the active workspace")
+		}
+	}
+	// 与 chat_plan_confirm.go / chat_clarify.go / assertSessionAccess 同语义：
+	// 空 UserID 的会话（dev bypass/渠道入口创建，如飞书）放行，仅拒绝跨用户访问。
+	if session.UserID != "" && session.UserID != userID {
+		s.lg.Warn("confirm activity ownership denied",
+			loggateway.Str("session_id", sessionID),
+			loggateway.Str("activity_id", activityID),
+			loggateway.Str("user_id", userID),
+			loggateway.Str("owner_id", session.UserID),
+		)
+		return nil, apierror.Forbidden(apierror.DomainChat, "only the session owner can confirm activities")
+	}
+
 	if biz.IsPlaybookConfirmActivityID(activityID) || (s.planExec != nil && s.planExec.HasPlaybookStageConfirm(sessionID, activityID)) {
 		return s.confirmPlaybookStage(ctx, sessionID, activityID, req)
 	}
@@ -61,6 +94,9 @@ func (s *ChatService) ConfirmActivity(ctx context.Context, req *chatv1.ConfirmAc
 	if err != nil {
 		return nil, err
 	}
+	if step.SessionID != sessionID {
+		return nil, apierror.NotFound(apierror.DomainChat, "activity not found")
+	}
 
 	if step.ToolName == biz.ToolPlaybookConfirmBefore || biz.IsPlaybookConfirmActivityID(step.ID) {
 		return s.confirmPlaybookStage(ctx, sessionID, activityID, req)
@@ -71,36 +107,6 @@ func (s *ChatService) ConfirmActivity(ctx context.Context, req *chatv1.ConfirmAc
 	}
 	if step.Status != biz.StepStatusToolBlocked {
 		return nil, apierror.BadRequest(apierror.DomainChat, "activity is not in tool_blocked state (current: %s)", step.Status)
-	}
-	if step.SessionID != sessionID {
-		return nil, apierror.BadRequest(apierror.DomainChat, "activity does not belong to session %s", sessionID)
-	}
-
-	userID := ctxuser.FromContext(ctx)
-	if userID == ctxuser.DefaultUserID {
-		return nil, apierror.Unauthorized(apierror.DomainChat, "user authentication required for activity confirmation")
-	}
-
-	sessions := s.orch.td().Sessions
-	if sessions != nil {
-		session, err := sessions.Get(ctx, sessionID)
-		if err != nil {
-			return nil, apierror.NotFound(apierror.DomainChat, "session not found")
-		}
-		// 与 chat_plan_confirm.go / chat_clarify.go / assertSessionAccess 同语义：
-		// 空 UserID 的会话（dev bypass/渠道入口创建，如飞书）放行，仅拒绝跨用户访问。
-		// 严格相等会让渠道会话的工具确认卡在 Web 控制台被 403。
-		if session.UserID != "" && session.UserID != userID {
-			s.lg.Warn("confirm activity ownership denied",
-				loggateway.Str("session_id", sessionID),
-				loggateway.Str("activity_id", activityID),
-				loggateway.Str("user_id", userID),
-				loggateway.Str("owner_id", session.UserID),
-			)
-			return nil, apierror.Forbidden(apierror.DomainChat, "only the session owner can confirm activities")
-		}
-	} else {
-		return nil, apierror.Internal(apierror.DomainChat, "session store unavailable, cannot verify ownership")
 	}
 
 	replyMsg, approved, err := resolveConfirmReply(req.GetApproved(), req.GetReply())
@@ -217,15 +223,15 @@ func (s *ChatService) confirmToolGate(ctx context.Context, step biz.Step, replyM
 			"illegal activity transition from %s via %s: %v",
 			step.Status, transitionEvent, err)
 	}
+	var release func()
 	if IsExternalCodingConfirm(step) {
 		if s.bridge == nil {
 			return false, "", apierror.Internal(apierror.DomainChat, "coding bridge approval not wired")
 		}
-		release, err := s.bridge.prepareBridgePermissionFromStep(ctx, step, replyMsg, approved)
+		release, err = s.bridge.prepareBridgePermissionFromStep(ctx, step, replyMsg, approved)
 		if err != nil {
 			return false, "", err
 		}
-		defer release()
 	}
 
 	// BUG-02 (chat-e2e-20260823): deliver BEFORE persisting. Previously the
@@ -265,8 +271,40 @@ func (s *ChatService) confirmToolGate(ctx context.Context, step biz.Step, replyM
 	step.Status = biz.StepStatus(nextStatus)
 	now := time.Now().UTC()
 	step.CompletedAt = &now
-	if _, err := stepWriter.UpdateStep(ctx, step); err != nil {
-		return false, "", err
+	if IsExternalCodingConfirm(step) {
+		step.Version++
+		updated, err := stepWriter.CompleteConfirmStep(ctx, step)
+		if err != nil {
+			return false, "", err
+		}
+		if !updated {
+			stored, getErr := s.orch.stepReader().GetStep(ctx, step.ID)
+			if getErr != nil {
+				return false, "", getErr
+			}
+			if stored.Status != step.Status {
+				return false, "", apierror.Conflict(apierror.DomainChat, "confirmation was already resolved")
+			}
+		}
+	} else {
+		if outcome == awaitReplyResumed {
+			step.Version++
+		}
+		if _, err := stepWriter.UpdateStep(ctx, step); err != nil {
+			return false, "", err
+		}
+	}
+	// When no live in-turn ActivityProjector owns this confirm step (external
+	// coding-bridge confirm or post-restart resumed confirm), emit the terminal
+	// StepCompletedEvent so connected WS clients transition ConfirmBlock out of
+	// tool_blocked immediately without waiting for a manual reload.
+	if IsExternalCodingConfirm(step) || outcome == awaitReplyResumed {
+		stepEv := biz.NewStepCompletedEvent(step)
+		if s.orch.v2Seq != nil {
+			s.orch.v2Seq.Publish(ctx, stepEv)
+		} else if bus := s.orch.td().Pipeline.EventBus; bus != nil {
+			bus.Publish(ctx, stepEv)
+		}
 	}
 
 	if bus := s.orch.td().Pipeline.EventBus; bus != nil {
@@ -289,6 +327,7 @@ func (s *ChatService) confirmToolGate(ctx context.Context, step biz.Step, replyM
 	// Coding-bridge cards are not an in-turn tool await; the ACP session
 	// is unblocked by ConfirmBridgePermission above. Do not resume chat.
 	if IsExternalCodingConfirm(step) {
+		release()
 		return true, string(nextStatus), nil
 	}
 

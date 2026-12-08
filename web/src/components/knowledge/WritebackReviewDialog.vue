@@ -109,18 +109,18 @@ function toggleAll(on: boolean) {
 <style lang="sass" scoped>
 .kb-writeback-review
   &__banner
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
-    margin-bottom: 12px
+    margin-bottom: var(--nt-space-3)
 
   &__toolbar
     display: flex
     align-items: center
     justify-content: space-between
-    margin-bottom: 8px
+    margin-bottom: var(--nt-space-2)
 
   &__count
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
 
   &__list

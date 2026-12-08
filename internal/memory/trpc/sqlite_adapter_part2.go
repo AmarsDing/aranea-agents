@@ -82,9 +82,10 @@ func (a *ProactiveRecallAdapter) ProactiveRecall(ctx context.Context, agentID, u
 			continue
 		}
 		out = append(out, biz.CompositeRecallHit{
-			Layer: "L3",
-			Line:  e.Memory.Memory,
-			Score: e.Score,
+			Layer:  "L3",
+			FactID: e.ID,
+			Line:   e.Memory.Memory,
+			Score:  e.Score,
 		})
 	}
 	return out, nil
@@ -125,6 +126,10 @@ func topicsJSON(topics []string) string {
 
 type factRow struct {
 	ID           string  `json:"id"`
+	ScopeType    string  `json:"scope_type"`
+	ScopeID      string  `json:"scope_id"`
+	UserID       string  `json:"user_id"`
+	AgentID      string  `json:"agent_id"`
 	Statement    string  `json:"statement"`
 	TagsJSON     string  `json:"tags_json"`
 	Importance   float64 `json:"importance"`

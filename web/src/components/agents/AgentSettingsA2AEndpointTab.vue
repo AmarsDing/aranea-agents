@@ -1,48 +1,61 @@
 <template>
   <section class="settings-section">
     <div class="section-heading">
-      <div>
-        <div class="text-subtitle1 text-weight-bold">A2A 端点</div>
-        <div class="text-caption text-grey-7">将本 Agent 暴露为 A2A 服务，供同工作区 call_agent 或外部客户端调用。</div>
+      <div class="section-heading__main">
+        <div class="section-title">
+          <span class="section-title__text">A2A 端点</span>
+        </div>
+        <p class="settings-section__hint">
+          将本 Agent 暴露为 A2A 服务，供同工作区 <code>call_agent</code> 或外部客户端调用。
+        </p>
+      </div>
+      <div v-if="card" class="settings-section__actions">
+        <q-toggle :model-value="card.enabled" color="primary" label="启用 A2A" @update:model-value="setCardEnabled" />
       </div>
     </div>
 
     <q-inner-loading :showing="loading" />
 
     <div v-if="card" class="q-gutter-md">
-      <q-toggle :model-value="card.enabled" color="primary" label="启用 A2A" @update:model-value="setCardEnabled" />
       <template v-if="card.enabled">
-        <div class="app-form-field-grid app-form-field-grid--2col">
+        <div class="as-form-row">
           <q-input
             :model-value="card.endpoint_url || ''"
-            class="app-field-long"
+            class="as-field-lg"
             dense
             outlined
             readonly
+            input-class="ar-mono"
             :label="$t('agentSettings.a2aEndpointUrl')"
             :hint="
               card.endpoint_url ? $t('agentSettings.a2aEndpointUrlHint') : $t('agentSettings.a2aEndpointUrlNoBase')
             "
           >
             <template v-if="card.endpoint_url" #append>
-              <q-btn flat round dense icon="content_copy" @click="copyEndpointUrl">
+              <q-btn
+                flat
+                round
+                dense
+                icon="content_copy"
+                :aria-label="$t('agentSettings.a2aCopyUrl')"
+                @click="copyEndpointUrl"
+              >
                 <q-tooltip>{{ $t('agentSettings.a2aCopyUrl') }}</q-tooltip>
               </q-btn>
             </template>
           </q-input>
           <q-input
             :model-value="$t('agentSettings.a2aStreamingValue')"
+            class="as-field-sm"
             dense
             outlined
             readonly
             :label="$t('agentSettings.a2aStreamingLabel')"
             :hint="$t('agentSettings.a2aStreamingHint')"
           />
-        </div>
-        <div>
           <q-btn
-            flat
-            rounded
+            outline
+            dense
             no-caps
             color="primary"
             icon="travel_explore"
@@ -51,11 +64,11 @@
           />
         </div>
       </template>
-      <div>
-        <div class="text-caption text-grey-7 q-mb-sm">{{ $t('agentSettings.a2aCapabilitiesLabel') }}</div>
+      <div class="settings-subsection settings-subsection--flat">
+        <div class="settings-subsection__title q-mb-sm">{{ $t('agentSettings.a2aCapabilitiesLabel') }}</div>
         <q-input
           :model-value="capabilityLines"
-          class="app-field-long"
+          class="as-field-xl"
           outlined
           type="textarea"
           rows="4"
@@ -66,9 +79,9 @@
       <div class="app-actions-bar app-actions-bar--start">
         <q-btn
           color="primary"
-          rounded
           unelevated
           no-caps
+          icon="save"
           :label="$t('agentSettings.a2aSaveCard')"
           :loading="saving"
           :disable="!card"

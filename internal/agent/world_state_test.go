@@ -99,3 +99,47 @@ func TestReinjectWorldStateAfterCompact(t *testing.T) {
 		t.Fatalf("must be idempotent, got %d", len(again))
 	}
 }
+
+func TestResolveWorldStateCueForMessages_UpgradesOrphanDiffOnRebuiltSlice(t *testing.T) {
+	t.Parallel()
+	inv := &trpcagent.Invocation{Session: &trpcsession.Session{ID: "s-loop"}}
+	ctx := trpcagent.NewInvocationContext(context.Background(), inv)
+
+	// Round 1: fresh request slice without world state -> sends full cue.
+	round1Msgs := []trpcmodel.Message{
+		trpcmodel.NewSystemMessage("sys"),
+		trpcmodel.NewUserMessage("run check"),
+	}
+	cueA := "- Effective tool keys this turn: read_file"
+	p1, k1 := resolveWorldStateCueForMessages(ctx, round1Msgs, cueA)
+	if k1 != worldStateKindFull || p1 != cueA {
+		t.Fatalf("round 1 = (%q, %s), want full cue", p1, k1)
+	}
+	round1WithCue := appendDynamicCue(round1Msgs, p1)
+
+	// Round 2 after tool call: framework rebuilds Messages from Session.Events
+	// (no ephemeral cue present). Unchanged stays skipped per WP-1/E7.
+	round2Rebuilt := []trpcmodel.Message{
+		trpcmodel.NewSystemMessage("sys"),
+		trpcmodel.NewUserMessage("run check"),
+		trpcmodel.NewAssistantMessage(""),
+	}
+	if p2Same, k2Same := resolveWorldStateCueForMessages(ctx, round2Rebuilt, cueA); k2Same != worldStateKindUnchanged || p2Same != "" {
+		t.Fatalf("round 2 rebuilt (unchanged tools) = (%q, %s), want unchanged", p2Same, k2Same)
+	}
+
+	// When tools change mid-turn (e.g. tool_load) and rebuilt slice has NO
+	// baseline, orphan diff must upgrade to full cue.
+	cueB := "- Effective tool keys this turn: read_file, hostexec_exec_command"
+	p2Changed, k2Changed := resolveWorldStateCueForMessages(ctx, round2Rebuilt, cueB)
+	if k2Changed != worldStateKindFull || p2Changed != cueB {
+		t.Fatalf("round 2 rebuilt (changed tools, no baseline in msgs) = (%q, %s), want full cue not orphan diff", p2Changed, k2Changed)
+	}
+
+	// When the slice already carries a baseline, a subsequent change emits diff.
+	cueC := "- Effective tool keys this turn: read_file, hostexec_exec_command, web_fetch"
+	p3Diff, k3Diff := resolveWorldStateCueForMessages(ctx, round1WithCue, cueC)
+	if k3Diff != worldStateKindDiff || !strings.Contains(p3Diff, worldStateDiffOpen) {
+		t.Fatalf("slice with baseline = (%q, %s), want diff", p3Diff, k3Diff)
+	}
+}

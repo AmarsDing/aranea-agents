@@ -71,7 +71,7 @@
               type="button"
               class="cc-confirm__opt"
               :class="{ 'cc-confirm__opt--deny': o === 'deny' }"
-              :disabled="busy"
+              :disabled="busy || !pendingApprovalId"
               @click="decide(o)"
             >
               <kbd>{{ k + 1 }}</kbd
@@ -119,6 +119,7 @@ const { t } = useI18n();
 const prompt = ref('');
 const excerpt = ref('');
 const taskStatus = ref('');
+const pendingApprovalId = ref('');
 const events = ref<CodingTaskEvent[]>([]);
 const loaded = ref(false);
 const busy = ref(false);
@@ -158,6 +159,7 @@ async function loadMore() {
     getCodingTask(props.exec.refId),
   ]);
   if (more.length) events.value = [...events.value, ...more];
+  pendingApprovalId.value = task.pendingApprovalId ?? '';
   excerpt.value = (task.lastExcerpt ?? '').split('\n').filter(Boolean).pop() ?? '';
   if (task.status !== taskStatus.value) {
     taskStatus.value = task.status ?? '';
@@ -166,6 +168,7 @@ async function loadMore() {
 }
 async function load(id: string) {
   events.value = [];
+  pendingApprovalId.value = '';
   loaded.value = false;
   try {
     const [task] = await Promise.all([getCodingTask(id), loadMore()]);
@@ -204,10 +207,11 @@ onBeforeUnmount(() => {
 
 const stop = () => cancelCodingTask(props.exec.refId);
 async function decide(d: PermissionDecision) {
-  await run(() => confirmCodingPermission(props.exec.refId, d));
+  if (!pendingApprovalId.value) return;
+  await run(() => confirmCodingPermission(props.exec.refId, pendingApprovalId.value, d));
 }
 function onKey(e: KeyboardEvent) {
-  if (!asking.value || busy.value || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!asking.value || !pendingApprovalId.value || busy.value || e.ctrlKey || e.metaKey || e.altKey) return;
   const pick = e.key === 'Escape' ? 'deny' : OPTIONS[Number(e.key) - 1];
   if (!pick) return;
   e.preventDefault();

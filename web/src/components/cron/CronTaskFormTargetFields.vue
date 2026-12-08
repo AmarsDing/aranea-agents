@@ -5,16 +5,16 @@
   <!-- 系统内置任务（模型目录同步等）没有 Agent / Team 可选，只读展示，计划和开关照常可改 -->
   <q-input
     v-if="systemLabel"
-    :model-value="`系统任务 · ${systemLabel}`"
+    :model-value="$t('scheduling.system.fullLabel', { label: systemLabel })"
     class="cron-field app-grid-span-full"
     dense
     outlined
     readonly
-    label="目标"
+    :label="$t('scheduling.form.target')"
   />
   <template v-else>
     <div class="app-grid-span-full">
-      <div class="section-label q-mb-sm">目标类型</div>
+      <div class="section-label q-mb-sm">{{ $t('channelEditor.routingRulesTargetType') }}</div>
       <q-btn-toggle
         v-model="form.target_type"
         spread
@@ -36,7 +36,7 @@
       emit-value
       map-options
       label="Agent"
-      hint="留空时调度器使用默认 Agent"
+      :hint="$t('scheduling.form.defaultAgent')"
       :options="agentOptions"
     />
     <q-select
@@ -60,8 +60,8 @@ import type { Agent } from '../../features/agents/types';
 import type { CronTaskFormValue } from '../../features/cron/types';
 import type { Team } from '../../features/teams/types';
 import {
-  CRON_SYSTEM_TARGETS,
   cronAgentSelectOptions,
+  cronSystemTargetLabel,
   cronTargetToggleOptions,
   cronTeamRule,
   cronTeamSelectOptions,
@@ -74,7 +74,7 @@ const props = defineProps<{
   teams: Team[];
 }>();
 
-const systemLabel = computed(() => CRON_SYSTEM_TARGETS[form.value.target_type] ?? '');
+const systemLabel = computed(() => cronSystemTargetLabel(form.value.target_type));
 const agentOptions = computed(() => cronAgentSelectOptions(props.agents));
 const teamOptions = computed(() => cronTeamSelectOptions(props.teams));
 </script>

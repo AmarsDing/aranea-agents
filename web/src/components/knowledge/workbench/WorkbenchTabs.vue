@@ -13,9 +13,12 @@
           'kb-tabs__tab--drop-target': i === dropIndex && i !== dragIndex,
         }"
         role="tab"
+        :tabindex="tab.docId === activeTabId ? 0 : -1"
         :aria-selected="tab.docId === activeTabId"
         draggable="true"
         @click="$emit('activate', tab.docId)"
+        @keydown.enter.self.prevent="$emit('activate', tab.docId)"
+        @keydown.space.self.prevent="$emit('activate', tab.docId)"
         @mousedown.middle.prevent="onCloseClick(tab.docId)"
         @dragstart="onDragStart(i, $event)"
         @dragover.prevent="onDragOver(i)"
@@ -38,6 +41,18 @@
 
       <!-- 活动 tab 工具 -->
       <template v-if="activeTab">
+        <q-btn
+          flat
+          dense
+          no-caps
+          size="sm"
+          icon="view_agenda"
+          :label="chunkViewDocId === activeTab.docId ? '正文' : '分段'"
+          class="kb-tabs__tool"
+          @click="toggleChunkView(activeTab.docId)"
+        >
+          <q-tooltip>切换文档索引分段检查器（字数、向量状态、引用次数）</q-tooltip>
+        </q-btn>
         <q-btn
           v-if="activeTab.editable"
           flat
@@ -90,8 +105,9 @@
             @click="$emit('reload', activeTab.docId)"
           />
         </div>
+        <ChunkInspectorView v-if="chunkViewDocId === activeTab.docId" :doc-id="activeTab.docId" />
         <NoteEditor
-          v-if="activeTab.mode === 'edit'"
+          v-else-if="activeTab.mode === 'edit'"
           ref="editorRef"
           :key="`${activeTab.docId}:edit`"
           :content="activeTab.content"
@@ -164,6 +180,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import NoteEditor from './NoteEditor.vue';
 import NotePreview from './NotePreview.vue';
+import ChunkInspectorView from './ChunkInspectorView.vue';
 import type { WorkbenchTab } from '../../../features/knowledge/useKnowledgeWorkbench';
 import type { KnowledgeDocument } from '../../../features/knowledge/types';
 
@@ -201,6 +218,10 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const activeTab = computed(() => props.tabs.find((x) => x.docId === props.activeTabId) ?? null);
+const chunkViewDocId = ref<string | null>(null);
+function toggleChunkView(docId: string) {
+  chunkViewDocId.value = chunkViewDocId.value === docId ? null : docId;
+}
 
 /** 空态近期文档：取 relPath 末段名。 */
 function baseNameOf(d: KnowledgeDocument): string {
@@ -298,8 +319,8 @@ defineExpose({ scrollToOffset, scrollToOffsetPassive, scrollToOffsetExact, flush
   &__bar
     display: flex
     align-items: center
-    gap: 2px
-    padding: 6px 8px
+    gap: calc(var(--nt-space-1) / 2)
+    padding: var(--nt-space-1) var(--nt-space-2)
     border-bottom: 1px solid var(--kb-glass-border)
     overflow-x: auto
     flex: none
@@ -313,12 +334,12 @@ defineExpose({ scrollToOffset, scrollToOffsetPassive, scrollToOffsetExact, flush
   &__tab
     display: flex
     align-items: center
-    gap: 6px
+    gap: var(--nt-space-2)
     max-width: 200px
-    padding: 5px 8px 5px 12px
-    border-radius: 9px
+    padding: var(--nt-space-1) var(--nt-space-2) var(--nt-space-1) var(--nt-space-3)
+    border-radius: var(--nt-radius-m)
     color: var(--kb-text-dim)
-    font-size: 13px
+    font-size: var(--nt-fs-body)
     cursor: pointer
     user-select: none
     flex: none
@@ -378,9 +399,9 @@ defineExpose({ scrollToOffset, scrollToOffsetPassive, scrollToOffsetExact, flush
   &__conflict-banner
     display: flex
     align-items: center
-    gap: 8px
-    padding: 8px 14px
-    font-size: 12px
+    gap: var(--nt-space-2)
+    padding: var(--nt-space-2) var(--nt-space-4)
+    font-size: var(--nt-fs-caption)
     color: var(--kb-warn)
     background: color-mix(in srgb, var(--color-warning) 8%, transparent)
     border-bottom: 1px solid color-mix(in srgb, var(--color-warning) 20%, transparent)
@@ -392,7 +413,7 @@ defineExpose({ scrollToOffset, scrollToOffsetPassive, scrollToOffsetExact, flush
     flex-direction: column
     align-items: center
     justify-content: center
-    gap: 8px
+    gap: var(--nt-space-2)
     color: var(--kb-text-dim)
 
   &__empty-icon
@@ -400,39 +421,39 @@ defineExpose({ scrollToOffset, scrollToOffsetPassive, scrollToOffsetExact, flush
     opacity: 0.6
 
   &__empty-title
-    font-size: 16px
+    font-size: var(--nt-fs-title)
     color: var(--kb-text-primary)
 
   &__empty-hint
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
 
   &__empty-cta
-    margin-top: 10px
+    margin-top: var(--nt-space-3)
 
   &__recent
     display: flex
     flex-direction: column
-    gap: 2px
+    gap: calc(var(--nt-space-1) / 2)
     width: min(320px, 80%)
-    margin-top: 12px
+    margin-top: var(--nt-space-3)
 
   &__recent-title
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     letter-spacing: 0.06em
     text-transform: uppercase
     color: var(--kb-text-faint)
-    padding: 0 8px 4px
+    padding: 0 var(--nt-space-2) var(--nt-space-1)
 
   &__recent-item
     display: flex
     align-items: center
-    gap: 8px
-    padding: 6px 8px
+    gap: var(--nt-space-2)
+    padding: var(--nt-space-1) var(--nt-space-2)
     border: 0
     border-radius: 8px
     background: transparent
     color: var(--kb-text-primary)
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     text-align: left
     cursor: pointer
     transition: background 0.15s ease
@@ -451,6 +472,6 @@ defineExpose({ scrollToOffset, scrollToOffsetPassive, scrollToOffsetExact, flush
   &__recent-path
     flex: none
     max-width: 40%
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--kb-text-faint)
 </style>

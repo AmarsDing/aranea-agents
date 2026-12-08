@@ -91,16 +91,19 @@ export function friendlyReason(reason?: string): string {
 export function friendlyAlert(a: { target: string; text: string }): { title: string; detail: string } {
   const text = a.text;
   const who = platformName(a.target);
-  if (/平台探针失败/.test(text)) { // i18n-exempt 匹配后端中文告警文案
+  if (/平台探针失败/.test(text)) {
+    // i18n-exempt 匹配后端中文告警文案
     return {
       title: t('ceoboard.alert.offlineTitle', { who }),
       detail: friendlyErr(text).replace(/^平台探针失败[:：]?\s*/, ''), // i18n-exempt 匹配后端中文告警文案
     };
   }
-  if (/对账数据源不可达/.test(text)) { // i18n-exempt 匹配后端中文告警文案
+  if (/对账数据源不可达/.test(text)) {
+    // i18n-exempt 匹配后端中文告警文案
     return { title: t('ceoboard.alert.staleTitle', { target: a.target }), detail: friendlyErr(text) };
   }
-  if (/对账失败/.test(text)) { // i18n-exempt 匹配后端中文告警文案
+  if (/对账失败/.test(text)) {
+    // i18n-exempt 匹配后端中文告警文案
     return { title: t('ceoboard.alert.reconFailedTitle', { target: a.target }), detail: friendlyErr(text) };
   }
   return { title: a.target, detail: friendlyErr(text) };

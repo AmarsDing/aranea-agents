@@ -110,7 +110,7 @@ type catalogConfigJSON struct {
 	HAHedgeDelayMs                 int                   `json:"ha_hedge_delay_ms"`
 	RateLimitRPM                   int                   `json:"rate_limit_rpm"`
 	Capabilities                   biz.ModelCapabilities `json:"capabilities"`
-	RetryMaxAttempts               int                   `json:"retry_max_attempts"`
+	RetryMaxAttempts               *int                  `json:"retry_max_attempts"`
 	RetryBaseDelayMs               int                   `json:"retry_base_delay_ms"`
 	RetryMaxDelayMs                int                   `json:"retry_max_delay_ms"`
 	CircuitBreakerEnabled          bool                  `json:"circuit_breaker_enabled"`
@@ -157,7 +157,7 @@ func catalogConfigToConfig(c catalogConfigJSON, modelAPI string) ProviderModelCo
 		},
 		// Retry
 		Retry: RetryConfig{
-			MaxAttempts: defaultRetryMaxAttempts(c.RetryMaxAttempts),
+			MaxAttempts: resolveRetryMaxAttempts(c.RetryMaxAttempts),
 			BaseDelayMs: c.RetryBaseDelayMs,
 			MaxDelayMs:  c.RetryMaxDelayMs,
 		},
@@ -228,6 +228,13 @@ func isAnthropicProviderType(pt string) bool {
 // http.Client.Timeout）。所有调用路径（wire.go 中所有 RoundTrip 均设置了
 // http.Client.Timeout；buildProviderOptions 中 timeoutTransport 注入超时）
 // 都满足此前提条件。若新增调用路径未设置超时，将导致 goroutine 永久阻塞。
+func resolveRetryMaxAttempts(configured *int) int {
+	if configured == nil {
+		return -1
+	}
+	return *configured
+}
+
 func defaultRetryMaxAttempts(configured int) int {
 	if configured == 0 {
 		return -1

@@ -98,6 +98,16 @@ func (a *runScopedAgent) pump(ctx context.Context, inv *trpcagent.Invocation, in
 
 func (a *runScopedAgent) Tools() []trpctool.Tool { return a.inner.Tools() }
 
+// FilterTools forwards LLMAgent.FilterTools(ctx) so callers holding a cached
+// runScopedAgent can refresh/filter ToolSets with the live request context
+// (auth, tenant, deadline) instead of falling back to Tools() / context.Background().
+func (a *runScopedAgent) FilterTools(ctx context.Context) []trpctool.Tool {
+	if ft, ok := a.inner.(interface{ FilterTools(context.Context) []trpctool.Tool }); ok {
+		return ft.FilterTools(ctx)
+	}
+	return a.inner.Tools()
+}
+
 func (a *runScopedAgent) Info() trpcagent.Info { return a.inner.Info() }
 
 func (a *runScopedAgent) SubAgents() []trpcagent.Agent { return a.inner.SubAgents() }

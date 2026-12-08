@@ -97,6 +97,18 @@ export function createAudioCapture(options: AudioCaptureOptions): AudioCapture {
   let workletUrl: string | null = null;
   // 原生采样率下的 20ms 帧累积缓冲
   let pending: Float32Array = new Float32Array(0);
+  let generation = 0;
+
+  function releaseMediaStream(s: MediaStream | null): void {
+    if (!s) return;
+    for (const track of s.getTracks()) {
+      try {
+        track.stop();
+      } catch {
+        /* ignore track stop error */
+      }
+    }
+  }
 
   function handleBlock(block: Float32Array, nativeRate: number): void {
     const frameLen = Math.round((nativeRate * 20) / 1000);
@@ -118,19 +130,43 @@ export function createAudioCapture(options: AudioCaptureOptions): AudioCapture {
   return {
     async start(): Promise<void> {
       if (ctx) return;
-      stream = await getMicStreamWithFallback(
+      const myGen = ++generation;
+      const acquiredStream = await getMicStreamWithFallback(
         { ...captureAudioConstraints(), echoCancellation: options.echoCancellation ?? true },
         (audio) => navigator.mediaDevices.getUserMedia({ audio }),
       );
-      ctx = new AudioContext();
-      workletUrl = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'application/javascript' }));
-      await ctx.audioWorklet.addModule(workletUrl);
+      if (myGen !== generation) {
+        releaseMediaStream(acquiredStream);
+        return;
+      }
+      stream = acquiredStream;
+      const audioCtx = new AudioContext();
+      const blobUrl = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'application/javascript' }));
+      try {
+        await audioCtx.audioWorklet.addModule(blobUrl);
+      } catch (err) {
+        URL.revokeObjectURL(blobUrl);
+        void audioCtx.close().catch(() => undefined);
+        releaseMediaStream(stream);
+        stream = null;
+        throw err;
+      }
+      if (myGen !== generation) {
+        URL.revokeObjectURL(blobUrl);
+        void audioCtx.close().catch(() => undefined);
+        releaseMediaStream(stream);
+        stream = null;
+        return;
+      }
+      ctx = audioCtx;
+      workletUrl = blobUrl;
       source = ctx.createMediaStreamSource(stream);
       analyserNode = ctx.createAnalyser();
       analyserNode.fftSize = 256;
       worklet = new AudioWorkletNode(ctx, 'pcm-forwarder');
       const nativeRate = ctx.sampleRate;
       worklet.port.onmessage = (ev: MessageEvent<Float32Array>) => {
+        if (myGen !== generation) return;
         handleBlock(ev.data, nativeRate);
       };
       source.connect(analyserNode);
@@ -139,21 +175,34 @@ export function createAudioCapture(options: AudioCaptureOptions): AudioCapture {
     },
 
     stop(): void {
+      generation++;
       if (worklet) {
-        worklet.port.onmessage = null;
-        worklet.disconnect();
+        try {
+          worklet.port.onmessage = null;
+          worklet.disconnect();
+        } catch {
+          /* ignore */
+        }
         worklet = null;
       }
       if (source) {
-        source.disconnect();
+        try {
+          source.disconnect();
+        } catch {
+          /* ignore */
+        }
         source = null;
       }
       if (analyserNode) {
-        analyserNode.disconnect();
+        try {
+          analyserNode.disconnect();
+        } catch {
+          /* ignore */
+        }
         analyserNode = null;
       }
       if (stream) {
-        for (const track of stream.getTracks()) track.stop();
+        releaseMediaStream(stream);
         stream = null;
       }
       if (ctx) {
@@ -161,7 +210,11 @@ export function createAudioCapture(options: AudioCaptureOptions): AudioCapture {
         ctx = null;
       }
       if (workletUrl) {
-        URL.revokeObjectURL(workletUrl);
+        try {
+          URL.revokeObjectURL(workletUrl);
+        } catch {
+          /* ignore */
+        }
         workletUrl = null;
       }
       pending = new Float32Array(0);

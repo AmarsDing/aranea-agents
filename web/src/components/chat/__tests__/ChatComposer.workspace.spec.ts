@@ -61,7 +61,9 @@ function setup(overrides: Record<string, unknown> = {}) {
         QTooltip: box,
         QChip: box,
         QCircularProgress: box,
-        QSelect: box,
+        QBtnDropdown: { props: { label: { type: String, default: '' } }, template: '<div>{{ label }}<slot /></div>' },
+        QMenu: { template: '<div><slot /></div>' },
+        QList: box,
         QItem: box,
         QItemLabel: box,
         QItemSection: box,
@@ -79,12 +81,12 @@ describe('task workspace composer', () => {
     await wrapper.find('button[aria-label="Remove attachment: brief.txt"]').trigger('click');
     expect(wrapper.emitted('remove-attachment')).toEqual([['file']]);
   });
-  it('shows skills, attachments, model and send in compact mode', () => {
+  it('shows skills, attachments, model and send in one input box', () => {
     const wrapper = setup({
       attachments: [{ id: 'file', name: 'brief.txt', progress: 1 }],
       selectedSkillSlugs: ['research'],
     });
-    expect(wrapper.find('.composer-card--compact').exists()).toBe(true);
+    expect(wrapper.findAll('.composer-card')).toHaveLength(1);
     expect(wrapper.text()).toContain('brief.txt');
     expect(wrapper.text()).toContain('research');
     expect(wrapper.text()).toContain('Model A');
@@ -118,5 +120,44 @@ describe('task workspace composer', () => {
     expect(wrapper.find('button[aria-label="Send"]').attributes('disabled')).toBeDefined();
     await wrapper.find('textarea').trigger('keydown', { key: 'Enter' });
     expect(wrapper.emitted('send')).toBeUndefined();
+  });
+
+  it('shows thinking effort options only when the active model supports thinking', async () => {
+    const wrapper = setup({
+      modelProvider: 'deepseek::deepseek-r1',
+      providerOptions: [
+        {
+          label: 'DeepSeek R1',
+          value: 'deepseek::deepseek-r1',
+          supportsThinking: true,
+          effortOptions: [
+            { label: '自动', value: '' },
+            { label: '高', value: 'high' },
+            { label: '极深', value: 'max' },
+          ],
+        },
+        {
+          label: 'Plain Model',
+          value: 'openai::gpt-4o-mini',
+          supportsThinking: false,
+          effortOptions: [],
+        },
+      ],
+    });
+    expect(wrapper.find('.composer-effort-box').exists()).toBe(true);
+    await wrapper.findAll('.composer-effort-pill')[1]!.trigger('click');
+    expect(wrapper.emitted('update:thinkingEffort')).toEqual([['high']]);
+
+    await wrapper.setProps({ modelProvider: 'openai::gpt-4o-mini' });
+    expect(wrapper.find('.composer-effort-box').exists()).toBe(false);
+  });
+
+  it('renders the 4 conversation permission modes and emits update:permissionMode on click', async () => {
+    const wrapper = setup({ permissionMode: 'default' });
+    expect(wrapper.find('.composer-perm-btn').exists()).toBe(true);
+    const rows = wrapper.findAll('.composer-perm-row');
+    expect(rows).toHaveLength(4);
+    await rows[3]!.trigger('click');
+    expect(wrapper.emitted('update:permissionMode')).toEqual([['trusted']]);
   });
 });

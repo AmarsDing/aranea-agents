@@ -91,3 +91,189 @@ describe('TaskCard lazy hydration states', () => {
     expect(wrapper.emitted('hydrate')).toBeUndefined();
   });
 });
+
+describe('TaskCard generating card visibility', () => {
+  beforeEach(() => setActivePinia(createPinia()));
+
+  it('shows waiting bar before first token, hides once reply text streams in latest turn', () => {
+    const store = useChatActivityStore();
+    const task = mkTask({ Status: 'running', CompletedAt: null });
+    store.upsertTask(task);
+    store.upsertTurn({
+      ID: 'turn-1',
+      TaskID: task.ID,
+      SessionID: task.SessionID,
+      Seq: 1,
+      Status: 'running',
+      Version: 1,
+      StartedAt: '2026-07-23T10:00:01Z',
+      CompletedAt: null,
+    });
+    const wrapper = mount(TaskCard, { props: { task, hydrated: true, collapsed: false } });
+    expect(wrapper.find('.task-generating-card').exists()).toBe(true);
+
+    store.upsertStep({
+      ID: 'step-reply-1',
+      TurnID: 'turn-1',
+      TaskID: task.ID,
+      SessionID: task.SessionID,
+      SpiritSessionID: task.SessionID,
+      Kind: 'reply',
+      AuthorAgentKey: 'spirit',
+      Seq: 1,
+      Version: 1,
+      Content: '正在为你输出文字内容…',
+      Reasoning: '',
+      ToolName: '',
+      ToolCallID: '',
+      ToolArgs: null,
+      ToolResult: null,
+      ToolDurationMs: 0,
+      ToolErrorCode: '',
+      Status: 'running',
+      IsFinal: false,
+      StartedAt: '2026-07-23T10:00:02Z',
+      CompletedAt: null,
+    });
+    const wrapper2 = mount(TaskCard, { props: { task, hydrated: true, collapsed: false } });
+    expect(wrapper2.find('.task-generating-card').exists()).toBe(false);
+  });
+
+  it('ignores read_file but shows generating bar for silent generate_image and multi-turn Turn 2 wait', () => {
+    const store = useChatActivityStore();
+    const task = mkTask({ Status: 'running', CompletedAt: null });
+    store.upsertTask(task);
+    store.upsertTurn({
+      ID: 'turn-1',
+      TaskID: task.ID,
+      SessionID: task.SessionID,
+      Seq: 1,
+      Status: 'completed',
+      Version: 2,
+      StartedAt: '2026-07-23T10:00:01Z',
+      CompletedAt: '2026-07-23T10:00:03Z',
+    });
+    store.upsertStep({
+      ID: 'step-reply-1',
+      TurnID: 'turn-1',
+      TaskID: task.ID,
+      SessionID: task.SessionID,
+      SpiritSessionID: task.SessionID,
+      Kind: 'reply',
+      AuthorAgentKey: 'spirit',
+      Seq: 1,
+      Version: 2,
+      Content: '第一轮已完成说明',
+      Reasoning: '',
+      ToolName: '',
+      ToolCallID: '',
+      ToolArgs: null,
+      ToolResult: null,
+      ToolDurationMs: 0,
+      ToolErrorCode: '',
+      Status: 'completed',
+      IsFinal: true,
+      StartedAt: '2026-07-23T10:00:02Z',
+      CompletedAt: '2026-07-23T10:00:03Z',
+    });
+    // read_file 不应触发“正在生成产物文档”
+    store.upsertStep({
+      ID: 'step-read-1',
+      TurnID: 'turn-1',
+      TaskID: task.ID,
+      SessionID: task.SessionID,
+      SpiritSessionID: task.SessionID,
+      Kind: 'action',
+      AuthorAgentKey: 'spirit',
+      Seq: 2,
+      Version: 1,
+      Content: '',
+      Reasoning: '',
+      ToolName: 'read_file',
+      ToolCallID: 'call-1',
+      ToolArgs: null,
+      ToolResult: null,
+      ToolDurationMs: 0,
+      ToolErrorCode: '',
+      Status: 'running',
+      IsFinal: false,
+      StartedAt: '2026-07-23T10:00:03Z',
+      CompletedAt: null,
+    });
+    expect(
+      mount(TaskCard, { props: { task, hydrated: true, collapsed: false } })
+        .find('.task-generating-card')
+        .exists(),
+    ).toBe(false);
+
+    // generate_image 属于静默媒体工具，即便已有回复也应展示进度条
+    store.upsertStep({
+      ID: 'step-img-1',
+      TurnID: 'turn-1',
+      TaskID: task.ID,
+      SessionID: task.SessionID,
+      SpiritSessionID: task.SessionID,
+      Kind: 'action',
+      AuthorAgentKey: 'spirit',
+      Seq: 3,
+      Version: 1,
+      Content: '',
+      Reasoning: '',
+      ToolName: 'generate_image',
+      ToolCallID: 'call-2',
+      ToolArgs: null,
+      ToolResult: null,
+      ToolDurationMs: 0,
+      ToolErrorCode: '',
+      Status: 'running',
+      IsFinal: false,
+      StartedAt: '2026-07-23T10:00:04Z',
+      CompletedAt: null,
+    });
+    expect(
+      mount(TaskCard, { props: { task, hydrated: true, collapsed: false } })
+        .find('.task-generating-card')
+        .exists(),
+    ).toBe(true);
+
+    // 完结图片工具并开启 Turn 2（尚无 Turn 2 回复）→ Turn 2 首字等待应展示等待条
+    store.upsertStep({
+      ID: 'step-img-1',
+      TurnID: 'turn-1',
+      TaskID: task.ID,
+      SessionID: task.SessionID,
+      SpiritSessionID: task.SessionID,
+      Kind: 'action',
+      AuthorAgentKey: 'spirit',
+      Seq: 3,
+      Version: 2,
+      Content: '',
+      Reasoning: '',
+      ToolName: 'generate_image',
+      ToolCallID: 'call-2',
+      ToolArgs: null,
+      ToolResult: null,
+      ToolDurationMs: 100,
+      ToolErrorCode: '',
+      Status: 'completed',
+      IsFinal: false,
+      StartedAt: '2026-07-23T10:00:04Z',
+      CompletedAt: '2026-07-23T10:00:05Z',
+    });
+    store.upsertTurn({
+      ID: 'turn-2',
+      TaskID: task.ID,
+      SessionID: task.SessionID,
+      Seq: 2,
+      Status: 'running',
+      Version: 1,
+      StartedAt: '2026-07-23T10:00:06Z',
+      CompletedAt: null,
+    });
+    expect(
+      mount(TaskCard, { props: { task, hydrated: true, collapsed: false } })
+        .find('.task-generating-card')
+        .exists(),
+    ).toBe(true);
+  });
+});

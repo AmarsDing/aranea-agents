@@ -1,4 +1,4 @@
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useQuasar } from 'quasar';
 import { confirm } from '../../composables/useAppConfirm';
@@ -22,11 +22,12 @@ import { exportEvalRunCsv, exportEvalRunJson } from './exportRunResults';
 import { useEvalRunPolling, hasActiveRuns } from './useEvalRunPolling';
 import { EVAL_RESULTS_PAGE_SIZE_DEFAULT, EVAL_RUNS_PAGE_SIZE_DEFAULT } from '../constants/queryLimits';
 import {
-  EVAL_CASE_TABLE_COLUMNS,
-  EVAL_RESULT_TABLE_COLUMNS,
-  EVAL_RUN_TABLE_COLUMNS,
-  EVAL_VERSION_TABLE_COLUMNS,
+  buildEvalCaseColumns,
+  buildEvalResultColumns,
+  buildEvalRunColumns,
+  buildEvalVersionColumns,
 } from './evaluationTableUi';
+import { parseUploadCasesText } from './parseUploadCases';
 import { useEvaluationGate } from './useEvaluationGate';
 import { useMonitorRunNavigation } from '../monitor/useMonitorRunNavigation';
 import { isForbiddenApiError } from '../../utils/kratosError';
@@ -64,6 +65,7 @@ export function useEvaluationPage() {
   // Monotonic guards for async state writes: prevent stale API responses
   // from clobbering newer state when the user switches datasets/agents/pages
   // quickly or when overlapping refreshes are in flight.
+  let runsSeq = 0;
   let divergenceSeq = 0;
   let failureGroupsSeq = 0;
   let preferencesSeq = 0;
@@ -105,7 +107,10 @@ export function useEvaluationPage() {
   const caseEditId = ref('');
   const caseEditInput = ref('');
   const caseEditExpected = ref('');
+  const caseEditMetadata = ref('');
+  const expectedByCaseId = ref<Record<string, string>>({});
   const createForm = ref({ name: '', description: '' });
+  const editForm = ref({ name: '', description: '' });
   const runForm = ref({
     agent_id: '',
     metrics: '',
@@ -123,16 +128,35 @@ export function useEvaluationPage() {
   const versionsOpen = ref(false);
   const versionsLoading = ref(false);
   const versions = ref<EvalDatasetVersion[]>([]);
-  const versionColumns = EVAL_VERSION_TABLE_COLUMNS;
+  const versionColumns = computed(() => buildEvalVersionColumns(t));
   const uploadOpen = ref(false);
   const uploadLoading = ref(false);
   const uploadText = ref('');
 
   const selectedDataset = computed(() => datasets.value.find((d) => d.id === selectedDatasetId.value));
 
-  const runColumns = EVAL_RUN_TABLE_COLUMNS;
-  const resultColumns = EVAL_RESULT_TABLE_COLUMNS;
-  const caseColumns = EVAL_CASE_TABLE_COLUMNS;
+  const runColumns = computed(() => buildEvalRunColumns(t));
+  const resultColumns = computed(() => buildEvalResultColumns(t));
+  const caseColumns = computed(() => buildEvalCaseColumns(t));
+
+  watch(runOpen, (open) => {
+    if (!open) {
+      runForm.value.dataset_version_id = '';
+      runForm.value.dataset_version = 0;
+    }
+  });
+
+  watch(createOpen, (open) => {
+    if (!open) {
+      createForm.value = { name: '', description: '' };
+    }
+  });
+
+  watch(editDatasetOpen, (open) => {
+    if (!open) {
+      editForm.value = { name: '', description: '' };
+    }
+  });
 
   async function loadAgentOptions() {
     await evaluationStore.loadAgentOptions();
@@ -151,21 +175,28 @@ export function useEvaluationPage() {
     forbidden.value = false;
     try {
       const res = await evaluationStore.loadDatasets({ limit: 100 });
-      if (!selectedDatasetId.value && res.items.length) {
+      const stillExists = res.items.some((d) => d.id === selectedDatasetId.value);
+      if ((!selectedDatasetId.value || !stillExists) && res.items.length) {
         selectedDatasetId.value = res.items[0].id;
+      } else if (!stillExists) {
+        selectedDatasetId.value = '';
       }
-      // ISSUE-003: refresh cascades to runs even when a dataset is already selected.
+      // ISSUE-003: refresh cascades to runs and auxiliary panels when a dataset is selected.
       if (selectedDatasetId.value) {
+        void loadFailureGroups();
+        void loadPreferences();
         await loadRuns();
       }
     } catch (e) {
       forbidden.value = isForbiddenApiError(e);
-      error.value = e instanceof Error ? e.message : '加载失败';
+      error.value = e instanceof Error ? e.message : t('evaluationPage.loadFailed');
     }
   }
 
   async function loadRuns(silent = false) {
-    if (!selectedDatasetId.value) return;
+    const seq = ++runsSeq;
+    const datasetId = selectedDatasetId.value;
+    if (!datasetId) return;
     if (!silent) runsLoading.value = true;
     try {
       const limit = runsPageSize.value;
@@ -177,29 +208,32 @@ export function useEvaluationPage() {
         runsPage.value = page;
       }
       const offset = (page - 1) * limit;
-      await evaluationStore.loadRuns({ dataset_id: selectedDatasetId.value, limit, offset });
+      await evaluationStore.loadRuns({ dataset_id: datasetId, limit, offset });
+      if (seq !== runsSeq) return;
       if (runsPage.value > runsPageMax.value) {
         runsPage.value = runsPageMax.value;
         if (runsPage.value !== page) {
           await evaluationStore.loadRuns({
-            dataset_id: selectedDatasetId.value,
+            dataset_id: datasetId,
             limit,
             offset: (runsPage.value - 1) * limit,
           });
+          if (seq !== runsSeq) return;
         }
       }
       if (trendAgentId.value && !silent) {
         void loadTrend();
       }
     } catch (e) {
+      if (seq !== runsSeq) return;
       // Silent polls must not spam notifications on transient network errors.
       if (!silent) {
-        $q.notify({ type: 'negative', message: e instanceof Error ? e.message : '加载运行记录失败' });
+        $q.notify({ type: 'negative', message: e instanceof Error ? e.message : t('evaluationPage.runsLoadFailed') });
       } else {
         console.warn('[evaluation] silent runs poll failed:', e);
       }
     } finally {
-      if (!silent) runsLoading.value = false;
+      if (!silent && seq === runsSeq) runsLoading.value = false;
     }
   }
 
@@ -219,6 +253,7 @@ export function useEvaluationPage() {
   function selectDataset(id: string) {
     selectedDatasetId.value = id;
     runsPage.value = 1;
+    comparisons.value = [];
     void loadRuns();
     // Divergence is chained off loadRuns → loadTrend (shared agent filter);
     // only fire directly when no trend agent exists (chain skips it then).
@@ -268,7 +303,7 @@ export function useEvaluationPage() {
 
   async function submitCreate() {
     if (!createForm.value.name.trim()) {
-      $q.notify({ type: 'warning', message: '请填写名称' });
+      $q.notify({ type: 'warning', message: t('evaluationPage.datasetNameRequired') });
       return;
     }
     createLoading.value = true;
@@ -279,11 +314,14 @@ export function useEvaluationPage() {
       });
       createOpen.value = false;
       createForm.value = { name: '', description: '' };
-      await loadDatasets();
-      selectedDatasetId.value = ds.id;
-      $q.notify({ type: 'positive', message: '数据集已创建' });
+      await evaluationStore.loadDatasets({ limit: 100 });
+      selectDataset(ds.id);
+      $q.notify({ type: 'positive', message: t('evaluationPage.datasetCreated') });
     } catch (e) {
-      $q.notify({ type: 'negative', message: e instanceof Error ? e.message : '创建失败' });
+      $q.notify({
+        type: 'negative',
+        message: e instanceof Error ? e.message : t('evaluationPage.datasetCreateFailed'),
+      });
     } finally {
       createLoading.value = false;
     }
@@ -292,7 +330,11 @@ export function useEvaluationPage() {
   async function confirmDeleteDataset() {
     const ds = selectedDataset.value;
     if (!ds) return;
-    const ok = await confirm({ title: '删除数据集', message: `确定删除「${ds.name}」？`, tone: 'danger' });
+    const ok = await confirm({
+      title: t('ops.evaluation.deleteDataset'),
+      message: t('evaluationPage.datasetDeleteConfirm', { name: ds.name }),
+      tone: 'danger',
+    });
     if (!ok) return;
     try {
       await evaluationStore.removeDataset(ds.id);
@@ -302,28 +344,36 @@ export function useEvaluationPage() {
         runsTotal.value = 0; // keep pagination consistent with the cleared list
       }
       await loadDatasets();
-      $q.notify({ type: 'positive', message: '已删除' });
+      $q.notify({ type: 'positive', message: t('evaluationPage.datasetDeleted') });
     } catch (e) {
-      $q.notify({ type: 'negative', message: e instanceof Error ? e.message : '删除失败' });
+      $q.notify({
+        type: 'negative',
+        message: e instanceof Error ? e.message : t('evaluationPage.datasetDeleteFailed'),
+      });
     }
+  }
+
+  function openCreateDataset() {
+    createForm.value = { name: '', description: '' };
+    createOpen.value = true;
   }
 
   function openEditDataset() {
     const ds = selectedDataset.value;
     if (!ds) return;
-    createForm.value = { name: ds.name, description: ds.description };
+    editForm.value = { name: ds.name, description: ds.description };
     editDatasetOpen.value = true;
   }
 
   async function submitEditDataset() {
     const ds = selectedDataset.value;
-    if (!ds || !createForm.value.name.trim()) return;
+    if (!ds || !editForm.value.name.trim()) return;
     createLoading.value = true;
     try {
       await evaluationStore.editDataset({
         id: ds.id,
-        name: createForm.value.name.trim(),
-        description: createForm.value.description.trim(),
+        name: editForm.value.name.trim(),
+        description: editForm.value.description.trim(),
       });
       editDatasetOpen.value = false;
       $q.notify({ type: 'positive', message: t('evaluationPage.datasetUpdated') });
@@ -341,6 +391,7 @@ export function useEvaluationPage() {
     if (!selectedDatasetId.value) return;
     casesOpen.value = true;
     caseEditId.value = '';
+    caseEditMetadata.value = '';
     casesLoading.value = true;
     try {
       cases.value = await evaluationStore.loadCases(selectedDatasetId.value);
@@ -355,16 +406,30 @@ export function useEvaluationPage() {
     caseEditId.value = row.id;
     caseEditInput.value = row.input;
     caseEditExpected.value = row.expected_output;
+    caseEditMetadata.value = row.metadata_json ?? '';
   }
 
   function cancelEditCase() {
     caseEditId.value = '';
     caseEditInput.value = '';
     caseEditExpected.value = '';
+    caseEditMetadata.value = '';
   }
 
   async function saveCase() {
     if (!selectedDatasetId.value || !caseEditId.value || !caseEditInput.value.trim()) return;
+    const trimmedMeta = caseEditMetadata.value.trim();
+    if (trimmedMeta) {
+      try {
+        const parsed: unknown = JSON.parse(trimmedMeta);
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('not-object');
+        }
+      } catch {
+        $q.notify({ type: 'warning', message: t('ops.evaluation.metadataInvalid') });
+        return;
+      }
+    }
     casesSaving.value = true;
     try {
       const updated = await evaluationStore.saveCase({
@@ -372,6 +437,7 @@ export function useEvaluationPage() {
         id: caseEditId.value,
         input: caseEditInput.value.trim(),
         expected_output: caseEditExpected.value,
+        metadata_json: trimmedMeta,
       });
       cases.value = cases.value.map((c) => (c.id === updated.id ? updated : c));
       cancelEditCase();
@@ -494,7 +560,7 @@ export function useEvaluationPage() {
 
   async function submitRun() {
     if (!selectedDatasetId.value || !runForm.value.agent_id) {
-      $q.notify({ type: 'warning', message: '请选择 Agent' });
+      $q.notify({ type: 'warning', message: t('evaluationPage.selectAgentRequired') });
       return;
     }
     runLoading.value = true;
@@ -519,21 +585,22 @@ export function useEvaluationPage() {
           agent_id: cell.agent_id,
           model: cell.model,
           prompt: cell.prompt,
+          tools: cell.tools,
         });
       }
       runOpen.value = false;
       runForm.value.dataset_version_id = '';
       runForm.value.dataset_version = 0;
       await loadRuns();
-      $q.notify({ type: 'positive', message: '评估已提交' });
+      $q.notify({ type: 'positive', message: t('evaluationPage.runSubmitted') });
     } catch (e) {
-      $q.notify({ type: 'negative', message: e instanceof Error ? e.message : '启动失败' });
+      $q.notify({ type: 'negative', message: e instanceof Error ? e.message : t('evaluationPage.runStartFailed') });
     } finally {
       runLoading.value = false;
     }
   }
 
-  // ISSUE-001: upload cases into the selected dataset (JSON array textarea).
+  // ISSUE-001: upload cases into the selected dataset (JSON array or JSONL).
   async function submitUpload() {
     const raw = uploadText.value.trim();
     if (!selectedDatasetId.value) return;
@@ -541,22 +608,26 @@ export function useEvaluationPage() {
       $q.notify({ type: 'warning', message: t('evaluationPage.uploadEmpty') });
       return;
     }
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        throw new Error('not-array');
-      }
-    } catch {
-      $q.notify({ type: 'warning', message: t('evaluationPage.uploadInvalidJson') });
+    const parsed = parseUploadCasesText(raw);
+    if (parsed.error || parsed.items.length === 0) {
+      $q.notify({
+        type: 'warning',
+        message: parsed.error
+          ? t('ops.evaluation.uploadInvalidJson', { msg: parsed.error })
+          : t('evaluationPage.uploadInvalidJson'),
+      });
       return;
     }
     uploadLoading.value = true;
     try {
-      const n = await evaluationStore.importCases(selectedDatasetId.value, raw);
+      const n = await evaluationStore.importCases(selectedDatasetId.value, parsed.normalizedJson);
       uploadOpen.value = false;
       uploadText.value = '';
       // Refresh datasets so the case_count column reflects the import.
       await evaluationStore.loadDatasets({ limit: 100 });
+      if (casesOpen.value) {
+        cases.value = await evaluationStore.loadCases(selectedDatasetId.value);
+      }
       $q.notify({ type: 'positive', message: t('evaluationPage.uploadImported', { n }) });
     } catch (e) {
       $q.notify({
@@ -591,9 +662,12 @@ export function useEvaluationPage() {
       updateResultRow(updated);
       // Annotation directly feeds the judge calibration summary.
       void loadDivergence();
-      $q.notify({ type: 'positive', message: '标注已保存' });
+      $q.notify({ type: 'positive', message: t('evaluationPage.annotationSaved') });
     } catch (e) {
-      $q.notify({ type: 'negative', message: e instanceof Error ? e.message : '保存失败' });
+      $q.notify({
+        type: 'negative',
+        message: e instanceof Error ? e.message : t('evaluationPage.annotationSaveFailed'),
+      });
     } finally {
       savingResultId.value = '';
     }
@@ -615,7 +689,7 @@ export function useEvaluationPage() {
       void loadDivergence();
     } catch (e) {
       if (seq === trendSeq) {
-        $q.notify({ type: 'negative', message: e instanceof Error ? e.message : '加载趋势失败' });
+        $q.notify({ type: 'negative', message: e instanceof Error ? e.message : t('evaluationPage.trendLoadFailed') });
       }
     } finally {
       if (seq === trendSeq) trendLoading.value = false;
@@ -627,7 +701,7 @@ export function useEvaluationPage() {
     try {
       comparisons.value = await evaluationStore.compareRuns(runIds);
     } catch (e) {
-      $q.notify({ type: 'negative', message: e instanceof Error ? e.message : '对比失败' });
+      $q.notify({ type: 'negative', message: e instanceof Error ? e.message : t('evaluationPage.compareFailed') });
     } finally {
       compareLoading.value = false;
     }
@@ -682,9 +756,13 @@ export function useEvaluationPage() {
     }
   }
 
-  function submitPreferenceWinner(challengeRow: EvalRunComparison) {
+  function submitPreferenceWinner(targetRow: EvalRunComparison) {
     const base = comparisons.value[0];
-    if (!base || challengeRow.run_id === base.run_id) return;
+    if (!base || comparisons.value.length < 2) return;
+    const isBaselineWin = targetRow.run_id === base.run_id;
+    const opponent = isBaselineWin ? comparisons.value[1] : targetRow;
+    if (!opponent || opponent.run_id === base.run_id) return;
+    const winnerId = isBaselineWin ? base.run_id : targetRow.run_id;
     void (async () => {
       const comment = await prompt({
         title: t('evaluationPage.preferenceDialogTitle'),
@@ -695,10 +773,10 @@ export function useEvaluationPage() {
       preferenceSaving.value = true;
       try {
         await evaluationStore.submitPreference({
-          dataset_id: challengeRow.dataset_id,
+          dataset_id: targetRow.dataset_id,
           run_id_a: base.run_id,
-          run_id_b: challengeRow.run_id,
-          winner_run_id: challengeRow.run_id,
+          run_id_b: opponent.run_id,
+          winner_run_id: winnerId,
           comment: comment || undefined,
         });
         await loadPreferences();
@@ -752,7 +830,10 @@ export function useEvaluationPage() {
       }
     } catch (e) {
       if (seq === caseResultsSeq) {
-        $q.notify({ type: 'negative', message: e instanceof Error ? e.message : '加载结果失败' });
+        $q.notify({
+          type: 'negative',
+          message: e instanceof Error ? e.message : t('evaluationPage.resultsLoadFailed'),
+        });
       }
     } finally {
       if (seq === caseResultsSeq) resultsLoading.value = false;
@@ -763,6 +844,21 @@ export function useEvaluationPage() {
     resultsRun.value = run;
     resultsOpen.value = true;
     resultsPage.value = 1;
+    expectedByCaseId.value = {};
+    if (run.dataset_id) {
+      void evaluationStore
+        .loadCases(run.dataset_id)
+        .then((dsCases) => {
+          const map: Record<string, string> = {};
+          for (const c of dsCases) {
+            map[c.id] = c.expected_output;
+          }
+          expectedByCaseId.value = map;
+        })
+        .catch(() => {
+          // Non-critical enrichment for detail drawer.
+        });
+    }
     await loadCaseResults();
   }
 
@@ -846,11 +942,13 @@ export function useEvaluationPage() {
     onResultsPageSize,
     agentOptions,
     createForm,
+    editForm,
     runForm,
     runColumns,
     resultColumns,
     loadDatasets,
     selectDataset,
+    openCreateDataset,
     submitCreate,
     confirmDeleteDataset,
     editDatasetOpen,
@@ -864,6 +962,8 @@ export function useEvaluationPage() {
     caseEditId,
     caseEditInput,
     caseEditExpected,
+    caseEditMetadata,
+    expectedByCaseId,
     openCases,
     startEditCase,
     cancelEditCase,

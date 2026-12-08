@@ -93,6 +93,8 @@ func describePersist(e biz.Event) *persistDescriptor {
 		return &persistDescriptor{EntityKindTurn, PersistOpUpsert, ev.Turn}
 	case *biz.TurnCompletedEvent:
 		return &persistDescriptor{EntityKindTurn, PersistOpUpsert, ev.Turn}
+	case *biz.TurnFailedEvent:
+		return &persistDescriptor{EntityKindTurn, PersistOpUpsert, ev.Turn}
 
 	case *biz.StepCreatedEvent:
 		return &persistDescriptor{EntityKindStep, PersistOpUpsert, ev.Step}

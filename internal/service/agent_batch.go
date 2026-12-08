@@ -40,7 +40,11 @@ func (s *AgentService) BatchUpdateAgents(ctx context.Context, req *v1.BatchUpdat
 	s.logAgentFlow(ctx, "agent.crud.batch_update", "Agent 批量更新完成", nil,
 		event.P("affected", fmt.Sprintf("%d", n)))
 	for _, id := range ids {
-		invalidateAgentBuildCache(id)
+		if del {
+			evictAgentBuildCache(id)
+		} else {
+			invalidateAgentBuildCache(id)
+		}
 	}
 	verb := biz.AuditVerbUpdate
 	if del {

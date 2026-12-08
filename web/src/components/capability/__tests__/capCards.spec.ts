@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { formatCount, formatRate, rateTone, riskTone } from '../capTypes';
 import { toolFacts, toolRelation, toolStatus, toolTags } from '../../tools/toolCapCard';
 import { skillStatus, skillTags } from '../../skills/skillCapCard';
-import { pluginScopeText, pluginStatus } from '../../plugins/pluginCapCard';
+import {
+  parsePluginConfigRows,
+  pluginCategoryLabel,
+  pluginOverlapKey,
+  pluginScopeText,
+  pluginSecurityGapKey,
+  pluginStatus,
+  pluginTags,
+} from '../../plugins/pluginCapCard';
 import type { Tool } from '../../../features/tools/types';
 import type { Skill } from '../../../features/skills/types';
 import type { Plugin } from '../../../features/plugins/types';
@@ -112,5 +120,41 @@ describe('pluginCapCard', () => {
     expect(pluginStatus(plugin({ enabled: false }), t).tone).toBe('off');
     expect(pluginStatus(plugin({ last_status: 'ERROR: boom' }), t).tone).toBe('alert');
     expect(pluginStatus(plugin({}), t).tone).toBe('ok');
+  });
+  it('exposes overlap/security keys and localized category tags', () => {
+    expect(pluginOverlapKey('skill_usage_tracker')).toBe('cap.plugins.overlap.skillTracker');
+    expect(pluginOverlapKey('audit_log')).toBeUndefined();
+    expect(pluginSecurityGapKey('confirmation_guard')).toBe('cap.plugins.gap.confirm');
+    expect(pluginCategoryLabel('security', t)).toBe('cap.plugins.categories.security');
+    const tags = pluginTags(
+      plugin({ category: 'security', callback_points: ['before_tool', 'after_tool', 'on_event'] }),
+      t,
+    );
+    expect(tags.map((x) => x.label)).toEqual(['cap.plugins.categories.security', 'before_tool', 'after_tool', '+1']);
+    expect(tags[0].tone).toBe('watch');
+  });
+  it('merges schema defaults with current config and detects overrides', () => {
+    const schema = JSON.stringify({
+      type: 'object',
+      properties: {
+        max_retries: { type: 'integer', default: 3, title: '最大重试次数', description: '重试上限' },
+        enabled_flag: { type: 'boolean', default: true, title: '开关' },
+      },
+    });
+    const rows = parsePluginConfigRows(schema, JSON.stringify({ max_retries: 5 }), '{}');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      key: 'max_retries',
+      title: '最大重试次数',
+      value: 5,
+      defaultValue: 3,
+      isModified: true,
+    });
+    expect(rows[1]).toMatchObject({
+      key: 'enabled_flag',
+      value: true,
+      defaultValue: true,
+      isModified: false,
+    });
   });
 });

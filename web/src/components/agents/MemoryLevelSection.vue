@@ -1,14 +1,19 @@
 <template>
-  <section class="settings-section" :class="{ 'settings-section--disabled': memoryLayersDisabled }">
+  <section
+    :id="sectionIds?.l0"
+    class="settings-section"
+    :class="{ 'settings-section--disabled': memoryLayersDisabled }"
+  >
     <div class="section-heading">
       <div class="section-heading__main">
         <div class="section-title">
-          <span class="section-title__text">L0 上下文窗口</span>
+          <span class="section-title__badge">L0</span>
+          <span class="section-title__text">上下文窗口</span>
         </div>
         <p class="settings-section__hint">控制下一次 prompt 如何装配、摘要和记录快照。</p>
       </div>
     </div>
-    <div class="app-form-field-grid app-form-field-grid--2col">
+    <div class="app-form-field-grid app-form-field-grid--4col">
       <q-input
         v-model.number="config.memoryL0.recent_window_turns"
         dense
@@ -86,9 +91,13 @@
         :min="1"
         :disable="memoryLayersDisabled"
       />
+    </div>
+    <div class="as-toggle-row q-mt-sm q-mb-md">
       <q-toggle v-model="config.memoryL0.inject_l1" label="注入 L1" :disable="memoryLayersDisabled" />
       <q-toggle v-model="config.memoryL0.inject_l3" label="注入 L3" :disable="memoryLayersDisabled" />
       <q-toggle v-model="config.memoryL0.inject_l4" label="注入 L4" :disable="memoryLayersDisabled" />
+    </div>
+    <div class="app-form-field-grid app-form-field-grid--2col as-form-block-md">
       <q-input
         v-model="config.memoryL0.compress_provider"
         dense
@@ -118,7 +127,7 @@
         </p>
       </div>
     </div>
-    <div class="app-form-field-grid app-form-field-grid--2col">
+    <div class="app-form-field-grid app-form-field-grid--2col as-form-block-md">
       <q-input
         v-model="config.memoryWorker.provider"
         dense
@@ -138,268 +147,309 @@
     </div>
   </section>
 
-  <section class="settings-section" :class="{ 'settings-section--disabled': memoryLayersDisabled }">
+  <section
+    :id="sectionIds?.l1"
+    class="settings-section"
+    :class="{ 'settings-section--disabled': memoryLayersDisabled }"
+  >
     <div class="section-heading">
       <div class="section-heading__main">
         <div class="section-title">
-          <span class="section-title__text">L1 工作记忆</span>
+          <span class="section-title__badge">L1</span>
+          <span class="section-title__text">工作记忆</span>
         </div>
         <p class="settings-section__hint">当前任务的结构化状态、版本和预算。</p>
       </div>
       <q-toggle v-model="config.memoryL1.enabled" label="启用 L1" :disable="memoryLayersDisabled" />
     </div>
-    <div class="app-form-field-grid app-form-field-grid--2col">
-      <q-input
-        v-model.number="config.memoryL1.budget_tokens"
-        dense
-        outlined
-        type="number"
-        label="任务预算 Tokens"
-        :min="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-input
-        v-model.number="config.memoryL1.field_max_tokens"
-        dense
-        outlined
-        type="number"
-        label="单字段上限"
-        :min="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-input
-        v-model.number="config.memoryL1.history_keep_revisions"
-        dense
-        outlined
-        type="number"
-        label="版本保留数"
-        :min="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-input
-        v-model.number="config.memoryL1.archive_on_idle_minutes"
-        dense
-        outlined
-        type="number"
-        label="闲置归档分钟"
-        :min="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-input
-        v-model="config.memoryL1.default_schema_id"
-        class="app-grid-span-full app-field-long"
-        dense
-        outlined
-        label="默认 Schema ID"
-        placeholder="schema_xxx"
-        :disable="memoryLayersDisabled"
-      />
+    <div :class="{ 'settings-subsection--dimmed': !config.memoryL1.enabled }">
+      <div class="app-form-field-grid app-form-field-grid--4col">
+        <q-input
+          v-model.number="config.memoryL1.budget_tokens"
+          dense
+          outlined
+          type="number"
+          label="任务预算 Tokens"
+          :min="1"
+          :disable="memoryLayersDisabled"
+        />
+        <q-input
+          v-model.number="config.memoryL1.field_max_tokens"
+          dense
+          outlined
+          type="number"
+          label="单字段上限"
+          :min="1"
+          :disable="memoryLayersDisabled"
+        />
+        <q-input
+          v-model.number="config.memoryL1.history_keep_revisions"
+          dense
+          outlined
+          type="number"
+          label="版本保留数"
+          :min="1"
+          :disable="memoryLayersDisabled"
+        />
+        <q-input
+          v-model.number="config.memoryL1.archive_on_idle_minutes"
+          dense
+          outlined
+          type="number"
+          label="闲置归档分钟"
+          :min="1"
+          :disable="memoryLayersDisabled"
+        />
+      </div>
+      <div class="q-mt-md">
+        <q-input
+          v-model="config.memoryL1.default_schema_id"
+          class="as-field-md"
+          dense
+          outlined
+          input-class="ar-mono"
+          label="默认 Schema ID"
+          placeholder="schema_xxx"
+          :disable="memoryLayersDisabled"
+        />
+      </div>
     </div>
   </section>
 
-  <section class="settings-section" :class="{ 'settings-section--disabled': memoryLayersDisabled }">
+  <section
+    :id="sectionIds?.l2"
+    class="settings-section"
+    :class="{ 'settings-section--disabled': memoryLayersDisabled }"
+  >
     <div class="section-heading">
       <div class="section-heading__main">
         <div class="section-title">
-          <span class="section-title__text">L2 会话事件</span>
+          <span class="section-title__badge">L2</span>
+          <span class="section-title__text">会话事件</span>
         </div>
         <p class="settings-section__hint">控制 episode、索引、回忆注入和保留周期。</p>
       </div>
       <q-toggle v-model="config.memoryL2.episode_enabled" label="启用 Episode" :disable="memoryLayersDisabled" />
     </div>
-    <div class="app-form-field-grid app-form-field-grid--2col">
-      <q-input
-        v-model.number="config.memoryL2.episode_min_importance"
-        dense
-        outlined
-        type="number"
-        step="0.05"
-        label="最低重要性"
-        :min="0"
-        :max="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-toggle v-model="config.memoryL2.index_enabled" label="启用索引" :disable="memoryLayersDisabled" />
-      <q-toggle v-model="config.memoryL2.recall_enabled" label="允许 L2 Recall" :disable="memoryLayersDisabled" />
-      <q-input
-        v-model.number="config.memoryL2.recall_max"
-        dense
-        outlined
-        type="number"
-        label="Recall 最大数"
-        :min="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-input
-        v-model="config.memoryL2.index_embedding_model"
-        dense
-        outlined
-        label="Embedding 模型"
-        :disable="memoryLayersDisabled"
-      />
-      <q-input
-        v-model.number="config.memoryL2.retention_days"
-        dense
-        outlined
-        type="number"
-        label="保留天数"
-        :min="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-input
-        v-model.number="config.memoryL2.archive_after_days"
-        dense
-        outlined
-        type="number"
-        label="归档天数"
-        :min="1"
-        :disable="memoryLayersDisabled"
-      />
+    <div :class="{ 'settings-subsection--dimmed': !config.memoryL2.episode_enabled }">
+      <div class="app-form-field-grid app-form-field-grid--4col">
+        <q-input
+          v-model.number="config.memoryL2.episode_min_importance"
+          dense
+          outlined
+          type="number"
+          step="0.05"
+          label="最低重要性"
+          :min="0"
+          :max="1"
+          :disable="memoryLayersDisabled"
+        />
+        <q-input
+          v-model.number="config.memoryL2.recall_max"
+          dense
+          outlined
+          type="number"
+          label="Recall 最大数"
+          :min="1"
+          :disable="memoryLayersDisabled"
+        />
+        <q-input
+          v-model.number="config.memoryL2.retention_days"
+          dense
+          outlined
+          type="number"
+          label="保留天数"
+          :min="1"
+          :disable="memoryLayersDisabled"
+        />
+        <q-input
+          v-model.number="config.memoryL2.archive_after_days"
+          dense
+          outlined
+          type="number"
+          label="归档天数"
+          :min="1"
+          :disable="memoryLayersDisabled"
+        />
+      </div>
+      <div class="as-form-row q-mt-md">
+        <q-input
+          v-model="config.memoryL2.index_embedding_model"
+          class="as-field-md"
+          dense
+          outlined
+          input-class="ar-mono"
+          label="Embedding 模型"
+          :disable="memoryLayersDisabled"
+        />
+        <q-toggle v-model="config.memoryL2.index_enabled" label="启用索引" :disable="memoryLayersDisabled" />
+        <q-toggle v-model="config.memoryL2.recall_enabled" label="允许 L2 Recall" :disable="memoryLayersDisabled" />
+      </div>
     </div>
   </section>
 
-  <section class="settings-section" :class="{ 'settings-section--disabled': memoryLayersDisabled }">
+  <section
+    :id="sectionIds?.l3"
+    class="settings-section"
+    :class="{ 'settings-section--disabled': memoryLayersDisabled }"
+  >
     <div class="section-heading">
       <div class="section-heading__main">
         <div class="section-title">
-          <span class="section-title__text">L3 语义知识</span>
+          <span class="section-title__badge">L3</span>
+          <span class="section-title__text">语义知识</span>
         </div>
         <p class="settings-section__hint">跨会话事实、偏好、规则和冲突治理。</p>
       </div>
       <q-toggle v-model="config.memoryL3.enabled" label="启用 L3" :disable="memoryLayersDisabled" />
     </div>
-    <div class="app-form-field-grid app-form-field-grid--2col">
-      <q-input
-        v-model.number="config.memoryL3.recall_top_k"
-        dense
-        outlined
-        type="number"
-        label="Recall TopK"
-        :min="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-input
-        v-model.number="config.memoryL3.recall_min_score"
-        dense
-        outlined
-        type="number"
-        step="0.05"
-        label="最小分数"
-        :min="0"
-        :max="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-select
-        v-model="config.memoryL3.recall_scopes"
-        class="app-grid-span-full app-field-long"
-        dense
-        outlined
-        multiple
-        use-chips
-        emit-value
-        map-options
-        label="检索作用域"
-        :options="memoryScopeOptions"
-        :disable="memoryLayersDisabled"
-      />
-      <q-input
-        v-model="config.memoryL3.embedding_model"
-        dense
-        outlined
-        label="Embedding 模型"
-        :disable="memoryLayersDisabled"
-      />
-      <q-input
-        v-model.number="config.memoryL3.decay_interval_hours"
-        dense
-        outlined
-        type="number"
-        label="衰减间隔小时"
-        :min="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-input
-        v-model.number="config.memoryL3.archive_threshold"
-        dense
-        outlined
-        type="number"
-        step="0.05"
-        label="归档阈值"
-        :min="0"
-        :max="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-input
-        v-model.number="config.memoryL3.max_per_recall_chars"
-        dense
-        outlined
-        type="number"
-        label="Recall 最大字符"
-        :min="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-select
-        v-model="config.memoryL3.pii_policy"
-        dense
-        outlined
-        emit-value
-        map-options
-        label="PII 策略"
-        :options="piiPolicyOptions"
-        :disable="memoryLayersDisabled"
-      />
+    <div :class="{ 'settings-subsection--dimmed': !config.memoryL3.enabled }">
+      <div class="app-form-field-grid app-form-field-grid--4col">
+        <q-input
+          v-model.number="config.memoryL3.recall_top_k"
+          dense
+          outlined
+          type="number"
+          label="Recall TopK"
+          :min="1"
+          :disable="memoryLayersDisabled"
+        />
+        <q-input
+          v-model.number="config.memoryL3.recall_min_score"
+          dense
+          outlined
+          type="number"
+          step="0.05"
+          label="最小分数"
+          :min="0"
+          :max="1"
+          :disable="memoryLayersDisabled"
+        />
+        <q-input
+          v-model.number="config.memoryL3.decay_interval_hours"
+          dense
+          outlined
+          type="number"
+          label="衰减间隔小时"
+          :min="1"
+          :disable="memoryLayersDisabled"
+        />
+        <q-input
+          v-model.number="config.memoryL3.archive_threshold"
+          dense
+          outlined
+          type="number"
+          step="0.05"
+          label="归档阈值"
+          :min="0"
+          :max="1"
+          :disable="memoryLayersDisabled"
+        />
+        <q-input
+          v-model.number="config.memoryL3.max_per_recall_chars"
+          dense
+          outlined
+          type="number"
+          label="Recall 最大字符"
+          :min="1"
+          :disable="memoryLayersDisabled"
+        />
+        <q-select
+          v-model="config.memoryL3.pii_policy"
+          dense
+          outlined
+          emit-value
+          map-options
+          label="PII 策略"
+          :options="piiPolicyOptions"
+          :disable="memoryLayersDisabled"
+        />
+        <q-input
+          v-model="config.memoryL3.embedding_model"
+          dense
+          outlined
+          input-class="ar-mono"
+          label="Embedding 模型"
+          :disable="memoryLayersDisabled"
+        />
+      </div>
+      <div class="q-mt-md">
+        <q-select
+          v-model="config.memoryL3.recall_scopes"
+          class="as-field-xl"
+          dense
+          outlined
+          multiple
+          use-chips
+          emit-value
+          map-options
+          label="检索作用域"
+          :options="memoryScopeOptions"
+          :disable="memoryLayersDisabled"
+        />
+      </div>
     </div>
   </section>
 
-  <section class="settings-section" :class="{ 'settings-section--disabled': memoryLayersDisabled }">
+  <section
+    :id="sectionIds?.l4"
+    class="settings-section"
+    :class="{ 'settings-section--disabled': memoryLayersDisabled }"
+  >
     <div class="section-heading">
       <div class="section-heading__main">
         <div class="section-title">
-          <span class="section-title__text">L4 图谱</span>
+          <span class="section-title__badge">L4</span>
+          <span class="section-title__text">图谱</span>
         </div>
         <p class="settings-section__hint">长期实体关系与 Prompt 注入；自我演化提议阈值见「进化」标签页。</p>
       </div>
       <q-toggle v-model="config.memoryL4.enabled" label="启用 L4" :disable="memoryLayersDisabled" />
     </div>
-    <div class="app-form-field-grid app-form-field-grid--2col">
-      <q-toggle v-model="config.memoryL4.graph_inject_neighbors" label="注入图邻居" :disable="memoryLayersDisabled" />
-      <q-input
-        v-model.number="config.memoryL4.graph_max_neighbors"
-        dense
-        outlined
-        type="number"
-        label="邻居数"
-        :min="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-input
-        v-model.number="config.memoryL4.graph_max_hops"
-        dense
-        outlined
-        type="number"
-        label="邻居跳数"
-        :min="1"
-        :disable="memoryLayersDisabled"
-      />
-      <q-toggle v-model="config.memoryL4.identity_inject" label="注入身份" :disable="memoryLayersDisabled" />
-      <q-toggle v-model="config.memoryL4.strategy_inject" label="注入策略" :disable="memoryLayersDisabled" />
-      <q-input
-        v-model.number="config.memoryL4.decay_interval_hours"
-        dense
-        outlined
-        type="number"
-        label="衰减间隔小时"
-        hint="0 = 禁用衰减；默认 168（7天）"
-        :min="0"
-        :disable="memoryLayersDisabled"
-      />
+    <div :class="{ 'settings-subsection--dimmed': !config.memoryL4.enabled }">
+      <div class="app-form-field-grid app-form-field-grid--3col as-form-block-lg">
+        <q-input
+          v-model.number="config.memoryL4.graph_max_neighbors"
+          dense
+          outlined
+          type="number"
+          label="邻居数"
+          :min="1"
+          :disable="memoryLayersDisabled"
+        />
+        <q-input
+          v-model.number="config.memoryL4.graph_max_hops"
+          dense
+          outlined
+          type="number"
+          label="邻居跳数"
+          :min="1"
+          :disable="memoryLayersDisabled"
+        />
+        <q-input
+          v-model.number="config.memoryL4.decay_interval_hours"
+          dense
+          outlined
+          type="number"
+          label="衰减间隔小时"
+          hint="0 = 禁用；默认 168（7天）"
+          :min="0"
+          :disable="memoryLayersDisabled"
+        />
+      </div>
+      <div class="as-toggle-row q-mt-sm q-mb-md">
+        <q-toggle v-model="config.memoryL4.graph_inject_neighbors" label="注入图邻居" :disable="memoryLayersDisabled" />
+        <q-toggle v-model="config.memoryL4.identity_inject" label="注入身份" :disable="memoryLayersDisabled" />
+        <q-toggle v-model="config.memoryL4.strategy_inject" label="注入策略" :disable="memoryLayersDisabled" />
+      </div>
       <q-input
         v-model="config.memoryL4.decay_overrides_json"
-        class="app-grid-span-full app-field-long"
+        class="as-field-xl"
         dense
         outlined
         type="textarea"
         autogrow
+        input-class="ar-mono"
         label="衰减覆盖 JSON"
         hint='按实体类型覆盖半衰期，如 {"person": 90, "event": 7}'
         :disable="memoryLayersDisabled"
@@ -413,6 +463,7 @@
   </section>
 
   <section
+    :id="sectionIds?.legacy"
     class="settings-section settings-section--muted"
     :class="{ 'settings-section--disabled': memoryLayersDisabled }"
   >
@@ -424,7 +475,7 @@
         <p class="settings-section__hint">旧版 memory 工具检索；与 L3 Recall 并存时以 L3 分层配置为主。</p>
       </div>
     </div>
-    <div class="app-form-field-grid app-form-field-grid--2col">
+    <div class="app-form-field-grid app-form-field-grid--3col as-form-block-lg">
       <q-input
         v-model.number="config.memory.max_results"
         dense
@@ -463,6 +514,14 @@ const config = defineModel<AgentRuntimeConfigForm>('config', { required: true })
 import type { AgentRuntimeConfigForm } from '../../features/agents/agentRuntimeConfig';
 
 defineProps<{
+  sectionIds?: {
+    l0: string;
+    l1: string;
+    l2: string;
+    l3: string;
+    l4: string;
+    legacy: string;
+  };
   truncateStrategyOptions: { label: string; value: string }[];
   snapshotModeOptions: { label: string; value: string }[];
   memoryScopeOptions: { label: string; value: string }[];

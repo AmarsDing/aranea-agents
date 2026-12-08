@@ -1,7 +1,7 @@
 <template>
   <div class="fleet-feed">
     <header class="fleet-feed__bar">
-      <q-input v-model="q" dense outlined clearable class="fleet-feed__search" placeholder="筛选" />
+      <q-input v-model="q" dense outlined clearable class="fleet-feed__search" :placeholder="$t('fleet.feed.filter')" />
       <q-space />
       <q-btn
         v-if="canNotify"
@@ -9,10 +9,10 @@
         flat
         no-caps
         icon="notifications_active"
-        label="开启桌面通知"
+        :label="$t('fleet.feed.enableNotifications')"
         @click="requestDesktopNotifications"
       />
-      <q-btn dense flat no-caps icon="done_all" label="全部已读" :disable="state.unread === 0" @click="markAll" />
+      <q-btn dense flat no-caps icon="done_all" :label="$t('notifyBell.markAllRead')" :disable="state.unread === 0" @click="markAll" />
     </header>
     <ol class="fleet-feed__list" aria-live="polite">
       <li v-for="e in items" :key="e.id">
@@ -26,7 +26,7 @@
         </button>
       </li>
       <li v-if="items.length === 0" class="fleet-feed__empty">
-        还没有动态。agent 完成一轮、等你确认、worktree 建好时都会出现在这里。
+        {{ $t('fleet.feed.empty') }}
       </li>
     </ol>
   </div>
@@ -115,10 +115,10 @@ async function markAll() {
     .fleet-ev__title
       font-weight: 600
   &:focus-visible
-    outline: 2px solid var(--nt-accent)
+    outline: var(--focus-ring)
     outline-offset: -2px
 .fleet-ev__icon
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
   color: var(--nt-text-3)
   &.is-needs_input, &.is-question
     color: var(--nt-warn)

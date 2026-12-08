@@ -121,6 +121,17 @@ message UpsertFederationPolicyRequest {
   int32  daily_quota = 5;
 }
 
+message ListFederationPoliciesRequest {
+}
+
+message ListFederationPoliciesResponse {
+  repeated FederationPolicy items = 1;
+}
+
+message DeleteFederationPolicyRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
 message DiscoverFederationAgentsRequest {
   string capability = 1;
   string org_id = 2;
@@ -219,6 +230,22 @@ service FederationService {
     option (google.api.http) = {
       post: "/v1/a2a/federation/policies"
       body: "*"
+    };
+  }
+
+  // ListFederationPolicies lists all configured call policies.
+  rpc ListFederationPolicies(ListFederationPoliciesRequest) returns (ListFederationPoliciesResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "a2a.manage"};
+    option (google.api.http) = {
+      get: "/v1/a2a/federation/policies"
+    };
+  }
+
+  // DeleteFederationPolicy deletes a call policy by ID.
+  rpc DeleteFederationPolicy(DeleteFederationPolicyRequest) returns (google.protobuf.Empty) {
+    option (aranea.auth.v1.requirement) = {permission: "a2a.manage"};
+    option (google.api.http) = {
+      delete: "/v1/a2a/federation/policies/{id}"
     };
   }
 

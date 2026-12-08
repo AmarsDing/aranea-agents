@@ -35,6 +35,13 @@ const (
 	siClosedReasonMaxLen = 512
 )
 
+// SICommitDeploymentChecker checks whether a code-branch applied commit has
+// actually been merged into the currently running HEAD / deployment.
+// Stability:evolving
+type SICommitDeploymentChecker interface {
+	IsCommitDeployed(ctx context.Context, commitSHA string) (bool, error)
+}
+
 // SelfImprovementApplyUsecaseDeps carries the apply usecase's injected deps.
 type SelfImprovementApplyUsecaseDeps struct {
 	RunReader SelfImprovementRunReader
@@ -50,9 +57,15 @@ type SelfImprovementApplyUsecaseDeps struct {
 	// RiskRules supplies the R3 core-path globs for observe-window
 	// serialization (P5 configurable rules); zero → code defaults.
 	RiskRules SIRiskRules
+	// LiveRiskRules, when set, overrides RiskRules dynamically on every
+	// observe-window admission check so UpdateRiskRules hot-reloads immediately.
+	LiveRiskRules *LiveSIRiskRules
 	// Reloader is optional; nil → working-tree apply only (no in-process reload).
 	Reloader SIRuntimeReloader
-	Lg       loggateway.Logger
+	// DeployChecker is optional; when set, PromoteEligible checks branch_ready
+	// runs and promotes them to observing only after their commit is deployed.
+	DeployChecker SICommitDeploymentChecker
+	Lg            loggateway.Logger
 }
 
 // SelfImprovementApplyUsecase orchestrates patch application and observing
@@ -65,7 +78,9 @@ type SelfImprovementApplyUsecase struct {
 	maxObserving  int
 	observeWindow time.Duration
 	corePathGlobs []string
+	liveRules     *LiveSIRiskRules
 	reloader      SIRuntimeReloader
+	deployChecker SICommitDeploymentChecker
 	lg            loggateway.Logger
 
 	// promoteMu serializes the slot-check → transition critical section so
@@ -99,9 +114,18 @@ func NewSelfImprovementApplyUsecase(deps SelfImprovementApplyUsecaseDeps) (*Self
 		maxObserving:  maxObserving,
 		observeWindow: window,
 		corePathGlobs: NormalizeSIRiskRules(deps.RiskRules).CorePathGlobs,
+		liveRules:     deps.LiveRiskRules,
 		reloader:      deps.Reloader,
+		deployChecker: deps.DeployChecker,
 		lg:            lg.With(loggateway.Domain("self_improve_apply")),
 	}, nil
+}
+
+func (uc *SelfImprovementApplyUsecase) currentCorePathGlobs() []string {
+	if uc.liveRules != nil {
+		return NormalizeSIRiskRules(uc.liveRules.Get()).CorePathGlobs
+	}
+	return uc.corePathGlobs
 }
 
 // Apply drives one run currently in applying status (router output) through
@@ -127,10 +151,17 @@ func (uc *SelfImprovementApplyUsecase) Apply(ctx context.Context, runID string) 
 		return uc.failRun(ctx, run, applyErr)
 	}
 
-	// applying → applied.
-	to, err := NewSelfImprovementRunStateMachine().Transition(run.Status, RunEventApplyDone)
+	// Dual-track landing (Phase 2):
+	// - code/test → branch_ready (do NOT start 24h observing clock until merged & deployed!)
+	// - config/prompt/docs → applied → observing (real working-tree + reloader hot-apply)
+	isCodeBranch := run.PatchKind == PatchKindCode || run.PatchKind == PatchKindTest
+	event := RunEventApplyDone
+	if isCodeBranch {
+		event = RunEventBranchReady
+	}
+	to, err := NewSelfImprovementRunStateMachine().Transition(run.Status, event)
 	if err != nil {
-		return apierror.Internal("SELF_IMPROVEMENT", "illegal run transition %s --apply_done--> ?: %s", run.Status, err)
+		return apierror.Internal("SELF_IMPROVEMENT", "illegal run transition %s --%s--> ?: %s", run.Status, event, err)
 	}
 	run.Status = to
 	run.UpdatedAt = time.Now().UTC()
@@ -140,11 +171,14 @@ func (uc *SelfImprovementApplyUsecase) Apply(ctx context.Context, runID string) 
 	uc.lg.Info("self-improve run applied",
 		loggateway.StepID("si_apply.applied"),
 		loggateway.Str("run_id", run.ID),
+		loggateway.Str("status", string(run.Status)),
 		loggateway.Str("kind", string(run.PatchKind)),
 		loggateway.Str("effective_on", siApplyEffectiveOn(run)))
 
-	// 尝试晋升观察窗；槽位满/核心路径冲突停留 applied 由 Watchdog 晋升，非错误。
-	uc.tryObserve(ctx, run)
+	if !isCodeBranch {
+		// 仅热配置/提示词通道立刻尝试晋升观察窗；代码分支等合并上线后再观察。
+		uc.tryObserve(ctx, run)
+	}
 	return nil
 }
 
@@ -329,57 +363,121 @@ func (uc *SelfImprovementApplyUsecase) PromoteEligible(ctx context.Context) erro
 			continue
 		}
 		if slotFull {
+			return nil
+		}
+	}
+
+	// Phase 2: check branch_ready runs — only promote into 24h observing once
+	// their applied_commit is confirmed merged into the running deployment.
+	if uc.deployChecker == nil || len(observing) >= uc.maxObserving {
+		return nil
+	}
+	readyRuns, err := uc.runReader.List(ctx, RunFilter{Status: RunStatusBranchReady})
+	if err != nil {
+		return err
+	}
+	for i, j := 0, len(readyRuns)-1; i < j; i, j = i+1, j-1 {
+		readyRuns[i], readyRuns[j] = readyRuns[j], readyRuns[i]
+	}
+	for i := range readyRuns {
+		r := &readyRuns[i]
+		if r.AppliedCommit == "" {
+			continue
+		}
+		deployed, cerr := uc.deployChecker.IsCommitDeployed(ctx, r.AppliedCommit)
+		if cerr != nil {
+			uc.lg.Warn("self-improve deploy check failed",
+				loggateway.StepID("si_apply.deploy_check"),
+				loggateway.Str("run_id", r.ID), loggateway.Err(cerr))
+			continue
+		}
+		if !deployed {
+			continue
+		}
+		_, slotFull, perr := uc.tryObserveLocked(ctx, r, &observing)
+		if perr != nil {
+			uc.lg.Warn("self-improve promote branch_ready skipped",
+				loggateway.StepID("si_apply.promote"),
+				loggateway.Str("run_id", r.ID), loggateway.Err(perr))
+			continue
+		}
+		if slotFull {
 			break
 		}
 	}
 	return nil
 }
 
-// tryObserveLocked performs the admission check and the applied→observing
+// tryObserveLocked performs the admission check and the applied/branch_ready→observing
 // transition. The caller must hold promoteMu. observing is the current
 // observing-run list; a promoted run is appended so subsequent checks in the
 // same batch account for it. Returns (promoted, slotFull, error).
 func (uc *SelfImprovementApplyUsecase) tryObserveLocked(ctx context.Context, run *SelfImprovementRun, observing *[]SelfImprovementRun) (bool, bool, error) {
 	if len(*observing) >= uc.maxObserving {
-		uc.lg.Info("self-improve observe window full, run stays applied",
+		uc.lg.Info("self-improve observe window full, run stays queued",
 			loggateway.StepID("si_apply.observe_wait"),
 			loggateway.Str("run_id", run.ID),
 			loggateway.Int("max_observing", uc.maxObserving))
 		return false, true, nil
 	}
-	myAreas := SICoreAreas(run.Diff, uc.corePathGlobs)
+	globs := uc.currentCorePathGlobs()
+	myAreas := SICoreAreas(run.Diff, globs)
 	for _, o := range *observing {
-		if SICoreAreasIntersect(myAreas, SICoreAreas(o.Diff, uc.corePathGlobs)) {
-			uc.lg.Info("self-improve core path busy, run stays applied",
+		if SICoreAreasIntersect(myAreas, SICoreAreas(o.Diff, globs)) {
+			uc.lg.Info("self-improve core path busy, run stays queued",
 				loggateway.StepID("si_apply.observe_wait"),
 				loggateway.Str("run_id", run.ID),
 				loggateway.Str("busy_run_id", o.ID))
 			return false, false, nil
 		}
 	}
+	from := run.Status
+	event := RunEventObserve
+	if from == RunStatusBranchReady {
+		event = RunEventDeployConfirm
+	}
 	until := time.Now().UTC().Add(uc.observeWindow)
 	run.ObserveUntil = &until
-	to, err := NewSelfImprovementRunStateMachine().Transition(run.Status, RunEventObserve)
+	to, err := NewSelfImprovementRunStateMachine().Transition(from, event)
 	if err != nil {
-		return false, false, apierror.Internal("SELF_IMPROVEMENT", "illegal run transition %s --observe--> ?: %s", run.Status, err)
+		return false, false, apierror.Internal("SELF_IMPROVEMENT", "illegal run transition %s --%s--> ?: %s", from, event, err)
 	}
 	run.Status = to
 	run.UpdatedAt = time.Now().UTC()
-	if err := uc.runWriter.Update(ctx, run, RunStatusApplied); err != nil {
+	if err := uc.runWriter.Update(ctx, run, from); err != nil {
 		return false, false, err
 	}
 	*observing = append(*observing, *run)
 	uc.lg.Info("self-improve run entered observing window",
 		loggateway.StepID("si_apply.observe"),
 		loggateway.Str("run_id", run.ID),
+		loggateway.Str("from", string(from)),
 		loggateway.Str("observe_until", until.Format(time.RFC3339)))
 	return true, false, nil
 }
 
-// siTruncateClosedReason caps ClosedReason at the ent schema MaxLen(64).
+// siTruncateClosedReason caps ClosedReason at siClosedReasonMaxLen bytes on a
+// valid UTF-8 rune boundary so multi-byte characters (e.g. Chinese) are never corrupted.
 func siTruncateClosedReason(s string) string {
-	if len(s) <= siClosedReasonMaxLen {
+	return siTruncateUTF8Bytes(s, siClosedReasonMaxLen, "...")
+}
+
+// siTruncateUTF8Bytes truncates s so that len(result) <= maxBytes without
+// splitting any multi-byte UTF-8 rune.
+func siTruncateUTF8Bytes(s string, maxBytes int, suffix string) string {
+	if len(s) <= maxBytes {
 		return s
 	}
-	return s[:siClosedReasonMaxLen-3] + "..."
+	limit := maxBytes - len(suffix)
+	if limit <= 0 {
+		return ""
+	}
+	cut := 0
+	for i := range s {
+		if i > limit {
+			break
+		}
+		cut = i
+	}
+	return s[:cut] + suffix
 }

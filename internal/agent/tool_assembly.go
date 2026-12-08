@@ -228,6 +228,13 @@ func mcpToolServerConfig(ctx context.Context, deps TRPCBuilderDeps, s biz.Effect
 		lg.Warn("MCP server config parse failed", loggateway.StepID("agent.tool_build"), loggateway.Str("server_key", key), loggateway.Err(err))
 		return tooltrpc.MCPServerConfig{}, false
 	}
+	dynamicPlatformOAuth := !sc.RequireUserCredentials && hasDynamicPlatformOAuth2(sc.Auth)
+	var headers map[string]string
+	if dynamicPlatformOAuth {
+		headers = copyStaticMCPHeaders(sc.Headers)
+	} else {
+		headers = applyMCPAuthHeaders(ctx, key, sc, deps)
+	}
 	cfg := tooltrpc.MCPServerConfig{
 		Name:                   key,
 		Transport:              string(sc.Transport),
@@ -235,14 +242,19 @@ func mcpToolServerConfig(ctx context.Context, deps TRPCBuilderDeps, s biz.Effect
 		Command:                sc.Command,
 		Args:                   sc.Args,
 		Env:                    sc.Env,
-		Headers:                applyMCPAuthHeaders(ctx, key, sc, deps),
+		Headers:                headers,
 		TimeoutSec:             normalizeMCPServerTimeout(sc.TimeoutSec),
 		ToolPrefix:             sc.ToolPrefix,
+		DisabledTools:          sc.DisabledTools,
 		SessionReconnectMax:    sc.SessionReconnectMax,
 		AllowAdHocHTTP:         tools.ProductionAllowAdHocHTTP(sc.AllowAdHocHTTP, platformAllowAdHoc),
 		AdHocTimeoutSec:        normalizeMCPServerTimeout(sc.AdHocTimeoutSec),
 		RequireUserCredentials: sc.RequireUserCredentials,
 		AuthHeaderName:         strings.TrimSpace(sc.Auth.HeaderName),
+	}
+	if dynamicPlatformOAuth {
+		cfg.PlatformAuthFingerprint = platformOAuth2Fingerprint(sc.Auth)
+		cfg.PlatformHeaderInjector = buildPlatformOAuth2HeaderInjector(key, sc.Auth)
 	}
 	if sc.RequireUserCredentials && deps.MCPTooling != nil && deps.MCPTooling.MCP() != nil {
 		mcpUC := deps.MCPTooling.MCP()
@@ -272,9 +284,34 @@ func resolveMCPBrokerConfig(ctx context.Context, deps TRPCBuilderDeps, agentID s
 	}
 	cfg := buildMCPBrokerFromServers(servers, platformMCPAllowAdHocHTTP(ctx, deps))
 	if cfg != nil {
+		cfg.PlatformHeaderInjector = mcpPlatformAuthInjector(servers)
 		cfg.HeaderInjector = mcpUserCredentialInjector(deps, servers)
 	}
 	return cfg, nil
+}
+
+// mcpPlatformAuthInjector resolves per-request platform OAuth2 headers for
+// named broker servers without marking the broker shard non-cacheable.
+func mcpPlatformAuthInjector(servers []tooltrpc.MCPServerConfig) func(context.Context, *trpcmcpbroker.HeaderInjectRequest) (map[string]string, error) {
+	byName := make(map[string]func(context.Context) (map[string]string, error), len(servers))
+	for _, s := range servers {
+		if !s.RequireUserCredentials && s.PlatformHeaderInjector != nil {
+			byName[s.Name] = s.PlatformHeaderInjector
+		}
+	}
+	if len(byName) == 0 {
+		return nil
+	}
+	return func(ctx context.Context, req *trpcmcpbroker.HeaderInjectRequest) (map[string]string, error) {
+		if req == nil || req.IsAdHoc {
+			return nil, nil
+		}
+		fn, ok := byName[strings.TrimSpace(req.Selector)]
+		if !ok || fn == nil {
+			return nil, nil
+		}
+		return fn(ctx)
+	}
 }
 
 // mcpUserCredentialInjector returns an Invocation-time header injector for
@@ -411,4 +448,65 @@ func applyMCPAuthHeaders(ctx context.Context, serverKey string, sc mcpconfig.Ser
 		}
 	}
 	return headers
+}
+
+func copyStaticMCPHeaders(src map[string]string) map[string]string {
+	out := make(map[string]string, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}
+
+func hasDynamicPlatformOAuth2(auth mcpconfig.AuthConfig) bool {
+	authType := strings.ToLower(strings.TrimSpace(auth.Type))
+	switch authType {
+	case "oauth2", "oauth2_client_credentials", "oauth2_refresh":
+	default:
+		return false
+	}
+	if strings.TrimSpace(auth.TokenURL) == "" {
+		return false
+	}
+	return strings.TrimSpace(auth.ClientID) != "" || strings.TrimSpace(auth.RefreshToken) != ""
+}
+
+func platformOAuth2Fingerprint(auth mcpconfig.AuthConfig) string {
+	return oauth2CacheKey(
+		strings.ToLower(strings.TrimSpace(auth.Type)),
+		strings.TrimSpace(auth.TokenURL),
+		strings.TrimSpace(auth.ClientID),
+		auth.ClientSecret,
+		auth.RefreshToken,
+		strings.TrimSpace(auth.Scope),
+		strings.TrimSpace(auth.HeaderName),
+	)
+}
+
+func buildPlatformOAuth2HeaderInjector(serverKey string, auth mcpconfig.AuthConfig) func(context.Context) (map[string]string, error) {
+	headerName := strings.TrimSpace(auth.HeaderName)
+	if headerName == "" {
+		headerName = "Authorization"
+	}
+	fallbackToken := strings.TrimSpace(auth.AccessToken)
+	return func(callCtx context.Context) (map[string]string, error) {
+		if callCtx == nil {
+			callCtx = context.Background()
+		}
+		tok, err := ResolveMCPAuthToken(callCtx, serverKey, auth)
+		if err != nil || strings.TrimSpace(tok) == "" {
+			if fallbackToken != "" {
+				tok = fallbackToken
+			} else if err != nil {
+				return nil, err
+			} else {
+				return nil, nil
+			}
+		}
+		val := strings.TrimSpace(tok)
+		if strings.EqualFold(headerName, "Authorization") && !strings.HasPrefix(strings.ToLower(val), "bearer ") {
+			val = "Bearer " + val
+		}
+		return map[string]string{headerName: val}, nil
+	}
 }

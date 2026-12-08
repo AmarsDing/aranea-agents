@@ -20,6 +20,8 @@ const (
 
 var writeToolSignals = map[string]bool{
 	"save_file":             true,
+	"copy_file":             true,
+	"file_copy_file":        true,
 	"replace_content":       true,
 	"delete_file":           true,
 	"diff_edit":             true,

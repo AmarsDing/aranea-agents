@@ -10,6 +10,14 @@ import (
 )
 
 func (r *l3FactRepo) DeleteFactRow(ctx context.Context, factID string) error {
+	// Single deletes are user-initiated (memory center, memory_delete tool):
+	// the verbatim evidence of the source message goes with the fact.
+	// Housekeeping deletes use DeleteFactRowsByIDs and keep evidence.
+	var srcUser, srcSession, srcMessage string
+	_ = queryRowScan(ctx, r.data.RWDB().ReadDB(ctx),
+		r.data.Dialect().RenumberPlaceholders(`SELECT user_id, source_session_id, source_message_id FROM memory_facts WHERE id = ?`),
+		[]any{factID}, &srcUser, &srcSession, &srcMessage)
+	defer purgeEvidenceForDeletedFact(ctx, r.data, srcUser, srcSession, srcMessage)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	_, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx,
 		r.data.Dialect().RenumberPlaceholders(`UPDATE memory_facts SET deleted_at = ?, status = 'deleted' WHERE id = ?`), now, factID)
@@ -32,6 +40,7 @@ func (r *l3FactRepo) DeleteFactRow(ctx context.Context, factID string) error {
 			}
 		}
 	}
+	r.purgeInvalidatedFactAuxiliaryRows(ctx, factID)
 	return nil
 }
 
@@ -54,8 +63,8 @@ func (r *l3FactRepo) DeleteFactRowsByIDs(ctx context.Context, factIDs []string) 
 	}
 	n, _ := res.RowsAffected()
 
-	if r.vectorStore != nil {
-		for _, fid := range factIDs {
+	for _, fid := range factIDs {
+		if r.vectorStore != nil {
 			if delErr := r.vectorStore.Delete(ctx, fid); delErr != nil {
 				r.data.lg.Warn("cascade: delete fact vector failed, marking stale",
 					loggateway.StepID("memory.l3.vector_delete_batch"),
@@ -70,6 +79,7 @@ func (r *l3FactRepo) DeleteFactRowsByIDs(ctx context.Context, factIDs []string) 
 				}
 			}
 		}
+		r.purgeInvalidatedFactAuxiliaryRows(ctx, fid)
 	}
 	return int(n), nil
 }
@@ -80,7 +90,8 @@ func (r *l3FactRepo) ClearFactsByScope(ctx context.Context, scopeType, scopeID, 
 	var factIDs []string
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	err := r.data.ExecInTx(ctx, func(txCtx context.Context) error {
-		rows, queryErr := r.data.RWDB().ReadDB(txCtx).QueryContext(txCtx,
+		e := TxExecerFromCtx(txCtx, r.data.RWDB().WriteHandle())
+		rows, queryErr := e.QueryContext(txCtx,
 			r.data.Dialect().RenumberPlaceholders(`SELECT id FROM memory_facts WHERE scope_type = ? AND scope_id = ? AND user_id = ? AND status = 'active' AND deleted_at = ''`),
 			scopeType, scopeID, userID)
 		if queryErr != nil {
@@ -100,7 +111,7 @@ func (r *l3FactRepo) ClearFactsByScope(ctx context.Context, scopeType, scopeID, 
 		if len(factIDs) == 0 {
 			return nil
 		}
-		_, execErr := r.data.RWDB().WriteDB(txCtx).ExecContext(txCtx,
+		_, execErr := e.ExecContext(txCtx,
 			r.data.Dialect().RenumberPlaceholders(`UPDATE memory_facts SET deleted_at = ?, status = 'deleted', valid_until = ? WHERE scope_type = ? AND scope_id = ? AND user_id = ? AND status = 'active' AND deleted_at = ''`),
 			now, now, scopeType, scopeID, userID)
 		return execErr
@@ -108,12 +119,13 @@ func (r *l3FactRepo) ClearFactsByScope(ctx context.Context, scopeType, scopeID, 
 	if err != nil {
 		return nil, entErrToBizErr(err, "MEMORY_L3")
 	}
+	purgeEvidenceForClearedScope(ctx, r.data, scopeType, scopeID, userID)
 	if len(factIDs) == 0 {
 		return nil, nil
 	}
 
-	if r.vectorStore != nil {
-		for _, fid := range factIDs {
+	for _, fid := range factIDs {
+		if r.vectorStore != nil {
 			if delErr := r.vectorStore.Delete(ctx, fid); delErr != nil {
 				r.data.lg.Warn("cascade: clear fact vector failed, marking stale",
 					loggateway.StepID("memory.l3.vector_clear"),
@@ -128,6 +140,7 @@ func (r *l3FactRepo) ClearFactsByScope(ctx context.Context, scopeType, scopeID, 
 				}
 			}
 		}
+		r.purgeInvalidatedFactAuxiliaryRows(ctx, fid)
 	}
 	return factIDs, nil
 }
@@ -141,7 +154,8 @@ func (r *l3FactRepo) ClearUserDomainFacts(ctx context.Context, scopeType, scopeI
 	var factIDs []string
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	err := r.data.ExecInTx(ctx, func(txCtx context.Context) error {
-		rows, queryErr := r.data.RWDB().ReadDB(txCtx).QueryContext(txCtx,
+		e := TxExecerFromCtx(txCtx, r.data.RWDB().WriteHandle())
+		rows, queryErr := e.QueryContext(txCtx,
 			r.data.Dialect().RenumberPlaceholders(`SELECT id FROM memory_facts WHERE scope_type = ? AND scope_id = ? AND status = 'active' AND deleted_at = ''`),
 			scopeType, scopeID)
 		if queryErr != nil {
@@ -161,7 +175,7 @@ func (r *l3FactRepo) ClearUserDomainFacts(ctx context.Context, scopeType, scopeI
 		if len(factIDs) == 0 {
 			return nil
 		}
-		_, execErr := r.data.RWDB().WriteDB(txCtx).ExecContext(txCtx,
+		_, execErr := e.ExecContext(txCtx,
 			r.data.Dialect().RenumberPlaceholders(`UPDATE memory_facts SET deleted_at = ?, status = 'deleted', valid_until = ? WHERE scope_type = ? AND scope_id = ? AND status = 'active' AND deleted_at = ''`),
 			now, now, scopeType, scopeID)
 		return execErr
@@ -169,12 +183,13 @@ func (r *l3FactRepo) ClearUserDomainFacts(ctx context.Context, scopeType, scopeI
 	if err != nil {
 		return nil, entErrToBizErr(err, "MEMORY_L3")
 	}
+	purgeEvidenceForClearedScope(ctx, r.data, scopeType, scopeID, "")
 	if len(factIDs) == 0 {
 		return nil, nil
 	}
 
-	if r.vectorStore != nil {
-		for _, fid := range factIDs {
+	for _, fid := range factIDs {
+		if r.vectorStore != nil {
 			if delErr := r.vectorStore.Delete(ctx, fid); delErr != nil {
 				r.data.lg.Warn("cascade: clear user-domain fact vector failed, marking stale",
 					loggateway.StepID("memory.l3.user_domain_vector_clear"),
@@ -189,6 +204,7 @@ func (r *l3FactRepo) ClearUserDomainFacts(ctx context.Context, scopeType, scopeI
 				}
 			}
 		}
+		r.purgeInvalidatedFactAuxiliaryRows(ctx, fid)
 	}
 	return factIDs, nil
 }

@@ -7,6 +7,7 @@ import type { RunnerMetricsSummary } from '../../../features/monitor/types';
 
 const stubs = {
   'q-icon': { template: '<i />' },
+  'q-tooltip': { template: '<span><slot /></span>' },
   'q-btn': {
     props: ['label', 'icon'],
     emits: ['click'],
@@ -137,7 +138,9 @@ describe('MetricsMatrix', () => {
 
     const failed = wrapper.get('[data-test="matrix-column-error"][data-window="60"]');
     expect(failed.attributes('role')).toBe('alert');
-    expect(wrapper.get('[data-test="matrix-cell"][data-window="1440"][data-metric="total_runs"]').text()).toContain('100');
+    expect(wrapper.get('[data-test="matrix-cell"][data-window="1440"][data-metric="total_runs"]').text()).toContain(
+      '100',
+    );
 
     await wrapper.get('[data-test="matrix-retry"][data-window="60"]').trigger('click');
     expect(wrapper.emitted('retry')).toEqual([[60]]);

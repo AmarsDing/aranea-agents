@@ -71,15 +71,27 @@ func (r *evalRepo) InsertRunPreference(ctx context.Context, p biz.EvalRunPrefere
 	return entErrToBizErr(err, "EVAL")
 }
 
-// ListRunPreferences returns pairwise judgments for a dataset, newest first.
+// ListRunPreferences returns pairwise judgments for a dataset, newest first,
+// scoped to runs visible in the caller's workspace so tenants sharing a dataset
+// cannot see each other's run preferences.
 func (r *evalRepo) ListRunPreferences(ctx context.Context, datasetID string, limit int) ([]biz.EvalRunPreference, error) {
 	if limit <= 0 {
 		limit = 100
 	}
+	wsClauseA, wsArgsA := evalRunsWorkspaceFilterAliased(ctx, "ra")
+	wsClauseB, wsArgsB := evalRunsWorkspaceFilterAliased(ctx, "rb")
+	args := make([]any, 0, 2+len(wsArgsA)+len(wsArgsB))
+	args = append(args, datasetID)
+	args = append(args, wsArgsA...)
+	args = append(args, wsArgsB...)
+	args = append(args, limit)
 	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx,
-		r.data.Dialect().RenumberPlaceholders(`SELECT id,dataset_id,run_id_a,run_id_b,winner_run_id,comment,created_by,created_at
-			FROM eval_run_preferences WHERE dataset_id=? ORDER BY created_at DESC LIMIT ?`),
-		datasetID, limit)
+		r.data.Dialect().RenumberPlaceholders(`SELECT p.id,p.dataset_id,p.run_id_a,p.run_id_b,p.winner_run_id,p.comment,p.created_by,p.created_at
+			FROM eval_run_preferences p
+			JOIN eval_runs ra ON ra.id = p.run_id_a
+			JOIN eval_runs rb ON rb.id = p.run_id_b
+			WHERE p.dataset_id=?`+wsClauseA+wsClauseB+` ORDER BY p.created_at DESC LIMIT ?`),
+		args...)
 	if err != nil {
 		return nil, entErrToBizErr(err, "EVAL")
 	}

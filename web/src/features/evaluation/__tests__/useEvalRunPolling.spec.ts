@@ -23,8 +23,8 @@ describe('hasActiveRuns', () => {
     expect(hasActiveRuns([{ status: 'completed' }, { status: 'running' }])).toBe(true);
   });
 
-  it('returns false when all runs are terminal', () => {
-    expect(hasActiveRuns([{ status: 'completed' }, { status: 'failed' }])).toBe(false);
+  it('returns false when all runs are terminal (including cancelled)', () => {
+    expect(hasActiveRuns([{ status: 'completed' }, { status: 'failed' }, { status: 'cancelled' }])).toBe(false);
   });
 });
 

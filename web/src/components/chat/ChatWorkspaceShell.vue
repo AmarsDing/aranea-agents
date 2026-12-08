@@ -4,6 +4,7 @@
     class="app-page-cream chat-page chat-workspace-shell fit column no-wrap"
     :class="{
       'chat-workspace-shell--compact': compact,
+      'chat-workspace-shell--embedded': embedded,
       'chat-workspace-shell--dark': isDark,
     }"
   >
@@ -54,6 +55,9 @@ const isDark = computed(() => $q.dark.isActive);
 .chat-workspace-shell--compact
   padding: var(--space-2) var(--space-3) var(--space-2)
 
+.chat-workspace-shell--embedded
+  padding: 0
+
 .chat-workspace-hero
   flex: 0 0 auto
   margin-bottom: var(--space-4)
@@ -72,7 +76,6 @@ const isDark = computed(() => $q.dark.isActive);
   border: 1px solid var(--glass-border)
   background: var(--glass-surface)
   color: var(--color-text-secondary)
-  backdrop-filter: blur(var(--glass-blur-default))
 
 .chat-workspace-title
   margin: var(--space-3) 0 0

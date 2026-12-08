@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"aranea-agents/pkg/apierror"
 
@@ -122,16 +123,9 @@ func (r *trpcGraphRuntime) Run(ctx context.Context, initialState map[string]any)
 		ctx = event.WithTraceEmitter(ctx, flow)
 	}
 
-	// 全新执行只传 lineage_id；绝不能带 CfgKeyCheckpointID 键——
-	// executor 以"键存在"作为 resume 信号（Resume 路径才需要），
-	// 新 lineage 下 resume-from-latest 必然 ErrCheckpointNotFound。
-	runtimeState := map[string]any{
-		trpcgraph.CfgKeyLineageID: lineageID,
-	}
-
-	for k, v := range initialState {
-		runtimeState[k] = v
-	}
+	// 全新执行只传匹配的 lineage_id；仅当 initialState 显式对齐同一 lineage_id 时
+	// 保留分叉检查点键，否则由 buildSafeInitialRuntimeState 自动剔除防止误触发 resume。
+	runtimeState := buildSafeInitialRuntimeState(lineageID, initialState)
 
 	// Inject NodeCallbacks (replanner + evolver) into the runtime state so
 	// the executor's getMergedCallbacks can retrieve them. StateKeyNodeCallbacks
@@ -161,8 +155,10 @@ func (r *trpcGraphRuntime) Run(ctx context.Context, initialState map[string]any)
 		// （gns3 等复杂参数工具收益最大）。
 		trpcagent.WithToolCallArgumentsJSONRepairEnabled(true),
 		trpcagent.WithToolCallTextRepairEnabled(true),
+		trpcagent.WithPropagateChildAgentErrors(true),
 	)
 	if err != nil {
+		cancel()
 		r.clearRunCancel()
 		r.lg.Error("graph runtime run failed",
 			loggateway.StepID("graph.runtime_run_fail"),
@@ -182,8 +178,9 @@ func (r *trpcGraphRuntime) Run(ctx context.Context, initialState map[string]any)
 	}
 
 	out := make(chan biz.GraphRuntimeEvent, 64)
-	safego.Go(ctx, "graph-event-bridge", func() {
-		r.forwardEvents(ctx, eventCh, out, flow)
+	safego.Go(runCtx, "graph-event-bridge", func() {
+		defer cancel()
+		r.forwardEvents(runCtx, eventCh, out, flow)
 	})
 
 	return out, nil
@@ -213,6 +210,7 @@ func (r *trpcGraphRuntime) forwardEvents(ctx context.Context, eventCh <-chan *tr
 		sawInterrupt bool
 		lastNodeErr  string
 	)
+streamLoop:
 	for e := range eventCh {
 		if e != nil {
 			switch e.Object {
@@ -222,6 +220,12 @@ func (r *trpcGraphRuntime) forwardEvents(ctx context.Context, eventCh <-chan *tr
 				}
 			case trpcgraph.ObjectTypeGraphCheckpointInterrupt:
 				sawInterrupt = true
+			case trpcgraph.ObjectTypeGraphPregelStep:
+				if meta := graphtrpc.ExtractPregelMeta(e, r.lg); meta.InterruptKey != "" {
+					sawInterrupt = true
+				} else if meta.Error != "" {
+					lastNodeErr = meta.Error
+				}
 			case trpcgraph.ObjectTypeGraphNodeError:
 				if meta := graphtrpc.ExtractNodeMeta(e, r.lg); !meta.Retrying && meta.Error != "" {
 					lastNodeErr = meta.Error
@@ -231,7 +235,16 @@ func (r *trpcGraphRuntime) forwardEvents(ctx context.Context, eventCh <-chan *tr
 			// Model 分桶）。usageAcc 为 nil（未装配落账器）时早退。
 			r.usageAcc.observe(e)
 		}
-		out <- convertTrpcEvent(ctx, e, r.bridge, r.lg)
+		converted := convertTrpcEvent(ctx, e, r.bridge, r.lg)
+		select {
+		case out <- converted:
+		default:
+			select {
+			case out <- converted:
+			case <-ctx.Done():
+				break streamLoop
+			}
+		}
 	}
 	// G2：流结束落账（best-effort）。HITL 暂停也落账——Resume 以同一
 	// execID/sessionID 重建 runtime 与累计器，前后两段行按会话聚合求和。
@@ -247,7 +260,9 @@ func (r *trpcGraphRuntime) forwardEvents(ctx context.Context, eventCh <-chan *tr
 	case lastNodeErr != "":
 		usageStatus = "failed"
 	}
-	r.usageAcc.flush(ctx, usageStatus)
+	flushCtx, flushCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	r.usageAcc.flush(flushCtx, usageStatus)
+	flushCancel()
 	if flow == nil {
 		return
 	}
@@ -310,8 +325,10 @@ func (r *trpcGraphRuntime) Resume(ctx context.Context, lineageID string, resumeV
 		// 同 Run：框架 v1.11 修复管线。
 		trpcagent.WithToolCallArgumentsJSONRepairEnabled(true),
 		trpcagent.WithToolCallTextRepairEnabled(true),
+		trpcagent.WithPropagateChildAgentErrors(true),
 	)
 	if err != nil {
+		cancel()
 		r.clearRunCancel()
 		r.lg.Error("graph runtime resume failed",
 			loggateway.StepID("graph.runtime_resume_fail"),
@@ -343,8 +360,9 @@ func (r *trpcGraphRuntime) Resume(ctx context.Context, lineageID string, resumeV
 	}
 
 	out := make(chan biz.GraphRuntimeEvent, 64)
-	safego.Go(ctx, "graph-resume-bridge", func() {
-		r.forwardEvents(ctx, eventCh, out, flow)
+	safego.Go(runCtx, "graph-resume-bridge", func() {
+		defer cancel()
+		r.forwardEvents(runCtx, eventCh, out, flow)
 	})
 
 	return out, nil
@@ -645,6 +663,7 @@ func hasDeliverableStateField(cfg biz.GraphBuildConfig) bool {
 // path (internal/team BuildTeamMemberAgents).
 func (f *trpcGraphBuilderFactory) resolversFor(cfg biz.GraphBuildConfig) graphtrpc.GraphNodeResolverSet {
 	resolvers := f.resolvers
+	resolvers.CheckpointSaver = f.saver
 	if hasDeliverableStateField(cfg) {
 		if cat, ok := resolvers.Agents.(*CatalogAgentResolver); ok {
 			resolvers.Agents = cat.WithExtraCustomTools(deliverabletools.Tools()...)
@@ -712,11 +731,15 @@ func (f *trpcGraphBuilderFactory) BuildRuntime(ctx context.Context, cfg biz.Grap
 }
 
 func (f *trpcGraphBuilderFactory) BuildAndRun(ctx context.Context, cfg biz.GraphBuildConfig, sessionID, spiritSessionID, graphID, execID string, initialState map[string]any) (biz.GraphRuntime, <-chan biz.GraphRuntimeEvent, error) {
+	// Build the runtime before persisting any forked checkpoint so a build
+	// failure never leaves an orphan checkpoint in f.saver.
 	runtime, err := f.buildRuntime(ctx, cfg, sessionID, spiritSessionID, graphID, execID, "")
 	if err != nil {
 		return nil, nil, err
 	}
-	eventCh, err := runtime.Run(ctx, initialState)
+	lineageID, runState := f.prepareForkedRunState(ctx, initialState)
+	runtime.lineageID = lineageID
+	eventCh, err := runtime.Run(ctx, runState)
 	if err != nil {
 		return nil, nil, err
 	}

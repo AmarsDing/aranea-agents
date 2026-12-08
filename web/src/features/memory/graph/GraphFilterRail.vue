@@ -175,13 +175,13 @@ function onKeywordInput() {
   color: var(--color-text-secondary);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--nt-space-2);
 }
 
 .graph-rail__legend > div {
   align-items: center;
   display: flex;
-  gap: 8px;
+  gap: var(--nt-space-2);
 }
 
 .graph-rail__line {

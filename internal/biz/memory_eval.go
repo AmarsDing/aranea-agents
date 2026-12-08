@@ -21,24 +21,28 @@ type EvalMessage struct {
 // contract. The slice stays nil for text-only traffic, so the textual-run
 // behavior is byte-identical.
 type EvalContentPart struct {
-	Type  string
-	Index int
-	Mime  string
-	Bytes int
-	Ref   string
+	Type   string
+	Index  int
+	Mime   string
+	Bytes  int
+	Ref    string
+	SHA256 string
 }
 
 // EvalMemoryItem is one memory-evidence row returned through the Agent Memory
 // Challenge Search contract. JSON field names follow the platform contract:
 // the cycle-2 API Guide names this field created_at, while cycle-1 and the Add
 // request path use timestamp, so both are emitted with the same value.
+// Media is internal (`json:"-"`) so plain-text Search JSON stays byte-identical
+// unless the handler explicitly enables dual-track multimodal image return.
 // Stability:internal
 type EvalMemoryItem struct {
-	ID        string  `json:"id"`
-	Content   string  `json:"content"`
-	Score     float64 `json:"score"`
-	Timestamp string  `json:"timestamp"`
-	CreatedAt string  `json:"created_at"`
+	ID        string            `json:"id"`
+	Content   string            `json:"content"`
+	Score     float64           `json:"score"`
+	Timestamp string            `json:"timestamp"`
+	CreatedAt string            `json:"created_at"`
+	Media     []EvalContentPart `json:"-"`
 }
 
 // EvalMemoryStore bridges the Agent Memory Challenge Add/Search contract onto

@@ -158,9 +158,9 @@ async function onLogout() {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 6px 16px;
-  font-size: 12px;
+  gap: var(--nt-space-2);
+  padding: var(--nt-space-2) var(--nt-space-4);
+  font-size: var(--nt-fs-caption);
   line-height: 16px;
   color: var(--color-warning);
   background: color-mix(in srgb, var(--color-warning) 14%, transparent);

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"aranea-agents/internal/agent/callbacks"
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/event/contract"
 	"aranea-agents/pkg/apierror"
@@ -139,15 +140,25 @@ func (r *RetryAndReflectPlugin) afterTool(ctx context.Context, args *trpctool.Af
 	r.publishReflectEvent(ctx, args, hint, n)
 	r.base.record(ctx, "after_tool", "success")
 
+	reflectPayload := map[string]any{
+		"status":          "tool_failed",
+		"tool":            args.ToolName,
+		"error":           args.Error.Error(),
+		"reflection_hint": hint,
+		"retry_attempt":   n,
+		"max_retries":     r.cfg.MaxRetries,
+	}
+	// When running inside an Aranea Agent callback chain, defer returning the
+	// reflection payload until after Agent-level AfterTool hooks (loopGuard,
+	// circuit breaker, ToolRecorder, timeout cleanup) have observed the real
+	// tool error. Without this, trpc-agent-go sets pluginOverride=true and skips
+	// the entire Agent AfterTool chain, leaking loopGuard inflight slots and
+	// blocking the very retry this reflection requests.
+	if callbacks.SetAfterToolPluginOverride(ctx, reflectPayload) {
+		return &trpctool.AfterToolResult{Context: ctx}, nil
+	}
 	return &trpctool.AfterToolResult{
-		CustomResult: map[string]any{
-			"status":          "tool_failed",
-			"tool":            args.ToolName,
-			"error":           args.Error.Error(),
-			"reflection_hint": hint,
-			"retry_attempt":   n,
-			"max_retries":     r.cfg.MaxRetries,
-		},
+		CustomResult: reflectPayload,
 	}, nil
 }
 

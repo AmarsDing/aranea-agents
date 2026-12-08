@@ -1,6 +1,12 @@
 package agentbridge
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrProviderSessionUnsupported 表示当前会话实现不支持 ACP ProviderSession 恢复。
+var ErrProviderSessionUnsupported = errors.New("agentbridge: provider session recovery unsupported")
 
 // AgentRepo 编程工具注册表读写。
 // Stability:evolving
@@ -37,13 +43,27 @@ type TaskRepo interface {
 	// ListActive 返回所有非终态任务（服务重启恢复用）。
 	ListActive(ctx context.Context) ([]*CodingTask, error)
 	// ListPendingReview E 阶段 W1b：统一审批中心任务验收源——待验收
-	// （review_status=''）的终态任务，按创建时间倒序；workspaceID 非空时按
+	// （review_status 为 '' 或 rework）的终态任务，按创建时间倒序；workspaceID 非空时按
 	// 租户过滤（「不返回无权对象」的租户维度在源内 SQL 完成）。
 	ListPendingReview(ctx context.Context, workspaceID string, limit int) ([]*CodingTask, int, error)
 	// UpdateReview 03 P0：验收三动作落库（status: approved/rejected/archived）。
-	// E 阶段 W1b 起为 CAS：仅当 review_status='' 时生效，已被决议的任务返回
+	// CAS 仅对首次待验收或已重新开启的任务生效，已被决议的任务返回
 	// 409 冲突（并发决议恰一个成功）。
 	UpdateReview(ctx context.Context, id, status, comment, reviewedAt string) error
+}
+
+type DispatchIdentity struct {
+	Fingerprint  string
+	Actor        string
+	OfficeTaskID string
+}
+
+// DispatchRepo reserves the task, request fingerprint, and optional Office
+// association together. A replay returns the existing task, never a new launch.
+// Stability:internal
+type DispatchRepo interface {
+	FindDispatch(context.Context, string, string) (*CodingTask, error)
+	CreateDispatch(context.Context, *CodingTask, DispatchIdentity) (replay bool, err error)
 }
 
 // TaskEventRepo 03 P0 ④：统一步骤事件持久化（回放游标=任务内单调 seq）。
@@ -67,6 +87,44 @@ type ACPSession interface {
 	// ProcessPID M4 P0-2b：返回子进程 PID（Windows 组根），供任务行持久化与重启收割。
 	ProcessPID() int
 	Close() error
+}
+
+// SessionCapabilities 是 ACP initialize 协商结果；未知能力保持 false。
+type SessionCapabilities struct {
+	LoadSession      bool
+	ForkSession      bool
+	ModelSwitch      bool
+	NativeResume     bool
+	ProviderRollback bool
+	ActiveSteering   bool
+}
+
+// ACPSessionPreparer 创建真实 ProviderSession；调用方必须在发送 prompt 前持久化返回的 ID。
+type ACPSessionPreparer interface {
+	Prepare(ctx context.Context, cwd string, h EventHandler) (sessionID string, err error)
+}
+
+// ACPSessionLoader 显式加载既有 ProviderSession，不重放 prompt。
+type ACPSessionLoader interface {
+	Load(ctx context.Context, cwd, sessionID string) error
+}
+
+// ACPSessionCapabilities 返回当前进程协商的 ACP 能力。
+type ACPSessionCapabilities interface {
+	Capabilities() SessionCapabilities
+}
+
+// ACPSessionIdentifier 返回当前进程已建立或加载的 ProviderSession ID。
+type ACPSessionIdentifier interface {
+	SessionID() string
+}
+
+// ProviderSession 是支持显式恢复的 ACP 会话可选契约。Fleet 终端不实现此接口。
+type ProviderSession interface {
+	ACPSessionPreparer
+	ACPSessionLoader
+	ACPSessionCapabilities
+	ACPSessionIdentifier
 }
 
 // EventHandler 接收 ACP 流式事件（service 层注入实现）。

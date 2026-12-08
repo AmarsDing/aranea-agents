@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os/exec"
@@ -35,12 +36,12 @@ func evaluateStdio(cfg config.ServerConfig) TestResult {
 	}
 }
 
-func evaluateHTTP(cfg config.ServerConfig) TestResult {
+func evaluateHTTP(ctx context.Context, cfg config.ServerConfig) TestResult {
 	rawURL, timeout, errResult := validateHTTPConfig(cfg)
 	if errResult != nil {
 		return *errResult
 	}
-	return doHTTPProbe(rawURL, cfg.Headers, newProbeClient(timeout))
+	return doHTTPProbeCtx(ctx, rawURL, cfg.Headers, newProbeClient(timeout))
 }
 
 // newProbeClient 探针 HTTP 客户端构造。测试用 httptest.Server 监听 127.0.0.1，
@@ -72,7 +73,11 @@ func validateHTTPConfig(cfg config.ServerConfig) (string, time.Duration, *TestRe
 }
 
 func doHTTPProbe(rawURL string, headers map[string]string, client *http.Client) TestResult {
-	return doHTTPProbeWithMethod(rawURL, http.MethodGet, headers, client)
+	return doHTTPProbeCtx(context.Background(), rawURL, headers, client)
+}
+
+func doHTTPProbeCtx(ctx context.Context, rawURL string, headers map[string]string, client *http.Client) TestResult {
+	return doHTTPProbeWithMethod(ctx, rawURL, http.MethodGet, headers, client)
 }
 
 // doStreamableInitializeProbe 对 streamable 传输发 POST initialize 探活——
@@ -80,8 +85,15 @@ func doHTTPProbe(rawURL string, headers map[string]string, client *http.Client) 
 // 但真实握手 POST initialize 返回 200。与 GET 探针同一出口纪律：
 // 2xx/3xx=通，401/403=auth_required，其余=error。
 func doStreamableInitializeProbe(rawURL string, headers map[string]string, client *http.Client) TestResult {
+	return doStreamableInitializeProbeCtx(context.Background(), rawURL, headers, client)
+}
+
+func doStreamableInitializeProbeCtx(ctx context.Context, rawURL string, headers map[string]string, client *http.Client) TestResult {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	body := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"aranea-probe","version":"1.0"}}}`)
-	req, err := http.NewRequest(http.MethodPost, rawURL, body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, body)
 	if err != nil {
 		return TestResult{OK: false, Status: "error", Message: "创建测试请求失败: " + err.Error()}
 	}
@@ -121,8 +133,11 @@ func doStreamableInitializeProbe(rawURL string, headers map[string]string, clien
 	}
 }
 
-func doHTTPProbeWithMethod(rawURL, method string, headers map[string]string, client *http.Client) TestResult {
-	req, err := http.NewRequest(method, rawURL, nil)
+func doHTTPProbeWithMethod(ctx context.Context, rawURL, method string, headers map[string]string, client *http.Client) TestResult {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, rawURL, nil)
 	if err != nil {
 		return TestResult{OK: false, Status: "error", Message: "创建测试请求失败: " + err.Error()}
 	}

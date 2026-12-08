@@ -90,6 +90,23 @@ describe('flowLogMatchesTrace', () => {
   it('ignores non-flow lines', () => {
     expect(flowLogMatchesTrace({ ...flowLine, kind: 'process' }, { traceId: 'tr_a' })).toBe(false);
   });
+
+  it('rejects flow lines with all-empty correlation ids', () => {
+    expect(
+      flowLogMatchesTrace(
+        { ...flowLine, trace_id: '', run_id: '', session_id: '' },
+        { traceId: 'tr_a', runId: 'run_b', sessionId: 'sess_c' },
+      ),
+    ).toBe(false);
+  });
+
+  it('rejects when correlation target opts are all empty', () => {
+    expect(flowLogMatchesTrace(flowLine, {})).toBe(false);
+  });
+
+  it('matches when trace_id aligns even if line run_id is missing', () => {
+    expect(flowLogMatchesTrace({ ...flowLine, run_id: '' }, { traceId: 'tr_a', runId: 'run_b' })).toBe(true);
+  });
 });
 
 describe('traceCorrelationFromTraceRow', () => {
@@ -158,5 +175,31 @@ describe('buildFlowDiagnosticJsonl', () => {
     expect(header.type).toBe('flow_diagnostic_bundle');
     expect(header.entry_count).toBe(1);
     expect(JSON.parse(lines[1])).toEqual(line);
+  });
+
+  it('preserves actual domain and phase from flow events in exported entries', () => {
+    const ev: MonitorEvent = {
+      id: 'env-3',
+      type: 'flow_log',
+      timestamp: '2026-05-20T12:00:05.000Z',
+      session_id: 'sess-2',
+      source: 'flow',
+      message: 'step done',
+      metadata: {
+        flow_id: 'fl_dom',
+        trace_id: 'tr_dom',
+        run_id: 'run_dom',
+        domain: 'team',
+        step_id: 'team.member.run',
+        flow_phase: 'done',
+        severity: 'ok',
+        title: '成员执行',
+      },
+    };
+    const line = monitorLogLineFromFlowEvent(ev);
+    expect(line).not.toBeNull();
+    const exported = flowLogExportEntryFromLine(line!);
+    expect(exported.correlation.domain).toBe('team');
+    expect(exported.step).toEqual({ id: 'team.member.run', phase: 'done' });
   });
 });

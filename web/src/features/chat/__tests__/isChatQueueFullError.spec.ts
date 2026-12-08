@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ChatApiError, isChatQueueFullError } from '../api';
+import { ChatApiError, isChatQueueFullError, isChatRunEndedError } from '../api';
 
 describe('isChatQueueFullError', () => {
   it('matches kratos reason and human message', () => {
@@ -15,5 +15,19 @@ describe('isChatQueueFullError', () => {
       config: { url: '/v1/chat/enqueue' },
     };
     expect(isChatQueueFullError(new ChatApiError('pending queue is full for this session', ax))).toBe(true);
+  });
+});
+
+describe('isChatRunEndedError', () => {
+  it('matches Kratos CHAT_RUN_ENDED_CONFLICT reason even when human message lacks code', () => {
+    const ax = {
+      response: {
+        status: 409,
+        data: { reason: 'CHAT_RUN_ENDED_CONFLICT', message: 'run has already ended' },
+      },
+    };
+    expect(isChatRunEndedError(new ChatApiError('run has already ended', ax))).toBe(true);
+    expect(isChatRunEndedError(new Error('CHAT_RUN_ENDED: already idle'))).toBe(true);
+    expect(isChatRunEndedError(new Error('network timeout'))).toBe(false);
   });
 });

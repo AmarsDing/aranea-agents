@@ -90,8 +90,8 @@ func (o *ChatOrchestrator) runClarificationGate(
 	ag biz.Agent,
 	input biz.TurnInput,
 ) (ClarificationGateDecision, error) {
-	// 续跑 turn（澄清提交/自由回复后 ParentTaskID 非空）不再触发澄清门，防止澄清循环。
-	if input.ParentTaskID != "" {
+	// 续跑 turn（澄清提交后 ParentTaskID 非空，或自由回复 SkipClarification=true）不再触发澄清门，防止澄清循环。
+	if input.ParentTaskID != "" || input.SkipClarification {
 		return ClarificationGateDecision{}, nil
 	}
 
@@ -177,6 +177,9 @@ func (o *ChatOrchestrator) runClarificationGate(
 	}
 	// H2 (2026-10-18)：Seq 从会话共享计数器分配（替代原硬编码 1——多任务
 	// 会话下恒定 1 使前端按 seq 排序错乱，见 task_v2_repo.go 2026-07-26 注释）。
+	// 澄清门在 attemptFn 之前运行，必须先幂等恢复共享计数器水位，避免重启后
+	// 首轮触发澄清门从 seq=1/2 起号，导致新任务与澄清卡倒挂到会话最顶部并撞 outbox seq。
+	o.restoreV2SeqIfNeeded(ctx, sessionID)
 	if f := o.infraDeps.V2ProjectorFactory; f != nil {
 		task.Seq = f.AllocateNextSeq(sessionID)
 		step.Seq = f.AllocateNextSeq(sessionID)
@@ -292,6 +295,8 @@ func (o *ChatOrchestrator) autoResolveClarification(
 		CompletedAt:     &now,
 	}
 	// H2 (2026-10-18)：与挂起路径一致，Seq 走会话共享计数器（原硬编码 1）。
+	// 自动作答同样在 attemptFn 之前运行，须先幂等恢复共享计数器水位。
+	o.restoreV2SeqIfNeeded(ctx, sessionID)
 	if f := o.infraDeps.V2ProjectorFactory; f != nil {
 		task.Seq = f.AllocateNextSeq(sessionID)
 		step.Seq = f.AllocateNextSeq(sessionID)

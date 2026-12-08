@@ -35,13 +35,47 @@
         </div>
         <q-space />
         <span class="app-topbar__date">{{ todayLabel }}</span>
+        <div class="app-topbar__quick" role="group" :aria-label="t('shell.prefs.title')">
+          <button
+            type="button"
+            class="app-topbar__pill"
+            :class="{ 'app-topbar__pill--on': proMode }"
+            :aria-pressed="proMode"
+            :aria-label="t('shell.prefs.pro')"
+            @click="toggleProMode"
+          >
+            <q-icon name="engineering" size="16px" aria-hidden="true" />
+            <span>{{ proMode ? t('shell.prefs.modePro') : t('shell.prefs.modeStd') }}</span>
+            <q-tooltip>{{ t('shell.prefs.pro') }} · {{ t('shell.prefs.proTip') }}</q-tooltip>
+          </button>
+          <button
+            type="button"
+            class="app-topbar__icon-btn"
+            :aria-label="isDark ? t('shell.prefs.switchToLight') : t('shell.prefs.switchToDark')"
+            @click="toggleDarkLight"
+          >
+            <q-icon :name="isDark ? 'light_mode' : 'dark_mode'" size="18px" aria-hidden="true" />
+            <q-tooltip>{{ isDark ? t('shell.prefs.switchToLight') : t('shell.prefs.switchToDark') }}</q-tooltip>
+          </button>
+          <button
+            type="button"
+            class="app-topbar__icon-btn"
+            :class="{ 'app-topbar__icon-btn--on': a11yPrefs.visualQuality === 'eco' }"
+            :aria-pressed="a11yPrefs.visualQuality === 'eco'"
+            :aria-label="t('shell.prefs.eco')"
+            @click="toggleVisualQuality"
+          >
+            <q-icon name="eco" size="18px" aria-hidden="true" />
+            <q-tooltip>{{ t('shell.prefs.eco') }}</q-tooltip>
+          </button>
+        </div>
         <button type="button" class="app-topbar__cmd" :aria-label="t('shell.command.open')" @click="openPalette()">
           <q-icon name="search" size="16px" aria-hidden="true" />
           <span>{{ t('shell.command.placeholder') }}</span>
           <kbd>{{ t('shell.command.hint') }}</kbd>
         </button>
       </q-toolbar>
-      <AppDomainTabs :trail="domainTrail" />
+      <AppDomainTabs :trail="domainTrail" :harness-domains="harnessDomains" />
     </q-header>
 
     <q-drawer v-model="drawerOpen" show-if-above :width="showDrail ? 292 : 68" :breakpoint="1023" class="app-sidebar">
@@ -59,7 +93,7 @@
             @click="onModuleClick(mod.key)"
           >
             <span class="app-rail__icon">
-              <q-icon :name="mod.icon" size="22px" aria-hidden="true" />
+              <q-icon :name="mod.icon" size="20px" aria-hidden="true" />
               <span
                 v-if="mod.key === 'workbench' && inboxBadge > 0"
                 class="app-sidebar-badge app-sidebar-badge--corner"
@@ -73,15 +107,37 @@
           <InboundNotificationBell
             :items="inboundStore.items"
             :unread-count="inboundStore.unreadCount"
+            :office-items="officeNotifyItems"
+            :office-loading="officeNotifyLoading"
             @open-session="onOpenInboundSession"
             @mark-read="inboundStore.markRead($event)"
             @mark-all-read="inboundStore.markAllRead()"
+            @mark-office-read="onOfficeNotifyDismiss($event)"
+            @mark-all-office-read="onOfficeNotifyMarkAll()"
+            @refresh-office="officeNotifyRefresh(true)"
           />
-          <OfficeNotificationBell
-            :items="officeNotifyItems"
-            :unread-count="officeNotifyUnread"
-            @mark-read="officeNotifyDismiss($event)"
-            @mark-all-read="officeNotifyMarkAll()"
+          <QuickMailMenu
+            v-if="canViewQuickMail"
+            :items="quickMail.items.value"
+            :accounts="quickMail.accounts.value"
+            :unhealthy-accounts="quickMail.unhealthyAccounts.value"
+            :active-tab="quickMail.activeTab.value"
+            :inbox-unread="quickMail.inboxUnread.value"
+            :action-needed="quickMail.actionNeeded.value"
+            :flagged-count="quickMail.flaggedCount.value"
+            :badge-tone="quickMail.badgeTone.value"
+            :loading="quickMail.loading.value"
+            :syncing="quickMail.syncing.value"
+            :has-accounts="quickMail.hasAccounts.value"
+            :loaded-accounts="quickMail.loadedAccounts.value"
+            @open="quickMail.refreshPanel(true)"
+            @sync="onQuickMailSync"
+            @select-tab="quickMail.setTab($event)"
+            @mark-read="onQuickMailAction(() => quickMail.markRead($event))"
+            @toggle-flag="onQuickMailAction(() => quickMail.toggleFlag($event))"
+            @archive="onQuickMailAction(() => quickMail.archive($event))"
+            @trash="onQuickMailAction(() => quickMail.trash($event))"
+            @mark-all-read="onQuickMailAction(() => quickMail.markAllUnreadRead())"
           />
           <button
             v-for="item in shellPages"
@@ -96,80 +152,42 @@
             <span>{{ t(item.tabLabelKey) }}</span>
           </button>
           <q-btn round flat dense :aria-label="t('uiSystem.accountMenu')">
-            <q-avatar size="34px" class="app-header-avatar" font-size="14px">
+            <q-avatar size="32px" class="app-header-avatar" font-size="14px">
               {{ auth.avatarLetter }}
             </q-avatar>
-            <q-menu anchor="top right" self="bottom left">
-              <q-list dense class="app-menu-min-180">
-                <q-item>
-                  <q-item-section class="text-caption text-grey">{{ auth.displayLabel }}</q-item-section>
-                </q-item>
-                <q-separator />
-                <q-item v-close-popup clickable @click="pairingOpen = true">
-                  <q-item-section avatar>
-                    <q-icon name="qr_code_2" size="xs" />
-                  </q-item-section>
-                  <q-item-section>{{ t('mobile.pairingMenuItem') }}</q-item-section>
-                </q-item>
-                <q-separator />
-                <q-item-label header class="text-caption">{{ t('shell.nav.prefs') }}</q-item-label>
-                <q-item
-                  v-for="mode in themeModes"
-                  :key="mode.value"
-                  v-close-popup
-                  clickable
-                  :active="themeMode === mode.value"
-                  active-class="text-primary"
-                  @click="setTheme(mode.value)"
-                >
-                  <q-item-section avatar>
-                    <q-icon :name="mode.icon" size="xs" />
-                  </q-item-section>
-                  <q-item-section>{{ t(mode.labelKey) }}</q-item-section>
-                </q-item>
-                <q-item
-                  v-for="pref in prefToggles"
-                  :key="pref.labelKey"
-                  clickable
-                  :active="pref.on"
-                  active-class="text-primary"
-                  @click="pref.toggle"
-                >
-                  <q-item-section avatar>
-                    <q-icon :name="pref.icon" size="xs" />
-                  </q-item-section>
-                  <q-item-section>{{ t(pref.labelKey) }}</q-item-section>
-                  <q-item-section v-if="pref.on" side>
-                    <q-icon name="check" size="xs" />
-                  </q-item-section>
-                </q-item>
-                <q-item
-                  v-for="option in localeOptions"
-                  :key="option.value"
-                  v-close-popup
-                  clickable
-                  :active="locale === option.value"
-                  active-class="text-primary"
-                  @click="locale = option.value"
-                >
-                  <q-item-section avatar>
-                    <q-icon name="translate" size="xs" />
-                  </q-item-section>
-                  <q-item-section>{{ option.label }}</q-item-section>
-                </q-item>
-                <q-separator />
-                <q-item v-close-popup clickable @click="onLogout">
-                  <q-item-section>{{ t('auth.logout') }}</q-item-section>
-                </q-item>
-              </q-list>
+            <q-menu anchor="top right" self="bottom left" :offset="[8, 0]" class="app-account-menu">
+              <AccountMenu
+                :display-label="auth.displayLabel"
+                :avatar-letter="auth.avatarLetter"
+                :subtitle="accountSubtitle"
+                :role-badge="accountRoleBadge"
+                :theme-mode="themeMode"
+                :locale="String(locale)"
+                :locale-options="localeOptions"
+                :pro-mode="proMode"
+                :compact-density="a11yPrefs.density === 'compact'"
+                :colorvision-safe="a11yPrefs.colorvision === 'safe'"
+                :reduced-motion="a11yPrefs.motion === 'reduced'"
+                :eco-visual="a11yPrefs.visualQuality === 'eco'"
+                @open-pairing="pairingOpen = true"
+                @open-shortcuts="shortcutsOpen = true"
+                @set-theme="setTheme"
+                @set-locale="locale = $event"
+                @toggle-pro="toggleProMode"
+                @toggle-density="toggleDensity"
+                @toggle-colorvision="toggleColorvision"
+                @toggle-motion="toggleMotion"
+                @toggle-eco="toggleVisualQuality"
+                @logout="onLogout"
+              />
             </q-menu>
           </q-btn>
         </nav>
 
-        <!-- Harness 的二级侧栏：领域 → 页面。手风琴，同时只展开一个领域 -->
+        <!-- AI 底座（Harness）的二级侧栏：领域 → 页面。手风琴，同时只展开一个领域；底部提供专业模式一键切换 -->
         <nav v-if="showDrail" class="app-drail" :aria-label="t('shell.nav.module.harness')">
-          <p class="app-drail__head">Harness · {{ t('shell.nav.domains') }}</p>
-          <div class="app-sidebar-nav app-sidebar-domains">
+          <p class="app-drail__head">{{ t('shell.nav.module.harness') }} · {{ t('shell.nav.domains') }}</p>
+          <div class="app-sidebar-nav app-sidebar-domains app-drail__list">
             <div
               v-for="domain in harnessDomains"
               :key="domain.key"
@@ -197,11 +215,13 @@
                 class="app-sidebar-domain__items"
               >
                 <q-item
-                  v-for="item in domain.primaries"
+                  v-for="(item, idx) in domain.primaries"
                   :key="item.to"
                   clickable
                   dense
                   class="app-sidebar-nav-item"
+                  :title="domain.key === activeDomainKey && idx < 9 ? `Alt+${idx + 1}` : undefined"
+                  :aria-keyshortcuts="domain.key === activeDomainKey && idx < 9 ? `Alt+${idx + 1}` : undefined"
                   :active="activePrimaryPath === item.to"
                   active-class="app-sidebar-item--active"
                   @click="navigateTo(item.to)"
@@ -210,6 +230,20 @@
                 </q-item>
               </div>
             </div>
+          </div>
+          <div class="app-drail__foot">
+            <button
+              type="button"
+              class="app-drail__pro"
+              :class="{ 'app-drail__pro--on': proMode }"
+              :aria-pressed="proMode"
+              :title="t('shell.prefs.proTip')"
+              @click="toggleProMode"
+            >
+              <q-icon name="engineering" size="18px" aria-hidden="true" />
+              <span class="app-drail__pro-label">{{ t('shell.prefs.proShort') }}</span>
+              <span class="app-drail__pro-state">{{ proMode ? t('shell.prefs.proOn') : t('shell.prefs.proOff') }}</span>
+            </button>
           </div>
         </nav>
       </div>
@@ -228,7 +262,13 @@
       <router-view />
     </q-page-container>
 
-    <GlobalCommandPalette v-model="paletteOpen" :seed="paletteSeed" />
+    <GlobalCommandPalette
+      v-model="paletteOpen"
+      :seed="paletteSeed"
+      :is-path-visible="nav.isPathVisible"
+      :pro-mode="proMode"
+    />
+    <AppShortcutHelpDialog v-model="shortcutsOpen" />
     <!-- 指令窗只管记任务 / 派给 AI；跳转与搜索走顶栏 Ctrl K 指令面板 -->
     <AppCommandDock v-if="showDock" :style="{ '--app-dock-offset': `${dockOffset}px` }" />
     <!-- 全站唯一的交办面板：指令条、任务页、看板节点打开的都是它 -->
@@ -266,18 +306,21 @@ import {
 } from '../config/navDomains';
 import AppDomainTabs from '../components/layout/AppDomainTabs.vue';
 import AppCommandDock from '../components/layout/AppCommandDock.vue';
+import AccountMenu from '../components/layout/AccountMenu.vue';
 import AssignDialog from '../features/conversations/components/AssignDialog.vue';
 import { useProMode } from '../features/prefs/proMode';
 import { useAuthStore } from '../stores/auth';
 import { useNavStore } from '../stores/nav';
 import { useInboundNotificationStore } from '../stores/inboundNotifications';
 import InboundNotificationBell from '../components/layout/InboundNotificationBell.vue';
-import OfficeNotificationBell from '../components/layout/OfficeNotificationBell.vue';
+import QuickMailMenu from '../components/layout/QuickMailMenu.vue';
 import AppBreadcrumbs from '../components/layout/AppBreadcrumbs.vue';
 import AppConfirmHost from '../components/common/AppConfirmHost.vue';
 import AppPromptHost from '../components/common/AppPromptHost.vue';
 import GlobalCommandPalette from '../components/layout/GlobalCommandPalette.vue';
+import AppShortcutHelpDialog from '../components/layout/AppShortcutHelpDialog.vue';
 import { useOfficeNotifications } from '../features/office/useOfficeNotifications';
+import { useQuickMail } from '../features/office/useQuickMail';
 import { useInboxBadge } from '../features/today/useInboxBadge';
 import { OPEN_COMMAND_EVENT } from '../features/today/useCommandRunner';
 import PairingQrDialog from '../components/mobile/PairingQrDialog.vue';
@@ -317,6 +360,7 @@ watch(drawerMini, (mini) => {
 });
 const pairingOpen = ref(false);
 const paletteOpen = ref(false);
+const shortcutsOpen = ref(false);
 // 指令面板打开时带上的一句话（从右下角指令窗发出时才有）
 const paletteSeed = ref('');
 function openPalette(seed = '') {
@@ -324,14 +368,31 @@ function openPalette(seed = '') {
   paletteOpen.value = true;
 }
 
-// E 阶段 W1c：office 通知中心铃铛（30s 轮询 + 聚焦即刷；已读管理走
-// /v1/office/notifications*，全认证用户可用）。
+// E 阶段 W1c：office 通知中心数据源（日程提醒/审批待办/系统通知统一并入上方铃铛；
+// 邮件入口升级为下方直连 OfficeMailService 的实时快捷邮件速览）。
 const {
   items: officeNotifyItems,
-  unreadCount: officeNotifyUnread,
+  loading: officeNotifyLoading,
+  refresh: officeNotifyRefresh,
   dismiss: officeNotifyDismiss,
   markAll: officeNotifyMarkAll,
 } = useOfficeNotifications();
+
+async function onOfficeNotifyDismiss(id: string) {
+  try {
+    await officeNotifyDismiss(id);
+  } catch {
+    $q.notify({ type: 'negative', message: t('notifyBell.markReadFailed') });
+  }
+}
+
+async function onOfficeNotifyMarkAll() {
+  try {
+    await officeNotifyMarkAll();
+  } catch {
+    $q.notify({ type: 'negative', message: t('notifyBell.markReadFailed') });
+  }
+}
 
 /** 产物预览弹窗的下载动作：统一走 artifactStore.download，失败提示。 */
 async function onArtifactDownload(meta: ArtifactMeta) {
@@ -347,8 +408,12 @@ useGlobalInboundNotifications();
 // B7: Theme management via useTheme composable (auto/dark/light modes).
 const { themeMode, isDark, setTheme } = useTheme();
 
-// 显示偏好：密度 / 色觉安全 / 动效，写入 <html data-*>，由 _nt-tokens.css 消费。
-const { prefs: a11yPrefs, setDensity, setColorvision, setMotion } = useA11yPrefs();
+function toggleDarkLight() {
+  setTheme(isDark.value ? 'light' : 'dark');
+}
+
+// 显示偏好：密度 / 色觉安全 / 动效 / 节能视觉，写入 <html data-*>，由 _nt-tokens.css 与 _visual-registers.sass 消费。
+const { prefs: a11yPrefs, setDensity, setColorvision, setMotion, setVisualQuality } = useA11yPrefs();
 
 function toggleDensity() {
   setDensity(a11yPrefs.density === 'compact' ? 'comfortable' : 'compact');
@@ -362,10 +427,14 @@ function toggleMotion() {
   setMotion(a11yPrefs.motion === 'reduced' ? 'full' : 'reduced');
 }
 
-const localeOptions = [
+function toggleVisualQuality() {
+  setVisualQuality(a11yPrefs.visualQuality === 'eco' ? 'standard' : 'eco');
+}
+
+const localeOptions = computed(() => [
   { label: t('common.localeZhCN'), value: 'zh-CN' as const },
   { label: t('common.localeEnUS'), value: 'en-US' as const },
-];
+]);
 
 watch(locale, (v) => {
   setQuasarLangFor(String(v));
@@ -377,6 +446,30 @@ watch(locale, (v) => {
 // P1-7：侧栏按后端下发的可见菜单过滤（仅展示；后端对每个 API 硬判）。
 // 下发失败时 nav.isPathVisible 放行全部——可用性优先，安全由后端兜底。
 const nav = useNavStore();
+const mailVisible = computed(() => nav.isPathVisible('/mail'));
+const quickMail = useQuickMail({ enabled: mailVisible });
+const canViewQuickMail = computed(() => mailVisible.value && !quickMail.forbidden.value);
+
+async function onQuickMailAction(run: () => Promise<void>) {
+  try {
+    await run();
+  } catch {
+    $q.notify({ type: 'negative', message: t('quickMail.actionFailed') });
+  }
+}
+
+async function onQuickMailSync() {
+  try {
+    const { imported } = await quickMail.syncNow();
+    $q.notify({
+      type: imported > 0 ? 'positive' : 'info',
+      message: imported > 0 ? t('quickMail.syncDone', { n: imported }) : t('quickMail.syncNone'),
+      timeout: 2200,
+    });
+  } catch {
+    $q.notify({ type: 'negative', message: t('quickMail.actionFailed') });
+  }
+}
 // 侧栏「工作台」角标：与工作台列表同一个服务端口径（/v1/inbox/summary）。
 const { count: inboxBadge, refresh: refreshInboxBadge } = useInboxBadge();
 // 换页时顺手对一次账：在工作台处理完事项后，角标不用等下一轮轮询。
@@ -385,8 +478,12 @@ watch(
   () => void refreshInboxBadge(),
 );
 
-const navDomains = computed(() => buildNavDomains(nav.isPathVisible));
-const domainTrail = computed(() => findDomainTrail(route.path, navDomains.value));
+const { pro: proMode, toggle: toggleProMode } = useProMode();
+const allNavDomains = computed(() => buildNavDomains(nav.isPathVisible, { proMode: true }));
+const navDomains = computed(() => buildNavDomains(nav.isPathVisible, { proMode: proMode.value }));
+const domainTrail = computed(
+  () => findDomainTrail(route.path, navDomains.value) ?? findDomainTrail(route.path, allNavDomains.value),
+);
 const activeDomainKey = computed(() => domainTrail.value?.domain.key ?? '');
 const activePrimaryPath = computed(() => domainTrail.value?.primary.to ?? '');
 
@@ -451,25 +548,17 @@ const todayLabel = computed(() =>
   new Intl.DateTimeFormat(String(locale.value), { month: 'long', day: 'numeric', weekday: 'short' }).format(new Date()),
 );
 
-// 「我」菜单里的外观项
-const themeModes = [
-  { value: 'auto', icon: 'brightness_auto', labelKey: 'common.autoMode' },
-  { value: 'light', icon: 'light_mode', labelKey: 'common.lightMode' },
-  { value: 'dark', icon: 'dark_mode', labelKey: 'common.darkMode' },
-] as const;
-const { pro: proMode, toggle: toggleProMode } = useProMode();
-const prefToggles = computed(() => [
-  // 专业模式：任务先看「过程」、带上轮数 / Token / 花费、交办面板展开高级项（只是个人显示偏好）
-  { icon: 'engineering', labelKey: 'shell.prefs.pro', on: proMode.value, toggle: toggleProMode },
-  { icon: 'compress', labelKey: 'shell.prefs.density', on: a11yPrefs.density === 'compact', toggle: toggleDensity },
-  {
-    icon: 'visibility',
-    labelKey: 'shell.prefs.colorvision',
-    on: a11yPrefs.colorvision === 'safe',
-    toggle: toggleColorvision,
-  },
-  { icon: 'animation', labelKey: 'shell.prefs.motion', on: a11yPrefs.motion === 'reduced', toggle: toggleMotion },
-]);
+// 「我」菜单身份副标题与角色标签
+const accountSubtitle = computed(() => {
+  const email = auth.user?.email?.trim();
+  if (email && email !== auth.displayLabel) return email;
+  return '';
+});
+const accountRoleBadge = computed(() => {
+  const access = auth.user?.access?.trim();
+  if (!access || access.toLowerCase() === auth.displayLabel.trim().toLowerCase()) return '';
+  return access;
+});
 
 // 当前路由在导航树中的位置：用于高亮、自动展开与面包屑归属。
 const navTrail = computed(() => findNavTrail(route.path));
@@ -504,10 +593,30 @@ onBeforeUnmount(() => {
   window.removeEventListener(OPEN_COMMAND_EVENT, onOpenCommand);
 });
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return target.isContentEditable || Boolean(target.closest('[contenteditable="true"], .xterm'));
+}
+
 function onGlobalKeydown(event: KeyboardEvent) {
-  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
-  event.preventDefault();
-  openPalette();
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    openPalette();
+    return;
+  }
+  if (
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    event.key === '?' &&
+    !isEditableTarget(event.target) &&
+    !document.querySelector('.q-dialog, .q-menu')
+  ) {
+    event.preventDefault();
+    shortcutsOpen.value = !shortcutsOpen.value;
+  }
 }
 
 watch(

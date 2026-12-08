@@ -10,29 +10,44 @@ import (
 // skillMentionRE matches `$slug` tokens (letters, digits, underscore, hyphen).
 var skillMentionRE = regexp.MustCompile(`\$([A-Za-z][A-Za-z0-9_-]{0,63})`)
 
-// ParseSkillMentions returns distinct `$skill` slugs from a user query,
-// lowercased, in first-seen order.
+// skillPickerDirectiveRE matches the UI Skill Picker prompt suffix emitted by
+// ChatSkillPicker / useChatComposerActions (e.g. "请加载并使用 skill: foo, bar"
+// or "Please load and use skill: foo, bar") so UI-selected skills receive the
+// exact same mention-priority routing as manual `$slug` mentions.
+var skillPickerDirectiveRE = regexp.MustCompile(`(?i)(?:load and use|加载并使用)\s+skill\s*[:：]\s*([A-Za-z][A-Za-z0-9_-]{0,63}(?:\s*[,，]\s*[A-Za-z][A-Za-z0-9_-]{0,63})*)`)
+
+// ParseSkillMentions returns distinct `$skill` (and UI Skill Picker directive)
+// slugs from a user query, lowercased, in first-seen order.
 func ParseSkillMentions(query string) []string {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil
 	}
-	matches := skillMentionRE.FindAllStringSubmatch(query, -1)
-	if len(matches) == 0 {
-		return nil
-	}
 	seen := map[string]bool{}
-	out := make([]string, 0, len(matches))
-	for _, m := range matches {
-		if len(m) < 2 {
-			continue
-		}
-		slug := strings.ToLower(strings.TrimSpace(m[1]))
+	var out []string
+	add := func(raw string) {
+		slug := strings.ToLower(strings.TrimSpace(raw))
 		if slug == "" || seen[slug] {
-			continue
+			return
 		}
 		seen[slug] = true
 		out = append(out, slug)
+	}
+	for _, m := range skillMentionRE.FindAllStringSubmatch(query, -1) {
+		if len(m) >= 2 {
+			add(m[1])
+		}
+	}
+	for _, m := range skillPickerDirectiveRE.FindAllStringSubmatch(query, -1) {
+		if len(m) < 2 {
+			continue
+		}
+		for _, part := range strings.FieldsFunc(m[1], func(r rune) bool { return r == ',' || r == '，' }) {
+			add(part)
+		}
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

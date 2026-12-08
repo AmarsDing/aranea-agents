@@ -36,6 +36,15 @@ func NewSessionStatusGuard(uc *biz.SessionUsecase, teamUC *biz.TeamUsecase, orch
 	return &SessionStatusGuard{uc: uc, teamUC: teamUC, orchestrator: orchestrator, bus: bus, v2Recovery: v2Recovery, escalator: escalator, startupResume: startupResume, lg: lg}
 }
 
+// StartupResumeMarker exposes the bound TeamGraphRunCoordinator marker for
+// composition-root post-Wire wiring without expanding Wire constructor arity.
+func (g *SessionStatusGuard) StartupResumeMarker() biz.TeamRunStartupResumeMarker {
+	if g == nil {
+		return nil
+	}
+	return g.startupResume
+}
+
 func (g *SessionStatusGuard) OnStartup(ctx context.Context) error {
 	g.lg.Info("session status guard: recovering orphaned running sessions")
 	if err := g.uc.RecoverOrphanedRunningSessions(ctx); err != nil {

@@ -128,11 +128,13 @@ func (r *knowledgeRepo) ListDocumentsPendingReembed(ctx context.Context, collect
 		  FROM knowledge_documents d
 		  WHERE collection_id = $1
 		    AND (content_text <> '' OR status = 'pending')
-		    AND status <> 'indexing'
+		    AND status NOT IN ('indexing', 'empty', 'pending_vision')
+		    AND COALESCE(NULLIF(d.index_tier, ''), 'alpha') <> 'gamma'
 		    AND (
 		      NOT EXISTS (SELECT 1 FROM knowledge_chunks c WHERE c.doc_id = d.id AND c.chunk_role = 'child')
 		      OR (
-		        EXISTS (
+		        COALESCE(NULLIF(d.index_tier, ''), 'alpha') = 'alpha'
+		        AND EXISTS (
 		          SELECT 1 FROM knowledge_collections kc
 		          WHERE kc.id = d.collection_id AND kc.embedding_model <> ''
 		        )

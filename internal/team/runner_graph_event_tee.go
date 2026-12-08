@@ -62,38 +62,51 @@ func teeGraphStageNotices(
 	out := make(chan *trpcevent.Event, 64)
 	safego.Go(appctx.Ctx(), "team.graph.stage_notice_tee", func() {
 		defer close(out)
-		for ev := range in {
-			out <- ev
-			if !isGraphStageNoticeSource(ev) && !isPregelInterruptCarrier(ev, lg) {
-				continue
-			}
-			aev := bridge.ConvertEvent(ev)
-			if aev == nil {
-				continue
-			}
-			if onInterrupt != nil {
-				if key := metaString(aev.Activity.Meta, "interrupt_key"); key != "" {
-					onInterrupt(
-						metaString(aev.Activity.Meta, "node_id"),
-						metaString(aev.Activity.Meta, "lineage_id"),
-					)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case ev, ok := <-in:
+				if !ok {
+					return
 				}
+				select {
+				case out <- ev:
+				case <-ctx.Done():
+					return
+				}
+				if !isGraphStageNoticeSource(ev) && !isPregelActionableEvent(ev, lg) {
+					continue
+				}
+				aev := bridge.ConvertEvent(ev)
+				if aev == nil {
+					continue
+				}
+				if onInterrupt != nil {
+					if key := metaString(aev.Activity.Meta, "interrupt_key"); key != "" {
+						onInterrupt(
+							metaString(aev.Activity.Meta, "node_id"),
+							metaString(aev.Activity.Meta, "lineage_id"),
+						)
+					}
+				}
+				bus.Publish(ctx, graphtrpc.ActivityEventToSystemNotice(*aev))
 			}
-			bus.Publish(ctx, graphtrpc.ActivityEventToSystemNotice(*aev))
 		}
 	})
 	return out
 }
 
-// isPregelInterruptCarrier reports whether the event is a Pregel step
-// carrying an HITL interrupt (interrupt key + node id). Plain pregel steps
-// stay filtered by the caller (high-frequency progress, no domain meaning).
-func isPregelInterruptCarrier(ev *trpcevent.Event, lg loggateway.Logger) bool {
+// isPregelActionableEvent reports whether the event is a Pregel step carrying
+// either an HITL interrupt (interrupt key + node id) or a fatal Pregel error
+// (e.g. max steps exceeded / panic). Plain pregel steps stay filtered by the
+// caller (high-frequency progress, no domain meaning).
+func isPregelActionableEvent(ev *trpcevent.Event, lg loggateway.Logger) bool {
 	if ev == nil || ev.Response == nil || ev.Response.Object != trpcgraph.ObjectTypeGraphPregelStep {
 		return false
 	}
 	meta := graphtrpc.ExtractPregelMeta(ev, lg)
-	return meta.InterruptKey != "" && meta.NodeID != ""
+	return (meta.InterruptKey != "" && meta.NodeID != "") || meta.Error != ""
 }
 
 // isGraphStageNoticeSource reports whether the framework event carries graph

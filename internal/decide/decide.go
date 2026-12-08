@@ -12,7 +12,11 @@
 // (ARANEA_MEM_SHADOW, default off); a nil Recorder is always safe.
 package decide
 
-import "context"
+import (
+	"context"
+	"math"
+	"strings"
+)
 
 // Question is one systemone-style decision question, mirroring the
 // questionsets.json contract (test/jev-plan/p0-finetune/questionsets.json).
@@ -26,7 +30,23 @@ type Question struct {
 	Instructions string            `json:"instructions"`
 	Criteria     map[string]string `json:"criteria"`
 	Slots        []string          `json:"slots"`
+	// OptionOrder optionally fixes the order option keys are presented to the
+	// decision model. System-One models are order-sensitive (arXiv 2610.35826),
+	// so live gates ask the same question under several orders and require the
+	// verdicts to agree. Empty or not a permutation of Criteria keys = sorted
+	// keys (the historical wire order). Never serialized into shadow records.
+	OptionOrder []string `json:"-"`
 }
+
+// Answer.Source values: how Probabilities were obtained.
+const (
+	// AnswerSourceSystemOne is the model's own distribution from /v1/systemone.
+	AnswerSourceSystemOne = "systemone"
+	// AnswerSourceLettered is a soft one-hot synthesized from one generated
+	// letter (chat fallback). It carries no calibration signal and must never
+	// drive a live decision.
+	AnswerSourceLettered = "lettered"
+)
 
 // Answer is one answered question: a probability distribution over option
 // keys plus calibration telemetry. Backend identifies the decision model
@@ -40,6 +60,9 @@ type Answer struct {
 	LatencyMS     int64              `json:"latency_ms,omitempty"`
 	Backend       string             `json:"backend"`
 	Epoch         string             `json:"epoch,omitempty"`
+	// Source is AnswerSourceSystemOne or AnswerSourceLettered; empty for
+	// backends that predate the field (treated as unverified by live gates).
+	Source string `json:"source,omitempty"`
 }
 
 // Decider is the narrow backend contract (systemone request shape): one state
@@ -78,6 +101,23 @@ func shadowQuestions() map[string]Question {
 			},
 			Slots: []string{"user_message"},
 		},
+		// recall_need is the binary collapse of route_mode (recall vs no_recall)
+		// and the first read-side live point: LiveRecallGate asks it under both
+		// option orders before the memory cue is built. Added 2026-12-07; not
+		// part of the 2026-10-28 questionsets.json transcription.
+		RecallNeedQuestionID: {
+			ID:    RecallNeedQuestionID,
+			Plane: "read",
+			Type:  "choice",
+			Instructions: "Does replying to `user_message` need the assistant to look up its " +
+				"long-term memory about this user (their profile, preferences, projects, " +
+				"people, or earlier conversations)?",
+			Criteria: map[string]string{
+				RecallKeyRecall:   "A task or question where the user's own past, preferences, projects, people or earlier conversations could matter.",
+				RecallKeyNoRecall: "A greeting, thanks, small talk, a clock or assistant-identity question, or general world knowledge; nothing personal to the user is involved.",
+			},
+			Slots: []string{"user_message"},
+		},
 		"correction_gate": {
 			ID:    "correction_gate",
 			Plane: "write",
@@ -101,6 +141,47 @@ func shadowQuestions() map[string]Question {
 				"retain": "No deletion request; mentions of remembering, unforgettable events or requests to keep a memory must not be erased.",
 			},
 			Slots: []string{"user_message"},
+		},
+		"consolidation_adjudicate": {
+			ID:    "consolidation_adjudicate",
+			Plane: "write",
+			Type:  "choice",
+			Instructions: "Given `new_memory` and existing `neighbors`, which write operation " +
+				"should be applied to keep memory accurate and non-redundant?",
+			Criteria: map[string]string{
+				"add":    "The candidate adds genuinely new durable information not contradicted by or duplicated in neighbors.",
+				"update": "The candidate supersedes or refines a specific existing neighbor whose value is now outdated.",
+				"delete": "The candidate explicitly retracts or invalidates an existing neighbor with no replacement value.",
+				"noop":   "The candidate is redundant with an existing neighbor or not worth storing.",
+			},
+			Slots: []string{"new_memory", "neighbors"},
+		},
+		"evidence_sufficiency": {
+			ID:    "evidence_sufficiency",
+			Plane: "read",
+			Type:  "choice",
+			Instructions: "Given `user_message` and hop-1 `recalled_evidence`, is the evidence sufficient " +
+				"to answer accurately, or is a targeted hop-2 expansion required?",
+			Criteria: map[string]string{
+				"sufficient":      "Existing recalled evidence directly covers the entities, time bounds, and facts needed.",
+				"need_entity_hop": "Key named entities or relations in the question are missing; run 2-hop graph expansion.",
+				"need_code_hop":   "Code symbols, callers, or error signatures are only partially covered; expand via code graph.",
+				"need_visual_hop": "The question references visual content (screenshots, charts, UI) missing from text evidence.",
+			},
+			Slots: []string{"user_message", "recalled_evidence"},
+		},
+		"code_relevance_judge": {
+			ID:    "code_relevance_judge",
+			Plane: "code",
+			Type:  "choice",
+			Instructions: "Given `coding_task` and a candidate historical `code_memory`, classify whether " +
+				"the memory truly applies to the same root cause/module or is a misleading distractor.",
+			Criteria: map[string]string{
+				"strong_match":    "Same repository/module and matching root cause, API contract, or error signature.",
+				"weak_distractor": "Surface symptoms or file names look similar, but root cause, version, or component differs.",
+				"unrelated":       "Different task domain or unrelated subsystem; must not be injected.",
+			},
+			Slots: []string{"coding_task", "code_memory"},
 		},
 		"tool_relevance": {
 			ID:           "tool_relevance",
@@ -138,4 +219,92 @@ func shadowQuestions() map[string]Question {
 func QuestionDef(id string) (Question, bool) {
 	q, ok := shadowQuestions()[id]
 	return q, ok
+}
+
+// TempQuestionKey returns the per-question calibration key. A temperature
+// stored under it overrides the shared (qtype, option_count) bucket for that
+// one question, so fitting one live point cannot shift the probabilities of
+// other questions that happen to share its option count (P32: ECE is judged
+// per plane x question).
+func TempQuestionKey(questionID string) string {
+	return "q:" + strings.TrimSpace(questionID)
+}
+
+// TempBucketKey returns the per-(qtype, option_count) calibration bucket key
+// aligned with laya's temperature_by_options schema (P32 segment-wise ECE).
+func TempBucketKey(qType string, optionCount int) string {
+	qt := strings.ToLower(strings.TrimSpace(qType))
+	if qt == "" {
+		qt = "choice"
+	}
+	if qt != "choice" {
+		return qt
+	}
+	switch {
+	case optionCount <= 2:
+		return "choice:2"
+	case optionCount <= 5:
+		return "choice:3-5"
+	case optionCount <= 10:
+		return "choice:6-10"
+	default:
+		return "choice:11+"
+	}
+}
+
+// ApplyTemperatureCalibration scales a probability distribution by temperature
+// T > 0 in log-probability space (p_i' ∝ p_i^(1/T)) and computes laya-compatible
+// normalized-entropy confidence: 1 - H(p') / ln(K).
+// If temp <= 0 or |temp-1| < 1e-9, probabilities are normalized without scaling.
+func ApplyTemperatureCalibration(probs map[string]float64, temp float64) (map[string]float64, float64) {
+	k := len(probs)
+	if k == 0 {
+		return map[string]float64{}, 0
+	}
+	if k == 1 {
+		out := make(map[string]float64, 1)
+		for key := range probs {
+			out[key] = 1.0
+		}
+		return out, 1.0
+	}
+	t := temp
+	if t <= 0 {
+		t = 1.0
+	}
+	const eps = 1e-12
+	scaled := make(map[string]float64, k)
+	maxLog := math.Inf(-1)
+	for key, p := range probs {
+		if p < eps {
+			p = eps
+		}
+		lp := math.Log(p) / t
+		scaled[key] = lp
+		if lp > maxLog {
+			maxLog = lp
+		}
+	}
+	var sum float64
+	for key, lp := range scaled {
+		v := math.Exp(lp - maxLog)
+		scaled[key] = v
+		sum += v
+	}
+	var entropy float64
+	for key, v := range scaled {
+		p := v / sum
+		scaled[key] = p
+		if p > eps {
+			entropy -= p * math.Log(p)
+		}
+	}
+	conf := 1.0 - entropy/math.Log(float64(k))
+	if conf < 0 {
+		conf = 0
+	}
+	if conf > 1 {
+		conf = 1
+	}
+	return scaled, conf
 }

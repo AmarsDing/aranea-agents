@@ -7,6 +7,9 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import { useCeoboard } from '../features/ceoboard/useCeoboard';
+import type { OpsAnomaly } from '../features/ceoboard/types';
+import AppDialog from '../components/common/AppDialog.vue';
+import BoardAttention from '../components/company/BoardAttention.vue';
 import CeoViewSwitch from '../components/ceoboard/CeoViewSwitch.vue';
 import CeoPlatformChips from '../components/ceoboard/CeoPlatformChips.vue';
 import CeoHeroBanner from '../components/ceoboard/CeoHeroBanner.vue';
@@ -55,6 +58,40 @@ function drill(path: string) {
   if (path) void router.push(path);
 }
 
+const anomaly = ref<{ record: OpsAnomaly; observedAt: string; company: string }>();
+const anomalyOpen = ref(false);
+
+function inspectAnomaly(item: OpsAnomaly) {
+  anomaly.value = { record: item, observedAt: snap.value?.as_of ?? '', company: snap.value?.company.name ?? '' };
+  anomalyOpen.value = true;
+}
+
+const inspectedAnomaly = computed(() => {
+  const selection = anomaly.value;
+  if (!selection) return null;
+  const { record: item, observedAt, company } = selection;
+  const department = t(`ceoboard.ops.moduleNames.${item.module}`);
+  const key = `ceoboard.ops.anomalies.${item.code}`;
+  const message = t(key, item.params ?? {});
+  return {
+    item: {
+      id: item.id,
+      title: department,
+      route: item.drill?.path ?? '',
+      company,
+      department,
+      at: item.since ?? '',
+      node: '',
+      hot: item.level === 'red',
+    },
+    evidence: {
+      description: message === key ? item.text : message,
+      observedAt,
+      sourceLabel: item.drill?.label ?? t('company.attention.businessSnapshot'),
+    },
+  };
+});
+
 const decidePanel = ref<InstanceType<typeof CeoDecisionPanel> | null>(null);
 function showDecisions() {
   const el = decidePanel.value?.$el as HTMLElement | undefined;
@@ -90,12 +127,11 @@ function showDecisions() {
       <CeoHeroBanner v-if="ov" :ov="ov" :snap="snap" :me-name="meName" />
       <CeoBusinessPulse v-if="snap" :snap="snap" @drill="drill" />
       <CeoDecisionPanel
-        v-if="ov"
         ref="decidePanel"
         :ov="ov"
         :business-alerts="snap?.anomalies"
         :business-empty="snap?.company.health === 'gray' && !snap?.anomalies?.length"
-        @drill="drill"
+        @inspect="inspectAnomaly"
       />
       <div class="ceo-graph-switchbar">
         <span class="ceo-graph-switchbar__label">{{ t('ceoboard.ops.viewBar') }}</span>
@@ -156,6 +192,16 @@ function showDecisions() {
       </div>
     </template>
 
+    <AppDialog v-if="inspectedAnomaly" v-model="anomalyOpen" :title="inspectedAnomaly.item.title" position="right">
+      <BoardAttention
+        lane="stuck"
+        :items="[]"
+        :active="inspectedAnomaly.item"
+        :partial="false"
+        :business="inspectedAnomaly.evidence"
+        @close="anomalyOpen = false"
+      />
+    </AppDialog>
     <CeoNodeDrawer v-if="drawer" :detail="drawer" @close="closeDrawer" />
   </q-page>
 </template>

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	v1 "aranea-agents/api/kratos/channel/v1"
@@ -32,6 +33,9 @@ type ChannelService struct {
 	testers  map[string]biz.ChannelLiveTester
 	mon      *biz.MonitorUsecase
 	lg       loggateway.Logger
+
+	wechatLoginMu       sync.Mutex
+	wechatLoginSessions map[string]*wechatILinkLoginSession
 }
 
 func NewChannelService(uc *biz.ChannelUsecase, turnJobs *biz.ChannelTurnJobUsecase, runtime *ChannelRuntime, mon *biz.MonitorUsecase, lg loggateway.Logger) *ChannelService {
@@ -83,8 +87,9 @@ func (s *ChannelService) assertChannelMutateAccess(ctx context.Context, channelI
 }
 
 func (s *ChannelService) checkChannelAccess(ctx context.Context, channelID string, mutate bool) error {
+	channelID = strings.TrimSpace(channelID)
 	if channelID == "" {
-		return nil
+		return apierror.BadRequest("CHANNEL", "channel id is required")
 	}
 	c, err := s.uc.Get(ctx, channelID)
 	if err != nil {
@@ -530,7 +535,7 @@ func (s *ChannelService) UpdateChannel(ctx context.Context, req *v1.UpdateChanne
 		ResourceID: c.ID,
 		Summary:    fmt.Sprintf("key=%s", c.Key),
 	})
-	return bizChannelToProto(c), nil
+	return channelRowToProto(c, s.runtimeMetadataPatch(c.ID)), nil
 }
 
 func (s *ChannelService) DeleteChannel(ctx context.Context, req *v1.DeleteChannelRequest) (*emptypb.Empty, error) {
@@ -570,7 +575,7 @@ func (s *ChannelService) ToggleChannel(ctx context.Context, req *v1.ToggleChanne
 		ResourceID: c.ID,
 		Summary:    fmt.Sprintf("key=%s enabled=%t", c.Key, c.Enabled),
 	})
-	return bizChannelToProto(c), nil
+	return channelRowToProto(c, s.runtimeMetadataPatch(c.ID)), nil
 }
 
 func (s *ChannelService) TestChannel(ctx context.Context, req *v1.TestChannelRequest) (*v1.ChannelTestResult, error) {

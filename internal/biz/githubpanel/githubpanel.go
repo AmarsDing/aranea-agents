@@ -119,9 +119,6 @@ func (u *Usecase) SetClock(now func() time.Time) { u.now = now }
 // Watch 登记观测仓库（github.manage）。幂等：同 full_name 重 watch
 // 更新 credential 绑定，不清空健康快照。
 func (u *Usecase) Watch(ctx context.Context, fullName, credentialIDStr string) (WatchedRepo, error) {
-	if u.repo == nil {
-		return WatchedRepo{}, errRepoStoreUnavailable
-	}
 	fullName = strings.TrimSpace(fullName)
 	if !fullNameRe.MatchString(fullName) {
 		return WatchedRepo{}, ErrFullNameInvalid
@@ -129,6 +126,9 @@ func (u *Usecase) Watch(ctx context.Context, fullName, credentialIDStr string) (
 	credID, err := strconv.ParseInt(strings.TrimSpace(credentialIDStr), 10, 64)
 	if err != nil || credID <= 0 {
 		return WatchedRepo{}, ErrCredentialInvalid
+	}
+	if u.repo == nil {
+		return WatchedRepo{}, errRepoStoreUnavailable
 	}
 	if u.cred != nil {
 		ok, err := u.cred.CredentialExists(ctx, credID)
@@ -157,12 +157,12 @@ func (u *Usecase) Watch(ctx context.Context, fullName, credentialIDStr string) (
 
 // Unwatch 摘除观测仓库（github.manage）。
 func (u *Usecase) Unwatch(ctx context.Context, id string) error {
-	if u.repo == nil {
-		return errRepoStoreUnavailable
-	}
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return ErrRepoIDRequired
+	}
+	if u.repo == nil {
+		return errRepoStoreUnavailable
 	}
 	if err := u.repo.Unwatch(ctx, id); err != nil {
 		return err

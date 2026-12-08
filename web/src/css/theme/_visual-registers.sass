@@ -3,11 +3,12 @@
 //   工作区 workspace（缺省）：登记页、设置、编辑器——实色背板、不发光、不位移，信息密度优先。
 // 档位由路由 meta.uiVisual 决定，外壳写到 .app-page-container[data-visual]。
 // 科幻感在工作区靠结构（发丝线、等宽数字、焦点环）体现，不靠装饰。
-@import "./_nt-tokens.css"
 
 // ——— 工作区档 ———
-html body .app-page-container[data-visual='workspace']
+html body.body--dark .app-page-container[data-visual='workspace'],
+html body:not(.body--dark) .app-page-container[data-visual='workspace']
   // 去网格与光场，只留纯底色
+  background-color: var(--nt-bg-0)
   background-image: none
 
   // 卡片与面板：实色背板，不透光、不模糊、无内高光
@@ -18,7 +19,6 @@ html body .app-page-container[data-visual='workspace']
   .app-data-table-shell,
   .app-registry-card
     background: var(--nt-bg-1)
-    backdrop-filter: none
     box-shadow: none
 
   // 悬停只换描边颜色：不发光、不上浮、不掠光
@@ -47,8 +47,10 @@ html body .app-page-container[data-visual='workspace']
   .app-registry-card--selected
     background: var(--nt-bg-1)
 
-// ——— 指挥舱档：网格底 + 左上冰青、右下淡紫两团环境光（给毛玻璃面板透；不再在顶部打一束强光）———
-html body.body--dark .app-page-container[data-visual='deck']
+// ——— 指挥舱档：网格底 + 左上冰青/工程蓝、右下淡紫两团环境光（深色蓝图与浅色蓝图纸共用细网格结构）———
+html body.body--dark .app-page-container[data-visual='deck'],
+html body:not(.body--dark) .app-page-container[data-visual='deck']
+  background-color: var(--nt-bg-0)
   background-image: radial-gradient(ellipse 900px 600px at 6% -8%, var(--nt-ambient-a), transparent 70%), radial-gradient(ellipse 1000px 700px at 100% 108%, var(--nt-ambient-b), transparent 70%), linear-gradient(var(--scifi-grid) 1px, transparent 1px), linear-gradient(90deg, var(--scifi-grid) 1px, transparent 1px)
   background-size: auto, auto, 48px 48px, 48px 48px
 
@@ -119,3 +121,84 @@ html body .team-orchestrate-node-panel__chip.team-orchestrate-node-panel__chip
 html body .app-state-panel--empty .app-state-panel__icon,
 html body .app-state-panel--empty .app-state-panel__icon .q-icon
   color: var(--nt-text-3)
+
+// ——— 节能降级档（data-visual-quality='eco'，09 §4.1 & 04 §E） ———
+// 彻底关闭大面积 blur、外发光、环境光场与装饰掠光/循环动画；仅靠排版、字阶与 1px 细线保持利落清晰。
+html[data-visual-quality='eco']
+  --nt-glass-filter: none
+  --nt-glass-bg: var(--nt-bg-1)
+  --nt-glass-panel: var(--nt-bg-1)
+  --nt-glow-soft: none
+  --nt-glow-accent: none
+  --nt-glow-danger: none
+  --nt-glow-warn: none
+  --glass-blur-default: 0px
+  --glass-blur-hover: 0px
+  --glass-blur-subtle: 0px
+  --glass-blur-soft: 0px
+  --glass-blur-medium: 0px
+  --glass-blur-heavy: 0px
+  --glass-blur-elevated: 0px
+  --nav-blur: 0px
+  --sidebar-blur: 0px
+  --shadow-glow: none
+
+  body.body--dark .app-page-container,
+  body:not(.body--dark) .app-page-container,
+  body.body--dark .app-page-container[data-visual='deck'],
+  body:not(.body--dark) .app-page-container[data-visual='deck']
+    background-color: var(--nt-bg-0)
+    background-image: none
+
+  body .q-header.dark-header,
+  body .q-header.cream-header,
+  body .app-sidebar-card,
+  body .app-dock__tab,
+  body .app-dock__panel,
+  body .q-menu,
+  body .q-drawer--right,
+  body .q-dialog__backdrop,
+  body .q-dialog__inner > .q-card,
+  body .q-card,
+  body .app-pane-card,
+  body .app-page-toolbar,
+  body .today-sum__card,
+  body .today-panel,
+  body .cc-panel,
+  body .ov-panel,
+  body .hs-kpi,
+  body .hs-panel,
+  body .ar-panel,
+  body .bz-panel
+    -webkit-backdrop-filter: none !important
+    backdrop-filter: none !important
+
+  body .q-header.dark-header,
+  body .q-header.cream-header
+    background: var(--nt-shell)
+
+  body .q-menu
+    background: var(--nt-bg-2)
+
+  body .q-card::before,
+  body .app-registry-card::before,
+  body .q-header.dark-header::after,
+  body .q-header.cream-header::after,
+  body .app-sidebar-card::after
+    display: none !important
+    animation: none !important
+
+  body .apm-status-dot--running,
+  body .apm-status-dot--firing,
+  body .cc-dot--running,
+  body .dictation-active
+    animation: none !important
+
+// ——— 减少动效档（data-motion='reduced'）兜底停掉所有常驻脉冲动画 ———
+html[data-motion='reduced']
+  body .apm-status-dot--running,
+  body .apm-status-dot--firing,
+  body .cc-dot--running,
+  body .dictation-active,
+  body .ov-page__shell > *
+    animation: none !important

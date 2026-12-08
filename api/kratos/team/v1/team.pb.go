@@ -7,6 +7,7 @@
 package v1
 
 import (
+	_ "aranea-agents/api/aranea/auth/v1"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -6172,7 +6173,7 @@ var File_kratos_team_v1_team_proto protoreflect.FileDescriptor
 
 const file_kratos_team_v1_team_proto_rawDesc = "" +
 	"\n" +
-	"\x19kratos/team/v1/team.proto\x12\x0ekratos.team.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\"\xd6\a\n" +
+	"\x19kratos/team/v1/team.proto\x12\x0ekratos.team.v1\x1a aranea/auth/v1/requirement.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\"\xd6\a\n" +
 	"\x04Team\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bteam_key\x18\x02 \x01(\tR\ateamKey\x12!\n" +
@@ -6738,41 +6739,66 @@ const file_kratos_team_v1_team_proto_rawDesc = "" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
 	"\x06queued\x18\x02 \x01(\bR\x06queued\x12\x1d\n" +
 	"\n" +
-	"pending_id\x18\x03 \x01(\tR\tpendingId2\xb1\x1e\n" +
-	"\vTeamService\x12c\n" +
-	"\tListTeams\x12 .kratos.team.v1.ListTeamsRequest\x1a!.kratos.team.v1.ListTeamsResponse\"\x11\x82\xd3\xe4\x93\x02\v\x12\t/v1/teams\x12[\n" +
+	"pending_id\x18\x03 \x01(\tR\tpendingId2\xfa \n" +
+	"\vTeamService\x12i\n" +
+	"\tListTeams\x12 .kratos.team.v1.ListTeamsRequest\x1a!.kratos.team.v1.ListTeamsResponse\"\x17\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\v\x12\t/v1/teams\x12l\n" +
 	"\n" +
-	"CreateTeam\x12!.kratos.team.v1.CreateTeamRequest\x1a\x14.kratos.team.v1.Team\"\x14\x82\xd3\xe4\x93\x02\x0e:\x01*\"\t/v1/teams\x12W\n" +
-	"\aGetTeam\x12\x1e.kratos.team.v1.GetTeamRequest\x1a\x14.kratos.team.v1.Team\"\x16\x82\xd3\xe4\x93\x02\x10\x12\x0e/v1/teams/{id}\x12c\n" +
+	"CreateTeam\x12!.kratos.team.v1.CreateTeamRequest\x1a\x14.kratos.team.v1.Team\"%\xca\xf3\x18\r\n" +
+	"\vteam.manage\x82\xd3\xe4\x93\x02\x0e:\x01*\"\t/v1/teams\x12]\n" +
+	"\aGetTeam\x12\x1e.kratos.team.v1.GetTeamRequest\x1a\x14.kratos.team.v1.Team\"\x1c\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x10\x12\x0e/v1/teams/{id}\x12t\n" +
 	"\n" +
-	"UpdateTeam\x12!.kratos.team.v1.UpdateTeamRequest\x1a\x14.kratos.team.v1.Team\"\x1c\x82\xd3\xe4\x93\x02\x16:\x04team2\x0e/v1/teams/{id}\x12_\n" +
+	"UpdateTeam\x12!.kratos.team.v1.UpdateTeamRequest\x1a\x14.kratos.team.v1.Team\"-\xca\xf3\x18\r\n" +
+	"\vteam.manage\x82\xd3\xe4\x93\x02\x16:\x04team2\x0e/v1/teams/{id}\x12p\n" +
 	"\n" +
-	"DeleteTeam\x12!.kratos.team.v1.DeleteTeamRequest\x1a\x16.google.protobuf.Empty\"\x16\x82\xd3\xe4\x93\x02\x10*\x0e/v1/teams/{id}\x12p\n" +
-	"\rDuplicateTeam\x12$.kratos.team.v1.DuplicateTeamRequest\x1a\x14.kratos.team.v1.Team\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/teams/{id}/duplicate\x12p\n" +
-	"\fListTeamRuns\x12#.kratos.team.v1.ListTeamRunsRequest\x1a$.kratos.team.v1.ListTeamRunsResponse\"\x15\x82\xd3\xe4\x93\x02\x0f\x12\r/v1/team-runs\x12\x8b\x01\n" +
-	"\x10ListTeamRunSteps\x12'.kratos.team.v1.ListTeamRunStepsRequest\x1a(.kratos.team.v1.ListTeamRunStepsResponse\"$\x82\xd3\xe4\x93\x02\x1e\x12\x1c/v1/team-runs/{run_id}/steps\x12d\n" +
+	"DeleteTeam\x12!.kratos.team.v1.DeleteTeamRequest\x1a\x16.google.protobuf.Empty\"'\xca\xf3\x18\r\n" +
+	"\vteam.manage\x82\xd3\xe4\x93\x02\x10*\x0e/v1/teams/{id}\x12\x81\x01\n" +
+	"\rDuplicateTeam\x12$.kratos.team.v1.DuplicateTeamRequest\x1a\x14.kratos.team.v1.Team\"4\xca\xf3\x18\r\n" +
+	"\vteam.manage\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/teams/{id}/duplicate\x12v\n" +
+	"\fListTeamRuns\x12#.kratos.team.v1.ListTeamRunsRequest\x1a$.kratos.team.v1.ListTeamRunsResponse\"\x1b\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x0f\x12\r/v1/team-runs\x12\x91\x01\n" +
+	"\x10ListTeamRunSteps\x12'.kratos.team.v1.ListTeamRunStepsRequest\x1a(.kratos.team.v1.ListTeamRunStepsResponse\"*\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x1e\x12\x1c/v1/team-runs/{run_id}/steps\x12j\n" +
 	"\n" +
-	"GetTeamRun\x12!.kratos.team.v1.GetTeamRunRequest\x1a\x17.kratos.team.v1.TeamRun\"\x1a\x82\xd3\xe4\x93\x02\x14\x12\x12/v1/team-runs/{id}\x12t\n" +
-	"\rCancelTeamRun\x12$.kratos.team.v1.CancelTeamRunRequest\x1a\x17.kratos.team.v1.TeamRun\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/v1/team-runs/{id}/cancel\x12z\n" +
-	"\vRunTeamTest\x12\".kratos.team.v1.RunTeamTestRequest\x1a#.kratos.team.v1.RunTeamTestResponse\"\"\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/v1/teams/{id}/run-test\x12\x99\x01\n" +
-	"\x12UpdateSwarmMembers\x12).kratos.team.v1.UpdateSwarmMembersRequest\x1a*.kratos.team.v1.UpdateSwarmMembersResponse\",\x82\xd3\xe4\x93\x02&:\x01*\"!/v1/teams/{team_id}/swarm-members\x12\x95\x01\n" +
-	"\x13ExportTeamStructure\x12*.kratos.team.v1.ExportTeamStructureRequest\x1a+.kratos.team.v1.ExportTeamStructureResponse\"%\x82\xd3\xe4\x93\x02\x1f\x12\x1d/v1/teams/{team_id}/structure\x12\x8c\x01\n" +
-	"\x11GetTeamRunSummary\x12(.kratos.team.v1.GetTeamRunSummaryRequest\x1a).kratos.team.v1.GetTeamRunSummaryResponse\"\"\x82\xd3\xe4\x93\x02\x1c\x12\x1a/v1/team-runs/{id}/summary\x12\xa0\x01\n" +
-	"\x15GetTeamRunObservatory\x12,.kratos.team.v1.GetTeamRunObservatoryRequest\x1a-.kratos.team.v1.GetTeamRunObservatoryResponse\"*\x82\xd3\xe4\x93\x02$\x12\"/v1/team-runs/{run_id}/observatory\x12\xc1\x01\n" +
-	"\x1dGetTeamRunObservatoryTimeline\x124.kratos.team.v1.GetTeamRunObservatoryTimelineRequest\x1a5.kratos.team.v1.GetTeamRunObservatoryTimelineResponse\"3\x82\xd3\xe4\x93\x02-\x12+/v1/team-runs/{run_id}/observatory/timeline\x12\xa1\x01\n" +
-	"\x16ResumeTeamRunExecution\x12-.kratos.team.v1.ResumeTeamRunExecutionRequest\x1a..kratos.team.v1.ResumeTeamRunExecutionResponse\"(\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/v1/team-runs/{run_id}/resume\x12\x93\x01\n" +
-	"\x10CompileTeamGraph\x12'.kratos.team.v1.CompileTeamGraphRequest\x1a(.kratos.team.v1.CompileTeamGraphResponse\",\x82\xd3\xe4\x93\x02&:\x01*\"!/v1/teams/{team_id}/compile-graph\x12\x8d\x01\n" +
-	"\x13ListTaskDeadLetters\x12*.kratos.team.v1.ListTaskDeadLettersRequest\x1a+.kratos.team.v1.ListTaskDeadLettersResponse\"\x1d\x82\xd3\xe4\x93\x02\x17\x12\x15/v1/task-dead-letters\x12\xa3\x01\n" +
-	"\x15ResolveTaskDeadLetter\x12,.kratos.team.v1.ResolveTaskDeadLetterRequest\x1a-.kratos.team.v1.ResolveTaskDeadLetterResponse\"-\x82\xd3\xe4\x93\x02':\x01*\"\"/v1/task-dead-letters/{id}/resolve\x12\x90\x01\n" +
-	"\x0fListSpiritTeams\x12&.kratos.team.v1.ListSpiritTeamsRequest\x1a'.kratos.team.v1.ListSpiritTeamsResponse\",\x82\xd3\xe4\x93\x02&\x12$/v1/spirit/{spirit_session_id}/teams\x12\x9e\x01\n" +
-	"\x11SynthesizeResults\x12(.kratos.team.v1.SynthesizeResultsRequest\x1a).kratos.team.v1.SynthesizeResultsResponse\"4\x82\xd3\xe4\x93\x02.:\x01*\")/v1/spirit/{spirit_session_id}/synthesize\x12~\n" +
-	"\vArchiveTeam\x12\".kratos.team.v1.ArchiveTeamRequest\x1a#.kratos.team.v1.ArchiveTeamResponse\"&\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/teams/{team_id}/archive\x12v\n" +
-	"\tRetryTeam\x12 .kratos.team.v1.RetryTeamRequest\x1a!.kratos.team.v1.RetryTeamResponse\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/v1/teams/{team_id}/retry\x12~\n" +
-	"\fPauseTeamRun\x12#.kratos.team.v1.PauseTeamRunRequest\x1a$.kratos.team.v1.PauseTeamRunResponse\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/team-runs/{id}/pause\x12\x86\x01\n" +
-	"\x0eUnpauseTeamRun\x12%.kratos.team.v1.UnpauseTeamRunRequest\x1a&.kratos.team.v1.UnpauseTeamRunResponse\"%\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/v1/team-runs/{id}/unpause\x12\x8f\x01\n" +
-	"\x11InjectTeamMessage\x12(.kratos.team.v1.InjectTeamMessageRequest\x1a).kratos.team.v1.InjectTeamMessageResponse\"%\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/v1/teams/{team_id}/inject\x12\x84\x01\n" +
-	"\x0fGetTeamRunStats\x12&.kratos.team.v1.GetTeamRunStatsRequest\x1a'.kratos.team.v1.GetTeamRunStatsResponse\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/team-runs/{id}/stats\x12\x8e\x01\n" +
-	"\x12ExportTeamRunStats\x12).kratos.team.v1.ExportTeamRunStatsRequest\x1a*.kratos.team.v1.ExportTeamRunStatsResponse\"!\x82\xd3\xe4\x93\x02\x1b\x12\x19/v1/team-run-stats/exportB;\n" +
+	"GetTeamRun\x12!.kratos.team.v1.GetTeamRunRequest\x1a\x17.kratos.team.v1.TeamRun\" \xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x14\x12\x12/v1/team-runs/{id}\x12\x82\x01\n" +
+	"\rCancelTeamRun\x12$.kratos.team.v1.CancelTeamRunRequest\x1a\x17.kratos.team.v1.TeamRun\"2\xca\xf3\x18\n" +
+	"\n" +
+	"\bteam.run\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/v1/team-runs/{id}/cancel\x12\x8b\x01\n" +
+	"\vRunTeamTest\x12\".kratos.team.v1.RunTeamTestRequest\x1a#.kratos.team.v1.RunTeamTestResponse\"3\xca\xf3\x18\r\n" +
+	"\vteam.manage\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/v1/teams/{id}/run-test\x12\xaa\x01\n" +
+	"\x12UpdateSwarmMembers\x12).kratos.team.v1.UpdateSwarmMembersRequest\x1a*.kratos.team.v1.UpdateSwarmMembersResponse\"=\xca\xf3\x18\r\n" +
+	"\vteam.manage\x82\xd3\xe4\x93\x02&:\x01*\"!/v1/teams/{team_id}/swarm-members\x12\x9b\x01\n" +
+	"\x13ExportTeamStructure\x12*.kratos.team.v1.ExportTeamStructureRequest\x1a+.kratos.team.v1.ExportTeamStructureResponse\"+\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x1f\x12\x1d/v1/teams/{team_id}/structure\x12\x92\x01\n" +
+	"\x11GetTeamRunSummary\x12(.kratos.team.v1.GetTeamRunSummaryRequest\x1a).kratos.team.v1.GetTeamRunSummaryResponse\"(\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x1c\x12\x1a/v1/team-runs/{id}/summary\x12\xa6\x01\n" +
+	"\x15GetTeamRunObservatory\x12,.kratos.team.v1.GetTeamRunObservatoryRequest\x1a-.kratos.team.v1.GetTeamRunObservatoryResponse\"0\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02$\x12\"/v1/team-runs/{run_id}/observatory\x12\xc7\x01\n" +
+	"\x1dGetTeamRunObservatoryTimeline\x124.kratos.team.v1.GetTeamRunObservatoryTimelineRequest\x1a5.kratos.team.v1.GetTeamRunObservatoryTimelineResponse\"9\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02-\x12+/v1/team-runs/{run_id}/observatory/timeline\x12\xaf\x01\n" +
+	"\x16ResumeTeamRunExecution\x12-.kratos.team.v1.ResumeTeamRunExecutionRequest\x1a..kratos.team.v1.ResumeTeamRunExecutionResponse\"6\xca\xf3\x18\n" +
+	"\n" +
+	"\bteam.run\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/v1/team-runs/{run_id}/resume\x12\x99\x01\n" +
+	"\x10CompileTeamGraph\x12'.kratos.team.v1.CompileTeamGraphRequest\x1a(.kratos.team.v1.CompileTeamGraphResponse\"2\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02&:\x01*\"!/v1/teams/{team_id}/compile-graph\x12\x93\x01\n" +
+	"\x13ListTaskDeadLetters\x12*.kratos.team.v1.ListTaskDeadLettersRequest\x1a+.kratos.team.v1.ListTaskDeadLettersResponse\"#\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x17\x12\x15/v1/task-dead-letters\x12\xb1\x01\n" +
+	"\x15ResolveTaskDeadLetter\x12,.kratos.team.v1.ResolveTaskDeadLetterRequest\x1a-.kratos.team.v1.ResolveTaskDeadLetterResponse\";\xca\xf3\x18\n" +
+	"\n" +
+	"\bteam.run\x82\xd3\xe4\x93\x02':\x01*\"\"/v1/task-dead-letters/{id}/resolve\x12\x96\x01\n" +
+	"\x0fListSpiritTeams\x12&.kratos.team.v1.ListSpiritTeamsRequest\x1a'.kratos.team.v1.ListSpiritTeamsResponse\"2\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02&\x12$/v1/spirit/{spirit_session_id}/teams\x12\xac\x01\n" +
+	"\x11SynthesizeResults\x12(.kratos.team.v1.SynthesizeResultsRequest\x1a).kratos.team.v1.SynthesizeResultsResponse\"B\xca\xf3\x18\n" +
+	"\n" +
+	"\bteam.run\x82\xd3\xe4\x93\x02.:\x01*\")/v1/spirit/{spirit_session_id}/synthesize\x12\x8c\x01\n" +
+	"\vArchiveTeam\x12\".kratos.team.v1.ArchiveTeamRequest\x1a#.kratos.team.v1.ArchiveTeamResponse\"4\xca\xf3\x18\n" +
+	"\n" +
+	"\bteam.run\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/teams/{team_id}/archive\x12\x84\x01\n" +
+	"\tRetryTeam\x12 .kratos.team.v1.RetryTeamRequest\x1a!.kratos.team.v1.RetryTeamResponse\"2\xca\xf3\x18\n" +
+	"\n" +
+	"\bteam.run\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/v1/teams/{team_id}/retry\x12\x8c\x01\n" +
+	"\fPauseTeamRun\x12#.kratos.team.v1.PauseTeamRunRequest\x1a$.kratos.team.v1.PauseTeamRunResponse\"1\xca\xf3\x18\n" +
+	"\n" +
+	"\bteam.run\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/team-runs/{id}/pause\x12\x94\x01\n" +
+	"\x0eUnpauseTeamRun\x12%.kratos.team.v1.UnpauseTeamRunRequest\x1a&.kratos.team.v1.UnpauseTeamRunResponse\"3\xca\xf3\x18\n" +
+	"\n" +
+	"\bteam.run\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/v1/team-runs/{id}/unpause\x12\x9d\x01\n" +
+	"\x11InjectTeamMessage\x12(.kratos.team.v1.InjectTeamMessageRequest\x1a).kratos.team.v1.InjectTeamMessageResponse\"3\xca\xf3\x18\n" +
+	"\n" +
+	"\bteam.run\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/v1/teams/{team_id}/inject\x12\x8a\x01\n" +
+	"\x0fGetTeamRunStats\x12&.kratos.team.v1.GetTeamRunStatsRequest\x1a'.kratos.team.v1.GetTeamRunStatsResponse\"&\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/team-runs/{id}/stats\x12\x9f\x01\n" +
+	"\x12ExportTeamRunStats\x12).kratos.team.v1.ExportTeamRunStatsRequest\x1a*.kratos.team.v1.ExportTeamRunStatsResponse\"2\xca\xf3\x18\r\n" +
+	"\vteam.manage\x82\xd3\xe4\x93\x02\x1b\x12\x19/v1/team-run-stats/exportB;\n" +
 	"\x12api.kratos.team.v1P\x01Z#aranea-agents/api/kratos/team/v1;v1b\x06proto3"
 
 var (

@@ -24,7 +24,6 @@
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-l, 12px)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   box-shadow: var(--glass-inner-highlight)
   overflow: hidden
   transition: background 0.18s ease, border-color 0.18s ease
@@ -33,8 +32,8 @@
     background: var(--glass-surface-hover)
 
 .app-glass-panel--dense .q-card__section
-  padding-top: 12px
-  padding-bottom: 12px
+  padding-top: var(--nt-space-3)
+  padding-bottom: var(--nt-space-3)
 
 .app-registry-panel
   margin-bottom: var(--space-4)
@@ -60,7 +59,6 @@
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-l, 12px)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   box-shadow: var(--glass-inner-highlight)
   margin-bottom: var(--space-4)
   overflow: hidden
@@ -103,7 +101,6 @@
   border-radius: var(--nt-radius-l, 12px)
   border: 1px solid var(--glass-border)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   box-shadow: var(--glass-inner-highlight)
   min-width: 0
   height: 100%
@@ -119,7 +116,7 @@
   color: var(--color-text-secondary)
 
 .app-metrics-card__value
-  margin-top: 4px
+  margin-top: var(--nt-space-1)
   font-size: var(--text-lg)
   font-weight: 700
   letter-spacing: -0.02em
@@ -127,7 +124,7 @@
   line-height: 1.2
 
 .app-metrics-card__hint
-  margin-top: 6px
+  margin-top: var(--nt-space-2)
   font-size: var(--text-xs)
   color: var(--color-text-secondary)
   line-height: 1.4
@@ -140,7 +137,7 @@
     background: color-mix(in srgb, var(--glass-surface) 94%, transparent)
     color: var(--color-text-secondary)
     border-color: var(--glass-border)
-    padding: 10px 14px
+    padding: var(--nt-space-2) var(--nt-space-3)
     font-size: var(--text-xs)
     font-weight: 700
     letter-spacing: 0.06em
@@ -149,7 +146,7 @@
 
   tbody td
     border-color: var(--glass-border)
-    padding: 10px 14px
+    padding: var(--nt-space-2) var(--nt-space-3)
     vertical-align: top
     font-size: var(--text-sm)
     line-height: 1.45
@@ -167,7 +164,6 @@
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-l, 12px)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   box-shadow: var(--glass-inner-highlight)
   overflow: hidden
 
@@ -222,7 +218,7 @@ body.app-registry-col-resizing
       bottom: 18%
       left: 3px
       width: 1px
-      border-radius: 1px
+      border-radius: var(--nt-radius-pill)
       background: transparent
       transition: background 0.15s ease
 
@@ -247,7 +243,7 @@ body.app-registry-col-resizing
       background: transparent
 
     &::-webkit-scrollbar-thumb
-      border-radius: 4px
+      border-radius: var(--nt-radius-s)
       border: 1px solid transparent
       background-clip: content-box
       background-color: var(--table-scrollbar-thumb)
@@ -271,13 +267,13 @@ body.app-registry-col-resizing
     vertical-align: middle
 
   thead tr th
-    padding-top: 10px
-    padding-bottom: 10px
-    font-size: 12px
+    padding-top: var(--nt-space-3)
+    padding-bottom: var(--nt-space-3)
+    font-size: var(--nt-fs-caption)
 
   tbody tr td
-    padding-top: 12px
-    padding-bottom: 12px
+    padding-top: var(--nt-space-3)
+    padding-bottom: var(--nt-space-3)
 
 // 会话历史：操作列 sticky
 .app-registry-table--sessions
@@ -315,7 +311,7 @@ body.app-registry-col-resizing
   white-space: nowrap
 
 .app-registry-cell-sub
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
   font-size: var(--text-xs)
   line-height: 1.35
   color: var(--color-text-secondary)
@@ -367,13 +363,13 @@ body.app-registry-col-resizing
   flex-wrap: nowrap
   align-items: center
   justify-content: flex-end
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   white-space: nowrap
 
 .app-registry-chip-wrap
   display: flex
   flex-wrap: wrap
-  gap: 4px
+  gap: var(--nt-space-1)
   max-width: 240px
 
 // ── 空态 / 分页 ──
@@ -381,7 +377,6 @@ body.app-registry-col-resizing
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-l, 12px)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   display: grid
   place-items: center
   gap: var(--space-3)
@@ -416,8 +411,15 @@ body.app-registry-col-resizing
 .app-registry-pagination__controls
   gap: var(--space-2)
 
+.app-registry-pagination__per-label
+  font-size: var(--text-xs)
+  color: var(--color-text-secondary)
+  white-space: nowrap
+
 .app-registry-pagination__page-size
-  min-width: 108px
+  width: 76px
+  min-width: 76px
+  flex: none
 
 .app-registry-pagination__page-label
   font-size: var(--text-xs)
@@ -430,7 +432,7 @@ body.app-registry-col-resizing
   display: flex
   align-items: center
   flex-wrap: nowrap
-  gap: 10px
+  gap: var(--nt-space-3)
   min-width: 0
   max-width: 100%
 
@@ -438,8 +440,8 @@ body.app-registry-col-resizing
   display: grid
   grid-template-columns: auto auto
   grid-template-rows: auto auto
-  column-gap: 6px
-  row-gap: 1px
+  column-gap: var(--nt-space-2)
+  row-gap: calc(var(--nt-space-1) / 2)
   align-items: baseline
   min-width: 0
 
@@ -447,7 +449,7 @@ body.app-registry-col-resizing
   grid-column: 1
   grid-row: 1 / span 2
   align-self: center
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   color: var(--color-text-secondary)
   white-space: nowrap
@@ -455,7 +457,7 @@ body.app-registry-col-resizing
 .app-inline-stats-metric__value
   grid-column: 2
   grid-row: 1
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 700
   line-height: 1.2
   color: var(--color-text-primary)
@@ -464,7 +466,7 @@ body.app-registry-col-resizing
 .app-inline-stats-metric__meta
   grid-column: 2
   grid-row: 2
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   line-height: 1.2
   color: var(--color-text-tertiary)
   white-space: nowrap
@@ -480,7 +482,6 @@ body.app-registry-col-resizing
   color: var(--color-text-primary)
   border: 1px solid var(--glass-border)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
 
 body.body--dark .app-registry-detail-banner
   background: color-mix(in srgb, var(--glass-elevated) 55%, transparent)
@@ -505,8 +506,15 @@ body:not(.body--dark) .app-registry-icon-btn:hover
   color: var(--color-accent)
 
 .app-registry-primary-btn
-  background: var(--color-accent)
-  color: var(--color-on-accent)
+  background: var(--button-primary-bg) !important
+  color: var(--button-primary-text) !important
+  border: 1px solid var(--button-primary-border, var(--nt-accent-border))
+  box-shadow: var(--glass-inner-highlight)
+
+  &:not(.disabled):hover
+    background: var(--button-primary-hover) !important
+    border-color: var(--button-primary-border-hover, var(--nt-accent))
+    box-shadow: var(--glass-inner-highlight), var(--nt-glow-soft)
 
 .app-registry-muted-caption
   color: var(--color-text-secondary)
@@ -526,13 +534,13 @@ body:not(.body--dark) .app-registry-icon-btn:hover
     vertical-align: middle
 
   thead tr th
-    padding-top: 10px
-    padding-bottom: 10px
-    font-size: 12px
+    padding-top: var(--nt-space-3)
+    padding-bottom: var(--nt-space-3)
+    font-size: var(--nt-fs-caption)
 
   tbody tr td
-    padding-top: 12px
-    padding-bottom: 12px
+    padding-top: var(--nt-space-3)
+    padding-bottom: var(--nt-space-3)
 
 .skill-table-desc
   max-width: 100%
@@ -541,10 +549,10 @@ body:not(.body--dark) .app-registry-icon-btn:hover
   display: flex
   flex-direction: column
   align-items: flex-start
-  gap: 4px
+  gap: var(--nt-space-1)
 
 .skill-status-cell__version
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   line-height: 1.3
   color: var(--color-text-secondary)
 
@@ -553,33 +561,33 @@ body:not(.body--dark) .app-registry-icon-btn:hover
   display: inline-flex
   align-items: baseline
   flex-wrap: wrap
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
 
   // 组间分隔：非首组前加点状分隔符
   & + .skill-tag-group::before
     content: '·'
-    margin: 0 5px 0 3px
+    margin: 0 var(--nt-space-1)
     color: var(--color-text-tertiary)
 
 .skill-tag-group__dim
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   color: var(--color-text-tertiary)
   letter-spacing: 0.02em
 
   &::after
     content: ':'
-    margin-right: 3px
+    margin-right: var(--nt-space-1)
 
 .skill-tag-value
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.5
   color: var(--color-text-primary)
 
   // 同组多值分隔
   & + .skill-tag-value::before
     content: '·'
-    margin: 0 4px
+    margin: 0 var(--nt-space-1)
     color: var(--color-text-tertiary)
 
 // 系统来源标签：弱化显示，与用户标签区分
@@ -607,11 +615,11 @@ body:not(.body--dark) .app-registry-icon-btn:hover
 
 .channel-tag
   display: inline-block
-  margin-right: 6px
-  margin-bottom: 2px
-  padding: 2px 8px
+  margin-right: var(--nt-space-2)
+  margin-bottom: calc(var(--nt-space-1) / 2)
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 6px
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   line-height: 1.35
   vertical-align: middle
@@ -651,8 +659,8 @@ body.body--dark .channel-icon-btn:hover
   color: var(--color-text-secondary)
 
 .provider-models-data-table tbody tr td
-  padding-top: 10px
-  padding-bottom: 10px
+  padding-top: var(--nt-space-3)
+  padding-bottom: var(--nt-space-3)
 
 .provider-identity
   min-width: 0
@@ -661,26 +669,26 @@ body.body--dark .channel-icon-btn:hover
   display: flex
   align-items: baseline
   flex-wrap: wrap
-  gap: 6px 8px
+  gap: var(--nt-space-1) var(--nt-space-2)
   min-width: 0
 
 .provider-title
   color: var(--color-text-heading)
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   font-weight: 700
   line-height: 1.3
 
 .model-name
   color: var(--color-text-secondary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 500
   line-height: 1.3
 
 .provider-tags
   display: flex
   flex-wrap: wrap
-  gap: 4px
-  margin-top: 4px
+  gap: var(--nt-space-1)
+  margin-top: var(--nt-space-1)
   max-height: 22px
   overflow: hidden
 
@@ -688,10 +696,10 @@ body.body--dark .channel-icon-btn:hover
   display: inline-flex
   align-items: center
   max-width: 100%
-  padding: 2px 8px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border: 1px solid var(--glass-border)
   border-radius: 6px
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   line-height: 1.35
   white-space: nowrap
@@ -730,22 +738,27 @@ body.body--dark .channel-icon-btn:hover
   color: var(--color-accent-indigo-light)
   border-color: color-mix(in srgb, var(--color-accent-indigo) 28%, var(--glass-border))
 
+.provider-tag--warn
+  background: color-mix(in srgb, var(--nt-warn) 14%, var(--nt-bg-2))
+  color: var(--nt-warn)
+  border-color: color-mix(in srgb, var(--nt-warn) 32%, var(--nt-border-1))
+
 .status-dot
   width: 7px
   height: 7px
-  border-radius: 999px
+  border-radius: var(--nt-radius-pill)
   background: var(--color-success)
-  box-shadow: 0 0 0 3px rgb(22 163 74 / 12%)
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success) 14%, transparent)
   flex: 0 0 auto
   align-self: center
 
 .status-dot--off
   background: var(--color-text-gray-400)
-  box-shadow: 0 0 0 3px rgb(156 163 175 / 14%)
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-text-gray-400) 14%, transparent)
 
 .stat-value
   color: var(--color-text-primary)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 700
   line-height: 1.2
 
@@ -753,21 +766,21 @@ body.body--dark .channel-icon-btn:hover
   display: flex
   flex-direction: column
   justify-content: center
-  gap: 3px
+  gap: var(--nt-space-1)
   min-width: 0
 
 .usage-line
   position: relative
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   min-width: 0
 
 .usage-badge
   flex-shrink: 0
-  padding: 1px 6px
-  border-radius: 4px
-  font-size: 10px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   line-height: 1.35
   white-space: nowrap
@@ -823,7 +836,7 @@ body.body--dark .channel-icon-btn:hover
 
 .usage-meta
   color: var(--color-text-secondary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   line-height: 1.2
   white-space: nowrap
   overflow: hidden
@@ -832,14 +845,14 @@ body.body--dark .channel-icon-btn:hover
 .provider-secret
   display: flex
   align-items: center
-  gap: 4px
+  gap: var(--nt-space-1)
   min-width: 0
 
 .provider-secret-value
   flex: 1
   min-width: 0
   font-family: ui-monospace, monospace
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   line-height: 1.3
   color: var(--color-text-secondary)
   overflow: hidden
@@ -856,12 +869,12 @@ body.body--dark .channel-icon-btn:hover
   display: flex
   align-items: center
   justify-content: flex-end
-  gap: 4px
+  gap: var(--nt-space-1)
   min-width: 0
 
   .q-toggle
-    padding-right: 6px
-    margin-right: 2px
+    padding-right: var(--nt-space-2)
+    margin-right: calc(var(--nt-space-1) / 2)
     border-right: 1px solid var(--glass-border)
 
 .provider-action-btn
@@ -891,7 +904,7 @@ body.body--dark .resource-manager-page.is-dark .provider-models-data-table
     color: var(--color-text-tertiary)
 
   .q-chip--colored.bg-orange-1
-    background: rgb(120 53 15 / 28%) !important
+    background: color-mix(in srgb, var(--nt-warn) 22%, transparent) !important
     color: var(--color-accent-orange-light) !important
 
 .monitor-card
@@ -920,7 +933,7 @@ body.body--dark .resource-manager-page.is-dark .provider-models-data-table
 .mcp-detail-label
   color: var(--color-text-tertiary)
   font-weight: 700
-  margin-right: 6px
+  margin-right: var(--nt-space-2)
 
 .mcp-endpoint
   max-width: min(520px, 100%)
@@ -966,8 +979,8 @@ body.body--dark .mcp-server-item
     width: 100%
 
   .q-table tbody td
-    padding-top: 12px
-    padding-bottom: 12px
+    padding-top: var(--nt-space-3)
+    padding-bottom: var(--nt-space-3)
 
 .plugins-table__toggle-cell,
 .plugins-table__actions-cell
@@ -999,7 +1012,7 @@ body.body--dark .mcp-server-item
   color: var(--color-text-secondary)
 
 .plugins-table .plugins-table__callback-chips
-  gap: 4px 6px
+  gap: var(--nt-space-1) var(--nt-space-2)
 
 .plugins-page .app-registry-table-shell
   border: none
@@ -1014,18 +1027,18 @@ body.body--dark .mcp-server-item
   max-width: 100%
 
 .plugins-table .plugins-table__callback-chips .q-chip
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
 .plugin-tag
   display: inline-flex
   align-items: center
   max-width: 100%
-  margin-right: 6px
-  margin-bottom: 2px
-  padding: 2px 8px
+  margin-right: var(--nt-space-2)
+  margin-bottom: calc(var(--nt-space-1) / 2)
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border: 1px solid var(--glass-border)
   border-radius: 6px
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   line-height: 1.35
   vertical-align: middle
@@ -1075,7 +1088,7 @@ body.body--dark .plugin-tag--category
 .plugin-stats-cell__meta
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   min-width: 0
 
 .plugin-status-dot
@@ -1097,33 +1110,431 @@ body.body--dark .plugin-tag--category
 .plugin-status-dot--idle
   background: var(--color-text-gray-400)
 
-.plugin-detail-desc
-  margin: 0
-  color: var(--color-text-secondary)
-  font-size: 14px
-  line-height: 1.55
-
-.plugin-detail-metrics
-  margin-top: 4px
-
-.plugin-detail-metric
-  display: flex
-  flex-direction: column
-  gap: 4px
+.plugins-table__name-row
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  max-width: 100%
   min-width: 0
 
-.plugin-detail-metric__label
-  color: var(--color-text-tertiary)
-  font-size: 11px
-  font-weight: 700
-  letter-spacing: 0.04em
-  text-transform: uppercase
+// 卡片/表格内紧凑说明触发按钮（替代原大块内嵌 cap-note--info）
+.plugin-card__hint-btn
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 22px
+  height: 22px
+  padding: 0
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-pill)
+  background: transparent
+  color: var(--nt-info)
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
 
-.plugin-detail-metric__value
-  color: var(--color-text-heading)
-  font-size: 13px
+  &:hover
+    background: color-mix(in srgb, var(--nt-accent) 12%, transparent)
+    border-color: color-mix(in srgb, var(--nt-accent) 36%, transparent)
+    color: var(--nt-accent)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+.plugin-hint-tooltip
+  max-width: 300px
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-bg-2)
+  border: 1px solid var(--nt-border-2)
+  border-radius: var(--nt-radius-m)
+  box-shadow: var(--nt-shadow-depth)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.55
+
+.plugin-hint-tooltip__title
+  margin-bottom: calc(var(--nt-space-1) / 2)
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
   font-weight: 600
-  line-height: 1.35
+
+.plugin-hint-tooltip__body
+  color: var(--nt-text-1)
+  white-space: normal
+
+// 安全防护告警弹框
+.plugin-alert-dialog
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+
+.plugin-alert-list
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  margin: 0
+  padding: 0
+  list-style: none
+
+.plugin-alert-list__item
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+
+.plugin-alert-list__icon
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 32px
+  height: 32px
+  border-radius: var(--nt-radius-m)
+  background: color-mix(in srgb, var(--cap-tone, var(--nt-warn)) 14%, transparent)
+  border: 1px solid color-mix(in srgb, var(--cap-tone, var(--nt-warn)) 38%, transparent)
+  color: var(--cap-tone, var(--nt-warn))
+
+.plugin-alert-list__body
+  display: flex
+  flex: 1 1 0
+  flex-direction: column
+  gap: var(--nt-space-1)
+  min-width: 0
+
+.plugin-alert-list__head
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+
+.plugin-alert-list__name
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-body)
+  font-weight: 600
+
+.plugin-alert-list__key
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.plugin-alert-list__gap
+  margin: 0
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.5
+
+.plugin-alert-list__actions
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: var(--nt-space-1)
+
+// 右侧插件检视抽屉（对标 ToolDetailDrawer，蓝图深浅通配）
+.plugin-detail-drawer.app-dialog--md
+  width: 680px
+
+.plugin-detail-drawer
+  .app-dialog__header
+    background: color-mix(in srgb, var(--nt-accent) 4%, var(--nt-bg-1))
+    border-bottom: 1px solid var(--nt-border-1)
+
+  .app-dialog__subtitle
+    font-family: var(--nt-font-mono)
+    color: var(--nt-accent)
+
+  .app-dialog__body
+    padding: var(--nt-space-4) var(--nt-space-5)
+
+.plugin-detail-drawer__icon
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 36px
+  height: 36px
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-accent-soft)
+  border: 1px solid var(--nt-accent-border)
+  color: var(--nt-accent)
+
+.plugin-detail-drawer__toggle
+  display: inline-flex
+  align-items: center
+  padding-left: var(--nt-space-1)
+  border-left: 1px solid var(--nt-border-1)
+
+.plugin-detail-drawer__meta
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-5)
+  background: var(--nt-data-inset)
+  border-bottom: 1px solid var(--nt-border-0)
+
+.plugin-detail-drawer__tabs
+  padding: 0 var(--nt-space-5)
+  background: var(--nt-bg-1)
+  border-bottom: 1px solid var(--nt-border-1)
+
+.plugin-detail-drawer__panels
+  min-width: 0
+
+.plugin-detail-banner
+  align-items: center
+
+.plugin-detail-banner__btn
+  flex: none
+  margin-left: auto
+
+.plugin-detail-note-lead
+  color: var(--nt-text-0)
+  font-weight: 600
+
+.plugin-detail-tone-text
+  color: var(--cap-tone, var(--nt-text-0))
+
+.plugin-detail-metric-time
+  font-size: var(--nt-fs-body)
+  line-height: 1.55
+
+.plugin-detail-sub-code
+  margin-left: var(--nt-space-1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+// 生命周期挂点管线
+.plugin-lifecycle
+  display: grid
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr))
+  gap: var(--nt-space-2)
+
+.plugin-lifecycle__stage
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-data-inset)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  opacity: 0.48
+  min-width: 0
+
+.plugin-lifecycle__stage--active
+  opacity: 1
+  background: color-mix(in srgb, var(--nt-accent) 10%, var(--nt-data-bg))
+  border-color: var(--nt-accent-border)
+
+  .plugin-lifecycle__dot
+    background: var(--nt-accent)
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--nt-accent) 22%, transparent)
+
+  .plugin-lifecycle__label
+    color: var(--nt-text-0)
+    font-weight: 600
+
+.plugin-lifecycle__dot
+  width: 7px
+  height: 7px
+  flex: none
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-text-3)
+
+.plugin-lifecycle__copy
+  display: flex
+  flex-direction: column
+  gap: 1px
+  min-width: 0
+
+.plugin-lifecycle__label
+  overflow: hidden
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.plugin-lifecycle__code
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+// 生效范围与执行顺序控制卡
+.plugin-control-card
+  display: flex
+  flex-direction: column
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  overflow: hidden
+
+.plugin-control-card__row
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
+
+  & + &
+    border-top: 1px solid var(--nt-border-0)
+
+.plugin-control-card__row--column
+  flex-direction: column
+  align-items: stretch
+
+.plugin-control-card__top
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+
+.plugin-control-card__info
+  display: flex
+  flex-direction: column
+  gap: 2px
+  min-width: 0
+
+.plugin-control-card__label
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-body)
+  font-weight: 600
+
+.plugin-control-card__meta
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+.plugin-control-card__actions
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
+
+.plugin-control-card__scope-edit
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+
+.plugin-control-card__agent-select
+  flex: 1 1 220px
+  min-width: 180px
+
+// 配置参数摘要表
+.plugin-detail-config-head
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+
+.plugin-config-table__col-name
+  width: 34%
+
+.plugin-config-table__col-val
+  width: 28%
+
+.plugin-config-table__title-row
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-1)
+
+.plugin-config-table__title
+  color: var(--nt-text-0)
+  font-weight: 600
+
+.plugin-config-table__key
+  margin-top: 2px
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.plugin-config-table__chips
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-1)
+
+.plugin-config-table__scalar
+  color: var(--nt-text-0)
+  font-weight: 600
+  word-break: break-word
+
+.plugin-config-table__empty
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.plugin-config-table__desc
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.45
+
+.plugin-config-table__default
+  margin-top: 2px
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.plugin-raw-bar
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+
+.plugin-detail-empty
+  display: flex
+  flex-direction: column
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-6) var(--nt-space-4)
+  background: var(--nt-data-inset)
+  border: 1px dashed var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+// 最近运行迷你表
+.plugin-runs-mini__row
+  cursor: pointer
+
+.plugin-runs-mini__row--expanded
+  background: var(--nt-accent-soft)
+
+.plugin-runs-mini__time
+  white-space: nowrap
+  color: var(--nt-text-2)
+
+.plugin-runs-mini__col-num
+  text-align: right !important
+  white-space: nowrap
+
+.plugin-runs-mini__agent
+  max-width: 140px
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.plugin-runs-mini__detail-row td
+  padding: var(--nt-space-2) var(--nt-space-3) !important
+  background: var(--nt-data-inset)
+
+@media (max-width: 639px)
+  .plugin-detail-drawer
+    .app-dialog__body,
+    .plugin-detail-drawer__meta,
+    .plugin-detail-drawer__tabs
+      padding-left: var(--nt-space-3)
+      padding-right: var(--nt-space-3)
+
+  .plugin-alert-list__item
+    flex-wrap: wrap
+
+  .plugin-alert-list__actions
+    width: 100%
+    justify-content: flex-end
 
 .hooks-data-table
   .q-table__middle > table
@@ -1136,7 +1547,7 @@ body.body--dark .plugin-tag--category
 
 .hooks-data-table__sort
   color: var(--color-text-secondary)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 600
 
 .hooks-data-table__toggle-cell,
@@ -1157,7 +1568,7 @@ body.body--dark .plugin-tag--category
 .app-registry-hover-tip
   display: inline-flex
   align-items: flex-start
-  gap: 6px
+  gap: var(--nt-space-2)
   max-width: 100%
   min-width: 0
 
@@ -1170,32 +1581,32 @@ body.body--dark .plugin-tag--category
 
   &__icon
     flex: 0 0 auto
-    margin-top: 2px
-    font-size: 16px
+    margin-top: calc(var(--nt-space-1) / 2)
+    font-size: var(--nt-fs-title)
     color: var(--color-text-tertiary)
     opacity: 0.85
 
   &:hover &__icon
     color: var(--color-accent)
 
-.app-registry-hover-tip__popup
-  border: 1px solid var(--glass-border) !important
-  border-radius: var(--nt-radius-l, 12px) !important
-  background: color-mix(in srgb, var(--glass-surface) 92%, var(--glass-elevated)) !important
-  backdrop-filter: blur(var(--glass-blur-default)) !important
-  box-shadow: var(--glass-inner-highlight), 0 12px 32px color-mix(in srgb, var(--color-shadow) 18%, transparent) !important
-  color: var(--color-text-primary) !important
-  font-size: var(--text-base) !important
-  line-height: 1.55 !important
-  font-weight: 500 !important
-  max-width: min(640px, 86vw) !important
-  padding: 14px 18px !important
-  white-space: pre-wrap !important
-  word-break: break-word !important
-  text-align: left !important
+.q-tooltip.app-registry-hover-tip__popup
+  border: 1px solid var(--glass-border)
+  border-radius: var(--nt-radius-l)
+  background: color-mix(in srgb, var(--glass-surface) 92%, var(--glass-elevated))
+  backdrop-filter: blur(var(--glass-blur-default))
+  box-shadow: var(--glass-inner-highlight), var(--nt-shadow-depth)
+  color: var(--color-text-primary)
+  font-size: var(--text-base)
+  line-height: 1.55
+  font-weight: 500
+  max-width: min(640px, 86vw)
+  padding: var(--nt-space-3) var(--nt-space-4)
+  white-space: pre-wrap
+  word-break: break-word
+  text-align: left
 
-body.body--dark .app-registry-hover-tip__popup
-  background: color-mix(in srgb, var(--glass-elevated) 78%, transparent) !important
+body.body--dark .q-tooltip.app-registry-hover-tip__popup
+  background: color-mix(in srgb, var(--glass-elevated) 78%, transparent)
 
 .app-registry-hover-tip__content
   margin: 0
@@ -1275,119 +1686,162 @@ body.body--dark .app-registry-hover-tip__popup
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 20%, transparent)
 
 .tool-template-card__label
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   font-weight: 600
   color: var(--color-text-primary)
   line-height: 1.35
 
 .tool-template-card__caption
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.45
   color: var(--color-text-secondary)
 
 .tool-editor-policy-list
-  display: flex
-  flex-direction: column
-  border: 1px solid var(--glass-border)
-  border-radius: 12px
-  overflow: hidden
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: var(--nt-space-2)
 
 .tool-policy-card
   display: flex
-  align-items: flex-start
-  gap: var(--space-3)
-  padding: var(--space-3) var(--space-4)
-  background: color-mix(in srgb, var(--glass-surface) 92%, transparent)
+  align-items: center
+  gap: var(--nt-space-2)
+  min-height: 44px
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-data-bg, var(--nt-bg-2))
+  transition: border-color var(--nt-transition), background var(--nt-transition)
 
-  & + &
-    border-top: 1px solid var(--glass-border)
+  &:hover
+    border-color: var(--nt-border-2)
+    background: var(--nt-tile-hover, var(--nt-bg-2))
+
+  &--locked
+    opacity: 0.78
 
 .tool-policy-card__switch
   flex-shrink: 0
-  padding-top: 2px
 
 .tool-policy-card__body
-  flex: 1
+  display: flex
+  flex: 1 1 0
+  align-items: center
+  gap: var(--nt-space-2)
   min-width: 0
 
 .tool-policy-card__title
-  font-size: 13px
-  font-weight: 600
-  color: var(--color-text-heading)
-  line-height: 1.35
+  overflow: hidden
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  text-overflow: ellipsis
+  white-space: nowrap
 
 .tool-policy-card__lock
-  display: inline-block
-  font-size: 10px
-  font-weight: 600
-  color: var(--color-text-secondary)
-  border: 1px solid var(--glass-border)
-  border-radius: 6px
-  padding: 0 6px
-  margin-left: 6px
+  flex-shrink: 0
+  padding: 0 var(--nt-space-2)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-data-inset)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  line-height: 18px
 
-.tool-policy-card__summary
-  font-size: 12px
-  line-height: 1.5
-  color: var(--color-text-secondary)
-  margin: 2px 0 0
-
-.tool-policy-card__meta
-  font-size: 11px
-  line-height: 1.45
-  color: var(--color-text-secondary)
-  opacity: 0.85
-  margin: 2px 0 0
+.tool-policy-card__info
+  flex-shrink: 0
+  color: var(--nt-text-3)
+  cursor: help
 
 .tool-editor-section
-  padding: 28px
-  border-radius: var(--nt-radius-l, 12px)
-  border: 1px solid color-mix(in srgb, var(--color-accent) 10%, var(--glass-border))
-  background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
-  transition: border-color 0.2s ease
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-4) var(--nt-space-5)
+  border-radius: var(--nt-radius-l)
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-glass-panel, var(--nt-bg-1))
+  transition: border-color var(--nt-transition)
 
   &:hover
-    border-color: color-mix(in srgb, var(--color-accent) 22%, var(--glass-border))
+    border-color: var(--nt-border-2)
 
 .tool-editor-section__header
   display: flex
-  align-items: flex-start
-  gap: 14px
-  margin-bottom: 20px
+  align-items: center
+  gap: var(--nt-space-2)
+  padding-bottom: var(--nt-space-2)
+  border-bottom: 1px solid var(--nt-border-0)
 
 .tool-editor-section__step
-  width: 32px
-  height: 32px
-  border-radius: var(--nt-radius-l, 12px)
-  display: flex
+  width: 24px
+  height: 24px
+  border-radius: var(--nt-radius-s)
+  display: inline-flex
   align-items: center
   justify-content: center
-  font-size: 14px
-  font-weight: 700
   flex-shrink: 0
-  background: color-mix(in srgb, var(--color-accent) 14%, transparent)
-  color: var(--color-accent)
+  border: 1px solid var(--nt-accent-border)
+  background: var(--nt-accent-soft)
+  color: var(--nt-accent)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
 
 .tool-editor-section__title
-  font-size: 16px
-  font-weight: 700
-  color: var(--color-text-heading)
-  margin: 0 0 4px
-  letter-spacing: -0.01em
+  margin: 0
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-body)
+  font-weight: 600
+  line-height: 1.35
+
+.tool-editor-section__info
+  color: var(--nt-text-3)
+  cursor: help
+  transition: color var(--nt-transition)
+
+  &:hover
+    color: var(--nt-accent)
+
+.tool-editor-section__subhead
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
+  margin-top: var(--nt-space-1)
+
+.tool-schema-builder__head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+
+.tool-schema-builder__title-wrap
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+
+.tool-schema-builder__title
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+
+.tool-schema-builder__actions
+  display: inline-flex
+  flex: 0 0 auto
+  align-items: center
+  gap: var(--nt-space-1)
 
 .tool-schema-builder__field-card
-  padding: var(--space-3)
-  border-radius: var(--nt-radius-l, 12px)
-  border: 1px solid var(--glass-border)
-  background: var(--glass-surface)
+  padding: var(--nt-space-3)
+  border-radius: var(--nt-radius-m)
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-data-bg, var(--nt-bg-1))
 
 .tool-help-drawer__tabs
   padding: 0 var(--space-3)
 
   .q-tab
-    padding: 6px 12px
-    font-size: 13px
+    padding: var(--nt-space-2) var(--nt-space-3)
+    font-size: var(--nt-fs-panel)
     font-weight: 500
     min-height: 32px
 
@@ -1411,24 +1865,24 @@ body.body--dark .app-registry-hover-tip__popup
 .tool-help-drawer__field-header
   display: flex
   align-items: baseline
-  gap: 6px
-  margin-bottom: 2px
+  gap: var(--nt-space-2)
+  margin-bottom: calc(var(--nt-space-1) / 2)
 
 .tool-help-drawer__field-label
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 600
   color: var(--color-text-primary)
   line-height: 1.35
 
 .tool-help-drawer__field-key
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace
   color: var(--color-text-secondary)
   opacity: 0.8
   font-weight: 400
 
 .tool-help-drawer__field-hint
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.45
   color: var(--color-text-secondary)
   white-space: normal
@@ -1444,11 +1898,11 @@ body.body--dark .app-registry-hover-tip__popup
   background: var(--glass-surface)
 
   .q-item
-    padding: 6px 10px
+    padding: var(--nt-space-2) var(--nt-space-3)
     min-height: 0
 
   .q-item__label
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     font-weight: 600
     color: var(--color-text-primary)
 
@@ -1460,19 +1914,19 @@ body.body--dark .app-registry-hover-tip__popup
 
 .tool-help-drawer__text
   margin: var(--space-1) 0 0
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   line-height: 1.55
   color: var(--color-text-secondary)
 
 .tool-help-drawer__list
   margin: 0
   padding-left: 1.15rem
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   line-height: 1.5
   color: var(--color-text-primary)
 
   li + li
-    margin-top: 2px
+    margin-top: calc(var(--nt-space-1) / 2)
 
 .tool-help-drawer__code
   margin: var(--space-1) 0 0
@@ -1481,7 +1935,7 @@ body.body--dark .app-registry-hover-tip__popup
   border: 1px solid var(--glass-border)
   background: color-mix(in srgb, var(--glass-surface) 92%, transparent)
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   line-height: 1.45
   color: var(--color-text-primary)
   white-space: pre-wrap
@@ -1502,8 +1956,9 @@ body.body--dark .app-registry-hover-tip__popup
   position: fixed
   inset: 0
   z-index: 1999
-  background: rgba(0, 0, 0, 0.32)
+  background: var(--nt-scrim-light)
   backdrop-filter: blur(var(--glass-blur-faint))
+  overscroll-behavior: contain
 
 .drawer-backdrop-enter-active,
 .drawer-backdrop-leave-active
@@ -1520,6 +1975,23 @@ body.body--dark .app-registry-hover-tip__popup
   backdrop-filter: blur(var(--glass-blur-hover))
   border-left: 1px solid color-mix(in srgb, var(--color-accent) 22%, var(--glass-border))
   box-shadow: -6px 0 32px color-mix(in srgb, var(--color-text-primary) 8%, transparent)
+  overscroll-behavior: contain
+
+  > .q-drawer__content
+    display: flex
+    flex-direction: column
+    height: 100%
+    overflow: hidden
+    overscroll-behavior: contain
+
+.tool-detail-drawer__shell
+  display: flex
+  flex-direction: column
+  flex: 1
+  min-height: 0
+  height: 100%
+  overflow: hidden
+  overscroll-behavior: contain
 
 .tool-detail-drawer__head
   display: flex
@@ -1535,34 +2007,76 @@ body.body--dark .app-registry-hover-tip__popup
   min-width: 0
 
 .tool-detail-drawer__head-actions
+  display: inline-flex
   flex-shrink: 0
+  align-items: center
+  gap: var(--nt-space-2)
+
+.tool-detail-drawer__subtitle-row
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  margin-top: var(--nt-space-1)
+
+.td-copy-btn
+  color: var(--nt-text-3)
+  width: 24px
+  min-width: 24px
+  height: 24px
+  min-height: 24px
+
+  &:hover
+    color: var(--nt-accent)
+
+.td-head-btn
+  width: 32px
+  min-width: 32px
+  height: 32px
+  min-height: 32px
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-1)
+
+  &:hover:not(.disabled)
+    background: var(--nt-tile-hover)
+    border-color: var(--nt-border-2)
+    color: var(--nt-text-0)
+
+.td-head-btn--danger
+  color: var(--nt-danger)
+
+  &:hover:not(.disabled)
+    background: color-mix(in srgb, var(--nt-danger) 14%, transparent)
+    border-color: color-mix(in srgb, var(--nt-danger) 48%, transparent)
+    color: var(--nt-danger)
 
 .tool-detail-drawer__title
-  font-size: 18px
+  font-size: var(--nt-fs-num-lg)
   font-weight: 700
   color: var(--color-text-heading)
   line-height: 1.35
   letter-spacing: -0.01em
 
 .tool-detail-drawer__subtitle
-  margin-top: 4px
-  font-size: 13px
-  line-height: 1.45
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace
-  color: color-mix(in srgb, var(--color-accent) 70%, var(--color-text-secondary))
+  font-size: var(--nt-fs-caption)
+  line-height: 1.4
+  color: var(--nt-accent)
 
 .tool-detail-drawer__meta
   display: flex
   flex-wrap: wrap
-  gap: var(--space-2)
-  padding: var(--space-3) var(--space-5)
-  border-bottom: 1px solid color-mix(in srgb, var(--color-accent) 8%, var(--glass-border))
-  background: color-mix(in srgb, var(--color-accent) 2%, var(--glass-elevated))
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-5)
+  border-bottom: 1px solid var(--nt-border-0)
+  background: var(--nt-data-inset)
 
 .tool-detail-drawer__body
   flex: 1
   min-height: 0
   overflow-y: auto
+  overscroll-behavior: contain
   padding: var(--space-4) var(--space-5)
   scrollbar-width: thin
   scrollbar-color: color-mix(in srgb, var(--color-accent) 18%, transparent) transparent
@@ -1572,7 +2086,7 @@ body.body--dark .app-registry-hover-tip__popup
 
   &::-webkit-scrollbar-thumb
     background: color-mix(in srgb, var(--color-accent) 18%, transparent)
-    border-radius: 3px
+    border-radius: var(--nt-radius-s)
 
 // 自我改进 Run 详情抽屉（RunDetailDrawer.vue）：玻璃外壳 + 遮罩，模板同 .tool-detail-drawer
 // 注意：backdrop-filter 只写无前缀版——构建器会自动补 -webkit 前缀；
@@ -1581,14 +2095,14 @@ body.body--dark .app-registry-hover-tip__popup
   position: fixed
   inset: 0
   z-index: 1999
-  background: rgba(0, 0, 0, 0.32)
-  backdrop-filter: blur(var(--glass-blur-faint))
+  background: var(--nt-scrim-light)
+  backdrop-filter: blur(4px)
 
 .si-run-drawer
-  background: var(--glass-elevated)
-  backdrop-filter: blur(var(--glass-blur-hover))
-  border-left: 1px solid color-mix(in srgb, var(--color-accent) 22%, var(--glass-border))
-  box-shadow: -6px 0 32px color-mix(in srgb, var(--color-text-primary) 8%, transparent)
+  background: var(--nt-glass-panel, var(--nt-glass-bg))
+  backdrop-filter: var(--nt-glass-filter)
+  border-left: 1px solid color-mix(in srgb, var(--nt-accent) 22%, var(--nt-glass-border))
+  box-shadow: var(--nt-shadow-depth)
 
 .tool-detail-metrics
   display: grid
@@ -1603,7 +2117,6 @@ body.body--dark .app-registry-hover-tip__popup
   border-radius: 12px
   border: 1px solid color-mix(in srgb, var(--color-accent) 12%, var(--glass-border))
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   transition: border-color 0.2s ease, box-shadow 0.2s ease
 
   &:hover
@@ -1611,25 +2124,647 @@ body.body--dark .app-registry-hover-tip__popup
     box-shadow: 0 2px 12px color-mix(in srgb, var(--color-accent) 8%, transparent)
 
 .tool-detail-metrics__value
-  font-size: 20px
+  font-size: var(--nt-fs-num-lg)
   font-weight: 700
   color: var(--color-text-heading)
   line-height: 1.3
   font-variant-numeric: tabular-nums
 
 .tool-detail-metrics__label
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-secondary)
-  margin-top: 4px
+  margin-top: var(--nt-space-1)
   text-transform: uppercase
   letter-spacing: 0.06em
   font-weight: 500
 
 .tool-detail-test-card
-  border-radius: 12px
-  border-color: color-mix(in srgb, var(--color-accent) 18%, var(--glass-border))
-  background: color-mix(in srgb, var(--color-accent) 3%, var(--glass-surface))
-  backdrop-filter: blur(var(--glass-blur-default))
+  border-radius: var(--nt-radius-l)
+  border-color: color-mix(in srgb, var(--nt-accent) 18%, var(--nt-border-1))
+  background: color-mix(in srgb, var(--nt-accent) 3%, var(--nt-bg-1))
+
+// ——— 工具详情抽屉（深度表格化版面） ———
+.td-panel-stack
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-4)
+
+.td-desc
+  margin: 0
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border-left: 2px solid var(--nt-accent-border)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-body)
+  line-height: 1.55
+
+// 4 列单行指标条（统一外框 + 发丝竖线分隔，杜绝 5 卡孤儿行）
+.td-metrics
+  display: grid
+  grid-template-columns: repeat(4, minmax(0, 1fr))
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-l)
+  overflow: hidden
+
+.td-metrics__cell
+  display: flex
+  flex-direction: column
+  gap: calc(var(--nt-space-1) / 2)
+  padding: var(--nt-space-3) var(--nt-space-3)
+  min-width: 0
+
+  & + &
+    border-left: 1px solid var(--nt-border-0)
+
+.td-metrics__value
+  font-size: var(--nt-fs-num-lg)
+  font-weight: 700
+  color: var(--nt-text-0)
+  line-height: 1.25
+  font-variant-numeric: tabular-nums
+  white-space: nowrap
+  overflow: hidden
+  text-overflow: ellipsis
+
+.td-metrics__label
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-2)
+  white-space: nowrap
+  overflow: hidden
+  text-overflow: ellipsis
+
+.td-metrics__sub
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  font-variant-numeric: tabular-nums
+  white-space: nowrap
+  overflow: hidden
+  text-overflow: ellipsis
+
+// 统一语义胶囊（替代 Quasar 实色 Material chip）
+.td-pill
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  padding: 2px var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.4
+  font-weight: 500
+  white-space: nowrap
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-tile-bg)
+  color: var(--nt-text-1)
+
+.td-pill--ok
+  background: color-mix(in srgb, var(--nt-success) 12%, transparent)
+  border-color: color-mix(in srgb, var(--nt-success) 38%, transparent)
+  color: var(--nt-success)
+
+.td-pill--warn
+  background: color-mix(in srgb, var(--nt-warn) 12%, transparent)
+  border-color: color-mix(in srgb, var(--nt-warn) 42%, transparent)
+  color: var(--nt-warn)
+
+.td-pill--danger
+  background: color-mix(in srgb, var(--nt-danger) 12%, transparent)
+  border-color: color-mix(in srgb, var(--nt-danger) 42%, transparent)
+  color: var(--nt-danger)
+
+.td-pill--accent
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+  color: var(--nt-accent)
+
+.td-pill--off
+  background: var(--nt-tile-bg)
+  border-color: var(--nt-border-1)
+  color: var(--nt-text-2)
+
+.td-pill--neutral
+  background: var(--nt-tile-bg)
+  border-color: var(--nt-border-1)
+  color: var(--nt-text-1)
+
+// 分区骨架
+.td-section
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+
+.td-section__head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  flex-wrap: wrap
+
+.td-section__title-group
+  display: flex
+  flex-direction: column
+  gap: 2px
+  min-width: 0
+  flex: 1
+
+.td-section__title
+  margin: 0
+  font-size: var(--nt-fs-panel)
+  font-weight: 600
+  color: var(--nt-text-0)
+  line-height: 1.35
+
+.td-section__hint
+  margin: 0
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  line-height: 1.45
+
+.td-section__actions
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
+  flex-shrink: 0
+
+.td-section__foot
+  display: flex
+  justify-content: flex-end
+  margin-top: var(--nt-space-2)
+
+.td-text-link
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  font-size: var(--nt-fs-caption)
+  color: var(--nt-accent)
+  text-decoration: none
+  white-space: nowrap
+
+  &:hover
+    text-decoration: underline
+
+// 表格头部工具条（ToolKeyValueTable / ToolSchemaTable 共用）
+.td-table-head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  margin-bottom: var(--nt-space-1)
+
+.td-table-head__left
+  display: flex
+  flex-direction: column
+  gap: 2px
+  min-width: 0
+
+.td-table-head__title
+  font-size: var(--nt-fs-panel)
+  font-weight: 600
+  color: var(--nt-text-0)
+
+.td-table-head__hint
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+
+.td-table-head__spacer
+  flex: 1
+
+.td-table-head__actions
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  flex-shrink: 0
+
+// 统一表格容器与表格（去重框、发丝分割、紧凑行高）
+.td-table-wrap
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-data-bg)
+  overflow-x: auto
+
+.td-table
+  width: 100%
+  border-collapse: collapse
+  font-size: var(--nt-fs-caption)
+  line-height: 1.45
+
+  thead th
+    padding: var(--nt-space-2) var(--nt-space-3)
+    text-align: left
+    font-size: var(--nt-fs-micro)
+    font-weight: 600
+    color: var(--nt-text-3)
+    background: var(--nt-data-inset)
+    border-bottom: 1px solid var(--nt-border-1)
+    white-space: nowrap
+
+  tbody tr + tr
+    border-top: 1px solid var(--nt-border-0)
+
+  tbody td,
+  tbody th
+    padding: var(--nt-space-2) var(--nt-space-3)
+    vertical-align: middle
+    color: var(--nt-text-1)
+    text-align: left
+
+  tbody tr:hover
+    background: var(--nt-tile-bg)
+
+.td-table--kv
+  tbody th
+    width: 78px
+    color: var(--nt-text-3)
+    font-weight: 500
+    background: var(--nt-data-inset)
+    white-space: nowrap
+
+  tbody td
+    color: var(--nt-text-0)
+
+.td-table--editable
+  tbody td
+    padding: var(--nt-space-1) var(--nt-space-2)
+
+  tbody tr:hover
+    background: transparent
+
+.td-table--form
+  tbody tr:hover
+    background: transparent
+
+.td-inline-input
+  .q-field__control
+    min-height: 30px
+    height: auto
+
+  .q-field__native,
+  .q-field__input
+    min-height: 28px
+    padding-top: 2px
+    padding-bottom: 2px
+    font-size: var(--nt-fs-caption)
+
+.td-kv__col-key
+  width: 30%
+  min-width: 112px
+
+.td-kv__col-type
+  width: 96px
+  min-width: 88px
+
+.td-kv__col-act
+  width: 36px
+  text-align: center
+
+.td-kv__readonly-val
+  word-break: break-all
+
+.td-schema__col-key
+  width: 112px
+  min-width: 100px
+
+.td-schema__col-title
+  width: 100px
+  min-width: 90px
+
+.td-schema__col-type
+  width: 92px
+  min-width: 84px
+
+.td-schema__col-req
+  width: 56px
+  text-align: center
+
+.td-schema__col-act
+  width: 36px
+  text-align: center
+
+.td-col-status
+  width: 96px
+  white-space: nowrap
+
+.td-col-act
+  width: 68px
+  text-align: right
+  white-space: nowrap
+
+.td-row-actions
+  display: inline-flex
+  align-items: center
+  gap: calc(var(--nt-space-1) / 2)
+
+.td-cell-main
+  color: var(--nt-text-0)
+  font-weight: 500
+
+.td-cell-sub
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.td-cell-muted
+  color: var(--nt-text-2)
+
+.td-cell-desc
+  color: var(--nt-text-1)
+  line-height: 1.45
+
+.td-cell-wrap
+  word-break: break-word
+  white-space: pre-wrap
+
+.td-type-pill
+  display: inline-flex
+  align-items: center
+  padding: 1px var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  white-space: nowrap
+
+.td-req-pill
+  display: inline-flex
+  align-items: center
+  padding: 1px var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  background: var(--nt-tile-bg)
+  white-space: nowrap
+
+.td-req-pill--yes
+  color: var(--nt-warn)
+  background: color-mix(in srgb, var(--nt-warn) 12%, transparent)
+  border: 1px solid color-mix(in srgb, var(--nt-warn) 36%, transparent)
+
+.td-status-badge
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  padding: 2px var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  font-size: var(--nt-fs-micro)
+  font-weight: 500
+  white-space: nowrap
+
+.td-status-badge--ok
+  color: var(--nt-success)
+  background: color-mix(in srgb, var(--nt-success) 10%, transparent)
+
+.td-status-badge--warn
+  color: var(--nt-warn)
+  background: color-mix(in srgb, var(--nt-warn) 10%, transparent)
+
+.td-status-badge--alert
+  color: var(--nt-danger)
+  background: color-mix(in srgb, var(--nt-danger) 12%, transparent)
+
+.td-status-badge--off
+  color: var(--nt-text-2)
+  background: var(--nt-tile-bg)
+
+.td-empty-line
+  padding: var(--nt-space-3)
+  border: 1px dashed var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  text-align: center
+
+.td-loading-box
+  display: flex
+  flex-direction: column
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-5)
+
+// SchemaForm 表格化两列对齐
+.schema-form__cell-label
+  width: 38%
+  min-width: 140px
+  font-weight: 400
+  background: var(--nt-data-inset)
+  vertical-align: top !important
+
+.schema-form__label-row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  flex-wrap: wrap
+
+.schema-form__title
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  color: var(--nt-text-0)
+
+.schema-form__desc
+  margin: var(--nt-space-1) 0 0
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  line-height: 1.45
+
+.schema-form__cell-control
+  width: 62%
+
+.schema-form__array
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  align-items: flex-start
+
+.schema-form__array-row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  width: 100%
+
+.schema-form__nested
+  margin: calc(var(--nt-space-1) * -1)
+
+// 折叠区块（Schema 定义、默认配置对比）
+.td-collapse
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-data-inset)
+
+  .q-item
+    min-height: 40px
+    padding: var(--nt-space-2) var(--nt-space-3)
+
+.td-collapse__head
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  flex: 1
+  min-width: 0
+  flex-wrap: wrap
+
+.td-collapse__body
+  padding: 0 var(--nt-space-3) var(--nt-space-3)
+
+// 在线测试区与结果卡（严格使用蓝图语义色，彻底告别 bg-green-1/bg-red-1）
+.td-test-box
+  padding: var(--nt-space-3)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-l)
+  background: var(--nt-tile-bg)
+
+.td-timeout-input
+  width: 96px
+
+  .q-field__control
+    min-height: 32px
+
+.td-test-result
+  padding: var(--nt-space-3)
+  border-radius: var(--nt-radius-m)
+  border: 1px solid var(--nt-border-1)
+
+.td-test-result--ok
+  background: color-mix(in srgb, var(--nt-success) 8%, var(--nt-data-bg))
+  border-color: color-mix(in srgb, var(--nt-success) 34%, transparent)
+
+  .td-test-result__head .q-icon
+    color: var(--nt-success)
+
+.td-test-result--err
+  background: color-mix(in srgb, var(--nt-danger) 10%, var(--nt-data-bg))
+  border-color: color-mix(in srgb, var(--nt-danger) 40%, transparent)
+
+  .td-test-result__head .q-icon
+    color: var(--nt-danger)
+
+.td-test-result__head
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+
+.td-test-result__title
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  color: var(--nt-text-0)
+
+.td-test-result__meta
+  margin-left: auto
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-2)
+
+.td-test-result__msg
+  margin: var(--nt-space-2) 0 0
+  font-size: var(--nt-fs-caption)
+  color: var(--nt-danger)
+  word-break: break-word
+
+.td-test-result__pre
+  margin: var(--nt-space-2) 0 0
+  padding: var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
+  background: var(--nt-data-inset)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.5
+  max-height: 200px
+  overflow: auto
+  white-space: pre-wrap
+  word-break: break-word
+
+// Agent 页签筛选条
+.td-agent-filter
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+
+.td-agent-filter__search
+  flex: 1 1 180px
+  min-width: 150px
+
+  .q-field__control
+    min-height: 32px
+
+.td-show-more
+  display: flex
+  justify-content: center
+
+// Agent 覆写弹窗
+.td-override-dialog
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-4)
+
+// 生效规则最终结论卡与表格
+.td-verdict
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
+  border-radius: var(--nt-radius-l)
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-data-bg)
+
+.td-verdict--ok
+  background: color-mix(in srgb, var(--nt-success) 8%, var(--nt-data-bg))
+  border-color: color-mix(in srgb, var(--nt-success) 38%, transparent)
+
+  > .q-icon
+    color: var(--nt-success)
+
+.td-verdict--watch
+  background: color-mix(in srgb, var(--nt-warn) 8%, var(--nt-data-bg))
+  border-color: color-mix(in srgb, var(--nt-warn) 42%, transparent)
+
+  > .q-icon
+    color: var(--nt-warn)
+
+.td-verdict--alert
+  background: color-mix(in srgb, var(--nt-danger) 10%, var(--nt-data-bg))
+  border-color: color-mix(in srgb, var(--nt-danger) 44%, transparent)
+
+  > .q-icon
+    color: var(--nt-danger)
+
+.td-verdict__body
+  flex: 1
+  min-width: 0
+
+.td-verdict__label
+  font-size: var(--nt-fs-body)
+  font-weight: 600
+  color: var(--nt-text-0)
+
+.td-verdict__sub
+  margin-top: var(--nt-space-1)
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-2)
+
+.td-policy-col-no
+  width: 48px
+  color: var(--nt-text-3) !important
+
+.td-policy-col-status
+  width: 88px
+  white-space: nowrap
+
+.td-policy-detail
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  flex-wrap: wrap
+
+@media (max-width: 600px)
+  .td-metrics
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+
+  .td-metrics__cell:nth-child(3)
+    border-left: 0
+
+  .td-metrics__cell:nth-child(n + 3)
+    border-top: 1px solid var(--nt-border-0)
 
 .tool-editor-shell
   display: flex
@@ -1640,7 +2775,7 @@ body.body--dark .app-registry-hover-tip__popup
   display: flex
   align-items: center
   justify-content: space-between
-  padding: 12px 24px
+  padding: var(--nt-space-3) var(--nt-space-6)
   border-bottom: 1px solid color-mix(in srgb, var(--color-accent) 14%, var(--glass-border))
   background: color-mix(in srgb, var(--color-accent) 4%, var(--glass-elevated))
   flex-shrink: 0
@@ -1648,13 +2783,13 @@ body.body--dark .app-registry-hover-tip__popup
 .tool-editor-shell__head-left
   display: flex
   align-items: center
-  gap: 12px
+  gap: var(--nt-space-3)
 
 .tool-editor-shell__breadcrumb
   display: flex
   align-items: center
-  gap: 4px
-  font-size: 14px
+  gap: var(--nt-space-1)
+  font-size: var(--nt-fs-body)
   color: var(--color-text-secondary)
 
 .tool-editor-shell__breadcrumb-prefix
@@ -1665,161 +2800,320 @@ body.body--dark .app-registry-hover-tip__popup
   color: var(--color-text-heading)
 
 .tool-editor-shell__entity
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   font-weight: 600
   color: var(--color-accent)
-  padding: 2px 10px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-3)
   border-radius: 8px
   background: color-mix(in srgb, var(--color-accent) 10%, transparent)
 
 .tool-editor-shell__head-right
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
+
+// ── 工具编辑弹窗（ToolEditorDialog）：外层锁定高度不滚动，左侧菜单栏固定不动，仅右侧内容独立滚动 ──
+.q-dialog .q-card.tool-editor-dialog
+  height: min(86vh, 840px)
+  max-height: min(86vh, 840px)
+  overflow: hidden
+
+  > .app-dialog__header
+    padding: var(--nt-space-3) var(--nt-space-4)
+    background: var(--nt-bg-2)
+
+  > .app-dialog__body
+    display: flex
+    flex-direction: column
+    flex: 1 1 0
+    min-height: 0
+    overflow: hidden
+    padding: 0
+
+.tool-editor-header__dirty
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  padding: 0 var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  background: color-mix(in srgb, var(--nt-warn) 12%, transparent)
+  border: 1px solid color-mix(in srgb, var(--nt-warn) 36%, transparent)
+  color: var(--nt-warn)
+  font-size: var(--nt-fs-micro)
+  line-height: 22px
+  white-space: nowrap
+
+.tool-editor-header__divider
+  width: 1px
+  height: 18px
+  margin: 0 var(--nt-space-1)
+  background: var(--nt-border-1)
 
 .tool-editor-shell__body
   display: flex
-  flex: 1
+  flex: 1 1 0
   min-height: 0
+  height: 100%
+  overflow: hidden
 
 .tool-editor-aside
-  width: 260px
-  flex-shrink: 0
-  border-right: 1px solid color-mix(in srgb, var(--color-accent) 10%, var(--glass-border))
-  background: var(--glass-elevated)
+  width: 228px
+  flex: 0 0 228px
+  height: 100%
+  min-height: 0
+  overflow: hidden
   display: flex
   flex-direction: column
-  overflow-y: auto
-  scrollbar-width: none
-
-  &::-webkit-scrollbar
-    display: none
+  border-right: 1px solid var(--nt-border-1)
+  background: var(--nt-bg-1)
 
 .tool-editor-aside__nav
-  padding: 16px 12px 8px
+  flex: 0 0 auto
+  padding: var(--nt-space-3)
 
 .tool-editor-aside__nav-title
-  font-size: 10px
-  font-weight: 700
-  text-transform: uppercase
-  letter-spacing: 0.08em
-  color: var(--color-text-secondary)
-  margin-bottom: 8px
-  padding-left: 8px
+  display: flex
+  align-items: center
+  justify-content: space-between
+  margin-bottom: var(--nt-space-2)
+  padding-left: var(--nt-space-2)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  letter-spacing: 0.04em
 
 .tool-editor-aside__nav-item
   display: flex
   align-items: flex-start
-  gap: 10px
-  padding: 10px 8px
-  border-radius: var(--nt-radius-l, 12px)
-  cursor: pointer
-  transition: background 0.15s ease, box-shadow 0.15s ease
+  gap: var(--nt-space-2)
+  width: 100%
   margin-bottom: 2px
+  padding: var(--nt-space-2)
+  border: 1px solid transparent
+  border-left: 2px solid transparent
+  border-radius: var(--nt-radius-m)
+  background: transparent
+  color: var(--nt-text-2)
+  font: inherit
+  text-align: left
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
 
   &:hover
-    background: color-mix(in srgb, var(--color-accent) 6%, transparent)
+    background: var(--nt-tile-hover, var(--nt-accent-soft))
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-focus-ring)
+    outline-offset: -2px
 
   &--active
-    background: color-mix(in srgb, var(--color-accent) 10%, transparent)
-    box-shadow: inset 3px 0 0 var(--color-accent)
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    border-left-color: var(--nt-accent)
+    color: var(--nt-text-0)
 
 .tool-editor-aside__nav-num
-  width: 24px
-  height: 24px
-  border-radius: 8px
-  display: flex
+  width: 22px
+  height: 22px
+  border-radius: var(--nt-radius-s)
+  display: inline-flex
   align-items: center
   justify-content: center
-  font-size: 12px
-  font-weight: 700
   flex-shrink: 0
-  background: color-mix(in srgb, var(--color-accent) 12%, transparent)
-  color: var(--color-accent)
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-data-inset)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
 
   .tool-editor-aside__nav-item--active &
-    background: var(--color-accent)
-    color: white
+    border-color: var(--nt-accent-border)
+    background: color-mix(in srgb, var(--nt-accent) 18%, transparent)
+    color: var(--nt-accent)
+
+.tool-editor-aside__nav-text
+  display: flex
+  flex: 1 1 0
+  flex-direction: column
+  gap: 2px
+  min-width: 0
 
 .tool-editor-aside__nav-label
-  font-size: 13px
+  color: inherit
+  font-size: var(--nt-fs-caption)
   font-weight: 600
-  color: var(--color-text-heading)
   line-height: 1.3
 
 .tool-editor-aside__nav-hint
-  font-size: 11px
-  color: var(--color-text-secondary)
-  line-height: 1.35
-  margin-top: 1px
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.3
+  text-overflow: ellipsis
+  white-space: nowrap
 
 .tool-editor-aside__validation
-  padding: 12px
-  border-top: 1px solid var(--glass-border)
+  flex: 0 0 auto
+  padding: var(--nt-space-3) var(--nt-space-4)
+  border-top: 1px solid var(--nt-border-1)
 
 .tool-editor-aside__check
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
   padding: 3px 0
 
+.tool-editor-aside__check-label
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+  &--warn
+    color: var(--nt-warn)
+
 .tool-editor-aside__diff
-  padding: 12px
-  border-top: 1px solid var(--glass-border)
+  display: flex
+  flex: 1 1 0
+  flex-direction: column
+  min-height: 0
+  padding: var(--nt-space-3) var(--nt-space-4)
+  border-top: 1px solid var(--nt-border-1)
+
+.tool-editor-aside__diff-count
+  padding: 0 var(--nt-space-1)
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-data-inset)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
 
 .tool-editor-aside__diff-list
-  max-height: 140px
+  flex: 1 1 0
+  min-height: 0
   overflow-y: auto
-  scrollbar-width: none
-
-  &::-webkit-scrollbar
-    display: none
+  overscroll-behavior: contain
+  scrollbar-width: thin
+  scrollbar-color: var(--nt-border-2, var(--nt-border-1)) transparent
 
 .tool-editor-aside__diff-line
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace
-  font-size: 11px
-  line-height: 1.6
-  color: var(--color-text-secondary)
-  white-space: nowrap
+  padding: 2px 0
   overflow: hidden
+  color: var(--nt-text-2)
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.5
   text-overflow: ellipsis
-  padding: 1px 0
+  white-space: nowrap
 
   &::before
     content: "±"
-    margin-right: 4px
-    color: var(--color-accent)
+    margin-right: var(--nt-space-1)
+    color: var(--nt-accent)
     font-weight: 600
 
+.tool-editor-aside__diff-more
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  margin-top: var(--nt-space-1)
+
 .tool-editor-main
-  flex: 1
+  flex: 1 1 0
+  min-width: 0
+  min-height: 0
+  height: 100%
   display: flex
   flex-direction: column
-  min-width: 0
+  overflow: hidden
+  background: var(--nt-bg-0)
 
 .tool-editor-main__scroll
-  flex: 1
+  flex: 1 1 0
+  min-height: 0
+  height: 100%
   overflow-y: auto
+  overscroll-behavior: contain
   scrollbar-width: thin
-  scrollbar-color: color-mix(in srgb, var(--color-accent) 18%, transparent) transparent
+  scrollbar-color: var(--nt-border-2, var(--nt-border-1)) transparent
 
   &::-webkit-scrollbar
     width: 6px
 
   &::-webkit-scrollbar-thumb
-    background: color-mix(in srgb, var(--color-accent) 18%, transparent)
-    border-radius: 3px
+    background: var(--nt-border-2, var(--nt-border-1))
+    border-radius: var(--nt-radius-s)
 
 .tool-editor-main__content
-  max-width: 920px
-  padding: 32px 40px 48px
   display: flex
   flex-direction: column
-  gap: 28px
+  gap: var(--nt-space-4)
+  padding: var(--nt-space-4) var(--nt-space-5) var(--nt-space-6)
+
+.tool-editor-basic-grid
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+
+.tool-editor-basic-grid__row-2
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: var(--nt-space-3)
+
+.tool-editor-basic-grid__row-3
+  display: grid
+  grid-template-columns: repeat(3, minmax(0, 1fr))
+  gap: var(--nt-space-3)
+
+.tool-editor-basic-grid__desc
+  width: 100%
+
+.tool-editor-note
+  align-items: center
+  font-size: var(--nt-fs-caption)
+
+  .q-icon
+    margin-top: 0
+
+.tool-editor-note__link
+  color: var(--nt-accent)
+  text-decoration: underline
+  text-underline-offset: 2px
+
+.tool-editor-exp-stack
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+
+.tool-editor-exp
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-data-bg, var(--nt-bg-1))
+  overflow: hidden
+
+  .q-item
+    min-height: 38px
+    color: var(--nt-text-1)
+    font-size: var(--nt-fs-caption)
+    font-weight: 500
+
+.tool-editor-exp__body
+  padding: var(--nt-space-3)
+  border-top: 1px solid var(--nt-border-0)
+
+@media (width <= 820px)
+  .tool-editor-aside
+    width: 180px
+    flex: 0 0 180px
+
+  .tool-editor-basic-grid__row-2,
+  .tool-editor-basic-grid__row-3,
+  .tool-editor-policy-list
+    grid-template-columns: 1fr
 
 .tool-editor-main__footer
   display: flex
   align-items: center
   justify-content: flex-end
-  gap: 10px
-  padding: 14px 24px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-4) var(--nt-space-6)
   border-top: 1px solid color-mix(in srgb, var(--color-accent) 10%, var(--glass-border))
   background: var(--glass-elevated)
   flex-shrink: 0
@@ -1847,7 +3141,7 @@ body.body--dark .app-registry-hover-tip__popup
 
 .tool-risk-inline-select
   max-width: 110px
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
   .q-field__control
     min-height: 28px
@@ -1864,7 +3158,7 @@ body.body--dark .app-registry-hover-tip__popup
   display: flex
   flex-direction: column
   align-items: center
-  gap: 4px
+  gap: var(--nt-space-1)
   padding: var(--space-3) var(--space-2)
   border-radius: 12px
   border: 1px solid var(--glass-border)
@@ -1885,15 +3179,15 @@ body.body--dark .app-registry-hover-tip__popup
 
 .tool-template-card__label
   font-weight: 600
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
 
 .tool-template-card__caption
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-secondary)
   text-align: center
 
 .tool-editor-section__desc
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   line-height: 1.55
   color: var(--color-text-secondary)
   margin: 0 0 var(--space-3)
@@ -1908,7 +3202,7 @@ body.body--dark .app-registry-hover-tip__popup
     margin-bottom: var(--space-1)
 
 .tool-editor-section__desc-detail
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.55
   color: var(--color-text-secondary)
   opacity: 0.9
@@ -1924,14 +3218,14 @@ body.body--dark .app-registry-hover-tip__popup
   flex-direction: column
 
 .schema-form__bool-caption
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.45
   color: var(--color-text-secondary)
   margin: 0
-  padding-left: 40px
+  padding-left: var(--nt-space-10)
 
 .tool-editor-section__subtitle
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 600
   color: var(--color-text-heading)
   margin-bottom: var(--space-2)

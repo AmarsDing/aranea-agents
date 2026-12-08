@@ -24,14 +24,25 @@ const props = withDefaults(
 );
 
 const svg = ref('');
+let loadSeq = 0;
 
 async function load() {
+  const seq = ++loadSeq;
   const id = props.providerId.trim();
   if (!id || !props.fetchSvg) {
     svg.value = '';
     return;
   }
-  svg.value = await props.fetchSvg(id);
+  try {
+    const result = await props.fetchSvg(id);
+    if (seq === loadSeq) {
+      svg.value = result;
+    }
+  } catch {
+    if (seq === loadSeq) {
+      svg.value = '';
+    }
+  }
 }
 
 onMounted(() => {

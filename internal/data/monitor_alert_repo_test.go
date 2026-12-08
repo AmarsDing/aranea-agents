@@ -3,8 +3,10 @@ package data
 import (
 	"context"
 	"testing"
+	"time"
 
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/biz/monitor"
 	"aranea-agents/internal/data/testhelper"
 	"aranea-agents/pkg/loggateway"
 )
@@ -75,5 +77,57 @@ func TestReplaceAlertRulesInsertUpdateDeleteOnPostgres(t *testing.T) {
 	}
 	if got.Severity != "critical" || got.CooldownMinutes != 15 {
 		t.Fatalf("unexpected severity/cooldown: %+v", got)
+	}
+}
+
+func TestReplaceAlertRulesResetsOrPreservesFiringStateOnPostgres(t *testing.T) {
+	ctx := context.Background()
+	repo := setupMonitorAlertRepo(t)
+
+	err := repo.ReplaceAlertRules(ctx, []biz.MonitorAlertRule{
+		{ID: "keep", Name: "Keep", MetricKey: "runner.error_rate", Threshold: 0.25, WindowMinutes: 60, Enabled: true, Severity: "warning", CooldownMinutes: 60, ReminderMinutes: 15},
+		{ID: "disable", Name: "Disable", MetricKey: "runner.error_rate", Threshold: 0.25, WindowMinutes: 60, Enabled: true, Severity: "warning", CooldownMinutes: 60},
+		{ID: "thresh", Name: "Thresh", MetricKey: "runner.error_rate", Threshold: 0.25, WindowMinutes: 60, Enabled: true, Severity: "warning", CooldownMinutes: 60},
+	})
+	if err != nil {
+		t.Fatalf("insert rules: %v", err)
+	}
+
+	firedAt := time.Now().UTC().Truncate(time.Millisecond)
+	for _, id := range []string{"keep", "disable", "thresh"} {
+		if err := repo.UpdateAlertFiringState(ctx, id, monitor.AlertFiringStateFiring, &firedAt, 0.8, nil); err != nil {
+			t.Fatalf("mark %s firing: %v", id, err)
+		}
+	}
+
+	// Keep: only name/cooldown changed (still enabled, same metric/threshold/window) -> preserve firing state.
+	// Disable: enabled=false -> reset firing state.
+	// Thresh: threshold changed -> reset firing state.
+	err = repo.ReplaceAlertRules(ctx, []biz.MonitorAlertRule{
+		{ID: "keep", Name: "Keep Renamed", MetricKey: "runner.error_rate", Threshold: 0.25, WindowMinutes: 60, Enabled: true, Severity: "critical", CooldownMinutes: 30, ReminderMinutes: 20},
+		{ID: "disable", Name: "Disable", MetricKey: "runner.error_rate", Threshold: 0.25, WindowMinutes: 60, Enabled: false, Severity: "warning", CooldownMinutes: 60},
+		{ID: "thresh", Name: "Thresh", MetricKey: "runner.error_rate", Threshold: 0.5, WindowMinutes: 60, Enabled: true, Severity: "warning", CooldownMinutes: 60},
+	})
+	if err != nil {
+		t.Fatalf("replace rules: %v", err)
+	}
+
+	rules, err := repo.ListAlertRules(ctx)
+	if err != nil {
+		t.Fatalf("list rules: %v", err)
+	}
+	byID := map[string]biz.MonitorAlertRule{}
+	for _, r := range rules {
+		byID[r.ID] = r
+	}
+
+	if got := byID["keep"]; got.FiringState != monitor.AlertFiringStateFiring || got.LastFiredAt == nil || got.LastFiredValue != 0.8 || got.ReminderMinutes != 20 {
+		t.Fatalf("keep rule should preserve firing state and persist reminder_minutes=20, got %+v", got)
+	}
+	for _, id := range []string{"disable", "thresh"} {
+		got := byID[id]
+		if got.FiringState != monitor.AlertFiringStateIdle || got.LastFiredAt != nil || got.LastFiredValue != 0 || got.RecoveredAt != nil {
+			t.Fatalf("rule %s should reset firing state, got %+v", id, got)
+		}
 	}
 }

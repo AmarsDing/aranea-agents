@@ -25,8 +25,11 @@
         <div class="row q-col-gutter-md">
           <div class="col-6">
             <div class="text-caption text-grey-7">7d 成功率</div>
-            <div class="text-h6" :class="rateColorClass(health.success_rate_7d)">
-              {{ formatPercent(health.success_rate_7d) }}
+            <div
+              class="text-h6"
+              :class="health.total_invocations_7d > 0 ? rateColorClass(health.success_rate_7d) : 'text-grey-6'"
+            >
+              {{ health.total_invocations_7d > 0 ? formatPercent(health.success_rate_7d) : '—' }}
             </div>
             <div class="text-caption text-grey-7">
               {{ health.success_count_7d }} / {{ health.total_invocations_7d }} 次调用
@@ -34,8 +37,11 @@
           </div>
           <div class="col-6">
             <div class="text-caption text-grey-7">30d 成功率</div>
-            <div class="text-h6" :class="rateColorClass(health.success_rate_30d)">
-              {{ formatPercent(health.success_rate_30d) }}
+            <div
+              class="text-h6"
+              :class="health.total_invocations_30d > 0 ? rateColorClass(health.success_rate_30d) : 'text-grey-6'"
+            >
+              {{ health.total_invocations_30d > 0 ? formatPercent(health.success_rate_30d) : '—' }}
             </div>
             <div class="text-caption text-grey-7">
               {{ health.success_count_30d }} / {{ health.total_invocations_30d }} 次调用

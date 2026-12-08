@@ -247,14 +247,73 @@ func NewToolDecorator(inner trpctool.CallableTool, cfg ToolDecoratorConfig) trpc
 			d.cache = make(map[string]cacheEntry)
 		}
 	}
-	// If the inner tool supports streaming, wrap with streamableToolDecorator
-	// so the decorated tool also satisfies StreamableTool. Otherwise return
-	// the plain *ToolDecorator, which does NOT satisfy StreamableTool —
-	// preventing the framework from misclassifying non-streaming tools.
-	if _, ok := inner.(trpctool.StreamableTool); ok {
-		return &streamableToolDecorator{ToolDecorator: d}
+	// Preserve streaming and StateDelta capabilities on the outermost decorator:
+	// trpc-agent-go's itool.ResolveSemantic only unwraps internal declarationWrapper
+	// and *NamedTool (not custom Original() wrappers), so tools implementing
+	// StateDelta/StateDeltaForInvocation (set_deliverable, ack_deliverable,
+	// update_project_state) must expose those methods directly on the decorator.
+	// Plain tools keep returning *ToolDecorator so toolProvidesStateDelta stays
+	// false and incurs zero serialization overhead.
+	_, streamable := inner.(trpctool.StreamableTool)
+	invSD := unwrapInvocationStateDeltaProvider(inner)
+	sd := unwrapStateDeltaProvider(inner)
+	if streamable {
+		st := &streamableToolDecorator{ToolDecorator: d}
+		if invSD != nil {
+			return &streamableInvocationStateDeltaToolDecorator{streamableToolDecorator: st, provider: invSD}
+		}
+		if sd != nil {
+			return &streamableStateDeltaToolDecorator{streamableToolDecorator: st, provider: sd}
+		}
+		return st
+	}
+	if invSD != nil {
+		return &invocationStateDeltaToolDecorator{ToolDecorator: d, provider: invSD}
+	}
+	if sd != nil {
+		return &stateDeltaToolDecorator{ToolDecorator: d, provider: sd}
 	}
 	return d
+}
+
+// stateDeltaToolDecorator forwards StateDelta when the wrapped tool provides it.
+type stateDeltaToolDecorator struct {
+	*ToolDecorator
+	provider stateDeltaProvider
+}
+
+func (s *stateDeltaToolDecorator) StateDelta(toolCallID string, args []byte, result []byte) map[string][]byte {
+	return s.provider.StateDelta(toolCallID, args, result)
+}
+
+// invocationStateDeltaToolDecorator forwards StateDeltaForInvocation when the wrapped tool provides it.
+type invocationStateDeltaToolDecorator struct {
+	*ToolDecorator
+	provider invocationStateDeltaProvider
+}
+
+func (s *invocationStateDeltaToolDecorator) StateDeltaForInvocation(inv *trpcagent.Invocation, toolCallID string, args []byte, result []byte) map[string][]byte {
+	return s.provider.StateDeltaForInvocation(inv, toolCallID, args, result)
+}
+
+// streamableStateDeltaToolDecorator combines StreamableCall and StateDelta forwarding.
+type streamableStateDeltaToolDecorator struct {
+	*streamableToolDecorator
+	provider stateDeltaProvider
+}
+
+func (s *streamableStateDeltaToolDecorator) StateDelta(toolCallID string, args []byte, result []byte) map[string][]byte {
+	return s.provider.StateDelta(toolCallID, args, result)
+}
+
+// streamableInvocationStateDeltaToolDecorator combines StreamableCall and StateDeltaForInvocation forwarding.
+type streamableInvocationStateDeltaToolDecorator struct {
+	*streamableToolDecorator
+	provider invocationStateDeltaProvider
+}
+
+func (s *streamableInvocationStateDeltaToolDecorator) StateDeltaForInvocation(inv *trpcagent.Invocation, toolCallID string, args []byte, result []byte) map[string][]byte {
+	return s.provider.StateDeltaForInvocation(inv, toolCallID, args, result)
 }
 
 // streamableToolDecorator embeds *ToolDecorator and adds StreamableCall
@@ -346,9 +405,22 @@ func (s *streamableToolDecorator) StreamableCall(ctx context.Context, jsonArgs [
 	}
 
 	safego.Go(streamCtx, "tools.stream_proxy", func() {
+		loopDone := make(chan struct{})
+		var closeInnerOnce sync.Once
+		closeInner := func() { closeInnerOnce.Do(innerReader.Close) }
+		// Close innerReader if streamCtx cancels/times out while innerReader.Recv()
+		// is blocked, preventing exclusive tool lock leaks on unresponsive tools.
+		safego.Go(streamCtx, "tools.stream_proxy_cancel", func() {
+			select {
+			case <-streamCtx.Done():
+				closeInner()
+			case <-loopDone:
+			}
+		})
 		defer unlock()
 		defer cancel()
-		defer innerReader.Close()
+		defer close(loopDone)
+		defer closeInner()
 		defer writer.Close()
 		s.proxyStreamLoop(streamCtx, innerReader, writer, budget, toolName, lg)
 	})
@@ -465,26 +537,53 @@ type stateDeltaProvider interface {
 	StateDelta(toolCallID string, args []byte, result []byte) map[string][]byte
 }
 
+// invocationStateDeltaProvider mirrors flow.processor.invocationStateDeltaProvider.
+type invocationStateDeltaProvider interface {
+	StateDeltaForInvocation(inv *trpcagent.Invocation, toolCallID string, args []byte, result []byte) map[string][]byte
+}
+
+func unwrapStateDeltaProvider(tl trpctool.Tool) stateDeltaProvider {
+	for depth := 0; tl != nil && depth < 16; depth++ {
+		if p, ok := tl.(stateDeltaProvider); ok {
+			return p
+		}
+		originator, ok := tl.(interface{ Original() trpctool.Tool })
+		if !ok {
+			return nil
+		}
+		inner := originator.Original()
+		if inner == nil || inner == tl {
+			return nil
+		}
+		tl = inner
+	}
+	return nil
+}
+
+func unwrapInvocationStateDeltaProvider(tl trpctool.Tool) invocationStateDeltaProvider {
+	for depth := 0; tl != nil && depth < 16; depth++ {
+		if p, ok := tl.(invocationStateDeltaProvider); ok {
+			return p
+		}
+		originator, ok := tl.(interface{ Original() trpctool.Tool })
+		if !ok {
+			return nil
+		}
+		inner := originator.Original()
+		if inner == nil || inner == tl {
+			return nil
+		}
+		tl = inner
+	}
+	return nil
+}
+
 // providesStateDelta reports whether the wrapped tool exposes StateDelta,
 // unwrapping nested decorators via the Original() convention. Truncating
 // such a tool's result corrupts the JSON the framework feeds back into
 // StateDelta, so truncateResult skips the budget for them.
 func (d *ToolDecorator) providesStateDelta() bool {
-	for tl := trpctool.Tool(d.inner); tl != nil; {
-		if _, ok := tl.(stateDeltaProvider); ok {
-			return true
-		}
-		originator, ok := tl.(interface{ Original() trpctool.Tool })
-		if !ok {
-			return false
-		}
-		inner := originator.Original()
-		if inner == nil || inner == tl {
-			return false
-		}
-		tl = inner
-	}
-	return false
+	return unwrapInvocationStateDeltaProvider(d.inner) != nil || unwrapStateDeltaProvider(d.inner) != nil
 }
 
 // Call invokes the inner tool with timeout, result budget, and caching

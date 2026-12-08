@@ -46,12 +46,21 @@ const twoQuestions: ClarificationEnvelope['questions'] = [
 ];
 
 describe('ClarifyBlock', () => {
-  beforeEach(() => setActivePinia(createPinia()));
+  beforeEach(() => {
+    sessionStorage.clear();
+    setActivePinia(createPinia());
+  });
 
-  it('renders first question with options and recommended chip', () => {
+  it('starts collapsed by default and renders first question with options and recommended chip when expanded', async () => {
     const wrapper = mount(ClarifyBlock, {
       props: { step: mkStep({ Content: envelopeContent({ questions: twoQuestions }) }) },
     });
+    // 默认收起
+    expect(wrapper.find('.clarify-block__header').attributes('aria-expanded')).toBe('false');
+    expect(wrapper.find('.clarify-block__pending').exists()).toBe(true);
+    // 点击展开
+    await wrapper.find('.clarify-block__header').trigger('click');
+    expect(wrapper.find('.clarify-block__header').attributes('aria-expanded')).toBe('true');
     expect(wrapper.text()).toContain('目标平台？');
     expect(wrapper.text()).toContain('Web');
     expect(wrapper.text()).toContain('iOS');
@@ -68,6 +77,7 @@ describe('ClarifyBlock', () => {
     const wrapper = mount(ClarifyBlock, {
       props: { step: mkStep({ Content: envelopeContent({ questions: twoQuestions }) }) },
     });
+    await wrapper.find('.clarify-block__header').trigger('click');
     const next = wrapper.findAll('.clarify-block__btn').find((b) => b.classes().includes('clarify-block__btn--next'));
     expect(next).toBeDefined();
     await next!.trigger('click');
@@ -133,9 +143,11 @@ describe('ClarifyBlock', () => {
       { selected: ['Web'], other: '' },
       { selected: [], other: '内部工具' },
     ]);
+    // 提交后默认收起
+    expect(wrapper.find('.clarify-block__header').attributes('aria-expanded')).toBe('false');
   });
 
-  it('renders read-only summary when completed: explicit / asRecommended / noPreference', () => {
+  it('renders read-only summary collapsed by default and shows selections + filled text when expanded', async () => {
     const questions: ClarificationEnvelope['questions'] = [
       { question: 'Q1', mode: 'single', options: ['a', 'b'], recommended: ['a'] },
       { question: 'Q2', mode: 'single', options: ['c'], recommended: ['c'] },
@@ -146,16 +158,20 @@ describe('ClarifyBlock', () => {
       Content: envelopeContent({
         questions,
         answers: [
-          { selected: ['b'], other: '' },
+          { selected: ['b'], other: '自定义补充' },
           { selected: null, other: '' },
           { selected: [], other: '' },
         ],
       }),
     });
     const wrapper = mount(ClarifyBlock, { props: { step } });
+    expect(wrapper.find('.clarify-block__header').attributes('aria-expanded')).toBe('false');
+    await wrapper.find('.clarify-block__header').trigger('click');
+    expect(wrapper.find('.clarify-block__header').attributes('aria-expanded')).toBe('true');
     const rows = wrapper.findAll('.clarify-block__qa');
     expect(rows).toHaveLength(3);
-    expect(rows[0].find('.clarify-block__a').text()).toBe('b'); // 显式作答
+    expect(rows[0].find('.clarify-block__a').text()).toContain('b');
+    expect(rows[0].find('.clarify-block__a').text()).toContain('自定义补充');
     // Q2 留空 → 按推荐（i18n 缺失时回退 key，检查包含推荐值即可）
     expect(rows[1].find('.clarify-block__a').text()).toContain('c');
     expect(rows[2].find('.clarify-block__a').text()).toContain('noPreference');
@@ -168,6 +184,35 @@ describe('ClarifyBlock', () => {
       props: { step: mkStep({ Content: '{not-json' }) },
     });
     expect(wrapper.find('.clarify-block').exists()).toBe(false);
+  });
+
+  it('persists draft answers in sessionStorage across remounts and clears on submit', async () => {
+    const step = mkStep({ ID: 'step-draft-persist', Content: envelopeContent({ questions: twoQuestions }) });
+    const first = mount(ClarifyBlock, { props: { step } });
+    await first.find('.clarify-block__header').trigger('click');
+    await first.find('.clarify-block__other').setValue('保留的草稿内容');
+    first.unmount();
+
+    const remounted = mount(ClarifyBlock, { props: { step } });
+    await remounted.find('.clarify-block__header').trigger('click');
+    expect((remounted.find('.clarify-block__other').element as HTMLInputElement).value).toBe('保留的草稿内容');
+
+    await remounted.find('.clarify-block__btn--next').trigger('click');
+    await remounted.find('.clarify-block__btn--finish').trigger('click');
+    expect(sessionStorage.getItem('aranea:clarify-draft:step-draft-persist')).toBeNull();
+  });
+
+  it('renders read-only skipped state without submit button when expired is true', async () => {
+    const wrapper = mount(ClarifyBlock, {
+      props: {
+        step: mkStep({ ID: 'step-expired-1', Content: envelopeContent({ questions: twoQuestions }) }),
+        expired: true,
+      },
+    });
+    expect(wrapper.find('.clarify-block--closed').exists()).toBe(true);
+    expect(wrapper.find('.clarify-block__btn--finish').exists()).toBe(false);
+    await wrapper.find('.clarify-block__header').trigger('click');
+    expect(wrapper.find('.clarify-block__qa-list').isVisible()).toBe(true);
   });
 });
 
@@ -210,5 +255,22 @@ describe('TaskCard clarify registration', () => {
     };
     const wrapper = mount(TaskCard, { props: { task } });
     expect(wrapper.findComponent(ClarifyBlock).exists()).toBe(false);
+  });
+
+  it('displays free_text in completed summary preview and expanded Q&A list', async () => {
+    const step = mkStep({
+      Status: 'completed',
+      Content: JSON.stringify({
+        version: 1,
+        kind: 'clarification',
+        questions: twoQuestions,
+        answers: [{ selected: null }, { selected: null }],
+        free_text: 'Three.js + 原生 JS 贪吃蛇',
+      }),
+    });
+    const wrapper = mount(ClarifyBlock, { props: { step } });
+    expect(wrapper.find('.clarify-block__preview').text()).toBe('Three.js + 原生 JS 贪吃蛇');
+    await wrapper.find('.clarify-block__header').trigger('click');
+    expect(wrapper.find('.clarify-block__qa-list').text()).toContain('Three.js + 原生 JS 贪吃蛇');
   });
 });

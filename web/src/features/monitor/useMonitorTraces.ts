@@ -17,6 +17,7 @@ export function useMonitorTraces() {
   const statusCounts = ref<Record<string, number>>({});
   const domainCounts = ref<Record<string, number>>({});
   const loading = ref(false);
+  const error = ref('');
 
   // ── 筛选/分页状态 ──
   const keyword = ref('');
@@ -27,8 +28,11 @@ export function useMonitorTraces() {
 
   const pageMax = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
 
+  let reqSeq = 0;
   async function refresh() {
+    const seq = ++reqSeq;
     loading.value = true;
+    error.value = '';
     try {
       const result = await monitorStore.fetchTraceEvents(
         buildMonitorTracesQuery({
@@ -39,21 +43,25 @@ export function useMonitorTraces() {
           pageSize: pageSize.value,
         }),
       );
+      if (seq !== reqSeq) return;
       rows.value = result.items;
       total.value = result.total;
       statusCounts.value = result.status_counts;
       domainCounts.value = result.domain_counts;
+    } catch (err) {
+      if (seq !== reqSeq) return;
+      error.value = err instanceof Error ? err.message : String(err);
     } finally {
-      loading.value = false;
+      if (seq === reqSeq) loading.value = false;
     }
   }
 
-  // 单一 watcher：过滤条件变化先归第 1 页（链式触发本轮查询），翻页/页大小变化仅重新查询——
+  // 单一 watcher：过滤条件或页大小变化先归第 1 页（链式触发本轮查询），翻页仅重新查询——
   // 避免「过滤 + 非第 1 页」时双 watcher 各发一次相同请求（同 useMonitorRealtimeEvents 模式）。
   // 初始加载由 Page 的 loadAll 负责（与 Audit/Events 并发语义一致）。
-  watch([keyword, status, domain, page, pageSize], ([kw, st, dm], [oldKw, oldSt, oldDm]) => {
-    const filterChanged = kw !== oldKw || st !== oldSt || dm !== oldDm;
-    if (filterChanged && page.value !== 1) {
+  watch([keyword, status, domain, page, pageSize], ([kw, st, dm, , ps], [oldKw, oldSt, oldDm, , oldPs]) => {
+    const filterOrSizeChanged = kw !== oldKw || st !== oldSt || dm !== oldDm || ps !== oldPs;
+    if (filterOrSizeChanged && page.value !== 1) {
       page.value = 1;
       return;
     }
@@ -78,6 +86,7 @@ export function useMonitorTraces() {
     statusCounts,
     domainCounts,
     loading,
+    error,
     keyword,
     status,
     domain,

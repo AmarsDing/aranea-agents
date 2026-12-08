@@ -1,10 +1,12 @@
 package data
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/data/testhelper"
 )
 
 func TestBreakdownQueryWhere_EmptyExceptDates(t *testing.T) {
@@ -83,8 +85,8 @@ func TestBreakdownSortClause_Whitelist(t *testing.T) {
 		{"call_count_desc", "call_count", "desc", "SUM(call_count)", "DESC"},
 		{"total_tokens_asc", "total_tokens", "asc", "SUM(total_tokens)", "ASC"},
 		{"total_cost_micro_usd_desc", "total_cost_micro_usd", "desc", "SUM(total_cost_micro_usd)", "DESC"},
-		{"success_rate_desc", "success_rate", "desc", "success_rate", "DESC"},
-		{"avg_latency_ms_asc", "avg_latency_ms", "asc", "avg_latency_ms", "ASC"},
+		{"success_rate_desc", "success_rate", "desc", "SUM(success_count)", "DESC"},
+		{"avg_latency_ms_asc", "avg_latency_ms", "asc", "SUM(avg_latency_ms * request_count)", "ASC"},
 		{"unknown_field_defaults_to_call_count", "evil; DROP TABLE", "desc", "SUM(call_count)", "DESC"},
 		{"invalid_dir_defaults_to_desc", "call_count", "sideways", "SUM(call_count)", "DESC"},
 		{"empty_field_defaults_to_call_count", "", "desc", "SUM(call_count)", "DESC"},
@@ -103,5 +105,66 @@ func TestBreakdownSortClause_Whitelist(t *testing.T) {
 				t.Errorf("sort clause %q contains injection attempt", got)
 			}
 		})
+	}
+}
+
+func TestListAllModelsBreakdown_SortBySuccessRateAndLatency_PG(t *testing.T) {
+	db := testhelper.SetupTestPGRaw(t)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, `CREATE TABLE model_token_usage_daily (
+		id TEXT PRIMARY KEY,
+		date_key TEXT NOT NULL,
+		workspace_id TEXT NOT NULL DEFAULT '',
+		agent_id TEXT NOT NULL DEFAULT '',
+		agent_key TEXT NOT NULL DEFAULT '',
+		provider_code TEXT NOT NULL DEFAULT '',
+		model_api_id TEXT NOT NULL DEFAULT '',
+		usage_kind TEXT NOT NULL DEFAULT 'chat_turn',
+		call_count INTEGER NOT NULL DEFAULT 0,
+		request_count INTEGER NOT NULL DEFAULT 0,
+		success_count INTEGER NOT NULL DEFAULT 0,
+		failed_count INTEGER NOT NULL DEFAULT 0,
+		cancelled_count INTEGER NOT NULL DEFAULT 0,
+		input_tokens INTEGER NOT NULL DEFAULT 0,
+		output_tokens INTEGER NOT NULL DEFAULT 0,
+		cached_input_tokens INTEGER NOT NULL DEFAULT 0,
+		reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+		embedding_tokens INTEGER NOT NULL DEFAULT 0,
+		total_tokens INTEGER NOT NULL DEFAULT 0,
+		total_cost_micro_usd INTEGER NOT NULL DEFAULT 0,
+		avg_latency_ms REAL NOT NULL DEFAULT 0,
+		avg_tokens_per_second REAL NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL DEFAULT '',
+		updated_at TEXT NOT NULL DEFAULT ''
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO model_token_usage_daily
+		(id, date_key, provider_code, model_api_id, usage_kind, call_count, request_count, success_count, total_tokens, total_cost_micro_usd, avg_latency_ms, avg_tokens_per_second)
+		VALUES
+		('r1', '2026-01-01', 'openai', 'fast-model', 'chat_turn', 10, 10, 9, 1000, 100, 120.0, 40.0),
+		('r2', '2026-01-01', 'openai', 'slow-model', 'chat_turn', 10, 10, 5, 1000, 200, 800.0, 15.0)`); err != nil {
+		t.Fatal(err)
+	}
+	repo := &usageRepo{data: &Data{rawDB: db, readDB: db, rwDB: NewReadWriteDB(db, db), dialect: DialectPostgres}}
+
+	resSR, err := repo.ListAllModelsBreakdown(ctx, biz.UsageBreakdownQuery{
+		StartDate: "2026-01-01", EndDate: "2026-01-02", SortField: "success_rate", SortDir: "desc", Page: 1, PageSize: 10,
+	})
+	if err != nil {
+		t.Fatalf("ListAllModelsBreakdown sort by success_rate failed: %v", err)
+	}
+	if len(resSR.Items) != 2 || resSR.Items[0].ModelAPIID != "fast-model" {
+		t.Fatalf("unexpected success_rate desc order: %+v", resSR.Items)
+	}
+
+	resLat, err := repo.ListAllModelsBreakdown(ctx, biz.UsageBreakdownQuery{
+		StartDate: "2026-01-01", EndDate: "2026-01-02", SortField: "avg_latency_ms", SortDir: "desc", Page: 1, PageSize: 10,
+	})
+	if err != nil {
+		t.Fatalf("ListAllModelsBreakdown sort by avg_latency_ms failed: %v", err)
+	}
+	if len(resLat.Items) != 2 || resLat.Items[0].ModelAPIID != "slow-model" {
+		t.Fatalf("unexpected avg_latency_ms desc order: %+v", resLat.Items)
 	}
 }

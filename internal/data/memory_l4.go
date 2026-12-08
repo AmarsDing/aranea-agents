@@ -84,6 +84,10 @@ func (r *l4GraphRepo) UpsertRelation(ctx context.Context, params biz.L4RelationW
 	}
 	id := newUUIDString()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
+	validFrom := strings.TrimSpace(params.ValidFrom)
+	if validFrom == "" {
+		validFrom = now
+	}
 	_, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(`INSERT INTO memory_relations (
 		id, scope_type, scope_id, workspace_id,
 		source_id, target_id, relation_type, bidirectional,
@@ -93,6 +97,7 @@ func (r *l4GraphRepo) UpsertRelation(ctx context.Context, params biz.L4RelationW
 	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 	ON CONFLICT(scope_type, scope_id, source_id, target_id, relation_type) DO UPDATE SET
 		weight = excluded.weight, confidence = excluded.confidence,
+		valid_from = CASE WHEN excluded.valid_from != '' THEN excluded.valid_from ELSE memory_relations.valid_from END,
 		updated_at = excluded.updated_at`),
 		id,
 		strings.TrimSpace(params.ScopeType),
@@ -104,20 +109,30 @@ func (r *l4GraphRepo) UpsertRelation(ctx context.Context, params biz.L4RelationW
 		0,
 		params.Weight, params.Confidence, 0, 0,
 		"{}", "{}", "active", "",
-		"{}", "", "", now, now,
+		"{}", validFrom, "", now, now,
 	)
 	return entErrToBizErr(err, "MEMORY_L4")
 }
 
 func (r *l4GraphRepo) GetEntityByScopeKey(ctx context.Context, scopeType, scopeID, entityType, nameNormalized string) (biz.L4EntitySnapshot, bool, error) {
+	return r.GetEntityByScopeKeyForUser(ctx, scopeType, scopeID, "", entityType, nameNormalized)
+}
+
+func (r *l4GraphRepo) GetEntityByScopeKeyForUser(ctx context.Context, scopeType, scopeID, userID, entityType, nameNormalized string) (biz.L4EntitySnapshot, bool, error) {
 	if r == nil {
 		return biz.L4EntitySnapshot{}, false, errL4RepoNil
 	}
-	var id, name, nnorm, meta, updatedAt string
+	var id, uid, name, nnorm, meta, updatedAt string
 	var conf float64
+	q := `SELECT id, user_id, name, name_normalized, confidence, metadata_json, updated_at FROM memory_entities WHERE scope_type = ? AND scope_id = ? AND entity_type = ? AND name_normalized = ? AND status = 'active' AND deleted_at = ''`
+	args := []any{scopeType, scopeID, entityType, nameNormalized}
+	if userID = strings.TrimSpace(userID); userID != "" {
+		q += ` AND user_id = ?`
+		args = append(args, userID)
+	}
 	err := queryRowScan(ctx, r.data.RWDB().ReadDB(ctx),
-		r.data.Dialect().RenumberPlaceholders(`SELECT id, name, name_normalized, confidence, metadata_json, updated_at FROM memory_entities WHERE scope_type = ? AND scope_id = ? AND entity_type = ? AND name_normalized = ? AND status = 'active' AND deleted_at = ''`),
-		[]any{scopeType, scopeID, entityType, nameNormalized}, &id, &name, &nnorm, &conf, &meta, &updatedAt)
+		r.data.Dialect().RenumberPlaceholders(q),
+		args, &id, &uid, &name, &nnorm, &conf, &meta, &updatedAt)
 	if err != nil {
 		if ae, ok := apierror.From(err); ok && ae.Code == apierror.CodeNotFound {
 			return biz.L4EntitySnapshot{}, false, nil
@@ -126,6 +141,7 @@ func (r *l4GraphRepo) GetEntityByScopeKey(ctx context.Context, scopeType, scopeI
 	}
 	return biz.L4EntitySnapshot{
 		ID:             id,
+		UserID:         uid,
 		Name:           name,
 		NameNormalized: nnorm,
 		Confidence:     conf,
@@ -134,14 +150,25 @@ func (r *l4GraphRepo) GetEntityByScopeKey(ctx context.Context, scopeType, scopeI
 }
 
 func (r *l4GraphRepo) GetFirstEntityByType(ctx context.Context, scopeType, scopeID, entityType string) (biz.L4EntitySnapshot, bool, error) {
+	return r.GetFirstEntityByTypeForUser(ctx, scopeType, scopeID, "", entityType)
+}
+
+func (r *l4GraphRepo) GetFirstEntityByTypeForUser(ctx context.Context, scopeType, scopeID, userID, entityType string) (biz.L4EntitySnapshot, bool, error) {
 	if r == nil {
 		return biz.L4EntitySnapshot{}, false, errL4RepoNil
 	}
-	var id, name, nnorm, meta, updatedAt string
+	var id, uid, name, nnorm, meta, updatedAt string
 	var conf float64
+	q := `SELECT id, user_id, name, name_normalized, confidence, metadata_json, updated_at FROM memory_entities WHERE scope_type = ? AND scope_id = ? AND entity_type = ? AND status = 'active' AND deleted_at = ''`
+	args := []any{scopeType, scopeID, entityType}
+	if userID = strings.TrimSpace(userID); userID != "" {
+		q += ` AND user_id = ?`
+		args = append(args, userID)
+	}
+	q += ` LIMIT 1`
 	err := queryRowScan(ctx, r.data.RWDB().ReadDB(ctx),
-		r.data.Dialect().RenumberPlaceholders(`SELECT id, name, name_normalized, confidence, metadata_json, updated_at FROM memory_entities WHERE scope_type = ? AND scope_id = ? AND entity_type = ? AND status = 'active' AND deleted_at = '' LIMIT 1`),
-		[]any{scopeType, scopeID, entityType}, &id, &name, &nnorm, &conf, &meta, &updatedAt)
+		r.data.Dialect().RenumberPlaceholders(q),
+		args, &id, &uid, &name, &nnorm, &conf, &meta, &updatedAt)
 	if err != nil {
 		if ae, ok := apierror.From(err); ok && ae.Code == apierror.CodeNotFound {
 			return biz.L4EntitySnapshot{}, false, nil
@@ -150,6 +177,7 @@ func (r *l4GraphRepo) GetFirstEntityByType(ctx context.Context, scopeType, scope
 	}
 	return biz.L4EntitySnapshot{
 		ID:             id,
+		UserID:         uid,
 		Name:           name,
 		NameNormalized: nnorm,
 		Confidence:     conf,
@@ -286,8 +314,9 @@ func (r *l4GraphRepo) RecordEntityReinforcement(ctx context.Context, entityID st
 	case biz.ReinforcementRefuted:
 		delta = -0.05
 	}
+	clampedConf := r.data.Dialect().Least("1.0", r.data.Dialect().Greatest("0.0", "confidence + ?"))
 	_, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx,
-		r.data.Dialect().RenumberPlaceholders(`UPDATE memory_entities SET confidence = MIN(1.0, MAX(0.0, confidence + ?)), use_count = use_count + 1, updated_at = ? WHERE id = ?`),
+		r.data.Dialect().RenumberPlaceholders(`UPDATE memory_entities SET confidence = `+clampedConf+`, use_count = use_count + 1, updated_at = ? WHERE id = ?`),
 		delta, now, entityID)
 	return entErrToBizErr(err, "MEMORY_L4")
 }

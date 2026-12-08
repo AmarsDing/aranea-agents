@@ -44,11 +44,14 @@ func (u *AgentUsecase) policySnapshots(ctx context.Context, callerWS string) ([]
 			settings.AgentID = ag.ID
 		}
 		settings = withSettingDefaults(settings)
+		EnforceCCGSAgentSettings(ag.AgentKey, &settings)
+		ClampSpecialistToolFace(&settings, ag)
 		allow := jsonStringList(settings.ToolsAllowJSON, u.lg)
 		deny := jsonStringList(settings.ToolsDenyJSON, u.lg)
 		prof := strings.TrimSpace(settings.ToolsProfile)
 		allowedSet := computePolicyAllowedSet(prof, allow, catalog.Items)
 		denySet := computePolicyDenySet(deny, catalog.Items)
+		applySpiritReservedDenials(prof, allowedSet, denySet)
 		applyRegistryAdminDenials(catalog.Items, denySet)
 		out = append(out, agentPolicySnap{
 			agent: ag, settings: settings, profile: prof,

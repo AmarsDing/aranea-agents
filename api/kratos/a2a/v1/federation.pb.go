@@ -877,6 +877,130 @@ func (x *UpsertFederationPolicyRequest) GetDailyQuota() int32 {
 	return 0
 }
 
+type ListFederationPoliciesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFederationPoliciesRequest) Reset() {
+	*x = ListFederationPoliciesRequest{}
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFederationPoliciesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFederationPoliciesRequest) ProtoMessage() {}
+
+func (x *ListFederationPoliciesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFederationPoliciesRequest.ProtoReflect.Descriptor instead.
+func (*ListFederationPoliciesRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{12}
+}
+
+type ListFederationPoliciesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*FederationPolicy    `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFederationPoliciesResponse) Reset() {
+	*x = ListFederationPoliciesResponse{}
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFederationPoliciesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFederationPoliciesResponse) ProtoMessage() {}
+
+func (x *ListFederationPoliciesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFederationPoliciesResponse.ProtoReflect.Descriptor instead.
+func (*ListFederationPoliciesResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ListFederationPoliciesResponse) GetItems() []*FederationPolicy {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type DeleteFederationPolicyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteFederationPolicyRequest) Reset() {
+	*x = DeleteFederationPolicyRequest{}
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteFederationPolicyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteFederationPolicyRequest) ProtoMessage() {}
+
+func (x *DeleteFederationPolicyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteFederationPolicyRequest.ProtoReflect.Descriptor instead.
+func (*DeleteFederationPolicyRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *DeleteFederationPolicyRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
 type DiscoverFederationAgentsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Capability    string                 `protobuf:"bytes,1,opt,name=capability,proto3" json:"capability,omitempty"`
@@ -887,7 +1011,7 @@ type DiscoverFederationAgentsRequest struct {
 
 func (x *DiscoverFederationAgentsRequest) Reset() {
 	*x = DiscoverFederationAgentsRequest{}
-	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[12]
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -899,7 +1023,7 @@ func (x *DiscoverFederationAgentsRequest) String() string {
 func (*DiscoverFederationAgentsRequest) ProtoMessage() {}
 
 func (x *DiscoverFederationAgentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[12]
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -912,7 +1036,7 @@ func (x *DiscoverFederationAgentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoverFederationAgentsRequest.ProtoReflect.Descriptor instead.
 func (*DiscoverFederationAgentsRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{12}
+	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *DiscoverFederationAgentsRequest) GetCapability() string {
@@ -938,7 +1062,7 @@ type DiscoverFederationAgentsResponse struct {
 
 func (x *DiscoverFederationAgentsResponse) Reset() {
 	*x = DiscoverFederationAgentsResponse{}
-	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[13]
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -950,7 +1074,7 @@ func (x *DiscoverFederationAgentsResponse) String() string {
 func (*DiscoverFederationAgentsResponse) ProtoMessage() {}
 
 func (x *DiscoverFederationAgentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[13]
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -963,7 +1087,7 @@ func (x *DiscoverFederationAgentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoverFederationAgentsResponse.ProtoReflect.Descriptor instead.
 func (*DiscoverFederationAgentsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{13}
+	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DiscoverFederationAgentsResponse) GetItems() []*FederationAgentEntry {
@@ -991,7 +1115,7 @@ type InvokeFederatedAgentRequest struct {
 
 func (x *InvokeFederatedAgentRequest) Reset() {
 	*x = InvokeFederatedAgentRequest{}
-	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[14]
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1003,7 +1127,7 @@ func (x *InvokeFederatedAgentRequest) String() string {
 func (*InvokeFederatedAgentRequest) ProtoMessage() {}
 
 func (x *InvokeFederatedAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[14]
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1016,7 +1140,7 @@ func (x *InvokeFederatedAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeFederatedAgentRequest.ProtoReflect.Descriptor instead.
 func (*InvokeFederatedAgentRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{14}
+	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *InvokeFederatedAgentRequest) GetOrgId() string {
@@ -1082,7 +1206,7 @@ type InvokeFederatedAgentResponse struct {
 
 func (x *InvokeFederatedAgentResponse) Reset() {
 	*x = InvokeFederatedAgentResponse{}
-	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[15]
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1094,7 +1218,7 @@ func (x *InvokeFederatedAgentResponse) String() string {
 func (*InvokeFederatedAgentResponse) ProtoMessage() {}
 
 func (x *InvokeFederatedAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[15]
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1107,7 +1231,7 @@ func (x *InvokeFederatedAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeFederatedAgentResponse.ProtoReflect.Descriptor instead.
 func (*InvokeFederatedAgentResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{15}
+	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *InvokeFederatedAgentResponse) GetAuditId() string {
@@ -1159,7 +1283,7 @@ type QueryFederationAuditLogsRequest struct {
 
 func (x *QueryFederationAuditLogsRequest) Reset() {
 	*x = QueryFederationAuditLogsRequest{}
-	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[16]
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1171,7 +1295,7 @@ func (x *QueryFederationAuditLogsRequest) String() string {
 func (*QueryFederationAuditLogsRequest) ProtoMessage() {}
 
 func (x *QueryFederationAuditLogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[16]
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1184,7 +1308,7 @@ func (x *QueryFederationAuditLogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueryFederationAuditLogsRequest.ProtoReflect.Descriptor instead.
 func (*QueryFederationAuditLogsRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{16}
+	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *QueryFederationAuditLogsRequest) GetCallerOrgId() string {
@@ -1239,7 +1363,7 @@ type QueryFederationAuditLogsResponse struct {
 
 func (x *QueryFederationAuditLogsResponse) Reset() {
 	*x = QueryFederationAuditLogsResponse{}
-	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[17]
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1251,7 +1375,7 @@ func (x *QueryFederationAuditLogsResponse) String() string {
 func (*QueryFederationAuditLogsResponse) ProtoMessage() {}
 
 func (x *QueryFederationAuditLogsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[17]
+	mi := &file_kratos_a2a_v1_federation_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1264,7 +1388,7 @@ func (x *QueryFederationAuditLogsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueryFederationAuditLogsResponse.ProtoReflect.Descriptor instead.
 func (*QueryFederationAuditLogsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{17}
+	return file_kratos_a2a_v1_federation_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *QueryFederationAuditLogsResponse) GetItems() []*FederationAuditEntry {
@@ -1361,7 +1485,12 @@ const file_kratos_a2a_v1_federation_proto_rawDesc = "" +
 	"\x06action\x18\x03 \x01(\tR\x06action\x12\x1e\n" +
 	"\vmax_per_min\x18\x04 \x01(\x05R\tmaxPerMin\x12\x1f\n" +
 	"\vdaily_quota\x18\x05 \x01(\x05R\n" +
-	"dailyQuota\"X\n" +
+	"dailyQuota\"\x1f\n" +
+	"\x1dListFederationPoliciesRequest\"W\n" +
+	"\x1eListFederationPoliciesResponse\x125\n" +
+	"\x05items\x18\x01 \x03(\v2\x1f.kratos.a2a.v1.FederationPolicyR\x05items\"5\n" +
+	"\x1dDeleteFederationPolicyRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"X\n" +
 	"\x1fDiscoverFederationAgentsRequest\x12\x1e\n" +
 	"\n" +
 	"capability\x18\x01 \x01(\tR\n" +
@@ -1396,7 +1525,7 @@ const file_kratos_a2a_v1_federation_proto_rawDesc = "" +
 	"\x06offset\x18\x06 \x01(\x05R\x06offset\"s\n" +
 	" QueryFederationAuditLogsResponse\x129\n" +
 	"\x05items\x18\x01 \x03(\v2#.kratos.a2a.v1.FederationAuditEntryR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x05R\x05total2\xe1\v\n" +
+	"\x05total\x18\x02 \x01(\x05R\x05total2\xa9\x0e\n" +
 	"\x11FederationService\x12\x96\x01\n" +
 	"\x15RegisterFederationOrg\x12+.kratos.a2a.v1.RegisterFederationOrgRequest\x1a\x1c.kratos.a2a.v1.FederationOrg\"2\xca\xf3\x18\f\n" +
 	"\n" +
@@ -1415,7 +1544,13 @@ const file_kratos_a2a_v1_federation_proto_rawDesc = "" +
 	"a2a.manage\x82\xd3\xe4\x93\x02#\"!/v1/a2a/federation/orgs/{id}/sync\x12\x9f\x01\n" +
 	"\x16UpsertFederationPolicy\x12,.kratos.a2a.v1.UpsertFederationPolicyRequest\x1a\x1f.kratos.a2a.v1.FederationPolicy\"6\xca\xf3\x18\f\n" +
 	"\n" +
-	"a2a.manage\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/a2a/federation/policies\x12\xae\x01\n" +
+	"a2a.manage\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/a2a/federation/policies\x12\xaa\x01\n" +
+	"\x16ListFederationPolicies\x12,.kratos.a2a.v1.ListFederationPoliciesRequest\x1a-.kratos.a2a.v1.ListFederationPoliciesResponse\"3\xca\xf3\x18\f\n" +
+	"\n" +
+	"a2a.manage\x82\xd3\xe4\x93\x02\x1d\x12\x1b/v1/a2a/federation/policies\x12\x98\x01\n" +
+	"\x16DeleteFederationPolicy\x12,.kratos.a2a.v1.DeleteFederationPolicyRequest\x1a\x16.google.protobuf.Empty\"8\xca\xf3\x18\f\n" +
+	"\n" +
+	"a2a.manage\x82\xd3\xe4\x93\x02\"* /v1/a2a/federation/policies/{id}\x12\xae\x01\n" +
 	"\x18DiscoverFederationAgents\x12..kratos.a2a.v1.DiscoverFederationAgentsRequest\x1a/.kratos.a2a.v1.DiscoverFederationAgentsResponse\"1\xca\xf3\x18\f\n" +
 	"\n" +
 	"a2a.manage\x82\xd3\xe4\x93\x02\x1b\x12\x19/v1/a2a/federation/agents\x12\xa5\x01\n" +
@@ -1439,7 +1574,7 @@ func file_kratos_a2a_v1_federation_proto_rawDescGZIP() []byte {
 	return file_kratos_a2a_v1_federation_proto_rawDescData
 }
 
-var file_kratos_a2a_v1_federation_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_kratos_a2a_v1_federation_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_kratos_a2a_v1_federation_proto_goTypes = []any{
 	(*FederationOrg)(nil),                    // 0: kratos.a2a.v1.FederationOrg
 	(*FederationPolicy)(nil),                 // 1: kratos.a2a.v1.FederationPolicy
@@ -1453,46 +1588,54 @@ var file_kratos_a2a_v1_federation_proto_goTypes = []any{
 	(*SyncFederationOrgCardsRequest)(nil),    // 9: kratos.a2a.v1.SyncFederationOrgCardsRequest
 	(*SyncFederationOrgCardsResponse)(nil),   // 10: kratos.a2a.v1.SyncFederationOrgCardsResponse
 	(*UpsertFederationPolicyRequest)(nil),    // 11: kratos.a2a.v1.UpsertFederationPolicyRequest
-	(*DiscoverFederationAgentsRequest)(nil),  // 12: kratos.a2a.v1.DiscoverFederationAgentsRequest
-	(*DiscoverFederationAgentsResponse)(nil), // 13: kratos.a2a.v1.DiscoverFederationAgentsResponse
-	(*InvokeFederatedAgentRequest)(nil),      // 14: kratos.a2a.v1.InvokeFederatedAgentRequest
-	(*InvokeFederatedAgentResponse)(nil),     // 15: kratos.a2a.v1.InvokeFederatedAgentResponse
-	(*QueryFederationAuditLogsRequest)(nil),  // 16: kratos.a2a.v1.QueryFederationAuditLogsRequest
-	(*QueryFederationAuditLogsResponse)(nil), // 17: kratos.a2a.v1.QueryFederationAuditLogsResponse
-	(*A2ARemoteAgent)(nil),                   // 18: kratos.a2a.v1.A2ARemoteAgent
-	(*A2AAgentCard)(nil),                     // 19: kratos.a2a.v1.A2AAgentCard
-	(*emptypb.Empty)(nil),                    // 20: google.protobuf.Empty
+	(*ListFederationPoliciesRequest)(nil),    // 12: kratos.a2a.v1.ListFederationPoliciesRequest
+	(*ListFederationPoliciesResponse)(nil),   // 13: kratos.a2a.v1.ListFederationPoliciesResponse
+	(*DeleteFederationPolicyRequest)(nil),    // 14: kratos.a2a.v1.DeleteFederationPolicyRequest
+	(*DiscoverFederationAgentsRequest)(nil),  // 15: kratos.a2a.v1.DiscoverFederationAgentsRequest
+	(*DiscoverFederationAgentsResponse)(nil), // 16: kratos.a2a.v1.DiscoverFederationAgentsResponse
+	(*InvokeFederatedAgentRequest)(nil),      // 17: kratos.a2a.v1.InvokeFederatedAgentRequest
+	(*InvokeFederatedAgentResponse)(nil),     // 18: kratos.a2a.v1.InvokeFederatedAgentResponse
+	(*QueryFederationAuditLogsRequest)(nil),  // 19: kratos.a2a.v1.QueryFederationAuditLogsRequest
+	(*QueryFederationAuditLogsResponse)(nil), // 20: kratos.a2a.v1.QueryFederationAuditLogsResponse
+	(*A2ARemoteAgent)(nil),                   // 21: kratos.a2a.v1.A2ARemoteAgent
+	(*A2AAgentCard)(nil),                     // 22: kratos.a2a.v1.A2AAgentCard
+	(*emptypb.Empty)(nil),                    // 23: google.protobuf.Empty
 }
 var file_kratos_a2a_v1_federation_proto_depIdxs = []int32{
 	0,  // 0: kratos.a2a.v1.FederationAgentEntry.org:type_name -> kratos.a2a.v1.FederationOrg
-	18, // 1: kratos.a2a.v1.FederationAgentEntry.remote_agent:type_name -> kratos.a2a.v1.A2ARemoteAgent
-	19, // 2: kratos.a2a.v1.FederationAgentEntry.card:type_name -> kratos.a2a.v1.A2AAgentCard
+	21, // 1: kratos.a2a.v1.FederationAgentEntry.remote_agent:type_name -> kratos.a2a.v1.A2ARemoteAgent
+	22, // 2: kratos.a2a.v1.FederationAgentEntry.card:type_name -> kratos.a2a.v1.A2AAgentCard
 	0,  // 3: kratos.a2a.v1.ListFederationOrgsResponse.items:type_name -> kratos.a2a.v1.FederationOrg
-	2,  // 4: kratos.a2a.v1.DiscoverFederationAgentsResponse.items:type_name -> kratos.a2a.v1.FederationAgentEntry
-	3,  // 5: kratos.a2a.v1.QueryFederationAuditLogsResponse.items:type_name -> kratos.a2a.v1.FederationAuditEntry
-	4,  // 6: kratos.a2a.v1.FederationService.RegisterFederationOrg:input_type -> kratos.a2a.v1.RegisterFederationOrgRequest
-	5,  // 7: kratos.a2a.v1.FederationService.ListFederationOrgs:input_type -> kratos.a2a.v1.ListFederationOrgsRequest
-	7,  // 8: kratos.a2a.v1.FederationService.DeleteFederationOrg:input_type -> kratos.a2a.v1.DeleteFederationOrgRequest
-	8,  // 9: kratos.a2a.v1.FederationService.SetFederationTrustLevel:input_type -> kratos.a2a.v1.SetFederationTrustLevelRequest
-	9,  // 10: kratos.a2a.v1.FederationService.SyncFederationOrgCards:input_type -> kratos.a2a.v1.SyncFederationOrgCardsRequest
-	11, // 11: kratos.a2a.v1.FederationService.UpsertFederationPolicy:input_type -> kratos.a2a.v1.UpsertFederationPolicyRequest
-	12, // 12: kratos.a2a.v1.FederationService.DiscoverFederationAgents:input_type -> kratos.a2a.v1.DiscoverFederationAgentsRequest
-	14, // 13: kratos.a2a.v1.FederationService.InvokeFederatedAgent:input_type -> kratos.a2a.v1.InvokeFederatedAgentRequest
-	16, // 14: kratos.a2a.v1.FederationService.QueryFederationAuditLogs:input_type -> kratos.a2a.v1.QueryFederationAuditLogsRequest
-	0,  // 15: kratos.a2a.v1.FederationService.RegisterFederationOrg:output_type -> kratos.a2a.v1.FederationOrg
-	6,  // 16: kratos.a2a.v1.FederationService.ListFederationOrgs:output_type -> kratos.a2a.v1.ListFederationOrgsResponse
-	20, // 17: kratos.a2a.v1.FederationService.DeleteFederationOrg:output_type -> google.protobuf.Empty
-	0,  // 18: kratos.a2a.v1.FederationService.SetFederationTrustLevel:output_type -> kratos.a2a.v1.FederationOrg
-	10, // 19: kratos.a2a.v1.FederationService.SyncFederationOrgCards:output_type -> kratos.a2a.v1.SyncFederationOrgCardsResponse
-	1,  // 20: kratos.a2a.v1.FederationService.UpsertFederationPolicy:output_type -> kratos.a2a.v1.FederationPolicy
-	13, // 21: kratos.a2a.v1.FederationService.DiscoverFederationAgents:output_type -> kratos.a2a.v1.DiscoverFederationAgentsResponse
-	15, // 22: kratos.a2a.v1.FederationService.InvokeFederatedAgent:output_type -> kratos.a2a.v1.InvokeFederatedAgentResponse
-	17, // 23: kratos.a2a.v1.FederationService.QueryFederationAuditLogs:output_type -> kratos.a2a.v1.QueryFederationAuditLogsResponse
-	15, // [15:24] is the sub-list for method output_type
-	6,  // [6:15] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	1,  // 4: kratos.a2a.v1.ListFederationPoliciesResponse.items:type_name -> kratos.a2a.v1.FederationPolicy
+	2,  // 5: kratos.a2a.v1.DiscoverFederationAgentsResponse.items:type_name -> kratos.a2a.v1.FederationAgentEntry
+	3,  // 6: kratos.a2a.v1.QueryFederationAuditLogsResponse.items:type_name -> kratos.a2a.v1.FederationAuditEntry
+	4,  // 7: kratos.a2a.v1.FederationService.RegisterFederationOrg:input_type -> kratos.a2a.v1.RegisterFederationOrgRequest
+	5,  // 8: kratos.a2a.v1.FederationService.ListFederationOrgs:input_type -> kratos.a2a.v1.ListFederationOrgsRequest
+	7,  // 9: kratos.a2a.v1.FederationService.DeleteFederationOrg:input_type -> kratos.a2a.v1.DeleteFederationOrgRequest
+	8,  // 10: kratos.a2a.v1.FederationService.SetFederationTrustLevel:input_type -> kratos.a2a.v1.SetFederationTrustLevelRequest
+	9,  // 11: kratos.a2a.v1.FederationService.SyncFederationOrgCards:input_type -> kratos.a2a.v1.SyncFederationOrgCardsRequest
+	11, // 12: kratos.a2a.v1.FederationService.UpsertFederationPolicy:input_type -> kratos.a2a.v1.UpsertFederationPolicyRequest
+	12, // 13: kratos.a2a.v1.FederationService.ListFederationPolicies:input_type -> kratos.a2a.v1.ListFederationPoliciesRequest
+	14, // 14: kratos.a2a.v1.FederationService.DeleteFederationPolicy:input_type -> kratos.a2a.v1.DeleteFederationPolicyRequest
+	15, // 15: kratos.a2a.v1.FederationService.DiscoverFederationAgents:input_type -> kratos.a2a.v1.DiscoverFederationAgentsRequest
+	17, // 16: kratos.a2a.v1.FederationService.InvokeFederatedAgent:input_type -> kratos.a2a.v1.InvokeFederatedAgentRequest
+	19, // 17: kratos.a2a.v1.FederationService.QueryFederationAuditLogs:input_type -> kratos.a2a.v1.QueryFederationAuditLogsRequest
+	0,  // 18: kratos.a2a.v1.FederationService.RegisterFederationOrg:output_type -> kratos.a2a.v1.FederationOrg
+	6,  // 19: kratos.a2a.v1.FederationService.ListFederationOrgs:output_type -> kratos.a2a.v1.ListFederationOrgsResponse
+	23, // 20: kratos.a2a.v1.FederationService.DeleteFederationOrg:output_type -> google.protobuf.Empty
+	0,  // 21: kratos.a2a.v1.FederationService.SetFederationTrustLevel:output_type -> kratos.a2a.v1.FederationOrg
+	10, // 22: kratos.a2a.v1.FederationService.SyncFederationOrgCards:output_type -> kratos.a2a.v1.SyncFederationOrgCardsResponse
+	1,  // 23: kratos.a2a.v1.FederationService.UpsertFederationPolicy:output_type -> kratos.a2a.v1.FederationPolicy
+	13, // 24: kratos.a2a.v1.FederationService.ListFederationPolicies:output_type -> kratos.a2a.v1.ListFederationPoliciesResponse
+	23, // 25: kratos.a2a.v1.FederationService.DeleteFederationPolicy:output_type -> google.protobuf.Empty
+	16, // 26: kratos.a2a.v1.FederationService.DiscoverFederationAgents:output_type -> kratos.a2a.v1.DiscoverFederationAgentsResponse
+	18, // 27: kratos.a2a.v1.FederationService.InvokeFederatedAgent:output_type -> kratos.a2a.v1.InvokeFederatedAgentResponse
+	20, // 28: kratos.a2a.v1.FederationService.QueryFederationAuditLogs:output_type -> kratos.a2a.v1.QueryFederationAuditLogsResponse
+	18, // [18:29] is the sub-list for method output_type
+	7,  // [7:18] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_kratos_a2a_v1_federation_proto_init() }
@@ -1507,7 +1650,7 @@ func file_kratos_a2a_v1_federation_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kratos_a2a_v1_federation_proto_rawDesc), len(file_kratos_a2a_v1_federation_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -1,8 +1,7 @@
 <template>
-  <AppPageToolbar>
+  <div class="cap-bar" role="search">
     <q-input
       :model-value="toolKey"
-      class="app-page-toolbar__field"
       dense
       outlined
       clearable
@@ -12,7 +11,6 @@
     />
     <q-input
       :model-value="agentId"
-      class="app-page-toolbar__field"
       dense
       outlined
       clearable
@@ -22,7 +20,6 @@
     />
     <q-input
       :model-value="userId"
-      class="app-page-toolbar__field"
       dense
       outlined
       clearable
@@ -32,35 +29,48 @@
     />
     <q-select
       :model-value="status"
-      class="app-page-toolbar__field"
       dense
       outlined
       clearable
       emit-value
       map-options
+      options-dense
       :label="$t('toolsPage.filters.status')"
       :options="statusOptions"
       @update:model-value="onStatus($event)"
     />
-    <template #actions>
-      <q-btn flat rounded no-caps icon="restart_alt" :label="$t('shell.runs.reset')" @click="$emit('reset')" />
+    <q-btn
+      v-if="filtersActive"
+      flat
+      dense
+      round
+      icon="filter_alt_off"
+      :aria-label="$t('cap.common.reset')"
+      @click="$emit('reset')"
+    >
+      <q-tooltip>{{ $t('cap.common.reset') }}</q-tooltip>
+    </q-btn>
+    <span class="cap-bar__spacer" />
+    <div class="cap-bar__actions">
       <q-btn
         flat
-        rounded
-        no-caps
+        dense
+        round
         icon="refresh"
-        :label="$t('shell.runs.refresh')"
+        :aria-label="$t('cap.common.refresh')"
         :loading="loading"
         @click="$emit('refresh')"
-      />
-    </template>
-  </AppPageToolbar>
+      >
+        <q-tooltip>{{ $t('cap.common.refresh') }}</q-tooltip>
+      </q-btn>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
-import AppPageToolbar from '../layout/AppPageToolbar.vue';
+import { computed } from 'vue';
 
-defineProps<{
+const props = defineProps<{
   toolKey: string | null;
   agentId: string | null;
   userId: string | null;
@@ -78,17 +88,10 @@ const emit = defineEmits<{
   refresh: [];
 }>();
 
+const filtersActive = computed(() => Boolean(props.toolKey || props.agentId || props.userId || props.status));
+
 const onToolKey = (v: string | number | null) => emit('update:toolKey', v == null ? null : String(v));
 const onAgentId = (v: string | number | null) => emit('update:agentId', v == null ? null : String(v));
 const onUserId = (v: string | number | null) => emit('update:userId', v == null ? null : String(v));
 const onStatus = (v: string | number | null) => emit('update:status', v == null ? null : String(v));
 </script>
-
-<style scoped lang="sass">
-:deep(.app-page-toolbar__body)
-  flex-wrap: wrap
-
-:deep(.app-page-toolbar__field)
-  flex: 0 0 auto
-  min-width: 150px
-</style>

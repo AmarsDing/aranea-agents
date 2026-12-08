@@ -3,10 +3,12 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 
 	v1 "aranea-agents/api/kratos/team/v1"
 	"aranea-agents/internal/agent"
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 )
@@ -46,7 +48,16 @@ func (s *TeamService) PauseTeamRun(ctx context.Context, req *v1.PauseTeamRunRequ
 		return nil, apierror.Conflict("TEAM", "team run is not running (current status: %s); pause requires running state", run.Status)
 	}
 
-	// Cancel the active runner first so the in-flight member step stops.
+	// Transition DB status first: running → paused (CAS, state-machine validated).
+	// Persisting paused before cancelling the active runner prevents a race where
+	// runner cancellation teardown marks the run cancelled/failed before CAS runs,
+	// or kills the runner when CAS fails.
+	updated, err := s.uc.TransitionRunStatus(ctx, run.ID, biz.TeamRunStatusPaused)
+	if err != nil {
+		return nil, mapTeamErr(err)
+	}
+
+	// Cancel the active runner after DB status is atomically paused.
 	// We swallow the "no active runner" case because the team may have been
 	// paused between steps (runner already finished).
 	if s.runs != nil && strings.TrimSpace(run.SessionID) != "" {
@@ -57,12 +68,6 @@ func (s *TeamService) PauseTeamRun(ctx context.Context, req *v1.PauseTeamRunRequ
 				loggateway.Str("session_id", run.SessionID),
 			)
 		}
-	}
-
-	// Transition DB status: running → paused (CAS, state-machine validated).
-	updated, err := s.uc.TransitionRunStatus(ctx, run.ID, biz.TeamRunStatusPaused)
-	if err != nil {
-		return nil, mapTeamErr(err)
 	}
 
 	s.syncV2TeamRunStatus(ctx, updated, biz.TeamRunV2StatusPaused, biz.MemberSessionStatusPaused)
@@ -179,7 +184,13 @@ func (s *TeamService) syncV2TeamRunStatus(
 	}
 	tr.Status = trStatus
 	tr.Version++
-	s.v2Seq.Publish(ctx, biz.NewTeamRunStartedEvent(tr))
+	if trStatus == biz.TeamRunV2StatusCancelled {
+		now := time.Now().UTC()
+		tr.CompletedAt = &now
+		s.v2Seq.Publish(ctx, biz.NewTeamRunCancelledEvent(tr))
+	} else {
+		s.v2Seq.Publish(ctx, biz.NewTeamRunStartedEvent(tr))
+	}
 
 	if s.memberSessionV2 == nil {
 		return
@@ -193,12 +204,22 @@ func (s *TeamService) syncV2TeamRunStatus(
 		switch {
 		case trStatus == biz.TeamRunV2StatusPaused && ms.Status == biz.MemberSessionStatusRunning:
 			ms.Status = msStatus
+			ms.Version++
 		case trStatus == biz.TeamRunV2StatusRunning && ms.Status == biz.MemberSessionStatusPaused:
 			ms.Status = msStatus
+			ms.Version++
+		case trStatus == biz.TeamRunV2StatusCancelled && !biz.IsMemberSessionTerminal(ms.Status):
+			ms.Status = msStatus
+			now := time.Now().UTC()
+			ms.FinishedAt = &now
+			if ms.Version < biz.MemberSessionVersionOutcome {
+				ms.Version = biz.MemberSessionVersionOutcome
+			} else {
+				ms.Version++
+			}
 		default:
 			continue
 		}
-		ms.Version++
 		s.v2Seq.Publish(ctx, biz.NewMemberSessionUpdatedEvent(ms))
 	}
 }
@@ -225,16 +246,17 @@ func (s *TeamService) InjectTeamMessage(ctx context.Context, req *v1.InjectTeamM
 	if s.runs == nil {
 		return nil, apierror.Internal("TEAM", "run registry not configured")
 	}
-	if err := s.assertTeamMutateAccess(ctx, teamID); err != nil { // N5: IDOR
+	if err := s.assertTeamAccess(ctx, teamID); err != nil { // N5: IDOR
 		return nil, err
 	}
 
 	// Verify team exists.
-	if _, err := s.uc.Get(ctx, teamID); err != nil {
+	teamRow, err := s.uc.Get(ctx, teamID)
+	if err != nil {
 		return nil, mapTeamErr(err)
 	}
 
-	// Find the latest running or paused run for this team.
+	// Find the latest running or paused run for this team owned by the caller.
 	runs, err := s.uc.ListRuns(ctx, teamID, injectTeamRunLookupLimit)
 	if err != nil {
 		return nil, mapTeamErr(err)
@@ -243,6 +265,9 @@ func (s *TeamService) InjectTeamMessage(ctx context.Context, req *v1.InjectTeamM
 	for i := range runs {
 		r := &runs[i]
 		if r.Status != biz.TeamRunStatusRunning && r.Status != biz.TeamRunStatusPaused {
+			continue
+		}
+		if !s.canControlTeamRun(ctx, teamRow, *r) {
 			continue
 		}
 		if target == nil || r.CreatedAt > target.CreatedAt {
@@ -273,4 +298,21 @@ func (s *TeamService) InjectTeamMessage(ctx context.Context, req *v1.InjectTeamM
 		Accepted: accepted,
 		Queued:   accepted,
 	}, nil
+}
+
+func (s *TeamService) canControlTeamRun(ctx context.Context, teamRow biz.Team, run biz.TeamRunRecord) bool {
+	if workspace.IsSystem(ctx) {
+		return true
+	}
+	callerWS := workspace.IDFromContext(ctx)
+	if strings.TrimSpace(run.WorkspaceID) != "" {
+		return workspace.AssertWorkspace(callerWS, run.WorkspaceID) == nil
+	}
+	if teamRow.WorkspaceID == "" {
+		if s.sessions != nil && strings.TrimSpace(run.SessionID) != "" {
+			return s.assertSpiritSessionAccess(ctx, run.SessionID) == nil
+		}
+		return canMutateSharedResource(ctx, callerWS)
+	}
+	return workspace.AssertWorkspaceMutate(callerWS, teamRow.WorkspaceID) == nil
 }

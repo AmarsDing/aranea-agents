@@ -4,7 +4,11 @@
       v-for="art in displayArtifacts"
       :key="art.artifact_id"
       class="node-media-preview__item"
+      role="button"
+      tabindex="0"
       @click="$emit('preview', art)"
+      @keydown.enter.prevent="$emit('preview', art)"
+      @keydown.space.prevent="$emit('preview', art)"
     >
       <video
         v-if="art.mime_type.startsWith('video/')"
@@ -38,12 +42,12 @@ const displayArtifacts = computed(() => props.artifacts.slice(0, 3));
   display: flex
   gap: var(--nt-space-1)
   align-items: center
-  margin-top: 6px
+  margin-top: var(--nt-space-2)
 
 .node-media-preview__item
   width: 64px
   height: 64px
-  border-radius: 4px
+  border-radius: var(--nt-radius-s)
   overflow: hidden
   cursor: pointer
   border: 1px solid var(--color-border-soft)
@@ -58,7 +62,7 @@ const displayArtifacts = computed(() => props.artifacts.slice(0, 3));
   object-fit: cover
 
 .node-media-preview__more
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
   margin-left: var(--nt-space-1)
 </style>

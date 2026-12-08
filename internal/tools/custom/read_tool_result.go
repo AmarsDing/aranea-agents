@@ -87,6 +87,9 @@ func NewReadToolResultTool(reader biz.ToolResultBlobReader, opts ...*ReadToolRes
 			if strings.HasPrefix(input.BlobID, toolspill.Scheme) {
 				return readSpillResult(ctx, cfg.Spill, lg, input)
 			}
+			if reader == nil {
+				return readToolResultOutput{Found: false}, nil
+			}
 
 			blob, err := reader.GetBlob(ctx, input.BlobID)
 			if err != nil {

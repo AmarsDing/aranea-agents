@@ -96,10 +96,15 @@ func (r *monitorRepo) InsertMonitorEvent(ctx context.Context, ev biz.MonitorEven
 	return entErrToBizErr(err, "MONITOR")
 }
 
+const maxMonitorListLimit = 500
+
 func (r *monitorRepo) ListAuditLogs(ctx context.Context, query biz.AuditQuery) (biz.AuditListResult, error) {
 	limit := int(query.Limit)
 	if limit <= 0 {
 		limit = 200
+	}
+	if limit > maxMonitorListLimit {
+		limit = maxMonitorListLimit
 	}
 	offset := int(query.Offset)
 	if offset < 0 {
@@ -152,8 +157,8 @@ func auditWhere(q biz.AuditQuery) (string, []any) {
 			parts = append(parts, "action = ?")
 			args = append(args, q.Action)
 		} else {
-			parts = append(parts, "action LIKE ?")
-			args = append(args, q.Action+".%")
+			parts = append(parts, `action LIKE ? ESCAPE '\'`)
+			args = append(args, escapeLikePattern(q.Action)+".%")
 		}
 	} else if q.ExcludeSystem {
 		// 隐藏系统噪音（skill 文件同步等 sync.* 动作）；用户显式按动作过滤时不叠加，
@@ -169,10 +174,11 @@ func auditWhere(q biz.AuditQuery) (string, []any) {
 		parts = append(parts, "actor = ?")
 		args = append(args, q.Actor)
 	}
-	if q.Keyword != "" {
-		kw := "%" + q.Keyword + "%"
-		parts = append(parts, "(action LIKE ? OR resource LIKE ? OR resource_id LIKE ? OR detail LIKE ?)")
-		args = append(args, kw, kw, kw, kw)
+	if kw := strings.TrimSpace(q.Keyword); kw != "" {
+		like := "%" + escapeLikePattern(strings.ToLower(kw)) + "%"
+		const esc = ` ESCAPE '\'`
+		parts = append(parts, "(LOWER(action) LIKE ?"+esc+" OR LOWER(resource) LIKE ?"+esc+" OR LOWER(resource_id) LIKE ?"+esc+" OR LOWER(detail) LIKE ?"+esc+" OR LOWER(actor) LIKE ?"+esc+" OR LOWER(request_id) LIKE ?"+esc+" OR LOWER(ip) LIKE ?"+esc+")")
+		args = append(args, like, like, like, like, like, like, like)
 	}
 	if len(parts) == 0 {
 		return "", args
@@ -248,6 +254,9 @@ func (r *monitorRepo) ListMonitorEvents(ctx context.Context, query biz.MonitorEv
 	if limit <= 0 {
 		limit = 100
 	}
+	if limit > maxMonitorListLimit {
+		limit = maxMonitorListLimit
+	}
 	offset := int(query.Offset)
 	if offset < 0 {
 		offset = 0
@@ -293,15 +302,15 @@ func monitorEventsWhere(q biz.MonitorEventsQuery, d Dialect) (string, []any) {
 	if len(includePrefixes) > 0 {
 		ors := make([]string, 0, len(includePrefixes))
 		for _, p := range includePrefixes {
-			ors = append(ors, "event_key LIKE ?")
-			args = append(args, p+"%")
+			ors = append(ors, `event_key LIKE ? ESCAPE '\'`)
+			args = append(args, escapeLikePattern(p)+"%")
 		}
 		parts = append(parts, "("+strings.Join(ors, " OR ")+")")
 	}
 	for _, p := range q.ExcludeEventTypes {
 		if s := strings.TrimSpace(p); s != "" {
-			parts = append(parts, "event_key NOT LIKE ?")
-			args = append(args, s+"%")
+			parts = append(parts, `event_key NOT LIKE ? ESCAPE '\'`)
+			args = append(args, escapeLikePattern(s)+"%")
 		}
 	}
 	if q.AgentID != "" {
@@ -316,9 +325,27 @@ func monitorEventsWhere(q biz.MonitorEventsQuery, d Dialect) (string, []any) {
 		parts = append(parts, "COALESCE(meta_trace_id, "+d.JSONExtract("metadata_json", "trace_id")+") = ?")
 		args = append(args, q.TraceID)
 	}
-	if q.Status != "" {
-		parts = append(parts, "status = ?")
-		args = append(args, q.Status)
+	if st := strings.ToLower(strings.TrimSpace(q.Status)); st != "" {
+		// Align DB status filtering with frontend severityForPersistedStatus aliases:
+		// alert.fired writes rule.Severity ("warning"/"critical"), alert.recovered writes "recovered",
+		// while runner/usage events write "warn"/"error"/"ok"/"info".
+		switch st {
+		case "error", "critical", "fatal":
+			parts = append(parts, "LOWER(status) IN ('error', 'critical', 'fatal')")
+		case "warn", "warning":
+			parts = append(parts, "LOWER(status) IN ('warn', 'warning')")
+		case "ok", "success", "recovered":
+			parts = append(parts, "LOWER(status) IN ('ok', 'success', 'recovered')")
+		default:
+			parts = append(parts, "LOWER(status) = ?")
+			args = append(args, st)
+		}
+	}
+	if kw := strings.TrimSpace(q.Keyword); kw != "" {
+		like := "%" + escapeLikePattern(strings.ToLower(kw)) + "%"
+		const esc = ` ESCAPE '\'`
+		parts = append(parts, "(LOWER(event_key) LIKE ?"+esc+" OR LOWER(name) LIKE ?"+esc+" OR LOWER(description) LIKE ?"+esc+")")
+		args = append(args, like, like, like)
 	}
 	if q.HideLinkedCompletions {
 		// 排除已落入 Runs 的 runner.completion 行（语义对齐前端 shouldHideCompletionInEvents）：
@@ -374,6 +401,9 @@ func (r *monitorRepo) ListMonitorTraces(ctx context.Context, query biz.MonitorTr
 	if limit <= 0 {
 		limit = 100
 	}
+	if limit > maxMonitorListLimit {
+		limit = maxMonitorListLimit
+	}
 	offset := int(query.Offset)
 	if offset < 0 {
 		offset = 0
@@ -405,6 +435,12 @@ func (r *monitorRepo) ListMonitorTraces(ctx context.Context, query biz.MonitorTr
 	// Chip 计数聚合：各自忽略自身维度的过滤条件（见 traceWhereOmit）。
 	if res.StatusCounts, err = r.aggregateTraceCounts(ctx, d, query, "status", traceWhereOmit{status: true}); err != nil {
 		return biz.MonitorListResult{}, err
+	}
+	// Normalize legacy "success" rows into "ok" so the "成功" chip count matches
+	// the rows returned when filtering by status="ok".
+	if n, ok := res.StatusCounts["success"]; ok {
+		res.StatusCounts["ok"] += n
+		delete(res.StatusCounts, "success")
 	}
 	if res.DomainCounts, err = r.aggregateTraceCounts(ctx, d, query, "name", traceWhereOmit{domain: true}); err != nil {
 		return biz.MonitorListResult{}, err

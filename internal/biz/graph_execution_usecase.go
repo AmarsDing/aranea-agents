@@ -324,6 +324,9 @@ func (uc *GraphExecutionUsecase) ExecuteGraph(ctx context.Context, graphID, sess
 	// S2：insert-first，使 exec 从出生即 canonical（见 cacheNewExecution）。
 	inserted := uc.cacheNewExecution(exec)
 	if err := uc.runRepo.SaveRun(ctx, exec); err != nil {
+		if runtime != nil {
+			_ = runtime.Cancel()
+		}
 		if inserted {
 			uc.uncacheExecution(exec)
 		}
@@ -385,6 +388,9 @@ func (uc *GraphExecutionUsecase) ExecuteGraphBuildConfig(ctx context.Context, gr
 	// S2：insert-first，使 exec 从出生即 canonical（见 cacheNewExecution）。
 	inserted := uc.cacheNewExecution(exec)
 	if err := uc.runRepo.SaveRun(ctx, exec); err != nil {
+		if runtime != nil {
+			_ = runtime.Cancel()
+		}
 		if inserted {
 			uc.uncacheExecution(exec)
 		}

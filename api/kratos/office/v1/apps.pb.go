@@ -26,17 +26,33 @@ const (
 )
 
 type OfficeApp struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	WorkspaceId   string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
-	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	Url           string                 `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
-	Icon          string                 `protobuf:"bytes,5,opt,name=icon,proto3" json:"icon,omitempty"` // 图标名（前端图标集）
-	GroupName     string                 `protobuf:"bytes,6,opt,name=group_name,json=groupName,proto3" json:"group_name,omitempty"`
-	SortOrder     int32                  `protobuf:"varint,7,opt,name=sort_order,json=sortOrder,proto3" json:"sort_order,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	WorkspaceId string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Name        string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Url         string                 `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
+	Icon        string                 `protobuf:"bytes,5,opt,name=icon,proto3" json:"icon,omitempty"` // 图标名（前端图标集，兜底用）
+	GroupName   string                 `protobuf:"bytes,6,opt,name=group_name,json=groupName,proto3" json:"group_name,omitempty"`
+	SortOrder   int32                  `protobuf:"varint,7,opt,name=sort_order,json=sortOrder,proto3" json:"sort_order,omitempty"`
+	CreatedAt   *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Kind        string                 `protobuf:"bytes,9,opt,name=kind,proto3" json:"kind,omitempty"`                                // "web"（默认）| "desktop"
+	TargetPath  string                 `protobuf:"bytes,10,opt,name=target_path,json=targetPath,proto3" json:"target_path,omitempty"` // 本机应用可执行文件/快捷方式路径
+	LaunchArgs  string                 `protobuf:"bytes,11,opt,name=launch_args,json=launchArgs,proto3" json:"launch_args,omitempty"` // 本机应用启动参数
+	WorkingDir  string                 `protobuf:"bytes,12,opt,name=working_dir,json=workingDir,proto3" json:"working_dir,omitempty"` // 本机应用工作目录
+	IconData    string                 `protobuf:"bytes,13,opt,name=icon_data,json=iconData,proto3" json:"icon_data,omitempty"`       // 网页 favicon 或本机应用图标（data:image/...;base64,...）
+	// 网页应用登录态与自动登录元数据（永不含明文/密文密码或 Cookie）
+	AuthMode           string `protobuf:"bytes,14,opt,name=auth_mode,json=authMode,proto3" json:"auth_mode,omitempty"`                                 // "none"（默认）| "form" | "cookie" | "header"
+	AuthUsername       string `protobuf:"bytes,15,opt,name=auth_username,json=authUsername,proto3" json:"auth_username,omitempty"`                     // form 模式账号名（非敏感展示）
+	HasAuthSecret      bool   `protobuf:"varint,16,opt,name=has_auth_secret,json=hasAuthSecret,proto3" json:"has_auth_secret,omitempty"`               // 是否已保存加密凭据（密码 / Cookie / Token）
+	PersistSession     bool   `protobuf:"varint,17,opt,name=persist_session,json=persistSession,proto3" json:"persist_session,omitempty"`              // 是否启用应用专属持久化浏览器 Profile（保留登录态与多账号隔离）
+	AuthLoginUrl       string `protobuf:"bytes,18,opt,name=auth_login_url,json=authLoginUrl,proto3" json:"auth_login_url,omitempty"`                   // 可选：独立登录页地址（空则使用 url）
+	AuthUserSelector   string `protobuf:"bytes,19,opt,name=auth_user_selector,json=authUserSelector,proto3" json:"auth_user_selector,omitempty"`       // 可选：自定义账号输入框 CSS 选择器
+	AuthPassSelector   string `protobuf:"bytes,20,opt,name=auth_pass_selector,json=authPassSelector,proto3" json:"auth_pass_selector,omitempty"`       // 可选：自定义密码输入框 CSS 选择器
+	AuthSubmitSelector string `protobuf:"bytes,21,opt,name=auth_submit_selector,json=authSubmitSelector,proto3" json:"auth_submit_selector,omitempty"` // 可选：自定义登录按钮 CSS 选择器
+	AuthHeaderName     string `protobuf:"bytes,22,opt,name=auth_header_name,json=authHeaderName,proto3" json:"auth_header_name,omitempty"`             // header 模式请求头名（默认 Authorization）
+	AuthAutoSubmit     bool   `protobuf:"varint,23,opt,name=auth_auto_submit,json=authAutoSubmit,proto3" json:"auth_auto_submit,omitempty"`            // form 模式填完后是否自动点击登录
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *OfficeApp) Reset() {
@@ -125,16 +141,138 @@ func (x *OfficeApp) GetCreatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *OfficeApp) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *OfficeApp) GetTargetPath() string {
+	if x != nil {
+		return x.TargetPath
+	}
+	return ""
+}
+
+func (x *OfficeApp) GetLaunchArgs() string {
+	if x != nil {
+		return x.LaunchArgs
+	}
+	return ""
+}
+
+func (x *OfficeApp) GetWorkingDir() string {
+	if x != nil {
+		return x.WorkingDir
+	}
+	return ""
+}
+
+func (x *OfficeApp) GetIconData() string {
+	if x != nil {
+		return x.IconData
+	}
+	return ""
+}
+
+func (x *OfficeApp) GetAuthMode() string {
+	if x != nil {
+		return x.AuthMode
+	}
+	return ""
+}
+
+func (x *OfficeApp) GetAuthUsername() string {
+	if x != nil {
+		return x.AuthUsername
+	}
+	return ""
+}
+
+func (x *OfficeApp) GetHasAuthSecret() bool {
+	if x != nil {
+		return x.HasAuthSecret
+	}
+	return false
+}
+
+func (x *OfficeApp) GetPersistSession() bool {
+	if x != nil {
+		return x.PersistSession
+	}
+	return false
+}
+
+func (x *OfficeApp) GetAuthLoginUrl() string {
+	if x != nil {
+		return x.AuthLoginUrl
+	}
+	return ""
+}
+
+func (x *OfficeApp) GetAuthUserSelector() string {
+	if x != nil {
+		return x.AuthUserSelector
+	}
+	return ""
+}
+
+func (x *OfficeApp) GetAuthPassSelector() string {
+	if x != nil {
+		return x.AuthPassSelector
+	}
+	return ""
+}
+
+func (x *OfficeApp) GetAuthSubmitSelector() string {
+	if x != nil {
+		return x.AuthSubmitSelector
+	}
+	return ""
+}
+
+func (x *OfficeApp) GetAuthHeaderName() string {
+	if x != nil {
+		return x.AuthHeaderName
+	}
+	return ""
+}
+
+func (x *OfficeApp) GetAuthAutoSubmit() bool {
+	if x != nil {
+		return x.AuthAutoSubmit
+	}
+	return false
+}
+
 type UpsertAppRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // 空 = 新建
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Url           string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
-	Icon          string                 `protobuf:"bytes,4,opt,name=icon,proto3" json:"icon,omitempty"`
-	GroupName     string                 `protobuf:"bytes,5,opt,name=group_name,json=groupName,proto3" json:"group_name,omitempty"`
-	SortOrder     int32                  `protobuf:"varint,6,opt,name=sort_order,json=sortOrder,proto3" json:"sort_order,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // 空 = 新建
+	Name       string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Url        string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"` // kind=web 时必填
+	Icon       string                 `protobuf:"bytes,4,opt,name=icon,proto3" json:"icon,omitempty"`
+	GroupName  string                 `protobuf:"bytes,5,opt,name=group_name,json=groupName,proto3" json:"group_name,omitempty"`
+	SortOrder  int32                  `protobuf:"varint,6,opt,name=sort_order,json=sortOrder,proto3" json:"sort_order,omitempty"`
+	Kind       string                 `protobuf:"bytes,7,opt,name=kind,proto3" json:"kind,omitempty"`                               // "web" | "desktop"（空默认 "web"）
+	TargetPath string                 `protobuf:"bytes,8,opt,name=target_path,json=targetPath,proto3" json:"target_path,omitempty"` // kind=desktop 时必填
+	LaunchArgs string                 `protobuf:"bytes,9,opt,name=launch_args,json=launchArgs,proto3" json:"launch_args,omitempty"`
+	WorkingDir string                 `protobuf:"bytes,10,opt,name=working_dir,json=workingDir,proto3" json:"working_dir,omitempty"`
+	IconData   string                 `protobuf:"bytes,11,opt,name=icon_data,json=iconData,proto3" json:"icon_data,omitempty"` // 留空时服务端尝试自动抓取网页图标或提取本机图标
+	// 网页应用登录配置（auth_secret 写后即弃，编辑留空保留原加密凭据）
+	AuthMode           string `protobuf:"bytes,12,opt,name=auth_mode,json=authMode,proto3" json:"auth_mode,omitempty"` // "none" | "form" | "cookie" | "header"
+	AuthUsername       string `protobuf:"bytes,13,opt,name=auth_username,json=authUsername,proto3" json:"auth_username,omitempty"`
+	AuthSecret         string `protobuf:"bytes,14,opt,name=auth_secret,json=authSecret,proto3" json:"auth_secret,omitempty"`                   // 密码 / Cookie 串或 JSON / Header 值（加密落库）
+	ClearAuthSecret    bool   `protobuf:"varint,15,opt,name=clear_auth_secret,json=clearAuthSecret,proto3" json:"clear_auth_secret,omitempty"` // true = 主动清空已存加密凭据
+	PersistSession     bool   `protobuf:"varint,16,opt,name=persist_session,json=persistSession,proto3" json:"persist_session,omitempty"`
+	AuthLoginUrl       string `protobuf:"bytes,17,opt,name=auth_login_url,json=authLoginUrl,proto3" json:"auth_login_url,omitempty"`
+	AuthUserSelector   string `protobuf:"bytes,18,opt,name=auth_user_selector,json=authUserSelector,proto3" json:"auth_user_selector,omitempty"`
+	AuthPassSelector   string `protobuf:"bytes,19,opt,name=auth_pass_selector,json=authPassSelector,proto3" json:"auth_pass_selector,omitempty"`
+	AuthSubmitSelector string `protobuf:"bytes,20,opt,name=auth_submit_selector,json=authSubmitSelector,proto3" json:"auth_submit_selector,omitempty"`
+	AuthHeaderName     string `protobuf:"bytes,21,opt,name=auth_header_name,json=authHeaderName,proto3" json:"auth_header_name,omitempty"`
+	AuthAutoSubmit     bool   `protobuf:"varint,22,opt,name=auth_auto_submit,json=authAutoSubmit,proto3" json:"auth_auto_submit,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *UpsertAppRequest) Reset() {
@@ -207,6 +345,118 @@ func (x *UpsertAppRequest) GetSortOrder() int32 {
 		return x.SortOrder
 	}
 	return 0
+}
+
+func (x *UpsertAppRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *UpsertAppRequest) GetTargetPath() string {
+	if x != nil {
+		return x.TargetPath
+	}
+	return ""
+}
+
+func (x *UpsertAppRequest) GetLaunchArgs() string {
+	if x != nil {
+		return x.LaunchArgs
+	}
+	return ""
+}
+
+func (x *UpsertAppRequest) GetWorkingDir() string {
+	if x != nil {
+		return x.WorkingDir
+	}
+	return ""
+}
+
+func (x *UpsertAppRequest) GetIconData() string {
+	if x != nil {
+		return x.IconData
+	}
+	return ""
+}
+
+func (x *UpsertAppRequest) GetAuthMode() string {
+	if x != nil {
+		return x.AuthMode
+	}
+	return ""
+}
+
+func (x *UpsertAppRequest) GetAuthUsername() string {
+	if x != nil {
+		return x.AuthUsername
+	}
+	return ""
+}
+
+func (x *UpsertAppRequest) GetAuthSecret() string {
+	if x != nil {
+		return x.AuthSecret
+	}
+	return ""
+}
+
+func (x *UpsertAppRequest) GetClearAuthSecret() bool {
+	if x != nil {
+		return x.ClearAuthSecret
+	}
+	return false
+}
+
+func (x *UpsertAppRequest) GetPersistSession() bool {
+	if x != nil {
+		return x.PersistSession
+	}
+	return false
+}
+
+func (x *UpsertAppRequest) GetAuthLoginUrl() string {
+	if x != nil {
+		return x.AuthLoginUrl
+	}
+	return ""
+}
+
+func (x *UpsertAppRequest) GetAuthUserSelector() string {
+	if x != nil {
+		return x.AuthUserSelector
+	}
+	return ""
+}
+
+func (x *UpsertAppRequest) GetAuthPassSelector() string {
+	if x != nil {
+		return x.AuthPassSelector
+	}
+	return ""
+}
+
+func (x *UpsertAppRequest) GetAuthSubmitSelector() string {
+	if x != nil {
+		return x.AuthSubmitSelector
+	}
+	return ""
+}
+
+func (x *UpsertAppRequest) GetAuthHeaderName() string {
+	if x != nil {
+		return x.AuthHeaderName
+	}
+	return ""
+}
+
+func (x *UpsertAppRequest) GetAuthAutoSubmit() bool {
+	if x != nil {
+		return x.AuthAutoSubmit
+	}
+	return false
 }
 
 type DeleteAppRequest struct {
@@ -297,11 +547,435 @@ func (x *ListAppsResponse) GetItems() []*OfficeApp {
 	return nil
 }
 
+type FetchWebIconRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FetchWebIconRequest) Reset() {
+	*x = FetchWebIconRequest{}
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FetchWebIconRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FetchWebIconRequest) ProtoMessage() {}
+
+func (x *FetchWebIconRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FetchWebIconRequest.ProtoReflect.Descriptor instead.
+func (*FetchWebIconRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_apps_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *FetchWebIconRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+type FetchWebIconResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	IconData      string                 `protobuf:"bytes,1,opt,name=icon_data,json=iconData,proto3" json:"icon_data,omitempty"` // data:image/...;base64,...
+	PageTitle     string                 `protobuf:"bytes,2,opt,name=page_title,json=pageTitle,proto3" json:"page_title,omitempty"`
+	ResolvedUrl   string                 `protobuf:"bytes,3,opt,name=resolved_url,json=resolvedUrl,proto3" json:"resolved_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FetchWebIconResponse) Reset() {
+	*x = FetchWebIconResponse{}
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FetchWebIconResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FetchWebIconResponse) ProtoMessage() {}
+
+func (x *FetchWebIconResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FetchWebIconResponse.ProtoReflect.Descriptor instead.
+func (*FetchWebIconResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_apps_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *FetchWebIconResponse) GetIconData() string {
+	if x != nil {
+		return x.IconData
+	}
+	return ""
+}
+
+func (x *FetchWebIconResponse) GetPageTitle() string {
+	if x != nil {
+		return x.PageTitle
+	}
+	return ""
+}
+
+func (x *FetchWebIconResponse) GetResolvedUrl() string {
+	if x != nil {
+		return x.ResolvedUrl
+	}
+	return ""
+}
+
+type ImportShortcutRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Filename      string                 `protobuf:"bytes,1,opt,name=filename,proto3" json:"filename,omitempty"`                    // 拖入的文件名（如 WeChat.lnk / Code.exe / GitHub.url）
+	Content       []byte                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`                      // 拖入的 .lnk / .url 文件字节（.exe 可留空，由服务端按文件名定位）
+	LocalPath     string                 `protobuf:"bytes,3,opt,name=local_path,json=localPath,proto3" json:"local_path,omitempty"` // 已解析的本机绝对路径（桌面端拖放或从快捷方式列表选择时传入）
+	GroupName     string                 `protobuf:"bytes,4,opt,name=group_name,json=groupName,proto3" json:"group_name,omitempty"` // 可选目标分组
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportShortcutRequest) Reset() {
+	*x = ImportShortcutRequest{}
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportShortcutRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportShortcutRequest) ProtoMessage() {}
+
+func (x *ImportShortcutRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportShortcutRequest.ProtoReflect.Descriptor instead.
+func (*ImportShortcutRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_apps_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ImportShortcutRequest) GetFilename() string {
+	if x != nil {
+		return x.Filename
+	}
+	return ""
+}
+
+func (x *ImportShortcutRequest) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+func (x *ImportShortcutRequest) GetLocalPath() string {
+	if x != nil {
+		return x.LocalPath
+	}
+	return ""
+}
+
+func (x *ImportShortcutRequest) GetGroupName() string {
+	if x != nil {
+		return x.GroupName
+	}
+	return ""
+}
+
+type LaunchAppRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LaunchAppRequest) Reset() {
+	*x = LaunchAppRequest{}
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LaunchAppRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LaunchAppRequest) ProtoMessage() {}
+
+func (x *LaunchAppRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LaunchAppRequest.ProtoReflect.Descriptor instead.
+func (*LaunchAppRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_apps_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *LaunchAppRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type LaunchAppResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Launched      bool                   `protobuf:"varint,1,opt,name=launched,proto3" json:"launched,omitempty"`
+	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LaunchAppResponse) Reset() {
+	*x = LaunchAppResponse{}
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LaunchAppResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LaunchAppResponse) ProtoMessage() {}
+
+func (x *LaunchAppResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LaunchAppResponse.ProtoReflect.Descriptor instead.
+func (*LaunchAppResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_apps_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *LaunchAppResponse) GetLaunched() bool {
+	if x != nil {
+		return x.Launched
+	}
+	return false
+}
+
+func (x *LaunchAppResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type LocalShortcut struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	ShortcutPath  string                 `protobuf:"bytes,2,opt,name=shortcut_path,json=shortcutPath,proto3" json:"shortcut_path,omitempty"`
+	TargetPath    string                 `protobuf:"bytes,3,opt,name=target_path,json=targetPath,proto3" json:"target_path,omitempty"`
+	Source        string                 `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"` // "desktop" | "start_menu"
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LocalShortcut) Reset() {
+	*x = LocalShortcut{}
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LocalShortcut) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LocalShortcut) ProtoMessage() {}
+
+func (x *LocalShortcut) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LocalShortcut.ProtoReflect.Descriptor instead.
+func (*LocalShortcut) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_apps_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *LocalShortcut) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *LocalShortcut) GetShortcutPath() string {
+	if x != nil {
+		return x.ShortcutPath
+	}
+	return ""
+}
+
+func (x *LocalShortcut) GetTargetPath() string {
+	if x != nil {
+		return x.TargetPath
+	}
+	return ""
+}
+
+func (x *LocalShortcut) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+type ListLocalShortcutsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*LocalShortcut       `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListLocalShortcutsResponse) Reset() {
+	*x = ListLocalShortcutsResponse{}
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListLocalShortcutsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListLocalShortcutsResponse) ProtoMessage() {}
+
+func (x *ListLocalShortcutsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListLocalShortcutsResponse.ProtoReflect.Descriptor instead.
+func (*ListLocalShortcutsResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_apps_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ListLocalShortcutsResponse) GetItems() []*LocalShortcut {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type ClearAppSessionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClearAppSessionRequest) Reset() {
+	*x = ClearAppSessionRequest{}
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClearAppSessionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClearAppSessionRequest) ProtoMessage() {}
+
+func (x *ClearAppSessionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_apps_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClearAppSessionRequest.ProtoReflect.Descriptor instead.
+func (*ClearAppSessionRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_apps_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ClearAppSessionRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
 var File_kratos_office_v1_apps_proto protoreflect.FileDescriptor
 
 const file_kratos_office_v1_apps_proto_rawDesc = "" +
 	"\n" +
-	"\x1bkratos/office/v1/apps.proto\x12\x10kratos.office.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a aranea/auth/v1/requirement.proto\"\xf1\x01\n" +
+	"\x1bkratos/office/v1/apps.proto\x12\x10kratos.office.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a aranea/auth/v1/requirement.proto\"\xa0\x06\n" +
 	"\tOfficeApp\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x12\n" +
@@ -313,27 +987,106 @@ const file_kratos_office_v1_apps_proto_rawDesc = "" +
 	"\n" +
 	"sort_order\x18\a \x01(\x05R\tsortOrder\x129\n" +
 	"\n" +
-	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xa6\x01\n" +
+	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x12\n" +
+	"\x04kind\x18\t \x01(\tR\x04kind\x12\x1f\n" +
+	"\vtarget_path\x18\n" +
+	" \x01(\tR\n" +
+	"targetPath\x12\x1f\n" +
+	"\vlaunch_args\x18\v \x01(\tR\n" +
+	"launchArgs\x12\x1f\n" +
+	"\vworking_dir\x18\f \x01(\tR\n" +
+	"workingDir\x12\x1b\n" +
+	"\ticon_data\x18\r \x01(\tR\biconData\x12\x1b\n" +
+	"\tauth_mode\x18\x0e \x01(\tR\bauthMode\x12#\n" +
+	"\rauth_username\x18\x0f \x01(\tR\fauthUsername\x12&\n" +
+	"\x0fhas_auth_secret\x18\x10 \x01(\bR\rhasAuthSecret\x12'\n" +
+	"\x0fpersist_session\x18\x11 \x01(\bR\x0epersistSession\x12$\n" +
+	"\x0eauth_login_url\x18\x12 \x01(\tR\fauthLoginUrl\x12,\n" +
+	"\x12auth_user_selector\x18\x13 \x01(\tR\x10authUserSelector\x12,\n" +
+	"\x12auth_pass_selector\x18\x14 \x01(\tR\x10authPassSelector\x120\n" +
+	"\x14auth_submit_selector\x18\x15 \x01(\tR\x12authSubmitSelector\x12(\n" +
+	"\x10auth_header_name\x18\x16 \x01(\tR\x0eauthHeaderName\x12(\n" +
+	"\x10auth_auto_submit\x18\x17 \x01(\bR\x0eauthAutoSubmit\"\xf4\x05\n" +
 	"\x10UpsertAppRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
-	"\x04name\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\x04name\x12\x16\n" +
-	"\x03url\x18\x03 \x01(\tB\x04\xe2A\x01\x02R\x03url\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\x04name\x12\x10\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\x12\x12\n" +
 	"\x04icon\x18\x04 \x01(\tR\x04icon\x12\x1d\n" +
 	"\n" +
 	"group_name\x18\x05 \x01(\tR\tgroupName\x12\x1d\n" +
 	"\n" +
-	"sort_order\x18\x06 \x01(\x05R\tsortOrder\"(\n" +
+	"sort_order\x18\x06 \x01(\x05R\tsortOrder\x12\x12\n" +
+	"\x04kind\x18\a \x01(\tR\x04kind\x12\x1f\n" +
+	"\vtarget_path\x18\b \x01(\tR\n" +
+	"targetPath\x12\x1f\n" +
+	"\vlaunch_args\x18\t \x01(\tR\n" +
+	"launchArgs\x12\x1f\n" +
+	"\vworking_dir\x18\n" +
+	" \x01(\tR\n" +
+	"workingDir\x12\x1b\n" +
+	"\ticon_data\x18\v \x01(\tR\biconData\x12\x1b\n" +
+	"\tauth_mode\x18\f \x01(\tR\bauthMode\x12#\n" +
+	"\rauth_username\x18\r \x01(\tR\fauthUsername\x12\x1f\n" +
+	"\vauth_secret\x18\x0e \x01(\tR\n" +
+	"authSecret\x12*\n" +
+	"\x11clear_auth_secret\x18\x0f \x01(\bR\x0fclearAuthSecret\x12'\n" +
+	"\x0fpersist_session\x18\x10 \x01(\bR\x0epersistSession\x12$\n" +
+	"\x0eauth_login_url\x18\x11 \x01(\tR\fauthLoginUrl\x12,\n" +
+	"\x12auth_user_selector\x18\x12 \x01(\tR\x10authUserSelector\x12,\n" +
+	"\x12auth_pass_selector\x18\x13 \x01(\tR\x10authPassSelector\x120\n" +
+	"\x14auth_submit_selector\x18\x14 \x01(\tR\x12authSubmitSelector\x12(\n" +
+	"\x10auth_header_name\x18\x15 \x01(\tR\x0eauthHeaderName\x12(\n" +
+	"\x10auth_auto_submit\x18\x16 \x01(\bR\x0eauthAutoSubmit\"(\n" +
 	"\x10DeleteAppRequest\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"E\n" +
 	"\x10ListAppsResponse\x121\n" +
-	"\x05items\x18\x01 \x03(\v2\x1b.kratos.office.v1.OfficeAppR\x05items2\xf8\x02\n" +
+	"\x05items\x18\x01 \x03(\v2\x1b.kratos.office.v1.OfficeAppR\x05items\"-\n" +
+	"\x13FetchWebIconRequest\x12\x16\n" +
+	"\x03url\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x03url\"u\n" +
+	"\x14FetchWebIconResponse\x12\x1b\n" +
+	"\ticon_data\x18\x01 \x01(\tR\biconData\x12\x1d\n" +
+	"\n" +
+	"page_title\x18\x02 \x01(\tR\tpageTitle\x12!\n" +
+	"\fresolved_url\x18\x03 \x01(\tR\vresolvedUrl\"\x8b\x01\n" +
+	"\x15ImportShortcutRequest\x12\x1a\n" +
+	"\bfilename\x18\x01 \x01(\tR\bfilename\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\fR\acontent\x12\x1d\n" +
+	"\n" +
+	"local_path\x18\x03 \x01(\tR\tlocalPath\x12\x1d\n" +
+	"\n" +
+	"group_name\x18\x04 \x01(\tR\tgroupName\"(\n" +
+	"\x10LaunchAppRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"I\n" +
+	"\x11LaunchAppResponse\x12\x1a\n" +
+	"\blaunched\x18\x01 \x01(\bR\blaunched\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\x81\x01\n" +
+	"\rLocalShortcut\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
+	"\rshortcut_path\x18\x02 \x01(\tR\fshortcutPath\x12\x1f\n" +
+	"\vtarget_path\x18\x03 \x01(\tR\n" +
+	"targetPath\x12\x16\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\"S\n" +
+	"\x1aListLocalShortcutsResponse\x125\n" +
+	"\x05items\x18\x01 \x03(\v2\x1f.kratos.office.v1.LocalShortcutR\x05items\".\n" +
+	"\x16ClearAppSessionRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id2\xe3\b\n" +
 	"\x11OfficeAppsService\x12p\n" +
 	"\bListApps\x12\x16.google.protobuf.Empty\x1a\".kratos.office.v1.ListAppsResponse\"(\xca\xf3\x18\r\n" +
 	"\voffice.apps\x82\xd3\xe4\x93\x02\x11\x12\x0f/v1/office/apps\x12y\n" +
 	"\tUpsertApp\x12\".kratos.office.v1.UpsertAppRequest\x1a\x1b.kratos.office.v1.OfficeApp\"+\xca\xf3\x18\r\n" +
 	"\voffice.apps\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/v1/office/apps\x12v\n" +
 	"\tDeleteApp\x12\".kratos.office.v1.DeleteAppRequest\x1a\x16.google.protobuf.Empty\"-\xca\xf3\x18\r\n" +
-	"\voffice.apps\x82\xd3\xe4\x93\x02\x16*\x14/v1/office/apps/{id}B?\n" +
+	"\voffice.apps\x82\xd3\xe4\x93\x02\x16*\x14/v1/office/apps/{id}\x12\x95\x01\n" +
+	"\fFetchWebIcon\x12%.kratos.office.v1.FetchWebIconRequest\x1a&.kratos.office.v1.FetchWebIconResponse\"6\xca\xf3\x18\r\n" +
+	"\voffice.apps\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/v1/office/apps/fetch-icon\x12\x93\x01\n" +
+	"\x0eImportShortcut\x12'.kratos.office.v1.ImportShortcutRequest\x1a\x1b.kratos.office.v1.OfficeApp\";\xca\xf3\x18\r\n" +
+	"\voffice.apps\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/office/apps/import-shortcut\x12\x8d\x01\n" +
+	"\tLaunchApp\x12\".kratos.office.v1.LaunchAppRequest\x1a#.kratos.office.v1.LaunchAppResponse\"7\xca\xf3\x18\r\n" +
+	"\voffice.apps\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/office/apps/{id}/launch\x12\x93\x01\n" +
+	"\x0fClearAppSession\x12(.kratos.office.v1.ClearAppSessionRequest\x1a\x16.google.protobuf.Empty\">\xca\xf3\x18\r\n" +
+	"\voffice.apps\x82\xd3\xe4\x93\x02':\x01*\"\"/v1/office/apps/{id}/clear-session\x12\x94\x01\n" +
+	"\x12ListLocalShortcuts\x12\x16.google.protobuf.Empty\x1a,.kratos.office.v1.ListLocalShortcutsResponse\"8\xca\xf3\x18\r\n" +
+	"\voffice.apps\x82\xd3\xe4\x93\x02!\x12\x1f/v1/office/apps/local-shortcutsB?\n" +
 	"\x14api.kratos.office.v1P\x01Z%aranea-agents/api/kratos/office/v1;v1b\x06proto3"
 
 var (
@@ -348,29 +1101,48 @@ func file_kratos_office_v1_apps_proto_rawDescGZIP() []byte {
 	return file_kratos_office_v1_apps_proto_rawDescData
 }
 
-var file_kratos_office_v1_apps_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_kratos_office_v1_apps_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_kratos_office_v1_apps_proto_goTypes = []any{
-	(*OfficeApp)(nil),             // 0: kratos.office.v1.OfficeApp
-	(*UpsertAppRequest)(nil),      // 1: kratos.office.v1.UpsertAppRequest
-	(*DeleteAppRequest)(nil),      // 2: kratos.office.v1.DeleteAppRequest
-	(*ListAppsResponse)(nil),      // 3: kratos.office.v1.ListAppsResponse
-	(*timestamppb.Timestamp)(nil), // 4: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),         // 5: google.protobuf.Empty
+	(*OfficeApp)(nil),                  // 0: kratos.office.v1.OfficeApp
+	(*UpsertAppRequest)(nil),           // 1: kratos.office.v1.UpsertAppRequest
+	(*DeleteAppRequest)(nil),           // 2: kratos.office.v1.DeleteAppRequest
+	(*ListAppsResponse)(nil),           // 3: kratos.office.v1.ListAppsResponse
+	(*FetchWebIconRequest)(nil),        // 4: kratos.office.v1.FetchWebIconRequest
+	(*FetchWebIconResponse)(nil),       // 5: kratos.office.v1.FetchWebIconResponse
+	(*ImportShortcutRequest)(nil),      // 6: kratos.office.v1.ImportShortcutRequest
+	(*LaunchAppRequest)(nil),           // 7: kratos.office.v1.LaunchAppRequest
+	(*LaunchAppResponse)(nil),          // 8: kratos.office.v1.LaunchAppResponse
+	(*LocalShortcut)(nil),              // 9: kratos.office.v1.LocalShortcut
+	(*ListLocalShortcutsResponse)(nil), // 10: kratos.office.v1.ListLocalShortcutsResponse
+	(*ClearAppSessionRequest)(nil),     // 11: kratos.office.v1.ClearAppSessionRequest
+	(*timestamppb.Timestamp)(nil),      // 12: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),              // 13: google.protobuf.Empty
 }
 var file_kratos_office_v1_apps_proto_depIdxs = []int32{
-	4, // 0: kratos.office.v1.OfficeApp.created_at:type_name -> google.protobuf.Timestamp
-	0, // 1: kratos.office.v1.ListAppsResponse.items:type_name -> kratos.office.v1.OfficeApp
-	5, // 2: kratos.office.v1.OfficeAppsService.ListApps:input_type -> google.protobuf.Empty
-	1, // 3: kratos.office.v1.OfficeAppsService.UpsertApp:input_type -> kratos.office.v1.UpsertAppRequest
-	2, // 4: kratos.office.v1.OfficeAppsService.DeleteApp:input_type -> kratos.office.v1.DeleteAppRequest
-	3, // 5: kratos.office.v1.OfficeAppsService.ListApps:output_type -> kratos.office.v1.ListAppsResponse
-	0, // 6: kratos.office.v1.OfficeAppsService.UpsertApp:output_type -> kratos.office.v1.OfficeApp
-	5, // 7: kratos.office.v1.OfficeAppsService.DeleteApp:output_type -> google.protobuf.Empty
-	5, // [5:8] is the sub-list for method output_type
-	2, // [2:5] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	12, // 0: kratos.office.v1.OfficeApp.created_at:type_name -> google.protobuf.Timestamp
+	0,  // 1: kratos.office.v1.ListAppsResponse.items:type_name -> kratos.office.v1.OfficeApp
+	9,  // 2: kratos.office.v1.ListLocalShortcutsResponse.items:type_name -> kratos.office.v1.LocalShortcut
+	13, // 3: kratos.office.v1.OfficeAppsService.ListApps:input_type -> google.protobuf.Empty
+	1,  // 4: kratos.office.v1.OfficeAppsService.UpsertApp:input_type -> kratos.office.v1.UpsertAppRequest
+	2,  // 5: kratos.office.v1.OfficeAppsService.DeleteApp:input_type -> kratos.office.v1.DeleteAppRequest
+	4,  // 6: kratos.office.v1.OfficeAppsService.FetchWebIcon:input_type -> kratos.office.v1.FetchWebIconRequest
+	6,  // 7: kratos.office.v1.OfficeAppsService.ImportShortcut:input_type -> kratos.office.v1.ImportShortcutRequest
+	7,  // 8: kratos.office.v1.OfficeAppsService.LaunchApp:input_type -> kratos.office.v1.LaunchAppRequest
+	11, // 9: kratos.office.v1.OfficeAppsService.ClearAppSession:input_type -> kratos.office.v1.ClearAppSessionRequest
+	13, // 10: kratos.office.v1.OfficeAppsService.ListLocalShortcuts:input_type -> google.protobuf.Empty
+	3,  // 11: kratos.office.v1.OfficeAppsService.ListApps:output_type -> kratos.office.v1.ListAppsResponse
+	0,  // 12: kratos.office.v1.OfficeAppsService.UpsertApp:output_type -> kratos.office.v1.OfficeApp
+	13, // 13: kratos.office.v1.OfficeAppsService.DeleteApp:output_type -> google.protobuf.Empty
+	5,  // 14: kratos.office.v1.OfficeAppsService.FetchWebIcon:output_type -> kratos.office.v1.FetchWebIconResponse
+	0,  // 15: kratos.office.v1.OfficeAppsService.ImportShortcut:output_type -> kratos.office.v1.OfficeApp
+	8,  // 16: kratos.office.v1.OfficeAppsService.LaunchApp:output_type -> kratos.office.v1.LaunchAppResponse
+	13, // 17: kratos.office.v1.OfficeAppsService.ClearAppSession:output_type -> google.protobuf.Empty
+	10, // 18: kratos.office.v1.OfficeAppsService.ListLocalShortcuts:output_type -> kratos.office.v1.ListLocalShortcutsResponse
+	11, // [11:19] is the sub-list for method output_type
+	3,  // [3:11] is the sub-list for method input_type
+	3,  // [3:3] is the sub-list for extension type_name
+	3,  // [3:3] is the sub-list for extension extendee
+	0,  // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_kratos_office_v1_apps_proto_init() }
@@ -384,7 +1156,7 @@ func file_kratos_office_v1_apps_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kratos_office_v1_apps_proto_rawDesc), len(file_kratos_office_v1_apps_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

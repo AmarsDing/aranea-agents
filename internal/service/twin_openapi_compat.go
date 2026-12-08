@@ -35,6 +35,7 @@ import (
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/biz/monitor"
 	"aranea-agents/internal/biz/usage"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -133,7 +134,7 @@ func NewTwinOpenAPICompatService(
 		// G2：注入图运行用量落账器（经可选接口转调 factory）。twin 运行
 		// 的 LLM 用量此后按 "twin-" 会话落账，handleGetRun 据以回填
 		// model_used/tokens。usageUC 为 nil 时 recorder 静默跳过。
-		graphs.ExecUC().SetGraphUsageRecorder(&twinGraphUsageRecorder{usageUC: usageUC, lg: lg})
+		graphs.ExecUC().SetGraphUsageRecorder(&twinGraphUsageRecorder{usageUC: usageUC, llmModels: llmModels, lg: lg})
 	}
 	if s.Enabled() {
 		names := make([]string, 0, len(s.sec.callers))
@@ -222,7 +223,11 @@ func (s *TwinOpenAPICompatService) guard(next http.HandlerFunc) http.HandlerFunc
 			writeTwinError(w, http.StatusUnauthorized, "invalid api token")
 			return
 		}
-		next(w, r.WithContext(withTwinCaller(r.Context(), caller)))
+		ctx := withTwinCaller(r.Context(), caller)
+		if !caller.isSystem() {
+			ctx = workspace.WithContext(ctx, caller.WorkspaceID)
+		}
+		next(w, r.WithContext(ctx))
 	}
 }
 

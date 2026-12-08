@@ -1,21 +1,46 @@
 <template>
   <q-page class="app-standard-page app-registry-page">
-    <AppPageHero
-      kicker="Coding Tasks"
-      title="编码任务"
-      subtitle="向外部编程工具派发任务：选项目、写描述、挑工具（默认自动路由），在看板里跟踪每一步。"
-    >
-      <template #actions>
-        <q-btn outline rounded color="primary" icon="refresh" label="刷新" :loading="loading" @click="loadTasks(true)" />
-        <q-btn outline rounded color="primary" icon="settings" label="管理工具" @click="router.push('/settings/coding-tools')" />
-      </template>
-    </AppPageHero>
+    <Teleport defer to="#app-tab-actions">
+      <q-btn
+        v-if="returnToAttention"
+        flat
+        dense
+        no-caps
+        icon="arrow_back"
+        :to="returnToAttention"
+        :label="t('company.attention.returnToBoard')"
+      />
+      <q-btn
+        outline
+        dense
+        no-caps
+        color="primary"
+        icon="refresh"
+        :label="t('common.refresh')"
+        :loading="loading"
+        @click="loadTasks(true)"
+      />
+      <q-btn
+        outline
+        dense
+        no-caps
+        color="primary"
+        icon="settings"
+        :label="t('codingWorkflow.page.manage')"
+        @click="router.push('/settings/coding-tools')"
+      />
+    </Teleport>
 
     <q-banner v-if="agents.length === 0 && !loading && !error" rounded class="app-banner-info q-mb-md">
       <template #avatar><q-icon name="terminal" color="primary" /></template>
-      还没有可用的编码工具。请先注册一个外部编程 CLI，再回来派发任务。
+      {{ t('codingWorkflow.page.noTools') }}
       <template #action>
-        <q-btn flat color="primary" label="去添加工具" @click="router.push('/settings/coding-tools')" />
+        <q-btn
+          flat
+          color="primary"
+          :label="t('codingWorkflow.page.addTool')"
+          @click="router.push('/settings/coding-tools')"
+        />
       </template>
     </q-banner>
 
@@ -30,7 +55,7 @@
             outlined
             emit-value
             map-options
-            label="项目"
+            :label="t('cc.compose.project')"
             :options="projectOptions"
           >
             <template #prepend><q-icon name="folder_open" /></template>
@@ -40,8 +65,8 @@
             class="col-12 col-md"
             dense
             outlined
-            label="任务描述"
-            placeholder="想让它做什么？例如：修复登录页校验失败的问题"
+            :label="t('codingWorkflow.page.taskDescription')"
+            :placeholder="t('codingWorkflow.page.taskPlaceholder')"
             @keyup.enter="dispatch"
           />
           <q-select
@@ -51,7 +76,7 @@
             outlined
             emit-value
             map-options
-            label="工具"
+            :label="t('chat.toolConfirmTool')"
             :options="agentOptions"
           />
           <q-btn
@@ -60,16 +85,23 @@
             rounded
             unelevated
             icon="send"
-            label="派发"
+            :label="t('codingWorkflow.page.dispatch')"
             :loading="dispatching"
             :disable="!dispatchProject || !dispatchPrompt.trim()"
             @click="dispatch"
           />
         </div>
-        <q-expansion-item dense dense-toggle expand-separator label="高级选项" header-class="text-grey-7 q-pl-none" class="q-mt-xs">
+        <q-expansion-item
+          dense
+          dense-toggle
+          expand-separator
+          :label="t('toolsPage.editor.navAdvanced')"
+          header-class="text-grey-7 q-pl-none"
+          class="q-mt-xs"
+        >
           <div class="text-caption text-grey-7 q-pb-sm">
-            所选工具的默认自治级别：{{ autonomyLabel(selectedAgent?.defaultAutonomy) }}。
-            自治级别决定工具被允许的操作范围（只读浏览 / 修改工作区文件 / 执行任意命令）。
+            {{ t('codingWorkflow.page.defaultAutonomy', { level: autonomyLabel(selectedAgent?.defaultAutonomy) }) }}
+            {{ t('codingWorkflow.page.autonomyHint') }}
           </div>
         </q-expansion-item>
       </q-card-section>
@@ -80,7 +112,7 @@
       class="q-mb-md"
       variant="error"
       :description="error"
-      action-label="重试"
+      :action-label="t('common.retry')"
       action-icon="refresh"
       @action="loadTasks()"
     />
@@ -89,8 +121,8 @@
     <AppStatePanel
       v-else-if="pageState === 'empty'"
       variant="empty"
-      title="还没有编码任务"
-      description="在上方选择项目、输入任务描述，点击「派发」创建第一个编码任务。"
+      :title="t('codingWorkflow.page.noTasks')"
+      :description="t('codingWorkflow.page.createFirst')"
       icon="task_alt"
     />
 
@@ -101,15 +133,15 @@
         variant="partial"
         dense
         :description="error"
-        action-label="重试"
+        :action-label="t('common.retry')"
         action-icon="refresh"
         @action="loadTasks()"
       />
 
       <div class="row items-center justify-between q-mb-sm">
         <q-tabs v-model="viewMode" dense no-caps class="text-grey-8">
-          <q-tab name="grouped" label="按工具分组" />
-          <q-tab name="all" label="全部" />
+          <q-tab name="grouped" :label="t('codingWorkflow.page.groupByTool')" />
+          <q-tab name="all" :label="t('uiSystem.operations.all')" />
         </q-tabs>
         <div class="row items-center q-gutter-sm">
           <q-checkbox
@@ -119,100 +151,142 @@
             :model-value="codingPageAllSelected"
             @update:model-value="toggleAllCodingTasks"
           />
-          <span class="text-caption text-grey-6">共 {{ tasks.length }} 个任务</span>
+          <span class="text-caption text-grey-6">{{ t('codingWorkflow.page.total', { count: tasks.length }) }}</span>
         </div>
       </div>
 
       <div class="coding-workspace" :class="{ 'coding-workspace--inspecting': inspectorOpen }">
-      <div class="coding-workspace__main">
-    <!-- 按工具分组泳道 -->
-    <template v-if="viewMode === 'grouped'">
-      <section v-for="lane in lanes" :key="lane.key" class="q-mb-md">
-        <div class="row items-center q-gutter-sm q-mb-xs">
-          <q-avatar size="28px" color="primary" text-color="white" class="text-weight-bold">
-            <img v-if="lane.agent?.iconUrl" :src="lane.agent.iconUrl" :alt="lane.agent.displayName || lane.agent.agentKey" />
-            <template v-else>{{ agentInitial(lane.agent) }}</template>
-          </q-avatar>
-          <span class="text-weight-bold">{{ lane.agent?.displayName || lane.key }}</span>
-          <q-badge color="grey-4" text-color="grey-9" :label="String(lane.tasks.length)" />
-        </div>
-        <div v-if="lane.tasks.length === 0" class="text-caption text-grey-6 q-pl-lg q-pb-sm">暂无任务</div>
-        <CodingTaskCard
-          v-for="task in lane.tasks"
-          :key="task.id"
-          :task="task"
-          :agent="lane.agent"
-          :expanded="expandedIds.has(task.id ?? '')"
-          :now="now"
-          selectable
-          :selected="isCodingTaskSelected(task.id || '')"
-          @inspect="inspectTask"
-          @toggle="toggleExpanded"
-          @toggle-select="toggleCodingTaskSelected"
-          @updated="loadTasks()"
-          @redo="onRedo"
-        />
-      </section>
-    </template>
+        <div class="coding-workspace__main">
+          <!-- 按工具分组泳道 -->
+          <template v-if="viewMode === 'grouped'">
+            <section v-for="lane in lanes" :key="lane.key" class="q-mb-md">
+              <div class="row items-center q-gutter-sm q-mb-xs">
+                <q-avatar size="28px" color="primary" text-color="white" class="text-weight-bold">
+                  <img
+                    v-if="lane.agent?.iconUrl"
+                    :src="lane.agent.iconUrl"
+                    :alt="lane.agent.displayName || lane.agent.agentKey"
+                  />
+                  <template v-else>{{ agentInitial(lane.agent) }}</template>
+                </q-avatar>
+                <span class="text-weight-bold">{{ lane.agent?.displayName || lane.key }}</span>
+                <q-badge color="grey-4" text-color="grey-9" :label="String(lane.tasks.length)" />
+              </div>
+              <div v-if="lane.tasks.length === 0" class="text-caption text-grey-6 q-pl-lg q-pb-sm">
+                {{ t('chat.execution.noTasks') }}
+              </div>
+              <CodingTaskCard
+                v-for="task in lane.tasks"
+                :key="task.id"
+                :task="task"
+                :agent="lane.agent"
+                :expanded="expandedIds.has(task.id ?? '')"
+                :now="now"
+                selectable
+                :selected="isCodingTaskSelected(task.id || '')"
+                @inspect="inspectTask"
+                @toggle="toggleExpanded"
+                @toggle-select="toggleCodingTaskSelected"
+                @updated="onTaskUpdated"
+                @redo="onRedo"
+              />
+            </section>
+          </template>
 
-    <!-- 全部 -->
-    <template v-else>
-      <CodingTaskCard
-        v-for="task in sortedTasks"
-        :key="task.id"
-        :task="task"
-        :agent="agentByKey(task.agentKey)"
-        :expanded="expandedIds.has(task.id ?? '')"
-        :now="now"
-        selectable
-        :selected="isCodingTaskSelected(task.id || '')"
-        @inspect="inspectTask"
-        @toggle="toggleExpanded"
-        @toggle-select="toggleCodingTaskSelected"
-        @updated="loadTasks()"
-        @redo="onRedo"
-      />
-    </template>
+          <!-- 全部 -->
+          <template v-else>
+            <CodingTaskCard
+              v-for="task in sortedTasks"
+              :key="task.id"
+              :task="task"
+              :agent="agentByKey(task.agentKey)"
+              :expanded="expandedIds.has(task.id ?? '')"
+              :now="now"
+              selectable
+              :selected="isCodingTaskSelected(task.id || '')"
+              @inspect="inspectTask"
+              @toggle="toggleExpanded"
+              @toggle-select="toggleCodingTaskSelected"
+              @updated="onTaskUpdated"
+              @redo="onRedo"
+            />
+          </template>
+        </div>
+        <AppRegistryInspector
+          v-model="inspectorOpen"
+          :title="inspectedTask?.prompt?.split('\n')[0] || t('shell.registry.inspect')"
+          :eyebrow="inspectedTask ? `TASK / ${inspectedTask.id || '—'}` : undefined"
+        >
+          <div v-if="inspectedTask" class="registry-inspector-stack">
+            <dl class="coding-inspector-outcome" aria-live="polite">
+              <div>
+                <dt>{{ t('codingWorkflow.review.executionResult') }}</dt>
+                <dd>{{ statusLabel(inspectedTask.status) }}</dd>
+              </div>
+              <div v-if="inspectedReview">
+                <dt>{{ t('codingWorkflow.review.acceptanceResult') }}</dt>
+                <dd :data-result="inspectedReview.result">{{ inspectedReview.label }}</dd>
+              </div>
+            </dl>
+            <q-btn
+              v-if="inspectedTask.id && (inspectedReview?.result === 'pending' || inspectedReview?.result === 'rework')"
+              class="coding-inspector-review-action"
+              outline
+              no-caps
+              icon="fact_check"
+              :label="t('codingWorkflow.review.locateActions')"
+              @click="locateReviewActions(inspectedTask.id)"
+            />
+            <CodingDraftPullRequest :key="inspectedTask.id" :task="inspectedTask" />
+            <dl class="registry-facts">
+              <div>
+                <dt>{{ t('shell.registry.identifier') }}</dt>
+                <dd class="mono">{{ inspectedTask.id || '—' }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('shell.registry.tool') }}</dt>
+                <dd>{{ agentByKey(inspectedTask.agentKey)?.displayName || inspectedTask.agentKey || '—' }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('shell.registry.project') }}</dt>
+                <dd>{{ inspectedTask.projectName || '—' }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('shell.registry.createdAt') }}</dt>
+                <dd class="mono">{{ formatDateTime(inspectedTask.createdAt) }}</dd>
+              </div>
+            </dl>
+            <section class="registry-inspector-section">
+              <h3>{{ t('shell.registry.description') }}</h3>
+              <p class="registry-inspector-description registry-inspector-preline">{{ inspectedTask.prompt || '—' }}</p>
+            </section>
+            <section v-if="inspectedTask.lastExcerpt" class="registry-inspector-section">
+              <h3>{{ t('shell.registry.latestStep') }}</h3>
+              <p class="registry-inspector-description">{{ inspectedTask.lastExcerpt }}</p>
+            </section>
+            <section v-if="inspectedTask.summary || inspectedTask.error" class="registry-inspector-section">
+              <h3>{{ t('shell.registry.summary') }}</h3>
+              <p class="registry-inspector-description">{{ inspectedTask.summary || inspectedTask.error }}</p>
+            </section>
+            <CodingResumeSession
+              :key="`resume-${inspectedTask.id}`"
+              :task="inspectedTask"
+              @resumed="onSessionResumed"
+            />
+          </div>
+        </AppRegistryInspector>
       </div>
-      <AppRegistryInspector
-        v-model="inspectorOpen"
-        :title="inspectedTask?.prompt?.split('\n')[0] || t('shell.registry.inspect')"
-        :eyebrow="inspectedTask ? `TASK / ${inspectedTask.id || '—'}` : undefined"
-      >
-        <div v-if="inspectedTask" class="registry-inspector-stack">
-          <q-badge :color="statusColor(inspectedTask.status)" text-color="white" :label="statusLabel(inspectedTask.status)" />
-          <dl class="registry-facts">
-            <div><dt>{{ t('shell.registry.identifier') }}</dt><dd class="mono">{{ inspectedTask.id || '—' }}</dd></div>
-            <div><dt>{{ t('shell.registry.tool') }}</dt><dd>{{ agentByKey(inspectedTask.agentKey)?.displayName || inspectedTask.agentKey || '—' }}</dd></div>
-            <div><dt>{{ t('shell.registry.project') }}</dt><dd>{{ inspectedTask.projectName || '—' }}</dd></div>
-            <div><dt>{{ t('shell.registry.createdAt') }}</dt><dd class="mono">{{ formatDateTime(inspectedTask.createdAt) }}</dd></div>
-          </dl>
-          <section class="registry-inspector-section">
-            <h3>{{ t('shell.registry.description') }}</h3>
-            <p class="registry-inspector-description registry-inspector-preline">{{ inspectedTask.prompt || '—' }}</p>
-          </section>
-          <section v-if="inspectedTask.lastExcerpt" class="registry-inspector-section">
-            <h3>{{ t('shell.registry.latestStep') }}</h3>
-            <p class="registry-inspector-description">{{ inspectedTask.lastExcerpt }}</p>
-          </section>
-          <section v-if="inspectedTask.summary || inspectedTask.error" class="registry-inspector-section">
-            <h3>{{ t('shell.registry.summary') }}</h3>
-            <p class="registry-inspector-description">{{ inspectedTask.summary || inspectedTask.error }}</p>
-          </section>
-        </div>
-      </AppRegistryInspector>
-    </div>
 
-    <BulkActionBar
-      v-if="codingSelectedCount > 0"
-      :count="codingSelectedCount"
-      :total="tasks.length"
-      :actions="codingBulkActions"
-      :busy="codingBulkBusy"
-      :error="codingBulkError"
-      @run="runCodingBulk"
-      @clear="clearCodingSelection"
-    />
+      <BulkActionBar
+        v-if="codingSelectedCount > 0"
+        :count="codingSelectedCount"
+        :total="tasks.length"
+        :actions="codingBulkActions"
+        :busy="codingBulkBusy"
+        :error="codingBulkError"
+        @run="runCodingBulk"
+        @clear="clearCodingSelection"
+      />
     </template>
 
     <!-- 候选项目选择 -->
@@ -220,8 +294,8 @@
       v-model="candidatesOpen"
       persistent
       size="sm"
-      title="匹配到多个项目"
-      subtitle="请选择一个项目重新派发。"
+      :title="t('codingWorkflow.page.multipleProjects')"
+      :subtitle="t('codingWorkflow.page.selectProject')"
     >
       <q-list separator>
         <q-item v-for="c in candidates" :key="c.id" v-ripple clickable @click="pickCandidate(c)">
@@ -238,39 +312,47 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { i18n as workflowI18n } from '../i18n';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import AppDialog from '../components/common/AppDialog.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 import BulkActionBar from '../components/common/BulkActionBar.vue';
-import AppPageHero from '../components/layout/AppPageHero.vue';
 import AppRegistryInspector from '../components/layout/AppRegistryInspector.vue';
 import CodingTaskCard from '../features/coding/CodingTaskCard.vue';
+import CodingDraftPullRequest from '../features/coding/CodingDraftPullRequest.vue';
+import CodingResumeSession from '../features/coding/CodingResumeSession.vue';
+import { attentionQuery, readAttentionLocation } from '../features/company/attentionLocation';
 import { resolvePageState } from './pageState';
 import {
   agentInitial,
   autonomyLabel,
   dispatchCodingTask,
+  getCodingTask,
   formatDateTime,
   isActiveStatus,
   listCodingAgents,
   listCodingProjects,
   listCodingTasks,
   parseTime,
-  statusColor,
   statusLabel,
 } from '../features/coding/api';
 import type { CodingAgent, CodingTask, ProjectCandidate } from '../features/coding/api';
 import { useCodingTasksBulk } from '../features/coding/useCodingTasksBulk';
 import { isForbiddenApiError } from '../utils/kratosError';
+import { randomUUID } from '../utils/uuid';
 
 const LAST_PROJECT_KEY = 'coding-tasks:last-project';
 
 const $q = useQuasar();
 const route = useRoute();
 const router = useRouter();
+const returnToAttention = computed(() => {
+  const { lane, item, tab } = readAttentionLocation(route.query);
+  return lane ? { name: 'ceo-company', query: attentionQuery(lane, item, tab) } : undefined;
+});
 const { t } = useI18n();
 
 const loading = ref(false);
@@ -302,6 +384,27 @@ const candidatesOpen = ref(false);
 const candidates = ref<ProjectCandidate[]>([]);
 const inspectorOpen = ref(false);
 const inspectedTask = ref<CodingTask | null>(null);
+const inspectedReview = computed(() => {
+  const task = inspectedTask.value;
+  if (!task) return undefined;
+  const { reviewStatus, evidenceId, reviewedEvidenceId } = task;
+  if (
+    reviewStatus === 'rework' ||
+    (reviewStatus === 'approved' && evidenceId && reviewedEvidenceId && evidenceId !== reviewedEvidenceId)
+  ) {
+    return { result: 'rework', label: t('codingWorkflow.review.approveAgain') };
+  }
+  switch (reviewStatus) {
+    case 'approved':
+      return { result: 'approved', label: t('codingWorkflow.card.approved') };
+    case 'rejected':
+      return { result: 'rejected', label: t('codingWorkflow.card.returned') };
+    case 'archived':
+      return { result: 'archived', label: t('codingWorkflow.card.archived') };
+    default:
+      return task.status === 'done' ? { result: 'pending', label: t('company.loop.review') } : undefined;
+  }
+});
 
 let taskPollTimer: ReturnType<typeof setInterval> | null = null;
 let clockTimer: ReturnType<typeof setInterval> | null = null;
@@ -317,7 +420,7 @@ const projectOptions = computed(() => {
 });
 
 const agentOptions = computed(() => [
-  { label: '自动', value: '' },
+  { label: workflowI18n.global.t('codingWorkflow.page.auto'), value: '' },
   ...agents.value
     .filter((a) => a.enabled)
     .map((a) => ({ label: a.displayName || a.agentKey || '', value: a.agentKey ?? '' })),
@@ -325,9 +428,7 @@ const agentOptions = computed(() => [
 
 const selectedAgent = computed(() => agents.value.find((a) => a.agentKey === dispatchAgentKey.value));
 
-const sortedTasks = computed(() =>
-  [...tasks.value].sort((a, b) => parseTime(b.createdAt) - parseTime(a.createdAt)),
-);
+const sortedTasks = computed(() => [...tasks.value].sort((a, b) => parseTime(b.createdAt) - parseTime(a.createdAt)));
 
 const lanes = computed(() => {
   const result: { key: string; agent: CodingAgent | undefined; tasks: CodingTask[] }[] = [];
@@ -378,6 +479,42 @@ watch(viewMode, () => clearCodingSelection());
 function inspectTask(task: CodingTask) {
   inspectedTask.value = task;
   inspectorOpen.value = true;
+  const id = task.id;
+  if (id && (task.worktreeId || task.reviewedEvidenceId)) {
+    void refreshInspectedTask(id);
+  }
+}
+
+async function locateReviewActions(id: string) {
+  expandedIds.value = new Set([...expandedIds.value, id]);
+  inspectorOpen.value = false;
+  await nextTick();
+  await nextTick();
+  const actions = document.getElementById(`coding-review-actions-${id}`);
+  actions?.focus({ preventScroll: true });
+  actions?.scrollIntoView({ block: 'center' });
+}
+
+let inspectionRequest = 0;
+async function refreshInspectedTask(id: string) {
+  const request = ++inspectionRequest;
+  try {
+    const latest = await getCodingTask(id, { skipErrorNotify: true });
+    if (request === inspectionRequest && inspectorOpen.value && inspectedTask.value?.id === id)
+      inspectedTask.value = latest;
+  } catch {
+    // The selected record remains available if its live checkout cannot be read.
+  }
+}
+
+async function onTaskUpdated() {
+  const id = inspectorOpen.value ? inspectedTask.value?.id : undefined;
+  await Promise.all([loadTasks(), id ? refreshInspectedTask(id) : undefined]);
+}
+
+function onSessionResumed(task: CodingTask) {
+  if (inspectedTask.value?.id === task.id) inspectedTask.value = task;
+  void loadTasks();
 }
 
 const hasActiveTasks = computed(() => tasks.value.some((t) => isActiveStatus(t.status)));
@@ -388,9 +525,14 @@ async function loadTasks(manual = false) {
   forbidden.value = false;
   try {
     tasks.value = await listCodingTasks(100);
-    if (manual) $q.notify({ type: 'positive', message: `已刷新，共 ${tasks.value.length} 个任务`, timeout: 2000 });
+    if (manual)
+      $q.notify({
+        type: 'positive',
+        message: workflowI18n.global.t('codingWorkflow.page.refreshed', { count: tasks.value.length }),
+        timeout: 2000,
+      });
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '任务加载失败';
+    error.value = err instanceof Error ? err.message : workflowI18n.global.t('codingWorkflow.page.loadFailed');
     forbidden.value = isForbiddenApiError(err);
   } finally {
     loading.value = false;
@@ -408,7 +550,8 @@ async function loadMeta() {
       dispatchProject.value = p.find((x) => x.name === last)?.name ?? p[0]?.name ?? '';
     }
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '加载工具/项目失败';
+    error.value =
+      err instanceof Error ? err.message : workflowI18n.global.t('codingWorkflow.page.loadToolsAndProjectsFailed');
   }
 }
 
@@ -447,30 +590,45 @@ function onVisibility() {
   }
 }
 
+let pendingDispatch: { signature: string; id: string } | undefined;
+
 async function dispatch() {
-  if (!dispatchProject.value || !dispatchPrompt.value.trim()) return;
+  if (dispatching.value || !dispatchProject.value || !dispatchPrompt.value.trim()) return;
+  const signature = JSON.stringify([dispatchAgentKey.value, dispatchProject.value, dispatchPrompt.value.trim()]);
+  if (pendingDispatch?.signature !== signature) pendingDispatch = { signature, id: randomUUID() };
   dispatching.value = true;
   try {
     const res = await dispatchCodingTask({
+      requestId: pendingDispatch.id,
       agentKey: dispatchAgentKey.value,
       projectQuery: dispatchProject.value,
       prompt: dispatchPrompt.value.trim(),
     });
     if (res.task?.id) {
+      pendingDispatch = undefined;
       localStorage.setItem(LAST_PROJECT_KEY, dispatchProject.value);
-      $q.notify({ type: 'positive', message: '任务已派发' });
+      const failed = res.task.status === 'failed' || res.task.status === 'cancelled';
+      $q.notify({
+        type: failed ? 'warning' : 'positive',
+        message: failed
+          ? res.task.error || t('company.attention.dispatchStopped')
+          : workflowI18n.global.t('codingWorkflow.page.dispatched'),
+      });
       const id = res.task.id;
-      dispatchPrompt.value = '';
+      if (!failed) dispatchPrompt.value = '';
       await loadTasks();
       expandedIds.value = new Set([...expandedIds.value, id]);
     } else if ((res.candidates ?? []).length > 0) {
       candidates.value = res.candidates ?? [];
       candidatesOpen.value = true;
     } else {
-      $q.notify({ type: 'warning', message: '派发失败：未返回任务' });
+      $q.notify({ type: 'warning', message: workflowI18n.global.t('codingWorkflow.page.noDispatchedTask') });
     }
   } catch (err) {
-    $q.notify({ type: 'negative', message: err instanceof Error ? err.message : '派发失败' });
+    $q.notify({
+      type: 'negative',
+      message: err instanceof Error ? err.message : workflowI18n.global.t('codingWorkflow.page.dispatchFailed'),
+    });
   } finally {
     dispatching.value = false;
   }
@@ -492,19 +650,46 @@ function toggleExpanded(id: string | undefined) {
 }
 
 function onRedo(task: CodingTask) {
-  dispatchPrompt.value = `${task.prompt ?? ''}\n\n打回意见：${task.reviewComment ?? ''}`.trim();
+  dispatchPrompt.value = workflowI18n.global
+    .t('codingWorkflow.page.retryPrompt', { prompt: task.prompt ?? '', feedback: task.reviewComment ?? '' })
+    .trim();
   if (task.projectName) dispatchProject.value = task.projectName;
   if (task.agentKey) dispatchAgentKey.value = task.agentKey;
-  $q.notify({ type: 'info', message: '已把原任务描述与打回意见预填回发起条' });
+  $q.notify({ type: 'info', message: workflowI18n.global.t('codingWorkflow.page.redoReady') });
 }
+
+let focusRequest = 0;
+async function focusTask() {
+  const request = ++focusRequest;
+  const id = typeof route.query.focus === 'string' ? route.query.focus : '';
+  if (!id) return;
+  const inList = tasks.value.find((task) => task.id === id);
+  const inspect = route.query.review === '1';
+  if (inList) {
+    expandedIds.value = new Set([...expandedIds.value, id]);
+    if (inspect) inspectTask(inList);
+    return;
+  }
+  try {
+    const task = await getCodingTask(id);
+    if (request !== focusRequest) return;
+    viewMode.value = 'all';
+    tasks.value = [task, ...tasks.value.filter((item) => item.id !== id)];
+    expandedIds.value = new Set([...expandedIds.value, id]);
+    if (inspect) inspectTask(task);
+  } catch {
+    if (request === focusRequest) $q.notify({ type: 'warning', message: t('company.attention.loadFailed') });
+  }
+}
+watch(
+  () => [route.query.focus, route.query.review],
+  () => void focusTask(),
+);
 
 onMounted(async () => {
   await loadMeta();
   await loadTasks();
-  const focus = typeof route.query.focus === 'string' ? route.query.focus : '';
-  if (focus && tasks.value.some((t) => t.id === focus)) {
-    expandedIds.value = new Set([focus]);
-  }
+  await focusTask();
   clockTimer = setInterval(() => {
     now.value = Date.now();
   }, 1000);
@@ -517,3 +702,33 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibility);
 });
 </script>
+
+<style scoped lang="sass">
+.coding-inspector-outcome
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-3)
+  margin: 0
+  padding: var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-l)
+  > div
+    flex: 1 1 10ch
+    min-width: 0
+    overflow-wrap: anywhere
+  dt
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-caption)
+  dd
+    margin: var(--nt-space-1) 0 0
+    color: var(--nt-text-1)
+    font-weight: 600
+    &[data-result='approved']
+      color: var(--nt-success)
+    &[data-result='rework'], &[data-result='rejected']
+      color: var(--nt-warn)
+.coding-inspector-review-action
+  align-self: start
+  min-height: calc(var(--nt-space-8) + var(--nt-space-3))
+</style>

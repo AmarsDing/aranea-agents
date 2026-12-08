@@ -426,20 +426,25 @@ func patchExecute(ctx context.Context, input PatchInput) (PatchOutput, error) {
 	if err != nil {
 		return PatchOutput{}, err
 	}
+	// Sanitize field_kind before schema validation (matching writeExecute).
+	sanitized := make([]PatchField, len(input.Fields))
+	for i, f := range input.Fields {
+		f.FieldKind = sanitizeFieldKind(f.FieldKind)
+		sanitized[i] = f
+	}
 	// Schema validation (soft constraint: skip if schema unavailable)
 	schemaID := L1DefaultSchemaIDFromCtx(ctx)
 	schemaReader := L1SchemaReaderFromCtx(ctx)
 	if schemaID != "" && schemaReader != nil {
-		for _, f := range input.Fields {
+		for _, f := range sanitized {
 			if err := validateFieldWithSchema(ctx, schemaReader, schemaID, f.FieldPath, f.FieldKind); err != nil {
 				return PatchOutput{}, err
 			}
 		}
 	}
-	fields := make([]biz.L1FieldInsert, 0, len(input.Fields))
+	fields := make([]biz.L1FieldInsert, 0, len(sanitized))
 	historyEnabled := L1HistoryEnabledFromCtx(ctx)
-	for _, f := range input.Fields {
-		f.FieldKind = sanitizeFieldKind(f.FieldKind)
+	for _, f := range sanitized {
 		fields = append(fields, biz.L1FieldInsert{
 			TaskID:         taskID,
 			SessionID:      sessID,

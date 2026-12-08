@@ -106,6 +106,18 @@ type EventOutboxClaimer interface {
 	ClaimPendingOutboxDeliveries(ctx context.Context, workerID string, cutoff, claimLeaseDeadline time.Time, limit int) ([]EventDeliveryOutboxRow, error)
 }
 
+type EventOutboxReplayMetadata struct {
+	CursorFound      bool
+	OldestSeq        int64
+	NewestSeq        int64
+	HasMore          bool
+	SnapshotRequired bool
+}
+
+type EventOutboxReplayReader interface {
+	ReplayAfter(ctx context.Context, sessionID, afterEventID string, afterSeq int64, limit int) ([]EventDeliveryOutboxRow, EventOutboxReplayMetadata, error)
+}
+
 // EventOutboxWatermarkReader exposes the per-session persisted delivery-seq
 // high-watermark (FR-9). It is kept separate from EventDeliveryOutboxRepo so
 // streaming-side fakes needn't grow: the seq-restore fold in the chat

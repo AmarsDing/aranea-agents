@@ -159,6 +159,7 @@
         :initial-scroll-top="taskMode ? chatScrollTop : undefined"
         :dialog-mode="composer.dialogMode"
         :model-provider="composer.modelProvider"
+        :thinking-effort="composer.thinkingEffort"
         :panel-mode="spiritStore.activePanelMode"
         :spirit-team="spiritStore.activeTeam"
         :active-member="activeMember"
@@ -171,6 +172,7 @@
         :context-ratio="session.selectedSessionForUi?.context_used_ratio ?? 0"
         :context-status="session.selectedSessionForUi?.context_status"
         :context-breakdown="session.contextBreakdown"
+        :usage-snapshot="session.composerUsageSnapshot"
         :is-dark="layout.isDark"
         :sending="composer.sending"
         :submit-pending="composer.submitting"
@@ -217,7 +219,9 @@
         @enqueue-message="composer.onEnqueueWhileRunning"
         @update:dialog-mode="composer.onModeChange"
         @update:model-provider="composer.onProviderChange"
+        @update:thinking-effort="composer.onThinkingEffortChange"
         @remove-attachment="composer.removeAttachment"
+        @replace-attachment="(p: { id: string; file: File }) => composer.replaceAttachment(p.id, p.file)"
         @pick-file="composer.pickFile"
         @paste-file="composer.uploadFile"
         @voice="composer.onVoiceClick"
@@ -484,7 +488,7 @@ import LlmRetryBanner from '../../components/chat/LlmRetryBanner.vue';
 import MemberSessionDialog from '../../components/chat/v2/MemberSessionDialog.vue';
 import SessionTimelineDialog from '../../components/chat/SessionTimelineDialog.vue';
 import SessionTreeSidebar from '../../components/chat/SessionTreeSidebar.vue';
-import { computed, inject, nextTick, ref, watch } from 'vue';
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import TaskWorkspaceActivityPanel from '../../components/chat/TaskWorkspaceActivityPanel.vue';
 import { useTaskWorkspaceActivity } from './composables/useTaskWorkspaceActivity';
 import { useTaskWorkspaceProcess } from './composables/useTaskWorkspaceProcess';
@@ -516,7 +520,7 @@ const route = useRoute();
 const router = useRouter();
 const taskContextVisible = ref(false);
 const injectedWorkspace = inject(CHAT_WORKSPACE_KEY, null);
-const workspace = injectedWorkspace ?? useChatWorkspace();
+const workspace = injectedWorkspace ?? useChatWorkspace({ embedded: props.embedded });
 const {
   coreReady,
   coreLoading,
@@ -788,6 +792,27 @@ function onQuoteSelection(quote: ArtifactTextQuote) {
  * because it only needs `router.push` (no notification).
  */
 
+function onInsertFileRefEvent(ev: Event) {
+  const detail = (ev as CustomEvent<{ name?: string; path?: string; source?: string }>).detail;
+  const refPath = (detail?.path || detail?.name || '').trim();
+  if (!refPath) return;
+  const snippet = layout.t('cc.files.chatRefSnippet', { path: refPath });
+  composer.inputText = composer.inputText.trimEnd() ? `${composer.inputText.trimEnd()}\n${snippet}` : snippet;
+  void nextTick(() => {
+    const input = document.querySelector<HTMLTextAreaElement>('.composer-input textarea');
+    input?.focus();
+    input?.setSelectionRange(input.value.length, input.value.length);
+  });
+}
+
+onMounted(() => {
+  window.addEventListener('aranea:chat-insert-ref', onInsertFileRefEvent);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('aranea:chat-insert-ref', onInsertFileRefEvent);
+});
+
 /** Relogin: redirect to the login page. */
 function onErrorRelogin() {
   router.push({ name: 'login' });
@@ -801,9 +826,10 @@ function onErrorRelogin() {
   min-height: 0;
   box-sizing: border-box;
   overflow: auto;
-  padding: 12px;
+  padding: var(--nt-space-3);
   container: task-situation / inline-size;
 }
+
 .task-situation-panel > :deep(.task-board) {
   min-height: 100%;
 }

@@ -338,6 +338,21 @@ func TestSIFailureReportFromSuggestion_TestFailure(t *testing.T) {
 	}
 }
 
+func TestSIFailureReportFromSuggestion_OrchestrationTrace(t *testing.T) {
+	sug := &biz.UnifiedEvolutionSuggestion{
+		TriggerSource: biz.TriggerSourceOrchestrationTrace,
+		TriggerReason: "编排轨迹 MAST 标注：FM-2.3（步骤重复循环）窗口内 4 次",
+		Metadata:      []byte(`{"mast_mode":"FM-2.3","mast_mode_title":"步骤重复循环","mast_category":"misalignment"}`),
+	}
+	report := siFailureReportFromSuggestion(&biz.SelfImprovementRun{TriggerSource: biz.TriggerSourceOrchestrationTrace}, sug)
+	if report == nil || report.Type != heal.FailureTypeRuntime || report.ErrorCode != "FM-2.3" || report.Job != "misalignment" {
+		t.Fatalf("report = %+v", report)
+	}
+	if report.Metadata["mast_mode"] != "FM-2.3" || report.Metadata["mast_category"] != "misalignment" {
+		t.Fatalf("metadata = %+v", report.Metadata)
+	}
+}
+
 func TestSIAnalystAgent_WriteToolRejected(t *testing.T) {
 	root := t.TempDir()
 	caller := &fakeLLMCaller{queue: []fakeLLMReply{

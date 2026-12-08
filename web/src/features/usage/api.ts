@@ -24,6 +24,8 @@ import type {
   AllModelsBreakdownQuery,
   AllModelsBreakdownResult,
   CacheHitRatioStat,
+  ProviderQuotaBucket,
+  ProviderQuotaSnapshot,
 } from './types';
 
 export type {
@@ -55,55 +57,94 @@ function obj(v: unknown): Record<string, unknown> {
   return v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {};
 }
 
-/** LBG-6：从 metadata_json 安全提取 effort 档位（损坏 JSON 静默回退空串）。 */
-function effortFromMetadataJson(raw: string): string {
+function optNum(a: unknown, b: unknown): number | undefined {
+  const v = a ?? b;
+  return v != null ? num(v) : undefined;
+}
+
+function metadataFieldFromJson(raw: string, key: string): string {
   if (!raw) return '';
   try {
     const meta = JSON.parse(raw) as Record<string, unknown>;
-    const effort = meta?.effort;
-    return typeof effort === 'string' ? effort : '';
+    const val = meta?.[key];
+    return typeof val === 'string' ? val : '';
   } catch {
     return '';
   }
 }
 
+/** LBG-6：从 metadata_json 安全提取 effort 档位（损坏 JSON 静默回退空串）。 */
+function effortFromMetadataJson(raw: string): string {
+  return metadataFieldFromJson(raw, 'effort');
+}
+
+/** P2-2：从 metadata_json 安全提取 cost_status（如 no_pricing）。 */
+function costStatusFromMetadataJson(raw: string): string {
+  return metadataFieldFromJson(raw, 'cost_status');
+}
+
 function summaryFromUnknown(raw: unknown): ModelUsageSummary {
   const s = obj(raw);
+  const inputTokens = num(s.input_tokens ?? s.inputTokens);
+  const cachedInputTokens = num(s.cached_input_tokens ?? s.cachedInputTokens);
+  const explicitHitRate = s.cache_hit_rate ?? s.cacheHitRate;
+  const cacheHitRate =
+    explicitHitRate != null ? num(explicitHitRate) : inputTokens > 0 ? Math.min(1, cachedInputTokens / inputTokens) : 0;
   return {
     call_count: num(s.call_count ?? s.callCount),
     request_count: num(s.request_count ?? s.requestCount),
     success_count: num(s.success_count ?? s.successCount),
     failed_count: num(s.failed_count ?? s.failedCount),
     cancelled_count: num(s.cancelled_count ?? s.cancelledCount),
-    input_tokens: num(s.input_tokens ?? s.inputTokens),
+    input_tokens: inputTokens,
     output_tokens: num(s.output_tokens ?? s.outputTokens),
+    cached_input_tokens: cachedInputTokens,
+    cache_write_tokens: num(s.cache_write_tokens ?? s.cacheWriteTokens),
+    reasoning_tokens: num(s.reasoning_tokens ?? s.reasoningTokens),
+    embedding_tokens: num(s.embedding_tokens ?? s.embeddingTokens),
     total_tokens: num(s.total_tokens ?? s.totalTokens),
     total_cost_micro_usd: num(s.total_cost_micro_usd ?? s.totalCostMicroUsd),
     avg_latency_ms: num(s.avg_latency_ms ?? s.avgLatencyMs),
+    avg_ttft_ms: num(s.avg_ttft_ms ?? s.avgTtftMs),
     avg_tokens_per_second: num(s.avg_tokens_per_second ?? s.avgTokensPerSecond),
     success_rate: num(s.success_rate ?? s.successRate),
+    cache_hit_rate: cacheHitRate,
   };
 }
 
 function trendFromUnknown(raw: unknown): ModelUsageTrendPoint {
   const t = obj(raw);
+  const inputTokens = num(t.input_tokens ?? t.inputTokens);
+  const cachedInputTokens = num(t.cached_input_tokens ?? t.cachedInputTokens);
+  const explicitHitRate = t.cache_hit_rate ?? t.cacheHitRate;
+  const cacheHitRate =
+    explicitHitRate != null ? num(explicitHitRate) : inputTokens > 0 ? Math.min(1, cachedInputTokens / inputTokens) : 0;
   return {
     date_key: String(t.date_key ?? t.dateKey ?? ''),
     call_count: num(t.call_count ?? t.callCount),
-    input_tokens: num(t.input_tokens ?? t.inputTokens),
+    input_tokens: inputTokens,
     output_tokens: num(t.output_tokens ?? t.outputTokens),
+    cached_input_tokens: cachedInputTokens,
+    cache_write_tokens: num(t.cache_write_tokens ?? t.cacheWriteTokens),
     total_tokens: num(t.total_tokens ?? t.totalTokens),
     total_cost_micro_usd: num(t.total_cost_micro_usd ?? t.totalCostMicroUsd),
     success_count: num(t.success_count ?? t.successCount),
     failed_count: num(t.failed_count ?? t.failedCount),
     cancelled_count: num(t.cancelled_count ?? t.cancelledCount),
     avg_latency_ms: num(t.avg_latency_ms ?? t.avgLatencyMs),
+    avg_ttft_ms: num(t.avg_ttft_ms ?? t.avgTtftMs),
     avg_tokens_per_second: num(t.avg_tokens_per_second ?? t.avgTokensPerSecond),
+    cache_hit_rate: cacheHitRate,
   };
 }
 
 function breakdownFromUnknown(raw: unknown): ModelUsageBreakdownRow {
   const r = obj(raw);
+  const inputTokens = num(r.input_tokens ?? r.inputTokens);
+  const cachedInputTokens = num(r.cached_input_tokens ?? r.cachedInputTokens);
+  const explicitHitRate = r.cache_hit_rate ?? r.cacheHitRate;
+  const cacheHitRate =
+    explicitHitRate != null ? num(explicitHitRate) : inputTokens > 0 ? Math.min(1, cachedInputTokens / inputTokens) : 0;
   return {
     provider_code: String(r.provider_code ?? r.providerCode ?? ''),
     model_api_id: String(r.model_api_id ?? r.modelApiId ?? ''),
@@ -111,18 +152,24 @@ function breakdownFromUnknown(raw: unknown): ModelUsageBreakdownRow {
     agent_id: String(r.agent_id ?? r.agentId ?? ''),
     agent_key: String(r.agent_key ?? r.agentKey ?? ''),
     call_count: num(r.call_count ?? r.callCount),
-    input_tokens: num(r.input_tokens ?? r.inputTokens),
+    failed_count: num(r.failed_count ?? r.failedCount),
+    input_tokens: inputTokens,
     output_tokens: num(r.output_tokens ?? r.outputTokens),
+    cached_input_tokens: cachedInputTokens,
+    cache_write_tokens: num(r.cache_write_tokens ?? r.cacheWriteTokens),
     total_tokens: num(r.total_tokens ?? r.totalTokens),
     total_cost_micro_usd: num(r.total_cost_micro_usd ?? r.totalCostMicroUsd),
     avg_latency_ms: num(r.avg_latency_ms ?? r.avgLatencyMs),
+    avg_ttft_ms: num(r.avg_ttft_ms ?? r.avgTtftMs),
     avg_tokens_per_second: num(r.avg_tokens_per_second ?? r.avgTokensPerSecond),
     success_rate: num(r.success_rate ?? r.successRate),
+    cache_hit_rate: cacheHitRate,
   };
 }
 
-function tokenEventFromUnknown(raw: unknown): ModelTokenUsageEvent {
+export function tokenEventFromUnknown(raw: unknown): ModelTokenUsageEvent {
   const e = obj(raw);
+  const metadataJson = String(e.metadata_json ?? e.metadataJson ?? '');
   return {
     id: String(e.id ?? ''),
     occurred_at: String(e.occurred_at ?? e.occurredAt ?? ''),
@@ -148,58 +195,63 @@ function tokenEventFromUnknown(raw: unknown): ModelTokenUsageEvent {
     call_count: num(e.call_count ?? e.callCount),
     input_tokens: num(e.input_tokens ?? e.inputTokens),
     output_tokens: num(e.output_tokens ?? e.outputTokens),
-    cached_input_tokens: e.cached_input_tokens != null ? num(e.cached_input_tokens ?? e.cachedInputTokens) : undefined,
-    reasoning_tokens: e.reasoning_tokens != null ? num(e.reasoning_tokens ?? e.reasoningTokens) : undefined,
-    embedding_tokens: e.embedding_tokens != null ? num(e.embedding_tokens ?? e.embeddingTokens) : undefined,
+    cached_input_tokens: optNum(e.cached_input_tokens, e.cachedInputTokens),
+    cache_write_tokens: optNum(e.cache_write_tokens, e.cacheWriteTokens),
+    reasoning_tokens: optNum(e.reasoning_tokens, e.reasoningTokens),
+    embedding_tokens: optNum(e.embedding_tokens, e.embeddingTokens),
     total_tokens: num(e.total_tokens ?? e.totalTokens),
-    input_price_micro_usd_per_1k:
-      e.input_price_micro_usd_per_1k != null
-        ? num(e.input_price_micro_usd_per_1k ?? e.inputPriceMicroUsdPer1k)
-        : undefined,
-    output_price_micro_usd_per_1k:
-      e.output_price_micro_usd_per_1k != null
-        ? num(e.output_price_micro_usd_per_1k ?? e.outputPriceMicroUsdPer1k)
-        : undefined,
-    cached_input_price_micro_usd_per_1k:
-      e.cached_input_price_micro_usd_per_1k != null
-        ? num(e.cached_input_price_micro_usd_per_1k ?? e.cachedInputPriceMicroUsdPer1k)
-        : undefined,
-    reasoning_price_micro_usd_per_1k:
-      e.reasoning_price_micro_usd_per_1k != null
-        ? num(e.reasoning_price_micro_usd_per_1k ?? e.reasoningPriceMicroUsdPer1k)
-        : undefined,
-    embedding_price_micro_usd_per_1k:
-      e.embedding_price_micro_usd_per_1k != null
-        ? num(e.embedding_price_micro_usd_per_1k ?? e.embeddingPriceMicroUsdPer1k)
-        : undefined,
-    input_cost_micro_usd:
-      e.input_cost_micro_usd != null ? num(e.input_cost_micro_usd ?? e.inputCostMicroUsd) : undefined,
-    output_cost_micro_usd:
-      e.output_cost_micro_usd != null ? num(e.output_cost_micro_usd ?? e.outputCostMicroUsd) : undefined,
-    cached_input_cost_micro_usd:
-      e.cached_input_cost_micro_usd != null
-        ? num(e.cached_input_cost_micro_usd ?? e.cachedInputCostMicroUsd)
-        : undefined,
-    reasoning_cost_micro_usd:
-      e.reasoning_cost_micro_usd != null ? num(e.reasoning_cost_micro_usd ?? e.reasoningCostMicroUsd) : undefined,
-    embedding_cost_micro_usd:
-      e.embedding_cost_micro_usd != null ? num(e.embedding_cost_micro_usd ?? e.embeddingCostMicroUsd) : undefined,
+    input_price_micro_usd_per_1k: optNum(e.input_price_micro_usd_per_1k, e.inputPriceMicroUsdPer1k),
+    output_price_micro_usd_per_1k: optNum(e.output_price_micro_usd_per_1k, e.outputPriceMicroUsdPer1k),
+    cached_input_price_micro_usd_per_1k: optNum(e.cached_input_price_micro_usd_per_1k, e.cachedInputPriceMicroUsdPer1k),
+    reasoning_price_micro_usd_per_1k: optNum(e.reasoning_price_micro_usd_per_1k, e.reasoningPriceMicroUsdPer1k),
+    embedding_price_micro_usd_per_1k: optNum(e.embedding_price_micro_usd_per_1k, e.embeddingPriceMicroUsdPer1k),
+    input_cost_micro_usd: optNum(e.input_cost_micro_usd, e.inputCostMicroUsd),
+    output_cost_micro_usd: optNum(e.output_cost_micro_usd, e.outputCostMicroUsd),
+    cached_input_cost_micro_usd: optNum(e.cached_input_cost_micro_usd, e.cachedInputCostMicroUsd),
+    cache_write_cost_micro_usd: optNum(e.cache_write_cost_micro_usd, e.cacheWriteCostMicroUsd),
+    reasoning_cost_micro_usd: optNum(e.reasoning_cost_micro_usd, e.reasoningCostMicroUsd),
+    embedding_cost_micro_usd: optNum(e.embedding_cost_micro_usd, e.embeddingCostMicroUsd),
     total_cost_micro_usd: num(e.total_cost_micro_usd ?? e.totalCostMicroUsd),
     latency_ms: num(e.latency_ms ?? e.latencyMs),
-    time_to_first_token_ms:
-      e.time_to_first_token_ms != null ? num(e.time_to_first_token_ms ?? e.timeToFirstTokenMs) : undefined,
+    time_to_first_token_ms: optNum(e.time_to_first_token_ms, e.timeToFirstTokenMs),
     tokens_per_second: num(e.tokens_per_second ?? e.tokensPerSecond),
     status: String(e.status ?? ''),
     error_code: String(e.error_code ?? e.errorCode ?? ''),
     error_message: String(e.error_message ?? e.errorMessage ?? ''),
-    retry_count: e.retry_count != null ? num(e.retry_count ?? e.retryCount) : undefined,
+    retry_count: optNum(e.retry_count, e.retryCount),
     prompt_mode: String(e.prompt_mode ?? e.promptMode ?? ''),
     max_output_tokens: num(e.max_output_tokens ?? e.maxOutputTokens),
     context_window_k: num(e.context_window_k ?? e.contextWindowK),
     stream_enabled: Boolean(e.stream_enabled ?? e.streamEnabled),
-    metadata_json: String(e.metadata_json ?? e.metadataJson ?? ''),
-    effort: effortFromMetadataJson(String(e.metadata_json ?? e.metadataJson ?? '')),
+    metadata_json: metadataJson,
+    effort: effortFromMetadataJson(metadataJson),
+    cost_status: String(e.cost_status ?? e.costStatus ?? '') || costStatusFromMetadataJson(metadataJson) || undefined,
     created_at: String(e.created_at ?? e.createdAt ?? ''),
+  };
+}
+
+function providerQuotaFromUnknown(raw: unknown): ProviderQuotaSnapshot | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const q = obj(raw);
+  const rawBuckets = Array.isArray(q.buckets) ? q.buckets : [];
+  const buckets: ProviderQuotaBucket[] = rawBuckets.map((entry) => {
+    const b = obj(entry);
+    return {
+      id: String(b.id ?? ''),
+      group: String(b.group ?? ''),
+      window: String(b.window ?? ''),
+      remainingFraction: optNum(b.remaining_fraction, b.remainingFraction),
+      remainingAmount: optNum(b.remaining_amount, b.remainingAmount),
+      resetAt: String(b.reset_at ?? b.resetAt ?? '') || undefined,
+      disabled: Boolean(b.disabled),
+    };
+  });
+  return {
+    provider: String(q.provider ?? '') || undefined,
+    observedAt: String(q.observed_at ?? q.observedAt ?? ''),
+    stale: Boolean(q.stale),
+    refreshing: Boolean(q.refreshing),
+    buckets,
   };
 }
 
@@ -249,6 +301,7 @@ function overviewToLegacy(body: unknown): ModelUsageOverview {
           max_utilization_ratio: num(dash.max_utilization_ratio ?? dash.maxUtilizationRatio),
         }
       : undefined,
+    antigravity_quota: providerQuotaFromUnknown(o.antigravity_quota ?? o.antigravityQuota),
   };
 }
 
@@ -260,7 +313,7 @@ function queryToKratos(q: ModelUsageQuery): KUsageQuery {
     providerCode: q.provider_code,
     modelApiId: q.model_api_id,
     agentId: q.agent_id,
-    sessionId: undefined,
+    sessionId: q.session_id?.trim() || undefined,
     status: q.status,
     limit: q.limit,
     offset: q.offset,
@@ -390,6 +443,12 @@ export async function getModelUsageOverview(query: ModelUsageQuery = {}): Promis
   return overviewToLegacy(raw);
 }
 
+/** 按模型汇总的用量（花费从高到低，接口最多 200 行）。 */
+export async function listTopModelUsage(query: ModelUsageQuery = {}): Promise<ModelUsageBreakdownRow[]> {
+  const raw = await usage.ListTopModels(queryToKratos(query));
+  return (raw.items ?? []).map(breakdownFromUnknown);
+}
+
 /** 按 Agent 汇总的用量（花费从高到低，接口最多 200 行）。 */
 export async function listTopAgentUsage(query: ModelUsageQuery = {}): Promise<ModelUsageBreakdownRow[]> {
   const raw = await usage.ListTopAgents(queryToKratos(query));
@@ -404,8 +463,12 @@ export async function listModelUsageTrends(query: ModelUsageQuery = {}): Promise
 
 export async function listModelUsageEvents(query: ModelUsageQuery = {}): Promise<ModelUsageEventsResult> {
   const raw = (await usage.ListUsageEvents(queryToKratos(query))) as ListUsageEventsResponse;
-  const items = (raw.items ?? []).map((e: KEvent) => tokenEventFromUnknown(e as unknown as Record<string, unknown>));
-  const total = typeof raw.total === 'number' ? raw.total : items.length;
+  let items = (raw.items ?? []).map((e: KEvent) => tokenEventFromUnknown(e as unknown as Record<string, unknown>));
+  const msgFilter = query.message_id?.trim();
+  if (msgFilter) {
+    items = items.filter((item) => item.message_id === msgFilter);
+  }
+  const total = msgFilter ? items.length : typeof raw.total === 'number' ? raw.total : items.length;
   return { items, total };
 }
 

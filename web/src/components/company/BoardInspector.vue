@@ -91,7 +91,7 @@
         <h3>{{ t('company.sec.signals', { n: detail.signals.length }) }}</h3>
         <ul class="kb-insp__list">
           <li v-for="signal in detail.signals" :key="signal.id">
-            <router-link class="kb-insp__item" :to="signal.to || '/ceo/overview'">
+            <router-link class="kb-insp__item" :to="normalizeBoardSignalPath(signal.to)">
               <span class="kb-badge" :class="signal.level === 'red' ? 'kb-badge--stuck' : 'kb-badge--waiting'">
                 {{ t(`company.level.${signal.level === 'red' ? 'red' : 'yellow'}`) }}
               </span>
@@ -135,7 +135,10 @@ import BoardLoop from './BoardLoop.vue';
 import { openAssign } from '../../features/conversations/assign';
 import type { OpsAnomaly } from '../../features/ceoboard/types';
 import {
+  matchCompanySignal,
+  matchDeptSignal,
   money,
+  normalizeBoardSignalPath,
   shortTime,
   type PartialSource,
   type Board,
@@ -146,6 +149,7 @@ import {
   type InboxInput,
   type Loop,
   type NodeState,
+  type SignalLike,
   type WorkInput,
 } from '../../features/company/tree';
 
@@ -195,6 +199,32 @@ function anomalyText(a: OpsAnomaly): string {
   const key = `ceoboard.ops.anomalies.${a.code}`;
   const translated = t(key, a.params ?? {});
   return translated === key ? a.text : translated;
+}
+
+const KNOWN_SIGNAL_MODULES = new Set([
+  'content',
+  'opportunity',
+  'supply',
+  'publish',
+  'review',
+  'team',
+  'cost',
+  'governance',
+]);
+
+function moduleKeywords(mod: string): string {
+  const clean = mod.trim().toLowerCase();
+  if (!KNOWN_SIGNAL_MODULES.has(clean)) return '';
+  return t(`domains.boardLoop.moduleKeywords.${clean}`);
+}
+
+function toDetailSignal(a: OpsAnomaly): Signal {
+  return {
+    id: a.id,
+    level: a.level,
+    text: anomalyText(a),
+    to: normalizeBoardSignalPath(a.drill?.path),
+  };
 }
 
 /** 一句话说清这个节点现在怎么样 */
@@ -265,13 +295,23 @@ function companyDetail(co: CompanyNode): Detail {
     ],
     report: co.gm?.lastReport,
     actions: [
+      {
+        label: t('domains.boardLoop.assignToLead'),
+        run: () => openAssign(co.ceo ? { to: 'agent', prefer: `agent:${co.ceo.id}` } : { to: 'spirit' }),
+      },
       ...(co.loop.waiting > 0 ? [{ label: t('company.goDecide'), to: '/workbench' }] : []),
       ...(co.ceo ? [{ label: t('company.askCeo'), to: chat(co.ceo.id) }] : []),
       { label: t('company.goOrg'), to: '/settings/organization' },
     ],
     waiting: co.waitingItems,
     work: co.workItems,
-    signals: [],
+    signals: props.signals
+      .filter((a) =>
+        matchCompanySignal(a, co, props.board.companies.length, moduleKeywords, (s: SignalLike) =>
+          anomalyText(s as OpsAnomaly),
+        ),
+      )
+      .map(toDetailSignal),
     childrenTitle: t('company.sec.depts', { n: co.depts.length }),
     children: co.depts.map((d) => ({ id: `dept:${co.id}:${d.id}`, name: d.name, state: d.state, value: deptValue(d) })),
   };
@@ -304,12 +344,18 @@ function deptDetail(co: CompanyNode, d: DeptNode): Detail {
       { label: t('company.fact.nextRun'), value: time(d.nextRunAt), mono: true },
     ],
     actions: [
+      {
+        label: t('domains.boardLoop.assignToLead'),
+        run: () => openAssign(d.lead ? { to: 'agent', prefer: `agent:${d.lead.id}` } : { to: 'spirit' }),
+      },
       ...(d.loop.waiting > 0 ? [{ label: t('company.goDecide'), to: '/workbench' }] : []),
       ...(d.lead ? [{ label: t('company.askLead'), to: chat(d.lead.id) }] : []),
     ],
     waiting: d.waitingItems,
     work: d.workItems,
-    signals: [],
+    signals: props.signals
+      .filter((a) => matchDeptSignal(a, co, d, moduleKeywords(a.module), anomalyText(a)))
+      .map(toDetailSignal),
     childrenTitle: t('company.sec.agents', { n: d.agents.length }),
     children: d.agents.map((a) => ({
       id: `agent:${co.id}:${d.id}:${a.id}`,
@@ -388,7 +434,7 @@ function meDetail(): Detail {
     ],
     waiting: me.waitingItems,
     work: me.workItems,
-    signals: props.signals.map((a) => ({ id: a.id, level: a.level, text: anomalyText(a), to: a.drill?.path ?? '' })),
+    signals: props.signals.map(toDetailSignal),
     childrenTitle: t('company.sec.companies', { n: props.board.companies.length }),
     children: props.board.companies.map((co) => ({
       id: `co:${co.id}`,

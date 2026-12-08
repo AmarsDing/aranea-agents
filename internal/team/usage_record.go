@@ -283,6 +283,13 @@ func (r *Runner) recordTeamRunUsage(
 		meta = string(b)
 	}
 	meta = biz.MergeUsageSourceMetadata(meta, usageSource)
+	status := biz.TokenUsageStatusSuccess
+	switch run.Status {
+	case biz.TeamRunStatusFailed:
+		status = biz.TokenUsageStatusError
+	case biz.TeamRunStatusCancelled:
+		status = biz.SessionRunPhaseCancelled
+	}
 	ev := biz.TokenUsageEvent{
 		ID:                uuid.NewString(),
 		TeamID:            teamID,
@@ -301,7 +308,7 @@ func (r *Runner) recordTeamRunUsage(
 		TotalTokens:       promptTok + completionTok,
 		UsageKind:         biz.UsageKindTeamTurn,
 		PromptMode:        dialogMode,
-		Status:            biz.TokenUsageStatusSuccess,
+		Status:            status,
 		MetadataJSON:      meta,
 		OccurredAt:        now.Format(time.RFC3339),
 	}

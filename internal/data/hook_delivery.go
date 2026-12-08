@@ -22,9 +22,9 @@ func NewHookDeliveryRepo(data *Data) biz.HookDeliveryRepo {
 	return &hookDeliveryRepo{data: data}
 }
 
-func (r *hookDeliveryRepo) Insert(ctx context.Context, d biz.HookDelivery) error {
+func (r *hookDeliveryRepo) Insert(ctx context.Context, d biz.HookDelivery) (bool, error) {
 	if r == nil || r.data == nil || r.data.RWDB() == nil {
-		return nil
+		return false, nil
 	}
 	id := strings.TrimSpace(d.ID)
 	if id == "" {
@@ -46,22 +46,36 @@ func (r *hookDeliveryRepo) Insert(ctx context.Context, d biz.HookDelivery) error
 	if idempotencyKey != "" {
 		// ON CONFLICT DO NOTHING (no target) covers both the id primary key and
 		// the partial unique index on idempotency_key.
-		stmt := `INSERT INTO hook_deliveries (id, hook_key, hook_id, webhook_url, webhook_secret, payload_json, status, attempt_count, max_attempts, last_error, idempotency_key, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-ON CONFLICT DO NOTHING`
-		_, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx, stmt,
+		stmt := r.data.Dialect().RenumberPlaceholders(`INSERT INTO hook_deliveries (id, hook_key, hook_id, webhook_url, webhook_secret, payload_json, status, attempt_count, max_attempts, last_error, idempotency_key, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT DO NOTHING`)
+		res, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx, stmt,
 			id, d.HookKey, d.HookID, d.WebhookURL, d.WebhookSecret, d.PayloadJSON, string(biz.NormalizeHookDeliveryStatus(string(d.Status))),
 			d.AttemptCount, maxAttempts, d.LastError, idempotencyKey, now, updated,
 		)
-		return err
+		if err != nil {
+			return false, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return false, err
+		}
+		return n > 0, nil
 	}
-	_, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(`
+	res, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(`
 INSERT INTO hook_deliveries (id, hook_key, hook_id, webhook_url, webhook_secret, payload_json, status, attempt_count, max_attempts, last_error, idempotency_key, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 		id, d.HookKey, d.HookID, d.WebhookURL, d.WebhookSecret, d.PayloadJSON, string(biz.NormalizeHookDeliveryStatus(string(d.Status))),
 		d.AttemptCount, maxAttempts, d.LastError, idempotencyKey, now, updated,
 	)
-	return err
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 func (r *hookDeliveryRepo) UpdateResult(ctx context.Context, id string, status biz.HookDeliveryStatus, attemptCount int, lastError string) error {

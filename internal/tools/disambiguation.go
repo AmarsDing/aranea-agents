@@ -100,6 +100,12 @@ func (d *disambiguatedTool) Declaration() *trpctool.Declaration {
 	return d.decl
 }
 
+// Original exposes the wrapped tool so decorator unwrappers (e.g. StateDelta
+// discovery) penetrate through disambiguation wrappers.
+func (d *disambiguatedTool) Original() trpctool.Tool {
+	return d.inner
+}
+
 func (d *disambiguatedTool) Call(ctx context.Context, jsonArgs []byte) (any, error) {
 	if ct, ok := d.inner.(trpctool.CallableTool); ok {
 		return ct.Call(ctx, jsonArgs)
@@ -181,6 +187,8 @@ type disambiguatedToolSet struct {
 var _ trpctool.ToolSet = (*disambiguatedToolSet)(nil)
 
 func (s *disambiguatedToolSet) Name() string { return s.inner.Name() }
+
+func (s *disambiguatedToolSet) Unwrap() trpctool.ToolSet { return s.inner }
 
 func (s *disambiguatedToolSet) Close() error { return s.inner.Close() }
 

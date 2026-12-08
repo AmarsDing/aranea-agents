@@ -653,15 +653,23 @@ async function onResetToDerived() {
   emit('resetToDerived');
 }
 
+let saveConfirmPending = false;
+
 async function onSaveClick() {
+  if (props.saving || saveConfirmPending) return;
   if (isCustomSource.value && overwriteDirty.value) {
-    const ok = await confirm({
-      title: t('teamsPage.overwriteCustomTitle'),
-      message: t('teamsPage.overwriteCustomMessage'),
-      tone: 'danger',
-    });
-    if (!ok) return;
-    emit('save');
+    saveConfirmPending = true;
+    try {
+      const ok = await confirm({
+        title: t('teamsPage.overwriteCustomTitle'),
+        message: t('teamsPage.overwriteCustomMessage'),
+        tone: 'danger',
+      });
+      if (!ok) return;
+      emit('save');
+    } finally {
+      saveConfirmPending = false;
+    }
     return;
   }
   emit('save');
@@ -836,7 +844,7 @@ const failureOnError = computed({
 /* 运行中只读：仅禁用内部表单交互元素，保留折叠面板展开、滚动查看能力 */
 .team-editor--readonly :where(input, select, textarea, [contenteditable]),
 .team-editor--readonly :where(.q-btn:not(.q-expansion-item__container > .q-expansion-item__header *)),
-.team-editor--readonly :where(.q-field, .q-select) {
+.team-editor--readonly :where(.q-field, .q-select, .q-toggle) {
   pointer-events: none;
 }
 
@@ -853,12 +861,12 @@ const failureOnError = computed({
 }
 
 .team-status-field__body {
-  gap: 8px;
+  gap: var(--nt-space-2);
   min-height: 24px;
 }
 
 .team-status-field__hint {
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
   color: var(--color-text-secondary);
 }
 </style>

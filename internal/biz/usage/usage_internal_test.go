@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"encoding/csv"
 	"math"
 	"strings"
 	"testing"
@@ -34,8 +35,8 @@ func TestNormalizeTokenUsageEventForInsert(t *testing.T) {
 		if got.DateKey != "2026-03-10" {
 			t.Errorf("DateKey = %q, want %q", got.DateKey, "2026-03-10")
 		}
-		if got.HourKey != "2026-03-10T06:00" {
-			t.Errorf("HourKey = %q, want %q", got.HourKey, "2026-03-10T06:00")
+		if got.HourKey != "2026-03-10T06" {
+			t.Errorf("HourKey = %q, want %q", got.HourKey, "2026-03-10T06")
 		}
 	})
 
@@ -50,8 +51,8 @@ func TestNormalizeTokenUsageEventForInsert(t *testing.T) {
 	t.Run("extracts HourKey from OccurredAt", func(t *testing.T) {
 		e := TokenUsageEvent{ID: "test-5", OccurredAt: "2026-05-30T14:25:00Z"}
 		got := NormalizeTokenUsageEventForInsert(e, fixedTime)
-		if got.HourKey != "2026-05-30T14:00" {
-			t.Errorf("HourKey = %q, want %q", got.HourKey, "2026-05-30T14:00")
+		if got.HourKey != "2026-05-30T14" {
+			t.Errorf("HourKey = %q, want %q", got.HourKey, "2026-05-30T14")
 		}
 	})
 
@@ -244,10 +245,13 @@ func TestFormatUsageEventsCSV(t *testing.T) {
 				TeamID:            "team-1",
 				InputTokens:       100,
 				OutputTokens:      200,
+				CachedInputTokens: 40,
+				ReasoningTokens:   15,
 				TotalTokens:       300,
 				TotalCostMicroUSD: 500,
 				LatencyMS:         1200,
 				Status:            "success",
+				ErrorCode:         "",
 				ErrorMessage:      "",
 			},
 		}
@@ -256,7 +260,10 @@ func TestFormatUsageEventsCSV(t *testing.T) {
 		if len(lines) != 2 {
 			t.Fatalf("expected 2 lines (header + 1 data), got %d", len(lines))
 		}
-		if !strings.Contains(lines[1], "100,200,300,500,1200") {
+		if !strings.Contains(lines[0], "cached_input_tokens,reasoning_tokens") || !strings.Contains(lines[0], "error_code,error_message") {
+			t.Errorf("header missing new columns: %q", lines[0])
+		}
+		if !strings.Contains(lines[1], "100,200,40,15,300,500,1200") {
 			t.Errorf("data line missing token/cost values: %q", lines[1])
 		}
 	})
@@ -297,7 +304,39 @@ func TestFormatUsageEventsCSV(t *testing.T) {
 			t.Errorf("error content missing in CSV output: %q", got)
 		}
 		if strings.Contains(got, "\\nrequest") {
-			t.Errorf("newline should have been replaced by csvEscape: %q", got)
+			t.Errorf("newline should be RFC-4180 quoted, not backslash-escaped: %q", got)
+		}
+	})
+
+	t.Run("formula injection neutralized and RFC4180 parseable", func(t *testing.T) {
+		events := []TokenUsageEvent{
+			{
+				OccurredAt:   "2026-05-30T14:25:00Z",
+				UsageKind:    "chat_turn",
+				AgentID:      "=CMD|' /C calc'!A0",
+				ProviderCode: "+openai",
+				ModelAPIID:   "-gpt-4o",
+				SessionID:    "@SUM(A1:A2)",
+				TeamID:       "\tteam",
+				Status:       "failed",
+				ErrorCode:    "\rERR",
+				ErrorMessage: "  =HYPERLINK(\"http://evil\",\"click\"), \"quoted\"\nnextline",
+			},
+		}
+		got := FormatUsageEventsCSV(events)
+		r := csv.NewReader(strings.NewReader(got))
+		rows, err := r.ReadAll()
+		if err != nil {
+			t.Fatalf("RFC-4180 parse failed: %v\ncsv=%q", err, got)
+		}
+		if len(rows) != 2 {
+			t.Fatalf("expected 2 CSV rows, got %d", len(rows))
+		}
+		data := rows[1]
+		for _, idx := range []int{2, 3, 4, 5, 6, 15, 16} {
+			if !strings.HasPrefix(data[idx], "'") {
+				t.Errorf("col %d (%q) was not formula-neutralized with leading '", idx, data[idx])
+			}
 		}
 	})
 }
@@ -374,4 +413,26 @@ func TestUsageCostMicro(t *testing.T) {
 			t.Errorf("UsageCostMicro(%d, 0, %f) = %d, want %d", tokens, usdPer1M, got, want)
 		}
 	})
+}
+
+func TestDailySupported_RejectsUnsupportedFilters(t *testing.T) {
+	u := &Usecase{}
+	if !u.dailySupported(Query{ProviderCode: "openai", ModelAPIID: "gpt-5", AgentID: "a1", UsageKind: "chat_turn"}) {
+		t.Fatal("base daily columns should be supported")
+	}
+	for _, tc := range []struct {
+		name string
+		q    Query
+	}{
+		{"team_id", Query{TeamID: "t1"}},
+		{"status", Query{Status: "failed"}},
+		{"effort", Query{Effort: "high"}},
+		{"session_id", Query{SessionID: "s1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if u.dailySupported(tc.q) {
+				t.Fatalf("dailySupported(%s) = true, want false (column not in daily rollup)", tc.name)
+			}
+		})
+	}
 }

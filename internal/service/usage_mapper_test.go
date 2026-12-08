@@ -1,6 +1,7 @@
 package service
 
 import (
+	"math"
 	"testing"
 
 	v1 "aranea-agents/api/kratos/usage/v1"
@@ -470,5 +471,25 @@ func TestToProtoBudgetAlerts(t *testing.T) {
 	}
 	if got[1].Enabled {
 		t.Error("Enabled = true, want false")
+	}
+}
+
+func TestUsageTokenMappers_Int64NoOverflow(t *testing.T) {
+	large := int(math.MaxInt32) + 1_000_000
+	sum := toProtoUsageSummary(biz.UsageSummary{InputTokens: large, OutputTokens: large + 1, TotalTokens: large * 2})
+	if sum.InputTokens != int64(large) || sum.OutputTokens != int64(large+1) || sum.TotalTokens != int64(large*2) {
+		t.Fatalf("summary int64 overflow: %+v", sum)
+	}
+	pt := toProtoUsageTrendPoint(biz.UsageTrendPoint{InputTokens: large, OutputTokens: large + 2, TotalTokens: large * 2})
+	if pt.InputTokens != int64(large) || pt.OutputTokens != int64(large+2) || pt.TotalTokens != int64(large*2) {
+		t.Fatalf("trend point int64 overflow: %+v", pt)
+	}
+	row := toProtoUsageBreakdownRow(biz.UsageBreakdownRow{InputTokens: large, OutputTokens: large + 3, TotalTokens: large * 2})
+	if row.InputTokens != int64(large) || row.OutputTokens != int64(large+3) || row.TotalTokens != int64(large*2) {
+		t.Fatalf("breakdown row int64 overflow: %+v", row)
+	}
+	ins := toProtoUsageModelInsights([]biz.UsageModelInsight{{TotalTokens: large * 2}})
+	if len(ins) != 1 || ins[0].TotalTokens != int64(large*2) {
+		t.Fatalf("model insight int64 overflow: %+v", ins)
 	}
 }

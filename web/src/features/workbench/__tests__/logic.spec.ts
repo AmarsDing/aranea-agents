@@ -122,6 +122,13 @@ describe('liveKindFromStep', () => {
     expect(liveKindFromStep('reply', 'running', '', false)).toBe('working');
     expect(liveKindFromStep('system', 'running', '', false)).toBe('idle');
   });
+
+  it('transitions completed and cancelled steps without error back to idle', () => {
+    expect(liveKindFromStep('thinking', 'completed', '', false)).toBe('idle');
+    expect(liveKindFromStep('action', 'completed', '', false)).toBe('idle');
+    expect(liveKindFromStep('reply', 'completed', '', false)).toBe('idle');
+    expect(liveKindFromStep('action', 'cancelled', '', false)).toBe('idle');
+  });
 });
 
 describe('stepToToolBeat / toolBeatText', () => {

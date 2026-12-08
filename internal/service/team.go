@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -49,8 +50,23 @@ type TeamService struct {
 	// ResumeTeamRunExecution 成功后双写 hitl_approval 决策记录 + flowlog。
 	// 经 SetDecisionEvidence 后置注入（对齐 AgentBridgeService 先例），
 	// 避免拉长 NewTeamService 参数表。nil = 决策记录静默降级。
-	decisions   decision.Collector
-	decisionBus contract.MonitorBus
+	decisions       decision.Collector
+	decisionBus     contract.MonitorBus
+	teamGraphResume interface {
+		OnTeamRunGraphResumed(ctx context.Context, execID string)
+	}
+}
+
+// SetTeamGraphResumer injects the TeamGraphRunCoordinator callback so
+// ResumeTeamRunExecution transitions waiting_human -> running and starts the
+// graph completion watch.
+func (s *TeamService) SetTeamGraphResumer(r interface {
+	OnTeamRunGraphResumed(ctx context.Context, execID string)
+}) {
+	if s == nil {
+		return
+	}
+	s.teamGraphResume = r
 }
 
 func NewTeamService(
@@ -118,6 +134,9 @@ func (s *TeamService) checkTeamAccess(ctx context.Context, teamID string, mutate
 	callerWS := workspace.IDFromContext(ctx)
 	if mutate {
 		err = workspace.AssertWorkspaceMutate(callerWS, t.WorkspaceID)
+		if err != nil && t.WorkspaceID == "" && canMutateSharedResource(ctx, callerWS) {
+			err = nil
+		}
 	} else {
 		err = workspace.AssertWorkspaceOrShared(callerWS, t.WorkspaceID)
 	}
@@ -152,6 +171,31 @@ func (s *TeamService) checkRunTeamAccess(ctx context.Context, runID string, muta
 			return apierror.NotFound("TEAM", "team run not found")
 		}
 		return err
+	}
+	if !workspace.IsSystem(ctx) && strings.TrimSpace(run.WorkspaceID) != "" {
+		if err := workspace.AssertWorkspace(workspace.IDFromContext(ctx), run.WorkspaceID); err != nil {
+			return apierror.NotFound("TEAM", "team run not found")
+		}
+	}
+	if run.TeamID != "" {
+		t, err := s.uc.Get(ctx, run.TeamID)
+		if err != nil {
+			if apierror.IsCode(err, apierror.CodeNotFound) {
+				return apierror.NotFound("TEAM", "team not found")
+			}
+			return err
+		}
+		// Runs executed against a shared team (workspace_id == "") belong to
+		// the owning workspace/session, preventing cross-tenant read leaks
+		// while allowing a tenant to mutate its own run.
+		if t.WorkspaceID == "" && !workspace.IsSystem(ctx) {
+			if strings.TrimSpace(run.WorkspaceID) != "" {
+				return nil
+			}
+			if s.sessions != nil && strings.TrimSpace(run.SessionID) != "" {
+				return s.assertSpiritSessionAccess(ctx, run.SessionID)
+			}
+		}
 	}
 	return s.checkTeamAccess(ctx, run.TeamID, mutate)
 }
@@ -196,11 +240,30 @@ func (s *TeamService) assertDeadLetterAccess(ctx context.Context, id string) err
 		}
 		return err
 	}
+	if !workspace.IsSystem(ctx) && strings.TrimSpace(dl.WorkspaceID) != "" {
+		if err := workspace.AssertWorkspace(workspace.IDFromContext(ctx), dl.WorkspaceID); err != nil {
+			return apierror.NotFound("TEAM", "task dead letter not found")
+		}
+		if dl.TeamID == "" && dl.SessionID == "" {
+			return nil
+		}
+		if dl.TeamID != "" {
+			if t, tErr := s.uc.Get(ctx, dl.TeamID); tErr == nil && t.WorkspaceID == "" {
+				return nil
+			}
+		}
+	}
 	if dl.TeamID != "" {
+		if t, tErr := s.uc.Get(ctx, dl.TeamID); tErr == nil && t.WorkspaceID == "" && !workspace.IsSystem(ctx) && strings.TrimSpace(dl.SessionID) != "" && s.sessions != nil {
+			return s.assertSpiritSessionAccess(ctx, dl.SessionID)
+		}
 		return s.checkTeamAccess(ctx, dl.TeamID, true)
 	}
 	if dl.SessionID != "" {
 		return s.assertSpiritSessionAccess(ctx, dl.SessionID)
+	}
+	if !workspace.IsSystem(ctx) {
+		return apierror.NotFound("TEAM", "task dead letter not found")
 	}
 	return nil
 }
@@ -533,16 +596,81 @@ func (s *TeamService) DuplicateTeam(ctx context.Context, req *v1.DuplicateTeamRe
 }
 
 func (s *TeamService) ListTeamRuns(ctx context.Context, req *v1.ListTeamRunsRequest) (*v1.ListTeamRunsResponse, error) {
-	if err := s.assertTeamAccess(ctx, req.GetTeamId()); err != nil {
-		return nil, err
+	teamID := strings.TrimSpace(req.GetTeamId())
+	limit := int(req.GetLimit())
+	if limit <= 0 || limit > 100 {
+		limit = 50
 	}
-	items, err := s.uc.ListRuns(ctx, req.GetTeamId(), int(req.GetLimit()))
-	if err != nil {
-		return nil, err
+	var (
+		items       []biz.TeamRunRecord
+		sharedTeams = map[string]bool{}
+		err         error
+	)
+	if teamID != "" {
+		if err := s.assertTeamAccess(ctx, teamID); err != nil {
+			return nil, err
+		}
+		if t, gErr := s.uc.Get(ctx, teamID); gErr == nil && t.WorkspaceID == "" {
+			sharedTeams[teamID] = true
+		}
+		items, err = s.uc.ListRuns(ctx, teamID, limit)
+		if err != nil {
+			return nil, err
+		}
+	} else if workspace.IsSystem(ctx) {
+		items, err = s.uc.ListRuns(ctx, "", limit)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		// Scope cross-team run listing to caller-visible teams (P0 IDOR fix).
+		teams, tErr := s.uc.ListByWorkspace(ctx, workspace.ReadableFilterID(ctx))
+		if tErr != nil {
+			return nil, tErr
+		}
+		teamIDs := make([]string, 0, len(teams))
+		for _, t := range teams {
+			teamIDs = append(teamIDs, t.ID)
+			if t.WorkspaceID == "" {
+				sharedTeams[t.ID] = true
+			}
+		}
+		if len(teamIDs) == 0 {
+			return &v1.ListTeamRunsResponse{Items: []*v1.TeamRun{}}, nil
+		}
+		byTeam, lErr := s.uc.ListRunsByTeamIDs(ctx, teamIDs, limit)
+		if lErr != nil {
+			return nil, lErr
+		}
+		for _, list := range byTeam {
+			items = append(items, list...)
+		}
+		sort.Slice(items, func(i, j int) bool {
+			if items[i].CreatedAt != items[j].CreatedAt {
+				return items[i].CreatedAt > items[j].CreatedAt
+			}
+			return items[i].ID > items[j].ID
+		})
 	}
 	out := &v1.ListTeamRunsResponse{Items: make([]*v1.TeamRun, 0, len(items))}
 	for i := range items {
+		if !workspace.IsSystem(ctx) {
+			if strings.TrimSpace(items[i].WorkspaceID) != "" {
+				if workspace.AssertWorkspace(workspace.IDFromContext(ctx), items[i].WorkspaceID) != nil {
+					continue
+				}
+			} else if sharedTeams[items[i].TeamID] && s.sessions != nil {
+				// Legacy/system run on a shared team without workspace_id:
+				// require verified session ownership; fail closed if unattributable.
+				if strings.TrimSpace(items[i].SessionID) == "" || s.assertSpiritSessionAccess(ctx, items[i].SessionID) != nil {
+					continue
+				}
+			}
+		}
 		out.Items = append(out.Items, toProtoTeamRun(items[i]))
+		if len(out.Items) >= limit {
+			break
+		}
 	}
 	return out, nil
 }
@@ -586,6 +714,15 @@ func (s *TeamService) CancelTeamRun(ctx context.Context, req *v1.CancelTeamRunRe
 		}
 		CancelSessionRunSideEffects(ctx, s.eventBus, s.stepReader, s.stepWriter, r.SessionID, runID, s.lg)
 	}
+	if s.graphUC != nil && strings.TrimSpace(r.GraphExecutionID) != "" {
+		if gErr := s.graphUC.CancelExecution(ctx, r.GraphExecutionID); gErr != nil {
+			s.lg.Warn("cancel team run graph execution failed",
+				loggateway.Str("run_id", r.ID),
+				loggateway.Str("graph_execution_id", r.GraphExecutionID),
+				loggateway.Err(gErr))
+		}
+	}
+	s.syncV2TeamRunStatus(ctx, r, biz.TeamRunV2StatusCancelled, biz.MemberSessionStatusFailed)
 	return toProtoTeamRun(r), nil
 }
 
@@ -626,7 +763,9 @@ func (s *TeamService) RunTeamTest(ctx context.Context, req *v1.RunTeamTestReques
 		return nil, err
 	}
 	defer func() {
-		if err := s.sessions.Delete(ctx, sess.ID); err != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := s.sessions.Delete(cleanupCtx, sess.ID); err != nil {
 			s.lg.Warn("delete team test session failed", loggateway.Err(err), loggateway.Str("session_id", sess.ID))
 		}
 	}()

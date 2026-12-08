@@ -49,6 +49,9 @@ func (p *GraphOrchestrationProjector) Start(ctx context.Context, sessionID, exec
 	if sessionID == "" || execID == "" {
 		return
 	}
+	p.mu.Lock()
+	seq := p.seq
+	p.mu.Unlock()
 	reg := biz.BuildOrchestrationRegistryFromGraph(def)
 	stop := team.StartOrchestrationStatusProjector(ctx, team.OrchestrationProjectorConfig{
 		RunID:     execID,
@@ -57,6 +60,7 @@ func (p *GraphOrchestrationProjector) Start(ctx context.Context, sessionID, exec
 		Registry:  reg,
 		Channel:   "graph",
 		EventBus:  p.eventBus,
+		Sequencer: seq,
 	})
 	p.mu.Lock()
 	if prev, ok := p.stops[execID]; ok {

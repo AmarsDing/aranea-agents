@@ -35,13 +35,17 @@ type MemoryEnhancedExtractorConfig struct {
 
 // NewMemoryEnhancedExtractor creates a new MemoryEnhancedExtractor.
 func NewMemoryEnhancedExtractor(cfg MemoryEnhancedExtractorConfig) *MemoryEnhancedExtractor {
+	lg := cfg.Logger
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &MemoryEnhancedExtractor{
 		agents:       cfg.Agents,
 		sessions:     cfg.Sessions,
 		modelCatalog: cfg.ModelCatalog,
 		rt:           cfg.RoundTrip,
 		llmDisabled:  cfg.LLMDisabled,
-		lg:           cfg.Logger,
+		lg:           lg,
 	}
 }
 
@@ -91,7 +95,7 @@ func (e *MemoryEnhancedExtractor) ExtractEnhanced(ctx context.Context, in biz.Co
 		return nil, err
 	}
 
-	var text string
+	var deltaText, msgText strings.Builder
 	var toolCalls []toolCallResult
 	for resp := range respCh {
 		if resp.Error != nil {
@@ -99,10 +103,10 @@ func (e *MemoryEnhancedExtractor) ExtractEnhanced(ctx context.Context, in biz.Co
 		}
 		for _, c := range resp.Choices {
 			if c.Delta.Content != "" {
-				text += c.Delta.Content
+				deltaText.WriteString(c.Delta.Content)
 			}
 			if c.Message.Content != "" {
-				text += c.Message.Content
+				msgText.WriteString(c.Message.Content)
 			}
 			for _, tc := range c.Message.ToolCalls {
 				toolCalls = append(toolCalls, toolCallResult{
@@ -112,7 +116,10 @@ func (e *MemoryEnhancedExtractor) ExtractEnhanced(ctx context.Context, in biz.Co
 			}
 		}
 	}
-	text = strings.TrimSpace(text)
+	text := strings.TrimSpace(deltaText.String())
+	if text == "" {
+		text = strings.TrimSpace(msgText.String())
+	}
 
 	var compressResult *compress.EnhancedExtractionResult
 

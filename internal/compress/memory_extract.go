@@ -79,6 +79,10 @@ type MemoryExtractFact struct {
 	Confidence     float64  `json:"confidence"`
 	Topics         []string `json:"topics"`
 	IsPIISensitive bool     `json:"is_pii_sensitive"`
+	// Slot names the single-valued attribute this statement sets (V3,
+	// optional): "home_city", "employer", "favorite:color". A newer fact in
+	// the same slot replaces the older one.
+	Slot string `json:"slot,omitempty"`
 }
 
 type memoryExtractPayload struct {

@@ -213,3 +213,47 @@ func TestBridgeSessionApproveAndReject(t *testing.T) {
 		t.Fatal("args with shell metacharacters must be rejected")
 	}
 }
+
+func TestCodingTerminalNeedsAuthenticatedReport(t *testing.T) {
+	u := newTestUsecase(t, t.TempDir())
+	session := newSession("terminal", "test-report-token", sessionSpec{Role: "coding", TaskID: "coding-task"}, nil)
+	session.status, session.prompted = StatusDone, true
+	u.mu.Lock()
+	u.sessions[session.id], u.byToken[session.token] = session, session
+	u.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	b := &BridgeSession{u: u}
+	type result struct {
+		summary string
+		err     error
+	}
+	results := make(chan result, 1)
+	go func() {
+		summary, err := b.watch(ctx, session.id, &recHandler{})
+		results <- result{summary, err}
+	}()
+	select {
+	case result := <-results:
+		t.Fatalf("screen idle settled the task: %+v", result)
+	case <-time.After(bridgePoll + 50*time.Millisecond):
+	}
+	if _, err := u.HandleCLI(ctx, "other", "report", map[string]string{"outcome": "succeeded"}); err == nil {
+		t.Fatal("unrecognised terminal token accepted")
+	}
+	args := map[string]string{"outcome": "succeeded", "body": "verified fixture"}
+	if _, err := u.HandleCLI(ctx, session.token, "report", args); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case result := <-results:
+		if result.err != nil || result.summary != "verified fixture" {
+			t.Fatalf("explicit report: %+v", result)
+		}
+	case <-ctx.Done():
+		t.Fatal("bridge did not settle after valid report")
+	}
+	if _, err := u.HandleCLI(ctx, session.token, "report", map[string]string{"outcome": "failed"}); err == nil {
+		t.Fatal("contradictory second report accepted")
+	}
+}

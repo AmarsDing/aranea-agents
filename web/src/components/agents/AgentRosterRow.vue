@@ -6,6 +6,7 @@
     tabindex="0"
     :aria-pressed="active"
     @click="$emit('open', agent)"
+    @dblclick="$emit('inspect-dialog', agent)"
     @keydown.enter.self="$emit('open', agent)"
     @keydown.space.self.prevent="$emit('open', agent)"
   >
@@ -19,25 +20,34 @@
       />
     </span>
 
-    <span class="ar-row__who">
-      <agent-avatar-q :icon="agent.icon" :alt="agent.display_name" size="30px" />
+    <span class="ar-row__who" :class="{ 'ar-row__who--single': !summaryText }">
+      <agent-avatar-q :icon="agent.icon" :alt="agent.display_name" size="32px" />
       <span class="ar-row__names">
-        <span class="ar-row__name">
-          {{ agent.display_name || agent.agent_key }}
-          <q-icon v-if="agent.is_favorite" name="star" size="13px" class="ar-star" aria-hidden="true" />
+        <span class="ar-row__name-line">
+          <button
+            type="button"
+            class="ar-row__name-btn"
+            :title="t('agentRoster.actions.quickViewHint')"
+            @click.stop="$emit('inspect-dialog', agent)"
+          >
+            {{ agent.display_name || agent.agent_key }}
+          </button>
+          <q-icon v-if="agent.is_favorite" name="star" size="14px" class="ar-star" aria-hidden="true" />
           <q-icon v-if="agent.readonly" name="lock" size="12px" class="ar-row__lock" aria-hidden="true" />
         </span>
-        <span class="ar-row__key ar-mono">{{ agent.agent_key }}</span>
+        <span v-if="summaryText" class="ar-row__desc" :title="summaryText">{{ summaryText }}</span>
       </span>
     </span>
 
-    <span class="ar-row__pos">{{ positionName || '—' }}</span>
+    <span class="ar-row__pos" :title="positionName || undefined">{{ positionName || '—' }}</span>
 
     <span class="ar-role" :class="`ar-role--${role}`" :title="t(`agentRoster.roleHint.${role}`)">{{
       t(`agentRoster.role.${role}`)
     }}</span>
 
-    <span class="ar-row__model ar-mono" :title="`${agent.provider} / ${agent.model}`">{{ agent.model || '—' }}</span>
+    <span class="ar-row__model" :title="`${agent.provider} / ${agent.model}`">
+      <span class="ar-model-pill ar-mono">{{ agent.model || '—' }}</span>
+    </span>
 
     <span class="ar-st" :class="`ar-st--${agent.status}`">
       <span class="ar-dot" aria-hidden="true" />{{
@@ -56,14 +66,23 @@
         round
         size="sm"
         icon="tune"
-        :to="`/agents/${agent.id}/settings`"
-        :aria-label="t('agentRoster.actions.settings')"
+        :aria-label="t('agentRoster.actions.quickConfig')"
+        @click="$emit('inspect-dialog', agent)"
       >
-        <q-tooltip>{{ t('agentRoster.actions.settings') }}</q-tooltip>
+        <q-tooltip>{{ t('agentRoster.actions.quickConfig') }}</q-tooltip>
       </q-btn>
       <q-btn flat dense round size="sm" icon="more_horiz" :aria-label="t('agentRoster.actions.more')">
         <q-menu anchor="bottom right" self="top right">
           <q-list dense class="ar-menu">
+            <q-item v-close-popup clickable @click="$emit('inspect-dialog', agent)">
+              <q-item-section avatar><q-icon name="tune" /></q-item-section>
+              <q-item-section>{{ t('agentRoster.actions.quickConfig') }}</q-item-section>
+            </q-item>
+            <q-item v-close-popup clickable :to="`/agents/${agent.id}/settings`">
+              <q-item-section avatar><q-icon name="open_in_new" /></q-item-section>
+              <q-item-section>{{ t('agentRoster.insp.openSettings') }}</q-item-section>
+            </q-item>
+            <q-separator />
             <q-item v-close-popup clickable @click="$emit('toggle-favorite', agent)">
               <q-item-section avatar><q-icon :name="agent.is_favorite ? 'star' : 'star_border'" /></q-item-section>
               <q-item-section>{{
@@ -123,6 +142,7 @@ const props = defineProps<{
 
 defineEmits<{
   open: [agent: Agent];
+  'inspect-dialog': [agent: Agent];
   'toggle-select': [id: string];
   'toggle-favorite': [agent: Agent];
   'copy-key': [key: string];
@@ -132,6 +152,8 @@ defineEmits<{
 }>();
 
 const { t, te } = useI18n();
+
+const summaryText = computed(() => props.agent.agent_description?.trim() || '');
 
 const runLabel = computed(() => {
   const s = props.agent.last_run_status ?? '';

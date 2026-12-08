@@ -183,7 +183,7 @@ function formatDuration(value: number) {
 .skill-run-detail-grid {
   display: grid;
   grid-template-columns: 88px 1fr;
-  gap: 6px 12px;
+  gap: var(--nt-space-2) var(--nt-space-3);
   align-items: baseline;
 }
 
@@ -193,6 +193,6 @@ function formatDuration(value: number) {
 }
 
 .skill-run-detail-textarea :deep(textarea) {
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
 }
 </style>

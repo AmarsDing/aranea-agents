@@ -30,8 +30,49 @@
       </q-list>
     </q-btn-dropdown>
 
+    <!-- E2 可点击同步状态标签：不再仅显示无说明红点 -->
+    <q-btn
+      v-if="currentVault"
+      flat
+      dense
+      no-caps
+      size="sm"
+      class="kb-topbar__sync"
+      :data-state="currentVault.sync_state || 'active'"
+      :icon="syncIcon"
+      :label="syncLabel"
+      @click="$emit('open-lint')"
+    >
+      <q-tooltip>{{ syncTooltip }}</q-tooltip>
+    </q-btn>
+
     <div class="kb-topbar__spacer" />
 
+    <!-- E6 就本库提问（打开全局对话并限定当前库） -->
+    <q-btn
+      flat
+      dense
+      no-caps
+      icon="chat_bubble_outline"
+      label="提问"
+      class="kb-topbar__action"
+      @click="$emit('ask-vault')"
+    >
+      <q-tooltip>在对话中就当前知识库提问</q-tooltip>
+    </q-btn>
+    <!-- E2/D6 工具栏紧凑告警与体检入口（替代顶部常驻横幅） -->
+    <q-btn
+      flat
+      dense
+      no-caps
+      icon="health_and_safety"
+      :label="issueBadge > 0 ? `告警 ${issueBadge}` : '体检'"
+      class="kb-topbar__action"
+      :class="{ 'kb-topbar__action--warn': issueBadge > 0 }"
+      @click="$emit('open-lint')"
+    >
+      <q-tooltip>同步健康、解析失败/缺视觉模型、收录规则试算与库规约</q-tooltip>
+    </q-btn>
     <!-- 快速动作 -->
     <q-btn
       unelevated
@@ -40,6 +81,7 @@
       color="primary"
       icon="upload_file"
       :label="t('knowledgeWorkflow.upload')"
+      class="kb-topbar__btn-nowrap"
       @click="$emit('upload')"
     />
     <q-btn
@@ -52,6 +94,17 @@
       @click="$emit('open-search')"
     >
       <q-tooltip>Ctrl+Shift+F</q-tooltip>
+    </q-btn>
+    <q-btn
+      flat
+      dense
+      round
+      icon="view_sidebar"
+      class="kb-topbar__drawer-btn"
+      aria-label="关联面板"
+      @click="$emit('toggle-right-drawer')"
+    >
+      <q-tooltip>展开关联与大纲面板</q-tooltip>
     </q-btn>
     <q-btn-dropdown flat dense no-caps icon="more_horiz" :label="t('knowledgeWorkflow.advanced')">
       <div class="column q-pa-sm">
@@ -172,6 +225,7 @@ const props = defineProps<{
   collections: KnowledgeCollection[];
   currentVaultId: string;
   canConfigure?: boolean;
+  issueCount?: number;
 }>();
 
 defineEmits<{
@@ -183,6 +237,9 @@ defineEmits<{
   'open-graph': [];
   'open-settings': [];
   'open-hit-test': [];
+  'open-lint': [];
+  'ask-vault': [];
+  'toggle-right-drawer': [];
   /** SP3-P3：审查待办菜单入口（由 KnowledgeWorkbench 路由到 useWorkbenchCommands 的对应命令） */
   'open-review-governance': [];
   'open-review-writeback': [];
@@ -205,7 +262,32 @@ try {
   tt = (key) => key;
 }
 
-const currentVaultName = computed(() => props.collections.find((c) => c.id === props.currentVaultId)?.name ?? '—');
+const currentVault = computed(() => props.collections.find((c) => c.id === props.currentVaultId) ?? null);
+const currentVaultName = computed(() => currentVault.value?.name ?? '—');
+const issueBadge = computed(() => (props.issueCount ?? 0) + (reviewTotal.value || 0));
+
+const syncIcon = computed(() => {
+  const st = currentVault.value?.sync_state;
+  if (st === 'unreachable' || st === 'error') return 'error_outline';
+  if (st === 'disabled') return 'pause_circle_outline';
+  return 'check_circle_outline';
+});
+
+const syncLabel = computed(() => {
+  const st = currentVault.value?.sync_state;
+  if (st === 'unreachable') return '目录不可达';
+  if (st === 'error') return '同步异常';
+  if (st === 'disabled') return '已停用';
+  return '已同步';
+});
+
+const syncTooltip = computed(() => {
+  const c = currentVault.value;
+  if (!c) return '';
+  if (c.sync_state === 'unreachable') return '本地目录在当前部署下不可达，点击查看原因与挂载建议';
+  if (c.sync_state === 'error') return '同步存在异常，点击查看告警清单与修复操作';
+  return c.last_sync_at ? `最近同步：${c.last_sync_at}` : '点击查看知识库体检与收录配置';
+});
 
 // SP3-P3 审查待办徽章：跟随当前 vault 轮询（挂载/卸载自动 start/stop），静默降级。
 const {
@@ -230,9 +312,30 @@ function formatReviewCount(n: number | null): string {
 .kb-topbar
   display: flex
   align-items: center
-  gap: 6px
-  padding: 6px 12px
+  flex-wrap: nowrap
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
   flex: none
+  overflow-x: auto
+
+  &__btn-nowrap
+    white-space: nowrap
+    flex-shrink: 0
+
+  &__sync
+    white-space: nowrap
+    flex-shrink: 0
+    font-size: var(--nt-fs-caption)
+    color: var(--nt-text-2)
+    &[data-state='unreachable'], &[data-state='error']
+      color: var(--nt-danger)
+
+  &__action--warn
+    color: var(--nt-warn) !important
+
+  &__drawer-btn
+    display: none
+    color: var(--nt-text-2)
 
   &__vault
     color: var(--kb-text-primary)
@@ -244,7 +347,7 @@ function formatReviewCount(n: number | null): string {
     border: 1px solid var(--glass-border)
 
   &__vault-count
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--kb-text-dim)
     font-variant-numeric: tabular-nums
 
@@ -252,7 +355,7 @@ function formatReviewCount(n: number | null): string {
     min-width: 240px
 
   &__review-count
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--kb-text-dim)
     font-variant-numeric: tabular-nums
 
@@ -261,7 +364,7 @@ function formatReviewCount(n: number | null): string {
 
   &__action
     color: var(--kb-text-dim)
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
 
     &:hover
       color: var(--kb-accent-cyan)
@@ -274,4 +377,8 @@ function formatReviewCount(n: number | null): string {
 
   &__icon--active
     color: var(--kb-accent-cyan)
+
+@media (max-width: 1100px)
+  .kb-topbar__drawer-btn
+    display: inline-flex
 </style>

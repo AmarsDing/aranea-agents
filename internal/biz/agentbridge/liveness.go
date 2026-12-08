@@ -649,6 +649,12 @@ func (u *AgentBridgeUsecase) escalateCancel(taskID string, sess ACPSession, grac
 		u.lg.Warn("agentbridge.liveness.kill: cancel grace expired, force killing process group",
 			loggateway.Str("task_id", taskID))
 		_ = sess.Kill(ctx)
+		if current, err := u.tasks.Get(context.Background(), taskID); err == nil && current.Status == StatusCancelling {
+			now := nowRFC3339()
+			if err := u.transition(taskID, StatusCancelling, StatusCancelled, TaskPatch{CompletedAt: &now}); err == nil {
+				u.notifyTerminal(taskID)
+			}
+		}
 	})
 }
 

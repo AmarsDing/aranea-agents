@@ -295,7 +295,7 @@ type L1ArchiveEpisodeInsert struct {
 // Stability:evolving
 type L2RecallStore interface {
 	ListEpisodeRowsForRecall(ctx context.Context, agentID, sessionID string, limit int32) ([][]byte, error)
-	RecallL2Episodes(ctx context.Context, agentID, sessionID, query string, queryEmbedding []float32, limit int32) ([][]byte, error)
+	RecallL2Episodes(ctx context.Context, agentID, sessionID, userID, query string, queryEmbedding []float32, limit int32) ([][]byte, error)
 }
 
 // L2EpisodeAdminReader exposes paginated episode browsing for the memory center

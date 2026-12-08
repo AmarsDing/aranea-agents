@@ -78,6 +78,8 @@ export function useToolRunsPage() {
     page.value = 1;
   }
 
+  let detailSeq = 0;
+
   function openDetail(row: ToolInvocation) {
     detailRow.value = row;
     detailOpen.value = true;
@@ -85,19 +87,24 @@ export function useToolRunsPage() {
   }
 
   async function loadDetailParams(row: ToolInvocation) {
+    const seq = ++detailSeq;
     detailParams.value = null;
     detailParamsError.value = '';
     if (!row.invocation_id) {
+      detailParamsLoading.value = false;
       detailParamsError.value = t('toolsPage.runs.missingInvocationId');
       return;
     }
     detailParamsLoading.value = true;
     try {
-      detailParams.value = await toolsStore.fetchInvocationParams(row.invocation_id);
+      const params = await toolsStore.fetchInvocationParams(row.invocation_id);
+      if (seq !== detailSeq) return;
+      detailParams.value = params;
     } catch (err) {
+      if (seq !== detailSeq) return;
       detailParamsError.value = err instanceof Error ? err.message : t('toolsPage.runs.paramsLoadFailed');
     } finally {
-      detailParamsLoading.value = false;
+      if (seq === detailSeq) detailParamsLoading.value = false;
     }
   }
 

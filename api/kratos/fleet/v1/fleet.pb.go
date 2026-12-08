@@ -1521,6 +1521,7 @@ type CreateWorkspaceRequest struct {
 	FullAccess    bool                   `protobuf:"varint,7,opt,name=full_access,json=fullAccess,proto3" json:"full_access,omitempty"`
 	ParentId      string                 `protobuf:"bytes,8,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
 	Fetch         bool                   `protobuf:"varint,9,opt,name=fetch,proto3" json:"fetch,omitempty"` // 先 git fetch
+	LinkedIssue   string                 `protobuf:"bytes,10,opt,name=linked_issue,json=linkedIssue,proto3" json:"linked_issue,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1616,6 +1617,13 @@ func (x *CreateWorkspaceRequest) GetFetch() bool {
 		return x.Fetch
 	}
 	return false
+}
+
+func (x *CreateWorkspaceRequest) GetLinkedIssue() string {
+	if x != nil {
+		return x.LinkedIssue
+	}
+	return ""
 }
 
 type UpdateWorkspaceRequest struct {
@@ -2517,6 +2525,7 @@ type DiffResponse struct {
 	Files         []*DiffFile            `protobuf:"bytes,3,rep,name=files,proto3" json:"files,omitempty"`
 	Additions     int32                  `protobuf:"varint,4,opt,name=additions,proto3" json:"additions,omitempty"`
 	Deletions     int32                  `protobuf:"varint,5,opt,name=deletions,proto3" json:"deletions,omitempty"`
+	EvidenceId    string                 `protobuf:"bytes,6,opt,name=evidence_id,json=evidenceId,proto3" json:"evidence_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2586,25 +2595,310 @@ func (x *DiffResponse) GetDeletions() int32 {
 	return 0
 }
 
-type Note struct {
+func (x *DiffResponse) GetEvidenceId() string {
+	if x != nil {
+		return x.EvidenceId
+	}
+	return ""
+}
+
+type ListWorkspaceFilesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	WorkspaceId   string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
-	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
-	Line          int32                  `protobuf:"varint,4,opt,name=line,proto3" json:"line,omitempty"`
-	Side          string                 `protobuf:"bytes,5,opt,name=side,proto3" json:"side,omitempty"` // new | old
-	Body          string                 `protobuf:"bytes,6,opt,name=body,proto3" json:"body,omitempty"`
-	Resolved      bool                   `protobuf:"varint,7,opt,name=resolved,proto3" json:"resolved,omitempty"`
-	SentAt        string                 `protobuf:"bytes,8,opt,name=sent_at,json=sentAt,proto3" json:"sent_at,omitempty"`
-	CreatedAt     string                 `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	LineText      string                 `protobuf:"bytes,10,opt,name=line_text,json=lineText,proto3" json:"line_text,omitempty"` // 批注时该行内容（行号漂移时帮 agent 定位）
+	WorkspaceId   string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Query         string                 `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
+func (x *ListWorkspaceFilesRequest) Reset() {
+	*x = ListWorkspaceFilesRequest{}
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListWorkspaceFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListWorkspaceFilesRequest) ProtoMessage() {}
+
+func (x *ListWorkspaceFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListWorkspaceFilesRequest.ProtoReflect.Descriptor instead.
+func (*ListWorkspaceFilesRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ListWorkspaceFilesRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *ListWorkspaceFilesRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+type ListWorkspaceFilesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Paths         []string               `protobuf:"bytes,1,rep,name=paths,proto3" json:"paths,omitempty"`
+	Truncated     bool                   `protobuf:"varint,2,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListWorkspaceFilesResponse) Reset() {
+	*x = ListWorkspaceFilesResponse{}
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListWorkspaceFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListWorkspaceFilesResponse) ProtoMessage() {}
+
+func (x *ListWorkspaceFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListWorkspaceFilesResponse.ProtoReflect.Descriptor instead.
+func (*ListWorkspaceFilesResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *ListWorkspaceFilesResponse) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *ListWorkspaceFilesResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+type ReadWorkspaceFileRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId   string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadWorkspaceFileRequest) Reset() {
+	*x = ReadWorkspaceFileRequest{}
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadWorkspaceFileRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadWorkspaceFileRequest) ProtoMessage() {}
+
+func (x *ReadWorkspaceFileRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadWorkspaceFileRequest.ProtoReflect.Descriptor instead.
+func (*ReadWorkspaceFileRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *ReadWorkspaceFileRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *ReadWorkspaceFileRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+type WriteWorkspaceFileRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId   string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Content       string                 `protobuf:"bytes,3,opt,name=content,proto3" json:"content,omitempty"`
+	Revision      string                 `protobuf:"bytes,4,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteWorkspaceFileRequest) Reset() {
+	*x = WriteWorkspaceFileRequest{}
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteWorkspaceFileRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteWorkspaceFileRequest) ProtoMessage() {}
+
+func (x *WriteWorkspaceFileRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteWorkspaceFileRequest.ProtoReflect.Descriptor instead.
+func (*WriteWorkspaceFileRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *WriteWorkspaceFileRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *WriteWorkspaceFileRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *WriteWorkspaceFileRequest) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *WriteWorkspaceFileRequest) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+type WorkspaceFile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Content       string                 `protobuf:"bytes,1,opt,name=content,proto3" json:"content,omitempty"`
+	Revision      string                 `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkspaceFile) Reset() {
+	*x = WorkspaceFile{}
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkspaceFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkspaceFile) ProtoMessage() {}
+
+func (x *WorkspaceFile) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkspaceFile.ProtoReflect.Descriptor instead.
+func (*WorkspaceFile) Descriptor() ([]byte, []int) {
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *WorkspaceFile) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *WorkspaceFile) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+type Note struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	WorkspaceId       string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Path              string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	Line              int32                  `protobuf:"varint,4,opt,name=line,proto3" json:"line,omitempty"`
+	Side              string                 `protobuf:"bytes,5,opt,name=side,proto3" json:"side,omitempty"` // new | old
+	Body              string                 `protobuf:"bytes,6,opt,name=body,proto3" json:"body,omitempty"`
+	Resolved          bool                   `protobuf:"varint,7,opt,name=resolved,proto3" json:"resolved,omitempty"`
+	SentAt            string                 `protobuf:"bytes,8,opt,name=sent_at,json=sentAt,proto3" json:"sent_at,omitempty"`
+	CreatedAt         string                 `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	LineText          string                 `protobuf:"bytes,10,opt,name=line_text,json=lineText,proto3" json:"line_text,omitempty"` // 批注时该行内容（行号漂移时帮 agent 定位）
+	EvidenceId        string                 `protobuf:"bytes,11,opt,name=evidence_id,json=evidenceId,proto3" json:"evidence_id,omitempty"`
+	RetainedForReview bool                   `protobuf:"varint,12,opt,name=retained_for_review,json=retainedForReview,proto3" json:"retained_for_review,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
 func (x *Note) Reset() {
 	*x = Note{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[32]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2616,7 +2910,7 @@ func (x *Note) String() string {
 func (*Note) ProtoMessage() {}
 
 func (x *Note) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[32]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2629,7 +2923,7 @@ func (x *Note) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Note.ProtoReflect.Descriptor instead.
 func (*Note) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{32}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *Note) GetId() string {
@@ -2702,6 +2996,20 @@ func (x *Note) GetLineText() string {
 	return ""
 }
 
+func (x *Note) GetEvidenceId() string {
+	if x != nil {
+		return x.EvidenceId
+	}
+	return ""
+}
+
+func (x *Note) GetRetainedForReview() bool {
+	if x != nil {
+		return x.RetainedForReview
+	}
+	return false
+}
+
 type ListNotesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	WorkspaceId   string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
@@ -2711,7 +3019,7 @@ type ListNotesRequest struct {
 
 func (x *ListNotesRequest) Reset() {
 	*x = ListNotesRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[33]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2723,7 +3031,7 @@ func (x *ListNotesRequest) String() string {
 func (*ListNotesRequest) ProtoMessage() {}
 
 func (x *ListNotesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[33]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2736,7 +3044,7 @@ func (x *ListNotesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNotesRequest.ProtoReflect.Descriptor instead.
 func (*ListNotesRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{33}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ListNotesRequest) GetWorkspaceId() string {
@@ -2749,13 +3057,14 @@ func (x *ListNotesRequest) GetWorkspaceId() string {
 type ListNotesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Items         []*Note                `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	Progress      *ReviewProgress        `protobuf:"bytes,2,opt,name=progress,proto3" json:"progress,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListNotesResponse) Reset() {
 	*x = ListNotesResponse{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[34]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2767,7 +3076,7 @@ func (x *ListNotesResponse) String() string {
 func (*ListNotesResponse) ProtoMessage() {}
 
 func (x *ListNotesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[34]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2780,7 +3089,7 @@ func (x *ListNotesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNotesResponse.ProtoReflect.Descriptor instead.
 func (*ListNotesResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{34}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ListNotesResponse) GetItems() []*Note {
@@ -2790,16 +3099,108 @@ func (x *ListNotesResponse) GetItems() []*Note {
 	return nil
 }
 
+func (x *ListNotesResponse) GetProgress() *ReviewProgress {
+	if x != nil {
+		return x.Progress
+	}
+	return nil
+}
+
+type ReviewProgress struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	HandoffId     string                 `protobuf:"bytes,1,opt,name=handoff_id,json=handoffId,proto3" json:"handoff_id,omitempty"`
+	Stage         string                 `protobuf:"bytes,2,opt,name=stage,proto3" json:"stage,omitempty"`
+	OpenNotes     int32                  `protobuf:"varint,3,opt,name=open_notes,json=openNotes,proto3" json:"open_notes,omitempty"`
+	Agent         string                 `protobuf:"bytes,4,opt,name=agent,proto3" json:"agent,omitempty"`
+	TerminalId    string                 `protobuf:"bytes,5,opt,name=terminal_id,json=terminalId,proto3" json:"terminal_id,omitempty"`
+	RequestedAt   string                 `protobuf:"bytes,6,opt,name=requested_at,json=requestedAt,proto3" json:"requested_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReviewProgress) Reset() {
+	*x = ReviewProgress{}
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReviewProgress) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReviewProgress) ProtoMessage() {}
+
+func (x *ReviewProgress) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReviewProgress.ProtoReflect.Descriptor instead.
+func (*ReviewProgress) Descriptor() ([]byte, []int) {
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *ReviewProgress) GetHandoffId() string {
+	if x != nil {
+		return x.HandoffId
+	}
+	return ""
+}
+
+func (x *ReviewProgress) GetStage() string {
+	if x != nil {
+		return x.Stage
+	}
+	return ""
+}
+
+func (x *ReviewProgress) GetOpenNotes() int32 {
+	if x != nil {
+		return x.OpenNotes
+	}
+	return 0
+}
+
+func (x *ReviewProgress) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *ReviewProgress) GetTerminalId() string {
+	if x != nil {
+		return x.TerminalId
+	}
+	return ""
+}
+
+func (x *ReviewProgress) GetRequestedAt() string {
+	if x != nil {
+		return x.RequestedAt
+	}
+	return ""
+}
+
 type UpsertNoteRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Note          *Note                  `protobuf:"bytes,1,opt,name=note,proto3" json:"note,omitempty"`
+	Reanchor      bool                   `protobuf:"varint,2,opt,name=reanchor,proto3" json:"reanchor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpsertNoteRequest) Reset() {
 	*x = UpsertNoteRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[35]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2811,7 +3212,7 @@ func (x *UpsertNoteRequest) String() string {
 func (*UpsertNoteRequest) ProtoMessage() {}
 
 func (x *UpsertNoteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[35]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2824,7 +3225,7 @@ func (x *UpsertNoteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertNoteRequest.ProtoReflect.Descriptor instead.
 func (*UpsertNoteRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{35}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *UpsertNoteRequest) GetNote() *Note {
@@ -2832,6 +3233,13 @@ func (x *UpsertNoteRequest) GetNote() *Note {
 		return x.Note
 	}
 	return nil
+}
+
+func (x *UpsertNoteRequest) GetReanchor() bool {
+	if x != nil {
+		return x.Reanchor
+	}
+	return false
 }
 
 type NoteIdRequest struct {
@@ -2843,7 +3251,7 @@ type NoteIdRequest struct {
 
 func (x *NoteIdRequest) Reset() {
 	*x = NoteIdRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[36]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2855,7 +3263,7 @@ func (x *NoteIdRequest) String() string {
 func (*NoteIdRequest) ProtoMessage() {}
 
 func (x *NoteIdRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[36]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2868,7 +3276,7 @@ func (x *NoteIdRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NoteIdRequest.ProtoReflect.Descriptor instead.
 func (*NoteIdRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{36}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *NoteIdRequest) GetId() string {
@@ -2879,18 +3287,19 @@ func (x *NoteIdRequest) GetId() string {
 }
 
 type SendNotesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkspaceId   string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
-	TerminalId    string                 `protobuf:"bytes,2,opt,name=terminal_id,json=terminalId,proto3" json:"terminal_id,omitempty"` // 空 = 新起一个 agent 终端
-	Agent         string                 `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
-	FullAccess    bool                   `protobuf:"varint,4,opt,name=full_access,json=fullAccess,proto3" json:"full_access,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId    string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	TerminalId     string                 `protobuf:"bytes,2,opt,name=terminal_id,json=terminalId,proto3" json:"terminal_id,omitempty"` // 空 = 新起一个 agent 终端
+	Agent          string                 `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
+	FullAccess     bool                   `protobuf:"varint,4,opt,name=full_access,json=fullAccess,proto3" json:"full_access,omitempty"`
+	RetryHandoffId string                 `protobuf:"bytes,5,opt,name=retry_handoff_id,json=retryHandoffId,proto3" json:"retry_handoff_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SendNotesRequest) Reset() {
 	*x = SendNotesRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[37]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2902,7 +3311,7 @@ func (x *SendNotesRequest) String() string {
 func (*SendNotesRequest) ProtoMessage() {}
 
 func (x *SendNotesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[37]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2915,7 +3324,7 @@ func (x *SendNotesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendNotesRequest.ProtoReflect.Descriptor instead.
 func (*SendNotesRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{37}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SendNotesRequest) GetWorkspaceId() string {
@@ -2946,6 +3355,13 @@ func (x *SendNotesRequest) GetFullAccess() bool {
 	return false
 }
 
+func (x *SendNotesRequest) GetRetryHandoffId() string {
+	if x != nil {
+		return x.RetryHandoffId
+	}
+	return ""
+}
+
 type SendNotesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TerminalId    string                 `protobuf:"bytes,1,opt,name=terminal_id,json=terminalId,proto3" json:"terminal_id,omitempty"`
@@ -2956,7 +3372,7 @@ type SendNotesResponse struct {
 
 func (x *SendNotesResponse) Reset() {
 	*x = SendNotesResponse{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[38]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2968,7 +3384,7 @@ func (x *SendNotesResponse) String() string {
 func (*SendNotesResponse) ProtoMessage() {}
 
 func (x *SendNotesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[38]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2981,7 +3397,7 @@ func (x *SendNotesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendNotesResponse.ProtoReflect.Descriptor instead.
 func (*SendNotesResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{38}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *SendNotesResponse) GetTerminalId() string {
@@ -3011,7 +3427,7 @@ type GitFile struct {
 
 func (x *GitFile) Reset() {
 	*x = GitFile{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[39]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3023,7 +3439,7 @@ func (x *GitFile) String() string {
 func (*GitFile) ProtoMessage() {}
 
 func (x *GitFile) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[39]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3036,7 +3452,7 @@ func (x *GitFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitFile.ProtoReflect.Descriptor instead.
 func (*GitFile) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{39}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GitFile) GetPath() string {
@@ -3091,7 +3507,7 @@ type GitStatus struct {
 
 func (x *GitStatus) Reset() {
 	*x = GitStatus{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[40]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3103,7 +3519,7 @@ func (x *GitStatus) String() string {
 func (*GitStatus) ProtoMessage() {}
 
 func (x *GitStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[40]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3116,7 +3532,7 @@ func (x *GitStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitStatus.ProtoReflect.Descriptor instead.
 func (*GitStatus) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{40}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *GitStatus) GetBranch() string {
@@ -3191,7 +3607,7 @@ type WorkspaceIdRequest struct {
 
 func (x *WorkspaceIdRequest) Reset() {
 	*x = WorkspaceIdRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[41]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3203,7 +3619,7 @@ func (x *WorkspaceIdRequest) String() string {
 func (*WorkspaceIdRequest) ProtoMessage() {}
 
 func (x *WorkspaceIdRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[41]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3216,7 +3632,7 @@ func (x *WorkspaceIdRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkspaceIdRequest.ProtoReflect.Descriptor instead.
 func (*WorkspaceIdRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{41}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *WorkspaceIdRequest) GetWorkspaceId() string {
@@ -3236,7 +3652,7 @@ type GitPathsRequest struct {
 
 func (x *GitPathsRequest) Reset() {
 	*x = GitPathsRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[42]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3248,7 +3664,7 @@ func (x *GitPathsRequest) String() string {
 func (*GitPathsRequest) ProtoMessage() {}
 
 func (x *GitPathsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[42]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3261,7 +3677,7 @@ func (x *GitPathsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitPathsRequest.ProtoReflect.Descriptor instead.
 func (*GitPathsRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{42}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *GitPathsRequest) GetWorkspaceId() string {
@@ -3289,7 +3705,7 @@ type CommitRequest struct {
 
 func (x *CommitRequest) Reset() {
 	*x = CommitRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[43]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3301,7 +3717,7 @@ func (x *CommitRequest) String() string {
 func (*CommitRequest) ProtoMessage() {}
 
 func (x *CommitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[43]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3314,7 +3730,7 @@ func (x *CommitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitRequest.ProtoReflect.Descriptor instead.
 func (*CommitRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{43}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *CommitRequest) GetWorkspaceId() string {
@@ -3348,7 +3764,7 @@ type GitOpResponse struct {
 
 func (x *GitOpResponse) Reset() {
 	*x = GitOpResponse{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[44]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3360,7 +3776,7 @@ func (x *GitOpResponse) String() string {
 func (*GitOpResponse) ProtoMessage() {}
 
 func (x *GitOpResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[44]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3373,7 +3789,7 @@ func (x *GitOpResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitOpResponse.ProtoReflect.Descriptor instead.
 func (*GitOpResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{44}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *GitOpResponse) GetOk() bool {
@@ -3407,7 +3823,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[45]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3419,7 +3835,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[45]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3432,7 +3848,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{45}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *Event) GetId() string {
@@ -3508,7 +3924,7 @@ type ListEventsRequest struct {
 
 func (x *ListEventsRequest) Reset() {
 	*x = ListEventsRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[46]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3520,7 +3936,7 @@ func (x *ListEventsRequest) String() string {
 func (*ListEventsRequest) ProtoMessage() {}
 
 func (x *ListEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[46]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3533,7 +3949,7 @@ func (x *ListEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListEventsRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{46}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *ListEventsRequest) GetLimit() int32 {
@@ -3560,7 +3976,7 @@ type ListEventsResponse struct {
 
 func (x *ListEventsResponse) Reset() {
 	*x = ListEventsResponse{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[47]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3572,7 +3988,7 @@ func (x *ListEventsResponse) String() string {
 func (*ListEventsResponse) ProtoMessage() {}
 
 func (x *ListEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[47]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3585,7 +4001,7 @@ func (x *ListEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListEventsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{47}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ListEventsResponse) GetItems() []*Event {
@@ -3612,7 +4028,7 @@ type MarkEventsReadRequest struct {
 
 func (x *MarkEventsReadRequest) Reset() {
 	*x = MarkEventsReadRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[48]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3624,7 +4040,7 @@ func (x *MarkEventsReadRequest) String() string {
 func (*MarkEventsReadRequest) ProtoMessage() {}
 
 func (x *MarkEventsReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[48]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3637,7 +4053,7 @@ func (x *MarkEventsReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkEventsReadRequest.ProtoReflect.Descriptor instead.
 func (*MarkEventsReadRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{48}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *MarkEventsReadRequest) GetIds() []string {
@@ -3666,7 +4082,7 @@ type UsageWindow struct {
 
 func (x *UsageWindow) Reset() {
 	*x = UsageWindow{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[49]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3678,7 +4094,7 @@ func (x *UsageWindow) String() string {
 func (*UsageWindow) ProtoMessage() {}
 
 func (x *UsageWindow) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[49]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3691,7 +4107,7 @@ func (x *UsageWindow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageWindow.ProtoReflect.Descriptor instead.
 func (*UsageWindow) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{49}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *UsageWindow) GetLabel() string {
@@ -3735,7 +4151,7 @@ type AgentUsage struct {
 
 func (x *AgentUsage) Reset() {
 	*x = AgentUsage{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[50]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3747,7 +4163,7 @@ func (x *AgentUsage) String() string {
 func (*AgentUsage) ProtoMessage() {}
 
 func (x *AgentUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[50]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3760,7 +4176,7 @@ func (x *AgentUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentUsage.ProtoReflect.Descriptor instead.
 func (*AgentUsage) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{50}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *AgentUsage) GetAgent() string {
@@ -3807,7 +4223,7 @@ type GetUsageResponse struct {
 
 func (x *GetUsageResponse) Reset() {
 	*x = GetUsageResponse{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[51]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3819,7 +4235,7 @@ func (x *GetUsageResponse) String() string {
 func (*GetUsageResponse) ProtoMessage() {}
 
 func (x *GetUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[51]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3832,7 +4248,7 @@ func (x *GetUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetUsageResponse.ProtoReflect.Descriptor instead.
 func (*GetUsageResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{51}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *GetUsageResponse) GetItems() []*AgentUsage {
@@ -3860,7 +4276,7 @@ type PlatformCredit struct {
 
 func (x *PlatformCredit) Reset() {
 	*x = PlatformCredit{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[52]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3872,7 +4288,7 @@ func (x *PlatformCredit) String() string {
 func (*PlatformCredit) ProtoMessage() {}
 
 func (x *PlatformCredit) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[52]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3885,7 +4301,7 @@ func (x *PlatformCredit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlatformCredit.ProtoReflect.Descriptor instead.
 func (*PlatformCredit) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{52}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *PlatformCredit) GetPlatform() string {
@@ -3969,7 +4385,7 @@ type CreditPoint struct {
 
 func (x *CreditPoint) Reset() {
 	*x = CreditPoint{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[53]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3981,7 +4397,7 @@ func (x *CreditPoint) String() string {
 func (*CreditPoint) ProtoMessage() {}
 
 func (x *CreditPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[53]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3994,7 +4410,7 @@ func (x *CreditPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreditPoint.ProtoReflect.Descriptor instead.
 func (*CreditPoint) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{53}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *CreditPoint) GetDate() string {
@@ -4020,7 +4436,7 @@ type ListCreditsResponse struct {
 
 func (x *ListCreditsResponse) Reset() {
 	*x = ListCreditsResponse{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[54]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4032,7 +4448,7 @@ func (x *ListCreditsResponse) String() string {
 func (*ListCreditsResponse) ProtoMessage() {}
 
 func (x *ListCreditsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[54]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4045,7 +4461,7 @@ func (x *ListCreditsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCreditsResponse.ProtoReflect.Descriptor instead.
 func (*ListCreditsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{54}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ListCreditsResponse) GetItems() []*PlatformCredit {
@@ -4069,7 +4485,7 @@ type SetCreditRequest struct {
 
 func (x *SetCreditRequest) Reset() {
 	*x = SetCreditRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[55]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4081,7 +4497,7 @@ func (x *SetCreditRequest) String() string {
 func (*SetCreditRequest) ProtoMessage() {}
 
 func (x *SetCreditRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[55]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4094,7 +4510,7 @@ func (x *SetCreditRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetCreditRequest.ProtoReflect.Descriptor instead.
 func (*SetCreditRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{55}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *SetCreditRequest) GetPlatform() string {
@@ -4147,7 +4563,7 @@ type Run struct {
 	WorkspaceId           string                 `protobuf:"bytes,4,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
 	CoordinatorTerminalId string                 `protobuf:"bytes,5,opt,name=coordinator_terminal_id,json=coordinatorTerminalId,proto3" json:"coordinator_terminal_id,omitempty"`
 	Agent                 string                 `protobuf:"bytes,6,opt,name=agent,proto3" json:"agent,omitempty"`
-	Status                string                 `protobuf:"bytes,7,opt,name=status,proto3" json:"status,omitempty"` // running | done | stopped
+	Status                string                 `protobuf:"bytes,7,opt,name=status,proto3" json:"status,omitempty"` // running | done | stopped | interrupted
 	CreatedAt             string                 `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt             string                 `protobuf:"bytes,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	TaskCount             int32                  `protobuf:"varint,10,opt,name=task_count,json=taskCount,proto3" json:"task_count,omitempty"`
@@ -4159,7 +4575,7 @@ type Run struct {
 
 func (x *Run) Reset() {
 	*x = Run{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[56]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4171,7 +4587,7 @@ func (x *Run) String() string {
 func (*Run) ProtoMessage() {}
 
 func (x *Run) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[56]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4184,7 +4600,7 @@ func (x *Run) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Run.ProtoReflect.Descriptor instead.
 func (*Run) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{56}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *Run) GetId() string {
@@ -4288,13 +4704,17 @@ type Task struct {
 	CreatedAt         string                 `protobuf:"bytes,13,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt         string                 `protobuf:"bytes,14,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	FilesModified     []string               `protobuf:"bytes,15,rep,name=files_modified,json=filesModified,proto3" json:"files_modified,omitempty"`
+	BaseSha           string                 `protobuf:"bytes,16,opt,name=base_sha,json=baseSha,proto3" json:"base_sha,omitempty"`
+	ResultSha         string                 `protobuf:"bytes,17,opt,name=result_sha,json=resultSha,proto3" json:"result_sha,omitempty"`
+	RunnerId          string                 `protobuf:"bytes,18,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
+	RunnerLog         string                 `protobuf:"bytes,19,opt,name=runner_log,json=runnerLog,proto3" json:"runner_log,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Task) Reset() {
 	*x = Task{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[57]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4306,7 +4726,7 @@ func (x *Task) String() string {
 func (*Task) ProtoMessage() {}
 
 func (x *Task) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[57]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4319,7 +4739,7 @@ func (x *Task) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Task.ProtoReflect.Descriptor instead.
 func (*Task) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{57}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *Task) GetId() string {
@@ -4427,6 +4847,34 @@ func (x *Task) GetFilesModified() []string {
 	return nil
 }
 
+func (x *Task) GetBaseSha() string {
+	if x != nil {
+		return x.BaseSha
+	}
+	return ""
+}
+
+func (x *Task) GetResultSha() string {
+	if x != nil {
+		return x.ResultSha
+	}
+	return ""
+}
+
+func (x *Task) GetRunnerId() string {
+	if x != nil {
+		return x.RunnerId
+	}
+	return ""
+}
+
+func (x *Task) GetRunnerLog() string {
+	if x != nil {
+		return x.RunnerLog
+	}
+	return ""
+}
+
 type Message struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -4442,13 +4890,14 @@ type Message struct {
 	Answer        string                 `protobuf:"bytes,11,opt,name=answer,proto3" json:"answer,omitempty"`
 	CreatedAt     string                 `protobuf:"bytes,12,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	Options       []string               `protobuf:"bytes,13,rep,name=options,proto3" json:"options,omitempty"`
+	HumanOnly     bool                   `protobuf:"varint,14,opt,name=human_only,json=humanOnly,proto3" json:"human_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Message) Reset() {
 	*x = Message{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[58]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4460,7 +4909,7 @@ func (x *Message) String() string {
 func (*Message) ProtoMessage() {}
 
 func (x *Message) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[58]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4473,7 +4922,7 @@ func (x *Message) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Message.ProtoReflect.Descriptor instead.
 func (*Message) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{58}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *Message) GetId() string {
@@ -4567,6 +5016,13 @@ func (x *Message) GetOptions() []string {
 	return nil
 }
 
+func (x *Message) GetHumanOnly() bool {
+	if x != nil {
+		return x.HumanOnly
+	}
+	return false
+}
+
 type CreateRunRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
@@ -4574,13 +5030,15 @@ type CreateRunRequest struct {
 	Objective     string                 `protobuf:"bytes,3,opt,name=objective,proto3" json:"objective,omitempty"`
 	Agent         string                 `protobuf:"bytes,4,opt,name=agent,proto3" json:"agent,omitempty"`
 	FullAccess    bool                   `protobuf:"varint,5,opt,name=full_access,json=fullAccess,proto3" json:"full_access,omitempty"`
+	RequestId     string                 `protobuf:"bytes,6,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	OfficeTaskId  string                 `protobuf:"bytes,7,opt,name=office_task_id,json=officeTaskId,proto3" json:"office_task_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateRunRequest) Reset() {
 	*x = CreateRunRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[59]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4592,7 +5050,7 @@ func (x *CreateRunRequest) String() string {
 func (*CreateRunRequest) ProtoMessage() {}
 
 func (x *CreateRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[59]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4605,7 +5063,7 @@ func (x *CreateRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRunRequest.ProtoReflect.Descriptor instead.
 func (*CreateRunRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{59}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *CreateRunRequest) GetProjectId() string {
@@ -4643,6 +5101,20 @@ func (x *CreateRunRequest) GetFullAccess() bool {
 	return false
 }
 
+func (x *CreateRunRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *CreateRunRequest) GetOfficeTaskId() string {
+	if x != nil {
+		return x.OfficeTaskId
+	}
+	return ""
+}
+
 type ListRunsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Items         []*Run                 `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
@@ -4652,7 +5124,7 @@ type ListRunsResponse struct {
 
 func (x *ListRunsResponse) Reset() {
 	*x = ListRunsResponse{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[60]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4664,7 +5136,7 @@ func (x *ListRunsResponse) String() string {
 func (*ListRunsResponse) ProtoMessage() {}
 
 func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[60]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4677,7 +5149,7 @@ func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListRunsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{60}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ListRunsResponse) GetItems() []*Run {
@@ -4696,7 +5168,7 @@ type RunIdRequest struct {
 
 func (x *RunIdRequest) Reset() {
 	*x = RunIdRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[61]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4708,7 +5180,7 @@ func (x *RunIdRequest) String() string {
 func (*RunIdRequest) ProtoMessage() {}
 
 func (x *RunIdRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[61]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4721,7 +5193,7 @@ func (x *RunIdRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunIdRequest.ProtoReflect.Descriptor instead.
 func (*RunIdRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{61}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *RunIdRequest) GetId() string {
@@ -4732,17 +5204,19 @@ func (x *RunIdRequest) GetId() string {
 }
 
 type GetRunResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Run           *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
-	Tasks         []*Task                `protobuf:"bytes,2,rep,name=tasks,proto3" json:"tasks,omitempty"`
-	Messages      []*Message             `protobuf:"bytes,3,rep,name=messages,proto3" json:"messages,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Run               *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	Tasks             []*Task                `protobuf:"bytes,2,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	Messages          []*Message             `protobuf:"bytes,3,rep,name=messages,proto3" json:"messages,omitempty"`
+	Attempts          []*Task                `protobuf:"bytes,4,rep,name=attempts,proto3" json:"attempts,omitempty"`
+	RunnerConnections []*RunnerConnection    `protobuf:"bytes,5,rep,name=runner_connections,json=runnerConnections,proto3" json:"runner_connections,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *GetRunResponse) Reset() {
 	*x = GetRunResponse{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[62]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4754,7 +5228,7 @@ func (x *GetRunResponse) String() string {
 func (*GetRunResponse) ProtoMessage() {}
 
 func (x *GetRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[62]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4767,7 +5241,7 @@ func (x *GetRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunResponse.ProtoReflect.Descriptor instead.
 func (*GetRunResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{62}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *GetRunResponse) GetRun() *Run {
@@ -4791,6 +5265,80 @@ func (x *GetRunResponse) GetMessages() []*Message {
 	return nil
 }
 
+func (x *GetRunResponse) GetAttempts() []*Task {
+	if x != nil {
+		return x.Attempts
+	}
+	return nil
+}
+
+func (x *GetRunResponse) GetRunnerConnections() []*RunnerConnection {
+	if x != nil {
+		return x.RunnerConnections
+	}
+	return nil
+}
+
+type RunnerConnection struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	Agents        []string               `protobuf:"bytes,3,rep,name=agents,proto3" json:"agents,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunnerConnection) Reset() {
+	*x = RunnerConnection{}
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[69]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunnerConnection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunnerConnection) ProtoMessage() {}
+
+func (x *RunnerConnection) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[69]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunnerConnection.ProtoReflect.Descriptor instead.
+func (*RunnerConnection) Descriptor() ([]byte, []int) {
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{69}
+}
+
+func (x *RunnerConnection) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *RunnerConnection) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *RunnerConnection) GetAgents() []string {
+	if x != nil {
+		return x.Agents
+	}
+	return nil
+}
+
 type AnswerRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	MessageId     string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
@@ -4801,7 +5349,7 @@ type AnswerRequest struct {
 
 func (x *AnswerRequest) Reset() {
 	*x = AnswerRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[63]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4813,7 +5361,7 @@ func (x *AnswerRequest) String() string {
 func (*AnswerRequest) ProtoMessage() {}
 
 func (x *AnswerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[63]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4826,7 +5374,7 @@ func (x *AnswerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerRequest.ProtoReflect.Descriptor instead.
 func (*AnswerRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{63}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *AnswerRequest) GetMessageId() string {
@@ -4865,7 +5413,7 @@ type Automation struct {
 
 func (x *Automation) Reset() {
 	*x = Automation{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[64]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4877,7 +5425,7 @@ func (x *Automation) String() string {
 func (*Automation) ProtoMessage() {}
 
 func (x *Automation) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[64]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4890,7 +5438,7 @@ func (x *Automation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Automation.ProtoReflect.Descriptor instead.
 func (*Automation) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{64}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *Automation) GetId() string {
@@ -5000,7 +5548,7 @@ type ListAutomationsResponse struct {
 
 func (x *ListAutomationsResponse) Reset() {
 	*x = ListAutomationsResponse{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[65]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5012,7 +5560,7 @@ func (x *ListAutomationsResponse) String() string {
 func (*ListAutomationsResponse) ProtoMessage() {}
 
 func (x *ListAutomationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[65]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5025,7 +5573,7 @@ func (x *ListAutomationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAutomationsResponse.ProtoReflect.Descriptor instead.
 func (*ListAutomationsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{65}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *ListAutomationsResponse) GetItems() []*Automation {
@@ -5044,7 +5592,7 @@ type UpsertAutomationRequest struct {
 
 func (x *UpsertAutomationRequest) Reset() {
 	*x = UpsertAutomationRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[66]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5056,7 +5604,7 @@ func (x *UpsertAutomationRequest) String() string {
 func (*UpsertAutomationRequest) ProtoMessage() {}
 
 func (x *UpsertAutomationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[66]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5069,7 +5617,7 @@ func (x *UpsertAutomationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertAutomationRequest.ProtoReflect.Descriptor instead.
 func (*UpsertAutomationRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{66}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *UpsertAutomationRequest) GetAutomation() *Automation {
@@ -5088,7 +5636,7 @@ type AutomationIdRequest struct {
 
 func (x *AutomationIdRequest) Reset() {
 	*x = AutomationIdRequest{}
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[67]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5100,7 +5648,7 @@ func (x *AutomationIdRequest) String() string {
 func (*AutomationIdRequest) ProtoMessage() {}
 
 func (x *AutomationIdRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[67]
+	mi := &file_kratos_fleet_v1_fleet_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5113,7 +5661,7 @@ func (x *AutomationIdRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AutomationIdRequest.ProtoReflect.Descriptor instead.
 func (*AutomationIdRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{67}
+	return file_kratos_fleet_v1_fleet_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *AutomationIdRequest) GetId() string {
@@ -5273,7 +5821,7 @@ const file_kratos_fleet_v1_fleet_proto_rawDesc = "" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12)\n" +
 	"\x10include_archived\x18\x02 \x01(\bR\x0fincludeArchived\"J\n" +
 	"\x16ListWorkspacesResponse\x120\n" +
-	"\x05items\x18\x01 \x03(\v2\x1a.kratos.fleet.v1.WorkspaceR\x05items\"\x84\x02\n" +
+	"\x05items\x18\x01 \x03(\v2\x1a.kratos.fleet.v1.WorkspaceR\x05items\"\xa7\x02\n" +
 	"\x16CreateWorkspaceRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
@@ -5286,7 +5834,9 @@ const file_kratos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\vfull_access\x18\a \x01(\bR\n" +
 	"fullAccess\x12\x1b\n" +
 	"\tparent_id\x18\b \x01(\tR\bparentId\x12\x14\n" +
-	"\x05fetch\x18\t \x01(\bR\x05fetch\"\xd9\x01\n" +
+	"\x05fetch\x18\t \x01(\bR\x05fetch\x12!\n" +
+	"\flinked_issue\x18\n" +
+	" \x01(\tR\vlinkedIssue\"\xd9\x01\n" +
 	"\x16UpdateWorkspaceRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x1b\n" +
@@ -5361,14 +5911,33 @@ const file_kratos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\tdeletions\x18\x05 \x01(\x05R\tdeletions\x12\x16\n" +
 	"\x06binary\x18\x06 \x01(\bR\x06binary\x12/\n" +
 	"\x05hunks\x18\a \x03(\v2\x19.kratos.fleet.v1.DiffHunkR\x05hunks\x12\x1c\n" +
-	"\ttruncated\x18\b \x01(\bR\ttruncated\"\xb5\x01\n" +
+	"\ttruncated\x18\b \x01(\bR\ttruncated\"\xd6\x01\n" +
 	"\fDiffResponse\x12\x19\n" +
 	"\bbase_ref\x18\x01 \x01(\tR\abaseRef\x12\x1d\n" +
 	"\n" +
 	"merge_base\x18\x02 \x01(\tR\tmergeBase\x12/\n" +
 	"\x05files\x18\x03 \x03(\v2\x19.kratos.fleet.v1.DiffFileR\x05files\x12\x1c\n" +
 	"\tadditions\x18\x04 \x01(\x05R\tadditions\x12\x1c\n" +
-	"\tdeletions\x18\x05 \x01(\x05R\tdeletions\"\xfa\x01\n" +
+	"\tdeletions\x18\x05 \x01(\x05R\tdeletions\x12\x1f\n" +
+	"\vevidence_id\x18\x06 \x01(\tR\n" +
+	"evidenceId\"T\n" +
+	"\x19ListWorkspaceFilesRequest\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x14\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\"P\n" +
+	"\x1aListWorkspaceFilesResponse\x12\x14\n" +
+	"\x05paths\x18\x01 \x03(\tR\x05paths\x12\x1c\n" +
+	"\ttruncated\x18\x02 \x01(\bR\ttruncated\"Q\n" +
+	"\x18ReadWorkspaceFileRequest\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\x88\x01\n" +
+	"\x19WriteWorkspaceFileRequest\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x18\n" +
+	"\acontent\x18\x03 \x01(\tR\acontent\x12\x1a\n" +
+	"\brevision\x18\x04 \x01(\tR\brevision\"E\n" +
+	"\rWorkspaceFile\x12\x18\n" +
+	"\acontent\x18\x01 \x01(\tR\acontent\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\tR\brevision\"\xcb\x02\n" +
 	"\x04Note\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x12\n" +
@@ -5381,22 +5950,38 @@ const file_kratos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\t \x01(\tR\tcreatedAt\x12\x1b\n" +
 	"\tline_text\x18\n" +
-	" \x01(\tR\blineText\"5\n" +
+	" \x01(\tR\blineText\x12\x1f\n" +
+	"\vevidence_id\x18\v \x01(\tR\n" +
+	"evidenceId\x12.\n" +
+	"\x13retained_for_review\x18\f \x01(\bR\x11retainedForReview\"5\n" +
 	"\x10ListNotesRequest\x12!\n" +
-	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\"@\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\"}\n" +
 	"\x11ListNotesResponse\x12+\n" +
-	"\x05items\x18\x01 \x03(\v2\x15.kratos.fleet.v1.NoteR\x05items\">\n" +
+	"\x05items\x18\x01 \x03(\v2\x15.kratos.fleet.v1.NoteR\x05items\x12;\n" +
+	"\bprogress\x18\x02 \x01(\v2\x1f.kratos.fleet.v1.ReviewProgressR\bprogress\"\xbe\x01\n" +
+	"\x0eReviewProgress\x12\x1d\n" +
+	"\n" +
+	"handoff_id\x18\x01 \x01(\tR\thandoffId\x12\x14\n" +
+	"\x05stage\x18\x02 \x01(\tR\x05stage\x12\x1d\n" +
+	"\n" +
+	"open_notes\x18\x03 \x01(\x05R\topenNotes\x12\x14\n" +
+	"\x05agent\x18\x04 \x01(\tR\x05agent\x12\x1f\n" +
+	"\vterminal_id\x18\x05 \x01(\tR\n" +
+	"terminalId\x12!\n" +
+	"\frequested_at\x18\x06 \x01(\tR\vrequestedAt\"Z\n" +
 	"\x11UpsertNoteRequest\x12)\n" +
-	"\x04note\x18\x01 \x01(\v2\x15.kratos.fleet.v1.NoteR\x04note\"\x1f\n" +
+	"\x04note\x18\x01 \x01(\v2\x15.kratos.fleet.v1.NoteR\x04note\x12\x1a\n" +
+	"\breanchor\x18\x02 \x01(\bR\breanchor\"\x1f\n" +
 	"\rNoteIdRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x8d\x01\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xb7\x01\n" +
 	"\x10SendNotesRequest\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1f\n" +
 	"\vterminal_id\x18\x02 \x01(\tR\n" +
 	"terminalId\x12\x14\n" +
 	"\x05agent\x18\x03 \x01(\tR\x05agent\x12\x1f\n" +
 	"\vfull_access\x18\x04 \x01(\bR\n" +
-	"fullAccess\"H\n" +
+	"fullAccess\x12(\n" +
+	"\x10retry_handoff_id\x18\x05 \x01(\tR\x0eretryHandoffId\"H\n" +
 	"\x11SendNotesResponse\x12\x1f\n" +
 	"\vterminal_id\x18\x01 \x01(\tR\n" +
 	"terminalId\x12\x12\n" +
@@ -5509,7 +6094,7 @@ const file_kratos_fleet_v1_fleet_proto_rawDesc = "" +
 	" \x01(\x05R\ttaskCount\x12\x1d\n" +
 	"\n" +
 	"done_count\x18\v \x01(\x05R\tdoneCount\x12\x16\n" +
-	"\x06unread\x18\f \x01(\x05R\x06unread\"\xbe\x03\n" +
+	"\x06unread\x18\f \x01(\x05R\x06unread\"\xb4\x04\n" +
 	"\x04Task\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x14\n" +
@@ -5529,7 +6114,13 @@ const file_kratos_fleet_v1_fleet_proto_rawDesc = "" +
 	"created_at\x18\r \x01(\tR\tcreatedAt\x12\x1d\n" +
 	"\n" +
 	"updated_at\x18\x0e \x01(\tR\tupdatedAt\x12%\n" +
-	"\x0efiles_modified\x18\x0f \x03(\tR\rfilesModified\"\xb5\x02\n" +
+	"\x0efiles_modified\x18\x0f \x03(\tR\rfilesModified\x12\x19\n" +
+	"\bbase_sha\x18\x10 \x01(\tR\abaseSha\x12\x1d\n" +
+	"\n" +
+	"result_sha\x18\x11 \x01(\tR\tresultSha\x12\x1b\n" +
+	"\trunner_id\x18\x12 \x01(\tR\brunnerId\x12\x1d\n" +
+	"\n" +
+	"runner_log\x18\x13 \x01(\tR\trunnerLog\"\xd4\x02\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x12\n" +
@@ -5546,7 +6137,9 @@ const file_kratos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x06answer\x18\v \x01(\tR\x06answer\x12\x1d\n" +
 	"\n" +
 	"created_at\x18\f \x01(\tR\tcreatedAt\x12\x18\n" +
-	"\aoptions\x18\r \x03(\tR\aoptions\"\xa9\x01\n" +
+	"\aoptions\x18\r \x03(\tR\aoptions\x12\x1d\n" +
+	"\n" +
+	"human_only\x18\x0e \x01(\bR\thumanOnly\"\xee\x01\n" +
 	"\x10CreateRunRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12!\n" +
@@ -5554,15 +6147,24 @@ const file_kratos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\tobjective\x18\x03 \x01(\tR\tobjective\x12\x14\n" +
 	"\x05agent\x18\x04 \x01(\tR\x05agent\x12\x1f\n" +
 	"\vfull_access\x18\x05 \x01(\bR\n" +
-	"fullAccess\">\n" +
+	"fullAccess\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x06 \x01(\tR\trequestId\x12$\n" +
+	"\x0eoffice_task_id\x18\a \x01(\tR\fofficeTaskId\">\n" +
 	"\x10ListRunsResponse\x12*\n" +
 	"\x05items\x18\x01 \x03(\v2\x14.kratos.fleet.v1.RunR\x05items\"\x1e\n" +
 	"\fRunIdRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x9b\x01\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xa0\x02\n" +
 	"\x0eGetRunResponse\x12&\n" +
 	"\x03run\x18\x01 \x01(\v2\x14.kratos.fleet.v1.RunR\x03run\x12+\n" +
 	"\x05tasks\x18\x02 \x03(\v2\x15.kratos.fleet.v1.TaskR\x05tasks\x124\n" +
-	"\bmessages\x18\x03 \x03(\v2\x18.kratos.fleet.v1.MessageR\bmessages\"F\n" +
+	"\bmessages\x18\x03 \x03(\v2\x18.kratos.fleet.v1.MessageR\bmessages\x121\n" +
+	"\battempts\x18\x04 \x03(\v2\x15.kratos.fleet.v1.TaskR\battempts\x12P\n" +
+	"\x12runner_connections\x18\x05 \x03(\v2!.kratos.fleet.v1.RunnerConnectionR\x11runnerConnections\"P\n" +
+	"\x10RunnerConnection\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +
+	"\x06agents\x18\x03 \x03(\tR\x06agents\"F\n" +
 	"\rAnswerRequest\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\x12\x16\n" +
@@ -5595,7 +6197,7 @@ const file_kratos_fleet_v1_fleet_proto_rawDesc = "" +
 	"automation\x18\x01 \x01(\v2\x1b.kratos.fleet.v1.AutomationR\n" +
 	"automation\"%\n" +
 	"\x13AutomationIdRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id2\xeb3\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id2\xee8\n" +
 	"\fFleetService\x12\x82\x01\n" +
 	"\x10ListAgentPresets\x12\x16.google.protobuf.Empty\x1a).kratos.fleet.v1.ListAgentPresetsResponse\"+\xca\xf3\x18\x0f\n" +
 	"\rcoding.manage\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/fleet/agents\x12\x9b\x01\n" +
@@ -5645,7 +6247,13 @@ const file_kratos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\tSendInput\x12!.kratos.fleet.v1.SendInputRequest\x1a\x16.google.protobuf.Empty\"<\xca\xf3\x18\x0f\n" +
 	"\rcoding.manage\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/v1/fleet/terminals/{id}/input\x12\x8b\x01\n" +
 	"\aGetDiff\x12\x1c.kratos.fleet.v1.DiffRequest\x1a\x1d.kratos.fleet.v1.DiffResponse\"C\xca\xf3\x18\x0f\n" +
-	"\rcoding.manage\x82\xd3\xe4\x93\x02*\x12(/v1/fleet/workspaces/{workspace_id}/diff\x12\x98\x01\n" +
+	"\rcoding.manage\x82\xd3\xe4\x93\x02*\x12(/v1/fleet/workspaces/{workspace_id}/diff\x12\xb3\x01\n" +
+	"\x12ListWorkspaceFiles\x12*.kratos.fleet.v1.ListWorkspaceFilesRequest\x1a+.kratos.fleet.v1.ListWorkspaceFilesResponse\"D\xca\xf3\x18\x0f\n" +
+	"\rcoding.manage\x82\xd3\xe4\x93\x02+\x12)/v1/fleet/workspaces/{workspace_id}/files\x12\xa3\x01\n" +
+	"\x11ReadWorkspaceFile\x12).kratos.fleet.v1.ReadWorkspaceFileRequest\x1a\x1e.kratos.fleet.v1.WorkspaceFile\"C\xca\xf3\x18\x0f\n" +
+	"\rcoding.manage\x82\xd3\xe4\x93\x02*\x12(/v1/fleet/workspaces/{workspace_id}/file\x12\xa8\x01\n" +
+	"\x12WriteWorkspaceFile\x12*.kratos.fleet.v1.WriteWorkspaceFileRequest\x1a\x1e.kratos.fleet.v1.WorkspaceFile\"F\xca\xf3\x18\x0f\n" +
+	"\rcoding.manage\x82\xd3\xe4\x93\x02-:\x01*\x1a(/v1/fleet/workspaces/{workspace_id}/file\x12\x98\x01\n" +
 	"\tListNotes\x12!.kratos.fleet.v1.ListNotesRequest\x1a\".kratos.fleet.v1.ListNotesResponse\"D\xca\xf3\x18\x0f\n" +
 	"\rcoding.manage\x82\xd3\xe4\x93\x02+\x12)/v1/fleet/workspaces/{workspace_id}/notes\x12v\n" +
 	"\n" +
@@ -5685,7 +6293,9 @@ const file_kratos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x06GetRun\x12\x1d.kratos.fleet.v1.RunIdRequest\x1a\x1f.kratos.fleet.v1.GetRunResponse\".\xca\xf3\x18\x0f\n" +
 	"\rcoding.manage\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/fleet/runs/{id}\x12v\n" +
 	"\aStopRun\x12\x1d.kratos.fleet.v1.RunIdRequest\x1a\x14.kratos.fleet.v1.Run\"6\xca\xf3\x18\x0f\n" +
-	"\rcoding.manage\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/fleet/runs/{id}/stop\x12\x90\x01\n" +
+	"\rcoding.manage\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/fleet/runs/{id}/stop\x12z\n" +
+	"\tResumeRun\x12\x1d.kratos.fleet.v1.RunIdRequest\x1a\x14.kratos.fleet.v1.Run\"8\xca\xf3\x18\x0f\n" +
+	"\rcoding.manage\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/v1/fleet/runs/{id}/resume\x12\x90\x01\n" +
 	"\x0eAnswerQuestion\x12\x1e.kratos.fleet.v1.AnswerRequest\x1a\x18.kratos.fleet.v1.Message\"D\xca\xf3\x18\x0f\n" +
 	"\rcoding.manage\x82\xd3\xe4\x93\x02+:\x01*\"&/v1/fleet/messages/{message_id}/answer\x12\x85\x01\n" +
 	"\x0fListAutomations\x12\x16.google.protobuf.Empty\x1a(.kratos.fleet.v1.ListAutomationsResponse\"0\xca\xf3\x18\x0f\n" +
@@ -5710,77 +6320,84 @@ func file_kratos_fleet_v1_fleet_proto_rawDescGZIP() []byte {
 	return file_kratos_fleet_v1_fleet_proto_rawDescData
 }
 
-var file_kratos_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 68)
+var file_kratos_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 75)
 var file_kratos_fleet_v1_fleet_proto_goTypes = []any{
-	(*AgentPreset)(nil),               // 0: kratos.fleet.v1.AgentPreset
-	(*ToolModel)(nil),                 // 1: kratos.fleet.v1.ToolModel
-	(*ListToolModelsResponse)(nil),    // 2: kratos.fleet.v1.ListToolModelsResponse
-	(*SaveToolKeyRequest)(nil),        // 3: kratos.fleet.v1.SaveToolKeyRequest
-	(*StartToolLoginRequest)(nil),     // 4: kratos.fleet.v1.StartToolLoginRequest
-	(*ToolLoginState)(nil),            // 5: kratos.fleet.v1.ToolLoginState
-	(*UpdateAgentSettingRequest)(nil), // 6: kratos.fleet.v1.UpdateAgentSettingRequest
-	(*ListAgentPresetsResponse)(nil),  // 7: kratos.fleet.v1.ListAgentPresetsResponse
-	(*InstallAgentRequest)(nil),       // 8: kratos.fleet.v1.InstallAgentRequest
-	(*Project)(nil),                   // 9: kratos.fleet.v1.Project
-	(*ListProjectsResponse)(nil),      // 10: kratos.fleet.v1.ListProjectsResponse
-	(*AddProjectRequest)(nil),         // 11: kratos.fleet.v1.AddProjectRequest
-	(*ListRefsRequest)(nil),           // 12: kratos.fleet.v1.ListRefsRequest
-	(*ListRefsResponse)(nil),          // 13: kratos.fleet.v1.ListRefsResponse
-	(*Workspace)(nil),                 // 14: kratos.fleet.v1.Workspace
-	(*ListWorkspacesRequest)(nil),     // 15: kratos.fleet.v1.ListWorkspacesRequest
-	(*ListWorkspacesResponse)(nil),    // 16: kratos.fleet.v1.ListWorkspacesResponse
-	(*CreateWorkspaceRequest)(nil),    // 17: kratos.fleet.v1.CreateWorkspaceRequest
-	(*UpdateWorkspaceRequest)(nil),    // 18: kratos.fleet.v1.UpdateWorkspaceRequest
-	(*DeleteWorkspaceRequest)(nil),    // 19: kratos.fleet.v1.DeleteWorkspaceRequest
-	(*DeleteWorkspaceResponse)(nil),   // 20: kratos.fleet.v1.DeleteWorkspaceResponse
-	(*Terminal)(nil),                  // 21: kratos.fleet.v1.Terminal
-	(*ListTerminalsRequest)(nil),      // 22: kratos.fleet.v1.ListTerminalsRequest
-	(*ListTerminalsResponse)(nil),     // 23: kratos.fleet.v1.ListTerminalsResponse
-	(*CreateTerminalRequest)(nil),     // 24: kratos.fleet.v1.CreateTerminalRequest
-	(*TerminalIdRequest)(nil),         // 25: kratos.fleet.v1.TerminalIdRequest
-	(*SendInputRequest)(nil),          // 26: kratos.fleet.v1.SendInputRequest
-	(*DiffRequest)(nil),               // 27: kratos.fleet.v1.DiffRequest
-	(*DiffLine)(nil),                  // 28: kratos.fleet.v1.DiffLine
-	(*DiffHunk)(nil),                  // 29: kratos.fleet.v1.DiffHunk
-	(*DiffFile)(nil),                  // 30: kratos.fleet.v1.DiffFile
-	(*DiffResponse)(nil),              // 31: kratos.fleet.v1.DiffResponse
-	(*Note)(nil),                      // 32: kratos.fleet.v1.Note
-	(*ListNotesRequest)(nil),          // 33: kratos.fleet.v1.ListNotesRequest
-	(*ListNotesResponse)(nil),         // 34: kratos.fleet.v1.ListNotesResponse
-	(*UpsertNoteRequest)(nil),         // 35: kratos.fleet.v1.UpsertNoteRequest
-	(*NoteIdRequest)(nil),             // 36: kratos.fleet.v1.NoteIdRequest
-	(*SendNotesRequest)(nil),          // 37: kratos.fleet.v1.SendNotesRequest
-	(*SendNotesResponse)(nil),         // 38: kratos.fleet.v1.SendNotesResponse
-	(*GitFile)(nil),                   // 39: kratos.fleet.v1.GitFile
-	(*GitStatus)(nil),                 // 40: kratos.fleet.v1.GitStatus
-	(*WorkspaceIdRequest)(nil),        // 41: kratos.fleet.v1.WorkspaceIdRequest
-	(*GitPathsRequest)(nil),           // 42: kratos.fleet.v1.GitPathsRequest
-	(*CommitRequest)(nil),             // 43: kratos.fleet.v1.CommitRequest
-	(*GitOpResponse)(nil),             // 44: kratos.fleet.v1.GitOpResponse
-	(*Event)(nil),                     // 45: kratos.fleet.v1.Event
-	(*ListEventsRequest)(nil),         // 46: kratos.fleet.v1.ListEventsRequest
-	(*ListEventsResponse)(nil),        // 47: kratos.fleet.v1.ListEventsResponse
-	(*MarkEventsReadRequest)(nil),     // 48: kratos.fleet.v1.MarkEventsReadRequest
-	(*UsageWindow)(nil),               // 49: kratos.fleet.v1.UsageWindow
-	(*AgentUsage)(nil),                // 50: kratos.fleet.v1.AgentUsage
-	(*GetUsageResponse)(nil),          // 51: kratos.fleet.v1.GetUsageResponse
-	(*PlatformCredit)(nil),            // 52: kratos.fleet.v1.PlatformCredit
-	(*CreditPoint)(nil),               // 53: kratos.fleet.v1.CreditPoint
-	(*ListCreditsResponse)(nil),       // 54: kratos.fleet.v1.ListCreditsResponse
-	(*SetCreditRequest)(nil),          // 55: kratos.fleet.v1.SetCreditRequest
-	(*Run)(nil),                       // 56: kratos.fleet.v1.Run
-	(*Task)(nil),                      // 57: kratos.fleet.v1.Task
-	(*Message)(nil),                   // 58: kratos.fleet.v1.Message
-	(*CreateRunRequest)(nil),          // 59: kratos.fleet.v1.CreateRunRequest
-	(*ListRunsResponse)(nil),          // 60: kratos.fleet.v1.ListRunsResponse
-	(*RunIdRequest)(nil),              // 61: kratos.fleet.v1.RunIdRequest
-	(*GetRunResponse)(nil),            // 62: kratos.fleet.v1.GetRunResponse
-	(*AnswerRequest)(nil),             // 63: kratos.fleet.v1.AnswerRequest
-	(*Automation)(nil),                // 64: kratos.fleet.v1.Automation
-	(*ListAutomationsResponse)(nil),   // 65: kratos.fleet.v1.ListAutomationsResponse
-	(*UpsertAutomationRequest)(nil),   // 66: kratos.fleet.v1.UpsertAutomationRequest
-	(*AutomationIdRequest)(nil),       // 67: kratos.fleet.v1.AutomationIdRequest
-	(*emptypb.Empty)(nil),             // 68: google.protobuf.Empty
+	(*AgentPreset)(nil),                // 0: kratos.fleet.v1.AgentPreset
+	(*ToolModel)(nil),                  // 1: kratos.fleet.v1.ToolModel
+	(*ListToolModelsResponse)(nil),     // 2: kratos.fleet.v1.ListToolModelsResponse
+	(*SaveToolKeyRequest)(nil),         // 3: kratos.fleet.v1.SaveToolKeyRequest
+	(*StartToolLoginRequest)(nil),      // 4: kratos.fleet.v1.StartToolLoginRequest
+	(*ToolLoginState)(nil),             // 5: kratos.fleet.v1.ToolLoginState
+	(*UpdateAgentSettingRequest)(nil),  // 6: kratos.fleet.v1.UpdateAgentSettingRequest
+	(*ListAgentPresetsResponse)(nil),   // 7: kratos.fleet.v1.ListAgentPresetsResponse
+	(*InstallAgentRequest)(nil),        // 8: kratos.fleet.v1.InstallAgentRequest
+	(*Project)(nil),                    // 9: kratos.fleet.v1.Project
+	(*ListProjectsResponse)(nil),       // 10: kratos.fleet.v1.ListProjectsResponse
+	(*AddProjectRequest)(nil),          // 11: kratos.fleet.v1.AddProjectRequest
+	(*ListRefsRequest)(nil),            // 12: kratos.fleet.v1.ListRefsRequest
+	(*ListRefsResponse)(nil),           // 13: kratos.fleet.v1.ListRefsResponse
+	(*Workspace)(nil),                  // 14: kratos.fleet.v1.Workspace
+	(*ListWorkspacesRequest)(nil),      // 15: kratos.fleet.v1.ListWorkspacesRequest
+	(*ListWorkspacesResponse)(nil),     // 16: kratos.fleet.v1.ListWorkspacesResponse
+	(*CreateWorkspaceRequest)(nil),     // 17: kratos.fleet.v1.CreateWorkspaceRequest
+	(*UpdateWorkspaceRequest)(nil),     // 18: kratos.fleet.v1.UpdateWorkspaceRequest
+	(*DeleteWorkspaceRequest)(nil),     // 19: kratos.fleet.v1.DeleteWorkspaceRequest
+	(*DeleteWorkspaceResponse)(nil),    // 20: kratos.fleet.v1.DeleteWorkspaceResponse
+	(*Terminal)(nil),                   // 21: kratos.fleet.v1.Terminal
+	(*ListTerminalsRequest)(nil),       // 22: kratos.fleet.v1.ListTerminalsRequest
+	(*ListTerminalsResponse)(nil),      // 23: kratos.fleet.v1.ListTerminalsResponse
+	(*CreateTerminalRequest)(nil),      // 24: kratos.fleet.v1.CreateTerminalRequest
+	(*TerminalIdRequest)(nil),          // 25: kratos.fleet.v1.TerminalIdRequest
+	(*SendInputRequest)(nil),           // 26: kratos.fleet.v1.SendInputRequest
+	(*DiffRequest)(nil),                // 27: kratos.fleet.v1.DiffRequest
+	(*DiffLine)(nil),                   // 28: kratos.fleet.v1.DiffLine
+	(*DiffHunk)(nil),                   // 29: kratos.fleet.v1.DiffHunk
+	(*DiffFile)(nil),                   // 30: kratos.fleet.v1.DiffFile
+	(*DiffResponse)(nil),               // 31: kratos.fleet.v1.DiffResponse
+	(*ListWorkspaceFilesRequest)(nil),  // 32: kratos.fleet.v1.ListWorkspaceFilesRequest
+	(*ListWorkspaceFilesResponse)(nil), // 33: kratos.fleet.v1.ListWorkspaceFilesResponse
+	(*ReadWorkspaceFileRequest)(nil),   // 34: kratos.fleet.v1.ReadWorkspaceFileRequest
+	(*WriteWorkspaceFileRequest)(nil),  // 35: kratos.fleet.v1.WriteWorkspaceFileRequest
+	(*WorkspaceFile)(nil),              // 36: kratos.fleet.v1.WorkspaceFile
+	(*Note)(nil),                       // 37: kratos.fleet.v1.Note
+	(*ListNotesRequest)(nil),           // 38: kratos.fleet.v1.ListNotesRequest
+	(*ListNotesResponse)(nil),          // 39: kratos.fleet.v1.ListNotesResponse
+	(*ReviewProgress)(nil),             // 40: kratos.fleet.v1.ReviewProgress
+	(*UpsertNoteRequest)(nil),          // 41: kratos.fleet.v1.UpsertNoteRequest
+	(*NoteIdRequest)(nil),              // 42: kratos.fleet.v1.NoteIdRequest
+	(*SendNotesRequest)(nil),           // 43: kratos.fleet.v1.SendNotesRequest
+	(*SendNotesResponse)(nil),          // 44: kratos.fleet.v1.SendNotesResponse
+	(*GitFile)(nil),                    // 45: kratos.fleet.v1.GitFile
+	(*GitStatus)(nil),                  // 46: kratos.fleet.v1.GitStatus
+	(*WorkspaceIdRequest)(nil),         // 47: kratos.fleet.v1.WorkspaceIdRequest
+	(*GitPathsRequest)(nil),            // 48: kratos.fleet.v1.GitPathsRequest
+	(*CommitRequest)(nil),              // 49: kratos.fleet.v1.CommitRequest
+	(*GitOpResponse)(nil),              // 50: kratos.fleet.v1.GitOpResponse
+	(*Event)(nil),                      // 51: kratos.fleet.v1.Event
+	(*ListEventsRequest)(nil),          // 52: kratos.fleet.v1.ListEventsRequest
+	(*ListEventsResponse)(nil),         // 53: kratos.fleet.v1.ListEventsResponse
+	(*MarkEventsReadRequest)(nil),      // 54: kratos.fleet.v1.MarkEventsReadRequest
+	(*UsageWindow)(nil),                // 55: kratos.fleet.v1.UsageWindow
+	(*AgentUsage)(nil),                 // 56: kratos.fleet.v1.AgentUsage
+	(*GetUsageResponse)(nil),           // 57: kratos.fleet.v1.GetUsageResponse
+	(*PlatformCredit)(nil),             // 58: kratos.fleet.v1.PlatformCredit
+	(*CreditPoint)(nil),                // 59: kratos.fleet.v1.CreditPoint
+	(*ListCreditsResponse)(nil),        // 60: kratos.fleet.v1.ListCreditsResponse
+	(*SetCreditRequest)(nil),           // 61: kratos.fleet.v1.SetCreditRequest
+	(*Run)(nil),                        // 62: kratos.fleet.v1.Run
+	(*Task)(nil),                       // 63: kratos.fleet.v1.Task
+	(*Message)(nil),                    // 64: kratos.fleet.v1.Message
+	(*CreateRunRequest)(nil),           // 65: kratos.fleet.v1.CreateRunRequest
+	(*ListRunsResponse)(nil),           // 66: kratos.fleet.v1.ListRunsResponse
+	(*RunIdRequest)(nil),               // 67: kratos.fleet.v1.RunIdRequest
+	(*GetRunResponse)(nil),             // 68: kratos.fleet.v1.GetRunResponse
+	(*RunnerConnection)(nil),           // 69: kratos.fleet.v1.RunnerConnection
+	(*AnswerRequest)(nil),              // 70: kratos.fleet.v1.AnswerRequest
+	(*Automation)(nil),                 // 71: kratos.fleet.v1.Automation
+	(*ListAutomationsResponse)(nil),    // 72: kratos.fleet.v1.ListAutomationsResponse
+	(*UpsertAutomationRequest)(nil),    // 73: kratos.fleet.v1.UpsertAutomationRequest
+	(*AutomationIdRequest)(nil),        // 74: kratos.fleet.v1.AutomationIdRequest
+	(*emptypb.Empty)(nil),              // 75: google.protobuf.Empty
 }
 var file_kratos_fleet_v1_fleet_proto_depIdxs = []int32{
 	1,  // 0: kratos.fleet.v1.ListToolModelsResponse.models:type_name -> kratos.fleet.v1.ToolModel
@@ -5791,119 +6408,130 @@ var file_kratos_fleet_v1_fleet_proto_depIdxs = []int32{
 	28, // 5: kratos.fleet.v1.DiffHunk.lines:type_name -> kratos.fleet.v1.DiffLine
 	29, // 6: kratos.fleet.v1.DiffFile.hunks:type_name -> kratos.fleet.v1.DiffHunk
 	30, // 7: kratos.fleet.v1.DiffResponse.files:type_name -> kratos.fleet.v1.DiffFile
-	32, // 8: kratos.fleet.v1.ListNotesResponse.items:type_name -> kratos.fleet.v1.Note
-	32, // 9: kratos.fleet.v1.UpsertNoteRequest.note:type_name -> kratos.fleet.v1.Note
-	39, // 10: kratos.fleet.v1.GitStatus.files:type_name -> kratos.fleet.v1.GitFile
-	45, // 11: kratos.fleet.v1.ListEventsResponse.items:type_name -> kratos.fleet.v1.Event
-	49, // 12: kratos.fleet.v1.AgentUsage.windows:type_name -> kratos.fleet.v1.UsageWindow
-	50, // 13: kratos.fleet.v1.GetUsageResponse.items:type_name -> kratos.fleet.v1.AgentUsage
-	53, // 14: kratos.fleet.v1.PlatformCredit.history:type_name -> kratos.fleet.v1.CreditPoint
-	52, // 15: kratos.fleet.v1.ListCreditsResponse.items:type_name -> kratos.fleet.v1.PlatformCredit
-	56, // 16: kratos.fleet.v1.ListRunsResponse.items:type_name -> kratos.fleet.v1.Run
-	56, // 17: kratos.fleet.v1.GetRunResponse.run:type_name -> kratos.fleet.v1.Run
-	57, // 18: kratos.fleet.v1.GetRunResponse.tasks:type_name -> kratos.fleet.v1.Task
-	58, // 19: kratos.fleet.v1.GetRunResponse.messages:type_name -> kratos.fleet.v1.Message
-	64, // 20: kratos.fleet.v1.ListAutomationsResponse.items:type_name -> kratos.fleet.v1.Automation
-	64, // 21: kratos.fleet.v1.UpsertAutomationRequest.automation:type_name -> kratos.fleet.v1.Automation
-	68, // 22: kratos.fleet.v1.FleetService.ListAgentPresets:input_type -> google.protobuf.Empty
-	6,  // 23: kratos.fleet.v1.FleetService.UpdateAgentSetting:input_type -> kratos.fleet.v1.UpdateAgentSettingRequest
-	8,  // 24: kratos.fleet.v1.FleetService.TestAgent:input_type -> kratos.fleet.v1.InstallAgentRequest
-	3,  // 25: kratos.fleet.v1.FleetService.SaveToolKey:input_type -> kratos.fleet.v1.SaveToolKeyRequest
-	8,  // 26: kratos.fleet.v1.FleetService.DeleteToolKey:input_type -> kratos.fleet.v1.InstallAgentRequest
-	4,  // 27: kratos.fleet.v1.FleetService.StartToolLogin:input_type -> kratos.fleet.v1.StartToolLoginRequest
-	8,  // 28: kratos.fleet.v1.FleetService.GetToolLogin:input_type -> kratos.fleet.v1.InstallAgentRequest
-	8,  // 29: kratos.fleet.v1.FleetService.CheckToolUpdate:input_type -> kratos.fleet.v1.InstallAgentRequest
-	8,  // 30: kratos.fleet.v1.FleetService.ListToolModels:input_type -> kratos.fleet.v1.InstallAgentRequest
-	8,  // 31: kratos.fleet.v1.FleetService.InstallAgent:input_type -> kratos.fleet.v1.InstallAgentRequest
-	68, // 32: kratos.fleet.v1.FleetService.ListProjects:input_type -> google.protobuf.Empty
-	11, // 33: kratos.fleet.v1.FleetService.AddProject:input_type -> kratos.fleet.v1.AddProjectRequest
-	12, // 34: kratos.fleet.v1.FleetService.ListRefs:input_type -> kratos.fleet.v1.ListRefsRequest
-	15, // 35: kratos.fleet.v1.FleetService.ListWorkspaces:input_type -> kratos.fleet.v1.ListWorkspacesRequest
-	17, // 36: kratos.fleet.v1.FleetService.CreateWorkspace:input_type -> kratos.fleet.v1.CreateWorkspaceRequest
-	18, // 37: kratos.fleet.v1.FleetService.UpdateWorkspace:input_type -> kratos.fleet.v1.UpdateWorkspaceRequest
-	19, // 38: kratos.fleet.v1.FleetService.DeleteWorkspace:input_type -> kratos.fleet.v1.DeleteWorkspaceRequest
-	22, // 39: kratos.fleet.v1.FleetService.ListTerminals:input_type -> kratos.fleet.v1.ListTerminalsRequest
-	24, // 40: kratos.fleet.v1.FleetService.CreateTerminal:input_type -> kratos.fleet.v1.CreateTerminalRequest
-	25, // 41: kratos.fleet.v1.FleetService.KillTerminal:input_type -> kratos.fleet.v1.TerminalIdRequest
-	25, // 42: kratos.fleet.v1.FleetService.RestartTerminal:input_type -> kratos.fleet.v1.TerminalIdRequest
-	25, // 43: kratos.fleet.v1.FleetService.CloseTerminal:input_type -> kratos.fleet.v1.TerminalIdRequest
-	26, // 44: kratos.fleet.v1.FleetService.SendInput:input_type -> kratos.fleet.v1.SendInputRequest
-	27, // 45: kratos.fleet.v1.FleetService.GetDiff:input_type -> kratos.fleet.v1.DiffRequest
-	33, // 46: kratos.fleet.v1.FleetService.ListNotes:input_type -> kratos.fleet.v1.ListNotesRequest
-	35, // 47: kratos.fleet.v1.FleetService.UpsertNote:input_type -> kratos.fleet.v1.UpsertNoteRequest
-	36, // 48: kratos.fleet.v1.FleetService.DeleteNote:input_type -> kratos.fleet.v1.NoteIdRequest
-	37, // 49: kratos.fleet.v1.FleetService.SendNotes:input_type -> kratos.fleet.v1.SendNotesRequest
-	41, // 50: kratos.fleet.v1.FleetService.GetGitStatus:input_type -> kratos.fleet.v1.WorkspaceIdRequest
-	42, // 51: kratos.fleet.v1.FleetService.StageFiles:input_type -> kratos.fleet.v1.GitPathsRequest
-	42, // 52: kratos.fleet.v1.FleetService.UnstageFiles:input_type -> kratos.fleet.v1.GitPathsRequest
-	43, // 53: kratos.fleet.v1.FleetService.Commit:input_type -> kratos.fleet.v1.CommitRequest
-	41, // 54: kratos.fleet.v1.FleetService.Push:input_type -> kratos.fleet.v1.WorkspaceIdRequest
-	46, // 55: kratos.fleet.v1.FleetService.ListEvents:input_type -> kratos.fleet.v1.ListEventsRequest
-	48, // 56: kratos.fleet.v1.FleetService.MarkEventsRead:input_type -> kratos.fleet.v1.MarkEventsReadRequest
-	68, // 57: kratos.fleet.v1.FleetService.GetUsage:input_type -> google.protobuf.Empty
-	68, // 58: kratos.fleet.v1.FleetService.ListCredits:input_type -> google.protobuf.Empty
-	55, // 59: kratos.fleet.v1.FleetService.SetCredit:input_type -> kratos.fleet.v1.SetCreditRequest
-	59, // 60: kratos.fleet.v1.FleetService.CreateRun:input_type -> kratos.fleet.v1.CreateRunRequest
-	68, // 61: kratos.fleet.v1.FleetService.ListRuns:input_type -> google.protobuf.Empty
-	61, // 62: kratos.fleet.v1.FleetService.GetRun:input_type -> kratos.fleet.v1.RunIdRequest
-	61, // 63: kratos.fleet.v1.FleetService.StopRun:input_type -> kratos.fleet.v1.RunIdRequest
-	63, // 64: kratos.fleet.v1.FleetService.AnswerQuestion:input_type -> kratos.fleet.v1.AnswerRequest
-	68, // 65: kratos.fleet.v1.FleetService.ListAutomations:input_type -> google.protobuf.Empty
-	66, // 66: kratos.fleet.v1.FleetService.UpsertAutomation:input_type -> kratos.fleet.v1.UpsertAutomationRequest
-	67, // 67: kratos.fleet.v1.FleetService.DeleteAutomation:input_type -> kratos.fleet.v1.AutomationIdRequest
-	67, // 68: kratos.fleet.v1.FleetService.RunAutomationNow:input_type -> kratos.fleet.v1.AutomationIdRequest
-	7,  // 69: kratos.fleet.v1.FleetService.ListAgentPresets:output_type -> kratos.fleet.v1.ListAgentPresetsResponse
-	0,  // 70: kratos.fleet.v1.FleetService.UpdateAgentSetting:output_type -> kratos.fleet.v1.AgentPreset
-	0,  // 71: kratos.fleet.v1.FleetService.TestAgent:output_type -> kratos.fleet.v1.AgentPreset
-	0,  // 72: kratos.fleet.v1.FleetService.SaveToolKey:output_type -> kratos.fleet.v1.AgentPreset
-	0,  // 73: kratos.fleet.v1.FleetService.DeleteToolKey:output_type -> kratos.fleet.v1.AgentPreset
-	5,  // 74: kratos.fleet.v1.FleetService.StartToolLogin:output_type -> kratos.fleet.v1.ToolLoginState
-	5,  // 75: kratos.fleet.v1.FleetService.GetToolLogin:output_type -> kratos.fleet.v1.ToolLoginState
-	0,  // 76: kratos.fleet.v1.FleetService.CheckToolUpdate:output_type -> kratos.fleet.v1.AgentPreset
-	2,  // 77: kratos.fleet.v1.FleetService.ListToolModels:output_type -> kratos.fleet.v1.ListToolModelsResponse
-	0,  // 78: kratos.fleet.v1.FleetService.InstallAgent:output_type -> kratos.fleet.v1.AgentPreset
-	10, // 79: kratos.fleet.v1.FleetService.ListProjects:output_type -> kratos.fleet.v1.ListProjectsResponse
-	9,  // 80: kratos.fleet.v1.FleetService.AddProject:output_type -> kratos.fleet.v1.Project
-	13, // 81: kratos.fleet.v1.FleetService.ListRefs:output_type -> kratos.fleet.v1.ListRefsResponse
-	16, // 82: kratos.fleet.v1.FleetService.ListWorkspaces:output_type -> kratos.fleet.v1.ListWorkspacesResponse
-	14, // 83: kratos.fleet.v1.FleetService.CreateWorkspace:output_type -> kratos.fleet.v1.Workspace
-	14, // 84: kratos.fleet.v1.FleetService.UpdateWorkspace:output_type -> kratos.fleet.v1.Workspace
-	20, // 85: kratos.fleet.v1.FleetService.DeleteWorkspace:output_type -> kratos.fleet.v1.DeleteWorkspaceResponse
-	23, // 86: kratos.fleet.v1.FleetService.ListTerminals:output_type -> kratos.fleet.v1.ListTerminalsResponse
-	21, // 87: kratos.fleet.v1.FleetService.CreateTerminal:output_type -> kratos.fleet.v1.Terminal
-	21, // 88: kratos.fleet.v1.FleetService.KillTerminal:output_type -> kratos.fleet.v1.Terminal
-	21, // 89: kratos.fleet.v1.FleetService.RestartTerminal:output_type -> kratos.fleet.v1.Terminal
-	68, // 90: kratos.fleet.v1.FleetService.CloseTerminal:output_type -> google.protobuf.Empty
-	68, // 91: kratos.fleet.v1.FleetService.SendInput:output_type -> google.protobuf.Empty
-	31, // 92: kratos.fleet.v1.FleetService.GetDiff:output_type -> kratos.fleet.v1.DiffResponse
-	34, // 93: kratos.fleet.v1.FleetService.ListNotes:output_type -> kratos.fleet.v1.ListNotesResponse
-	32, // 94: kratos.fleet.v1.FleetService.UpsertNote:output_type -> kratos.fleet.v1.Note
-	68, // 95: kratos.fleet.v1.FleetService.DeleteNote:output_type -> google.protobuf.Empty
-	38, // 96: kratos.fleet.v1.FleetService.SendNotes:output_type -> kratos.fleet.v1.SendNotesResponse
-	40, // 97: kratos.fleet.v1.FleetService.GetGitStatus:output_type -> kratos.fleet.v1.GitStatus
-	44, // 98: kratos.fleet.v1.FleetService.StageFiles:output_type -> kratos.fleet.v1.GitOpResponse
-	44, // 99: kratos.fleet.v1.FleetService.UnstageFiles:output_type -> kratos.fleet.v1.GitOpResponse
-	44, // 100: kratos.fleet.v1.FleetService.Commit:output_type -> kratos.fleet.v1.GitOpResponse
-	44, // 101: kratos.fleet.v1.FleetService.Push:output_type -> kratos.fleet.v1.GitOpResponse
-	47, // 102: kratos.fleet.v1.FleetService.ListEvents:output_type -> kratos.fleet.v1.ListEventsResponse
-	68, // 103: kratos.fleet.v1.FleetService.MarkEventsRead:output_type -> google.protobuf.Empty
-	51, // 104: kratos.fleet.v1.FleetService.GetUsage:output_type -> kratos.fleet.v1.GetUsageResponse
-	54, // 105: kratos.fleet.v1.FleetService.ListCredits:output_type -> kratos.fleet.v1.ListCreditsResponse
-	52, // 106: kratos.fleet.v1.FleetService.SetCredit:output_type -> kratos.fleet.v1.PlatformCredit
-	56, // 107: kratos.fleet.v1.FleetService.CreateRun:output_type -> kratos.fleet.v1.Run
-	60, // 108: kratos.fleet.v1.FleetService.ListRuns:output_type -> kratos.fleet.v1.ListRunsResponse
-	62, // 109: kratos.fleet.v1.FleetService.GetRun:output_type -> kratos.fleet.v1.GetRunResponse
-	56, // 110: kratos.fleet.v1.FleetService.StopRun:output_type -> kratos.fleet.v1.Run
-	58, // 111: kratos.fleet.v1.FleetService.AnswerQuestion:output_type -> kratos.fleet.v1.Message
-	65, // 112: kratos.fleet.v1.FleetService.ListAutomations:output_type -> kratos.fleet.v1.ListAutomationsResponse
-	64, // 113: kratos.fleet.v1.FleetService.UpsertAutomation:output_type -> kratos.fleet.v1.Automation
-	68, // 114: kratos.fleet.v1.FleetService.DeleteAutomation:output_type -> google.protobuf.Empty
-	64, // 115: kratos.fleet.v1.FleetService.RunAutomationNow:output_type -> kratos.fleet.v1.Automation
-	69, // [69:116] is the sub-list for method output_type
-	22, // [22:69] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	37, // 8: kratos.fleet.v1.ListNotesResponse.items:type_name -> kratos.fleet.v1.Note
+	40, // 9: kratos.fleet.v1.ListNotesResponse.progress:type_name -> kratos.fleet.v1.ReviewProgress
+	37, // 10: kratos.fleet.v1.UpsertNoteRequest.note:type_name -> kratos.fleet.v1.Note
+	45, // 11: kratos.fleet.v1.GitStatus.files:type_name -> kratos.fleet.v1.GitFile
+	51, // 12: kratos.fleet.v1.ListEventsResponse.items:type_name -> kratos.fleet.v1.Event
+	55, // 13: kratos.fleet.v1.AgentUsage.windows:type_name -> kratos.fleet.v1.UsageWindow
+	56, // 14: kratos.fleet.v1.GetUsageResponse.items:type_name -> kratos.fleet.v1.AgentUsage
+	59, // 15: kratos.fleet.v1.PlatformCredit.history:type_name -> kratos.fleet.v1.CreditPoint
+	58, // 16: kratos.fleet.v1.ListCreditsResponse.items:type_name -> kratos.fleet.v1.PlatformCredit
+	62, // 17: kratos.fleet.v1.ListRunsResponse.items:type_name -> kratos.fleet.v1.Run
+	62, // 18: kratos.fleet.v1.GetRunResponse.run:type_name -> kratos.fleet.v1.Run
+	63, // 19: kratos.fleet.v1.GetRunResponse.tasks:type_name -> kratos.fleet.v1.Task
+	64, // 20: kratos.fleet.v1.GetRunResponse.messages:type_name -> kratos.fleet.v1.Message
+	63, // 21: kratos.fleet.v1.GetRunResponse.attempts:type_name -> kratos.fleet.v1.Task
+	69, // 22: kratos.fleet.v1.GetRunResponse.runner_connections:type_name -> kratos.fleet.v1.RunnerConnection
+	71, // 23: kratos.fleet.v1.ListAutomationsResponse.items:type_name -> kratos.fleet.v1.Automation
+	71, // 24: kratos.fleet.v1.UpsertAutomationRequest.automation:type_name -> kratos.fleet.v1.Automation
+	75, // 25: kratos.fleet.v1.FleetService.ListAgentPresets:input_type -> google.protobuf.Empty
+	6,  // 26: kratos.fleet.v1.FleetService.UpdateAgentSetting:input_type -> kratos.fleet.v1.UpdateAgentSettingRequest
+	8,  // 27: kratos.fleet.v1.FleetService.TestAgent:input_type -> kratos.fleet.v1.InstallAgentRequest
+	3,  // 28: kratos.fleet.v1.FleetService.SaveToolKey:input_type -> kratos.fleet.v1.SaveToolKeyRequest
+	8,  // 29: kratos.fleet.v1.FleetService.DeleteToolKey:input_type -> kratos.fleet.v1.InstallAgentRequest
+	4,  // 30: kratos.fleet.v1.FleetService.StartToolLogin:input_type -> kratos.fleet.v1.StartToolLoginRequest
+	8,  // 31: kratos.fleet.v1.FleetService.GetToolLogin:input_type -> kratos.fleet.v1.InstallAgentRequest
+	8,  // 32: kratos.fleet.v1.FleetService.CheckToolUpdate:input_type -> kratos.fleet.v1.InstallAgentRequest
+	8,  // 33: kratos.fleet.v1.FleetService.ListToolModels:input_type -> kratos.fleet.v1.InstallAgentRequest
+	8,  // 34: kratos.fleet.v1.FleetService.InstallAgent:input_type -> kratos.fleet.v1.InstallAgentRequest
+	75, // 35: kratos.fleet.v1.FleetService.ListProjects:input_type -> google.protobuf.Empty
+	11, // 36: kratos.fleet.v1.FleetService.AddProject:input_type -> kratos.fleet.v1.AddProjectRequest
+	12, // 37: kratos.fleet.v1.FleetService.ListRefs:input_type -> kratos.fleet.v1.ListRefsRequest
+	15, // 38: kratos.fleet.v1.FleetService.ListWorkspaces:input_type -> kratos.fleet.v1.ListWorkspacesRequest
+	17, // 39: kratos.fleet.v1.FleetService.CreateWorkspace:input_type -> kratos.fleet.v1.CreateWorkspaceRequest
+	18, // 40: kratos.fleet.v1.FleetService.UpdateWorkspace:input_type -> kratos.fleet.v1.UpdateWorkspaceRequest
+	19, // 41: kratos.fleet.v1.FleetService.DeleteWorkspace:input_type -> kratos.fleet.v1.DeleteWorkspaceRequest
+	22, // 42: kratos.fleet.v1.FleetService.ListTerminals:input_type -> kratos.fleet.v1.ListTerminalsRequest
+	24, // 43: kratos.fleet.v1.FleetService.CreateTerminal:input_type -> kratos.fleet.v1.CreateTerminalRequest
+	25, // 44: kratos.fleet.v1.FleetService.KillTerminal:input_type -> kratos.fleet.v1.TerminalIdRequest
+	25, // 45: kratos.fleet.v1.FleetService.RestartTerminal:input_type -> kratos.fleet.v1.TerminalIdRequest
+	25, // 46: kratos.fleet.v1.FleetService.CloseTerminal:input_type -> kratos.fleet.v1.TerminalIdRequest
+	26, // 47: kratos.fleet.v1.FleetService.SendInput:input_type -> kratos.fleet.v1.SendInputRequest
+	27, // 48: kratos.fleet.v1.FleetService.GetDiff:input_type -> kratos.fleet.v1.DiffRequest
+	32, // 49: kratos.fleet.v1.FleetService.ListWorkspaceFiles:input_type -> kratos.fleet.v1.ListWorkspaceFilesRequest
+	34, // 50: kratos.fleet.v1.FleetService.ReadWorkspaceFile:input_type -> kratos.fleet.v1.ReadWorkspaceFileRequest
+	35, // 51: kratos.fleet.v1.FleetService.WriteWorkspaceFile:input_type -> kratos.fleet.v1.WriteWorkspaceFileRequest
+	38, // 52: kratos.fleet.v1.FleetService.ListNotes:input_type -> kratos.fleet.v1.ListNotesRequest
+	41, // 53: kratos.fleet.v1.FleetService.UpsertNote:input_type -> kratos.fleet.v1.UpsertNoteRequest
+	42, // 54: kratos.fleet.v1.FleetService.DeleteNote:input_type -> kratos.fleet.v1.NoteIdRequest
+	43, // 55: kratos.fleet.v1.FleetService.SendNotes:input_type -> kratos.fleet.v1.SendNotesRequest
+	47, // 56: kratos.fleet.v1.FleetService.GetGitStatus:input_type -> kratos.fleet.v1.WorkspaceIdRequest
+	48, // 57: kratos.fleet.v1.FleetService.StageFiles:input_type -> kratos.fleet.v1.GitPathsRequest
+	48, // 58: kratos.fleet.v1.FleetService.UnstageFiles:input_type -> kratos.fleet.v1.GitPathsRequest
+	49, // 59: kratos.fleet.v1.FleetService.Commit:input_type -> kratos.fleet.v1.CommitRequest
+	47, // 60: kratos.fleet.v1.FleetService.Push:input_type -> kratos.fleet.v1.WorkspaceIdRequest
+	52, // 61: kratos.fleet.v1.FleetService.ListEvents:input_type -> kratos.fleet.v1.ListEventsRequest
+	54, // 62: kratos.fleet.v1.FleetService.MarkEventsRead:input_type -> kratos.fleet.v1.MarkEventsReadRequest
+	75, // 63: kratos.fleet.v1.FleetService.GetUsage:input_type -> google.protobuf.Empty
+	75, // 64: kratos.fleet.v1.FleetService.ListCredits:input_type -> google.protobuf.Empty
+	61, // 65: kratos.fleet.v1.FleetService.SetCredit:input_type -> kratos.fleet.v1.SetCreditRequest
+	65, // 66: kratos.fleet.v1.FleetService.CreateRun:input_type -> kratos.fleet.v1.CreateRunRequest
+	75, // 67: kratos.fleet.v1.FleetService.ListRuns:input_type -> google.protobuf.Empty
+	67, // 68: kratos.fleet.v1.FleetService.GetRun:input_type -> kratos.fleet.v1.RunIdRequest
+	67, // 69: kratos.fleet.v1.FleetService.StopRun:input_type -> kratos.fleet.v1.RunIdRequest
+	67, // 70: kratos.fleet.v1.FleetService.ResumeRun:input_type -> kratos.fleet.v1.RunIdRequest
+	70, // 71: kratos.fleet.v1.FleetService.AnswerQuestion:input_type -> kratos.fleet.v1.AnswerRequest
+	75, // 72: kratos.fleet.v1.FleetService.ListAutomations:input_type -> google.protobuf.Empty
+	73, // 73: kratos.fleet.v1.FleetService.UpsertAutomation:input_type -> kratos.fleet.v1.UpsertAutomationRequest
+	74, // 74: kratos.fleet.v1.FleetService.DeleteAutomation:input_type -> kratos.fleet.v1.AutomationIdRequest
+	74, // 75: kratos.fleet.v1.FleetService.RunAutomationNow:input_type -> kratos.fleet.v1.AutomationIdRequest
+	7,  // 76: kratos.fleet.v1.FleetService.ListAgentPresets:output_type -> kratos.fleet.v1.ListAgentPresetsResponse
+	0,  // 77: kratos.fleet.v1.FleetService.UpdateAgentSetting:output_type -> kratos.fleet.v1.AgentPreset
+	0,  // 78: kratos.fleet.v1.FleetService.TestAgent:output_type -> kratos.fleet.v1.AgentPreset
+	0,  // 79: kratos.fleet.v1.FleetService.SaveToolKey:output_type -> kratos.fleet.v1.AgentPreset
+	0,  // 80: kratos.fleet.v1.FleetService.DeleteToolKey:output_type -> kratos.fleet.v1.AgentPreset
+	5,  // 81: kratos.fleet.v1.FleetService.StartToolLogin:output_type -> kratos.fleet.v1.ToolLoginState
+	5,  // 82: kratos.fleet.v1.FleetService.GetToolLogin:output_type -> kratos.fleet.v1.ToolLoginState
+	0,  // 83: kratos.fleet.v1.FleetService.CheckToolUpdate:output_type -> kratos.fleet.v1.AgentPreset
+	2,  // 84: kratos.fleet.v1.FleetService.ListToolModels:output_type -> kratos.fleet.v1.ListToolModelsResponse
+	0,  // 85: kratos.fleet.v1.FleetService.InstallAgent:output_type -> kratos.fleet.v1.AgentPreset
+	10, // 86: kratos.fleet.v1.FleetService.ListProjects:output_type -> kratos.fleet.v1.ListProjectsResponse
+	9,  // 87: kratos.fleet.v1.FleetService.AddProject:output_type -> kratos.fleet.v1.Project
+	13, // 88: kratos.fleet.v1.FleetService.ListRefs:output_type -> kratos.fleet.v1.ListRefsResponse
+	16, // 89: kratos.fleet.v1.FleetService.ListWorkspaces:output_type -> kratos.fleet.v1.ListWorkspacesResponse
+	14, // 90: kratos.fleet.v1.FleetService.CreateWorkspace:output_type -> kratos.fleet.v1.Workspace
+	14, // 91: kratos.fleet.v1.FleetService.UpdateWorkspace:output_type -> kratos.fleet.v1.Workspace
+	20, // 92: kratos.fleet.v1.FleetService.DeleteWorkspace:output_type -> kratos.fleet.v1.DeleteWorkspaceResponse
+	23, // 93: kratos.fleet.v1.FleetService.ListTerminals:output_type -> kratos.fleet.v1.ListTerminalsResponse
+	21, // 94: kratos.fleet.v1.FleetService.CreateTerminal:output_type -> kratos.fleet.v1.Terminal
+	21, // 95: kratos.fleet.v1.FleetService.KillTerminal:output_type -> kratos.fleet.v1.Terminal
+	21, // 96: kratos.fleet.v1.FleetService.RestartTerminal:output_type -> kratos.fleet.v1.Terminal
+	75, // 97: kratos.fleet.v1.FleetService.CloseTerminal:output_type -> google.protobuf.Empty
+	75, // 98: kratos.fleet.v1.FleetService.SendInput:output_type -> google.protobuf.Empty
+	31, // 99: kratos.fleet.v1.FleetService.GetDiff:output_type -> kratos.fleet.v1.DiffResponse
+	33, // 100: kratos.fleet.v1.FleetService.ListWorkspaceFiles:output_type -> kratos.fleet.v1.ListWorkspaceFilesResponse
+	36, // 101: kratos.fleet.v1.FleetService.ReadWorkspaceFile:output_type -> kratos.fleet.v1.WorkspaceFile
+	36, // 102: kratos.fleet.v1.FleetService.WriteWorkspaceFile:output_type -> kratos.fleet.v1.WorkspaceFile
+	39, // 103: kratos.fleet.v1.FleetService.ListNotes:output_type -> kratos.fleet.v1.ListNotesResponse
+	37, // 104: kratos.fleet.v1.FleetService.UpsertNote:output_type -> kratos.fleet.v1.Note
+	75, // 105: kratos.fleet.v1.FleetService.DeleteNote:output_type -> google.protobuf.Empty
+	44, // 106: kratos.fleet.v1.FleetService.SendNotes:output_type -> kratos.fleet.v1.SendNotesResponse
+	46, // 107: kratos.fleet.v1.FleetService.GetGitStatus:output_type -> kratos.fleet.v1.GitStatus
+	50, // 108: kratos.fleet.v1.FleetService.StageFiles:output_type -> kratos.fleet.v1.GitOpResponse
+	50, // 109: kratos.fleet.v1.FleetService.UnstageFiles:output_type -> kratos.fleet.v1.GitOpResponse
+	50, // 110: kratos.fleet.v1.FleetService.Commit:output_type -> kratos.fleet.v1.GitOpResponse
+	50, // 111: kratos.fleet.v1.FleetService.Push:output_type -> kratos.fleet.v1.GitOpResponse
+	53, // 112: kratos.fleet.v1.FleetService.ListEvents:output_type -> kratos.fleet.v1.ListEventsResponse
+	75, // 113: kratos.fleet.v1.FleetService.MarkEventsRead:output_type -> google.protobuf.Empty
+	57, // 114: kratos.fleet.v1.FleetService.GetUsage:output_type -> kratos.fleet.v1.GetUsageResponse
+	60, // 115: kratos.fleet.v1.FleetService.ListCredits:output_type -> kratos.fleet.v1.ListCreditsResponse
+	58, // 116: kratos.fleet.v1.FleetService.SetCredit:output_type -> kratos.fleet.v1.PlatformCredit
+	62, // 117: kratos.fleet.v1.FleetService.CreateRun:output_type -> kratos.fleet.v1.Run
+	66, // 118: kratos.fleet.v1.FleetService.ListRuns:output_type -> kratos.fleet.v1.ListRunsResponse
+	68, // 119: kratos.fleet.v1.FleetService.GetRun:output_type -> kratos.fleet.v1.GetRunResponse
+	62, // 120: kratos.fleet.v1.FleetService.StopRun:output_type -> kratos.fleet.v1.Run
+	62, // 121: kratos.fleet.v1.FleetService.ResumeRun:output_type -> kratos.fleet.v1.Run
+	64, // 122: kratos.fleet.v1.FleetService.AnswerQuestion:output_type -> kratos.fleet.v1.Message
+	72, // 123: kratos.fleet.v1.FleetService.ListAutomations:output_type -> kratos.fleet.v1.ListAutomationsResponse
+	71, // 124: kratos.fleet.v1.FleetService.UpsertAutomation:output_type -> kratos.fleet.v1.Automation
+	75, // 125: kratos.fleet.v1.FleetService.DeleteAutomation:output_type -> google.protobuf.Empty
+	71, // 126: kratos.fleet.v1.FleetService.RunAutomationNow:output_type -> kratos.fleet.v1.Automation
+	76, // [76:127] is the sub-list for method output_type
+	25, // [25:76] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_kratos_fleet_v1_fleet_proto_init() }
@@ -5918,7 +6546,7 @@ func file_kratos_fleet_v1_fleet_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kratos_fleet_v1_fleet_proto_rawDesc), len(file_kratos_fleet_v1_fleet_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   68,
+			NumMessages:   75,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

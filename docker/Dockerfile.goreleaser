@@ -1,0 +1,24 @@
+# Thin runtime Dockerfile for GoReleaser pre-built static Linux admin binary.
+FROM debian:stable-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+		ca-certificates \
+		netbase \
+	&& rm -rf /var/lib/apt/lists/ \
+	&& apt-get autoremove -y && apt-get autoclean -y \
+	&& groupadd --system --gid 10001 aranea \
+	&& useradd --system --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin aranea \
+	&& mkdir -p /app /data/conf \
+	&& chown -R aranea:aranea /app /data
+
+COPY --chown=aranea:aranea admin /app/admin
+
+WORKDIR /app
+USER aranea
+
+EXPOSE 8800
+EXPOSE 9900
+VOLUME /data/conf
+
+ENTRYPOINT ["./admin"]
+CMD ["-conf", "/data/conf"]

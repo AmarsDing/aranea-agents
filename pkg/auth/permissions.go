@@ -44,6 +44,10 @@ var builtinRolePermissions = map[string][]string{
 		// 2026-11-19：Harness › 连接——通道、出站推送、跨实例协作（A2A + 联邦）的管理面，
 		// 此前默认登录即可增删改；与凭据管理同档只给运维总管。
 		"channel.manage", "webhook.manage", "a2a.manage",
+		// 2026-12-06：Agent / Team 管理面收严（读写分档）。
+		"agent.*", "team.*",
+		// 2026-12-07：运行与治理——Hook 规则管理（高敏，同 webhook.manage）与质量评估。
+		"hook.manage", "evaluation.*",
 	},
 	"secadmin": {
 		"knowledge.classify",
@@ -86,6 +90,10 @@ var builtinRolePermissions = map[string][]string{
 		// E 阶段：统一审批中心按身份过滤（reviewer 可裁决自己名下的）；
 		// 发文审批与 GitHub 面板是个人工作台日常面。
 		"approval.review", "review.view", "review.decide", "github.view",
+		// 工作台日常对话中可暂停/恢复/取消/注入/汇总自己的团队运行。
+		"team.run",
+		// 2026-12-07：工作空间用户可读写自身工作空间的评测数据集与运行。
+		"evaluation.read", "evaluation.write",
 	},
 }
 

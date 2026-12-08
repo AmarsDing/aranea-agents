@@ -6,7 +6,9 @@ import (
 	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"aranea-agents/pkg/apierror"
@@ -18,25 +20,37 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"strings"
 )
 
-// encodePassword hashes a plain password with bcrypt. Returns the empty string
-// when the input is empty so callers can distinguish "no password change" from
-// "set password to empty". bcrypt is non-deterministic (salted), so two calls
-// with the same input produce different hashes.
-func encodePassword(password string) string {
-	if password == "" {
-		return ""
+// encodePassword hashes a plain password with bcrypt. Returns ("", nil) when
+// the input is empty so callers can distinguish "no password change" from
+// "set password to empty". Returns 400 BadRequest when raw exceeds bcrypt's
+// 72-byte limit instead of panicking.
+func encodePassword(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
 	}
-	hashed, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if len(raw) > biz.MaxPasswordLength {
+		return "", apierror.BadRequest("ADMIN", "password exceeds maximum length of 72 bytes")
+	}
+	hashed, err := bcrypt.GenerateFromPassword([]byte(raw), bcrypt.DefaultCost)
 	if err != nil {
-		// bcrypt.GenerateFromPassword only fails for invalid cost; DefaultCost
-		// is always valid. Treat any failure as fatal to avoid storing an
-		// unhashed password.
-		panic(fmt.Sprintf("encodePassword: bcrypt hash failed: %v", err))
+		if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+			return "", apierror.BadRequest("ADMIN", "password exceeds maximum length of 72 bytes")
+		}
+		return "", apierror.Internal("ADMIN", "failed to hash password")
 	}
-	return string(hashed)
+	return string(hashed), nil
+}
+
+func validatePasswordBounds(raw string) error {
+	if strings.TrimSpace(raw) == "" || len(raw) < biz.MinPasswordLength {
+		return apierror.BadRequest("ADMIN", fmt.Sprintf("password must be at least %d bytes", biz.MinPasswordLength))
+	}
+	if len(raw) > biz.MaxPasswordLength {
+		return apierror.BadRequest("ADMIN", "password exceeds maximum length of 72 bytes")
+	}
+	return nil
 }
 
 func convertAdmin(m *biz.Admin) *v1.Admin {
@@ -150,6 +164,18 @@ func (s *AdminService) Logout(ctx context.Context, req *emptypb.Empty) (*emptypb
 	if err := s.uc.Logout(ctx, a.UserID); err != nil {
 		return nil, err
 	}
+	// 递增 token_version 吊销已签发的 7 天 Bearer JWT 与在线 WS 连接，防止登出后旧令牌继续复用；
+	// 单元测试未接 revoker 时记 Warn 降级，生产环境（app.go 必接 tvStore）执行真实吊销。
+	if s.uc.HasSessionRevoker() {
+		if err := s.uc.RevokeSessions(ctx, a.UserID, "logout"); err != nil {
+			s.lg.Warn("admin logout: session revocation failed",
+				loggateway.StepID("admin.logout"), loggateway.Int64("user_id", a.UserID), loggateway.Err(err))
+			return nil, err
+		}
+	} else {
+		s.lg.Warn("admin logout: session revoker unavailable, clearing cookie only",
+			loggateway.StepID("admin.logout"), loggateway.Int64("user_id", a.UserID))
+	}
 	if err := auth.DeleteCookie(ctx); err != nil {
 		return nil, err
 	}
@@ -168,9 +194,12 @@ func (s *AdminService) CreateAdmin(ctx context.Context, req *v1.CreateAdminReque
 	if req.GetAdmin() == nil {
 		return nil, apierror.BadRequest("AUTH", "admin field is required")
 	}
-	pwd := req.Admin.Password
-	if pwd != "" {
-		pwd = encodePassword(pwd)
+	if err := validatePasswordBounds(req.Admin.Password); err != nil {
+		return nil, err
+	}
+	pwd, err := encodePassword(req.Admin.Password)
+	if err != nil {
+		return nil, err
 	}
 	adminWS := strings.TrimSpace(req.Admin.GetWorkspaceId())
 	if adminWS == "" {
@@ -204,9 +233,25 @@ func (s *AdminService) UpdateAdmin(ctx context.Context, req *v1.UpdateAdminReque
 	if req.GetAdmin() == nil {
 		return nil, apierror.BadRequest("AUTH", "admin field is required")
 	}
-	// Encode password if it's not empty
-	if req.Admin.Password != "" {
-		req.Admin.Password = encodePassword(req.Admin.Password)
+	maskHasPassword := false
+	if req.UpdateMask != nil {
+		for _, p := range req.UpdateMask.Paths {
+			if p == "password" {
+				maskHasPassword = true
+				break
+			}
+		}
+	}
+	var hashedPwd string
+	if maskHasPassword || req.Admin.Password != "" {
+		if err := validatePasswordBounds(req.Admin.Password); err != nil {
+			return nil, err
+		}
+		var encErr error
+		hashedPwd, encErr = encodePassword(req.Admin.Password)
+		if encErr != nil {
+			return nil, encErr
+		}
 	}
 	// Call biz layer directly to bypass the redundant permission check in
 	// s.GetAdmin (UpdateAdmin already verified HasAdminAccess above).
@@ -216,6 +261,9 @@ func (s *AdminService) UpdateAdmin(ctx context.Context, req *v1.UpdateAdminReque
 	}
 	admin := convertAdmin(bizAdmin)
 	fieldmask.Update(req.UpdateMask, admin, req.Admin)
+	if admin.Password != "" {
+		admin.Password = hashedPwd
+	}
 	// 强制改密门:fieldmask 显式把 force_reset 置 true(管理员重置一次性口令)
 	// 时,先吊销目标全部会话再落库——顺序与 ChangePassword 一致(先吊销后变更):
 	// 置位失败用户只是被登出,不会出现"标记已置位但旧会话(fr=false claim)
@@ -226,12 +274,16 @@ func (s *AdminService) UpdateAdmin(ctx context.Context, req *v1.UpdateAdminReque
 		}
 	}
 	updated, err := s.uc.UpdateAdmin(ctx, &biz.Admin{
-		ID:       admin.Id,
-		Name:     admin.Name,
-		Email:    admin.Email,
-		Password: admin.Password,
-		Avatar:   admin.Avatar,
-		Access:   admin.Access,
+		ID:        admin.Id,
+		Name:      admin.Name,
+		Email:     admin.Email,
+		Password:  admin.Password,
+		Avatar:    admin.Avatar,
+		Access:    admin.Access,
+		Roles:     bizAdmin.Roles,
+		Clearance: bizAdmin.Clearance,
+		Dept:      bizAdmin.Dept,
+		Status:    bizAdmin.Status,
 		// fieldmask 未触及 force_reset 时保持已加载原值(管理台编辑不清标记);
 		// 触及即按请求值(置位路径已在上方先吊销会话)。
 		ForceReset: admin.ForceReset,

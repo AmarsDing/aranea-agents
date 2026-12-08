@@ -34,6 +34,15 @@ func (s *AgentService) DuplicateAgent(ctx context.Context, req *v1.DuplicateAgen
 	if err := s.assertAgentAccess(ctx, req.GetId()); err != nil {
 		return nil, err
 	}
+	if !callerHasToolExecPrivilege(ctx) {
+		src, err := s.uc.Get(ctx, req.GetId())
+		if err != nil {
+			return nil, err
+		}
+		if err := assertAgentPrivilegedSettings(ctx, src.Settings); err != nil {
+			return nil, err
+		}
+	}
 	dup, err := s.uc.Duplicate(ctx, req.GetId())
 	if err != nil {
 		return nil, err

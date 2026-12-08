@@ -109,3 +109,22 @@ func (s *AgentService) RollbackEvolutionSuggestion(ctx context.Context, req *v1.
 	invalidateAgentBuildCache(req.GetAgentId())
 	return toProtoSuggestion(result), nil
 }
+
+// CheckAndAutoRollbackDeclinedSuggestions evaluates all applied evolution suggestions
+// against each agent's GuardrailRollbackOnDeclinePercent and invalidates build caches
+// for any agent whose suggestion was automatically rolled back.
+func (s *AgentService) CheckAndAutoRollbackDeclinedSuggestions(ctx context.Context) ([]biz.AutoRollbackResult, error) {
+	if s == nil || s.evoUC == nil {
+		return nil, nil
+	}
+	results, err := s.evoUC.CheckAndAutoRollbackDeclinedSuggestions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range results {
+		if r.RolledBack {
+			invalidateAgentBuildCache(r.AgentID)
+		}
+	}
+	return results, nil
+}

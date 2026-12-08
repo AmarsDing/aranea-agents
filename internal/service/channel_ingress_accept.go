@@ -65,11 +65,12 @@ func (h *ChannelIngress) acceptInbound(ctx context.Context, chRow biz.Channel, e
 func (h *ChannelIngress) acceptInboundGuard(ctx context.Context, chRow biz.Channel, ev port.InboundEvent, platform, dedupKey, viaLabel string) (proceed bool, err error) {
 	ok, skipReason, err := h.shouldProcessInbound(ctx, chRow, ev, viaLabel == "webhook")
 	if err != nil {
-		h.deduplicator.ReleaseInflight(dedupKey)
 		return false, err
 	}
 	if !ok {
-		h.deduplicator.ReleaseInflight(dedupKey)
+		// shouldProcessInbound 仅在返回 (true, "", nil) 时持有 inflight 锁；
+		// 返回 !ok 时（尤其是 duplicate_inflight）绝对不能调用 ReleaseInflight，
+		// 否则重复请求会误释放在途首请求的锁。
 		h.recordDelivery(ctx, chRow.ID, "skipped_"+skipReason, map[string]any{
 			"peer_id":         ev.PeerID,
 			"idempotency_key": ev.IdempotencyKey,

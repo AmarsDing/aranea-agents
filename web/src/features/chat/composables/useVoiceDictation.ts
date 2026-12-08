@@ -11,11 +11,7 @@
 import { getCurrentInstance, onUnmounted, ref, type Ref } from 'vue';
 
 import type { VoiceError } from '../../companion/types';
-import {
-  createAudioCapture,
-  type AudioCapture,
-  type AudioCaptureOptions,
-} from '../../companion/voice/audioCapture';
+import { createAudioCapture, type AudioCapture, type AudioCaptureOptions } from '../../companion/voice/audioCapture';
 import { VOICE_TARGET_SAMPLE_RATE } from '../../companion/voice/pcm';
 import {
   createVoiceSessionClient,
@@ -68,17 +64,30 @@ export function useVoiceDictation(deps: VoiceDictationDeps): UseVoiceDictationRe
 
   let client: VoiceSessionClient | null = null;
   let capture: AudioCapture | null = null;
+  let starting = false;
+  let runGen = 0;
 
   const makeClient = deps.clientFactory ?? createVoiceSessionClient;
   const makeCapture = deps.captureFactory ?? createAudioCapture;
 
   function teardown(): void {
-    capture?.stop();
+    const cap = capture;
+    const cli = client;
     capture = null;
-    client?.disconnect();
     client = null;
+    starting = false;
     dictating.value = false;
     partial.value = '';
+    try {
+      cap?.stop();
+    } catch {
+      /* ignore capture stop error */
+    }
+    try {
+      cli?.disconnect();
+    } catch {
+      /* ignore ws disconnect error */
+    }
   }
 
   async function start(): Promise<void> {
@@ -88,15 +97,19 @@ export function useVoiceDictation(deps: VoiceDictationDeps): UseVoiceDictationRe
       return;
     }
 
-    client = makeClient({
+    const gen = ++runGen;
+    starting = true;
+    const nextClient = makeClient({
       sessionId,
       handlers: {
         // 听写态以前端 dictating 为准；服务端恒广播 listening，无需镜像。
         onState: () => undefined,
         onPartial: (text) => {
+          if (gen !== runGen) return;
           partial.value = text;
         },
         onFinal: (text) => {
+          if (gen !== runGen) return;
           partial.value = '';
           if (text) deps.onFinalText(text);
         },
@@ -105,15 +118,17 @@ export function useVoiceDictation(deps: VoiceDictationDeps): UseVoiceDictationRe
         onTtsAudio: () => undefined,
         onTtsEnd: () => undefined,
         onVoiceError: (err) => {
+          if (gen !== runGen) return;
           teardown();
           deps.onError(err);
         },
         onReplaced: () => {
+          if (gen !== runGen) return;
           // 同会话第二连接替换：本地静默停止（对方继续）
           teardown();
         },
         onClose: (info) => {
-          if (!dictating.value) return; // 主动停止后的迟到 close 不报错
+          if (gen !== runGen || (!dictating.value && !starting)) return; // 主动停止后的迟到 close 不报错
           teardown();
           // 评审 2026-11-09 V3：4401 = 会话被吊销（终态，与 useVoiceSession
           // 同分支语义）：非可重试错误，不触发重连策略。
@@ -125,25 +140,52 @@ export function useVoiceDictation(deps: VoiceDictationDeps): UseVoiceDictationRe
         },
       },
     });
-    client.connect();
-    client.startVoice({ sampleRate: VOICE_TARGET_SAMPLE_RATE, mode: VOICE_MODE_DICTATION });
+    client = nextClient;
+    nextClient.connect();
+    nextClient.startVoice({ sampleRate: VOICE_TARGET_SAMPLE_RATE, mode: VOICE_MODE_DICTATION });
 
-    capture = makeCapture({
-      onVoiceFrame: (frame) => client?.sendAudio(frame),
+    const nextCapture = makeCapture({
+      onVoiceFrame: (frame) => {
+        if (gen !== runGen) return;
+        nextClient.sendAudio(frame);
+      },
     });
+    capture = nextCapture;
     try {
-      await capture.start();
+      await nextCapture.start();
     } catch {
-      teardown();
-      deps.onError({ code: 'MIC_UNAVAILABLE', message: '', retryable: true });
+      if (gen === runGen) {
+        teardown();
+        deps.onError({ code: 'MIC_UNAVAILABLE', message: '', retryable: true });
+      }
       return;
     }
+    // 若在等待麦克风授权/AudioWorklet 期间用户点击了停止或切换了会话，立即回收不再进入录音态
+    if (gen !== runGen) {
+      try {
+        nextCapture.stop();
+      } catch {
+        /* ignore */
+      }
+      try {
+        nextClient.disconnect();
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    starting = false;
     dictating.value = true;
   }
 
   function stop(): void {
-    if (!client && !capture) return;
-    client?.stopVoice();
+    runGen++;
+    if (!client && !capture && !dictating.value && !starting) return;
+    try {
+      client?.stopVoice();
+    } catch {
+      /* ignore stopVoice error */
+    }
     teardown();
   }
 
@@ -156,7 +198,7 @@ export function useVoiceDictation(deps: VoiceDictationDeps): UseVoiceDictationRe
     dictating,
     partial,
     async toggle(): Promise<void> {
-      if (dictating.value) {
+      if (dictating.value || starting) {
         stop();
       } else {
         await start();

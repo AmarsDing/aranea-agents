@@ -42,6 +42,8 @@ export interface IndustryLoadInfo {
   loaded_at?: string;
   agents?: number;
   teams?: number;
+  org_nodes?: number;
+  /** @deprecated legacy field kept for backward compatibility with older stored snapshots */
   taxonomy_nodes?: number;
 }
 
@@ -50,7 +52,8 @@ export type EcosystemLoadedStatus = Record<string, IndustryLoadInfo>;
 export interface EcosystemLoadResult {
   agents_created: number;
   teams_created: number;
-  taxonomy_nodes: number;
+  org_nodes?: number;
+  taxonomy_nodes?: number;
 }
 
 export interface EcosystemLoadResponse {
@@ -62,7 +65,8 @@ export interface EcosystemLoadResponse {
 export interface EcosystemUnloadResult {
   agents_deleted: number;
   teams_deleted: number;
-  taxonomy_nodes_deleted: number;
+  org_nodes_deleted?: number;
+  taxonomy_nodes_deleted?: number;
   teams_modified?: number;
 }
 

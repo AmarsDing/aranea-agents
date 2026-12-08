@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -60,6 +61,7 @@ func TestFakeACPAgent(t *testing.T) {
 // 指定时长——P4-2 探针 L5 预热档的素材。
 func runFakeAgent() {
 	initDelay, _ := time.ParseDuration(os.Getenv("GO_WANT_ACP_FAKE_INIT_DELAY"))
+	loadSession := os.Getenv("GO_WANT_ACP_FAKE_LOAD") == "1"
 	rd := bufio.NewReader(os.Stdin)
 	writeFrame := func(f map[string]any) {
 		data, _ := json.Marshal(f)
@@ -92,12 +94,14 @@ func runFakeAgent() {
 			}
 			writeFrame(map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(id), "result": map[string]any{
 				"protocolVersion":   1,
-				"agentCapabilities": map[string]any{"loadSession": false},
+				"agentCapabilities": map[string]any{"loadSession": loadSession},
 			}})
 		case "session/new":
 			writeFrame(map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(id), "result": map[string]any{
 				"sessionId": "fake-sess-1",
 			}})
+		case "session/load":
+			writeFrame(map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(id), "result": map[string]any{}})
 		case "session/prompt":
 			// 1) 三段流式文本
 			for _, chunk := range []string{"Hel", "lo ", "world"} {
@@ -221,6 +225,36 @@ func TestClientEndToEndWithFakeAgent(t *testing.T) {
 
 	if err := c.Cancel(sessID); err != nil {
 		t.Fatalf("Cancel: %v", err)
+	}
+}
+
+func TestClientLoadSessionCapabilityIsConservative(t *testing.T) {
+	c, err := Start(context.Background(), fakeAgentSpawn(t), nil)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer c.Close()
+	if c.Capabilities().LoadSession {
+		t.Fatal("undeclared loadSession capability must default false")
+	}
+	if err := c.LoadSession(context.Background(), "fake-sess-1", "."); !errors.Is(err, ErrLoadSessionUnsupported) {
+		t.Fatalf("LoadSession error = %v, want ErrLoadSessionUnsupported", err)
+	}
+}
+
+func TestClientLoadSessionWhenCapable(t *testing.T) {
+	opt := fakeAgentSpawn(t)
+	opt.Env["GO_WANT_ACP_FAKE_LOAD"] = "1"
+	c, err := Start(context.Background(), opt, nil)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer c.Close()
+	if !c.Capabilities().LoadSession {
+		t.Fatal("declared loadSession capability was lost")
+	}
+	if err := c.LoadSession(context.Background(), "fake-sess-1", `F:\aranea-agents`); err != nil {
+		t.Fatalf("LoadSession: %v", err)
 	}
 }
 

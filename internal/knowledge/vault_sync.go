@@ -146,9 +146,31 @@ func (a *VaultSyncApplier) upsertDoc(ctx context.Context, vault bizknowledge.Col
 	if getErr != nil && !notFound {
 		return getErr
 	}
-	// 幂等短路：DB hash 已与文件一致且已索引（prev 快照落后场景，如上轮部分失败重试）。
+	// 幂等短路：DB hash 已与文件一致且已处于终态（indexed / pending_vision / empty）。
 	// force（reindex）时绕过——必须重建 chunks。
-	if !force && !notFound && existing.Status == "indexed" && existing.ContentHash == ev.Snapshot.Hash {
+	if !force && !notFound && ev.Snapshot.Hash != "" && existing.ContentHash == ev.Snapshot.Hash &&
+		(existing.Status == "indexed" || existing.Status == "pending_vision" || existing.Status == "empty") {
+		return nil
+	}
+	policy := a.uc.GetCollectionIngestPolicy(ctx, vault.ID)
+	tier := policy.TierForRelPath(ev.RelPath)
+
+	// B1 丙档（gamma「原料」）：只登记路径、大小、哈希、mtime，不切块、不调模型。
+	if tier == bizknowledge.IndexTierGamma {
+		doc, derr := a.upsertCompiledDoc(ctx, vault, ev, "", mimeTypeFor(ev.RelPath), notFound, existing)
+		if derr != nil {
+			return derr
+		}
+		docDelta := 0
+		if notFound || existing.ContentHash == "" {
+			docDelta = 1
+		}
+		if _, err := a.uc.CommitIndexedDocumentMeta(ctx, vault.ID, doc.ID, nil, docDelta, bizknowledge.DocumentSyncMeta{
+			ContentHash: ev.Snapshot.Hash,
+		}); err != nil {
+			return err
+		}
+		_ = a.uc.UpdateDocumentSyncSnapshot(ctx, doc.ID, string(tier), ev.Snapshot.ModTime)
 		return nil
 	}
 	// 编译失败退避（S14-image n_ctx 溢出）：hash 未落库导致每 tick 重试。
@@ -186,6 +208,17 @@ func (a *VaultSyncApplier) upsertDoc(ctx context.Context, vault bizknowledge.Col
 			doc, derr := a.upsertCompiledDoc(ctx, vault, ev, "", mimeTypeFor(ev.RelPath), notFound, existing)
 			if derr != nil {
 				return derr
+			}
+			// A4：缺视觉模型是配置状态而非文件错误——标为 pending_vision 并落 hash，不重试、不计入同步失败。
+			if isMissingVisionModelErr(cerr) {
+				if merr := a.uc.MarkDocumentPendingVision(ctx, doc.ID, ev.Snapshot.Hash, "未处理：缺视觉模型"); merr != nil {
+					a.lg.Warn("vault sync: mark pending_vision failed",
+						loggateway.Str("doc_id", doc.ID),
+						loggateway.Err(merr),
+					)
+				}
+				_ = a.uc.UpdateDocumentSyncSnapshot(ctx, doc.ID, string(tier), ev.Snapshot.ModTime)
+				return nil
 			}
 			a.markError(ctx, doc.ID, doc.ChunkCount, cerr)
 			failCount := existing.EmbedFailCount + 1
@@ -257,12 +290,35 @@ func (a *VaultSyncApplier) upsertDoc(ctx context.Context, vault bizknowledge.Col
 		return err
 	}
 
-	// SP2 #9：熔断窗口内跳过 embed 尝试（故障期不打 API，词法索引照常）。
-	allowEmbed := bizknowledge.EmbedCircuitAllow(existing.EmbedFailCount, existing.EmbedLastTried, time.Now())
-	chunks, embedOutcome, err := a.buildChunks(ctx, vault, doc.ID, body, allowEmbed)
+	// B1：乙档（beta「参考」）只做词法索引，跳过向量化；甲档（alpha）按熔断窗口允许向量化。
+	allowEmbed := tier == bizknowledge.IndexTierAlpha &&
+		bizknowledge.EmbedCircuitAllow(existing.EmbedFailCount, existing.EmbedLastTried, time.Now())
+	chunks, embedOutcome, err := a.buildChunksWithLimit(ctx, vault, doc.ID, body, allowEmbed, policy.MaxChunksPerDoc)
 	if err != nil {
+		if isChunkLimitExceededErr(err) {
+			// A6：超过单篇分块上限时拒收并落 hash 防无限重试，不把整轮同步标红。
+			a.markError(ctx, doc.ID, doc.ChunkCount, err)
+			_ = a.uc.UpdateDocumentSyncSnapshot(ctx, doc.ID, string(tier), ev.Snapshot.ModTime)
+			a.lg.Warn("vault doc rejected: chunk limit exceeded",
+				loggateway.Str("vault_id", vault.ID),
+				loggateway.Str("rel_path", ev.RelPath),
+				loggateway.Err(err),
+			)
+			return nil
+		}
 		a.markError(ctx, doc.ID, doc.ChunkCount, err)
 		return err
+	}
+	// B5：分块数为 0 时标为 empty 终态，避免索引修复任务反复空转。
+	if len(chunks) == 0 {
+		if merr := a.uc.MarkDocumentEmpty(ctx, doc.ID, ev.Snapshot.Hash); merr != nil {
+			a.lg.Warn("vault sync: mark empty failed",
+				loggateway.Str("doc_id", doc.ID),
+				loggateway.Err(merr),
+			)
+		}
+		_ = a.uc.UpdateDocumentSyncSnapshot(ctx, doc.ID, string(tier), ev.Snapshot.ModTime)
+		return nil
 	}
 
 	// 计数：唯看 content_hash 空白度（G-38 W9 收口 W3 挂账——与 sourcesync
@@ -332,17 +388,19 @@ func (a *VaultSyncApplier) upsertDoc(ctx context.Context, vault bizknowledge.Col
 			loggateway.Err(err),
 		)
 	}
-	// P2-4 entity 轨：触发实体共现抽取（hook 为 nil 时跳过，实体为可选增强）。
-	if a.entityHook != nil {
-		a.entityHook(vault.ID, doc.ID)
-	}
-	// typed 关系：与上传/写回图谱钩子同口径，不要求文档先成为热文档。
-	if a.relationHook != nil {
-		a.relationHook(vault.ID, doc.ID)
-	}
-	// P2-2：摘要卡过期 → 触发异步重生成（hook 为 nil 时跳过，摘要为可选增强）。
-	if a.summaryHook != nil && bizknowledge.SummaryStale(body, fm.SummaryHash) {
-		a.summaryHook(vault.RootPath, ev.RelPath)
+	// B1/B4：持久化文档索引档位与文件修改时间（重启后直接复用 mtime 预筛）。
+	_ = a.uc.UpdateDocumentSyncSnapshot(ctx, doc.ID, string(tier), ev.Snapshot.ModTime)
+	// P2-4 entity 轨 & typed 关系 & 摘要卡：仅甲档（alpha「知识」）触发，乙/丙档不再调用大模型（B1/B3）。
+	if tier == bizknowledge.IndexTierAlpha {
+		if a.entityHook != nil {
+			a.entityHook(vault.ID, doc.ID)
+		}
+		if a.relationHook != nil {
+			a.relationHook(vault.ID, doc.ID)
+		}
+		if a.summaryHook != nil && bizknowledge.SummaryStale(body, fm.SummaryHash) {
+			a.summaryHook(vault.RootPath, ev.RelPath)
+		}
 	}
 	return nil
 }
@@ -367,9 +425,16 @@ const (
 // SP2 #9：embed 失败不再返回 error——词法索引不被语义故障绑架，降级 NULL 向量继续，
 // 熔断计数由调用方维护。
 func (a *VaultSyncApplier) buildChunks(ctx context.Context, vault bizknowledge.Collection, docID, body string, allowEmbed bool) ([]bizknowledge.Chunk, embedOutcome, error) {
+	return a.buildChunksWithLimit(ctx, vault, docID, body, allowEmbed, bizknowledge.DefaultMaxChunksPerDoc)
+}
+
+func (a *VaultSyncApplier) buildChunksWithLimit(ctx context.Context, vault bizknowledge.Collection, docID, body string, allowEmbed bool, maxChunks int) ([]bizknowledge.Chunk, embedOutcome, error) {
 	splits, err := SplitWithStrategy(ChunkByMarkdown, body, 0, 0)
 	if err != nil {
 		return nil, embedSkipped, err
+	}
+	if maxChunks > 0 && len(splits) > maxChunks {
+		return nil, embedSkipped, fmt.Errorf("%w: %d > %d", errDocChunkLimitExceeded, len(splits), maxChunks)
 	}
 	if len(splits) == 0 {
 		return nil, embedSkipped, nil
@@ -478,8 +543,22 @@ func isContextOverflow(err error) bool {
 	return strings.Contains(msg, "n_ctx") || strings.Contains(msg, "context length") || strings.Contains(msg, "context window")
 }
 
+var errDocChunkLimitExceeded = fmt.Errorf("document chunk count exceeds limit")
+
+func isChunkLimitExceededErr(err error) bool {
+	return err != nil && strings.Contains(err.Error(), errDocChunkLimitExceeded.Error())
+}
+
+func isMissingVisionModelErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "no vision-capable llm available")
+}
+
 // readRawBytes 读 vault 内文件的原始字节（M0：供二进制编译，绕过 parseVaultDoc）。
 func (a *VaultSyncApplier) readRawBytes(root, relPath string) ([]byte, error) {
+	root, _ = bizknowledge.ResolveVaultRoot(root)
 	rel, err := bizknowledge.SanitizeRelPath(relPath)
 	if err != nil {
 		return nil, err

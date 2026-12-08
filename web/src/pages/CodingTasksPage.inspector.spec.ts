@@ -11,6 +11,7 @@ const { task } = vi.hoisted(() => ({
     projectName: 'aranea-agents',
     prompt: '修复登录校验\n保留现有错误提示',
     status: 'succeeded',
+    pendingApprovalId: undefined,
     sessionId: undefined,
     summary: undefined,
     error: undefined,
@@ -26,6 +27,15 @@ const { task } = vi.hoisted(() => ({
     reviewStatus: undefined,
     reviewComment: undefined,
     reviewedAt: undefined,
+    worktreeId: undefined,
+    baseSha: undefined,
+    evidenceId: undefined,
+    reviewedEvidenceId: undefined,
+    worktreeBranch: undefined,
+    draftPullRequestRepository: undefined,
+    draftPullRequestUrl: undefined,
+    sessionResumeAvailable: undefined,
+    reviewProgress: undefined,
   } satisfies CodingTask,
 }));
 
@@ -50,9 +60,9 @@ vi.mock('../features/coding/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../features/coding/api')>();
   return {
     ...actual,
-    listCodingAgents: vi.fn().mockResolvedValue([
-      { agentKey: 'claude-code', displayName: 'Claude Code', enabled: true },
-    ]),
+    listCodingAgents: vi
+      .fn()
+      .mockResolvedValue([{ agentKey: 'claude-code', displayName: 'Claude Code', enabled: true }]),
     listCodingProjects: vi.fn().mockResolvedValue([{ name: 'aranea-agents', path: 'E:/teamwork/aranea-agents' }]),
     listCodingTasks: vi.fn().mockResolvedValue([task]),
   };
@@ -72,12 +82,26 @@ describe('CodingTasksPage inspector', () => {
         stubs: {
           'q-page': { template: '<div><slot /></div>' },
           ...Object.fromEntries(
-          [
-            'q-btn', 'q-icon', 'q-banner', 'q-card', 'q-card-section',
-            'q-select', 'q-input', 'q-expansion-item', 'q-tabs', 'q-tab',
-            'q-avatar', 'q-badge', 'q-dialog', 'q-separator', 'q-list',
-            'q-item', 'q-item-section', 'q-item-label',
-          ].map((name) => [name, true]),
+            [
+              'q-btn',
+              'q-icon',
+              'q-banner',
+              'q-card',
+              'q-card-section',
+              'q-select',
+              'q-input',
+              'q-expansion-item',
+              'q-tabs',
+              'q-tab',
+              'q-avatar',
+              'q-badge',
+              'q-dialog',
+              'q-separator',
+              'q-list',
+              'q-item',
+              'q-item-section',
+              'q-item-label',
+            ].map((name) => [name, true]),
           ),
         },
       },

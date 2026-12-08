@@ -15,6 +15,7 @@ import (
 	"aranea-agents/internal/metrics"
 	plugintrpc "aranea-agents/internal/plugin/trpc"
 	serviceawaitreply "aranea-agents/internal/tools/serviceawaitreply"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 
 	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
@@ -98,7 +99,13 @@ func (h *toolConfirmationBeforeHook) HandleBeforeTool(ctx context.Context, args 
 	if pv := approvalPolicyVerdictFromCtx(ctx); pv != nil && (pv.mode == biztool.ApprovalModeAsk || pv.mode == biztool.ApprovalModeAuto) {
 		policyAskPending = true
 	}
-	if !paramAskPending && !policyAskPending && h.gate.pluginAllowWithoutChannel(toolKey, args.Arguments) {
+	workspaceWritePending := false
+	if isWorkspaceFileWriteTool(toolKey) {
+		if sw, ok := workspace.SessionWorkspaceFromContext(ctx); ok && sw.RootDir != "" {
+			workspaceWritePending = true
+		}
+	}
+	if !paramAskPending && !policyAskPending && !workspaceWritePending && h.gate.pluginAllowWithoutChannel(toolKey, args.Arguments) {
 		// P1-10: pluginAllowWithoutChannel means the product gate defers to the
 		// plugin's allow policy — mark handled so ConfirmationGuardPlugin does
 		// not hard-block after this allow path.
@@ -155,6 +162,21 @@ func (h *toolConfirmationBeforeHook) HandleBeforeTool(ctx context.Context, args 
 		confirmContent := fmt.Sprintf("工具 %s 需要确认后执行", toolKey)
 		if decision.reason == confirmReasonShellOnFailure {
 			confirmContent = fmt.Sprintf("上一条命令失败后，工具 %s 需要再次确认", toolKey)
+		} else if decision.reason == confirmReasonWorkspaceWrite {
+			target := extractSandboxPath(args.Arguments)
+			wsLabel := "当前工作目录"
+			if sw, ok := workspace.SessionWorkspaceFromContext(ctx); ok {
+				if sw.Name != "" {
+					wsLabel = fmt.Sprintf("工作目录「%s」", sw.Name)
+				} else if sw.RootDir != "" {
+					wsLabel = fmt.Sprintf("工作目录「%s」", sw.RootDir)
+				}
+			}
+			if target != "" {
+				confirmContent = fmt.Sprintf("申请向%s写入文件 %s，请确认授权", wsLabel, target)
+			} else {
+				confirmContent = fmt.Sprintf("申请向%s写入文件（%s），请确认授权", wsLabel, toolKey)
+			}
 		}
 		attempts := 1 + extraConfirmAttemptsForTool(toolKey, h.confirmRetries)
 		var confirmActivityID string
@@ -423,10 +445,12 @@ func waitConfirmCoalesced(sessionID, agentID, toolKey string, ctx context.Contex
 			return "", ctx.Err(), false, true
 		}
 	}
+	defer func() {
+		close(s.done)
+		confirmCoalesce.Delete(key)
+	}()
 	reply, err, timedOut = wait()
 	s.reply, s.err, s.timedOut = reply, err, timedOut
-	close(s.done)
-	confirmCoalesce.Delete(key)
 	return reply, err, timedOut, false
 }
 

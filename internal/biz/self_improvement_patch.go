@@ -30,30 +30,245 @@ const (
 
 // PatchFileChange is one file entry parsed from a unified diff.
 type PatchFileChange struct {
-	Path    string // repo-relative new path (for deleted: the removed path)
-	OldPath string // repo-relative old path (renamed only)
-	Kind    PatchChangeKind
+	Path         string // repo-relative new path (for deleted: the removed path)
+	OldPath      string // repo-relative old path (renamed only)
+	Kind         PatchChangeKind
+	UnsafeReason string // non-empty when the diff section contains forbidden binary or symlink (120000) changes
 }
 
-// ParseUnifiedDiffFiles extracts the touched-file list from a unified diff by
-// scanning the ---/+++ header pairs. Malformed or header-less input yields an
-// empty slice (callers treat that as "no files", not an error).
+// ParseUnifiedDiffFiles extracts the touched-file list from a unified diff.
+// It handles git extended headers (`diff --git`, `rename from`/`rename to`,
+// new/deleted file modes, symlink mode 120000, `GIT binary patch`, `Binary
+// files`) as well as plain unified `---`/`+++` headers (stripping trailing
+// `\t...` timestamps). Malformed or header-less input yields an empty slice.
 func ParseUnifiedDiffFiles(diff string) []PatchFileChange {
 	var changes []PatchFileChange
-	var oldPath string
-	var haveOld bool
-	for _, line := range strings.Split(diff, "\n") {
+
+	type gitSection struct {
+		active       bool
+		inHunk       bool
+		gitOld       string
+		gitNew       string
+		hdrOld       string
+		hdrNew       string
+		haveHdrOld   bool
+		renameFrom   string
+		renameTo     string
+		isNew        bool
+		isDeleted    bool
+		unsafeReason string
+	}
+	var sec gitSection
+	flushGit := func() {
+		if !sec.active {
+			return
+		}
+		var ch PatchFileChange
 		switch {
+		case sec.hdrOld != "" && sec.hdrNew != "":
+			ch = classifyDiffFile(sec.hdrOld, sec.hdrNew)
+		case sec.renameFrom != "" && sec.renameTo != "":
+			ch = PatchFileChange{Path: sec.renameTo, OldPath: sec.renameFrom, Kind: PatchChangeRenamed}
+		case sec.isNew && sec.gitNew != "":
+			ch = PatchFileChange{Path: sec.gitNew, Kind: PatchChangeAdded}
+		case sec.isDeleted && sec.gitOld != "":
+			ch = PatchFileChange{Path: sec.gitOld, Kind: PatchChangeDeleted}
+		case sec.gitOld != "" || sec.gitNew != "":
+			ch = classifyDiffFile(sec.gitOld, sec.gitNew)
+		}
+		if ch.Path != "" || ch.OldPath != "" || sec.unsafeReason != "" {
+			if ch.Path == "" && ch.OldPath == "" {
+				ch = PatchFileChange{Path: "<unsafe>", Kind: PatchChangeModified}
+			}
+			ch.UnsafeReason = sec.unsafeReason
+			changes = append(changes, ch)
+		}
+		sec = gitSection{}
+	}
+
+	var plainOld string
+	var havePlainOld bool
+
+	for _, rawLine := range strings.Split(diff, "\n") {
+		line := strings.TrimRight(rawLine, "\r")
+		if strings.HasPrefix(line, "diff --git ") {
+			flushGit()
+			havePlainOld = false
+			oldP, newP := parseDiffGitHeader(line)
+			sec = gitSection{
+				active: true,
+				gitOld: oldP,
+				gitNew: newP,
+			}
+			continue
+		}
+
+		if sec.active {
+			if strings.HasPrefix(line, "@@ ") {
+				sec.inHunk = true
+				continue
+			}
+			if strings.HasPrefix(line, "GIT binary patch") || strings.HasPrefix(line, "Binary files ") {
+				if sec.unsafeReason == "" {
+					sec.unsafeReason = "binary patch is forbidden"
+				}
+				continue
+			}
+			if !sec.inHunk {
+				switch {
+				case strings.HasPrefix(line, "new file mode "):
+					sec.isNew = true
+					if strings.TrimSpace(strings.TrimPrefix(line, "new file mode ")) == "120000" {
+						sec.unsafeReason = "symlink mode 120000 is forbidden"
+					}
+				case strings.HasPrefix(line, "deleted file mode "):
+					sec.isDeleted = true
+					if strings.TrimSpace(strings.TrimPrefix(line, "deleted file mode ")) == "120000" {
+						sec.unsafeReason = "symlink mode 120000 is forbidden"
+					}
+				case strings.HasPrefix(line, "old mode "), strings.HasPrefix(line, "new mode "):
+					fields := strings.Fields(line)
+					if len(fields) >= 3 && fields[2] == "120000" {
+						sec.unsafeReason = "symlink mode 120000 is forbidden"
+					}
+				case strings.HasPrefix(line, "index "):
+					fields := strings.Fields(line)
+					if len(fields) >= 3 && fields[2] == "120000" {
+						sec.unsafeReason = "symlink mode 120000 is forbidden"
+					}
+				case strings.HasPrefix(line, "rename from "):
+					sec.renameFrom = stripDiffPathPrefix(strings.TrimSpace(strings.TrimPrefix(line, "rename from ")))
+				case strings.HasPrefix(line, "rename to "):
+					sec.renameTo = stripDiffPathPrefix(strings.TrimSpace(strings.TrimPrefix(line, "rename to ")))
+				case strings.HasPrefix(line, "--- "):
+					sec.hdrOld = parseUnifiedHeaderPath(strings.TrimPrefix(line, "--- "))
+					sec.haveHdrOld = true
+				case strings.HasPrefix(line, "+++ ") && sec.haveHdrOld:
+					sec.hdrNew = parseUnifiedHeaderPath(strings.TrimPrefix(line, "+++ "))
+					sec.haveHdrOld = false
+				}
+			}
+			continue
+		}
+
+		// Plain unified diff (no preceding `diff --git` header).
+		switch {
+		case strings.HasPrefix(line, "GIT binary patch"):
+			changes = append(changes, PatchFileChange{
+				Path:         "<binary>",
+				Kind:         PatchChangeModified,
+				UnsafeReason: "binary patch is forbidden",
+			})
+		case strings.HasPrefix(line, "Binary files "):
+			oldP, newP := parseBinaryFilesLine(line)
+			ch := classifyDiffFile(oldP, newP)
+			if ch.Path == "" {
+				ch = PatchFileChange{Path: "<binary>", Kind: PatchChangeModified}
+			}
+			ch.UnsafeReason = "binary patch is forbidden"
+			changes = append(changes, ch)
 		case strings.HasPrefix(line, "--- "):
-			oldPath = stripDiffPathPrefix(strings.TrimSpace(strings.TrimPrefix(line, "--- ")))
-			haveOld = true
-		case strings.HasPrefix(line, "+++ ") && haveOld:
-			newPath := stripDiffPathPrefix(strings.TrimSpace(strings.TrimPrefix(line, "+++ ")))
-			changes = append(changes, classifyDiffFile(oldPath, newPath))
-			haveOld = false
+			plainOld = parseUnifiedHeaderPath(strings.TrimPrefix(line, "--- "))
+			havePlainOld = true
+		case strings.HasPrefix(line, "+++ ") && havePlainOld:
+			newPath := parseUnifiedHeaderPath(strings.TrimPrefix(line, "+++ "))
+			changes = append(changes, classifyDiffFile(plainOld, newPath))
+			havePlainOld = false
 		}
 	}
+	flushGit()
 	return changes
+}
+
+// ValidateDiffSafety rejects diffs containing binary patches (`GIT binary patch`
+// / `Binary files`) or symlink file modes (`120000`).
+func ValidateDiffSafety(diff string) error {
+	for _, c := range ParseUnifiedDiffFiles(diff) {
+		if c.UnsafeReason != "" {
+			return apierror.BadRequest("SELF_IMPROVEMENT", "unsafe diff (%s): %s", c.Path, c.UnsafeReason)
+		}
+	}
+	for _, rawLine := range strings.Split(diff, "\n") {
+		line := strings.TrimRight(rawLine, "\r")
+		if strings.HasPrefix(line, "GIT binary patch") || strings.HasPrefix(line, "Binary files ") {
+			return apierror.BadRequest("SELF_IMPROVEMENT", "unsafe diff: binary patch is forbidden")
+		}
+		if strings.HasPrefix(line, "new file mode 120000") ||
+			strings.HasPrefix(line, "deleted file mode 120000") ||
+			strings.HasPrefix(line, "old mode 120000") ||
+			strings.HasPrefix(line, "new mode 120000") {
+			return apierror.BadRequest("SELF_IMPROVEMENT", "unsafe diff: symlink mode 120000 is forbidden")
+		}
+	}
+	return nil
+}
+
+// parseUnifiedHeaderPath strips trailing `\t<timestamp>` metadata from `---`/`+++`
+// lines before normalizing quotes and `a/`/`b/` prefixes.
+func parseUnifiedHeaderPath(raw string) string {
+	if idx := strings.IndexByte(raw, '\t'); idx >= 0 {
+		raw = raw[:idx]
+	}
+	return stripDiffPathPrefix(strings.TrimSpace(raw))
+}
+
+// parseDiffGitHeader extracts (oldPath, newPath) from `diff --git a/... b/...`.
+func parseDiffGitHeader(line string) (string, string) {
+	rest := strings.TrimSpace(strings.TrimPrefix(line, "diff --git "))
+	if rest == "" {
+		return "", ""
+	}
+	// Quoted paths: `diff --git "a/foo bar" "b/foo bar"`.
+	if strings.HasPrefix(rest, `"`) {
+		p1, tail := splitQuotedToken(rest)
+		p2, _ := splitQuotedToken(strings.TrimSpace(tail))
+		return stripDiffPathPrefix(p1), stripDiffPathPrefix(p2)
+	}
+	// Standard git format: `a/<old> b/<new>`.
+	if idx := strings.Index(rest, " b/"); idx >= 0 {
+		return stripDiffPathPrefix(rest[:idx]), stripDiffPathPrefix(rest[idx+1:])
+	}
+	fields := strings.Fields(rest)
+	if len(fields) >= 2 {
+		return stripDiffPathPrefix(fields[0]), stripDiffPathPrefix(fields[1])
+	}
+	return "", ""
+}
+
+func splitQuotedToken(s string) (token, rest string) {
+	if !strings.HasPrefix(s, `"`) {
+		idx := strings.IndexByte(s, ' ')
+		if idx < 0 {
+			return s, ""
+		}
+		return s[:idx], s[idx+1:]
+	}
+	escaped := false
+	for i := 1; i < len(s); i++ {
+		if escaped {
+			escaped = false
+			continue
+		}
+		if s[i] == '\\' {
+			escaped = true
+			continue
+		}
+		if s[i] == '"' {
+			return s[:i+1], s[i+1:]
+		}
+	}
+	return s, ""
+}
+
+// parseBinaryFilesLine extracts paths from `Binary files a/x and b/y differ`.
+func parseBinaryFilesLine(line string) (string, string) {
+	rest := strings.TrimSpace(strings.TrimPrefix(line, "Binary files "))
+	rest = strings.TrimSuffix(rest, " differ")
+	parts := strings.SplitN(rest, " and ", 2)
+	if len(parts) != 2 {
+		return "", ""
+	}
+	return stripDiffPathPrefix(strings.TrimSpace(parts[0])), stripDiffPathPrefix(strings.TrimSpace(parts[1]))
 }
 
 // stripDiffPathPrefix removes the a/ or b/ prefix git adds to diff paths and
@@ -140,12 +355,12 @@ func (p SIVerifyPlan) SoftKind() bool {
 }
 
 // ShouldRun reports whether the pipeline should execute the gate.
+// Whenever the diff touches Go packages (`len(p.GoPkgs) > 0`), g2_test MUST
+// run regardless of declared PatchKind (preventing soft-kind bypass of tests).
 func (p SIVerifyPlan) ShouldRun(gate SandboxGateKind) bool {
 	switch gate {
-	case SandboxGateBuild, SandboxGateLint:
+	case SandboxGateBuild, SandboxGateLint, SandboxGateTest:
 		return len(p.GoPkgs) > 0
-	case SandboxGateTest:
-		return len(p.GoPkgs) > 0 && !p.SoftKind()
 	case SandboxGateWebLint:
 		return p.WebScope
 	default:
@@ -238,11 +453,13 @@ func ApplyKnownFailExemption(res SandboxGateResult, exempt []string) SandboxGate
 
 // ProtectedFileRule blocks patch changes against a doublestar glob. Added
 // files may be exempted (AllowAdded) for append-only areas such as DDL
-// migrations and new proto files.
+// migrations and new proto files. ExcludeGlob exempts a hand-written subtree
+// inside an otherwise generated directory (e.g. internal/data/ent/schema/**).
 type ProtectedFileRule struct {
-	Glob       string
-	AllowAdded bool
-	Reason     string
+	Glob        string
+	ExcludeGlob string
+	AllowAdded  bool
+	Reason      string
 }
 
 // ProtectedFileHit records one protected-file violation.
@@ -261,18 +478,30 @@ func DefaultProtectedFileRules() []ProtectedFileRule {
 		{Glob: "go.sum", Reason: "依赖锁定禁止自动修改"},
 		{Glob: "api/kratos/**/*.proto", AllowAdded: true, Reason: "已有 proto 禁止自动修改（允许新增 message/service 文件）"},
 		{Glob: "internal/data/sql/migrations/**", AllowAdded: true, Reason: "历史迁移文件禁止修改/删除（允许新增迁移）"},
-		{Glob: "cmd/admin/wire_gen.go", Reason: "wire 生成物禁止手改（须走 wire regenerate）"},
-		{Glob: "internal/data/ent/*.go", Reason: "Ent 生成物禁止手改（须走 go generate）"},
+		{Glob: "**/wire_gen.go", Reason: "wire 生成物禁止手改（须走 wire regenerate）"},
+		{Glob: "**/*.pb.go", Reason: "Protobuf 生成物禁止手改（须走 make proto）"},
+		{Glob: "internal/server/middleware/permission_registry_gen.go", Reason: "权限登记生成物禁止手改（须走 make api）"},
+		{Glob: "internal/data/ent/**", ExcludeGlob: "internal/data/ent/schema/**", Reason: "Ent 生成物禁止手改（须走 go generate）"},
+		{Glob: "internal/biz/self_improvement_*.go", Reason: "自改进核心策略与管线禁止自动修改"},
+		{Glob: "internal/service/self_improvement*.go", Reason: "自改进服务与应用器禁止自动修改"},
 	}
 }
 
 // CheckProtectedFiles returns every change that violates the protection
-// rules. An empty result means the patch may proceed to verification.
-// Renames are checked on both endpoints: renaming into or out of a protected
-// path is equally forbidden.
+// rules (including unsafe binary/symlink diff entries). An empty result means
+// the patch may proceed to verification. Renames are checked on both endpoints:
+// renaming into or out of a protected path is equally forbidden.
 func CheckProtectedFiles(changes []PatchFileChange, rules []ProtectedFileRule) []ProtectedFileHit {
 	var hits []ProtectedFileHit
 	for _, c := range changes {
+		if c.UnsafeReason != "" {
+			hits = append(hits, ProtectedFileHit{
+				Path:   c.Path,
+				Rule:   "unsafe_diff",
+				Reason: c.UnsafeReason,
+			})
+			continue
+		}
 		for _, r := range rules {
 			if c.Kind == PatchChangeAdded && r.AllowAdded {
 				continue
@@ -294,6 +523,11 @@ func CheckProtectedFiles(changes []PatchFileChange, rules []ProtectedFileRule) [
 func matchProtected(p string, r ProtectedFileRule) (ProtectedFileHit, bool) {
 	if p == "" {
 		return ProtectedFileHit{}, false
+	}
+	if r.ExcludeGlob != "" {
+		if ex, err := doublestar.Match(r.ExcludeGlob, p); err == nil && ex {
+			return ProtectedFileHit{}, false
+		}
 	}
 	ok, err := doublestar.Match(r.Glob, p)
 	if err != nil || !ok {
@@ -336,7 +570,7 @@ func ValidateDiffSize(diff string, maxLines int) error {
 	}
 	stats := ComputeDiffStats(diff)
 	if total := stats.Additions + stats.Deletions; total > maxLines {
-		return apierror.BadRequest(apierror.DomainSkill, "diff 规模超限：变更 %d 行（+%d/-%d），上限 %d 行",
+		return apierror.BadRequest("SELF_IMPROVEMENT", "diff 规模超限：变更 %d 行（+%d/-%d），上限 %d 行",
 			total, stats.Additions, stats.Deletions, maxLines)
 	}
 	return nil

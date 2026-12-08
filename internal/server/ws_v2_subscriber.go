@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 
 	"aranea-agents/internal/biz"
@@ -177,7 +178,7 @@ func (s *WSServer) BroadcastToSession(sessionID string, msg []byte) {
 	}
 	s.store.forEachConnForSessionSplit(sessionID,
 		func(wc *wsConn) {
-			wc.queues.enqueueSystem(msg)
+			wc.enqueueReplayAware(s.wsConfig(), wsPriorityNormal, msg)
 			wc.wakeWriter()
 		},
 		func(wc *wsConn) {
@@ -205,7 +206,7 @@ func (s *WSServer) BroadcastCriticalToSession(sessionID string, msg []byte) {
 	}
 	s.store.forEachConnForSessionSplit(sessionID,
 		func(wc *wsConn) {
-			if ok := wc.queues.enqueue(cfg, wsPriorityHigh, msg); !ok {
+			if ok := wc.enqueueReplayAware(s.wsConfig(), wsPriorityHigh, msg); !ok {
 				s.lg.With(loggateway.SessionID(sessionID)).Warn("WebSocket 高优先级队列超时，关闭连接",
 					loggateway.StepID("ws.critical_queue_timeout"))
 				wc.closeSend()
@@ -228,21 +229,38 @@ func (s *WSServer) BroadcastCriticalToSession(sessionID string, msg []byte) {
 	)
 }
 
-// globalMonitorDenylist lists payload field names that carry user-authored or
-// model-generated free text. Frames fanned out to global monitor connections
-// (session_id=*, admin JWT) must not expose these fields (S-7): the global
-// audience is workspace-wide, so content stays on the per-session lane.
+// globalMonitorDenylist lists normalized (lowercase, no underscores) payload
+// field names that carry user-authored or model-generated free text. Frames
+// fanned out to global monitor connections (session_id=*, admin JWT) must not
+// expose these fields (S-7), whether emitted in PascalCase entity structs or
+// snake_case Meta maps.
 var globalMonitorDenylist = map[string]struct{}{
-	"UserMessage": {}, // task user text
-	"Content":     {}, // step / streaming chunk content
-	"Reasoning":   {}, // step reasoning
-	"ToolArgs":    {}, // tool call arguments
-	"ToolResult":  {}, // tool result payload
-	"Output":      {}, // member report / plan step output
-	"Error":       {}, // error strings can echo user content
-	"Message":     {}, // heartbeat / notice / error message text
-	"Description": {}, // plan step description
-	"Label":       {}, // plan/graph node label
+	"usermessage":   {}, // task user text / user_message meta
+	"content":       {}, // step / streaming chunk content
+	"deltachunk":    {}, // step.streaming incremental text/reasoning delta
+	"reasoning":     {}, // step reasoning
+	"toolargs":      {}, // tool call arguments
+	"toolresult":    {}, // tool result payload
+	"toolerrorcode": {}, // tool error text (failStep writes err.Error())
+	"output":        {}, // member report / plan step output
+	"inputpreview":  {}, // user prompt preview in orchestration_status / team_run
+	"outputpreview": {}, // output_preview meta
+	"error":         {}, // error strings can echo user content
+	"errormessage":  {}, // error_message meta
+	"message":       {}, // heartbeat / notice / error message text
+	"description":   {}, // plan step description
+	"label":         {}, // plan/graph node label
+	"teamsummary":   {}, // team_summary meta
+	"summary":       {}, // step/task/approval summary text
+	"title":         {}, // task/session/approval title text
+	"matchreason":   {}, // memory recall match_reason meta
+	"reason":        {}, // free-text reason meta
+}
+
+func isGlobalMonitorDeniedKey(k string) bool {
+	norm := strings.ToLower(strings.ReplaceAll(k, "_", ""))
+	_, deny := globalMonitorDenylist[norm]
+	return deny
 }
 
 // redactGlobalMonitorFrame parses a marshaled wsEnvelope, strips denylisted
@@ -279,7 +297,7 @@ func redactJSONValue(v any) {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, child := range t {
-			if _, deny := globalMonitorDenylist[k]; deny {
+			if isGlobalMonitorDeniedKey(k) {
 				delete(t, k)
 				continue
 			}

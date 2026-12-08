@@ -64,11 +64,23 @@ func (e *TokenEstimator) EstimateTotal() int {
 	return e.authoritativeTokens + int(float64(e.incrementalBytes)/incrementalBytesPerToken)
 }
 
+const (
+	minCalibratedCharsPerToken = 1.0
+	maxCalibratedCharsPerToken = 6.0
+)
+
 func (e *TokenEstimator) charsPerToken() float64 {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.authoritativeChars > 0 && e.authoritativeTokens > 0 {
-		return float64(e.authoritativeChars) / float64(e.authoritativeTokens)
+		ratio := float64(e.authoritativeChars) / float64(e.authoritativeTokens)
+		if ratio < minCalibratedCharsPerToken {
+			return minCalibratedCharsPerToken
+		}
+		if ratio > maxCalibratedCharsPerToken {
+			return maxCalibratedCharsPerToken
+		}
+		return ratio
 	}
 	return defaultCharsPerToken
 }

@@ -8,7 +8,7 @@ import (
 func softTriggerTokensWithRatioPolicy(p CompressPolicy, contextWindow int, bufferRatio float64) int {
 	reserved := calculateReservedSystemPolicy(p, p.Profile.ToolsProfile)
 	budget := effectiveBudget(contextWindow, reserved, bufferRatio)
-	return reserved + int(float64(budget)*p.Threshold.SoftTriggerRatio) + int(float64(contextWindow)*bufferRatio)
+	return reserved + int(float64(budget)*p.Threshold.SoftTriggerRatio)
 }
 
 // softTriggerTokensWithRatio returns the soft trigger token count using an explicit buffer ratio.
@@ -19,14 +19,14 @@ func softTriggerTokensWithRatio(ag biz.Agent, contextWindow int, bufferRatio flo
 	if ag.Settings != nil && ag.Settings.SoftTriggerRatio > 0 {
 		ratio = ag.Settings.SoftTriggerRatio
 	}
-	return reserved + int(float64(budget)*ratio) + int(float64(contextWindow)*bufferRatio)
+	return reserved + int(float64(budget)*ratio)
 }
 
 // hardTriggerTokensWithRatioPolicy returns the hard trigger token count using CompressPolicy and explicit buffer ratio.
 func hardTriggerTokensWithRatioPolicy(p CompressPolicy, contextWindow int, bufferRatio float64) int {
 	reserved := calculateReservedSystemPolicy(p, p.Profile.ToolsProfile)
 	budget := effectiveBudget(contextWindow, reserved, bufferRatio)
-	return reserved + int(float64(budget)*p.Threshold.HardTriggerRatio) + int(float64(contextWindow)*bufferRatio)
+	return reserved + int(float64(budget)*p.Threshold.HardTriggerRatio)
 }
 
 // hardTriggerTokensWithRatio returns the hard trigger token count using an explicit buffer ratio.
@@ -37,7 +37,7 @@ func hardTriggerTokensWithRatio(ag biz.Agent, contextWindow int, bufferRatio flo
 	if ag.Settings != nil && ag.Settings.HardTriggerRatio > 0 {
 		ratio = ag.Settings.HardTriggerRatio
 	}
-	return reserved + int(float64(budget)*ratio) + int(float64(contextWindow)*bufferRatio)
+	return reserved + int(float64(budget)*ratio)
 }
 
 // adaptiveBufferEnabledPolicy returns true if adaptive buffer adjustment is enabled based on CompressPolicy.

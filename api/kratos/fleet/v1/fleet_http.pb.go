@@ -49,10 +49,13 @@ const OperationFleetServiceListRefs = "/kratos.fleet.v1.FleetService/ListRefs"
 const OperationFleetServiceListRuns = "/kratos.fleet.v1.FleetService/ListRuns"
 const OperationFleetServiceListTerminals = "/kratos.fleet.v1.FleetService/ListTerminals"
 const OperationFleetServiceListToolModels = "/kratos.fleet.v1.FleetService/ListToolModels"
+const OperationFleetServiceListWorkspaceFiles = "/kratos.fleet.v1.FleetService/ListWorkspaceFiles"
 const OperationFleetServiceListWorkspaces = "/kratos.fleet.v1.FleetService/ListWorkspaces"
 const OperationFleetServiceMarkEventsRead = "/kratos.fleet.v1.FleetService/MarkEventsRead"
 const OperationFleetServicePush = "/kratos.fleet.v1.FleetService/Push"
+const OperationFleetServiceReadWorkspaceFile = "/kratos.fleet.v1.FleetService/ReadWorkspaceFile"
 const OperationFleetServiceRestartTerminal = "/kratos.fleet.v1.FleetService/RestartTerminal"
+const OperationFleetServiceResumeRun = "/kratos.fleet.v1.FleetService/ResumeRun"
 const OperationFleetServiceRunAutomationNow = "/kratos.fleet.v1.FleetService/RunAutomationNow"
 const OperationFleetServiceSaveToolKey = "/kratos.fleet.v1.FleetService/SaveToolKey"
 const OperationFleetServiceSendInput = "/kratos.fleet.v1.FleetService/SendInput"
@@ -67,6 +70,7 @@ const OperationFleetServiceUpdateAgentSetting = "/kratos.fleet.v1.FleetService/U
 const OperationFleetServiceUpdateWorkspace = "/kratos.fleet.v1.FleetService/UpdateWorkspace"
 const OperationFleetServiceUpsertAutomation = "/kratos.fleet.v1.FleetService/UpsertAutomation"
 const OperationFleetServiceUpsertNote = "/kratos.fleet.v1.FleetService/UpsertNote"
+const OperationFleetServiceWriteWorkspaceFile = "/kratos.fleet.v1.FleetService/WriteWorkspaceFile"
 
 type FleetServiceHTTPServer interface {
 	AddProject(context.Context, *AddProjectRequest) (*Project, error)
@@ -100,10 +104,13 @@ type FleetServiceHTTPServer interface {
 	ListTerminals(context.Context, *ListTerminalsRequest) (*ListTerminalsResponse, error)
 	// ListToolModels 工具可选的模型：跑工具自己的模型列表命令。
 	ListToolModels(context.Context, *InstallAgentRequest) (*ListToolModelsResponse, error)
+	ListWorkspaceFiles(context.Context, *ListWorkspaceFilesRequest) (*ListWorkspaceFilesResponse, error)
 	ListWorkspaces(context.Context, *ListWorkspacesRequest) (*ListWorkspacesResponse, error)
 	MarkEventsRead(context.Context, *MarkEventsReadRequest) (*emptypb.Empty, error)
 	Push(context.Context, *WorkspaceIdRequest) (*GitOpResponse, error)
+	ReadWorkspaceFile(context.Context, *ReadWorkspaceFileRequest) (*WorkspaceFile, error)
 	RestartTerminal(context.Context, *TerminalIdRequest) (*Terminal, error)
+	ResumeRun(context.Context, *RunIdRequest) (*Run, error)
 	RunAutomationNow(context.Context, *AutomationIdRequest) (*Automation, error)
 	// SaveToolKey API Key：后台先真实验证，通过才加密保存（进度与结论看 test_*）；之后启动该工具自动注入。
 	SaveToolKey(context.Context, *SaveToolKeyRequest) (*AgentPreset, error)
@@ -123,6 +130,7 @@ type FleetServiceHTTPServer interface {
 	UpdateWorkspace(context.Context, *UpdateWorkspaceRequest) (*Workspace, error)
 	UpsertAutomation(context.Context, *UpsertAutomationRequest) (*Automation, error)
 	UpsertNote(context.Context, *UpsertNoteRequest) (*Note, error)
+	WriteWorkspaceFile(context.Context, *WriteWorkspaceFileRequest) (*WorkspaceFile, error)
 }
 
 func RegisterFleetServiceHTTPServer(s *http.Server, srv FleetServiceHTTPServer) {
@@ -151,6 +159,9 @@ func RegisterFleetServiceHTTPServer(s *http.Server, srv FleetServiceHTTPServer) 
 	r.POST("/v1/fleet/terminals/{id}/close", _FleetService_CloseTerminal0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/terminals/{id}/input", _FleetService_SendInput0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/workspaces/{workspace_id}/diff", _FleetService_GetDiff0_HTTP_Handler(srv))
+	r.GET("/v1/fleet/workspaces/{workspace_id}/files", _FleetService_ListWorkspaceFiles0_HTTP_Handler(srv))
+	r.GET("/v1/fleet/workspaces/{workspace_id}/file", _FleetService_ReadWorkspaceFile0_HTTP_Handler(srv))
+	r.PUT("/v1/fleet/workspaces/{workspace_id}/file", _FleetService_WriteWorkspaceFile0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/workspaces/{workspace_id}/notes", _FleetService_ListNotes0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/notes", _FleetService_UpsertNote0_HTTP_Handler(srv))
 	r.DELETE("/v1/fleet/notes/{id}", _FleetService_DeleteNote0_HTTP_Handler(srv))
@@ -169,6 +180,7 @@ func RegisterFleetServiceHTTPServer(s *http.Server, srv FleetServiceHTTPServer) 
 	r.GET("/v1/fleet/runs", _FleetService_ListRuns1_HTTP_Handler(srv))
 	r.GET("/v1/fleet/runs/{id}", _FleetService_GetRun1_HTTP_Handler(srv))
 	r.POST("/v1/fleet/runs/{id}/stop", _FleetService_StopRun0_HTTP_Handler(srv))
+	r.POST("/v1/fleet/runs/{id}/resume", _FleetService_ResumeRun0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/messages/{message_id}/answer", _FleetService_AnswerQuestion0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/automations", _FleetService_ListAutomations0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/automations", _FleetService_UpsertAutomation0_HTTP_Handler(srv))
@@ -728,6 +740,75 @@ func _FleetService_GetDiff0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx ht
 	}
 }
 
+func _FleetService_ListWorkspaceFiles0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListWorkspaceFilesRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationFleetServiceListWorkspaceFiles)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListWorkspaceFiles(ctx, req.(*ListWorkspaceFilesRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListWorkspaceFilesResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _FleetService_ReadWorkspaceFile0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ReadWorkspaceFileRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationFleetServiceReadWorkspaceFile)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ReadWorkspaceFile(ctx, req.(*ReadWorkspaceFileRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*WorkspaceFile)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _FleetService_WriteWorkspaceFile0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in WriteWorkspaceFileRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationFleetServiceWriteWorkspaceFile)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.WriteWorkspaceFile(ctx, req.(*WriteWorkspaceFileRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*WorkspaceFile)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _FleetService_ListNotes0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in ListNotesRequest
@@ -1133,6 +1214,31 @@ func _FleetService_StopRun0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx ht
 	}
 }
 
+func _FleetService_ResumeRun0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in RunIdRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationFleetServiceResumeRun)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ResumeRun(ctx, req.(*RunIdRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*Run)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _FleetService_AnswerQuestion0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in AnswerRequest
@@ -1278,10 +1384,13 @@ type FleetServiceHTTPClient interface {
 	ListTerminals(ctx context.Context, req *ListTerminalsRequest, opts ...http.CallOption) (rsp *ListTerminalsResponse, err error)
 	// ListToolModels 工具可选的模型：跑工具自己的模型列表命令。
 	ListToolModels(ctx context.Context, req *InstallAgentRequest, opts ...http.CallOption) (rsp *ListToolModelsResponse, err error)
+	ListWorkspaceFiles(ctx context.Context, req *ListWorkspaceFilesRequest, opts ...http.CallOption) (rsp *ListWorkspaceFilesResponse, err error)
 	ListWorkspaces(ctx context.Context, req *ListWorkspacesRequest, opts ...http.CallOption) (rsp *ListWorkspacesResponse, err error)
 	MarkEventsRead(ctx context.Context, req *MarkEventsReadRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	Push(ctx context.Context, req *WorkspaceIdRequest, opts ...http.CallOption) (rsp *GitOpResponse, err error)
+	ReadWorkspaceFile(ctx context.Context, req *ReadWorkspaceFileRequest, opts ...http.CallOption) (rsp *WorkspaceFile, err error)
 	RestartTerminal(ctx context.Context, req *TerminalIdRequest, opts ...http.CallOption) (rsp *Terminal, err error)
+	ResumeRun(ctx context.Context, req *RunIdRequest, opts ...http.CallOption) (rsp *Run, err error)
 	RunAutomationNow(ctx context.Context, req *AutomationIdRequest, opts ...http.CallOption) (rsp *Automation, err error)
 	// SaveToolKey API Key：后台先真实验证，通过才加密保存（进度与结论看 test_*）；之后启动该工具自动注入。
 	SaveToolKey(ctx context.Context, req *SaveToolKeyRequest, opts ...http.CallOption) (rsp *AgentPreset, err error)
@@ -1301,6 +1410,7 @@ type FleetServiceHTTPClient interface {
 	UpdateWorkspace(ctx context.Context, req *UpdateWorkspaceRequest, opts ...http.CallOption) (rsp *Workspace, err error)
 	UpsertAutomation(ctx context.Context, req *UpsertAutomationRequest, opts ...http.CallOption) (rsp *Automation, err error)
 	UpsertNote(ctx context.Context, req *UpsertNoteRequest, opts ...http.CallOption) (rsp *Note, err error)
+	WriteWorkspaceFile(ctx context.Context, req *WriteWorkspaceFileRequest, opts ...http.CallOption) (rsp *WorkspaceFile, err error)
 }
 
 type FleetServiceHTTPClientImpl struct {
@@ -1690,6 +1800,19 @@ func (c *FleetServiceHTTPClientImpl) ListToolModels(ctx context.Context, in *Ins
 	return &out, nil
 }
 
+func (c *FleetServiceHTTPClientImpl) ListWorkspaceFiles(ctx context.Context, in *ListWorkspaceFilesRequest, opts ...http.CallOption) (*ListWorkspaceFilesResponse, error) {
+	var out ListWorkspaceFilesResponse
+	pattern := "/v1/fleet/workspaces/{workspace_id}/files"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationFleetServiceListWorkspaceFiles))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *FleetServiceHTTPClientImpl) ListWorkspaces(ctx context.Context, in *ListWorkspacesRequest, opts ...http.CallOption) (*ListWorkspacesResponse, error) {
 	var out ListWorkspacesResponse
 	pattern := "/v1/fleet/workspaces"
@@ -1729,11 +1852,37 @@ func (c *FleetServiceHTTPClientImpl) Push(ctx context.Context, in *WorkspaceIdRe
 	return &out, nil
 }
 
+func (c *FleetServiceHTTPClientImpl) ReadWorkspaceFile(ctx context.Context, in *ReadWorkspaceFileRequest, opts ...http.CallOption) (*WorkspaceFile, error) {
+	var out WorkspaceFile
+	pattern := "/v1/fleet/workspaces/{workspace_id}/file"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationFleetServiceReadWorkspaceFile))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *FleetServiceHTTPClientImpl) RestartTerminal(ctx context.Context, in *TerminalIdRequest, opts ...http.CallOption) (*Terminal, error) {
 	var out Terminal
 	pattern := "/v1/fleet/terminals/{id}/restart"
 	path := binding.EncodeURL(pattern, in, false)
 	opts = append(opts, http.Operation(OperationFleetServiceRestartTerminal))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *FleetServiceHTTPClientImpl) ResumeRun(ctx context.Context, in *RunIdRequest, opts ...http.CallOption) (*Run, error) {
+	var out Run
+	pattern := "/v1/fleet/runs/{id}/resume"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationFleetServiceResumeRun))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
@@ -1923,6 +2072,19 @@ func (c *FleetServiceHTTPClientImpl) UpsertNote(ctx context.Context, in *UpsertN
 	opts = append(opts, http.Operation(OperationFleetServiceUpsertNote))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *FleetServiceHTTPClientImpl) WriteWorkspaceFile(ctx context.Context, in *WriteWorkspaceFileRequest, opts ...http.CallOption) (*WorkspaceFile, error) {
+	var out WorkspaceFile
+	pattern := "/v1/fleet/workspaces/{workspace_id}/file"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationFleetServiceWriteWorkspaceFile))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

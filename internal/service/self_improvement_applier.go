@@ -16,8 +16,11 @@ import (
 	"aranea-agents/pkg/loggateway"
 )
 
-// Compile-time check: SIRepoApplier implements the biz.SIApplier port.
-var _ biz.SIApplier = (*SIRepoApplier)(nil)
+// Compile-time check: SIRepoApplier implements biz.SIApplier and biz.SICommitDeploymentChecker.
+var (
+	_ biz.SIApplier                 = (*SIRepoApplier)(nil)
+	_ biz.SICommitDeploymentChecker = (*SIRepoApplier)(nil)
+)
 
 const (
 	siApplierDomain = "SELF_IMPROVEMENT"
@@ -355,6 +358,9 @@ func siApplyPrecheck(run *biz.SelfImprovementRun) ([]string, error) {
 	if strings.TrimSpace(run.Diff) == "" {
 		return nil, apierror.BadRequest(siApplierDomain, "run.diff is empty")
 	}
+	if err := biz.ValidateDiffSafety(run.Diff); err != nil {
+		return nil, err
+	}
 	changes := biz.ParseUnifiedDiffFiles(run.Diff)
 	if len(changes) == 0 {
 		return nil, apierror.BadRequest(siApplierDomain, "diff touches no files")
@@ -409,8 +415,8 @@ func siCommitMessage(run *biz.SelfImprovementRun) string {
 		subject = "run " + run.ID
 	}
 	const maxSubject = 72
-	if len(subject) > maxSubject {
-		subject = subject[:maxSubject-3] + "..."
+	if runes := []rune(subject); len(runes) > maxSubject {
+		subject = string(runes[:maxSubject-3]) + "..."
 	}
 	return fmt.Sprintf("fix(self-improvement): %s\n\nself-improvement: true\nrun-id: %s\n", subject, run.ID)
 }
@@ -424,6 +430,27 @@ func (a *SIRepoApplier) gitOutput(ctx context.Context, dir string, args ...strin
 		return "", apierror.Wrap(err, apierror.CodeInternal, siApplierDomain)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// IsCommitDeployed implements biz.SICommitDeploymentChecker: checks whether
+// commitSHA is an ancestor of the repository's current HEAD (`git merge-base
+// --is-ancestor <sha> HEAD`). Exit code 0 = merged/deployed; 1 = not yet.
+func (a *SIRepoApplier) IsCommitDeployed(ctx context.Context, commitSHA string) (bool, error) {
+	sha := strings.TrimSpace(commitSHA)
+	if sha == "" || a == nil || a.sandbox == nil {
+		return false, nil
+	}
+	cmd := exec.CommandContext(ctx, "git", "merge-base", "--is-ancestor", sha, "HEAD")
+	cmd.Dir = a.sandbox.repoRoot
+	err := cmd.Run()
+	if err == nil {
+		return true, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, nil
 }
 
 // siGitRefMissing reports whether a git command failed because the named

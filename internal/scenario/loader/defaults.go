@@ -17,8 +17,8 @@ const (
 )
 
 // DefaultToolsDeny 是 AgentDefaults 缺省拒绝的工具集。
-// 出于"安全默认"考虑，文件 / shell / bash 类工具在没显式 allow 时一律 deny。
-var DefaultToolsDeny = []string{"workspace_exec", "filesystem", "shell", "bash"}
+// 出于"安全默认"考虑，命令执行 / shell / bash 类工具在没显式 allow 时一律 deny。
+var DefaultToolsDeny = []string{"workspace_exec", "shell", "bash"}
 
 func yamlUnmarshal(data []byte, v any) error {
 	return yaml.Unmarshal(data, v)

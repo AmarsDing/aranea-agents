@@ -7,6 +7,7 @@ import (
 
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/modelregistry"
+	"aranea-agents/internal/workspace"
 )
 
 func (r *usageRepo) RecordTokenUsageEvent(ctx context.Context, e biz.TokenUsageEvent) (biz.TokenUsageEvent, error) {
@@ -65,27 +66,40 @@ func (r *usageRepo) PurgeUsageEventsOlderThan(ctx context.Context, retainDays in
 	// date_key is stored as "2006-01-02" UTC (see usage_quota.go).
 	cutoff := time.Now().UTC().AddDate(0, 0, -retainDays).Format("2006-01-02")
 
+	wsFilter := ""
+	var wsArgs []any
+	if !workspace.IsSystem(ctx) {
+		clause, args := usageWorkspaceClause(workspace.IDFromContext(ctx))
+		if clause != "" {
+			wsFilter = " AND " + clause
+			wsArgs = args
+		}
+	}
+
 	// Purge raw events.
+	eventsArgs := append([]any{cutoff}, wsArgs...)
 	resEvents, err := c.ExecContext(ctx,
-		dialect.RenumberPlaceholders(`DELETE FROM model_token_usage_events WHERE date_key < ?`),
-		cutoff,
+		dialect.RenumberPlaceholders(`DELETE FROM model_token_usage_events WHERE date_key < ?`+wsFilter),
+		eventsArgs...,
 	)
 	if err != nil {
 		return 0, err
 	}
 
 	// Purge daily rollups so aggregate views stay consistent with raw events.
+	dailyArgs := append([]any{cutoff}, wsArgs...)
 	if _, err := c.ExecContext(ctx,
-		dialect.RenumberPlaceholders(`DELETE FROM model_token_usage_daily WHERE date_key < ?`),
-		cutoff,
+		dialect.RenumberPlaceholders(`DELETE FROM model_token_usage_daily WHERE date_key < ?`+wsFilter),
+		dailyArgs...,
 	); err != nil {
 		return 0, err
 	}
 
 	// Purge hourly rollups. hour_key format is "2006-01-02T15", compare the date prefix.
+	hourlyArgs := append([]any{cutoff}, wsArgs...)
 	if _, err := c.ExecContext(ctx,
-		dialect.RenumberPlaceholders(`DELETE FROM model_token_usage_hourly WHERE substr(hour_key, 1, 10) < ?`),
-		cutoff,
+		dialect.RenumberPlaceholders(`DELETE FROM model_token_usage_hourly WHERE substr(hour_key, 1, 10) < ?`+wsFilter),
+		hourlyArgs...,
 	); err != nil {
 		return 0, err
 	}

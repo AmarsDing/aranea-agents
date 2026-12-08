@@ -332,12 +332,12 @@ func (r *EcosystemPresetRepo) modifyTeamDefinitions(ctx context.Context, now str
 	return modified, nil
 }
 
-// findIndustryPositionIDs returns all position-level taxonomy node IDs for the given industry.
+// findIndustryPositionIDs returns all position-level organization node IDs for the given industry/company.
 func (r *EcosystemPresetRepo) findIndustryPositionIDs(ctx context.Context, industryKey string) ([]string, error) {
-	// Find the industry node ID
+	// Find the company node ID (organizations table uses org_key + level='company')
 	var companyID string
 	err := queryRowScan(ctx, r.data.RWDB().ReadDB(ctx),
-		r.data.Dialect().RenumberPlaceholders(`SELECT id FROM organizations WHERE taxonomy_key = ? AND level = 'industry' AND deleted_at = ''`),
+		r.data.Dialect().RenumberPlaceholders(`SELECT id FROM organizations WHERE org_key = ? AND level = 'company' AND deleted_at = ''`),
 		[]any{industryKey}, &companyID)
 	if err != nil {
 		if apierror.IsCode(err, apierror.CodeNotFound) {

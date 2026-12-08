@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"aranea-agents/pkg/apierror"
@@ -118,7 +121,9 @@ type Engine struct {
 	flowLog  FlowLogWriter
 	lg       loggateway.Logger
 
-	rulesCache alertRulesCache
+	rulesCache     alertRulesCache
+	defaultsMu     sync.Mutex
+	defaultsSeeded atomic.Bool
 }
 
 // EngineOption customizes optional Engine dependencies.
@@ -179,23 +184,47 @@ func (e *Engine) ListAlertRules(ctx context.Context) ([]AlertRule, error) {
 	return e.repo.ListAlertRules(ctx)
 }
 
-// ListAlertRulesWithDefaults returns alert rules, creating defaults if none exist.
+// ListAlertRulesWithDefaults returns alert rules, seeding defaults once on
+// initial empty boot. After rules have been loaded or explicitly replaced
+// (including clearing all rules with []), subsequent reads do not re-seed.
 func (e *Engine) ListAlertRulesWithDefaults(ctx context.Context) ([]AlertRule, error) {
+	if e == nil {
+		return nil, nil
+	}
 	rules, err := e.ListAlertRules(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(rules) == 0 {
-		defaults := DefaultAlertRules()
-		if err := e.ReplaceAlertRules(ctx, defaults); err != nil {
-			e.lg.Warn("ListAlertRulesWithDefaults: ReplaceAlertRules failed",
-				loggateway.StepID("monitor.alert_rules_replace_fail"),
-				loggateway.Err(err),
-			)
-		}
-		rules = defaults
+	if len(rules) > 0 {
+		e.defaultsSeeded.Store(true)
+		return rules, nil
 	}
-	return rules, nil
+	if e.defaultsSeeded.Load() {
+		return rules, nil
+	}
+	e.defaultsMu.Lock()
+	defer e.defaultsMu.Unlock()
+	if e.defaultsSeeded.Load() {
+		return e.ListAlertRules(ctx)
+	}
+	rules, err = e.ListAlertRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(rules) > 0 {
+		e.defaultsSeeded.Store(true)
+		return rules, nil
+	}
+	defaults := DefaultAlertRules()
+	if err := e.ReplaceAlertRules(ctx, defaults); err != nil {
+		e.lg.Warn("ListAlertRulesWithDefaults: ReplaceAlertRules failed",
+			loggateway.StepID("monitor.alert_rules_replace_fail"),
+			loggateway.Err(err),
+		)
+	} else {
+		e.defaultsSeeded.Store(true)
+	}
+	return defaults, nil
 }
 
 // DefaultAlertRules returns the built-in default alert rules.
@@ -218,19 +247,51 @@ func DefaultAlertRules() []AlertRule {
 	}
 }
 
-// validateAlertRule 边界校验：名称/指标必填、阈值与统计窗口为正（前端另有 saveDisabled 门禁，双保险）。
-func validateAlertRule(r AlertRule) error {
-	if strings.TrimSpace(r.Name) == "" {
+const maxAlertWindowMinutes = 10080 // 7 days
+
+// validateAlertRule 边界校验：名称/指标必填、阈值与统计窗口合法、级别与 Webhook URL 合法（双保险）。
+func validateAlertRule(r *AlertRule) error {
+	r.ID = strings.TrimSpace(r.ID)
+	r.Name = strings.TrimSpace(r.Name)
+	r.MetricKey = strings.TrimSpace(r.MetricKey)
+	r.NotifyChannelID = strings.TrimSpace(r.NotifyChannelID)
+	if r.Name == "" {
 		return apierror.BadRequest(apierror.DomainMonitor, "alert rule name is required")
 	}
-	if strings.TrimSpace(r.MetricKey) == "" {
+	if r.MetricKey == "" {
 		return apierror.BadRequest(apierror.DomainMonitor, "alert rule metric_key is required")
 	}
-	if r.Threshold <= 0 {
+	if !(r.Threshold > 0) || math.IsInf(r.Threshold, 0) {
 		return apierror.BadRequest(apierror.DomainMonitor, "alert rule threshold must be greater than 0")
 	}
-	if r.WindowMinutes <= 0 {
-		return apierror.BadRequest(apierror.DomainMonitor, "alert rule window_minutes must be greater than 0")
+	if r.WindowMinutes < 1 || r.WindowMinutes > maxAlertWindowMinutes {
+		return apierror.BadRequest(apierror.DomainMonitor, "alert rule window_minutes must be between 1 and %d", maxAlertWindowMinutes)
+	}
+	if r.CooldownMinutes < 0 {
+		return apierror.BadRequest(apierror.DomainMonitor, "alert rule cooldown_minutes must be >= 0")
+	}
+	if r.ReminderMinutes < 0 {
+		return apierror.BadRequest(apierror.DomainMonitor, "alert rule reminder_minutes must be >= 0")
+	}
+	sev := strings.ToLower(strings.TrimSpace(r.Severity))
+	if sev == "" {
+		r.Severity = "warning"
+	} else {
+		switch sev {
+		case "info", "warning", "critical":
+			r.Severity = sev
+		default:
+			return apierror.BadRequest(apierror.DomainMonitor, "alert rule severity must be info, warning, or critical")
+		}
+	}
+	if rawURL := strings.TrimSpace(r.NotifyWebhookURL); rawURL != "" {
+		parsed, err := url.Parse(rawURL)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return apierror.BadRequest(apierror.DomainMonitor, "alert rule notify_webhook_url must be a valid http(s) URL")
+		}
+		r.NotifyWebhookURL = rawURL
+	} else {
+		r.NotifyWebhookURL = ""
 	}
 	return nil
 }
@@ -240,16 +301,28 @@ func (e *Engine) ReplaceAlertRules(ctx context.Context, rules []AlertRule) error
 	if e == nil || e.repo == nil {
 		return nil
 	}
-	for _, r := range rules {
-		if err := validateAlertRule(r); err != nil {
+	normalized := make([]AlertRule, len(rules))
+	seenIDs := make(map[string]struct{}, len(rules))
+	for i, r := range rules {
+		if err := validateAlertRule(&r); err != nil {
 			return err
 		}
+		if id := strings.TrimSpace(r.ID); id != "" {
+			if _, dup := seenIDs[id]; dup {
+				return apierror.BadRequest(apierror.DomainMonitor, "duplicate alert rule id: %s", id)
+			}
+			seenIDs[id] = struct{}{}
+		}
+		normalized[i] = r
 	}
 
-	if err := e.repo.ReplaceAlertRules(ctx, rules); err != nil {
+	if err := e.repo.ReplaceAlertRules(ctx, normalized); err != nil {
 		return err
 	}
 
+	// Mark seeded even when clearing all rules (rules == []) so subsequent
+	// ListAlertRulesWithDefaults does not resurrect default rules.
+	e.defaultsSeeded.Store(true)
 	// Invalidate rules cache
 	e.rulesCache.invalidate()
 	return nil
@@ -367,11 +440,18 @@ func (e *Engine) evaluateMetricValue(ctx context.Context, rule AlertRule, value 
 			appendBreachSummary(fmt.Sprintf("%s %.2f >= %.2f (reminder)", rule.MetricKey, value, rule.Threshold), breachSummary),
 			strings.TrimSpace(rule.Severity), string(meta), "monitor.alert_fired_persist_fail", rule.ID)
 		if e.notifier != nil {
-			e.notifier.Notify(ctx, rule, map[string]any{
+			payload := map[string]any{
 				"rule_id": rule.ID, "name": rule.Name, "metric_key": rule.MetricKey,
 				"value": value, "threshold": rule.Threshold, "reminder": true,
 				"severity": strings.TrimSpace(rule.Severity), "fired_at": now.Format(time.RFC3339),
-			})
+			}
+			for k, v := range breachPayload {
+				payload[k] = v
+			}
+			if breachSummary != "" {
+				payload["breach_summary"] = breachSummary
+			}
+			e.notifier.Notify(ctx, rule, payload)
 		}
 		return false
 	}
@@ -411,9 +491,9 @@ func (e *Engine) cachedAlertRules(ctx context.Context) []AlertRule {
 		return rules
 	}
 
-	rules, err := e.repo.ListAlertRules(ctx)
+	rules, err := e.ListAlertRulesWithDefaults(ctx)
 	if err != nil {
-		e.lg.Warn("cachedAlertRules: ListAlertRules failed", loggateway.StepID("monitor.alert_rules_load_fail"), loggateway.Err(err))
+		e.lg.Warn("cachedAlertRules: ListAlertRulesWithDefaults failed", loggateway.StepID("monitor.alert_rules_load_fail"), loggateway.Err(err))
 		return nil
 	}
 
@@ -582,7 +662,7 @@ func (e *Engine) RebuildRingBuffer(ctx context.Context, rb *MetricRingBuffer) in
 		if errT != nil {
 			continue
 		}
-		errs, errE := e.events.CountMonitorEventsSince(ctx, "runner.completion", "error", since, until)
+		errs, errE := e.events.CountMonitorEventsSince(ctx, "runner.completion", RunnerErrorStatusFilter, since, until)
 		if errE != nil {
 			continue
 		}
@@ -638,4 +718,55 @@ func (e *Engine) ListAlertMetricCatalog(ctx context.Context) []AlertMetricCatalo
 		out = append(out, entry)
 	}
 	return out
+}
+
+// EvaluateAlertRule evaluates one rule's metric over the rule's own configured
+// WindowMinutes (falling back to the metric's DefaultWindowMinutes or 60m).
+// Returns (_, false) when the metric is unregistered, has no data in the window
+// (ErrAlertMetricNoData), or fails to evaluate.
+func (e *Engine) EvaluateAlertRule(ctx context.Context, rule AlertRule) (AlertMetricCatalogEntry, bool) {
+	if e == nil || e.registry == nil {
+		return AlertMetricCatalogEntry{}, false
+	}
+	key := strings.TrimSpace(rule.MetricKey)
+	if key == "" {
+		return AlertMetricCatalogEntry{}, false
+	}
+	m, ok := e.registry.Get(key)
+	if !ok {
+		return AlertMetricCatalogEntry{}, false
+	}
+	info := AlertMetricInfo{Key: m.Key(), Description: m.Description(), Unit: "count"}
+	if cp, ok := m.(AlertMetricCatalogProvider); ok {
+		if ci := cp.Catalog(); ci.Key != "" {
+			info = ci
+		}
+	}
+	if info.Description == "" {
+		info.Description = m.Description()
+	}
+	windowMin := rule.WindowMinutes
+	if windowMin <= 0 {
+		windowMin = int(info.DefaultWindowMinutes)
+	}
+	if windowMin <= 0 {
+		windowMin = 60
+	}
+	v, err := m.Evaluate(ctx, time.Duration(windowMin)*time.Minute)
+	if err != nil {
+		if !errors.Is(err, ErrAlertMetricNoData) {
+			e.lg.Warn("EvaluateAlertRule: evaluate failed",
+				loggateway.StepID("monitor.alert_rule_eval_fail"),
+				loggateway.Str("rule_id", rule.ID),
+				loggateway.Str("metric_key", key),
+				loggateway.Err(err),
+			)
+		}
+		return AlertMetricCatalogEntry{}, false
+	}
+	return AlertMetricCatalogEntry{
+		AlertMetricInfo: info,
+		CurrentValue:    v,
+		EvaluatedAt:     time.Now().UTC(),
+	}, true
 }

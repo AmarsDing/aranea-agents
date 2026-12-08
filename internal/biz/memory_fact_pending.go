@@ -251,10 +251,19 @@ type MemoryFactPendingNotifier interface {
 type MemoryFactPendingDecider struct {
 	pending       MemoryFactPendingStore
 	writer        L3FactWriter
+	indexSync     MemoryFactIndexSyncer
 	actionLog     MemoryActionLogWriter
 	allowRules    MemoryFactAllowRuleStore
 	sessionGrants *MemoryFactSessionGrants
 	lg            loggateway.Logger
+}
+
+// SetIndexSyncer attaches an optional vector index syncer so approved pending
+// writes become vector-searchable immediately after replay.
+func (d *MemoryFactPendingDecider) SetIndexSyncer(s MemoryFactIndexSyncer) {
+	if d != nil {
+		d.indexSync = s
+	}
 }
 
 // NewMemoryFactPendingDecider builds the decider; nil when the pending store
@@ -273,6 +282,15 @@ func NewMemoryFactPendingDecider(pending MemoryFactPendingStore, writer L3FactWr
 		allowRules: allowRules, sessionGrants: sessionGrants,
 		lg: lg.With(loggateway.Domain("memory_fact_pending_decider")),
 	}
+}
+
+// GetPending returns a single pending record by ID for authorization or
+// inspection checks before applying a decision.
+func (d *MemoryFactPendingDecider) GetPending(ctx context.Context, id string) (MemoryFactPendingRecord, bool, error) {
+	if d == nil || d.pending == nil {
+		return MemoryFactPendingRecord{}, false, nil
+	}
+	return d.pending.GetPending(ctx, id)
 }
 
 // Decide applies one approval-center decision (four-tier; see
@@ -390,10 +408,13 @@ func (d *MemoryFactPendingDecider) replay(ctx context.Context, rec MemoryFactPen
 			TargetFactID: rec.FactKey,
 		}
 	}
-	var err error
+	var (
+		row []byte
+		err error
+	)
 	switch rec.Verdict {
 	case MemoryFactPendingVerdictUpdate:
-		_, err = d.writer.InvalidateAndUpsertFactTx(ctx, dec.TargetFactID, buildFactUpsertFromCandidate(dec.Candidate))
+		row, err = d.writer.InvalidateAndUpsertFactTx(ctx, dec.TargetFactID, buildFactUpsertFromCandidate(dec.Candidate))
 	case MemoryFactPendingVerdictDelete:
 		_, err = d.writer.InvalidateFact(ctx, dec.TargetFactID)
 		if err == nil {
@@ -402,13 +423,19 @@ func (d *MemoryFactPendingDecider) replay(ctx context.Context, rec MemoryFactPen
 			d.auditFactArchived(ctx, dec.TargetFactID, rec.ID)
 		}
 	case MemoryFactPendingVerdictContested:
-		_, err = d.writer.UpsertFactRow(ctx, buildFactUpsertFromCandidate(dec.Candidate))
+		row, err = d.writer.UpsertFactRow(ctx, buildFactUpsertFromCandidate(dec.Candidate))
 	}
 	if err != nil {
 		d.lg.Warn("memory fact pending replay failed",
 			loggateway.Str("pending_id", rec.ID), loggateway.Str("verdict", rec.Verdict),
 			loggateway.Str("target", dec.TargetFactID), loggateway.Err(err))
 		return err
+	}
+	if len(row) > 0 && d.indexSync != nil {
+		if syncErr := d.indexSync.SyncFactIndexFromRow(ctx, row); syncErr != nil {
+			d.lg.Warn("memory fact pending replay index sync failed (reconciler will retry)",
+				loggateway.Str("pending_id", rec.ID), loggateway.Err(syncErr))
+		}
 	}
 	return nil
 }

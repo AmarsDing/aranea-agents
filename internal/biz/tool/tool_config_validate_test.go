@@ -126,3 +126,37 @@ func containsStr(s, substr string) bool {
 	}
 	return false
 }
+
+func TestRedactAndMergeMaskedToolConfig_NestedAndTokenURL(t *testing.T) {
+	orig := `{"auth":{"api_key":"sk-nested-secret","token_url":"https://auth.example.com/token"},"headers":{"Authorization":"Bearer tok123","X-Plain":"ok"}}`
+	redacted := RedactToolConfigJSON(orig, `{}`)
+	if containsStr(redacted, "sk-nested-secret") || containsStr(redacted, "Bearer tok123") {
+		t.Fatalf("nested secrets leaked in redacted config: %s", redacted)
+	}
+	if !containsStr(redacted, "https://auth.example.com/token") {
+		t.Fatalf("token_url must not be redacted: %s", redacted)
+	}
+	if !containsStr(redacted, `"X-Plain":"ok"`) {
+		t.Fatalf("non-secret header should remain: %s", redacted)
+	}
+
+	merged := MergeMaskedToolConfig(orig, redacted, `{}`)
+	if !containsStr(merged, "sk-nested-secret") || !containsStr(merged, "Bearer tok123") {
+		t.Fatalf("nested masked secrets must be restored on merge: %s", merged)
+	}
+}
+
+func TestValidateMCPServerConfigJSON_AliasesTokenURLAndStdioInjection(t *testing.T) {
+	cases := []string{
+		`{"transport":"http","url":"http://127.0.0.1:8080/mcp"}`,
+		`{"transport":"streamablehttp","url":"http://169.254.169.254/latest/meta-data/"}`,
+		`{"transport":"stdio","command":"npx;whoami"}`,
+		`{"transport":"stdio","command":"npx","args":["../evil"]}`,
+		`{"transport":"stdio","command":"npx","auth":{"token_url":"http://127.0.0.1:9000/token"}}`,
+	}
+	for _, raw := range cases {
+		if err := validateMCPServerConfigJSON(raw); err == nil {
+			t.Errorf("validateMCPServerConfigJSON(%s) expected error, got nil", raw)
+		}
+	}
+}

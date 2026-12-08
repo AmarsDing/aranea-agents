@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -147,19 +146,26 @@ type Compressor struct {
 	suppress *compressSuppressManager
 }
 
-// compressFlightManager manages per-session in-flight deduplication and the
-// global compressing CAS lock. Extracted from Compressor to reduce field count
-// and eliminate sync.Map at the Compressor level (AS-COG-01).
+type activeCompress struct {
+	token     uint64
+	startedAt time.Time
+}
+
+// compressFlightManager manages per-session in-flight deduplication and
+// per-session active compression tracking (scoped by sessionID + token so
+// session A never blocks/spoofs session B and a timeout auto-release cannot
+// clear another run's lock).
 type compressFlightManager struct {
 	inFlight        sync.Map // map[sessionID]bool
-	compressing     atomic.Bool
-	compressStart   time.Time
+	active          map[string]activeCompress
+	nextToken       uint64
 	compressMu      sync.Mutex
 	compressTimeout time.Duration
 }
 
 func newCompressFlightManager() *compressFlightManager {
 	return &compressFlightManager{
+		active:          make(map[string]activeCompress),
 		compressTimeout: defaultCompressTimeout,
 	}
 }
@@ -176,39 +182,53 @@ func (f *compressFlightManager) markDone(sessionID string) {
 	f.inFlight.Delete(sessionID)
 }
 
-// tryStartCompress attempts to mark the compressor as active. Returns true if
-// this caller won the CAS race. Includes timeout auto-release to prevent stuck flags.
-func (f *compressFlightManager) tryStartCompress(sessionID string) bool {
+// tryStartCompress attempts to mark sessionID as actively compressing. Returns
+// (token, true) if this caller won the per-session lock. Includes timeout
+// auto-release to prevent stuck entries.
+func (f *compressFlightManager) tryStartCompress(sessionID string) (uint64, bool) {
 	f.compressMu.Lock()
 	defer f.compressMu.Unlock()
-	// Timeout auto-release: prevent stuck flag
-	if f.compressing.Load() && time.Since(f.compressStart) > f.compressTimeout {
-		f.compressing.Store(false)
+	if cur, ok := f.active[sessionID]; ok {
+		if time.Since(cur.startedAt) <= f.compressTimeout {
+			return 0, false
+		}
+		delete(f.active, sessionID)
 	}
-	if f.compressing.Load() {
+	f.nextToken++
+	tok := f.nextToken
+	f.active[sessionID] = activeCompress{token: tok, startedAt: time.Now()}
+	return tok, true
+}
+
+func (f *compressFlightManager) finishCompress(sessionID string, token uint64) {
+	f.compressMu.Lock()
+	defer f.compressMu.Unlock()
+	if cur, ok := f.active[sessionID]; ok && cur.token == token {
+		delete(f.active, sessionID)
+	}
+}
+
+func (f *compressFlightManager) isCompressing(sessionID string) bool {
+	f.compressMu.Lock()
+	defer f.compressMu.Unlock()
+	cur, ok := f.active[sessionID]
+	if !ok {
 		return false
 	}
-	if f.compressing.CompareAndSwap(false, true) {
-		f.compressStart = time.Now()
-		return true
+	if time.Since(cur.startedAt) > f.compressTimeout {
+		delete(f.active, sessionID)
+		return false
 	}
-	return false
-}
-
-func (f *compressFlightManager) finishCompress() {
-	f.compressing.Store(false)
-}
-
-func (f *compressFlightManager) isCompressing() bool {
-	return f.compressing.Load()
+	return true
 }
 
 // compressBufferManager manages per-session adaptive buffer state and its
 // background GC goroutine. Extracted from Compressor to reduce field count
 // and eliminate sync.Map at the Compressor level (AS-COG-01).
 type compressBufferManager struct {
-	buffer   sync.Map // map[sessionID]*AdaptiveBufferState
-	gcCancel chan struct{}
+	buffer     sync.Map // map[sessionID]*AdaptiveBufferState
+	gcCancel   chan struct{}
+	gcStopOnce sync.Once
 }
 
 func newCompressBufferManager() *compressBufferManager {
@@ -219,13 +239,14 @@ func newCompressBufferManager() *compressBufferManager {
 
 func (b *compressBufferManager) getAdaptiveBufferRatio(sessionID string, ag biz.Agent, usedTokens, contextWindow int, toolCallCount, turnCount int) float64 {
 	initialRatio := compressionBufferRatio(ag)
-	val, loaded := b.buffer.LoadOrStore(sessionID, NewAdaptiveBufferState(initialRatio))
+	seed := NewAdaptiveBufferState(initialRatio)
+	// Seed LastUsedTokens BEFORE publishing into sync.Map so concurrent
+	// readers never race with first-call initialization.
+	seed.LastUsedTokens = usedTokens
+	val, loaded := b.buffer.LoadOrStore(sessionID, seed)
 	state := val.(*AdaptiveBufferState)
 	if !loaded {
-		// First call for this session — seed LastUsedTokens so the first increment
-		// is measured from the current usedTokens rather than from zero.
-		state.LastUsedTokens = usedTokens
-		return state.CurrentRatio
+		return state.GetCurrentRatio()
 	}
 	mode := DetectConversationMode(toolCallCount, turnCount)
 	return state.UpdateAdaptiveBuffer(usedTokens, contextWindow, mode)
@@ -240,11 +261,9 @@ func (b *compressBufferManager) startGC() {
 }
 
 func (b *compressBufferManager) stopGC() {
-	select {
-	case <-b.gcCancel:
-	default:
+	b.gcStopOnce.Do(func() {
 		close(b.gcCancel)
-	}
+	})
 }
 
 func (b *compressBufferManager) gcLoop() {
@@ -283,6 +302,10 @@ func containsMemoryCompactMarker(md string) bool {
 }
 
 func NewCompressor(cfg CompressorConfig) *Compressor {
+	lg := cfg.Logger
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	c := &Compressor{
 		deps: compressDeps{
 			sessionReader:  cfg.ReadDeps,
@@ -301,7 +324,7 @@ func NewCompressor(cfg CompressorConfig) *Compressor {
 		memoryReader:  cfg.MemoryReader,
 		l1Reader:      cfg.L1Reader,
 		l1BoardWriter: cfg.L1BoardWriter,
-		lg:            cfg.Logger,
+		lg:            lg,
 		collector:     cfg.Collector,
 		flight:        newCompressFlightManager(),
 		buf:           newCompressBufferManager(),
@@ -369,6 +392,9 @@ func (c *Compressor) CompactSession(ctx context.Context, sessionID string, prese
 	sess, err := c.deps.sessionReader.GetSessionByID(ctx, sid)
 	if err != nil {
 		return nil, err
+	}
+	if c.agents == nil {
+		return nil, apierror.Internal(apierror.DomainSession, "agent lookup is not configured")
 	}
 	ag, err := c.agents.GetAgentByID(ctx, sess.AgentID)
 	if err != nil {
@@ -447,12 +473,15 @@ func (c *Compressor) CompactSession(ctx context.Context, sessionID string, prese
 }
 
 // CompressStatus returns the current compression status for a session.
+// Only an actually in-flight background compression reports "compressing",
+// and a summary finished within recentlyOptimizedWindow reports "optimized".
+// Never report a permanent "optimizing" state when no job is running.
 func (c *Compressor) CompressStatus(ctx context.Context, sessionID string) (string, error) {
-	if c.flight.isCompressing() {
+	sid := strings.TrimSpace(sessionID)
+	if c.flight.isCompressing(sid) {
 		return "compressing", nil
 	}
-	sess, err := c.deps.sessionReader.GetSessionByID(ctx, sessionID)
-	if err != nil {
+	if _, err := c.deps.sessionReader.GetSessionByID(ctx, sessionID); err != nil {
 		return "normal", err
 	}
 	// Check if there's a recent summary
@@ -460,15 +489,6 @@ func (c *Compressor) CompressStatus(ctx context.Context, sessionID string) (stri
 		if t, err := time.Parse(time.RFC3339, ts); err == nil && time.Since(t) < recentlyOptimizedWindow {
 			return "optimized", nil
 		}
-	}
-	window := llmcontext.ResolveWindow(llmcontext.ResolveInput{})
-	if window <= 0 {
-		return "normal", nil
-	}
-	ag, _ := c.agents.GetAgentByID(ctx, sess.AgentID)
-	softTok := softTriggerTokens(ag, window)
-	if sess.ContextUsedTokens >= softTok {
-		return "optimizing", nil
 	}
 	return "normal", nil
 }
@@ -537,12 +557,13 @@ func (c *Compressor) runCompress(ctx context.Context, sessionID, trpcUserID stri
 		}
 	}
 
-	// Try to acquire compressing flag.
-	if !c.flight.tryStartCompress(sessionID) {
+	// Try to acquire per-session compressing lock.
+	compressTok, ok := c.flight.tryStartCompress(sessionID)
+	if !ok {
 		c.lg.Info("压缩已在进行中，跳过", loggateway.StepID("session.compress"), loggateway.SessionID(sessionID))
 		return nil
 	}
-	defer c.flight.finishCompress()
+	defer c.flight.finishCompress(sessionID, compressTok)
 
 	anchor, body, tail, toolBody, cutoffTurn, err := c.loadCompressBody(ctx, sess, ag, sessionID)
 	if err != nil || len(body) == 0 {

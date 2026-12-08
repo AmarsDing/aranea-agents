@@ -2,6 +2,7 @@ import type { QTableColumn } from 'quasar';
 import type { PlatformResource, ProviderConfig, ModelCategory, CapabilityChip } from '../../features/platform/types';
 import { REGISTRY_COL_W, registryCol, registryColActions } from '../../features/ui/registryTableColumns';
 import { toNullableNumber, hasPricingConfigured } from '../../features/platform/providerUtils';
+import { i18n } from '../../i18n';
 
 /** ProviderModelsTable 列定义 */
 export const PROVIDER_MODEL_TABLE_COLUMNS: QTableColumn<PlatformResource>[] = [
@@ -53,7 +54,7 @@ export function providerDisplayName(row: PlatformResource, config: ProviderConfi
 }
 
 export function modelDisplayName(row: PlatformResource): string {
-  return row.name || row.model || '未设置模型';
+  return row.name || row.model || i18n.global.t('providerWorkflow.unsetModel');
 }
 
 export function providerCategories(config: ProviderConfig): ModelCategory[] {
@@ -101,10 +102,10 @@ export function hotnessScore(config: ProviderConfig): number | null {
 
 export function hotnessLabel(score: number | null): string {
   if (score === null) return '—';
-  if (score >= 80) return '热门';
-  if (score >= 50) return '活跃';
-  if (score >= 20) return '低频';
-  return '冷门';
+  if (score >= 80) return i18n.global.t('providerWorkflow.heat.popular');
+  if (score >= 50) return i18n.global.t('providerWorkflow.heat.active');
+  if (score >= 20) return i18n.global.t('providerWorkflow.heat.low');
+  return i18n.global.t('providerWorkflow.heat.rare');
 }
 
 export function hotnessTone(score: number | null): string {
@@ -157,7 +158,8 @@ export function formatLatency(value: unknown) {
 
 export function formatCompact(value: number) {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 10_000) return `${(value / 10_000).toFixed(0)}k`;
+  if (value >= 10_000) return `${(value / 1_000).toFixed(0)}k`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
   return String(value);
 }
 

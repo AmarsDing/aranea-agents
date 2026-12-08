@@ -21,7 +21,13 @@ import { listCatalogModels } from '../../model-catalog/api';
 
 const QSelectStub = defineComponent({
   name: 'QSelect',
-  props: ['label', 'useInput', 'newValueMode', 'modelValue', 'options'],
+  props: {
+    label: { type: String, default: '' },
+    useInput: { type: Boolean, default: false },
+    newValueMode: { type: String, default: undefined },
+    modelValue: { type: [String, Number, Object, Array], default: undefined },
+    options: { type: Array, default: () => [] },
+  },
   template: '<div class="q-select-stub" />',
 });
 
@@ -35,6 +41,9 @@ const quasarStubs = {
   QItem: true,
   QItemSection: true,
   QItemLabel: true,
+  QIcon: true,
+  QTooltip: true,
+  QAvatar: true,
 };
 
 function withSetup<T>(composable: () => T): T {
@@ -266,5 +275,77 @@ describe('ProviderWizardStep1Connect · 模型输入', () => {
     const modelSelect = findModelSelect(wrapper);
     expect(modelSelect.props('useInput')).toBe(true);
     expect(modelSelect.props('newValueMode')).toBeFalsy();
+  });
+
+  it('目录模式下未填远程 API Key 时禁止直接创建并给出明确原因', async () => {
+    vi.mocked(listCatalogModels).mockResolvedValueOnce({
+      items: [{ id: 'deepseek-chat', name: 'DeepSeek Chat' } as CatalogModelSummary],
+      total: 1,
+    });
+    const wizard = createWizard();
+    wizard.providerAddMode.value = 'catalog';
+    await wizard.applyCatalogProvider('deepseek');
+    wizard.applyCatalogModel('deepseek-chat');
+
+    expect(wizard.providerForm.api_key).toBe('');
+    expect(wizard.canSubmitNewProviderModel.value).toBe(false);
+    expect(wizard.submitBlockReason.value).toBeTruthy();
+
+    wizard.providerForm.api_key = 'sk-valid-key';
+    expect(wizard.canSubmitNewProviderModel.value).toBe(true);
+  });
+
+  it('自定义兼容接口模式展示测试连接操作条，并在填齐四要素后支持跳过 /models 探测直接保存', () => {
+    const wrapper = mountStep1();
+    expect(wrapper.find('.provider-unlock-bar').exists()).toBe(true);
+
+    const wizard = createWizard();
+    wizard.setProviderAddMode('custom');
+    wizard.providerForm.provider_code = 'my-relay';
+    wizard.providerForm.api_base_url = 'https://relay.example.com/v1';
+    wizard.providerForm.api_key = 'sk-relay-123';
+    wizard.providerForm.model_api_id = 'gpt-4o-mini';
+
+    expect(wizard.canSubmitNewProviderModel.value).toBe(false);
+    wizard.providerForm.metadata_source = 'manual-skip-inspect';
+    expect(wizard.canSubmitNewProviderModel.value).toBe(true);
+  });
+
+  it('目录模式展示热门供应商快捷选择芯片、自动回填规格条和就地连通性回执', async () => {
+    const wrapper = mountStep1({
+      providerAddMode: 'catalog',
+      useCatalogModelPicker: true,
+      catalogProviderId: 'deepseek',
+      catalogProviders: [
+        { id: 'deepseek', name: 'DeepSeek', api: 'https://api.deepseek.com', modelCount: 4 },
+        { id: 'openai', name: 'OpenAI', api: 'https://api.openai.com/v1', modelCount: 20 },
+      ],
+      providerForm: {
+        ...stubProviderForm(),
+        provider_code: 'deepseek',
+        provider_display_name: 'DeepSeek',
+        model_api_id: 'deepseek-chat',
+        model_display_name: 'DeepSeek Chat',
+        context_window_k: 128,
+        max_output_tokens: 8192,
+        input_price_usd_per_1m: 0.27,
+        output_price_usd_per_1m: 1.1,
+        capability_chips: [{ key: 'tools', label: '工具调用' }],
+      } as unknown as ProviderForm,
+      currentAuthType: 'api_key',
+      inspectStatus: 'ok',
+      inspectMessage: '已验证 Provider 连通性',
+    });
+
+    const chips = wrapper.findAll('.pm-quick-chip');
+    expect(chips.length).toBe(2);
+    expect(chips[0]?.classes()).toContain('is-active');
+    await chips[1]?.trigger('click');
+    expect(wrapper.emitted('update:catalogProviderId')?.[0]).toEqual(['openai']);
+
+    expect(wrapper.find('.pm-summary-strip').exists()).toBe(true);
+    expect(wrapper.find('.pm-summary-strip').text()).toContain('128K');
+    expect(wrapper.find('.pm-summary-strip').text()).toContain('$0.27 / $1.1 /M');
+    expect(wrapper.find('.pm-inspect-result--ok').text()).toContain('已验证 Provider 连通性');
   });
 });

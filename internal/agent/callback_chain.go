@@ -9,7 +9,11 @@ import (
 	biztool "aranea-agents/internal/biz/tool"
 	"aranea-agents/internal/tools/skillruntime"
 
+	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
+	"trpc.group/trpc-go/trpc-agent-go/agent/extension"
+	"trpc.group/trpc-go/trpc-agent-go/agent/extension/toolpipe"
 	trpcllmagent "trpc.group/trpc-go/trpc-agent-go/agent/llmagent"
+	trpcmodel "trpc.group/trpc-go/trpc-agent-go/model"
 	trpcskill "trpc.group/trpc-go/trpc-agent-go/skill"
 	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 )
@@ -26,6 +30,14 @@ func buildCallbackChainOptions(ctx context.Context, ag biz.Agent, deps TRPCBuild
 	}
 	if deps.PluginManager != nil {
 		chain = deps.PluginManager.MergeChain(ctx, ag.ID, ag.AgentKey, chain)
+	}
+	// Bridge ToolPipe into the callback Chain (BeforeModel/BeforeTool at 1000
+	// after product/DB hooks; AfterTool at 55 — after toolRecorder(50) so raw
+	// size is logged, BEFORE outputSizeLimiter(60) so result_filter runs on
+	// full raw output and never destroys spill envelopes, and BEFORE
+	// CleanupAfterToolHook cancels the timeout context).
+	if tpHooks := newToolPipeChainCallbacks(); len(tpHooks) > 0 {
+		chain = chain.Append(tpHooks...)
 	}
 	var opts []trpcllmagent.Option
 	if chain.HasAgentHooks() {
@@ -59,8 +71,13 @@ func productCallbackChainWithRegistry(ctx context.Context, ag biz.Agent, deps TR
 		entries = append(entries, hook)
 	}
 	// 静态目录 cue（WP-4）：deferred 工具的「名称+描述」清单，追加到消息末尾。
-	if hook := newToolCatalogCueBeforeHook(deps); hook != nil {
+	var toolFilter trpctool.FilterFunc
+	if ag.Settings != nil || deps.DeferredManager != nil {
+		toolFilter = buildToolFilter(ag.Settings, deps.DeferredManager, lg)
+	}
+	if hook := newToolCatalogCueBeforeHookWithFilter(deps, toolFilter); hook != nil {
 		entries = append(entries, hook)
+		entries = append(entries, newToolCatalogCueAfterAgentCleanupHook())
 	}
 	// JEV Phase-1 mcp_server_choice shadow. Nil unless MCP tooling and the
 	// decision collector are both wired; the hook itself no-ops unless
@@ -131,8 +148,12 @@ func productCallbackChainWithRegistry(ctx context.Context, ag biz.Agent, deps TR
 	if hook := newKnowledgeIntentPromoteBeforeHook(ag, deps.DeferredManager, lg); hook != nil {
 		entries = append(entries, hook)
 	}
+	if hook := newFileIntentPromoteBeforeHook(ag, deps.DeferredManager, lg); hook != nil {
+		entries = append(entries, hook)
+	}
 	// N2 硬约束（session-eval-20260829-r2）：plan_and_execute next_action 待执行
 	// 指令的强制 cue（BeforeModel 每轮注入）+ 终答拦截（AfterModel 99）。
+	entries = append(entries, newNextActionBeforeAgentHook())
 	entries = append(entries, newNextActionCueBeforeHook(deps))
 	entries = append(entries, newNextActionRouteAfterModelHook(deps))
 	entries = append(entries, newOrchestrationBriefBeforeHook())
@@ -171,6 +192,7 @@ func productCallbackChainWithRegistry(ctx context.Context, ag biz.Agent, deps TR
 	// S2 (2026-08-18): gated by ReplyReminderEnabled — evaluation/single-tool
 	// agents can disable it to skip the extra LLM summary call (~3.5s).
 	if ag.Settings != nil && ag.Settings.ReplyReminderEnabled {
+		entries = append(entries, newReplyReminderBeforeAgentHook())
 		entries = append(entries, newReplyReminderBeforeHook())
 	}
 	// P2 TTFT: the framework content processor appends intent context right
@@ -241,13 +263,14 @@ func productCallbackChainWithRegistry(ctx context.Context, ag biz.Agent, deps TR
 		// （resolver miss 兜底），策略变更零重建生效。
 		loopGuard.setGateThresholds(ag.ID, ag.Settings.LoopGuardToolLoadMax, ag.Settings.LoopGuardWallSoftSec, ag.Settings.LoopGuardWallHardSec)
 		entries = append(entries, loopGuard.beforeHook(), loopGuard.afterHook(), loopGuard.modelHook())
-		entries = append(entries, newToolResultCacheBeforeHook(deps, catalog))
+		entries = append(entries, newToolResultCacheBeforeHookWithLoopGuard(deps, catalog, loopGuard))
 		entries = append(entries, newToolCallTimingBeforeHook())
 		entries = append(entries, newWorkspaceSandboxBeforeHook(ag, deps))
 		entries = append(entries, newEditDisciplineBeforeHook(ag, deps))
-		if hook := newMCPCatalogRefreshAfterHook(deps.MCPCacheInvalidators, lg); hook != nil {
+		if hook := newMCPCatalogRefreshAfterHookDynamic(deps.MCPCacheInvalidatorsRef, deps.MCPCacheInvalidators, lg); hook != nil {
 			entries = append(entries, hook)
 		}
+		entries = append(entries, newShellOnFailureBeforeAgentHook())
 		entries = append(entries, newShellOnFailureAfterHook())
 		if gate != nil {
 			// P2-③：注入循环守卫——HITL 非批准出口（拒绝/超时/无回复通道）
@@ -260,6 +283,9 @@ func productCallbackChainWithRegistry(ctx context.Context, ag biz.Agent, deps TR
 		// Capture skill_load/skill_run slug into invocation state BEFORE the
 		// tool recorder reads it (recorder runs at priority 50).
 		entries = append(entries, newSkillLoadCaptureAfterHook())
+		if hook := newFileArtifactSyncAfterHook(ag, deps); hook != nil {
+			entries = append(entries, hook)
+		}
 		// Problem 6: set reply-reminder state after each tool call so the
 		// BeforeModel hook can inject a reminder system message.
 		// S2 (2026-08-18): gated by ReplyReminderEnabled.
@@ -307,4 +333,67 @@ func productCallbackChainWithRegistry(ctx context.Context, ag biz.Agent, deps TR
 		return nil, nil
 	}
 	return callbacks.NewChain(entries...), cbRegistry
+}
+
+const (
+	toolPipeCallbackPriority  = 1000
+	toolPipeAfterToolPriority = 55
+)
+
+// newToolPipeChainCallbacks collects ToolPipe's BeforeModel/BeforeTool/AfterTool
+// hooks and adapts them into callbacks.Chain entries so they compose cleanly
+// with product/DB hooks and CleanupAfterToolHook ordering.
+func newToolPipeChainCallbacks() []callbacks.Callback {
+	tp := toolpipe.New(
+		toolpipe.WithToolScope(isToolPipeEligible),
+		toolpipe.WithAllowedOps(toolpipe.OpGrep, toolpipe.OpHead, toolpipe.OpTail),
+	)
+	contrib, err := extension.Collect([]extension.Extension{tp})
+	if err != nil || contrib == nil {
+		return nil
+	}
+	var out []callbacks.Callback
+	if ac := contrib.AgentCallbacks(); ac != nil {
+		for _, cb := range ac.BeforeAgent {
+			cb := cb
+			out = append(out, callbacks.NewBeforeAgentHook(toolPipeCallbackPriority, func(ctx context.Context, args *trpcagent.BeforeAgentArgs) (*trpcagent.BeforeAgentResult, error) {
+				return cb(ctx, args)
+			}))
+		}
+		for _, cb := range ac.AfterAgent {
+			cb := cb
+			out = append(out, callbacks.NewAfterAgentHook(toolPipeCallbackPriority, func(ctx context.Context, args *trpcagent.AfterAgentArgs) (*trpcagent.AfterAgentResult, error) {
+				return cb(ctx, args)
+			}))
+		}
+	}
+	if mc := contrib.ModelCallbacks(); mc != nil {
+		for _, cb := range mc.BeforeModel {
+			cb := cb
+			out = append(out, callbacks.NewBeforeModelHook(toolPipeCallbackPriority, callbacks.LayerDynamic, func(ctx context.Context, args *trpcmodel.BeforeModelArgs) (*trpcmodel.BeforeModelResult, error) {
+				return cb(ctx, args)
+			}))
+		}
+		for _, cb := range mc.AfterModel {
+			cb := cb
+			out = append(out, callbacks.NewAfterModelHook(toolPipeCallbackPriority, func(ctx context.Context, args *trpcmodel.AfterModelArgs) (*trpcmodel.AfterModelResult, error) {
+				return cb(ctx, args)
+			}))
+		}
+	}
+	if tc := contrib.ToolCallbacks(); tc != nil {
+		for _, cb := range tc.BeforeTool {
+			cb := cb
+			out = append(out, callbacks.NewBeforeToolHook(toolPipeCallbackPriority, func(ctx context.Context, args *trpctool.BeforeToolArgs) (*trpctool.BeforeToolResult, error) {
+				return cb(ctx, args)
+			}))
+		}
+		for _, cb := range tc.AfterTool {
+			cb := cb
+			out = append(out, callbacks.NewAfterToolHook(toolPipeAfterToolPriority, func(ctx context.Context, args *trpctool.AfterToolArgs) (*trpctool.AfterToolResult, error) {
+				return cb(ctx, args)
+			}))
+		}
+	}
+	return out
 }

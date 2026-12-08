@@ -10,6 +10,7 @@ type TaskDeadLetter struct {
 	TeamID           string
 	TeamRunID        string
 	SessionID        string
+	WorkspaceID      string
 	GraphExecutionID string
 	ErrorMessage     string
 	PayloadJSON      string

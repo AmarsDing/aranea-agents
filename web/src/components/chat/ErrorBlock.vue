@@ -127,11 +127,11 @@ function onRelogin() {
   display: flex
   flex-wrap: wrap
   align-items: center
-  gap: 6px 10px
-  padding: 6px 10px
+  gap: var(--nt-space-2) var(--nt-space-3)
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 8px
   border-left: 3px solid var(--color-danger)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
 
   &--degradation
     background: var(--chat-status-danger-bg)
@@ -145,12 +145,12 @@ function onRelogin() {
   &__content
     display: flex
     align-items: center
-    gap: 6px
+    gap: var(--nt-space-2)
     flex: 1
     min-width: 0
 
   &__icon
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     flex-shrink: 0
 
   &__message
@@ -159,12 +159,12 @@ function onRelogin() {
     min-width: 0
 
   &__hint
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
     flex-shrink: 0
 
   &__code
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--color-text-tertiary)
     flex-shrink: 0
 
@@ -176,7 +176,7 @@ function onRelogin() {
 
   &__btn
     :deep(.q-btn__content)
-      font-size: 12px
+      font-size: var(--nt-fs-caption)
     color: var(--color-accent)
 
     &:hover

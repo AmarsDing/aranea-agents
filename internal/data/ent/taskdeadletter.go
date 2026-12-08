@@ -37,7 +37,9 @@ type TaskDeadLetter struct {
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt string `json:"created_at,omitempty"`
 	// ResolvedAt holds the value of the "resolved_at" field.
-	ResolvedAt   string `json:"resolved_at,omitempty"`
+	ResolvedAt string `json:"resolved_at,omitempty"`
+	// WorkspaceID holds the value of the "workspace_id" field.
+	WorkspaceID  string `json:"workspace_id,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -46,7 +48,7 @@ func (*TaskDeadLetter) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case taskdeadletter.FieldID, taskdeadletter.FieldSourceType, taskdeadletter.FieldSourceID, taskdeadletter.FieldTeamID, taskdeadletter.FieldTeamRunID, taskdeadletter.FieldSessionID, taskdeadletter.FieldGraphExecutionID, taskdeadletter.FieldErrorMessage, taskdeadletter.FieldPayloadJSON, taskdeadletter.FieldStatus, taskdeadletter.FieldCreatedAt, taskdeadletter.FieldResolvedAt:
+		case taskdeadletter.FieldID, taskdeadletter.FieldSourceType, taskdeadletter.FieldSourceID, taskdeadletter.FieldTeamID, taskdeadletter.FieldTeamRunID, taskdeadletter.FieldSessionID, taskdeadletter.FieldGraphExecutionID, taskdeadletter.FieldErrorMessage, taskdeadletter.FieldPayloadJSON, taskdeadletter.FieldStatus, taskdeadletter.FieldCreatedAt, taskdeadletter.FieldResolvedAt, taskdeadletter.FieldWorkspaceID:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -135,6 +137,12 @@ func (_m *TaskDeadLetter) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.ResolvedAt = value.String
 			}
+		case taskdeadletter.FieldWorkspaceID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field workspace_id", values[i])
+			} else if value.Valid {
+				_m.WorkspaceID = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -203,6 +211,9 @@ func (_m *TaskDeadLetter) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("resolved_at=")
 	builder.WriteString(_m.ResolvedAt)
+	builder.WriteString(", ")
+	builder.WriteString("workspace_id=")
+	builder.WriteString(_m.WorkspaceID)
 	builder.WriteByte(')')
 	return builder.String()
 }

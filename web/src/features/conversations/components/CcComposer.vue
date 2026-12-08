@@ -344,7 +344,8 @@ import {
   type HandLabels,
 } from '../handoff';
 import { flat, toolKey, toolName, type ConvTask } from '../model';
-import { dispatchTask, executorKey, type Material, type Target } from '../useTaskDispatch';
+import { type CodingDispatchDraft, dispatchTask, executorKey, type Material, type Target } from '../useTaskDispatch';
+import { randomUUID } from '../../../utils/uuid';
 import type { ExecOutputs } from '../useTaskFiles';
 
 export type ComposerPick = AssignPick;
@@ -803,6 +804,8 @@ async function registerLibrary(x: Target): Promise<Target> {
   return { ...x, projectId: p.id ?? '', workspaceId: primary };
 }
 
+let codingSubmission: { signature: string; draft: CodingDispatchDraft } | undefined;
+
 async function send() {
   if (!canSend.value || !target.value) return;
   if (props.mode === 'new' && !spirit.value) {
@@ -811,6 +814,7 @@ async function send() {
   }
   busy.value = true;
   error.value = '';
+  const choosingProject = candidates.value.length > 0;
   candidates.value = [];
   const { title, body } = props.mode === 'new' ? splitTitle(text.value) : { title: props.task!.title, body: '' };
   let to = target.value;
@@ -823,7 +827,31 @@ async function send() {
       return;
     }
   }
+  if (to.kind === 'tool' || to.kind === 'run') {
+    const targetKey = to.kind === 'tool' ? [to.agentKey, to.project] : [to.preset, to.projectId, to.workspaceId];
+    const signature = JSON.stringify([
+      targetKey,
+      text.value,
+      deliver.value,
+      materials.value.map((material) =>
+        'meta' in material ? material.meta.id : [material.file.name, material.file.size, material.file.lastModified],
+      ),
+    ]);
+    if (codingSubmission?.signature !== signature) {
+      const prior = codingSubmission?.draft;
+      codingSubmission = { signature, draft: { requestId: randomUUID() } };
+      // Project disambiguation keeps the existing task and materials.
+      if (prior && choosingProject) {
+        Object.assign(codingSubmission.draft, {
+          anchorId: prior.anchorId,
+          officeId: prior.officeId,
+          prompt: prior.prompt,
+        });
+      }
+    }
+  }
   const res = await dispatchTask({
+    codingDraft: to.kind === 'tool' || to.kind === 'run' ? codingSubmission?.draft : undefined,
     mode: props.mode,
     title: title || t('cc.compose.untitled'),
     body,
@@ -838,6 +866,7 @@ async function send() {
   });
   busy.value = false;
   if (res.ok) {
+    codingSubmission = undefined;
     if (isCode.value) {
       try {
         localStorage.setItem(LAST_WHERE, where.value);

@@ -24,7 +24,7 @@ describe('navView', () => {
 
   it('详情页回溯到父入口', () => {
     expect(findNavTrail('/agents/42/settings')?.item.to).toBe('/agents');
-    expect(findNavTrail('/sessions/s-1')?.item.to).toBe('/sessions');
+    expect(findNavTrail('/sessions/s-1')?.item.to).toBe('/chat');
     expect(findNavTrail('/graphs/g-1/executions')?.item.to).toBe('/graphs');
     expect(findNavTrail('/teams/t-1/orchestrate')?.item.to).toBe('/team');
   });

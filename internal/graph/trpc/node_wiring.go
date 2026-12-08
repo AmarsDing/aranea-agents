@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -93,9 +94,13 @@ func agentMapperOptions(n NodeDef, cfg GraphBuildConfig) []trpcgraph.Option {
 
 func wireNode(ctx context.Context, sg *trpcgraph.StateGraph, n NodeDef, cfg GraphBuildConfig, deps *GraphNodeResolverSet, lg loggateway.Logger) ([]trpcagent.Agent, error) {
 	var resolvedFallback trpcagent.Agent
-	if fb := strings.TrimSpace(n.FallbackAgent); fb != "" && deps != nil && deps.Agents != nil {
-		if fa, ferr := deps.Agents.ResolveAgent(ctx, fb); ferr == nil {
-			resolvedFallback = fa
+	var fallbackErr error
+	fb := strings.TrimSpace(n.FallbackAgent)
+	if fb != "" && deps != nil && deps.Agents != nil {
+		var fa trpcagent.Agent
+		fa, fallbackErr = deps.Agents.ResolveAgent(ctx, fb)
+		if fallbackErr == nil && fa != nil {
+			resolvedFallback = wrapAgentNodeInstruction(fa, n.Instruction)
 		}
 	}
 	opts := nodeOptions(n, cfg, resolvedFallback, deps)
@@ -144,12 +149,13 @@ func wireNode(ctx context.Context, sg *trpcgraph.StateGraph, n NodeDef, cfg Grap
 		// 提示前缀稳定以命中 LLM/构建缓存。
 		sub = wrapAgentNodeInstruction(sub, n.Instruction)
 		extras := []trpcagent.Agent{sub}
-		if fb := strings.TrimSpace(n.FallbackAgent); fb != "" {
-			fallback, ferr := deps.Agents.ResolveAgent(ctx, fb)
-			if ferr != nil {
-				return nil, apierror.Internal(apierror.DomainGraph, fmt.Sprintf("graph: node %q fallback agent %q: %v", n.ID, fb, ferr))
+		if fb != "" {
+			if fallbackErr != nil {
+				return nil, apierror.Internal(apierror.DomainGraph, fmt.Sprintf("graph: node %q fallback agent %q: %v", n.ID, fb, fallbackErr))
 			}
-			extras = append(extras, wrapAgentNodeInstruction(fallback, n.Instruction))
+			if resolvedFallback != nil {
+				extras = append(extras, resolvedFallback)
+			}
 		}
 		sg.AddAgentNode(n.ID, opts...)
 		return extras, nil
@@ -184,7 +190,7 @@ func wireNode(ctx context.Context, sg *trpcgraph.StateGraph, n NodeDef, cfg Grap
 		return nil, apierror.BadRequest(apierror.DomainGraph, fmt.Sprintf("graph: node %q type function requires Func or %q FuncRef", n.ID, biz.SkipNodeFuncRef))
 	case biz.NodeTypeRouter:
 		sg.AddNode(n.ID, func(ctx context.Context, state trpcgraph.State) (any, error) {
-			return state, nil
+			return nil, nil
 		}, opts...)
 		return nil, nil
 	case biz.NodeTypeTask, biz.NodeTypeReview, biz.NodeTypeHuman:
@@ -192,7 +198,7 @@ func wireNode(ctx context.Context, sg *trpcgraph.StateGraph, n NodeDef, cfg Grap
 			opts = append(opts, trpcgraph.WithInterruptAfter())
 		}
 		sg.AddNode(n.ID, func(ctx context.Context, state trpcgraph.State) (any, error) {
-			return state, nil
+			return nil, nil
 		}, opts...)
 		return nil, nil
 	default:
@@ -207,11 +213,33 @@ func wireNode(ctx context.Context, sg *trpcgraph.StateGraph, n NodeDef, cfg Grap
 // callableToolToNodeFunc wraps a CallableTool as a NodeFunc for graph function nodes.
 func callableToolToNodeFunc(id string, ct trpctool.CallableTool) trpcgraph.NodeFunc {
 	return func(ctx context.Context, state trpcgraph.State) (any, error) {
-		result, err := ct.Call(ctx, nil)
+		var rawArgs []byte
+		if len(state) > 0 {
+			serializable := make(map[string]any, len(state))
+			for k, v := range state {
+				if _, err := json.Marshal(v); err == nil {
+					serializable[k] = v
+				}
+			}
+			if len(serializable) > 0 {
+				if b, err := json.Marshal(serializable); err == nil {
+					rawArgs = b
+				}
+			}
+		}
+		result, err := ct.Call(ctx, rawArgs)
 		if err != nil {
 			return nil, err
 		}
-		_ = result
-		return state, nil
+		// Return only newly produced delta keys; returning a full state copy
+		// causes additive reducers (e.g. MessageReducer on state["messages"])
+		// to duplicate prior state entries on every function node execution.
+		out := trpcgraph.State{
+			"last_tool_result": result,
+		}
+		if id != "" {
+			out[id] = result
+		}
+		return out, nil
 	}
 }

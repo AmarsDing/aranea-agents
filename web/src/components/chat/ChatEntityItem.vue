@@ -114,7 +114,7 @@ const statusPillClass = computed(() => {
 .chat-entity-actions {
   flex: 0 0 auto;
   min-width: 54px;
-  padding-left: 2px;
+  padding-left: calc(var(--nt-space-1) / 2);
 }
 
 .chat-action-stack {
@@ -155,7 +155,7 @@ const statusPillClass = computed(() => {
 }
 
 .chat-entity-meta {
-  margin-top: 3px;
+  margin-top: var(--nt-space-1);
 }
 
 .chat-status-pill {

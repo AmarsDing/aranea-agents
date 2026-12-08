@@ -82,21 +82,21 @@ func NewService(cfg Config) *Service {
 
 // EnqueueLearningJob 实现 trpcevolution.Service。首次调用时构建底层 service。
 func (s *Service) EnqueueLearningJob(ctx context.Context, job trpcevolution.LearningJob) error {
-	inner := s.resolve(ctx)
+	inner, store := s.resolveWithStore(ctx)
 	if inner == nil {
 		return nil
 	}
 	// W1-4: restore durable watermark into the job session before the async
 	// worker runs scanDelta (framework SetState never reaches PG).
-	if s.store != nil {
-		restoreWatermark(s.store, job.Session)
+	if store != nil {
+		restoreWatermark(store, job.Session)
 	}
 	err := inner.EnqueueLearningJob(ctx, job)
-	if s.store != nil && job.Session != nil {
+	if err == nil && store != nil && job.Session != nil {
 		sess := job.Session
 		sid := sess.ID
 		safego.Go(ctx, "skill.evolution_wm_watch", func() {
-			s.watchAndPersist(sess, sid)
+			s.watchAndPersist(store, sess, sid)
 		})
 	}
 	return err
@@ -113,10 +113,15 @@ func (s *Service) Close() error {
 }
 
 func (s *Service) resolve(ctx context.Context) trpcevolution.Service {
+	inner, _ := s.resolveWithStore(ctx)
+	return inner
+}
+
+func (s *Service) resolveWithStore(ctx context.Context) (trpcevolution.Service, WatermarkStore) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.inner != nil {
-		return s.inner
+		return s.inner, s.store
 	}
 	// SKL-02: tried latches only after a successful build below, so a failed
 	// model resolve / mkdir can retry on the next Enqueue without restart.
@@ -126,7 +131,7 @@ func (s *Service) resolve(ctx context.Context) trpcevolution.Service {
 		s.cfg.Lg.Warn("evolution: 评审模型解析失败，技能演化保持停用",
 			loggateway.StepID("skill.evolution_resolve"),
 			loggateway.Err(err))
-		return nil
+		return nil, nil
 	}
 	// P1-2 (2026-08-19): 计量包装——框架 reviewer 在内部调 LLM，用量不经
 	// aranea 任何记录点；包一层 model 把每次评审调用记为 aux_evolution。
@@ -140,7 +145,7 @@ func (s *Service) resolve(ctx context.Context) trpcevolution.Service {
 			loggateway.StepID("skill.evolution_mkdir"),
 			loggateway.Str("dir", dir),
 			loggateway.Err(err))
-		return nil
+		return nil, nil
 	}
 
 	opts := []trpcevolution.Option{
@@ -167,7 +172,7 @@ func (s *Service) resolve(ctx context.Context) trpcevolution.Service {
 	s.cfg.Lg.Info("evolution: 技能演化 service 已构建（hold-all 模式，零自动发布）",
 		loggateway.StepID("skill.evolution_ready"),
 		loggateway.Str("candidates_dir", dir))
-	return s.inner
+	return s.inner, s.store
 }
 
 

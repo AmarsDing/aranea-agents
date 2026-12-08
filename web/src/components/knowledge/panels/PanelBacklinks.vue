@@ -86,14 +86,14 @@ const { t } = useI18n();
 @use './panel-shared'
 
 .kb-panel-apply
-  margin-top: 8px
+  margin-top: var(--nt-space-2)
   width: 100%
-  padding: 6px 8px
+  padding: var(--nt-space-1) var(--nt-space-2)
   border: 1px solid var(--kb-glass-border)
   border-radius: 8px
   background: transparent
   color: var(--kb-text-primary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   cursor: pointer
 
   &:hover

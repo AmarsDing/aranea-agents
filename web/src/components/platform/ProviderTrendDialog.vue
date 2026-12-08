@@ -151,10 +151,10 @@ const detailItems = computed(() => [
 
 function buildChartOption(): EChartsCoreOption {
   const palette = usageChartPalette();
-  const accent = palette.series[2] ?? readCssVar('--color-accent', '#E9A23B');
-  const glassElevated = readCssVar('--glass-elevated', 'rgba(15, 23, 42, 0.92)');
-  const textPrimary = readCssVar('--color-text-primary', '#e2e8f0');
-  const onAccent = readCssVar('--color-on-accent', '#fff');
+  const accent = palette.series[2] ?? readCssVar('--nt-warn', '');
+  const glassElevated = readCssVar('--nt-bg-2', '');
+  const textPrimary = readCssVar('--nt-text-1', '');
+  const onAccent = readCssVar('--nt-bg-0', '');
   const points = trends.value;
   const labels = points.map((p) => formatTrendLabel(p.date_key, false));
   const isCost = props.metric === 'cost';
@@ -215,19 +215,32 @@ function buildChartOption(): EChartsCoreOption {
 }
 
 function colorMix(color: string, alpha: number): string {
-  if (color.startsWith('rgba')) {
-    return color.replace(/[\d.]+\)$/, `${alpha})`);
+  const c = color.trim();
+  if (c.startsWith('rgba')) {
+    return c.replace(/[\d.]+\)$/, `${alpha})`);
   }
-  if (color.startsWith('rgb')) {
-    return color.replace('rgb', 'rgba').replace(')', `, ${alpha})`);
+  if (c.startsWith('rgb')) {
+    return c.replace('rgb', 'rgba').replace(')', `, ${alpha})`);
   }
-  if (color.startsWith('#')) {
-    const r = parseInt(color.slice(1, 3), 16);
-    const g = parseInt(color.slice(3, 5), 16);
-    const b = parseInt(color.slice(5, 7), 16);
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  if (c.startsWith('#')) {
+    const hex = c.slice(1);
+    const full =
+      hex.length === 3
+        ? hex
+            .split('')
+            .map((ch) => ch + ch)
+            .join('')
+        : hex;
+    if (full.length >= 6) {
+      const r = parseInt(full.slice(0, 2), 16);
+      const g = parseInt(full.slice(2, 4), 16);
+      const b = parseInt(full.slice(4, 6), 16);
+      if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      }
+    }
   }
-  return `rgba(233, 162, 59, ${alpha})`;
+  return c || `rgba(0, 0, 0, ${alpha})`;
 }
 
 useUsageChart(chartEl, buildChartOption, () => [trends.value, props.metric, props.loading]);

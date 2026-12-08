@@ -29,7 +29,6 @@ body.body--dark
   .q-table thead tr th
     background: var(--glass-surface)
     color: var(--color-text-secondary)
-    backdrop-filter: blur(var(--glass-blur-default))
     border-color: var(--glass-border)
 
   .q-table tbody tr:hover
@@ -224,8 +223,8 @@ body.body--dark
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr))
 
 .runner-metrics__body--compact
-  padding-top: 12px
-  padding-bottom: 12px
+  padding-top: var(--nt-space-3)
+  padding-bottom: var(--nt-space-3)
 
 .app-metrics-grid--5
   grid-template-columns: repeat(5, minmax(0, 1fr))
@@ -286,7 +285,6 @@ body.body--dark
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-l, 12px)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   box-shadow: var(--glass-inner-highlight)
   overflow: hidden
   min-height: 320px
@@ -310,7 +308,6 @@ body.body--dark
   border: none
   border-radius: 0
   background: transparent
-  backdrop-filter: none
 
 // --- 登录页 ---
 .login-page
@@ -318,13 +315,13 @@ body.body--dark
   padding: var(--space-6)
   background: var(--gradient-page)
 
-.login-card
+.q-card.login-card
   width: 100%
   max-width: 420px
-  border-radius: var(--nt-radius-l, 12px) !important
-  background: var(--glass-elevated) !important
-  border: 1px solid var(--glass-border) !important
-  box-shadow: var(--shadow-login) !important
+  border-radius: var(--nt-radius-l)
+  background: var(--glass-elevated)
+  border: 1px solid var(--glass-border)
+  box-shadow: var(--shadow-login)
   backdrop-filter: blur(var(--glass-blur-elevated))
 
 .login-card .text-grey-7
@@ -341,10 +338,7 @@ body.body--dark
 .pwd-vis-toggle::after
   content: ''
   position: absolute
-  top: -5px
-  right: -5px
-  bottom: -5px
-  left: -5px
+  inset: -8px
   border-radius: 999px
 
 // --- 通用工具 class ---
@@ -423,7 +417,7 @@ body.body--dark .app-page-error-banner
 .app-empty-state-center
   display: grid
   place-items: center center
-  gap: 10px
+  gap: var(--nt-space-3)
   min-height: 280px
   padding: var(--space-8)
   text-align: center
@@ -431,7 +425,7 @@ body.body--dark .app-page-error-banner
 
 .app-empty-state-center--sm
   min-height: 240px
-  gap: 8px
+  gap: var(--nt-space-2)
 
 .app-avatar-cover img
   width: 100%
@@ -474,13 +468,13 @@ body.body--dark .app-page-error-banner
 .a2a-form-header
   display: flex
   align-items: center
-  gap: 10px
+  gap: var(--nt-space-3)
   padding-bottom: var(--space-4)
   margin-bottom: var(--space-4)
   border-bottom: 1px solid var(--glass-border)
 
 .a2a-form-header__title
-  font-size: 15px
+  font-size: var(--nt-fs-title)
   font-weight: 700
   color: var(--color-text-heading)
   letter-spacing: -0.01em
@@ -502,7 +496,7 @@ body.body--dark .app-page-error-banner
 
 .a2a-form-group__title
   margin: 0 0 var(--space-2)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   letter-spacing: 0.06em
   text-transform: uppercase
@@ -511,7 +505,7 @@ body.body--dark .app-page-error-banner
 .a2a-form-row
   display: grid
   grid-template-columns: 148px minmax(0, 1fr)
-  gap: 8px 16px
+  gap: var(--nt-space-2) var(--nt-space-4)
   align-items: start
 
   @media (width <= 767px)
@@ -524,9 +518,9 @@ body.body--dark .app-page-error-banner
     grid-template-columns: 1fr
 
 .a2a-form-row__label
-  padding-top: 9px
+  padding-top: var(--nt-space-2)
   text-align: right
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 600
   line-height: 1.4
   color: var(--color-text-secondary)
@@ -545,8 +539,8 @@ body.body--dark .app-page-error-banner
 .a2a-form-row__hint
   grid-column: 2 / -1
   margin-top: -4px
-  padding-bottom: 2px
-  font-size: 11px
+  padding-bottom: calc(var(--nt-space-1) / 2)
+  font-size: var(--nt-fs-micro)
   line-height: 1.4
   color: var(--color-text-tertiary)
 
@@ -603,7 +597,7 @@ body.body--dark .app-page-error-banner
 
 .hook-delivery-detail,
 .plugin-run-detail
-  margin: 8px 0 0
+  margin: var(--nt-space-2) 0 0
 
 .plugin-run-detail
   margin: 0
@@ -616,7 +610,7 @@ body.body--dark .app-page-error-banner
   overflow: hidden
 
 .json-code-viewer__toolbar
-  padding: 6px 8px 0
+  padding: var(--nt-space-2) var(--nt-space-2) 0
   border-bottom: 1px solid var(--glass-border)
 
 .json-code-viewer__scroll
@@ -624,9 +618,9 @@ body.body--dark .app-page-error-banner
 
 .json-code-viewer__pre
   margin: 0
-  padding: 12px
+  padding: var(--nt-space-3)
   font-family: "SF Mono", "Fira Code", Consolas, monospace
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   line-height: 1.5
   white-space: pre
   word-break: normal
@@ -654,14 +648,14 @@ body.body--dark .app-page-error-banner
 
 .mcp-list-item
   align-items: flex-start
-  padding-left: 10px
-  padding-right: 10px
+  padding-left: var(--nt-space-3)
+  padding-right: var(--nt-space-3)
 
 .health-dot
   border-radius: 999px
   display: inline-block
   height: 10px
-  margin-top: 22px
+  margin-top: var(--nt-space-6)
   width: 10px
 
 .health-dot--ok
@@ -695,26 +689,26 @@ body.body--dark .app-page-error-banner
   display: flex
   flex-wrap: wrap
   align-items: baseline
-  gap: 4px 0
-  padding: 8px 12px
+  gap: var(--nt-space-1) 0
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-l, 12px)
   background: var(--glass-elevated)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   line-height: 1.6
 
 .catalog-status-bar__item
   display: inline-flex
   align-items: baseline
-  gap: 4px
+  gap: var(--nt-space-1)
 
 .catalog-status-bar__sep
-  margin: 0 6px
+  margin: 0 var(--nt-space-2)
   color: var(--color-text-secondary)
   opacity: 0.4
 
 .catalog-status-bar__label
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-secondary)
 
 .catalog-status-bar__value
@@ -723,14 +717,14 @@ body.body--dark .app-page-error-banner
 
 .catalog-status-bar__path
   width: 100%
-  margin-top: 4px
-  font-size: 11px
+  margin-top: var(--nt-space-1)
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-secondary)
 
   code
-    font-size: 11px
-    padding: 1px 5px
-    border-radius: 4px
+    font-size: var(--nt-fs-micro)
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
+    border-radius: var(--nt-radius-s)
     background: var(--glass-border)
 
 // Catalog Tab 可折叠面板
@@ -738,7 +732,6 @@ body.body--dark .app-page-error-banner
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-l, 12px)
   background: var(--glass-elevated)
-  backdrop-filter: blur(var(--glass-blur-soft))
   overflow: hidden
 
   .q-expansion-item__content
@@ -854,7 +847,7 @@ body.body--dark .blank-layout-root
 
 .memory-graph-label
   fill: var(--color-text-secondary)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
 
 .memory-metric-grid
   margin-bottom: var(--space-4)
@@ -863,17 +856,17 @@ body.body--dark .blank-layout-root
   display: grid
   grid-template-columns: auto minmax(0, 1fr)
   align-items: start
-  gap: 12px
-  padding: 14px 16px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
   min-height: 96px
 
 .memory-metric-card__icon
   display: flex
   align-items: center
   justify-content: center
-  width: 36px
-  height: 36px
-  border-radius: 11px
+  width: 32px
+  height: 32px
+  border-radius: var(--nt-radius-m)
   flex-shrink: 0
   background: color-mix(in srgb, var(--color-accent) 14%, var(--glass-surface))
   color: var(--color-accent)
@@ -909,16 +902,16 @@ body.body--dark .blank-layout-root
 .memory-metric-card__content
   display: flex
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   min-width: 0
 
 .memory-metric-card .app-metrics-card__value
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
   font-size: clamp(22px, 2.2vw, 28px)
   line-height: 1.15
 
 .memory-metric-card .app-metrics-card__hint
-  margin-top: 4px
+  margin-top: var(--nt-space-1)
   display: -webkit-box
   -webkit-line-clamp: 2
   -webkit-box-orient: vertical
@@ -932,13 +925,13 @@ body.body--dark .blank-layout-root
 
 .artifact-preview__code
   margin: 0
-  padding: 12px
+  padding: var(--nt-space-3)
   max-height: 480px
   overflow: auto
   white-space: pre-wrap
   overflow-wrap: anywhere
   font-family: "SF Mono", "Fira Code", Consolas, monospace
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   line-height: 1.5
   background: var(--canvas-base)
   color: var(--color-text-primary)
@@ -963,10 +956,10 @@ body.body--dark .blank-layout-root
 .artifact-list__items
   display: flex
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
 
 .artifact-list__item
-  padding: 6px 8px
+  padding: var(--nt-space-1) var(--nt-space-2)
   border-radius: 6px
   cursor: pointer
   transition: background 0.15s
@@ -975,7 +968,7 @@ body.body--dark .blank-layout-root
   background: color-mix(in srgb, var(--glass-surface-hover) 72%, transparent)
 
 .artifact-list__name
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 500
   line-height: 1.3
 
@@ -999,7 +992,7 @@ body.body--dark .blank-layout-root
 
 .theme-preview-kicker
   display: inline-flex
-  padding: 5px 11px
+  padding: var(--nt-space-1) var(--nt-space-3)
   border-radius: 999px
   font-size: var(--text-xs)
   font-weight: 700
@@ -1008,10 +1001,9 @@ body.body--dark .blank-layout-root
   border: 1px solid var(--glass-border)
   background: var(--glass-surface)
   color: var(--color-text-secondary)
-  backdrop-filter: blur(var(--glass-blur-default))
 
 .theme-preview-title
-  margin: 10px 0 0
+  margin: var(--nt-space-3) 0 0
   font-size: var(--text-xl)
   font-weight: 700
   letter-spacing: -0.03em
@@ -1033,12 +1025,11 @@ body.body--dark .theme-preview-title
   font-weight: 600
   color: var(--color-text-primary)
 
-.theme-preview-card
-  border-radius: var(--nt-radius-l, 12px) !important
-  background: var(--glass-surface) !important
-  border: 1px solid var(--glass-border) !important
-  box-shadow: var(--glass-inner-highlight) !important
-  backdrop-filter: blur(var(--glass-blur-default))
+.q-card.theme-preview-card
+  border-radius: var(--nt-radius-l)
+  background: var(--glass-surface)
+  border: 1px solid var(--glass-border)
+  box-shadow: var(--glass-inner-highlight)
 
 .theme-swatch
   min-height: 72px

@@ -5,9 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
+	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"aranea-agents/internal/metrics"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
+	"aranea-agents/pkg/outboundguard"
 	"aranea-agents/pkg/safego"
 )
 
@@ -27,6 +27,9 @@ type MonitorAlertNotifier struct {
 }
 
 func NewMonitorAlertNotifier(channels *biz.ChannelUsecase, monitorBus contract.MonitorBus, lg loggateway.Logger) *MonitorAlertNotifier {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &MonitorAlertNotifier{channels: channels, monitorBus: monitorBus, lg: lg}
 }
 
@@ -118,36 +121,21 @@ func (n *MonitorAlertNotifier) publishNotifyEvent(ctx context.Context, rule biz.
 	n.monitorBus.Publish(ctx, ev)
 }
 
-var alertWebhookClient = &http.Client{
-	Timeout: 10 * time.Second,
-	Transport: &http.Transport{
-		MaxIdleConns:        10,
-		MaxIdleConnsPerHost: 5,
-		IdleConnTimeout:     30 * time.Second,
-	},
+var alertWebhookClient = newAlertWebhookClient()
+
+func newAlertWebhookClient() *http.Client {
+	c := outboundguard.NewClient(10 * time.Second)
+	// Do not follow HTTP redirects for webhooks; connect-time ssrfDialer from
+	// outboundguard.NewClient also closes the DNS rebinding TOCTOU window.
+	c.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	return c
 }
 
 func postAlertWebhook(rawURL string, payload map[string]any) error {
-	if !strings.HasPrefix(rawURL, "https://") && !strings.HasPrefix(rawURL, "http://") {
-		return apierror.BadRequest(apierror.DomainMonitor, "invalid URL scheme, must be http:// or https://: %s", rawURL)
-	}
-	// SSRF protection: reject URLs pointing to private/internal networks.
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return apierror.BadRequest(apierror.DomainMonitor, "invalid URL")
-	}
-	host := parsed.Hostname()
-	if host == "" {
-		return apierror.BadRequest(apierror.DomainMonitor, "URL has no host")
-	}
-	ips, err := net.LookupIP(host)
-	if err != nil {
-		return apierror.Internal(apierror.DomainMonitor, "DNS lookup failed for %s", host)
-	}
-	for _, ip := range ips {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-			return apierror.BadRequest(apierror.DomainMonitor, "host %s resolves to internal/reserved IP — SSRF blocked", host)
-		}
+	if err := outboundguard.ValidateURL(rawURL); err != nil {
+		return apierror.BadRequest(apierror.DomainMonitor, "webhook URL blocked: %v", err)
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -164,8 +152,11 @@ func postAlertWebhook(rawURL string, payload map[string]any) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+	}()
+	if resp.StatusCode >= 300 {
 		return apierror.Internal(apierror.DomainMonitor, "webhook status %d", resp.StatusCode)
 	}
 	return nil

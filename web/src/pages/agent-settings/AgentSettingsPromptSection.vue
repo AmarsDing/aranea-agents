@@ -7,6 +7,12 @@
         </div>
         <p class="settings-section__hint">控制运行时注入的提示块体量与人格强度。</p>
       </div>
+      <div v-if="activeMode" class="settings-section__actions">
+        <span class="prompt-mode-pill">
+          <q-icon name="info_outline" size="14px" aria-hidden="true" />
+          <span>{{ activeMode.caption }}</span>
+        </span>
+      </div>
     </div>
     <div class="prompt-mode-segment" role="radiogroup" :aria-label="$t('agentSettings.promptModeAriaLabel')">
       <button
@@ -24,10 +30,6 @@
         <q-tooltip :delay="300">{{ mode.caption }}</q-tooltip>
       </button>
     </div>
-    <p v-if="activeMode" class="prompt-mode-segment__caption">
-      <q-icon name="info" size="14px" />
-      <span>{{ activeMode.caption }}</span>
-    </p>
   </section>
 </template>
 

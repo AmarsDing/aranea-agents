@@ -4,6 +4,8 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"aranea-agents/internal/biz/decision"
@@ -35,6 +37,11 @@ type ShadowEvent struct {
 	// JEV is the decision-model answer when a backend is wired; nil in
 	// Phase 0 (incumbent-only collection).
 	JEV *Answer
+	// Live optionally records what a live gate actually did with this
+	// occurrence (who decided, the final option, the gate's reason). It is
+	// audit-only: stored beside the pair, never fed to the model, and ignored
+	// by harvest, so State stays exactly the model input.
+	Live map[string]any
 	// SessionID / UserID / WorkspaceID attribute the occurrence for
 	// harvest filtering; all optional.
 	SessionID   string
@@ -53,18 +60,30 @@ type Incumbent struct {
 	Matched bool `json:"matched"`
 }
 
+const defaultAsyncShadowQueue = 256
+
+type shadowTask struct {
+	ev   ShadowEvent
+	done chan struct{} // non-nil only for Flush barrier sentinels
+}
+
 // Recorder emits shadow records into the M80 decision layer. A nil Recorder
 // (or nil Collector inside) makes every emit a no-op, so hot paths can hold
 // one unconditionally. Construction is the wiring-site kill switch
 // (ARANEA_MEM_SHADOW / ARANEA_JEV_SHADOW, default off).
 //
-// When ARANEA_JEV_URL is set, NewRecorder auto-wires an HTTP Decider so Emit
-// fills ShadowEvent.JEV before persistence (incumbent+JEV double-record).
-// Decider errors leave jev=pending and never fail the turn.
+// When ARANEA_JEV_URL is set, NewRecorder auto-wires an HTTP Decider and enables
+// a bounded asynchronous worker queue so Emit never blocks caller hot paths on
+// the 5s JEV HTTP timeout. Full queues fail-open (drop + increment Dropped).
 type Recorder struct {
 	c       decision.Collector
 	lg      loggateway.Logger
 	decider Decider
+
+	asyncMu sync.Mutex
+	queue   chan shadowTask
+	closed  bool
+	dropped atomic.Int64
 }
 
 // ShadowRecorderWired is the optional wiring contract a store implements to
@@ -76,13 +95,20 @@ type ShadowRecorderWired interface {
 }
 
 // NewRecorder builds a Recorder; c may be nil (fully disabled, zero-cost).
-// Auto-wires DeciderFromEnv when ARANEA_JEV_URL is present.
+// Auto-wires DeciderFromEnv when ARANEA_JEV_URL is present, and automatically
+// enables bounded async emission when a live HTTP decider is attached so turn
+// latency is never impacted by shadow RPCs.
 func NewRecorder(c decision.Collector, lg loggateway.Logger) *Recorder {
 	if lg == nil {
 		lg = loggateway.NewNoop()
 	}
 	lg = lg.With(loggateway.Domain("mem_shadow"))
-	return &Recorder{c: c, lg: lg, decider: DeciderFromEnv(lg)}
+	dec := DeciderFromEnv(lg)
+	r := &Recorder{c: c, lg: lg, decider: dec}
+	if c != nil && dec != nil {
+		r.WithAsync(defaultAsyncShadowQueue)
+	}
+	return r
 }
 
 // WithDecider replaces the auto-wired Decider (tests / explicit injection).
@@ -93,19 +119,120 @@ func (r *Recorder) WithDecider(d Decider) *Recorder {
 	return r
 }
 
+// WithAsync enables a bounded background worker so Emit returns immediately
+// without blocking hot paths on Decider HTTP calls. Queue overflow drops new
+// shadow events fail-open and increments Dropped().
+func (r *Recorder) WithAsync(queueSize int) *Recorder {
+	if r == nil || r.c == nil {
+		return r
+	}
+	if queueSize <= 0 {
+		queueSize = defaultAsyncShadowQueue
+	}
+	r.asyncMu.Lock()
+	defer r.asyncMu.Unlock()
+	if r.queue != nil || r.closed {
+		return r
+	}
+	ch := make(chan shadowTask, queueSize)
+	r.queue = ch
+	go r.runAsyncWorker(ch)
+	return r
+}
+
+func (r *Recorder) runAsyncWorker(ch <-chan shadowTask) {
+	for task := range ch {
+		if task.done != nil {
+			close(task.done)
+			continue
+		}
+		r.emitSync(context.Background(), task.ev)
+	}
+}
+
+// Dropped returns the number of shadow events dropped due to async queue backpressure.
+func (r *Recorder) Dropped() int64 {
+	if r == nil {
+		return 0
+	}
+	return r.dropped.Load()
+}
+
+// Flush waits until all previously enqueued async shadow events have been
+// processed, or ctx is canceled. No-op in synchronous mode.
+func (r *Recorder) Flush(ctx context.Context) error {
+	if r == nil {
+		return nil
+	}
+	r.asyncMu.Lock()
+	ch := r.queue
+	closed := r.closed
+	r.asyncMu.Unlock()
+	if ch == nil || closed {
+		return nil
+	}
+	done := make(chan struct{})
+	select {
+	case ch <- shadowTask{done: done}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Close shuts down the async worker goroutine (idempotent).
+func (r *Recorder) Close() {
+	if r == nil {
+		return
+	}
+	r.asyncMu.Lock()
+	if !r.closed && r.queue != nil {
+		r.closed = true
+		close(r.queue)
+	}
+	r.asyncMu.Unlock()
+}
+
 // Enabled reports whether emits actually reach the decision layer.
 func (r *Recorder) Enabled() bool { return r != nil && r.c != nil }
 
 const jevFillTimeout = 5 * time.Second
 
-// Emit records one shadow event. It never fails the turn: validation errors
-// or a disabled recorder log and drop, mirroring decision.EmitGate discipline.
-// When a Decider is wired and JEV is unset, Emit asks it once under a short
-// timeout; failure keeps jev=pending.
+// Emit records one shadow event. It never fails the turn: validation errors,
+// backpressure overflow, or a disabled recorder log and drop, mirroring
+// decision.EmitGate discipline. When async mode is active (default whenever
+// ARANEA_JEV_URL is set), Emit enqueues non-blockingly and returns immediately.
 func (r *Recorder) Emit(ctx context.Context, ev ShadowEvent) {
 	if !r.Enabled() {
 		return
 	}
+	r.asyncMu.Lock()
+	ch := r.queue
+	closed := r.closed
+	r.asyncMu.Unlock()
+	if ch != nil {
+		if closed {
+			r.dropped.Add(1)
+			return
+		}
+		select {
+		case ch <- shadowTask{ev: ev}:
+		default:
+			r.dropped.Add(1)
+			r.lg.Warn("shadow queue full, dropping event fail-open",
+				loggateway.Str("question", ev.QuestionID))
+		}
+		return
+	}
+	r.emitSync(ctx, ev)
+}
+
+func (r *Recorder) emitSync(ctx context.Context, ev ShadowEvent) {
 	if ev.JEV == nil && r.decider != nil {
 		if ans := r.fillJEV(ctx, ev); ans != nil {
 			ev.JEV = ans
@@ -179,6 +306,9 @@ func (r *Recorder) build(ev ShadowEvent) (decision.Record, error) {
 	if ev.JEV != nil {
 		shadow["jev"] = *ev.JEV
 	}
+	if len(ev.Live) > 0 {
+		shadow["live"] = ev.Live
+	}
 	reasoning := "incumbent=" + ev.Incumbent.Method
 	if ev.Incumbent.Threshold > 0 {
 		reasoning += " threshold=" + trimFloat(ev.Incumbent.Threshold)
@@ -236,6 +366,15 @@ func scenarioHint(state map[string]any) string {
 				}
 				return string(rs)
 			}
+		}
+	}
+	if nm, ok := state["new_memory"].(map[string]any); ok {
+		if s, ok := nm["statement"].(string); ok && strings.TrimSpace(s) != "" {
+			rs := []rune(strings.TrimSpace(s))
+			if len(rs) > maxHint {
+				rs = rs[:maxHint]
+			}
+			return string(rs)
 		}
 	}
 	return "(no slot text)"

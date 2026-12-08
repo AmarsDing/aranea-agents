@@ -1,5 +1,15 @@
 <template>
   <q-page class="app-standard-page cap-page tool-audits-page">
+    <p class="cap-note cap-note--info" role="note">
+      <q-icon name="policy" size="16px" aria-hidden="true" />
+      <span class="cap-note__body">
+        {{ $t('cap.tools.auditNote') }}
+        <router-link :to="{ name: 'tool-runs' }" class="cap-note__link">{{
+          $t('cap.tools.auditNoteLink')
+        }}</router-link>
+      </span>
+    </p>
+
     <tool-audits-filters
       :tool-key="toolKey"
       :agent-id="agentId"

@@ -52,7 +52,7 @@ type ShrinkRetryOptions struct {
 	// Rebuild 以新的 MaxInputTokens 预算重建模型；nil 时装饰器直接失效
 	// （默认零行为变更，接线在批 B）。返回的模型必须已把 budget 落进
 	// token tailoring（WithMaxInputTokens 类构造参数）。
-	Rebuild func(maxInputTokens int) (trpcmodel.Model, error)
+	Rebuild func(ctx context.Context, maxInputTokens int) (trpcmodel.Model, error)
 	// Provider / Model 仅用于日志上下文字段。
 	Provider string
 	Model    string
@@ -66,7 +66,7 @@ type ShrinkRetryOptions struct {
 type shrinkRetryModel struct {
 	inner    trpcmodel.Model
 	baseline int
-	rebuild  func(maxInputTokens int) (trpcmodel.Model, error)
+	rebuild  func(ctx context.Context, maxInputTokens int) (trpcmodel.Model, error)
 	steps    []float64
 	provider string
 	model    string
@@ -163,7 +163,7 @@ func (m *shrinkRetryModel) GenerateContent(ctx context.Context, request *trpcmod
 			if !m.canShrinkRetry(ctx, step) || !IsContextOverflowError(err) {
 				return nil, firstErr
 			}
-			next, rerr := m.rebuild(m.shrinkBudget(step))
+			next, rerr := m.rebuild(ctx, m.shrinkBudget(step))
 			if rerr != nil {
 				return nil, firstErr
 			}
@@ -174,8 +174,21 @@ func (m *shrinkRetryModel) GenerateContent(ctx context.Context, request *trpcmod
 			// 与 WrapModelWithMetrics 同款防御：框架契约禁止 (nil, nil)。
 			return nil, ErrModelNilChannel
 		}
-		// 首帧窥视。
-		resp, ok := <-ch
+		// 首帧窥视（支持 ctx 取消，避免挂死在无响应流上）。
+		var resp *trpcmodel.Response
+		var ok bool
+		select {
+		case <-ctx.Done():
+			safego.Go(context.Background(), "shrink-retry-drain", func() { drainResponseChannel(ch) })
+			if firstResp != nil {
+				return closedStreamWith(firstResp), nil
+			}
+			if firstErr != nil {
+				return nil, firstErr
+			}
+			return nil, ctx.Err()
+		case resp, ok = <-ch:
+		}
 		if !ok {
 			// 空流：原样（异常但非 overflow，交上层既有失败路径处置）。
 			if firstErr != nil {
@@ -195,7 +208,7 @@ func (m *shrinkRetryModel) GenerateContent(ctx context.Context, request *trpcmod
 			}
 			if m.canShrinkRetry(ctx, step) {
 				drainResponseChannel(ch) // 释放 inner 流，防 goroutine 泄漏。
-				if next, rerr := m.rebuild(m.shrinkBudget(step)); rerr == nil {
+				if next, rerr := m.rebuild(ctx, m.shrinkBudget(step)); rerr == nil {
 					current, step = next, step+1
 					continue
 				}

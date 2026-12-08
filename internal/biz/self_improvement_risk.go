@@ -1,6 +1,10 @@
 package biz
 
 import (
+	"path"
+	"strings"
+	"sync"
+
 	"github.com/bmatcuk/doublestar/v4"
 )
 
@@ -65,11 +69,65 @@ func NormalizeSIRiskRules(r SIRiskRules) SIRiskRules {
 	return r
 }
 
+// LiveSIRiskRules is a thread-safe, hot-reloadable container for SIRiskRules.
+// Pipeline (Classifier), GovernanceRouter (dailyMax), and ApplyUsecase
+// (corePathGlobs) read from it dynamically so UpdateRiskRules takes effect
+// immediately without restarting the server.
+type LiveSIRiskRules struct {
+	mu      sync.RWMutex
+	rules   SIRiskRules
+	updated bool
+}
+
+// NewLiveSIRiskRules initializes a LiveSIRiskRules container with the startup rules.
+func NewLiveSIRiskRules(initial SIRiskRules) *LiveSIRiskRules {
+	if len(initial.CorePathGlobs) > 0 {
+		initial.CorePathGlobs = append([]string(nil), initial.CorePathGlobs...)
+	}
+	return &LiveSIRiskRules{rules: initial}
+}
+
+// Get returns a defensive copy of the current raw (un-normalized) risk rules.
+func (l *LiveSIRiskRules) Get() SIRiskRules {
+	r, _ := l.GetWithFlag()
+	return r
+}
+
+// GetWithFlag returns the current rules and whether Set has been called since startup.
+func (l *LiveSIRiskRules) GetWithFlag() (SIRiskRules, bool) {
+	if l == nil {
+		return SIRiskRules{}, false
+	}
+	l.mu.RLock()
+	r := l.rules
+	updated := l.updated
+	if len(r.CorePathGlobs) > 0 {
+		r.CorePathGlobs = append([]string(nil), r.CorePathGlobs...)
+	}
+	l.mu.RUnlock()
+	return r, updated
+}
+
+// Set replaces the live rules atomically and marks them as explicitly updated.
+func (l *LiveSIRiskRules) Set(rules SIRiskRules) {
+	if l == nil {
+		return
+	}
+	if len(rules.CorePathGlobs) > 0 {
+		rules.CorePathGlobs = append([]string(nil), rules.CorePathGlobs...)
+	}
+	l.mu.Lock()
+	l.rules = rules
+	l.updated = true
+	l.mu.Unlock()
+}
+
 // SIRiskClassifier classifies patches per the D6 rule matrix.
 // Stability:evolving
 type SIRiskClassifier struct {
 	protectedRules []ProtectedFileRule
 	rules          SIRiskRules
+	liveRules      *LiveSIRiskRules
 }
 
 // NewSIRiskClassifier returns a classifier with the default D6 rule set.
@@ -86,18 +144,39 @@ func NewSIRiskClassifierWithRules(rules SIRiskRules) *SIRiskClassifier {
 	}
 }
 
-// Classify evaluates R5 (protected → reject) → base tier (R1/R3/R2) → R4
+// NewSIRiskClassifierWithLiveRules returns a classifier that reads hot-reloaded
+// rules from live on every Classify call.
+func NewSIRiskClassifierWithLiveRules(live *LiveSIRiskRules) *SIRiskClassifier {
+	if live == nil {
+		return NewSIRiskClassifier()
+	}
+	return &SIRiskClassifier{
+		protectedRules: DefaultProtectedFileRules(),
+		rules:          NormalizeSIRiskRules(live.Get()),
+		liveRules:      live,
+	}
+}
+
+func (c *SIRiskClassifier) currentRules() SIRiskRules {
+	if c.liveRules != nil {
+		return NormalizeSIRiskRules(c.liveRules.Get())
+	}
+	return c.rules
+}
+
+// Classify evaluates R5 (protected → reject) → base tier (R3/R1/R2) → R4
 // (critic force-upgrade) and maps the final tier to an apply channel.
 // A nil critic skips R4 (Critic stage degraded — e.g. quota exhausted).
 func (c *SIRiskClassifier) Classify(p PatcherOutput, critic *CriticReport) GovernanceDecision {
 	if c == nil {
 		c = NewSIRiskClassifier()
 	}
+	rules := c.currentRules()
 	changes := ParseUnifiedDiffFiles(p.Diff)
 	stats := ComputeDiffStats(p.Diff)
 	lines := stats.Additions + stats.Deletions
 
-	// R5: protected-file hit rejects before any tiering.
+	// R5: protected-file or unsafe-diff (binary/symlink) hit rejects before any tiering.
 	if hits := CheckProtectedFiles(changes, c.protectedRules); len(hits) > 0 {
 		return GovernanceDecision{
 			RiskLevel: RiskLevelHigh,
@@ -106,16 +185,17 @@ func (c *SIRiskClassifier) Classify(p PatcherOutput, critic *CriticReport) Gover
 		}
 	}
 
-	// Base tier.
+	// Base tier: evaluate R3 BEFORE R1 so core paths, multi-file diffs, and
+	// oversized diffs can NEVER be downgraded to Low regardless of PatchKind.
 	var risk SelfImprovementRiskLevel
 	var rule string
 	switch {
-	case len(changes) == 1 && lines <= c.rules.LowMaxLines && siRiskSoftChange(p.Kind, changes):
-		risk, rule = RiskLevelLow, "R1"
-	case len(changes) > 1 || lines > c.rules.MediumMaxLines || siRiskHitsCorePath(changes, c.rules.CorePathGlobs):
+	case len(changes) > 1 || lines > rules.MediumMaxLines || siRiskHitsCorePath(changes, rules.CorePathGlobs):
 		risk, rule = RiskLevelHigh, "R3"
+	case len(changes) == 1 && lines <= rules.LowMaxLines && siRiskSoftChange(p.Kind, changes):
+		risk, rule = RiskLevelLow, "R1"
 	default:
-		// R2 为中位默认桶：未命中 R1/R3 的补丁按 medium 处理
+		// R2 为中位默认桶：未命中 R3/R1 的补丁按 medium 处理
 		// （D6 未覆盖组合——如单文件 docs 100-300 行——的保守落点）。
 		risk, rule = RiskLevelMedium, "R2"
 	}
@@ -149,24 +229,111 @@ func (c *SIRiskClassifier) channelFor(risk SelfImprovementRiskLevel) string {
 	}
 }
 
-// siRiskSoftChange reports whether the change qualifies for R1: the declared
-// kind is a soft kind (config/prompt/docs/test；i18n 按路径归入), or every
-// touched file lives under an i18n directory.
+// siRiskSoftChange reports whether the change qualifies for R1: every touched
+// file lives under an i18n directory (without backend/shell code extensions),
+// OR the declared soft kind (docs/prompt/config/test) is corroborated by EVERY
+// touched file's actual extension/path (preventing code files like .go/.proto/
+// .sql/.ts/.tsx/.js/.sh/.ps1 from bypassing R2/R3 via a spoofed PatchKind).
 func siRiskSoftChange(kind SelfImprovementPatchKind, changes []PatchFileChange) bool {
-	switch kind {
-	case PatchKindConfig, PatchKindPrompt, PatchKindDocs, PatchKindTest:
+	if len(changes) == 0 {
+		return false
+	}
+	if siAllChangePathsMatch(changes, siIsSoftI18nPath) {
 		return true
 	}
+	switch kind {
+	case PatchKindDocs:
+		return siAllChangePathsMatch(changes, siIsDocsFile)
+	case PatchKindPrompt:
+		return siAllChangePathsMatch(changes, siIsPromptFile)
+	case PatchKindConfig:
+		return siAllChangePathsMatch(changes, siIsConfigFile)
+	case PatchKindTest:
+		return siAllChangePathsMatch(changes, siIsTestFile)
+	default:
+		return false
+	}
+}
+
+func siAllChangePathsMatch(changes []PatchFileChange, pred func(string) bool) bool {
+	if len(changes) == 0 {
+		return false
+	}
 	for _, ch := range changes {
-		p := ch.Path
-		if p == "" {
-			p = ch.OldPath
+		hasAny := false
+		for _, p := range []string{ch.Path, ch.OldPath} {
+			if p == "" {
+				continue
+			}
+			hasAny = true
+			if !pred(p) {
+				return false
+			}
 		}
-		if ok, err := doublestar.Match("**/i18n/**", p); err != nil || !ok {
+		if !hasAny {
 			return false
 		}
 	}
-	return len(changes) > 0
+	return true
+}
+
+func siIsDocsFile(p string) bool {
+	switch strings.ToLower(path.Ext(p)) {
+	case ".md", ".markdown", ".txt", ".rst", ".adoc":
+		return true
+	default:
+		return false
+	}
+}
+
+func siIsPromptFile(p string) bool {
+	switch strings.ToLower(path.Ext(p)) {
+	case ".md", ".markdown", ".txt", ".rst", ".prompt", ".tmpl", ".yaml", ".yml", ".json":
+		return true
+	default:
+		return false
+	}
+}
+
+func siIsConfigFile(p string) bool {
+	switch strings.ToLower(path.Ext(p)) {
+	case ".yaml", ".yml", ".json", ".toml", ".ini", ".conf", ".cfg", ".md", ".txt", ".rst":
+		return true
+	default:
+		return false
+	}
+}
+
+func siIsTestFile(p string) bool {
+	lower := strings.ToLower(p)
+	if strings.HasSuffix(lower, "_test.go") ||
+		strings.HasSuffix(lower, ".test.ts") || strings.HasSuffix(lower, ".spec.ts") ||
+		strings.HasSuffix(lower, ".test.tsx") || strings.HasSuffix(lower, ".spec.tsx") ||
+		strings.HasSuffix(lower, ".test.js") || strings.HasSuffix(lower, ".spec.js") {
+		return true
+	}
+	if ok, err := doublestar.Match("**/__tests__/**", p); err == nil && ok {
+		switch strings.ToLower(path.Ext(p)) {
+		case ".proto", ".sql", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd":
+			return false
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+func siIsSoftI18nPath(p string) bool {
+	ok, err := doublestar.Match("**/i18n/**", p)
+	if err != nil || !ok {
+		return false
+	}
+	switch strings.ToLower(path.Ext(p)) {
+	case ".go", ".proto", ".sql", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".py":
+		return false
+	default:
+		return true
+	}
 }
 
 // siRiskHitsCorePath reports whether any touched file matches an R3 core glob.

@@ -89,7 +89,7 @@
       <q-btn flat dense round icon="remove" size="xs" @click="zoomOut">
         <q-tooltip>{{ t('graphs.canvasZoomOut') }}</q-tooltip>
       </q-btn>
-      <span class="graph-editor-canvas__zoom-text" @click="zoomToFit">{{ zoomLabel }}</span>
+      <button type="button" class="graph-editor-canvas__zoom-text" @click="zoomToFit">{{ zoomLabel }}</button>
       <q-btn flat dense round icon="add" size="xs" @click="zoomIn">
         <q-tooltip>{{ t('graphs.canvasZoomIn') }}</q-tooltip>
       </q-btn>
@@ -1185,8 +1185,8 @@ onUnmounted(() => {
     transform: translateX(-50%)
     display: flex
     align-items: center
-    gap: 8px
-    padding: 6px 12px
+    gap: var(--nt-space-2)
+    padding: var(--nt-space-2) var(--nt-space-3)
     border-radius: 12px
     background: var(--glass-surface)
     backdrop-filter: blur(var(--glass-blur-soft))
@@ -1195,7 +1195,7 @@ onUnmounted(() => {
     z-index: 10
 
   &__zoom-text
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     font-weight: 500
     color: var(--color-text-primary)
     cursor: pointer

@@ -1,4 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router';
+import { Screen } from 'quasar';
 
 export const routes: RouteRecordRaw[] = [
   {
@@ -14,6 +15,23 @@ export const routes: RouteRecordRaw[] = [
       },
     ],
   },
+  ...(import.meta.env.DEV
+    ? [
+        {
+          path: '/dev/theme-preview',
+          component: () => import('../layouts/BlankLayout.vue'),
+          meta: { public: true },
+          children: [
+            {
+              path: '',
+              name: 'theme-preview',
+              component: () => import('../pages/ThemePreviewPage.vue'),
+              meta: { titleKey: 'shell.titles.themePreview' },
+            },
+          ],
+        },
+      ]
+    : []),
   {
     // P1 补漏·强制改密门:force_reset 账号登录后唯一可达页(守卫钉住;
     // 改密成功即吊销全部会话,须用新密码重新登录)。断点守卫豁免此路径。
@@ -81,7 +99,7 @@ export const routes: RouteRecordRaw[] = [
       {
         path: 'me',
         name: 'mobile-me',
-        component: () => import('../pages/mobile/MobilePlaceholderPage.vue'),
+        component: () => import('../pages/mobile/MobileMePage.vue'),
         meta: { titleKey: 'shell.titles.mobileMe' },
       },
     ],
@@ -106,7 +124,7 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('../layouts/MainLayout.vue'),
     meta: { requiresAuth: true },
     children: [
-      { path: '', redirect: '/workbench' },
+      { path: '', redirect: () => (Screen.lt.sm ? '/mobile/sessions' : '/workbench') },
       {
         path: 'overview',
         name: 'overview',
@@ -150,8 +168,7 @@ export const routes: RouteRecordRaw[] = [
       {
         path: 'ceo/overview',
         name: 'ceo-overview',
-        component: () => import('../pages/CeoOverviewPage.vue'),
-        meta: { titleKey: 'menu.ceoOverview', breadcrumb: false, uiLayout: 'immersive', uiVisual: 'deck' },
+        redirect: (to) => ({ path: '/ceo/company', query: to.query }),
       },
       {
         // 流程健康（2026-11-19 由值班视图重排，归 Harness › 运行与治理）：标准页面骨架
@@ -213,8 +230,7 @@ export const routes: RouteRecordRaw[] = [
       {
         path: 'task-workspace',
         name: 'task-workspace',
-        component: () => import('../pages/TaskWorkspacePage.vue'),
-        meta: { titleKey: 'menu.taskWorkspace' },
+        redirect: (to) => ({ path: Screen.lt.sm ? '/mobile/task-workspace' : '/chat', query: to.query }),
       },
       {
         // 工作台 · 任务：我的任务、交办中、待验收、最近完成（数据与今日页同源）
@@ -226,8 +242,7 @@ export const routes: RouteRecordRaw[] = [
       {
         path: 'sessions',
         name: 'sessions',
-        component: () => import('../pages/SessionsPage.vue'),
-        meta: { titleKey: 'menu.sessions' },
+        redirect: (to) => ({ path: '/chat', query: to.query }),
       },
       {
         path: 'sessions/:sessionId',
@@ -342,6 +357,11 @@ export const routes: RouteRecordRaw[] = [
         meta: { titleKey: 'menu.mcp' },
       },
       {
+        path: 'extensions-hub',
+        name: 'extensions-hub',
+        redirect: '/models',
+      },
+      {
         path: 'settings/coding-tools',
         name: 'coding-tools',
         component: () => import('../pages/CodingToolsPage.vue'),
@@ -350,15 +370,14 @@ export const routes: RouteRecordRaw[] = [
       {
         path: 'coding-tasks',
         name: 'coding-tasks',
-        component: () => import('../pages/CodingTasksPage.vue'),
-        meta: { titleKey: 'menu.codingTasks' },
+        redirect: (to) => ({ path: '/tasks', query: to.query }),
       },
       {
         // Harness 多任务运行台（复刻 Orca：worktree + agent 终端 + diff 批注 + 编排 + 自动化）。
         path: 'fleet',
         name: 'fleet',
         component: () => import('../pages/FleetPage.vue'),
-        meta: { titleKey: 'menu.fleet', breadcrumb: false },
+        meta: { titleKey: 'menu.fleet', breadcrumb: false, uiLayout: 'immersive' },
       },
       {
         path: 'skills',
@@ -522,16 +541,6 @@ export const routes: RouteRecordRaw[] = [
         component: () => import('../pages/SystemSettingsPage.vue'),
         meta: { titleKey: 'menu.settings' },
       },
-      ...(import.meta.env.DEV
-        ? [
-            {
-              path: 'dev/theme-preview',
-              name: 'theme-preview',
-              component: () => import('../pages/ThemePreviewPage.vue'),
-              meta: { titleKey: 'shell.titles.themePreview' },
-            },
-          ]
-        : []),
     ],
   },
   // Catch-all：未匹配路径（如 /teams 笔误或过期书签）重定向到首页（工作台），

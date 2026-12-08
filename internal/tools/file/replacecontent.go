@@ -48,7 +48,7 @@ func (f *fileToolSet) replaceContent(
 	req *replaceContentRequest,
 ) (*replaceContentResponse, error) {
 	rsp := &replaceContentResponse{
-		BaseDirectory: f.baseDir,
+		BaseDirectory: f.effectiveBaseDir(ctx),
 		FileName:      req.FileName,
 	}
 	ref, err := fileref.Parse(req.FileName)
@@ -76,7 +76,7 @@ func (f *fileToolSet) replaceContent(
 		return rsp, nil
 	}
 	// Resolve path and ensure it's a regular file.
-	filePath, err := f.resolvePath(req.FileName)
+	filePath, err := f.resolvePathCtx(ctx, req.FileName)
 	if err != nil {
 		rsp.Message = fmt.Sprintf("Error: %v", err)
 		return rsp, err
@@ -92,7 +92,7 @@ func (f *fileToolSet) replaceContent(
 		return rsp, fmt.Errorf(
 			"accessing file '%s' under base directory '%s': %w",
 			req.FileName,
-			f.baseDir,
+			f.effectiveBaseDir(ctx),
 			err,
 		)
 	}

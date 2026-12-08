@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -89,6 +90,22 @@ type RegisterRemoteAgentInput struct {
 	AuthConfigJSON string
 	Enabled        bool
 	OrgID          string // optional: associate with a federation org
+}
+
+// UpdateRemoteAgentInput patches mutable metadata on a registered remote agent.
+type UpdateRemoteAgentInput struct {
+	ID          string
+	DisplayName *string
+	Workspace   *string
+	Enabled     *bool
+	OrgID       *string
+}
+
+// RemoteAgentUpdater is an optional narrow port satisfied by repos that support
+// in-place updates of remote agent metadata without widening RemoteAgentRepo.
+// Stability:evolving
+type RemoteAgentUpdater interface {
+	UpdateRemoteAgent(ctx context.Context, agent RemoteAgent) (RemoteAgent, error)
 }
 
 // RemoteCardDiscoverInput fetches a remote AgentCard without persisting.
@@ -319,6 +336,8 @@ func (u *Usecase) GetAgentCard(ctx context.Context, agentID string) (AgentCard, 
 
 // Discover returns A2A-enabled agents in a workspace, optionally filtered by capability.
 func (u *Usecase) Discover(ctx context.Context, workspace, capability string) ([]AgentCard, error) {
+	workspace = strings.TrimSpace(workspace)
+	capability = strings.TrimSpace(capability)
 	local, err := u.cardRepo.ListEnabledCards(ctx, workspace, capability)
 	if err != nil {
 		return nil, err
@@ -437,10 +456,16 @@ func (u *Usecase) AppendAudit(ctx context.Context, entry AuditEntry) error {
 	return u.auditRepo.InsertAudit(ctx, entry)
 }
 
-// ListAudit returns audit log records.
+// ListAudit returns audit log records with bounded pagination.
 func (u *Usecase) ListAudit(ctx context.Context, callerID, calleeID string, limit, offset int) ([]AuditEntry, int, error) {
 	if limit <= 0 {
 		limit = 50
+	}
+	if limit > maxAuditQueryLimit {
+		limit = maxAuditQueryLimit
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	return u.auditRepo.ListAudit(ctx, callerID, calleeID, limit, offset)
 }
@@ -485,17 +510,97 @@ func (u *Usecase) RegisterRemoteAgent(ctx context.Context, in RegisterRemoteAgen
 	if agentCardURL == "" {
 		agentCardURL = remoteURL
 	}
+	authType := strings.TrimSpace(in.AuthType)
+	if authType == "" {
+		authType = AuthTypeNone
+	}
 	return u.remoteRepo.CreateRemoteAgent(ctx, RemoteAgent{
 		Workspace:      ws,
 		DisplayName:    display,
 		RemoteURL:      remoteURL,
 		AgentCardURL:   agentCardURL,
-		AuthType:       strings.TrimSpace(in.AuthType),
+		AuthType:       authType,
 		AuthConfigJSON: strings.TrimSpace(in.AuthConfigJSON),
 		Enabled:        in.Enabled,
 		DiscoveredCard: card,
 		OrgID:          strings.TrimSpace(in.OrgID),
 	})
+}
+
+// UpdateRemoteAgent updates mutable metadata (display name, workspace, enabled, org_id).
+func (u *Usecase) UpdateRemoteAgent(ctx context.Context, in UpdateRemoteAgentInput) (RemoteAgent, error) {
+	if err := u.ensureRemoteRepo(); err != nil {
+		return RemoteAgent{}, err
+	}
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
+		return RemoteAgent{}, apierror.BadRequest("A2A", "id is required")
+	}
+	updater, ok := u.remoteRepo.(RemoteAgentUpdater)
+	if !ok {
+		return RemoteAgent{}, apierror.Internal("A2A", "remote agent update not supported by repo")
+	}
+	existing, err := u.remoteRepo.GetRemoteAgent(ctx, id)
+	if err != nil {
+		return RemoteAgent{}, err
+	}
+	if in.DisplayName != nil {
+		existing.DisplayName = strings.TrimSpace(*in.DisplayName)
+	}
+	if in.Workspace != nil {
+		existing.Workspace = strings.TrimSpace(*in.Workspace)
+	}
+	if in.Enabled != nil {
+		existing.Enabled = *in.Enabled
+	}
+	if in.OrgID != nil {
+		existing.OrgID = strings.TrimSpace(*in.OrgID)
+	}
+	return updater.UpdateRemoteAgent(ctx, existing)
+}
+
+// ProbeRemoteAgent actively probes one remote agent, refreshes its cached card
+// on success, and persists health status either way. Returns the updated row.
+func (u *Usecase) ProbeRemoteAgent(ctx context.Context, id string) (RemoteAgent, error) {
+	if err := u.ensureRemoteRepo(); err != nil {
+		return RemoteAgent{}, err
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return RemoteAgent{}, apierror.BadRequest("A2A", "id is required")
+	}
+	existing, err := u.remoteRepo.GetRemoteAgent(ctx, id)
+	if err != nil {
+		return RemoteAgent{}, err
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	card, probeErr := u.remoteRepo.DiscoverRemoteCard(probeCtx, RemoteCardDiscoverInput{
+		RemoteURL:      existing.RemoteURL,
+		AuthType:       existing.AuthType,
+		AuthConfigJSON: existing.AuthConfigJSON,
+	})
+	persistCtx, persistCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer persistCancel()
+	if probeErr == nil {
+		if writer, ok := u.remoteRepo.(RemoteAgentCardWriter); ok {
+			_ = writer.UpdateRemoteAgentCard(persistCtx, id, card)
+		}
+		_ = u.remoteRepo.UpdateRemoteAgentHealth(persistCtx, id, true, "")
+		existing.DiscoveredCard = card
+		existing.LastHealthOK = true
+		existing.LastHealthError = ""
+		existing.LastHealthAt = time.Now().UTC().Format(time.RFC3339)
+	} else {
+		_ = u.remoteRepo.UpdateRemoteAgentHealth(persistCtx, id, false, probeErr.Error())
+		existing.LastHealthOK = false
+		existing.LastHealthError = probeErr.Error()
+		existing.LastHealthAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	if refreshed, err := u.remoteRepo.GetRemoteAgent(persistCtx, id); err == nil {
+		return refreshed, nil
+	}
+	return existing, nil
 }
 
 // ListRemoteAgents returns registry entries for a workspace.
@@ -549,6 +654,8 @@ func (u *Usecase) GatewayDiscover(ctx context.Context, in GatewayDiscoverInput, 
 	if err := u.ensureRemoteRepo(); err != nil {
 		return nil, nil
 	}
+	in.Workspace = strings.TrimSpace(in.Workspace)
+	in.Capability = strings.TrimSpace(in.Capability)
 	publicBaseURL = strings.TrimRight(strings.TrimSpace(publicBaseURL), "/")
 	local, err := u.cardRepo.ListEnabledCards(ctx, in.Workspace, in.Capability)
 	if err != nil {
@@ -573,6 +680,12 @@ func (u *Usecase) GatewayDiscover(ctx context.Context, in GatewayDiscoverInput, 
 	if err != nil {
 		return out, nil
 	}
+
+	type remoteCandidate struct {
+		remote RemoteAgent
+		card   AgentCard
+	}
+	candidates := make([]remoteCandidate, 0, len(remote))
 	for _, r := range remote {
 		if !r.Enabled {
 			continue
@@ -600,25 +713,60 @@ func (u *Usecase) GatewayDiscover(ctx context.Context, in GatewayDiscoverInput, 
 				continue
 			}
 		}
-		healthy := true
-		if in.CheckHealth {
-			healthCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			_, err := u.remoteRepo.DiscoverRemoteCard(healthCtx, RemoteCardDiscoverInput{
-				RemoteURL:      r.RemoteURL,
-				AuthType:       r.AuthType,
-				AuthConfigJSON: r.AuthConfigJSON,
-			})
-			cancel()
-			healthy = err == nil
-		}
-		out = append(out, GatewayEntry{
-			Card:       card,
-			Source:     SourceRemote,
-			RegistryID: r.ID,
-			RemoteURL:  r.RemoteURL,
-			Healthy:    healthy,
-		})
+		candidates = append(candidates, remoteCandidate{remote: r, card: card})
 	}
+
+	remoteEntries := make([]GatewayEntry, len(candidates))
+	if in.CheckHealth && len(candidates) > 0 {
+		sem := make(chan struct{}, 5)
+		var wg sync.WaitGroup
+		for idx, cand := range candidates {
+			wg.Add(1)
+			go func(i int, c remoteCandidate) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				healthCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				_, probeErr := u.remoteRepo.DiscoverRemoteCard(healthCtx, RemoteCardDiscoverInput{
+					RemoteURL:      c.remote.RemoteURL,
+					AuthType:       c.remote.AuthType,
+					AuthConfigJSON: c.remote.AuthConfigJSON,
+				})
+				cancel()
+				healthy := probeErr == nil
+				errMsg := ""
+				if probeErr != nil {
+					errMsg = probeErr.Error()
+				}
+				persistCtx, persistCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_ = u.remoteRepo.UpdateRemoteAgentHealth(persistCtx, c.remote.ID, healthy, errMsg)
+				persistCancel()
+				remoteEntries[i] = GatewayEntry{
+					Card:       c.card,
+					Source:     SourceRemote,
+					RegistryID: c.remote.ID,
+					RemoteURL:  c.remote.RemoteURL,
+					Healthy:    healthy,
+				}
+			}(idx, cand)
+		}
+		wg.Wait()
+	} else {
+		for i, c := range candidates {
+			healthy := true
+			if c.remote.LastHealthAt != "" {
+				healthy = c.remote.LastHealthOK
+			}
+			remoteEntries[i] = GatewayEntry{
+				Card:       c.card,
+				Source:     SourceRemote,
+				RegistryID: c.remote.ID,
+				RemoteURL:  c.remote.RemoteURL,
+				Healthy:    healthy,
+			}
+		}
+	}
+	out = append(out, remoteEntries...)
 	return out, nil
 }
 

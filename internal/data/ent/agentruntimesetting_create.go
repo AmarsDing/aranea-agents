@@ -1562,6 +1562,20 @@ func (_c *AgentRuntimeSettingCreate) SetNillableCompressionBufferRatio(v *float6
 	return _c
 }
 
+// SetL0CompressMaxTriggerTokens sets the "l0_compress_max_trigger_tokens" field.
+func (_c *AgentRuntimeSettingCreate) SetL0CompressMaxTriggerTokens(v int) *AgentRuntimeSettingCreate {
+	_c.mutation.SetL0CompressMaxTriggerTokens(v)
+	return _c
+}
+
+// SetNillableL0CompressMaxTriggerTokens sets the "l0_compress_max_trigger_tokens" field if the given value is not nil.
+func (_c *AgentRuntimeSettingCreate) SetNillableL0CompressMaxTriggerTokens(v *int) *AgentRuntimeSettingCreate {
+	if v != nil {
+		_c.SetL0CompressMaxTriggerTokens(*v)
+	}
+	return _c
+}
+
 // SetCompressionBufferAdaptive sets the "compression_buffer_adaptive" field.
 func (_c *AgentRuntimeSettingCreate) SetCompressionBufferAdaptive(v bool) *AgentRuntimeSettingCreate {
 	_c.mutation.SetCompressionBufferAdaptive(v)
@@ -2645,6 +2659,10 @@ func (_c *AgentRuntimeSettingCreate) defaults() {
 		v := agentruntimesetting.DefaultCompressionBufferRatio
 		_c.mutation.SetCompressionBufferRatio(v)
 	}
+	if _, ok := _c.mutation.L0CompressMaxTriggerTokens(); !ok {
+		v := agentruntimesetting.DefaultL0CompressMaxTriggerTokens
+		_c.mutation.SetL0CompressMaxTriggerTokens(v)
+	}
 	if _, ok := _c.mutation.CompressionBufferAdaptive(); !ok {
 		v := agentruntimesetting.DefaultCompressionBufferAdaptive
 		_c.mutation.SetCompressionBufferAdaptive(v)
@@ -3150,6 +3168,9 @@ func (_c *AgentRuntimeSettingCreate) check() error {
 	}
 	if _, ok := _c.mutation.CompressionBufferRatio(); !ok {
 		return &ValidationError{Name: "compression_buffer_ratio", err: errors.New(`ent: missing required field "AgentRuntimeSetting.compression_buffer_ratio"`)}
+	}
+	if _, ok := _c.mutation.L0CompressMaxTriggerTokens(); !ok {
+		return &ValidationError{Name: "l0_compress_max_trigger_tokens", err: errors.New(`ent: missing required field "AgentRuntimeSetting.l0_compress_max_trigger_tokens"`)}
 	}
 	if _, ok := _c.mutation.CompressionBufferAdaptive(); !ok {
 		return &ValidationError{Name: "compression_buffer_adaptive", err: errors.New(`ent: missing required field "AgentRuntimeSetting.compression_buffer_adaptive"`)}
@@ -3760,6 +3781,10 @@ func (_c *AgentRuntimeSettingCreate) createSpec() (*AgentRuntimeSetting, *sqlgra
 	if value, ok := _c.mutation.CompressionBufferRatio(); ok {
 		_spec.SetField(agentruntimesetting.FieldCompressionBufferRatio, field.TypeFloat64, value)
 		_node.CompressionBufferRatio = value
+	}
+	if value, ok := _c.mutation.L0CompressMaxTriggerTokens(); ok {
+		_spec.SetField(agentruntimesetting.FieldL0CompressMaxTriggerTokens, field.TypeInt, value)
+		_node.L0CompressMaxTriggerTokens = value
 	}
 	if value, ok := _c.mutation.CompressionBufferAdaptive(); ok {
 		_spec.SetField(agentruntimesetting.FieldCompressionBufferAdaptive, field.TypeBool, value)
@@ -5596,6 +5621,24 @@ func (u *AgentRuntimeSettingUpsert) UpdateCompressionBufferRatio() *AgentRuntime
 // AddCompressionBufferRatio adds v to the "compression_buffer_ratio" field.
 func (u *AgentRuntimeSettingUpsert) AddCompressionBufferRatio(v float64) *AgentRuntimeSettingUpsert {
 	u.Add(agentruntimesetting.FieldCompressionBufferRatio, v)
+	return u
+}
+
+// SetL0CompressMaxTriggerTokens sets the "l0_compress_max_trigger_tokens" field.
+func (u *AgentRuntimeSettingUpsert) SetL0CompressMaxTriggerTokens(v int) *AgentRuntimeSettingUpsert {
+	u.Set(agentruntimesetting.FieldL0CompressMaxTriggerTokens, v)
+	return u
+}
+
+// UpdateL0CompressMaxTriggerTokens sets the "l0_compress_max_trigger_tokens" field to the value that was provided on create.
+func (u *AgentRuntimeSettingUpsert) UpdateL0CompressMaxTriggerTokens() *AgentRuntimeSettingUpsert {
+	u.SetExcluded(agentruntimesetting.FieldL0CompressMaxTriggerTokens)
+	return u
+}
+
+// AddL0CompressMaxTriggerTokens adds v to the "l0_compress_max_trigger_tokens" field.
+func (u *AgentRuntimeSettingUpsert) AddL0CompressMaxTriggerTokens(v int) *AgentRuntimeSettingUpsert {
+	u.Add(agentruntimesetting.FieldL0CompressMaxTriggerTokens, v)
 	return u
 }
 
@@ -8145,6 +8188,27 @@ func (u *AgentRuntimeSettingUpsertOne) AddCompressionBufferRatio(v float64) *Age
 func (u *AgentRuntimeSettingUpsertOne) UpdateCompressionBufferRatio() *AgentRuntimeSettingUpsertOne {
 	return u.Update(func(s *AgentRuntimeSettingUpsert) {
 		s.UpdateCompressionBufferRatio()
+	})
+}
+
+// SetL0CompressMaxTriggerTokens sets the "l0_compress_max_trigger_tokens" field.
+func (u *AgentRuntimeSettingUpsertOne) SetL0CompressMaxTriggerTokens(v int) *AgentRuntimeSettingUpsertOne {
+	return u.Update(func(s *AgentRuntimeSettingUpsert) {
+		s.SetL0CompressMaxTriggerTokens(v)
+	})
+}
+
+// AddL0CompressMaxTriggerTokens adds v to the "l0_compress_max_trigger_tokens" field.
+func (u *AgentRuntimeSettingUpsertOne) AddL0CompressMaxTriggerTokens(v int) *AgentRuntimeSettingUpsertOne {
+	return u.Update(func(s *AgentRuntimeSettingUpsert) {
+		s.AddL0CompressMaxTriggerTokens(v)
+	})
+}
+
+// UpdateL0CompressMaxTriggerTokens sets the "l0_compress_max_trigger_tokens" field to the value that was provided on create.
+func (u *AgentRuntimeSettingUpsertOne) UpdateL0CompressMaxTriggerTokens() *AgentRuntimeSettingUpsertOne {
+	return u.Update(func(s *AgentRuntimeSettingUpsert) {
+		s.UpdateL0CompressMaxTriggerTokens()
 	})
 }
 
@@ -10964,6 +11028,27 @@ func (u *AgentRuntimeSettingUpsertBulk) AddCompressionBufferRatio(v float64) *Ag
 func (u *AgentRuntimeSettingUpsertBulk) UpdateCompressionBufferRatio() *AgentRuntimeSettingUpsertBulk {
 	return u.Update(func(s *AgentRuntimeSettingUpsert) {
 		s.UpdateCompressionBufferRatio()
+	})
+}
+
+// SetL0CompressMaxTriggerTokens sets the "l0_compress_max_trigger_tokens" field.
+func (u *AgentRuntimeSettingUpsertBulk) SetL0CompressMaxTriggerTokens(v int) *AgentRuntimeSettingUpsertBulk {
+	return u.Update(func(s *AgentRuntimeSettingUpsert) {
+		s.SetL0CompressMaxTriggerTokens(v)
+	})
+}
+
+// AddL0CompressMaxTriggerTokens adds v to the "l0_compress_max_trigger_tokens" field.
+func (u *AgentRuntimeSettingUpsertBulk) AddL0CompressMaxTriggerTokens(v int) *AgentRuntimeSettingUpsertBulk {
+	return u.Update(func(s *AgentRuntimeSettingUpsert) {
+		s.AddL0CompressMaxTriggerTokens(v)
+	})
+}
+
+// UpdateL0CompressMaxTriggerTokens sets the "l0_compress_max_trigger_tokens" field to the value that was provided on create.
+func (u *AgentRuntimeSettingUpsertBulk) UpdateL0CompressMaxTriggerTokens() *AgentRuntimeSettingUpsertBulk {
+	return u.Update(func(s *AgentRuntimeSettingUpsert) {
+		s.UpdateL0CompressMaxTriggerTokens()
 	})
 }
 

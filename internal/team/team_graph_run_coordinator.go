@@ -224,7 +224,8 @@ func (c *TeamGraphRunCoordinator) DeferTeamRunSuccessIfHITL(ctx context.Context,
 	if c == nil || c.graphs == nil || run == nil {
 		return false, nil
 	}
-	exec, err := c.graphs.GetExecution(ctx, strings.TrimSpace(graphExecID))
+	execID := strings.TrimSpace(graphExecID)
+	exec, err := c.graphs.GetExecution(ctx, execID)
 	if err != nil {
 		return false, err
 	}
@@ -234,18 +235,37 @@ func (c *TeamGraphRunCoordinator) DeferTeamRunSuccessIfHITL(ctx context.Context,
 	if strings.TrimSpace(exec.GetInterruptNode()) == "" {
 		return false, nil
 	}
+	// Fetch the live team_run from DB when possible: MarkTeamGraphInterrupt
+	// (inline during stream or via bus watch) may have already transitioned
+	// the DB row to waiting_human while the caller still holds a stale
+	// running snapshot. Handle already-waiting_human idempotently instead of
+	// failing waiting_human -> waiting_human and falling through to success.
+	currentRun := *run
+	if c.teamRunReader != nil {
+		liveRun, rerr := c.teamRunReader.GetTeamRunByID(ctx, run.ID)
+		if rerr != nil {
+			return false, rerr
+		}
+		currentRun = liveRun
+	}
+	if currentRun.Status == biz.TeamRunStatusWaitingHuman {
+		*run = currentRun
+		c.updateSessionStatus(ctx, execID, biz.TeamRunStatusWaitingHuman)
+		return true, nil
+	}
 	sm := biz.NewTeamRunStateMachine()
-	if !sm.CanTransition(biz.TeamRunState(run.Status), biz.TeamRunState(biz.TeamRunStatusWaitingHuman)) {
+	if !sm.CanTransition(biz.TeamRunState(currentRun.Status), biz.TeamRunState(biz.TeamRunStatusWaitingHuman)) {
 		return false, nil
 	}
-	updatedRun, transitionErr := c.runTransitioner.TransitionRunStatus(ctx, run.ID, biz.TeamRunStatusWaitingHuman)
+	updatedRun, transitionErr := c.runTransitioner.TransitionRunStatus(ctx, currentRun.ID, biz.TeamRunStatusWaitingHuman)
 	if transitionErr != nil {
 		c.lg.Error("TransitionRunStatus failed in DeferTeamRunSuccessIfHITL",
 			loggateway.StepID("team.run.transition_fail"),
-			loggateway.Str("team_run_id", run.ID), loggateway.Err(transitionErr))
+			loggateway.Str("team_run_id", currentRun.ID), loggateway.Err(transitionErr))
 		return false, transitionErr
 	}
 	*run = updatedRun
+	c.updateSessionStatus(ctx, execID, biz.TeamRunStatusWaitingHuman)
 	return true, nil
 }
 
@@ -281,7 +301,12 @@ func (c *TeamGraphRunCoordinator) HandleTeamGraphTaskCompleted(ctx context.Conte
 	ctx = decision.WithGateRunID(ctx, sess.teamRunID)
 	ctx = decision.WithGateSessionID(ctx, sess.sessionID)
 	ctx = sandbox.WithRunID(ctx, sess.teamRunID)
+	// Arm the EventBus watch BEFORE calling ResumeExecution and detach from
+	// the HTTP/handler request context so fast graph completions cannot fire
+	// before subscription and handler completion cannot cancel the watch.
+	watchCancel := c.startGraphWatch(context.WithoutCancel(ctx), sess, graphWatchStepsAndFinalize)
 	if _, err := c.graphs.ResumeExecution(ctx, task.ExecutionID, resume); err != nil {
+		watchCancel()
 		if c.teamRunReader != nil {
 			if run, rerr := c.teamRunReader.GetTeamRunByID(ctx, sess.teamRunID); rerr == nil {
 				if !biz.IsTeamRunTerminalStatus(run.Status) {
@@ -364,8 +389,77 @@ func (c *TeamGraphRunCoordinator) HandleTeamGraphTaskCompleted(ctx context.Conte
 			c.updateSessionStatus(ctx, sess.execID, biz.TeamRunStatusRunning)
 		}
 	}
-	c.startGraphWatch(ctx, sess, graphWatchStepsAndFinalize)
 	return true, nil
+}
+
+func (c *TeamGraphRunCoordinator) transitionResumedRunToRunning(ctx context.Context, sess *teamGraphRunSession) {
+	if c == nil || sess == nil || c.teamRunReader == nil || c.runTransitioner == nil {
+		return
+	}
+	run, err := c.teamRunReader.GetTeamRunByID(ctx, sess.teamRunID)
+	if err != nil {
+		return
+	}
+	if run.Status != biz.TeamRunStatusWaitingHuman && run.Status != biz.TeamRunStatusPaused {
+		return
+	}
+	sm := biz.NewTeamRunStateMachine()
+	if !sm.CanTransition(biz.TeamRunState(run.Status), biz.TeamRunState(biz.TeamRunStatusRunning)) {
+		return
+	}
+	if _, tErr := c.runTransitioner.TransitionRunStatus(ctx, run.ID, biz.TeamRunStatusRunning); tErr != nil {
+		c.lg.Error("TransitionRunStatus failed in OnTeamRunGraphResumed",
+			loggateway.StepID("team.run.transition_fail"),
+			loggateway.Str("team_run_id", run.ID), loggateway.Err(tErr))
+		return
+	}
+	c.updateSessionStatus(ctx, sess.execID, biz.TeamRunStatusRunning)
+}
+
+// PrepareTeamRunGraphResumeWatch synchronously subscribes to graph completion
+// events BEFORE ResumeExecution starts so fast resumed executions cannot race
+// ahead of the watch subscription. Callers must call the returned CancelFunc if
+// ResumeExecution fails, or ConfirmTeamRunGraphResumed once it succeeds.
+func (c *TeamGraphRunCoordinator) PrepareTeamRunGraphResumeWatch(ctx context.Context, execID string) context.CancelFunc {
+	if c == nil || strings.TrimSpace(execID) == "" {
+		return func() {}
+	}
+	sess := c.ensureSessionResident(ctx, execID)
+	if sess == nil {
+		return func() {}
+	}
+	return c.startGraphWatch(context.WithoutCancel(ctx), sess, graphWatchStepsAndFinalize)
+}
+
+// ConfirmTeamRunGraphResumed transitions team_runs from waiting_human/paused to
+// running after ResumeExecution succeeds without restarting an already-armed
+// watch subscription.
+func (c *TeamGraphRunCoordinator) ConfirmTeamRunGraphResumed(ctx context.Context, execID string) {
+	if c == nil || strings.TrimSpace(execID) == "" {
+		return
+	}
+	sess := c.ensureSessionResident(ctx, execID)
+	if sess == nil {
+		return
+	}
+	c.transitionResumedRunToRunning(ctx, sess)
+}
+
+// OnTeamRunGraphResumed transitions the team run out of waiting_human/paused and
+// restarts the completion watch when a team graph execution is resumed directly
+// via TeamService.ResumeTeamRunExecution (outside the Kanban task-completion
+// path). Without this watch, resumed team graphs finish with no listener and
+// team_runs stays stuck in waiting_human/paused forever.
+func (c *TeamGraphRunCoordinator) OnTeamRunGraphResumed(ctx context.Context, execID string) {
+	if c == nil || strings.TrimSpace(execID) == "" {
+		return
+	}
+	sess := c.ensureSessionResident(ctx, execID)
+	if sess == nil {
+		return
+	}
+	c.transitionResumedRunToRunning(ctx, sess)
+	c.startGraphWatch(context.WithoutCancel(ctx), sess, graphWatchStepsAndFinalize)
 }
 
 // StartGraphStepWatch persists team_run_steps from graph events during the initial Team Graph run (BL-03).
@@ -402,17 +496,18 @@ func (c *TeamGraphRunCoordinator) startGraphWatch(ctx context.Context, sess *tea
 		return cancel
 	}
 
+	// Subscribe synchronously BEFORE spawning the watch goroutine so fast
+	// graph executions cannot publish completion before the channel is armed.
+	opts := biz.EventSubscribeOptions{
+		SpiritSessionID: sess.spiritSessionID,
+	}
+	if opts.SpiritSessionID == "" {
+		opts.SpiritSessionID = sess.sessionID
+	}
+	ch, unsub := c.eventBus.Subscribe(opts)
+
 	safego.Go(watchCtx, "team.graph.run.watch", func() {
 		defer cancel()
-		// Subscribe via v2 EventBus; graph node lifecycle arrives as system.notice
-		// (activity_kind=graph_stage) from graph EventBridge.
-		opts := biz.EventSubscribeOptions{
-			SpiritSessionID: sess.spiritSessionID,
-		}
-		if opts.SpiritSessionID == "" {
-			opts.SpiritSessionID = sess.sessionID
-		}
-		ch, unsub := c.eventBus.Subscribe(opts)
 		defer unsub()
 		watchTimeout := c.cfg.WatchTimeout
 		if watchTimeout <= 0 {
@@ -1014,7 +1109,7 @@ func (c *TeamGraphRunCoordinator) ensureSessionResident(ctx context.Context, exe
 	c.sessions[execID] = sess
 	c.mu.Unlock()
 	if dbSess.Status == biz.TeamRunStatusWaitingHuman {
-		c.startCompletionWatch(ctx, sess)
+		c.startCompletionWatch(context.WithoutCancel(ctx), sess)
 	}
 	// D4 双轨：流程日志依赖调用方 ctx emitter（task-completion 链路当前无
 	// emitter，故唤醒通常仅进程日志——与 Batch-2 偏差同模式，待调用方补

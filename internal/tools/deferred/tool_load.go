@@ -113,13 +113,13 @@ func (t *ToolLoadTool) execute(ctx context.Context, in toolLoadInput) (toolLoadO
 	}
 	metrics.DeferredToolActivationTotal.WithLabelValues(canonical, "success").Inc()
 
-	// 本轮快照已缓存时直接追加，下一次模型请求立刻看见新工具；
-	// 尚无快照则 Invalidate，让下一轮按激活态重建。
-	if live, ok := t.manager.GetTool(canonical); ok && SnapshotAppendFromContext(ctx, live) {
-		// snapshot already carried the new tool
-	} else {
-		SnapshotInvalidateFromContext(ctx)
-	}
+	// Always invalidate the cached LLM tool snapshot rather than appending the
+	// raw undecorated/unprefixed reference held in t.manager.GetTool(canonical).
+	// Rebuilding through the agent's ToolSets preserves NamedTool prefixes
+	// (e.g. hostexec_exec_command), ToolDecorator (timeouts/locks/budget/spill),
+	// and confirmation suffixes. Parallel tool batches propagate invalidation to
+	// the parent invocation via pendingSnapshotInvalidations.
+	SnapshotInvalidateFromContext(ctx)
 
 	// 构建结果：返回完整声明供模型立即了解 schema
 	desc := ""

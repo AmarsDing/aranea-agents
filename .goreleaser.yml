@@ -8,6 +8,8 @@ builds:
   - id: admin
     main: ./cmd/admin
     binary: admin
+    tags:
+      - pgvector
     goos:
       - linux
       - darwin
@@ -66,7 +68,7 @@ archives:
 dockers:
   - id: admin
     ids: [admin]
-    dockerfile: Dockerfile
+    dockerfile: docker/Dockerfile.goreleaser
     tags:
       - "aranea-agents:{{.Version}}"
       - "aranea-agents:latest"

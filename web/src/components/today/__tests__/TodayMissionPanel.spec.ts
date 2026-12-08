@@ -1,0 +1,304 @@
+import { mount } from '@vue/test-utils';
+import { createI18n } from 'vue-i18n';
+import { describe, expect, it, vi } from 'vitest';
+import zh from '../../../i18n/locales/zh-CN';
+import TodayMissionPanel from '../TodayMissionPanel.vue';
+import {
+  applyMissionTraces,
+  buildBaseMissionList,
+  buildMissionList,
+  humanizeAgentKey,
+  type AgentDirectoryEntry,
+  type AgentTraceSnapshot,
+  type MissionTraceApplyCache,
+} from '../../../features/today/liveMission';
+import type { InboxItemRow } from '../../../features/approval/api';
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } });
+
+const stubs = {
+  'q-btn': {
+    props: ['label', 'disable', 'loading'],
+    emits: ['click'],
+    template: '<button type="button" :disabled="disable" @click="$emit(\'click\')">{{ label }}<slot /></button>',
+  },
+  'q-icon': {
+    props: ['name'],
+    template: '<i :data-icon="name" />',
+  },
+  'q-tooltip': {
+    template: '<span class="q-tooltip-stub"><slot /></span>',
+  },
+  'q-menu': {
+    template: '<div class="q-menu-stub"><slot /></div>',
+  },
+  AgentAvatarQ: {
+    props: ['icon', 'alt', 'size'],
+    template: '<span class="avatar-stub" :data-alt="alt">{{ icon || "🤖" }}</span>',
+  },
+  'q-input': true,
+  'router-link': { template: '<a><slot /></a>' },
+};
+
+const sampleInboxRow: InboxItemRow = {
+  id: 'gm_report:run-1',
+  source: 'gm_report',
+  kind: 'decide',
+  title: '总经理汇报 · 数字内容与媒体传播公司',
+  summary: '要看一眼：社媒排期失败 1 个',
+  risk_level: 'medium',
+  requester: '总经理',
+  agent_key: '__company_lead_digital_content_media__',
+  created_at: '2026-12-06T07:20:00Z',
+  due_at: '',
+  actions: ['ack'],
+  reject_requires_note: false,
+  link: '/ceo/company',
+  context_json: JSON.stringify({
+    company_id: 'co-media',
+    reasons: ['选题雷达完成 3 篇简报', '小红书接口 HTTP 429 失败 1 个'],
+    writer: 'model',
+  }),
+};
+
+describe('工作台 · 实时动态任务与多 Agent 检视面板', () => {
+  it('绝不暴露内部 Agent ID/双下划线键，并剥离与父任务重复的公司名', () => {
+    const map = new Map<string, AgentDirectoryEntry>();
+    const fallback = humanizeAgentKey('__company_lead_digital_content_media__', map);
+    expect(fallback.name).toBe('GM');
+    expect(fallback.name).not.toContain('__');
+
+    // 即使目录中 display_name 为空或误填内部键，也绝不直出裸 ID
+    map.set('__company_lead_digital_content_media__', {
+      id: 'ag-raw',
+      key: '__company_lead_digital_content_media__',
+      name: '__company_lead_digital_content_media__',
+      icon: '🎬',
+      model: 'gemini-2.5-pro',
+      contextWindow: 128000,
+    });
+    const safeNamed = humanizeAgentKey('__company_lead_digital_content_media__', map, '数字内容与媒体传播公司');
+    expect(safeNamed.name).toBe('GM');
+
+    // 正常带重复公司尾缀的名称会自动清洗精简
+    map.set('__company_lead_digital_content_media__', {
+      id: 'ag-1',
+      key: '__company_lead_digital_content_media__',
+      name: '传媒总经理 Agent - 数字内容与媒体传播公司',
+      icon: '🎬',
+      model: 'gemini-2.5-pro',
+      contextWindow: 128000,
+    });
+    const named = humanizeAgentKey('__company_lead_digital_content_media__', map, '数字内容与媒体传播公司');
+    expect(named.name).toBe('传媒总经理 Agent');
+  });
+
+  it('左栏按任务卡片 + Agent 头像展示，支持「任务 → Agent → 真实工具」三级下钻与底部纯图标动作栏', async () => {
+    const agentByKey = new Map<string, AgentDirectoryEntry>([
+      [
+        '__company_lead_digital_content_media__',
+        {
+          id: 'ag-gm',
+          key: '__company_lead_digital_content_media__',
+          name: '传媒总经理 Agent',
+          icon: '🎬',
+          model: 'gemini-2.5-pro',
+          contextWindow: 128000,
+        },
+      ],
+    ]);
+    const traces = new Map<string, AgentTraceSnapshot>([
+      [
+        'agent:ag-gm',
+        {
+          contextRatio: 0.42,
+          contextUsedTokens: 54000,
+          contextMaxTokens: 128000,
+          tools: [
+            {
+              id: 'span-publish',
+              name: 'mcp:social.publish_note',
+              kind: 'mcp',
+              status: 'alert',
+              durationMs: 820,
+              occurredAt: '2026-12-06T07:19:40Z',
+              inputJson: '{"channel":"xiaohongshu"}',
+              outputText: 'HTTP 429 rate limited',
+              tags: ['mcp'],
+            },
+          ],
+        },
+      ],
+    ]);
+
+    const missions = buildMissionList({
+      inboxRows: [sampleInboxRow],
+      delegatedRows: [
+        {
+          id: 'ct-1',
+          title: '补齐网关鉴权竞态单测',
+          agentKey: 'claude_code',
+          state: 'running',
+          at: new Date().toISOString(),
+          to: '/tasks?focus=ct-1',
+          officeTaskId: '',
+          detail: 'go test -race ./internal/server/middleware/...',
+          sessionId: 'sess-1',
+        },
+      ],
+      codingTasks: [],
+      orgBoard: null,
+      agentByKey,
+      agentById: new Map(),
+      traces,
+    });
+
+    const wrapper = mount(TodayMissionPanel, {
+      props: {
+        missions,
+        inboxRows: [sampleInboxRow],
+        inboxTotal: 1,
+        loaded: true,
+        failed: false,
+        degraded: [],
+        busyIds: new Set<string>(),
+        taskBusyIds: new Set<string>(),
+        wsConnected: true,
+        paused: false,
+        demoMode: false,
+        focusMode: false,
+        pulseTick: 1,
+        loadingTraceKey: '',
+        steerBusy: false,
+      },
+      global: { plugins: [i18n], stubs, directives: { 'close-popup': {} } },
+    });
+
+    // 1. 左栏按任务组织，绝不出现裸 Agent ID，也不伪造 check_1
+    expect(wrapper.text()).toContain('补齐网关鉴权竞态单测');
+    expect(wrapper.text()).toContain('总经理汇报 · 数字内容与媒体传播公司');
+    expect(wrapper.text()).not.toContain('__company_lead_digital_content_media__');
+    expect(wrapper.text()).not.toContain('check_1');
+
+    // 2. 点击第二个任务，右栏始终展示实时拓扑 Graph 图、执行链路、当前问题、处理方式与 Agent 态势
+    await wrapper.get('[data-mission-node="task:inbox:gm_report:run-1"]').trigger('click');
+    expect(wrapper.find('.tm-topo').exists()).toBe(true);
+    expect(wrapper.text()).toContain('执行链路');
+    expect(wrapper.text()).toContain('当前问题');
+    expect(wrapper.text()).toContain('处理方式');
+    expect(wrapper.text()).toContain('要看一眼：社媒排期失败 1 个');
+    expect(wrapper.text()).toContain('选题雷达完成 3 篇简报');
+    expect(wrapper.text()).toContain('42%');
+    expect(wrapper.text()).toContain('gemini-2.5-pro');
+
+    // 2b. 常驻中间对话栏支持直接输入并向当前 Agent 发送实时指令
+    const chatInput = wrapper.get('.tm-chat-bar__input');
+    await chatInput.setValue('请重点核查小红书限流重试状态');
+    await wrapper.get('.tm-chat-bar').trigger('submit.prevent');
+    expect(wrapper.emitted('steer')?.[0]?.[2]).toBe('请重点核查小红书限流重试状态');
+
+    // 3. 点击任务卡片下的 Agent 头像，右栏切换到该 Agent 的名称与真实工具流
+    const gmAgentId = missions[1]!.agents[0]!.id;
+    await wrapper.get(`[data-mission-node="agent:inbox:gm_report:run-1:${gmAgentId}"]`).trigger('click');
+    expect(wrapper.text()).toContain('传媒总经理 Agent');
+    expect(wrapper.text()).toContain('mcp:social.publish_note');
+
+    // 4. 点击真实工具节点，右栏切换到工具入参 JSON 与输出回执视图
+    await wrapper.get(`[data-mission-node="tool:inbox:gm_report:run-1:${gmAgentId}:span-publish"]`).trigger('click');
+    expect(wrapper.text()).toContain('IN · 调用入参 / 上下文 JSON');
+    expect(wrapper.text()).toContain('HTTP 429 rate limited');
+
+    // 5. 右下角纯图标「核销」按钮通过 aria-label 可达，点击触发 decide 事件
+    await wrapper.get('button[aria-label="核销"]').trigger('click');
+    expect(wrapper.emitted('decide')?.[0]).toEqual([sampleInboxRow, 'ack', '']);
+
+    // 6. 切换「运行中」筛选，只保留正在运行的任务
+    await wrapper.get('[data-mission-filter="running"]').trigger('click');
+    expect(wrapper.findAll('.tm-group')).toHaveLength(1);
+    expect(wrapper.text()).toContain('Claude Code');
+  });
+
+  it('性能优化：trace 增量更新通过结构共享复用未变化任务引用，左侧卡片零内联 q-tooltip 实例', async () => {
+    const rowA: InboxItemRow = { ...sampleInboxRow, id: 'gm_report:run-a', title: '任务 A', agent_key: 'ag_a' };
+    const rowB: InboxItemRow = { ...sampleInboxRow, id: 'gm_report:run-b', title: '任务 B', agent_key: 'ag_b' };
+    const agentByKey = new Map<string, AgentDirectoryEntry>([
+      [
+        'ag_a',
+        { id: 'id-a', key: 'ag_a', name: '负责人 A', icon: 'smart_toy', model: 'gpt-4.1-mini', contextWindow: 128000 },
+      ],
+      [
+        'ag_b',
+        { id: 'id-b', key: 'ag_b', name: '负责人 B', icon: 'smart_toy', model: 'gpt-4.1-mini', contextWindow: 128000 },
+      ],
+    ]);
+
+    const base = buildBaseMissionList({
+      inboxRows: [rowA, rowB],
+      delegatedRows: [],
+      codingTasks: [],
+      orgBoard: null,
+      agentByKey,
+      agentById: new Map(),
+    });
+    const cache: MissionTraceApplyCache = new Map();
+    const first = applyMissionTraces(base, new Map(), cache);
+
+    // 仅更新任务 A 的 trace：任务 A 生成新引用并带上工具，任务 B 100% 复用原对象引用
+    const nextTraces = new Map<string, AgentTraceSnapshot>([
+      [
+        'agent:id-a',
+        {
+          activity: '检查限流日志',
+          tools: [
+            {
+              id: 't-1',
+              name: 'mcp:log.tail',
+              kind: 'mcp',
+              status: 'ok',
+              durationMs: 120,
+              occurredAt: '2026-12-07T01:00:00Z',
+              inputJson: '{}',
+              outputText: 'ok',
+              tags: [],
+            },
+          ],
+        },
+      ],
+    ]);
+    const second = applyMissionTraces(base, nextTraces, cache);
+
+    expect(second[0]).not.toBe(first[0]);
+    expect(second[0]!.agents[0]!.tools).toHaveLength(1);
+    expect(second[1]).toBe(first[1]);
+
+    // 左侧列表卡片内不再为每个头像挂载 q-tooltip 组件，改用容器事件委托
+    const wrapper = mount(TodayMissionPanel, {
+      props: {
+        missions: second,
+        inboxRows: [rowA, rowB],
+        inboxTotal: 2,
+        loaded: true,
+        failed: false,
+        degraded: [],
+        busyIds: new Set<string>(),
+        taskBusyIds: new Set<string>(),
+        wsConnected: true,
+        paused: false,
+        demoMode: false,
+        focusMode: false,
+        pulseTick: 0,
+        loadingTraceKey: '',
+        steerBusy: false,
+      },
+      global: { plugins: [i18n], stubs, directives: { 'close-popup': {} } },
+    });
+
+    expect(wrapper.findAll('.tm-tree-scroll .q-tooltip-stub')).toHaveLength(0);
+    await wrapper.get('[data-mission-node="task:inbox:gm_report:run-b"]').trigger('click');
+    expect(wrapper.get('.tm-stage__title').text()).toBe('任务 B');
+  });
+});

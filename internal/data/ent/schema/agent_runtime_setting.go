@@ -149,6 +149,7 @@ func (AgentRuntimeSetting) Fields() []ent.Field {
 		field.String("token_tailoring_strategy").Default(""),
 		field.Float("token_tailoring_safety_margin").Default(0.0),
 		field.Float("compression_buffer_ratio").Default(0.15),
+		field.Int("l0_compress_max_trigger_tokens").Default(0),
 		// CompressionBufferAdaptive enables adaptive buffer ratio adjustment based on token increment patterns.
 		field.Bool("compression_buffer_adaptive").Default(true),
 		field.Float("soft_trigger_ratio").Default(0.70),

@@ -1,25 +1,34 @@
 <template>
   <div class="tool-editor-policy-list">
-    <div v-for="item in toggles" :key="item.id" class="tool-policy-card">
+    <div
+      v-for="item in toggles"
+      :key="item.id"
+      class="tool-policy-card"
+      :class="{ 'tool-policy-card--locked': isDisabled(item.id) }"
+    >
       <q-toggle
         :model-value="Boolean(form[item.id])"
         :disable="isDisabled(item.id)"
         dense
+        color="primary"
         class="tool-policy-card__switch"
         @update:model-value="$emit('patch-form', { [item.id]: Boolean($event) })"
       />
       <div class="tool-policy-card__body">
-        <div class="tool-policy-card__title">
-          {{ item.title }}
-          <span v-if="isDisabled(item.id)" class="tool-policy-card__lock">
-            {{ $t('toolsPage.policy.registryMaintained') }}
-          </span>
-        </div>
-        <p class="tool-policy-card__summary">{{ item.summary }}</p>
-        <p class="tool-policy-card__meta">
-          {{ item.impact }}<template v-if="item.note">&nbsp;{{ item.note }}</template>
-        </p>
+        <span class="tool-policy-card__title">{{ item.title }}</span>
+        <span v-if="isDisabled(item.id)" class="tool-policy-card__lock">
+          {{ $t('toolsPage.policy.registryMaintained') }}
+        </span>
       </div>
+      <button type="button" class="app-hint-btn" :aria-label="`${item.title}说明`">
+        <q-icon name="error_outline" size="14px" aria-hidden="true" />
+        <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="340px">
+          <div>{{ item.summary }}</div>
+          <div v-if="item.impact || item.note" class="q-mt-xs">
+            {{ item.impact }}<template v-if="item.note"> {{ item.note }}</template>
+          </div>
+        </q-tooltip>
+      </button>
     </div>
   </div>
 </template>

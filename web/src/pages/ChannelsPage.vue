@@ -1,18 +1,6 @@
 <template>
-  <!-- Harness › 连接 › 通道：关键数（在线 / 异常 / 未连上 / 停用）→ 筛选 → 构件卡 + 检视面板；还没有通道时按平台开始 -->
+  <!-- Harness › 连接 › 通道：关键数（在线 / 异常 / 未连上 / 停用）→ 单行工具栏 → 构件卡 + 检视面板；无通道时按平台快速接入 -->
   <q-page class="app-standard-page cap-page channels-page">
-    <Teleport defer to="#app-tab-actions">
-      <q-btn
-        v-if="rows.length"
-        unelevated
-        no-caps
-        color="primary"
-        icon="add"
-        :label="t('connect.channels.create')"
-        @click="openCreate()"
-      />
-    </Teleport>
-
     <AppStatePanel v-if="forbidden" variant="forbidden" />
     <AppStatePanel v-else-if="!loaded && loading" variant="loading" :rows="4" />
     <AppStatePanel
@@ -24,36 +12,153 @@
       @action="loadAll"
     />
 
-    <ConnectGuide
-      v-else-if="!rows.length"
-      icon="forum"
-      :title="t('connect.channels.guideTitle')"
-      :description="t('connect.channels.guideDesc')"
-      :steps="[t('connect.channels.guideStep1'), t('connect.channels.guideStep2'), t('connect.channels.guideStep3')]"
-    >
-      <div class="cx-picks">
-        <span class="cx-picks__group-title">{{ t('connect.channels.guidePick') }}</span>
-        <div v-for="group in catalogGroups" :key="group.name" class="cx-picks__group">
-          <span class="cx-picks__group-title">{{ group.name }}</span>
-          <div class="cx-picks__grid">
+    <!-- 空态：简洁引导 + 极速平台目录网格 -->
+    <section v-else-if="!rows.length" class="ch-empty" :aria-label="t('connect.channels.guideTitle')">
+      <header class="ch-empty__head">
+        <div class="ch-empty__lead">
+          <span class="ch-empty__icon" aria-hidden="true">
+            <q-icon name="forum" size="20px" />
+          </span>
+          <div class="ch-empty__title-group">
+            <div class="ch-empty__title-row">
+              <h1 class="ch-empty__title">{{ t('connect.channels.guideTitle') }}</h1>
+              <button type="button" class="app-hint-btn" :aria-label="t('channelEditor.fieldHelpAria')">
+                <q-icon name="error_outline" size="15px" aria-hidden="true" />
+                <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="380px">
+                  {{ t('connect.channels.guideDesc') }}
+                </q-tooltip>
+              </button>
+            </div>
+            <ol class="ch-empty__steps" role="list">
+              <li v-for="(step, idx) in guideSteps" :key="step.short" class="ch-empty__step">
+                <span class="ch-empty__step-num cx-num">{{ idx + 1 }}</span>
+                <span class="ch-empty__step-label">{{ step.short }}</span>
+                <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="320px">
+                  {{ step.detail }}
+                </q-tooltip>
+                <q-icon
+                  v-if="idx < guideSteps.length - 1"
+                  name="chevron_right"
+                  size="14px"
+                  class="ch-empty__step-sep"
+                  aria-hidden="true"
+                />
+              </li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="cap-bar__actions">
+          <q-btn
+            v-if="showLockdownPanel"
+            flat
+            dense
+            no-caps
+            icon="shield"
+            :label="t('connect.channels.lockdownBtn')"
+            @click="lockdownOpen = true"
+          >
+            <q-tooltip max-width="300px">{{ t('connect.channels.lockdownBtnTip') }}</q-tooltip>
+          </q-btn>
+          <q-btn
+            flat
+            dense
+            round
+            icon="refresh"
+            :loading="loading"
+            :aria-label="t('connect.common.refresh')"
+            @click="loadAll"
+          >
+            <q-tooltip>{{ t('connect.common.refresh') }}</q-tooltip>
+          </q-btn>
+          <q-btn
+            unelevated
+            dense
+            no-caps
+            color="primary"
+            icon="add"
+            :label="t('connect.channels.create')"
+            @click="openCreate()"
+          />
+        </div>
+      </header>
+
+      <div class="ch-empty__toolbar" role="search">
+        <div class="cap-seg" role="group" :aria-label="t('connect.channels.guidePick')">
+          <button type="button" :aria-pressed="emptyGroup === ''" @click="emptyGroup = ''">
+            {{ t('connect.channels.allGroups') }}
+            <span class="ch-seg-count cx-num">{{ catalog.length }}</span>
+          </button>
+          <button
+            v-for="group in catalogGroups"
+            :key="group.name"
+            type="button"
+            :aria-pressed="emptyGroup === group.name"
+            @click="emptyGroup = group.name"
+          >
+            {{ group.name }}
+            <span class="ch-seg-count cx-num">{{ group.items.length }}</span>
+          </button>
+        </div>
+        <span class="cap-bar__spacer" />
+        <q-input
+          v-model="emptySearch"
+          class="ch-empty__search"
+          dense
+          outlined
+          clearable
+          debounce="120"
+          :placeholder="t('connect.channels.searchPlatform')"
+          :aria-label="t('connect.channels.searchPlatform')"
+        >
+          <template #prepend><q-icon name="search" size="16px" /></template>
+        </q-input>
+      </div>
+
+      <p v-if="!filteredCatalogGroups.length" class="cap-note cap-note--info">
+        <q-icon name="filter_alt_off" size="16px" />
+        <span class="cap-note__body">{{ t('connect.channels.emptyFilterPlatform') }}</span>
+      </p>
+
+      <div v-else class="ch-catalog-groups">
+        <section v-for="group in filteredCatalogGroups" :key="group.name" class="ch-catalog-group">
+          <div v-if="filteredCatalogGroups.length > 1" class="ch-catalog-group__head">
+            <h2 class="ch-catalog-group__title">{{ group.name }}</h2>
+            <span class="ch-catalog-group__count cx-num">{{ group.items.length }}</span>
+            <span class="ch-catalog-group__line" aria-hidden="true" />
+          </div>
+          <div class="ch-pick-grid">
             <button
               v-for="item in group.items"
               :key="item.type"
               type="button"
-              class="cx-pick"
-              @click="openCreate(item.type)"
+              class="ch-pick"
+              :class="{ 'ch-pick--disabled': !item.bundled }"
+              :disabled="!item.bundled"
+              @click="item.bundled && openCreate(item.type)"
             >
-              <ChannelPlatformAvatar :type="item.type" :label="item.label" size="30px" />
-              <span class="cx-pick__text">
-                <span class="cx-pick__name">{{ item.label }}</span>
-                <span class="cx-pick__sub">{{ item.receive_modes.join(' / ') }}</span>
+              <ChannelPlatformAvatar :type="item.type" :label="item.label" size="32px" />
+              <span class="ch-pick__body">
+                <span class="ch-pick__name-row">
+                  <span class="ch-pick__name">{{ item.label }}</span>
+                  <span v-if="!item.bundled" class="ch-pick__soon">{{ t('channelEditor.comingSoon') }}</span>
+                </span>
+                <span class="ch-pick__modes">
+                  <span v-for="mode in item.receive_modes" :key="mode" class="ch-mode-chip" translate="no">
+                    {{ mode }}
+                  </span>
+                </span>
+              </span>
+              <span v-if="item.bundled" class="ch-pick__cta" aria-hidden="true">
+                <q-icon name="arrow_forward" size="15px" />
               </span>
             </button>
           </div>
-        </div>
+        </section>
       </div>
-    </ConnectGuide>
+    </section>
 
+    <!-- 已有通道：关键数 → 单行工具栏 → 构件卡 + 检视面板 -->
     <template v-else>
       <AppStatePanel
         v-if="error"
@@ -70,7 +175,7 @@
         :active="stateFilter"
         @pick="stateFilter = stateFilter === $event ? '' : $event"
       />
-      <div class="cap-bar">
+      <div class="cap-bar cap-bar--inline" role="search">
         <q-input
           v-model="search"
           class="cap-bar__search"
@@ -81,7 +186,7 @@
           :placeholder="t('connect.channels.search')"
           :aria-label="t('connect.channels.search')"
         >
-          <template #prepend><q-icon name="search" /></template>
+          <template #prepend><q-icon name="search" size="18px" /></template>
         </q-input>
         <q-select
           v-model="typeFilter"
@@ -89,22 +194,47 @@
           outlined
           emit-value
           map-options
+          options-dense
           :options="typeOptions"
           :aria-label="t('connect.channels.facts.platform')"
         />
         <span class="cap-bar__spacer" />
-        <span class="cap-bar__meta cx-num">{{
-          t('connect.common.shownOf', { shown: total, total: rows.length })
-        }}</span>
-        <q-btn
-          flat
-          dense
-          round
-          icon="refresh"
-          :loading="loading"
-          :aria-label="t('connect.common.refresh')"
-          @click="loadAll"
-        />
+        <div class="cap-bar__actions">
+          <span class="cap-bar__meta cx-num">{{
+            t('connect.common.shownOf', { shown: total, total: rows.length })
+          }}</span>
+          <q-btn
+            v-if="showLockdownPanel"
+            flat
+            dense
+            no-caps
+            icon="shield"
+            :label="t('connect.channels.lockdownBtn')"
+            @click="lockdownOpen = true"
+          >
+            <q-tooltip max-width="300px">{{ t('connect.channels.lockdownBtnTip') }}</q-tooltip>
+          </q-btn>
+          <q-btn
+            flat
+            dense
+            round
+            icon="refresh"
+            :loading="loading"
+            :aria-label="t('connect.common.refresh')"
+            @click="loadAll"
+          >
+            <q-tooltip>{{ t('connect.common.refresh') }}</q-tooltip>
+          </q-btn>
+          <q-btn
+            unelevated
+            dense
+            no-caps
+            color="primary"
+            icon="add"
+            :label="t('connect.channels.create')"
+            @click="openCreate()"
+          />
+        </div>
       </div>
 
       <div class="cx-workspace" :class="{ 'cx-workspace--inspecting': inspectorOpen }">
@@ -127,6 +257,15 @@
               :selected="inspected?.id === row.id"
               @open="inspect(row)"
             >
+              <template #icon>
+                <ChannelPlatformAvatar
+                  :type="channelType(row)"
+                  :label="row.name"
+                  :metadata="channelMetadata(row)"
+                  size="32px"
+                  :rounded="false"
+                />
+              </template>
               <template #switch>
                 <q-toggle
                   :model-value="row.enabled"
@@ -194,7 +333,7 @@
                 :type="channelType(inspected)"
                 :label="inspected.name"
                 :metadata="channelMetadata(inspected)"
-                size="28px"
+                size="32px"
               />
               <span class="cap-card__status">
                 <i class="cap-dot" :class="`cap-dot--${statusOf(inspected).tone}`" aria-hidden="true" />
@@ -202,7 +341,7 @@
               </span>
               <span v-if="isChannelShared(inspected)" class="cap-tag">{{ t('connect.channels.shared') }}</span>
             </div>
-            <p v-if="channelMetadata(inspected).last_error_message" class="cap-note">
+            <p v-if="channelMetadata(inspected).last_error_message" class="cap-note" role="alert">
               <q-icon name="error_outline" size="16px" />
               <span class="cap-note__body">
                 <b>{{ t('connect.channels.facts.lastError') }}</b> · {{ channelMetadata(inspected).last_error_message }}
@@ -219,15 +358,15 @@
               </div>
               <div>
                 <dt>{{ t('connect.channels.facts.mode') }}</dt>
-                <dd class="cx-num">{{ receiveMode(inspected) }}</dd>
+                <dd class="cx-num" translate="no">{{ receiveMode(inspected) }}</dd>
               </div>
               <div>
                 <dt>{{ t('connect.channels.facts.key') }}</dt>
-                <dd class="cx-num">{{ inspected.key }}</dd>
+                <dd class="cx-num" translate="no">{{ inspected.key }}</dd>
               </div>
               <div v-if="channelExternalID(inspected) !== '—'">
                 <dt>{{ t('connect.channels.facts.externalId') }}</dt>
-                <dd class="cx-num">{{ channelExternalID(inspected) }}</dd>
+                <dd class="cx-num" translate="no">{{ channelExternalID(inspected) }}</dd>
               </div>
               <div v-if="channelMetadata(inspected).runtime_connected_since">
                 <dt>{{ t('connect.channels.facts.connectedSince') }}</dt>
@@ -246,12 +385,13 @@
                   flat
                   dense
                   no-caps
-                  icon="content_copy"
-                  :label="t('connect.common.copy')"
-                  @click="copyWebhook(inspected)"
+                  :icon="webhookCopied ? 'check' : 'content_copy'"
+                  :color="webhookCopied ? 'positive' : undefined"
+                  :label="webhookCopied ? t('connect.common.copied') : t('connect.common.copy')"
+                  @click="copyInspectedWebhook(inspected)"
                 />
               </h3>
-              <div class="cx-code">{{ channelWebhookURL(inspected) }}</div>
+              <div class="cx-code" translate="no">{{ channelWebhookURL(inspected) }}</div>
             </section>
 
             <p v-if="!supportsTest(inspected)" class="cap-note cap-note--info">
@@ -278,6 +418,7 @@
             <div class="cx-inspect__actions">
               <q-btn
                 unelevated
+                dense
                 no-caps
                 color="primary"
                 icon="science"
@@ -285,9 +426,10 @@
                 :loading="testingId === inspected.id"
                 @click="testRow(inspected)"
               />
-              <q-btn flat no-caps icon="edit" :label="t('connect.common.edit')" @click="openEdit(inspected)" />
+              <q-btn flat dense no-caps icon="edit" :label="t('connect.common.edit')" @click="openEdit(inspected)" />
               <q-btn
                 flat
+                dense
                 no-caps
                 color="negative"
                 icon="delete"
@@ -301,8 +443,20 @@
     </template>
 
     <AppDialog
+      v-model="lockdownOpen"
+      size="md"
+      position="standard"
+      icon="shield"
+      :title="t('connect.channels.lockdownDialogTitle')"
+      :subtitle="t('connect.channels.lockdownBtnTip')"
+    >
+      <ChannelLockdownVerifyPanel embedded />
+    </AppDialog>
+
+    <AppDialog
       v-model="opsOpen"
       size="xl"
+      position="standard"
       :title="t('connect.channels.activityTitle')"
       :subtitle="inspected ? `${inspected.name} · ${inspected.key}` : ''"
     >
@@ -325,7 +479,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import AppDialog from '../components/common/AppDialog.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 import AppRegistryInspector from '../components/layout/AppRegistryInspector.vue';
@@ -334,7 +488,6 @@ import CapCard from '../components/capability/CapCard.vue';
 import CapStats from '../components/capability/CapStats.vue';
 import type { CapFact, CapStatus } from '../components/capability/capTypes';
 import ChannelPlatformAvatar from '../components/channels/ChannelPlatformAvatar.vue';
-import ConnectGuide from '../components/connect/ConnectGuide.vue';
 import {
   channelExternalID,
   channelMetadata,
@@ -347,9 +500,12 @@ import {
 import ChannelEditorDialog from '../features/channels/ChannelEditorDialog.vue';
 import ChannelDeliveriesPanel from '../features/channels/ChannelDeliveriesPanel.vue';
 import ChannelTurnJobsPanel from '../features/channels/ChannelTurnJobsPanel.vue';
+import ChannelLockdownVerifyPanel from '../features/channels/ChannelLockdownVerifyPanel.vue';
+import { canManageExtensions } from '../features/extensions/permissions';
 import type { ChannelRow } from '../features/channels/types';
 import { CHANNEL_HEALTH_TONE, channelHealth, useChannelsPage } from '../features/channels/useChannelsPage';
 import { formatConnectTime as formatTime } from '../features/connect/format';
+import { useNavStore } from '../stores/nav';
 
 const {
   t,
@@ -391,7 +547,36 @@ const {
   confirmDelete,
 } = useChannelsPage();
 
+const nav = useNavStore();
+const showLockdownPanel = computed(
+  () => canManageExtensions(nav.permissions, nav.loaded) && !forbidden.value && (loaded.value || !loading.value),
+);
+
 const opsOpen = ref(false);
+const lockdownOpen = ref(false);
+const emptyGroup = ref('');
+const emptySearch = ref('');
+const webhookCopied = ref(false);
+let copyResetTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function copyInspectedWebhook(row: ChannelRow) {
+  await copyWebhook(row);
+  webhookCopied.value = true;
+  clearTimeout(copyResetTimer);
+  copyResetTimer = setTimeout(() => {
+    webhookCopied.value = false;
+  }, 1600);
+}
+
+onBeforeUnmount(() => {
+  clearTimeout(copyResetTimer);
+});
+
+const guideSteps = computed(() => [
+  { short: t('connect.channels.guideStepShort1'), detail: t('connect.channels.guideStep1') },
+  { short: t('connect.channels.guideStepShort2'), detail: t('connect.channels.guideStep2') },
+  { short: t('connect.channels.guideStepShort3'), detail: t('connect.channels.guideStep3') },
+]);
 
 const healthLabel = computed(() => ({
   online: t('connect.channels.online'),
@@ -418,6 +603,24 @@ const catalogGroups = computed(() => {
     groups.set(name, [...(groups.get(name) ?? []), item]);
   }
   return [...groups.entries()].map(([name, items]) => ({ name, items }));
+});
+
+const filteredCatalogGroups = computed(() => {
+  const q = (emptySearch.value ?? '').trim().toLowerCase();
+  return catalogGroups.value
+    .filter((group) => !emptyGroup.value || group.name === emptyGroup.value)
+    .map((group) => ({
+      name: group.name,
+      items: group.items.filter((item) => {
+        if (!q) return true;
+        return (
+          item.label.toLowerCase().includes(q) ||
+          item.type.toLowerCase().includes(q) ||
+          item.receive_modes.some((m) => m.toLowerCase().includes(q))
+        );
+      }),
+    }))
+    .filter((group) => group.items.length > 0);
 });
 
 function statusOf(row: ChannelRow): CapStatus {

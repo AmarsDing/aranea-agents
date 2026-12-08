@@ -70,6 +70,22 @@ type Session struct {
 	GroundFails int `json:"ground_fails,omitempty"`
 }
 
+// SessionSummary 桌面会话摘要（监控页会话列表：合并活跃内存态与持久化审计态）。
+type SessionSummary struct {
+	SessionID   string    `json:"session_id"`
+	AgentKey    string    `json:"agent_key"`
+	Status      string    `json:"status"`
+	Goal        string    `json:"goal,omitempty"`
+	StepCount   int       `json:"step_count"`
+	FailedCount int       `json:"failed_count"`
+	DangerCount int       `json:"danger_count"`
+	LastTarget  string    `json:"last_target,omitempty"`
+	LastResult  string    `json:"last_result,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	Active      bool      `json:"active"`
+}
+
 // Point 物理像素坐标。
 type Point struct {
 	X int `json:"x"`

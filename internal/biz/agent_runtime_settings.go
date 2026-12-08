@@ -93,6 +93,10 @@ type AgentRuntimeSettings struct {
 	L3RecallBudgetTokens      int
 	L2RecallBudgetTokens      int
 	L3InjectProvenance        bool
+	// L3InjectProvenanceSet marks that the caller explicitly provided
+	// l3_inject_provenance on the wire (proto optional bool), distinguishing an
+	// explicit false from an omitted field that should inherit the persisted value.
+	L3InjectProvenanceSet     bool `json:"-"`
 	L4Enabled                 bool
 	L4GraphInjectNeighbors    bool
 	L4GraphMaxNeighbors       int

@@ -8,6 +8,7 @@ import (
 	v1 "aranea-agents/api/kratos/agentbridge/v1"
 	"aranea-agents/internal/biz/agentbridge"
 	"aranea-agents/pkg/apierror"
+	"aranea-agents/pkg/auth"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
@@ -178,7 +179,7 @@ func (a *AgentBridgeAPI) ListTasks(ctx context.Context, req *v1.ListTasksRequest
 		}
 		out := &v1.ListTasksResponse{Items: make([]*v1.CodingTask, 0, len(tasks))}
 		for _, t := range tasks {
-			out.Items = append(out.Items, a.taskToProto(t))
+			out.Items = append(out.Items, a.taskWithCheckout(ctx, t))
 		}
 		return out, nil
 	}
@@ -188,7 +189,7 @@ func (a *AgentBridgeAPI) ListTasks(ctx context.Context, req *v1.ListTasksRequest
 	}
 	out := &v1.ListTasksResponse{Items: make([]*v1.CodingTask, 0, len(tasks))}
 	for _, t := range tasks {
-		out.Items = append(out.Items, a.taskToProto(t))
+		out.Items = append(out.Items, a.taskWithCheckout(ctx, t))
 	}
 	return out, nil
 }
@@ -202,20 +203,45 @@ func (a *AgentBridgeAPI) GetTask(ctx context.Context, req *v1.GetTaskRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	return a.taskToProto(t), nil
+	out := a.taskWithCheckout(ctx, t)
+	if fl := fleetBridge.Load(); fl != nil && out.WorktreeId != "" && t.Status == agentbridge.StatusDone {
+		out.EvidenceId, _ = fl.CommittedCodingEvidence(ctx, t.ID, t.ProjectID)
+		if progress, err := fl.CodingReviewProgress(ctx, t.ID, t.ProjectID); err == nil {
+			if t.ReviewStatus == "approved" && out.EvidenceId != "" && out.EvidenceId == t.ReviewedEvidenceID && progress.OpenNotes == 0 {
+				progress.Stage = ""
+			}
+			out.ReviewProgress = &v1.CodingReviewProgress{Stage: progress.Stage, OpenNotes: int32(progress.OpenNotes), Agent: progress.Agent, RequestedAt: progress.RequestedAt}
+		} else {
+			out.ReviewProgress = &v1.CodingReviewProgress{Stage: "unavailable"}
+		}
+		if principal, ok := auth.FromContext(ctx); ok && principal != nil && principal.HasPermission("coding.manage") &&
+			(t.ReviewStatus == "approved" || t.ReviewStatus == "rework") && t.ReviewedEvidenceID != "" {
+			repository, receipt := fl.CodingDraftPRInfo(ctx, principal.EffectiveWorkspaceID(), t.ID, t.ProjectID, t.ReviewedEvidenceID)
+			if receipt != "" || (t.ReviewStatus == "approved" && out.EvidenceId == t.ReviewedEvidenceID && out.GetReviewProgress().GetStage() == "") {
+				out.DraftPullRequestRepository, out.DraftPullRequestUrl = repository, receipt
+			}
+		}
+	}
+	if t.Status == agentbridge.StatusAwaitingApproval {
+		out.PendingApprovalId, err = a.svc.PendingApprovalID(ctx, t.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // ConfirmTaskPermission 对话里的确认卡：和审批中心、聊天确认卡走同一个 ConfirmBridgePermission。
 func (a *AgentBridgeAPI) ConfirmTaskPermission(ctx context.Context, req *v1.ConfirmTaskPermissionRequest) (*v1.CodingTask, error) {
 	ctx = withAgentBridgeWorkspace(ctx)
-	if strings.TrimSpace(req.Id) == "" {
-		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "id is required")
+	if strings.TrimSpace(req.Id) == "" || strings.TrimSpace(req.ApprovalId) == "" {
+		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "id and approval_id are required")
 	}
 	// 先确认任务存在且可见，再解除挂起的确认
 	if _, err := a.svc.GetTask(ctx, req.Id); err != nil {
 		return nil, err
 	}
-	if err := a.svc.ConfirmBridgePermission(ctx, req.Id, req.Decision); err != nil {
+	if err := a.svc.ConfirmBridgePermission(ctx, req.Id, req.ApprovalId, req.Decision); err != nil {
 		return nil, err
 	}
 	t, err := a.svc.GetTask(ctx, req.Id)
@@ -257,15 +283,19 @@ func (a *AgentBridgeAPI) DispatchTask(ctx context.Context, req *v1.DispatchTaskR
 	if origin == "" {
 		origin = "workbench"
 	}
-	agentKey := strings.TrimSpace(req.AgentKey)
-	if agentKey == "" {
-		var err error
-		agentKey, err = a.svc.AutoRouteAgentKey(ctx, agentBridgeCallerWorkspace(ctx))
+	input := agentbridge.DispatchInput{SessionID: req.SessionId, AgentKey: strings.TrimSpace(req.AgentKey), AutoRouteAgent: a.svc.AutoRouteAgentKey, ProjectQuery: req.ProjectQuery,
+		Prompt: req.Prompt, Origin: origin, RequestID: strings.TrimSpace(req.GetRequestId()), OfficeTaskID: strings.TrimSpace(req.GetOfficeTaskId())}
+	if input.OfficeTaskID != "" && input.RequestID == "" {
+		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "office_task_id requires request_id")
+	}
+	if input.RequestID != "" {
+		actor, _, err := officeSubject(ctx)
 		if err != nil {
 			return nil, err
 		}
+		input.RequestActor = actor
 	}
-	res, err := a.svc.DispatchTaskWithOrigin(ctx, req.SessionId, agentKey, req.ProjectQuery, req.Prompt, origin)
+	res, err := a.svc.dispatchCodingInput(ctx, input)
 	if err != nil {
 		return nil, err
 	}
@@ -323,11 +353,83 @@ func (a *AgentBridgeAPI) ReviewTask(ctx context.Context, req *v1.ReviewTaskReque
 	if _, err := a.svc.GetTask(ctx, req.Id); err != nil {
 		return nil, err
 	}
-	t, err := a.svc.ReviewTask(ctx, req.Id, req.Action, req.Comment)
+	t, err := a.svc.ReviewTaskWithEvidence(ctx, req.Id, req.Action, req.Comment, req.EvidenceId)
 	if err != nil {
 		return nil, err
 	}
 	return a.taskToProto(t), nil
+}
+
+func (a *AgentBridgeAPI) CreateDraftPullRequest(ctx context.Context, req *v1.CreateDraftPullRequestRequest) (*v1.DraftPullRequest, error) {
+	principal, ok := auth.FromContext(ctx)
+	if !ok || principal == nil || !principal.HasPermission("coding.manage") {
+		return nil, apierror.Forbidden(apierror.DomainAgentBridge, "coding.manage permission required")
+	}
+	id, evidence := strings.TrimSpace(req.GetId()), strings.TrimSpace(req.GetEvidenceId())
+	if id == "" || evidence == "" {
+		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "task id and evidence id are required")
+	}
+	unlock := a.svc.reviewLocks.Lock(id)
+	defer unlock()
+	task, err := a.svc.GetTask(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if task.Status != agentbridge.StatusDone || task.ReviewStatus != "approved" || task.ReviewedEvidenceID != evidence {
+		return nil, apierror.Conflict(apierror.DomainAgentBridge, "task needs approval for the requested evidence")
+	}
+	fleet := fleetBridge.Load()
+	if fleet == nil {
+		return nil, apierror.FailedPrecondition(apierror.DomainAgentBridge, "Fleet delivery is not configured")
+	}
+	receipt, err := fleet.CreateCodingDraftPR(withAgentBridgeWorkspace(ctx), principal.EffectiveWorkspaceID(), task.ID,
+		task.ProjectID, evidence, req.GetTitle(), req.GetBody())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.DraftPullRequest{Repository: receipt.Repository, Number: receipt.Number, Url: receipt.URL,
+		HeadSha: receipt.HeadSHA, BaseSha: receipt.BaseSHA, State: receipt.State}, nil
+}
+
+func (a *AgentBridgeAPI) GetDraftPullRequestStatus(ctx context.Context, req *v1.GetTaskRequest) (*v1.DraftPullRequestStatus, error) {
+	principal, ok := auth.FromContext(ctx)
+	if !ok || principal == nil || !principal.HasPermission("coding.manage") {
+		return nil, apierror.Forbidden(apierror.DomainAgentBridge, "coding.manage permission required")
+	}
+	ctx = withAgentBridgeWorkspace(ctx)
+	task, err := a.svc.GetTask(ctx, strings.TrimSpace(req.GetId()))
+	if err != nil {
+		return nil, err
+	}
+	if (task.ReviewStatus != "approved" && task.ReviewStatus != "rework") || task.ReviewedEvidenceID == "" {
+		return nil, apierror.NotFound(apierror.DomainAgentBridge, "no GitHub delivery for this task")
+	}
+	fl := fleetBridge.Load()
+	if fl == nil {
+		return nil, apierror.FailedPrecondition(apierror.DomainAgentBridge, "Fleet delivery is not configured")
+	}
+	status, err := fl.CodingDraftPRStatus(ctx, principal.EffectiveWorkspaceID(), task.ID, task.ProjectID, task.ReviewedEvidenceID)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.DraftPullRequestStatus{State: status.State, ChecksState: status.Checks,
+		FailingChecks: status.FailingChecks, TotalChecks: int32(status.TotalChecks)}, nil
+}
+
+func (a *AgentBridgeAPI) ResumeCodingSession(ctx context.Context, req *v1.ResumeCodingSessionRequest) (*v1.CodingTask, error) {
+	principal, ok := auth.FromContext(ctx)
+	if !ok || principal == nil || !principal.HasPermission("coding.manage") {
+		return nil, apierror.Forbidden(apierror.DomainAgentBridge, "coding.manage permission required")
+	}
+	id, continuation := strings.TrimSpace(req.GetId()), strings.TrimSpace(req.GetContinuation())
+	if id == "" || continuation == "" || len(continuation) > 16000 {
+		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "task id and continuation are required")
+	}
+	ctx = withAgentBridgeWorkspace(ctx)
+	if err := a.svc.resumeCodingSession(ctx, id, continuation); err != nil {
+		return nil, err
+	}
+	return a.GetTask(ctx, &v1.GetTaskRequest{Id: id})
 }
 
 // --- converters ---
@@ -464,6 +566,7 @@ func projectToProto(p *agentbridge.CodingProject) *v1.CodingProject {
 }
 
 func (a *AgentBridgeAPI) taskToProto(t *agentbridge.CodingTask) *v1.CodingTask {
+	t = redactCodingTask(t)
 	agentKey, projectName := a.svc.resolveNames(t.Workspace, t.AgentID, t.ProjectID)
 	return &v1.CodingTask{
 		Id:            t.ID,
@@ -484,11 +587,25 @@ func (a *AgentBridgeAPI) taskToProto(t *agentbridge.CodingTask) *v1.CodingTask {
 		HeartbeatMiss: int32(t.HeartbeatMiss),
 		LivenessState: t.LivenessState,
 		// 03 P0：发起来源与验收
-		Origin:        t.Origin,
-		ReviewStatus:  t.ReviewStatus,
-		ReviewComment: t.ReviewComment,
-		ReviewedAt:    t.ReviewedAt,
+		Origin:             t.Origin,
+		ReviewStatus:       t.ReviewStatus,
+		ReviewComment:      t.ReviewComment,
+		ReviewedAt:         t.ReviewedAt,
+		ReviewedEvidenceId: t.ReviewedEvidenceID,
 	}
+}
+
+func (a *AgentBridgeAPI) taskWithCheckout(ctx context.Context, t *agentbridge.CodingTask) *v1.CodingTask {
+	out := a.taskToProto(t)
+	if principal, ok := auth.FromContext(ctx); ok && principal != nil && principal.HasPermission("coding.manage") {
+		out.SessionResumeAvailable = agentbridge.SessionCanResume(t)
+	}
+	if fl := fleetBridge.Load(); fl != nil {
+		if w, err := fl.CodingWorkspace(ctx, t.ID, t.ProjectID); err == nil {
+			out.WorktreeId, out.BaseSha, out.WorktreeBranch = w.ID, w.BaseSHA, w.Branch
+		}
+	}
+	return out
 }
 
 // --- interface guards ---

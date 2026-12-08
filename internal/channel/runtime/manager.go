@@ -316,14 +316,18 @@ func waitRuntimeInstanceDone(done chan struct{}, timeout time.Duration, lg logga
 	}
 }
 
-func (m *Manager) remove(id string) {
+func (m *Manager) removeIfFingerprint(id, fp string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.running, id)
+	if inst, ok := m.running[id]; ok && inst.fingerprint == fp {
+		delete(m.running, id)
+	}
 }
 
 // StopAll cancels every running connector and waits for them to exit.
 func (m *Manager) StopAll() {
+	m.reloadMu.Lock()
+	defer m.reloadMu.Unlock()
 	m.mu.Lock()
 	instances := make([]runningInstance, 0, len(m.running))
 	for id, inst := range m.running {

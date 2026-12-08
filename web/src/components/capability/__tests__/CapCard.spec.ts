@@ -21,4 +21,15 @@ describe('CapCard', () => {
     await w.trigger('keydown', { key: 'Enter' });
     expect(w.emitted('open')).toHaveLength(2);
   });
+
+  it('renders title-after slot and stops clicks from bubbling to open', async () => {
+    const w = mount(CapCard, {
+      props: { icon: 'build', code: 'k', title: 'T' },
+      slots: { 'title-after': '<button class="hint-trigger" type="button">i</button>' },
+      global,
+    });
+    expect(w.find('.cap-card__title-row').exists()).toBe(true);
+    await w.find('.hint-trigger').trigger('click');
+    expect(w.emitted('open')).toBeUndefined();
+  });
 });

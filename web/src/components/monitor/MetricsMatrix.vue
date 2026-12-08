@@ -13,9 +13,15 @@
     :aria-label="t('monitorPage.runner.matrix.title')"
   >
     <header class="metrics-matrix__head">
-      <div>
-        <h3 class="metrics-matrix__title">{{ t('monitorPage.runner.matrix.title') }}</h3>
-        <p class="metrics-matrix__subtitle">{{ t('monitorPage.runner.matrix.subtitle') }}</p>
+      <div class="metrics-matrix__title-group">
+        <h2 class="metrics-matrix__title">{{ t('monitorPage.runner.matrix.title') }}</h2>
+        <button type="button" class="app-hint-btn" :aria-label="t('monitorPage.runner.matrix.title')">
+          <q-icon name="error_outline" size="16px" aria-hidden="true" />
+          <q-tooltip anchor="bottom middle" self="top middle" :offset="[0, 8]" max-width="360px">
+            {{ t('monitorPage.runner.matrix.subtitle') }} ·
+            {{ t('monitorPage.runner.matrix.baselineHint', { window: baselineLabel }) }}
+          </q-tooltip>
+        </button>
       </div>
       <p v-if="matrix.worstCell" class="metrics-matrix__alert" role="status" data-test="matrix-worst-hint">
         {{
@@ -28,12 +34,7 @@
       </p>
     </header>
 
-    <AppStatePanel
-      v-if="matrix.hasData === false && loadingAll"
-      variant="loading"
-      dense
-      :rows="4"
-    />
+    <AppStatePanel v-if="matrix.hasData === false && loadingAll" variant="loading" dense :rows="4" />
     <AppStatePanel
       v-else-if="matrix.hasData === false"
       variant="empty"
@@ -45,9 +46,6 @@
 
     <div v-else class="metrics-matrix__scroll">
       <table class="metrics-matrix__table" data-test="matrix-table">
-        <caption class="metrics-matrix__caption">
-          {{ t('monitorPage.runner.matrix.baselineHint', { window: baselineLabel }) }}
-        </caption>
         <thead>
           <tr>
             <th scope="col" class="metrics-matrix__corner">{{ t('monitorPage.runner.matrix.metricColumn') }}</th>
@@ -113,6 +111,7 @@
         </tbody>
       </table>
     </div>
+    <slot name="footer" />
   </section>
 </template>
 
@@ -200,53 +199,66 @@ function cellLabel(cell: MatrixCell): string {
   display: flex
   flex-direction: column
   gap: var(--nt-space-3)
-  padding: var(--nt-space-4)
+  padding: var(--nt-space-panel)
   margin-bottom: var(--nt-space-4)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-l)
   background: var(--nt-data-bg)
 
+  &.op-panel
+    margin-bottom: 0
+    border-color: var(--nt-glass-border)
+    background: var(--nt-glass-panel, var(--nt-glass-bg))
+
   &__head
     display: flex
-    align-items: flex-start
+    flex-wrap: nowrap
+    align-items: center
     justify-content: space-between
-    gap: var(--nt-space-3)
-    flex-wrap: wrap
+    gap: var(--nt-space-2)
+    min-height: 36px
+    margin: 0
+    padding-bottom: var(--nt-space-2)
+    border-bottom: 1px solid var(--nt-border-1)
+
+  &__title-group
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-1)
+    min-width: 0
 
   &__title
     margin: 0
     font-size: var(--nt-fs-title)
-    font-weight: 650
-    color: var(--nt-text-0)
-
-  &__subtitle
-    margin: var(--nt-space-1) 0 0
-    font-size: var(--nt-fs-caption)
-    color: var(--nt-text-2)
+    font-weight: 600
+    line-height: 1.35
+    color: var(--nt-text-1)
+    white-space: nowrap
 
   &__alert
     margin: 0
-    padding: var(--nt-space-1) var(--nt-space-3)
-    border: 1px solid var(--nt-danger)
-    border-radius: var(--nt-radius-pill)
+    padding: 2px var(--nt-space-2)
+    border: 1px solid color-mix(in srgb, var(--nt-danger) 40%, transparent)
+    border-radius: var(--nt-radius-s)
     color: var(--nt-danger)
-    font-size: var(--nt-fs-caption)
-    background: var(--nt-data-inset)
+    font-size: var(--nt-fs-micro)
+    line-height: 1.4
+    background: color-mix(in srgb, var(--nt-danger) 12%, transparent)
+    white-space: nowrap
+    overflow: hidden
+    text-overflow: ellipsis
 
   &__scroll
+    flex: 1 1 auto
+    display: flex
+    flex-direction: column
+    justify-content: center
     overflow-x: auto
 
   &__table
     width: 100%
     border-collapse: collapse
     font-variant-numeric: tabular-nums
-
-  &__caption
-    caption-side: bottom
-    padding-top: var(--nt-space-2)
-    text-align: left
-    color: var(--nt-text-3)
-    font-size: var(--nt-fs-caption)
 
   &__corner,
   &__metric
@@ -270,18 +282,19 @@ function cellLabel(cell: MatrixCell): string {
     font-size: var(--nt-fs-caption)
     padding: var(--nt-space-1) var(--nt-space-3)
     cursor: pointer
+    transition: border-color var(--nt-transition), background var(--nt-transition), color var(--nt-transition)
 
     &:hover
       border-color: var(--nt-border-2)
 
     &:focus-visible
-      outline: 2px solid var(--nt-accent)
-      outline-offset: 2px
+      outline: var(--focus-ring)
+      outline-offset: 4px
 
     &--active
       border-color: var(--nt-accent)
       color: var(--nt-accent)
-      background: var(--nt-data-raised)
+      background: var(--nt-accent-soft)
 
   &__col-error
     display: flex
@@ -293,27 +306,32 @@ function cellLabel(cell: MatrixCell): string {
     font-size: var(--nt-fs-micro)
 
   &__cellwrap
-    padding: 1px
+    padding: 3px calc(var(--nt-space-1) / 2)
+    vertical-align: middle
 
   &__cell
     width: 100%
+    min-height: 48px
     display: flex
     flex-direction: column
     align-items: center
-    gap: 1px
+    justify-content: center
+    gap: 2px
     padding: var(--nt-space-1) var(--nt-space-2)
     border: 1px solid transparent
     border-radius: var(--nt-radius-m)
-    background: var(--nt-data-raised)
+    background: var(--nt-tile-bg, var(--nt-data-raised))
     color: var(--nt-text-1)
     cursor: pointer
+    transition: border-color var(--nt-transition), background var(--nt-transition)
 
     &:hover
       border-color: var(--nt-border-2)
+      background: var(--nt-tile-hover, var(--nt-accent-soft))
 
     &:focus-visible
-      outline: 2px solid var(--nt-accent)
-      outline-offset: 2px
+      outline: var(--focus-ring)
+      outline-offset: 4px
 
     &--warn
       border-color: var(--nt-warn)
@@ -330,7 +348,7 @@ function cellLabel(cell: MatrixCell): string {
   &__value
     font-family: var(--nt-font-mono)
     font-size: var(--nt-fs-panel)
-    font-weight: 650
+    font-weight: 600
 
   &__delta
     font-size: var(--nt-fs-micro)

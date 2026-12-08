@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"aranea-agents/internal/biz"
@@ -55,11 +56,13 @@ func (a *pendingQueueAdapter) List(sessionID string) []biz.PendingQueueEntry {
 	out := make([]biz.PendingQueueEntry, len(entries))
 	for i, e := range entries {
 		out[i] = biz.PendingQueueEntry{
-			ID:        e.ID,
-			Content:   e.Content,
-			Status:    e.Status,
-			CreatedAt: e.CreatedAt,
-			Kind:      e.Kind,
+			ID:           e.ID,
+			Content:      e.Content,
+			Status:       e.Status,
+			CreatedAt:    e.CreatedAt,
+			Kind:         e.Kind,
+			ParentTaskID: e.ParentTaskID,
+			Synthesis:    e.Synthesis,
 		}
 	}
 	return out
@@ -82,11 +85,13 @@ func (a *pendingQueueAdapter) FlushLeadingInjects(sessionID string) []biz.Pendin
 	out := make([]biz.PendingQueueEntry, len(flushed))
 	for i, e := range flushed {
 		out[i] = biz.PendingQueueEntry{
-			ID:        e.ID,
-			Content:   e.Content,
-			Status:    e.Status,
-			CreatedAt: e.CreatedAt,
-			Kind:      e.Kind,
+			ID:           e.ID,
+			Content:      e.Content,
+			Status:       e.Status,
+			CreatedAt:    e.CreatedAt,
+			Kind:         e.Kind,
+			ParentTaskID: e.ParentTaskID,
+			Synthesis:    e.Synthesis,
 		}
 	}
 	return out
@@ -97,11 +102,13 @@ func (a *pendingQueueAdapter) DequeueLeadingInjects(sessionID string) []biz.Pend
 	out := make([]biz.PendingQueueEntry, len(drained))
 	for i, e := range drained {
 		out[i] = biz.PendingQueueEntry{
-			ID:        e.ID,
-			Content:   e.Content,
-			Status:    e.Status,
-			CreatedAt: e.CreatedAt,
-			Kind:      e.Kind,
+			ID:           e.ID,
+			Content:      e.Content,
+			Status:       e.Status,
+			CreatedAt:    e.CreatedAt,
+			Kind:         e.Kind,
+			ParentTaskID: e.ParentTaskID,
+			Synthesis:    e.Synthesis,
 		}
 	}
 	return out
@@ -113,11 +120,13 @@ func (a *pendingQueueAdapter) Dequeue(sessionID string) (biz.PendingQueueEntry, 
 		return biz.PendingQueueEntry{}, false
 	}
 	return biz.PendingQueueEntry{
-		ID:        e.ID,
-		Content:   e.Content,
-		Status:    e.Status,
-		CreatedAt: e.CreatedAt,
-		Kind:      e.Kind,
+		ID:           e.ID,
+		Content:      e.Content,
+		Status:       e.Status,
+		CreatedAt:    e.CreatedAt,
+		Kind:         e.Kind,
+		ParentTaskID: e.ParentTaskID,
+		Synthesis:    e.Synthesis,
 	}, true
 }
 
@@ -127,16 +136,22 @@ func (a *pendingQueueAdapter) Peek(sessionID string) (biz.PendingQueueEntry, boo
 		return biz.PendingQueueEntry{}, false
 	}
 	return biz.PendingQueueEntry{
-		ID:        e.ID,
-		Content:   e.Content,
-		Status:    e.Status,
-		CreatedAt: e.CreatedAt,
-		Kind:      e.Kind,
+		ID:           e.ID,
+		Content:      e.Content,
+		Status:       e.Status,
+		CreatedAt:    e.CreatedAt,
+		Kind:         e.Kind,
+		ParentTaskID: e.ParentTaskID,
+		Synthesis:    e.Synthesis,
 	}, true
 }
 
 func (a *pendingQueueAdapter) Close() {
 	a.PendingMessageQueue.Close()
+}
+
+func (a *pendingQueueAdapter) SetEntryMeta(sessionID, pendingID, parentTaskID string, synthesis bool) bool {
+	return a.PendingMessageQueue.SetEntryMeta(sessionID, pendingID, parentTaskID, synthesis)
 }
 
 func NewPendingQueueAdapter(q *runtime.PendingMessageQueue) biz.ChatPendingQueue {
@@ -216,15 +231,21 @@ func NewChatUsecaseFromDeps(
 	uc.StartBackgroundGoroutines()
 	uc.SetSessionTerminalCleanup(deferred.ClearActivated)
 	// Defense-in-depth: drop idle deferred activations that never hit a terminal status.
-	safego.Go(context.Background(), "deferred-activated-ttl", func() {
-		ticker := time.NewTicker(30 * time.Minute)
-		defer ticker.Stop()
-		for range ticker.C {
-			_ = deferred.SweepStaleActivated(0)
-		}
+	// Guarded by sync.Once because deferred.SweepStaleActivated sweeps a process-wide
+	// map — prevents spawning a leaked ticker goroutine per ChatUsecase instance.
+	deferredSweepOnce.Do(func() {
+		safego.Go(context.Background(), "deferred-activated-ttl", func() {
+			ticker := time.NewTicker(30 * time.Minute)
+			defer ticker.Stop()
+			for range ticker.C {
+				_ = deferred.SweepStaleActivated(0)
+			}
+		})
 	})
 	return uc
 }
+
+var deferredSweepOnce sync.Once
 
 func persistRunStatusToSession(sessions biz.SessionStatePort, ctx context.Context, sessionID, runID, status, errMsg string) error {
 	if isNilInterface(sessions) {
@@ -250,12 +271,16 @@ func persistRunStatusToSession(sessions biz.SessionStatePort, ctx context.Contex
 	}
 
 	if terminalRunStatus(status) {
-		// Terminal status: clear run_id and await markers, but keep
-		// status/error/updated_at for crash-recovery hydration.
+		// Terminal status: clear run_id and every await marker (C11: kind /
+		// tool key / tool call id used to linger as "tool_confirm" on finished
+		// sessions), but keep status/error/updated_at for crash-recovery hydration.
 		deletes := []string{
 			stateKeyRunID,
 			stateKeyAwaitRunID,
 			stateKeyAwaitSince,
+			stateKeyAwaitKind,
+			stateKeyAwaitToolKey,
+			stateKeyAwaitToolCallID,
 		}
 		// If errMsg is empty, clear the error field too; otherwise the
 		// previous error would persist after a successful terminal state.

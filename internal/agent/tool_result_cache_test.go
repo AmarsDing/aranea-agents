@@ -6,6 +6,7 @@ import (
 
 	biztool "aranea-agents/internal/biz/tool"
 	"aranea-agents/internal/tools/cache"
+	"aranea-agents/internal/workspace"
 
 	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 )
@@ -126,5 +127,69 @@ func TestToolResultCacheHooks_DefaultCacheFallback(t *testing.T) {
 	res, _ := before.HandleBeforeTool(ctx, &trpctool.BeforeToolArgs{ToolName: "web_fetch", Arguments: args})
 	if res == nil || res.CustomResult != nil {
 		t.Fatalf("web_fetch must not populate callback cache, got %+v", res)
+	}
+}
+
+func TestToolResultCacheHooks_IsolatesWorkspaceAndUser(t *testing.T) {
+	rc := cache.NewResultCache(16)
+	args := []byte(`{"q":"secret"}`)
+
+	ctxA := WithUserID(workspace.WithContext(context.Background(), "ws-a"), "user-a")
+	ctxB := WithUserID(workspace.WithContext(context.Background(), "ws-b"), "user-a")
+	ctxA2 := WithUserID(workspace.WithContext(context.Background(), "ws-a"), "user-b")
+	ctxProj := workspace.WithProjectRoot(ctxA, "/repo/proj1")
+
+	rc.Put(scopedToolCacheKey(ctxA, "custom_lookup"), args, "SECRET_A", 60*1e9)
+
+	if hit, ok := rc.Get(scopedToolCacheKey(ctxA, "custom_lookup"), args); !ok || hit != "SECRET_A" {
+		t.Fatalf("same tenant/user must hit cache, got hit=%v ok=%v", hit, ok)
+	}
+	if hit, ok := rc.Get(scopedToolCacheKey(ctxB, "custom_lookup"), args); ok {
+		t.Fatalf("different workspace leaked cached result: %v", hit)
+	}
+	if hit, ok := rc.Get(scopedToolCacheKey(ctxA2, "custom_lookup"), args); ok {
+		t.Fatalf("different user leaked cached result: %v", hit)
+	}
+	if hit, ok := rc.Get(scopedToolCacheKey(ctxProj, "custom_lookup"), args); ok {
+		t.Fatalf("different project root leaked cached result: %v", hit)
+	}
+}
+
+func TestToolResultCacheHooks_CachesEligibleMCPReadTool(t *testing.T) {
+	deps := TRPCBuilderDeps{}
+	deps.ResultCache = cache.NewResultCache(8)
+	catalog := &toolBuildCatalog{
+		entries: map[string]biztool.ToolCatalogEntry{
+			"mcp_docs_search":     {Key: "mcp_docs_search", MetadataJSON: `{"cache_enabled":true,"cache_ttl_sec":60}`},
+			"mcp_fs_write_file":   {Key: "mcp_fs_write_file", MetadataJSON: `{"cache_enabled":true,"cache_ttl_sec":60}`},
+			"mcp_unconfigured_ro": {Key: "mcp_unconfigured_ro"},
+		},
+		overrides: map[string]biztool.ToolAgentOverride{},
+	}
+	before := newToolResultCacheBeforeHook(deps, catalog)
+	after := newToolResultCacheAfterHook(deps, catalog)
+	ctx := WithUserID(workspace.WithContext(context.Background(), "ws-1"), "u-1")
+	args := []byte(`{"query":"kratos"}`)
+
+	// First call misses, AfterTool populates, second call hits.
+	res, err := before.HandleBeforeTool(ctx, &trpctool.BeforeToolArgs{ToolName: "mcp_docs_search", Arguments: args})
+	if err != nil || res == nil || res.CustomResult != nil {
+		t.Fatalf("first mcp_docs_search call must miss, got %+v err=%v", res, err)
+	}
+	if _, err := after.HandleAfterTool(ctx, &trpctool.AfterToolArgs{ToolName: "mcp_docs_search", Arguments: args, Result: "DOC_HIT"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = before.HandleBeforeTool(ctx, &trpctool.BeforeToolArgs{ToolName: "mcp_docs_search", Arguments: args})
+	if err != nil || res == nil || res.CustomResult != "DOC_HIT" {
+		t.Fatalf("second mcp_docs_search call must hit cache, got %+v err=%v", res, err)
+	}
+
+	// Mutating MCP tool must never cache even when cache_enabled=true.
+	if _, err := after.HandleAfterTool(ctx, &trpctool.AfterToolArgs{ToolName: "mcp_fs_write_file", Arguments: args, Result: "WRITTEN"}); err != nil {
+		t.Fatal(err)
+	}
+	res, _ = before.HandleBeforeTool(ctx, &trpctool.BeforeToolArgs{ToolName: "mcp_fs_write_file", Arguments: args})
+	if res == nil || res.CustomResult != nil {
+		t.Fatalf("mutating mcp_fs_write_file must not be cached, got %+v", res)
 	}
 }

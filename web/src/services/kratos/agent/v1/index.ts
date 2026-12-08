@@ -170,6 +170,10 @@ export type AgentRuntimeSettings = {
   // metadata ([id:…, src:…, conf:…, v…]) in the prompt. Absent → default true
   // (matches DefaultAgentRuntimeSettings and Ent schema default).
   l3InjectProvenance?: boolean;
+  // L4DecayIntervalHours controls L4 semantic graph decay cadence (hours; 0 = default).
+  l4DecayIntervalHours: number | undefined;
+  // L4DecayOverridesJSON stores per-entity/type decay overrides as JSON.
+  l4DecayOverridesJson: string | undefined;
 };
 
 export type AgentPromptFile = {
@@ -199,8 +203,8 @@ export type Agent = {
   provider: string | undefined;
   model: string | undefined;
   status: string | undefined;
-  isDefault: boolean | undefined;
-  isFavorite: boolean | undefined;
+  isDefault?: boolean;
+  isFavorite?: boolean;
   icon: string | undefined;
   agentDescription: string | undefined;
   positionId: string | undefined;

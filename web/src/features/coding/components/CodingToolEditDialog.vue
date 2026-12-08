@@ -228,7 +228,7 @@ async function save() {
     cursor: not-allowed
     opacity: 0.6
   &:focus-within
-    outline: 2px solid var(--nt-accent)
+    outline: var(--focus-ring)
     outline-offset: 2px
 .tool-edit__mode-text
   display: flex

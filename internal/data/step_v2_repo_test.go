@@ -111,6 +111,50 @@ func TestStepV2Repo_Upsert_VersionGuard(t *testing.T) {
 	}
 }
 
+func TestStepV2Repo_CompleteConfirmStepVersionGuard(t *testing.T) {
+	d := openTestDataWithRWDB(t)
+	repo := NewStepV2Repo(d, loggateway.NewNoop())
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	step := biz.Step{
+		ID: "st-confirm-cas", TurnID: "turn-confirm", TaskID: "t-confirm",
+		SessionID: "s-confirm", SpiritSessionID: "s-confirm", Kind: biz.StepKindConfirm,
+		ToolName: "external_coding", Status: biz.StepStatusToolBlocked,
+		StartedAt: now, Version: 1,
+	}
+	if _, err := repo.CreateStep(ctx, step); err != nil {
+		t.Fatalf("CreateStep: %v", err)
+	}
+	seed := step
+	seed.Version = 2
+	if _, err := repo.UpsertStep(ctx, seed); err != nil {
+		t.Fatalf("seed version 2: %v", err)
+	}
+	stale := step
+	stale.Version = 2
+	stale.Status = biz.StepStatusCompleted
+	stale.CompletedAt = &now
+	updated, err := repo.CompleteConfirmStep(ctx, stale)
+	if err != nil || updated {
+		t.Fatalf("stale complete updated=%v err=%v", updated, err)
+	}
+	got, err := repo.GetStep(ctx, step.ID)
+	if err != nil {
+		t.Fatalf("GetStep: %v", err)
+	}
+	if got.Status != biz.StepStatusToolBlocked || got.Version != 2 {
+		t.Fatalf("stale complete changed stored Step: %+v", got)
+	}
+	fresh := step
+	fresh.Version = 3
+	fresh.Status = biz.StepStatusCompleted
+	fresh.CompletedAt = &now
+	updated, err = repo.CompleteConfirmStep(ctx, fresh)
+	if err != nil || !updated {
+		t.Fatalf("fresh complete updated=%v err=%v", updated, err)
+	}
+}
+
 func TestStepV2Repo_ListByTurn_SeqOrder(t *testing.T) {
 	d := openTestDataWithRWDB(t)
 	repo := NewStepV2Repo(d, loggateway.NewNoop())

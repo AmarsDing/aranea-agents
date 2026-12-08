@@ -65,12 +65,18 @@ func TestValidateURL_ExplicitAllowHosts(t *testing.T) {
 	if err := outboundguard.ValidateURL("http://HOST.DOCKER.INTERNAL/"); err != nil {
 		t.Errorf("ValidateURL(HOST.DOCKER.INTERNAL) with allowlist = %v, want nil", err)
 	}
-	// 未列出的 *.internal 仍阻断（无后缀通配）
+	// 未列出的 *.internal / *.localhost 仍阻断（无前后缀通配）
 	if err := outboundguard.ValidateURL("http://evil.docker.internal/"); err == nil {
 		t.Error("ValidateURL(evil.docker.internal) should be blocked (no wildcard)")
 	}
-	if err := outboundguard.ValidateURL("http://host.docker.internal.evil.com/"); err == nil {
-		t.Error("ValidateURL(host.docker.internal.evil.com) should be blocked")
+	if err := outboundguard.ValidateURL("http://sub.host.docker.internal/"); err == nil {
+		t.Error("ValidateURL(sub.host.docker.internal) should be blocked (no suffix match)")
+	}
+	if err := outboundguard.ValidateURL("http://host.docker.internal.localhost/"); err == nil {
+		t.Error("ValidateURL(host.docker.internal.localhost) should be blocked (no prefix match)")
+	}
+	if outboundguard.AllowlistMatch(" host.docker.internal , mcp-host.local ", "host.docker.internal.evil.com") {
+		t.Error("AllowlistMatch(host.docker.internal.evil.com) must be false (exact host only)")
 	}
 	// 字面量私网 IP 不受主机名清单影响
 	if err := outboundguard.ValidateURL("http://192.168.1.1/"); err == nil {

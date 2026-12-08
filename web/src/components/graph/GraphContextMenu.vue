@@ -18,7 +18,12 @@
           'graph-ctx-menu__item--success': item.success,
           'graph-ctx-menu__item--disabled': !!item.disabled,
         }"
+        role="menuitem"
+        :tabindex="item.disabled ? -1 : 0"
+        :aria-disabled="item.disabled ? 'true' : undefined"
         @click.stop="onItemClick(item)"
+        @keydown.enter.stop.prevent="!item.disabled && onItemClick(item)"
+        @keydown.space.stop.prevent="!item.disabled && onItemClick(item)"
       >
         <div class="graph-ctx-menu__accent" />
         <span class="graph-ctx-menu__icon">{{ item.icon }}</span>

@@ -707,6 +707,10 @@ func (uc *GraphUsecase) EditState(ctx context.Context, executionID string, check
 	return uc.execUC.EditState(ctx, executionID, checkpointID, namespace, patch)
 }
 
+func (uc *GraphUsecase) ForkFromCheckpoint(ctx context.Context, in GraphForkInput) (*GraphForkResult, error) {
+	return uc.execUC.ForkFromCheckpoint(ctx, in)
+}
+
 // buildConfigForExecution delegates to the cache manager for backward-compatible test access.
 func (uc *GraphUsecase) buildConfigForExecution(ctx context.Context, exec *GraphExecution) (*CompiledTeam, error) {
 	return uc.cacheMgr.BuildConfigForExecution(ctx, exec)

@@ -255,4 +255,3 @@ export interface CompanySnapshot {
   coverage: OpsCoverage[];
   notice?: string;
 }
-

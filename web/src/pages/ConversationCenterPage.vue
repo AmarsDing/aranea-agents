@@ -5,7 +5,10 @@
     设计：docs/aranea-agents/design/2026-11-17-三大模块重设计/07-会话中心.md §10
   -->
   <q-page
+    ref="pageEl"
     class="app-standard-page cc-page"
+    :class="{ 'cc-page--resizing': resizing }"
+    :style="pageStyle"
     @dragenter="onDragEnter"
     @dragover.prevent
     @dragleave="onDragLeave"
@@ -26,7 +29,12 @@
     <div v-if="dragging" class="cc-dropall" aria-hidden="true">
       <div>{{ t(composer?.mode === 'new' ? 'cc.compose.dropAdd' : 'cc.compose.dropNew') }}</div>
     </div>
-    <section class="cc-panel cc-list" :class="{ 'cc-list--picking': picked.size }" :aria-label="t('cc.listLabel')">
+    <section
+      ref="listEl"
+      class="cc-panel cc-list"
+      :class="{ 'cc-list--picking': picked.size }"
+      :aria-label="t('cc.listLabel')"
+    >
       <div class="cc-lh">
         <label class="cc-search">
           <q-icon name="search" size="18px" aria-hidden="true" />
@@ -152,12 +160,28 @@
             @click="onRow(row, $event)"
           >
             <span class="cc-row__lead">
-              <span
-                class="cc-light"
-                :class="`cc-light--${taskLight(row)}`"
-                role="img"
-                :aria-label="t(`cc.light.${taskLight(row)}`)"
-              />
+              <template v-if="!isPureChat(row)">
+                <button
+                  v-if="rowLight(row) === 'done' && taskBucket(row) === 'active'"
+                  type="button"
+                  class="cc-row__light-btn"
+                  :aria-label="t('cc.light.done')"
+                  :disabled="busy"
+                  @click.stop="approveRow(row)"
+                >
+                  <span class="cc-light cc-light--done" aria-hidden="true" />
+                  <q-tooltip>{{ t('cc.light.done') }}</q-tooltip>
+                </button>
+                <span
+                  v-else
+                  class="cc-light"
+                  :class="`cc-light--${rowLight(row)}`"
+                  role="img"
+                  :aria-label="t(`cc.light.${rowLight(row)}`)"
+                >
+                  <q-tooltip>{{ t(`cc.light.${rowLight(row)}`) }}</q-tooltip>
+                </span>
+              </template>
               <input
                 type="checkbox"
                 class="cc-row__check"
@@ -176,7 +200,34 @@
                   class="cc-row__pin"
                   :aria-label="t('cc.pinned')"
                 />
-                <span class="cc-row__time cc-num">{{ when(taskLast(row)) }}</span>
+                <span
+                  v-if="rowLight(row) === 'running'"
+                  class="cc-row__state cc-row__state--running"
+                  :aria-label="t('cc.light.running')"
+                >
+                  <q-icon name="sync" size="13px" class="cc-row__spin" aria-hidden="true" />
+                  <q-tooltip>{{ t('cc.light.running') }}</q-tooltip>
+                </span>
+                <span
+                  v-else-if="rowLight(row) === 'waiting'"
+                  class="cc-row__state cc-row__state--waiting"
+                  :aria-label="t('cc.light.waiting')"
+                >
+                  <q-icon name="notifications_active" size="13px" aria-hidden="true" />
+                  <q-tooltip>{{ t('cc.light.waiting') }}</q-tooltip>
+                </span>
+                <button
+                  v-else-if="!isPureChat(row) && rowLight(row) === 'done' && taskBucket(row) === 'active'"
+                  type="button"
+                  class="cc-row__state cc-row__state--done cc-row__state-btn"
+                  :aria-label="t('cc.light.done')"
+                  :disabled="busy"
+                  @click.stop="approveRow(row)"
+                >
+                  <q-icon name="check_circle" size="13px" aria-hidden="true" />
+                  <q-tooltip>{{ t('cc.light.done') }}</q-tooltip>
+                </button>
+                <span v-else class="cc-row__time cc-num">{{ when(taskLast(row)) }}</span>
               </div>
               <div class="cc-row__foot">
                 <span class="cc-stack">
@@ -197,18 +248,6 @@
             <!-- 悬停才出现：对整件事的操作 -->
             <div class="cc-row__acts" @click.stop>
               <q-btn
-                v-if="taskLight(row) === 'done' && taskBucket(row) === 'active'"
-                flat
-                dense
-                round
-                size="sm"
-                icon="task_alt"
-                :aria-label="t('cc.light.confirmTip')"
-                :title="t('cc.light.confirmTip')"
-                :disable="busy"
-                @click="approveRow(row)"
-              />
-              <q-btn
                 v-if="taskBucket(row) === 'active'"
                 flat
                 dense
@@ -218,6 +257,18 @@
                 :aria-label="t('cc.action.next')"
                 :title="t('cc.action.next')"
                 @click="continueRow(row)"
+              />
+              <q-btn
+                v-if="taskBucket(row) !== 'deleted'"
+                flat
+                dense
+                round
+                size="sm"
+                icon="edit"
+                :aria-label="t('cc.action.rename')"
+                :title="t('cc.action.rename')"
+                :disable="busy"
+                @click="openRenameRow(row)"
               />
               <q-btn
                 flat
@@ -270,6 +321,11 @@
             </div>
           </div>
         </template>
+        <!-- C1：分页读会话，超出已加载的部分明确提示「还有 N 条」 -->
+        <div v-if="cc.loaded.value && !q && moreCount" class="cc-more" role="status">
+          <span>{{ t('cc.moreSessions', { n: moreCount }) }}</span>
+          <q-btn flat dense no-caps :label="t('cc.loadMore')" :loading="loadingMore" @click="loadMoreSessions" />
+        </div>
       </div>
 
       <div v-if="picked.size" class="cc-batch" role="toolbar" :aria-label="t('cc.batchLabel')">
@@ -307,6 +363,24 @@
       </div>
     </section>
 
+    <div
+      class="cc-splitter"
+      role="separator"
+      aria-orientation="vertical"
+      :aria-label="t('cc.resizeSidebar')"
+      :aria-valuemin="LIST_MIN_W"
+      :aria-valuemax="listMaxW"
+      :aria-valuenow="effectiveListW"
+      tabindex="0"
+      @pointerdown="onSplitterDown"
+      @dblclick="resetListWidth"
+      @keydown="onSplitterKey"
+    >
+      <span class="cc-splitter__line" aria-hidden="true" />
+      <span class="cc-splitter__grip" aria-hidden="true"> <i /><i /><i /> </span>
+      <q-tooltip :delay="350">{{ t('cc.resizeSidebarTip') }}</q-tooltip>
+    </div>
+
     <section class="cc-panel cc-right">
       <!-- 新任务 / 交给下一位：占右栏；新任务切走时只是藏起来，草稿留着 -->
       <CcComposer
@@ -329,12 +403,32 @@
         @close="composer = null"
         @sent="onSent"
       />
+      <Teleport v-if="task && !(composer && composerOpen)" defer to=".cc-th__acts">
+        <q-btn
+          flat
+          dense
+          round
+          icon="playlist_add"
+          data-test="cc-add-to-eval"
+          :aria-label="t('domains.ccEval.addToEvalBtn')"
+          :loading="addingToEval"
+          :disable="busy"
+          @click="openCurrentTaskEvalDialog"
+        >
+          <q-tooltip>{{ t('domains.ccEval.addToEvalTip') }}</q-tooltip>
+        </q-btn>
+      </Teleport>
       <CcTaskDetail
         v-if="task && !(composer && composerOpen)"
         :task="task"
         :exec-id="execId"
         :tab="tab"
         :busy="busy"
+        :libraries="cc.libraries.value"
+        :workspace-lib-id="activeWorkspaceBinding.libId"
+        :workspace-dir="activeWorkspaceBinding.dir"
+        :workspace-name="activeWorkspaceBinding.name"
+        :files-count="taskFilesCount"
         @select-exec="selectExec"
         @tab="tab = $event"
         @handover="handover"
@@ -343,6 +437,7 @@
         @archive="archiveTasks([task])"
         @restore="restoreTasks([task])"
         @delete="deleteTasks([task])"
+        @select-workspace="onSelectWorkspace"
       >
         <template #files>
           <CcFilesView
@@ -351,6 +446,13 @@
             :outputs="taskFiles.outputs.value"
             :loading="taskFiles.loading.value"
             :failed="taskFiles.failed.value"
+            :libraries="cc.libraries.value"
+            :workspaces="cc.workspaces.value"
+            :workspace-lib-id="activeWorkspaceBinding.libId"
+            :workspace-dir="activeWorkspaceBinding.dir"
+            @select-workspace="onSelectWorkspace"
+            @send-to-chat="onSendFileToChat"
+            @refresh="taskFiles.reload()"
           />
         </template>
         <!-- 本平台会话：嵌入原来的对话引擎（只留对话区），会话由地址里的 session / agent 决定；一旦打开就留着，切走只是隐藏 -->
@@ -374,10 +476,59 @@
         />
       </div>
     </section>
+
+    <AddEvalCaseDialog
+      :open="evalCase.open.value"
+      :mode="evalCase.mode.value"
+      :dataset-id="evalCase.datasetId.value"
+      :dataset-options="evalCase.datasetOptions.value"
+      :datasets-loading="evalCase.datasetsLoading.value"
+      :new-dataset-name="evalCase.newDatasetName.value"
+      :input="evalCase.input.value"
+      :expected-output="evalCase.expectedOutput.value"
+      :rubric="evalCase.rubric.value"
+      :submitting="evalCase.submitting.value"
+      @update:open="evalCase.open.value = $event"
+      @update:mode="evalCase.mode.value = $event"
+      @update:dataset-id="evalCase.datasetId.value = $event"
+      @update:new-dataset-name="evalCase.newDatasetName.value = $event"
+      @update:input="evalCase.input.value = $event"
+      @update:expected-output="evalCase.expectedOutput.value = $event"
+      @update:rubric="evalCase.rubric.value = $event"
+      @submit="evalCase.submit()"
+    />
+
+    <!-- 任务名称编辑弹框 -->
+    <AppDialog v-model="renameDlg.open" :title="t('cc.rename.title')" size="sm" :loading="renameDlg.saving">
+      <q-input
+        v-model.trim="renameDlg.title"
+        dense
+        outlined
+        autofocus
+        :maxlength="120"
+        :label="t('cc.rename.label')"
+        :placeholder="t('cc.rename.placeholder')"
+        @keydown.enter.prevent="submitRename"
+      />
+      <template #actions>
+        <q-btn flat no-caps :label="t('cc.action.cancel')" @click="renameDlg.open = false" />
+        <q-btn
+          unelevated
+          no-caps
+          color="primary"
+          :disable="!renameDlg.title.trim()"
+          :loading="renameDlg.saving"
+          :label="t('common.save')"
+          @click="submitRename"
+        />
+      </template>
+    </AppDialog>
   </q-page>
 </template>
 
 <script setup lang="ts">
+import { i18n as workflowI18n } from '../i18n';
+
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
@@ -390,7 +541,10 @@ import CcComposer, { type ComposerPick } from '../features/conversations/compone
 import CcFilesView from '../features/conversations/components/CcFilesView.vue';
 import CcGlyph from '../components/conversations/CcGlyph.vue';
 import CcTaskDetail, { type DetailTab } from '../components/conversations/CcTaskDetail.vue';
+import AppDialog from '../components/common/AppDialog.vue';
+import AddEvalCaseDialog from '../components/evaluation/AddEvalCaseDialog.vue';
 import CcTerminalView from '../features/conversations/components/CcTerminalView.vue';
+import { useAddToEvalDataset } from '../features/evaluation/useAddToEvalDataset';
 import { useTaskFiles } from '../features/conversations/useTaskFiles';
 import { confirm } from '../composables/useAppConfirm';
 import {
@@ -400,6 +554,7 @@ import {
   flat,
   fromSession,
   inView,
+  isPureChat,
   matches,
   needsReview,
   sameDay,
@@ -411,12 +566,14 @@ import {
   taskPinned,
   taskStatus,
   type ConvTask,
+  type Bucket,
   type Execution,
   type View,
 } from '../features/conversations/model';
 import { useConversationCenter, type ActionResult } from '../features/conversations/useConversationCenter';
-import { getSession } from '../features/session/api';
+import { getSession, listSessionChatMessages } from '../features/session/api';
 import { dayOrClock } from '../features/today/logic';
+import { COMMAND_DONE_EVENT, type CommandDoneDetail } from '../features/today/useCommandRunner';
 import { parseKratosApiError } from '../utils/kratosError';
 
 const MAIN_VIEWS: View[] = ['now', 'waiting', 'today', 'all'];
@@ -439,8 +596,109 @@ const { pro } = useProMode();
 const tab = ref<DetailTab>('talk');
 const picked = ref(new Set<string>());
 const busy = ref(false);
+const addingToEval = ref(false);
+const evalCase = useAddToEvalDataset();
 const chatMounted = ref(false);
 const searchEl = ref<HTMLInputElement | null>(null);
+const listEl = ref<HTMLElement | null>(null);
+
+// ——— 左右分栏拖动调宽（持久到 localStorage，双击还原，键盘方向键可达） ———
+const LIST_WIDTH_KEY = 'cc.list.width';
+const LIST_MIN_W = 260;
+const LIST_DEFAULT_W = 432;
+const listMaxW = ref(640);
+const listWidth = ref<number | null>(readSavedListWidth());
+const resizing = ref(false);
+let dragStartX = 0;
+let dragStartW = LIST_DEFAULT_W;
+let activePointerId: number | null = null;
+
+function computeListMaxW() {
+  if (typeof window === 'undefined') return 640;
+  return Math.max(LIST_MIN_W, Math.min(640, Math.floor(window.innerWidth * 0.48)));
+}
+function clampListW(w: number) {
+  return Math.round(Math.min(listMaxW.value, Math.max(LIST_MIN_W, w)));
+}
+function readSavedListWidth(): number | null {
+  try {
+    const raw = localStorage.getItem(LIST_WIDTH_KEY);
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= LIST_MIN_W ? Math.round(n) : null;
+  } catch {
+    return null;
+  }
+}
+function saveListWidth(w: number | null) {
+  try {
+    if (w == null) localStorage.removeItem(LIST_WIDTH_KEY);
+    else localStorage.setItem(LIST_WIDTH_KEY, String(w));
+  } catch {
+    // 忽略隐私模式存储限制
+  }
+}
+const effectiveListW = computed(() =>
+  listWidth.value != null ? clampListW(listWidth.value) : Math.min(LIST_DEFAULT_W, listMaxW.value),
+);
+const pageStyle = computed(() =>
+  listWidth.value != null ? { '--cc-list-w': `${clampListW(listWidth.value)}px` } : undefined,
+);
+function onSplitterDown(event: PointerEvent) {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  listMaxW.value = computeListMaxW();
+  dragStartX = event.clientX;
+  dragStartW = listEl.value?.getBoundingClientRect().width || effectiveListW.value;
+  resizing.value = true;
+  activePointerId = event.pointerId;
+  const target = event.currentTarget as HTMLElement | null;
+  target?.setPointerCapture?.(event.pointerId);
+  window.addEventListener('pointermove', onSplitterMove);
+  window.addEventListener('pointerup', onSplitterUp);
+  window.addEventListener('pointercancel', onSplitterUp);
+}
+function onSplitterMove(event: PointerEvent) {
+  if (!resizing.value) return;
+  if (activePointerId != null && event.pointerId !== activePointerId) return;
+  listWidth.value = clampListW(dragStartW + (event.clientX - dragStartX));
+}
+function onSplitterUp(event?: PointerEvent) {
+  if (!resizing.value) return;
+  if (event && activePointerId != null && event.pointerId !== activePointerId) return;
+  resizing.value = false;
+  activePointerId = null;
+  window.removeEventListener('pointermove', onSplitterMove);
+  window.removeEventListener('pointerup', onSplitterUp);
+  window.removeEventListener('pointercancel', onSplitterUp);
+  if (listWidth.value != null) saveListWidth(clampListW(listWidth.value));
+}
+function resetListWidth() {
+  listWidth.value = null;
+  saveListWidth(null);
+}
+function onSplitterKey(event: KeyboardEvent) {
+  listMaxW.value = computeListMaxW();
+  const base = listEl.value?.getBoundingClientRect().width || effectiveListW.value;
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    listWidth.value = clampListW(base - 20);
+    saveListWidth(listWidth.value);
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    listWidth.value = clampListW(base + 20);
+    saveListWidth(listWidth.value);
+  } else if (event.key === 'Home') {
+    event.preventDefault();
+    resetListWidth();
+  }
+}
+function onViewportResize() {
+  listMaxW.value = computeListMaxW();
+  if (listWidth.value != null) {
+    listWidth.value = clampListW(listWidth.value);
+  }
+}
 /** 从别处带着 ?session= 进来、但不在已加载列表里的会话，临时补成一个任务 */
 const extra = ref<ConvTask[]>([]);
 
@@ -554,9 +812,20 @@ function uniqueExecutors(task: ConvTask) {
 }
 function rowMeta(task: ConvTask) {
   const names = uniqueExecutors(task).map((e) => e.executorName);
-  const who = names.length > 2 ? `${names.slice(0, 2).join('、')} 等 ${names.length} 位` : names.join('、');
+  const who =
+    names.length > 2
+      ? workflowI18n.global.t('runObservatory.team.additionalNames', {
+          names: names.slice(0, 2).join('、'),
+          count: names.length,
+        })
+      : names.join('、');
   const cost = sumOf(task, 'costUsd');
   return [who, task.project, pro.value && cost ? `$${cost.toFixed(2)}` : ''].filter(Boolean).join(' · ');
+}
+
+// ——— 五色状态灯：绿=进行中 · 黄=被打断待确认 · 蓝=执行完成（点击变灰已结束）· 灰=已结束 · 红=异常中断 ———
+function rowLight(row: ConvTask) {
+  return taskLight(row);
 }
 
 // ——— 选择 ———
@@ -588,6 +857,7 @@ function togglePick(id: string) {
   picked.value = next;
 }
 function setView(v: View) {
+  viewTouched = true;
   view.value = v;
   q.value = '';
   picked.value = new Set();
@@ -602,55 +872,175 @@ watch(view, (v) => {
   if (v === 'archived') void cc.ensureBucket('archived');
   if (v === 'trash') void cc.ensureBucket('deleted');
 });
+// C1：搜索走后端（标题 / 摘要 / 编号），输入停 300ms 再发；本地已加载的仍即时过滤
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
 watch(q, (v) => {
   if (v) void cc.ensureBucket('archived');
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => void cc.searchRemote(v), v ? 300 : 0);
 });
-
-// 从别处带着 ?session= 进来：选中它所在的任务；列表里没有就临时补一个
-const linked = typeof route.query.session === 'string' ? route.query.session : '';
-const stopLinkWatch = watch(
+const moreBucket = computed<Bucket>(() =>
+  view.value === 'archived' ? 'archived' : view.value === 'trash' ? 'deleted' : 'active',
+);
+const moreCount = computed(() => cc.moreSessions.value[moreBucket.value] ?? 0);
+const loadingMore = ref(false);
+async function loadMoreSessions() {
+  loadingMore.value = true;
+  try {
+    await cc.loadMore(moreBucket.value);
+  } finally {
+    loadingMore.value = false;
+  }
+}
+// C9：默认视图「现在」为空时落到「今天」，再空落到「全部」（只在首次加载完、用户还没动过视图时）
+let viewTouched = false;
+watch(
   () => cc.loaded.value,
-  async (ok) => {
-    if (!ok || !linked) return;
-    stopLinkWatch();
-    // 派给流程 / 编码工具的任务，登记的会话是资料袋（不算一次执行）：按任务的锚点认
-    let found = allTasks.value.find((x) => x.anchorId === linked || flat(x).some((e) => e.id === `session:${linked}`));
-    if (!found) {
-      try {
-        const s = await getSession(linked);
-        const e = fromSession(s, { agentNames: cc.agentNames.value, teamNames: cc.teamNames.value });
-        found = { id: `auto:${e.id}`, title: e.what || e.executorName, origin: 'auto', project: '', chain: [e] };
-        extra.value = [found];
-        if (e.bucket !== 'active') view.value = e.bucket === 'archived' ? 'archived' : 'trash';
-        else view.value = 'all';
-      } catch {
-        return;
-      }
-    } else if (!visible.value.some((x) => x.id === found!.id)) {
-      view.value = 'all';
-    }
-    await nextTick();
-    // 这段会话本身是一次执行就选它；否则（资料袋）选任务里该看的那次执行
-    if (flat(found).some((e) => e.id === `session:${linked}`)) {
-      selId.value = found.id;
-      selectExec(`session:${linked}`);
-    } else selectTask(found.id);
+  (ok) => {
+    if (!ok || viewTouched || view.value !== 'now' || counts.value.now) return;
+    view.value = counts.value.today ? 'today' : 'all';
   },
 );
 
-// 从任务页、看板带着 ?task= 进来（没有承载会话的任务，如派给流程 / 运行台的）：选中这条任务
-const linkedTask = typeof route.query.task === 'string' ? route.query.task : '';
-if (linkedTask) {
-  const stop = watch(
-    () => cc.loaded.value && allTasks.value.some((x) => x.id === linkedTask),
-    async (ok) => {
-      if (!ok) return;
-      stop();
-      if (!visible.value.some((x) => x.id === linkedTask)) view.value = 'all';
-      await nextTick();
-      selectTask(linkedTask);
-    },
-  );
+// 从别处带着 ?session= 进来（含页面已挂载时通过指令条/派单弹窗跳入新 session）：持续监听并自动刷新定位
+let sessionLinkSeq = 0;
+
+async function focusSessionDeepLink(sid: string) {
+  const cleanId = sid.trim();
+  if (!cleanId) return;
+  const seq = ++sessionLinkSeq;
+  if (composerOpen.value) composerOpen.value = false;
+
+  // 若当前已经聚焦在该执行流上，仅确保对话区挂载展示，避免内部点选列表行时重复触发 refresh
+  if (
+    cc.loaded.value &&
+    execId.value === `session:${cleanId}` &&
+    task.value &&
+    flat(task.value).some((e) => e.id === `session:${cleanId}`)
+  ) {
+    chatMounted.value = true;
+    tab.value = 'talk';
+    return;
+  }
+
+  let found = cc.loaded.value
+    ? allTasks.value.find((x) => x.anchorId === cleanId || flat(x).some((e) => e.id === `session:${cleanId}`))
+    : undefined;
+
+  if (!found) {
+    await cc.refresh();
+    if (seq !== sessionLinkSeq) return;
+    found = allTasks.value.find((x) => x.anchorId === cleanId || flat(x).some((e) => e.id === `session:${cleanId}`));
+  }
+
+  if (!found) {
+    try {
+      const s = await getSession(cleanId);
+      if (seq !== sessionLinkSeq) return;
+      const e = fromSession(s, { agentNames: cc.agentNames.value, teamNames: cc.teamNames.value });
+      found = { id: `auto:${e.id}`, title: e.what || e.executorName, origin: 'auto', project: '', chain: [e] };
+      extra.value = [found, ...extra.value.filter((item) => item.id !== found!.id)];
+      if (e.bucket !== 'active') view.value = e.bucket === 'archived' ? 'archived' : 'trash';
+      else view.value = 'all';
+    } catch {
+      return;
+    }
+  } else if (!visible.value.some((x) => x.id === found!.id)) {
+    q.value = '';
+    executor.value = '';
+    project.value = '';
+    if (!visible.value.some((x) => x.id === found!.id)) {
+      view.value = 'all';
+    }
+  }
+
+  await nextTick();
+  if (seq !== sessionLinkSeq) return;
+  if (flat(found).some((e) => e.id === `session:${cleanId}`)) {
+    selId.value = found.id;
+    tab.value = 'talk';
+    selectExec(`session:${cleanId}`);
+  } else {
+    selectTask(found.id);
+  }
+}
+
+watch(
+  () => route.query.session,
+  (rawSession) => {
+    const sid = typeof rawSession === 'string' ? rawSession.trim() : '';
+    if (sid) void focusSessionDeepLink(sid);
+  },
+  { immediate: true },
+);
+
+// 从任务页、看板带着 ?task= 进来（没有承载会话的任务，如派给流程 / 运行台的）：持续监听并选中这条任务
+watch(
+  [() => route.query.task, () => cc.loaded.value],
+  async ([rawTask, loaded]) => {
+    const targetTask = typeof rawTask === 'string' ? rawTask.trim() : '';
+    if (!loaded || !targetTask) return;
+    if (!allTasks.value.some((x) => x.id === targetTask)) {
+      await cc.refresh();
+    }
+    if (!allTasks.value.some((x) => x.id === targetTask)) return;
+    if (!visible.value.some((x) => x.id === targetTask)) view.value = 'all';
+    await nextTick();
+    selectTask(targetTask);
+  },
+  { immediate: true },
+);
+
+async function onCommandDone(ev: Event) {
+  const detail = (ev as CustomEvent<CommandDoneDetail>).detail;
+  await cc.refresh();
+  const targetSession =
+    detail?.intent === 'delegate'
+      ? detail.task?.session_id ||
+        detail.task?.source_ref ||
+        (typeof route.query.session === 'string' && route.query.session.trim()) ||
+        ''
+      : '';
+  if (targetSession && detail?.intent === 'delegate') {
+    await focusSessionDeepLink(targetSession);
+  }
+}
+
+async function openCurrentTaskEvalDialog() {
+  const currentTask = task.value;
+  if (!currentTask || addingToEval.value) return;
+  const currentExec = exec.value ?? defaultExecution(currentTask);
+  if (currentExec?.executor.startsWith('team:')) {
+    await evalCase.openWith({ input: '', expected_output: '', is_team: true });
+    return;
+  }
+  let inputText = currentExec?.hand || currentExec?.what || currentTask.title || '';
+  let outputText = currentExec?.detail || '';
+  const sessionId = currentExec?.kind === 'session' ? currentExec.refId : (currentTask.anchorId ?? '');
+
+  if (sessionId) {
+    addingToEval.value = true;
+    try {
+      const msgRes = await listSessionChatMessages(sessionId, 50);
+      const lastUser = [...msgRes.items].reverse().find((m) => m.role === 'user' && m.content_markdown?.trim());
+      const lastAssistant = [...msgRes.items]
+        .reverse()
+        .find((m) => m.role === 'assistant' && m.content_markdown?.trim());
+      if (lastUser?.content_markdown?.trim()) inputText = lastUser.content_markdown.trim();
+      if (lastAssistant?.content_markdown?.trim()) outputText = lastAssistant.content_markdown.trim();
+    } catch {
+      // 消息拉取失败时降级使用执行摘要与任务标题预填
+    } finally {
+      addingToEval.value = false;
+    }
+  }
+
+  await evalCase.openWith({
+    input: inputText,
+    expected_output: outputText,
+    source_task_id: currentTask.officeId || currentTask.id,
+    source_session_id: sessionId || undefined,
+  });
 }
 
 // ——— 操作 ———
@@ -675,10 +1065,21 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T | undefined> {
     busy.value = false;
   }
 }
+async function undoRestoreSessions(sessionIds: string[]) {
+  if (!sessionIds.length) return;
+  const r = await guarded(() => cc.restoreSessionIds(sessionIds));
+  if (r) report('restore', r);
+}
 async function archiveTasks(list: ConvTask[]) {
+  const sessionIds = list
+    .flatMap(flat)
+    .filter((e) => e.kind === 'session' && e.bucket === 'active' && e.status !== 'running' && e.status !== 'waiting')
+    .map((e) => e.refId);
   const r = await guarded(() => cc.archive(list));
   picked.value = new Set();
-  if (r) report('archive', r, () => void cc.restore(list));
+  if (r) {
+    report('archive', r, sessionIds.length ? () => void undoRestoreSessions(sessionIds) : undefined);
+  }
 }
 async function restoreTasks(list: ConvTask[]) {
   const r = await guarded(() => cc.restore(list));
@@ -687,6 +1088,7 @@ async function restoreTasks(list: ConvTask[]) {
 }
 async function deleteTasks(list: ConvTask[]) {
   const xs = list.flatMap(flat);
+  const sessionIds = xs.filter((e) => e.kind === 'session' && e.bucket !== 'deleted').map((e) => e.refId);
   const n = (kind: Execution['kind']) => xs.filter((e) => e.kind === kind).length;
   const live = xs.filter((e) => e.kind === 'terminal' && (e.status === 'running' || e.status === 'waiting')).length;
   const lines = [
@@ -705,7 +1107,9 @@ async function deleteTasks(list: ConvTask[]) {
   if (!ok) return;
   const r = await guarded(() => cc.remove(list));
   picked.value = new Set();
-  if (r) report('delete', r, () => void cc.restore(list));
+  if (r) {
+    report('delete', r, sessionIds.length ? () => void undoRestoreSessions(sessionIds) : undefined);
+  }
 }
 async function pin() {
   if (task.value) await guarded(() => cc.togglePin(task.value!));
@@ -725,6 +1129,91 @@ const composerOpen = ref(false);
 const composerEl = ref<InstanceType<typeof CcComposer> | null>(null);
 let composerSeq = 0;
 const taskFiles = useTaskFiles(task);
+watch(tab, (next) => {
+  if (next === 'files') void taskFiles.reload();
+});
+const taskFilesCount = computed(
+  () => taskFiles.inputs.value.length + taskFiles.outputs.value.reduce((acc, g) => acc + g.files.length, 0),
+);
+
+// ——— 任务工作空间绑定（与「工作台 › 资料」同源，落会话 metadata） ———
+// C8：以服务端（会话 metadata）为准；本地只在写入进行中做乐观显示，失败提示并回退。
+type WorkspaceBinding = { libId: string; dir: string; name: string };
+const EMPTY_BINDING: WorkspaceBinding = { libId: '', dir: '', name: '' };
+try {
+  // 旧版把绑定长期缓存在本机并压过服务端，这里一次性清掉
+  window.localStorage.removeItem('cc.task.workspace');
+} catch {
+  /* storage unavailable */
+}
+const pendingWorkspaceBinding = ref<{ taskId: string; binding: WorkspaceBinding } | null>(null);
+const activeWorkspaceBinding = computed<WorkspaceBinding>(() => {
+  const currentTask = task.value;
+  if (!currentTask) return EMPTY_BINDING;
+  const pending = pendingWorkspaceBinding.value;
+  if (pending && pending.taskId === currentTask.id) return pending.binding;
+  const sessionExec = flat(currentTask).find((e) => e.kind === 'session' && e.workspaceLibId);
+  if (sessionExec) {
+    return {
+      libId: sessionExec.workspaceLibId ?? '',
+      dir: sessionExec.workspaceDir ?? '',
+      name: sessionExec.workspaceName ?? '',
+    };
+  }
+  return EMPTY_BINDING;
+});
+
+async function onSelectWorkspace(binding: WorkspaceBinding) {
+  const currentTask = task.value;
+  if (!currentTask) return;
+  pendingWorkspaceBinding.value = { taskId: currentTask.id, binding };
+  try {
+    await cc.bindWorkspace(currentTask, binding);
+  } catch (err) {
+    Notify.create({
+      type: 'negative',
+      message: t('cc.workspace.bindFailed', { msg: parseKratosApiError(err).message || String(err) }),
+    });
+  } finally {
+    // bindWorkspace 已在写入后刷新；成功时服务端数据接手，失败时回到原绑定
+    pendingWorkspaceBinding.value = null;
+  }
+}
+
+function onSendFileToChat(payload: { name: string; path: string; source: 'library' | 'artifact' }) {
+  tab.value = 'talk';
+  window.dispatchEvent(new CustomEvent('aranea:chat-insert-ref', { detail: payload }));
+}
+
+// ——— 任务重命名（悬停浮动栏「编辑」） ———
+const renameDlg = ref<{ open: boolean; target: ConvTask | null; title: string; saving: boolean }>({
+  open: false,
+  target: null,
+  title: '',
+  saving: false,
+});
+
+function openRenameRow(row: ConvTask) {
+  renameDlg.value = { open: true, target: row, title: row.title, saving: false };
+}
+
+async function submitRename() {
+  const target = renameDlg.value.target;
+  const nextTitle = renameDlg.value.title.trim();
+  if (!target || !nextTitle || renameDlg.value.saving) return;
+  renameDlg.value.saving = true;
+  try {
+    const ok = await cc.rename(target, nextTitle);
+    if (ok) {
+      Notify.create({ type: 'positive', message: t('cc.rename.done') });
+    }
+    renameDlg.value.open = false;
+  } catch (err) {
+    Notify.create({ type: 'negative', message: parseKratosApiError(err).message });
+  } finally {
+    renameDlg.value.saving = false;
+  }
+}
 // 最近用过的同事：任务里出现过的本平台智能体 / 团队，按最近动静排
 const recent = computed(() => {
   const seen = new Map<string, string>();
@@ -770,7 +1259,6 @@ async function approve() {
   });
   if (ok) Notify.create({ type: 'positive', message: t('cc.review.approved') });
 }
-// 列表行悬停的操作：对那一行的任务做，不必先选中
 async function approveRow(row: ConvTask) {
   const ok = await guarded(async () => {
     await cc.approve(row);
@@ -807,23 +1295,35 @@ function onDrop(e: DragEvent) {
   if (files.length) openNew(files);
 }
 
-// ——— 键盘：/ 搜索，J / K 换任务，[ ] 换执行，X 勾选，E 归档，Esc 退出勾选 ———
+// ——— 键盘：/ 搜索，列表获焦时 J / K 换任务，[ ] 换执行，X 勾选，Shift+E 归档（带确认），Esc 退出勾选 ———
 function onKey(event: KeyboardEvent) {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
-  const tag = (document.activeElement as HTMLElement | null)?.tagName ?? '';
-  if (/INPUT|TEXTAREA|SELECT/.test(tag) || (document.activeElement as HTMLElement | null)?.isContentEditable) {
-    if (event.key === 'Escape' && document.activeElement === searchEl.value) searchEl.value?.blur();
+  const activeEl = document.activeElement as HTMLElement | null;
+  const tag = activeEl?.tagName ?? '';
+  if (/INPUT|TEXTAREA|SELECT/.test(tag) || activeEl?.isContentEditable) {
+    if (event.key === 'Escape' && activeEl === searchEl.value) searchEl.value?.blur();
     return;
   }
   // 对话区、新任务面板里的按键不抢
-  if ((document.activeElement as HTMLElement | null)?.closest('.cc-chat, .cc-xview__term, .cc-np')) return;
+  if (activeEl?.closest('.cc-chat, .cc-xview__term, .cc-np')) return;
+  if (event.key === 'Escape' && composer.value && composerOpen.value) {
+    composer.value = null;
+    return;
+  }
+  if (event.key === '/') {
+    event.preventDefault();
+    searchEl.value?.focus();
+    return;
+  }
+  if (event.key === 'Escape' && picked.value.size) {
+    picked.value = new Set();
+    return;
+  }
+  // 单键列表操作仅在左侧任务列表区域获焦时生效，防止焦点失配时误触
+  if (!activeEl?.closest('.cc-lb')) return;
   if (event.key === 'n') {
     event.preventDefault();
     openNew();
-    return;
-  }
-  if (event.key === 'Escape' && composer.value && composerOpen.value) {
-    composer.value = null;
     return;
   }
   const list = visible.value;
@@ -834,25 +1334,38 @@ function onKey(event: KeyboardEvent) {
     selectTask(next.id);
     document.getElementById(`cc-row-${next.id}`)?.scrollIntoView({ block: 'nearest' });
   };
-  if (event.key === '/') {
-    event.preventDefault();
-    searchEl.value?.focus();
-  } else if (event.key === 'j' || event.key === 'ArrowDown') move(1);
+  if (event.key === 'j' || event.key === 'ArrowDown') move(1);
   else if (event.key === 'k' || event.key === 'ArrowUp') move(-1);
   else if ((event.key === '[' || event.key === ']') && task.value) {
     const xs = flat(task.value);
     const j = xs.findIndex((e) => e.id === execId.value) + (event.key === ']' ? 1 : -1);
     if (xs[j]) selectExec(xs[j].id);
   } else if (event.key === 'x' && selId.value) togglePick(selId.value);
-  else if (event.key === 'e' && task.value && taskBucket(task.value) === 'active') void archiveTasks([task.value]);
-  else if (event.key === 'Escape' && picked.value.size) picked.value = new Set();
+  else if (event.key === 'E' && event.shiftKey && task.value && taskBucket(task.value) === 'active') {
+    const target = task.value;
+    void confirm({
+      title: t('cc.action.archive'),
+      message: target.title || target.id,
+      tone: 'primary',
+      confirmLabel: t('cc.action.archive'),
+    }).then((ok) => {
+      if (ok) void archiveTasks([target]);
+    });
+  }
 }
 onMounted(() => {
+  listMaxW.value = computeListMaxW();
+  if (listWidth.value != null) listWidth.value = clampListW(listWidth.value);
   window.addEventListener('keydown', onKey);
+  window.addEventListener('resize', onViewportResize);
+  window.addEventListener(COMMAND_DONE_EVENT, onCommandDone);
   clockTimer = setInterval(() => (now.value = new Date()), 60_000);
 });
 onUnmounted(() => {
+  onSplitterUp();
   window.removeEventListener('keydown', onKey);
+  window.removeEventListener('resize', onViewportResize);
+  window.removeEventListener(COMMAND_DONE_EVENT, onCommandDone);
   if (clockTimer) clearInterval(clockTimer);
 });
 </script>

@@ -469,14 +469,14 @@ function preview(content: string): string {
     margin-left: auto
   &__empty
     color: var(--kb-text-dim)
-    padding: 12px 0
+    padding: var(--nt-space-3) 0
   &__col
     min-width: 0
   &__list
     max-height: 420px
     overflow-y: auto
   &__hit
-    padding: 6px 4px
+    padding: var(--nt-space-2) var(--nt-space-1)
     border-bottom: 1px solid var(--glass-border)
   &__rank
     font-weight: 600
@@ -497,20 +497,20 @@ function preview(content: string): string {
   &__content
     color: var(--kb-text-primary, inherit)
     opacity: 0.85
-    margin-top: 2px
+    margin-top: calc(var(--nt-space-1) / 2)
     white-space: pre-wrap
     word-break: break-word
   &__cases
     margin-top: -4px
   &__history
     border-top: 1px dashed var(--glass-border)
-    padding-top: 8px
+    padding-top: var(--nt-space-2)
   &__compare
     border-collapse: collapse
-    margin-top: 4px
+    margin-top: var(--nt-space-1)
     font-variant-numeric: tabular-nums
     th, td
-      padding: 2px 10px 2px 0
+      padding: calc(var(--nt-space-1) / 2) var(--nt-space-3) calc(var(--nt-space-1) / 2) 0
       text-align: left
       font-weight: 400
     thead th

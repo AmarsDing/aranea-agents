@@ -141,17 +141,24 @@ export function reconcilePatchFromServer(
     | 'context_used_ratio'
     | 'context_used_tokens'
   >,
+  opts?: { forceServerContext?: boolean },
 ): SessionContextPatch {
-  // For context metrics: use Math.max to prevent stale server values from
-  // overwriting locally-accumulated real-time WS values. During an active turn,
-  // the frontend receives context_usage events that are more recent than the
-  // server's last flush. After compression, the flush includes the compression
-  // delta so the server value is post-compression; Math.max still works because
-  // a new turn's context_usage will have a higher ratio.
-  const reconciledRatio = Math.max(server.context_used_ratio ?? 0, local?.context_used_ratio ?? 0);
+  // For context metrics: normally use Math.max to prevent stale server values from
+  // overwriting locally-accumulated real-time WS values during an active turn.
+  // When forceServerContext is true (e.g. immediately after manual/auto compaction),
+  // accept the authoritative server post-compaction context occupancy directly so
+  // the context usage bar reflects the decrease.
+  const serverRatio = server.context_used_ratio ?? 0;
+  const serverTokens = server.context_used_tokens ?? 0;
+  const reconciledRatio = opts?.forceServerContext
+    ? serverRatio
+    : Math.max(serverRatio, local?.context_used_ratio ?? 0);
+  const reconciledTokens = opts?.forceServerContext
+    ? serverTokens
+    : Math.max(serverTokens, local?.context_used_tokens ?? 0);
   return {
     context_used_ratio: reconciledRatio,
-    context_used_tokens: Math.max(server.context_used_tokens ?? 0, local?.context_used_tokens ?? 0),
+    context_used_tokens: reconciledTokens,
     context_status: contextStatusFromRatio(reconciledRatio),
     total_tokens: Math.max(server.total_tokens ?? 0, local?.total_tokens ?? 0),
     max_context_used_ratio: Math.max(server.max_context_used_ratio ?? 0, local?.max_context_used_ratio ?? 0),

@@ -2,6 +2,9 @@ package middleware
 
 import (
 	"context"
+	"encoding/json"
+	nethttp "net/http"
+	"path"
 
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/auth"
@@ -65,13 +68,21 @@ func ForceResetGate(lg loggateway.Logger) middleware.Middleware {
 			}
 			key := ""
 			if tr, tok := transport.FromServerContext(ctx); tok {
-				key = tr.Operation()
-				if hreq, hok := kratoshttp.RequestFromServerContext(ctx); hok && hreq != nil && hreq.Method != "" {
-					key = HTTPKey(hreq.Method, tr.Operation())
+				op := tr.Operation()
+				key = op
+				// 先查裸 operation：kratos v2.9.2 下 gRPC 面与 proto 生成 HTTP
+				// 路由的 Operation 均为 gRPC 全方法（与 permission.go 同顺序），
+				// 避免 HTTP 方法前缀把已豁免的 proto 路由改写成未命中键导致死锁。
+				if IsForceResetExempt(op) {
+					return handler(ctx, req)
 				}
-			}
-			if IsForceResetExempt(key) {
-				return handler(ctx, req)
+				if hreq, hok := kratoshttp.RequestFromServerContext(ctx); hok && hreq != nil && hreq.Method != "" {
+					httpKey := HTTPKey(hreq.Method, op)
+					if IsForceResetExempt(httpKey) {
+						return handler(ctx, req)
+					}
+					key = httpKey
+				}
 			}
 			if ok, suppressed := permissionDeniedThrottle.allow(); ok {
 				fields := []loggateway.Field{
@@ -86,5 +97,50 @@ func ForceResetGate(lg loggateway.Logger) middleware.Middleware {
 			}
 			return nil, apierror.Forbidden("AUTH", ForceResetMessage)
 		}
+	}
+}
+
+// ForceResetHTTPFilter enforces the force_reset gate at the HTTP filter layer
+// directly after auth.Middleware so BOTH proto-registered routes and custom
+// raw HTTP routes (e.g. /api/v1/admin/diagnostics, /v1/knowledge/*, /mcp/hub/*,
+// /v1/extensions/*) reject authenticated force_reset=true principals outside
+// the explicit exemption set (logout, current, change-password).
+// Unauthenticated requests (no-auth paths, webhooks, OPTIONS) pass through.
+func ForceResetHTTPFilter(lg loggateway.Logger) kratoshttp.FilterFunc {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
+	return func(next nethttp.Handler) nethttp.Handler {
+		return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+			a, ok := auth.FromContext(r.Context())
+			if !ok || a == nil || !a.ForceReset {
+				next.ServeHTTP(w, r)
+				return
+			}
+			cleanPath := path.Clean(r.URL.Path)
+			key := HTTPKey(r.Method, cleanPath)
+			if IsForceResetExempt(key) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if allow, suppressed := permissionDeniedThrottle.allow(); allow {
+				fields := []loggateway.Field{
+					loggateway.StepID("auth.force_reset_blocked"),
+					loggateway.Str("operation", key),
+					loggateway.Int64("user_id", a.UserID),
+				}
+				if suppressed > 0 {
+					fields = append(fields, loggateway.Int("suppressed", suppressed))
+				}
+				lg.Warn("force_reset principal blocked by HTTP filter outside exemption group", fields...)
+			}
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(nethttp.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"code":    nethttp.StatusForbidden,
+				"reason":  "AUTH_FORBIDDEN",
+				"message": ForceResetMessage,
+			})
+		})
 	}
 }

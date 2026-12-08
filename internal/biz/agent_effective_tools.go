@@ -137,39 +137,70 @@ func (u *AgentUsecase) UpdateAgentToolPolicy(ctx context.Context, agentID string
 	if agentID == "" {
 		return AgentEffectiveTools{}, AgentToolPolicyChange{}, apierror.BadRequest("AGENT", "agent id is required")
 	}
-	ag, err := u.reader.GetAgentByID(ctx, agentID)
+	if in.ExecutionTimeoutSec != nil && *in.ExecutionTimeoutSec < 0 {
+		return AgentEffectiveTools{}, AgentToolPolicyChange{}, apierror.BadRequest("AGENT", "execution_timeout_sec must be non-negative")
+	}
+	var (
+		ag       Agent
+		settings AgentRuntimeSettings
+		change   AgentToolPolicyChange
+	)
+	runUpdate := func(txCtx context.Context) error {
+		var err error
+		ag, err = u.reader.GetAgentByID(txCtx, agentID)
+		if err != nil {
+			return err
+		}
+		HydrateAgentKind(&ag)
+		settings, err = u.runtimeSettingsForEffective(txCtx, agentID)
+		if err != nil {
+			return err
+		}
+		before := settings
+		change = AgentToolPolicyChange{}
+		settings.ToolsEnabled = in.ToolsEnabled
+		if p := strings.TrimSpace(in.Profile); p != "" {
+			settings.ToolsProfile = p
+		}
+		allowList := in.Allow
+		if allowList == nil {
+			allowList = []string{}
+		}
+		denyList := in.Deny
+		if denyList == nil {
+			denyList = []string{}
+		}
+		allowJSON, _ := json.Marshal(allowList)
+		denyJSON, _ := json.Marshal(denyList)
+		settings.ToolsAllowJSON = string(allowJSON)
+		settings.ToolsDenyJSON = string(denyJSON)
+		if in.ExecutionTimeoutSec != nil {
+			settings.ToolsExecutionTimeoutSec = int(*in.ExecutionTimeoutSec)
+		}
+		if IsA2AProxyAgent(ag) {
+			settings.ToolsEnabled = false
+		}
+		EnforceCCGSAgentSettings(ag.AgentKey, &settings)
+		if settings.ToolsEnabled != before.ToolsEnabled ||
+			settings.ToolsProfile != before.ToolsProfile ||
+			settings.ToolsAllowJSON != before.ToolsAllowJSON ||
+			settings.ToolsDenyJSON != before.ToolsDenyJSON {
+			change.StructureChanged = true
+		}
+		if settings.ToolsExecutionTimeoutSec != before.ToolsExecutionTimeoutSec {
+			change.PolicyChanged = true
+			change.NewExecutionTimeoutSec = settings.ToolsExecutionTimeoutSec
+		}
+		_, err = u.settings.UpsertAgentRuntimeSettings(txCtx, settings)
+		return err
+	}
+	var err error
+	if u.tx != nil {
+		err = u.tx.ExecInTx(ctx, runUpdate)
+	} else {
+		err = runUpdate(ctx)
+	}
 	if err != nil {
-		return AgentEffectiveTools{}, AgentToolPolicyChange{}, err
-	}
-	settings, err := u.runtimeSettingsForEffective(ctx, agentID)
-	if err != nil {
-		return AgentEffectiveTools{}, AgentToolPolicyChange{}, err
-	}
-	before := settings
-	var change AgentToolPolicyChange
-	settings.ToolsEnabled = in.ToolsEnabled
-	if p := strings.TrimSpace(in.Profile); p != "" {
-		settings.ToolsProfile = p
-	}
-	allowJSON, _ := json.Marshal(in.Allow)
-	denyJSON, _ := json.Marshal(in.Deny)
-	settings.ToolsAllowJSON = string(allowJSON)
-	settings.ToolsDenyJSON = string(denyJSON)
-	if in.ExecutionTimeoutSec != nil {
-		settings.ToolsExecutionTimeoutSec = int(*in.ExecutionTimeoutSec)
-	}
-	EnforceCCGSAgentSettings(ag.AgentKey, &settings)
-	if settings.ToolsEnabled != before.ToolsEnabled ||
-		settings.ToolsProfile != before.ToolsProfile ||
-		settings.ToolsAllowJSON != before.ToolsAllowJSON ||
-		settings.ToolsDenyJSON != before.ToolsDenyJSON {
-		change.StructureChanged = true
-	}
-	if settings.ToolsExecutionTimeoutSec != before.ToolsExecutionTimeoutSec {
-		change.PolicyChanged = true
-		change.NewExecutionTimeoutSec = settings.ToolsExecutionTimeoutSec
-	}
-	if _, err := u.settings.UpsertAgentRuntimeSettings(ctx, settings); err != nil {
 		return AgentEffectiveTools{}, AgentToolPolicyChange{}, err
 	}
 	all, err := u.tools.SearchTools(ctx, ToolListQuery{Limit: searchToolsAllLimit, Offset: 0})

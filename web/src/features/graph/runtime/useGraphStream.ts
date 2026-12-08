@@ -69,13 +69,22 @@ export function useGraphStream(sessionId: string, graphId: string, execId: strin
   const interrupt = ref<GraphStreamInterrupt | null>(null);
 
   const filterKey = `graph/${graphId}/${execId}`;
+  const matchByExecSuffix = !graphId || graphId === 'team-run-orchestration';
+  const execSuffix = `/${execId}`;
 
   function matchesFilter(meta: Record<string, unknown>): boolean {
     const metaFilterKey = meta.filter_key;
-    // F10: exact match — all graph emitters use the full 3-segment key; a
-    // startsWith would let id prefixes (graph/g1 vs graph/g12) cross-match.
-    if (typeof metaFilterKey === 'string' && metaFilterKey !== '' && metaFilterKey !== filterKey) {
-      return false;
+    if (typeof metaFilterKey === 'string' && metaFilterKey !== '') {
+      if (matchByExecSuffix) {
+        // Observatory connects before persisted graph UUID is known; match the
+        // exact trailing `/<execId>` segment under `graph/` without prefix overlap.
+        return metaFilterKey.startsWith('graph/') && metaFilterKey.endsWith(execSuffix);
+      }
+      // F10: exact match — all graph emitters use the full 3-segment key; a
+      // startsWith would let id prefixes (graph/g1 vs graph/g12) cross-match.
+      if (metaFilterKey !== filterKey) {
+        return false;
+      }
     }
     return true;
   }

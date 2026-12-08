@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { confirm as appConfirm } from '../../composables/useAppConfirm';
 import type { Skill, SkillFilesystemHealth } from './types';
+import { listSkills } from './api';
 import { useSkillsStore } from '../../stores/skills';
 import { useEcosystemStore } from '../../stores/ecosystem';
 import { useListPage } from '../../composables/useListPage';
@@ -34,6 +35,8 @@ export function useSkillsPage() {
   const forbidden = ref(false);
   const togglingId = ref('');
   const publishingId = ref('');
+  const batchPublishing = ref(false);
+  const batchPublishProgress = ref({ done: 0, total: 0 });
   const publishingEcosystemId = ref('');
   const duplicatingId = ref('');
   /** 生态市场发布确认对话框 */
@@ -88,16 +91,21 @@ export function useSkillsPage() {
     metaOpen.value = true;
   }
 
+  let metaEditorSeq = 0;
+
   async function openMetaEditor(skill: Skill) {
+    const seq = ++metaEditorSeq;
     ensureTagOptionsLoaded();
     metaTarget.value = skill;
     metaBody.value = '';
     metaOpen.value = true;
     try {
       const detail = await skillsStore.loadSkill(skill.id);
+      if (seq !== metaEditorSeq || !metaOpen.value) return;
       metaTarget.value = detail.skill;
       metaBody.value = detail.bodyMarkdown || '';
     } catch (err) {
+      if (seq !== metaEditorSeq) return;
       $q.notify({ type: 'negative', message: err instanceof Error ? err.message : '加载 Skill 失败' });
     }
   }
@@ -211,12 +219,107 @@ export function useSkillsPage() {
   async function onPublishSkill(skill: Skill) {
     publishingId.value = skill.id;
     try {
-      await skillsStore.publish(skill.id);
-      $q.notify({ type: 'positive', message: '技能已发布；打开卡片上的「启用」开关后，Agent 才会用到它' });
+      const updated = await skillsStore.publish(skill.id);
+      void loadFilesystemHealth();
+      $q.notify({
+        type: 'positive',
+        message: updated.enabled
+          ? '技能已发布并自动启用'
+          : '技能已发布；打开卡片上的「启用」开关后，Agent 才会用到它',
+      });
     } catch (err) {
-      $q.notify({ type: 'negative', message: err instanceof Error ? err.message : '启用失败' });
+      $q.notify({ type: 'negative', message: err instanceof Error ? err.message : '发布失败' });
     } finally {
       publishingId.value = '';
+    }
+  }
+
+  /** 拉取全部待发布磁盘导入技能并并发批量发布（每次并发 5 条，失败项独立汇总）。 */
+  async function onBatchPublishPending() {
+    if (batchPublishing.value) return;
+    batchPublishing.value = true;
+    batchPublishProgress.value = { done: 0, total: 0 };
+    try {
+      const candidates: Skill[] = [];
+      let curPage = 1;
+      const batchPageSize = 100;
+      while (true) {
+        const res = await listSkills({
+          sync_origin: 'filesystem',
+          status: 'draft',
+          filesystem_missing: false,
+          page: curPage,
+          page_size: batchPageSize,
+        });
+        candidates.push(...res.items);
+        if (candidates.length >= res.total || res.items.length < batchPageSize) {
+          break;
+        }
+        curPage += 1;
+      }
+
+      if (candidates.length === 0) {
+        await loadFilesystemHealth();
+        $q.notify({ type: 'info', message: '当前没有待发布的磁盘导入技能' });
+        return;
+      }
+
+      const ok = await confirm({
+        title: '批量发布技能',
+        message: `确认发布全部 ${candidates.length} 个磁盘导入的草稿技能？发布后将自动启用供 Agent 使用。`,
+        okLabel: '批量发布',
+        cancelLabel: '取消',
+      });
+      if (!ok) return;
+
+      batchPublishProgress.value = { done: 0, total: candidates.length };
+      let succeeded = 0;
+      const failed: Array<{ name: string; reason: string }> = [];
+      let cursor = 0;
+      const concurrency = Math.min(5, candidates.length);
+
+      async function worker() {
+        while (cursor < candidates.length) {
+          const item = candidates[cursor++];
+          if (!item) break;
+          try {
+            await skillsStore.publish(item.id);
+            succeeded += 1;
+          } catch (err) {
+            failed.push({
+              name: item.name || item.slug || item.id,
+              reason: err instanceof Error ? err.message : '发布失败',
+            });
+          } finally {
+            batchPublishProgress.value = {
+              done: batchPublishProgress.value.done + 1,
+              total: candidates.length,
+            };
+          }
+        }
+      }
+
+      await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      await loadRows();
+
+      if (failed.length === 0) {
+        $q.notify({ type: 'positive', message: `已批量发布并启用 ${succeeded} 个技能` });
+      } else if (succeeded > 0) {
+        $q.notify({
+          type: 'warning',
+          message: `已发布 ${succeeded} 个技能，${failed.length} 个失败（${failed[0]?.name}：${failed[0]?.reason}）`,
+        });
+      } else {
+        $q.notify({
+          type: 'negative',
+          message: `批量发布失败（${failed.length} 个）：${failed[0]?.reason ?? '未知错误'}`,
+        });
+      }
+    } catch (err) {
+      $q.notify({ type: 'negative', message: err instanceof Error ? err.message : '批量发布失败' });
+    } finally {
+      batchPublishing.value = false;
+      batchPublishProgress.value = { done: 0, total: 0 };
     }
   }
 
@@ -350,6 +453,8 @@ export function useSkillsPage() {
     forbidden,
     togglingId,
     publishingId,
+    batchPublishing,
+    batchPublishProgress,
     publishingEcosystemId,
     duplicatingId,
     ecosystemPublishOpen,
@@ -371,6 +476,7 @@ export function useSkillsPage() {
     filterPendingFilesystem,
     filterMissingFilesystem,
     onPublishSkill,
+    onBatchPublishPending,
     onPublishToEcosystem,
     onDuplicateSkill,
     onToggleEnabled,

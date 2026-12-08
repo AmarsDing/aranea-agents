@@ -74,12 +74,25 @@ func NewAgentVisibilityFilterAllowing(runtime RuntimeSettings, extraSlugs []stri
 	if len(f.allowed) > 0 {
 		for _, s := range extraSlugs {
 			key := strings.ToLower(strings.TrimSpace(s))
-			if key != "" && !f.denied[key] {
+			if key != "" && !f.isDenied(s) {
 				f.allowed[key] = true
 			}
 		}
 	}
 	return f.allow
+}
+
+func (f *AgentVisibilityFilter) isDenied(name string) bool {
+	if f == nil || len(f.denied) == 0 {
+		return false
+	}
+	if key := strings.ToLower(strings.TrimSpace(name)); key != "" && f.denied[key] {
+		return true
+	}
+	if norm := biz.NormalizeSkillSlug(name); norm != "" && f.denied[norm] {
+		return true
+	}
+	return false
 }
 
 func (f *AgentVisibilityFilter) allow(_ context.Context, summary trpcskill.Summary) bool {
@@ -94,11 +107,14 @@ func (f *AgentVisibilityFilter) allow(_ context.Context, summary trpcskill.Summa
 	if key == "" {
 		return false
 	}
-	if f.denied[key] {
+	if f.isDenied(summary.Name) {
 		return false
 	}
-	if len(f.allowed) > 0 && !f.allowed[key] {
-		return false
+	if len(f.allowed) > 0 {
+		norm := biz.NormalizeSkillSlug(summary.Name)
+		if !f.allowed[key] && (norm == "" || !f.allowed[norm]) {
+			return false
+		}
 	}
 	return true
 }

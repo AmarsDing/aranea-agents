@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 
 	"aranea-agents/pkg/safego"
 )
@@ -18,6 +19,19 @@ type SpawnOptions struct {
 	Args    []string          // 参数
 	Env     map[string]string // 显式注入环境变量（API key 等经此注入；宿主环境只传白名单）
 	Dir     string            // 工作目录（空 = 继承）
+}
+
+// ConfigureProcessTree attaches a context-bound command to a private process
+// group so cancellation also stops any children launched by the adapter.
+func ConfigureProcessTree(cmd *exec.Cmd) {
+	setProcAttrs(cmd)
+	cmd.Cancel = func() error {
+		if err := ReapOrphanPID(cmd.Process.Pid); err != nil {
+			return cmd.Process.Kill()
+		}
+		return nil
+	}
+	cmd.WaitDelay = 5 * time.Second
 }
 
 // spawnEnvWhitelist S2（M4 P0-2）：子进程环境最小继承白名单——只带系统/网络/

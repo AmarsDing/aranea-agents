@@ -179,7 +179,6 @@ body.body--dark
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-l, 12px)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   box-shadow: var(--glass-inner-highlight)
   margin-bottom: var(--space-4)
   overflow: hidden
@@ -190,23 +189,22 @@ body.body--dark
 .app-page-toolbar--entity
   border-radius: var(--nt-radius-l, 12px)
   box-shadow: var(--shadow-entity-panel)
-  backdrop-filter: blur(var(--glass-blur-medium))
 
 .app-page-toolbar--offset
-  margin-top: 22px
+  margin-top: var(--nt-space-6)
 
 .app-page-toolbar__body
   display: flex
   flex-wrap: nowrap
   align-items: flex-end
   gap: var(--space-3) var(--space-4)
-  padding: 14px 16px
+  padding: var(--nt-space-3) var(--nt-space-4)
   overflow-x: auto
   scrollbar-width: thin
 
   &--dense
-    padding-top: 12px
-    padding-bottom: 12px
+    padding-top: var(--nt-space-3)
+    padding-bottom: var(--nt-space-3)
 
   // 搜索框：略宽、可伸缩
   > .app-page-toolbar__search,
@@ -288,7 +286,7 @@ body.body--dark .app-entity-toolbar-btn:hover
 
 // 视图切换 pill
 .app-view-toggle
-  padding: 3px
+  padding: var(--nt-space-1)
   border: 1px solid var(--glass-border)
   border-radius: 999px
   background: var(--glass-surface)
@@ -296,7 +294,7 @@ body.body--dark .app-entity-toolbar-btn:hover
 // 分类树 picker 节点
 .app-taxonomy-tree-node
   min-height: 34px
-  padding: 4px 6px
+  padding: var(--nt-space-1) var(--nt-space-2)
   border-radius: var(--nt-radius-l, 12px)
 
 .app-taxonomy-tree-node--selectable
@@ -313,16 +311,15 @@ body.body--dark .app-entity-toolbar-btn:hover
   background: var(--color-info-soft)
 
 .app-taxonomy-tree-node__caption
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-secondary)
 
 // 玻璃侧栏预览面板
 .app-glass-side-panel
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-l, 12px)
-  padding: 12px 14px
+  padding: var(--nt-space-3) var(--nt-space-4)
   background: color-mix(in srgb, var(--glass-surface) 55%, transparent)
-  backdrop-filter: blur(var(--glass-blur-default))
 
 body.body--dark
   .app-glass-control,
@@ -351,7 +348,7 @@ body.body--dark
   .app-glass-control--canvas,
   .cron-field
     .q-field__control
-      background: rgb(22 28 40 / 45%)
+      background: var(--nt-field-bg)
       border-color: var(--glass-border)
 
 // ── 操作条 / 按钮 ──
@@ -391,13 +388,11 @@ body.body--dark
   border: 1px solid var(--glass-border)
   background: var(--glass-surface)
   overflow: hidden
-  backdrop-filter: blur(var(--glass-blur-default))
 
 .app-settings-shell__header
   padding: var(--space-5) var(--space-6)
   border-bottom: 1px solid var(--glass-border)
   background: var(--glass-elevated)
-  backdrop-filter: blur(var(--glass-blur-default))
 
 .app-settings-shell__body
   padding: var(--space-5) var(--space-6)
@@ -408,7 +403,6 @@ body.body--dark
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-l, 12px)
   background: var(--glass-elevated)
-  backdrop-filter: blur(var(--glass-blur-soft))
 
   &:last-child
     margin-bottom: 0
@@ -521,7 +515,6 @@ body.body--dark
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-l, 12px)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   overflow-y: auto
   scrollbar-width: none
 
@@ -531,289 +524,765 @@ body.body--dark
   .app-musebot-config-title
     margin-bottom: var(--space-6)
 
-// ── Channel 编辑 Dialog（布局；外壳已迁 AppDialog lg 档，毛玻璃见 _app-dialog.sass）──
-.channel-editor-dialog .app-dialog__body
-  padding-top: var(--space-4)
-  padding-bottom: var(--space-4)
+// ── Channel 编辑 Dialog（双栏工作台：左侧导航 + 就绪检查，右侧两列满宽表单）──
+.q-dialog .q-card.channel-editor-dialog
+  display: flex
+  flex-direction: column
+  height: min(86vh, 860px)
+  max-height: min(86vh, 860px)
+  overflow: hidden
 
-// 内层不再用实色白卡，避免盖住毛玻璃；
-// 滚动统一交由弹框 body：去掉内层 max-height 限高与自滚动，
-// 否则内外两个滚动上下文嵌套（滚动链混乱），且 640px 上限浪费纵向空间
-.channel-editor-dialog .app-dialog__body .channel-editor-config-panel
-  flex: none
-  width: 100%
-  max-width: none
-  max-height: none
-  margin: 0
-  padding: var(--space-4) var(--space-5) var(--space-5)
-  overflow: visible
-  background: transparent !important
-  border: none !important
-  box-shadow: none !important
-  backdrop-filter: none !important
+  > .app-dialog__header
+    padding: var(--nt-space-3) var(--nt-space-4)
+    background: var(--nt-bg-2)
 
-.channel-editor-dialog .app-dialog__body .channel-editor-config-intro,
-.channel-editor-dialog .app-dialog__body .app-musebot-section,
-.channel-editor-dialog .app-dialog__body .channel-editor-expansion,
-.channel-editor-dialog .app-dialog__body .channel-editor-platform-pick
-  width: 100%
-  max-width: none
-  margin-left: 0
-  margin-right: 0
+  > .app-dialog__body
+    display: flex
+    flex-direction: column
+    flex: 1 1 0
+    min-height: 0
+    padding: 0
+    overflow: hidden
 
-// 表单行：148px 标签（MuseBot）+ 弹性控件 + 4.5rem 状态列
-.channel-editor-dialog .app-musebot-section__rows
-  gap: var(--space-3)
+  > .app-dialog__actions
+    padding: var(--nt-space-3) var(--nt-space-4)
+    background: var(--nt-bg-1)
 
-.channel-editor-dialog .app-musebot-row
-  display: grid
-  grid-template-columns: 148px minmax(0, 1fr) 4.5rem
-  gap: 8px 14px
-  align-items: center
-  justify-content: start
+.ch-editor-shell
+  display: flex
+  flex: 1 1 0
+  min-height: 0
+  height: 100%
+  overflow: hidden
 
-  @media (width <= 767px)
-    grid-template-columns: 1fr
-    gap: 8px
+.ch-editor-aside
+  width: 232px
+  flex: 0 0 232px
+  height: 100%
+  display: flex
+  flex-direction: column
+  min-height: 0
+  overflow-y: auto
+  overscroll-behavior: contain
+  border-right: 1px solid var(--nt-border-1)
+  background: var(--nt-bg-1)
 
-.channel-editor-dialog .app-musebot-row__label
-  flex: none
-  margin: 0
-  padding-right: 2px
-  text-align: right
-  font-size: var(--text-xs)
-  font-weight: 600
-  color: var(--color-text-secondary)
-
-.channel-editor-dialog .app-musebot-row__label-wrap
+.ch-editor-platform-card
   display: flex
   align-items: center
-  justify-content: flex-end
-  gap: 4px
-  min-width: 0
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-0)
+  background: var(--nt-tile-bg)
 
-.channel-editor-dialog .app-musebot-row__help
-  flex-shrink: 0
-  color: var(--color-text-tertiary)
-  cursor: help
-  opacity: 0.72
+  &__copy
+    flex: 1
+    min-width: 0
+
+  &__name
+    overflow: hidden
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-panel)
+    font-weight: 600
+    line-height: 1.3
+    text-overflow: ellipsis
+    white-space: nowrap
+
+  &__meta
+    overflow: hidden
+    color: var(--nt-text-3)
+    font-family: var(--nt-font-mono)
+    font-size: var(--nt-fs-micro)
+    line-height: 1.35
+    text-overflow: ellipsis
+    white-space: nowrap
+
+  &__switch
+    flex: none
+    color: var(--nt-accent)
+
+.ch-editor-aside__nav
+  flex: 1 1 auto
+  padding: var(--nt-space-3)
+  display: flex
+  flex-direction: column
+  gap: calc(var(--nt-space-1) / 2)
+
+.ch-editor-aside__title
+  padding: 0 var(--nt-space-2) var(--nt-space-1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  letter-spacing: 0.04em
+
+.ch-editor-aside__item
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-2)
+  width: 100%
+  padding: var(--nt-space-2)
+  border: 1px solid transparent
+  border-left: 2px solid transparent
+  border-radius: var(--nt-radius-m)
+  background: transparent
+  color: var(--nt-text-2)
+  font: inherit
+  text-align: left
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
 
   &:hover
-    opacity: 1
-    color: var(--color-accent)
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
 
-.app-field-help-tooltip
-  font-size: var(--text-xs)
-  line-height: 1.45
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: -2px
 
-  &__example
-    margin-top: 6px
-    color: var(--color-text-secondary)
-    font-family: var(--font-mono)
-    word-break: break-word
+  &--active
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    border-left-color: var(--nt-accent)
+    color: var(--nt-text-0)
 
-.channel-editor-dialog .app-musebot-row__control
+.ch-editor-aside__num
+  display: inline-flex
   flex: none
-  width: 100%
+  align-items: center
+  justify-content: center
+  width: 20px
+  height: 20px
+  border-radius: var(--nt-radius-s)
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-data-inset)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+
+  .ch-editor-aside__item--active &
+    border-color: var(--nt-accent-border)
+    background: color-mix(in srgb, var(--nt-accent) 18%, transparent)
+    color: var(--nt-accent)
+
+.ch-editor-aside__text
+  display: flex
+  flex: 1 1 0
+  flex-direction: column
+  gap: calc(var(--nt-space-1) / 2)
   min-width: 0
 
-.channel-editor-dialog .app-musebot-row__status
-  flex: none
-  width: 4.5rem
-  max-width: 4.5rem
-  text-align: right
+.ch-editor-aside__label
+  color: inherit
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  line-height: 1.3
+
+.ch-editor-aside__hint
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.3
+  text-overflow: ellipsis
   white-space: nowrap
 
-.channel-editor-dialog .app-musebot-section__title
-  margin-bottom: var(--space-2)
-  padding-bottom: var(--space-2)
+.ch-editor-aside__checks
+  flex: 0 0 auto
+  padding: var(--nt-space-3) var(--nt-space-4)
+  border-top: 1px solid var(--nt-border-1)
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
 
-.channel-editor-dialog .app-musebot-section__hint
-  margin: 0 0 var(--space-3)
+.ch-editor-aside__check
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: calc(var(--nt-space-1) / 2) 0
 
-.channel-editor-dialog .channel-editor-config-intro
-  margin-bottom: var(--space-5)
-  padding-bottom: var(--space-4)
-  border-bottom: 1px solid color-mix(in srgb, var(--glass-border) 85%, transparent)
+.ch-editor-aside__check-label
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
 
-.channel-editor-config-intro__title
-  margin: 0
-  font-size: var(--text-lg)
-  font-weight: 600
-  line-height: 1.35
-  color: var(--color-text-heading)
+  &--warn
+    color: var(--nt-warn)
 
-.channel-editor-config-intro__meta
-  margin: 4px 0 0
-  font-size: var(--text-xs)
-  line-height: 1.4
-  color: var(--color-text-secondary)
+.ch-editor-main
+  flex: 1 1 0
+  min-width: 0
+  height: 100%
+  min-height: 0
+  display: flex
+  flex-direction: column
+  overflow: hidden
 
-.channel-editor-config-intro__desc
-  margin: var(--space-3) 0 0
-  font-size: var(--text-sm)
-  line-height: 1.6
-  color: var(--color-text-primary)
-
-.channel-editor-config-intro__note
-  margin: var(--space-2) 0 0
-  font-size: var(--text-xs)
-  line-height: 1.5
-  color: var(--color-text-tertiary)
-
-.app-musebot-config-panel .app-musebot-config-title
-  display: none
-
-.channel-editor-platform-pick__title
-  margin: 0 0 var(--space-2)
-  font-size: 11px
-  font-weight: 700
-  letter-spacing: 0.08em
-  text-transform: uppercase
-  color: var(--color-text-tertiary)
-
-.channel-editor-platform-pick__hint
-  margin: 0 0 var(--space-3)
-  font-size: var(--text-xs)
-  line-height: 1.5
-  color: var(--color-text-secondary)
-
-.channel-catalog-shell
-  max-height: 220px
+.ch-editor-main__scroll
+  flex: 1 1 0
+  min-height: 0
   overflow-y: auto
-  padding: 2px 4px 2px 0
-  scrollbar-width: none
+  overscroll-behavior: contain
+  padding: var(--nt-space-4) var(--nt-space-6) var(--nt-space-6)
+  scrollbar-width: thin
+  scrollbar-color: color-mix(in srgb, var(--nt-text-3) 30%, transparent) transparent
 
-  &::-webkit-scrollbar
-    display: none
+.ch-editor-main__content
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-6)
+
+.ch-editor-section
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+  scroll-margin-top: var(--nt-space-4)
+
+  &__header
+    display: flex
+    align-items: center
+    gap: var(--nt-space-2)
+    padding-bottom: var(--nt-space-2)
+    border-bottom: 1px solid var(--nt-border-0)
+
+  &__step
+    display: inline-flex
+    flex: none
+    align-items: center
+    justify-content: center
+    width: 20px
+    height: 20px
+    border-radius: var(--nt-radius-s)
+    border: 1px solid var(--nt-accent-border)
+    background: var(--nt-accent-soft)
+    color: var(--nt-accent)
+    font-size: var(--nt-fs-micro)
+    font-weight: 600
+
+  &__title
+    margin: 0
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-panel)
+    font-weight: 600
+    line-height: 1.35
+
+  &__spacer
+    flex: 1
+
+// 预选平台时的单行摘要卡
+.ch-platform-summary
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-tile-bg)
+
+  &__body
+    flex: 1
+    min-width: 0
+    display: flex
+    flex-direction: column
+    gap: var(--nt-space-1)
+
+  &__title
+    display: flex
+    flex-wrap: wrap
+    align-items: center
+    gap: var(--nt-space-2)
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-panel)
+    font-weight: 600
+
+  &__group
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-caption)
+    font-weight: 400
+
+  &__desc
+    margin: 0
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-caption)
+    line-height: 1.5
+
+// 平台选择器（无截断滚动盒，带分类筛选）
+.ch-catalog-picker
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+
+  &__filter
+    display: flex
+    flex-wrap: wrap
+    align-items: center
+    gap: var(--nt-space-2)
 
 .channel-catalog-grid
   display: grid
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr))
-  gap: 10px
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 212px), 1fr))
+  gap: var(--nt-space-2)
 
 .catalog-card
   display: flex
-  flex-direction: column
   align-items: flex-start
-  gap: 8px
-  min-height: 108px
-  padding: 12px
-  border: 1px solid var(--glass-border)
-  border-radius: var(--nt-radius-l, 12px)
-  background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
+  gap: var(--nt-space-3)
+  min-height: 58px
+  padding: var(--nt-space-3)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-tile-bg)
+  color: var(--nt-text-1)
+  font: inherit
   text-align: left
   cursor: pointer
-  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease
+  transition: border-color var(--nt-transition), background-color var(--nt-transition), box-shadow var(--nt-transition)
 
 .catalog-card:hover:not(:disabled)
-  background: var(--glass-surface-hover)
-  border-color: color-mix(in srgb, var(--color-accent) 22%, var(--glass-border))
+  background: var(--nt-tile-hover)
+  border-color: var(--nt-accent-border)
+
+.catalog-card:focus-visible
+  outline: var(--focus-ring)
+  outline-offset: 2px
 
 .catalog-card.catalog-card--selected
-  border-color: color-mix(in srgb, var(--color-accent) 38%, var(--glass-border))
-  background: color-mix(in srgb, var(--color-accent) 10%, var(--glass-surface))
+  border-color: var(--nt-accent-border)
+  background: var(--nt-accent-soft)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
 
 .catalog-card.catalog-card--disabled
-  opacity: 0.55
+  opacity: 0.54
   cursor: not-allowed
 
+.catalog-card__main
+  display: flex
+  flex: 1
+  flex-direction: column
+  gap: calc(var(--nt-space-1) / 2)
+  min-width: 0
+
+.catalog-card__title-row
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  min-width: 0
+
 .catalog-card__title
-  font-size: 13px
+  font-size: var(--nt-fs-caption)
   font-weight: 600
-  line-height: 1.3
-  color: var(--color-text-heading)
+  line-height: 1.35
+  color: var(--nt-text-0)
   overflow: hidden
   text-overflow: ellipsis
   white-space: nowrap
 
-.catalog-card__main
+.catalog-card__check
+  flex: none
+  color: var(--nt-accent)
+
+.catalog-card__meta
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
   min-width: 0
-  width: 100%
-
-.catalog-card__group,
-.catalog-card__modes
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   line-height: 1.35
-  color: var(--color-text-secondary)
+  color: var(--nt-text-3)
+
+.catalog-card__group
+  flex: none
+
+.catalog-card__dot
+  flex: none
+  opacity: 0.6
 
 .catalog-card__modes
-  width: 100%
+  overflow: hidden
+  font-family: var(--nt-font-mono)
+  text-overflow: ellipsis
+  white-space: nowrap
 
 .catalog-card__badge
-  align-self: flex-start
-  padding: 2px 8px
-  border-radius: 999px
-  border: 1px solid var(--glass-border)
-  font-size: 10px
+  flex: none
+  padding: 0 var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-data-inset)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.5
+  color: var(--nt-text-3)
+
+// 平衡两列满宽字段网格
+.ch-form-grid
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: var(--nt-space-3) var(--nt-space-4)
+  align-items: start
+
+  @media (width <= 680px)
+    grid-template-columns: 1fr
+
+.ch-field
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  min-width: 0
+
+  &--full
+    grid-column: 1 / -1
+
+  &--toggle
+    flex-direction: row
+    align-items: center
+    justify-content: space-between
+    gap: var(--nt-space-3)
+    min-height: 44px
+    padding: var(--nt-space-2) var(--nt-space-3)
+    border: 1px solid var(--nt-border-1)
+    border-radius: var(--nt-radius-m)
+    background: var(--nt-tile-bg)
+
+    .ch-field__head
+      flex: 1
+      min-width: 0
+
+    .ch-field__control
+      flex: none
+      width: auto
+
+  &__head
+    display: flex
+    align-items: center
+    justify-content: space-between
+    gap: var(--nt-space-2)
+    min-height: 20px
+
+  &__label-group
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-1)
+    min-width: 0
+
+  &__label
+    margin: 0
+    color: var(--nt-text-1)
+    font-size: var(--nt-fs-caption)
+    font-weight: 500
+    line-height: 1.35
+
+  &__status
+    flex: none
+    padding: 0 var(--nt-space-2)
+    border-radius: var(--nt-radius-pill)
+    font-size: var(--nt-fs-micro)
+    font-weight: 500
+    line-height: 1.55
+    color: var(--nt-text-3)
+    background: var(--nt-tile-bg)
+    border: 1px solid var(--nt-border-0)
+    white-space: nowrap
+
+    &--required
+      color: var(--nt-warn)
+      background: color-mix(in srgb, var(--nt-warn) 12%, transparent)
+      border-color: color-mix(in srgb, var(--nt-warn) 36%, transparent)
+
+    &--configured
+      color: var(--nt-success)
+      background: color-mix(in srgb, var(--nt-success) 12%, transparent)
+      border-color: color-mix(in srgb, var(--nt-success) 36%, transparent)
+
+    &--pending
+      color: var(--nt-accent)
+      background: var(--nt-accent-soft)
+      border-color: var(--nt-accent-border)
+
+    &--info
+      color: var(--nt-text-2)
+
+  &__control
+    width: 100%
+    min-width: 0
+
+    .q-field
+      margin-bottom: 0
+
+.app-field-help-tooltip
+  font-size: var(--nt-fs-caption)
+  line-height: 1.5
+
+  &__example
+    margin-top: var(--nt-space-2)
+    color: var(--nt-text-2)
+    font-family: var(--nt-font-mono)
+    word-break: break-word
+
+.ch-webhook-preview
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+
+.ch-preset-bar
+  margin-bottom: var(--nt-space-1)
+
+// 路由子区
+.channel-routing-fields
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+
+.ch-routing-target
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-tile-bg)
+
+.ch-model-check
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-radius: var(--nt-radius-m)
+  border: 1px solid var(--nt-border-1)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.45
+
+  &__icon
+    flex: none
+    margin-top: calc(var(--nt-space-1) / 2)
+
+  &__text
+    flex: 1
+    min-width: 0
+
+  &--info
+    color: var(--nt-info)
+    background: color-mix(in srgb, var(--nt-info) 10%, transparent)
+    border-color: color-mix(in srgb, var(--nt-info) 32%, transparent)
+
+  &--ok
+    color: var(--nt-success)
+    background: color-mix(in srgb, var(--nt-success) 10%, transparent)
+    border-color: color-mix(in srgb, var(--nt-success) 32%, transparent)
+
+  &--danger
+    color: var(--nt-danger)
+    background: color-mix(in srgb, var(--nt-danger) 10%, transparent)
+    border-color: color-mix(in srgb, var(--nt-danger) 36%, transparent)
+
+// 分流规则
+.channel-routing-rules
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  padding-top: var(--nt-space-2)
+  border-top: 1px solid var(--nt-border-0)
+
+.ch-rules__head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+
+.ch-rules__list
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+
+.ch-rule-row
+  display: grid
+  grid-template-columns: minmax(0, 1.4fr) 128px minmax(0, 1.1fr) 34px
+  gap: var(--nt-space-2)
+  align-items: center
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-tile-bg)
+
+  @media (width <= 760px)
+    grid-template-columns: 1fr
+
+.ch-rules__empty
+  padding: var(--nt-space-3)
+  border: 1px dashed var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  text-align: center
+
+// 图标横向紧凑条
+.ch-avatar-row
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-tile-bg)
+
+  &__preview
+    display: inline-flex
+    flex: none
+    padding: 0
+    border: 1px solid var(--nt-border-1)
+    border-radius: var(--nt-radius-m)
+    background: transparent
+    cursor: pointer
+    overflow: hidden
+    transition: border-color var(--nt-transition)
+
+    &:hover
+      border-color: var(--nt-accent-border)
+
+    &:focus-visible
+      outline: var(--focus-ring)
+      outline-offset: 2px
+
+  &__info
+    display: flex
+    flex: 1 1 160px
+    flex-direction: column
+    gap: calc(var(--nt-space-1) / 2)
+    min-width: 0
+
+  &__sub
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-caption)
+
+  &__actions
+    display: flex
+    flex-wrap: wrap
+    align-items: center
+    gap: var(--nt-space-2)
+
+// 本地 Webhook 提示条
+.ch-local-notice
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
+  border-radius: var(--nt-radius-m)
+  border: 1px solid color-mix(in srgb, var(--nt-warn) 36%, transparent)
+  background: color-mix(in srgb, var(--nt-warn) 10%, transparent)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.5
+
+  &__icon
+    flex: none
+    margin-top: calc(var(--nt-space-1) / 2)
+    color: var(--nt-warn)
+
+  &__body
+    flex: 1
+    min-width: 0
+
+  &__title
+    font-weight: 600
+    color: var(--nt-text-0)
+
+  &__steps
+    margin: var(--nt-space-1) 0 0
+    padding-left: var(--nt-space-4)
+    color: var(--nt-text-2)
+
+// 高级 JSON 折叠面板与作业面板
+.channel-editor-expansion
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  overflow: hidden
+  background: var(--nt-tile-bg)
+
+.ch-editor-expansion__head
+  min-height: 44px
+
+.ch-editor-expansion__icon
+  min-width: 28px
+  padding-right: var(--nt-space-2)
+  color: var(--nt-text-2)
+
+.ch-editor-expansion__title
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
   font-weight: 600
-  letter-spacing: 0.04em
-  text-transform: uppercase
-  color: var(--color-text-tertiary)
+
+.ch-editor-expansion__body
+  padding: var(--nt-space-3) var(--nt-space-4) var(--nt-space-4)
+  border-top: 1px solid var(--nt-border-0)
+
+.ch-editor-jobs
+  padding-top: var(--nt-space-3)
+  border-top: 1px solid var(--nt-border-0)
 
 .channel-turn-jobs-table .q-table__middle
   max-height: 240px
 
-.channel-editor-dialog .app-musebot-config-panel.channel-editor-config-panel
-  background: transparent !important
-  border: none !important
-  box-shadow: none !important
-  backdrop-filter: none !important
-
-// 平台选择等嵌套块再透一点，避免盖住中区毛玻璃
-.channel-editor-dialog .app-dialog-section
-  background: color-mix(in srgb, var(--glass-surface) 30%, transparent) !important
-
-.channel-editor-expansion
-  margin-top: var(--space-6)
-  border: 1px solid var(--glass-border)
-  border-radius: var(--nt-radius-l, 12px)
-  overflow: hidden
-  background: color-mix(in srgb, var(--glass-surface) 42%, transparent) !important
-  backdrop-filter: blur(var(--glass-blur-default))
-
-.channel-dialog-save
-  @extend .provider-dialog-save
-
-.channel-dialog-test
-  border: 1px solid var(--glass-border) !important
-  color: var(--color-text-heading) !important
-
-  &:hover:not(.disabled)
-    border-color: color-mix(in srgb, var(--color-accent) 32%, var(--glass-border)) !important
-    color: var(--color-accent) !important
-
-.channel-editor-dialog .webhook-local-banner
-  border: 1px solid color-mix(in srgb, var(--q-warning) 35%, var(--glass-border))
-  background: color-mix(in srgb, var(--q-warning) 10%, transparent) !important
-  backdrop-filter: blur(var(--glass-blur-default))
-
-.webhook-local-banner
-  border: 1px solid color-mix(in srgb, var(--q-warning) 35%, var(--glass-border))
-  background: color-mix(in srgb, var(--q-warning) 8%, var(--glass-surface))
-  font-size: var(--text-xs)
-  line-height: 1.55
-
-.webhook-local-banner__body
+// 底部就绪状态与操作按钮栏
+.ch-editor-footer
   display: flex
-  flex-direction: column
-  gap: 6px
+  flex-wrap: wrap
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-3)
+  width: 100%
 
-.webhook-local-steps
-  margin: 0
-  padding-left: 1.2em
+  &__status
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-2)
+    min-width: 0
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-caption)
 
-.channel-icon-pick
-  display: flex
-  flex-direction: column
-  align-items: flex-start
-  gap: 6px
-  cursor: pointer
+  &__status-warn
+    color: var(--nt-warn)
 
-  .channel-icon-pick__hint
-    font-size: var(--text-xs)
-    color: var(--color-text-secondary)
+  &__btns
+    display: inline-flex
+    flex-wrap: nowrap
+    align-items: center
+    gap: var(--nt-space-2)
+    margin-left: auto
+
+@media (width <= 860px)
+  .ch-editor-shell
+    flex-direction: column
+
+  .ch-editor-aside
+    width: 100%
+    flex: 0 0 auto
+    height: auto
+    max-height: none
+    border-right: 0
+    border-bottom: 1px solid var(--nt-border-1)
+
+  .ch-editor-main
+    height: auto
+
+  .ch-editor-aside__nav
+    flex-direction: row
+    overflow-x: auto
+    padding: var(--nt-space-2) var(--nt-space-3)
+    gap: var(--nt-space-1)
+
+  .ch-editor-aside__title,
+  .ch-editor-aside__hint,
+  .ch-editor-aside__checks
+    display: none
+
+  .ch-editor-aside__item
+    width: auto
+    flex: none
+    white-space: nowrap
+    border-left: 1px solid transparent
+
+  .ch-editor-main__scroll
+    padding: var(--nt-space-4)
 
 // Provider 编辑向导（ResourceManager Dialog）
 .provider-dialog__title
@@ -823,8 +1292,8 @@ body.body--dark
 .provider-wizard-nav
   display: grid
   grid-template-columns: repeat(4, minmax(0, 1fr))
-  gap: 6px
-  padding: 10px 16px 12px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3) var(--nt-space-4)
   border-bottom: 1px solid var(--glass-border)
   background: color-mix(in srgb, var(--glass-elevated) 42%, transparent)
 
@@ -836,9 +1305,9 @@ body.body--dark
   color: var(--color-text-secondary)
   cursor: pointer
   display: flex
-  gap: 8px
+  gap: var(--nt-space-2)
   min-width: 0
-  padding: 8px 10px
+  padding: var(--nt-space-2) var(--nt-space-3)
   text-align: left
   transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease
 
@@ -862,7 +1331,7 @@ body.body--dark
   border-radius: 999px
   display: inline-flex
   flex: 0 0 22px
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   height: 22px
   justify-content: center
@@ -876,17 +1345,17 @@ body.body--dark
 .provider-wizard-step__text
   display: flex
   flex-direction: column
-  gap: 1px
+  gap: calc(var(--nt-space-1) / 2)
   min-width: 0
 
 .provider-wizard-step__label
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 650
   line-height: 1.25
 
 .provider-wizard-step__caption
   color: var(--color-text-tertiary)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   line-height: 1.2
   overflow: hidden
   text-overflow: ellipsis
@@ -900,7 +1369,7 @@ body.body--dark
   overflow-x: hidden
   overflow-y: auto
   scrollbar-width: thin
-  scrollbar-color: rgba(100, 116, 139, 0.25) transparent
+  scrollbar-color: color-mix(in srgb, var(--nt-text-3) 30%, transparent) transparent
 
   &::-webkit-scrollbar
     width: 6px
@@ -909,14 +1378,14 @@ body.body--dark
     background: transparent
 
   &::-webkit-scrollbar-thumb
-    border-radius: 4px
-    background-color: rgba(100, 116, 139, 0.25)
+    border-radius: var(--nt-radius-s)
+    background-color: color-mix(in srgb, var(--nt-text-3) 30%, transparent)
 
   &::-webkit-scrollbar-thumb:hover
-    background-color: rgba(100, 116, 139, 0.4)
+    background-color: color-mix(in srgb, var(--nt-text-3) 48%, transparent)
 
 .provider-wizard-body
-  padding: 14px 18px 18px
+  padding: var(--nt-space-4)
 
 .provider-wizard-panel
   animation: provider-wizard-fade 0.2s ease
@@ -928,27 +1397,27 @@ body.body--dark
     opacity: 1
 
 .provider-step-heading
-  margin: 0 0 4px
-  font-size: 15px
+  margin: 0 0 var(--nt-space-1)
+  font-size: var(--nt-fs-title)
   font-weight: 650
   color: var(--color-text-heading)
 
 .provider-step-hint
-  margin: 0 0 14px
-  font-size: 12px
+  margin: 0 0 var(--nt-space-4)
+  font-size: var(--nt-fs-caption)
   line-height: 1.5
   color: var(--color-text-secondary)
 
 .provider-dialog-actions
-  padding: 12px 18px 14px
+  padding: var(--nt-space-3) var(--nt-space-4) var(--nt-space-4)
 
 .provider-dialog-block-hint
   display: inline-flex
   align-items: center
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.4
   color: var(--color-text-secondary)
-  margin-right: 8px
+  margin-right: var(--nt-space-2)
   flex: 0 1 auto
   min-width: 0
 
@@ -958,13 +1427,13 @@ body.body--dark
 
 .provider-inspect-btn
   color: var(--color-text-secondary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
   &:hover:not(.disabled)
     color: var(--color-accent)
 
 .provider-dialog .app-form-field-grid
-  gap: 12px
+  gap: var(--nt-space-3)
 
 .provider-rating-slider .q-slider__track-container--h .q-slider__track
   background: color-mix(in srgb, var(--color-accent) 22%, var(--glass-border))
@@ -972,15 +1441,15 @@ body.body--dark
 .provider-rating-slider .q-slider__thumb
   color: var(--color-accent)
 
-.provider-dialog-save
-  background: color-mix(in srgb, var(--color-accent) 16%, var(--glass-elevated)) !important
-  border: 1px solid color-mix(in srgb, var(--color-accent) 28%, var(--glass-border)) !important
-  color: var(--color-text-heading) !important
+.q-btn.provider-dialog-save
+  background: color-mix(in srgb, var(--color-accent) 16%, var(--glass-elevated))
+  border: 1px solid color-mix(in srgb, var(--color-accent) 28%, var(--glass-border))
+  color: var(--color-text-heading)
   min-width: 96px
 
   &:hover:not(.disabled)
-    background: color-mix(in srgb, var(--color-accent) 22%, var(--glass-elevated)) !important
-    border-color: color-mix(in srgb, var(--color-accent) 38%, var(--glass-border)) !important
+    background: color-mix(in srgb, var(--color-accent) 22%, var(--glass-elevated))
+    border-color: color-mix(in srgb, var(--color-accent) 38%, var(--glass-border))
 
 @media (width <= 767px)
   .provider-wizard-nav
@@ -988,6 +1457,72 @@ body.body--dark
 
   .provider-wizard-step__caption
     display: none
+
+// 添加模型：供应商 / 模型下拉卡片网格（q-menu 经 Portal 挂载到 body，需在全局层定义）
+.q-menu.pm-card-popup
+  width: min(560px, 90vw)
+  max-width: min(560px, 90vw) !important
+  max-height: 360px !important
+  padding: var(--nt-space-2)
+  border-radius: var(--nt-radius-l)
+  background: var(--nt-glass-bg)
+  backdrop-filter: var(--nt-glass-filter)
+  border: 1px solid var(--nt-glass-border)
+  box-shadow: var(--nt-shadow-depth)
+
+  .q-virtual-scroll__content
+    display: grid
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr))
+    gap: var(--nt-space-2)
+    padding: 0
+
+  .pm-opt-card
+    display: flex
+    align-items: center
+    gap: var(--nt-space-2)
+    min-height: 44px
+    padding: var(--nt-space-2) var(--nt-space-3)
+    border-radius: var(--nt-radius-m)
+    background: var(--nt-tile-bg)
+    border: 1px solid var(--nt-border-0)
+    color: var(--nt-text-1)
+    transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+    &:hover,
+    &.q-manual-focusable--focused
+      background: var(--nt-tile-hover)
+      border-color: var(--nt-border-1)
+      color: var(--nt-text-0)
+
+    &.q-item--active
+      background: var(--nt-tab-active-bg, var(--nt-accent-soft))
+      border-color: var(--nt-tab-active-border, var(--nt-accent-border))
+      color: var(--nt-accent)
+
+  .pm-opt-card__icon
+    display: inline-flex
+    flex: none
+    align-items: center
+    justify-content: center
+    width: 24px
+    height: 24px
+    border-radius: var(--nt-radius-s)
+    background: var(--nt-tab-track-bg, var(--nt-tile-bg))
+    color: var(--nt-accent)
+
+  .pm-opt-card__name
+    flex: 1 1 auto
+    min-width: 0
+    font-size: var(--nt-fs-caption)
+    font-weight: 500
+    line-height: 1.3
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+
+@media (width <= 540px)
+  .q-menu.pm-card-popup .q-virtual-scroll__content
+    grid-template-columns: repeat(2, minmax(0, 1fr))
 
 // ── Chat composer 限宽 ──
 .chat-composer-inner
@@ -1002,7 +1537,6 @@ body.body--dark
   background: var(--glass-surface)
   color: var(--color-text-primary)
   border: 1px solid var(--glass-border)
-  backdrop-filter: blur(var(--glass-blur-default))
 
 body.body--dark .chat-composer .q-banner.bg-orange-1,
 body.body--dark .chat-composer .q-banner.bg-amber-1,
@@ -1032,7 +1566,6 @@ body:not(.body--dark) .chat-composer .q-banner.bg-amber-1
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-l, 12px)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
 
 // ── Team 编辑 Dialog ──
 .q-dialog .q-card.team-editor-dialog.app-dialog-card
@@ -1042,8 +1575,8 @@ body:not(.body--dark) .chat-composer .q-banner.bg-amber-1
 .team-editor-workspace
   display: grid
   grid-template-columns: minmax(0, 1fr) minmax(260px, 300px)
-  gap: 16px
-  padding: 16px 18px 18px
+  gap: var(--nt-space-4)
+  padding: var(--nt-space-4)
   align-items: start
 
 .team-editor-workspace__aside
@@ -1064,27 +1597,26 @@ body:not(.body--dark) .chat-composer .q-banner.bg-amber-1
 
 .team-editor-section__title
   margin: 0
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 600
   line-height: 1.35
   color: var(--color-text-heading)
 
 .team-editor-section__hint
-  margin: 4px 0 0
-  font-size: 12px
+  margin: var(--nt-space-1) 0 0
+  font-size: var(--nt-fs-caption)
   line-height: 1.45
   color: var(--color-text-secondary)
 
 .team-editor-dialog .app-form-field-grid
-  gap: 12px
+  gap: var(--nt-space-3)
 
 .team-editor-expansion
   margin-bottom: var(--space-4)
   border: 1px solid var(--glass-border)
-  border-radius: var(--nt-radius-l, 12px)
+  border-radius: var(--nt-radius-l)
   overflow: hidden
-  background: color-mix(in srgb, var(--glass-surface) 42%, transparent) !important
-  backdrop-filter: blur(var(--glass-blur-default))
+  background: color-mix(in srgb, var(--glass-surface) 42%, transparent)
 
   &.team-editor-expansion--compact
     margin-bottom: 0
@@ -1094,7 +1626,7 @@ body:not(.body--dark) .chat-composer .q-banner.bg-amber-1
 
 .team-editor-notice
   border: 1px solid color-mix(in srgb, var(--q-warning) 35%, var(--glass-border))
-  background: color-mix(in srgb, var(--q-warning) 10%, transparent) !important
+  background: color-mix(in srgb, var(--q-warning) 10%, transparent)
   color: var(--color-text-primary)
   font-size: var(--text-xs)
   line-height: 1.5
@@ -1102,39 +1634,38 @@ body:not(.body--dark) .chat-composer .q-banner.bg-amber-1
 .team-editor-add-member
   flex-shrink: 0
   color: var(--color-text-secondary)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
 
   &:hover
     color: var(--color-accent)
 
 .team-member-empty
-  padding: 20px 16px
+  padding: var(--nt-space-5) var(--nt-space-4)
   border: 1px dashed color-mix(in srgb, var(--glass-border) 80%, transparent)
   border-radius: var(--nt-radius-l, 12px)
   text-align: center
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   line-height: 1.5
   color: var(--color-text-secondary)
 
 .team-member-list
   display: grid
-  gap: 8px
+  gap: var(--nt-space-2)
 
 .team-member-row
-  padding: 10px 12px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-l, 12px)
   background: color-mix(in srgb, var(--glass-surface) 38%, transparent)
-  backdrop-filter: blur(var(--glass-blur-default))
 
 .team-member-row__toolbar
   display: flex
   align-items: center
-  gap: 6px
-  margin-bottom: 8px
+  gap: var(--nt-space-2)
+  margin-bottom: var(--nt-space-2)
 
 .team-member-row__index
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   letter-spacing: 0.06em
   text-transform: uppercase
@@ -1143,7 +1674,7 @@ body:not(.body--dark) .chat-composer .q-banner.bg-amber-1
 .team-member-row__grid
   display: grid
   grid-template-columns: repeat(2, minmax(0, 1fr))
-  gap: 8px
+  gap: var(--nt-space-2)
 
   @media (width <= 599px)
     grid-template-columns: 1fr
@@ -1154,7 +1685,7 @@ body:not(.body--dark) .chat-composer .q-banner.bg-amber-1
 .team-definition-json
   @extend .app-code-block
   max-height: 220px
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   scrollbar-width: none
 
   &::-webkit-scrollbar

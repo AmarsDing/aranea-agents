@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"aranea-agents/internal/biz"
@@ -139,8 +140,11 @@ func (r *memoryRepo) FindSimilarWithUser(ctx context.Context, agentID, userID st
 		if score > 1.0 {
 			score = 1.0
 		}
+		_, stmt := vector.ParseFactVectorContent(h.Meta["content"])
 		out[i] = &biz.AgentMemory{
 			AgentID: agentID,
+			UserID:  userID,
+			Content: stmt,
 			Score:   score,
 		}
 	}
@@ -161,6 +165,10 @@ func (r *memoryRepo) UpsertFactVector(ctx context.Context, agentID, userID, fact
 
 // SearchFactNeighbors implements biz.MemoryConflictNeighborSearcher: scored
 // neighbor recall within the agent+user partition for conflict arbitration.
+// PgVectorFactStore stores the row BIGSERIAL primary key in VectorHit.ID while
+// encoding the true memory_facts UUID in Meta["content"] ("fact_id:<uuid>\n...").
+// Always extract the real fact UUID first, falling back to h.ID only when the
+// vector store already returns raw fact IDs (e.g. unit-test stubs).
 func (r *memoryRepo) SearchFactNeighbors(ctx context.Context, agentID, userID string, embedding []float32, limit int, minScore float64) ([]biz.MemoryConflictNeighbor, error) {
 	if limit <= 0 {
 		limit = 8
@@ -178,6 +186,7 @@ func (r *memoryRepo) SearchFactNeighbors(ctx context.Context, agentID, userID st
 		return nil, entErrToBizErr(err, "MEMORY")
 	}
 	out := make([]biz.MemoryConflictNeighbor, 0, len(hits))
+	seen := make(map[string]struct{}, len(hits))
 	for _, h := range hits {
 		score := h.Score
 		if score < 0 {
@@ -186,7 +195,18 @@ func (r *memoryRepo) SearchFactNeighbors(ctx context.Context, agentID, userID st
 		if score > 1.0 {
 			score = 1.0
 		}
-		out = append(out, biz.MemoryConflictNeighbor{FactID: h.ID, Score: score})
+		factID, _ := vector.ParseFactVectorContent(h.Meta["content"])
+		if factID == "" {
+			factID = strings.TrimSpace(h.ID)
+		}
+		if factID == "" {
+			continue
+		}
+		if _, dup := seen[factID]; dup {
+			continue
+		}
+		seen[factID] = struct{}{}
+		out = append(out, biz.MemoryConflictNeighbor{FactID: factID, Score: score})
 	}
 	return out, nil
 }

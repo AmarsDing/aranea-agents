@@ -34,6 +34,10 @@ const l3TrgmScopePrefilterLimit = 2000
 // 规划器可能把 %> 下推回全表 GIN 路径，复现事故）。
 // 占位符按文本顺序编号（Dialect().RenumberPlaceholders 逐 '?' 递增）。
 func (r *l3FactRepo) searchL3Trigram(ctx context.Context, scopeType, scopeID, userID, query string, limit int) ([]string, error) {
+	return r.searchL3TrigramWithHistory(ctx, scopeType, scopeID, userID, query, limit, false)
+}
+
+func (r *l3FactRepo) searchL3TrigramWithHistory(ctx context.Context, scopeType, scopeID, userID, query string, limit int, includeSuperseded bool) ([]string, error) {
 	query = strings.TrimSpace(query)
 	if r == nil || r.data == nil {
 		return nil, nil
@@ -44,9 +48,13 @@ func (r *l3FactRepo) searchL3Trigram(ctx context.Context, scopeType, scopeID, us
 	if limit <= 0 {
 		limit = l3FTSCandidateLimit
 	}
+	statusPred := "status = 'active' AND deleted_at = '' AND valid_until = ''"
+	if includeSuperseded {
+		statusPred = "status IN ('active','superseded') AND deleted_at = ''"
+	}
 	q := `WITH scoped AS MATERIALIZED (
   SELECT id, statement, valid_from, created_at FROM memory_facts
-  WHERE status = 'active' AND deleted_at = '' AND valid_until = ''
+  WHERE ` + statusPred + `
     AND ` + factPIIGateClause + `
     AND (? = '' OR scope_type = ?)
     AND (? = '' OR scope_id = ?)
@@ -92,7 +100,11 @@ func isMissingTrigramOp(err error) bool {
 
 // trgmCandidateIDs is the best-effort wrapper around searchL3Trigram.
 func (r *l3FactRepo) trgmCandidateIDs(ctx context.Context, scopeType, scopeID, userID, query string, limit int) []string {
-	ids, err := r.searchL3Trigram(ctx, scopeType, scopeID, userID, query, limit)
+	return r.trgmCandidateIDsWithHistory(ctx, scopeType, scopeID, userID, query, limit, false)
+}
+
+func (r *l3FactRepo) trgmCandidateIDsWithHistory(ctx context.Context, scopeType, scopeID, userID, query string, limit int, includeSuperseded bool) []string {
+	ids, err := r.searchL3TrigramWithHistory(ctx, scopeType, scopeID, userID, query, limit, includeSuperseded)
 	if err != nil {
 		r.data.lg.Warn("L3 trigram candidate search failed, degrading to non-trgm recall",
 			loggateway.StepID("memory.l3_trgm_search"),

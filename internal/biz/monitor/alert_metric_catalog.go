@@ -19,3 +19,12 @@ func (u *Usecase) ListAlertMetricCatalog(ctx context.Context) []AlertMetricCatal
 	}
 	return u.engine.ListAlertMetricCatalog(ctx)
 }
+
+// EvaluateAlertRule evaluates one alert rule's metric over the rule's own
+// WindowMinutes. Delegates to the alert engine.
+func (u *Usecase) EvaluateAlertRule(ctx context.Context, rule AlertRule) (AlertMetricCatalogEntry, bool) {
+	if u == nil || u.engine == nil {
+		return AlertMetricCatalogEntry{}, false
+	}
+	return u.engine.EvaluateAlertRule(ctx, rule)
+}

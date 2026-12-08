@@ -19,6 +19,7 @@ import (
 	"aranea-agents/internal/event"
 	"aranea-agents/internal/event/contract"
 	"aranea-agents/internal/mvp"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/safego"
@@ -576,11 +577,12 @@ func (r *Runner) dispatchCronTask(ctx context.Context, task biz.CronTask, cfg cr
 			return cronDispatchResult{}, err
 		}
 		sessID, err := r.ensureCronSession(ctx, state, biz.Session{
-			OwnerType:  "agent",
-			AgentID:    agent.ID,
-			Title:      task.Name,
-			DialogMode: "cron",
-			Status:     "active",
+			OwnerType:   "agent",
+			AgentID:     agent.ID,
+			WorkspaceID: agent.WorkspaceID,
+			Title:       task.Name,
+			DialogMode:  "cron",
+			Status:      "active",
 		})
 		if err != nil {
 			return cronDispatchResult{}, err
@@ -613,6 +615,10 @@ func (r *Runner) dispatchCronTask(ctx context.Context, task biz.CronTask, cfg cr
 func (r *Runner) ensureCronSession(ctx context.Context, state *cronDispatchState, template biz.Session) (string, error) {
 	if state != nil && state.sessID != "" {
 		return state.sessID, nil
+	}
+	// C7：定时会话写入工作区（此前为空，按编号访问得到、列表过滤列不出来）。
+	if strings.TrimSpace(template.WorkspaceID) == "" {
+		template.WorkspaceID = workspace.DefaultWorkspaceID
 	}
 	sess, err := r.deps.Session.Create(ctx, template)
 	if err != nil {

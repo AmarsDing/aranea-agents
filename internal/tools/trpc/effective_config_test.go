@@ -46,6 +46,7 @@ func TestToolsetConfigFromEffectiveKeys_allMappings(t *testing.T) {
 		{biz.ToolKeyWebResearch, "WebResearch", true},
 		{biz.ToolKeyMail, "Mail", true},
 		{biz.ToolKeyMailTask, "MailTask", true},
+		{biz.ToolKeyOfficeTask, "OfficeTask", true},
 		{"message", "Message", true},
 		{"browser", "BrowserEnabled", true},
 	}
@@ -173,6 +174,8 @@ func fieldByName(cfg ToolsetConfig, name string) bool {
 		return cfg.Mail
 	case "MailTask":
 		return cfg.MailTask
+	case "OfficeTask":
+		return cfg.OfficeTask
 	case "Message":
 		return cfg.Message
 	case "BrowserEnabled":

@@ -120,6 +120,8 @@ export type ComposeSeed = {
   carried?: MailAttachmentRow[];
   /** 带格式的草稿正文（HTML） */
   bodyHtml?: string;
+  /** AI 起草的回复正文（插入在引用原文前面） */
+  draftBody?: string;
 };
 
 // 主题前缀：Re: / 回复： 和 Fwd: / 转发：（中文写成 \u 转义，免得被文案检查当成界面文字）

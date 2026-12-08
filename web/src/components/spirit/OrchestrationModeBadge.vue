@@ -43,9 +43,9 @@ const topologyIcon = computed(() => {
 .orchestration-mode-badge
   display: inline-flex
   align-items: center
-  padding: 2px 8px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 6px
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   border: 1px solid transparent
   cursor: default

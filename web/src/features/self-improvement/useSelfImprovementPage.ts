@@ -1,4 +1,5 @@
 import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { storeToRefs } from 'pinia';
@@ -9,10 +10,13 @@ import type { SIControlCommand, SIRiskRules, SIRun, SIRunFilter } from './types'
 import {
   canApprove,
   canClose,
+  canConfirmDeployed,
   canControl,
+  canProceedToPatch,
   canReject,
   canRollback,
   resolveSIErrorMessage,
+  siIsCodeBranchKind,
 } from '../../components/self-improvement/selfImprovementUi';
 
 const EMPTY_RULES: SIRiskRules = { lowMaxLines: 0, mediumMaxLines: 0, corePathGlobs: [], dailyAutoQuota: 0 };
@@ -35,12 +39,14 @@ export function useSelfImprovementPage() {
     riskRules,
     rulesLoading,
     featureDisabled,
+    statusChecked,
     statusInfo,
     statsFailed,
     errorKind,
   } = storeToRefs(store);
   const $q = useQuasar();
   const { t } = useI18n();
+  const route = useRoute();
 
   const status = ref('');
   const riskLevel = ref('');
@@ -73,11 +79,15 @@ export function useSelfImprovementPage() {
 
   const drawerOpen = ref(false);
   const actionRunning = ref('');
+  const actionRunId = ref('');
 
   const statusOptions = computed(() => [
     { label: t('selfImprovementPage.filterAll'), value: '' },
+    { label: t('selfImprovementPage.status.awaiting_patch'), value: 'awaiting_patch' },
     { label: t('selfImprovementPage.status.awaiting_governance'), value: 'awaiting_governance' },
+    { label: t('selfImprovementPage.status.branch_ready'), value: 'branch_ready' },
     { label: t('selfImprovementPage.status.observing'), value: 'observing' },
+    { label: t('selfImprovementPage.status.applied'), value: 'applied' },
     { label: t('selfImprovementPage.status.applying'), value: 'applying' },
     { label: t('selfImprovementPage.status.detected'), value: 'detected' },
     { label: t('selfImprovementPage.status.diagnosing'), value: 'diagnosing' },
@@ -99,9 +109,12 @@ export function useSelfImprovementPage() {
 
   const triggerOptions = computed(() => [
     { label: t('selfImprovementPage.filterAll'), value: '' },
+    { label: t('selfImprovementPage.trigger.flow_error_cluster'), value: 'flow_error_cluster' },
+    { label: t('selfImprovementPage.trigger.manual_trace'), value: 'manual_trace' },
     { label: t('selfImprovementPage.trigger.error_cluster'), value: 'error_cluster' },
     { label: t('selfImprovementPage.trigger.perf_bottleneck'), value: 'perf_bottleneck' },
     { label: t('selfImprovementPage.trigger.eval_regression'), value: 'eval_regression' },
+    { label: t('selfImprovementPage.trigger.orchestration_trace'), value: 'orchestration_trace' },
     { label: t('selfImprovementPage.trigger.test_failure'), value: 'test_failure' },
   ]);
 
@@ -131,11 +144,11 @@ export function useSelfImprovementPage() {
     page.value = 1;
   }
 
-  // Merged watcher: one fetch per user gesture. Filter changes reset the page
-  // first; the page reset re-triggers this same watcher and performs the load.
+  // Merged watcher: one fetch per user gesture. Filter or pageSize changes reset
+  // the page first; the page reset re-triggers this same watcher and performs the load.
   watch([status, riskLevel, triggerSource, page, pageSize], (next, prev) => {
-    const filtersChanged = next[0] !== prev[0] || next[1] !== prev[1] || next[2] !== prev[2];
-    if (filtersChanged && page.value !== 1) {
+    const resetPage = next[0] !== prev[0] || next[1] !== prev[1] || next[2] !== prev[2] || next[4] !== prev[4];
+    if (resetPage && page.value !== 1) {
       page.value = 1;
       return;
     }
@@ -147,6 +160,21 @@ export function useSelfImprovementPage() {
     void store.loadRun(row.id);
   }
 
+  async function refreshDetail() {
+    if (!detail.value?.id) return;
+    await store.loadRun(detail.value.id);
+  }
+
+  async function copyText(text: string, message?: string) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      $q.notify({ type: 'positive', message: message || t('selfImprovementPage.copied') });
+    } catch {
+      $q.notify({ type: 'warning', message: t('selfImprovementPage.copyFailed') });
+    }
+  }
+
   function notifyError(e: unknown) {
     $q.notify({
       type: 'negative',
@@ -154,9 +182,10 @@ export function useSelfImprovementPage() {
     });
   }
 
-  async function runAction(key: string, fn: () => Promise<void>, done: () => Promise<void>) {
+  async function runAction(key: string, runId: string, fn: () => Promise<void>, done: () => Promise<void>) {
     if (actionRunning.value) return;
     actionRunning.value = key;
+    actionRunId.value = runId;
     try {
       await fn();
       $q.notify({ type: 'positive', message: t('selfImprovementPage.actionDone') });
@@ -165,6 +194,7 @@ export function useSelfImprovementPage() {
       notifyError(e);
     } finally {
       actionRunning.value = '';
+      actionRunId.value = '';
     }
   }
 
@@ -178,15 +208,19 @@ export function useSelfImprovementPage() {
 
   function approveRunAction(run: SIRun) {
     if (!canApprove(run.status)) return;
+    const confirmKey = siIsCodeBranchKind(run.patchKind)
+      ? 'selfImprovementPage.approveConfirmBranch'
+      : 'selfImprovementPage.approveConfirmTree';
     void (async () => {
       const reason = await prompt({
         title: t('selfImprovementPage.approveTitle'),
-        message: t('selfImprovementPage.approveConfirm', { id: run.id }),
+        message: t(confirmKey, { id: run.id, branch: run.branch || `self-improve/${run.id}` }),
         label: t('selfImprovementPage.reasonOptional'),
       });
       if (reason === null) return;
       await runAction(
         'approve',
+        run.id,
         () => store.approve(run.id, reason || undefined),
         () => refreshAfterAction(run.id),
       );
@@ -206,6 +240,7 @@ export function useSelfImprovementPage() {
       if (reason === null) return;
       await runAction(
         'reject',
+        run.id,
         () => store.reject(run.id, reason),
         () => refreshAfterAction(run.id),
       );
@@ -214,15 +249,19 @@ export function useSelfImprovementPage() {
 
   function rollbackRunAction(run: SIRun) {
     if (!canRollback(run.status)) return;
+    const confirmKey = siIsCodeBranchKind(run.patchKind)
+      ? 'selfImprovementPage.rollbackConfirmBranch'
+      : 'selfImprovementPage.rollbackConfirmTree';
     void (async () => {
       const reason = await prompt({
         title: t('selfImprovementPage.rollbackTitle'),
-        message: t('selfImprovementPage.rollbackConfirm', { id: run.id }),
+        message: t(confirmKey, { id: run.id, branch: run.branch || `self-improve/${run.id}` }),
         label: t('selfImprovementPage.reasonOptional'),
       });
       if (reason === null) return;
       await runAction(
         'rollback',
+        run.id,
         () => store.rollback(run.id, reason || undefined),
         () => refreshAfterAction(run.id),
       );
@@ -239,9 +278,82 @@ export function useSelfImprovementPage() {
     if (!ok) return;
     await runAction(
       'close',
+      run.id,
       () => store.close(run.id),
       () => refreshAfterAction(run.id),
     );
+  }
+
+  function confirmDeployedAction(run: SIRun) {
+    if (!canConfirmDeployed(run.status)) return;
+    void (async () => {
+      const reason = await prompt({
+        title: t('selfImprovementPage.confirmDeployedTitle'),
+        message: t('selfImprovementPage.confirmDeployedConfirm', {
+          id: run.id,
+          branch: run.branch || `self-improve/${run.id}`,
+        }),
+        label: t('selfImprovementPage.reasonOptional'),
+      });
+      if (reason === null) return;
+      await runAction(
+        'confirm_deployed',
+        run.id,
+        () => store.confirmDeployed(run.id, reason || undefined),
+        () => refreshAfterAction(run.id),
+      );
+    })();
+  }
+
+  async function proceedToPatchAction(run: SIRun) {
+    if (!canProceedToPatch(run.status)) return;
+    const ok = await confirm({
+      title: t('selfImprovementPage.proceedPatchTitle'),
+      message: t('selfImprovementPage.proceedPatchConfirm', { id: run.id }),
+    });
+    if (!ok) return;
+    await runAction(
+      'proceed_patch',
+      run.id,
+      () => store.proceedToPatch(run.id),
+      () => refreshAfterAction(run.id),
+    );
+  }
+
+  // TriggerFromTrace dialog state (also pre-filled via ?traceId=... from logs page)
+  const triggerDialogOpen = ref(false);
+  const triggerTraceId = ref('');
+  const triggerStepId = ref('');
+  const triggerDiagnoseOnly = ref(true);
+  const triggerSubmitting = ref(false);
+
+  function openTriggerDialog(traceId = '', stepId = '') {
+    triggerTraceId.value = traceId;
+    triggerStepId.value = stepId;
+    triggerDiagnoseOnly.value = true;
+    triggerDialogOpen.value = true;
+  }
+
+  async function submitTriggerFromTrace() {
+    const tid = triggerTraceId.value.trim();
+    if (!tid || triggerSubmitting.value) return;
+    triggerSubmitting.value = true;
+    try {
+      const created = await store.triggerFromTrace(
+        tid,
+        triggerStepId.value.trim() || undefined,
+        triggerDiagnoseOnly.value,
+      );
+      triggerDialogOpen.value = false;
+      $q.notify({ type: 'positive', message: t('selfImprovementPage.triggerTraceSuccess') });
+      await loadRows();
+      drawerOpen.value = true;
+      await store.loadRun(created.id);
+    } catch (e) {
+      notifyError(e);
+    } finally {
+      triggerSubmitting.value = false;
+    }
   }
 
   // 用户介入指令（R2/S1）：异步消费、不同步改状态，故不复用 runAction 的
@@ -261,8 +373,9 @@ export function useSelfImprovementPage() {
       message: t(`selfImprovementPage.${keys.confirm}`, { id: run.id }),
       tone: 'danger',
     });
-    if (!ok) return;
+    if (!ok || actionRunning.value) return;
     actionRunning.value = `control:${command}`;
+    actionRunId.value = run.id;
     void store
       .control(run.id, command)
       .then(() => {
@@ -271,6 +384,7 @@ export function useSelfImprovementPage() {
       .catch(notifyError)
       .finally(() => {
         actionRunning.value = '';
+        actionRunId.value = '';
       });
   }
 
@@ -302,12 +416,18 @@ export function useSelfImprovementPage() {
     }
   }
 
-  onMounted(() => {
-    // GetStatus 探测与业务加载并行：disabled 时业务请求返回 503 SELF_IMPROVEMENT
-    // 并置位 featureDisabled；statusInfo 用于 enabled 态的前置条件自检。
-    void store.loadStatus();
+  onMounted(async () => {
+    // 先探测 GetStatus 再决定是否拉业务列表，避免 disabled 安装闪出已启用框架或发无意义 503；
+    // 旧后端（无 /status 路由）探测失败时仍继续调业务请求以落入 legacy 错误态。
+    const probed = await store.loadStatus();
+    if (probed && featureDisabled.value) return;
     void loadRows();
     void store.loadOutcomeStats();
+    const qTrace = typeof route.query.traceId === 'string' ? route.query.traceId.trim() : '';
+    const qStep = typeof route.query.stepId === 'string' ? route.query.stepId.trim() : '';
+    if (qTrace) {
+      openTriggerDialog(qTrace, qStep);
+    }
   });
 
   return {
@@ -332,6 +452,7 @@ export function useSelfImprovementPage() {
     resetFilters,
     // feature availability / preflight (P5.5)
     featureDisabled,
+    statusChecked,
     statusInfo,
     prereqLlmMissing,
     prereqRepoInvalid,
@@ -345,13 +466,26 @@ export function useSelfImprovementPage() {
     detail,
     detailLoading,
     openDetail,
+    refreshDetail,
+    copyText,
     // actions
     actionRunning,
+    actionRunId,
     approveRunAction,
     rejectRunAction,
     rollbackRunAction,
     closeRunAction,
     controlRunAction,
+    confirmDeployedAction,
+    proceedToPatchAction,
+    // manual trace trigger
+    triggerDialogOpen,
+    triggerTraceId,
+    triggerStepId,
+    triggerDiagnoseOnly,
+    triggerSubmitting,
+    openTriggerDialog,
+    submitTriggerFromTrace,
     // risk rules
     rulesDialogOpen,
     rulesSaving,

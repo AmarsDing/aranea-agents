@@ -13,11 +13,11 @@ import { dispatchCodingTask } from '../coding/api';
 import { createRun, createTerminal } from '../fleet/api';
 import { executeGraph } from '../graph/api';
 import { addOfficeTaskExecution, createOfficeTask, type OfficeTaskExecutionKind } from '../office/api';
-import { createSession, deleteSession, getSession, updateSessionMetadata } from '../session/api';
+import { createSession, deleteSession, patchSessionMetadata } from '../session/api';
 import type { ProjectCandidate } from '../../services/kratos/agentbridge/v1';
 import { parseKratosApiError } from '../../utils/kratosError';
 import { randomUUID } from '../../utils/uuid';
-import { isAbsPath, mergeMeta, parseMeta, type CcLink, type Deliverable } from './handoff';
+import { isAbsPath, type CcLink, type Deliverable } from './handoff';
 import { toolKey } from './model';
 
 export type Target =
@@ -37,7 +37,15 @@ export type Target =
 /** 一份资料：刚选的本机文件，或任务里已有的文件（资料袋 / 前面交出来的） */
 export type Material = { file: File } | { meta: ArtifactMeta };
 
+export interface CodingDispatchDraft {
+  requestId: string;
+  anchorId?: string;
+  officeId?: string;
+  prompt?: string;
+}
+
 export interface DispatchInput {
+  codingDraft?: CodingDispatchDraft;
   mode: 'new' | 'handoff';
   /** 新任务的标题；交接时是任务标题（新会话也用它） */
   title: string;
@@ -93,12 +101,11 @@ async function copy(meta: ArtifactMeta, sessionId: string): Promise<ArtifactMeta
   });
 }
 
-// 会话 metadata 里这份关系是旧口径的回落（正式口径是任务 ↔ 执行关联表）：执行已经发出去了，记不上不算派活失败
+// 会话 metadata 里这份关系是旧口径的回落（正式口径是任务 ↔ 执行关联表）：执行已经发出去了，记不上不算派活失败。
+// B6：cc_links 用服务端原子追加，不再「读整份 → 改 → 整份写回」，并发登记不会互相丢。
 async function link(anchorId: string, item: CcLink) {
   try {
-    const s = await getSession(anchorId);
-    const links = parseMeta(s.metadata_json).cc_links ?? [];
-    await updateSessionMetadata(anchorId, mergeMeta(s.metadata_json, { cc_links: [...links, item] }));
+    await patchSessionMetadata(anchorId, { append: { cc_links: [item] } });
   } catch (err) {
     console.warn('[cc] dispatched but not noted on the anchor session', err);
   }
@@ -121,9 +128,29 @@ export function executorKey(target: Target): string {
   return `${target.kind}:${target.id}`;
 }
 
+/**
+ * C6：纯聊天（新任务、交给智能体 / 团队、没有资料也没有交付要求）不建资料袋会话、不登记工作台交办。
+ * 一句「你好」就是一段普通会话，会话中心把它当作独立任务展示。
+ */
+export function isChatOnly(input: Pick<DispatchInput, 'mode' | 'target' | 'materials' | 'deliver' | 'anchorId' | 'officeId'>) {
+  return (
+    input.mode === 'new' &&
+    (input.target.kind === 'agent' || input.target.kind === 'team') &&
+    !input.anchorId &&
+    !input.officeId &&
+    input.materials.length === 0 &&
+    input.deliver.length === 0
+  );
+}
+
 export async function dispatchTask(input: DispatchInput): Promise<DispatchOutcome> {
   const { target } = input;
-  let anchor = input.anchorId ?? '';
+  if ((target.kind === 'agent' || target.kind === 'team') && isChatOnly(input)) return dispatchChat(input, target);
+  const draft =
+    target.kind === 'tool' || target.kind === 'run' ? (input.codingDraft ?? { requestId: randomUUID() }) : undefined;
+  let anchor = draft?.anchorId ?? input.anchorId ?? '';
+  let officeId = draft?.officeId ?? input.officeId ?? '';
+  let codingSubmitted = false;
   let createdRecord = false;
   let sessionId = '';
   // 这次派出去的那条记录：登记到任务 ↔ 执行关联表（任务页、看板、会话中心都按它认）
@@ -138,10 +165,12 @@ export async function dispatchTask(input: DispatchInput): Promise<DispatchOutcom
       });
       anchor = rec.id;
       createdRecord = true;
+      if (draft) draft.anchorId = anchor;
     }
     // 新选的文件先存进锚点会话：交给编码工具时要它的本机路径，以后交接也从这里取
     const stored: ArtifactMeta[] = [];
-    for (const m of input.materials) stored.push('meta' in m ? m.meta : await upload(anchor, m.file));
+    if (!draft?.prompt)
+      for (const m of input.materials) stored.push('meta' in m ? m.meta : await upload(anchor, m.file));
 
     if (target.kind === 'agent' || target.kind === 'team') {
       const hand = input.buildHand(stored.map((a) => ({ name: a.name })));
@@ -178,19 +207,49 @@ export async function dispatchTask(input: DispatchInput): Promise<DispatchOutcom
     } else {
       const mats = stored.map((a) => ({ name: a.name, path: a.storage_uri }));
       if (mats.some((m) => !isAbsPath(m.path))) throw new DispatchError('no_local_path');
-      const hand = input.buildHand(mats);
-      if (target.kind === 'tool') {
+      const hand = draft?.prompt ?? input.buildHand(mats);
+      if (draft) {
+        draft.prompt = hand;
+        if (!officeId) {
+          const row = await createOfficeTask(input.title, input.body, {
+            sessionId: anchor,
+            ...assigneeOf(target),
+            assigneeName: target.name,
+          });
+          draft.officeId = officeId = row.id;
+        }
+        codingSubmitted = true;
+        if (target.kind === 'run') {
+          const run = await createRun({
+            projectId: target.projectId,
+            workspaceId: target.workspaceId,
+            objective: hand,
+            agent: target.preset,
+            fullAccess: false,
+            requestId: draft.requestId,
+            officeTaskId: officeId,
+          });
+          if (run.status === 'stopped') return { ok: false, code: 'failed', message: run.id };
+          return { ok: true, anchorId: anchor, sessionId, registered: true };
+        }
+      }
+      if (target.kind === 'tool' && draft) {
         const res = await dispatchCodingTask({
           sessionId: anchor,
           agentKey: target.agentKey,
           projectQuery: target.project,
           prompt: hand,
+          officeTaskId: officeId,
+          requestId: draft.requestId,
         });
         if (!res.task?.id) {
-          if (createdRecord) await deleteSession(anchor).catch(() => undefined);
           return { ok: false, code: 'failed', message: '', candidates: res.candidates ?? [] };
         }
-        sent = { kind: 'coding_task', ref_id: res.task.id, hand };
+        if (res.task.status === 'failed' || res.task.status === 'cancelled') {
+          draft.requestId = randomUUID();
+          return { ok: false, code: 'failed', message: res.task.error || res.task.id };
+        }
+        return { ok: true, anchorId: anchor, sessionId, registered: true };
       } else if (target.kind === 'terminal') {
         const term = await createTerminal({
           workspaceId: target.workspaceId,
@@ -200,28 +259,29 @@ export async function dispatchTask(input: DispatchInput): Promise<DispatchOutcom
         });
         sent = { kind: 'fleet_terminal', ref_id: term.id, hand };
         await link(anchor, { kind: 'terminal', id: term.id, hand });
-      } else if (target.kind === 'run') {
-        const run = await createRun({
-          projectId: target.projectId,
-          workspaceId: target.workspaceId,
-          objective: hand,
-          agent: target.preset,
-          fullAccess: false,
-        });
-        sent = { kind: 'fleet_run', ref_id: run.id, hand };
-        await link(anchor, { kind: 'run', id: run.id, hand });
       }
     }
   } catch (err) {
+    // C6：执行会话建好了但第一句没发出去（复制资料或发送失败）：撤掉这段空会话（进回收站），
+    // 重试时不会留下一串孤儿会话
+    if (sessionId && !sent) {
+      await deleteSession(sessionId).catch(() => undefined);
+      sessionId = '';
+    }
     // 一位都没派出去：撤掉刚建的资料袋（进回收站），免得留下空任务
-    if (createdRecord && !sessionId && !sent) await deleteSession(anchor).catch(() => undefined);
+    if (createdRecord && !sessionId && !sent && !codingSubmitted && !officeId) {
+      if (draft) {
+        delete draft.anchorId;
+        delete draft.prompt;
+      }
+      await deleteSession(anchor).catch(() => undefined);
+    }
     if (err instanceof DispatchError) return { ok: false, code: err.code, message: err.message };
     return { ok: false, code: 'failed', message: parseKratosApiError(err).message || String(err) };
   }
 
   // 新任务登记到工作台交办（「任务」页签的交办中能看到）；登记失败不影响已经派出去的事
   let registered = !createdRecord;
-  let officeId = input.officeId ?? '';
   if (createdRecord) {
     try {
       const row = await createOfficeTask(input.title, input.body, {
@@ -244,4 +304,37 @@ export async function dispatchTask(input: DispatchInput): Promise<DispatchOutcom
     }
   }
   return { ok: true, anchorId: anchor, sessionId, registered };
+}
+
+/** 纯聊天：只建一段执行会话并发出第一句；发不出去就把空会话撤掉 */
+async function dispatchChat(
+  input: DispatchInput,
+  target: Extract<Target, { kind: 'agent' | 'team' }>,
+): Promise<DispatchOutcome> {
+  let sessionId = '';
+  let accepted = false;
+  try {
+    const hand = input.buildHand([]);
+    const s = await createSession({
+      owner_type: target.kind,
+      agent_id: target.kind === 'agent' ? target.id : undefined,
+      team_id: target.kind === 'team' ? target.id : undefined,
+      title: input.title,
+    });
+    sessionId = s.id;
+    const ack = await sendMessage({
+      session_id: s.id,
+      agent_key: target.kind === 'agent' ? target.key : undefined,
+      team_id: target.kind === 'team' ? target.id : undefined,
+      content: hand,
+      request_id: `pending-user-${randomUUID()}`,
+    });
+    if (ack.status !== 'accepted' && ack.status !== 'queued') throw new DispatchError('not_sent', ack.status);
+    accepted = true;
+    return { ok: true, anchorId: s.id, sessionId: s.id, registered: true };
+  } catch (err) {
+    if (sessionId && !accepted) await deleteSession(sessionId).catch(() => undefined);
+    if (err instanceof DispatchError) return { ok: false, code: err.code, message: err.message };
+    return { ok: false, code: 'failed', message: parseKratosApiError(err).message || String(err) };
+  }
 }

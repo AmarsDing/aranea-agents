@@ -27,7 +27,12 @@ const (
 //
 // 纯函数：不做 IO，可单测。持久化（含版本历史快照）由 GraphDefinitionUsecase 负责。
 func MaterializeTeamGraphDefinition(team Team, cfg GraphBuildConfig, existing *GraphDefinition, source string) *GraphDefinition {
+	wsID := strings.TrimSpace(team.WorkspaceID)
+	if wsID == "" && existing != nil {
+		wsID = strings.TrimSpace(existing.WorkspaceID)
+	}
 	def := &GraphDefinition{
+		WorkspaceID:      wsID,
 		TeamID:           team.ID,
 		Name:             team.DisplayName,
 		Nodes:            cfg.Nodes,
@@ -86,4 +91,47 @@ func inheritGraphLayout(cfg GraphBuildConfig, existing *GraphDefinition) map[str
 		}
 	}
 	return layout
+}
+
+// CloneCustomTeamGraphDefinition clones a source custom-edited team graph asset
+// for a newly duplicated team so custom nodes, edges, conditional routes,
+// verification gates, and canvas layout are preserved instead of overwritten by
+// a preset template.
+func CloneCustomTeamGraphDefinition(team Team, src *GraphDefinition) *GraphDefinition {
+	if src == nil {
+		return nil
+	}
+	meta := map[string]any{}
+	for k, v := range src.Metadata {
+		if k == "_version_history" || k == GraphMetadataTeamAutoCreatedKey {
+			continue
+		}
+		meta[k] = v
+	}
+	meta[GraphMetadataTeamOwnedKey] = true
+	meta[GraphMetadataTeamSourceKey] = DefinitionGraphSourceCustom
+	if team.AutoCreated {
+		meta[GraphMetadataTeamAutoCreatedKey] = true
+	}
+	return &GraphDefinition{
+		Name:              team.DisplayName,
+		Description:       src.Description,
+		StateFields:       append([]StateFieldDef(nil), src.StateFields...),
+		Nodes:             append([]NodeDef(nil), src.Nodes...),
+		Edges:             append([]EdgeDef(nil), src.Edges...),
+		ConditionalEdges:  append([]ConditionalEdgeDef(nil), src.ConditionalEdges...),
+		Subgraphs:         append([]SubgraphDef(nil), src.Subgraphs...),
+		EntryPoint:        src.EntryPoint,
+		FinishPoint:       src.FinishPoint,
+		EnableCheckpoint:  src.EnableCheckpoint,
+		ExecutionEngine:   src.ExecutionEngine,
+		InterruptBefore:   append([]string(nil), src.InterruptBefore...),
+		InterruptAfter:    append([]string(nil), src.InterruptAfter...),
+		Metadata:          meta,
+		SortOrder:         src.SortOrder,
+		VerificationGates: src.VerificationGates,
+		TeamID:            team.ID,
+		IsTemplate:        false,
+		WorkspaceID:       strings.TrimSpace(team.WorkspaceID),
+	}
 }

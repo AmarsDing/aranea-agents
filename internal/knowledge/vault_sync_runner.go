@@ -46,6 +46,8 @@ type VaultSyncRunner struct {
 	prev map[string][]bizknowledge.FileSnapshot // vaultID → 上一轮快照
 	// lastConverge 块索引漂移收敛的逐 vault 上次执行时间（SP2 #4 低频门控）。
 	lastConverge map[string]time.Time
+	// unreachableUntil A1 不可达退避窗口：目录不存在时停止每 30 秒刷屏，按 10 分钟退避探测恢复。
+	unreachableUntil map[string]time.Time
 }
 
 // NewVaultSyncRunner 构造。lg 为 nil 时使用 Noop。
@@ -87,22 +89,48 @@ func (r *VaultSyncRunner) SyncOnce(ctx context.Context, vault bizknowledge.Colle
 	if vault.SyncState == "disabled" {
 		return nil
 	}
+	// A1：检查路径映射后的目录是否可达；不可达时明确回写 unreachable + 原因并退避，不再每 30s 刷屏。
+	if _, reachable, reason := bizknowledge.DiagnoseVaultRoot(vault.RootPath); !reachable {
+		now := time.Now()
+		r.mu.Lock()
+		if r.unreachableUntil == nil {
+			r.unreachableUntil = make(map[string]time.Time)
+		}
+		until, backedOff := r.unreachableUntil[vault.ID]
+		if backedOff && now.Before(until) {
+			r.mu.Unlock()
+			return nil
+		}
+		r.unreachableUntil[vault.ID] = now.Add(unreachableProbeInterval)
+		r.mu.Unlock()
+
+		r.markStateWithError(ctx, vault.ID, "unreachable", reason, time.Time{})
+		r.lg.Warn("vault root unreachable; backing off sync probe",
+			loggateway.Str("vault_id", vault.ID),
+			loggateway.Str("root_path", vault.RootPath),
+			loggateway.Str("reason", reason),
+		)
+		return nil
+	}
+	r.clearUnreachable(vault.ID)
+
 	prev, err := r.loadPrev(ctx, vault)
 	if err != nil {
-		r.markState(ctx, vault.ID, "error", time.Time{})
+		r.markStateWithError(ctx, vault.ID, "error", err.Error(), time.Time{})
 		r.logVaultSyncError(ctx, vault.ID, err)
 		return err
 	}
-	curr, err := r.engine.Scan(vault.RootPath, prev)
+	policy := r.uc.GetCollectionIngestPolicy(ctx, vault.ID)
+	curr, err := r.engine.ScanWithPolicy(vault.RootPath, prev, policy)
 	if err != nil {
-		r.markState(ctx, vault.ID, "error", time.Time{})
+		r.markStateWithError(ctx, vault.ID, "error", err.Error(), time.Time{})
 		r.logVaultSyncError(ctx, vault.ID, err)
 		return err
 	}
 	events := bizknowledge.DiffSnapshots(prev, curr)
 	if len(events) > 0 {
 		if applyErr := r.applier.ApplyEvents(ctx, vault, events); applyErr != nil {
-			r.markState(ctx, vault.ID, "error", time.Time{})
+			r.markStateWithError(ctx, vault.ID, "error", applyErr.Error(), time.Time{})
 			r.logVaultSyncError(ctx, vault.ID, applyErr)
 			// 失败不保存 prev：下轮 diff 重新生成事件——成功文档走幂等短路
 			// （DB hash 已一致，廉价跳过），失败文档自动重试（可靠性契约自愈）。
@@ -134,9 +162,18 @@ func (r *VaultSyncRunner) SyncOnce(ctx context.Context, vault bizknowledge.Colle
 			)
 		}
 	}
-	r.markState(ctx, vault.ID, "active", time.Now().UTC())
+	r.markStateWithError(ctx, vault.ID, "active", "", time.Now().UTC())
 	r.savePrev(vault.ID, curr)
 	return nil
+}
+
+// unreachableProbeInterval A1 不可达时的低频探测间隔（10 分钟，避免 30s 刷屏）。
+const unreachableProbeInterval = 10 * time.Minute
+
+func (r *VaultSyncRunner) clearUnreachable(vaultID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.unreachableUntil, vaultID)
 }
 
 // convergeInterval 是块索引漂移收敛的最低间隔（SP2 #4 低频校验；30s 轮询不每轮执行）。
@@ -208,10 +245,12 @@ func (r *VaultSyncRunner) RunVault(ctx context.Context, vault bizknowledge.Colle
 }
 
 func (r *VaultSyncRunner) syncOnceLog(ctx context.Context, vault bizknowledge.Collection, trigger string) {
-	// 每轮重新读取最新 sync_state（支持运行时 disabled 即时生效，无需重启）。
-	cur, err := r.uc.GetCollection(ctx, vault.ID)
-	if err == nil && cur.SyncState == "disabled" {
-		return
+	// 每轮重新读取最新 collection（支持运行时 disabled、修改 root_path/ingest_config 即时生效，无需重启）。
+	if cur, err := r.uc.GetCollection(ctx, vault.ID); err == nil {
+		if cur.SyncState == "disabled" {
+			return
+		}
+		vault = cur
 	}
 	if err := r.SyncOnce(ctx, vault); err != nil {
 		r.lg.Warn("vault sync failed",
@@ -222,9 +261,7 @@ func (r *VaultSyncRunner) syncOnceLog(ctx context.Context, vault bizknowledge.Co
 	}
 }
 
-// loadPrev 取出上一轮 prev；为空时从 DB ListDocuments 重建（重启场景）。
-// 重建的 prev 仅 relPath+hash 有效——mtime/size 不参与 diff 判等（engine.Scan 的
-// mtime 预筛会回退到重算 hash，行为正确）。
+// loadPrev 取出上一轮 prev；为空时从 DB 分页全量重建（B4：带 file_mtime/size/hash，无 10000 条截断）。
 func (r *VaultSyncRunner) loadPrev(ctx context.Context, vault bizknowledge.Collection) ([]bizknowledge.FileSnapshot, error) {
 	r.mu.Lock()
 	cached, ok := r.prev[vault.ID]
@@ -232,19 +269,31 @@ func (r *VaultSyncRunner) loadPrev(ctx context.Context, vault bizknowledge.Colle
 	if ok {
 		return cached, nil
 	}
-	docs, _, err := r.uc.ListDocuments(ctx, vault.ID, 10000, 0)
-	if err != nil {
-		return nil, err
+	if snaps, err := r.uc.ListVaultSnapshotsAll(ctx, vault.ID); err == nil && snaps != nil {
+		return snaps, nil
 	}
-	rebuilt := make([]bizknowledge.FileSnapshot, 0, len(docs))
-	for _, d := range docs {
-		if d.RelPath == "" {
-			continue // 非 vault 镜像（UI 上传等），不参与 diff
+	// 回退路径（未接线 VaultGovernanceRepo 的单测）：分页全量拉取 ListDocuments，不再截断 10000 条。
+	const pageSize = 2000
+	var rebuilt []bizknowledge.FileSnapshot
+	for offset := 0; ; offset += pageSize {
+		docs, _, err := r.uc.ListDocuments(ctx, vault.ID, pageSize, offset)
+		if err != nil {
+			return nil, err
 		}
-		rebuilt = append(rebuilt, bizknowledge.FileSnapshot{
-			RelPath: d.RelPath,
-			Hash:    d.ContentHash,
-		})
+		for _, d := range docs {
+			if d.RelPath == "" {
+				continue // 非 vault 镜像（UI 上传等），不参与 diff
+			}
+			rebuilt = append(rebuilt, bizknowledge.FileSnapshot{
+				RelPath: d.RelPath,
+				ModTime: d.FileMtime,
+				Size:    d.SizeBytes,
+				Hash:    d.ContentHash,
+			})
+		}
+		if len(docs) < pageSize {
+			break
+		}
 	}
 	return rebuilt, nil
 }
@@ -256,7 +305,11 @@ func (r *VaultSyncRunner) savePrev(vaultID string, curr []bizknowledge.FileSnaps
 }
 
 func (r *VaultSyncRunner) markState(ctx context.Context, vaultID, state string, lastSyncAt time.Time) {
-	if err := r.uc.UpdateCollectionSyncState(ctx, vaultID, state, lastSyncAt); err != nil {
+	r.markStateWithError(ctx, vaultID, state, "", lastSyncAt)
+}
+
+func (r *VaultSyncRunner) markStateWithError(ctx context.Context, vaultID, state, syncError string, lastSyncAt time.Time) {
+	if err := r.uc.UpdateCollectionSyncStatus(ctx, vaultID, state, syncError, lastSyncAt); err != nil {
 		r.lg.Warn("vault sync: mark state failed",
 			loggateway.Str("vault_id", vaultID),
 			loggateway.Str("state", state),

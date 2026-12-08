@@ -308,6 +308,20 @@ func (_c *TeamRunCreate) SetNillableTeamRunV2ID(v *string) *TeamRunCreate {
 	return _c
 }
 
+// SetWorkspaceID sets the "workspace_id" field.
+func (_c *TeamRunCreate) SetWorkspaceID(v string) *TeamRunCreate {
+	_c.mutation.SetWorkspaceID(v)
+	return _c
+}
+
+// SetNillableWorkspaceID sets the "workspace_id" field if the given value is not nil.
+func (_c *TeamRunCreate) SetNillableWorkspaceID(v *string) *TeamRunCreate {
+	if v != nil {
+		_c.SetWorkspaceID(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *TeamRunCreate) SetID(v string) *TeamRunCreate {
 	_c.mutation.SetID(v)
@@ -429,6 +443,10 @@ func (_c *TeamRunCreate) defaults() {
 		v := teamrun.DefaultTeamRunV2ID
 		_c.mutation.SetTeamRunV2ID(v)
 	}
+	if _, ok := _c.mutation.WorkspaceID(); !ok {
+		v := teamrun.DefaultWorkspaceID
+		_c.mutation.SetWorkspaceID(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -509,6 +527,14 @@ func (_c *TeamRunCreate) check() error {
 	if v, ok := _c.mutation.TeamRunV2ID(); ok {
 		if err := teamrun.TeamRunV2IDValidator(v); err != nil {
 			return &ValidationError{Name: "team_run_v2_id", err: fmt.Errorf(`ent: validator failed for field "TeamRun.team_run_v2_id": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.WorkspaceID(); !ok {
+		return &ValidationError{Name: "workspace_id", err: errors.New(`ent: missing required field "TeamRun.workspace_id"`)}
+	}
+	if v, ok := _c.mutation.WorkspaceID(); ok {
+		if err := teamrun.WorkspaceIDValidator(v); err != nil {
+			return &ValidationError{Name: "workspace_id", err: fmt.Errorf(`ent: validator failed for field "TeamRun.workspace_id": %w`, err)}
 		}
 	}
 	if v, ok := _c.mutation.ID(); ok {
@@ -635,6 +661,10 @@ func (_c *TeamRunCreate) createSpec() (*TeamRun, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.TeamRunV2ID(); ok {
 		_spec.SetField(teamrun.FieldTeamRunV2ID, field.TypeString, value)
 		_node.TeamRunV2ID = value
+	}
+	if value, ok := _c.mutation.WorkspaceID(); ok {
+		_spec.SetField(teamrun.FieldWorkspaceID, field.TypeString, value)
+		_node.WorkspaceID = value
 	}
 	return _node, _spec
 }
@@ -961,6 +991,18 @@ func (u *TeamRunUpsert) SetTeamRunV2ID(v string) *TeamRunUpsert {
 // UpdateTeamRunV2ID sets the "team_run_v2_id" field to the value that was provided on create.
 func (u *TeamRunUpsert) UpdateTeamRunV2ID() *TeamRunUpsert {
 	u.SetExcluded(teamrun.FieldTeamRunV2ID)
+	return u
+}
+
+// SetWorkspaceID sets the "workspace_id" field.
+func (u *TeamRunUpsert) SetWorkspaceID(v string) *TeamRunUpsert {
+	u.Set(teamrun.FieldWorkspaceID, v)
+	return u
+}
+
+// UpdateWorkspaceID sets the "workspace_id" field to the value that was provided on create.
+func (u *TeamRunUpsert) UpdateWorkspaceID() *TeamRunUpsert {
+	u.SetExcluded(teamrun.FieldWorkspaceID)
 	return u
 }
 
@@ -1331,6 +1373,20 @@ func (u *TeamRunUpsertOne) SetTeamRunV2ID(v string) *TeamRunUpsertOne {
 func (u *TeamRunUpsertOne) UpdateTeamRunV2ID() *TeamRunUpsertOne {
 	return u.Update(func(s *TeamRunUpsert) {
 		s.UpdateTeamRunV2ID()
+	})
+}
+
+// SetWorkspaceID sets the "workspace_id" field.
+func (u *TeamRunUpsertOne) SetWorkspaceID(v string) *TeamRunUpsertOne {
+	return u.Update(func(s *TeamRunUpsert) {
+		s.SetWorkspaceID(v)
+	})
+}
+
+// UpdateWorkspaceID sets the "workspace_id" field to the value that was provided on create.
+func (u *TeamRunUpsertOne) UpdateWorkspaceID() *TeamRunUpsertOne {
+	return u.Update(func(s *TeamRunUpsert) {
+		s.UpdateWorkspaceID()
 	})
 }
 
@@ -1868,6 +1924,20 @@ func (u *TeamRunUpsertBulk) SetTeamRunV2ID(v string) *TeamRunUpsertBulk {
 func (u *TeamRunUpsertBulk) UpdateTeamRunV2ID() *TeamRunUpsertBulk {
 	return u.Update(func(s *TeamRunUpsert) {
 		s.UpdateTeamRunV2ID()
+	})
+}
+
+// SetWorkspaceID sets the "workspace_id" field.
+func (u *TeamRunUpsertBulk) SetWorkspaceID(v string) *TeamRunUpsertBulk {
+	return u.Update(func(s *TeamRunUpsert) {
+		s.SetWorkspaceID(v)
+	})
+}
+
+// UpdateWorkspaceID sets the "workspace_id" field to the value that was provided on create.
+func (u *TeamRunUpsertBulk) UpdateWorkspaceID() *TeamRunUpsertBulk {
+	return u.Update(func(s *TeamRunUpsert) {
+		s.UpdateWorkspaceID()
 	})
 }
 

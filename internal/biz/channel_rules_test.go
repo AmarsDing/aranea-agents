@@ -473,3 +473,20 @@ func TestCatalogSorted(t *testing.T) {
 		}
 	}
 }
+
+func TestEvaluateChannelTest_WebhookEmptyObjectMissingPath(t *testing.T) {
+	row := biz.Channel{
+		Key:        "tg-webhook",
+		Name:       "TG Webhook",
+		Enabled:    true,
+		ConfigJSON: `{"type":"telegram","receive_mode":"webhook","webhook":{}}`,
+	}
+	creds := []biz.ChannelCredential{{CredentialKey: "bot_token", SecretRef: "enc:abc"}}
+	res, err := biz.EvaluateChannelTest(row, creds)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.OK || res.Status != "pending_config" {
+		t.Fatalf("EvaluateChannelTest with webhook={} = %+v, want pending_config", res)
+	}
+}

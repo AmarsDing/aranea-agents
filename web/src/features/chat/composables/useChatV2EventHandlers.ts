@@ -9,7 +9,6 @@ import { useLlmRetryStore } from '../../../stores/chat/llmRetryStore';
 import { useChatEventRouter } from './useChatEventRouter';
 import { cancelRunningToolMessages } from '../activityToolCall';
 import { emitSessionMutation } from '../../../stores/sessionMutationBus';
-import { noteChannelWsEnvelope } from '../channelWsCursor';
 import { SESSION_RUN_STATUS } from '../sessionRunStatus';
 import { runStatusFromV2Payload } from '../activityRunStatus';
 import { sessionContextPatchFromContextUsageMeta } from '../sessionContextPatch';
@@ -39,7 +38,7 @@ export function useChatV2EventHandlers(deps: {
     sendingSessionId: () => string | undefined;
   };
   followUp: { onRunStatusV2: (payload: RunStatusEventPayload) => void };
-  applyFromV2RunStatus: (payload: RunStatusEventPayload) => void;
+  applyFromV2RunStatus: (payload: RunStatusEventPayload) => boolean | void;
   contextualLoading: {
     onSpiritNoticeType: (noticeType: string, meta?: Record<string, unknown>) => void;
     onRunHeartbeat: (payload: HeartbeatEventPayload) => void;
@@ -58,12 +57,6 @@ export function useChatV2EventHandlers(deps: {
 
   // v2 WS event handler — dispatched by the stream manager's onV2Event callback.
   function handleV2Event(envelope: V2WsEnvelope) {
-    // B-06: advance WS cursor from durable outbox event_id when present.
-    const cursorEventId = String(envelope.event_id ?? '').trim();
-    const cursorSessionId = String(envelope.session_id ?? '').trim();
-    if (cursorEventId && cursorSessionId) {
-      noteChannelWsEnvelope(cursorSessionId, cursorEventId);
-    }
     // 发送态对账 watchdog（useChatSender.reconcileRunState）的活动基线：
     // run 相关 WS 帧（run_status / turn·step·task / heartbeat / notice）都说明
     // 数据仍在流动，刷新 lastRunEventAt 顺延 90s 对账；唯一例外是连接建立时的
@@ -75,7 +68,7 @@ export function useChatV2EventHandlers(deps: {
     }
     // Stall / first-byte watchdogs: run_status=running arms the first-byte
     // notice (useChatSender.onRunAccepted); the first streaming token clears it.
-    if (envelope.kind === 'step.streaming') {
+    if (envelope.kind === 'step.streaming' && isActiveSessionFrame(envelope.session_id)) {
       deps.sender.onFirstByteArrived();
     }
     // Phase 3b-D Task 12: intercept v2 system-domain events for side-effect
@@ -92,7 +85,9 @@ export function useChatV2EventHandlers(deps: {
       return;
     }
     if (envelope.kind === 'system.heartbeat') {
-      deps.contextualLoading.onRunHeartbeat(envelope.payload as HeartbeatEventPayload);
+      if (isActiveSessionFrame(envelope.session_id)) {
+        deps.contextualLoading.onRunHeartbeat(envelope.payload as HeartbeatEventPayload);
+      }
       return;
     }
     // Design 69 Phase 3: skill.catalog carries the agent-visible skill list
@@ -107,9 +102,11 @@ export function useChatV2EventHandlers(deps: {
       return;
     }
     // Route team/member v2 events to spirit store for left sidebar updates.
-    // The v2 event router (below) also receives these for activityV2Store
-    // rendering — both paths run in parallel.
-    routeTeamEventToSpiritStore(envelope);
+    // Guard against cross-session frames on shared/dual WS topologies so
+    // inactive sessions cannot mutate the currently displayed sidebar state.
+    if (isActiveSessionFrame(envelope.session_id)) {
+      routeTeamEventToSpiritStore(envelope);
+    }
     eventRouter.dispatch(envelope);
 
     // LLM retry banner lifecycle: any sign of stream progress (tokens flowing
@@ -138,8 +135,16 @@ export function useChatV2EventHandlers(deps: {
     // Robust fallback: when the backend completes a turn but the terminal
     // run_status is missing/late, task.completed/failed/cancelled still resets
     // sending so the composer does not stay stuck on "停止生成".
+    // Ignore synthetic ws-err-* tasks (e.g. non-fatal WS errors like resume_failed)
+    // so they never abort an unrelated active turn's sending state.
+    const failedTaskId =
+      envelope.kind === 'task.failed'
+        ? String((envelope.payload as { Task?: { ID?: string } } | undefined)?.Task?.ID ?? '').trim()
+        : '';
     if (
-      (envelope.kind === 'task.completed' || envelope.kind === 'task.failed' || envelope.kind === 'task.cancelled') &&
+      (envelope.kind === 'task.completed' ||
+        (envelope.kind === 'task.failed' && !failedTaskId.startsWith('ws-err-')) ||
+        envelope.kind === 'task.cancelled') &&
       deps.sender.sending.value &&
       isSendingSessionFrame(envelope.session_id)
     ) {
@@ -157,6 +162,18 @@ export function useChatV2EventHandlers(deps: {
     const sendingSid = String(deps.sender.sendingSessionId() ?? '').trim();
     if (!frameSid || !sendingSid) return true;
     return frameSid === sendingSid;
+  }
+
+  /**
+   * Active-session guard: prevents background/stale stream frames from mutating
+   * foreground UI state (contextualLoading, spiritStore, toasts, first-byte timer).
+   */
+  function isActiveSessionFrame(frameSessionId?: string): boolean {
+    const activeSid = String(deps.selectedSessionId() ?? '').trim();
+    if (!activeSid) return false;
+    const frameSid = String(frameSessionId ?? '').trim();
+    if (!frameSid) return true;
+    return frameSid === activeSid;
   }
 
   /**
@@ -187,9 +204,10 @@ export function useChatV2EventHandlers(deps: {
    * Apply run status from a v2 system.run_status payload (follow-up queue,
    * runStatus ref, tool-message cancellation on terminal statuses).
    */
-  function applyV2RunStatusSideEffects(payload: RunStatusEventPayload) {
+  function applyV2RunStatusSideEffects(payload: RunStatusEventPayload): boolean {
     deps.followUp.onRunStatusV2(payload);
-    deps.applyFromV2RunStatus(payload);
+    const accepted = deps.applyFromV2RunStatus(payload);
+    if (accepted === false) return false;
     const rs = runStatusFromV2Payload(payload);
     if (rs?.status === 'cancelled' || rs?.status === 'failed') {
       const sid = deps.selectedSessionId();
@@ -197,6 +215,7 @@ export function useChatV2EventHandlers(deps: {
         messageStore.setMessages(sid, cancelRunningToolMessages(messageStore.getMessages(sid)));
       }
     }
+    return true;
   }
 
   /**
@@ -215,6 +234,9 @@ export function useChatV2EventHandlers(deps: {
 
     if (noticeType === 'metrics_updated') {
       sessionStore.fetchAndReconcileSession(sid);
+    }
+    if (noticeType === 'session_compressed') {
+      void sessionStore.fetchAndReconcileSession(sid, { forceServerContext: true });
     }
     // context_usage carries per-turn token occupancy plus the prompt-assembly
     // breakdown (meta.context_budget) — patch the session so the SpiritStatusBar
@@ -256,24 +278,55 @@ export function useChatV2EventHandlers(deps: {
     // E2E-C3：HTTP 异步提交的后台执行失败（ACK 已返回）。此前三处 default
     // 吞掉此 notice——ACK 后失败无声消失。复位 sending 门 + 固定文案负向
     // toast（meta.message 为后端原始错误串，不渲染进 UI 防内部细节外泄）。
-    if (noticeType === 'send_failed') {
-      // U-1：send_failed 同属终态复位帧，按发送会话关联（异会话流不得掐灭
-      // 本会话发送态）。
-      if (deps.sender.sending.value && isSendingSessionFrame(sessionId)) {
-        deps.sender.markSendingDone();
-      }
+    if (noticeType === 'send_failed' || noticeType === 'ws_error') {
+      const errorType = String(meta.error_type ?? '').trim();
+      const isEnqueueError = errorType === 'enqueue_rejected' || errorType === 'enqueue_failed';
+      const isResumeError = errorType === 'resume_failed' || errorType === 'resume_unavailable';
       // U-3：HTTP 异步路径没有 WS 路径的合成 failed task 清扫——按
-      // meta.request_id（客户端幂等键，pending-user-<uuid> 约定）移除乐观
-      // Task 卡，否则幽灵卡永悬、重发产生第二张卡。
+      // meta.request_id（客户端幂等键，pending-user-<uuid> 约定）仅移除未落库的
+      // 乐观占位 Task 卡（Version === 0），绝不误删已持久化真实 Task。
       const failedRequestId = String(meta.request_id ?? '').trim();
       if (failedRequestId) {
-        activityStore.removeTask(failedRequestId);
+        const existingTask = activityStore.tasks?.get(failedRequestId);
+        if (!existingTask || existingTask.Version === 0) {
+          activityStore.removeTask(failedRequestId);
+        }
       }
-      deps.contextualLoading.clearMessage();
-      Notify.create({ type: 'negative', message: t('chat.sendFailed'), position: 'top' });
+      if (isEnqueueError) {
+        // Enqueue rejection/failure during an active turn must NOT abort the
+        // running turn's sending state or contextual loading banner.
+        if (isActiveSessionFrame(sessionId)) {
+          Notify.create({
+            type: 'warning',
+            message: t('chat.enqueueRejected', 'Could not enqueue message'),
+            position: 'top',
+          });
+        }
+      } else if (isResumeError) {
+        // A failed resume attempt must not abort an unrelated active turn.
+        if (isActiveSessionFrame(sessionId)) {
+          Notify.create({
+            type: 'warning',
+            message: t('chat.resumeFailed'),
+            position: 'top',
+          });
+        }
+      } else {
+        // U-1：send_failed/ws_error（非 enqueue 类）同属终态复位帧，按发送会话关联
+        // （异会话流不得掐灭本会话发送态）。
+        if (deps.sender.sending.value && isSendingSessionFrame(sessionId)) {
+          deps.sender.markSendingDone();
+        }
+        if (isActiveSessionFrame(sessionId)) {
+          deps.contextualLoading.clearMessage();
+          Notify.create({ type: 'negative', message: t('chat.sendFailed'), position: 'top' });
+        }
+      }
     }
-    spiritStore.handleSystemNotice(noticeType, meta);
-    deps.contextualLoading.onSpiritNoticeType(noticeType, meta);
+    if (isActiveSessionFrame(sessionId)) {
+      spiritStore.handleSystemNotice(noticeType, meta);
+      deps.contextualLoading.onSpiritNoticeType(noticeType, meta);
+    }
   }
 
   /**
@@ -302,7 +355,7 @@ export function useChatV2EventHandlers(deps: {
     // 异 runID 会让 R2 跨 runId 保守裁决拒掉 root 之后全部新运行帧，
     // sending 卡死仅整页重载可解。
     if (chatSessionId && chatSessionId !== sid) return;
-    applyV2RunStatusSideEffects(payload);
+    if (!applyV2RunStatusSideEffects(payload)) return;
     // Terminal run statuses end any in-flight retry loop — clear the banner.
     const runStatus = String(payload.Status ?? payload.Meta?.status ?? '').trim();
     if (

@@ -255,7 +255,7 @@ func TestApplyTokenUsageCosts(t *testing.T) {
 		e := &TokenUsageEvent{
 			InputTokens:             230,
 			InputPriceUSDPer1M:      2.0,
-			OutputTokens:            200,
+			OutputTokens:            500,
 			OutputPriceUSDPer1M:     4.0,
 			CachedInputTokens:       50,
 			CacheReadPriceUSDPer1M:  1.0,
@@ -270,6 +270,8 @@ func TestApplyTokenUsageCosts(t *testing.T) {
 
 		// Post-F7 semantics: cached(50) ⊂ input, write(80) ⊂ input, so
 		// fresh-input billable = 230 − 50 − 80 = 100.
+		// Reasoning subset semantics: reasoning(300) ⊂ output(500), so
+		// regular-output billable = 500 − 300 = 200 when reasoning price is set.
 		wantInput := int64(math.Round(100 * 2.0))
 		wantOutput := int64(math.Round(200 * 4.0))
 		wantCached := int64(math.Round(50 * 1.0))
@@ -343,6 +345,41 @@ func TestApplyTokenUsageCosts(t *testing.T) {
 		}
 		if want := int64(math.Round(10 * 3.75)); e.CacheWriteCostMicroUSD != want {
 			t.Errorf("CacheWriteCostMicroUSD = %d, want %d (clamped to input−cached)", e.CacheWriteCostMicroUSD, want)
+		}
+	})
+
+	t.Run("reasoning_subtracted_from_output_no_double_charge", func(t *testing.T) {
+		e := &TokenUsageEvent{
+			// reasoning(300) ⊂ output(500) => regular output = 200, reasoning = 300
+			OutputTokens:           500,
+			OutputPriceUSDPer1M:    4.0,
+			ReasoningTokens:        300,
+			ReasoningPriceUSDPer1M: 6.0,
+		}
+		ApplyTokenUsageCosts(e)
+		if want := int64(math.Round(200 * 4.0)); e.OutputCostMicroUSD != want {
+			t.Errorf("OutputCostMicroUSD = %d, want %d (non-reasoning output only)", e.OutputCostMicroUSD, want)
+		}
+		if want := int64(math.Round(300 * 6.0)); e.ReasoningCostMicroUSD != want {
+			t.Errorf("ReasoningCostMicroUSD = %d, want %d", e.ReasoningCostMicroUSD, want)
+		}
+		if want := int64(math.Round(200*4.0 + 300*6.0)); e.TotalCostMicroUSD != want {
+			t.Errorf("TotalCostMicroUSD = %d, want %d", e.TotalCostMicroUSD, want)
+		}
+	})
+
+	t.Run("reasoning_zero_price_billed_at_output_price", func(t *testing.T) {
+		e := &TokenUsageEvent{
+			OutputTokens:        500,
+			OutputPriceUSDPer1M: 4.0,
+			ReasoningTokens:     300,
+		}
+		ApplyTokenUsageCosts(e)
+		if want := int64(math.Round(500 * 4.0)); e.OutputCostMicroUSD != want {
+			t.Errorf("OutputCostMicroUSD = %d, want %d (all output billed at output price when reasoning price=0)", e.OutputCostMicroUSD, want)
+		}
+		if e.ReasoningCostMicroUSD != 0 {
+			t.Errorf("ReasoningCostMicroUSD = %d, want 0", e.ReasoningCostMicroUSD)
 		}
 	})
 

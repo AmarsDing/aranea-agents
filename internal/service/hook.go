@@ -9,6 +9,7 @@ import (
 
 	v1 "aranea-agents/api/kratos/hook/v1"
 	"aranea-agents/internal/biz"
+	bizhook "aranea-agents/internal/biz/hook"
 	plugintrpc "aranea-agents/internal/plugin/trpc"
 	"aranea-agents/pkg/safego"
 
@@ -26,6 +27,9 @@ type HookService struct {
 }
 
 func NewHookService(uc *biz.HookUsecase, deliveries *biz.HookDeliveryUsecase, mgr *plugintrpc.Manager, lg loggateway.Logger) *HookService {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &HookService{uc: uc, deliveries: deliveries, mgr: mgr, lg: lg}
 }
 
@@ -52,7 +56,7 @@ func toProtoHook(h biz.Hook) *v1.Hook {
 		Status:       h.Status,
 		Enabled:      h.Enabled,
 		SortOrder:    int32(h.SortOrder),
-		ConfigJson:   h.ConfigJSON,
+		ConfigJson:   bizhook.MaskConfigSecret(h.ConfigJSON),
 		MetadataJson: h.MetadataJSON,
 		CreatedAt:    h.CreatedAt,
 		UpdatedAt:    h.UpdatedAt,
@@ -193,10 +197,10 @@ func (s *HookService) ListHookDeliveries(ctx context.Context, req *v1.ListHookDe
 	}
 	_, _, page, pageSize := biz.PageToLimitOffset(req.GetPage(), req.GetPageSize())
 	result, err := s.deliveries.List(ctx, biz.HookDeliveryQuery{
-		HookKey: req.GetHookKey(),
-		Status:  req.GetStatus(),
-		From:    req.GetFrom(),
-		To:      req.GetTo(),
+		HookKey: strings.TrimSpace(req.GetHookKey()),
+		Status:  strings.TrimSpace(req.GetStatus()),
+		From:    strings.TrimSpace(req.GetFrom()),
+		To:      strings.TrimSpace(req.GetTo()),
 	}, page, pageSize)
 	if err != nil {
 		return nil, err

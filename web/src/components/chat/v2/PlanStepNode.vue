@@ -155,12 +155,12 @@ const statusLabel = computed(() => {
 
 .plan-step-node__label {
   fill: var(--color-text-primary);
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
   font-weight: 600;
 }
 
 .plan-step-node__status {
   fill: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: var(--nt-fs-micro);
 }
 </style>

@@ -170,6 +170,10 @@ func (s *stubStepWriter) CompleteClarificationStep(_ context.Context, _ biz.Step
 	return false, nil
 }
 
+func (s *stubStepWriter) CompleteConfirmStep(_ context.Context, _ biz.Step) (bool, error) {
+	return false, nil
+}
+
 var errUpdateFailed = errSimple("update failed")
 
 type errSimple string

@@ -9,7 +9,7 @@
     :pagination="{ rowsPerPage: 0 }"
     :total="total"
   >
-    <!-- 卡片视图：构件卡。整卡打开编辑（内置共享的只能测试）；主操作是测试连接 -->
+    <!-- 卡片视图：构件卡。整卡打开右侧检视抽屉；主操作是测试连接 / 查看工具 -->
     <template #item="props">
       <CapCard
         icon="hub"
@@ -19,7 +19,8 @@
         :status="cardStatus(props.row)"
         :facts="cardFacts(props.row)"
         :tags="cardTags(props.row)"
-        @open="props.row.shared ? $emit('test', props.row) : $emit('edit', props.row)"
+        :selected="activeId === props.row.id"
+        @open="$emit('inspect', props.row, 'overview')"
       >
         <template #switch>
           <q-toggle
@@ -33,10 +34,24 @@
             <q-tooltip v-if="props.row.shared">{{ t('cap.mcp.sharedLocked') }}</q-tooltip>
           </q-toggle>
         </template>
+        <div v-if="inlineCardError(props.row)" class="cap-note cap-note--alert" role="note">
+          <q-icon name="error_outline" size="14px" aria-hidden="true" />
+          <span class="cap-note__body">{{ inlineCardError(props.row) }}</span>
+        </div>
         <template #relation>
           <span class="cap-mono" :title="endpointLabel(props.row)">{{ endpointLabel(props.row) }}</span>
         </template>
         <template #actions>
+          <q-btn
+            flat
+            dense
+            no-caps
+            size="sm"
+            color="primary"
+            icon="build"
+            :label="t('cap.mcp.inspectToolsBtn')"
+            @click="$emit('inspect', props.row, 'tools')"
+          />
           <q-btn
             flat
             dense
@@ -51,6 +66,10 @@
           <q-btn flat dense round size="sm" icon="more_horiz" :aria-label="t('cap.common.more')">
             <q-menu anchor="bottom right" self="top right">
               <q-list dense class="cap-menu">
+                <q-item v-close-popup clickable @click="$emit('inspect', props.row, 'overview')">
+                  <q-item-section avatar><q-icon name="visibility" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('cap.mcp.drawer.openDetail') }}</q-item-section>
+                </q-item>
                 <q-item
                   v-if="rowConfig(props.row).require_user_credentials"
                   v-close-popup
@@ -88,11 +107,13 @@
           <span class="health-dot" :class="`health-dot--${healthTone(props.row)}`">
             <q-tooltip>{{ healthTooltip(props.row) }}</q-tooltip>
           </span>
-          <AppRegistryHoverTip :text="endpointLabel(props.row)" empty-label="暂无地址">
-            <div class="min-width-0">
+          <AppRegistryHoverTip :text="endpointLabel(props.row)" :empty-label="t('cap.mcp.noEndpoint')">
+            <div class="min-width-0 mcp-name-trigger" @click="$emit('inspect', props.row, 'overview')">
               <div class="app-registry-cell-primary ellipsis">
                 {{ displayName(props.row) }}
-                <q-badge v-if="props.row.shared" outline color="grey-6" class="q-ml-xs">内置</q-badge>
+                <q-badge v-if="props.row.shared" outline color="grey-6" class="q-ml-xs">{{
+                  t('cap.mcp.sharedShort')
+                }}</q-badge>
               </div>
               <div class="app-registry-cell-sub ellipsis">{{ props.row.key }}</div>
             </div>
@@ -148,7 +169,7 @@
           :disable="togglingId === props.row.id || props.row.shared"
           @update:model-value="$emit('toggleEnabled', props.row, Boolean($event))"
         >
-          <q-tooltip v-if="props.row.shared">内置共享服务器，全租户共用，不可单独启停</q-tooltip>
+          <q-tooltip v-if="props.row.shared">{{ t('cap.mcp.sharedLocked') }}</q-tooltip>
         </q-toggle>
       </q-td>
     </template>
@@ -157,15 +178,27 @@
       <q-td :props="props">
         <div class="app-registry-cell-actions">
           <q-btn
+            flat
+            dense
+            round
+            icon="visibility"
+            color="primary"
+            :aria-label="t('cap.mcp.drawer.openDetail')"
+            @click="$emit('inspect', props.row, 'tools')"
+          >
+            <q-tooltip>{{ t('cap.mcp.drawer.openDetail') }}</q-tooltip>
+          </q-btn>
+          <q-btn
             v-if="rowConfig(props.row).require_user_credentials"
             flat
             dense
             round
             icon="vpn_key"
             color="secondary"
+            :aria-label="t('cap.mcp.userCredentials')"
             @click="$emit('credentials', props.row)"
           >
-            <q-tooltip>用户凭据</q-tooltip>
+            <q-tooltip>{{ t('cap.mcp.userCredentials') }}</q-tooltip>
           </q-btn>
           <q-btn
             flat
@@ -174,24 +207,43 @@
             icon="science"
             color="primary"
             :loading="testingId === props.row.id"
+            :aria-label="t('cap.mcp.test')"
             @click="$emit('test', props.row)"
           >
-            <q-tooltip>测试连接</q-tooltip>
+            <q-tooltip>{{ t('cap.mcp.test') }}</q-tooltip>
           </q-btn>
           <span v-if="props.row.shared" class="inline-block">
-            <q-btn flat dense round icon="edit" color="primary" disable>
-              <q-tooltip>内置共享服务器，不可编辑</q-tooltip>
+            <q-btn flat dense round icon="edit" color="primary" disable :aria-label="t('cap.mcp.sharedLocked')">
+              <q-tooltip>{{ t('cap.mcp.sharedLocked') }}</q-tooltip>
             </q-btn>
           </span>
-          <q-btn v-else flat dense round icon="edit" color="primary" @click="$emit('edit', props.row)">
-            <q-tooltip>编辑</q-tooltip>
+          <q-btn
+            v-else
+            flat
+            dense
+            round
+            icon="edit"
+            color="primary"
+            :aria-label="t('cap.common.edit')"
+            @click="$emit('edit', props.row)"
+          >
+            <q-tooltip>{{ t('cap.common.edit') }}</q-tooltip>
           </q-btn>
           <span v-if="props.row.shared" class="inline-block">
-            <q-btn flat dense round icon="delete" color="negative" disable>
-              <q-tooltip>内置共享服务器，不可删除</q-tooltip>
+            <q-btn flat dense round icon="delete" color="negative" disable :aria-label="t('cap.mcp.sharedLocked')">
+              <q-tooltip>{{ t('cap.mcp.sharedLocked') }}</q-tooltip>
             </q-btn>
           </span>
-          <q-btn v-else flat dense round icon="delete" color="negative" @click="$emit('delete', props.row)">
+          <q-btn
+            v-else
+            flat
+            dense
+            round
+            icon="delete"
+            color="negative"
+            :aria-label="$t('common.delete')"
+            @click="$emit('delete', props.row)"
+          >
             <q-tooltip>{{ $t('common.delete') }}</q-tooltip>
           </q-btn>
         </div>
@@ -219,11 +271,21 @@ const tableProps = defineProps<{
   loading: boolean;
   testingId: string;
   togglingId: string;
+  activeId?: string;
   healthTone: (row: McpServerRow) => McpHealthTone;
   healthTooltip: (row: McpServerRow) => string;
   /** 视图条上的计数（筛选后的总条数） */
   total?: number;
 }>();
+
+function inlineCardError(row: McpServerRow): string {
+  if (!row.enabled) return '';
+  const m = rowMetadata(row);
+  if (m.health_status === 'error' || m.health_status === 'auth_required' || m.health_status === 'degraded') {
+    return m.last_error_message || m.tools_error_message || '';
+  }
+  return '';
+}
 
 // ——— 构件卡取值 ———
 function cardStatus(row: McpServerRow): CapStatus {
@@ -269,6 +331,7 @@ function cardTags(row: McpServerRow): CapTag[] {
 }
 
 defineEmits<{
+  inspect: [row: McpServerRow, tab?: 'overview' | 'tools' | 'agents' | 'credentials'];
   edit: [row: McpServerRow];
   delete: [row: McpServerRow];
   test: [row: McpServerRow];
@@ -304,7 +367,7 @@ function displayName(row: McpServerRow) {
 
 function transportLabel(row: McpServerRow) {
   const config = rowConfig(row);
-  if (config.transport === 'streamable_http') return 'Streamable HTTP';
+  if (config.transport === 'streamable_http' || (config.transport as string) === 'streamable') return 'Streamable HTTP';
   if (config.transport === 'sse') return 'SSE';
   return 'stdio';
 }
@@ -375,23 +438,27 @@ function formatDateTime(value: string) {
 </script>
 
 <style scoped>
+.mcp-name-trigger {
+  cursor: pointer;
+}
+
 .mcp-tool-prefix {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  background: color-mix(in srgb, var(--glass-surface) 80%, transparent);
-  border: 1px solid var(--glass-border);
-  border-radius: 6px;
-  padding: 1px 6px;
+  font-size: var(--nt-fs-caption);
+  color: var(--nt-text-2);
+  background: var(--nt-tile-bg);
+  border: 1px solid var(--nt-border-1);
+  border-radius: var(--nt-radius-s);
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2);
 }
 
 .mcp-tool-count {
-  font-size: 11px;
+  font-size: var(--nt-fs-micro);
   line-height: 1.4;
-  color: var(--color-text-secondary);
+  color: var(--nt-text-2);
   cursor: default;
 }
 
 .mcp-tool-count--error {
-  color: var(--q-warning);
+  color: var(--nt-warn);
 }
 </style>

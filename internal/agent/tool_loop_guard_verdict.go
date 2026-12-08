@@ -220,14 +220,14 @@ func (g *toolLoopGuard) noteConfirmationOutcome(ctx context.Context, toolName st
 	if key == "" {
 		return
 	}
+	g.releaseInflightOnce(ctx, toolName, args)
 	sig := loopGuardSignature(toolName, args)
+	if tok, ok := ctx.Value(loopGuardCallTokenKey{}).(*loopGuardCallToken); ok && tok != nil && tok.sig != "" {
+		sig = tok.sig
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	e := g.entryLocked(key, time.Now())
-	e.endInflight(sig)
-	if toolName == toolLoadToolName {
-		e.endInflightLoad(loopGuardToolLoadTarget(args))
-	}
 	if denied {
 		if e.deniedSigs == nil {
 			e.deniedSigs = map[string]int{}

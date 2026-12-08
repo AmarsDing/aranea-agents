@@ -32,12 +32,17 @@ func ensureInitialAdminFromConfig(ctx context.Context, client *ent.Client, d *co
 			loggateway.StepID("admin.seed"), loggateway.Int("count", count))
 		return nil
 	}
+	hashed, err := hashAdminPassword(pwd)
+	if err != nil {
+		lg.Warn("seed step failed", loggateway.StepID("data.seed.admin_hash"), loggateway.Err(err))
+		return fmt.Errorf("hash initial admin password: %w", err)
+	}
 	_, err = client.Admin.Create().
 		SetName(name).
 		SetEmail(ia.GetEmail()).
 		SetAccess(ia.GetAccess()).
 		SetAvatar("").
-		SetPassword(adminPwdMD5(pwd)).
+		SetPassword(hashed).
 		Save(ctx)
 	if err != nil {
 		lg.Warn("seed step failed", loggateway.StepID("data.seed.admin_create"), loggateway.Err(err))

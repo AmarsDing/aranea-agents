@@ -4,6 +4,7 @@ import { errorMessage, getConfig } from './providerUtils';
 import { usePlatformStore } from '../../stores/platform';
 import type { Ref, ComputedRef } from 'vue';
 import type { ProviderHAForm } from './types';
+import { i18n } from '../../i18n';
 
 export function useProviderSave(deps: {
   editingId: Ref<string>;
@@ -21,6 +22,7 @@ export function useProviderSave(deps: {
 }) {
   const platformStore = usePlatformStore();
   const $q = useQuasar();
+  const t = i18n.global.t;
 
   function buildProviderPayload() {
     const editingRow = deps.editingId.value
@@ -94,6 +96,18 @@ export function useProviderSave(deps: {
       config.aws_region = deps.providerForm.aws_region.trim();
     }
 
+    const existingMeta = (() => {
+      if (!editingRow?.metadata_json) return {};
+      try {
+        const parsed = JSON.parse(editingRow.metadata_json);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? (parsed as Record<string, unknown>)
+          : {};
+      } catch {
+        return {};
+      }
+    })();
+
     const code = deps.providerForm.provider_code.trim();
     const model = deps.providerForm.model_api_id.trim();
     return {
@@ -105,7 +119,7 @@ export function useProviderSave(deps: {
       provider: code,
       model,
       config_json: JSON.stringify(config),
-      metadata_json: JSON.stringify({ model_rating: deps.providerForm.model_rating }),
+      metadata_json: JSON.stringify({ ...existingMeta, model_rating: deps.providerForm.model_rating }),
     };
   }
 
@@ -113,7 +127,7 @@ export function useProviderSave(deps: {
     const code = deps.providerForm.provider_code.trim();
     const model = deps.providerForm.model_api_id.trim();
     if (!code || !model || !deps.isProviderCodeValid(code)) {
-      $q.notify({ type: 'negative', message: 'Provider 名称和模型ID必填，名称仅支持小写字母、数字、连字符' });
+      $q.notify({ type: 'negative', message: t('providerWorkflow.save.requiredIds') });
       return;
     }
     if (!deps.canSubmitNewProviderModel.value) {
@@ -121,10 +135,10 @@ export function useProviderSave(deps: {
         type: 'warning',
         message:
           deps.providerAddMode.value === 'catalog'
-            ? '请从目录选择 Provider 与模型'
+            ? t('providerWorkflow.save.selectFromCatalog')
             : deps.editingId.value && deps.providerIdentityChanged.value
-              ? '修改 Provider ID 或模型 ID 后请先点击「检查」'
-              : '请先点击「检查」并通过验证后再创建',
+              ? t('providerWorkflow.save.checkChangedIds')
+              : t('providerWorkflow.save.checkBeforeCreate'),
       });
       return;
     }
@@ -136,7 +150,7 @@ export function useProviderSave(deps: {
       if (!pre.ok) {
         $q.notify({
           type: 'negative',
-          message: pre.message || '目录中无已启用的 provider/model，请启用本条或修正 Provider ID / 模型 ID',
+            message: pre.message || t('providerWorkflow.save.noEnabledModel'),
         });
         return;
       }
@@ -155,17 +169,25 @@ export function useProviderSave(deps: {
         deps.rows.value = [created, ...deps.rows.value];
       }
       deps.dialogOpen.value = false;
-      const post = await platformStore.checkModel(code, model);
-      if (!post.ok) {
-        $q.notify({
-          type: 'warning',
-          message: post.message || '已保存，但运行时校验未通过，请确认已启用且 Provider ID 正确',
-        });
+      if (!payload.enabled) {
+        $q.notify({ type: 'positive', message: t('providerWorkflow.save.saved') });
       } else {
-        $q.notify({ type: 'positive', message: '已保存' });
+        try {
+          const post = await platformStore.checkModel(code, model);
+          if (!post.ok) {
+            $q.notify({
+              type: 'warning',
+              message: post.message || t('providerWorkflow.save.runtimeCheckFailed'),
+            });
+          } else {
+            $q.notify({ type: 'positive', message: t('providerWorkflow.save.saved') });
+          }
+        } catch {
+          $q.notify({ type: 'positive', message: t('providerWorkflow.save.saved') });
+        }
       }
     } catch (error) {
-      $q.notify({ type: 'negative', message: errorMessage(error) || '保存失败' });
+      $q.notify({ type: 'negative', message: errorMessage(error) || t('providerWorkflow.save.failed') });
     } finally {
       deps.saving.value = false;
     }

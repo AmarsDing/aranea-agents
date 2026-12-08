@@ -66,19 +66,26 @@ export const useMonitorStore = defineStore('monitor', () => {
   const selfCheckLoading = ref(false);
   const selfCheckTriggering = ref(false);
 
+  let auditSeq = 0;
+  let eventsSeq = 0;
+
   async function loadAuditLogs(query: AuditQuery = {}) {
+    const seq = ++auditSeq;
     loading.value = true;
     try {
       const result: PaginatedResult<AuditLog> = await listMonitorAudit(query);
+      if (seq !== auditSeq) return;
       auditLogs.value = result.items;
       auditTotal.value = result.total;
     } finally {
-      loading.value = false;
+      if (seq === auditSeq) loading.value = false;
     }
   }
 
   async function loadEvents(query: MonitorEventsQuery = {}) {
+    const seq = ++eventsSeq;
     const result = await listMonitorEvents(query);
+    if (seq !== eventsSeq) return;
     events.value = result.items;
     eventsTotal.value = result.total;
   }

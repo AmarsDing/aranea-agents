@@ -260,3 +260,45 @@ func TestEvalApprovalsWireShapeCompat(t *testing.T) {
 		t.Fatalf("fresh source must be green, got %q", av.Health)
 	}
 }
+
+func TestWebhookSourceOf(t *testing.T) {
+	cases := []struct {
+		name string
+		node *registry.Node
+		want string
+	}{
+		{"nil节点回退aranea", nil, "aranea"},
+		{"无自定义源回退aranea", &registry.Node{
+			Enter:  "webhook(event='opportunity.created')",
+			Source: &registry.Source{Adapter: adapter.KindWebhook, DedupeKey: "idempotency_key"},
+		}, "aranea"},
+		{"source.webhook_source优先", &registry.Node{
+			Enter: "webhook(source='enter-src', event='order.created')",
+			Source: &registry.Source{
+				Adapter:       adapter.KindWebhook,
+				WebhookSource: "partner-x",
+				Endpoint:      "/v1/ceoboard/webhooks/endpoint-src",
+			},
+		}, "partner-x"},
+		{"source.endpoint路径解析", &registry.Node{
+			Enter:  "webhook(event='order.created')",
+			Source: &registry.Source{Adapter: adapter.KindWebhook, Endpoint: "POST /v1/ceoboard/webhooks/hcf?x=1"},
+		}, "hcf"},
+		{"source.endpoint裸源名", &registry.Node{
+			Enter:  "webhook(event='order.created')",
+			Source: &registry.Source{Adapter: adapter.KindWebhook, Endpoint: "novatrader"},
+		}, "novatrader"},
+		{"enter表达式source提取", &registry.Node{
+			Enter:  "webhook(source='partner-y', event='order.created')",
+			Source: &registry.Source{Adapter: adapter.KindWebhook},
+		}, "partner-y"},
+	}
+	for _, c := range cases {
+		if got := WebhookSourceOf(c.node); got != c.want {
+			t.Fatalf("%s: WebhookSourceOf = %q, want %q", c.name, got, c.want)
+		}
+	}
+	if got := webhookEventOf(&registry.Node{Enter: "webhook(source='partner-y', event='order.created')"}); got != "order.created" {
+		t.Fatalf("webhookEventOf = %q, want order.created", got)
+	}
+}

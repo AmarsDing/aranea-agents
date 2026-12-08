@@ -2,8 +2,7 @@
   <div class="fleet-auto">
     <header class="fleet-auto__bar">
       <span class="fleet-auto__sub"
-        >按计划在项目上启动编码 agent 执行一段提示：夜间升依赖、每周分拣、定期清理不稳定测试。给 Agent / Team
-        发消息的定时任务在「定时任务」页，两边的任务那里都能看到。</span
+        >{{ $t('fleet.automations.description') }}</span
       >
       <q-space />
       <q-btn
@@ -13,7 +12,7 @@
         no-wrap
         color="primary"
         icon="add"
-        label="新建"
+        :label="$t('schedulePage.btnNew')"
         class="fleet-auto__new"
         @click="edit()"
       />
@@ -22,12 +21,12 @@
     <table class="fleet-auto__table">
       <thead>
         <tr>
-          <th>名称</th>
-          <th>项目 / agent</th>
-          <th>计划</th>
-          <th>下次</th>
-          <th>上次</th>
-          <th>启用</th>
+          <th>{{ $t('fleet.automations.name') }}</th>
+          <th>{{ $t('fleet.automations.projectAgent') }}</th>
+          <th>{{ $t('scheduling.form.schedule') }}</th>
+          <th>{{ $t('cron.nextRun') }}</th>
+          <th>{{ $t('cron.lastRun') }}</th>
+          <th>{{ $t('agentRoster.actions.enable') }}</th>
           <th />
         </tr>
       </thead>
@@ -40,7 +39,7 @@
           <td>
             {{ projectName(a.projectId) }}
             <div class="fleet-auto__muted">
-              {{ agentLabel(a.agent) }} · {{ a.worktreeMode === 'new' ? '每次新建 worktree' : '主检出' }}
+              {{ agentLabel(a.agent) }} · {{ a.worktreeMode === 'new' ? $t('fleet.automations.newWorktree') : $t('fleet.sidebar.primaryCheckout') }}
             </div>
           </td>
           <td>
@@ -62,27 +61,27 @@
             <q-toggle
               :model-value="a.enabled"
               dense
-              :aria-label="`启用 ${a.name}`"
+              :aria-label="$t('fleet.automations.enableNamed', { name: a.name })"
               @update:model-value="(v: boolean) => toggle(a, v)"
             />
           </td>
           <td class="fleet-auto__ops">
-            <q-btn dense flat no-caps size="sm" label="立即运行" @click="runNow(a)" />
-            <q-btn dense flat round size="sm" icon="edit" :aria-label="`编辑 ${a.name}`" @click="edit(a)" />
-            <q-btn dense flat round size="sm" icon="delete" :aria-label="`删除 ${a.name}`" @click="remove(a)" />
+            <q-btn dense flat no-caps size="sm" :label="$t('fleet.automations.runNow')" @click="runNow(a)" />
+            <q-btn dense flat round size="sm" icon="edit" :aria-label="$t('fleet.automations.editNamed', { name: a.name })" @click="edit(a)" />
+            <q-btn dense flat round size="sm" icon="delete" :aria-label="$t('fleet.automations.removeNamed', { name: a.name })" @click="remove(a)" />
           </td>
         </tr>
         <tr v-if="items.length === 0">
-          <td colspan="7" class="fleet-auto__muted">还没有自动化。</td>
+          <td colspan="7" class="fleet-auto__muted">{{ $t('fleet.automations.empty') }}</td>
         </tr>
       </tbody>
     </table>
 
     <q-dialog v-model="open">
       <q-card class="fleet-auto__dialog">
-        <q-card-section class="fleet-auto__dtitle">{{ form.id ? '编辑自动化' : '新建自动化' }}</q-card-section>
+        <q-card-section class="fleet-auto__dtitle">{{ form.id ? $t('fleet.automations.edit') : $t('fleet.automations.create') }}</q-card-section>
         <q-card-section class="fleet-auto__form">
-          <q-input v-model="form.name" dense outlined label="名称" />
+      <q-input v-model="form.name" dense outlined :label="$t('fleet.automations.name')" />
           <div class="fleet-auto__row">
             <q-select
               v-model="form.projectId"
@@ -91,7 +90,7 @@
               outlined
               emit-value
               map-options
-              label="项目"
+              :label="$t('cc.compose.project')"
               :options="projectOptions"
             />
             <q-select
@@ -111,8 +110,8 @@
             outlined
             autogrow
             type="textarea"
-            label="提示"
-            placeholder="例如：检查依赖更新，升级小版本并跑测试，失败就回滚"
+        :label="$t('fleet.automations.prompt')"
+            :placeholder="$t('fleet.automations.promptExample')"
           />
           <div class="fleet-auto__row">
             <q-select
@@ -124,8 +123,8 @@
               fill-input
               hide-selected
               new-value-mode="add-unique"
-              label="计划"
-              hint="every 6h / daily 02:00 / weekdays 09:30 / weekly mon 09:00（本地时间）"
+        :label="$t('scheduling.form.schedule')"
+              :hint="$t('fleet.automations.scheduleExamples')"
               :options="SCHEDULES"
               @input-value="(v: string) => (form.schedule = v)"
             />
@@ -136,25 +135,25 @@
               outlined
               emit-value
               map-options
-              label="在哪里跑"
+              :label="$t('fleet.automations.runLocation')"
               :options="[
-                { label: '每次新建 worktree', value: 'new' },
-                { label: '项目主检出', value: 'primary' },
+                { label: $t('fleet.automations.newWorktree'), value: 'new' },
+                { label: $t('fleet.automations.projectCheckout'), value: 'primary' },
               ]"
             />
           </div>
           <div class="fleet-auto__row">
-            <q-toggle v-model="form.enabled" dense label="启用" />
-            <q-toggle v-model="form.fullAccess" dense label="完全放权" />
+            <q-toggle v-model="form.enabled" dense :label="$t('agentRoster.actions.enable')" />
+            <q-toggle v-model="form.fullAccess" dense :label="$t('cap.coding.modes.full')" />
           </div>
         </q-card-section>
         <q-card-actions align="right">
-          <q-btn v-close-popup flat no-caps label="取消" />
+          <q-btn v-close-popup flat no-caps :label="$t('common.cancel')" />
           <q-btn
             unelevated
             no-caps
             color="primary"
-            label="保存"
+            :label="$t('common.save')"
             :disable="!form.projectId || !form.prompt.trim() || !form.schedule.trim()"
             @click="save"
           />
@@ -165,6 +164,7 @@
 </template>
 
 <script setup lang="ts">
+import { i18n as workflowI18n } from '../../../i18n';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { Dialog, Notify } from 'quasar';
 import * as api from '../api';
@@ -261,7 +261,7 @@ async function toggle(a: Automation, enabled: boolean) {
 async function runNow(a: Automation) {
   try {
     await api.runAutomationNow(a.id);
-    Notify.create({ type: 'info', message: `已启动「${a.name}」` });
+    Notify.create({ type: 'info', message: workflowI18n.global.t('fleet.automations.started', { name: a.name }) });
     await Promise.all([load(), refreshWorkspaces(), refreshTerminals()]);
   } catch (e) {
     Notify.create({ type: 'negative', message: api.errText(e) });
@@ -270,10 +270,10 @@ async function runNow(a: Automation) {
 
 function remove(a: Automation) {
   Dialog.create({
-    title: `删除自动化「${a.name}」？`,
-    message: '已经跑出来的 worktree 不受影响。',
+    title: workflowI18n.global.t('fleet.automations.deleteNamed', { name: a.name }),
+    message: workflowI18n.global.t('fleet.automations.keepWorktrees'),
     cancel: true,
-    ok: { label: '删除', color: 'negative' },
+    ok: { label: workflowI18n.global.t('common.delete'), color: 'negative' },
   }).onOk(async () => {
     try {
       await api.deleteAutomation(a.id);

@@ -48,6 +48,8 @@ export type ChatAttachment = {
   name: string;
   mime_type?: string;
   progress: number;
+  /** 本地预览对象 URL（图片附件用于缩略图与点击放大标注，移除/替换时自动 revoke）。 */
+  previewUrl?: string;
   timer?: ReturnType<typeof setInterval>;
 };
 

@@ -4,7 +4,17 @@ import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useHooksStore } from '../../stores/hooks';
 import { isForbiddenApiError } from '../../utils/kratosError';
-import type { HookDeliveryRow } from './deliveries';
+import { createHookDeliveryStatusOptions, type HookDeliveryRow } from './deliveries';
+
+function formatPayloadJson(raw: string): string {
+  const trimmed = raw?.trim();
+  if (!trimmed) return '';
+  try {
+    return JSON.stringify(JSON.parse(trimmed), null, 2);
+  } catch {
+    return trimmed;
+  }
+}
 
 export function useHookDeliveriesPage() {
   const { t } = useI18n();
@@ -23,64 +33,100 @@ export function useHookDeliveriesPage() {
   const pageSize = ref(20);
   const pageMax = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
   const detailOpen = ref(false);
+  const detailRow = ref<HookDeliveryRow | null>(null);
   const detailText = ref('');
   const detailUrl = ref('');
   const detailError = ref('');
 
-  const statusOptions = computed(() => [
-    { label: t('hooksPage.deliveries.statusPending'), value: 'pending' },
-    { label: t('hooksPage.deliveries.statusSuccess'), value: 'success' },
-    { label: t('hooksPage.deliveries.statusFailed'), value: 'failed' },
-  ]);
+  const statusOptions = computed(() => createHookDeliveryStatusOptions(t));
 
-  function toRFC3339(local: string): string | undefined {
-    const val = local.trim();
+  function toRFC3339(local: string | null | undefined): string | undefined {
+    const val = String(local ?? '').trim();
     if (!val) return undefined;
     const d = new Date(val);
     if (Number.isNaN(d.getTime())) return undefined;
     return d.toISOString();
   }
 
+  const timeRangeInvalid = computed(() => {
+    const fromIso = toRFC3339(from.value);
+    const toIso = toRFC3339(to.value);
+    return Boolean(fromIso && toIso && new Date(fromIso).getTime() > new Date(toIso).getTime());
+  });
+
+  let reqSeq = 0;
   async function loadRows(nextPage = page.value, nextPageSize = pageSize.value) {
+    if (timeRangeInvalid.value) return;
+    const seq = ++reqSeq;
     error.value = '';
     forbidden.value = false;
     try {
       await hooksStore.loadDeliveries({
-        hook_key: hookKey.value.trim() || undefined,
-        status: status.value || undefined,
+        hook_key: String(hookKey.value ?? '').trim() || undefined,
+        status: String(status.value ?? '').trim() || undefined,
         from: toRFC3339(from.value),
         to: toRFC3339(to.value),
         page: nextPage,
         page_size: nextPageSize,
       });
     } catch (err) {
+      if (seq !== reqSeq) return;
       error.value = err instanceof Error ? err.message : t('hooksPage.deliveries.loadFailed');
       forbidden.value = isForbiddenApiError(err);
     }
   }
 
+  let skipNextPageWatch = false;
   function onFilterChange() {
-    page.value = 1;
+    if (timeRangeInvalid.value) return;
+    if (page.value !== 1) {
+      skipNextPageWatch = true;
+      page.value = 1;
+    }
     void loadRows(1, pageSize.value);
   }
 
-  watch([page, pageSize], () => void loadRows());
+  watch([page, pageSize], ([, nextSize], [, prevSize]) => {
+    if (skipNextPageWatch) {
+      skipNextPageWatch = false;
+      return;
+    }
+    if (nextSize !== prevSize && page.value !== 1) {
+      page.value = 1;
+      return;
+    }
+    void loadRows();
+  });
 
   function resetFilters() {
     hookKey.value = '';
     status.value = '';
     from.value = '';
     to.value = '';
-    page.value = 1;
+    if (page.value !== 1) {
+      skipNextPageWatch = true;
+      page.value = 1;
+    }
     void loadRows(1, pageSize.value);
   }
 
   function openDetail(row: HookDeliveryRow) {
+    detailRow.value = row;
     detailUrl.value = row.webhook_url;
     detailError.value = row.last_error;
-    detailText.value = row.payload_json?.trim() ? row.payload_json : JSON.stringify(row, null, 2);
+    detailText.value = formatPayloadJson(row.payload_json) || JSON.stringify(row, null, 2);
     detailOpen.value = true;
   }
+
+  watch(
+    () => route.query.hook_key,
+    (qk) => {
+      const next = typeof qk === 'string' ? qk.trim() : '';
+      if (next === String(hookKey.value ?? '').trim()) return;
+      hookKey.value = next;
+      onFilterChange();
+    },
+  );
 
   onMounted(() => {
     const qk = route.query.hook_key;
@@ -96,12 +142,14 @@ export function useHookDeliveriesPage() {
     status,
     from,
     to,
+    timeRangeInvalid,
     error,
     forbidden,
     page,
     pageSize,
     pageMax,
     detailOpen,
+    detailRow,
     detailText,
     detailUrl,
     detailError,

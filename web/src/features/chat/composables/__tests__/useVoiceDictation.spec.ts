@@ -63,16 +63,22 @@ class FakeCapture implements AudioCapture {
   started = false;
   stopped = false;
   failStart = false;
+  throwOnStop = false;
+  startPromise: Promise<void> | null = null;
 
   constructor(opts: AudioCaptureOptions) {
     this.opts = opts;
   }
   async start(): Promise<void> {
+    if (this.startPromise) {
+      await this.startPromise;
+    }
     if (this.failStart) throw new Error('denied');
     this.started = true;
   }
   stop(): void {
     this.stopped = true;
+    if (this.throwOnStop) throw new Error('stop boom');
   }
   get running(): boolean {
     return this.started && !this.stopped;
@@ -167,6 +173,47 @@ describe('useVoiceDictation — 启动/停止', () => {
     expect(errors.map((e) => e.code)).toEqual(['MIC_UNAVAILABLE']);
     expect(d.dictating.value).toBe(false);
     expect(clients[0].disconnectCalls).toBe(1);
+  });
+
+  it('启动麦克风期间再次 toggle 停止：取消启动且不泄漏采集或状态', async () => {
+    let resolveStart!: () => void;
+    const pendingStart = new Promise<void>((r) => {
+      resolveStart = r;
+    });
+    const { deps, clients, captures } = makeDeps();
+    const origFactory = deps.captureFactory!;
+    deps.captureFactory = (opts) => {
+      const c = origFactory(opts) as FakeCapture;
+      c.startPromise = pendingStart;
+      return c;
+    };
+    const d = useVoiceDictation(deps);
+
+    const startTask = d.toggle();
+    // 启动尚未完成，用户点击停止
+    await d.toggle();
+    expect(d.dictating.value).toBe(false);
+
+    // 异步 getUserMedia / worklet 完成后应立即回收，不再进入 dictating=true
+    resolveStart();
+    await startTask;
+
+    expect(d.dictating.value).toBe(false);
+    expect(captures[0].stopped).toBe(true);
+    expect(clients[0].disconnectCalls).toBeGreaterThanOrEqual(1);
+  });
+
+  it('底层 stop 抛异常时仍强制复位 dictating 与字幕', async () => {
+    const { deps, captures } = makeDeps();
+    const d = useVoiceDictation(deps);
+    await d.toggle();
+    d.partial.value = '正在说';
+    captures[0].throwOnStop = true;
+
+    await d.toggle();
+
+    expect(d.dictating.value).toBe(false);
+    expect(d.partial.value).toBe('');
   });
 });
 

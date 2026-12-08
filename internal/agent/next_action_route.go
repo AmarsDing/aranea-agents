@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	"aranea-agents/internal/agent/callbacks"
 	"aranea-agents/internal/biz"
@@ -64,6 +65,58 @@ type pendingNextAction struct {
 // pendingNextActionStateKey 是 invocation state 键（per-invocation，不跨 turn）。
 const pendingNextActionStateKey = "aranea.pending_next_action"
 
+// pendingNextActionSlot is a per-invocation mutex-guarded pointer stored in
+// inv.State during BeforeAgent so parallel tool worker views (which shallow-copy
+// inv.State) write directly into the shared slot without losing state on exit.
+type pendingNextActionSlot struct {
+	mu  sync.Mutex
+	val pendingNextAction
+}
+
+func newNextActionBeforeAgentHook() callbacks.Callback {
+	return callbacks.NewBeforeAgentHook(1, func(ctx context.Context, _ *trpcagent.BeforeAgentArgs) (*trpcagent.BeforeAgentResult, error) {
+		if inv, ok := trpcagent.InvocationFromContext(ctx); ok && inv != nil {
+			if _, exists := inv.GetState(pendingNextActionStateKey); !exists {
+				inv.SetState(pendingNextActionStateKey, &pendingNextActionSlot{})
+			}
+		}
+		return &trpcagent.BeforeAgentResult{Context: ctx}, nil
+	})
+}
+
+func loadPendingNextAction(inv *trpcagent.Invocation) (pendingNextAction, bool) {
+	if inv == nil {
+		return pendingNextAction{}, false
+	}
+	v, found := inv.GetState(pendingNextActionStateKey)
+	if !found {
+		return pendingNextAction{}, false
+	}
+	if slot, ok := v.(*pendingNextActionSlot); ok && slot != nil {
+		slot.mu.Lock()
+		p := slot.val
+		slot.mu.Unlock()
+		return p, true
+	}
+	p, ok := v.(pendingNextAction)
+	return p, ok
+}
+
+func storePendingNextAction(inv *trpcagent.Invocation, p pendingNextAction) {
+	if inv == nil {
+		return
+	}
+	if v, found := inv.GetState(pendingNextActionStateKey); found {
+		if slot, ok := v.(*pendingNextActionSlot); ok && slot != nil {
+			slot.mu.Lock()
+			slot.val = p
+			slot.mu.Unlock()
+			return
+		}
+	}
+	inv.SetState(pendingNextActionStateKey, p)
+}
+
 // nextActionCueMarker 是动态 cue 的去重标记（replaceDynamicCue 语义）。
 const nextActionCueMarker = "<!-- aranea:next_action_enforce -->\n"
 
@@ -80,10 +133,8 @@ func newNextActionTrackAfterHook() callbacks.Callback {
 		}
 		toolName := strings.TrimSpace(args.ToolName)
 		// 目标工具被实际调用（无论成败）即核销 pending——已遵循指令。
-		if v, found := inv.GetState(pendingNextActionStateKey); found {
-			if p, ok := v.(pendingNextAction); ok && toolName == p.Tool {
-				inv.SetState(pendingNextActionStateKey, pendingNextAction{})
-			}
+		if p, ok := loadPendingNextAction(inv); ok && toolName == p.Tool {
+			storePendingNextAction(inv, pendingNextAction{})
 		}
 		if toolName != planAndExecuteToolName || args.Error != nil {
 			return &trpctool.AfterToolResult{}, nil
@@ -96,7 +147,7 @@ func newNextActionTrackAfterHook() callbacks.Callback {
 		nextAction = strings.TrimSpace(nextAction)
 		if nextActionBlockFinal[nextAction] {
 			hint, _ := m["reuse_reason"].(string)
-			inv.SetState(pendingNextActionStateKey, pendingNextAction{BlockFinal: true, Hint: hint})
+			storePendingNextAction(inv, pendingNextAction{BlockFinal: true, Hint: hint})
 			return &trpctool.AfterToolResult{}, nil
 		}
 		required, tracked := nextActionRequiredTool[nextAction]
@@ -104,7 +155,7 @@ func newNextActionTrackAfterHook() callbacks.Callback {
 			return &trpctool.AfterToolResult{}, nil
 		}
 		hint, _ := m["reuse_reason"].(string)
-		inv.SetState(pendingNextActionStateKey, pendingNextAction{Tool: required, Hint: hint})
+		storePendingNextAction(inv, pendingNextAction{Tool: required, Hint: hint})
 		return &trpctool.AfterToolResult{}, nil
 	})
 }
@@ -121,11 +172,7 @@ func newNextActionCueBeforeHook(deps TRPCBuilderDeps) callbacks.Callback {
 		if !ok || inv == nil {
 			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
 		}
-		v, found := inv.GetState(pendingNextActionStateKey)
-		if !found {
-			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
-		}
-		p, ok := v.(pendingNextAction)
+		p, ok := loadPendingNextAction(inv)
 		if !ok || (p.Tool == "" && !p.BlockFinal) {
 			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
 		}
@@ -156,11 +203,7 @@ func newNextActionRouteAfterModelHook(deps TRPCBuilderDeps) callbacks.Callback {
 		if !ok || inv == nil {
 			return nil, nil
 		}
-		v, found := inv.GetState(pendingNextActionStateKey)
-		if !found {
-			return nil, nil
-		}
-		p, ok := v.(pendingNextAction)
+		p, ok := loadPendingNextAction(inv)
 		if !ok || (p.Tool == "" && !p.BlockFinal) {
 			return nil, nil
 		}
@@ -180,7 +223,7 @@ func newNextActionRouteAfterModelHook(deps TRPCBuilderDeps) callbacks.Callback {
 			sessionID = strings.TrimSpace(inv.Session.ID)
 		}
 		if p.BlockFinal {
-			inv.SetState(pendingNextActionStateKey, pendingNextAction{})
+			storePendingNextAction(inv, pendingNextAction{})
 			text := resolveAwaitOrchestrationSpeech(ctx, deps, sessionID, p.Hint)
 			synthetic := buildStatusTextResponse(resp, text)
 			if synthetic == nil {
@@ -211,12 +254,12 @@ func newNextActionRouteAfterModelHook(deps TRPCBuilderDeps) callbacks.Callback {
 		}
 		// 目标工具已在本 turn 出现过（历史消息含调用/结果）——核销放行。
 		if toolCalledInRequest(args.Request.Messages, p.Tool) {
-			inv.SetState(pendingNextActionStateKey, pendingNextAction{})
+			storePendingNextAction(inv, pendingNextAction{})
 			return nil, nil
 		}
 		if p.Nudged {
 			// 已催办一次仍放弃：留痕放行，不无限循环。
-			inv.SetState(pendingNextActionStateKey, pendingNextAction{})
+			storePendingNextAction(inv, pendingNextAction{})
 			lg.Warn("next_action 硬约束：催办后 LLM 仍未调用目标工具，放行终答",
 				loggateway.StepID("chat.next_action.abandoned"),
 				loggateway.SessionID(sessionID),
@@ -249,7 +292,7 @@ func newNextActionRouteAfterModelHook(deps TRPCBuilderDeps) callbacks.Callback {
 		if synthetic == nil {
 			return nil, nil
 		}
-		inv.SetState(pendingNextActionStateKey, pendingNextAction{Tool: p.Tool, Hint: p.Hint, Nudged: true})
+		storePendingNextAction(inv, pendingNextAction{Tool: p.Tool, Hint: p.Hint, Nudged: true})
 		lg.Warn("next_action 硬约束：LLM 终答未遵循指令，合成 tool_load 催办",
 			loggateway.StepID("chat.next_action.hard_route"),
 			loggateway.SessionID(sessionID),
@@ -277,10 +320,18 @@ func newNextActionRouteAfterModelHook(deps TRPCBuilderDeps) callbacks.Callback {
 	})
 }
 
-// toolCalledInRequest 扫描请求消息历史，判定目标工具本 turn 是否已被调用
-// （assistant tool_calls）或已有结果（tool 消息）。
+// toolCalledInRequest 扫描当前轮请求消息（最后一个真实用户消息之后），判定
+// 目标工具在本 turn 是否已被调用（assistant tool_calls）或已有结果（tool 消息）。
+// 不扫历史轮次，避免 Turn 1 调用过同类工具导致 Turn 2+ 的路由强约束失效。
 func toolCalledInRequest(messages []trpcmodel.Message, toolName string) bool {
-	for _, m := range messages {
+	start := 0
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == trpcmodel.RoleUser && !isDynamicCueMessage(messages[i]) {
+			start = i + 1
+			break
+		}
+	}
+	for _, m := range messages[start:] {
 		if m.ToolName == toolName {
 			return true
 		}

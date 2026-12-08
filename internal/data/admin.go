@@ -157,6 +157,21 @@ func (r *adminRepo) UpdateAdmin(ctx context.Context, admin *biz.Admin) (*biz.Adm
 	if admin.Password != "" {
 		update.SetPassword(admin.Password)
 	}
+	// Persist RBAC / security attributes when supplied (matching CreateAdmin
+	// zero-value semantics so partial callers do not fail Ent Range/Enum checks
+	// or silently erase unset fields).
+	if admin.Roles != nil {
+		update.SetRoles(admin.Roles)
+	}
+	if admin.Clearance != 0 {
+		update.SetClearance(admin.Clearance)
+	}
+	if admin.Dept != "" {
+		update.SetDept(admin.Dept)
+	}
+	if admin.Status != "" {
+		update.SetStatus(entadmin.Status(admin.Status))
+	}
 	// force_reset 必须持久化:ChangePassword 的清标记与 UpdateAdmin 的置位都
 	// 经此路径(此前只更新内存字段不落库,改密后标记永不清除——强制改密门
 	// 会把用户钉死在改密页)。调用方必须传入期望的全量值(service 层从已加载

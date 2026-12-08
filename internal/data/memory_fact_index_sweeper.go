@@ -162,13 +162,18 @@ func (s *MemoryFactIndexSweeper) pickDueStaleFactRows(ctx context.Context) ([][]
 		return nil, nil
 	}
 	// LEAST(POWER(2.0, index_attempts), 60.0): exponential backoff in minutes,
-	// capped at 60. PG-only cast syntax is safe: Postgres is the sole dialect.
+	// capped at 60. When ARANEA_EMBEDDER_EPOCH is configured, fresh rows from an
+	// older embedder_epoch are also picked up automatically for re-embedding (P20).
+	epoch := ActiveEmbedderEpoch()
 	rows, err := db.ReadDB(ctx).QueryContext(ctx,
-		s.data.Dialect().RenumberPlaceholders(sqlFactSelect+` WHERE embedding_status IN ('stale','pending','failed')
- AND status = 'active' AND deleted_at = '' AND index_attempts < ?
- AND COALESCE(NULLIF(updated_at, '')::timestamptz, to_timestamp(0)) + interval '1 minute' * LEAST(POWER(2.0, index_attempts), 60.0) <= now()
+		s.data.Dialect().RenumberPlaceholders(sqlFactSelect+` WHERE (
+  (embedding_status IN ('stale','pending','failed') AND index_attempts < ?
+   AND COALESCE(NULLIF(updated_at, '')::timestamptz, to_timestamp(0)) + interval '1 minute' * LEAST(POWER(2.0, index_attempts), 60.0) <= now())
+  OR (? <> '' AND embedder_epoch <> ?)
+)
+ AND status = 'active' AND deleted_at = ''
  ORDER BY updated_at ASC LIMIT ?`),
-		s.maxAttempts, s.batch)
+		s.maxAttempts, epoch, epoch, s.batch)
 	if err != nil {
 		return nil, entErrToBizErr(err, "MEMORY_L3")
 	}

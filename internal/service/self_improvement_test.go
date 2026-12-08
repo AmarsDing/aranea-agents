@@ -62,9 +62,34 @@ func (f *siAdminPortFake) Rollback(_ context.Context, id, operator, reason strin
 	return f.actionErr
 }
 
-func (f *siAdminPortFake) Close(_ context.Context, id, operator string) error {
+func (f *siAdminPortFake) Close(_ context.Context, id, operator, reason string) error {
+	f.actionID, f.actionOperator, f.actionReason = id, operator, reason
+	return f.actionErr
+}
+
+func (f *siAdminPortFake) ConfirmDeployed(_ context.Context, id, operator, reason string) error {
+	f.actionID, f.actionOperator, f.actionReason = id, operator, reason
+	return f.actionErr
+}
+
+func (f *siAdminPortFake) ProceedToPatch(_ context.Context, id, operator string) error {
 	f.actionID, f.actionOperator = id, operator
 	return f.actionErr
+}
+
+func (f *siAdminPortFake) TriggerFromTrace(_ context.Context, traceID, stepID, operator string, diagnoseOnly bool) (*biz.SelfImprovementRun, error) {
+	f.actionID, f.actionOperator, f.actionReason = traceID, operator, stepID
+	if f.actionErr != nil {
+		return nil, f.actionErr
+	}
+	if f.getRun != nil {
+		return f.getRun, nil
+	}
+	return &biz.SelfImprovementRun{
+		ID:            "run-manual-1",
+		Status:        biz.RunStatusDetected,
+		TriggerSource: biz.TriggerSourceManualTrace,
+	}, nil
 }
 
 func (f *siAdminPortFake) OutcomeStats(context.Context) (*biz.SIOutcomeStats, error) {
@@ -279,7 +304,10 @@ func TestSelfImprovementService_GetRun(t *testing.T) {
 		TriggerSource: biz.TriggerSourceEvalRegression, PatchKind: biz.PatchKindConfig,
 		RiskLevel: biz.RiskLevelMedium, Diff: "diff --git a/x b/x",
 		Diagnosis:          &biz.Diagnosis{RootCause: "cache miss", AffectedFiles: []string{"a.go"}, ImpactScope: "module", FixStrategy: "warmup", Confidence: 0.8},
-		VerificationReport: []biz.SandboxGateResult{{Gate: biz.SandboxGateBuild, Passed: true, Output: "ok", DurationMS: 1234}},
+		VerificationReport: []biz.SandboxGateResult{
+			{Gate: biz.SandboxGateBuild, Passed: true, Output: "ok", DurationMS: 1234},
+			{Gate: biz.SandboxGateEvalBase, Passed: false, Skipped: true, Output: "skipped"},
+		},
 		CriticReport:       &biz.CriticReport{IsSafe: true, RiskLevel: "low", Concerns: []string{"none"}, Suggestion: "ship"},
 		Governance:         &biz.GovernanceDecision{RiskLevel: biz.RiskLevelMedium, Channel: "notify", RuleHits: []string{"R2"}},
 		ObserveUntil:       &observeUntil,
@@ -294,8 +322,11 @@ func TestSelfImprovementService_GetRun(t *testing.T) {
 	if run.Diff == "" || run.Diagnosis.RootCause != "cache miss" || run.Diagnosis.Confidence != 0.8 {
 		t.Fatalf("detail fields = %+v", run)
 	}
-	if len(run.VerificationReport) != 1 || run.VerificationReport[0].Gate != "g1_build" || run.VerificationReport[0].DurationMs != 1234 {
+	if len(run.VerificationReport) != 2 || run.VerificationReport[0].Gate != "g1_build" || run.VerificationReport[0].DurationMs != 1234 {
 		t.Fatalf("verification report = %+v", run.VerificationReport)
+	}
+	if !run.VerificationReport[1].Skipped || run.VerificationReport[0].Skipped {
+		t.Fatalf("verification report Skipped flags not mapped: %+v", run.VerificationReport)
 	}
 	if run.CriticReport.Suggestion != "ship" || run.Governance.Channel != "notify" || run.Governance.RuleHits[0] != "R2" {
 		t.Fatalf("critic/governance = %+v / %+v", run.CriticReport, run.Governance)
@@ -322,6 +353,17 @@ func TestSelfImprovementService_ApproveRun(t *testing.T) {
 	}
 	if fake.actionID != "run-1" || fake.actionOperator != "7" || fake.actionReason != "looks safe" {
 		t.Fatalf("action = %q/%q/%q", fake.actionID, fake.actionOperator, fake.actionReason)
+	}
+}
+
+func TestSelfImprovementService_CloseRunForwardsReason(t *testing.T) {
+	fake := &siAdminPortFake{}
+	svc := siSvcNew(fake)
+	if _, err := svc.CloseRun(siSvcAdminCtx(), &v1.CloseRunRequest{Id: "run-1", Reason: "verified in prod"}); err != nil {
+		t.Fatalf("CloseRun: %v", err)
+	}
+	if fake.actionID != "run-1" || fake.actionOperator != "7" || fake.actionReason != "verified in prod" {
+		t.Fatalf("close action = %q/%q/%q", fake.actionID, fake.actionOperator, fake.actionReason)
 	}
 }
 

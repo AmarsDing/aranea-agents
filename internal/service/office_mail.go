@@ -430,6 +430,7 @@ func (s *OfficeMailService) SendMail(ctx context.Context, req *v1.SendMailReques
 		AccountID: req.GetAccountId(), To: req.GetTo(), Cc: req.GetCc(), Subject: req.GetSubject(), Body: req.GetBody(),
 		ReplyToID: req.GetReplyToId(), ForwardOfID: req.GetForwardOfId(), DraftID: req.GetDraftId(),
 		Attachments: outgoingAttachments(req.GetAttachments()), BodyHTML: req.GetBodyHtml(),
+		ExcludeAttachmentIDs: req.GetExcludeAttachmentIds(),
 	}
 	// 定时发送：存成带 send_at 的草稿，后台到点发出；返回的是草稿 id
 	if at := tsPtr(req.GetSendAt()); at != nil && at.After(time.Now()) {
@@ -456,6 +457,7 @@ func (s *OfficeMailService) SaveDraft(ctx context.Context, req *v1.SaveDraftRequ
 		AccountID: req.GetAccountId(), To: req.GetTo(), Cc: req.GetCc(), Subject: req.GetSubject(), Body: req.GetBody(),
 		ReplyToID: req.GetReplyToId(), ForwardOfID: req.GetForwardOfId(), DraftID: req.GetDraftId(),
 		Attachments: outgoingAttachments(req.GetAttachments()), BodyHTML: req.GetBodyHtml(),
+		ExcludeAttachmentIDs: req.GetExcludeAttachmentIds(),
 	})
 	if err != nil {
 		return nil, mailErr(err)
@@ -473,7 +475,7 @@ func (s *OfficeMailService) GetMailboxSummary(ctx context.Context, _ *emptypb.Em
 		return nil, mailErr(err)
 	}
 	out := &v1.MailboxSummary{
-		InboxUnread: c.InboxUnread, Flagged: c.Flagged, Task: c.Task, Attachments: c.Attachments,
+		InboxUnread: c.InboxUnread, ActionNeeded: c.ActionNeeded, Flagged: c.Flagged, Task: c.Task, Attachments: c.Attachments,
 		Sent: c.Sent, Drafts: c.Drafts, Archived: c.Archived, SpamUnread: c.SpamUnread, Trash: c.Trash,
 	}
 	for id, n := range c.AccountUnread {
@@ -522,7 +524,7 @@ func (s *OfficeMailService) MarkAllRead(ctx context.Context, req *v1.MarkAllRead
 	if err != nil {
 		return nil, mailErr(err)
 	}
-	ids, err := s.messages.MarkAllRead(ctx, userID, req.GetView(), req.GetAccountId())
+	ids, err := s.messages.MarkAllRead(ctx, userID, req.GetView(), req.GetAccountId(), req.GetLabel())
 	if err != nil {
 		return nil, mailErr(err)
 	}
@@ -586,11 +588,19 @@ func (s *OfficeMailService) BlockSender(ctx context.Context, req *v1.BlockSender
 	if err != nil {
 		return nil, mailErr(err)
 	}
-	n, err := s.messages.Block(ctx, userID, req.GetAddress())
+	ids, err := s.messages.Block(ctx, userID, req.GetAddress())
 	if err != nil {
 		return nil, mailErr(err)
 	}
-	return &v1.BlockSenderResponse{Marked: n}, nil
+	if len(ids) > 0 {
+		spam := true
+		go func() {
+			pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+			defer cancel()
+			s.syncer.PushMoves(pctx, userID, ids, office.MailMark{Spam: &spam})
+		}()
+	}
+	return &v1.BlockSenderResponse{Marked: int64(len(ids))}, nil
 }
 
 func (s *OfficeMailService) UnblockSender(ctx context.Context, req *v1.BlockSenderRequest) (*emptypb.Empty, error) {

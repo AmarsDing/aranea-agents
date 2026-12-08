@@ -1,116 +1,167 @@
 <template>
   <div class="tool-detail-config-panel">
-    <p class="app-registry-muted-caption q-ma-none">
-      {{ $t('toolsPage.configPanel.hint') }}
+    <p v-if="tool?.key === 'web_research'" class="cap-note cap-note--info" role="note">
+      <q-icon name="info" size="16px" aria-hidden="true" />
+      <span class="cap-note__body">
+        {{ t('toolsPage.configPanel.webResearchPre') }}
+        <router-link :to="{ name: 'settings' }" class="cap-note__link">{{
+          t('toolsPage.configPanel.webResearchLink')
+        }}</router-link
+        >{{ t('toolsPage.configPanel.webResearchPost') }}
+      </span>
     </p>
 
-    <q-banner v-if="tool?.key === 'web_research'" rounded dense class="settings-info-banner">
-      {{ $t('toolsPage.configPanel.webResearchPre') }}
-      <router-link :to="{ name: 'settings' }" class="text-primary">{{
-        $t('toolsPage.configPanel.webResearchLink')
-      }}</router-link
-      >{{ $t('toolsPage.configPanel.webResearchPost') }}
-    </q-banner>
+    <!-- 1. 核心：运行配置值（表格化控件，默认不暴露原始 JSON） -->
+    <section class="td-section">
+      <div class="td-section__head">
+        <div class="td-section__title-group">
+          <h3 class="td-section__title">{{ t('cap.tools.detail.configCurrentTitle') }}</h3>
+          <p class="td-section__hint">{{ t('toolsPage.configPanel.hint') }}</p>
+        </div>
+        <div class="td-section__actions">
+          <q-btn
+            v-if="hasDefaultConfig && hasModifiedFromDefault"
+            flat
+            dense
+            no-caps
+            size="sm"
+            icon="restart_alt"
+            :label="t('cap.tools.detail.configResetDefaults')"
+            @click="resetToDefaults"
+          />
+          <q-btn
+            unelevated
+            dense
+            no-caps
+            color="primary"
+            icon="save"
+            :label="t('toolsPage.configPanel.save')"
+            :loading="saving"
+            :disable="!tool?.id"
+            @click="$emit('save')"
+          />
+        </div>
+      </div>
 
-    <q-expansion-item
-      dense-toggle
-      :default-opened="false"
-      :label="$t('toolsPage.configPanel.schemaLabel')"
-      :caption="$t('toolsPage.configPanel.schemaCaption')"
-      header-class="text-subtitle2"
-      class="q-mb-md"
-    >
-      <div class="q-pt-sm">
-        <tool-json-block :text="prettySchemaJson" />
-        <q-input
-          :model-value="schemaEditJson"
-          type="textarea"
-          outlined
-          autogrow
-          dense
-          class="app-field-long q-mt-sm"
-          :label="$t('toolsPage.configPanel.schemaEditLabel')"
-          @update:model-value="onSchemaEdit(String($event ?? '{}'))"
-        />
-        <q-banner v-if="schemaParseError" rounded class="settings-warning-banner q-mt-sm">
-          {{ schemaParseError }}
-        </q-banner>
+      <tool-schema-form
+        v-if="hasConfigSchema"
+        :schema-json="tool!.config_schema_json"
+        :model-value="configJson"
+        @update:model-value="$emit('update:configJson', $event)"
+      />
+      <tool-key-value-table
+        v-else
+        :model-value="configJson"
+        :empty-text="t('cap.tools.detail.kvEmptyConfig')"
+        @update:model-value="$emit('update:configJson', $event)"
+      />
+
+      <p v-if="extraKeys.length" class="cap-note q-mt-sm" role="status">
+        <q-icon name="warning_amber" size="16px" aria-hidden="true" />
+        <span class="cap-note__body">
+          {{ t('toolsPage.configPanel.undeclaredKeys', { keys: extraKeys.join(', ') }) }}
+        </span>
         <q-btn
-          v-if="schemaEditDirty && !schemaParseError"
           flat
           dense
           no-caps
-          icon="save"
-          :label="$t('toolsPage.configPanel.schemaApply')"
-          class="app-registry-accent-btn q-mt-sm"
-          @click="$emit('update:configSchemaJson', schemaEditJson)"
+          size="sm"
+          color="warning"
+          :label="t('cap.tools.detail.configCleanExtra')"
+          @click="cleanExtraKeys"
         />
-      </div>
-    </q-expansion-item>
-
-    <section class="tool-editor-section">
-      <div class="text-subtitle2 q-mb-sm">{{ $t('toolsPage.configPanel.valuesTitle') }}</div>
-      <template v-if="hasConfigSchema">
-        <tool-schema-form
-          :schema-json="tool!.config_schema_json"
-          :model-value="configJson"
-          @update:model-value="$emit('update:configJson', $event)"
-        />
-      </template>
-      <q-input
-        v-else
-        :model-value="configJson"
-        type="textarea"
-        outlined
-        autogrow
-        dense
-        class="app-field-long"
-        :label="$t('toolsPage.configPanel.configJsonLabel')"
-        @update:model-value="$emit('update:configJson', String($event ?? '{}'))"
-      />
-
-      <q-banner v-if="extraKeys.length" rounded class="settings-warning-banner q-mt-sm">
-        {{ $t('toolsPage.configPanel.undeclaredKeys', { keys: extraKeys.join(', ') }) }}
-      </q-banner>
+      </p>
     </section>
 
-    <q-expansion-item
-      v-if="tool?.default_config_json && tool.default_config_json !== '{}'"
-      dense-toggle
-      :label="$t('toolsPage.configPanel.defaultConfig')"
-      class="q-mt-md"
-    >
-      <div class="q-pt-sm">
-        <tool-json-block :text="prettyDefaultConfig" />
-        <ul v-if="diffLines.length" class="app-registry-muted-caption q-pl-md q-ma-none q-mt-xs">
-          <li v-for="(line, i) in diffLines" :key="i">{{ line }}</li>
-        </ul>
-      </div>
-    </q-expansion-item>
+    <!-- 2. 默认配置对比表 -->
+    <section v-if="defaultDiffRows.length" class="td-section">
+      <q-expansion-item dense-toggle :default-opened="false" class="td-collapse">
+        <template #header>
+          <div class="td-collapse__head">
+            <span class="td-section__title">{{ t('cap.tools.detail.configDiffTitle') }}</span>
+            <span v-if="modifiedCount" class="td-pill td-pill--warn">
+              {{ t('cap.tools.detail.configDiffModified') }} {{ modifiedCount }}
+            </span>
+          </div>
+        </template>
+        <div class="td-collapse__body">
+          <div class="td-table-wrap">
+            <table class="td-table">
+              <thead>
+                <tr>
+                  <th>{{ t('cap.tools.detail.configDiffColKey') }}</th>
+                  <th>{{ t('cap.tools.detail.configDiffColDefault') }}</th>
+                  <th>{{ t('cap.tools.detail.configDiffColCurrent') }}</th>
+                  <th class="td-col-status">{{ t('cap.tools.detail.configDiffColState') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in defaultDiffRows" :key="row.key">
+                  <td class="cap-mono">{{ row.key }}</td>
+                  <td class="cap-mono td-cell-muted">{{ row.defaultVal }}</td>
+                  <td class="cap-mono">{{ row.currentVal }}</td>
+                  <td class="td-col-status">
+                    <span
+                      class="td-status-badge"
+                      :class="row.modified ? 'td-status-badge--warn' : 'td-status-badge--ok'"
+                    >
+                      <i class="cap-dot" :class="row.modified ? 'cap-dot--watch' : 'cap-dot--ok'" aria-hidden="true" />
+                      {{
+                        row.modified ? t('cap.tools.detail.configDiffModified') : t('cap.tools.detail.configDiffSame')
+                      }}
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </q-expansion-item>
+    </section>
 
-    <div class="row q-gutter-sm q-mt-md">
-      <q-btn
-        no-caps
-        unelevated
-        class="app-registry-primary-btn"
-        :label="$t('toolsPage.configPanel.save')"
-        icon="save"
-        :loading="saving"
-        :disable="!tool?.id"
-        @click="$emit('save')"
-      />
-    </div>
+    <!-- 3. 次要：配置字段定义（表格化编辑 Schema，默认折叠） -->
+    <section class="td-section">
+      <q-expansion-item dense-toggle :default-opened="false" class="td-collapse">
+        <template #header>
+          <div class="td-collapse__head">
+            <span class="td-section__title">{{ t('cap.tools.detail.configSchemaTitle') }}</span>
+            <span class="td-cell-sub">{{ t('cap.tools.detail.configSchemaHint') }}</span>
+          </div>
+        </template>
+        <div class="td-collapse__body">
+          <tool-schema-table
+            :schema-json="schemaEditJson"
+            editable
+            show-raw-switch
+            @update:schema-json="onSchemaEdit"
+          />
+          <div v-if="schemaEditDirty && !schemaParseError" class="td-section__foot">
+            <q-btn
+              unelevated
+              dense
+              no-caps
+              size="sm"
+              color="primary"
+              icon="check"
+              :label="t('cap.tools.detail.schemaApply')"
+              @click="$emit('update:configSchemaJson', schemaEditJson)"
+            />
+          </div>
+        </div>
+      </q-expansion-item>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { configExtraKeys, configDiffSummary } from '../../features/tools/jsonSchemaBuilder';
+import { configExtraKeys } from '../../features/tools/jsonSchemaBuilder';
 import { prettyJSON } from './toolUi';
 import type { Tool } from '../../features/tools/types';
 import ToolSchemaForm from './ToolSchemaForm.vue';
-import ToolJsonBlock from './ToolJsonBlock.vue';
+import ToolKeyValueTable from './ToolKeyValueTable.vue';
+import ToolSchemaTable from './ToolSchemaTable.vue';
 
 const props = defineProps<{
   tool: Tool | null;
@@ -118,40 +169,76 @@ const props = defineProps<{
   saving: boolean;
 }>();
 
-defineEmits<{ save: []; 'update:configJson': [value: string]; 'update:configSchemaJson': [value: string] }>();
+const emit = defineEmits<{
+  save: [];
+  'update:configJson': [value: string];
+  'update:configSchemaJson': [value: string];
+}>();
 
 const { t } = useI18n();
 
-const hasConfigSchema = computed(() => {
+function parseObj(raw?: string): Record<string, unknown> {
   try {
-    const s = JSON.parse(props.tool?.config_schema_json || '{}');
-    return s.properties && Object.keys(s.properties).length > 0;
+    const v = JSON.parse(raw || '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
   } catch {
-    return false;
+    return {};
   }
+}
+
+function isSecretKey(key: string): boolean {
+  return /(secret|token|password|api_?key|passwd|credential)/i.test(key);
+}
+
+function formatCellValue(key: string, val: unknown): string {
+  if (val === undefined) return '—';
+  if (isSecretKey(key) && typeof val === 'string' && val.length > 0) return '••••••••';
+  if (typeof val === 'boolean') return val ? t('cap.tools.detail.kvBoolOn') : t('cap.tools.detail.kvBoolOff');
+  if (typeof val === 'object' && val !== null) return JSON.stringify(val);
+  return String(val);
+}
+
+const hasConfigSchema = computed(() => {
+  const s = parseObj(props.tool?.config_schema_json);
+  const p = s.properties;
+  return Boolean(p && typeof p === 'object' && Object.keys(p).length > 0);
 });
 
 const extraKeys = computed(() => {
-  if (!props.tool) return [];
+  if (!props.tool || !hasConfigSchema.value) return [];
   return configExtraKeys(props.configJson, props.tool.config_schema_json);
 });
 
-const prettySchemaJson = computed(() => prettyJSON(props.tool?.config_schema_json || '{}'));
+const defaultObj = computed(() => parseObj(props.tool?.default_config_json));
+const currentObj = computed(() => parseObj(props.configJson));
+const hasDefaultConfig = computed(() => Object.keys(defaultObj.value).length > 0);
 
-const prettyDefaultConfig = computed(() => prettyJSON(props.tool?.default_config_json || '{}'));
-
-const diffLines = computed(() => {
-  if (!props.tool) return [];
-  return configDiffSummary(props.configJson, props.tool.default_config_json || '{}');
+const defaultDiffRows = computed(() => {
+  if (!hasDefaultConfig.value) return [];
+  const keys = Array.from(new Set([...Object.keys(defaultObj.value), ...Object.keys(currentObj.value)])).sort();
+  return keys.map((key) => {
+    const defV = defaultObj.value[key];
+    const curV = currentObj.value[key];
+    const effectiveCur = curV === undefined ? defV : curV;
+    const modified = JSON.stringify(effectiveCur) !== JSON.stringify(defV);
+    return {
+      key,
+      defaultVal: formatCellValue(key, defV),
+      currentVal: formatCellValue(key, effectiveCur),
+      modified,
+    };
+  });
 });
 
+const modifiedCount = computed(() => defaultDiffRows.value.filter((r) => r.modified).length);
+const hasModifiedFromDefault = computed(() => modifiedCount.value > 0);
+
+const prettySchemaJson = computed(() => prettyJSON(props.tool?.config_schema_json || '{}'));
 const schemaEditJson = ref('');
 const schemaParseError = ref('');
 
-// 预填当前 schema：编辑框若初始为空，用户需手动粘贴整段 JSON 才能改一个字段。
-// 切换工具时重置；应用变更后工具对象更新，文本与新 schema 等价，dirty 自然归零。
 watch(
-  () => props.tool?.id,
+  () => [props.tool?.id, props.tool?.config_schema_json],
   () => {
     schemaEditJson.value = prettySchemaJson.value;
     schemaParseError.value = '';
@@ -171,9 +258,22 @@ function onSchemaEdit(val: string) {
 
 const schemaEditDirty = computed(() => {
   try {
-    return schemaEditJson.value.trim() !== '' && schemaEditJson.value.trim() !== prettySchemaJson.value.trim();
+    const a = JSON.stringify(JSON.parse(schemaEditJson.value || '{}'));
+    const b = JSON.stringify(JSON.parse(prettySchemaJson.value || '{}'));
+    return a !== b;
   } catch {
     return false;
   }
 });
+
+function resetToDefaults() {
+  emit('update:configJson', JSON.stringify(defaultObj.value, null, 2));
+}
+
+function cleanExtraKeys() {
+  if (!extraKeys.value.length) return;
+  const next = { ...currentObj.value };
+  for (const key of extraKeys.value) delete next[key];
+  emit('update:configJson', JSON.stringify(next, null, 2));
+}
 </script>

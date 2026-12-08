@@ -133,12 +133,12 @@ const contextItems = computed(() => {
 
 .tool-run-detail-json {
   margin: 0;
-  padding: 8px 12px;
+  padding: var(--nt-space-2) var(--nt-space-3);
   border-radius: 8px;
   background: var(--color-surface-soft);
   border: 1px solid var(--glass-border);
   color: var(--color-text-heading);
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-all;
@@ -153,13 +153,13 @@ const contextItems = computed(() => {
 .tool-run-detail-kv {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--nt-space-2);
 }
 
 .tool-run-detail-kv__row {
   display: flex;
-  gap: 12px;
-  font-size: 13px;
+  gap: var(--nt-space-3);
+  font-size: var(--nt-fs-panel);
 }
 
 .tool-run-detail-kv__label {

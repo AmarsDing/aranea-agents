@@ -22,11 +22,12 @@ import (
 // --- narrow mocks for compressor deps ---
 
 type stubCompressReadDeps struct {
-	sess          biz.Session
-	maxSummarized int
-	msgs          []biz.ChatMessage
-	listSummaries []biz.SessionSummary
-	listErr       error
+	sess              biz.Session
+	maxSummarized     int
+	msgs              []biz.ChatMessage
+	listSummaries     []biz.SessionSummary
+	listErr           error
+	latestSummaryTime string
 }
 
 func (s *stubCompressReadDeps) SearchSessions(_ context.Context, _ biz.SessionSearchQuery) (biz.SessionListResult, error) {
@@ -82,7 +83,7 @@ func (s *stubCompressReadDeps) ListSessionSummaries(_ context.Context, _ string)
 	return s.listSummaries, nil
 }
 func (s *stubCompressReadDeps) LatestSessionSummaryTime(_ context.Context, _ string) (string, error) {
-	return "", nil
+	return s.latestSummaryTime, nil
 }
 
 type stubCompressWriteDeps struct {
@@ -833,5 +834,57 @@ func TestRunCompress_CacheDisabledSkipsCache(t *testing.T) {
 	}
 	if cache.Len() != 0 {
 		t.Fatalf("缓存禁用时不应写入: len = %d, want 0", cache.Len())
+	}
+}
+
+func TestCompressStatus_NeverStuckOptimizing(t *testing.T) {
+	t.Parallel()
+	read := &stubCompressReadDeps{
+		sess: biz.Session{
+			ID:                      "sess-high-tok",
+			ContextUsedTokens:       45000,
+			LastContextWindowTokens: 256000,
+		},
+	}
+	c := &Compressor{
+		deps: compressDeps{
+			sessionReader: read,
+			summaryReader: read,
+		},
+		flight: newCompressFlightManager(),
+		lg:     loggateway.NewNoop(),
+	}
+
+	// Idle session with high ContextUsedTokens and no running compression must report "normal".
+	st, err := c.CompressStatus(context.Background(), "sess-high-tok")
+	if err != nil {
+		t.Fatalf("CompressStatus idle err: %v", err)
+	}
+	if st != "normal" {
+		t.Fatalf("CompressStatus idle = %q, want \"normal\"", st)
+	}
+
+	// In-flight compression must report "compressing".
+	tok, ok := c.flight.tryStartCompress("sess-high-tok")
+	if !ok {
+		t.Fatal("expected tryStartCompress to succeed")
+	}
+	st, err = c.CompressStatus(context.Background(), "sess-high-tok")
+	if err != nil {
+		t.Fatalf("CompressStatus in-flight err: %v", err)
+	}
+	if st != "compressing" {
+		t.Fatalf("CompressStatus in-flight = %q, want \"compressing\"", st)
+	}
+	c.flight.finishCompress("sess-high-tok", tok)
+
+	// Recent summary within recentlyOptimizedWindow reports "optimized".
+	read.latestSummaryTime = time.Now().UTC().Add(-15 * time.Second).Format(time.RFC3339)
+	st, err = c.CompressStatus(context.Background(), "sess-high-tok")
+	if err != nil {
+		t.Fatalf("CompressStatus recent summary err: %v", err)
+	}
+	if st != "optimized" {
+		t.Fatalf("CompressStatus recent summary = %q, want \"optimized\"", st)
 	}
 }

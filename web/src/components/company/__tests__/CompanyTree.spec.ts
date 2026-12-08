@@ -71,7 +71,7 @@ describe('看板总览（一张图管全部公司）', () => {
     await wrapper.get('.kb-co__body').trigger('click');
     await wrapper.get('.kb-dept__body').trigger('click');
     await wrapper.get('.kb-agent').trigger('click');
-    await wrapper.get('.kb-me').trigger('click');
+    await wrapper.get('.kb-preview-identity').trigger('click');
     expect(wrapper.emitted('select')).toEqual([
       ['co:电商公司'],
       ['dept:电商公司:运营部'],

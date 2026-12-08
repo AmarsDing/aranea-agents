@@ -45,6 +45,14 @@ type FactWriteAdjudicator interface {
 	AdjudicateFactWrites(ctx context.Context, agentID, userID string, items []FactAdjudicationItem) ([]FactAdjudicationVerdict, error)
 }
 
+// FactAdjudicationObserver receives each resolved contested write adjudication
+// for asynchronous shadow auditing (e.g. JEV System-One consolidation_adjudicate
+// gold harvesting). Must never block or mutate the decision.
+// Stability:evolving
+type FactAdjudicationObserver interface {
+	ObserveFactAdjudication(ctx context.Context, item FactAdjudicationItem, decision FactWriteDecision)
+}
+
 // FactAccessCounter bumps recalled_count/last_used_at for dedup-merged facts
 // (gate ③: a ≥0.92 same-kind neighbor already carries the fact — merge by
 // recall-count increment instead of inserting a duplicate). FR-12.6: the
@@ -83,9 +91,13 @@ type FactWritePipelineDeps struct {
 	// AllowRules / SessionGrants (R3 3.4, E4): approve_always / approve_session
 	// exemptions — a gated verdict with a matching grant bypasses the pending
 	// gate and writes directly (still audited).
-	AllowRules    MemoryFactAllowRuleStore
-	SessionGrants *MemoryFactSessionGrants
-	LG            loggateway.Logger
+	AllowRules           MemoryFactAllowRuleStore
+	SessionGrants        *MemoryFactSessionGrants
+	AdjudicationObserver FactAdjudicationObserver // optional: async JEV shadow hook
+	// SlotLookup enables the slot ledger: a candidate occupying a slot held
+	// by an active fact supersedes it deterministically (optional).
+	SlotLookup FactSlotLookup
+	LG         loggateway.Logger
 }
 
 // FactWritePipeline is the unified write pipeline (P1-3 §6.3): all automatic
@@ -94,18 +106,27 @@ type FactWritePipelineDeps struct {
 // bi-temporal writes → audit. Never blocks callers: every infrastructure
 // failure degrades to the safest write (ADD) or a logged skip.
 type FactWritePipeline struct {
-	searcher      MemoryConflictNeighborSearcher
-	embedder      EmbeddingService
-	reader        conflictFactRowReader
-	writer        L3FactWriter
-	access        FactAccessCounter
-	adjudicator   FactWriteAdjudicator
-	actionLog     MemoryActionLogWriter
-	pending       MemoryFactPendingStore
-	notifier      MemoryFactPendingNotifier
-	allowRules    MemoryFactAllowRuleStore
-	sessionGrants *MemoryFactSessionGrants
-	lg            loggateway.Logger
+	searcher             MemoryConflictNeighborSearcher
+	embedder             EmbeddingService
+	reader               conflictFactRowReader
+	writer               L3FactWriter
+	access               FactAccessCounter
+	adjudicator          FactWriteAdjudicator
+	actionLog            MemoryActionLogWriter
+	pending              MemoryFactPendingStore
+	notifier             MemoryFactPendingNotifier
+	allowRules           MemoryFactAllowRuleStore
+	sessionGrants        *MemoryFactSessionGrants
+	adjudicationObserver FactAdjudicationObserver
+	slotLookup           FactSlotLookup
+	lg                   loggateway.Logger
+}
+
+// SetSlotLookup enables the slot ledger after construction (optional).
+func (p *FactWritePipeline) SetSlotLookup(l FactSlotLookup) {
+	if p != nil {
+		p.slotLookup = l
+	}
 }
 
 // NewFactWritePipeline creates the pipeline. Returns nil when the required
@@ -119,18 +140,20 @@ func NewFactWritePipeline(deps FactWritePipelineDeps) *FactWritePipeline {
 		lg = loggateway.NewNoop()
 	}
 	return &FactWritePipeline{
-		searcher:      deps.Searcher,
-		embedder:      deps.Embedder,
-		reader:        deps.Reader,
-		writer:        deps.Writer,
-		access:        deps.Access,
-		adjudicator:   deps.Adjudicator,
-		actionLog:     deps.ActionLog,
-		pending:       deps.Pending,
-		notifier:      deps.Notifier,
-		allowRules:    deps.AllowRules,
-		sessionGrants: deps.SessionGrants,
-		lg:            lg.With(loggateway.Domain("fact_write_pipeline")),
+		searcher:             deps.Searcher,
+		embedder:             deps.Embedder,
+		reader:               deps.Reader,
+		writer:               deps.Writer,
+		access:               deps.Access,
+		adjudicator:          deps.Adjudicator,
+		actionLog:            deps.ActionLog,
+		pending:              deps.Pending,
+		notifier:             deps.Notifier,
+		allowRules:           deps.AllowRules,
+		sessionGrants:        deps.SessionGrants,
+		adjudicationObserver: deps.AdjudicationObserver,
+		slotLookup:           deps.SlotLookup,
+		lg:                   lg.With(loggateway.Domain("fact_write_pipeline")),
 	}
 }
 
@@ -160,7 +183,7 @@ func (p *FactWritePipeline) Apply(ctx context.Context, candidates []FactWriteCan
 	// 2. Neighbor search（P2-5，2026-10-18 审计：跨候选批处理——批量 Embed +
 	// 全批次一次 GetFactRowsByIDs，替代旧 per-candidate 3N 次往返）。
 	// 任何基础设施失败降级为无邻居（→ ADD）。
-	neighborsByCand, statementsByID := p.gatherNeighbors(ctx, passed)
+	neighborsByCand, statementsByID, metadataByID := p.gatherNeighbors(ctx, passed)
 
 	// 3. Partition: contested candidates go to the LLM adjudicator (one
 	// batch call); the rest are decided heuristically. Contested is marked
@@ -171,6 +194,44 @@ func (p *FactWritePipeline) Apply(ctx context.Context, candidates []FactWriteCan
 	var adjItems []FactAdjudicationItem
 	for i, c := range passed {
 		neighbors := neighborsByCand[i]
+		// Slot ledger: a single-valued attribute (home city, employer, a
+		// favorite) has at most one active fact per scope. The newest holder
+		// is superseded deterministically — independent of embedding
+		// similarity, which cannot separate "moved" from "duplicate".
+		if d, ok := p.slotDecision(ctx, c, statementsByID, metadataByID); ok {
+			passed[i] = d.Candidate
+			decisions[i] = d
+			continue
+		}
+		passed[i] = withSlotKey(c, ResolveFactSlotKey(c.Statement, ParseFactMetadataEnvelope(c.MetadataJSON).SlotKey, c.FactKind))
+		c = passed[i]
+		// Scoped version evolution for code domain: never globally contested,
+		// but supersedes an older fix in the SAME repo sharing the same error
+		// signature or primary file+symbol when newly verified.
+		if MemoryDomainForFactKind(c.FactKind) == MemoryDomainCode {
+			newEnv := ParseFactMetadataEnvelope(c.MetadataJSON)
+			if newEnv.Code != nil {
+				for _, n := range neighbors {
+					if MemoryDomainForFactKind(n.FactKind) != MemoryDomainCode {
+						continue
+					}
+					oldEnv := ParseFactMetadataEnvelope(metadataByID[n.FactID])
+					if oldEnv.Code != nil && ShouldSupersedeScopedCodeExperience(*oldEnv.Code, *newEnv.Code) {
+						decisions[i] = FactWriteDecision{
+							Candidate:      c,
+							Operation:      FactWriteOpUpdate,
+							TargetFactID:   n.FactID,
+							Adjudicated:    true,
+							DecisionReason: "scoped_code_version_evolution",
+						}
+						break
+					}
+				}
+				if decisions[i].Operation != "" {
+					continue
+				}
+			}
+		}
 		contested := FactWriteIsContested(c.FactKind, neighbors)
 		if contested && p.adjudicator != nil {
 			contestedIdx = append(contestedIdx, i)
@@ -188,11 +249,22 @@ func (p *FactWritePipeline) Apply(ctx context.Context, candidates []FactWriteCan
 		p.applyAdjudication(ctx, passed, neighborsByCand, decisions, contestedIdx, adjItems)
 	}
 
-	// 4. Execute decisions (R3 verdict gate → bi-temporal writes; merges batched).
+	// 4. Execute decisions (epistemic trust dominance + R3 verdict gate → bi-temporal writes; merges batched).
 	var mergeIDs []string
 	for _, d := range decisions {
 		if d.Operation == "" {
 			continue
+		}
+		if (d.Operation == FactWriteOpUpdate || d.Operation == FactWriteOpDelete) && d.TargetFactID != "" {
+			existingTier := ParseFactMetadataEnvelope(metadataByID[d.TargetFactID]).TrustTier
+			candidateTier := ResolveCandidateTrustTier(d.Candidate)
+			if !CanSupersedeByTrust(existingTier, candidateTier) {
+				res.Dropped++
+				GlobalMemoryTelemetry.RecordPoisonBlocked()
+				p.audit(ctx, "fact_write.drop_trust_dominance", d.Candidate,
+					"target="+d.TargetFactID+" candidate_tier="+string(candidateTier)+" existing_tier="+string(existingTier))
+				continue
+			}
 		}
 		p.execute(ctx, d, statementsByID[d.TargetFactID], &res, &mergeIDs)
 	}
@@ -204,6 +276,40 @@ func (p *FactWritePipeline) Apply(ctx context.Context, candidates []FactWriteCan
 	return res
 }
 
+// slotDecision applies the slot ledger to one candidate. It returns ok=false
+// (fall through to the similarity path) when the candidate has no slot, the
+// lookup is not wired or fails, or the slot is empty. Holders found are added
+// to statementsByID/metadataByID so the trust-dominance check and the update
+// executor see them like any neighbor.
+func (p *FactWritePipeline) slotDecision(ctx context.Context, c FactWriteCandidate, statementsByID, metadataByID map[string]string) (FactWriteDecision, bool) {
+	if p.slotLookup == nil {
+		return FactWriteDecision{}, false
+	}
+	slot := ResolveFactSlotKey(c.Statement, ParseFactMetadataEnvelope(c.MetadataJSON).SlotKey, c.FactKind)
+	if slot == "" {
+		return FactWriteDecision{}, false
+	}
+	c = withSlotKey(c, slot)
+	holders, err := p.slotLookup.ListActiveFactsBySlot(ctx, c.ScopeType, c.ScopeID, c.UserID, slot, 5)
+	if err != nil {
+		p.lg.Warn("fact write pipeline: slot lookup failed, similarity path only", loggateway.Err(err))
+		return FactWriteDecision{}, false
+	}
+	d, ok := decideSlotSupersede(c, holders)
+	if !ok {
+		return FactWriteDecision{}, false
+	}
+	for _, h := range holders {
+		if _, seen := statementsByID[h.FactID]; !seen {
+			statementsByID[h.FactID] = h.Statement
+		}
+		if _, seen := metadataByID[h.FactID]; !seen {
+			metadataByID[h.FactID] = h.MetadataJSON
+		}
+	}
+	return d, true
+}
+
 // gatherNeighbors 对整批候选做邻居检索并富化 kind/statement（P2-5 批处理）：
 //  1. 批量 Embed（实现 EmbeddingBatchService 时一次调用，否则逐条）；
 //  2. 逐候选 SearchFactNeighbors（携带 agent/user 口径，必须逐候选）；
@@ -211,11 +317,12 @@ func (p *FactWritePipeline) Apply(ctx context.Context, candidates []FactWriteCan
 //
 // 失败一律降级为 nil 邻居（候选走 ADD）。reader 缺失时不做任何检索——
 // 没有 kind 富化就没有安全的波段判定。
-func (p *FactWritePipeline) gatherNeighbors(ctx context.Context, passed []FactWriteCandidate) ([][]MemoryConflictNeighbor, map[string]string) {
+func (p *FactWritePipeline) gatherNeighbors(ctx context.Context, passed []FactWriteCandidate) ([][]MemoryConflictNeighbor, map[string]string, map[string]string) {
 	out := make([][]MemoryConflictNeighbor, len(passed))
 	statementsByID := map[string]string{}
+	metadataByID := map[string]string{}
 	if p.searcher == nil || p.embedder == nil || p.reader == nil {
-		return out, statementsByID
+		return out, statementsByID, metadataByID
 	}
 
 	embeddings := p.embedStatements(ctx, passed)
@@ -242,12 +349,12 @@ func (p *FactWritePipeline) gatherNeighbors(ctx context.Context, passed []FactWr
 		}
 	}
 	if len(allIDs) == 0 {
-		return out, statementsByID
+		return out, statementsByID, metadataByID
 	}
 
 	rows, err := p.reader.GetFactRowsByIDs(ctx, allIDs)
 	if err != nil {
-		return out, statementsByID
+		return out, statementsByID, metadataByID
 	}
 	kindByID := make(map[string]string, len(rows))
 	for _, raw := range rows {
@@ -263,6 +370,9 @@ func (p *FactWritePipeline) gatherNeighbors(ctx context.Context, passed []FactWr
 		if stmt, _ := m["statement"].(string); stmt != "" {
 			statementsByID[id] = stmt
 		}
+		if mj, _ := m["metadata_json"].(string); mj != "" {
+			metadataByID[id] = mj
+		}
 	}
 	for i, neighbors := range rawByCand {
 		for _, n := range neighbors {
@@ -274,7 +384,7 @@ func (p *FactWritePipeline) gatherNeighbors(ctx context.Context, passed []FactWr
 			out[i] = append(out[i], n)
 		}
 	}
-	return out, statementsByID
+	return out, statementsByID, metadataByID
 }
 
 // embedStatements 批量嵌入候选语句：embedder 实现 EmbeddingBatchService 时
@@ -385,6 +495,9 @@ func (p *FactWritePipeline) applyAdjudication(ctx context.Context, passed []Fact
 			d = FactWriteDecision{Candidate: c, Operation: FactWriteOpAdd, Contested: true, DecisionReason: "verdict_unknown_op:" + string(v.Operation)}
 		}
 		decisions[i] = d
+		if p.adjudicationObserver != nil && pos < len(items) {
+			p.adjudicationObserver.ObserveFactAdjudication(ctx, items[pos], d)
+		}
 	}
 }
 
@@ -507,17 +620,35 @@ func (p *FactWritePipeline) audit(ctx context.Context, action string, c FactWrit
 	}
 }
 
-// buildFactUpsertFromCandidate maps a pipeline candidate to the storage DTO.
+// buildFactUpsertFromCandidate maps a pipeline candidate to the storage DTO,
+// preserving rich markdown details and merging unified modality/domain metadata.
 func buildFactUpsertFromCandidate(c FactWriteCandidate) FactUpsert {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
+	stmt := strings.TrimSpace(c.Statement)
+	details := strings.TrimSpace(c.DetailsMarkdown)
+	if details == "" {
+		details = stmt
+	}
+	modality := c.Modality
+	if modality == "" {
+		modality = DefaultModalityForFactKind(c.FactKind)
+	}
+	trustTier := ResolveCandidateTrustTier(c)
+	metaJSON := MergeFactMetadataJSON(c.MetadataJSON, FactMetadataEnvelope{
+		SchemaVersion: 1,
+		Modality:      modality,
+		Domain:        MemoryDomainForFactKind(c.FactKind),
+		TrustTier:     trustTier,
+		OriginChannel: strings.TrimSpace(c.OriginChannel),
+	})
 	return FactUpsert{
 		ID:              uuid.NewString(),
 		ScopeType:       c.ScopeType,
 		ScopeID:         c.ScopeID,
 		UserID:          c.UserID,
 		AgentID:         c.AgentID,
-		Statement:       strings.TrimSpace(c.Statement),
-		DetailsMarkdown: strings.TrimSpace(c.Statement),
+		Statement:       stmt,
+		DetailsMarkdown: details,
 		FactKind:        c.FactKind,
 		TagsJSON:        c.TagsJSON,
 		Confidence:      c.Confidence,
@@ -526,6 +657,7 @@ func buildFactUpsertFromCandidate(c FactWriteCandidate) FactUpsert {
 		SourceEpisodeID: c.SourceEpisodeID,
 		SourceSessionID: c.SourceSessionID,
 		SourceMessageID: c.SourceMessageID,
+		MetadataJSON:    metaJSON,
 		Version:         1,
 		Status:          "active",
 		CreatedAt:       now,

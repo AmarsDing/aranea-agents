@@ -226,7 +226,7 @@ function getBlockedInfoForAgent(agentKey: string): BlockedResult {
   display: flex;
   flex-direction: column;
   gap: var(--nt-space-2);
-  padding: 8px 6px 10px;
+  padding: var(--nt-space-2) var(--nt-space-2) var(--nt-space-3);
 }
 
 :global(.body--dark) .chat-side-hint {

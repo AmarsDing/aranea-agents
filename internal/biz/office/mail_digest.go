@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -87,9 +85,12 @@ func (u *MailDigestUsecase) Trigger(ctx context.Context, userID, workspaceID str
 		}
 	}
 
-	// 通知中心落表（收件箱腿，最后做——前两腿失败可重触不丢收件箱）。
+	// 通知中心落表（收件箱腿，最后做——前两腿失败可重触不丢收件箱；
+	// 确定性 ID 按 user+dayKey 幂等，与 IM/作战总台三腿对齐：进程在摘要时段重启或
+	// 同日重触时不会生成重复摘要，也不会把用户已读的当日摘要翻回未读）。
+	safeUser := strings.NewReplacer("/", "_", " ", "_").Replace(userID)
 	n := &Notification{
-		ID:     "ntf_" + uuid.NewString(),
+		ID:     "ntf_mail_digest_" + safeUser + "_" + dayKey,
 		UserID: userID,
 		Kind:   NotifyKindMailDigest,
 		Title:  "邮件摘要：" + dayKey,

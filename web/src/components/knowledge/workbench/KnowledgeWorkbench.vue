@@ -5,6 +5,7 @@
         :collections="collections"
         :current-vault-id="currentVaultId"
         :can-configure="isAdmin"
+        :issue-count="issueCount"
         @switch-vault="$emit('switch-vault', $event)"
         @open-quick-switcher="openQuickSwitcher"
         @open-command-palette="openCommandPalette"
@@ -13,6 +14,9 @@
         @open-settings="$emit('open-settings')"
         @upload="$emit('upload')"
         @open-hit-test="$emit('open-hit-test')"
+        @open-lint="$emit('open-lint')"
+        @ask-vault="$emit('ask-vault')"
+        @toggle-right-drawer="rightDrawerOpen = !rightDrawerOpen"
         @open-review-governance="runCommand('review-governance')"
         @open-review-writeback="runCommand('review-writeback')"
       />
@@ -97,6 +101,25 @@
         />
       </div>
     </div>
+
+    <!-- E1 响应式：1100px 以下右栏改为可切换侧滑抽屉，不再直接隐藏丢失 -->
+    <q-dialog v-model="rightDrawerOpen" position="right" full-height>
+      <div class="kb-workbench__right-drawer">
+        <WorkbenchSidePanels
+          :active-tab="workbench.activeTab.value"
+          :collection-id="contextVaultId"
+          :refresh-nonce="panelsRefreshNonce"
+          :summary="activeDocument?.summary"
+          :tags="activeDocument?.tags"
+          :doc-type="activeDocument?.doc_type"
+          @open-doc-id="openDocById"
+          @open-doc-at="openDocAtAnchor"
+          @expand-graph="(docId: string) => $emit('open-graph', docId)"
+          @jump-outline="jumpOutline"
+          @apply-autolink="onApplyAutolinkFromPanel"
+        />
+      </div>
+    </q-dialog>
 
     <!-- ⌘O 快速切换 / ⌘K 命令面板（SP2-6） -->
     <QuickSwitcher
@@ -244,6 +267,8 @@ const props = defineProps<{
   documentsTruncated?: boolean;
   /** 页面级加载失败（collections 等）：透传给左栏以抑制空态（五态契约）。 */
   loadError?: string;
+  /** E2/D6 工具栏告警徽章计数。 */
+  issueCount?: number;
 }>();
 
 const emit = defineEmits<{
@@ -261,6 +286,10 @@ const emit = defineEmits<{
   upload: [];
   /** G-19：顶栏 hit-test 入口（页面打开检索排查面板） */
   'open-hit-test': [];
+  /** E2/D6：打开知识库体检与告警弹框 */
+  'open-lint': [];
+  /** E6：就当前知识库在全局对话中提问 */
+  'ask-vault': [];
   /** 命令面板「晋升到团队库」（SP2-8 由页面接入既有 PromoteDialog） */
   'promote-active': [docId: string];
   /** SP2-8：命令面板「粘贴文本入库」（页面打开既有 IngestDialog） */
@@ -462,7 +491,8 @@ function jumpOutline(offset: number) {
 
 defineExpose({ openDocAtCitation, flushPendingContent: () => tabsRef.value?.flushPendingContent() });
 
-// ---------- 脏关闭确认 ----------
+// ---------- 脏关闭确认 & E1 窄屏右栏抽屉 ----------
+const rightDrawerOpen = ref(false);
 const confirmSaving = ref(false);
 const confirmCloseTab = computed(() => {
   const id = props.workbench.confirmCloseId.value;
@@ -509,17 +539,17 @@ async function onSaveAndClose() {
     position: relative
     display: flex
     flex-direction: column
-    gap: 10px
+    gap: var(--nt-space-3)
     height: 100%
     min-height: 0
-    padding: 10px
+    padding: var(--nt-space-3)
 
   &__grid
     flex: 1
     min-height: 0
     display: grid
     grid-template-columns: 280px minmax(0, 1fr) 320px
-    gap: 10px
+    gap: var(--nt-space-3)
 
   &__left,
   &__center,
@@ -528,9 +558,17 @@ async function onSaveAndClose() {
     min-width: 0
 
   &__confirm-hint
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     color: var(--color-text-primary)
-    margin-bottom: 16px
+    margin-bottom: var(--nt-space-4)
+
+  &__right-drawer
+    width: min(340px, 88vw)
+    height: 100%
+    background: var(--nt-bg-1)
+    border-left: 1px solid var(--nt-border-0)
+    padding: 8px
+    overflow-y: auto
 
 @media (max-width: 1100px)
   .kb-workbench__grid

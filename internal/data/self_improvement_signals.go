@@ -39,6 +39,21 @@ func NewSelfImprovementSignalRepo(d *Data) *SelfImprovementSignalRepo {
 	return &SelfImprovementSignalRepo{data: d}
 }
 
+// siUsageFilterSQL builds the shared WHERE predicates for model_token_usage_events:
+// excludes auxiliary background calls (aux_*) and user-cancelled/interrupted runs,
+// and applies tenant workspace_id scoping when ctx is not the system workspace.
+func siUsageFilterSQL(ctx context.Context) (string, []any) {
+	clause := "COALESCE(usage_kind, 'chat') NOT LIKE 'aux_%' AND COALESCE(status, '') NOT IN ('cancelled', 'interrupted')"
+	var args []any
+	if wsID := strings.TrimSpace(workspace.IDFromContext(ctx)); !workspace.IsSystem(ctx) && wsID != "" {
+		if wsClause, wsArgs := usageWorkspaceClause(wsID); wsClause != "" {
+			clause += " AND " + wsClause
+			args = append(args, wsArgs...)
+		}
+	}
+	return clause, args
+}
+
 // ListErrorClusters implements biz.ErrorClusterReader.
 func (r *SelfImprovementSignalRepo) ListErrorClusters(ctx context.Context, since time.Time, minCount int) ([]biz.ErrorCluster, error) {
 	if r == nil || r.data == nil {
@@ -47,18 +62,25 @@ func (r *SelfImprovementSignalRepo) ListErrorClusters(ctx context.Context, since
 	if minCount <= 0 {
 		minCount = 1
 	}
-	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx,
-		r.data.Dialect().RenumberPlaceholders(`SELECT error_code, COUNT(*) AS cnt,
+	filterClause, filterArgs := siUsageFilterSQL(ctx)
+	query := `SELECT error_code, COUNT(*) AS cnt,
 			MAX(occurred_at) AS last_seen,
 			(array_agg(error_message ORDER BY occurred_at DESC))[1] AS sample_message,
 			(array_agg(agent_key ORDER BY occurred_at DESC))[1] AS component
 		FROM model_token_usage_events
-		WHERE status = 'failed' AND error_code <> '' AND occurred_at >= ?
+		WHERE status = 'failed' AND error_code <> '' AND occurred_at >= ? AND ` + filterClause + `
 		GROUP BY error_code
 		HAVING COUNT(*) >= ?
 		ORDER BY cnt DESC
-		LIMIT 100`),
-		since.UTC().Format(time.RFC3339Nano), minCount,
+		LIMIT 100`
+	args := make([]any, 0, 2+len(filterArgs))
+	args = append(args, since.UTC().Format(time.RFC3339Nano))
+	args = append(args, filterArgs...)
+	args = append(args, minCount)
+
+	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx,
+		r.data.Dialect().RenumberPlaceholders(query),
+		args...,
 	)
 	if err != nil {
 		return nil, entErrToBizErr(err, "SELF_IMPROVE")
@@ -92,21 +114,29 @@ func (r *SelfImprovementSignalRepo) GetStepLatencyStats(ctx context.Context, bas
 	curStart := now.Add(-curDur).Format(time.RFC3339Nano)
 	baseStart := now.Add(-baseDur).Format(time.RFC3339Nano)
 
-	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx,
-		r.data.Dialect().RenumberPlaceholders(`WITH cur AS (
-			SELECT agent_key, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95, COUNT(*) AS n
+	filterClause, filterArgs := siUsageFilterSQL(ctx)
+	query := `WITH cur AS (
+			SELECT agent_key, percentile_cont(0.95) WITHIN GROUP (ORDER BY COALESCE(NULLIF(model_latency_ms, 0), latency_ms)) AS p95, COUNT(*) AS n
 			FROM model_token_usage_events
-			WHERE occurred_at >= ? AND agent_key <> ''
+			WHERE occurred_at >= ? AND agent_key <> '' AND ` + filterClause + `
 			GROUP BY agent_key
 		), base AS (
-			SELECT agent_key, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95
+			SELECT agent_key, percentile_cont(0.95) WITHIN GROUP (ORDER BY COALESCE(NULLIF(model_latency_ms, 0), latency_ms)) AS p95
 			FROM model_token_usage_events
-			WHERE occurred_at >= ? AND occurred_at < ? AND agent_key <> ''
+			WHERE occurred_at >= ? AND occurred_at < ? AND agent_key <> '' AND ` + filterClause + `
 			GROUP BY agent_key
 		)
 		SELECT c.agent_key, COALESCE(b.p95, 0), c.p95, c.n
-		FROM cur c LEFT JOIN base b ON b.agent_key = c.agent_key`),
-		curStart, baseStart, curStart,
+		FROM cur c LEFT JOIN base b ON b.agent_key = c.agent_key`
+	args := make([]any, 0, 3+2*len(filterArgs))
+	args = append(args, curStart)
+	args = append(args, filterArgs...)
+	args = append(args, baseStart, curStart)
+	args = append(args, filterArgs...)
+
+	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx,
+		r.data.Dialect().RenumberPlaceholders(query),
+		args...,
 	)
 	if err != nil {
 		return nil, entErrToBizErr(err, "SELF_IMPROVE")
@@ -138,21 +168,29 @@ func (r *SelfImprovementSignalRepo) GetTokenUsageStats(ctx context.Context, base
 	curStart := now.Add(-curDur).Format(time.RFC3339Nano)
 	baseStart := now.Add(-baseDur).Format(time.RFC3339Nano)
 
-	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx,
-		r.data.Dialect().RenumberPlaceholders(`WITH cur AS (
+	filterClause, filterArgs := siUsageFilterSQL(ctx)
+	query := `WITH cur AS (
 			SELECT agent_key, AVG(total_tokens) AS avg_tokens, COUNT(*) AS n
 			FROM model_token_usage_events
-			WHERE occurred_at >= ? AND agent_key <> ''
+			WHERE occurred_at >= ? AND agent_key <> '' AND ` + filterClause + `
 			GROUP BY agent_key
 		), base AS (
 			SELECT agent_key, AVG(total_tokens) AS avg_tokens
 			FROM model_token_usage_events
-			WHERE occurred_at >= ? AND occurred_at < ? AND agent_key <> ''
+			WHERE occurred_at >= ? AND occurred_at < ? AND agent_key <> '' AND ` + filterClause + `
 			GROUP BY agent_key
 		)
 		SELECT c.agent_key, COALESCE(b.avg_tokens, 0), c.avg_tokens, c.n
-		FROM cur c LEFT JOIN base b ON b.agent_key = c.agent_key`),
-		curStart, baseStart, curStart,
+		FROM cur c LEFT JOIN base b ON b.agent_key = c.agent_key`
+	args := make([]any, 0, 3+2*len(filterArgs))
+	args = append(args, curStart)
+	args = append(args, filterArgs...)
+	args = append(args, baseStart, curStart)
+	args = append(args, filterArgs...)
+
+	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx,
+		r.data.Dialect().RenumberPlaceholders(query),
+		args...,
 	)
 	if err != nil {
 		return nil, entErrToBizErr(err, "SELF_IMPROVE")
@@ -254,13 +292,18 @@ func (r *SelfImprovementSignalRepo) Snapshot(ctx context.Context, window time.Du
 		window = time.Hour
 	}
 	since := time.Now().UTC().Add(-window).Format(time.RFC3339Nano)
-	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx,
-		r.data.Dialect().RenumberPlaceholders(`SELECT
+	filterClause, filterArgs := siUsageFilterSQL(ctx)
+	query := `SELECT
 			COALESCE(AVG(CASE WHEN status = 'failed' THEN 1.0 ELSE 0.0 END), 0) AS error_rate,
-			COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms), 0) AS p95
+			COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY COALESCE(NULLIF(model_latency_ms, 0), latency_ms)), 0) AS p95
 		FROM model_token_usage_events
-		WHERE occurred_at >= ?`),
-		since,
+		WHERE occurred_at >= ? AND ` + filterClause
+	args := make([]any, 0, 1+len(filterArgs))
+	args = append(args, since)
+	args = append(args, filterArgs...)
+	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx,
+		r.data.Dialect().RenumberPlaceholders(query),
+		args...,
 	)
 	if err != nil {
 		return nil, entErrToBizErr(err, "SELF_IMPROVE")

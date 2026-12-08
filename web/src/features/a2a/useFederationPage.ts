@@ -2,6 +2,7 @@
  * 联邦 A2A 网络 Tab 编排（设计 F.9）：组织 / 目录 / 调用 / 审计 四个子面板。
  * 数据全部经 useA2AStore 联邦 action；通知与确认框收口在此，面板保持纯展示。
  */
+import { i18n as workflowI18n } from '../../i18n';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useQuasar } from 'quasar';
@@ -9,14 +10,20 @@ import { confirm } from '../../composables/useAppConfirm';
 import { useI18n } from 'vue-i18n';
 import { useA2AStore } from '../../stores/a2a';
 import { A2A_AUDIT_PAGE_SIZE_DEFAULT } from '../constants/queryLimits';
-import type { FederatedInvokeResult, FederationOrg, RegisterFederationOrgInput } from './federationTypes';
+import type {
+  FederatedInvokeResult,
+  FederationOrg,
+  FederationPolicy,
+  RegisterFederationOrgInput,
+  UpsertFederationPolicyInput,
+} from './federationTypes';
 import { federationAuditColumns, federationDirectoryColumns, federationOrgColumns } from './federationUi';
 
 export function useFederationPage() {
   const { t } = useI18n();
   const $q = useQuasar();
   const a2aStore = useA2AStore();
-  const { federationOrgs, federationAgents, federationAuditLog } = storeToRefs(a2aStore);
+  const { federationOrgs, federationPolicies, federationAgents, federationAuditLog } = storeToRefs(a2aStore);
 
   const fedTab = ref('orgs');
 
@@ -107,6 +114,58 @@ export function useFederationPage() {
     }
   }
 
+  // ---------- 策略管理 ----------
+
+  const policiesLoading = ref(false);
+  const policySaving = ref(false);
+
+  const policyByCalleeOrgId = computed(() => {
+    const map = new Map<string, FederationPolicy>();
+    for (const p of federationPolicies.value) {
+      if (p.caller_org_id === 'local') map.set(p.callee_org_id, p);
+    }
+    return map;
+  });
+
+  async function loadPolicies() {
+    policiesLoading.value = true;
+    try {
+      await a2aStore.loadFederationPolicies();
+    } catch (e) {
+      $q.notify({ type: 'negative', message: e instanceof Error ? e.message : t('connect.a2a.policyLoadFailed') });
+    } finally {
+      policiesLoading.value = false;
+    }
+  }
+
+  async function savePolicy(input: UpsertFederationPolicyInput): Promise<boolean> {
+    policySaving.value = true;
+    try {
+      await a2aStore.saveFederationPolicy(input);
+      $q.notify({ type: 'positive', message: t('connect.a2a.policySaved') });
+      return true;
+    } catch (e) {
+      $q.notify({ type: 'negative', message: e instanceof Error ? e.message : t('connect.a2a.policySaveFailed') });
+      return false;
+    } finally {
+      policySaving.value = false;
+    }
+  }
+
+  async function removePolicy(id: string): Promise<boolean> {
+    policySaving.value = true;
+    try {
+      await a2aStore.removeFederationPolicy(id);
+      $q.notify({ type: 'positive', message: t('connect.a2a.policyDeleted') });
+      return true;
+    } catch (e) {
+      $q.notify({ type: 'negative', message: e instanceof Error ? e.message : t('connect.a2a.policyDeleteFailed') });
+      return false;
+    } finally {
+      policySaving.value = false;
+    }
+  }
+
   // ---------- 目录面板 ----------
 
   const dirCapability = ref('');
@@ -118,8 +177,8 @@ export function useFederationPage() {
     dirLoading.value = true;
     try {
       await a2aStore.loadFederationDirectory({
-        capability: dirCapability.value.trim(),
-        org_id: dirOrgId.value,
+        capability: (dirCapability.value ?? '').trim(),
+        org_id: dirOrgId.value ?? '',
       });
     } catch (e) {
       $q.notify({ type: 'negative', message: e instanceof Error ? e.message : t('a2a.federation.dirLoadFailed') });
@@ -146,6 +205,13 @@ export function useFederationPage() {
       $q.notify({ type: 'warning', message: t('a2a.federation.invokeSelectRequired') });
       return;
     }
+    const rawPayload = (form.payload_json ?? '').trim() || '{}';
+    try {
+      JSON.parse(rawPayload);
+    } catch {
+      $q.notify({ type: 'warning', message: workflowI18n.global.t('a2aSource.invalidJson') });
+      return;
+    }
     invokeLoading.value = true;
     invokeResult.value = null;
     try {
@@ -153,10 +219,15 @@ export function useFederationPage() {
         org_id: form.org_id,
         agent_id: form.agent_id,
         capability: form.capability,
-        payload_json: form.payload_json.trim() || '{}',
+        payload_json: rawPayload,
         timeout_seconds: form.timeout_seconds || 30,
       });
-      if (fedTab.value === 'audit') await loadAudit();
+      const status = invokeResult.value.status;
+      $q.notify({
+        type: status === 'success' ? 'positive' : status === 'error' || status === 'timeout' ? 'negative' : 'info',
+        message: `Invoke ${status}`,
+      });
+      void loadAudit();
     } catch (e) {
       $q.notify({ type: 'negative', message: e instanceof Error ? e.message : t('a2a.federation.invokeFailed') });
     } finally {
@@ -186,6 +257,17 @@ export function useFederationPage() {
         limit,
         offset: (auditPage.value - 1) * limit,
       });
+      const nextMax = Math.max(1, Math.ceil(Math.max(0, federationAuditLog.value.total) / limit));
+      if (auditPage.value > nextMax) {
+        auditPage.value = nextMax;
+        await a2aStore.loadFederationAudit({
+          callee_org_id: auditFilters.value.callee_org_id,
+          decision: auditFilters.value.decision,
+          status: auditFilters.value.status,
+          limit,
+          offset: (auditPage.value - 1) * limit,
+        });
+      }
     } catch (e) {
       $q.notify({ type: 'negative', message: e instanceof Error ? e.message : t('a2a.federation.auditLoadFailed') });
     } finally {
@@ -213,14 +295,17 @@ export function useFederationPage() {
   // ---------- 汇总 ----------
 
   function reload() {
-    if (fedTab.value === 'orgs') void loadOrgs();
-    else if (fedTab.value === 'directory') void loadDirectory();
+    if (fedTab.value === 'orgs') {
+      void loadOrgs();
+      void loadPolicies();
+    } else if (fedTab.value === 'directory') void loadDirectory();
     else if (fedTab.value === 'audit') void loadAudit();
     else if (fedTab.value === 'invoke') void loadDirectory();
   }
 
   onMounted(() => {
     void loadOrgs();
+    void loadPolicies();
     void loadDirectory();
     void loadAudit();
   });
@@ -240,6 +325,16 @@ export function useFederationPage() {
       submitSetTrust,
       syncOrg,
       confirmRemoveOrg,
+    }),
+
+    policies: reactive({
+      list: federationPolicies,
+      byCalleeOrgId: policyByCalleeOrgId,
+      loading: policiesLoading,
+      saving: policySaving,
+      loadPolicies,
+      savePolicy,
+      removePolicy,
     }),
 
     directory: reactive({

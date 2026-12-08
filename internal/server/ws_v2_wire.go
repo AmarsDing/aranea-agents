@@ -123,6 +123,7 @@ type teamRunWire struct {
 	Version         int64               `json:"Version"`
 	Error           string              `json:"Error"`
 	HeartbeatAt     *time.Time          `json:"HeartbeatAt"` // 与 biz.TeamRun 字节级对齐（P2-1 流式心跳）
+	TeamID          string              `json:"TeamID"`
 }
 
 type memberSessionWire struct {
@@ -141,6 +142,7 @@ type memberSessionWire struct {
 	StartedAt       time.Time               `json:"StartedAt"`
 	FinishedAt      *time.Time              `json:"FinishedAt"`
 	Error           string                  `json:"Error"`
+	TeamID          string                  `json:"TeamID"`
 }
 
 type tokenUsageWire struct {

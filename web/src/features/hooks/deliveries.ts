@@ -31,6 +31,22 @@ export type HookDeliveryListQuery = {
   page_size?: number;
 };
 
+export const HOOK_DELIVERY_STATUS_VALUES = ['pending', 'success', 'failed'] as const;
+export type HookDeliveryStatus = (typeof HOOK_DELIVERY_STATUS_VALUES)[number];
+
+const HOOK_DELIVERY_STATUS_I18N_KEYS: Record<HookDeliveryStatus, string> = {
+  pending: 'hooksPage.deliveries.statusPending',
+  success: 'hooksPage.deliveries.statusSuccess',
+  failed: 'hooksPage.deliveries.statusFailed',
+};
+
+export function createHookDeliveryStatusOptions(t: (key: string) => string) {
+  return HOOK_DELIVERY_STATUS_VALUES.map((value) => ({
+    label: t(HOOK_DELIVERY_STATUS_I18N_KEYS[value]),
+    value,
+  }));
+}
+
 function mapRow(raw: Record<string, unknown>): HookDeliveryRow {
   const s = (k: string, alt: string) => String(raw[k] ?? raw[alt] ?? '');
   const n = (k: string, alt: string) => Number(raw[k] ?? raw[alt] ?? 0);

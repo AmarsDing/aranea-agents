@@ -258,7 +258,7 @@ const memberInitials = computed(() => props.team.members.map((m) => nameInitial(
 
 .team-task-card__mini-avatars
   flex-shrink: 0
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
 
 .team-task-card__mini-initial
   width: 20px
@@ -266,7 +266,7 @@ const memberInitials = computed(() => props.team.members.map((m) => nameInitial(
   border-radius: 50%
   border: 1px solid var(--glass-border)
   margin-left: -6px
-  font-size: 9px
+  font-size: var(--nt-fs-micro)
   display: flex
   align-items: center
   justify-content: center
@@ -280,7 +280,7 @@ const memberInitials = computed(() => props.team.members.map((m) => nameInitial(
 .team-task-card__mini-more
   font-size: var(--text-xs)
   color: var(--color-text-tertiary)
-  margin-left: 2px
+  margin-left: calc(var(--nt-space-1) / 2)
 
 .team-task-card__avatar-initial
   width: 22px
@@ -288,7 +288,7 @@ const memberInitials = computed(() => props.team.members.map((m) => nameInitial(
   border-radius: 50%
   background: color-mix(in srgb, var(--color-accent) 10%, var(--glass-surface))
   color: var(--color-accent)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   display: flex
   align-items: center
@@ -298,13 +298,13 @@ const memberInitials = computed(() => props.team.members.map((m) => nameInitial(
   margin-top: var(--space-1)
 
 .team-task-card__status-badge
-  padding: 1px 6px
-  border-radius: 4px
-  font-size: 10px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   display: inline-flex
   align-items: center
-  gap: 3px
+  gap: var(--nt-space-1)
   flex-shrink: 0
 
 .team-task-card__status-badge--grey
@@ -331,20 +331,20 @@ const memberInitials = computed(() => props.team.members.map((m) => nameInitial(
   animation: ttc-pulse 1.5s ease-in-out infinite
 
 .team-task-card__step-count
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
   flex-shrink: 0
   margin-left: var(--nt-space-1)
 
 .team-task-card__mode-tag
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   color: var(--color-text-tertiary)
   background: var(--glass-surface)
   padding: 0 var(--nt-space-1)
-  border-radius: 3px
+  border-radius: var(--nt-radius-s)
   flex-shrink: 0
-  margin-left: 2px
+  margin-left: calc(var(--nt-space-1) / 2)
 
 .team-task-card__status-text--grey
   color: var(--color-text-tertiary)
@@ -363,7 +363,7 @@ const memberInitials = computed(() => props.team.members.map((m) => nameInitial(
 .team-task-card__error
   display: flex
   align-items: center
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
   font-size: var(--text-xs)
   color: var(--color-danger)
   max-width: 100%

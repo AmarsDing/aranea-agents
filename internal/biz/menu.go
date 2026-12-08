@@ -55,9 +55,9 @@ const (
 	permSystemSetting = "system.setting" // /settings
 	// permSystemSelfImprove 自我改进控制台（评审 2026-11-09 A3 接码）。
 	permSystemSelfImprove = "system.self_improve" // /self-improvement
-	// P2-8：经营驾驶舱两页。ceoboard.view 已在内置角色矩阵（pkg/auth/permissions.go：
+	// P2-8：经营驾驶舱。ceoboard.view 已在内置角色矩阵（pkg/auth/permissions.go：
 	// ceo 经 ceoboard.* 通配授予，oncall/viewer 显式授予），打码不收紧可见性。
-	permCeoboardView = "ceoboard.view" // /ceo/overview、/ceo/oncall
+	permCeoboardView = "ceoboard.view" // /ceo/company、/ceo/oncall
 	// E 阶段 W1a：凭据管理（高敏收窄仅 sysadmin，矩阵见 pkg/auth/permissions.go）。
 	permCredentialManage = "credential.manage" // /credentials
 	// 2026-11-19：连接领域三页的 rpc 已在 permission_registry_gen.go 硬判，菜单同码对齐（矩阵授予 sysadmin）。
@@ -95,15 +95,11 @@ func NavigationCatalog() []MenuGroup {
 				{Key: "apps", Path: "/apps", Icon: "apps", LabelKey: "menu.apps", Permission: permOfficeApps},
 				{Key: "mail", Path: "/mail", Icon: "mail", LabelKey: "menu.mail", Permission: permOfficeMail},
 				{Key: "ceoCompany", Path: "/ceo/company", Icon: "account_tree", LabelKey: "menu.ceoCompany", Permission: permCeoboardView},
-				{Key: "ceoOverview", Path: "/ceo/overview", Icon: "monitoring", LabelKey: "menu.ceoOverview", Permission: permCeoboardView},
 				{Key: "ceoOncall", Path: "/ceo/oncall", Icon: "engineering", LabelKey: "menu.ceoOncall", Permission: permCeoboardView},
-				{Key: "taskWorkspace", Path: "/task-workspace", Icon: "view_quilt", LabelKey: "menu.taskWorkspace"},
 				{Key: "usageEvents", Path: "/usage/events", Icon: "receipt_long", LabelKey: "menu.usageEvents", Permission: permUsageRead},
 				{Key: "chat", Path: "/chat", Icon: "chat", LabelKey: "menu.chat"},
-				{Key: "codingTasks", Path: "/coding-tasks", Icon: "terminal", LabelKey: "menu.codingTasks"},
 				{Key: "fleet", Path: "/fleet", Icon: "hub", LabelKey: "menu.fleet", Permission: permCodingManage},
 				{Key: "companion", Path: "/companion", Icon: "record_voice_over", LabelKey: "menu.companion"},
-				{Key: "sessions", Path: "/sessions", Icon: "history", LabelKey: "menu.sessions", Exact: false},
 				{Key: "memory", Path: "/memory", Icon: "psychology", LabelKey: "menu.memory", Exact: false, Permission: permMemoryRead},
 			},
 		},

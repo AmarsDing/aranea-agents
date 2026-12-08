@@ -133,12 +133,12 @@ onUnmounted(() => {
 .holo-confirm
   position: relative
   width: min(360px, 86vw)
-  padding: 14px 16px 12px
-  border-radius: 8px
+  padding: var(--nt-space-3) var(--nt-space-4) var(--nt-space-3)
+  border-radius: var(--nt-radius-m)
   color: var(--color-text-primary)
   background: var(--gradient-card)
-  border: 1px solid rgba(var(--hud-cyan-rgb), 0.35)
-  box-shadow: 0 0 24px rgba(var(--hud-cyan-rgb), 0.18), inset 0 0 32px rgba(var(--hud-cyan-rgb), 0.05)
+  border: 1px solid var(--nt-accent-border)
+  box-shadow: var(--nt-shadow-depth), var(--nt-glow-soft)
   backdrop-filter: blur(var(--glass-blur-default))
   overflow: hidden
   animation: holo-confirm-enter 0.28s cubic-bezier(0.2, 0.9, 0.25, 1.2)
@@ -184,15 +184,15 @@ onUnmounted(() => {
   &__header
     display: flex
     align-items: center
-    gap: 6px
-    margin-bottom: 8px
+    gap: var(--nt-space-2)
+    margin-bottom: var(--nt-space-2)
 
   &__icon
     color: var(--color-warning)
     filter: drop-shadow(0 0 4px color-mix(in srgb, var(--color-warning) 60%, transparent))
 
   &__title
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     font-weight: 600
     letter-spacing: 0.12em
     color: var(--color-neon-cyan)
@@ -200,13 +200,13 @@ onUnmounted(() => {
 
   &__countdown
     margin-left: auto
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     font-variant-numeric: tabular-nums
     color: var(--color-text-tertiary)
 
   &__queue
-    font-size: 11px
-    padding: 1px 8px
+    font-size: var(--nt-fs-micro)
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
     border-radius: 999px
     color: var(--color-neon-cyan)
     border: 1px solid rgba(var(--hud-cyan-rgb), 0.4)
@@ -214,40 +214,40 @@ onUnmounted(() => {
 
   &__target
     font-family: var(--font-mono)
-    font-size: 18px
+    font-size: var(--nt-fs-num-lg)
     font-weight: 600
     letter-spacing: 0.04em
     color: var(--color-text-primary)
     text-shadow: 0 0 12px rgba(var(--hud-cyan-rgb), 0.75)
-    margin-bottom: 6px
+    margin-bottom: var(--nt-space-2)
     word-break: break-all
 
   &__desc
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     line-height: 1.5
     color: var(--color-text-secondary)
-    margin-bottom: 6px
+    margin-bottom: var(--nt-space-2)
 
   &__tool
     display: inline-flex
     align-items: center
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--color-text-tertiary)
-    padding: 2px 8px
-    border-radius: 4px
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+    border-radius: var(--nt-radius-s)
     border: 1px solid var(--glass-border)
     background: color-mix(in srgb, var(--color-text-primary) 4%, transparent)
-    margin-bottom: 10px
+    margin-bottom: var(--nt-space-3)
 
   &__actions
     display: flex
-    gap: 8px
+    gap: var(--nt-space-2)
 
   &__btn
     flex: 1
-    padding: 7px 0
+    padding: var(--nt-space-2) 0
     border-radius: 6px
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     font-weight: 500
     letter-spacing: 0.05em
     cursor: pointer
@@ -264,10 +264,10 @@ onUnmounted(() => {
     &--approve
       color: var(--button-primary-text)
       background: var(--button-primary-bg)
-      box-shadow: 0 0 14px rgba(var(--hud-cyan-rgb), 0.45)
+      box-shadow: var(--nt-glow-accent)
 
       &:hover:not(:disabled)
-        box-shadow: 0 0 22px rgba(var(--hud-cyan-rgb), 0.7)
+        box-shadow: var(--nt-glow-accent), var(--nt-shadow-depth)
 
     &--reject
       color: var(--color-danger)
@@ -275,19 +275,19 @@ onUnmounted(() => {
       border-color: color-mix(in srgb, var(--color-danger) 55%, transparent)
 
       &:hover:not(:disabled)
-        box-shadow: 0 0 12px color-mix(in srgb, var(--color-danger) 35%, transparent)
+        box-shadow: var(--nt-glow-danger)
 
     &--always
       color: var(--color-neon-cyan)
-      background: rgba(var(--hud-cyan-rgb), 0.08)
-      border-color: rgba(var(--hud-cyan-rgb), 0.35)
+      background: var(--nt-accent-soft)
+      border-color: var(--nt-accent-border)
 
       &:hover:not(:disabled)
-        box-shadow: 0 0 12px rgba(var(--hud-cyan-rgb), 0.35)
+        box-shadow: var(--nt-glow-accent)
 
   &__voice-hint
-    margin-top: 8px
-    font-size: 11px
+    margin-top: var(--nt-space-2)
+    font-size: var(--nt-fs-micro)
     display: flex
     align-items: center
     color: var(--color-text-tertiary)

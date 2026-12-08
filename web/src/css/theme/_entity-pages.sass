@@ -14,18 +14,18 @@ body.body--dark .app-entity-page:not(.app-standard-page)
 .app-entity-grid
   display: grid
   grid-template-columns: repeat(auto-fit, minmax(360px, 1fr))
-  gap: 18px
+  gap: var(--nt-space-4)
 
 .teams-industry-section__head
   display: flex
   align-items: center
-  gap: 10px
-  margin-bottom: 14px
+  gap: var(--nt-space-3)
+  margin-bottom: var(--nt-space-4)
 
 .teams-industry-section__title
   margin: 0
   color: var(--color-text-heading)
-  font-size: 15px
+  font-size: var(--nt-fs-title)
   font-weight: 800
   line-height: 1.3
 
@@ -39,7 +39,6 @@ body.body--dark .app-entity-page:not(.app-standard-page)
   border-radius: 12px
   background: var(--glass-surface)
   box-shadow: var(--shadow-entity-panel)
-  backdrop-filter: blur(var(--glass-blur-medium))
 
 .app-entity-empty.is-dark,
 body.body--dark .app-entity-empty
@@ -52,7 +51,6 @@ body.body--dark .app-entity-empty
   border-radius: 12px
   background: var(--glass-surface)
   box-shadow: var(--shadow-entity-panel)
-  backdrop-filter: blur(var(--glass-blur-medium))
 
 body.body--dark .app-entity-glass-panel,
 .app-entity-glass-panel.is-dark
@@ -62,7 +60,7 @@ body.body--dark .app-entity-glass-panel,
 
 .app-entity-stat
   min-width: 96px
-  padding: 10px 14px
+  padding: var(--nt-space-3) var(--nt-space-4)
   border: 1px solid var(--glass-border)
   border-radius: 12px
   background: var(--glass-surface)
@@ -74,7 +72,7 @@ body.body--dark .app-entity-stat
 .app-entity-stat strong
   display: block
   color: var(--color-text-primary)
-  font-size: 20px
+  font-size: var(--nt-fs-num-lg)
   line-height: 1
 
 .app-entity-stat span
@@ -87,28 +85,27 @@ body.body--dark .app-entity-stat
   display: flex
   align-items: center
   justify-content: space-between
-  gap: 16px
+  gap: var(--nt-space-4)
   flex-wrap: wrap
-  padding: 4px 2px 0
+  padding: var(--nt-space-1) calc(var(--nt-space-1) / 2) 0
 
 .app-entity-workspace-hero__kicker
   display: inline-flex
   align-items: center
   height: 28px
-  padding: 0 12px
+  padding: 0 var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: 999px
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   color: var(--color-accent)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 800
   letter-spacing: 0.08em
   text-transform: uppercase
   box-shadow: none
 
 .app-entity-workspace-hero__title
-  margin: 12px 0 0
+  margin: var(--nt-space-3) 0 0
   font-size: clamp(36px, 5vw, 56px)
   line-height: 1
   font-weight: 800
@@ -116,20 +113,20 @@ body.body--dark .app-entity-stat
   color: var(--color-text-primary)
 
 .app-entity-workspace-hero__subtitle
-  margin: 10px 0 0
+  margin: var(--nt-space-3) 0 0
   max-width: 620px
   color: var(--color-text-secondary)
-  font-size: 15px
+  font-size: var(--nt-fs-title)
   line-height: 1.65
 
 .app-entity-workspace-hero__actions
   display: flex
-  gap: 10px
+  gap: var(--nt-space-3)
   flex-wrap: wrap
 
 .app-entity-workspace-hero__btn
   min-height: 42px
-  padding: 0 18px
+  padding: 0 var(--nt-space-4)
   font-weight: 700
 
 @media (width <= 599px)
@@ -149,16 +146,16 @@ body:not(.body--dark) .create-agent-card
 body:not(.body--dark) .create-agent-card .text-primary,
 body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy,
 body:not(.body--dark) .create-agent-card .model-check-btn
-  color: #5A5A5A
+  color: var(--nt-text-2)
 
 body:not(.body--dark) .create-agent-card .model-check-btn
-  border-color: #8A8A8A
+  border-color: var(--nt-border-2)
 
 body:not(.body--dark) .create-agent-card .q-toggle__track
-  background: #B0B0B0
+  background: var(--nt-border-2)
 
 body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__track
-  background: #6B6B6B
+  background: var(--nt-text-2)
 
 .q-dialog .q-card.create-agent-card.create-agent-card--tall
   max-height: min(92vh, 1020px)
@@ -167,12 +164,12 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
   color: var(--color-text-secondary)
 
 .create-agent-card__toolbar
-  padding: 24px 30px
+  padding: var(--nt-space-6) var(--nt-space-8)
   background: var(--glass-elevated)
   border-bottom: 1px solid var(--glass-border)
 
 .create-agent-card__body
-  padding: 24px 30px 20px
+  padding: var(--nt-space-6) var(--nt-space-8) var(--nt-space-5)
 
 .agent-kind-row
   .q-btn-toggle
@@ -185,22 +182,22 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
     .q-btn
       font-weight: 600
       min-height: 40px
-      padding: 0 24px
-      background: color-mix(in srgb, #000 8%, var(--glass-elevated))
+      padding: 0 var(--nt-space-6)
+      background: color-mix(in srgb, var(--nt-ink) 8%, var(--glass-elevated))
       color: var(--color-text-secondary)
       transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease
 
       &:hover
-        background: color-mix(in srgb, #000 12%, var(--glass-elevated))
+        background: color-mix(in srgb, var(--nt-ink) 12%, var(--glass-elevated))
         color: var(--color-text-primary)
 
     .q-btn[aria-pressed="true"]
       background: var(--color-success)
       color: var(--color-on-accent)
-      box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--color-success) 70%, #000)
+      box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
 
       &:hover
-        background: color-mix(in srgb, var(--color-success) 85%, #000)
+        background: color-mix(in srgb, var(--color-success) 85%, var(--nt-ink))
 
 .create-agent-card .avatar-picker--toolbar
   border: 2px solid var(--color-on-accent)
@@ -213,7 +210,7 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
 
 .create-agent-grid
   display: grid
-  gap: 16px 20px
+  gap: var(--nt-space-4) var(--nt-space-5)
   grid-template-columns: repeat(3, minmax(0, 1fr))
 
   @media (width <= 899px)
@@ -226,7 +223,7 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
   grid-column: 1 / -1
 
 .create-agent-card .form-panel
-  padding: 4px 0 0
+  padding: var(--nt-space-1) 0 0
 
 .create-agent-card .form-panel .q-field--outlined .q-field__label
   color: var(--color-text-secondary)
@@ -243,19 +240,19 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
   display: flex
   align-items: center
   justify-content: space-between
-  gap: 20px
-  padding-bottom: 4px
+  gap: var(--nt-space-5)
+  padding-bottom: var(--nt-space-1)
 
   .model-check-btn
     min-height: 40px
-    padding: 0 20px
+    padding: 0 var(--nt-space-5)
     font-weight: 700
 
 .create-agent-card .description-block
-  margin-top: 20px
-  padding: 20px 22px 18px
+  margin-top: var(--nt-space-5)
+  padding: var(--nt-space-5) var(--nt-space-6) var(--nt-space-4)
   border: 1px solid var(--glass-border)
-  border-radius: 18px
+  border-radius: var(--nt-radius-l)
   background: linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 4%, var(--surface-base)), color-mix(in srgb, var(--color-accent) 2%, var(--color-page-tint))), radial-gradient(circle at top left, color-mix(in srgb, var(--color-accent) 5%, transparent), transparent 35%)
   box-shadow: var(--shadow-entity-panel)
 
@@ -291,11 +288,11 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
   color: var(--color-accent-hover)
 
 .create-agent-card__actions
-  padding: 16px 30px 22px
+  padding: var(--nt-space-4) var(--nt-space-8) var(--nt-space-6)
 
 .create-agent-card__actions .q-btn
   min-height: 42px
-  padding: 0 22px
+  padding: 0 var(--nt-space-6)
   font-weight: 700
 
 // ISSUE-005: 深色主题下 Quasar 默认禁用态 opacity 0.7 与可用态几乎无差别，
@@ -315,20 +312,20 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
   background: color-mix(in srgb, var(--glass-elevated) 78%, transparent)
 
   .q-btn
-    background: color-mix(in srgb, #fff 8%, transparent)
+    background: color-mix(in srgb, var(--nt-ink-inverse) 8%, transparent)
     color: var(--color-text-secondary)
 
     &:hover
-      background: color-mix(in srgb, #fff 12%, transparent)
+      background: color-mix(in srgb, var(--nt-ink-inverse) 12%, transparent)
       color: var(--color-text-primary)
 
   .q-btn[aria-pressed="true"]
     background: var(--color-success)
     color: var(--color-on-accent)
-    box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--color-success) 70%, #000)
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
 
     &:hover
-      background: color-mix(in srgb, var(--color-success) 90%, #fff)
+      background: color-mix(in srgb, var(--color-success) 90%, var(--nt-ink-inverse))
 
 .create-agent-card.create-agent-card--dark .description-block
   border-color: color-mix(in srgb, var(--glass-border) 80%, transparent)
@@ -349,22 +346,22 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
   min-height: 240px
 
 .team-compile-preview__title
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 600
   line-height: 1.35
   color: var(--color-text-heading)
 
 .team-compile-preview__subtitle
-  margin-top: 2px
-  font-size: 11px
+  margin-top: calc(var(--nt-space-1) / 2)
+  font-size: var(--nt-fs-micro)
   line-height: 1.4
   color: var(--color-text-secondary)
 
 .team-compile-preview__badge
   flex-shrink: 0
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
-  padding: 3px 8px
+  padding: var(--nt-space-1) var(--nt-space-2)
 
 .team-compile-preview__badge.is-valid
   background: color-mix(in srgb, var(--color-success) 16%, var(--glass-surface))
@@ -375,32 +372,32 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
   color: var(--color-danger)
 
 .team-compile-preview__empty
-  padding: 24px 8px
+  padding: var(--nt-space-6) var(--nt-space-2)
   text-align: center
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.5
   color: var(--color-text-secondary)
 
 .team-compile-preview__nodes
   display: grid
-  gap: 6px
+  gap: var(--nt-space-2)
 
 .team-compile-preview__node
   display: flex
   align-items: flex-start
-  gap: 8px
-  padding: 8px 10px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 12px
   border: 1px solid var(--glass-border)
   background: var(--glass-elevated)
 
 .team-compile-preview__node-meta
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   line-height: 1.35
   color: var(--color-text-secondary)
 
 .app-entity-toolbar--offset
-  margin-top: 22px
+  margin-top: var(--nt-space-6)
 
 // Agent 卡片（AgentsPage grid / list）
 .agent-card
@@ -408,11 +405,10 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
   flex-direction: column
   height: 300px
   border: 1px solid var(--glass-border)
-  border-radius: 18px
+  border-radius: var(--nt-radius-l)
   background: var(--glass-surface)
   overflow: hidden
   box-shadow: var(--shadow-entity-panel)
-  backdrop-filter: blur(var(--glass-blur-medium))
   transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease, opacity 180ms ease
   cursor: grab
 
@@ -433,7 +429,7 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
 .agent-card--ghost
   opacity: 0.4
   border: 2px dashed var(--color-accent)
-  border-radius: 18px
+  border-radius: var(--nt-radius-l)
 
 .agent-card--chosen
   box-shadow: 0 8px 28px color-mix(in srgb, var(--color-accent) 18%, transparent)
@@ -447,7 +443,7 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
 .agents-draggable-grid
   display: grid
   grid-template-columns: repeat(3, minmax(0, 1fr))
-  gap: 24px
+  gap: var(--nt-space-6)
   align-items: stretch
 
 @media (width <= 1199px)
@@ -460,7 +456,7 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
 
 .agents-page .app-entity-grid
   grid-template-columns: repeat(3, minmax(0, 1fr))
-  gap: 24px
+  gap: var(--nt-space-6)
   align-items: stretch
 
 @media (width <= 1199px)
@@ -474,9 +470,9 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
 .agent-card__header
   display: flex
   align-items: flex-start
-  gap: 12px
+  gap: var(--nt-space-3)
   flex-wrap: nowrap
-  padding: 14px 16px 8px
+  padding: var(--nt-space-4) var(--nt-space-4) var(--nt-space-2)
 
 .agent-card__avatar
   box-shadow: 0 6px 14px color-mix(in srgb, var(--color-accent) 14%, transparent)
@@ -485,47 +481,47 @@ body:not(.body--dark) .create-agent-card .q-toggle__inner--truthy .q-toggle__tra
   color: var(--color-text-heading)
 
 .q-mt-xxs
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
 
 .agent-card__model
   display: inline-flex
   align-items: center
-  gap: 4px
+  gap: var(--nt-space-1)
   color: var(--color-text-tertiary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
 
 .agent-card__body
-  padding: 0 16px 6px
+  padding: 0 var(--nt-space-4) var(--nt-space-2)
 
 .agent-description
-  margin: 0 0 6px
+  margin: 0 0 var(--nt-space-2)
   color: var(--color-text-secondary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.5
   display: -webkit-box
   overflow: hidden
   -webkit-line-clamp: 2
   -webkit-box-orient: vertical
 
-.agent-desc-tooltip
-  border: 1px solid var(--glass-border) !important
-  border-radius: 12px !important
-  background: color-mix(in srgb, var(--glass-surface) 92%, var(--glass-elevated)) !important
-  backdrop-filter: blur(var(--glass-blur-default)) !important
-  box-shadow: var(--glass-inner-highlight), 0 12px 32px color-mix(in srgb, var(--color-shadow) 18%, transparent) !important
-  color: var(--color-text-primary) !important
-  font-size: 15px !important
-  line-height: 1.6 !important
-  font-weight: 500 !important
-  max-width: min(480px, 86vw) !important
-  padding: 14px 18px !important
-  white-space: pre-wrap !important
-  word-break: break-word !important
-  text-align: left !important
+.q-tooltip.agent-desc-tooltip
+  border: 1px solid var(--glass-border)
+  border-radius: var(--nt-radius-l)
+  background: color-mix(in srgb, var(--glass-surface) 92%, var(--glass-elevated))
+  backdrop-filter: blur(var(--glass-blur-default))
+  box-shadow: var(--glass-inner-highlight), var(--nt-shadow-depth)
+  color: var(--color-text-primary)
+  font-size: var(--nt-fs-title)
+  line-height: 1.6
+  font-weight: 500
+  max-width: min(480px, 86vw)
+  padding: var(--nt-space-4)
+  white-space: pre-wrap
+  word-break: break-word
+  text-align: left
 
-body.body--dark .agent-desc-tooltip
-  background: color-mix(in srgb, var(--glass-elevated) 78%, transparent) !important
+body.body--dark .q-tooltip.agent-desc-tooltip
+  background: color-mix(in srgb, var(--glass-elevated) 78%, transparent)
 
 .agent-card__chip
   border: 1px solid var(--glass-border)
@@ -555,7 +551,7 @@ body.body--dark .agent-desc-tooltip
   background: transparent
   color: var(--color-text-secondary)
   cursor: pointer
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 600
   transition: color 160ms ease
 
@@ -563,7 +559,7 @@ body.body--dark .agent-desc-tooltip
     color: var(--color-accent)
 
 .agent-card__actions
-  padding: 8px 16px 10px
+  padding: var(--nt-space-2) var(--nt-space-4) var(--nt-space-3)
   background: color-mix(in srgb, var(--glass-elevated) 72%, transparent)
 
 .agent-card__actions--readonly
@@ -571,7 +567,7 @@ body.body--dark .agent-desc-tooltip
 
 .agent-card__context
   color: var(--color-text-tertiary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 700
 
 .agent-card__readonly-chip
@@ -594,7 +590,7 @@ body.body--dark .agent-desc-tooltip
 
 .agent-card.agent-card--dark:hover
   border-color: color-mix(in srgb, var(--color-accent) 38%, var(--glass-border))
-  box-shadow: 0 22px 56px color-mix(in srgb, #000 42%, transparent)
+  box-shadow: var(--nt-shadow-depth)
 
 .agent-card.agent-card--dark .agent-card__name
   color: var(--color-text-heading)
@@ -626,7 +622,7 @@ body.body--dark .agent-desc-tooltip
 .agent-card.agent-card--dark .agent-card__chip.is-a2a-endpoint
   border-color: color-mix(in srgb, var(--color-link) 28%, var(--glass-border))
   background: color-mix(in srgb, var(--color-link) 26%, transparent)
-  color: color-mix(in srgb, var(--color-link) 72%, #fff)
+  color: color-mix(in srgb, var(--color-link) 72%, var(--nt-ink-inverse))
 
 .agent-card.agent-card--dark .agent-card__actions
   background: color-mix(in srgb, var(--glass-elevated) 74%, transparent)
@@ -658,7 +654,7 @@ body.body--dark .agent-desc-tooltip
 
 .empty-agent-state
   min-height: 230px
-  padding: 36px 24px
+  padding: var(--nt-space-10) var(--nt-space-6)
 
 .empty-agent-visual
   display: grid
@@ -666,13 +662,13 @@ body.body--dark .agent-desc-tooltip
   width: 108px
   height: 108px
   border: 1px solid color-mix(in srgb, var(--color-accent) 12%, var(--glass-border))
-  border-radius: 32px
+  border-radius: var(--nt-radius-l)
   background: linear-gradient(180deg, color-mix(in srgb, var(--glass-surface) 90%, transparent), color-mix(in srgb, var(--color-page-tint-blue) 90%, transparent)), radial-gradient(circle at top, color-mix(in srgb, var(--color-accent) 16%, transparent), transparent 55%)
   box-shadow: var(--shadow-entity-panel)
 
 .agents-table th
   color: var(--color-text-tertiary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 700
   background: var(--color-surface-soft)
 
@@ -689,7 +685,6 @@ body.body--dark .agent-desc-tooltip
 .agents-page.is-dark .agents-kicker
   border-color: var(--glass-border-hover)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   color: var(--color-accent)
   box-shadow: none
 
@@ -707,7 +702,6 @@ body.body--dark .agent-desc-tooltip
 .agents-page.is-dark .agents-pagination
   border-color: var(--glass-border)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
   box-shadow: none
 
 .agents-page.is-dark .app-view-toggle
@@ -739,10 +733,9 @@ body.body--dark .agent-desc-tooltip
   height: 230px
   overflow: hidden
   border: 1px solid var(--glass-border)
-  border-radius: 18px
+  border-radius: var(--nt-radius-l)
   background: var(--glass-surface)
   box-shadow: var(--shadow-entity-panel)
-  backdrop-filter: blur(var(--glass-blur-medium))
   transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease, opacity 180ms ease
   cursor: grab
 
@@ -757,7 +750,7 @@ body.body--dark .agent-desc-tooltip
 .team-card--ghost
   opacity: 0.4
   border: 2px dashed var(--color-accent)
-  border-radius: 18px
+  border-radius: var(--nt-radius-l)
 
 .team-card--chosen
   box-shadow: 0 8px 28px color-mix(in srgb, var(--color-accent) 18%, transparent)
@@ -772,7 +765,7 @@ body.body--dark .agent-desc-tooltip
 .teams-grid
   display: grid
   grid-template-columns: repeat(3, minmax(0, 1fr))
-  gap: 18px
+  gap: var(--nt-space-4)
   align-items: stretch
   min-height: 0
 
@@ -790,16 +783,16 @@ body.body--dark .agent-desc-tooltip
   display: flex
   flex: 1
   flex-direction: column
-  gap: 10px
+  gap: var(--nt-space-3)
   min-height: 0
   overflow: hidden
-  padding: 14px 16px 12px
+  padding: var(--nt-space-4) var(--nt-space-4) var(--nt-space-3)
 
 .team-card__head
   display: flex
   align-items: flex-start
   justify-content: space-between
-  gap: 10px
+  gap: var(--nt-space-3)
 
 .team-card__head-main
   flex: 1
@@ -809,12 +802,12 @@ body.body--dark .agent-desc-tooltip
   display: flex
   flex-wrap: wrap
   align-items: center
-  gap: 6px 8px
+  gap: var(--nt-space-2) var(--nt-space-2)
 
 .team-card__name
   margin: 0
   color: var(--color-text-heading)
-  font-size: 16px
+  font-size: var(--nt-fs-title)
   font-weight: 800
   line-height: 1.25
 
@@ -823,20 +816,20 @@ body.body--dark .agent-desc-tooltip
   flex-shrink: 0
 
 .team-card__status
-  margin-top: 1px
+  margin-top: calc(var(--nt-space-1) / 2)
 
 .team-card__badges
   display: flex
   flex-direction: column
   align-items: flex-end
-  gap: 4px
+  gap: var(--nt-space-1)
   flex-shrink: 0
 
 .team-card__meta
   display: flex
   flex-wrap: wrap
   align-items: center
-  gap: 8px 10px
+  gap: var(--nt-space-2) var(--nt-space-3)
   flex-shrink: 0
 
 .team-card__members
@@ -859,7 +852,7 @@ body.body--dark .agent-desc-tooltip
   flex: 1 1 180px
   margin: 0
   color: var(--color-text-secondary)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   line-height: 1.5
 
 .member-list
@@ -872,9 +865,9 @@ body.body--dark .agent-desc-tooltip
 .member-row
   display: flex
   align-items: center
-  gap: 10px
+  gap: var(--nt-space-3)
   min-height: 36px
-  padding: 6px 10px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-bottom: 1px solid var(--glass-border)
   background: color-mix(in srgb, var(--glass-elevated) 72%, transparent)
 
@@ -885,7 +878,7 @@ body.body--dark .agent-desc-tooltip
   flex: 1
   min-width: 0
   color: var(--color-text-primary)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 600
   line-height: 1.3
 
@@ -895,7 +888,7 @@ body.body--dark .agent-desc-tooltip
   text-transform: lowercase
 
 .member-sep
-  margin: 0 3px
+  margin: 0 var(--nt-space-1)
   color: var(--color-text-tertiary)
 
 .member-label
@@ -903,14 +896,14 @@ body.body--dark .agent-desc-tooltip
 
 .member-row__badge
   flex-shrink: 0
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
 
 .team-empty
-  padding: 8px 10px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 1px dashed var(--glass-border)
   border-radius: 8px
   color: var(--color-text-tertiary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.4
   text-align: center
 
@@ -918,15 +911,15 @@ body.body--dark .agent-desc-tooltip
   display: flex
   align-items: center
   justify-content: space-between
-  gap: 10px
+  gap: var(--nt-space-3)
   margin-top: auto
   flex-shrink: 0
-  padding-top: 8px
+  padding-top: var(--nt-space-2)
   border-top: 1px solid var(--glass-border)
 
 .team-card__foot-meta
   color: var(--color-text-secondary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   line-height: 1.3
   white-space: nowrap
@@ -936,7 +929,7 @@ body.body--dark .agent-desc-tooltip
   flex-wrap: wrap
   align-items: center
   justify-content: flex-end
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
 
 .team-card.is-dark
   border-color: var(--glass-border)
@@ -968,7 +961,7 @@ body.body--dark .agent-desc-tooltip
 
 .team-runs-panel .run-list
   border: 1px solid var(--glass-border)
-  border-radius: 18px
+  border-radius: var(--nt-radius-l)
   overflow: hidden
 
 .team-runs-panel .run-detail
@@ -977,7 +970,7 @@ body.body--dark .agent-desc-tooltip
 
 .team-runs-panel .run-preview
   white-space: pre-wrap
-  padding: 10px 12px
+  padding: var(--nt-space-3) var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: 12px
   background: var(--surface-base)
@@ -985,13 +978,13 @@ body.body--dark .agent-desc-tooltip
   line-height: 1.55
 
 .team-runs-panel .run-step
-  padding: 12px
+  padding: var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: 12px
   background: var(--surface-base)
 
 .team-runs-panel .run-step + .run-step
-  margin-top: 10px
+  margin-top: var(--nt-space-3)
 
 .team-runs-panel.is-dark .run-detail,
 .team-runs-panel.is-dark .run-step,
@@ -1028,11 +1021,11 @@ body.body--dark .app-entity-page--warm:not(.app-standard-page),
   align-items: center
 
 .taxonomy-actions
-  gap: 10px
+  gap: var(--nt-space-3)
   flex-wrap: wrap
 
 .taxonomy-stats
-  gap: 10px
+  gap: var(--nt-space-3)
   flex-wrap: nowrap
 
 .taxonomy-toolbar
@@ -1046,11 +1039,11 @@ body.body--dark .app-entity-page--warm:not(.app-standard-page),
 
 .taxonomy-toolbar .app-entity-stat
   min-width: 72px
-  padding: 8px 12px
+  padding: var(--nt-space-2) var(--nt-space-3)
   text-align: center
 
 .taxonomy-toolbar .app-entity-stat strong
-  font-size: 18px
+  font-size: var(--nt-fs-num-lg)
 
 .taxonomy-toolbar__toggle
   flex-shrink: 0
@@ -1084,7 +1077,7 @@ body.body--dark .app-entity-page--warm:not(.app-standard-page),
 .taxonomy-card-grid
   display: grid
   grid-template-columns: repeat(auto-fill, minmax(360px, 1fr))
-  gap: 16px
+  gap: var(--nt-space-4)
   align-items: start
 
   @media (max-width: 1024px)
@@ -1098,14 +1091,14 @@ body.body--dark .app-entity-page--warm:not(.app-standard-page),
   flex-direction: column
   align-items: center
   justify-content: center
-  gap: 8px
+  gap: var(--nt-space-2)
   min-height: 180px
   border: 2px dashed var(--glass-border)
   border-radius: 12px
   background: transparent
   cursor: pointer
   color: var(--color-text-tertiary)
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   transition: border-color 160ms ease, color 160ms ease
 
   &:hover
@@ -1120,43 +1113,43 @@ body.body--dark .app-entity-page--warm:not(.app-standard-page),
   overflow: hidden
 
 .taxonomy-tree-panel__body
-  padding: 10px 12px 16px
+  padding: var(--nt-space-3) var(--nt-space-3) var(--nt-space-4)
 
 .taxonomy-tree-list .q-item
-  padding-left: 8px
-  padding-right: 8px
+  padding-left: var(--nt-space-2)
+  padding-right: var(--nt-space-2)
 
 .taxonomy-tree-industry
-  margin-bottom: 10px
+  margin-bottom: var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: 12px
   background: color-mix(in srgb, var(--color-page-tint-blue) 38%, var(--glass-surface))
   overflow: hidden
 
 .taxonomy-tree-industry__body
-  padding: 0 10px 14px 8px
+  padding: 0 var(--nt-space-3) var(--nt-space-4) var(--nt-space-2)
 
 .taxonomy-tree-department
-  margin: 0 0 10px 12px
+  margin: 0 0 var(--nt-space-3) var(--nt-space-3)
   border: 1px solid var(--glass-border)
-  border-radius: 18px
+  border-radius: var(--nt-radius-l)
   background: var(--color-page-tint)
   overflow: hidden
 
 .taxonomy-tree-department .q-expansion-item__content
-  padding: 0 12px 14px
+  padding: 0 var(--nt-space-3) var(--nt-space-4)
 
 .taxonomy-tree-node
-  gap: 8px
+  gap: var(--nt-space-2)
   min-height: 40px
-  padding: 2px 0
+  padding: calc(var(--nt-space-1) / 2) 0
 
 .taxonomy-tree-node__label
   font-weight: 600
   color: var(--color-text-heading)
 
 .taxonomy-tree-node__caption
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.45
   color: var(--color-text-secondary)
 
@@ -1183,7 +1176,7 @@ body.body--dark .app-entity-page--warm:not(.app-standard-page),
 
 .taxonomy-field__hit
   min-height: 24px
-  gap: 8px
+  gap: var(--nt-space-2)
   color: var(--color-text-heading)
 
 .taxonomy-filter__hit.is-placeholder,
@@ -1207,8 +1200,8 @@ body.body--dark .taxonomy-page .taxonomy-tree-panel .q-tree__node-header:hover
 .position-card-grid
   display: grid
   grid-template-columns: repeat(3, 1fr)
-  gap: 16px
-  padding-top: 4px
+  gap: var(--nt-space-4)
+  padding-top: var(--nt-space-1)
 
 .position-card-grid__draggable
   display: contents
@@ -1218,7 +1211,7 @@ body.body--dark .taxonomy-page .taxonomy-tree-panel .q-tree__node-header:hover
   display: flex
   min-height: 148px
   overflow: hidden
-  border-radius: 18px
+  border-radius: var(--nt-radius-l)
   transition: border-color 160ms ease, background 160ms ease, transform 160ms ease
 
 .position-card:hover
@@ -1255,29 +1248,29 @@ body.body--dark .taxonomy-page .taxonomy-tree-panel .q-tree__node-header:hover
   flex: 1
   display: flex
   flex-direction: column
-  gap: 10px
+  gap: var(--nt-space-3)
   min-width: 0
-  padding: 14px 14px 12px
+  padding: var(--nt-space-4) var(--nt-space-4) var(--nt-space-3)
 
 .position-card__avatar
   box-shadow: 0 8px 20px color-mix(in srgb, var(--color-link) 18%, transparent)
 
 .position-card__title
-  font-size: 15px
+  font-size: var(--nt-fs-title)
   font-weight: 700
   line-height: 1.35
   color: var(--color-text-heading)
 
 .position-card__path
-  margin-top: 2px
-  font-size: 11px
+  margin-top: calc(var(--nt-space-1) / 2)
+  font-size: var(--nt-fs-micro)
   line-height: 1.4
   color: var(--color-text-tertiary)
 
 .position-card__desc
   flex: 1
   margin: 0
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   line-height: 1.55
   color: var(--color-text-secondary)
   display: -webkit-box
@@ -1291,7 +1284,7 @@ body.body--dark .taxonomy-page .taxonomy-tree-panel .q-tree__node-header:hover
 
 .position-card__foot
   margin-top: auto
-  padding-top: 2px
+  padding-top: calc(var(--nt-space-1) / 2)
   opacity: 0.88
   transition: opacity 160ms ease
 
@@ -1303,14 +1296,14 @@ body.body--dark .taxonomy-page .taxonomy-tree-panel .q-tree__node-header:hover
   flex-direction: column
   align-items: center
   justify-content: center
-  gap: 8px
+  gap: var(--nt-space-2)
   min-height: 148px
-  padding: 16px
+  padding: var(--nt-space-4)
   border: 1px dashed color-mix(in srgb, var(--color-link) 28%, var(--glass-border))
-  border-radius: 18px
+  border-radius: var(--nt-radius-l)
   background: color-mix(in srgb, var(--color-page-tint-blue) 36%, transparent)
   color: var(--color-link)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 700
   cursor: pointer
   transition: border-color 160ms ease, background 160ms ease, transform 160ms ease
@@ -1334,8 +1327,8 @@ body.body--dark .taxonomy-page .taxonomy-tree-department
 
 .industry-card__header
   justify-content: space-between
-  gap: 14px
-  padding: 18px
+  gap: var(--nt-space-4)
+  padding: var(--nt-space-4)
   background: linear-gradient(180deg, color-mix(in srgb, var(--surface-base) 98%, transparent), color-mix(in srgb, var(--color-page-tint-blue) 92%, transparent)), radial-gradient(circle at top right, color-mix(in srgb, var(--color-link) 8%, transparent), transparent 34%)
 
 .industry-avatar
@@ -1356,26 +1349,26 @@ body.body--dark .taxonomy-page .taxonomy-tree-department
   color: var(--color-accent-green)
 
 .department-list
-  padding: 14px
+  padding: var(--nt-space-4)
 
 .department-item
-  margin-bottom: 10px
+  margin-bottom: var(--nt-space-3)
   border: 1px solid var(--glass-border)
-  border-radius: 18px
+  border-radius: var(--nt-radius-l)
   background: var(--color-page-tint)
   overflow: hidden
 
 .position-list
   display: grid
-  gap: 8px
-  padding: 0 14px 14px 64px
+  gap: var(--nt-space-2)
+  padding: 0 var(--nt-space-4) var(--nt-space-4) var(--nt-space-16)
 
 .position-item
   display: flex
   align-items: flex-start
   justify-content: space-between
-  gap: 12px
-  padding: 10px 12px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: 12px
   background: var(--surface-base)
@@ -1417,7 +1410,7 @@ body.body--dark .taxonomy-page .taxonomy-tree-department
 
 .taxonomy-empty .q-card__section
   min-height: 250px
-  padding: 38px 24px
+  padding: var(--nt-space-10) var(--nt-space-6)
 
 .taxonomy-empty__visual
   display: grid
@@ -1425,7 +1418,7 @@ body.body--dark .taxonomy-page .taxonomy-tree-department
   width: 108px
   height: 108px
   border: 1px solid color-mix(in srgb, var(--color-link) 12%, transparent)
-  border-radius: 32px
+  border-radius: var(--nt-radius-l)
   background: linear-gradient(180deg, color-mix(in srgb, var(--surface-base) 90%, transparent), color-mix(in srgb, var(--color-info-soft) 90%, transparent))
   box-shadow: var(--shadow-entity-panel)
 
@@ -1439,63 +1432,63 @@ body.body--dark .taxonomy-page .taxonomy-tree-department
   max-height: min(88vh, 640px)
 
 .taxonomy-dialog__head
-  padding: 16px 20px 12px
+  padding: var(--nt-space-4) var(--nt-space-5) var(--nt-space-3)
 
 .taxonomy-dialog__title
   color: var(--color-text-heading)
-  font-size: 18px
+  font-size: var(--nt-fs-num-lg)
   font-weight: 800
   line-height: 1.3
 
 .taxonomy-dialog__subtitle
-  margin-top: 4px
+  margin-top: var(--nt-space-1)
   color: var(--color-text-secondary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.45
 
 .taxonomy-dialog__body
   flex: 1
   min-height: 0
   overflow-y: auto
-  padding: 14px 20px 16px
+  padding: var(--nt-space-4) var(--nt-space-5) var(--nt-space-4)
   background: var(--app-dialog-body-bg) !important
 
 .taxonomy-dialog__form
-  margin-bottom: 12px
+  margin-bottom: var(--nt-space-3)
 
 .taxonomy-dialog__meta
   display: grid
   grid-template-columns: repeat(2, minmax(0, 1fr))
-  gap: 10px
-  margin-bottom: 14px
+  gap: var(--nt-space-3)
+  margin-bottom: var(--nt-space-4)
 
 .taxonomy-meta-item
   display: flex
   flex-direction: column
-  gap: 4px
+  gap: var(--nt-space-1)
   min-width: 0
-  padding: 8px 12px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: 12px
   background: color-mix(in srgb, var(--glass-elevated) 82%, transparent)
 
 .taxonomy-meta-item__label
   color: var(--color-text-tertiary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   letter-spacing: 0.04em
   text-transform: uppercase
 
 .taxonomy-meta-item__value
   color: var(--color-text-primary)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 600
   line-height: 1.35
 
 .taxonomy-dialog__desc-label
-  margin-bottom: 6px
+  margin-bottom: var(--nt-space-2)
   color: var(--color-text-secondary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 600
 
 .taxonomy-dialog__desc-input .q-field__control
@@ -1509,10 +1502,10 @@ body.body--dark .taxonomy-page .taxonomy-tree-department
 
 .taxonomy-dialog__actions
   flex-shrink: 0
-  padding: 12px 20px 16px
+  padding: var(--nt-space-3) var(--nt-space-5) var(--nt-space-4)
 
 .taxonomy-dialog .q-card__actions
-  padding: 12px 20px 16px
+  padding: var(--nt-space-3) var(--nt-space-5) var(--nt-space-4)
 
 body.body--dark .taxonomy-page .taxonomy-meta-item
   background: color-mix(in srgb, var(--glass-elevated) 55%, transparent)
@@ -1547,7 +1540,7 @@ body.body--dark .taxonomy-page .position-item
   background: color-mix(in srgb, var(--color-surface-soft) 70%, transparent)
 
 body.body--dark .taxonomy-page .taxonomy-empty
-  background: radial-gradient(circle at center 26%, rgba(59, 130, 246, 0.12), transparent 22%), linear-gradient(180deg, color-mix(in srgb, var(--color-surface-elevated) 94%, transparent), color-mix(in srgb, var(--color-surface-solid) 92%, transparent))
+  background: radial-gradient(circle at center 26%, color-mix(in srgb, var(--nt-info) 12%, transparent), transparent 22%), linear-gradient(180deg, color-mix(in srgb, var(--color-surface-elevated) 94%, transparent), color-mix(in srgb, var(--color-surface-solid) 92%, transparent))
 
 body.body--dark .taxonomy-page .taxonomy-empty__visual
   border-color: color-mix(in srgb, var(--color-link) 20%, transparent)
@@ -1558,15 +1551,15 @@ body.body--dark .taxonomy-page .taxonomy-empty__visual
   min-width: 0
 
 .empty-state
-  padding: 48px 16px
+  padding: var(--nt-space-12) var(--nt-space-4)
   text-align: center
 
 .pagination-bar
-  padding: 12px 20px
+  padding: var(--nt-space-3) var(--nt-space-5)
 
 .section-label
   color: var(--color-text-gray-700)
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   font-weight: 700
 
 .resource-dialog-card
@@ -1584,7 +1577,7 @@ body.body--dark .taxonomy-page .taxonomy-empty__visual
   overflow: hidden
 
 .provider-card > .app-page-toolbar__body
-  padding: 14px 16px
+  padding: var(--nt-space-4) var(--nt-space-4)
 
 @media (width <= 1023px)
   .provider-models-data-table .q-table__middle > table
@@ -1598,8 +1591,8 @@ body.body--dark .resource-manager-page.is-dark .resource-dialog-card
   box-shadow: var(--shadow-entity-panel-dark)
 
 body.body--dark .resource-manager-page.is-dark .provider-dialog .q-field__control
-  background: color-mix(in srgb, var(--glass-elevated) 55%, transparent)
-  border-color: var(--glass-border)
+  background: var(--nt-field-bg)
+  border-color: var(--nt-field-border)
 
 body.body--dark .resource-manager-page.is-dark .provider-dialog .q-field__native,
 body.body--dark .resource-manager-page.is-dark .provider-dialog .q-field__input
@@ -1612,10 +1605,10 @@ body.body--dark .resource-manager-page.is-dark .provider-wizard-nav
   background: color-mix(in srgb, var(--glass-elevated) 36%, transparent)
 
 body.body--dark .resource-manager-page.is-dark .q-field__control
-  background: color-mix(in srgb, var(--glass-surface) 76%, transparent)
+  background: var(--nt-field-bg)
 
 body.body--dark .resource-manager-page.is-dark .q-field__control::before
-  border-color: var(--glass-border)
+  border-color: var(--nt-field-border)
 
 body.body--dark .resource-manager-page.is-dark .q-table__container
   background: var(--glass-surface)
@@ -1643,20 +1636,20 @@ body.body--dark .resource-manager-page.is-dark .empty-state
 
 @media (width <= 599px)
   .app-entity-page
-    padding: 18px
+    padding: var(--nt-space-4)
 
   .app-entity-grid,
   .taxonomy-card-grid
     grid-template-columns: 1fr
 
   .position-list
-    padding-left: 14px
+    padding-left: var(--nt-space-4)
 
 // Workflow Kanban Board
 .workflow-kanban-board__columns
   display: grid
   grid-template-columns: repeat(3, 1fr)
-  gap: 16px
+  gap: var(--nt-space-4)
 
 @media (width <= 1199px)
   .workflow-kanban-board__columns
@@ -1675,46 +1668,46 @@ body.body--dark .resource-manager-page.is-dark .empty-state
   display: flex
   align-items: center
   justify-content: space-between
-  gap: 8px
-  padding: 10px 12px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3) var(--nt-space-3)
   border: 1px solid var(--glass-border)
-  border-radius: 12px 14px 0 0
+  border-radius: var(--nt-radius-l) var(--nt-radius-l) 0 0
   background: var(--glass-elevated)
 
 .workflow-kanban-board__column-title
   color: var(--color-text-heading)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 700
 
 .workflow-kanban-board__column-count
   min-width: 22px
-  padding: 1px 7px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 999px
   background: color-mix(in srgb, var(--color-accent) 10%, var(--glass-elevated))
   color: var(--color-text-secondary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   text-align: center
 
 .workflow-kanban-board__column-body
   flex: 1
   min-height: 60px
-  padding: 8px
+  padding: var(--nt-space-2)
   border: 1px solid var(--glass-border)
   border-top: none
-  border-radius: 0 0 14px 14px
+  border-radius: 0 0 var(--nt-radius-l) var(--nt-radius-l)
   background: color-mix(in srgb, var(--glass-surface) 80%, transparent)
 
 .workflow-kanban-board__card-list
   display: flex
   flex-direction: column
-  gap: 6px
+  gap: var(--nt-space-2)
   min-height: 0
 
 .workflow-kanban-board__empty
-  padding: 16px 8px
+  padding: var(--nt-space-4) var(--nt-space-2)
   color: var(--color-text-tertiary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   text-align: center
 
 .workflow-kanban-card--ghost

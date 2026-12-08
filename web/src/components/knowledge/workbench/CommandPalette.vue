@@ -171,14 +171,14 @@ function onKeydown(e: KeyboardEvent) {
 .kb-cmd__item
   display: flex
   align-items: center
-  gap: 10px
+  gap: var(--nt-space-3)
   width: 100%
-  padding: 8px 10px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 0
   border-radius: 8px
   background: transparent
   color: var(--kb-text-primary)
-  font-size: 13.5px
+  font-size: var(--nt-fs-panel)
   text-align: left
   cursor: pointer
 
@@ -204,17 +204,17 @@ function onKeydown(e: KeyboardEvent) {
 
 .kb-cmd__shortcut
   flex: none
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-family: inherit
-  padding: 1px 7px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 6px
   color: var(--kb-text-dim)
   border: 1px solid var(--kb-glass-border)
   background: var(--surface-muted)
 
 .kb-cmd__empty
-  padding: 24px
+  padding: var(--nt-space-6)
   text-align: center
   color: var(--kb-text-dim)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
 </style>

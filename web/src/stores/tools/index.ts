@@ -79,27 +79,36 @@ export const useToolsStore = defineStore('tools', () => {
 
   async function editTool(id: string, input: ToolUpsertInput) {
     const updated = await updateTool(id, input);
-    tools.value = tools.value.map((t) => (t.id === id ? updated : t));
-    if (activeTool.value?.id === id) activeTool.value = updated;
+    tools.value = tools.value.map((t) => (t.id === updated.id || t.id === id || t.key === id ? updated : t));
+    if (activeTool.value && (activeTool.value.id === updated.id || activeTool.value.id === id || activeTool.value.key === id)) {
+      activeTool.value = updated;
+    }
     return updated;
   }
 
   async function remove(id: string) {
     await deleteTool(id);
-    tools.value = tools.value.filter((t) => t.id !== id);
-    if (activeTool.value?.id === id) activeTool.value = null;
+    tools.value = tools.value.filter((t) => t.id !== id && t.key !== id);
+    if (activeTool.value && (activeTool.value.id === id || activeTool.value.key === id)) {
+      activeTool.value = null;
+    }
   }
 
   async function editToolConfig(id: string, configJson: string) {
     const updated = await updateToolConfig(id, configJson);
-    tools.value = tools.value.map((t) => (t.id === id ? updated : t));
-    if (activeTool.value?.id === id) activeTool.value = updated;
+    tools.value = tools.value.map((t) => (t.id === updated.id || t.id === id || t.key === id ? updated : t));
+    if (activeTool.value && (activeTool.value.id === updated.id || activeTool.value.id === id || activeTool.value.key === id)) {
+      activeTool.value = updated;
+    }
     return updated;
   }
 
   async function toggle(id: string, enabled: boolean, confirmIntent?: string) {
     const updated = await toggleToolEnabled(id, enabled, confirmIntent);
-    tools.value = tools.value.map((t) => (t.id === id ? updated : t));
+    tools.value = tools.value.map((t) => (t.id === updated.id || t.id === id || t.key === id ? updated : t));
+    if (activeTool.value && (activeTool.value.id === updated.id || activeTool.value.id === id || activeTool.value.key === id)) {
+      activeTool.value = updated;
+    }
     return updated;
   }
 

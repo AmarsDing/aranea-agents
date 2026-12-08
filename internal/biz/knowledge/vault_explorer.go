@@ -101,13 +101,15 @@ func (u *Usecase) ListVaultTree(ctx context.Context, collectionID, prefix string
 	prefix = normalizeTreePrefix(prefix)
 
 	dirs := map[string]VaultTreeNode{}
+	var fsFiles []LocalFileInfo
 	if u.filer != nil {
 		col, err := u.collections.GetCollection(ctx, collectionID)
 		if err != nil {
 			return nil, err
 		}
 		if col.RootPath != "" {
-			infos, err := u.filer.ListSubdirs(col.RootPath, strings.TrimSuffix(prefix, "/"))
+			relDir := strings.TrimSuffix(prefix, "/")
+			infos, err := u.filer.ListSubdirs(col.RootPath, relDir)
 			if err != nil {
 				return nil, err
 			}
@@ -119,6 +121,9 @@ func (u *Usecase) ListVaultTree(ctx context.Context, collectionID, prefix string
 					UpdatedAt: d.ModTime.UTC().Format(time.RFC3339),
 				}
 			}
+			if listedFiles, ferr := u.filer.ListFiles(col.RootPath, relDir); ferr == nil {
+				fsFiles = listedFiles
+			}
 		}
 	}
 
@@ -127,12 +132,14 @@ func (u *Usecase) ListVaultTree(ctx context.Context, collectionID, prefix string
 		return nil, err
 	}
 	var files []VaultTreeNode
+	indexedFileNames := make(map[string]struct{}, len(paths))
 	for _, p := range paths {
 		rel := p.RelPath
 		if rel == "" {
 			// 旧库文档无 rel_path：仅在根层以 source 为名呈现为文件。
 			if prefix == "" {
 				files = append(files, fileTreeNode(p, p.Source, ""))
+				indexedFileNames[strings.ToLower(p.Source)] = struct{}{}
 			}
 			continue
 		}
@@ -148,6 +155,21 @@ func (u *Usecase) ListVaultTree(ctx context.Context, collectionID, prefix string
 			continue
 		}
 		files = append(files, fileTreeNode(p, rest, prefix))
+		indexedFileNames[strings.ToLower(rest)] = struct{}{}
+	}
+	// 并入尚未进入后台索引队列的本地新落盘文件，确保用户点击刷新立即看到新保存的文件。
+	for _, lf := range fsFiles {
+		if _, exists := indexedFileNames[strings.ToLower(lf.Name)]; exists {
+			continue
+		}
+		files = append(files, VaultTreeNode{
+			Name:      lf.Name,
+			Path:      prefix + lf.Name,
+			Kind:      "file",
+			Status:    "pending",
+			SizeBytes: lf.Size,
+			UpdatedAt: lf.ModTime.UTC().Format(time.RFC3339),
+		})
 	}
 	out := make([]VaultTreeNode, 0, len(dirs)+len(files))
 	for _, n := range dirs {

@@ -1,5 +1,5 @@
 <template>
-  <footer class="fleet-status" aria-label="运行台状态">
+  <footer class="fleet-status" :aria-label="$t('fleet.status.aria')">
     <div v-for="u in state.usage" :key="u.agent" class="fleet-usage" :title="usageTitle(u)">
       <span class="fleet-usage__name">{{ agentLabel(u.agent) }}</span>
       <template v-for="w in u.windows" :key="w.label">
@@ -10,7 +10,7 @@
           :aria-valuenow="Math.round(w.percent)"
           aria-valuemin="0"
           aria-valuemax="100"
-          :aria-label="`${w.label} 额度`"
+          :aria-label="$t('fleet.status.limitLabel', { label: w.label })"
         >
           <span
             class="fleet-usage__fill"
@@ -25,21 +25,23 @@
       </template>
     </div>
     <span v-if="state.usage.length === 0" class="fleet-status__muted"
-      >本机还没有 Claude Code / Codex 会话日志，暂无用量</span
+      >{{ $t('fleet.status.noUsage') }}</span
     >
     <q-space />
-    <span v-if="working" class="fleet-status__count"><q-spinner size="12px" /> {{ working }} 个在干活</span>
+      <span v-if="working" class="fleet-status__count">
+        <q-spinner size="12px" /> {{ $t('fleet.status.workingCount', { count: working }) }}
+      </span>
     <button v-if="needs" type="button" class="fleet-status__count is-warn" @click="state.view = 'board'">
-      <q-icon name="help" size="14px" /> {{ needs }} 个等你
+        <q-icon name="help" size="14px" /> {{ $t('fleet.status.needsYouCount', { count: needs }) }}
     </button>
     <button type="button" class="fleet-status__count fleet-status__tools" @click="agentsOpen = true">
-      <q-icon name="download" size="14px" /> CLI 工具
+      <q-icon name="download" size="14px" /> {{ $t('fleet.tools.title') }}
     </button>
     <FleetAgentsDialog v-model="agentsOpen" />
     <button
       type="button"
       class="fleet-status__bell"
-      :aria-label="`动态，${state.unread} 条未读`"
+      :aria-label="$t('fleet.status.notificationsUnread', { count: state.unread })"
       @click="state.view = 'feed'"
     >
       <q-icon name="notifications" size="16px" />
@@ -49,6 +51,8 @@
 </template>
 
 <script setup lang="ts">
+import { i18n as workflowI18n } from '../../../i18n';
+
 import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import type { AgentUsage } from '../api';
@@ -74,14 +78,16 @@ function resetIn(iso: string): string {
   if (Number.isNaN(ms) || ms <= 0) return '';
   const h = Math.floor(ms / 3600000);
   const m = Math.floor((ms % 3600000) / 60000);
-  return h >= 24 ? `${Math.floor(h / 24)}天${h % 24}时后重置` : `${h}时${m}分后重置`;
+  return h >= 24 ? workflowI18n.global.t('fleet.status.resetDays', { days: Math.floor(h / 24), hours: h % 24 }) : workflowI18n.global.t('fleet.status.resetHours', { hours: h, minutes: m });
 }
 
 function usageTitle(u: AgentUsage): string {
   const ws = u.windows
-    .map((w) => `${w.label}：${tokens(w.tokens)} tokens${w.percent >= 0 ? `，额度 ${w.percent.toFixed(0)}%` : ''}`)
-    .join('；');
-  return `${agentLabel(u.agent)}（${u.sessions} 个会话，来源 ${u.source}）${ws}`;
+    .map((w) => workflowI18n.global.t(w.percent >= 0 ? 'fleet.status.windowUsagePercent' : 'fleet.status.windowUsage', {
+      label: w.label, tokens: tokens(w.tokens), percent: w.percent.toFixed(0),
+    }))
+    .join(workflowI18n.global.t('fleet.status.windowSeparator'));
+  return workflowI18n.global.t('fleet.status.usageHint', { agent: agentLabel(u.agent), sessions: u.sessions, source: u.source, worktree: ws });
 }
 </script>
 
@@ -139,7 +145,7 @@ function usageTitle(u: AgentUsage): string {
   &:hover
     color: var(--nt-accent)
   &:focus-visible
-    outline: 2px solid var(--nt-accent)
+    outline: var(--focus-ring)
     outline-offset: 2px
 .fleet-status__bell
   position: relative
@@ -156,14 +162,14 @@ function usageTitle(u: AgentUsage): string {
   &:hover
     background: var(--nt-bg-2)
   &:focus-visible
-    outline: 2px solid var(--nt-accent)
+    outline: var(--focus-ring)
     outline-offset: 2px
 .fleet-status__dot
   position: absolute
   top: 0
   right: -4px
   min-width: 16px
-  padding: 0 3px
+  padding: 0 var(--nt-space-1)
   border-radius: var(--nt-radius-pill)
   background: var(--nt-accent)
   color: var(--nt-on-accent)

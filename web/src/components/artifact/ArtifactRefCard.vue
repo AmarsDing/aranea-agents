@@ -71,6 +71,6 @@ function iconOf(mime?: string): string {
   cursor: pointer
 
 .artifact-ref-card__name
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   color: var(--color-text-primary)
 </style>

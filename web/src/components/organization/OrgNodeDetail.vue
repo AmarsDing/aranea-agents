@@ -15,7 +15,7 @@
       <h3>{{ t('orgChart.inspector.seated') }}</h3>
       <div class="org-detail__agents">
         <OrgAgentChip v-for="a in agents" :key="a.id" :agent="a" @open="(x) => emit('open-agent', x)" />
-        <router-link v-if="!agents.length" :to="{ name: 'agents' }" class="org-vacant">
+        <router-link v-if="!agents.length" :to="vacantTarget" class="org-vacant">
           <q-icon name="person_add" size="16px" />{{ t('orgChart.vacantSeat') }}
         </router-link>
       </div>
@@ -105,6 +105,7 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AppStatusChip from '../common/AppStatusChip.vue';
 import OrgAgentChip from './OrgAgentChip.vue';
@@ -114,7 +115,7 @@ import type { Agent } from '../../features/agents/types';
 import type { Team } from '../../features/teams/types';
 import type { OrgCounts, OrgNode } from '../../features/organization/orgChart';
 
-defineProps<{
+const props = defineProps<{
   node: OrgNode;
   parent: OrgNode | null;
   agents: Agent[];
@@ -134,4 +135,9 @@ const emit = defineEmits<{
   'open-teams': [teamId?: string];
 }>();
 const { t } = useI18n();
+
+const vacantTarget = computed(() => {
+  const deptId = props.parent?.id || props.node.parent_id;
+  return deptId ? { name: 'agents', query: { scope: deptId } } : { name: 'agents' };
+});
 </script>

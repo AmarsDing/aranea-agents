@@ -29,6 +29,7 @@ const (
 	ContextBudgetCategoryMemoryL1        = "memory_l1"
 	ContextBudgetCategoryMemoryL4        = "memory_l4"
 	ContextBudgetCategoryMemoryComposite = "memory_composite"
+	ContextBudgetCategoryMemoryEvidence  = "memory_evidence"
 	ContextBudgetCategoryKnowledgeCue    = "knowledge_cue"
 	ContextBudgetCategorySkillGuidance   = "skill_guidance"
 	ContextBudgetCategorySkillOverview   = "skill_overview"

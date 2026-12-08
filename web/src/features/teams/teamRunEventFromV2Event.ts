@@ -12,9 +12,10 @@ function asRecord(v: unknown): Record<string, unknown> {
 }
 
 function wireTeamRunFromV2(tr: V2TeamRun, defaultTeamID: string): TeamRun {
+  const resolvedTeamID = String(tr.TeamID ?? '').trim() || defaultTeamID;
   return {
     id: tr.ID ?? '',
-    team_id: defaultTeamID,
+    team_id: resolvedTeamID,
     session_id: tr.SessionID ?? '',
     message_id: '',
     mode: '',
@@ -36,10 +37,11 @@ function wireTeamRunFromV2(tr: V2TeamRun, defaultTeamID: string): TeamRun {
 }
 
 function stepFromMemberSession(ms: MemberSession, defaultTeamID: string): TeamRunStep {
+  const resolvedTeamID = String(ms.TeamID ?? '').trim() || defaultTeamID;
   return {
     id: ms.ID ?? '',
     run_id: ms.TeamRunID ?? '',
-    team_id: defaultTeamID,
+    team_id: resolvedTeamID,
     agent_id: '',
     agent_key: ms.AgentKey ?? '',
     agent_name: ms.AgentName ?? '',
@@ -74,7 +76,7 @@ export function teamRunEventFromV2Event(envelope: V2WsEnvelope, defaultTeamID = 
       const run = wireTeamRunFromV2(tr, defaultTeamID);
       return {
         type: 'team_run_started',
-        team_id: defaultTeamID || run.team_id,
+        team_id: run.team_id || defaultTeamID,
         run_id: run.id,
         session_id: sessionId || run.session_id,
         run,
@@ -87,7 +89,7 @@ export function teamRunEventFromV2Event(envelope: V2WsEnvelope, defaultTeamID = 
       const run = wireTeamRunFromV2(tr, defaultTeamID);
       return {
         type: 'team_run_finished',
-        team_id: defaultTeamID || run.team_id,
+        team_id: run.team_id || defaultTeamID,
         run_id: run.id,
         session_id: sessionId || run.session_id,
         run,
@@ -100,7 +102,7 @@ export function teamRunEventFromV2Event(envelope: V2WsEnvelope, defaultTeamID = 
       const run = wireTeamRunFromV2(tr, defaultTeamID);
       return {
         type: 'team_run_failed',
-        team_id: defaultTeamID || run.team_id,
+        team_id: run.team_id || defaultTeamID,
         run_id: run.id,
         session_id: sessionId || run.session_id,
         run,
@@ -113,7 +115,7 @@ export function teamRunEventFromV2Event(envelope: V2WsEnvelope, defaultTeamID = 
       const run = wireTeamRunFromV2(tr, defaultTeamID);
       return {
         type: 'team_run_cancelled',
-        team_id: defaultTeamID || run.team_id,
+        team_id: run.team_id || defaultTeamID,
         run_id: run.id,
         session_id: sessionId || run.session_id,
         run,
@@ -131,7 +133,7 @@ export function teamRunEventFromV2Event(envelope: V2WsEnvelope, defaultTeamID = 
       if (!started && !finished) {
         return {
           type: 'member_session_updated',
-          team_id: defaultTeamID,
+          team_id: step.team_id || defaultTeamID,
           run_id: ms.TeamRunID ?? '',
           session_id: sessionId || ms.SpiritSessionID || ms.SessionID,
           step,
@@ -140,7 +142,7 @@ export function teamRunEventFromV2Event(envelope: V2WsEnvelope, defaultTeamID = 
       }
       return {
         type: finished ? 'team_step_finished' : 'team_step_started',
-        team_id: defaultTeamID,
+        team_id: step.team_id || defaultTeamID,
         run_id: ms.TeamRunID ?? '',
         session_id: sessionId || ms.SpiritSessionID || ms.SessionID,
         step,

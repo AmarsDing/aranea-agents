@@ -146,7 +146,7 @@ describe('AppDialog', () => {
     wrappers.push(wrapper);
 
     const header = wrapper.get('.app-dialog__header-main');
-    expect(header.get('[data-test="prefix"]').exists()).toBe(true);
+    expect(header.find('[data-test="prefix"]').exists()).toBe(true);
     expect(header.html().indexOf('data-test="prefix"')).toBeLessThan(header.html().indexOf('app-dialog__title'));
   });
 

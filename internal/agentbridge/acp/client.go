@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"golang.org/x/text/encoding/simplifiedchinese"
 	"strings"
 	"unicode/utf8"
-
-	"golang.org/x/text/encoding/simplifiedchinese"
 )
+
+// ErrLoadSessionUnsupported 表示 agent 未声明 session/load 能力。
+var ErrLoadSessionUnsupported = errors.New("acp: session/load unsupported")
 
 // SessionHandler 接收 agent 的流式事件与审批请求（业务层实现）。
 // OnUpdate 必须快速返回（在 conn 读循环中同步调用）；
@@ -148,6 +150,27 @@ func (c *Client) NewSession(ctx context.Context, cwd string) (string, error) {
 		return "", errors.New("acp: empty sessionId")
 	}
 	return r.SessionID, nil
+}
+
+// Capabilities 返回 initialize 协商结果；未声明能力保持 false。
+func (c *Client) Capabilities() AgentCapabilities { return c.caps }
+
+// LoadSession 显式加载既有 ACP 会话，不发送 prompt。
+func (c *Client) LoadSession(ctx context.Context, sessionID, cwd string) error {
+	if !c.caps.LoadSession {
+		return ErrLoadSessionUnsupported
+	}
+	if strings.TrimSpace(sessionID) == "" {
+		return errors.New("acp: empty sessionId")
+	}
+	if _, err := c.conn.Call(ctx, MethodSessionLoad, LoadSessionParams{
+		SessionID:  sessionID,
+		CWD:        cwd,
+		MCPServers: []any{},
+	}); err != nil {
+		return fmt.Errorf("acp: session/load: %w", err)
+	}
+	return nil
 }
 
 // Prompt 发送任务并阻塞至 agent 完成，返回 stopReason。

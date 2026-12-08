@@ -72,7 +72,7 @@ func (f *fileToolSet) searchContent(
 	req *searchContentRequest,
 ) (*searchContentResponse, error) {
 	rsp := &searchContentResponse{
-		BaseDirectory:  f.baseDir,
+		BaseDirectory:  f.effectiveBaseDir(ctx),
 		Path:           "",
 		FilePattern:    "",
 		ContentPattern: "",
@@ -184,7 +184,7 @@ func (f *fileToolSet) searchContentByPath(
 		matches := f.searchWorkspaceContent(ctx, pathRef.Path, req, re)
 		return path, matches, nil
 	default:
-		reqPath := normalizeToolPath(f.baseDir, pathRef.Path)
+		reqPath := normalizeToolPath(f.effectiveBaseDir(ctx), pathRef.Path)
 		matches, err := f.searchContentLocal(ctx, reqPath, req, re)
 		return reqPath, matches, err
 	}
@@ -211,7 +211,7 @@ func (f *fileToolSet) searchContentLocal(
 		return matches, nil
 	}
 
-	targetPath, err := f.resolvePath(reqPath)
+	targetPath, err := f.resolvePathCtx(ctx, reqPath)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +246,7 @@ func (f *fileToolSet) searchContentLocal(
 	)
 	for _, file := range files {
 		fullPath := filepath.Join(targetPath, file)
-		relPath := filepath.Join(reqPath, file)
+		relPath := filepath.ToSlash(filepath.Join(reqPath, file))
 		stat, err := os.Stat(fullPath)
 		if err != nil {
 			continue
@@ -370,7 +370,7 @@ func (f *fileToolSet) searchSkillCache(
 		return nil, false
 	}
 	if reqPath != "" && !strings.ContainsAny(candidate, `/\`) {
-		candidate = filepath.Join(reqPath, candidate)
+		candidate = filepath.ToSlash(filepath.Join(reqPath, candidate))
 	}
 
 	content, _, ok := filecache.LookupSkillRunOutputFileFromContext(

@@ -80,8 +80,8 @@ defineExpose({ focus });
   &__input-row
     display: flex
     align-items: center
-    gap: 10px
-    padding: 12px 16px
+    gap: var(--nt-space-3)
+    padding: var(--nt-space-3) var(--nt-space-4)
     border-bottom: 1px solid var(--kb-glass-border)
 
   &__input-icon
@@ -95,7 +95,7 @@ defineExpose({ focus });
     outline: 0
     background: transparent
     color: var(--kb-text-primary)
-    font-size: 14.5px
+    font-size: var(--nt-fs-body)
 
     &::placeholder
       color: var(--kb-text-dim)
@@ -103,5 +103,5 @@ defineExpose({ focus });
   &__body
     overflow-y: auto
     max-height: calc(60vh - 52px)
-    padding: 6px
+    padding: var(--nt-space-2)
 </style>

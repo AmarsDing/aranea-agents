@@ -7,8 +7,9 @@ FROM alpine:3.20
 # ca-certificates：出站 HTTPS（LLM API 等）；tzdata：时区
 # docker-cli：codeexecutor docker 后端经挂载的 /var/run/docker.sock 调宿主机
 # daemon 拉起一次性沙箱容器（仅客户端，不含 daemon；方案 B docker.sock 直通）
-# 镜像源换阿里云：本机网络直连 dl-cdn.alpinelinux.org 被 Reset（2026-08-28 实证）
-RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories \
+# 镜像源默认清华 TUNA（阿里云 mirrors.aliyun.com 实测 403 Permission denied，dl-cdn 间歇 Reset；可用 --build-arg 覆盖）
+ARG ALPINE_MIRROR=mirrors.tuna.tsinghua.edu.cn
+RUN sed -i "s/dl-cdn.alpinelinux.org/${ALPINE_MIRROR}/g" /etc/apk/repositories \
     && apk add --no-cache ca-certificates tzdata docker-cli
 
 COPY bin/linux/admin /app/bin/admin

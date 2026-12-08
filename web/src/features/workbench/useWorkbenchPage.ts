@@ -56,6 +56,7 @@ export function deriveTrustState(args: {
 
 export function useWorkbenchPage() {
   const roster = ref<RosterModel>({ depts: [], unassigned: [] });
+  const agentIdByKey = ref<Record<string, string>>({});
   const rosterLoaded = ref(false);
   const rosterFailed = ref(false);
   const drill = ref<DrillTarget>(null);
@@ -70,6 +71,11 @@ export function useWorkbenchPage() {
       const svc = createOrganizationService();
       const [treeRes, agents] = await Promise.all([svc.ListOrganizationTree({}), listAgents()]);
       const { departments, positions } = flattenOrgTree(treeRes.items ?? []);
+      const ids: Record<string, string> = {};
+      for (const a of agents) {
+        if (!a.deleted_at && a.agent_key && a.id) ids[a.agent_key] = a.id;
+      }
+      agentIdByKey.value = ids;
       roster.value = groupRoster(
         departments,
         positions,
@@ -126,15 +132,13 @@ export function useWorkbenchPage() {
           const line = lineOfAgent.get(decisionAgentKey(d));
           if (line) perLine[line] = (perLine[line] ?? 0) + 1;
         }
+        const textParts = [d.scenario || d.category, d.outcome].map((s) => (s ?? '').trim()).filter(Boolean);
         lines.push({
           id: `dec:${d.decision_key}`,
           at: d.created_at ?? dayStart.toISOString(),
           kind: isHuman ? 'you' : 'agent',
           agentKey: d.actor_key ?? '',
-          text: `${d.actor_key || '?'} · ${d.scenario || d.category || 'decision'} · ${d.outcome || 'done'}`.slice(
-            0,
-            96,
-          ),
+          text: (textParts.join(' · ') || d.decision_key || '—').slice(0, 96),
         });
       }
       lines.sort((a, b) => b.at.localeCompare(a.at));
@@ -197,6 +201,7 @@ export function useWorkbenchPage() {
 
   return {
     roster,
+    agentIdByKey,
     rosterLoaded,
     rosterFailed,
     allAgents,

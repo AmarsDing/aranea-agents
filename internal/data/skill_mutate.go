@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"aranea-agents/internal/data/ent/platformskill"
 	"aranea-agents/internal/data/ent/skillversion"
 	"aranea-agents/internal/skill/manifest"
+	skillstorage "aranea-agents/internal/skill/storage"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 
@@ -225,13 +225,12 @@ func (r *skillRepo) PatchSkill(ctx context.Context, id string, patch biz.SkillUp
 
 		md := parseSkillMetadata(r.data.lg, e.MetadataJSON)
 		storageDir := strings.TrimSpace(md.StorageDir)
-		if storageDir == "" {
-			return biz.Skill{}, apierror.Internal(apierror.DomainSkill, "skill storage directory is not configured")
-		}
-
-		skillPath := filepath.Join(storageDir, "SKILL.md")
-		if !isPathWithinRoot(storageDir, skillPath) {
-			return biz.Skill{}, apierror.Internal(apierror.DomainSkill, "skill file path escapes storage directory")
+		var skillPath string
+		if storageDir != "" {
+			skillPath = filepath.Join(storageDir, "SKILL.md")
+			if !isPathWithinRoot(storageDir, skillPath) {
+				return biz.Skill{}, apierror.Internal(apierror.DomainSkill, "skill file path escapes storage directory")
+			}
 		}
 
 		tx, txErr := r.data.RW().Write(ctx).Tx(ctx)
@@ -272,22 +271,36 @@ func (r *skillRepo) PatchSkill(ctx context.Context, id string, patch biz.SkillUp
 		if err != nil {
 			return biz.Skill{}, entErrToBizErr(err, apierror.DomainSkill)
 		}
-		if _, err := tx.SkillVersion.UpdateOneID(sv.ID).
+		svUpd := tx.SkillVersion.UpdateOneID(sv.ID).
 			SetContentMarkdown(body).
-			SetUpdatedAt(now).
-			Save(ctx); err != nil {
+			SetUpdatedAt(now)
+		if patch.HasTags || patch.HasTriggers {
+			svMd := parseSkillMetadata(r.data.lg, sv.MetadataJSON)
+			if patch.HasTags {
+				svMd.Tags = normalizeSkillTags(patch.Tags)
+			}
+			if patch.HasTriggers {
+				svMd.Triggers = normalizeSkillTriggers(patch.Triggers)
+			}
+			if svMetaJSON, jerr := json.Marshal(svMd); jerr == nil {
+				svUpd.SetMetadataJSON(string(svMetaJSON))
+			}
+		}
+		if _, err := svUpd.Save(ctx); err != nil {
 			return biz.Skill{}, entErrToBizErr(err, apierror.DomainSkill)
 		}
 		if err = tx.Commit(); err != nil {
 			return biz.Skill{}, entErrToBizErr(err, apierror.DomainSkill)
 		}
 
-		if writeErr := os.WriteFile(skillPath, []byte(body), 0o644); writeErr != nil {
-			r.data.lg.Warn("PatchSkill: filesystem write failed after DB commit",
-				loggateway.StepID("data.skill"),
-				loggateway.Str("skill_id", id),
-				loggateway.Str("path", skillPath),
-				loggateway.Err(writeErr))
+		if skillPath != "" {
+			if writeErr := skillstorage.AtomicWriteFile(skillPath, []byte(body), 0o644); writeErr != nil {
+				r.data.lg.Warn("PatchSkill: filesystem write failed after DB commit",
+					loggateway.StepID("data.skill"),
+					loggateway.Str("skill_id", id),
+					loggateway.Str("path", skillPath),
+					loggateway.Err(writeErr))
+			}
 		}
 	} else {
 

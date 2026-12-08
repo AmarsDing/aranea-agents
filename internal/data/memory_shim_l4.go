@@ -577,10 +577,10 @@ func (r *l4EntityRepo) EvolutionMetricsJSON(ctx context.Context, agentID string,
 	var total, pending, approved, rejected int
 	metricsQ := `SELECT
 		COUNT(*) as total,
-		SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending,
-		SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) as approved,
-		SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) as rejected
-		FROM agent_evolution_events`
+		COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) as pending,
+		COALESCE(SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END), 0) as approved,
+		COALESCE(SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END), 0) as rejected
+		FROM agent_evolution_proposals`
 	args := []any{}
 	whereClauses := []string{}
 	if agentID != "" {
@@ -766,12 +766,20 @@ func applyEvolutionEventSideEffects(ctx context.Context, r *l4EntityRepo, in biz
 // parent_activation * edge_weight. Nodes are aggregated by ID (strongest
 // activation wins), then ordered by activation DESC and limited to topK.
 //
-// Placeholders (in order): center_id, max_hops, top_k
+// Placeholders (in order): center_id (seed), max_hops, top_k
 //
 // SQLite and PostgreSQL both support WITH RECURSIVE; the ? placeholders are
 // renumbered to $N by Dialect().RenumberPlaceholders() for Postgres.
-const graphTraverseCTESQL = `WITH RECURSIVE graph_traverse(node_id, hop, activation) AS (
-  SELECT ?, 0, CAST(1.0 AS REAL)
+// Scope/workspace/user isolation (P0-2): traversal never jumps across
+// scope_type/scope_id, workspace_id, or user_id boundaries of the seed entity.
+const graphTraverseCTESQL = `WITH RECURSIVE seed AS (
+  SELECT id, scope_type, scope_id, workspace_id, user_id
+  FROM memory_entities
+  WHERE id = ? AND status = 'active' AND deleted_at = ''
+),
+graph_traverse(node_id, hop, activation) AS (
+  SELECT s.id, 0, CAST(1.0 AS REAL)
+  FROM seed s
   UNION ALL
   SELECT
     CASE WHEN r.source_id = gt.node_id THEN r.target_id ELSE r.source_id END,
@@ -781,6 +789,17 @@ const graphTraverseCTESQL = `WITH RECURSIVE graph_traverse(node_id, hop, activat
   JOIN memory_relations r ON
     r.status = 'active' AND r.deleted_at = ''
     AND (r.source_id = gt.node_id OR r.target_id = gt.node_id)
+  JOIN memory_entities me ON
+    me.id = (CASE WHEN r.source_id = gt.node_id THEN r.target_id ELSE r.source_id END)
+    AND me.status = 'active' AND me.deleted_at = ''
+  JOIN seed s ON
+    me.scope_type = s.scope_type
+    AND me.scope_id = s.scope_id
+    AND (s.workspace_id = '' OR me.workspace_id IN ('', s.workspace_id))
+    AND (
+      (s.user_id <> '' AND me.user_id IN ('', s.user_id))
+      OR (s.user_id = '' AND me.user_id = '')
+    )
   WHERE gt.hop < ? AND gt.activation >= 0.01
 )
 SELECT gt.node_id, MIN(gt.hop) AS hop, MAX(gt.activation) AS activation,
@@ -872,7 +891,7 @@ func (r *l4EntityRepo) GraphTraverseCTE(ctx context.Context, centerID string, ho
 	edgeQ := fmt.Sprintf(`SELECT source_id, target_id, relation_type, weight
 FROM memory_relations
 WHERE status = 'active' AND deleted_at = ''
-  AND (source_id IN (%s) OR target_id IN (%s))`,
+  AND source_id IN (%s) AND target_id IN (%s)`,
 		strings.Join(placeholders, ","), strings.Join(placeholders, ","))
 	edgeRows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx,
 		r.data.Dialect().RenumberPlaceholders(edgeQ), args...)

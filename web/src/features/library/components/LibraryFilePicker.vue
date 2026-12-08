@@ -95,11 +95,20 @@ const shown = computed(() => {
 watch(
   () => props.modelValue,
   async (open) => {
-    if (!open || libs.value.length) return;
+    if (!open) return;
+    q.value = '';
+    chosen.value = [];
     loading.value = true;
     try {
       libs.value = (await listCollections({ limit: 200 })).items;
-      libId.value = libs.value[0]?.id ?? '';
+      if (!libs.value.some((c) => c.id === libId.value)) {
+        libId.value = libs.value[0]?.id ?? '';
+      } else if (libId.value) {
+        docs.value = (await listDocuments(libId.value, { limit: 500 })).items;
+      }
+    } catch {
+      libs.value = [];
+      docs.value = [];
     } finally {
       loading.value = false;
     }

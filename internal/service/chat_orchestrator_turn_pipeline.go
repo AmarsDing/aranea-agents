@@ -259,17 +259,21 @@ func (p *turnPhases) persistTurn(
 ) (turnPersistResult, error) {
 	sessionID := strings.TrimSpace(execResult.userMsg.SessionID)
 	result := execResult.result
+	persistCtx := *ctx
 
 	// Timeout degradation: has content but turn deadline actually exceeded.
 	// ctx.Err() != nil alone is insufficient — stream completion, HTTP request
 	// end, or framework cancel all set ctx.Err without a real timeout. Only
 	// DeadlineExceeded indicates the turn timeout actually fired.
-	if errors.Is((*ctx).Err(), context.DeadlineExceeded) && result.HasContent {
+	// Keep bgCtx scoped to persistTurn and derive via context.WithoutCancel(*ctx)
+	// so context values (inPendingLoop, RootTaskActivityID, ctxuser, workspace,
+	// etc.) are preserved and *ctx is never mutated to an already-cancelled ctx.
+	if errors.Is(persistCtx.Err(), context.DeadlineExceeded) && result.HasContent {
 		*turnStatus = "timeout_degraded"
 		emitter.LogWarn("chat.turn.timeout_with_reply", "对话超时但模型已输出，保存回复", "", event.P("timeout", p.turnTimeout().String()), event.P("reply_len", result.Reply.Len()))
-		bgCtx, bgCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		bgCtx, bgCancel := context.WithTimeout(context.WithoutCancel(persistCtx), 30*time.Second)
 		defer bgCancel()
-		*ctx = bgCtx
+		persistCtx = bgCtx
 	}
 
 	// Terminal stream failure guard（2026-10-29 44 实测缺口）：流中段
@@ -279,13 +283,13 @@ func (p *turnPhases) persistTurn(
 	// （实测：343 chunks/189s、has_error=true、outcome=completed、用户看不到
 	// 任何失败）。先判失败再判空回复，让 handleEmptyReply 以真实错误诚实收敛。
 	if chatagent.IsTerminalStreamFailure(result) {
-		return turnPersistResult{}, p.handleEmptyReply(*ctx, ag, admit, emitter, result, turnStart, turnStatus, turnErr, turnErrMsg, sessionID, execResult.turnProjector)
+		return turnPersistResult{}, p.handleEmptyReply(persistCtx, ag, admit, emitter, result, turnStart, turnStatus, turnErr, turnErrMsg, sessionID, execResult.turnProjector)
 	}
 
 	// Empty reply detection
 	displayMarkdown, reasoningAsDisplay := chatagent.DisplayMarkdownFromStream(result)
 	if displayMarkdown == "" {
-		return turnPersistResult{}, p.handleEmptyReply(*ctx, ag, admit, emitter, result, turnStart, turnStatus, turnErr, turnErrMsg, sessionID, execResult.turnProjector)
+		return turnPersistResult{}, p.handleEmptyReply(persistCtx, ag, admit, emitter, result, turnStart, turnStatus, turnErr, turnErrMsg, sessionID, execResult.turnProjector)
 	}
 
 	// Immediate fact extraction: detect <fact> tags in agent response and persist to memory_fact.
@@ -308,7 +312,7 @@ func (p *turnPhases) persistTurn(
 		// Fire-and-forget: write facts asynchronously
 		if fw := p.factWriter(); fw != nil {
 			userID := strings.TrimSpace(sess.UserID)
-			fw.WriteFacts(*ctx, sessionID, ag.ID, userID, execResult.userMsg.ID, facts)
+			fw.WriteFacts(persistCtx, sessionID, ag.ID, userID, execResult.userMsg.ID, facts)
 		}
 	}
 
@@ -345,13 +349,13 @@ func (p *turnPhases) persistTurn(
 	}
 
 	// Build and persist assistant message
-	assistantMsg, err := p.buildAndPersistAssistantMessage(*ctx, ag, admit, execResult, emitter, displayMarkdown, reasoningAsDisplay, promptTok, completionTok, turnStatus, turnErr, turnErrMsg, turnStart)
+	assistantMsg, err := p.buildAndPersistAssistantMessage(persistCtx, ag, admit, execResult, emitter, displayMarkdown, reasoningAsDisplay, promptTok, completionTok, turnStatus, turnErr, turnErrMsg, turnStart)
 	if err != nil {
 		return turnPersistResult{}, err
 	}
 
 	emitter.LogDone("chat.assistant_msg_persist", "助手消息已持久化", event.P("reply_len", len(displayMarkdown)))
-	p.patchSessionContextUsage(*ctx, sessionID, sess, ag, admit.provider, admit.model, lastRoundPrompt, lastRoundCompletion)
+	p.patchSessionContextUsage(persistCtx, sessionID, sess, ag, admit.provider, admit.model, lastRoundPrompt, lastRoundCompletion)
 
 	return turnPersistResult{
 		assistantMsg:           assistantMsg,

@@ -55,7 +55,7 @@ func (f *fileToolSet) listFile(
 	req *listFileRequest,
 ) (*listFileResponse, error) {
 	rsp := &listFileResponse{
-		BaseDirectory: f.baseDir,
+		BaseDirectory: f.effectiveBaseDir(ctx),
 	}
 	if req == nil {
 		err := errors.New("request cannot be nil")
@@ -88,7 +88,7 @@ func (f *fileToolSet) listFile(
 	reqPath := strings.TrimSpace(req.Path)
 	rsp.Path = reqPath
 	// Resolve the target path.
-	targetPath, err := f.resolvePath(reqPath)
+	targetPath, err := f.resolvePathCtx(ctx, reqPath)
 	if err != nil {
 		rsp.Message = fmt.Sprintf("Error: %v", err)
 		return rsp, err

@@ -128,6 +128,8 @@ export type AgentRuntimeSettings = {
   l4_graph_max_hops?: number;
   l4_identity_inject?: boolean;
   l4_strategy_inject?: boolean;
+  l4_decay_interval_hours?: number;
+  l4_decay_overrides_json?: string;
   evo_enabled?: boolean;
   evo_auto_apply?: boolean;
   evo_min_episodes?: number;
@@ -245,6 +247,8 @@ export type EvolutionMetrics = {
   negative_feedback: number;
   tool_success_series: MetricDataPoint[];
   retrieval_quality_series: MetricDataPoint[];
+  partial?: boolean;
+  partial_errors?: string[];
 };
 
 export type EvolutionSuggestion = {

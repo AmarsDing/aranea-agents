@@ -9,9 +9,17 @@
     @update:model-value="dialogModel = $event"
   >
     <template #header-prefix>
-      <div class="avatar-picker-hit cursor-pointer" @click="avatarPickerOpen = true">
+      <div
+        class="avatar-picker-hit cursor-pointer"
+        role="button"
+        tabindex="0"
+        :aria-label="$t('domains.agentCreate.changeAvatar')"
+        @click="avatarPickerOpen = true"
+        @keydown.enter.prevent="avatarPickerOpen = true"
+        @keydown.space.prevent="avatarPickerOpen = true"
+      >
         <agent-avatar-q
-          size="42px"
+          size="40px"
           avatar-class="avatar-picker--toolbar"
           :icon="form.icon"
           :alt="form.display_name || 'Agent avatar'"
@@ -174,7 +182,15 @@
       <div class="row items-center q-gutter-sm">
         <q-btn flat rounded :label="$t('domains.agentCreate.cancel')" @click="dialogModel = false" />
         <!-- wrapper 捕获禁用态点击：Quasar disable 按钮不派发事件，点击/悬停均给出原因反馈 -->
-        <div class="create-agent-card__submit" @click="onCreateClick">
+        <div
+          class="create-agent-card__submit"
+          :role="!canCreate ? 'button' : undefined"
+          :tabindex="!canCreate ? 0 : undefined"
+          :aria-disabled="!canCreate ? 'true' : undefined"
+          @click="onCreateClick"
+          @keydown.enter.self.prevent="onCreateClick"
+          @keydown.space.self.prevent="onCreateClick"
+        >
           <q-btn
             color="primary"
             rounded

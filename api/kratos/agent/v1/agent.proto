@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package kratos.agent.v1;
 
+import "aranea/auth/v1/requirement.proto";
 import "google/api/annotations.proto";
 import "google/api/field_behavior.proto";
 import "google/protobuf/empty.proto";
@@ -180,6 +181,10 @@ message AgentRuntimeSettings {
   // metadata ([id:…, src:…, conf:…, v…]) in the prompt. Absent → default true
   // (matches DefaultAgentRuntimeSettings and Ent schema default).
   optional bool l3_inject_provenance = 134;
+  // L4DecayIntervalHours controls L4 semantic graph decay cadence (hours; 0 = default).
+  int32 l4_decay_interval_hours = 135;
+  // L4DecayOverridesJSON stores per-entity/type decay overrides as JSON.
+  string l4_decay_overrides_json = 136;
 }
 
 message AgentPromptFile {
@@ -209,8 +214,8 @@ message Agent {
   string provider = 4;
   string model = 5;
   string status = 6;
-  bool is_default = 7;
-  bool is_favorite = 8;
+  optional bool is_default = 7;
+  optional bool is_favorite = 8;
   string icon = 9;
   string agent_description = 10;
   string position_id = 11;
@@ -521,9 +526,11 @@ message BatchUpdateAgentsResponse {
 
 service AgentService {
   rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/agents"};
   }
   rpc CreateAgent(CreateAgentRequest) returns (Agent) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {
       post: "/v1/agents"
       body: "*"
@@ -533,93 +540,115 @@ service AgentService {
   // to avoid gorilla/mux matching the variable segment first
   // (e.g. "creators" as {id}).
   rpc ListAgentCreators(google.protobuf.Empty) returns (ListAgentCreatorsResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/agents/creators"};
   }
   rpc GetAgent(GetAgentRequest) returns (Agent) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/agents/{id}"};
   }
   rpc UpdateAgent(UpdateAgentRequest) returns (Agent) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {
       patch: "/v1/agents/{id}"
       body: "agent"
     };
   }
   rpc DeleteAgent(DeleteAgentRequest) returns (google.protobuf.Empty) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {delete: "/v1/agents/{id}"};
   }
   rpc ToggleFavorite(ToggleFavoriteRequest) returns (Agent) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {
       patch: "/v1/agents/{id}/favorite"
       body: "*"
     };
   }
   rpc GetAgentPromptPreview(GetAgentPromptPreviewRequest) returns (GetAgentPromptPreviewResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/agents/{id}/system-prompt/preview"};
   }
   rpc GetAgentEffectiveTools(GetAgentEffectiveToolsRequest) returns (AgentEffectiveToolsView) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/agents/{agent_id}/tools/effective"};
   }
   rpc UpdateAgentToolPolicy(UpdateAgentToolPolicyRequest) returns (AgentEffectiveToolsView) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {
       put: "/v1/agents/{agent_id}/tools/policy"
       body: "*"
     };
   }
   rpc CreateAgentPromptFile(CreateAgentPromptFileRequest) returns (AgentPromptFile) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {
       post: "/v1/agents/{agent_id}/files"
       body: "*"
     };
   }
   rpc UpdateAgentPromptFile(UpdateAgentPromptFileRequest) returns (AgentPromptFile) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {
       patch: "/v1/agents/{agent_id}/files/{id}"
       body: "*"
     };
   }
   rpc DeleteAgentPromptFile(DeleteAgentPromptFileRequest) returns (google.protobuf.Empty) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {delete: "/v1/agents/{agent_id}/files/{id}"};
   }
   rpc EstimateTokens(EstimateTokensRequest) returns (EstimateTokensResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {post: "/v1/agents/{agent_id}/files/estimate-tokens" body: "*"};
   }
   rpc EditPromptFileByAI(EditPromptFileByAIRequest) returns (EditPromptFileByAIResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {
       post: "/v1/agents/{agent_id}/files/{file_id}/ai-edit"
       body: "*"
     };
   }
   rpc ListAgentTemplates(google.protobuf.Empty) returns (ListAgentTemplatesResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/agent-templates"};
   }
   rpc DuplicateAgent(DuplicateAgentRequest) returns (Agent) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {post: "/v1/agents/{id}/duplicate" body: "*"};
   }
   rpc BatchUpdateAgents(BatchUpdateAgentsRequest) returns (BatchUpdateAgentsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {post: "/v1/agents:batchUpdate" body: "*"};
   }
   rpc CheckAgentKey(CheckAgentKeyRequest) returns (CheckAgentKeyResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/agent-keys/check"};
   }
   rpc GetAgentEvolutionMetrics(GetAgentEvolutionMetricsRequest) returns (EvolutionMetricsResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/agents/{agent_id}/evolution/metrics"};
   }
   rpc GetAgentEvolutionSuggestions(GetAgentEvolutionSuggestionsRequest) returns (ListEvolutionSuggestionsResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {get: "/v1/agents/{agent_id}/evolution/suggestions"};
   }
   rpc ApplyEvolutionSuggestion(ApplyEvolutionSuggestionRequest) returns (EvolutionSuggestion) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {
       post: "/v1/agents/{agent_id}/evolution/suggestions/{suggestion_id}/apply"
       body: "*"
     };
   }
   rpc RejectEvolutionSuggestion(RejectEvolutionSuggestionRequest) returns (EvolutionSuggestion) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {
       post: "/v1/agents/{agent_id}/evolution/suggestions/{suggestion_id}/reject"
       body: "*"
     };
   }
   rpc RollbackEvolutionSuggestion(RollbackEvolutionSuggestionRequest) returns (EvolutionSuggestion) {
+    option (aranea.auth.v1.requirement) = {permission: "agent.manage"};
     option (google.api.http) = {
       post: "/v1/agents/{agent_id}/evolution/suggestions/{suggestion_id}/rollback"
       body: "*"

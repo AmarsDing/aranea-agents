@@ -158,8 +158,16 @@ func (s *TeamService) ExportTeamRunStats(ctx context.Context, req *v1.ExportTeam
 		return nil, err
 	}
 
+	sessionID := strings.TrimSpace(req.GetSessionId())
+	if sessionID != "" && !workspace.IsSystem(ctx) && s.sessions != nil {
+		if err := s.assertSpiritSessionAccess(ctx, sessionID); err != nil {
+			return nil, err
+		}
+	}
+
 	// teamIDs nil = system 全量；空非 nil = 租户无可见 team（短路空导出）。
 	var teamIDs []string
+	sharedTeams := map[string]bool{}
 	if !workspace.IsSystem(ctx) {
 		visible, verr := s.uc.ListTeamsByWorkspace(ctx, workspace.IDFromContext(ctx))
 		if verr != nil {
@@ -168,13 +176,16 @@ func (s *TeamService) ExportTeamRunStats(ctx context.Context, req *v1.ExportTeam
 		teamIDs = make([]string, 0, len(visible))
 		for _, t := range visible {
 			teamIDs = append(teamIDs, t.ID)
+			if t.WorkspaceID == "" {
+				sharedTeams[t.ID] = true
+			}
 		}
 		if len(teamIDs) == 0 {
 			return &v1.ExportTeamRunStatsResponse{}, nil
 		}
 	}
 
-	runs, err := s.uc.ListRunsForStatsExport(ctx, from, to, strings.TrimSpace(req.GetSessionId()), teamIDs, int(req.GetLimit()))
+	runs, err := s.uc.ListRunsForStatsExport(ctx, from, to, sessionID, teamIDs, int(req.GetLimit()))
 	if err != nil {
 		return nil, err
 	}
@@ -182,6 +193,17 @@ func (s *TeamService) ExportTeamRunStats(ctx context.Context, req *v1.ExportTeam
 	var sb strings.Builder
 	count := 0
 	for _, run := range runs {
+		if !workspace.IsSystem(ctx) {
+			if strings.TrimSpace(run.WorkspaceID) != "" {
+				if workspace.AssertWorkspace(workspace.IDFromContext(ctx), run.WorkspaceID) != nil {
+					continue
+				}
+			} else if sharedTeams[run.TeamID] && s.sessions != nil {
+				if strings.TrimSpace(run.SessionID) == "" || s.assertSpiritSessionAccess(ctx, run.SessionID) != nil {
+					continue
+				}
+			}
+		}
 		steps, serr := s.uc.ListRunSteps(ctx, run.ID)
 		if serr != nil {
 			s.lg.Warn("run stats export: steps degraded", loggateway.Err(serr), loggateway.Str("run_id", run.ID))

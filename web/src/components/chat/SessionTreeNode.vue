@@ -3,7 +3,12 @@
     <div
       class="node-header row items-center no-wrap"
       :class="{ 'node-header--active': activeSessionId === node.session.id }"
+      role="button"
+      tabindex="0"
+      :aria-current="activeSessionId === node.session.id ? 'true' : undefined"
       @click="onSelect"
+      @keydown.enter.self.prevent="onSelect"
+      @keydown.space.self.prevent="onSelect"
     >
       <q-icon
         v-if="hasChildren"
@@ -161,24 +166,24 @@ function containsSession(node: SessionTreeNode, sessionId: string): boolean {
     flex-shrink: 0
 
   .node-title
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     color: var(--color-text-primary)
 
   .node-depth
-    font-size: 10px
+    font-size: var(--nt-fs-micro)
 
   .node-stage
-    font-size: 10px
+    font-size: var(--nt-fs-micro)
 
   .node-progress
-    font-size: 10px
+    font-size: var(--nt-fs-micro)
     color: var(--color-text-secondary)
     flex-shrink: 0
 
   .node-count
     background: var(--glass-surface)
     color: var(--color-text-secondary)
-    font-size: 10px
+    font-size: var(--nt-fs-micro)
 
   .node-children
     margin-left: var(--nt-space-4)

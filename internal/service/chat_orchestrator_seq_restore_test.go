@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	agentv2 "aranea-agents/internal/agent/v2"
 	"aranea-agents/internal/biz"
+	"aranea-agents/pkg/loggateway"
 )
 
 // --- P1 FR-9：共享计数器恢复折入 outbox 水位 ---
@@ -122,6 +124,32 @@ func TestRestoredSharedSeqMax_AllMissing(t *testing.T) {
 	o := &ChatOrchestrator{}
 	if _, ok := o.restoredSharedSeqMax(context.Background(), "sess-1"); ok {
 		t.Fatal("expected ok=false when no watermark source available")
+	}
+}
+
+// TestRestoreV2SeqIfNeeded_RaisesCounterBeforeClarifyAllocation 回归测试：
+// 服务端重启后若首轮在进入 attemptFn 前先调用 AllocateNextSeq（例如澄清门），
+// restoreV2SeqIfNeeded 必须已把共享计数器抬升到持久水位之上，避免分配出 seq=1/2
+// 导致新任务/澄清卡排到会话顶部并撞 outbox UNIQUE(session_id, seq)。
+func TestRestoreV2SeqIfNeeded_RaisesCounterBeforeClarifyAllocation(t *testing.T) {
+	sa := agentv2.NewDefaultSeqAssigner()
+	factory := agentv2.NewProjectorFactory(nil, sa, nil, loggateway.NewNoop())
+	o := &ChatOrchestrator{
+		core: chatTurnCoreDeps{
+			StepReader: &fr9StepReader{maxSeq: 16400},
+			TaskV2:     &fr9TaskReader{maxSeq: 16403},
+		},
+		infraDeps: ChatInfraDeps{
+			EventOutbox:        &fr9Outbox{maxSeq: 16703},
+			V2ProjectorFactory: factory,
+		},
+	}
+
+	o.restoreV2SeqIfNeeded(context.Background(), "sess-restart")
+	taskSeq := factory.AllocateNextSeq("sess-restart")
+	stepSeq := factory.AllocateNextSeq("sess-restart")
+	if taskSeq != 16704 || stepSeq != 16705 {
+		t.Fatalf("expected restored seqs 16704/16705, got %d/%d", taskSeq, stepSeq)
 	}
 }
 

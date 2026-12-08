@@ -37,7 +37,7 @@ func ParseSIControlCommand(s string) (SIControlCommand, error) {
 	case SIControlPause, SIControlSkipRetry, SIControlRollback:
 		return cmd, nil
 	default:
-		return "", apierror.BadRequest(apierror.DomainSkill, "unknown self-improvement control command %q (want pause|skip_retry|rollback)", s)
+		return "", apierror.BadRequest("SELF_IMPROVEMENT", "unknown self-improvement control command %q (want pause|skip_retry|rollback)", s)
 	}
 }
 

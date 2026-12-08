@@ -231,6 +231,8 @@ const (
 	FieldTokenTailoringSafetyMargin = "token_tailoring_safety_margin"
 	// FieldCompressionBufferRatio holds the string denoting the compression_buffer_ratio field in the database.
 	FieldCompressionBufferRatio = "compression_buffer_ratio"
+	// FieldL0CompressMaxTriggerTokens holds the string denoting the l0_compress_max_trigger_tokens field in the database.
+	FieldL0CompressMaxTriggerTokens = "l0_compress_max_trigger_tokens"
 	// FieldCompressionBufferAdaptive holds the string denoting the compression_buffer_adaptive field in the database.
 	FieldCompressionBufferAdaptive = "compression_buffer_adaptive"
 	// FieldSoftTriggerRatio holds the string denoting the soft_trigger_ratio field in the database.
@@ -434,6 +436,7 @@ var Columns = []string{
 	FieldTokenTailoringStrategy,
 	FieldTokenTailoringSafetyMargin,
 	FieldCompressionBufferRatio,
+	FieldL0CompressMaxTriggerTokens,
 	FieldCompressionBufferAdaptive,
 	FieldSoftTriggerRatio,
 	FieldHardTriggerRatio,
@@ -710,6 +713,8 @@ var (
 	DefaultTokenTailoringSafetyMargin float64
 	// DefaultCompressionBufferRatio holds the default value on creation for the "compression_buffer_ratio" field.
 	DefaultCompressionBufferRatio float64
+	// DefaultL0CompressMaxTriggerTokens holds the default value on creation for the "l0_compress_max_trigger_tokens" field.
+	DefaultL0CompressMaxTriggerTokens int
 	// DefaultCompressionBufferAdaptive holds the default value on creation for the "compression_buffer_adaptive" field.
 	DefaultCompressionBufferAdaptive bool
 	// DefaultSoftTriggerRatio holds the default value on creation for the "soft_trigger_ratio" field.
@@ -1356,6 +1361,11 @@ func ByTokenTailoringSafetyMargin(opts ...sql.OrderTermOption) OrderOption {
 // ByCompressionBufferRatio orders the results by the compression_buffer_ratio field.
 func ByCompressionBufferRatio(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCompressionBufferRatio, opts...).ToFunc()
+}
+
+// ByL0CompressMaxTriggerTokens orders the results by the l0_compress_max_trigger_tokens field.
+func ByL0CompressMaxTriggerTokens(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldL0CompressMaxTriggerTokens, opts...).ToFunc()
 }
 
 // ByCompressionBufferAdaptive orders the results by the compression_buffer_adaptive field.

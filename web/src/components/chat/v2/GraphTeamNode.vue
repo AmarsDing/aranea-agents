@@ -23,7 +23,14 @@
     @mouseleave="$emit('hover', null)"
   >
     <!-- 头部：状态点 + 标题 + 状态文本 -->
-    <div class="gtn-header" @click="onHeaderClick">
+    <div
+      class="gtn-header"
+      role="button"
+      tabindex="0"
+      @click="onHeaderClick"
+      @keydown.enter.prevent="onHeaderClick"
+      @keydown.space.prevent="onHeaderClick"
+    >
       <span class="gtn-header__dot" :class="`gtn-header__dot--${nodeTone}`" />
       <span class="gtn-header__label" :title="headerTitle">{{ node.Label }}</span>
       <span class="gtn-header__status" :class="`gtn-header__status--${nodeTone}`">{{ nodeStatusLabel }}</span>
@@ -43,7 +50,11 @@
             'gtn-member--planned': m.Planned,
           }"
           :data-member-id="m.Session?.ID"
+          :role="m.Planned ? undefined : 'button'"
+          :tabindex="m.Planned ? undefined : 0"
           @click.stop="onDisplayMemberClick(m)"
+          @keydown.enter.stop.prevent="!m.Planned && onDisplayMemberClick(m)"
+          @keydown.space.stop.prevent="!m.Planned && onDisplayMemberClick(m)"
         >
           <span
             class="gtn-member__dot"
@@ -333,11 +344,10 @@ function onMemberClick(ms: MemberSession) {
   position: absolute
   display: flex
   flex-direction: column
-  padding: 10px 12px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 2px solid var(--node-accent, var(--glass-border))
   border-radius: 8px
   background: var(--glass-elevated)
-  backdrop-filter: blur(var(--glass-blur-default))
   box-shadow: 0 2px 10px color-mix(in srgb, var(--color-shadow) 8%, transparent)
   box-sizing: border-box
   overflow: hidden
@@ -379,7 +389,7 @@ function onMemberClick(ms: MemberSession) {
 .gtn-header
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   height: 20px
   margin-bottom: var(--nt-space-2)
   cursor: pointer
@@ -395,7 +405,7 @@ function onMemberClick(ms: MemberSession) {
     flex: 1 1 auto
     min-width: 0
     color: var(--color-text-primary)
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     font-weight: 600
     line-height: 1.3
     white-space: nowrap
@@ -404,9 +414,9 @@ function onMemberClick(ms: MemberSession) {
 
   &__status
     flex: 0 0 auto
-    padding: 2px 7px
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
     border-radius: 999px
-    font-size: 9px
+    font-size: var(--nt-fs-micro)
     font-weight: 600
     line-height: 1.2
 
@@ -414,13 +424,13 @@ function onMemberClick(ms: MemberSession) {
 .gtn-members
   display: flex
   flex-direction: column
-  gap: 6px
-  margin-bottom: 10px
+  gap: var(--nt-space-2)
+  margin-bottom: var(--nt-space-3)
 
 .gtn-member
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   height: 24px
   padding: 0 var(--nt-space-1)
   border-radius: 6px
@@ -460,7 +470,7 @@ function onMemberClick(ms: MemberSession) {
     flex: 1 1 auto
     min-width: 0
     color: var(--color-text-primary)
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     font-weight: 500
     white-space: nowrap
     overflow: hidden
@@ -471,7 +481,7 @@ function onMemberClick(ms: MemberSession) {
 
   &__meta
     flex: 0 0 auto
-    font-size: 10px
+    font-size: var(--nt-fs-micro)
     color: var(--color-text-tertiary)
     font-variant-numeric: tabular-nums
 
@@ -485,14 +495,14 @@ function onMemberClick(ms: MemberSession) {
   &__track
     flex: 1 1 auto
     height: 6px
-    border-radius: 3px
+    border-radius: var(--nt-radius-s)
     background: color-mix(in srgb, var(--node-accent) 14%, transparent)
     overflow: hidden
 
   &__fill
     position: relative
     height: 100%
-    border-radius: 3px
+    border-radius: var(--nt-radius-s)
     background: linear-gradient(90deg, color-mix(in srgb, var(--node-accent) 72%, white), var(--node-accent))
     overflow: hidden
     transition: width 0.3s ease
@@ -510,7 +520,7 @@ function onMemberClick(ms: MemberSession) {
 
   &__text
     flex: 0 0 auto
-    font-size: 9px
+    font-size: var(--nt-fs-micro)
     color: var(--color-text-tertiary)
     font-variant-numeric: tabular-nums
 
@@ -627,8 +637,8 @@ function onMemberClick(ms: MemberSession) {
   display: flex
   align-items: center
   height: 24px
-  margin-bottom: 6px
-  font-size: 10px
+  margin-bottom: var(--nt-space-2)
+  font-size: var(--nt-fs-micro)
 
 .gtn-action,
 .gtn-error
@@ -637,7 +647,7 @@ function onMemberClick(ms: MemberSession) {
   gap: var(--nt-space-1)
   min-width: 0
   max-width: 100%
-  padding: 2px 6px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 6px
 
 .gtn-action

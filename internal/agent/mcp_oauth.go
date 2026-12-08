@@ -67,14 +67,42 @@ func maybeEvictOAuth2CacheLocked() {
 // oauth2HTTPClient is a shared HTTP client for all OAuth2 token requests.
 // Reusing a single client ensures TCP connection pooling and avoids
 // TIME_WAIT exhaustion under high concurrency.
+// CheckRedirect refuses HTTP redirects to prevent SSRF redirect bypasses
+// and credential leakage (Basic Auth / refresh_token) to untrusted targets.
 var oauth2HTTPClient = &http.Client{
 	Timeout: time.Duration(mcpdefaults.DefaultOAuth2TimeoutSec) * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
 }
 
-func oauth2CacheKey(tokenURL, clientID string) string {
-	// Use SHA256 to avoid collisions from "|" in tokenURL or clientID.
-	h := sha256.Sum256([]byte(tokenURL + "\x00" + clientID))
-	return hex.EncodeToString(h[:])
+func oauth2CacheKey(parts ...string) string {
+	h := sha256.New()
+	for i, p := range parts {
+		if i > 0 {
+			_, _ = h.Write([]byte{0})
+		}
+		_, _ = h.Write([]byte(p))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func oauth2ClientCredsCacheKey(tokenURL, clientID, scope, clientSecret string) string {
+	secretHash := sha256.Sum256([]byte(clientSecret))
+	return oauth2CacheKey("cc", tokenURL, clientID, scope, hex.EncodeToString(secretHash[:]))
+}
+
+func oauth2RefreshCacheKey(serverKey, tokenURL, clientID, scope, refreshToken string) string {
+	// Named servers key by serverKey so token rotation updates stay scoped to
+	// that exact server/tenant without leaking across servers that share an
+	// OAuth app (tokenURL, clientID). Ad-hoc callers (empty serverKey) isolate
+	// by a hash of the input refresh_token.
+	identity := strings.TrimSpace(serverKey)
+	if identity == "" {
+		rtHash := sha256.Sum256([]byte(refreshToken))
+		identity = "adhoc:" + hex.EncodeToString(rtHash[:])
+	}
+	return oauth2CacheKey("rt", tokenURL, clientID, scope, identity)
 }
 
 // mcpRefreshPersistFunc persists a rotated OAuth2 refresh token back to
@@ -136,7 +164,8 @@ func fetchOAuth2ClientCredentials(ctx context.Context, auth mcpconfig.AuthConfig
 	}
 
 	// Check cache first.
-	cacheKey := oauth2CacheKey(tokenURL, clientID)
+	scope := strings.TrimSpace(auth.Scope)
+	cacheKey := oauth2ClientCredsCacheKey(tokenURL, clientID, scope, clientSecret)
 	oauth2CacheMu.RLock()
 	if cached, ok := oauth2Cache[cacheKey]; ok && time.Now().Before(cached.ExpiresAt) {
 		oauth2CacheMu.RUnlock()
@@ -190,7 +219,8 @@ func fetchOAuth2RefreshToken(ctx context.Context, serverKey string, auth mcpconf
 	}
 
 	// Check cache first — reuse a valid token if we have one.
-	cacheKey := oauth2CacheKey(tokenURL, clientID)
+	scope := strings.TrimSpace(auth.Scope)
+	cacheKey := oauth2RefreshCacheKey(serverKey, tokenURL, clientID, scope, strings.TrimSpace(auth.RefreshToken))
 	oauth2CacheMu.RLock()
 	if cached, ok := oauth2Cache[cacheKey]; ok && time.Now().Before(cached.ExpiresAt) {
 		oauth2CacheMu.RUnlock()

@@ -1,6 +1,9 @@
 package intent
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestLooksLikeExplicitInstruction(t *testing.T) {
 	if !LooksLikeExplicitInstruction("对 core-sw1 的 eth1 执行 ip link show") {
@@ -46,6 +49,39 @@ func TestUnderspecifiedClarifyArtifact_S02(t *testing.T) {
 	}
 	if len(art.Clarifications) == 0 || len(art.Clarifications[0].Recommended) != 0 {
 		t.Fatal("synthetic questions must not carry recommended defaults")
+	}
+	for _, opt := range art.Clarifications[0].Options {
+		if strings.Contains(opt, "还缺") || strings.Contains(opt, "两者都缺") {
+			t.Fatalf("clarification option must be a real user choice, not meta-diagnosis: %q", opt)
+		}
+	}
+}
+
+func TestUnderspecifiedClarifyArtifact_DomainSpecific(t *testing.T) {
+	game := UnderspecifiedClarifyArtifact("帮我做个游戏")
+	if len(game.Clarifications) != 1 || !strings.Contains(game.Clarifications[0].Question, "游戏") {
+		t.Fatalf("game prompt should ask game-specific question, got %+v", game.Clarifications)
+	}
+	if len(game.Clarifications[0].Recommended) != 0 {
+		t.Fatal("game clarify question must not carry recommended defaults")
+	}
+	if len(game.Clarifications[0].Options) < 3 {
+		t.Fatalf("expected >=3 actionable game options, got %+v", game.Clarifications[0].Options)
+	}
+
+	app := UnderspecifiedClarifyArtifact("帮我做个工具")
+	if len(app.Clarifications) != 1 || !strings.Contains(app.Clarifications[0].Question, "形态") {
+		t.Fatalf("app prompt should ask app-specific question, got %+v", app.Clarifications)
+	}
+
+	// 明确交付载体词优先于主题词：游戏行业报告应走文档/报告提问，应用架构PPT应走视觉/演示提问
+	gameReport := UnderspecifiedClarifyArtifact("帮我写个游戏行业市场报告")
+	if len(gameReport.Clarifications) != 1 || strings.Contains(gameReport.Clarifications[0].Question, "游戏") {
+		t.Fatalf("game market report must ask document/audience question, got %+v", gameReport.Clarifications)
+	}
+	appPpt := UnderspecifiedClarifyArtifact("帮我做个应用架构PPT")
+	if len(appPpt.Clarifications) != 1 || !strings.Contains(appPpt.Clarifications[0].Question, "视觉/演示") {
+		t.Fatalf("app architecture PPT must ask visual/presentation question, got %+v", appPpt.Clarifications)
 	}
 }
 

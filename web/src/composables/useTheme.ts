@@ -39,8 +39,8 @@ function loadThemeMode(): ThemeMode {
 }
 
 function getSystemPrefersDark(): boolean {
-  if (typeof window === 'undefined' || !window.matchMedia) return false;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  if (typeof window === 'undefined' || !window.matchMedia) return true;
+  return !window.matchMedia('(prefers-color-scheme: light)').matches;
 }
 
 function applyTheme(mode: ThemeMode): void {
@@ -55,11 +55,12 @@ function applyTheme(mode: ThemeMode): void {
 
 function ensureMediaListener(): void {
   if (initialized || typeof window === 'undefined' || !window.matchMedia) return;
-  mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  mediaQuery = window.matchMedia('(prefers-color-scheme: light)');
   mediaListener = () => {
     // Only react to system changes when in auto mode.
     if (themeMode.value === 'auto') {
-      Dark.set(mediaQuery!.matches);
+      Dark.set(!mediaQuery!.matches);
+      refreshCanvasPalette();
     }
   };
   mediaQuery.addEventListener('change', mediaListener);

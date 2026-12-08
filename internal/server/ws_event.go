@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
+	"aranea-agents/internal/biz"
 	"aranea-agents/internal/event/contract"
 	"aranea-agents/pkg/loggateway"
 )
@@ -30,35 +32,73 @@ func (s *WSServer) sendConnected(wc *wsConn, sessionID, lastEventID string) {
 // replayOutbox pushes durable critical v2_event frames missed since lastEventID
 // (B-06). Session-scoped only; best-effort — failures are logged and ignored.
 func (s *WSServer) replayOutbox(wc *wsConn, sessionID, lastEventID string) {
-	if s == nil || s.outboxSweep.repo == nil || wc == nil || lastEventID == "" || sessionID == "" || sessionID == "*" {
+	if s == nil || s.outboxSweep.repo == nil || wc == nil || sessionID == "" || sessionID == "*" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	rows, err := s.outboxSweep.repo.ListAfter(ctx, sessionID, lastEventID, 0, defaultOutboxReplayLimit)
-	if err != nil {
-		s.lg.Warn("WS outbox replay failed",
-			loggateway.StepID("ws.outbox_replay"),
-			loggateway.SessionID(sessionID),
-			loggateway.Err(err))
-		return
+	var rows []biz.EventDeliveryOutboxRow
+	meta := biz.EventOutboxReplayMetadata{CursorFound: true, SnapshotRequired: true}
+	if replay, ok := s.outboxSweep.repo.(biz.EventOutboxReplayReader); ok {
+		var err error
+		rows, meta, err = replay.ReplayAfter(ctx, sessionID, lastEventID, 0, defaultOutboxReplayLimit)
+		if err != nil {
+			s.lg.Warn("WS outbox replay failed", loggateway.StepID("ws.outbox_replay"), loggateway.SessionID(sessionID), loggateway.Err(err))
+			meta.SnapshotRequired = true
+			rows = nil
+		}
+	} else if lastEventID != "" {
+		var err error
+		rows, err = s.outboxSweep.repo.ListAfter(ctx, sessionID, lastEventID, 0, defaultOutboxReplayLimit)
+		if err != nil {
+			s.lg.Warn("WS outbox replay failed", loggateway.StepID("ws.outbox_replay"), loggateway.SessionID(sessionID), loggateway.Err(err))
+		}
 	}
-	cfg := s.wsConfig()
+	if lastEventID == "" {
+		rows = nil
+		meta.SnapshotRequired = true
+	}
+	staged := true
 	for _, row := range rows {
 		if len(row.Payload) == 0 {
 			continue
 		}
-		if ok := wc.queues.enqueue(cfg, wsPriorityHigh, row.Payload); !ok {
-			s.lg.Warn("WS outbox replay high-queue timeout",
+		if !wc.queues.stageReplay(wsPriorityHigh, row.Payload) {
+			s.lg.Warn("WS outbox replay stage failed",
 				loggateway.StepID("ws.outbox_replay"),
 				loggateway.SessionID(sessionID),
 				loggateway.Str("event_id", row.EventID))
+			meta.SnapshotRequired = true
+			staged = false
 			break
 		}
 	}
-	if len(rows) > 0 {
+	if staged {
 		wc.wakeWriter()
 	}
+	newestEventID := ""
+	if len(rows) > 0 {
+		newestEventID = rows[len(rows)-1].EventID
+	}
+	metadata, err := json.Marshal(wsDownstream{
+		Direction: "server_to_client",
+		Channel:   "system",
+		Type:      "replay_complete",
+		Payload: map[string]any{
+			"session_id":        sessionID,
+			"last_event_id":     lastEventID,
+			"newest_event_id":   newestEventID,
+			"oldest_seq":        meta.OldestSeq,
+			"newest_seq":        meta.NewestSeq,
+			"truncated":         meta.HasMore,
+			"cursor_found":      meta.CursorFound,
+			"snapshot_required": meta.SnapshotRequired,
+		},
+	})
+	if err == nil {
+		wc.queues.stageReplay(wsPriorityHigh, metadata)
+	}
+	wc.wakeWriter()
 }
 
 // setupEventSubscription subscribes the connection to the monitor bus and

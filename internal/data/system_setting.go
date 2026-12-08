@@ -95,6 +95,14 @@ func (r *systemSettingRepo) Get(ctx context.Context) (biz.SystemSetting, error) 
 		return biz.SystemSetting{}, err
 	}
 	out := entToBizSystemSetting(row)
+	r.overlayRawColumns(ctx, &out)
+	return out, nil
+}
+
+// overlayRawColumns populates raw-SQL-managed columns (refine_llm_*,
+// planner_model_*, speech_*) onto an Ent-loaded SystemSetting. Read errors are
+// non-fatal so pre-migration DBs do not break core settings reads/writes.
+func (r *systemSettingRepo) overlayRawColumns(ctx context.Context, out *biz.SystemSetting) {
 	// PGO-3 (review follow-up): ent schema does not include refine_llm_* fields
 	// because the generator can't run (tablewriter conflict); overlay them via
 	// raw SQL so PromptRefiner.resolveModel Tier-2 fallback works again.
@@ -106,13 +114,10 @@ func (r *systemSettingRepo) Get(ctx context.Context) (biz.SystemSetting, error) 
 	if pm, perr := r.GetPlannerModel(ctx); perr == nil {
 		out.PlannerModel = pm
 	}
-	// Overlay speech config (M74 V2-T7, DDL migration columns). Read error is
-	// non-fatal: a missing speech column set (pre-migration DB) must not break
-	// the whole settings read.
+	// Overlay speech config (M74 V2-T7, DDL migration columns).
 	if sp, serr := r.GetSpeech(ctx); serr == nil {
 		out.Speech = sp
 	}
-	return out, nil
 }
 
 // getRefineLLMRedacted loads refine_llm_* columns without the api_key field.
@@ -154,7 +159,12 @@ func (r *systemSettingRepo) Update(ctx context.Context, rootDir, workDir string,
 		}
 		return biz.SystemSetting{}, err
 	}
-	return entToBizSystemSetting(row), nil
+	out := entToBizSystemSetting(row)
+	// Preserve raw-SQL-managed sub-settings (refine_llm, planner_model, speech)
+	// so PUT /v1/system-settings responses never return zeroed-out sections when
+	// those sections were not modified in the current save.
+	r.overlayRawColumns(ctx, &out)
+	return out, nil
 }
 
 func (r *systemSettingRepo) GetKnowledgeEmbed(ctx context.Context) (biz.KnowledgeEmbedSetting, error) {

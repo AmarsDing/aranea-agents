@@ -9,9 +9,10 @@
       </div>
       <q-toggle v-model="config.heartbeat.enabled" label="启用心跳" :disable="memoryLayersDisabled" />
     </div>
-    <div class="app-form-field-grid app-form-field-grid--2col">
+    <div class="as-form-row">
       <q-input
         v-model.number="config.heartbeat.interval_minutes"
+        class="as-field-sm"
         dense
         outlined
         type="number"
@@ -19,19 +20,19 @@
         label="间隔"
         :disable="memoryLayersDisabled || !config.heartbeat.enabled"
       />
-      <!-- PGO-1: HEARTBEAT.md is deprecated; heartbeat content now lives in
-           AGENTS_TASK.md. This section retains the interval toggle for
-           backward-compatible agents; the inline body editor is removed. -->
-      <q-banner
-        v-if="!memoryLayersDisabled && config.heartbeat.enabled"
-        dense
-        rounded
-        class="app-grid-span-full q-mt-xs memory-heartbeat-banner"
-      >
-        <q-icon name="info" color="warning" class="q-mr-sm" />
-        HEARTBEAT.md 已在 PGO-1 中弃用，心跳检查清单请移至 AGENTS_TASK.md。
-      </q-banner>
     </div>
+    <!-- PGO-1: HEARTBEAT.md is deprecated; heartbeat content now lives in
+         AGENTS_TASK.md. This section retains the interval toggle for
+         backward-compatible agents; the inline body editor is removed. -->
+    <q-banner
+      v-if="!memoryLayersDisabled && config.heartbeat.enabled"
+      dense
+      rounded
+      class="q-mt-sm settings-warning-banner"
+    >
+      <q-icon name="info" color="warning" class="q-mr-sm" />
+      <code>HEARTBEAT.md</code> 已在 PGO-1 中弃用，心跳检查清单请移至 <code>AGENTS_TASK.md</code>。
+    </q-banner>
   </section>
 </template>
 
@@ -44,9 +45,3 @@ defineProps<{
   memoryLayersDisabled: boolean;
 }>();
 </script>
-
-<style scoped>
-.memory-heartbeat-banner {
-  background: color-mix(in srgb, var(--q-warning) 10%, transparent);
-}
-</style>

@@ -112,8 +112,12 @@ export function validateTeamDefinition(definition: TeamDefinition): string | nul
     return '所有启用成员必须选择 Agent';
   }
 
-  // A4：custom graph 路径跳过 role-mode 耦合校验
-  if (definition.graph?.nodes?.length) {
+  // A4：custom / linked_external 路径跳过 role-mode 耦合校验；
+  // 预设模式由本地构建器填充的预览 graph（layout !== 'custom'）仍须执行 role-mode 校验。
+  if (
+    definitionGraphSource(definition) !== 'preset' ||
+    (definition.graph?.nodes?.length && definition.graph.layout === 'custom')
+  ) {
     return null;
   }
 
@@ -183,16 +187,9 @@ export function failurePolicySummary(def: TeamDefinition): string {
 
 export function resetDefinition(target: TeamDefinition): void {
   const fresh = defaultDefinition();
-  const optionalKeys: (keyof TeamDefinition)[] = [
-    'failure_policy',
-    'linked_graph_id',
-    'synthesizer_agent_id',
-    'enable_checkpoint',
-    'team_graph_runtime',
-    'graph',
-    'source',
-  ];
-  for (const key of optionalKeys) {
+  // Remove all own keys (including backend-preserved fields from ...parsed)
+  // so opening or creating another team never inherits stale properties.
+  for (const key of Object.keys(target)) {
     delete (target as Record<string, unknown>)[key];
   }
   Object.assign(target, fresh);
@@ -238,7 +235,10 @@ export function parseDefinition(team: Team): TeamDefinition {
       members,
       graph: parsed.graph,
       synthesizer_agent_id: parsed.synthesizer_agent_id,
-      critic_loop: parsed.critic_loop || { max_iterations: 3, score_threshold: 0.8 },
+      // Do not fabricate a default critic_loop object when absent — injecting
+      // it causes backend teamTopologyFingerprint mismatch on cosmetic edits
+      // and silently wipes custom graphs.
+      critic_loop: parsed.critic_loop,
     });
   } catch {
     return defaultDefinition();
@@ -251,6 +251,7 @@ export function definitionToJSON(definition: TeamDefinition): string {
     ...definition,
     runtime_engine: 'graph',
     team_graph_runtime: true,
+    enable_checkpoint: definition.enable_checkpoint ?? true,
     graph: definition.graph?.nodes?.length ? definition.graph : buildGraphFromDefinition(definition),
   };
   return JSON.stringify(payload);
@@ -278,7 +279,18 @@ export function definitionGraphSource(definition: TeamDefinition): DefinitionGra
  * 打开编辑器后该指纹变化即意味着保存会覆盖 Graph 编辑器中的自定义拓扑。
  */
 export function definitionTopologyOverwriteKey(definition: TeamDefinition): string {
-  return `${definitionTopologyKey(definition)}|cp=${String(definition.enable_checkpoint ?? true)}`;
+  const memberPrompts = (definition.members || [])
+    .map((member, index) => ({ member, index }))
+    .sort((a, b) => (a.member.sort_order ?? 0) - (b.member.sort_order ?? 0) || a.index - b.index)
+    .map(({ member }) => String(member.task_prompt || '').trim())
+    .join('\x1f');
+  return [
+    definitionTopologyKey(definition),
+    `cp=${String(definition.enable_checkpoint ?? true)}`,
+    `prompts=${memberPrompts}`,
+    `fp=${JSON.stringify(definition.failure_policy ?? null)}`,
+    `cl=${JSON.stringify(definition.critic_loop ?? null)}`,
+  ].join('|');
 }
 
 /**

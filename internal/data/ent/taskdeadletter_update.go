@@ -181,6 +181,20 @@ func (_u *TaskDeadLetterUpdate) SetNillableResolvedAt(v *string) *TaskDeadLetter
 	return _u
 }
 
+// SetWorkspaceID sets the "workspace_id" field.
+func (_u *TaskDeadLetterUpdate) SetWorkspaceID(v string) *TaskDeadLetterUpdate {
+	_u.mutation.SetWorkspaceID(v)
+	return _u
+}
+
+// SetNillableWorkspaceID sets the "workspace_id" field if the given value is not nil.
+func (_u *TaskDeadLetterUpdate) SetNillableWorkspaceID(v *string) *TaskDeadLetterUpdate {
+	if v != nil {
+		_u.SetWorkspaceID(*v)
+	}
+	return _u
+}
+
 // Mutation returns the TaskDeadLetterMutation object of the builder.
 func (_u *TaskDeadLetterUpdate) Mutation() *TaskDeadLetterMutation {
 	return _u.mutation
@@ -213,7 +227,20 @@ func (_u *TaskDeadLetterUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *TaskDeadLetterUpdate) check() error {
+	if v, ok := _u.mutation.WorkspaceID(); ok {
+		if err := taskdeadletter.WorkspaceIDValidator(v); err != nil {
+			return &ValidationError{Name: "workspace_id", err: fmt.Errorf(`ent: validator failed for field "TaskDeadLetter.workspace_id": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *TaskDeadLetterUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(taskdeadletter.Table, taskdeadletter.Columns, sqlgraph.NewFieldSpec(taskdeadletter.FieldID, field.TypeString))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -254,6 +281,9 @@ func (_u *TaskDeadLetterUpdate) sqlSave(ctx context.Context) (_node int, err err
 	}
 	if value, ok := _u.mutation.ResolvedAt(); ok {
 		_spec.SetField(taskdeadletter.FieldResolvedAt, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.WorkspaceID(); ok {
+		_spec.SetField(taskdeadletter.FieldWorkspaceID, field.TypeString, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -429,6 +459,20 @@ func (_u *TaskDeadLetterUpdateOne) SetNillableResolvedAt(v *string) *TaskDeadLet
 	return _u
 }
 
+// SetWorkspaceID sets the "workspace_id" field.
+func (_u *TaskDeadLetterUpdateOne) SetWorkspaceID(v string) *TaskDeadLetterUpdateOne {
+	_u.mutation.SetWorkspaceID(v)
+	return _u
+}
+
+// SetNillableWorkspaceID sets the "workspace_id" field if the given value is not nil.
+func (_u *TaskDeadLetterUpdateOne) SetNillableWorkspaceID(v *string) *TaskDeadLetterUpdateOne {
+	if v != nil {
+		_u.SetWorkspaceID(*v)
+	}
+	return _u
+}
+
 // Mutation returns the TaskDeadLetterMutation object of the builder.
 func (_u *TaskDeadLetterUpdateOne) Mutation() *TaskDeadLetterMutation {
 	return _u.mutation
@@ -474,7 +518,20 @@ func (_u *TaskDeadLetterUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *TaskDeadLetterUpdateOne) check() error {
+	if v, ok := _u.mutation.WorkspaceID(); ok {
+		if err := taskdeadletter.WorkspaceIDValidator(v); err != nil {
+			return &ValidationError{Name: "workspace_id", err: fmt.Errorf(`ent: validator failed for field "TaskDeadLetter.workspace_id": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *TaskDeadLetterUpdateOne) sqlSave(ctx context.Context) (_node *TaskDeadLetter, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(taskdeadletter.Table, taskdeadletter.Columns, sqlgraph.NewFieldSpec(taskdeadletter.FieldID, field.TypeString))
 	id, ok := _u.mutation.ID()
 	if !ok {
@@ -532,6 +589,9 @@ func (_u *TaskDeadLetterUpdateOne) sqlSave(ctx context.Context) (_node *TaskDead
 	}
 	if value, ok := _u.mutation.ResolvedAt(); ok {
 		_spec.SetField(taskdeadletter.FieldResolvedAt, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.WorkspaceID(); ok {
+		_spec.SetField(taskdeadletter.FieldWorkspaceID, field.TypeString, value)
 	}
 	_node = &TaskDeadLetter{config: _u.config}
 	_spec.Assign = _node.assignValues

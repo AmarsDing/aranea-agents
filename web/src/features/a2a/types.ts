@@ -55,6 +55,10 @@ export type A2ARemoteAgent = {
   /** Health status from gateway probe runner. */
   healthy?: boolean;
   last_health_at?: string;
+  /** Optional federation org ID linking this remote agent into the federation directory. */
+  org_id?: string;
+  /** Latest health probe error message when unhealthy. */
+  last_health_error?: string;
 };
 
 export type RegisterRemoteAgentInput = {
@@ -65,6 +69,14 @@ export type RegisterRemoteAgentInput = {
   auth_type?: string;
   auth_config_json?: string;
   enabled?: boolean;
+  org_id?: string;
+};
+
+export type UpdateRemoteAgentInput = {
+  display_name?: string;
+  workspace?: string;
+  enabled?: boolean;
+  org_id?: string;
 };
 
 export type DiscoverRemoteInput = {

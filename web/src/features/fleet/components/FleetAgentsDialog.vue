@@ -1,28 +1,28 @@
 <template>
   <q-dialog v-model="open" @before-show="load" @hide="stopPoll">
     <q-card class="fleet-agents">
-      <q-card-section class="fleet-agents__title">CLI 工具</q-card-section>
+      <q-card-section class="fleet-agents__title">{{ $t('fleet.tools.title') }}</q-card-section>
       <q-card-section class="fleet-agents__body">
         <!-- 上手四步是先后顺序，用编号 -->
         <ol class="fleet-agents__steps">
           <li>
-            <b>安装</b>
+            <b>{{ $t('fleet.tools.install') }}</b>
             <span
-              >一键装到 <span class="mono">{{ cliRoot || '（未配置）' }}</span
-              >，不改系统 PATH</span
+              >{{ $t('fleet.tools.quickInstall') }} <span class="mono">{{ cliRoot || $t('fleet.tools.notConfigured') }}</span
+              >{{ $t('fleet.tools.pathUnchanged') }}</span
             >
           </li>
           <li>
-            <b>登录</b>
-            <span>点「打开」在当前 worktree 里启动，按提示登录，每家一次</span>
+            <b>{{ $t('cap.coding.tool.actions.login') }}</b>
+            <span>{{ $t('fleet.tools.openToSignIn') }}</span>
           </li>
           <li>
-            <b>权限</b>
-            <span>「自动改文件」「完全放权」让它不停下来问；逐项审批时在看板「等你」里批准</span>
+            <b>{{ $t('ceoboard.page.bannerPermission') }}</b>
+            <span>{{ $t('fleet.tools.approvalHint') }}</span>
           </li>
           <li>
-            <b>派活</b>
-            <span>「接入编码工具」后，Agent、Graph、工作台都能派活给它，结果自动回流</span>
+            <b>{{ $t('ecommerceLoop.loop.dispatch') }}</b>
+            <span>{{ $t('fleet.tools.registerHint') }}</span>
           </li>
         </ol>
         <p v-if="error" class="fleet-agents__error" role="alert">{{ error }}</p>
@@ -46,7 +46,7 @@
               </div>
               <div class="fleet-agents__actions">
                 <span v-if="p.available && links[p.id]" class="fleet-agents__linked" :title="links[p.id]">
-                  <q-icon name="check_circle" size="14px" aria-hidden="true" />已接入编码工具
+                  <q-icon name="check_circle" size="14px" aria-hidden="true" />{{ $t('fleet.tools.registered') }}
                 </span>
                 <q-btn
                   v-else-if="p.available"
@@ -54,8 +54,8 @@
                   flat
                   no-caps
                   color="primary"
-                  label="接入编码工具"
-                  :aria-label="`把 ${p.label} 接入编码工具`"
+                  :label="$t('fleet.tools.registerTool')"
+                  :aria-label="$t('fleet.tools.registerNamed', { tool: p.label })"
                   @click="link(p)"
                 />
                 <q-btn
@@ -63,9 +63,9 @@
                   dense
                   flat
                   no-caps
-                  label="打开"
+                  :label="$t('library.list.open')"
                   :disable="!state.currentWs"
-                  :aria-label="`在当前 worktree 打开 ${p.label}`"
+                  :aria-label="$t('fleet.tools.openNamed', { tool: p.label })"
                   @click="openIn(p)"
                 />
                 <q-btn
@@ -75,12 +75,12 @@
                   :unelevated="!p.available"
                   :outline="p.available"
                   :color="p.available ? undefined : 'primary'"
-                  :label="p.available ? '重装' : '安装'"
+                  :label="p.available ? $t('fleet.tools.reinstall') : $t('fleet.tools.install')"
                   :loading="p.installState === 'running'"
-                  :aria-label="`${p.available ? '重装' : '安装'} ${p.label}`"
+          :aria-label="$t(p.available ? 'fleet.tools.reinstallNamed' : 'fleet.tools.installNamed', { tool: p.label })"
                   @click="install(p)"
                 />
-                <span v-else class="fleet-agents__manual">需手动安装</span>
+                <span v-else class="fleet-agents__manual">{{ $t('fleet.tools.manualInstall') }}</span>
               </div>
             </div>
             <div v-if="p.available" class="mono fleet-agents__path">{{ p.resolvedPath }}</div>
@@ -90,7 +90,7 @@
               class="fleet-agents__login"
               :class="{ 'is-need': p.readiness === 'need_login' }"
             >
-              {{ p.readiness === 'need_login' ? '要登录' : '首次使用' }}：{{ p.loginHint }}
+              {{ p.readiness === 'need_login' ? $t('fleet.tools.signInRequired') : $t('fleet.tools.firstUse') }}：{{ p.loginHint }}
             </p>
             <div v-if="p.available" class="fleet-agents__settings">
               <q-btn-toggle
@@ -100,24 +100,24 @@
                 unelevated
                 toggle-color="primary"
                 :options="modeOptions(p)"
-                :aria-label="`${p.label} 的默认权限`"
+                :aria-label="$t('fleet.tools.defaultPermissionsFor', { tool: p.label })"
               />
               <q-input
                 v-model="drafts[p.id].args"
                 dense
                 outlined
                 class="fleet-agents__args mono"
-                label="附加参数"
-                placeholder="如 -m gpt-6-luna"
+                :label="$t('fleet.tools.extraArguments')"
+                :placeholder="$t('fleet.tools.argumentExample')"
               />
               <q-btn
                 dense
                 outline
                 no-caps
-                label="保存"
+                :label="$t('common.save')"
                 :disable="!dirty(p)"
                 :loading="saving === p.id"
-                :aria-label="`保存 ${p.label} 的设置`"
+                :aria-label="$t('fleet.tools.saveSettingsFor', { tool: p.label })"
                 @click="save(p)"
               />
             </div>
@@ -125,7 +125,7 @@
               v-if="p.installLog"
               dense
               dense-toggle
-              label="安装日志"
+              :label="$t('fleet.tools.installLog')"
               :default-opened="p.installState === 'failed'"
               class="fleet-agents__logwrap"
             >
@@ -135,13 +135,14 @@
         </ul>
       </q-card-section>
       <q-card-actions align="right">
-        <q-btn v-close-popup flat no-caps label="关闭" />
+        <q-btn v-close-popup flat no-caps :label="$t('common.close')" />
       </q-card-actions>
     </q-card>
   </q-dialog>
 </template>
 
 <script setup lang="ts">
+import { i18n as workflowI18n } from '../../../i18n';
 import { onBeforeUnmount, reactive, ref } from 'vue';
 import * as api from '../api';
 import type { AgentPreset, PermissionMode } from '../api';
@@ -200,9 +201,9 @@ async function openIn(p: AgentPreset) {
 
 function modeOptions(p: AgentPreset) {
   return [
-    { label: '逐项审批', value: 'manual' },
-    { label: '自动改文件', value: 'auto_edit', disable: !p.autoEditFlag },
-    { label: '完全放权', value: 'full', disable: !p.supportsFullAccess },
+    { label: workflowI18n.global.t('fleet.tools.accessManual'), value: 'manual' },
+    { label: workflowI18n.global.t('fleet.tools.accessAutoEdit'), value: 'auto_edit', disable: !p.autoEditFlag },
+    { label: workflowI18n.global.t('cap.coding.modes.full'), value: 'full', disable: !p.supportsFullAccess },
   ];
 }
 
@@ -244,11 +245,11 @@ function stateKey(p: AgentPreset): string {
 }
 
 function stateText(p: AgentPreset): string {
-  return { running: '安装中', failed: '安装失败', ok: '已安装', missing: '未安装' }[stateKey(p)] ?? '';
+  return { running: workflowI18n.global.t('fleet.tools.installing'), failed: workflowI18n.global.t('fleet.tools.installFailed'), ok: workflowI18n.global.t('fleet.tools.installed'), missing: workflowI18n.global.t('fleet.tools.notInstalled') }[stateKey(p)] ?? '';
 }
 
 function readyText(p: AgentPreset): string {
-  return { need_login: '要登录', need_trust: '要信任目录', ready: '能对话' }[p.readiness] ?? '还没在运行台用过';
+  return { need_login: workflowI18n.global.t('fleet.tools.signInRequired'), need_trust: workflowI18n.global.t('fleet.tools.trustRequired'), ready: workflowI18n.global.t('fleet.tools.availableForChat') }[p.readiness] ?? workflowI18n.global.t('fleet.tools.notUsedInFleet');
 }
 
 onBeforeUnmount(stopPoll);
@@ -327,7 +328,7 @@ onBeforeUnmount(stopPoll);
   display: flex
   flex: 1
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   min-width: 0
 .fleet-agents__meta
   overflow: hidden

@@ -7,6 +7,7 @@
 package v1
 
 import (
+	_ "aranea-agents/api/aranea/auth/v1"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -3773,7 +3774,7 @@ var File_kratos_evaluation_v1_evaluation_proto protoreflect.FileDescriptor
 
 const file_kratos_evaluation_v1_evaluation_proto_rawDesc = "" +
 	"\n" +
-	"%kratos/evaluation/v1/evaluation.proto\x12\x14kratos.evaluation.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xce\x01\n" +
+	"%kratos/evaluation/v1/evaluation.proto\x12\x14kratos.evaluation.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a aranea/auth/v1/requirement.proto\"\xce\x01\n" +
 	"\vEvalDataset\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -4122,37 +4123,63 @@ const file_kratos_evaluation_v1_evaluation_proto_rawDesc = "" +
 	"\x12dataset_version_id\x18\x06 \x01(\tR\x10datasetVersionId\"q\n" +
 	"\x15RunExperimentResponse\x12#\n" +
 	"\rexperiment_id\x18\x01 \x01(\tR\fexperimentId\x123\n" +
-	"\x05items\x18\x02 \x03(\v2\x1d.kratos.evaluation.v1.EvalRunR\x05items2\xbe\x1d\n" +
-	"\x11EvaluationService\x12\x82\x01\n" +
-	"\rCreateDataset\x12*.kratos.evaluation.v1.CreateDatasetRequest\x1a!.kratos.evaluation.v1.EvalDataset\"\"\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/v1/evaluation/datasets\x12~\n" +
+	"\x05items\x18\x02 \x03(\v2\x1d.kratos.evaluation.v1.EvalRunR\x05items2\xf5!\n" +
+	"\x11EvaluationService\x12\x98\x01\n" +
+	"\rCreateDataset\x12*.kratos.evaluation.v1.CreateDatasetRequest\x1a!.kratos.evaluation.v1.EvalDataset\"8\xca\xf3\x18\x12\n" +
+	"\x10evaluation.write\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/v1/evaluation/datasets\x12\x93\x01\n" +
 	"\n" +
-	"GetDataset\x12'.kratos.evaluation.v1.GetDatasetRequest\x1a!.kratos.evaluation.v1.EvalDataset\"$\x82\xd3\xe4\x93\x02\x1e\x12\x1c/v1/evaluation/datasets/{id}\x12\x86\x01\n" +
-	"\fListDatasets\x12).kratos.evaluation.v1.ListDatasetsRequest\x1a*.kratos.evaluation.v1.ListDatasetsResponse\"\x1f\x82\xd3\xe4\x93\x02\x19\x12\x17/v1/evaluation/datasets\x12y\n" +
-	"\rDeleteDataset\x12*.kratos.evaluation.v1.DeleteDatasetRequest\x1a\x16.google.protobuf.Empty\"$\x82\xd3\xe4\x93\x02\x1e*\x1c/v1/evaluation/datasets/{id}\x12\x87\x01\n" +
-	"\rUpdateDataset\x12*.kratos.evaluation.v1.UpdateDatasetRequest\x1a!.kratos.evaluation.v1.EvalDataset\"'\x82\xd3\xe4\x93\x02!:\x01*2\x1c/v1/evaluation/datasets/{id}\x12\x99\x01\n" +
-	"\vUploadCases\x12(.kratos.evaluation.v1.UploadCasesRequest\x1a).kratos.evaluation.v1.UploadCasesResponse\"5\x82\xd3\xe4\x93\x02/:\x01*\"*/v1/evaluation/datasets/{dataset_id}/cases\x12\x90\x01\n" +
-	"\tListCases\x12&.kratos.evaluation.v1.ListCasesRequest\x1a'.kratos.evaluation.v1.ListCasesResponse\"2\x82\xd3\xe4\x93\x02,\x12*/v1/evaluation/datasets/{dataset_id}/cases\x12\x91\x01\n" +
+	"GetDataset\x12'.kratos.evaluation.v1.GetDatasetRequest\x1a!.kratos.evaluation.v1.EvalDataset\"9\xca\xf3\x18\x11\n" +
+	"\x0fevaluation.read\x82\xd3\xe4\x93\x02\x1e\x12\x1c/v1/evaluation/datasets/{id}\x12\x9b\x01\n" +
+	"\fListDatasets\x12).kratos.evaluation.v1.ListDatasetsRequest\x1a*.kratos.evaluation.v1.ListDatasetsResponse\"4\xca\xf3\x18\x11\n" +
+	"\x0fevaluation.read\x82\xd3\xe4\x93\x02\x19\x12\x17/v1/evaluation/datasets\x12\x8f\x01\n" +
+	"\rDeleteDataset\x12*.kratos.evaluation.v1.DeleteDatasetRequest\x1a\x16.google.protobuf.Empty\":\xca\xf3\x18\x12\n" +
+	"\x10evaluation.write\x82\xd3\xe4\x93\x02\x1e*\x1c/v1/evaluation/datasets/{id}\x12\x9d\x01\n" +
+	"\rUpdateDataset\x12*.kratos.evaluation.v1.UpdateDatasetRequest\x1a!.kratos.evaluation.v1.EvalDataset\"=\xca\xf3\x18\x12\n" +
+	"\x10evaluation.write\x82\xd3\xe4\x93\x02!:\x01*2\x1c/v1/evaluation/datasets/{id}\x12\xaf\x01\n" +
+	"\vUploadCases\x12(.kratos.evaluation.v1.UploadCasesRequest\x1a).kratos.evaluation.v1.UploadCasesResponse\"K\xca\xf3\x18\x12\n" +
+	"\x10evaluation.write\x82\xd3\xe4\x93\x02/:\x01*\"*/v1/evaluation/datasets/{dataset_id}/cases\x12\xa5\x01\n" +
+	"\tListCases\x12&.kratos.evaluation.v1.ListCasesRequest\x1a'.kratos.evaluation.v1.ListCasesResponse\"G\xca\xf3\x18\x11\n" +
+	"\x0fevaluation.read\x82\xd3\xe4\x93\x02,\x12*/v1/evaluation/datasets/{dataset_id}/cases\x12\xa7\x01\n" +
 	"\n" +
-	"UpdateCase\x12'.kratos.evaluation.v1.UpdateCaseRequest\x1a\x1e.kratos.evaluation.v1.EvalCase\":\x82\xd3\xe4\x93\x024:\x01*2//v1/evaluation/datasets/{dataset_id}/cases/{id}\x12\x86\x01\n" +
+	"UpdateCase\x12'.kratos.evaluation.v1.UpdateCaseRequest\x1a\x1e.kratos.evaluation.v1.EvalCase\"P\xca\xf3\x18\x12\n" +
+	"\x10evaluation.write\x82\xd3\xe4\x93\x024:\x01*2//v1/evaluation/datasets/{dataset_id}/cases/{id}\x12\x9c\x01\n" +
 	"\n" +
-	"DeleteCase\x12'.kratos.evaluation.v1.DeleteCaseRequest\x1a\x16.google.protobuf.Empty\"7\x82\xd3\xe4\x93\x021*//v1/evaluation/datasets/{dataset_id}/cases/{id}\x12z\n" +
-	"\rRunEvaluation\x12*.kratos.evaluation.v1.RunEvaluationRequest\x1a\x1d.kratos.evaluation.v1.EvalRun\"\x1e\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/v1/evaluation/runs\x12n\n" +
-	"\x06GetRun\x12#.kratos.evaluation.v1.GetRunRequest\x1a\x1d.kratos.evaluation.v1.EvalRun\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/evaluation/runs/{id}\x12m\n" +
-	"\tDeleteRun\x12&.kratos.evaluation.v1.DeleteRunRequest\x1a\x16.google.protobuf.Empty\" \x82\xd3\xe4\x93\x02\x1a*\x18/v1/evaluation/runs/{id}\x12~\n" +
-	"\tCancelRun\x12&.kratos.evaluation.v1.CancelRunRequest\x1a\x1d.kratos.evaluation.v1.EvalRun\"*\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/evaluation/runs/{id}/cancel\x12v\n" +
-	"\bListRuns\x12%.kratos.evaluation.v1.ListRunsRequest\x1a&.kratos.evaluation.v1.ListRunsResponse\"\x1b\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/evaluation/runs\x12\x96\x01\n" +
-	"\rGetRunResults\x12*.kratos.evaluation.v1.GetRunResultsRequest\x1a+.kratos.evaluation.v1.GetRunResultsResponse\",\x82\xd3\xe4\x93\x02&\x12$/v1/evaluation/runs/{run_id}/results\x12\xb3\x01\n" +
-	"\x12AnnotateCaseResult\x12/.kratos.evaluation.v1.AnnotateCaseResultRequest\x1a$.kratos.evaluation.v1.EvalCaseResult\"F\x82\xd3\xe4\x93\x02@:\x01*2;/v1/evaluation/runs/{run_id}/results/{result_id}/annotation\x12\xa4\x01\n" +
-	"\x11GetAgentEvalTrend\x12..kratos.evaluation.v1.GetAgentEvalTrendRequest\x1a/.kratos.evaluation.v1.GetAgentEvalTrendResponse\".\x82\xd3\xe4\x93\x02(\x12&/v1/evaluation/agents/{agent_id}/trend\x12\x96\x01\n" +
-	"\x0fCompareEvalRuns\x12,.kratos.evaluation.v1.CompareEvalRunsRequest\x1a-.kratos.evaluation.v1.CompareEvalRunsResponse\"&\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/evaluation/runs/compare\x12\xb6\x01\n" +
-	"\x12GetJudgeDivergence\x12/.kratos.evaluation.v1.GetJudgeDivergenceRequest\x1a0.kratos.evaluation.v1.GetJudgeDivergenceResponse\"=\x82\xd3\xe4\x93\x027\x125/v1/evaluation/datasets/{dataset_id}/judge-divergence\x12\xae\x01\n" +
-	"\x10GetFailureGroups\x12-.kratos.evaluation.v1.GetFailureGroupsRequest\x1a..kratos.evaluation.v1.GetFailureGroupsResponse\";\x82\xd3\xe4\x93\x025\x123/v1/evaluation/datasets/{dataset_id}/failure-groups\x12\x97\x01\n" +
-	"\x13SubmitRunPreference\x120.kratos.evaluation.v1.SubmitRunPreferenceRequest\x1a'.kratos.evaluation.v1.EvalRunPreference\"%\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/v1/evaluation/preferences\x12\x9b\x01\n" +
-	"\x12ListRunPreferences\x12/.kratos.evaluation.v1.ListRunPreferencesRequest\x1a0.kratos.evaluation.v1.ListRunPreferencesResponse\"\"\x82\xd3\xe4\x93\x02\x1c\x12\x1a/v1/evaluation/preferences\x12z\n" +
-	"\vGetEvalGate\x12(.kratos.evaluation.v1.GetEvalGateRequest\x1a$.kratos.evaluation.v1.EvalGateConfig\"\x1b\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/evaluation/gate\x12\x83\x01\n" +
-	"\x0eUpdateEvalGate\x12+.kratos.evaluation.v1.UpdateEvalGateRequest\x1a$.kratos.evaluation.v1.EvalGateConfig\"\x1e\x82\xd3\xe4\x93\x02\x18:\x01*\x1a\x13/v1/evaluation/gate\x12\xb1\x01\n" +
-	"\x13ListDatasetVersions\x120.kratos.evaluation.v1.ListDatasetVersionsRequest\x1a1.kratos.evaluation.v1.ListDatasetVersionsResponse\"5\x82\xd3\xe4\x93\x02/\x12-/v1/evaluation/datasets/{dataset_id}/versions\x12\x8f\x01\n" +
-	"\rRunExperiment\x12*.kratos.evaluation.v1.RunExperimentRequest\x1a+.kratos.evaluation.v1.RunExperimentResponse\"%\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/v1/evaluation/experimentsBG\n" +
+	"DeleteCase\x12'.kratos.evaluation.v1.DeleteCaseRequest\x1a\x16.google.protobuf.Empty\"M\xca\xf3\x18\x12\n" +
+	"\x10evaluation.write\x82\xd3\xe4\x93\x021*//v1/evaluation/datasets/{dataset_id}/cases/{id}\x12\x90\x01\n" +
+	"\rRunEvaluation\x12*.kratos.evaluation.v1.RunEvaluationRequest\x1a\x1d.kratos.evaluation.v1.EvalRun\"4\xca\xf3\x18\x12\n" +
+	"\x10evaluation.write\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/v1/evaluation/runs\x12\x83\x01\n" +
+	"\x06GetRun\x12#.kratos.evaluation.v1.GetRunRequest\x1a\x1d.kratos.evaluation.v1.EvalRun\"5\xca\xf3\x18\x11\n" +
+	"\x0fevaluation.read\x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/evaluation/runs/{id}\x12\x83\x01\n" +
+	"\tDeleteRun\x12&.kratos.evaluation.v1.DeleteRunRequest\x1a\x16.google.protobuf.Empty\"6\xca\xf3\x18\x12\n" +
+	"\x10evaluation.write\x82\xd3\xe4\x93\x02\x1a*\x18/v1/evaluation/runs/{id}\x12\x94\x01\n" +
+	"\tCancelRun\x12&.kratos.evaluation.v1.CancelRunRequest\x1a\x1d.kratos.evaluation.v1.EvalRun\"@\xca\xf3\x18\x12\n" +
+	"\x10evaluation.write\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/evaluation/runs/{id}/cancel\x12\x8b\x01\n" +
+	"\bListRuns\x12%.kratos.evaluation.v1.ListRunsRequest\x1a&.kratos.evaluation.v1.ListRunsResponse\"0\xca\xf3\x18\x11\n" +
+	"\x0fevaluation.read\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/evaluation/runs\x12\xab\x01\n" +
+	"\rGetRunResults\x12*.kratos.evaluation.v1.GetRunResultsRequest\x1a+.kratos.evaluation.v1.GetRunResultsResponse\"A\xca\xf3\x18\x11\n" +
+	"\x0fevaluation.read\x82\xd3\xe4\x93\x02&\x12$/v1/evaluation/runs/{run_id}/results\x12\xc9\x01\n" +
+	"\x12AnnotateCaseResult\x12/.kratos.evaluation.v1.AnnotateCaseResultRequest\x1a$.kratos.evaluation.v1.EvalCaseResult\"\\\xca\xf3\x18\x12\n" +
+	"\x10evaluation.write\x82\xd3\xe4\x93\x02@:\x01*2;/v1/evaluation/runs/{run_id}/results/{result_id}/annotation\x12\xb9\x01\n" +
+	"\x11GetAgentEvalTrend\x12..kratos.evaluation.v1.GetAgentEvalTrendRequest\x1a/.kratos.evaluation.v1.GetAgentEvalTrendResponse\"C\xca\xf3\x18\x11\n" +
+	"\x0fevaluation.read\x82\xd3\xe4\x93\x02(\x12&/v1/evaluation/agents/{agent_id}/trend\x12\xab\x01\n" +
+	"\x0fCompareEvalRuns\x12,.kratos.evaluation.v1.CompareEvalRunsRequest\x1a-.kratos.evaluation.v1.CompareEvalRunsResponse\";\xca\xf3\x18\x11\n" +
+	"\x0fevaluation.read\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/evaluation/runs/compare\x12\xcb\x01\n" +
+	"\x12GetJudgeDivergence\x12/.kratos.evaluation.v1.GetJudgeDivergenceRequest\x1a0.kratos.evaluation.v1.GetJudgeDivergenceResponse\"R\xca\xf3\x18\x11\n" +
+	"\x0fevaluation.read\x82\xd3\xe4\x93\x027\x125/v1/evaluation/datasets/{dataset_id}/judge-divergence\x12\xc3\x01\n" +
+	"\x10GetFailureGroups\x12-.kratos.evaluation.v1.GetFailureGroupsRequest\x1a..kratos.evaluation.v1.GetFailureGroupsResponse\"P\xca\xf3\x18\x11\n" +
+	"\x0fevaluation.read\x82\xd3\xe4\x93\x025\x123/v1/evaluation/datasets/{dataset_id}/failure-groups\x12\xad\x01\n" +
+	"\x13SubmitRunPreference\x120.kratos.evaluation.v1.SubmitRunPreferenceRequest\x1a'.kratos.evaluation.v1.EvalRunPreference\";\xca\xf3\x18\x12\n" +
+	"\x10evaluation.write\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/v1/evaluation/preferences\x12\xb0\x01\n" +
+	"\x12ListRunPreferences\x12/.kratos.evaluation.v1.ListRunPreferencesRequest\x1a0.kratos.evaluation.v1.ListRunPreferencesResponse\"7\xca\xf3\x18\x11\n" +
+	"\x0fevaluation.read\x82\xd3\xe4\x93\x02\x1c\x12\x1a/v1/evaluation/preferences\x12\x8f\x01\n" +
+	"\vGetEvalGate\x12(.kratos.evaluation.v1.GetEvalGateRequest\x1a$.kratos.evaluation.v1.EvalGateConfig\"0\xca\xf3\x18\x11\n" +
+	"\x0fevaluation.read\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/evaluation/gate\x12\x99\x01\n" +
+	"\x0eUpdateEvalGate\x12+.kratos.evaluation.v1.UpdateEvalGateRequest\x1a$.kratos.evaluation.v1.EvalGateConfig\"4\xca\xf3\x18\x12\n" +
+	"\x10evaluation.write\x82\xd3\xe4\x93\x02\x18:\x01*\x1a\x13/v1/evaluation/gate\x12\xc6\x01\n" +
+	"\x13ListDatasetVersions\x120.kratos.evaluation.v1.ListDatasetVersionsRequest\x1a1.kratos.evaluation.v1.ListDatasetVersionsResponse\"J\xca\xf3\x18\x11\n" +
+	"\x0fevaluation.read\x82\xd3\xe4\x93\x02/\x12-/v1/evaluation/datasets/{dataset_id}/versions\x12\xa5\x01\n" +
+	"\rRunExperiment\x12*.kratos.evaluation.v1.RunExperimentRequest\x1a+.kratos.evaluation.v1.RunExperimentResponse\";\xca\xf3\x18\x12\n" +
+	"\x10evaluation.write\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/v1/evaluation/experimentsBG\n" +
 	"\x18api.kratos.evaluation.v1P\x01Z)aranea-agents/api/kratos/evaluation/v1;v1b\x06proto3"
 
 var (

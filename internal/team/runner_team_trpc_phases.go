@@ -10,6 +10,7 @@ import (
 	artifactbiz "aranea-agents/internal/biz/artifact"
 	bizknowledge "aranea-agents/internal/biz/knowledge"
 	"aranea-agents/internal/event"
+	rt "aranea-agents/internal/runtime"
 	sessctx "aranea-agents/internal/session"
 	"aranea-agents/internal/telemetry/turntrace"
 	knowledgetool "aranea-agents/internal/tools/knowledge"
@@ -282,7 +283,7 @@ func (r *Runner) resolveTeamPlugins(ctx context.Context, agentID string) []trpcp
 // knowledge tools, and artifact collector. Returns a cancel func that the caller
 // must defer if non-nil.
 func (r *Runner) buildTeamRunContext(ctx context.Context, def Definition, builderDeps agent.TRPCBuilderDeps, input biz.TurnInput) (context.Context, context.CancelFunc, *artifactbiz.TurnCollector) {
-	runCtx := ctx
+	runCtx := rt.WithSessionID(ctx, input.SessionID)
 	var cancel context.CancelFunc
 	if dur := TurnDeadlineDuration(def); dur > 0 {
 		runCtx, cancel = context.WithTimeout(ctx, dur)

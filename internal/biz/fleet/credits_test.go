@@ -88,6 +88,9 @@ func TestSetCreditManualOnly(t *testing.T) {
 	if _, err := u.SetCredit(ctx, PlatformCredit{Platform: "deepseek", Total: 10, Remaining: 5}); err == nil {
 		t.Fatal("auto platform must not accept manual credits")
 	}
+	if _, err := u.SetCredit(ctx, PlatformCredit{Platform: "claude", Total: 10, Remaining: 5}); err == nil {
+		t.Fatal("claude is now auto and must not accept manual credits")
+	}
 	if _, err := u.SetCredit(ctx, PlatformCredit{Platform: "cursor", Total: 10, Remaining: 20}); err == nil {
 		t.Fatal("remaining > total must be rejected")
 	}
@@ -149,5 +152,117 @@ func TestCreditHistory(t *testing.T) {
 	}
 	if _, ok, _ := store.Get(ctx, kindCreditSnap, "cursor:"+day(-40)); ok {
 		t.Fatal("snapshot older than the retention window must be deleted")
+	}
+}
+
+func TestParseClaudeUsageResponse(t *testing.T) {
+	now := time.Date(2026, 12, 8, 4, 52, 0, 0, time.UTC)
+
+	// 1. 纯订阅套餐（Max，无 spend/extra_usage）：应解析出 5h/7d 窗口和套餐名，不报错。
+	subJSON := `{"type":"control_response","response":{"subtype":"success","request_id":"aranea_usage","response":{"subscription_type":"max","rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":100,"resets_at":"2026-12-08T07:10:00Z"},"seven_day":{"utilization":41,"resets_at":"2026-12-13T23:59:59Z"},"spend":{"enabled":false},"extra_usage":{"is_enabled":false}}}}}`
+	p := parseClaudeUsageResponse([]byte(subJSON), now)
+	if !p.ok || p.credit.Plan != "max" || p.credit.Remaining != -1 || p.credit.Note != "" {
+		t.Fatalf("unexpected subscription parse: %+v", p)
+	}
+	if p.windows["primary"].percent != 100 || p.windows["primary"].windowMin != 300 {
+		t.Fatalf("unexpected 5h window: %+v", p.windows["primary"])
+	}
+	if p.windows["secondary"].percent != 41 || p.windows["secondary"].windowMin != 10080 {
+		t.Fatalf("unexpected 7d window: %+v", p.windows["secondary"])
+	}
+
+	// 2. 开启了 spend 预算：应换算为 Total/Remaining 与币种。
+	spendJSON := `{"type":"control_response","response":{"subtype":"success","request_id":"aranea_usage","response":{"subscription_type":"team","rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":20,"resets_at":"2026-12-08T07:10:00Z"},"spend":{"enabled":true,"used":{"amount_minor":1250,"currency":"USD","exponent":2},"limit":{"amount_minor":5000,"currency":"USD","exponent":2}}}}}}`
+	sp := parseClaudeUsageResponse([]byte(spendJSON), now)
+	if !sp.ok || sp.credit.Total != 50 || sp.credit.Remaining != 37.5 || sp.credit.Unit != "USD" {
+		t.Fatalf("unexpected spend parse: %+v", sp.credit)
+	}
+
+	// 3. API Key 账号（rate_limits_available=false）：应给出原因说明。
+	apiKeyJSON := `{"type":"control_response","response":{"subtype":"success","request_id":"aranea_usage","response":{"rate_limits_available":false,"rate_limits":null}}}`
+	ak := parseClaudeUsageResponse([]byte(apiKeyJSON), now)
+	if !ak.ok || ak.credit.Note == "" || len(ak.windows) != 0 {
+		t.Fatalf("expected note for unavailable rate limits: %+v", ak)
+	}
+}
+
+func TestParseCodexRateLimitsResponse(t *testing.T) {
+	now := time.Date(2026, 12, 8, 4, 52, 0, 0, time.UTC)
+	raw := `{"id":2,"result":{"rateLimits":{"planType":"prolite","primary":{"usedPercent":92,"windowDurationMins":10080,"resetsAt":1796957670},"secondary":null,"credits":{"hasCredits":true,"unlimited":false,"balance":"15.25"}}}}`
+	p := parseCodexRateLimitsResponse([]byte(raw), now)
+	if !p.ok || p.credit.Plan != "prolite" || p.credit.Remaining != 15.25 {
+		t.Fatalf("unexpected codex probe: %+v", p)
+	}
+	if p.windows["primary"].percent != 92 || p.windows["primary"].windowMin != 10080 {
+		t.Fatalf("unexpected codex primary window: %+v", p.windows["primary"])
+	}
+}
+
+func TestDeepseekAPIKeyFromVault(t *testing.T) {
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	store := newMemStore()
+	u := NewUsecase(store, &fakeProjects{}, Options{}, nil)
+	ctx := context.Background()
+
+	oldVault := getKeyVault()
+	v := &fakeKeyVault{secrets: map[int64]string{42: "sk-from-vault"}}
+	SetKeyVault(v)
+	defer func() {
+		if oldVault != nil {
+			SetKeyVault(oldVault)
+		} else {
+			keyVault.Store(nil)
+		}
+	}()
+
+	_ = putDoc(ctx, store, kindAgentSetting, "deepseek", AgentSetting{KeyCredID: 42, KeyWorkspace: "default"})
+	if got := u.deepseekAPIKey(); got != "sk-from-vault" {
+		t.Fatalf("expected vault key fallback, got %q", got)
+	}
+
+	t.Setenv("DEEPSEEK_API_KEY", "sk-from-env")
+	if got := u.deepseekAPIKey(); got != "sk-from-env" {
+		t.Fatalf("env var must take precedence, got %q", got)
+	}
+}
+
+type fakeKeyVault struct {
+	secrets map[int64]string
+}
+
+func (f *fakeKeyVault) Save(_ context.Context, prevID int64, _, _, secret string) (int64, string, error) {
+	id := prevID
+	if id == 0 {
+		id = 1
+	}
+	f.secrets[id] = secret
+	return id, "default", nil
+}
+
+func (f *fakeKeyVault) Reveal(_ context.Context, _ string, id int64) (string, error) {
+	return f.secrets[id], nil
+}
+
+func (f *fakeKeyVault) Delete(_ context.Context, _ string, id int64) error {
+	delete(f.secrets, id)
+	return nil
+}
+
+func TestLiveCLIProbes(t *testing.T) {
+	if os.Getenv("ARANEA_LIVE_PROBE") != "1" {
+		t.Skip("set ARANEA_LIVE_PROBE=1 to run live CLI probes")
+	}
+	u := NewUsecase(newMemStore(), &fakeProjects{}, Options{}, nil)
+	usage := u.Usage()
+	for _, a := range usage {
+		t.Logf("usage agent=%s source=%s windows=%+v", a.Agent, a.Source, a.Windows)
+	}
+	credits, err := u.ListCredits(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range credits {
+		t.Logf("credit platform=%s source=%s plan=%q total=%.2f remaining=%.2f unit=%s note=%q",
+			c.Platform, c.Source, c.Plan, c.Total, c.Remaining, c.Unit, c.Note)
 	}
 }

@@ -175,10 +175,20 @@ export type UpdateSessionRequest = {
   title: string | undefined;
   tagsJson: string | undefined;
   visibility: string | undefined;
+  // Full replacement of metadata_json. Prefer metadata_merge_json /
+  // metadata_append_json for partial updates: whole-document writes from a
+  // stale read silently drop concurrent writes to other keys.
   metadataJson: string | undefined;
   dialogMode: string | undefined;
   defaultProvider: string | undefined;
   defaultModel: string | undefined;
+  // JSON object; its top-level keys are merged into metadata_json atomically
+  // (other keys untouched). Applied after metadata_json when both are set.
+  metadataMergeJson: string | undefined;
+  // JSON object whose values are arrays; each array is appended to the
+  // same-named top-level array in metadata_json atomically (missing or
+  // non-array keys start from []). Applied after metadata_merge_json.
+  metadataAppendJson: string | undefined;
 };
 
 export type DeleteSessionRequest = {

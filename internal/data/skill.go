@@ -13,6 +13,7 @@ import (
 	"aranea-agents/internal/data/ent/platformskill"
 	"aranea-agents/internal/data/ent/predicate"
 	"aranea-agents/internal/data/ent/skillversion"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 
@@ -250,6 +251,18 @@ func (r *skillRepo) duplicateSkillOnce(ctx context.Context, id string) (string, 
 		newKey = newID
 	}
 	now := nowRFC3339()
+	dupWorkspaceID := cur.WorkspaceID
+	if !workspace.IsSystem(ctx) {
+		dupWorkspaceID = workspace.IDFromContext(ctx)
+	}
+	// 复制技能不得沿用原技能的 storage_dir（否则编辑/删除副本会篡改或误删原技能磁盘目录），
+	// 也不得沿用 sync_origin="filesystem"（避免被计入待审核磁盘导入）。仅保留标签与触发词。
+	origTags := parseSkillTags(cur.MetadataJSON)
+	origTriggers := parseSkillTriggers(cur.MetadataJSON)
+	dupMetaJSON, metaErr := encodeSkillMetadata(origTags, "", biz.SkillSyncOriginManual, origTriggers)
+	if metaErr != nil {
+		return "", metaErr
+	}
 	if _, err = tx.PlatformSkill.Create().
 		SetID(newID).
 		SetSkillKey(newKey).
@@ -259,13 +272,13 @@ func (r *skillRepo) duplicateSkillOnce(ctx context.Context, id string) (string, 
 		SetEnabled(false).
 		SetSortOrder(0).
 		SetConfigJSON(cur.ConfigJSON).
-		SetMetadataJSON(cur.MetadataJSON).
+		SetMetadataJSON(dupMetaJSON).
 		SetVisibility(cur.Visibility).
 		SetFallbackConfigJSON(cur.FallbackConfigJSON).
 		SetCreatedAt(now).
 		SetUpdatedAt(now).
 		SetDeletedAt("").
-		SetWorkspaceID(cur.WorkspaceID).
+		SetWorkspaceID(dupWorkspaceID).
 		SetNillableTrustLevel(cur.TrustLevel).
 		SetNillableSource(cur.Source).
 		Save(ctx); err != nil {
@@ -279,7 +292,7 @@ func (r *skillRepo) duplicateSkillOnce(ctx context.Context, id string) (string, 
 			SetVersion("1.0.0").
 			SetStatus("pass").
 			SetContentMarkdown(latestVer.ContentMarkdown).
-			SetMetadataJSON(latestVer.MetadataJSON).
+			SetMetadataJSON(dupMetaJSON).
 			SetManifestJSON(latestVer.ManifestJSON).
 			SetFileManifestJSON(latestVer.FileManifestJSON).
 			SetCreatedAt(now).

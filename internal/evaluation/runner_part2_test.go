@@ -124,6 +124,32 @@ func TestRunnerRejectsWhenSlotsFull(t *testing.T) {
 	}
 }
 
+func TestRunnerJudgeStatsCleanedUpOnFailure(t *testing.T) {
+	repo := newFakeEvalRepo()
+	repo.datasets["ds1"] = beval.Dataset{ID: "ds1"}
+	repo.cases["ds1"] = []beval.Case{{ID: "c1", DatasetID: "ds1", Input: "q", ExpectedOutput: "a"}}
+	uc := beval.NewUsecase(beval.StoresFrom(repo), loggateway.NewNoop())
+	bridge := NewFrameworkBridge(
+		func(string) (runner.Runner, error) {
+			return nil, context.DeadlineExceeded
+		},
+		nil, nil, nil, MultiRunConfig{}, loggateway.NewNoop(),
+	)
+	stats := &JudgeCallStats{}
+	stats.add("r-leak", 10, 5)
+	r := NewRunner(uc, bridge, loggateway.NewNoop())
+	r.AttachJudgeStats(stats)
+
+	_, _ = r.RunSync(context.Background(), biz.EvalRun{ID: "r-leak", DatasetID: "ds1", AgentID: "a1"}, "exact_match", 1)
+
+	stats.mu.Lock()
+	_, exists := stats.byRun["r-leak"]
+	stats.mu.Unlock()
+	if exists {
+		t.Fatal("judgeStats entry for failed run leaked in map")
+	}
+}
+
 type blockingEvalRunner struct {
 	started chan struct{}
 	once    sync.Once

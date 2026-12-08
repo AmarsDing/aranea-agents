@@ -53,6 +53,8 @@ const (
 	FieldTraceID = "trace_id"
 	// FieldTeamRunV2ID holds the string denoting the team_run_v2_id field in the database.
 	FieldTeamRunV2ID = "team_run_v2_id"
+	// FieldWorkspaceID holds the string denoting the workspace_id field in the database.
+	FieldWorkspaceID = "workspace_id"
 	// Table holds the table name of the teamrun in the database.
 	Table = "team_runs"
 )
@@ -81,6 +83,7 @@ var Columns = []string{
 	FieldDefinitionSnapshotJSON,
 	FieldTraceID,
 	FieldTeamRunV2ID,
+	FieldWorkspaceID,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -140,6 +143,10 @@ var (
 	DefaultTeamRunV2ID string
 	// TeamRunV2IDValidator is a validator for the "team_run_v2_id" field. It is called by the builders before save.
 	TeamRunV2IDValidator func(string) error
+	// DefaultWorkspaceID holds the default value on creation for the "workspace_id" field.
+	DefaultWorkspaceID string
+	// WorkspaceIDValidator is a validator for the "workspace_id" field. It is called by the builders before save.
+	WorkspaceIDValidator func(string) error
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.
 	IDValidator func(string) error
 )
@@ -255,4 +262,9 @@ func ByTraceID(opts ...sql.OrderTermOption) OrderOption {
 // ByTeamRunV2ID orders the results by the team_run_v2_id field.
 func ByTeamRunV2ID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldTeamRunV2ID, opts...).ToFunc()
+}
+
+// ByWorkspaceID orders the results by the workspace_id field.
+func ByWorkspaceID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldWorkspaceID, opts...).ToFunc()
 }

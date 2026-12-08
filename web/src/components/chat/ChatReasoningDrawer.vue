@@ -148,8 +148,7 @@ function onWheel(e: WheelEvent) {
   flex-direction: column
   border-left: 1px solid var(--glass-border)
   background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
-  border-radius: 0 14px 14px 0
+  border-radius: 0 var(--nt-radius-l) var(--nt-radius-l) 0
   overflow: hidden
 
 .chat-reasoning-drawer--dark

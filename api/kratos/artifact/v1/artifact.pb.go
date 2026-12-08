@@ -25,17 +25,21 @@ const (
 
 // ArtifactMeta holds metadata for a stored artifact (no binary payload).
 type ArtifactMeta struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	MimeType      string                 `protobuf:"bytes,4,opt,name=mime_type,json=mimeType,proto3" json:"mime_type,omitempty"`
-	Size          int64                  `protobuf:"varint,5,opt,name=size,proto3" json:"size,omitempty"`
-	Sha256        string                 `protobuf:"bytes,6,opt,name=sha256,proto3" json:"sha256,omitempty"`
-	StorageKind   string                 `protobuf:"bytes,7,opt,name=storage_kind,json=storageKind,proto3" json:"storage_kind,omitempty"`
-	StorageUri    string                 `protobuf:"bytes,8,opt,name=storage_uri,json=storageUri,proto3" json:"storage_uri,omitempty"`
-	Version       int32                  `protobuf:"varint,9,opt,name=version,proto3" json:"version,omitempty"`
-	CreatedAt     string                 `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	SessionId   string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Name        string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	MimeType    string                 `protobuf:"bytes,4,opt,name=mime_type,json=mimeType,proto3" json:"mime_type,omitempty"`
+	Size        int64                  `protobuf:"varint,5,opt,name=size,proto3" json:"size,omitempty"`
+	Sha256      string                 `protobuf:"bytes,6,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	StorageKind string                 `protobuf:"bytes,7,opt,name=storage_kind,json=storageKind,proto3" json:"storage_kind,omitempty"`
+	StorageUri  string                 `protobuf:"bytes,8,opt,name=storage_uri,json=storageUri,proto3" json:"storage_uri,omitempty"`
+	Version     int32                  `protobuf:"varint,9,opt,name=version,proto3" json:"version,omitempty"`
+	CreatedAt   string                 `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// Who put the file into the session: user_upload (uploaded by the user via
+	// UploadArtifact) | tool_output (written by agents/tools). Empty for
+	// artifacts stored before this field existed.
+	Origin        string `protobuf:"bytes,11,opt,name=origin,proto3" json:"origin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -136,6 +140,13 @@ func (x *ArtifactMeta) GetVersion() int32 {
 func (x *ArtifactMeta) GetCreatedAt() string {
 	if x != nil {
 		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *ArtifactMeta) GetOrigin() string {
+	if x != nil {
+		return x.Origin
 	}
 	return ""
 }
@@ -881,7 +892,7 @@ var File_kratos_artifact_v1_artifact_proto protoreflect.FileDescriptor
 
 const file_kratos_artifact_v1_artifact_proto_rawDesc = "" +
 	"\n" +
-	"!kratos/artifact/v1/artifact.proto\x12\x12kratos.artifact.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\"\x97\x02\n" +
+	"!kratos/artifact/v1/artifact.proto\x12\x12kratos.artifact.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xaf\x02\n" +
 	"\fArtifactMeta\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -896,7 +907,8 @@ const file_kratos_artifact_v1_artifact_proto_rawDesc = "" +
 	"\aversion\x18\t \x01(\x05R\aversion\x12\x1d\n" +
 	"\n" +
 	"created_at\x18\n" +
-	" \x01(\tR\tcreatedAt\"e\n" +
+	" \x01(\tR\tcreatedAt\x12\x16\n" +
+	"\x06origin\x18\v \x01(\tR\x06origin\"e\n" +
 	"\fArtifactData\x124\n" +
 	"\x04meta\x18\x01 \x01(\v2 .kratos.artifact.v1.ArtifactMetaR\x04meta\x12\x1f\n" +
 	"\vdata_base64\x18\x02 \x01(\tR\n" +

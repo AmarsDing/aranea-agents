@@ -7,6 +7,7 @@ package callbacks
 import (
 	"context"
 	"sort"
+	"sync"
 
 	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
 	trpcmodel "trpc.group/trpc-go/trpc-agent-go/model"
@@ -88,6 +89,81 @@ type BeforeToolHook interface {
 type AfterToolHook interface {
 	Callback
 	HandleAfterTool(ctx context.Context, args *trpctool.AfterToolArgs) (*trpctool.AfterToolResult, error)
+}
+
+// BeforeToolAbortHandler is optionally implemented by a BeforeToolHook that
+// allocates per-call state or resources (such as inflight tracking slots or
+// timeout timers). When a downstream BeforeToolHook short-circuits via
+// CustomResult or returns an error, AdaptToolCallbacks invokes
+// OnBeforeToolAborted in reverse order on all prior hooks that already ran.
+type BeforeToolAbortHandler interface {
+	OnBeforeToolAborted(ctx context.Context, args *trpctool.BeforeToolArgs)
+}
+
+// CleanupAfterToolHook is optionally implemented by an AfterToolHook that
+// releases per-call resources (such as cancelling a timeout context).
+// AdaptToolCallbacks defers cleanup hooks to run AFTER all regular AfterTool
+// hooks (including high-priority DB hooks) and ALWAYS executes them even when
+// an earlier hook returns a CustomResult or error.
+type CleanupAfterToolHook interface {
+	IsCleanupAfterTool() bool
+}
+
+type afterToolOverrideKey struct{}
+
+type afterToolOverrideSlot struct {
+	mu     sync.Mutex
+	result any
+	set    bool
+}
+
+// WithAfterToolPluginOverrideSlot attaches a per-tool-call slot to ctx so
+// runner-level plugins (such as RetryAndReflectPlugin) can defer returning a
+// CustomResult until after the Agent-level AfterTool chain finishes.
+func WithAfterToolPluginOverrideSlot(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, afterToolOverrideKey{}, &afterToolOverrideSlot{})
+}
+
+// SetAfterToolPluginOverride stores a deferred CustomResult in the active
+// Agent tool-call slot. Returns true if a slot was present (the caller should
+// return an empty AfterToolResult so trpc-agent-go still executes Agent
+// AfterTool hooks). Returns false when no slot exists (e.g. direct plugin unit
+// tests), in which case the caller should return CustomResult directly.
+func SetAfterToolPluginOverride(ctx context.Context, customResult any) bool {
+	if ctx == nil || customResult == nil {
+		return false
+	}
+	slot, ok := ctx.Value(afterToolOverrideKey{}).(*afterToolOverrideSlot)
+	if !ok || slot == nil {
+		return false
+	}
+	slot.mu.Lock()
+	slot.result = customResult
+	slot.set = true
+	slot.mu.Unlock()
+	return true
+}
+
+func takeAfterToolPluginOverride(ctx context.Context) (any, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	slot, ok := ctx.Value(afterToolOverrideKey{}).(*afterToolOverrideSlot)
+	if !ok || slot == nil {
+		return nil, false
+	}
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	if !slot.set {
+		return nil, false
+	}
+	res := slot.result
+	slot.result = nil
+	slot.set = false
+	return res, true
 }
 
 // PluginCallback marks a Chain entry that originated from a DB-backed plugin.
@@ -243,25 +319,173 @@ func (c *Chain) AdaptModelCallbacks() *trpcmodel.Callbacks {
 
 // AdaptToolCallbacks constructs a *trpctool.Callbacks from every
 // BeforeToolHook and AfterToolHook in the chain.
+//
+// Hooks are aggregated into a single composite BeforeTool callback and a single
+// composite AfterTool callback so that:
+//  1. ModifiedArguments produced by earlier BeforeTool hooks (e.g. JSON repair,
+//     arg guards stripping internal identity fields) are preserved across
+//     subsequent hooks that return &BeforeToolResult{Context: ctx} with nil
+//     ModifiedArguments (upstream trpc-agent-go overwrites lastResult).
+//  2. If any BeforeTool hook errors or short-circuits with CustomResult, prior
+//     hooks implementing BeforeToolAbortHandler are rolled back in reverse
+//     order (preventing loopGuard inflight leaks and timeout timer leaks).
+//  3. AfterTool hooks returning CustomResult update args.Result and continue
+//     the chain instead of short-circuiting downstream hooks (output limiter,
+//     DB hooks, timeout cancel).
+//  4. CleanupAfterToolHook entries (e.g. tool timeout cancel) always execute
+//     last — after all regular AfterTool hooks including user DB hooks, and
+//     even on error — so downstream hooks never receive an already-cancelled ctx.
+//  5. Runner plugins that defer CustomResult via SetAfterToolPluginOverride
+//     allow Agent AfterTool hooks (loopGuard, circuit breaker, recorder) to
+//     observe the real tool error before the reflection result is returned.
 func (c *Chain) AdaptToolCallbacks() *trpctool.Callbacks {
 	tc := trpctool.NewCallbacks()
+	var beforeHooks []BeforeToolHook
+	var regularAfter []AfterToolHook
+	var cleanupAfter []AfterToolHook
 	for _, cb := range c.entries {
 		if h, ok := cb.(BeforeToolHook); ok {
-			h := h
-			tc.RegisterBeforeTool(trpctool.BeforeToolCallbackStructured(
-				func(ctx context.Context, args *trpctool.BeforeToolArgs) (*trpctool.BeforeToolResult, error) {
-					return h.HandleBeforeTool(ctx, args)
-				},
-			))
+			beforeHooks = append(beforeHooks, h)
 		}
 		if h, ok := cb.(AfterToolHook); ok {
-			h := h
-			tc.RegisterAfterTool(trpctool.AfterToolCallbackStructured(
-				func(ctx context.Context, args *trpctool.AfterToolArgs) (*trpctool.AfterToolResult, error) {
-					return h.HandleAfterTool(ctx, args)
-				},
-			))
+			if ch, isCleanup := h.(CleanupAfterToolHook); isCleanup && ch.IsCleanupAfterTool() {
+				cleanupAfter = append(cleanupAfter, h)
+			} else {
+				regularAfter = append(regularAfter, h)
+			}
 		}
 	}
+
+	if len(beforeHooks) > 0 || len(regularAfter) > 0 || len(cleanupAfter) > 0 {
+		tc.RegisterBeforeTool(trpctool.BeforeToolCallbackStructured(
+			func(ctx context.Context, args *trpctool.BeforeToolArgs) (*trpctool.BeforeToolResult, error) {
+				curCtx := WithAfterToolPluginOverrideSlot(ctx)
+				var lastModArgs []byte
+				ranCount := 0
+				completed := false
+				defer func() {
+					if !completed && ranCount > 0 {
+						abortBeforeToolHooks(curCtx, args, beforeHooks[:ranCount])
+					}
+				}()
+				for i, h := range beforeHooks {
+					res, err := h.HandleBeforeTool(curCtx, args)
+					if err != nil {
+						ranCount = i
+						return nil, err
+					}
+					ranCount = i + 1
+					if res == nil {
+						continue
+					}
+					if res.Context != nil {
+						curCtx = res.Context
+					}
+					if res.ModifiedArguments != nil {
+						lastModArgs = res.ModifiedArguments
+						if args != nil {
+							args.Arguments = res.ModifiedArguments
+						}
+					}
+					if res.CustomResult != nil {
+						ranCount = i
+						return &trpctool.BeforeToolResult{
+							Context:           curCtx,
+							CustomResult:      res.CustomResult,
+							ModifiedArguments: lastModArgs,
+						}, nil
+					}
+				}
+				completed = true
+				return &trpctool.BeforeToolResult{
+					Context:           curCtx,
+					ModifiedArguments: lastModArgs,
+				}, nil
+			},
+		))
+	}
+
+	if len(beforeHooks) > 0 || len(regularAfter) > 0 || len(cleanupAfter) > 0 {
+		tc.RegisterAfterTool(trpctool.AfterToolCallbackStructured(
+			func(ctx context.Context, args *trpctool.AfterToolArgs) (*trpctool.AfterToolResult, error) {
+				curCtx := ctx
+				var lastCustom any
+				var skipSum bool
+				var firstErr error
+				cleanupRan := false
+				defer func() {
+					if !cleanupRan {
+						for _, h := range cleanupAfter {
+							_, _ = h.HandleAfterTool(curCtx, args)
+						}
+					}
+				}()
+
+				for _, h := range regularAfter {
+					res, err := h.HandleAfterTool(curCtx, args)
+					if err != nil {
+						firstErr = err
+						break
+					}
+					if res == nil {
+						continue
+					}
+					if res.Context != nil {
+						curCtx = res.Context
+					}
+					if res.SkipSummarization {
+						skipSum = true
+					}
+					if res.CustomResult != nil {
+						lastCustom = res.CustomResult
+						if args != nil {
+							args.Result = res.CustomResult
+						}
+					}
+				}
+
+				if firstErr == nil && lastCustom == nil {
+					if deferred, ok := takeAfterToolPluginOverride(curCtx); ok && deferred != nil {
+						lastCustom = deferred
+					}
+				}
+
+				wasCanceled := curCtx.Err() != nil
+				cleanupRan = true
+				for _, h := range cleanupAfter {
+					res, _ := h.HandleAfterTool(curCtx, args)
+					if res != nil && res.Context != nil {
+						curCtx = res.Context
+					}
+				}
+				// If a cleanup hook (e.g. tool timeout cancel) canceled curCtx
+				// after regular AfterTool hooks succeeded, detach cancellation
+				// while preserving context values (such as extension filter state)
+				// so any downstream framework/extension AfterTool hooks still see
+				// a live context unless the parent context was already canceled.
+				if !wasCanceled && curCtx.Err() != nil {
+					curCtx = context.WithoutCancel(curCtx)
+				}
+
+				if firstErr != nil {
+					return nil, firstErr
+				}
+				return &trpctool.AfterToolResult{
+					Context:           curCtx,
+					CustomResult:      lastCustom,
+					SkipSummarization: skipSum,
+				}, nil
+			},
+		))
+	}
+
 	return tc
+}
+
+func abortBeforeToolHooks(ctx context.Context, args *trpctool.BeforeToolArgs, ran []BeforeToolHook) {
+	for i := len(ran) - 1; i >= 0; i-- {
+		if ah, ok := ran[i].(BeforeToolAbortHandler); ok {
+			ah.OnBeforeToolAborted(ctx, args)
+		}
+	}
 }

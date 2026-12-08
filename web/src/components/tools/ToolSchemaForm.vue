@@ -1,120 +1,129 @@
 <template>
-  <div class="schema-form column q-gutter-sm">
-    <template v-for="(def, key) in properties" :key="key">
-      <div v-if="def.type === 'boolean'" class="schema-form__bool-field">
-        <q-toggle
-          :model-value="getValue(key)"
-          :label="def.title || key"
-          dense
-          @update:model-value="setValue(key, $event)"
-        />
-        <p v-if="def.description" class="schema-form__bool-caption">{{ def.description }}</p>
-      </div>
+  <div class="schema-form">
+    <div v-if="hasProperties" class="td-table-wrap">
+      <table class="td-table td-table--form">
+        <tbody>
+          <tr v-for="(def, key) in properties" :key="key">
+            <th class="schema-form__cell-label" scope="row">
+              <div class="schema-form__label-row">
+                <span class="schema-form__title">{{ def.title || key }}</span>
+                <span v-if="requiredSet.has(key)" class="td-req-pill td-req-pill--yes">
+                  {{ $t('cap.tools.detail.schemaRequiredYes') }}
+                </span>
+                <button v-if="def.description" type="button" class="app-hint-btn" :aria-label="`${def.title || key}说明`">
+                  <q-icon name="error_outline" size="14px" aria-hidden="true" />
+                  <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="320px">
+                    {{ def.description }}
+                  </q-tooltip>
+                </button>
+              </div>
+              <div v-if="def.title && def.title !== key" class="td-cell-sub cap-mono">{{ key }}</div>
+            </th>
+            <td class="schema-form__cell-control">
+              <q-toggle
+                v-if="def.type === 'boolean'"
+                :model-value="Boolean(getValue(key))"
+                dense
+                color="primary"
+                :label="getValue(key) ? $t('cap.tools.detail.kvBoolOn') : $t('cap.tools.detail.kvBoolOff')"
+                @update:model-value="setValue(key, $event)"
+              />
 
-      <q-select
-        v-else-if="def.enum"
-        :model-value="getValue(key)"
-        :label="def.title || key"
-        :options="def.enum"
-        dense
-        outlined
-        emit-value
-        :hint="def.description"
-        @update:model-value="setValue(key, $event)"
-      />
-
-      <q-input
-        v-else-if="def.type === 'number' || def.type === 'integer'"
-        :model-value="getInputValue(key)"
-        :label="def.title || key"
-        type="number"
-        dense
-        outlined
-        clearable
-        :hint="def.description"
-        @update:model-value="setNumberValue(key, $event)"
-      />
-
-      <q-input
-        v-else-if="isPassword(def)"
-        :model-value="getInputValue(key)"
-        :label="def.title || key"
-        :type="showPassword[key] ? 'text' : 'password'"
-        dense
-        outlined
-        :hint="def.description"
-        @update:model-value="setValue(key, $event)"
-      >
-        <template #append>
-          <q-icon
-            :name="showPassword[key] ? 'visibility_off' : 'visibility'"
-            class="cursor-pointer"
-            @click="togglePassword(key)"
-          />
-        </template>
-      </q-input>
-
-      <template v-else-if="def.type === 'object'">
-        <div class="schema-form__object-group">
-          <div class="text-subtitle2">{{ def.title || key }}</div>
-          <p v-if="def.description" class="text-caption q-ma-none q-mb-xs">{{ def.description }}</p>
-          <tool-schema-form
-            :schema-json="objectSchemaJson(def)"
-            :model-value="getObjectValue(key)"
-            @update:model-value="setValue(key, $event)"
-          />
-        </div>
-      </template>
-
-      <template v-else-if="def.type === 'array' && def.items?.type === 'string'">
-        <div class="schema-form__array-group">
-          <div class="text-subtitle2">{{ def.title || key }}</div>
-          <p v-if="def.description" class="text-caption q-ma-none q-mb-xs">{{ def.description }}</p>
-          <div class="column q-gutter-xs">
-            <div v-for="(_, idx) in getArrayValue(key)" :key="idx" class="row q-gutter-xs items-center">
-              <q-input
-                :model-value="getArrayValue(key)[idx]"
+              <q-select
+                v-else-if="def.enum"
+                :model-value="getValue(key)"
+                :options="def.enum"
                 dense
                 outlined
-                class="col"
-                @update:model-value="setArrayItem(key, idx, String($event ?? ''))"
+                emit-value
+                options-dense
+                class="td-inline-input"
+                @update:model-value="setValue(key, $event)"
               />
-              <q-btn
-                flat
-                dense
-                round
-                icon="close"
-                size="sm"
-                class="app-registry-icon-btn"
-                :aria-label="$t('toolsPage.schemaForm.removeItem')"
-                @click="removeArrayItem(key, idx)"
-              />
-            </div>
-            <q-btn
-              flat
-              dense
-              no-caps
-              icon="add"
-              :label="$t('toolsPage.schemaForm.add')"
-              size="sm"
-              class="app-registry-accent-btn"
-              @click="addArrayItem(key)"
-            />
-          </div>
-        </div>
-      </template>
 
-      <q-input
-        v-else
-        :model-value="getInputValue(key)"
-        :label="def.title || key"
-        dense
-        outlined
-        :hint="def.description"
-        @update:model-value="setValue(key, $event)"
-      />
-    </template>
-    <div v-if="!hasProperties" class="text-caption">{{ $t('toolsPage.schemaForm.empty') }}</div>
+              <q-input
+                v-else-if="def.type === 'number' || def.type === 'integer'"
+                :model-value="getInputValue(key)"
+                type="number"
+                dense
+                outlined
+                clearable
+                class="td-inline-input cap-mono"
+                @update:model-value="setNumberValue(key, $event)"
+              />
+
+              <q-input
+                v-else-if="isPassword(def)"
+                :model-value="getInputValue(key)"
+                :type="showPassword[key] ? 'text' : 'password'"
+                dense
+                outlined
+                class="td-inline-input"
+                @update:model-value="setValue(key, $event)"
+              >
+                <template #append>
+                  <q-icon
+                    :name="showPassword[key] ? 'visibility_off' : 'visibility'"
+                    size="16px"
+                    class="cursor-pointer"
+                    @click="togglePassword(key)"
+                  />
+                </template>
+              </q-input>
+
+              <div v-else-if="def.type === 'object'" class="schema-form__nested">
+                <tool-schema-form
+                  :schema-json="objectSchemaJson(def)"
+                  :model-value="getObjectValue(key)"
+                  @update:model-value="setValue(key, $event)"
+                />
+              </div>
+
+              <div v-else-if="def.type === 'array' && def.items?.type === 'string'" class="schema-form__array">
+                <div v-for="(_, idx) in getArrayValue(key)" :key="idx" class="schema-form__array-row">
+                  <q-input
+                    :model-value="getArrayValue(key)[idx]"
+                    dense
+                    outlined
+                    class="td-inline-input col"
+                    @update:model-value="setArrayItem(key, idx, String($event ?? ''))"
+                  />
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    icon="close"
+                    size="sm"
+                    :aria-label="$t('toolsPage.schemaForm.removeItem')"
+                    @click="removeArrayItem(key, idx)"
+                  />
+                </div>
+                <q-btn
+                  flat
+                  dense
+                  no-caps
+                  icon="add"
+                  size="sm"
+                  color="primary"
+                  :label="$t('toolsPage.schemaForm.add')"
+                  @click="addArrayItem(key)"
+                />
+              </div>
+
+              <q-input
+                v-else
+                :model-value="getInputValue(key)"
+                dense
+                outlined
+                class="td-inline-input"
+                @update:model-value="setValue(key, $event)"
+              />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div v-else class="td-empty-line">{{ $t('toolsPage.schemaForm.empty') }}</div>
   </div>
 </template>
 
@@ -152,6 +161,8 @@ const schema = computed(() => {
 });
 
 const properties = computed<Record<string, SchemaProperty>>(() => schema.value.properties ?? {});
+
+const requiredSet = computed(() => new Set<string>(Array.isArray(schema.value.required) ? schema.value.required : []));
 
 const hasProperties = computed(() => Object.keys(properties.value).length > 0);
 

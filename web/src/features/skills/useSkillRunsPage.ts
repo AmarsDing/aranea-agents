@@ -27,7 +27,10 @@ export function useSkillRunsPage() {
   ];
   const pageMax = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
 
+  let loadSeq = 0;
+
   async function loadRows() {
+    const seq = ++loadSeq;
     loading.value = true;
     error.value = '';
     forbidden.value = false;
@@ -41,34 +44,43 @@ export function useSkillRunsPage() {
         page: page.value,
         page_size: pageSize.value,
       });
+      if (seq !== loadSeq) return;
       rows.value = data.items;
       total.value = data.total;
     } catch (err) {
+      if (seq !== loadSeq) return;
       forbidden.value = isForbiddenApiError(err);
       error.value = err instanceof Error ? err.message : '加载运行记录失败';
     } finally {
-      loading.value = false;
+      if (seq === loadSeq) loading.value = false;
     }
   }
 
   function resetFilters() {
+    const unchanged =
+      skillId.value === '' &&
+      agentId.value === '' &&
+      status.value === '' &&
+      from.value === '' &&
+      to.value === '' &&
+      page.value === 1;
     skillId.value = '';
     agentId.value = '';
     status.value = '';
     from.value = '';
     to.value = '';
     page.value = 1;
-    void loadRows();
+    if (unchanged) {
+      void loadRows();
+    }
   }
 
-  watch([skillId, agentId, status, from, to], () => {
-    if (page.value === 1) {
-      void loadRows();
-    } else {
+  watch([skillId, agentId, status, from, to, page, pageSize], (newVals, oldVals) => {
+    const filtersChanged = newVals.slice(0, 5).some((v, i) => v !== oldVals[i]);
+    if (filtersChanged && page.value !== 1) {
       page.value = 1;
+      return;
     }
-  });
-  watch([page, pageSize], () => {
     void loadRows();
   });
 

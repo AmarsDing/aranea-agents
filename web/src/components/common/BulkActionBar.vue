@@ -181,7 +181,7 @@ function onEscape() {
   color: var(--nt-text-1)
 
   &:focus-visible
-    outline: 2px solid var(--nt-accent)
+    outline: var(--focus-ring)
     outline-offset: 4px
 
   &__count

@@ -55,19 +55,27 @@ const (
 
 // factKindWhitelist is gate ①: only durable, governance-worthy kinds enter
 // the semantic store. Ephemeral event/knowledge/fact rows are dropped —
-// "what the user did" is carried by L2 episodes, not L3 facts. user_identity
-// is admitted (D1): CanonicalizeFactKind rewrites identity/health statements
-// to user_identity, and governableMemoryKind/UserScopedFactKind already treat
-// it as a governable user-scoped fact, so dropping it here silently killed
-// the highest-value fact class on both auto_memory and feedback paths.
+// "what the user did" is carried by L2 episodes, not L3 facts.
+// Unified memory model (2026-11-30) also admits explicit user notes, scoped
+// code experiences (code_*), and artifact-bound multimodal observations
+// (visual_*, media_transcript), which bypass global slot/vector supersession
+// via IsFactKindGloballyGovernable while still inheriting PII/envelope gates.
 var factKindWhitelist = map[string]struct{}{
-	"preference":    {},
-	"profile":       {},
-	"goal":          {},
-	"constraint":    {},
-	"decision":      {},
-	"relationship":  {},
-	"user_identity": {},
+	"preference":           {},
+	"profile":              {},
+	"goal":                 {},
+	"constraint":           {},
+	"decision":             {},
+	"relationship":         {},
+	"user_identity":        {},
+	FactKindNote:           {},
+	FactKindCodeFix:        {},
+	FactKindCodeFeature:    {},
+	FactKindCodePitfall:    {},
+	FactKindCodeArchitecture: {},
+	FactKindVisualObs:      {},
+	FactKindVisualEntity:   {},
+	FactKindMediaTranscript: {},
 }
 
 // IsFactKindWhitelisted reports whether a fact kind passes gate ①.
@@ -105,14 +113,20 @@ func FactKindForSubjectType(subjectType string) string {
 }
 
 // FactWriteCandidate is the unified pipeline input. All automatic write
-// sources (auto_memory worker, sleep-time episode consolidator) normalize
-// their extracted proposals into this shape before entering the pipeline.
+// sources (auto_memory worker, sleep-time episode consolidator, coding memory
+// bridge, multimodal memory bridge) normalize their extracted proposals into
+// this shape before entering the pipeline.
 type FactWriteCandidate struct {
-	Statement  string
-	FactKind   string
-	Confidence float64
-	Importance float64
-	TagsJSON   string
+	Statement       string
+	DetailsMarkdown string // optional rich body (e.g. code diff/context); defaults to Statement
+	FactKind        string
+	Modality        MemoryModality  // optional; defaults via DefaultModalityForFactKind
+	TrustTier       MemoryTrustTier // optional; OWASP ASI06 epistemic provenance tier
+	OriginChannel   string          // optional; chat | fleet | mail | web | ocr | document
+	MetadataJSON    string          // optional structured FactMetadataEnvelope JSON
+	Confidence      float64
+	Importance      float64
+	TagsJSON        string
 
 	ScopeType string
 	ScopeID   string
@@ -164,6 +178,12 @@ func GateFactWriteCandidate(c FactWriteCandidate) FactWriteDecision {
 		d.DropReason = FactWriteDropAbsenceMeta
 		return d
 	}
+	// Wave B1 (OWASP ASI06 / MINJA / CPB Benchmark): epistemic admission &
+	// anti-poisoning gate runs BEFORE kind/confidence gates on every ADD/UPDATE.
+	if reason := EvaluateEpistemicAdmission(c); reason != "" {
+		d.DropReason = reason
+		return d
+	}
 	if !IsFactKindWhitelisted(c.FactKind) {
 		d.DropReason = FactWriteDropKindWhitelist
 		return d
@@ -207,10 +227,16 @@ func DecideFactWriteHeuristic(c FactWriteCandidate, neighbors []MemoryConflictNe
 // FactWriteIsContested reports whether a candidate's neighbors put it in the
 // ambiguous band eligible for LLM adjudication (pure):
 //
+//   - non-globally-governable kinds (code_*, visual_*, media_transcript, note)
+//     are never globally contested so newer code fixes or screenshots do not
+//     accidentally supersede unrelated entries
 //   - any neighbor in [0.80, 0.92)               → contested
 //   - any ≥0.92 neighbor of a DIFFERENT kind      → contested
 //   - ≥0.92 same-kind only (auto-merge) or none   → not contested
 func FactWriteIsContested(factKind string, neighbors []MemoryConflictNeighbor) bool {
+	if !IsFactKindGloballyGovernable(factKind) {
+		return false
+	}
 	for _, n := range neighbors {
 		if n.FactID == "" {
 			continue

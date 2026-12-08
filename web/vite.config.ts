@@ -12,7 +12,7 @@ export default defineConfig({
     })
   ],
   server: {
-    port: 9301,
+    port: 9401,
     proxy: {
       "/v1": { target: "http://127.0.0.1:8810", changeOrigin: true, ws: true },
       "/v2": { target: "http://127.0.0.1:8810", changeOrigin: true },
@@ -21,7 +21,7 @@ export default defineConfig({
     }
   },
   preview: {
-    port: 9301,
+    port: 9401,
     proxy: {
       "/v1": { target: "http://127.0.0.1:8810", changeOrigin: true, ws: true },
       "/v2": { target: "http://127.0.0.1:8810", changeOrigin: true },

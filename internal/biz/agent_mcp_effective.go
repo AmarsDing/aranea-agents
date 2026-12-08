@@ -23,6 +23,7 @@ const (
 	ToolKeyCalendar         = tool.ToolKeyCalendar
 	ToolKeyMail             = tool.ToolKeyMail
 	ToolKeyMailTask         = tool.ToolKeyMailTask
+	ToolKeyOfficeTask       = tool.ToolKeyOfficeTask
 )
 
 // EffectiveMCPServer is a biz DTO for one enabled MCP server row — no ADK imports.
@@ -359,11 +360,31 @@ func (u *AgentUsecase) GetMCPUsageSummary(ctx context.Context) (MCPUsageSummary,
 	if u == nil || u.reader == nil || u.settings == nil || u.tools == nil {
 		return out, nil
 	}
-	agents, err := u.reader.SearchAgents(ctx, AgentListQuery{Limit: 1, Offset: 0})
-	if err != nil {
-		return out, err
+	// Scope to caller's visible agents (shared + own workspace for tenants;
+	// all agents for system callers) so tenants never see cross-tenant counts
+	// and deleted/invisible agents' settings cannot inflate EnabledAgentCount.
+	q := AgentListQuery{Limit: 1000, Offset: 0}
+	if !workspace.IsSystem(ctx) {
+		q.WorkspaceID = workspace.IDFromContext(ctx)
 	}
-	out.TotalAgentCount = agents.Total
+	visibleIDs := make(map[string]struct{})
+	for {
+		page, err := u.reader.SearchAgents(ctx, q)
+		if err != nil {
+			return out, err
+		}
+		out.TotalAgentCount = page.Total
+		for _, ag := range page.Items {
+			visibleIDs[ag.ID] = struct{}{}
+		}
+		if len(page.Items) < q.Limit || q.Offset+len(page.Items) >= page.Total {
+			break
+		}
+		q.Offset += q.Limit
+	}
+	if len(visibleIDs) == 0 {
+		return out, nil
+	}
 
 	settingsMap, err := u.settings.ListAgentRuntimeSettings(ctx)
 	if err != nil {
@@ -373,11 +394,83 @@ func (u *AgentUsecase) GetMCPUsageSummary(ctx context.Context) (MCPUsageSummary,
 	if err != nil {
 		return out, err
 	}
-	for _, s := range settingsMap {
+	for agentID, s := range settingsMap {
+		if _, visible := visibleIDs[agentID]; !visible {
+			continue
+		}
 		eff := buildAgentEffectiveTools(withSettingDefaults(s), catalog.Items, u.lg)
 		if effectiveToolsAllowsMCPServers(eff) {
 			out.EnabledAgentCount++
 		}
+	}
+	return out, nil
+}
+
+// MCPServerAgentRef describes one visible agent whose effective tool policy
+// mounts a given MCP server.
+type MCPServerAgentRef struct {
+	AgentID     string
+	AgentKey    string
+	DisplayName string
+	Mode        string // "mcp_broker" | "mcp_tool_set"
+}
+
+// ListAgentsReferencingMCPServer returns visible agents that mount serverKey,
+// using the batch settings + catalog path (no per-agent N+1 queries).
+func (u *AgentUsecase) ListAgentsReferencingMCPServer(ctx context.Context, serverKey, workspaceID string) ([]MCPServerAgentRef, error) {
+	key := strings.ToLower(strings.TrimSpace(serverKey))
+	if key == "" || u == nil || u.reader == nil || u.settings == nil || u.tools == nil {
+		return nil, nil
+	}
+	q := AgentListQuery{Limit: 1000, Offset: 0, WorkspaceID: strings.TrimSpace(workspaceID)}
+	visible := make(map[string]Agent)
+	for {
+		page, err := u.reader.SearchAgents(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		for _, ag := range page.Items {
+			visible[ag.ID] = ag
+		}
+		if len(page.Items) < q.Limit || q.Offset+len(page.Items) >= page.Total {
+			break
+		}
+		q.Offset += q.Limit
+	}
+	if len(visible) == 0 {
+		return nil, nil
+	}
+	settingsMap, err := u.settings.ListAgentRuntimeSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err := u.tools.SearchTools(ctx, ToolListQuery{Limit: searchToolsAllLimit, Offset: 0})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]MCPServerAgentRef, 0)
+	for agentID, s := range settingsMap {
+		ag, ok := visible[agentID]
+		if !ok {
+			continue
+		}
+		eff := buildAgentEffectiveTools(withSettingDefaults(s), catalog.Items, u.lg)
+		if !agentReferencesMCPServer(eff, key) {
+			continue
+		}
+		mode := ToolKeyMCPToolSet
+		for _, it := range eff.Items {
+			if it.Enabled && strings.EqualFold(strings.TrimSpace(it.ToolKey), ToolKeyMCPBroker) {
+				mode = ToolKeyMCPBroker
+				break
+			}
+		}
+		out = append(out, MCPServerAgentRef{
+			AgentID:     ag.ID,
+			AgentKey:    ag.AgentKey,
+			DisplayName: ag.DisplayName,
+			Mode:        mode,
+		})
 	}
 	return out, nil
 }

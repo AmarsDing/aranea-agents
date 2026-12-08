@@ -34,8 +34,8 @@ defineProps<{
   &__header
     display: flex
     align-items: center
-    gap: 8px
-    padding: 10px 14px
+    gap: var(--nt-space-2)
+    padding: var(--nt-space-2) var(--nt-space-3)
     border-bottom: 1px solid var(--kb-glass-border)
     flex: none
 
@@ -43,7 +43,7 @@ defineProps<{
     color: var(--kb-accent-cyan)
 
   &__title
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     font-weight: 600
     letter-spacing: 0.08em
     text-transform: uppercase
@@ -52,7 +52,7 @@ defineProps<{
 
   &__body
     position: relative
-    padding: 12px 14px
+    padding: var(--nt-space-3) var(--nt-space-4)
     flex: 1
     min-height: 0
     overflow: auto

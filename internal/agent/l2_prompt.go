@@ -8,6 +8,8 @@ import (
 
 	"aranea-agents/internal/biz"
 	"aranea-agents/pkg/loggateway"
+
+	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
 )
 
 // L2MemoryCue formats episodic memories for prompt injection (keyword/vector rerank when query set).
@@ -28,9 +30,16 @@ func L2MemoryCue(ctx context.Context, l2 biz.MemoryL2Recaller, ag biz.Agent, pol
 	if limit > 10 {
 		limit = 10
 	}
+	userID := strings.TrimSpace(UserIDFromCtx(ctx))
+	if userID == "" {
+		if inv, ok := trpcagent.InvocationFromContext(ctx); ok && inv != nil && inv.Session != nil {
+			userID = strings.TrimSpace(inv.Session.UserID)
+		}
+	}
 	rows, err := l2.RecallEpisodes(ctx, biz.L2RecallQuery{
 		AgentID:   agentID,
 		SessionID: sessionID,
+		UserID:    userID,
 		Query:     strings.TrimSpace(query),
 		Limit:     int32(limit),
 	})

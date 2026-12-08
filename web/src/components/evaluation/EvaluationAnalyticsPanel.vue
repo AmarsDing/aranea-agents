@@ -1,10 +1,11 @@
 <template>
-  <q-card flat class="app-entity-glass-panel evaluation-analytics-panel">
-    <q-card-section class="row items-center justify-between q-pb-none">
-      <div class="text-subtitle2 text-weight-bold">趋势与对比</div>
-      <div class="app-form-field-grid items-end evaluation-analytics-panel__filters">
+  <section class="op-panel evaluation-analytics-panel" :aria-label="t('evaluationPage.trendAndCompareTitle')">
+    <header class="op-panel__head">
+      <h2 class="op-panel__title">{{ t('evaluationPage.trendAndCompareTitle') }}</h2>
+      <div class="op-panel__meta eval-analytics__controls">
         <q-select
           v-model="localAgentId"
+          class="eval-analytics__agent-select"
           dense
           outlined
           emit-value
@@ -13,32 +14,41 @@
           label="Agent"
           @update:model-value="onAgentChange"
         />
-        <q-btn flat dense round icon="refresh" :loading="trendLoading" @click="emit('refresh-trend')" />
+        <q-btn
+          flat
+          dense
+          round
+          icon="refresh"
+          :aria-label="t('ops.common.refresh')"
+          :loading="trendLoading"
+          @click="emit('refresh-trend')"
+        >
+          <q-tooltip>{{ t('ops.common.refresh') }}</q-tooltip>
+        </q-btn>
       </div>
-    </q-card-section>
+    </header>
 
-    <q-card-section>
-      <div class="row items-center justify-between q-mb-sm">
+    <div class="eval-analytics__section">
+      <div class="eval-analytics__row-bar">
         <q-btn-toggle
           v-model="triggerFilter"
           dense
           no-caps
+          unelevated
           toggle-color="primary"
           :options="triggerFilterOptions"
           @update:model-value="trendPage = 1"
         />
-        <div class="text-caption text-grey-7">
-          {{ $t('evaluationPage.trendFilteredCount', { shown: filteredTrendPoints.length, total: trendPoints.length }) }}
-        </div>
+        <span class="op-panel__meta op-num">
+          {{ t('evaluationPage.trendFilteredCount', { shown: filteredTrendPoints.length, total: trendPoints.length }) }}
+        </span>
       </div>
-      <div v-if="trendLoading" class="text-grey-7 q-py-md">加载趋势…</div>
-      <div v-else-if="!filteredTrendPoints.length" class="text-grey-7 q-py-md">暂无已完成运行记录</div>
+      <p v-if="trendLoading" class="op-note">{{ t('evaluationPage.trendLoading') }}</p>
+      <p v-else-if="!filteredTrendPoints.length" class="op-empty">
+        {{ t('evaluationPage.trendEmpty') }}
+      </p>
       <template v-else>
-        <evaluation-trend-chart
-          class="q-mb-md"
-          :points="filteredTrendPoints"
-          v-model:metric="trendMetric"
-        />
+        <evaluation-trend-chart v-model:metric="trendMetric" class="q-mb-md" :points="filteredTrendPoints" />
         <AppRegistryTable
           :shell="false"
           :data-shell="true"
@@ -55,17 +65,17 @@
           :page-max="trendPageMax"
           :total="filteredTrendPoints.length"
           :loading="trendLoading"
-          label="条趋势"
+          :label="t('evaluationPage.trendPagination')"
         />
       </template>
-    </q-card-section>
+    </div>
 
-    <q-separator />
-
-    <q-card-section v-if="experimentPivots.length">
-      <div class="text-subtitle2 text-weight-bold q-mb-sm">{{ $t('evaluationPage.experimentPivotTitle') }}</div>
+    <div v-if="experimentPivots.length" class="eval-analytics__section eval-analytics__section--divided">
+      <header class="op-panel__head">
+        <h3 class="op-panel__title">{{ t('evaluationPage.experimentPivotTitle') }}</h3>
+      </header>
       <div v-for="group in experimentPivots" :key="group.experiment_id" class="q-mb-md">
-        <div class="text-caption text-grey-7 q-mb-xs">{{ group.experiment_id }}</div>
+        <p class="op-note op-num">{{ group.experiment_id }}</p>
         <AppRegistryTable
           :shell="false"
           :data-shell="true"
@@ -76,12 +86,31 @@
           :pagination="{ rowsPerPage: 0 }"
         />
       </div>
-    </q-card-section>
+    </div>
 
-    <q-separator v-if="experimentPivots.length" />
+    <div class="eval-analytics__section eval-analytics__section--divided">
+      <header class="op-panel__head">
+        <h3 class="op-panel__title">{{ t('evaluationPage.compareSelected') }}</h3>
+        <button type="button" class="app-hint-btn" :aria-label="t('evaluationPage.compareSelected')">
+          <q-icon name="error_outline" size="16px" aria-hidden="true" />
+          <q-tooltip anchor="bottom middle" self="top middle" :offset="[0, 8]" max-width="340px">
+            {{ t('evaluationPage.compareSelectHint') }}
+          </q-tooltip>
+        </button>
+        <div class="op-panel__meta">
+          <q-btn
+            outline
+            dense
+            no-caps
+            color="primary"
+            :label="t('evaluationPage.compareSelected')"
+            :disable="localSelected.length < 2"
+            :loading="compareLoading"
+            @click="emitCompare"
+          />
+        </div>
+      </header>
 
-    <q-card-section>
-      <div class="text-caption text-grey-7 q-mb-sm">勾选 2 条以上运行记录进行 A/B 对比（以最早一条为基线）</div>
       <AppRegistryTable
         v-model:selected="localSelected"
         :shell="false"
@@ -99,24 +128,15 @@
         v-model:page-size="comparePageSize"
         :page-max="comparePageMax"
         :total="runs.length"
-        label="条运行"
+        :label="t('evaluationPage.runsPagination')"
         class="q-mt-sm"
       />
-      <div class="app-actions-bar app-actions-bar--start q-mt-sm">
-        <q-btn
-          outline
-          no-caps
-          color="primary"
-          label="对比选中"
-          :disable="localSelected.length < 2"
-          :loading="compareLoading"
-          @click="emitCompare"
-        />
-      </div>
+
       <template v-if="comparisons.length">
-        <q-banner v-if="datasetChanged" rounded dense class="bg-warning text-white q-mt-md">
-          {{ $t('evaluationPage.datasetChangedWarning') }}
-        </q-banner>
+        <div v-if="datasetChanged" class="eval-warn-banner" role="alert">
+          <q-icon name="warning_amber" size="18px" aria-hidden="true" />
+          <span>{{ t('evaluationPage.datasetChangedWarning') }}</span>
+        </div>
         <AppRegistryTable
           :shell="false"
           :data-shell="true"
@@ -128,23 +148,37 @@
           hide-pagination
           :pagination="{ rowsPerPage: 0 }"
         >
-          <template #body-cell-actions="props">
-            <q-td :props="props">
-              <q-btn
-                v-if="props.row.run_id !== baselineRunId"
-                flat
-                dense
-                no-caps
-                color="primary"
-                size="sm"
-                icon="thumb_up"
-                :label="$t('evaluationPage.preferThisRun')"
-                :loading="preferenceSaving"
-                @click="emit('prefer', props.row)"
-              />
-              <q-chip v-else dense color="grey-4" text-color="grey-8" size="sm">
-                {{ $t('evaluationPage.compareBaseline') }}
-              </q-chip>
+          <template #body-cell-actions="scope">
+            <q-td :props="scope">
+              <div class="eval-analytics__vote-actions">
+                <template v-if="scope.row.run_id === baselineRunId">
+                  <span class="op-tag op-tag--off">{{ t('evaluationPage.compareBaseline') }}</span>
+                  <q-btn
+                    v-if="comparisons.length >= 2"
+                    flat
+                    dense
+                    no-caps
+                    color="primary"
+                    size="sm"
+                    icon="thumb_up"
+                    :label="t('ops.evaluation.voteBaseline')"
+                    :loading="preferenceSaving"
+                    @click="emit('prefer', scope.row)"
+                  />
+                </template>
+                <q-btn
+                  v-else
+                  flat
+                  dense
+                  no-caps
+                  color="primary"
+                  size="sm"
+                  icon="thumb_up"
+                  :label="t('evaluationPage.preferThisRun')"
+                  :loading="preferenceSaving"
+                  @click="emit('prefer', scope.row)"
+                />
+              </div>
             </q-td>
           </template>
         </AppRegistryTable>
@@ -153,12 +187,12 @@
           v-model:page-size="comparisonPageSize"
           :page-max="comparisonPageMax"
           :total="comparisons.length"
-          label="条对比"
+          :label="t('evaluationPage.comparisonPagination')"
         />
       </template>
 
       <template v-if="preferences.length">
-        <div class="text-subtitle2 text-weight-bold q-mt-md q-mb-xs">{{ $t('evaluationPage.preferenceTitle') }}</div>
+        <h4 class="op-panel__sub">{{ t('evaluationPage.preferenceTitle') }}</h4>
         <AppRegistryTable
           :shell="false"
           :data-shell="true"
@@ -170,79 +204,97 @@
           hide-pagination
           :pagination="{ rowsPerPage: 0 }"
         >
-          <template #body-cell-winner_run_id="props">
-            <q-td :props="props">
-              <span class="app-registry-cell-sub ellipsis" :title="props.row.winner_run_id">{{
-                props.row.winner_run_id
+          <template #body-cell-winner_run_id="scope">
+            <q-td :props="scope">
+              <span class="app-registry-cell-sub ellipsis op-num" :title="scope.row.winner_run_id">{{
+                scope.row.winner_run_id
               }}</span>
             </q-td>
           </template>
-          <template #body-cell-loser="props">
-            <q-td :props="props">
-              <span class="app-registry-cell-sub ellipsis" :title="props.col.value">{{ props.col.value }}</span>
+          <template #body-cell-loser="scope">
+            <q-td :props="scope">
+              <span class="app-registry-cell-sub ellipsis op-num" :title="scope.col.value">{{ scope.col.value }}</span>
             </q-td>
           </template>
         </AppRegistryTable>
       </template>
-    </q-card-section>
+    </div>
 
-    <q-separator />
-
-    <q-card-section>
-      <div class="row items-center justify-between">
-        <div>
-          <div class="text-subtitle2 text-weight-bold">{{ $t('evaluationPage.divergenceTitle') }}</div>
-          <div v-if="divergence" class="text-caption text-grey-7">
+    <div class="eval-analytics__section eval-analytics__section--divided">
+      <header class="op-panel__head">
+        <h3 class="op-panel__title">{{ t('evaluationPage.divergenceTitle') }}</h3>
+        <button v-if="divergence" type="button" class="app-hint-btn" :aria-label="t('evaluationPage.divergenceTitle')">
+          <q-icon name="error_outline" size="16px" aria-hidden="true" />
+          <q-tooltip anchor="bottom middle" self="top middle" :offset="[0, 8]" max-width="340px">
             {{
-              $t('evaluationPage.divergenceMeta', {
+              t('evaluationPage.divergenceMeta', {
                 threshold: divergence.threshold.toFixed(2),
                 total: divergence.annotated_total,
               })
             }}
-          </div>
+          </q-tooltip>
+        </button>
+        <div class="op-panel__meta">
+          <q-btn
+            flat
+            dense
+            round
+            icon="refresh"
+            :aria-label="t('ops.common.refresh')"
+            :loading="divergenceLoading"
+            @click="emit('refresh-divergence')"
+          >
+            <q-tooltip>{{ t('ops.common.refresh') }}</q-tooltip>
+          </q-btn>
         </div>
-        <q-btn flat dense round icon="refresh" :loading="divergenceLoading" @click="emit('refresh-divergence')" />
-      </div>
-      <div v-if="divergenceLoading && !divergence" class="text-grey-7 q-py-md">
-        {{ $t('evaluationPage.divergenceLoading') }}
-      </div>
+      </header>
+
+      <p v-if="divergenceLoading && !divergence" class="op-note">
+        {{ t('evaluationPage.divergenceLoading') }}
+      </p>
       <AppStatePanel
         v-else-if="divergenceError"
         variant="partial"
-        :title="$t('evaluation.divergenceLoadFailed')"
-        :description="`${divergenceError} ${$t('evaluation.divergencePartialHint')}`"
-        :action-label="$t('shell.common.retry')"
+        dense
+        :title="t('evaluationPage.divergenceLoadFailed')"
+        :description="`${divergenceError} ${t('evaluationPage.divergencePartialHint')}`"
+        :action-label="t('shell.common.retry')"
         action-icon="refresh"
         @action="emit('refresh-divergence')"
       />
-      <div v-else-if="!divergence || !divergence.annotated_total" class="text-grey-7 q-py-md">
-        {{ $t('evaluationPage.divergenceEmpty') }}
-      </div>
+      <p v-else-if="!divergence || !divergence.annotated_total" class="op-empty">
+        {{ t('evaluationPage.divergenceEmpty') }}
+      </p>
       <template v-else>
-        <div class="row q-col-gutter-md q-mt-xs q-mb-md">
-          <div class="col-auto column items-center">
-            <div class="text-h6 text-weight-bold" :class="`text-${agreementColor}`">
+        <div class="eval-analytics__stats">
+          <div class="eval-analytics__stat">
+            <span class="eval-analytics__stat-val op-num" :class="`eval-analytics__stat-val--${agreementTone}`">
               {{ formatPercent(divergence.agreement_rate) }}
-            </div>
-            <div class="text-caption text-grey-7">{{ $t('evaluationPage.divergenceAgreeRate') }}</div>
+            </span>
+            <span class="eval-analytics__stat-label">{{ t('evaluationPage.divergenceAgreeRate') }}</span>
           </div>
-          <div class="col-auto column items-center">
-            <div class="text-h6 text-weight-bold">{{ divergence.agree_count }}</div>
-            <div class="text-caption text-grey-7">{{ $t('evaluationPage.divergenceAgree') }}</div>
+          <div class="eval-analytics__stat">
+            <span class="eval-analytics__stat-val op-num">{{ divergence.agree_count }}</span>
+            <span class="eval-analytics__stat-label">{{ t('evaluationPage.divergenceAgree') }}</span>
           </div>
-          <div class="col-auto column items-center">
-            <div class="text-h6 text-weight-bold">{{ divergence.diverge_count }}</div>
-            <div class="text-caption text-grey-7">{{ $t('evaluationPage.divergenceDiverge') }}</div>
+          <div class="eval-analytics__stat">
+            <span class="eval-analytics__stat-val op-num">{{ divergence.diverge_count }}</span>
+            <span class="eval-analytics__stat-label">{{ t('evaluationPage.divergenceDiverge') }}</span>
           </div>
-          <div class="col-auto column items-center">
-            <div class="text-h6 text-weight-bold text-warning">{{ divergence.false_pass_count }}</div>
-            <div class="text-caption text-grey-7">{{ $t('evaluationPage.divergenceFalsePass') }}</div>
+          <div class="eval-analytics__stat">
+            <span class="eval-analytics__stat-val eval-analytics__stat-val--watch op-num">
+              {{ divergence.false_pass_count }}
+            </span>
+            <span class="eval-analytics__stat-label">{{ t('evaluationPage.divergenceFalsePass') }}</span>
           </div>
-          <div class="col-auto column items-center">
-            <div class="text-h6 text-weight-bold text-negative">{{ divergence.false_fail_count }}</div>
-            <div class="text-caption text-grey-7">{{ $t('evaluationPage.divergenceFalseFail') }}</div>
+          <div class="eval-analytics__stat">
+            <span class="eval-analytics__stat-val eval-analytics__stat-val--alert op-num">
+              {{ divergence.false_fail_count }}
+            </span>
+            <span class="eval-analytics__stat-label">{{ t('evaluationPage.divergenceFalseFail') }}</span>
           </div>
         </div>
+
         <template v-if="divergence.divergent_cases.length">
           <AppRegistryTable
             :shell="false"
@@ -254,34 +306,32 @@
             hide-pagination
             :pagination="{ rowsPerPage: 0 }"
           >
-            <template #body-cell-input="props">
-              <q-td :props="props">
-                <span class="app-registry-cell-sub ellipsis" :title="props.row.input">{{ props.row.input }}</span>
+            <template #body-cell-input="scope">
+              <q-td :props="scope">
+                <span class="app-registry-cell-sub ellipsis" :title="scope.row.input">{{ scope.row.input }}</span>
               </q-td>
             </template>
-            <template #body-cell-human_pass="props">
-              <q-td :props="props">
-                <q-chip dense :color="props.row.human_pass ? 'positive' : 'negative'" text-color="white" size="sm">
-                  {{ $t(props.row.human_pass ? 'evaluationPage.divergencePass' : 'evaluationPage.divergenceFail') }}
-                </q-chip>
+            <template #body-cell-human_pass="scope">
+              <q-td :props="scope">
+                <span class="op-tag" :class="scope.row.human_pass ? 'op-tag--ok' : 'op-tag--alert'">
+                  {{ t(scope.row.human_pass ? 'evaluationPage.divergencePass' : 'evaluationPage.divergenceFail') }}
+                </span>
               </q-td>
             </template>
-            <template #body-cell-divergence_kind="props">
-              <q-td :props="props">
-                <q-chip
-                  dense
-                  :color="props.row.divergence_kind === 'false_pass' ? 'warning' : 'negative'"
-                  text-color="white"
-                  size="sm"
+            <template #body-cell-divergence_kind="scope">
+              <q-td :props="scope">
+                <span
+                  class="op-tag"
+                  :class="scope.row.divergence_kind === 'false_pass' ? 'op-tag--watch' : 'op-tag--alert'"
                 >
                   {{
-                    $t(
-                      props.row.divergence_kind === 'false_pass'
+                    t(
+                      scope.row.divergence_kind === 'false_pass'
                         ? 'evaluationPage.divergenceFalsePass'
                         : 'evaluationPage.divergenceFalseFail',
                     )
                   }}
-                </q-chip>
+                </span>
               </q-td>
             </template>
           </AppRegistryTable>
@@ -291,47 +341,54 @@
             :page-max="divergencePageMax"
             :total="divergence.divergent_cases.length"
             :loading="divergenceLoading"
-            :label="$t('evaluationPage.divergencePagination')"
+            :label="t('evaluationPage.divergencePagination')"
           />
         </template>
-        <div v-else class="text-grey-7 q-py-sm">{{ $t('evaluationPage.divergenceNoCases') }}</div>
+        <p v-else class="op-empty">{{ t('evaluationPage.divergenceNoCases') }}</p>
       </template>
-    </q-card-section>
+    </div>
 
-    <q-separator />
-
-    <q-card-section>
-      <div class="row items-center justify-between">
-        <div>
-          <div class="text-subtitle2 text-weight-bold">{{ $t('evaluationPage.failureTitle') }}</div>
-          <div class="text-caption text-grey-7">
-            {{ $t('evaluationPage.failureMeta', { total: failureGroupsTotal }) }}
-          </div>
+    <div class="eval-analytics__section eval-analytics__section--divided">
+      <header class="op-panel__head">
+        <h3 class="op-panel__title">
+          {{ t('evaluationPage.failureTitle') }}
+          <span class="op-panel__count op-num">{{ failureGroupsTotal }}</span>
+        </h3>
+        <div class="op-panel__meta">
+          <q-btn
+            flat
+            dense
+            round
+            icon="refresh"
+            :aria-label="t('ops.common.refresh')"
+            :loading="failureGroupsLoading"
+            @click="emit('refresh-failures')"
+          >
+            <q-tooltip>{{ t('ops.common.refresh') }}</q-tooltip>
+          </q-btn>
         </div>
-        <q-btn flat dense round icon="refresh" :loading="failureGroupsLoading" @click="emit('refresh-failures')" />
-      </div>
-      <div v-if="failureGroupsLoading && !failureGroups.length" class="text-grey-7 q-py-md">
-        {{ $t('evaluationPage.failureLoading') }}
-      </div>
-      <div v-else-if="!failureGroups.length" class="text-grey-7 q-py-md">
-        {{ $t('evaluationPage.failureEmpty') }}
-      </div>
+      </header>
+      <p v-if="failureGroupsLoading && !failureGroups.length" class="op-note">
+        {{ t('evaluationPage.failureLoading') }}
+      </p>
+      <p v-else-if="!failureGroups.length" class="op-empty">
+        {{ t('evaluationPage.failureEmpty') }}
+      </p>
       <template v-else>
         <AppRegistryTable
           :shell="false"
           :data-shell="true"
           column-persist-key="eval-failure-groups"
-          class="q-mt-xs"
           :rows="pagedFailureGroups"
           :columns="failureGroupColumns"
           row-key="error_message"
           hide-pagination
           :pagination="{ rowsPerPage: 0 }"
         >
-          <template #body-cell-error_message="props">
-            <q-td :props="props">
-              <span class="app-registry-cell-sub ellipsis" :title="props.row.error_message">{{
-                props.row.error_message
+          <template #body-cell-error_message="scope">
+            <q-td :props="scope">
+              <span class="app-registry-cell-sub ellipsis" :title="scope.row.error_message">{{
+                scope.row.error_message
               }}</span>
             </q-td>
           </template>
@@ -342,11 +399,11 @@
           :page-max="failurePageMax"
           :total="failureGroups.length"
           :loading="failureGroupsLoading"
-          :label="$t('evaluationPage.failurePagination')"
+          :label="t('evaluationPage.failurePagination')"
         />
       </template>
-    </q-card-section>
-  </q-card>
+    </div>
+  </section>
 </template>
 
 <script setup lang="ts">
@@ -366,13 +423,13 @@ import type {
   JudgeDivergence,
 } from '../../features/evaluation/types';
 import {
+  buildEvalCompareColumns,
   buildEvalDivergenceColumns,
+  buildEvalExperimentPivotColumns,
   buildEvalFailureGroupColumns,
   buildEvalPreferenceColumns,
-  EVAL_COMPARE_TABLE_COLUMNS,
-  EVAL_RECENT_RUN_TABLE_COLUMNS,
-  EVAL_TREND_TABLE_COLUMNS,
-  EVAL_EXPERIMENT_PIVOT_COLUMNS,
+  buildEvalRecentRunColumns,
+  buildEvalTrendColumns,
 } from '../../features/evaluation/evaluationTableUi';
 
 const props = defineProps<{
@@ -524,11 +581,27 @@ watch(
   },
 );
 
-const trendColumns = EVAL_TREND_TABLE_COLUMNS;
-const experimentPivotColumns = EVAL_EXPERIMENT_PIVOT_COLUMNS;
+watch(trendPageSize, () => {
+  trendPage.value = 1;
+});
+watch(comparePageSize, () => {
+  comparePage.value = 1;
+});
+watch(comparisonPageSize, () => {
+  comparisonPage.value = 1;
+});
+watch(divergencePageSize, () => {
+  divergencePage.value = 1;
+});
+watch(failurePageSize, () => {
+  failurePage.value = 1;
+});
+
+const trendColumns = computed(() => buildEvalTrendColumns(t));
+const experimentPivotColumns = computed(() => buildEvalExperimentPivotColumns(t));
 const experimentPivots = computed(() => props.experimentPivots ?? []);
-const compareSelectColumns = EVAL_RECENT_RUN_TABLE_COLUMNS;
-const comparisonColumns = EVAL_COMPARE_TABLE_COLUMNS;
+const compareSelectColumns = computed(() => buildEvalRecentRunColumns(t));
+const comparisonColumns = computed(() => buildEvalCompareColumns());
 const divergenceColumns = computed(() => buildEvalDivergenceColumns(t));
 const failureGroupColumns = computed(() => buildEvalFailureGroupColumns(t));
 const preferenceColumns = computed(() => buildEvalPreferenceColumns(t));
@@ -537,11 +610,11 @@ function formatPercent(v: number): string {
   return `${(v * 100).toFixed(1)}%`;
 }
 
-const agreementColor = computed(() => {
+const agreementTone = computed(() => {
   const rate = props.divergence?.agreement_rate ?? 0;
-  if (rate >= 0.8) return 'positive';
-  if (rate >= 0.6) return 'warning';
-  return 'negative';
+  if (rate >= 0.8) return 'ok';
+  if (rate >= 0.6) return 'watch';
+  return 'alert';
 });
 
 function onAgentChange(v: string) {
@@ -556,3 +629,77 @@ function emitCompare() {
   );
 }
 </script>
+
+<style scoped lang="sass">
+.eval-analytics__controls
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+
+.eval-analytics__agent-select
+  min-width: 180px
+
+.eval-analytics__section
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+
+  &--divided
+    margin-top: var(--nt-space-4)
+    padding-top: var(--nt-space-4)
+    border-top: 1px solid var(--nt-border-1)
+
+.eval-analytics__row-bar
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+
+.eval-analytics__vote-actions
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
+
+.eval-warn-banner
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  margin-top: var(--nt-space-3)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border: 1px solid color-mix(in srgb, var(--nt-warn) 40%, transparent)
+  border-radius: var(--nt-radius-m)
+  background: color-mix(in srgb, var(--nt-warn) 14%, transparent)
+  color: var(--nt-warn)
+  font-size: var(--nt-fs-caption)
+
+.eval-analytics__stats
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-4)
+  margin-bottom: var(--nt-space-3)
+
+.eval-analytics__stat
+  display: flex
+  flex-direction: column
+  gap: 2px
+
+.eval-analytics__stat-val
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-num-lg)
+  font-weight: 600
+  line-height: 1.3
+
+  &--ok
+    color: var(--nt-success)
+
+  &--watch
+    color: var(--nt-warn)
+
+  &--alert
+    color: var(--nt-danger)
+
+.eval-analytics__stat-label
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+</style>

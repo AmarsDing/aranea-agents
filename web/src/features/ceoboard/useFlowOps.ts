@@ -36,10 +36,15 @@ export function useFlowOps() {
   const consumerState = ref<LoadState>({ loading: false, error: '', forbidden: false });
   const replaying = ref<number | null>(null);
 
+  let deadSeq = 0;
+  let consumerSeq = 0;
+
   async function loadDeadLetters() {
+    const seq = ++deadSeq;
     deadState.value = { ...deadState.value, loading: true };
     try {
       const res = await svc.ListDeadLetters({ limit: 200 });
+      if (seq !== deadSeq) return;
       deadPending.value = Number(res.pending ?? 0);
       deadLetters.value = (res.items ?? []).map((d) => ({
         id: Number(d.id ?? 0),
@@ -53,17 +58,20 @@ export function useFlowOps() {
       }));
       deadState.value = { loading: false, error: '', forbidden: false };
     } catch (err) {
+      if (seq !== deadSeq) return;
       deadState.value = { loading: false, error: message(err), forbidden: isForbiddenApiError(err) };
     }
   }
 
   async function loadConsumers() {
+    const seq = ++consumerSeq;
     consumerState.value = { ...consumerState.value, loading: true };
     try {
       const res = await svc.ListConsumers({ platform: undefined, workflowId: undefined, nodeId: undefined });
+      if (seq !== consumerSeq) return;
       consumers.value = (res.items ?? [])
         .map((c) => ({
-          key: `${c.stream ?? ''}/${c.durable ?? ''}`,
+          key: `${c.nodeKey ?? ''}:${c.stream ?? ''}/${c.durable ?? ''}`,
           node: c.nodeKey ?? '',
           platform: c.platform ?? '',
           stream: c.stream ?? '',
@@ -78,12 +86,14 @@ export function useFlowOps() {
         .sort((a, b) => Number(a.connected) - Number(b.connected) || b.pending - a.pending);
       consumerState.value = { loading: false, error: '', forbidden: false };
     } catch (err) {
+      if (seq !== consumerSeq) return;
       consumerState.value = { loading: false, error: message(err), forbidden: isForbiddenApiError(err) };
     }
   }
 
   /** 重放一条死信；返回给页面一句结果（已重放 / 已存在未重复投递）。 */
-  async function replay(id: number): Promise<{ ok: boolean; deduped: boolean; error?: string }> {
+  async function replay(id: number): Promise<{ ok: boolean; deduped: boolean; busy?: boolean; error?: string }> {
+    if (replaying.value !== null) return { ok: false, deduped: false, busy: true };
     replaying.value = id;
     try {
       const res = await svc.ReplayDeadLetter({ id });

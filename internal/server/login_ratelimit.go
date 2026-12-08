@@ -5,12 +5,18 @@ import (
 	"net"
 	nethttp "net/http"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"aranea-agents/pkg/loggateway"
+)
+
+const (
+	loginLimiterMaxBuckets    = 10_000
+	loginLimiterSweepInterval = time.Minute
 )
 
 // loginLimiter is a per-client-IP rate limiter + failure lockout for the
@@ -21,9 +27,10 @@ import (
 //   - token bucket (burst, then 1 token per interval) throttles attempt rate
 //   - consecutive auth failures (401/403) lock the IP for lockout duration
 type loginLimiter struct {
-	mu      sync.Mutex
-	buckets map[string]*loginBucket
-	now     func() time.Time
+	mu        sync.Mutex
+	buckets   map[string]*loginBucket
+	now       func() time.Time
+	lastSweep time.Time
 
 	interval    time.Duration
 	burst       int
@@ -97,6 +104,12 @@ func (l *loginLimiter) record(ip string, success bool) {
 func (l *loginLimiter) bucketLocked(ip string, now time.Time) *loginBucket {
 	b, ok := l.buckets[ip]
 	if !ok {
+		if len(l.buckets) >= loginLimiterMaxBuckets {
+			l.evictExpiredLocked(now)
+		}
+		if len(l.buckets) >= loginLimiterMaxBuckets {
+			l.evictOneOldestLocked(now)
+		}
 		b = &loginBucket{tokens: float64(l.burst), lastRefill: now}
 		l.buckets[ip] = b
 	}
@@ -104,8 +117,16 @@ func (l *loginLimiter) bucketLocked(ip string, now time.Time) *loginBucket {
 	return b
 }
 
-// sweepLocked evicts idle buckets (not currently locked) to bound memory.
+// sweepLocked evicts idle buckets (not currently locked) at most once per minute.
 func (l *loginLimiter) sweepLocked(now time.Time) {
+	if !l.lastSweep.IsZero() && now.Sub(l.lastSweep) < loginLimiterSweepInterval {
+		return
+	}
+	l.evictExpiredLocked(now)
+}
+
+func (l *loginLimiter) evictExpiredLocked(now time.Time) {
+	l.lastSweep = now
 	for ip, b := range l.buckets {
 		if now.Before(b.lockedUntil) {
 			continue
@@ -113,6 +134,36 @@ func (l *loginLimiter) sweepLocked(now time.Time) {
 		if now.Sub(b.lastSeen) > l.idleTTL {
 			delete(l.buckets, ip)
 		}
+	}
+}
+
+// evictOneOldestLocked enforces the hard bucket cap by evicting the oldest
+// unlocked entry (or oldest entry overall if every entry is actively locked).
+func (l *loginLimiter) evictOneOldestLocked(now time.Time) {
+	var (
+		victimUnlocked     string
+		victimUnlockedSeen time.Time
+		victimAny          string
+		victimAnySeen      time.Time
+	)
+	for ip, b := range l.buckets {
+		if victimAny == "" || b.lastSeen.Before(victimAnySeen) {
+			victimAny = ip
+			victimAnySeen = b.lastSeen
+		}
+		if !now.Before(b.lockedUntil) {
+			if victimUnlocked == "" || b.lastSeen.Before(victimUnlockedSeen) {
+				victimUnlocked = ip
+				victimUnlockedSeen = b.lastSeen
+			}
+		}
+	}
+	if victimUnlocked != "" {
+		delete(l.buckets, victimUnlocked)
+		return
+	}
+	if victimAny != "" {
+		delete(l.buckets, victimAny)
 	}
 }
 
@@ -127,10 +178,13 @@ func minF(a, b float64) float64 {
 // returns 429 with Retry-After when throttled. All other traffic passes
 // through untouched.
 func loginRateLimitFilter(l *loginLimiter, lg loggateway.Logger) func(nethttp.Handler) nethttp.Handler {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	lg = lg.With(loggateway.Domain("login-ratelimit"))
 	return func(next nethttp.Handler) nethttp.Handler {
 		return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
-			if r.Method != nethttp.MethodPost || r.URL.Path != "/v1/admins/login" {
+			if r.Method != nethttp.MethodPost || path.Clean(r.URL.Path) != "/v1/admins/login" {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -176,11 +230,32 @@ func writeRateLimited(w nethttp.ResponseWriter, wait time.Duration, locked bool)
 	})
 }
 
-// trustedProxyCIDRs caches the parsed KRATOS_TRUSTED_PROXY_CIDRS allowlist.
+// trustedProxyCIDRs caches the parsed KRATOS_TRUSTED_PROXY_CIDRS allowlist
+// keyed by raw env value so production lookups stay allocation-free while
+// tests using t.Setenv observe updated CIDRs without stale sync.Once state.
 var (
-	trustedProxyOnce  sync.Once
+	trustedProxyMu    sync.RWMutex
+	trustedProxySpec  string
 	trustedProxyCIDRs []*net.IPNet
 )
+
+func currentTrustedProxyCIDRs() []*net.IPNet {
+	spec := os.Getenv("KRATOS_TRUSTED_PROXY_CIDRS")
+	trustedProxyMu.RLock()
+	if spec == trustedProxySpec {
+		cidrs := trustedProxyCIDRs
+		trustedProxyMu.RUnlock()
+		return cidrs
+	}
+	trustedProxyMu.RUnlock()
+
+	parsed := parseTrustedProxyCIDRs(spec)
+	trustedProxyMu.Lock()
+	trustedProxySpec = spec
+	trustedProxyCIDRs = parsed
+	trustedProxyMu.Unlock()
+	return parsed
+}
 
 // xffTrustedProxyConfigured reports whether the off-host XFF trust allowlist
 // is explicitly configured via KRATOS_TRUSTED_PROXY_CIDRS.
@@ -224,26 +299,22 @@ func parseTrustedProxyCIDRs(spec string) []*net.IPNet {
 	return out
 }
 
-// trustedProxyPeer reports whether the direct peer may supply X-Forwarded-For
-// (F2): loopback by default (the documented same-host frps/Caddy topology);
-// off-host proxies must be listed in KRATOS_TRUSTED_PROXY_CIDRS (comma
-// separated CIDRs or IPs).
-func trustedProxyPeer(remoteAddr string) bool {
-	host, _, err := net.SplitHostPort(remoteAddr)
+func remoteHost(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		host = remoteAddr
+		host = addr
 	}
-	ip := net.ParseIP(strings.TrimSpace(host))
+	return strings.Trim(strings.TrimSpace(host), "[]")
+}
+
+func isTrustedProxyIP(ip net.IP) bool {
 	if ip == nil {
 		return false
 	}
 	if ip.IsLoopback() {
 		return true
 	}
-	trustedProxyOnce.Do(func() {
-		trustedProxyCIDRs = parseTrustedProxyCIDRs(os.Getenv("KRATOS_TRUSTED_PROXY_CIDRS"))
-	})
-	for _, n := range trustedProxyCIDRs {
+	for _, n := range currentTrustedProxyCIDRs() {
 		if n.Contains(ip) {
 			return true
 		}
@@ -251,23 +322,54 @@ func trustedProxyPeer(remoteAddr string) bool {
 	return false
 }
 
-// clientIP extracts the end-user IP. The Go backend usually sits behind
-// frps/Caddy on the same host, so a loopback peer may speak for the real
-// client via the X-Forwarded-For first hop. XFF arriving from any other peer
-// is attacker-controlled and must not steer the per-IP limiter/lockout (F2
-// — with the default 0.0.0.0 bind, spoofed XFF bypassed the token bucket and
-// could lock out victim IPs).
+// trustedProxyPeer reports whether the direct peer may supply X-Forwarded-For
+// (F2): loopback by default (the documented same-host frps/Caddy topology);
+// off-host proxies must be listed in KRATOS_TRUSTED_PROXY_CIDRS (comma
+// separated CIDRs or IPs).
+func trustedProxyPeer(remoteAddr string) bool {
+	return isTrustedProxyIP(net.ParseIP(remoteHost(remoteAddr)))
+}
+
+// clientIP extracts the end-user IP. When the direct peer is a trusted proxy
+// (loopback or in KRATOS_TRUSTED_PROXY_CIDRS), it walks X-Forwarded-For
+// right-to-left skipping trusted proxy IPs so attacker-forged leftmost entries
+// can never bypass rate limits or lock out victim IPs. XFF from untrusted
+// peers is ignored completely.
 func clientIP(r *nethttp.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" && trustedProxyPeer(r.RemoteAddr) {
-		if idx := strings.IndexByte(xff, ','); idx >= 0 {
-			return strings.TrimSpace(xff[:idx])
+	peer := remoteHost(r.RemoteAddr)
+	if !isTrustedProxyIP(net.ParseIP(peer)) {
+		return peer
+	}
+	xffVals := r.Header.Values("X-Forwarded-For")
+	if len(xffVals) == 0 {
+		return peer
+	}
+	var hops []string
+	for _, v := range xffVals {
+		for _, part := range strings.Split(v, ",") {
+			if s := strings.TrimSpace(part); s != "" {
+				hops = append(hops, s)
+			}
 		}
-		return strings.TrimSpace(xff)
 	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return host
+	if len(hops) == 0 {
+		return peer
 	}
-	return r.RemoteAddr
+	var fallbackTrusted string
+	for i := len(hops) - 1; i >= 0; i-- {
+		ip := net.ParseIP(remoteHost(hops[i]))
+		if ip == nil {
+			break
+		}
+		if !isTrustedProxyIP(ip) {
+			return ip.String()
+		}
+		fallbackTrusted = ip.String()
+	}
+	if fallbackTrusted != "" {
+		return fallbackTrusted
+	}
+	return peer
 }
 
 type statusRecorder struct {

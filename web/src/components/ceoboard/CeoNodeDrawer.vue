@@ -3,12 +3,14 @@
 // 无障碍加固（AGENTS.md §6.11）：role=dialog + aria-modal、Esc 关闭、
 // 打开时聚焦关闭按钮、关闭后焦点归还触发元素、Tab/Shift+Tab 焦点圈禁在抽屉内。
 import { onMounted, onUnmounted, ref } from 'vue';
+import { copyToClipboard, useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import type { NodeDetail } from '../../features/ceoboard/types';
 
 defineProps<{ detail: NodeDetail }>();
 const emit = defineEmits<{ close: [] }>();
 const { t } = useI18n();
+const $q = useQuasar();
 
 const closeBtn = ref<HTMLButtonElement | null>(null);
 const drawerEl = ref<HTMLElement | null>(null);
@@ -59,8 +61,27 @@ onUnmounted(() => {
 
 function fmt(at?: string): string {
   if (!at) return '—';
-  return new Date(at).toLocaleString();
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString();
 }
+
+function isInternalRoutePath(path?: string): boolean {
+  const p = String(path || '').trim();
+  return p.startsWith('/') && !p.startsWith('//') && !p.startsWith('/v1/') && !p.startsWith('/api/');
+}
+
+function isExternalUrl(path?: string): boolean {
+  const p = String(path || '').trim();
+  return p.startsWith('http://') || p.startsWith('https://');
+}
+
+async function copySnippet(snippet?: string) {
+  if (!snippet) return;
+  await copyToClipboard(snippet);
+  $q.notify({ type: 'positive', message: t('ops.common.copied'), position: 'top' });
+}
+
 function originLabel(origin: string): string {
   return origin === 'event'
     ? t('ceoboard.drawer.originEvent')
@@ -73,36 +94,44 @@ function originLabel(origin: string): string {
 <template>
   <div class="ceo-drawer-mask" @click="emit('close')"></div>
   <aside ref="drawerEl" class="ceo-drawer" role="dialog" aria-modal="true" :aria-label="t('ceoboard.drawer.ariaLabel')">
-    <button ref="closeBtn" class="ceo-close-btn" @click="emit('close')">{{ t('ceoboard.drawer.close') }}</button>
-    <h2>
-      <span class="ceo-dot" :class="detail.health"></span> {{ detail.workflow_name }} / {{ detail.name }}
-    </h2>
-    <div class="ceo-dim ceo-mono ceo-drawer-id">{{ detail.workflow_id }} / {{ detail.id }}</div>
+    <header class="ceo-drawer-head">
+      <div class="ceo-drawer-head__titles">
+        <h2><span class="ceo-dot" :class="detail.health"></span> {{ detail.workflow_name }} / {{ detail.name }}</h2>
+        <div class="ceo-dim ceo-mono ceo-drawer-id">{{ detail.workflow_id }} / {{ detail.id }}</div>
+      </div>
+      <button ref="closeBtn" type="button" class="ceo-close-btn" @click="emit('close')">
+        {{ t('ceoboard.drawer.close') }}
+      </button>
+    </header>
     <div v-if="detail.fetch_err" class="ceo-alert yellow ceo-drawer-degraded" role="alert">
-      <span class="lvl">{{ t('ceoboard.drawer.degradedBanner') }}</span><span>{{ detail.fetch_err }}</span>
+      <span class="lvl">{{ t('ceoboard.drawer.degradedBanner') }}</span
+      ><span>{{ detail.fetch_err }}</span>
     </div>
 
     <section>
       <h3>{{ t('ceoboard.drawer.secTime') }}</h3>
       <div class="ceo-kv">
         <span class="k">as_of</span><span class="ceo-mono">{{ fmt(detail.source?.as_of ?? detail.as_of) }}</span>
-        <span class="k">{{ t('ceoboard.drawer.kLastOk') }}</span><span class="ceo-mono">{{ fmt(detail.source?.last_ok_at) }}</span>
-        <span class="k">{{ t('ceoboard.drawer.kStatus') }}</span><span>{{ detail.reason }}</span>
+        <span class="k">{{ t('ceoboard.drawer.kLastOk') }}</span
+        ><span class="ceo-mono">{{ fmt(detail.source?.last_ok_at) }}</span>
+        <span class="k">{{ t('ceoboard.drawer.kStatus') }}</span
+        ><span>{{ detail.reason }}</span>
       </div>
     </section>
 
     <section>
       <h3>{{ t('ceoboard.drawer.secEnterExit') }}</h3>
       <div class="ceo-kv">
-        <span class="k">enter</span><span class="ceo-mono">{{ detail.enter }}</span>
-        <span class="k">exit</span><span class="ceo-mono">{{ detail.exit }}</span>
+        <span class="k">enter</span><span class="ceo-mono">{{ detail.enter }}</span> <span class="k">exit</span
+        ><span class="ceo-mono">{{ detail.exit }}</span>
       </div>
     </section>
 
     <section>
       <h3>{{ t('ceoboard.drawer.secSource') }}</h3>
       <div v-if="detail.source" class="ceo-kv">
-        <span class="k">{{ t('ceoboard.drawer.kAdapter') }}</span><span class="ceo-mono">{{ detail.source.adapter }}</span>
+        <span class="k">{{ t('ceoboard.drawer.kAdapter') }}</span
+        ><span class="ceo-mono">{{ detail.source.adapter }}</span>
         <template v-if="detail.source.origin">
           <span class="k">{{ t('ceoboard.drawer.kOrigin') }}</span>
           <span>{{ originLabel(detail.source.origin) }}{{ t('ceoboard.drawer.originNote') }}</span>
@@ -111,7 +140,11 @@ function originLabel(origin: string): string {
           <span class="k">NATS stream</span>
           <span class="ceo-mono">
             {{ detail.source.stream
-            }}{{ t('ceoboard.drawer.consumerSuffix', { state: detail.source.consuming ? t('ceoboard.drawer.consumerUp') : t('ceoboard.drawer.consumerDown') }) }}
+            }}{{
+              t('ceoboard.drawer.consumerSuffix', {
+                state: detail.source.consuming ? t('ceoboard.drawer.consumerUp') : t('ceoboard.drawer.consumerDown'),
+              })
+            }}
           </span>
         </template>
         <template v-if="detail.source.stream_missing">
@@ -124,13 +157,16 @@ function originLabel(origin: string): string {
           <span class="ceo-text-yellow">{{ t('ceoboard.drawer.backlogNote') }}</span>
         </template>
         <template v-if="detail.source.rest_path">
-          <span class="k">{{ t('ceoboard.drawer.kRest') }}</span><span class="ceo-mono">{{ detail.source.rest_path }}</span>
+          <span class="k">{{ t('ceoboard.drawer.kRest') }}</span
+          ><span class="ceo-mono">{{ detail.source.rest_path }}</span>
         </template>
         <template v-if="detail.source.last_event_at">
           <span class="k">{{ t('ceoboard.drawer.kLastEvent') }}</span>
           <span class="ceo-mono">
             {{ fmt(detail.source.last_event_at)
-            }}{{ t('ceoboard.drawer.lastEventNote', { count: detail.source.msg_count, dup: detail.source.dup_count ?? 0 }) }}
+            }}{{
+              t('ceoboard.drawer.lastEventNote', { count: detail.source.msg_count, dup: detail.source.dup_count ?? 0 })
+            }}
           </span>
         </template>
         <template v-if="detail.source.last_err">
@@ -148,7 +184,18 @@ function originLabel(origin: string): string {
     </section>
 
     <section v-if="detail.poll_snippet">
-      <h3>{{ t('ceoboard.drawer.secPoll') }}</h3>
+      <div class="ceo-drawer-sec-head">
+        <h3>{{ t('ceoboard.drawer.secPoll') }}</h3>
+        <q-btn
+          flat
+          dense
+          size="sm"
+          no-caps
+          icon="content_copy"
+          :label="t('ops.common.copy')"
+          @click="copySnippet(detail.poll_snippet)"
+        />
+      </div>
       <pre class="ceo-snip ceo-mono">{{ detail.poll_snippet }}</pre>
     </section>
 
@@ -177,8 +224,27 @@ function originLabel(origin: string): string {
       <h3>{{ t('ceoboard.drawer.secDrill') }}</h3>
       <div v-if="!detail.drill?.length" class="ceo-empty">{{ t('ceoboard.drawer.drillEmpty') }}</div>
       <div v-for="d in detail.drill" :key="d.label" class="ceo-approval-item ceo-drill-item">
-        <div><span class="ceo-tag">{{ d.type }}</span> {{ d.label }}</div>
-        <div class="ceo-dim ceo-mono ceo-drill-path">{{ d.path }}</div>
+        <div>
+          <span class="ceo-tag">{{ d.type }}</span> {{ d.label }}
+        </div>
+        <router-link
+          v-if="isInternalRoutePath(d.path)"
+          :to="d.path"
+          class="op-link ceo-mono ceo-drill-path"
+          @click="emit('close')"
+        >
+          {{ d.path }}
+        </router-link>
+        <a
+          v-else-if="isExternalUrl(d.path)"
+          :href="d.path"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="op-link ceo-mono ceo-drill-path"
+        >
+          {{ d.path }}
+        </a>
+        <div v-else class="ceo-dim ceo-mono ceo-drill-path">{{ d.path }}</div>
         <div v-if="d.note" class="ceo-dim ceo-drill-note">{{ d.note }}</div>
         <div v-if="d.empty_state" class="ceo-empty ceo-drill-note">
           {{ t('ceoboard.drawer.drillEmptyState', { text: d.empty_state }) }}
@@ -190,7 +256,9 @@ function originLabel(origin: string): string {
       <h3>{{ t('ceoboard.drawer.secMetrics') }}</h3>
       <div v-for="m in detail.metrics" :key="m.id" class="ceo-kv">
         <span class="k ceo-mono">{{ m.id }}</span>
-        <span>{{ m.display }}<span v-if="m.note" class="ceo-dim"> — {{ m.note }}</span></span>
+        <span
+          >{{ m.display }}<span v-if="m.note" class="ceo-dim"> — {{ m.note }}</span></span
+        >
       </div>
     </section>
   </aside>

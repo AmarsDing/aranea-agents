@@ -18,8 +18,9 @@ import type { ChatAttachment, ChatEntityKind } from '../../../components/chat/ty
 import type { WsSessionStream } from '../../../realtime/createWsSessionStream';
 import type { WsUpstream } from '../../../realtime/ws-transport';
 import { shouldBlockAttachmentsForModel } from '../modelCapabilities';
-import { AWAIT_KIND_TOOL_CONFIRM } from '../awaitConstants';
-import { isChatQueueFullError } from '../api';
+import { adoptRecordedTaskInputFiles, recordTaskInputFiles } from '../taskFileRefs';
+import { AWAIT_KIND_REPLY, AWAIT_KIND_TOOL_CONFIRM } from '../awaitConstants';
+import { isChatQueueFullError, isChatRunEndedError } from '../api';
 import { sendCommand } from '../../../realtime/command_channel';
 import {
   CHAT_RUN_STALL_CHECK_INTERVAL_MS,
@@ -105,7 +106,7 @@ export type SenderDeps = {
   // 或响应被会话过期守卫丢弃）。网络失败会抛错。
   reconcileRunStatus: () => Promise<string | null>;
   setRunStatus: (status: RunStatusValue) => void;
-  submitAwaitingReply: () => Promise<void>;
+  submitAwaitingReply: () => Promise<boolean | void>;
   submitToolConfirm: (approved: boolean) => Promise<void>;
   refreshPendingMessages?: () => Promise<void>;
   captureDraft?: () => () => void;
@@ -320,15 +321,20 @@ export function useChatSender(deps: SenderDeps) {
     }
   }
 
-  function stopStreaming(sessionId?: string) {
-    if (sessionId) {
-      runtime.stop(sessionId);
-    }
+  async function stopStreaming(sessionId?: string) {
     markSendingDone();
+    if (sessionId) {
+      try {
+        await runtime.stop(sessionId);
+      } catch {
+        // ignore stop errors so callers (e.g. regenerate) can proceed
+      }
+    }
   }
 
-  async function submitAwaitingReply() {
-    await deps.submitAwaitingReply();
+  async function submitAwaitingReply(): Promise<boolean> {
+    const res = await deps.submitAwaitingReply();
+    return res !== false;
   }
 
   async function checkBackendAvailability(): Promise<boolean> {
@@ -398,8 +404,17 @@ export function useChatSender(deps: SenderDeps) {
           $q.notify({ type: 'info', message: t('chat.toolConfirmUseButtons', '请使用批准或拒绝按钮来确认工具调用') });
           return;
         }
-        await submitAwaitingReply();
-        return;
+        // 仅当后端明确声明 awaitKind === 'reply'（工具阻塞等用户自由文本回复）时走 await-reply；
+        // 澄清提问卡（awaitKind 为空）或过期的 awaiting_user 不得吞掉用户新指令，若未被接受则回退为正常新轮发送。
+        if (deps.awaitKind.value === AWAIT_KIND_REPLY) {
+          const accepted = await submitAwaitingReply();
+          if (accepted) {
+            const sid = currentSessionId(deps.sessionStore.entityKind);
+            if (sid) void activityStore.fetchSessionHistory(sid).catch(() => undefined);
+            return;
+          }
+        }
+        deps.setRunStatus('idle');
       }
 
       if (
@@ -454,6 +469,7 @@ export function useChatSender(deps: SenderDeps) {
     // 但此前已将状态重置为 'ok'，用户既看不到失败标记也看不到排队反馈。
     // 正确做法：检测到活跃 run 时直接 enqueue，成功后移除失败行并提示已加入队列，
     // 消息通过 ChatPendingQueue 展示，提供清晰的重试反馈。
+    let fellBackFromEndedRun = false;
     if (isActiveRun()) {
       const runtime = useChatRuntimeStore();
       try {
@@ -471,31 +487,46 @@ export function useChatSender(deps: SenderDeps) {
           type: 'warning',
           message: t('chat.retryEnqueueRejected', '重试失败，请稍后再试'),
         });
+        return;
       } catch (err: unknown) {
-        const errMessage = err instanceof Error ? err.message : '';
-        if (isChatQueueFullError(err)) {
+        if (isChatRunEndedError(err)) {
+          // Run ended between the local active check and the enqueue RPC; fall
+          // through below to dispatch as a fresh turn after verifying the
+          // user did not switch sessions during the await.
+          fellBackFromEndedRun = true;
+        } else if (isChatQueueFullError(err)) {
           $q.notify({ type: 'warning', message: t('chat.enqueueQueueFull', '排队消息已满，请稍后再试') });
+          return;
         } else {
           $q.notify({
             type: 'negative',
             message: err instanceof Error ? err.message : t('chat.retryEnqueueRejected', '重试失败，请稍后再试'),
           });
+          return;
         }
       }
-      return;
     }
 
-    // 无活跃 run：重置状态并重新发送（复用 pendingId 避免占位闪烁）
+    // Abort if the user switched sessions while awaiting enqueue RPC.
+    const activeSid = deps.sessionStore.selectedSession?.id ?? deps.sessionStore.teamSelectedSessionId;
+    if (activeSid !== sid) return;
+    if (fellBackFromEndedRun) {
+      deps.setRunStatus('idle');
+    }
+
+    // 无活跃 run：重置状态并重新发送（复用 pendingId 避免占位闪烁；重新拉取最新消息列表避免覆盖期间变更）
     failedPendingIds.delete(pendingUserId);
+    const latestMsgs = deps.messageStore.getMessages(sid);
     deps.messageStore.setMessages(
       sid,
-      msgs.map((m) => (m.id === pendingUserId ? { ...m, status: 'ok', error_message: '' } : m)),
+      latestMsgs.map((m) => (m.id === pendingUserId ? { ...m, status: 'ok', error_message: '' } : m)),
     );
     const entityKind = deps.sessionStore.entityKind;
+    const sendOpts = fellBackFromEndedRun ? { forceNewTurn: true } : undefined;
     if (entityKind === 'team') {
-      await sendTeamMessage(failed.content_markdown, pendingUserId);
+      await sendTeamMessage(failed.content_markdown, pendingUserId, sendOpts);
     } else {
-      await sendAgentUserContent(failed.content_markdown, pendingUserId);
+      await sendAgentUserContent(failed.content_markdown, pendingUserId, sendOpts);
     }
   }
 
@@ -526,10 +557,11 @@ export function useChatSender(deps: SenderDeps) {
       await sendUserContent(snapshot.entityKind, content, undefined, snapshot);
     } catch (err: unknown) {
       dropPendingUserRow(sessionId, pendingUserId);
-      const errMessage = err instanceof Error ? err.message : '';
-      if (errMessage.includes('CHAT_RUN_ENDED') && matchesSnapshot(snapshot)) {
-        deps.setRunStatus('idle');
-        await sendUserContent(snapshot.entityKind, content, undefined, snapshot);
+      if (isChatRunEndedError(err)) {
+        if (matchesSnapshot(snapshot)) {
+          deps.setRunStatus('idle');
+          await sendUserContent(snapshot.entityKind, content, undefined, snapshot);
+        }
       } else if (isChatQueueFullError(err)) {
         $q.notify({ type: 'warning', message: t('chat.enqueueQueueFull', '排队消息已满，请稍后再试') });
       } else {
@@ -575,12 +607,24 @@ export function useChatSender(deps: SenderDeps) {
         attachments: options.attachments.map((a) => ({ id: a.id })),
       },
     });
-    // SP-1e: when ACK messageId differs from optimistic pending id, remap in
+    // SP-1e: when ACK indicates the message was queued behind an active run,
+    // remove the optimistic task card and refresh the pending queue instead of
+    // binding the optimistic card to a queue entry ID (which has no task.created).
+    const pending = String(requestId || '').trim();
+    if (ack?.status === 'queued') {
+      if (pending) activityStore.removeTask(pending);
+      void deps.refreshPendingMessages?.();
+      return;
+    }
+    if (ack?.status === 'rejected') {
+      throw new Error(t('chat.sendFailed', '消息发送失败'));
+    }
+    // When ACK messageId differs from optimistic pending id, remap in
     // place so task.created merges without dual-source double-render.
     const realId = String(ack?.messageId || ack?.turnId || '').trim();
-    const pending = String(requestId || '').trim();
     if (pending && realId && pending !== realId) {
       activityStore.adoptOptimisticTask(pending, realId);
+      adoptRecordedTaskInputFiles(pending, realId);
     }
   }
 
@@ -602,11 +646,11 @@ export function useChatSender(deps: SenderDeps) {
         const selectedModel = deps.selectedProviderModel.value;
         const provider =
           selectedModel?.provider ||
-          deps.sessionStore.selectedSession?.provider ||
           deps.appStore.selectedAgent?.provider ||
+          deps.sessionStore.selectedSession?.provider ||
           '';
         const model =
-          selectedModel?.model || deps.sessionStore.selectedSession?.model || deps.appStore.selectedAgent?.model || '';
+          selectedModel?.model || deps.appStore.selectedAgent?.model || deps.sessionStore.selectedSession?.model || '';
         return { provider, model };
       },
       buildWsPayload: (sessionId, pendingUserId, content, provider, model, options) => ({
@@ -725,6 +769,7 @@ export function useChatSender(deps: SenderDeps) {
     content: string,
     reusePendingId?: string,
     inheritedSnapshot?: SendSnapshot,
+    options?: { forceNewTurn?: boolean },
   ) {
     const text = content.trim();
     if (!text) return;
@@ -734,11 +779,12 @@ export function useChatSender(deps: SenderDeps) {
     const finishSending = () => {
       if (active && sendingSessionId === snapshot.sessionId) markSendingDone();
     };
-    const followUp = isActiveRun();
+    const followUp = options?.forceNewTurn ? false : isActiveRun();
     // S-03: Do not call markSending() before session is resolved — it starts
     // the stall check and dispatch timeout prematurely. The second call below
     // (after ensureSession) is the correct one.
     let clearAttachments = false;
+    let optimisticTaskId: string | undefined;
     try {
       const createdId = await strategy.ensureSession(deps.makeSessionTitle(text));
       snapshot.sessionId ??= createdId || strategy.resolveSessionId();
@@ -778,18 +824,25 @@ export function useChatSender(deps: SenderDeps) {
 
       // 真实 task.created 事件到达时，store.upsertTask 会自动清理同 sessionId
       // 下所有 'pending-user-' 开头的乐观 Task。
-      const optimisticTask: Task = {
-        ID: pendingUserId,
-        SessionID: sessionId,
-        UserMessage: text,
-        Status: 'pending',
-        Seq: Date.now(),
-        Version: 0,
-        CreatedAt: new Date().toISOString(),
-        UpdatedAt: new Date().toISOString(),
-        CompletedAt: null,
-      };
-      activityStore.upsertTask(optimisticTask);
+      // Follow-up 入队路径不创建乐观 Task，避免 enqueueDuringRun 完成后遗留幽灵卡。
+      if (!followUp) {
+        if (snapshot.options.attachments.length > 0) {
+          recordTaskInputFiles(sessionId, pendingUserId, text, snapshot.options.attachments);
+        }
+        const optimisticTask: Task = {
+          ID: pendingUserId,
+          SessionID: sessionId,
+          UserMessage: text,
+          Status: 'pending',
+          Seq: Date.now(),
+          Version: 0,
+          CreatedAt: new Date().toISOString(),
+          UpdatedAt: new Date().toISOString(),
+          CompletedAt: null,
+        };
+        activityStore.upsertTask(optimisticTask);
+        optimisticTaskId = pendingUserId;
+      }
 
       const { provider, model, capabilities } = snapshot.options;
       const blockReason = shouldBlockAttachmentsForModel(
@@ -871,11 +924,15 @@ export function useChatSender(deps: SenderDeps) {
           // task arrives (or on reconnect hydrate).
           void activityStore.fetchSessionHistory(sessionId).catch(() => undefined);
         } catch {
-          markPendingUserFailed(sessionId, pendingUserId, t('chat.sendFailedRetry', '发送失败，请点击重试'));
+          markPendingUserFailed(sessionId, pendingUserId, t('chat.sendFailedRetry'));
           if (!followUp) finishSending();
         }
       }
     } catch (error) {
+      if (optimisticTaskId && !reusePendingId) {
+        activityStore.removeTask(optimisticTaskId);
+      }
+      if (!followUp) finishSending();
       if (!(error instanceof DOMException && error.name === 'AbortError')) {
         // T6: placeholder mechanism removed — no local placeholder row to
         // mark as failed. Surface the error directly via a notification.
@@ -883,7 +940,6 @@ export function useChatSender(deps: SenderDeps) {
           type: 'negative',
           message: error instanceof Error ? error.message : strategy.errorLabel,
         });
-        if (!followUp) finishSending();
       }
     } finally {
       if (clearAttachments) {
@@ -896,19 +952,21 @@ export function useChatSender(deps: SenderDeps) {
     }
   }
 
-  async function sendAgentUserContent(content: string, reusePendingId?: string) {
-    await sendUserContent('agent', content, reusePendingId);
+  async function sendAgentUserContent(content: string, reusePendingId?: string, options?: { forceNewTurn?: boolean }) {
+    await sendUserContent('agent', content, reusePendingId, undefined, options);
   }
 
-  async function sendTeamMessage(content: string, reusePendingId?: string) {
-    await sendUserContent('team', content, reusePendingId);
+  async function sendTeamMessage(content: string, reusePendingId?: string, options?: { forceNewTurn?: boolean }) {
+    await sendUserContent('team', content, reusePendingId, undefined, options);
   }
 
-  // 组件销毁路径：挂起的孤儿对账定时器随作用域回收清理（单测在组件外调用，
+  // 组件销毁路径：挂起的定时器随作用域回收清理（单测在组件外调用，
   // onScopeDispose 需作用域守卫）。
   if (getCurrentScope()) {
     onScopeDispose(() => {
       active = false;
+      clearStallCheck();
+      clearFirstByteNotice();
       clearOrphanReconcileTimer();
     });
   }

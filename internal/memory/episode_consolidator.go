@@ -200,12 +200,19 @@ func (c *EpisodeConsolidator) ConsolidateEpisodes(ctx context.Context, uk trpcme
 		if c.minImportance > 0 && fact.Importance < c.minImportance {
 			continue
 		}
+		stmt := strings.TrimSpace(fact.Statement)
+		if drop := biz.EnforceFactUpsertEpistemicGuard(stmt, "fact", "episode", "", biz.TrustTierAgentInferred); drop != "" {
+			c.lg.Warn("episode consolidation: epistemic guard dropped fact",
+				loggateway.Str("app", uk.AppName),
+				loggateway.Str("reason", drop))
+			continue
+		}
 		upsert := biz.FactUpsert{
 			ScopeType:       episodeConsolidationScopeType,
 			ScopeID:         uk.AppName,
 			UserID:          uk.UserID,
 			AgentID:         uk.AppName,
-			Statement:       strings.TrimSpace(fact.Statement),
+			Statement:       stmt,
 			FactKind:        "fact",
 			Confidence:      fact.Confidence,
 			Importance:      fact.Importance,

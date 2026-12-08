@@ -38,12 +38,6 @@ export function useProviderTrendDialog(open: Ref<boolean>, row: Ref<PlatformReso
     { immediate: true },
   );
 
-  watch(metric, () => {
-    if (open.value && row.value) {
-      void loadOverview();
-    }
-  });
-
   watch(range, () => {
     if (open.value && row.value) {
       void loadOverview();
@@ -61,7 +55,10 @@ export function useProviderTrendDialog(open: Ref<boolean>, row: Ref<PlatformReso
         model_api_id: r.model,
       });
     } catch (error) {
-      $q.notify({ type: 'negative', message: errorMessage(error) || '加载趋势数据失败' });
+      $q.notify({
+        type: 'negative',
+        message: errorMessage(error) || t('uiSystem.operations.loadFailed'),
+      });
     } finally {
       loading.value = false;
     }

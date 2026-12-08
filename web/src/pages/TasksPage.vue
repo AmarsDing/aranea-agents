@@ -101,6 +101,18 @@
       @updated="lastDetail = $event"
       @say="say"
     />
+
+    <CodingTaskDetailDrawer
+      :open="Boolean(codingDetailId)"
+      :task-id="codingDetailId"
+      :run="codingDetailRun"
+      :review-mode="codingReviewMode"
+      :return-to-attention="returnToAttention"
+      :attention-query-params="attentionQueryParams"
+      @close="closeCodingDetail"
+      @changed="refreshAll"
+      @say="say"
+    />
   </q-page>
 </template>
 
@@ -110,7 +122,9 @@ import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import draggable from 'vuedraggable';
 import TaskCard from '../components/tasks/TaskCard.vue';
+import CodingTaskDetailDrawer from '../features/tasks/components/CodingTaskDetailDrawer.vue';
 import TaskDetailDrawer from '../features/tasks/components/TaskDetailDrawer.vue';
+import { attentionQuery, readAttentionLocation } from '../features/company/attentionLocation';
 import { listOfficeTasks, setOfficeTaskStatus } from '../features/office/api';
 import type { OfficeTaskRow } from '../features/office/types';
 import {
@@ -274,8 +288,18 @@ async function onDispatch(item: BoardItem, recipient: Recipient) {
   await refreshAll();
 }
 
-// ——— 详情抽屉（?task=<id> 直达；按 id 记，列表刷新后拿最新那一行）———
-const detailId = ref(typeof route.query.task === 'string' ? route.query.task : '');
+// ——— 详情抽屉（?task=<id> 直达工作台任务；?focus=<id>&review=1 直达编码任务 / 交办条目）———
+const detailId = ref('');
+const codingDetailId = ref('');
+const codingReviewMode = computed(() => route.query.review === '1');
+const attentionQueryParams = computed(() => {
+  const { lane, item, tab } = readAttentionLocation(route.query);
+  return attentionQuery(lane, item, tab);
+});
+const returnToAttention = computed(() => {
+  const { lane, item, tab } = readAttentionLocation(route.query);
+  return lane ? { name: 'ceo-company', query: attentionQuery(lane, item, tab) } : undefined;
+});
 // 刷新间隙里（任务刚从「我的」挪到「AI 的」，两张表还没都读回来）先用上一次的那行，抽屉不会闪关
 const lastDetail = ref<OfficeTaskRow | null>(null);
 const detailTask = computed(() => {
@@ -288,22 +312,75 @@ watch(detailTask, (task) => {
 const detailRun = computed(
   () => side.delegated.value.find((row) => row.officeTaskId && row.officeTaskId === detailId.value) ?? null,
 );
+const codingDetailRun = computed(
+  () => side.delegated.value.find((row) => !row.officeTaskId && row.id === codingDetailId.value) ?? null,
+);
+
+function findOfficeTaskId(id: string): string {
+  if ([...side.tasks.value, ...side.aiTasks.value, ...done.value].some((task) => task.id === id)) return id;
+  const delegatedHit = side.delegated.value.find((row) => row.officeTaskId && (row.id === id || row.officeTaskId === id));
+  return delegatedHit?.officeTaskId ?? '';
+}
+
+function applyRouteSelection() {
+  const taskParam = typeof route.query.task === 'string' ? route.query.task.trim() : '';
+  if (taskParam) {
+    detailId.value = taskParam;
+    codingDetailId.value = '';
+    return;
+  }
+  const focusParam = typeof route.query.focus === 'string' ? route.query.focus.trim() : '';
+  if (!focusParam) return;
+  const officeId = findOfficeTaskId(focusParam);
+  if (officeId) {
+    detailId.value = officeId;
+    codingDetailId.value = '';
+  } else {
+    detailId.value = '';
+    codingDetailId.value = focusParam;
+  }
+}
 
 function openItem(item: BoardItem) {
-  if (item.task) detailId.value = item.task.id;
+  if (item.task) {
+    detailId.value = item.task.id;
+    codingDetailId.value = '';
+  } else if (item.run) {
+    detailId.value = '';
+    codingDetailId.value = item.run.id;
+  }
 }
 
 function closeDetail() {
   detailId.value = '';
-  if (route.query.task) void router.replace({ query: { ...route.query, task: undefined } });
+  if (route.query.task || route.query.focus || route.query.review) {
+    void router.replace({ query: { ...route.query, task: undefined, focus: undefined, review: undefined } });
+  }
+}
+
+function closeCodingDetail() {
+  codingDetailId.value = '';
+  if (route.query.focus || route.query.review) {
+    void router.replace({ query: { ...route.query, focus: undefined, review: undefined } });
+  }
 }
 
 watch(
-  () => route.query.task,
-  (id) => {
-    if (typeof id === 'string' && id) detailId.value = id;
-  },
+  () => [route.query.task, route.query.focus, route.query.review],
+  () => applyRouteSelection(),
+  { immediate: true },
 );
+
+watch([() => side.tasks.value, () => side.aiTasks.value, () => done.value, () => side.delegated.value], () => {
+  const focusParam = typeof route.query.focus === 'string' ? route.query.focus.trim() : '';
+  if (focusParam && codingDetailId.value === focusParam) {
+    const officeId = findOfficeTaskId(focusParam);
+    if (officeId) {
+      detailId.value = officeId;
+      codingDetailId.value = '';
+    }
+  }
+});
 
 function onCommandDone(event: Event) {
   const detail = (event as CustomEvent<CommandDoneDetail>).detail;

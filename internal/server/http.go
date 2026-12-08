@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	nethttp "net/http"
 	"time"
 
@@ -57,6 +56,7 @@ import (
 	toolv1 "aranea-agents/api/kratos/tool/v1"
 	usagev1 "aranea-agents/api/kratos/usage/v1"
 	a2atrpc "aranea-agents/internal/a2a/trpc"
+	"aranea-agents/internal/biz/fleet"
 	"aranea-agents/internal/conf"
 	servermw "aranea-agents/internal/server/middleware"
 	"aranea-agents/internal/service"
@@ -84,6 +84,7 @@ func NewHTTPServer(c *conf.Server, s *ServiceRegistry, wsSrv *WSServer, voiceSrv
 			readinessFilter(readiness),
 			loginRateLimitFilter(newLoginLimiter(time.Now), lg),
 			auth.Middleware(lg),
+			servermw.ForceResetHTTPFilter(lg),
 			servermw.WorkspaceFilter(),
 		),
 		kratoshttp.Middleware(
@@ -113,6 +114,7 @@ func NewHTTPServer(c *conf.Server, s *ServiceRegistry, wsSrv *WSServer, voiceSrv
 		opts = append(opts, kratoshttp.Timeout(c.Http.Timeout.AsDuration()))
 	}
 	srv := kratoshttp.NewServer(opts...)
+	defaultHealthChecker.SetLogger(lg)
 
 	configureMVPMedia(readiness, lg)
 
@@ -135,10 +137,24 @@ func NewHTTPServer(c *conf.Server, s *ServiceRegistry, wsSrv *WSServer, voiceSrv
 	// patterns (e.g. /v1/artifacts/{id}).
 	registerCustomRoutes(srv, s.ChannelIngress, s.Artifact, s.Knowledge, s.A2APublic, s.SystemSetting, s.EcosystemPreset, s.AGUICompat, s.OpenAISession, s.A2AExtension, s.TwinOpenAPI, s.ConfigGraph, s.Diagnostics, s.Ceoboard, s.Board)
 	registerMVPMediaRoutes(srv)
+	// Custom raw HTTP routes below bypass Kratos proto middleware, so each enforces
+	// its own authentication/authorization gate explicitly:
+	//   - /gw/*             : HMAC virtual gateway key + model ACL + budget (llmgateway_http.go)
+	//   - /mcp/hub/*        : auth.FromContext + ForceReset + admin/coding.manage/mcp.manage (mcphub_http.go)
+	//   - /v1/extensions/*  : auth.FromContext + ForceReset + admin/coding.manage/system.setting + workspace scope (extensions_http.go)
+	registerLLMGatewayRoutes(srv, lg)
+	registerMCPHubRoutes(srv, lg)
 	// Harness 多任务运行台：终端 WebSocket + fleetctl 入口（非 proto，见 fleet_ws.go）。
+	var fleetUC *fleet.Usecase
 	if s.Fleet != nil {
-		NewFleetEndpoints(s.Fleet.Usecase(), lg).RegisterOnKratos(srv)
+		fleetUC = s.Fleet.Usecase()
+		fleetEP := NewFleetEndpoints(fleetUC, lg)
+		fleetEP.SetRevocationRegistrar(wsSrv)
+		fleetEP.RegisterOnKratos(srv)
 	}
+	extEP := NewExtensionsEndpoints(fleetUC, lg)
+	extEP.RegisterOnKratos(srv)
+	SetActiveExtensionsEndpoints(extEP)
 	registerProtoServices(srv, s)
 	registerCompatibilityRedirects(srv)
 	registerInfrastructureRoutes(srv, readiness)
@@ -170,6 +186,9 @@ func registerProtoServices(srv *kratoshttp.Server, s *ServiceRegistry) {
 	skillv1.RegisterSkillServiceHTTPServer(srv, s.Skill)
 	toolv1.RegisterToolServiceHTTPServer(srv, s.Tool)
 	sessionv1.RegisterSessionServiceHTTPServer(srv, s.Session)
+	if s.Session != nil {
+		srv.Route("/").GET("/v1/sessions/{session_id}/summaries", s.Session.ListSessionSummariesHTTP())
+	}
 	sessionv1.RegisterSessionV2ServiceHTTPServer(srv, s.SessionV2)
 	channelv1.RegisterChannelServiceHTTPServer(srv, s.Channel)
 	usagev1.RegisterUsageServiceHTTPServer(srv, s.Usage)
@@ -408,6 +427,75 @@ func registerCustomRoutes(
 			knowledgeSvc.ServeAutolinkBackfill(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
 			return nil
 		})
+		// 2026-12-07 知识库建设提升（A2/A3/A4/B1/D1-D7/E2-E5）REST 扩展路由
+		srv.Route("/").GET("/v1/knowledge/collections/{id}/ingest-config", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCollectionIngestConfig(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").PUT("/v1/knowledge/collections/{id}/ingest-config", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCollectionIngestConfig(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").POST("/v1/knowledge/collections/{id}/prune-preview", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServePrunePreview(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").POST("/v1/knowledge/collections/{id}/prune-execute", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServePruneExecute(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").POST("/v1/knowledge/collections/{id}/retry-vision", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeRetryPendingVision(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").GET("/v1/knowledge/collections/{id}/lint", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCollectionLint(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").POST("/v1/knowledge/collections/{id}/proposals/batch", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeBatchResolveProposals(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").GET("/v1/knowledge/collections/{id}/guide", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCollectionGuide(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").PUT("/v1/knowledge/collections/{id}/guide", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCollectionGuide(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").GET("/v1/knowledge/collections/{id}/catalog", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCollectionCatalog(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").GET("/v1/knowledge/collections/{id}/wiki-log", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCollectionWikiLog(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").POST("/v1/knowledge/collections/{id}/compile", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCollectionCompile(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").POST("/v1/knowledge/collections/{id}/save-answer", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeSaveAnswer(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").GET("/v1/knowledge/documents/{id}/chunks", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeDocumentChunks(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").GET("/v1/knowledge/collections/{id}/hit-test-cases", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeHitTestCases(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").POST("/v1/knowledge/collections/{id}/hit-test-cases", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeHitTestCases(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").DELETE("/v1/knowledge/hit-test-cases/{id}", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeDeleteHitTestCase(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
 		srv.Route("/").GET("/v1/knowledge/writeback-home", func(ctx kratoshttp.Context) error {
 			knowledgeSvc.ServeWriteBackHome(ctx.Response(), ctx.Request())
 			return nil
@@ -587,49 +675,12 @@ func lazyCompatHandler(svc compatHandler) nethttp.Handler {
 
 func registerInfrastructureRoutes(srv *kratoshttp.Server, readiness ReadinessProbe) {
 	srv.Route("/").GET("/healthz", func(ctx kratoshttp.Context) error {
-		w := ctx.Response()
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		// P0-6 阶段 0（doNow ③）：/healthz 透出 coordination_mode（replica_safety
-		// 状态）；声明 0/1 恒定 "single"，与现状行为字节级兼容（仅新增字段）。
-		rs := service.CurrentReplicaSafety()
-		if readiness != nil && readiness.IsFailed() {
-			w.WriteHeader(nethttp.StatusServiceUnavailable)
-			return json.NewEncoder(w).Encode(map[string]any{
-				"status":            "failed",
-				"reason":            readiness.FailedReason(),
-				"auth_mode":         auth.HealthAuthInfo().AuthMode,
-				"coordination_mode": rs.Mode,
-				"declared_replicas": rs.DeclaredReplicas,
-			})
-		}
-		if readiness != nil && !readiness.IsReady() {
-			w.WriteHeader(nethttp.StatusServiceUnavailable)
-			return json.NewEncoder(w).Encode(map[string]any{
-				"status":            "starting",
-				"auth_mode":         auth.HealthAuthInfo().AuthMode,
-				"coordination_mode": rs.Mode,
-				"declared_replicas": rs.DeclaredReplicas,
-			})
-		}
-		w.WriteHeader(nethttp.StatusOK)
-		return json.NewEncoder(w).Encode(healthzOKResponse{
-			HealthAuth:       auth.HealthAuthInfo(),
-			CoordinationMode: rs.Mode,
-			DeclaredReplicas: rs.DeclaredReplicas,
-		})
+		return serveHealthz(ctx, readiness, defaultHealthChecker)
 	})
 	srv.Route("/").GET("/metrics", func(ctx kratoshttp.Context) error {
 		promhttp.Handler().ServeHTTP(ctx.Response(), ctx.Request())
 		return nil
 	})
-}
-
-// healthzOKResponse 在既有 auth.HealthAuthInfo 之上追加 P0-6 协调模式字段
-// （只新增字段，不改动既有键值，保持监控/启动器解析兼容）。
-type healthzOKResponse struct {
-	auth.HealthAuth
-	CoordinationMode string `json:"coordination_mode"`
-	DeclaredReplicas int    `json:"declared_replicas"`
 }
 
 // utf8ResponseEncoder wraps Kratos DefaultResponseEncoder to ensure

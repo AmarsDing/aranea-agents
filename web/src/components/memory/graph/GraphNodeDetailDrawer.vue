@@ -183,7 +183,7 @@ const connections = computed(() => {
 .graph-detail__dot {
   display: inline-block;
   height: 12px;
-  margin-right: 8px;
+  margin-right: var(--nt-space-2);
   width: 12px;
   background: var(--detail-layer-color);
 }
@@ -191,7 +191,7 @@ const connections = computed(() => {
 .graph-detail__mini-dot {
   display: inline-block;
   height: 8px;
-  margin-right: 4px;
+  margin-right: var(--nt-space-1);
   width: 8px;
   background: var(--detail-layer-color);
 }

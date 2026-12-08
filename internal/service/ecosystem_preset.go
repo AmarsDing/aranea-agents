@@ -8,6 +8,7 @@ import (
 
 	"aranea-agents/internal/biz"
 	"aranea-agents/pkg/apierror"
+	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 
 	kratoshttp "github.com/go-kratos/kratos/v2/transport/http"
@@ -35,9 +36,23 @@ type ecosystemPresetUnloadRequest struct {
 	Industries []string `json:"industries"`
 }
 
+func (s *EcosystemPresetService) requireAdmin(ctx kratoshttp.Context) error {
+	a, ok := auth.FromContext(ctx.Request().Context())
+	if !ok || a == nil {
+		return apierror.Unauthorized(apierror.DomainEcosystemPreset, "authentication required")
+	}
+	if !a.HasAdminAccess() {
+		return apierror.Forbidden(apierror.DomainEcosystemPreset, "admin access required")
+	}
+	return nil
+}
+
 // HandleLoad handles POST /api/v1/admin/ecosystem/preset/load
 func (s *EcosystemPresetService) HandleLoad() func(ctx kratoshttp.Context) error {
 	return func(ctx kratoshttp.Context) error {
+		if err := s.requireAdmin(ctx); err != nil {
+			return err
+		}
 		body, err := io.ReadAll(ctx.Request().Body)
 		if err != nil {
 			return apierror.BadRequest(apierror.DomainEcosystemPreset, "failed to read request body")
@@ -67,6 +82,9 @@ func (s *EcosystemPresetService) HandleLoad() func(ctx kratoshttp.Context) error
 // HandleUnload handles POST /api/v1/admin/ecosystem/preset/unload
 func (s *EcosystemPresetService) HandleUnload() func(ctx kratoshttp.Context) error {
 	return func(ctx kratoshttp.Context) error {
+		if err := s.requireAdmin(ctx); err != nil {
+			return err
+		}
 		body, err := io.ReadAll(ctx.Request().Body)
 		if err != nil {
 			return apierror.BadRequest(apierror.DomainEcosystemPreset, "failed to read request body")
@@ -96,6 +114,9 @@ func (s *EcosystemPresetService) HandleUnload() func(ctx kratoshttp.Context) err
 // HandleStatus handles GET /api/v1/admin/ecosystem/preset/status
 func (s *EcosystemPresetService) HandleStatus() func(ctx kratoshttp.Context) error {
 	return func(ctx kratoshttp.Context) error {
+		if err := s.requireAdmin(ctx); err != nil {
+			return err
+		}
 		status, err := s.uc.GetEcosystemStatus(ctx)
 		if err != nil {
 			return apierror.Wrap(err, apierror.CodeInternal, apierror.DomainEcosystemPreset)

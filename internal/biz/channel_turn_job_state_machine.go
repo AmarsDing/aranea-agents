@@ -182,6 +182,9 @@ func TransitionChannelTurnJob(fromStatus, event string) (string, error) {
 // CanTransitionChannelTurnJob reports whether a transition is legal.
 // Stability:stable
 func CanTransitionChannelTurnJob(fromStatus, event string) bool {
+	if !isValidChannelTurnJobStatus(fromStatus) {
+		return false
+	}
 	from := ChannelTurnJobState(NormalizeChannelTurnJobStatus(fromStatus))
 	evt := ChannelTurnJobEvent(event)
 	to, err := defaultChannelTurnJobSM.Transition(from, evt)
@@ -222,4 +225,3 @@ func ChannelTurnJobStatusFromEvent(event string) (string, error) {
 		return "", apierror.BadRequest("CHANNEL_TURN_JOB", "unknown event: "+event)
 	}
 }
-

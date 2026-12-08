@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"aranea-agents/pkg/apierror"
@@ -92,7 +93,10 @@ func TestProcessConfigJSONForStorage_EncryptsWithEnvKey(t *testing.T) {
 }
 
 func TestCredentialCrypto_IsAvailable(t *testing.T) {
-	_ = os.Unsetenv(envCredentialKey)
+	t.Setenv("CI", "")
+	t.Setenv("DEPLOY_ENV", "")
+	t.Setenv(envCredentialKey, "")
+
 	c := NewCredentialCrypto(nil, loggateway.NewNoop())
 	if c.IsAvailable() {
 		t.Fatal("expected IsAvailable=false with no resolver and no env")
@@ -100,8 +104,24 @@ func TestCredentialCrypto_IsAvailable(t *testing.T) {
 
 	resolver := CredentialKeyResolver(func(ctx context.Context) ([]byte, error) { return nil, nil })
 	c2 := NewCredentialCrypto(resolver, loggateway.NewNoop())
+	if c2.IsAvailable() {
+		t.Fatal("expected IsAvailable=false when DEPLOY_ENV is unset and env key is empty (fail-closed)")
+	}
+
+	t.Setenv("DEPLOY_ENV", "staging")
+	if c2.IsAvailable() {
+		t.Fatal("expected IsAvailable=false in staging without env key (fail-closed)")
+	}
+
+	t.Setenv("DEPLOY_ENV", "dev")
 	if !c2.IsAvailable() {
-		t.Fatal("expected IsAvailable=true with resolver")
+		t.Fatal("expected IsAvailable=true in dev with resolver")
+	}
+
+	t.Setenv("DEPLOY_ENV", "production")
+	t.Setenv(envCredentialKey, strings.Repeat("00", 32))
+	if !c2.IsAvailable() {
+		t.Fatal("expected IsAvailable=true in production when ARANEA_CREDENTIAL_KEY is set")
 	}
 }
 
@@ -136,5 +156,110 @@ func TestCredentialCrypto_RequireKeyForSecret(t *testing.T) {
 	defer os.Unsetenv(envCredentialKey)
 	if err := c.RequireKeyForSecret(context.Background()); err != nil {
 		t.Fatalf("valid 32-byte key must pass: %v", err)
+	}
+}
+
+type spyCredentialKeyRepo struct {
+	key   string
+	calls int
+}
+
+func (s *spyCredentialKeyRepo) EnsureCredentialEncryptionKey(context.Context) (string, error) {
+	s.calls++
+	return s.key, nil
+}
+
+type credKeyWarnLogger struct {
+	mu    sync.Mutex
+	warns []string
+}
+
+func (l *credKeyWarnLogger) Debug(string, ...loggateway.Field) {}
+func (l *credKeyWarnLogger) Info(string, ...loggateway.Field)  {}
+func (l *credKeyWarnLogger) Error(string, ...loggateway.Field) {}
+func (l *credKeyWarnLogger) Warn(msg string, _ ...loggateway.Field) {
+	l.mu.Lock()
+	l.warns = append(l.warns, msg)
+	l.mu.Unlock()
+}
+func (l *credKeyWarnLogger) With(...loggateway.Field) loggateway.Logger { return l }
+
+func TestResolveCredentialAESKey_ProdFailsClosedWithoutEnvKey(t *testing.T) {
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+	hexKey := hex.EncodeToString(key)
+
+	for _, deployEnv := range []string{"", "staging", "prod", "production", " Production "} {
+		t.Run("deploy_env="+strings.TrimSpace(deployEnv), func(t *testing.T) {
+			t.Setenv("CI", "")
+			t.Setenv("DEPLOY_ENV", deployEnv)
+			t.Setenv(envCredentialKey, "")
+			repo := &spyCredentialKeyRepo{key: hexKey}
+
+			_, err := ResolveCredentialAESKey(context.Background(), repo)
+			if err == nil {
+				t.Fatalf("DEPLOY_ENV=%q with unset %s must fail closed", deployEnv, envCredentialKey)
+			}
+			ae, ok := apierror.From(err)
+			if !ok || ae.Code != apierror.CodeFailedPrecondition {
+				t.Fatalf("expected FAILED_PRECONDITION apierror, got %v", err)
+			}
+			if repo.calls != 0 {
+				t.Fatalf("DB fallback must never be called outside dev/test, got %d calls", repo.calls)
+			}
+		})
+	}
+
+	t.Run("prod succeeds when env key is set", func(t *testing.T) {
+		t.Setenv("CI", "")
+		t.Setenv("DEPLOY_ENV", "production")
+		t.Setenv(envCredentialKey, hexKey)
+		repo := &spyCredentialKeyRepo{key: hexKey}
+
+		got, err := ResolveCredentialAESKey(context.Background(), repo)
+		if err != nil {
+			t.Fatalf("expected env key to succeed in prod: %v", err)
+		}
+		if len(got) != 32 {
+			t.Fatalf("key len = %d, want 32", len(got))
+		}
+		if repo.calls != 0 {
+			t.Fatalf("DB repo must not be queried when env key is set, got %d calls", repo.calls)
+		}
+	})
+}
+
+func TestCredentialCrypto_DevAllowsDBFallbackWithWarning(t *testing.T) {
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 7)
+	}
+	hexKey := hex.EncodeToString(key)
+
+	t.Setenv("DEPLOY_ENV", "dev")
+	t.Setenv(envCredentialKey, "")
+
+	repo := &spyCredentialKeyRepo{key: hexKey}
+	lg := &credKeyWarnLogger{}
+	cc := NewCredentialCrypto(func(ctx context.Context) ([]byte, error) {
+		return ResolveCredentialAESKey(ctx, repo)
+	}, lg)
+
+	if err := cc.RequireKeyForSecret(context.Background()); err != nil {
+		t.Fatalf("dev DB fallback should succeed: %v", err)
+	}
+	if err := cc.RequireKeyForSecret(context.Background()); err != nil {
+		t.Fatalf("second call should succeed: %v", err)
+	}
+	if repo.calls != 2 {
+		t.Fatalf("repo calls = %d, want 2", repo.calls)
+	}
+	lg.mu.Lock()
+	warnCount := len(lg.warns)
+	lg.mu.Unlock()
+	if warnCount != 1 {
+		t.Fatalf("expected 1 once-only warning log for DB fallback, got %d (%v)", warnCount, lg.warns)
 	}
 }

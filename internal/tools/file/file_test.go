@@ -130,6 +130,7 @@ func TestNewToolSet_FeatureSwitch(t *testing.T) {
 	set, err := NewToolSet(
 		WithBaseDir(dir),
 		WithSaveFileEnabled(true),
+		WithCopyFileEnabled(false),
 		WithReadFileEnabled(false),
 		WithListFileEnabled(false),
 		WithSearchFileEnabled(false),

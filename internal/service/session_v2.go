@@ -255,11 +255,130 @@ func situationStepLater(candidate, current *biz.Step) bool {
 	return candidate.ID > current.ID
 }
 
+// assertSessionAccess verifies workspace isolation and per-user ownership for
+// session-scoped v2 read RPCs.
+func (s *SessionV2Service) assertSessionAccess(ctx context.Context, sessionID string) error {
+	if workspace.IsSystem(ctx) {
+		return nil
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return apierror.NotFound(apierror.DomainSession, "session not found")
+	}
+	if s.sessionReader == nil {
+		return apierror.NotFound(apierror.DomainSession, "session not found")
+	}
+	sess, err := s.sessionReader.Get(ctx, sessionID)
+	if err != nil {
+		if apierror.IsCode(err, apierror.CodeNotFound) {
+			return apierror.NotFound(apierror.DomainSession, "session not found")
+		}
+		return err
+	}
+	return checkSessionOwnership(ctx, sess)
+}
+
+func (s *SessionV2Service) assertTaskAccess(ctx context.Context, taskID string) error {
+	if workspace.IsSystem(ctx) {
+		return nil
+	}
+	if s.taskReader == nil {
+		return apierror.NotFound(apierror.DomainSession, "task not found")
+	}
+	t, err := s.taskReader.GetTask(ctx, taskID)
+	if err != nil {
+		if apierror.IsCode(err, apierror.CodeNotFound) {
+			return apierror.NotFound(apierror.DomainSession, "task not found")
+		}
+		return err
+	}
+	return s.assertSessionAccess(ctx, t.SessionID)
+}
+
+func (s *SessionV2Service) assertTurnAccess(ctx context.Context, turnID string) error {
+	if workspace.IsSystem(ctx) {
+		return nil
+	}
+	if s.turnReader == nil {
+		return apierror.NotFound(apierror.DomainSession, "turn not found")
+	}
+	t, err := s.turnReader.GetTurn(ctx, turnID)
+	if err != nil {
+		if apierror.IsCode(err, apierror.CodeNotFound) {
+			return apierror.NotFound(apierror.DomainSession, "turn not found")
+		}
+		return err
+	}
+	sid := strings.TrimSpace(t.SpiritSessionID)
+	if sid == "" {
+		sid = strings.TrimSpace(t.SessionID)
+	}
+	return s.assertSessionAccess(ctx, sid)
+}
+
+func (s *SessionV2Service) assertTeamStageAccess(ctx context.Context, stageID string) error {
+	if workspace.IsSystem(ctx) {
+		return nil
+	}
+	if s.teamStageReader == nil {
+		return apierror.NotFound(apierror.DomainSession, "team stage not found")
+	}
+	st, err := s.teamStageReader.GetTeamStage(ctx, stageID)
+	if err != nil {
+		if apierror.IsCode(err, apierror.CodeNotFound) {
+			return apierror.NotFound(apierror.DomainSession, "team stage not found")
+		}
+		return err
+	}
+	return s.assertSessionAccess(ctx, st.SessionID)
+}
+
+func (s *SessionV2Service) assertTeamRunAccess(ctx context.Context, runID string) error {
+	if workspace.IsSystem(ctx) {
+		return nil
+	}
+	if s.teamRunReader == nil {
+		return apierror.NotFound(apierror.DomainSession, "team run not found")
+	}
+	tr, err := s.teamRunReader.GetTeamRun(ctx, runID)
+	if err != nil {
+		if apierror.IsCode(err, apierror.CodeNotFound) {
+			return apierror.NotFound(apierror.DomainSession, "team run not found")
+		}
+		return err
+	}
+	sid := strings.TrimSpace(tr.SpiritSessionID)
+	if sid == "" {
+		sid = strings.TrimSpace(tr.SessionID)
+	}
+	return s.assertSessionAccess(ctx, sid)
+}
+
+func (s *SessionV2Service) assertGraphStageAccess(ctx context.Context, stageID string) error {
+	if workspace.IsSystem(ctx) {
+		return nil
+	}
+	if s.graphStageReader == nil {
+		return apierror.NotFound(apierror.DomainSession, "graph stage not found")
+	}
+	gs, err := s.graphStageReader.GetGraphStage(ctx, stageID)
+	if err != nil {
+		if apierror.IsCode(err, apierror.CodeNotFound) {
+			return apierror.NotFound(apierror.DomainSession, "graph stage not found")
+		}
+		return err
+	}
+	return s.assertSessionAccess(ctx, gs.SessionID)
+}
+
 // ListTasks returns all tasks for a session.
 func (s *SessionV2Service) ListTasks(ctx context.Context, req *v1.ListTasksV2Request) (*v1.ListTasksV2Response, error) {
 	sessionID := strings.TrimSpace(req.GetSessionId())
 	if sessionID == "" {
 		return nil, apierror.BadRequest(apierror.DomainShared, "session_id is required")
+	}
+	if err := s.assertSessionAccess(ctx, sessionID); err != nil {
+		return nil, err
 	}
 	tasks, err := s.taskReader.ListTasksBySession(ctx, sessionID)
 	if err != nil {
@@ -277,6 +396,9 @@ func (s *SessionV2Service) ListTurns(ctx context.Context, req *v1.ListTurnsV2Req
 	taskID := strings.TrimSpace(req.GetTaskId())
 	if taskID == "" {
 		return nil, apierror.BadRequest(apierror.DomainShared, "task_id is required")
+	}
+	if err := s.assertTaskAccess(ctx, taskID); err != nil {
+		return nil, err
 	}
 	turns, err := s.turnReader.ListTurnsByTask(ctx, taskID)
 	if err != nil {
@@ -302,13 +424,24 @@ func (s *SessionV2Service) ListSteps(ctx context.Context, req *v1.ListStepsV2Req
 	var hasMore bool
 	switch {
 	case strings.TrimSpace(req.GetTurnId()) != "":
-		steps, err = s.stepReader.ListStepsByTurn(ctx, req.GetTurnId())
+		turnID := strings.TrimSpace(req.GetTurnId())
+		if err := s.assertTurnAccess(ctx, turnID); err != nil {
+			return nil, err
+		}
+		steps, err = s.stepReader.ListStepsByTurn(ctx, turnID)
 	case strings.TrimSpace(req.GetTaskId()) != "":
-		steps, err = s.stepReader.ListStepsByTask(ctx, req.GetTaskId())
+		taskID := strings.TrimSpace(req.GetTaskId())
+		if err := s.assertTaskAccess(ctx, taskID); err != nil {
+			return nil, err
+		}
+		steps, err = s.stepReader.ListStepsByTask(ctx, taskID)
 	default:
 		sessionID := strings.TrimSpace(req.GetSessionId())
 		if sessionID == "" {
 			return nil, apierror.BadRequest(apierror.DomainShared, "session_id is required when turn_id and task_id are empty")
+		}
+		if err := s.assertSessionAccess(ctx, sessionID); err != nil {
+			return nil, err
 		}
 		if req.GetLimit() > 0 {
 			limit := int(req.GetLimit())
@@ -343,6 +476,9 @@ func (s *SessionV2Service) GetStep(ctx context.Context, req *v1.GetStepV2Request
 	if err != nil {
 		return nil, err
 	}
+	if err := s.assertSessionAccess(ctx, step.SessionID); err != nil {
+		return nil, err
+	}
 	return &v1.GetStepV2Response{Step: bizStepToProto(step)}, nil
 }
 
@@ -355,6 +491,9 @@ func (s *SessionV2Service) ListTeamStages(ctx context.Context, req *v1.ListTeamS
 	taskID := strings.TrimSpace(req.GetTaskId())
 	if taskID == "" {
 		return nil, apierror.BadRequest(apierror.DomainShared, "task_id is required")
+	}
+	if err := s.assertTaskAccess(ctx, taskID); err != nil {
+		return nil, err
 	}
 	stages, err := s.teamStageReader.ListTeamStagesByTask(ctx, taskID)
 	if err != nil {
@@ -373,6 +512,9 @@ func (s *SessionV2Service) ListTeamRuns(ctx context.Context, req *v1.ListTeamRun
 	if stageID == "" {
 		return nil, apierror.BadRequest(apierror.DomainShared, "stage_id is required")
 	}
+	if err := s.assertTeamStageAccess(ctx, stageID); err != nil {
+		return nil, err
+	}
 	runs, err := s.teamRunReader.ListTeamRunsByStage(ctx, stageID)
 	if err != nil {
 		return nil, err
@@ -389,6 +531,9 @@ func (s *SessionV2Service) ListMemberSessions(ctx context.Context, req *v1.ListM
 	runID := strings.TrimSpace(req.GetRunId())
 	if runID == "" {
 		return nil, apierror.BadRequest(apierror.DomainShared, "run_id is required")
+	}
+	if err := s.assertTeamRunAccess(ctx, runID); err != nil {
+		return nil, err
 	}
 	sessions, err := s.memberSessionReader.ListMemberSessionsByRun(ctx, runID)
 	if err != nil {
@@ -408,6 +553,9 @@ func (s *SessionV2Service) ListOrphanMemberSessions(ctx context.Context, req *v1
 	if sessionID == "" {
 		return nil, apierror.BadRequest(apierror.DomainShared, "session_id is required")
 	}
+	if err := s.assertSessionAccess(ctx, sessionID); err != nil {
+		return nil, err
+	}
 	sessions, err := s.memberSessionReader.ListOrphanMemberSessionsBySpiritSession(ctx, sessionID)
 	if err != nil {
 		return nil, err
@@ -424,6 +572,9 @@ func (s *SessionV2Service) ListPlanBoards(ctx context.Context, req *v1.ListPlanB
 	taskID := strings.TrimSpace(req.GetTaskId())
 	if taskID == "" {
 		return nil, apierror.BadRequest(apierror.DomainShared, "task_id is required")
+	}
+	if err := s.assertTaskAccess(ctx, taskID); err != nil {
+		return nil, err
 	}
 	boards, err := s.planBoardReader.ListPlanBoardsByTask(ctx, taskID)
 	if err != nil {
@@ -442,6 +593,9 @@ func (s *SessionV2Service) ListPlanSteps(ctx context.Context, req *v1.ListPlanSt
 	if taskID == "" {
 		return nil, apierror.BadRequest(apierror.DomainShared, "task_id is required")
 	}
+	if err := s.assertTaskAccess(ctx, taskID); err != nil {
+		return nil, err
+	}
 	steps, err := s.planStepReader.ListPlanStepsByTask(ctx, taskID)
 	if err != nil {
 		return nil, err
@@ -458,6 +612,9 @@ func (s *SessionV2Service) ListGraphStages(ctx context.Context, req *v1.ListGrap
 	taskID := strings.TrimSpace(req.GetTaskId())
 	if taskID == "" {
 		return nil, apierror.BadRequest(apierror.DomainShared, "task_id is required")
+	}
+	if err := s.assertTaskAccess(ctx, taskID); err != nil {
+		return nil, err
 	}
 	stages, err := s.graphStageReader.ListGraphStagesByTask(ctx, taskID)
 	if err != nil {
@@ -481,6 +638,9 @@ func (s *SessionV2Service) ListGraphNodes(ctx context.Context, req *v1.ListGraph
 	stageID := strings.TrimSpace(req.GetStageId())
 	if stageID == "" {
 		return nil, apierror.BadRequest(apierror.DomainShared, "stage_id is required")
+	}
+	if err := s.assertGraphStageAccess(ctx, stageID); err != nil {
+		return nil, err
 	}
 	nodes, err := s.graphNodeReader.ListGraphNodesByStage(ctx, stageID)
 	if err != nil {

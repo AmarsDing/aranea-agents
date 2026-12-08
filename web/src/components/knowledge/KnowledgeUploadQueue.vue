@@ -155,7 +155,7 @@ function stageList(task: KnowledgeUploadTask): { key: string; label: string; sta
 
 <style scoped>
 .knowledge-upload-queue {
-  margin-bottom: 12px;
+  margin-bottom: var(--nt-space-3);
   border: 1px solid var(--glass-border);
   border-radius: 12px;
   background: var(--glass-surface);
@@ -170,16 +170,16 @@ function stageList(task: KnowledgeUploadTask): { key: string; label: string; sta
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 2px;
-  margin-top: 2px;
+  gap: calc(var(--nt-space-1) / 2);
+  margin-top: calc(var(--nt-space-1) / 2);
 }
 
 .kuq-stage {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  font-size: 10.5px;
-  padding: 0 6px;
+  gap: calc(var(--nt-space-1) / 2);
+  font-size: var(--nt-fs-micro);
+  padding: 0 var(--nt-space-2);
   border-radius: 999px;
   border: 1px solid var(--glass-border);
   color: var(--color-text-secondary);
@@ -194,7 +194,7 @@ function stageList(task: KnowledgeUploadTask): { key: string; label: string; sta
 .kuq-stage--done {
   color: var(--q-positive);
   border-color: transparent;
-  opacity: 0.85;
+  opacity: 85%;
 }
 
 .kuq-stage--failed {
@@ -203,17 +203,18 @@ function stageList(task: KnowledgeUploadTask): { key: string; label: string; sta
 }
 
 .kuq-stage-sep {
-  font-size: 10px;
+  font-size: var(--nt-fs-micro);
   color: var(--color-text-tertiary);
 }
 
 @keyframes kuq-stage-pulse {
   0%,
   100% {
-    opacity: 1;
+    opacity: 100%;
   }
+
   50% {
-    opacity: 0.55;
+    opacity: 55%;
   }
 }
 </style>

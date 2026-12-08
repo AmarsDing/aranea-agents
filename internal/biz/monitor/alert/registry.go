@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -168,17 +169,52 @@ func (m *RunnerErrorRateMetric) Catalog() AlertMetricInfo {
 		SuggestedThreshold:   0.25,
 	}
 }
+const (
+	// minErrorRateSamples prevents low-volume noise (e.g. 1 failed run out of 1)
+	// from triggering a 100% error-rate alert.
+	minErrorRateSamples = 5
+
+	// RunnerErrorStatusFilter matches all failure terminal statuses on
+	// runner.completion rows in monitor_events.
+	RunnerErrorStatusFilter = "error,failed,timeout"
+)
+
+func isRunnerErrorStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "error", "failed", "timeout":
+		return true
+	default:
+		return false
+	}
+}
+
 func (m *RunnerErrorRateMetric) Evaluate(ctx context.Context, window time.Duration) (float64, error) {
 	windowMin := int(math.Ceil(window.Minutes()))
 	if windowMin <= 0 {
 		windowMin = 60
 	}
-	if m.rb != nil {
+	if m.rb != nil && windowMin <= m.rb.Capacity() {
 		wr := m.rb.SumLastN(windowMin)
 		if wr.Total == 0 {
 			return 0, ErrAlertMetricNoData
 		}
+		if wr.Total < minErrorRateSamples {
+			return 0, nil
+		}
 		return float64(wr.Errors) / float64(wr.Total), nil
+	}
+	if m.repo == nil {
+		if m.rb != nil {
+			wr := m.rb.SumLastN(windowMin)
+			if wr.Total == 0 {
+				return 0, ErrAlertMetricNoData
+			}
+			if wr.Total < minErrorRateSamples {
+				return 0, nil
+			}
+			return float64(wr.Errors) / float64(wr.Total), nil
+		}
+		return 0, ErrAlertMetricNoData
 	}
 	since := time.Now().UTC().Add(-window).Format(time.RFC3339)
 	total, err := m.repo.CountMonitorEventsSince(ctx, "runner.completion", "", since, "")
@@ -188,7 +224,10 @@ func (m *RunnerErrorRateMetric) Evaluate(ctx context.Context, window time.Durati
 	if total == 0 {
 		return 0, ErrAlertMetricNoData
 	}
-	errors, err := m.repo.CountMonitorEventsSince(ctx, "runner.completion", "error", since, "")
+	if total < minErrorRateSamples {
+		return 0, nil
+	}
+	errors, err := m.repo.CountMonitorEventsSince(ctx, "runner.completion", RunnerErrorStatusFilter, since, "")
 	if err != nil {
 		return 0, err
 	}

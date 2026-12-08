@@ -200,6 +200,7 @@ message CreateWorkspaceRequest {
   bool full_access = 7;
   string parent_id = 8;
   bool fetch = 9;            // 先 git fetch
+  string linked_issue = 10;
 }
 
 message UpdateWorkspaceRequest {
@@ -304,6 +305,34 @@ message DiffResponse {
   repeated DiffFile files = 3;
   int32 additions = 4;
   int32 deletions = 5;
+  string evidence_id = 6;
+}
+
+message ListWorkspaceFilesRequest {
+  string workspace_id = 1;
+  string query = 2;
+}
+
+message ListWorkspaceFilesResponse {
+  repeated string paths = 1;
+  bool truncated = 2;
+}
+
+message ReadWorkspaceFileRequest {
+  string workspace_id = 1;
+  string path = 2;
+}
+
+message WriteWorkspaceFileRequest {
+  string workspace_id = 1;
+  string path = 2;
+  string content = 3;
+  string revision = 4;
+}
+
+message WorkspaceFile {
+  string content = 1;
+  string revision = 2;
 }
 
 message Note {
@@ -317,6 +346,8 @@ message Note {
   string sent_at = 8;
   string created_at = 9;
   string line_text = 10;     // 批注时该行内容（行号漂移时帮 agent 定位）
+  string evidence_id = 11;
+  bool retained_for_review = 12;
 }
 
 message ListNotesRequest {
@@ -325,10 +356,21 @@ message ListNotesRequest {
 
 message ListNotesResponse {
   repeated Note items = 1;
+  ReviewProgress progress = 2;
+}
+
+message ReviewProgress {
+  string handoff_id = 1;
+  string stage = 2;
+  int32 open_notes = 3;
+  string agent = 4;
+  string terminal_id = 5;
+  string requested_at = 6;
 }
 
 message UpsertNoteRequest {
   Note note = 1;
+  bool reanchor = 2;
 }
 
 message NoteIdRequest {
@@ -340,6 +382,7 @@ message SendNotesRequest {
   string terminal_id = 2;    // 空 = 新起一个 agent 终端
   string agent = 3;
   bool full_access = 4;
+  string retry_handoff_id = 5;
 }
 
 message SendNotesResponse {
@@ -440,8 +483,8 @@ message GetUsageResponse {
 }
 
 // ---------- 平台积分 ----------
-// 自动（auto）：deepseek 走官方余额接口、codex 读本机日志；
-// 手填（manual）：claude / codebuddy / qoder / trae / cursor 没有可合规调用的接口，由用户登记。
+// 自动（auto）：deepseek 走官方余额接口（环境变量或凭据库 Key）、codex 走 app-server + 本机日志、claude 走 CLI get_usage；
+// 手填（manual）：codebuddy / qoder / trae / cursor 没有可合规调用的接口，由用户登记。
 
 message PlatformCredit {
   string platform = 1;       // deepseek | codex | claude | codebuddy | qoder | trae | cursor
@@ -484,7 +527,7 @@ message Run {
   string workspace_id = 4;
   string coordinator_terminal_id = 5;
   string agent = 6;
-  string status = 7;         // running | done | stopped
+  string status = 7;         // running | done | stopped | interrupted
   string created_at = 8;
   string updated_at = 9;
   int32 task_count = 10;
@@ -508,6 +551,10 @@ message Task {
   string created_at = 13;
   string updated_at = 14;
   repeated string files_modified = 15;
+  string base_sha = 16;
+  string result_sha = 17;
+  string runner_id = 18;
+  string runner_log = 19;
 }
 
 message Message {
@@ -524,6 +571,7 @@ message Message {
   string answer = 11;
   string created_at = 12;
   repeated string options = 13;
+  bool human_only = 14;
 }
 
 message CreateRunRequest {
@@ -532,6 +580,8 @@ message CreateRunRequest {
   string objective = 3;
   string agent = 4;
   bool full_access = 5;
+  string request_id = 6;
+  string office_task_id = 7;
 }
 
 message ListRunsResponse {
@@ -546,6 +596,14 @@ message GetRunResponse {
   Run run = 1;
   repeated Task tasks = 2;
   repeated Message messages = 3;
+  repeated Task attempts = 4;
+  repeated RunnerConnection runner_connections = 5;
+}
+
+message RunnerConnection {
+  string id = 1;
+  string state = 2;
+  repeated string agents = 3;
 }
 
 message AnswerRequest {
@@ -701,6 +759,18 @@ service FleetService {
     option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
     option (google.api.http) = {get: "/v1/fleet/workspaces/{workspace_id}/diff"};
   }
+  rpc ListWorkspaceFiles(ListWorkspaceFilesRequest) returns (ListWorkspaceFilesResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
+    option (google.api.http) = {get: "/v1/fleet/workspaces/{workspace_id}/files"};
+  }
+  rpc ReadWorkspaceFile(ReadWorkspaceFileRequest) returns (WorkspaceFile) {
+    option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
+    option (google.api.http) = {get: "/v1/fleet/workspaces/{workspace_id}/file"};
+  }
+  rpc WriteWorkspaceFile(WriteWorkspaceFileRequest) returns (WorkspaceFile) {
+    option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
+    option (google.api.http) = {put: "/v1/fleet/workspaces/{workspace_id}/file" body: "*"};
+  }
   rpc ListNotes(ListNotesRequest) returns (ListNotesResponse) {
     option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
     option (google.api.http) = {get: "/v1/fleet/workspaces/{workspace_id}/notes"};
@@ -778,6 +848,10 @@ service FleetService {
   rpc StopRun(RunIdRequest) returns (Run) {
     option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
     option (google.api.http) = {post: "/v1/fleet/runs/{id}/stop" body: "*"};
+  }
+  rpc ResumeRun(RunIdRequest) returns (Run) {
+    option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
+    option (google.api.http) = {post: "/v1/fleet/runs/{id}/resume" body: "*"};
   }
   rpc AnswerQuestion(AnswerRequest) returns (Message) {
     option (aranea.auth.v1.requirement) = {permission: "coding.manage"};

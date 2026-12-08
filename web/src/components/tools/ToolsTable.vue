@@ -343,6 +343,6 @@ const policyChip = computed(() => toolPolicyChipCopy());
 /* 风险下拉选项的色点列：压缩 Quasar avatar 默认 56px 最小宽度 */
 .tool-risk-option-dot {
   min-width: 16px;
-  padding-right: 4px;
+  padding-right: var(--nt-space-1);
 }
 </style>

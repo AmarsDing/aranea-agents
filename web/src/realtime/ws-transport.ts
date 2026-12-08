@@ -98,6 +98,17 @@ function classifyMessagePriority(upstream: WsUpstream): 'control' | 'business' {
   }
 }
 
+export type ReplayCompletePayload = {
+  session_id?: string;
+  last_event_id?: string;
+  newest_event_id?: string;
+  oldest_seq?: number;
+  newest_seq?: number;
+  truncated?: boolean;
+  cursor_found?: boolean;
+  snapshot_required?: boolean;
+};
+
 export type WsTransportOptions = {
   sessionId: string;
   lastEventId?: string;
@@ -135,6 +146,7 @@ export type WsTransportOptions = {
    * envelope (type="v2_event"). The payload is the raw envelope object.
    */
   onV2Event?: (envelope: V2WsEnvelope) => void;
+  onReplayComplete?: (payload: ReplayCompletePayload) => void;
   /**
    * M74 V2-T4: client tool bridge invoke (system channel,
    * type="client_tool.invoke"). Only connections that registered the
@@ -155,7 +167,7 @@ export type WsTransportOptions = {
 export type WsTransport = {
   connect(): void;
   disconnect(): void;
-  /** P3.2: skip the backoff timer and reconnect immediately (network recovery). No-op while connected or after server shutdown. */
+  /** P3.2: skip the backoff timer and reconnect immediately (network recovery). No-op while connected. */
   reconnectNow(): void;
   send(upstream: WsUpstream): void;
   subscribe(channel: string): void;
@@ -176,6 +188,8 @@ export function createWsTransport(opts: WsTransportOptions): WsTransport {
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let reconnectAttempts = 0;
+  // C10（2026-12-08）：server_shutdown 只是「后端正在优雅重启」，不再永久停止重连。
+  // 收到后下一次断开按退避重连（起步多等一档，给后端留出重启时间），连上即复位。
   let shutdownReceived = false;
   // P3.2: timestamp of the last downstream frame — drives zombie detection.
   let lastActivityAt = 0;
@@ -204,6 +218,7 @@ export function createWsTransport(opts: WsTransportOptions): WsTransport {
     ws.onopen = () => {
       _connected = true;
       reconnectAttempts = 0;
+      shutdownReceived = false;
       lastActivityAt = Date.now();
       startHeartbeat();
       flushPendingQueue();
@@ -219,8 +234,11 @@ export function createWsTransport(opts: WsTransportOptions): WsTransport {
         // BEFORE the legacy `server_to_client` direction check below —
         // otherwise v2 events would be silently dropped.
         if (raw.type === 'v2_event') {
-          const envelope = raw as unknown as V2WsEnvelope;
-          opts.onV2Event?.(envelope);
+          if (typeof raw.kind !== 'string' || !raw.kind) return;
+          if (raw.event_id !== undefined && typeof raw.event_id !== 'string') return;
+          if (raw.payload === null || typeof raw.payload !== 'object') return;
+          if (raw.session_id !== undefined && typeof raw.session_id !== 'string') return;
+          opts.onV2Event?.(raw as unknown as V2WsEnvelope);
           return;
         }
 
@@ -231,6 +249,17 @@ export function createWsTransport(opts: WsTransportOptions): WsTransport {
           const payload = msg.payload as Record<string, unknown>;
           _lastEventId = (payload.last_event_id as string) || _lastEventId;
           opts.onConnected?.({ sessionId: opts.sessionId, lastEventId: _lastEventId });
+          return;
+        }
+
+        if (msg.type === 'replay_complete' && msg.payload) {
+          const payload = msg.payload as Record<string, unknown>;
+          if (!Number.isSafeInteger(payload.newest_seq) || Number(payload.newest_seq) < 0) return;
+          if (payload.session_id !== undefined && typeof payload.session_id !== 'string') return;
+          if (payload.snapshot_required !== undefined && typeof payload.snapshot_required !== 'boolean') return;
+          if (payload.truncated !== undefined && typeof payload.truncated !== 'boolean') return;
+          if (payload.cursor_found !== undefined && typeof payload.cursor_found !== 'boolean') return;
+          opts.onReplayComplete?.(payload as unknown as ReplayCompletePayload);
           return;
         }
 
@@ -272,9 +301,11 @@ export function createWsTransport(opts: WsTransportOptions): WsTransport {
       _connected = false;
       stopHeartbeat();
       opts.onDisconnected?.();
-      if (!shutdownReceived) {
-        scheduleReconnect();
+      if (shutdownReceived && reconnectAttempts === 0) {
+        // 后端刚宣布关闭：首轮跳过 1s 档，避免撞上尚未退出的旧进程。
+        reconnectAttempts = 1;
       }
+      scheduleReconnect();
     };
 
     ws.onerror = (e) => {
@@ -333,7 +364,6 @@ export function createWsTransport(opts: WsTransportOptions): WsTransport {
   }
 
   function reconnectNow(): void {
-    if (shutdownReceived) return;
     if (ws && ws.readyState === WebSocket.OPEN) return;
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);

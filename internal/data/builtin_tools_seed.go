@@ -190,6 +190,7 @@ var builtinPlatformToolSeeds = []platformToolSeed{
 	// 身份从会话解析，agent 不可自报身份；无任何口令/附件字节出参。
 	{key: "mail", displayName: "邮件", description: "邮件只读工具集（mail_list / mail_read / mail_search）：读本人邮件列表/正文/关键词检索。身份从会话解析，属主隔离在服务端。", category: "integration", riskLevel: "low", enabled: true, paramsSchema: `{"type":"object","properties":{"query":{"type":"string","description":"检索关键词（mail_search）"}}}`},
 	{key: "mail_task", displayName: "邮件转任务", description: "邮件转个人任务（mail_to_task）：以邮件主题/正文建个人任务（含回链），幂等——重复转换返回既有任务引用。中风险按 agent 授予。", category: "integration", riskLevel: "medium", enabled: false, paramsSchema: `{"type":"object","properties":{"message_id":{"type":"string","description":"邮件 id"}},"required":["message_id"]}`},
+	{key: "office_task", displayName: "个人任务", description: "工作台个人任务工具集（office_task_list / office_task_create / office_task_update）：查询本人待办任务、AI 交办中任务与随手笔记，支持新建待办与更新状态。身份从会话解析，属主隔离在服务端。", category: "office", riskLevel: "low", enabled: true, paramsSchema: `{"type":"object","properties":{"status":{"type":"string","description":"状态过滤：active/open/doing/done"},"source":{"type":"string","description":"范围：空串我的任务 / delegate 交办中 / note 随手记"}}}`},
 }
 
 func ensureBuiltinPlatformTools(ctx context.Context, client *ent.Client, d Dialect, lg loggateway.Logger) error {

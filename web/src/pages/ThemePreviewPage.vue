@@ -1,5 +1,5 @@
 <template>
-  <q-page class="app-standard-page ui-preview-page">
+  <main class="app-standard-page ui-preview-page">
     <div class="app-coordinate-hero">
       <div class="app-coordinate-hero__scale" aria-hidden="true">
         <span>04</span><span>03</span><span>02</span><span>01</span>
@@ -18,6 +18,15 @@
               :icon="$q.dark.isActive ? 'light_mode' : 'dark_mode'"
               :label="$q.dark.isActive ? t('uiSystem.preview.toLight') : t('uiSystem.preview.toDark')"
               @click="$q.dark.toggle()"
+            />
+            <q-btn
+              :outline="a11yPrefs.visualQuality !== 'eco'"
+              :unelevated="a11yPrefs.visualQuality === 'eco'"
+              color="primary"
+              icon="eco"
+              :label="t('shell.prefs.eco')"
+              :aria-pressed="a11yPrefs.visualQuality === 'eco'"
+              @click="toggleEco"
             />
             <q-btn
               color="primary"
@@ -332,7 +341,7 @@
         />
       </template>
     </AppDialog>
-  </q-page>
+  </main>
 </template>
 
 <script setup lang="ts">
@@ -346,8 +355,13 @@ import AppDialog from '../components/common/AppDialog.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 import { workspaceShortcuts } from '../config/workspaceShortcuts';
 import { createThemePreviewUi, type ThemePreviewRow } from '../features/ui/themePreviewUi';
+import { useA11yPrefs } from '../composables/useA11yPrefs';
 const $q = useQuasar();
 const { t } = useI18n();
+const { prefs: a11yPrefs, setVisualQuality } = useA11yPrefs();
+function toggleEco() {
+  setVisualQuality(a11yPrefs.visualQuality === 'eco' ? 'standard' : 'eco');
+}
 const tablePreview = computed(() => createThemePreviewUi(t));
 const sampleText = ref('Aranea Workspace');
 const sampleSelect = ref('active');

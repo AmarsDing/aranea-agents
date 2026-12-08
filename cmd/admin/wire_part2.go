@@ -88,6 +88,7 @@ func wireApp(*conf.Server, *conf.Data, *conf.Runtime, *conf.SelfImprovement, *co
 		// Harness 多任务运行台（fleet，复刻 Orca）。
 		provideFleetUsecase,
 		provideFleetService,
+		providePhase3Runtime,
 		// 看板总览：org-graph / 经营快照 + 总经理巡视汇报（03-看板 §14）。
 		provideGMCronStore,
 		provideBoardService,
@@ -198,8 +199,7 @@ func wireApp(*conf.Server, *conf.Data, *conf.Runtime, *conf.SelfImprovement, *co
 		provideToolTester,
 		provideParallelToolExecutor,
 		provideToolUsecaseWithDeps,
-		// P0-2 批 B（2026-10-22）：toolspill 依赖束（deps=nil 即四消费点灰闸 OFF）
-		provideToolSpillDeps,
+		// P0-2 批 B（2026-10-22）：provideToolSpillDeps 由 provideToolSpillGC / BuilderDeps 直接调用，非 Wire provider
 		provideChatServiceDeps,
 		provideRuntimeTooling,
 

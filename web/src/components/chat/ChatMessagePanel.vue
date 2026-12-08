@@ -35,106 +35,57 @@
       </template>
     </div>
 
-    <q-banner
-      v-if="reconnectError || wsConnected === false"
-      dense
-      rounded
-      class="q-mx-md q-mt-sm app-banner-warning"
-      role="status"
-    >
-      {{ t(reconnectError ? 'taskWorkspace.reconnectFailed' : 'taskWorkspace.disconnected') }}
-      <template #action
-        ><q-btn flat dense no-caps :label="t('taskWorkspace.retrySync')" @click="emit('retry-sync')"
-      /></template>
-    </q-banner>
-    <q-banner v-else-if="wsReplaying" dense rounded class="q-mx-md q-mt-sm app-info-banner" role="status">
-      <template #avatar>
-        <q-spinner-dots color="accent" size="20px" />
-      </template>
-      {{ t('chat.wsReplaying', '正在同步历史事件…') }}
-    </q-banner>
-    <q-banner v-else-if="sessionLoading" dense rounded class="q-mx-md q-mt-sm app-info-banner">
-      <template #avatar>
-        <q-spinner-dots color="accent" size="20px" />
-      </template>
-      {{ t('chat.sessionLoading', '正在加载会话…') }}
-    </q-banner>
-    <q-card-section class="chat-message-header q-px-md q-py-sm">
-      <div class="chat-message-header__grid">
-        <div class="chat-message-header__actions chat-message-header__actions--left row items-center no-wrap">
-          <template v-if="wsConnected === false">
-            <q-icon name="wifi_off" size="18px" color="warning" class="q-mr-xs">
-              <q-tooltip>{{ t('chat.connectionDisconnected') }}</q-tooltip>
-            </q-icon>
-          </template>
-          <template v-else-if="wsConnected === true">
-            <span class="ws-connected-dot q-mr-xs">
-              <q-tooltip v-if="sessionRevision">{{ t('chat.syncComplete') }} · rev {{ sessionRevision }}</q-tooltip>
-              <q-tooltip v-else>{{ t('chat.connected') }}</q-tooltip>
-            </span>
-          </template>
-          <ChatRunnerStatus
-            v-if="
-              runStatus &&
-              runStatus !== 'idle' &&
-              runStatus !== 'completed' &&
-              runStatus !== 'cancelled' &&
-              runStatus !== 'failed'
-            "
-            class="chat-message-header__runner q-mr-xs"
-            :status="runStatus"
-            :agent-name="runAgentName"
-            :started-at="runStartedAt"
-            :event-count="runEventCount"
-            @cancel="emit('stop')"
-          />
-        </div>
-        <ChatHeaderPromptBar
-          class="chat-message-header__prompt"
-          :full-text="headerUserPrompt"
-          :prompt-key="promptKey"
-          :session-title="sessionTitle"
-          :has-messages="props.messages.length > 0"
-        />
-        <div
-          class="chat-message-header__actions chat-message-header__actions--right row items-center justify-end no-wrap"
-        >
-          <q-btn
-            v-if="sessionId"
-            flat
-            round
-            dense
-            icon="inventory_2"
-            :aria-label="t('chat.artifacts')"
-            @click="emit('open-artifacts-page')"
-          >
-            <q-badge
-              v-if="(sessionArtifacts?.length ?? 0) > 0"
-              color="accent"
-              floating
-              rounded
-              :label="sessionArtifacts!.length"
-            />
-            <q-tooltip>{{ t('chat.artifacts') }}</q-tooltip>
-          </q-btn>
-          <q-btn flat round dense icon="bolt" :aria-label="t('chat.sessionEvents')" @click="emit('open-events')">
-            <q-tooltip>{{ t('chat.sessionEvents') }}</q-tooltip>
-          </q-btn>
-          <q-btn
-            v-if="reasoningSidebarActive"
-            flat
-            round
-            dense
-            :icon="reasoningSidebarOpen ? 'psychology' : 'psychology_alt'"
-            :color="reasoningSidebarOpen ? 'accent' : undefined"
-            :aria-label="t('chat.thinkingPanel')"
-            @click="emit('toggle-reasoning-sidebar')"
-          >
-            <q-tooltip>{{ t('chat.thinkingPanel') }}</q-tooltip>
-          </q-btn>
-        </div>
+    <!-- 顶栏：仅在运行中、同步异常/加载或打开推理侧栏时展示；不再显示「等待用户」文字及产物/会话事件图标 -->
+    <div v-if="showMessageHeader" class="chat-message-header">
+      <ChatRunnerStatus
+        v-if="showActiveRunnerStatus"
+        :status="runStatus!"
+        :agent-name="runAgentName"
+        :started-at="runStartedAt"
+        :event-count="runEventCount"
+        @cancel="emit('stop')"
+      />
+      <div
+        v-if="reconnectError || wsConnected === false"
+        class="chat-sync-pill"
+        :class="reconnectError ? 'chat-sync-pill--warn' : 'chat-sync-pill--offline'"
+        role="status"
+        aria-live="polite"
+      >
+        <span class="chat-sync-pill__dot" aria-hidden="true" />
+        <q-icon :name="reconnectError ? 'sync_problem' : 'cloud_off'" size="14px" aria-hidden="true" />
+        <span class="chat-sync-pill__text">
+          {{ t(reconnectError ? 'taskWorkspace.reconnectFailedShort' : 'taskWorkspace.disconnectedShort') }}
+        </span>
+        <q-tooltip :delay="200">
+          {{ t(reconnectError ? 'taskWorkspace.reconnectFailed' : 'taskWorkspace.disconnected') }}
+        </q-tooltip>
+        <button type="button" class="chat-sync-pill__act" @click="emit('retry-sync')">
+          <q-icon name="refresh" size="13px" aria-hidden="true" />
+          <span>{{ t('taskWorkspace.retrySyncShort') }}</span>
+        </button>
       </div>
-    </q-card-section>
+      <div v-else-if="wsReplaying || sessionLoading" class="chat-sync-pill chat-sync-pill--syncing" role="status">
+        <q-spinner-dots size="12px" />
+        <span class="chat-sync-pill__text">
+          {{ wsReplaying ? t('chat.wsReplaying', '正在同步…') : t('chat.sessionLoading', '正在加载…') }}
+        </span>
+      </div>
+      <span class="chat-message-header__gap" />
+      <q-btn
+        v-if="reasoningSidebarActive"
+        flat
+        round
+        dense
+        size="sm"
+        :icon="reasoningSidebarOpen ? 'psychology' : 'psychology_alt'"
+        :color="reasoningSidebarOpen ? 'primary' : undefined"
+        :aria-label="t('chat.thinkingPanel')"
+        @click="emit('toggle-reasoning-sidebar')"
+      >
+        <q-tooltip>{{ t('chat.thinkingPanel') }}</q-tooltip>
+      </q-btn>
+    </div>
     <ChatTeamMemberStrip v-if="isTeamSession" :members="teamMemberLanes" />
     <div
       v-if="spiritLoadingMessage && (!panelMode || panelMode === 'spirit')"
@@ -204,21 +155,18 @@
             @expand="(ids: string[]) => emit('expand', ids)"
           />
 
-          <q-btn
-            v-if="!following"
-            flat
-            dense
-            no-caps
-            class="self-center q-mb-sm"
-            icon="arrow_downward"
-            :label="t(hasNewContent ? 'taskWorkspace.newContent' : 'taskWorkspace.backToLatest')"
-            @click="jumpToLatest"
-          />
-          <ContextIndicator
-            v-if="compressStatus && compressStatus !== 'normal' && (!panelMode || panelMode === 'spirit')"
-            :status="compressStatus"
-            class="q-mx-md q-mb-sm"
-          />
+          <!-- 回到最新：浮在输入框上方，出现 / 消失不挤动消息 -->
+          <div v-if="!following" class="chat-jump">
+            <q-btn
+              unelevated
+              dense
+              no-caps
+              rounded
+              icon="arrow_downward"
+              :label="t(hasNewContent ? 'taskWorkspace.newContent' : 'taskWorkspace.backToLatest')"
+              @click="jumpToLatest"
+            />
+          </div>
         </template>
 
         <!-- Observe mode: ComfyUI-style observation canvas replaces message list -->
@@ -237,6 +185,8 @@
           :attachments="attachments"
           :dialog-mode="dialogMode"
           :model-provider="modelProvider"
+          :thinking-effort="thinkingEffort"
+          :permission-mode="permissionMode"
           :mode-options="modeOptions"
           :provider-options="providerOptions"
           :context-ratio="contextRatio"
@@ -259,18 +209,50 @@
           @update:model-value="emit('update:modelValue', $event)"
           @update:dialog-mode="emit('update:dialogMode', $event)"
           @update:model-provider="emit('update:modelProvider', $event)"
+          @update:thinking-effort="emit('update:thinkingEffort', $event)"
+          @update:permission-mode="setPermissionMode"
           @remove-attachment="emit('remove-attachment', $event)"
+          @replace-attachment="emit('replace-attachment', $event)"
           @pick-file="emit('pick-file')"
           @voice="emit('voice')"
-          @send="emit('send')"
+          @send="handleComposerSend"
           @stop="emit('stop')"
-          @enqueue-message="emit('enqueue-message', $event)"
+          @enqueue-message="handleComposerEnqueue"
           @paste-file="emit('paste-file', $event)"
           @paste-unsupported="emit('paste-unsupported')"
           @new-session="emit('new-session')"
           @toggle-skill="(slug: string) => emit('toggle-skill', slug)"
           @clear-skills="emit('clear-skills')"
-        />
+        >
+          <template v-if="showInlineTelemetry" #toolbar-telemetry>
+            <ChatComposerTelemetry
+              :session-id="sessionId"
+              :snapshot="effectiveUsageSnapshot"
+              :breakdown="contextBreakdown"
+              :rows="telemetryRows"
+              :activity="telemetryActivity"
+              :budget="budget"
+              :subscription="subscription"
+              :budget-loading="budgetLoading"
+              :budget-error="budgetError"
+              :compress-status="compressStatus"
+              @budget="loadBudget"
+            />
+            <button
+              v-if="spiritStatusBar"
+              type="button"
+              class="chat-observe-icon-btn"
+              :class="{ 'chat-observe-icon-btn--active': viewMode === 'observe' }"
+              :aria-label="viewMode === 'observe' ? t('spirit.backToChat') : t('spirit.observeView')"
+              @click="emit('toggle-view')"
+            >
+              <q-icon :name="viewMode === 'observe' ? 'chat' : 'visibility'" size="15px" aria-hidden="true" />
+              <q-tooltip :delay="250">
+                {{ viewMode === 'observe' ? t('spirit.backToChat') : t('spirit.observeView') }}
+              </q-tooltip>
+            </button>
+          </template>
+        </ChatComposer>
       </div>
       <ChatReasoningDrawer
         :open="Boolean(reasoningSidebarOpen)"
@@ -280,20 +262,15 @@
       />
     </div>
     <SpiritStatusBar
-      v-if="spiritStatusBar && (!panelMode || panelMode === 'spirit')"
-      :running-team-count="spiritStatusBar.runningTeamCount"
-      :interrupted-team-count="spiritStatusBar.interruptedTeamCount"
-      :completed-team-count="spiritStatusBar.completedTeamCount"
-      :total-team-count="spiritStatusBar.totalTeamCount"
-      :token-usage="spiritStatusBar.tokenUsage"
-      :context-ratio="spiritStatusBar.contextRatio"
-      :context-used-tokens="spiritStatusBar.contextUsedTokens"
-      :context-window="spiritStatusBar.contextWindow"
-      :session-id="sessionId"
-      :complexity-level="spiritStatusBar.complexityLevel"
-      :complexity-reason="spiritStatusBar.complexityReason"
-      :checkpoint-step="spiritStatusBar.checkpointStep"
-      :dq-score="spiritStatusBar.dqScore"
+      v-if="showBottomOrchBar && (!panelMode || panelMode === 'spirit')"
+      :running-team-count="spiritStatusBar?.runningTeamCount ?? 0"
+      :interrupted-team-count="spiritStatusBar?.interruptedTeamCount ?? 0"
+      :completed-team-count="spiritStatusBar?.completedTeamCount ?? 0"
+      :total-team-count="spiritStatusBar?.totalTeamCount ?? 0"
+      :complexity-level="spiritStatusBar?.complexityLevel ?? null"
+      :complexity-reason="spiritStatusBar?.complexityReason ?? null"
+      :checkpoint-step="spiritStatusBar?.checkpointStep ?? null"
+      :dq-score="spiritStatusBar?.dqScore ?? null"
       :view-mode="viewMode ?? 'chat'"
       :composer-visible="composerVisible ?? true"
       @toggle-view="emit('toggle-view')"
@@ -305,32 +282,36 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, provide, readonly, ref, watch } from 'vue';
+import { computed, provide, readonly, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ChatRunnerStatus from './ChatRunnerStatus.vue';
 import ChatTeamMemberStrip from './ChatTeamMemberStrip.vue';
 import type { TeamMemberLane } from './ChatTeamMemberStrip.vue';
 import ChatMessageList from './ChatMessageList.vue';
 import ChatComposer from './ChatComposer.vue';
+import ChatComposerTelemetry from './ChatComposerTelemetry.vue';
 import { useScrollToActivity } from '../../features/chat/composables/useScrollToActivity';
-import ChatHeaderPromptBar from './ChatHeaderPromptBar.vue';
 import ChatReasoningDrawer from './ChatReasoningDrawer.vue';
 import TodoKanbanBoard from './TodoKanbanBoard.vue';
-import ContextIndicator from '../sessions/ContextIndicator.vue';
 import SpiritStatusBar from '../spirit/SpiritStatusBar.vue';
 import ObservationPanel from './observe/ObservationPanel.vue';
 import type { RunStatusValue } from '../../features/chat/types';
 import { TOOL_DISPLAY_KEY } from '../../features/chat/types';
+import { CHAT_TASK_FILES_KEY } from '../../features/chat/taskFileRefs';
 import type { CompressStatus } from '../../features/session/types';
 import type { SpiritStatusBarData } from '../../features/spirit/types';
 
 import { useTodoBoard } from '../../features/chat/composables/useTodoBoard';
 import { useActivityQueries } from '../../features/chat/composables/useActivityQueries';
 import { useChatMessageScroll, useChatCodeCopy } from '../../features/chat/composables/useChatMessageScroll';
-import { useChatScrollTitle } from '../../features/chat/useChatScrollTitle';
 import type { A2UIUserActionPayload } from '../../features/chat/a2uiUserAction';
 import type { Message, ConfirmStepPayload, SubmitClarificationPayload } from '../../features/chat/types';
 import type { PromptBreakdown } from '../../features/chat/contextBreakdown';
+import type { ComposerUsageSnapshot } from '../../features/chat/composerUsageMetrics';
+import { CHAT_CONTEXT_WINDOW_TOKENS } from '../../features/session/contextMetrics';
+import type { ChatProviderOption } from '../../features/chat/composables/useChatProviderOptions';
+import { useSessionUsageTelemetry } from '../../features/chat/composables/useSessionUsageTelemetry';
+import { useSessionApprovalPosture } from '../../features/chat/composables/useSessionApprovalPosture';
 import type { ArtifactMeta } from '../../features/artifact/types';
 import type { ChatAttachment } from './types';
 import type { SpiritTeam, SpiritMember } from '../../features/spirit/types';
@@ -351,13 +332,15 @@ const props = withDefaults(
     attachments: ChatAttachment[];
     dialogMode: string;
     modelProvider: string;
+    thinkingEffort?: string;
     modeOptions: Option[];
-    providerOptions: Option[];
+    providerOptions: ChatProviderOption[];
     sessionTitle: string;
     sessionId?: string;
     contextRatio: number;
     contextStatus?: string;
     contextBreakdown?: PromptBreakdown | null;
+    usageSnapshot?: ComposerUsageSnapshot | null;
     isDark: boolean;
     sending?: boolean;
     submitPending?: boolean;
@@ -415,8 +398,10 @@ const props = withDefaults(
     spiritTeam: undefined,
     activeMember: undefined,
     sessionId: undefined,
+    thinkingEffort: undefined,
     contextStatus: undefined,
     contextBreakdown: undefined,
+    usageSnapshot: undefined,
     plannerKind: undefined,
     pendingMessages: undefined,
     agentMap: undefined,
@@ -448,7 +433,9 @@ const emit = defineEmits<{
   'update:modelValue': [value: string];
   'update:dialogMode': [value: string];
   'update:modelProvider': [value: string];
+  'update:thinkingEffort': [value: string];
   'remove-attachment': [id: string];
+  'replace-attachment': [payload: { id: string; file: File }];
   'pick-file': [];
   voice: [];
   send: [];
@@ -532,6 +519,20 @@ const messagesRef = computed(() => props.messages);
 /** True when the view is in chat mode (default); false in observe mode. */
 const isChatView = computed(() => (props.viewMode ?? 'chat') === 'chat');
 
+const showActiveRunnerStatus = computed(() =>
+  Boolean(props.runStatus && ['running', 'pending', 'durable'].includes(props.runStatus)),
+);
+
+const showMessageHeader = computed(
+  () =>
+    showActiveRunnerStatus.value ||
+    Boolean(props.reconnectError) ||
+    props.wsConnected === false ||
+    Boolean(props.wsReplaying) ||
+    Boolean(props.sessionLoading) ||
+    Boolean(props.reasoningSidebarActive),
+);
+
 // ── Team member lanes ──
 const teamMemberLanes = computed((): TeamMemberLane[] => {
   if (!props.isTeamSession) return [];
@@ -597,6 +598,15 @@ provide(
   })),
 );
 
+provide(
+  CHAT_TASK_FILES_KEY,
+  computed(() => ({
+    messages: props.messages ?? [],
+    artifacts: props.sessionArtifacts ?? [],
+    draftAttachmentIds: (props.attachments ?? []).map((a) => a.id),
+  })),
+);
+
 // ── TK: Todo board composable ──
 const { todoBoardState } = useTodoBoard(messagesRef);
 
@@ -605,13 +615,79 @@ const messageListRef = ref<InstanceType<typeof ChatMessageList> | null>(null);
 const messagesScrollEl = computed(() => messageListRef.value?.getScrollTarget() ?? null);
 
 const sessionKey = computed(() => props.sessionId?.trim() || props.sessionTitle);
-const sessionTitleRef = computed(() => props.sessionTitle);
 
 // ── 状态制跟随：组装活动树末端签名（O(1)，不遍历全树）──
 // 外层视口跟随语义 = "跟随主流尾部"：最后一个 task 的最后一个 turn 的最后一步。
 // 历史 task/turn 的局部更新（如重新生成）不改变签名，不触发外层跟随。
 const activityQueries = useActivityQueries();
 const sessionTasks = computed(() => (props.sessionId ? activityQueries.getSessionTasks(props.sessionId) : []));
+const telemetrySessionId = computed(() => props.sessionId?.trim() ?? '');
+const telemetryActive = computed(() => Boolean(props.sending || props.isRunnerActive));
+const {
+  rows: telemetryRows,
+  budget,
+  subscription,
+  budgetLoading,
+  budgetError,
+  loadBudget,
+} = useSessionUsageTelemetry(telemetrySessionId, telemetryActive);
+const { mode: permissionMode, setMode: setPermissionMode } = useSessionApprovalPosture(telemetrySessionId);
+const telemetryActivity = computed(() => {
+  const tasks = sessionTasks.value;
+  let turnsCount = 0;
+  let stepsCount = 0;
+  let toolTimeMs = 0;
+  for (const task of tasks) {
+    const turns = activityQueries.getTaskTurns(task.ID);
+    turnsCount += turns.length;
+    for (const turn of turns) {
+      const steps = activityQueries.getTurnSteps(turn.ID);
+      stepsCount += steps.length;
+      for (const step of steps) {
+        if (step.Kind === 'action' && step.ToolDurationMs && step.ToolDurationMs > 0) {
+          toolTimeMs += step.ToolDurationMs;
+        }
+      }
+    }
+  }
+  return { turns: turnsCount, steps: stepsCount, toolTime: toolTimeMs > 0 ? toolTimeMs : undefined };
+});
+const effectiveUsageSnapshot = computed<ComposerUsageSnapshot | null>(() => {
+  if (props.usageSnapshot) {
+    return {
+      ...props.usageSnapshot,
+      contextWindow: CHAT_CONTEXT_WINDOW_TOKENS,
+    };
+  }
+  const sb = props.spiritStatusBar;
+  if (!sb && props.contextRatio == null) return null;
+  const tin = sb?.tokenUsage?.in ?? 0;
+  const tout = sb?.tokenUsage?.out ?? 0;
+  return {
+    contextRatio: sb?.contextRatio ?? props.contextRatio ?? 0,
+    contextUsedTokens: sb?.contextUsedTokens ?? undefined,
+    contextWindow: CHAT_CONTEXT_WINDOW_TOKENS,
+    inputTokens: tin,
+    outputTokens: tout,
+    totalTokens: tin + tout,
+    totalCostMicroUsd: 0,
+  };
+});
+const showInlineTelemetry = computed(() =>
+  Boolean(effectiveUsageSnapshot.value || props.sessionId || props.spiritStatusBar),
+);
+const showBottomOrchBar = computed(() => {
+  const sb = props.spiritStatusBar;
+  if (!sb) return false;
+  return (
+    sb.runningTeamCount > 0 ||
+    sb.interruptedTeamCount > 0 ||
+    sb.totalTeamCount > 0 ||
+    Boolean(sb.complexityLevel) ||
+    Boolean(sb.checkpointStep) ||
+    sb.dqScore != null
+  );
+});
 const lastTaskId = computed(() => sessionTasks.value[sessionTasks.value.length - 1]?.ID ?? '');
 const chatContentSignature = computed(() => {
   const tasks = sessionTasks.value;
@@ -620,22 +696,26 @@ const chatContentSignature = computed(() => {
   const lastTurn = turns[turns.length - 1];
   const steps = lastTurn ? activityQueries.getTurnSteps(lastTurn.ID) : [];
   const lastStep = steps[steps.length - 1];
+  const orphanSteps = lastTask ? activityQueries.getTaskOrphanSteps(lastTask.ID) : [];
   const msgs = props.messages;
   const lastMsg = msgs[msgs.length - 1];
   return [
     msgs.length,
     lastMsg?.content_markdown?.length ?? 0,
     tasks.length,
+    turns.length,
     steps.length,
+    orphanSteps.length,
     lastStep?.ID ?? '',
     lastStep?.Status ?? '',
     lastStep?.Content?.length ?? 0,
+    lastStep?.Reasoning?.length ?? 0,
     activityQueries.teamStages().size,
     activityQueries.teamRuns().size,
   ].join(':');
 });
 
-const { onMessagesScroll, scrollToTurnId, following, hasNewContent, jumpToLatest, pauseFollowing } =
+const { onMessagesScroll, scrollToTurnId, following, hasNewContent, jumpToLatest, prepareSendScroll, pauseFollowing } =
   useChatMessageScroll({
     sessionKey,
     messages: messagesRef,
@@ -649,20 +729,20 @@ watch(taskLocateCommand, (command) => {
   if (command?.sessionId === props.sessionId) pauseFollowing();
 });
 
-const { headerUserPrompt, promptKey, refreshActivePrompt, resetToLatestOrSession } = useChatScrollTitle({
-  sessionTitle: sessionTitleRef,
-  messages: messagesRef,
-  messagesScrollEl,
-  // T8.3: Enable virtual scroll path for long conversations.
-  virtualScrollRef: computed(() => messageListRef.value?.virtualScrollRef ?? null),
-  useVirtualMessageList: computed(() => messageListRef.value?.useVirtualScroll ?? false),
-});
-
 function onMessagesScrollWrapped(event?: Event) {
   onMessagesScroll(event);
   const el = (event?.target as HTMLElement | undefined) ?? messagesScrollEl.value;
   if (el) emit('scroll-position', following.value ? null : el.scrollTop);
-  refreshActivePrompt();
+}
+
+function handleComposerSend() {
+  prepareSendScroll();
+  emit('send');
+}
+
+function handleComposerEnqueue(content: string) {
+  prepareSendScroll();
+  emit('enqueue-message', content);
 }
 
 const { handleMessagesClick } = useChatCodeCopy();
@@ -683,39 +763,123 @@ watch(
     emit('focus-turn-cleared');
   },
 );
-
-watch(sessionKey, () => {
-  resetToLatestOrSession();
-  void nextTick(() => refreshActivePrompt());
-});
-
-watch(
-  () => props.messages.length,
-  () => {
-    void nextTick(() => refreshActivePrompt());
-  },
-);
-
-onMounted(() => {
-  void nextTick(() => refreshActivePrompt());
-});
 </script>
 
 <style scoped lang="sass">
-.ws-connected-dot
-  display: inline-block
-  width: 8px
-  height: 8px
-  border-radius: 50%
-  background: var(--color-success)
-  opacity: 60%
+.chat-sync-pill
+  display: inline-flex
+  align-items: center
+  gap: 6px
+  max-width: min(100%, 420px)
+  height: 26px
+  padding: 0 6px 0 var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-tile-bg)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  line-height: 1
+  white-space: nowrap
+
+  &--warn
+    border-color: color-mix(in srgb, var(--nt-warn) 38%, transparent)
+    background: color-mix(in srgb, var(--nt-warn) 10%, var(--nt-bg-2))
+    color: var(--nt-warn)
+
+  &--offline
+    border-color: color-mix(in srgb, var(--nt-danger) 40%, transparent)
+    background: color-mix(in srgb, var(--nt-danger) 10%, var(--nt-bg-2))
+    color: var(--nt-danger)
+
+  &--syncing
+    padding-right: var(--nt-space-2)
+    color: var(--nt-text-3)
+
+.chat-sync-pill__dot
+  width: 6px
+  height: 6px
+  border-radius: var(--nt-radius-pill)
+  background: currentColor
+  flex: none
+
+.chat-sync-pill__text
+  overflow: hidden
+  text-overflow: ellipsis
+
+.chat-sync-pill__act
+  display: inline-flex
+  align-items: center
+  gap: 3px
+  height: 20px
+  padding: 0 var(--nt-space-2)
+  border: 1px solid color-mix(in srgb, currentColor 32%, transparent)
+  border-radius: var(--nt-radius-pill)
+  background: color-mix(in srgb, currentColor 12%, transparent)
+  color: inherit
+  font-size: var(--nt-fs-micro)
+  font-weight: 500
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: color-mix(in srgb, currentColor 22%, transparent)
+    border-color: color-mix(in srgb, currentColor 55%, transparent)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+.chat-observe-icon-btn
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 26px
+  height: 26px
+  padding: 0
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-pill)
+  background: transparent
+  color: var(--nt-text-2)
+  cursor: pointer
+  flex: none
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover,
+  &:focus-visible
+    background: var(--nt-tile-hover)
+    border-color: var(--nt-border-1)
+    color: var(--nt-text-0)
+    outline: none
+
+  &:focus-visible
+    box-shadow: 0 0 0 2px var(--nt-focus-ring)
+
+  &--active
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
+
+.chat-jump
+  position: relative
+  height: 0
+  z-index: 3
+
+  .q-btn
+    position: absolute
+    right: var(--nt-space-4)
+    bottom: 10px
+    padding: 0 var(--nt-space-3)
+    border: 1px solid var(--nt-border-1)
+    background: var(--nt-bg-3)
+    color: var(--nt-text-1)
+    font-size: var(--nt-fs-caption)
+    box-shadow: var(--nt-shadow-depth)
 
 .contextual-loading-bar
-  padding: 6px 12px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 8px
   background: color-mix(in srgb, var(--glass-surface) 50%, transparent)
   border-left: 3px solid var(--color-accent)
-  backdrop-filter: blur(var(--glass-blur-default))
 
 .spirit-breadcrumb
   border-bottom: 1px solid var(--glass-border)
@@ -723,8 +887,8 @@ onMounted(() => {
   min-height: 32px
 
   &__item
-    font-size: 12px
-    padding: 2px 6px
+    font-size: var(--nt-fs-caption)
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
 
   &__current
     color: var(--color-text-secondary)

@@ -3,6 +3,7 @@
 
 import type { InboxItemRow } from '../approval/api';
 import type { OfficeEventRow, OfficeEventStatus } from '../office/types';
+import { i18n } from '../../i18n';
 
 const DAY_MS = 86_400_000;
 /** 结束后再过 30 分钟还没完成才算逾期（08 §6 S3）。 */
@@ -245,10 +246,12 @@ export function rangeFromForm(f: {
   endOffset?: number;
 }): [string, string] | null {
   const day = parseDayKey(f.date);
-  if (Number.isNaN(day.getTime()) || !/^\d{4}-\d{2}-\d{2}$/.test(f.date)) return null;
+  if (Number.isNaN(day.getTime()) || !/^\d{4}-\d{2}-\d{2}$/.test(f.date) || dayKey(day) !== f.date) return null;
   const offset = f.endOffset ?? 0;
+  if (!Number.isInteger(offset) || offset < 0) return null;
   if (f.allDay) return [day.toISOString(), addDays(day, Math.max(1, offset)).toISOString()];
   const at = (hm: string, plusDays: number) => {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hm)) return null;
     const [h, m] = hm.split(':').map(Number);
     if (h === undefined || m === undefined || Number.isNaN(h) || Number.isNaN(m)) return null;
     return new Date(day.getFullYear(), day.getMonth(), day.getDate() + plusDays, h, m);
@@ -260,6 +263,15 @@ export function rangeFromForm(f: {
   if (offset === 0 && e.getTime() < s.getTime()) e = at(f.end, 1);
   if (!e || e.getTime() <= s.getTime()) return null;
   return [s.toISOString(), e.toISOString()];
+}
+
+export function safeEventUrl(value: string): string {
+  try {
+    const url = new URL(value.trim());
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+  } catch {
+    return '';
+  }
 }
 
 export function hm(iso: string): string {
@@ -311,6 +323,48 @@ export function layoutLanes(items: Array<{ start: number; end: number }>): Array
 export function movedRange(ev: Pick<OfficeEventRow, 'start_at' | 'end_at'>, start: Date): [string, string] {
   const dur = Date.parse(ev.end_at) - Date.parse(ev.start_at);
   return [start.toISOString(), new Date(start.getTime() + Math.max(dur, 0)).toISOString()];
+}
+
+export function shiftedSeriesRange(
+  series: Pick<OfficeEventRow, 'start_at' | 'timezone'>,
+  occurrenceStart: string,
+  range: [string, string],
+  allDay: boolean,
+): [string, string] | null {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: series.timezone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    });
+    const wall = (at: number) => {
+      const parts = Object.fromEntries(formatter.formatToParts(new Date(at)).map((p) => [p.type, p.value]));
+      const date = new Date(0);
+      date.setUTCFullYear(Number(parts.year), Number(parts.month) - 1, Number(parts.day));
+      date.setUTCHours(Number(parts.hour), Number(parts.minute), Number(parts.second), 0);
+      return date.getTime();
+    };
+    const resolveWall = (target: number, seed: number): number | null => {
+      let at = seed;
+      for (let i = 0; i < 5; i++) {
+        const delta = target - wall(at);
+        if (!delta) return at;
+        at += delta;
+      }
+      return null;
+    };
+    const requestedStart = Date.parse(range[0]);
+    const requestedEnd = Date.parse(range[1]);
+    const base = Date.parse(series.start_at);
+    const desired = wall(base) + wall(requestedStart) - wall(Date.parse(occurrenceStart));
+    const start = resolveWall(desired, base + requestedStart - Date.parse(occurrenceStart));
+    if (start === null) return null;
+    const duration = requestedEnd - requestedStart;
+    const end = allDay ? resolveWall(desired + wall(requestedEnd) - wall(requestedStart), start + duration) : start + duration;
+    if (end === null || end <= start) return null;
+    return [new Date(start).toISOString(), new Date(end).toISOString()];
+  } catch {
+    return null;
+  }
 }
 
 /** 改到另一天、时刻不变（月视图拖到别的格子、周视图拖到全天行）。 */
@@ -405,18 +459,43 @@ function icsText(v: string): string {
   return v.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1');
 }
 
+export function hasUnsupportedIcsFields(text: string): boolean {
+  const components: string[] = [];
+  for (const line of text.replace(/\r?\n[ \t]/g, '').split(/\r?\n/)) {
+    const upper = line.toUpperCase();
+    if (upper.startsWith('BEGIN:')) components.push(upper.slice(6));
+    else if (upper.startsWith('END:')) components.pop();
+    else if (
+      components.at(-1) === 'VEVENT' &&
+      /^(?:(?:DTSTART|DTEND);[^:]*TZID=|(?:EXDATE|EXRULE|RDATE|RECURRENCE-ID|DURATION)[;:])/.test(upper)
+    )
+      return true;
+  }
+  return false;
+}
+
 /** 解析 .ics 里的 VEVENT（展开折行；没有结束时间的按 1 小时 / 1 天）。 */
 export function parseIcs(text: string): IcsEvent[] {
   const lines = text.replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
   const out: IcsEvent[] = [];
   let cur: Record<string, { v: string; p: string }> | null = null;
+  let nested = 0;
   for (const line of lines) {
+    if (cur && line.startsWith('BEGIN:')) {
+      nested++;
+      continue;
+    }
+    if (cur && nested && line.startsWith('END:')) {
+      nested--;
+      continue;
+    }
+    if (nested) continue;
     if (line === 'BEGIN:VEVENT') cur = {};
     else if (line === 'END:VEVENT' && cur) {
       const st = cur.DTSTART && icsDate(cur.DTSTART.v, cur.DTSTART.p);
       if (st && cur.SUMMARY) {
         const en = cur.DTEND && icsDate(cur.DTEND.v, cur.DTEND.p);
-        const fallback = new Date(st.at.getTime() + (st.allDay ? 86_400_000 : 3_600_000));
+        const fallback = st.allDay ? addDays(st.at, 1) : new Date(st.at.getTime() + 3_600_000);
         out.push({
           title: icsText(cur.SUMMARY.v),
           note: icsText(cur.DESCRIPTION?.v ?? ''),
@@ -441,76 +520,46 @@ export function parseIcs(text: string): IcsEvent[] {
 
 // ---------- 农历与节日 ----------
 
-const LUNAR_DAY = [
-  '初一',
-  '初二',
-  '初三',
-  '初四',
-  '初五',
-  '初六',
-  '初七',
-  '初八',
-  '初九',
-  '初十',
-  '十一',
-  '十二',
-  '十三',
-  '十四',
-  '十五',
-  '十六',
-  '十七',
-  '十八',
-  '十九',
-  '二十',
-  '廿一',
-  '廿二',
-  '廿三',
-  '廿四',
-  '廿五',
-  '廿六',
-  '廿七',
-  '廿八',
-  '廿九',
-  '三十',
-];
 const LUNAR_FEST: Record<string, string> = {
-  '正月-1': '春节',
-  '正月-15': '元宵',
-  '二月-2': '龙抬头',
-  '五月-5': '端午',
-  '七月-7': '七夕',
-  '七月-15': '中元',
-  '八月-15': '中秋',
-  '九月-9': '重阳',
-  '腊月-8': '腊八',
+  '1-1': 'springFestival',
+  '1-15': 'lanternFestival',
+  '2-2': 'dragonHeadsRaising',
+  '5-5': 'dragonBoatFestival',
+  '7-7': 'qixi',
+  '7-15': 'ghostFestival',
+  '8-15': 'midAutumnFestival',
+  '9-9': 'doubleNinthFestival',
+  '12-8': 'labaFestival',
 };
 const SOLAR_FEST: Record<string, string> = {
-  '1-1': '元旦',
-  '3-8': '妇女节',
-  '4-5': '清明',
-  '5-1': '劳动节',
-  '5-4': '青年节',
-  '6-1': '儿童节',
-  '7-1': '建党节',
-  '8-1': '建军节',
-  '9-10': '教师节',
-  '10-1': '国庆节',
+  '1-1': 'newYearsDay',
+  '3-8': 'womensDay',
+  '4-5': 'qingming',
+  '5-1': 'labourDay',
+  '5-4': 'youthDay',
+  '6-1': 'childrensDay',
+  '7-1': 'partyFoundingDay',
+  '8-1': 'armyDay',
+  '9-10': 'teachersDay',
+  '10-1': 'nationalDay',
 };
 
 let lunarFmt: Intl.DateTimeFormat | null | undefined;
-function lunarParts(d: Date): { month: string; day: number } | null {
+function lunarParts(d: Date): { month: number; leap: boolean; day: number } | null {
   if (lunarFmt === undefined) {
     try {
-      lunarFmt = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { month: 'long', day: 'numeric' });
+      lunarFmt = new Intl.DateTimeFormat('en-US-u-ca-chinese', { month: 'numeric', day: 'numeric' });
+      if (lunarFmt.resolvedOptions().calendar !== 'chinese') lunarFmt = null;
     } catch {
       lunarFmt = null;
     }
   }
   if (!lunarFmt) return null;
   const parts = lunarFmt.formatToParts(d);
-  const month = parts.find((p) => p.type === 'month')?.value ?? '';
+  const rawMonth = parts.find((p) => p.type === 'month')?.value ?? '';
+  const match = /^(1[0-2]|[1-9])(bis)?$/.exec(rawMonth);
   const day = Number(parts.find((p) => p.type === 'day')?.value);
-  return month && day ? { month, day } : null;
+  return match && day >= 1 && day <= 30 ? { month: Number(match[1]), leap: Boolean(match[2]), day } : null;
 }
 
 /**
@@ -518,15 +567,20 @@ function lunarParts(d: Date): { month: string; day: number } | null {
  * shortcut: 清明按 4 月 5 日近似（实际 4 月 4–6 日浮动）；法定调休没有数据源，不标。
  */
 export function lunarLabel(d: Date): { text: string; festival: boolean } {
+  const t = i18n.global.t;
   const solar = SOLAR_FEST[`${d.getMonth() + 1}-${d.getDate()}`];
   const lp = lunarParts(d);
   if (lp) {
-    const fest = LUNAR_FEST[`${lp.month}-${lp.day}`];
-    if (fest) return { text: fest, festival: true };
+    const fest = !lp.leap && LUNAR_FEST[`${lp.month}-${lp.day}`];
+    if (fest) return { text: t(`scheduling.calendar.festivals.${fest}`), festival: true };
     const next = lunarParts(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
-    if (next && next.month === '正月' && next.day === 1) return { text: '除夕', festival: true };
+    if (next && next.month === 1 && next.day === 1 && !next.leap) {
+      return { text: t('scheduling.calendar.festivals.newYearsEve'), festival: true };
+    }
   }
-  if (solar) return { text: solar, festival: true };
+  if (solar) return { text: t(`scheduling.calendar.festivals.${solar}`), festival: true };
   if (!lp) return { text: '', festival: false };
-  return { text: lp.day === 1 ? lp.month : (LUNAR_DAY[lp.day - 1] ?? ''), festival: false };
+  if (lp.day !== 1) return { text: t(`scheduling.calendar.days.${lp.day}`), festival: false };
+  const month = t(`scheduling.calendar.months.${lp.month}`);
+  return { text: lp.leap ? t('scheduling.calendar.leapMonth', { month }) : month, festival: false };
 }

@@ -2,6 +2,8 @@ package data
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -11,6 +13,29 @@ import (
 	"aranea-agents/internal/data/ent/agentpromptfile"
 	"aranea-agents/pkg/apierror"
 )
+
+func promptFileID(agentID, name string) string {
+	trimmed := strings.TrimSpace(name)
+	stem := sanitizePromptFileID(trimmed)
+	needsHash := stem == ""
+	if !needsHash {
+		for _, r := range strings.ToLower(trimmed) {
+			if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '_') {
+				needsHash = true
+				break
+			}
+		}
+	}
+	if needsHash {
+		sum := sha256.Sum256([]byte(trimmed))
+		hexSuffix := hex.EncodeToString(sum[:4])
+		if stem == "" {
+			return fmt.Sprintf("%s_%s", agentID, hexSuffix)
+		}
+		return fmt.Sprintf("%s_%s_%s", agentID, stem, hexSuffix)
+	}
+	return fmt.Sprintf("%s_%s", agentID, stem)
+}
 
 func (r *agentRepo) ListAgentPromptFiles(ctx context.Context, agentID string) ([]biz.AgentPromptFile, error) {
 	rows, err := r.data.RW().Read(ctx).AgentPromptFile.Query().
@@ -58,14 +83,23 @@ func (r *agentRepo) ReplaceAgentPromptFiles(ctx context.Context, agentID string,
 		}
 		now := nowRFC3339()
 		builders := make([]*ent.AgentPromptFileCreate, 0, len(files))
+		seenIDs := make(map[string]struct{}, len(files))
+		prefix := agentID + "_"
 		for i, file := range files {
 			if strings.TrimSpace(file.Name) == "" {
 				continue
 			}
-			id := file.ID
-			if id == "" {
-				id = fmt.Sprintf("%s_%s", agentID, sanitizePromptFileID(file.Name))
+			id := strings.TrimSpace(file.ID)
+			// Only trust caller-supplied IDs scoped to this agent; foreign or
+			// duplicate IDs are regenerated so callers cannot collide with
+			// another agent's prompt file primary keys.
+			if id == "" || !strings.HasPrefix(id, prefix) {
+				id = promptFileID(agentID, file.Name)
 			}
+			if _, dup := seenIDs[id]; dup {
+				id = fmt.Sprintf("%s_%d", promptFileID(agentID, file.Name), i+1)
+			}
+			seenIDs[id] = struct{}{}
 			sortOrder := file.SortOrder
 			if sortOrder == 0 {
 				sortOrder = (i + 1) * 10
@@ -97,9 +131,9 @@ func (r *agentRepo) CreateAgentPromptFile(ctx context.Context, f biz.AgentPrompt
 	if f.AgentID == "" || strings.TrimSpace(f.Name) == "" {
 		return biz.AgentPromptFile{}, apierror.BadRequest("AGENT", "agent_id and name are required")
 	}
-	id := f.ID
-	if id == "" {
-		id = fmt.Sprintf("%s_%s", f.AgentID, sanitizePromptFileID(f.Name))
+	id := strings.TrimSpace(f.ID)
+	if id == "" || !strings.HasPrefix(id, f.AgentID+"_") {
+		id = promptFileID(f.AgentID, f.Name)
 	}
 	now := nowRFC3339()
 	created, err := r.data.RW().Write(ctx).AgentPromptFile.Create().
@@ -124,12 +158,10 @@ func (r *agentRepo) UpdateAgentPromptFile(ctx context.Context, f biz.AgentPrompt
 	// 文件 id 必须属于路径里的 agent：否则可以借自己的 agent 改写别人（含内置）的提示文件
 	update := r.data.RW().Write(ctx).AgentPromptFile.UpdateOneID(f.ID).
 		Where(agentpromptfile.AgentIDEQ(f.AgentID)).
+		SetBody(f.Body).
 		SetUpdatedAt(nowRFC3339())
 	if strings.TrimSpace(f.Name) != "" {
 		update = update.SetFileName(strings.TrimSpace(f.Name))
-	}
-	if f.Body != "" {
-		update = update.SetBody(f.Body)
 	}
 	if f.SortOrder > 0 {
 		update = update.SetSortOrder(f.SortOrder)

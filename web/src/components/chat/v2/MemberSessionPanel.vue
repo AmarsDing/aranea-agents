@@ -13,7 +13,16 @@
     :data-agent-key="memberSession.AgentKey"
   >
     <!-- 头部：左（avatar+名称+status+时间）| 中（最新动作） -->
-    <div class="member-header" :class="{ 'member-header--embedded': embedded }" @click="toggleCollapse">
+    <div
+      class="member-header"
+      :class="{ 'member-header--embedded': embedded }"
+      :role="embedded ? undefined : 'button'"
+      :tabindex="embedded ? undefined : 0"
+      :aria-expanded="embedded ? undefined : !collapsed"
+      @click="toggleCollapse"
+      @keydown.enter.prevent="!embedded && toggleCollapse()"
+      @keydown.space.prevent="!embedded && toggleCollapse()"
+    >
       <div class="member-header__left">
         <q-icon v-if="!embedded" :name="collapsed ? 'expand_more' : 'expand_less'" size="16px" class="member-header__icon" />
         <q-avatar v-if="memberSession.AvatarURL" :src="memberSession.AvatarURL" size="24px" />
@@ -303,8 +312,8 @@ const formattedTime = computed(() => {
 <style lang="sass" scoped>
 // 2026-07-22 左边线体系：去边框+背景，3px 左状态线 + margin-left 14px（挂在团队线之下形成视觉树）
 .member-session-panel
-  margin: 4px 0 4px 14px
-  padding-left: 10px
+  margin: var(--nt-space-1) 0 var(--nt-space-1) var(--nt-space-4)
+  padding-left: var(--nt-space-3)
   border-left: 3px solid var(--glass-border)
 
   &--running
@@ -357,7 +366,7 @@ const formattedTime = computed(() => {
   &__left
     display: flex
     align-items: center
-    gap: 6px
+    gap: var(--nt-space-2)
     flex: 0 0 auto
     min-width: 0
 
@@ -369,7 +378,7 @@ const formattedTime = computed(() => {
     min-width: 0
     overflow: hidden
     color: var(--color-text-tertiary)
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
 
   &__action-text
     color: var(--color-text-tertiary)
@@ -385,7 +394,7 @@ const formattedTime = computed(() => {
     color: var(--color-text-secondary)
 
   &__name
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     font-weight: 500
     color: var(--color-text-primary)
     max-width: 140px
@@ -394,7 +403,7 @@ const formattedTime = computed(() => {
     white-space: nowrap
 
   &__status
-    margin-left: 2px
+    margin-left: calc(var(--nt-space-1) / 2)
 
   &__right
     display: flex
@@ -402,7 +411,7 @@ const formattedTime = computed(() => {
     flex: 0 0 auto
 
   &__time
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--color-icon-muted)
     font-variant-numeric: tabular-nums
 
@@ -413,7 +422,7 @@ const formattedTime = computed(() => {
     opacity: 0.4
 
 .member-body
-  padding: 6px 8px
+  padding: var(--nt-space-1) var(--nt-space-2)
 
 .member-activities
   margin-bottom: var(--nt-space-2)
@@ -429,28 +438,28 @@ const formattedTime = computed(() => {
     width: 6px
   &::-webkit-scrollbar-thumb
     background: var(--glass-border)
-    border-radius: 3px
+    border-radius: var(--nt-radius-s)
   &::-webkit-scrollbar-track
     background: transparent
 
 .member-activities-empty
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   color: var(--color-icon-muted)
   text-align: center
   padding: var(--nt-space-2)
 
 .member-error
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-danger)
-  margin-bottom: 6px
-  padding: 4px 6px
+  margin-bottom: var(--nt-space-2)
+  padding: var(--nt-space-1) var(--nt-space-2)
   background: var(--color-danger-soft)
-  border-radius: 3px
+  border-radius: var(--nt-radius-s)
 
 // 任务指令区块（成员收到的输入内容，2026-07-27）
 .member-instruction
   margin-bottom: var(--nt-space-2)
-  padding: 6px 8px
+  padding: var(--nt-space-1) var(--nt-space-2)
   background: var(--glass-surface-hover)
   border-radius: 6px
   border-left: 2px solid var(--color-accent)
@@ -459,17 +468,17 @@ const formattedTime = computed(() => {
     display: flex
     align-items: center
     gap: var(--nt-space-1)
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     font-weight: 500
     color: var(--color-text-tertiary)
-    margin-bottom: 2px
+    margin-bottom: calc(var(--nt-space-1) / 2)
 
   &__toggle
     margin-left: auto
     border: none
     background: none
     padding: 0
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--color-accent)
     cursor: pointer
 
@@ -477,7 +486,7 @@ const formattedTime = computed(() => {
       text-decoration: underline
 
   &__text
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     line-height: 1.6
     color: var(--color-text-primary)
     white-space: pre-wrap

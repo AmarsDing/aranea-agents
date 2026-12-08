@@ -36,8 +36,8 @@ export interface MessageAck {
   messageId: string;
   /** Turn ID the message belongs to (equals messageId for root turns). */
   turnId: string;
-  /** 'accepted' = message accepted and processing started; 'queued' = enqueued for later. */
-  status: 'queued' | 'accepted';
+  /** 'accepted' = message accepted and processing started; 'queued' = enqueued for later; 'duplicate' = idempotent replay; 'rejected' = rejected. */
+  status: 'queued' | 'accepted' | 'duplicate' | 'rejected';
 }
 
 /**

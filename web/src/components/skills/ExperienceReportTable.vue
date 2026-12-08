@@ -114,15 +114,15 @@ function formatDate(value?: string) {
 .report-detail
   display: flex
   flex-direction: column
-  gap: 12px
-  padding: 14px 18px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
 
 .report-detail__label
   font-size: 0.75rem
   font-weight: 600
   letter-spacing: 0.04em
   color: var(--color-text-secondary)
-  margin-bottom: 4px
+  margin-bottom: var(--nt-space-1)
 
 .report-detail__content
   font-size: 0.85rem

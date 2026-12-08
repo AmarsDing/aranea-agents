@@ -118,17 +118,18 @@ export const EVENT_TYPE_FILTERS = [
 ] as const;
 
 /** severity 筛选 → monitor_events.status 精确值（写库方使用的取值集合） */
-const SEVERITY_TO_STATUS: Record<string, string> = {
+const SEVERITY_TO_STATUS: Readonly<Record<MonitorEventSeverity, string>> = Object.freeze({
   critical: 'error',
   warn: 'warn',
   success: 'ok',
   info: 'info',
-};
+});
 
-/** 历史查询组装（纯函数）：类型前缀 + 级别→status + 服务端分页 + 默认噪音排除 + 关联去重下沉服务端 */
+/** 历史查询组装（纯函数）：类型前缀 + 级别→status + 关键词 + 服务端分页 + 默认噪音排除 + 关联去重下沉服务端 */
 export function buildMonitorEventsQuery(opts: {
   type: string;
   severity: string;
+  keyword?: string;
   page: number;
   pageSize: number;
   /** 默认 false：未显式选类型时排除 skill.filesystem.* 高频治理噪音 */
@@ -147,8 +148,16 @@ export function buildMonitorEventsQuery(opts: {
     // 默认视图隐藏 skill 文件同步噪音；用户显式选该类型或打开开关时不排除。
     query.exclude_event_types = ['skill.filesystem.'];
   }
-  const status = SEVERITY_TO_STATUS[opts.severity];
-  if (status) query.status = status;
+  const severity = String(opts.severity || '')
+    .trim()
+    .toLowerCase();
+  if (severity && severity !== 'all' && Object.prototype.hasOwnProperty.call(SEVERITY_TO_STATUS, severity)) {
+    query.status = SEVERITY_TO_STATUS[severity as MonitorEventSeverity];
+  }
+  const kw = String(opts.keyword || '').trim();
+  if (kw) {
+    query.keyword = kw;
+  }
   return query;
 }
 

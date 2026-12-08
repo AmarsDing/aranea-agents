@@ -49,6 +49,10 @@ export function useModelCatalogTab() {
   const providerBrowseTotal = ref(0);
   const providerBrowseOffset = ref(0);
   const providerBrowseLimit = 50;
+  const providerBrowseLoading = ref(false);
+  const providerBrowseLoaded = ref(false);
+  const jsonSearchLoaded = ref(false);
+  const migrationRulesLoaded = ref(false);
 
   // --- Logs ---
   const logs = ref<Awaited<ReturnType<typeof listModelCatalogSyncLogs>>>([]);
@@ -82,15 +86,31 @@ export function useModelCatalogTab() {
     { label: t('catalogTab.autoApplyFullSpecAndRuntime'), value: 'full_spec_and_runtime_overlay' },
   ]);
 
-  const lastSyncLabel = computed(() => {
-    const ts = status.value?.lastSyncAt;
+  function formatTimestamp(ts: unknown): string {
     if (!ts) return '—';
-    if (typeof ts === 'string') return ts;
+    if (typeof ts === 'string') {
+      const d = new Date(ts);
+      return Number.isNaN(d.getTime()) ? ts : d.toLocaleString();
+    }
     if (typeof ts === 'object' && ts !== null && 'seconds' in ts) {
       const sec = Number((ts as { seconds?: number }).seconds ?? 0);
       if (sec > 0) return new Date(sec * 1000).toLocaleString();
     }
     return '—';
+  }
+
+  const lastSyncLabel = computed(() => formatTimestamp(status.value?.lastSyncAt));
+
+  const providerBrowseRange = computed(() => {
+    const total = providerBrowseTotal.value;
+    if (total <= 0 || providerBrowseItems.value.length === 0) {
+      return { from: 0, to: 0, total: 0 };
+    }
+    return {
+      from: providerBrowseOffset.value + 1,
+      to: providerBrowseOffset.value + providerBrowseItems.value.length,
+      total,
+    };
   });
 
   function providerDocHref(doc?: string) {
@@ -99,22 +119,33 @@ export function useModelCatalogTab() {
     return /^https?:\/\//i.test(d) ? d : `https://${d}`;
   }
 
+  let providerBrowseSeq = 0;
+
   async function loadProviderBrowse(resetOffset = false) {
     if (resetOffset) providerBrowseOffset.value = 0;
+    const seq = ++providerBrowseSeq;
+    providerBrowseLoading.value = true;
     try {
       const res = await listCatalogProviders(
-        providerBrowseQ.value.trim(),
+        (providerBrowseQ.value ?? '').trim(),
         providerBrowseLimit,
         providerBrowseOffset.value,
       );
+      if (seq !== providerBrowseSeq) return;
       providerBrowseItems.value = res.items;
       providerBrowseTotal.value = res.total;
+      providerBrowseLoaded.value = true;
     } catch (e) {
+      if (seq !== providerBrowseSeq) return;
       providerBrowseItems.value = [];
       providerBrowseTotal.value = 0;
       const msg = e instanceof Error ? e.message : t('catalogTab.loadProvidersFailed');
       error.value = msg;
       $q.notify({ type: 'warning', message: msg });
+    } finally {
+      if (seq === providerBrowseSeq) {
+        providerBrowseLoading.value = false;
+      }
     }
   }
 
@@ -124,6 +155,7 @@ export function useModelCatalogTab() {
   }
 
   function providerBrowseNext() {
+    if (providerBrowseOffset.value + providerBrowseLimit >= providerBrowseTotal.value) return;
     providerBrowseOffset.value += providerBrowseLimit;
     void loadProviderBrowse(false);
   }
@@ -133,8 +165,11 @@ export function useModelCatalogTab() {
     void loadJsonSearch(true);
   }
 
+  let jsonSearchSeq = 0;
+
   async function loadJsonSearch(resetOffset = false) {
     if (resetOffset) jsonSearchOffset.value = 0;
+    const seq = ++jsonSearchSeq;
     jsonSearchLoading.value = true;
     jsonSearchError.value = '';
     jsonSearchLegacyMode.value = false;
@@ -142,15 +177,18 @@ export function useModelCatalogTab() {
     try {
       const q = jsonSearchQuery.value;
       const res = await searchCatalogBlocks(q, jsonSearchLimit, jsonSearchOffset.value);
+      if (seq !== jsonSearchSeq) return;
       jsonSearchBlocks.value = res.blocks;
       jsonSearchTotal.value = res.total;
       jsonSearchOffset.value = res.offset;
       jsonSearchTruncated.value = res.truncated;
       jsonSearchLegacyMode.value = res.legacyLineMode;
+      jsonSearchLoaded.value = true;
       if (res.legacyLineMode) {
         jsonSearchError.value = t('catalogTab.legacyFormatError');
       }
     } catch (e) {
+      if (seq !== jsonSearchSeq) return;
       jsonSearchBlocks.value = [];
       jsonSearchTotal.value = 0;
       const msg = e instanceof Error ? e.message : t('catalogTab.searchCatalogFailed');
@@ -158,7 +196,9 @@ export function useModelCatalogTab() {
       error.value = msg;
       $q.notify({ type: 'warning', message: msg });
     } finally {
-      jsonSearchLoading.value = false;
+      if (seq === jsonSearchSeq) {
+        jsonSearchLoading.value = false;
+      }
     }
   }
 
@@ -168,8 +208,21 @@ export function useModelCatalogTab() {
   }
 
   function jsonSearchNext() {
+    if (jsonSearchOffset.value + jsonSearchLimit >= jsonSearchTotal.value) return;
     jsonSearchOffset.value += jsonSearchLimit;
     void loadJsonSearch(false);
+  }
+
+  async function ensureJsonLoaded() {
+    if (!jsonSearchLoaded.value && !jsonSearchLoading.value) {
+      await loadJsonSearch(true);
+    }
+  }
+
+  async function ensureMigrationRulesLoaded() {
+    if (!migrationRulesLoaded.value) {
+      await loadMigrationRules();
+    }
   }
 
   async function loadAll() {
@@ -184,7 +237,11 @@ export function useModelCatalogTab() {
       status.value = st;
       Object.assign(policyForm, pol);
       logs.value = logItems;
-      await Promise.all([loadProviderBrowse(true), loadJsonSearch(true)]);
+      const refreshes: Promise<unknown>[] = [loadProviderBrowse(true)];
+      if (jsonSearchLoaded.value) {
+        refreshes.push(loadJsonSearch(true));
+      }
+      await Promise.all(refreshes);
     } catch (e) {
       error.value = e instanceof Error ? e.message : t('catalogTab.loadFailed');
     } finally {
@@ -192,7 +249,14 @@ export function useModelCatalogTab() {
     }
   }
 
-  async function savePolicy() {
+  async function savePolicy(validate?: () => Promise<boolean> | boolean) {
+    if (validate) {
+      const ok = await validate();
+      if (!ok) {
+        $q.notify({ type: 'warning', message: t('catalogTab.syncIntervalInvalid') });
+        return;
+      }
+    }
     savingPolicy.value = true;
     error.value = '';
     try {
@@ -233,6 +297,7 @@ export function useModelCatalogTab() {
       }));
       migrationVersion.value = res.version ?? '';
       migrationLastApplied.value = res.lastAppliedAt ?? '';
+      migrationRulesLoaded.value = true;
     } catch {
       migrationRules.value = [];
     }
@@ -286,7 +351,6 @@ export function useModelCatalogTab() {
 
   onMounted(() => {
     void loadAll();
-    void loadMigrationRules();
   });
 
   return {
@@ -309,6 +373,8 @@ export function useModelCatalogTab() {
     providerBrowseItems,
     providerBrowseTotal,
     providerBrowseOffset,
+    providerBrowseLoading,
+    providerBrowseRange,
     jsonFilter,
     jsonSearchBlocks,
     jsonSearchTotal,
@@ -328,10 +394,12 @@ export function useModelCatalogTab() {
     jsonSearchQuery,
 
     // Functions
+    formatTimestamp,
     loadAll,
     savePolicy,
     runSync,
     loadMigrationPreview,
+    ensureMigrationRulesLoaded,
     runApplyMigration,
     loadProviderBrowse,
     providerBrowsePrev,
@@ -339,6 +407,7 @@ export function useModelCatalogTab() {
     providerDocHref,
     onJsonFilterChange,
     loadJsonSearch,
+    ensureJsonLoaded,
     jsonSearchPrev,
     jsonSearchNext,
 

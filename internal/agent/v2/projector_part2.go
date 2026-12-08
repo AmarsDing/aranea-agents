@@ -12,31 +12,42 @@ import (
 )
 
 // processToolResponse handles tool result events.
+// trpc-agent-go merges all tool results of a multi-tool turn into a single
+// ObjectTypeToolResponse event with N Choices; iterate every choice so sibling
+// tool steps all complete instead of timing out.
 func (p *ActivityProjector) processToolResponse(ctx context.Context, ev *trpcevent.Event) {
+	// Skip partial streaming tool-response chunks (e.g. hostexec StreamableTool);
+	// otherwise the first partial chunk (with empty Message.Content) would pop
+	// toolCallSteps[toolID] and prematurely complete the step with empty result.
+	if ev.Response.IsPartial && ev.Response.Error == nil {
+		return
+	}
 	if len(ev.Response.Choices) == 0 {
 		return
 	}
-	msg := ev.Response.Choices[0].Message
-	toolID := strings.TrimSpace(msg.ToolID)
-	if toolID == "" {
-		return
-	}
+	for _, choice := range ev.Response.Choices {
+		msg := choice.Message
+		toolID := strings.TrimSpace(msg.ToolID)
+		if toolID == "" {
+			continue
+		}
 
-	p.mu.Lock()
-	stepID, ok := p.toolCallSteps[toolID]
-	delete(p.toolCallSteps, toolID)
-	p.mu.Unlock()
-	if !ok {
-		// Tool result without a prior OnToolCall — nothing to complete.
-		return
-	}
+		p.mu.Lock()
+		stepID, ok := p.toolCallSteps[toolID]
+		delete(p.toolCallSteps, toolID)
+		p.mu.Unlock()
+		if !ok {
+			// Tool result without a prior OnToolCall — nothing to complete.
+			continue
+		}
 
-	resultJSON := json.RawMessage(msg.Content)
-	if ev.Response.Error != nil {
-		p.OnToolResult(ctx, stepID, resultJSON, &toolResponseError{msg: ev.Response.Error.Message, code: ev.Response.Error.Type})
-		return
+		resultJSON := json.RawMessage(msg.Content)
+		if ev.Response.Error != nil {
+			p.OnToolResult(ctx, stepID, resultJSON, &toolResponseError{msg: ev.Response.Error.Message, code: ev.Response.Error.Type})
+			continue
+		}
+		p.OnToolResult(ctx, stepID, resultJSON, nil)
 	}
-	p.OnToolResult(ctx, stepID, resultJSON, nil)
 }
 
 // toolResponseError wraps a trpc ResponseError as a Go error so it can be
@@ -54,14 +65,18 @@ func (e *toolResponseError) Error() string {
 	return e.msg
 }
 
-// handleToolCall records the tool_call_id → stepID mapping and delegates to OnToolCall.
+// handleToolCall records the tool_call_id → stepID mapping and delegates to OnToolCallForID
+// so parallel tool calls from the same agent each receive their own action Step.
 func (p *ActivityProjector) handleToolCall(ctx context.Context, toolCallID, toolName string, args json.RawMessage) {
-	stepID := p.OnToolCall(ctx, p.eventMeta(), toolName, args)
-	if toolCallID != "" && stepID != "" {
-		p.mu.Lock()
-		p.toolCallSteps[toolCallID] = stepID
-		p.mu.Unlock()
+	id := strings.TrimSpace(toolCallID)
+	name := strings.TrimSpace(toolName)
+	// Streaming OpenAI/DeepSeek argument-fragment deltas arrive with empty ID
+	// and empty Function.Name; ignore them so they never clobber an active
+	// action step or spawn a nameless step.
+	if id == "" && name == "" {
+		return
 	}
+	p.OnToolCallForID(ctx, p.eventMeta(), id, name, args)
 }
 
 // handleReasoningDelta lazily creates a thinking step on the first delta,

@@ -1,5 +1,9 @@
 <template>
-  <q-page class="app-standard-page sch-page" :class="{ 'sch-page--wide': !dayPanelShown }">
+  <q-page
+    class="app-standard-page sch-page"
+    :class="{ 'sch-page--wide': !dayPanelShown, 'sch-page--editing': !!editing }"
+    @contextmenu="onPageContextMenu"
+  >
     <!-- 操作放在页签行右边，全是图标，悬停看说明 -->
     <Teleport defer to="#app-tab-actions">
       <q-btn
@@ -164,12 +168,12 @@
             dense
             round
             icon="view_sidebar"
-            :color="panelOpen ? 'primary' : undefined"
-            :aria-pressed="panelOpen"
-            :aria-label="panelOpen ? t('schedulePage.hidePanel') : t('schedulePage.showPanel')"
+            :color="dayPanelShown ? 'primary' : undefined"
+            :aria-pressed="dayPanelShown"
+            :aria-label="dayPanelShown ? t('schedulePage.hidePanel') : t('schedulePage.showPanel')"
             @click="togglePanel"
           >
-            <q-tooltip>{{ panelOpen ? t('schedulePage.hidePanel') : t('schedulePage.showPanel') }}</q-tooltip>
+            <q-tooltip>{{ dayPanelShown ? t('schedulePage.hidePanel') : t('schedulePage.showPanel') }}</q-tooltip>
           </q-btn>
         </div>
 
@@ -200,6 +204,7 @@
           @move="moveEvent"
           @move-day="(ev, day) => moveEvent(ev, sameTimeOn(ev, day))"
           @resize="resizeEvent"
+          @context-menu="openContextMenu"
         />
         <!-- 列表：从选中那天起 30 天，按天排 -->
         <div v-else-if="mode === 'agenda'" class="sch-ag" :aria-label="t('schedulePage.modeAgenda')">
@@ -210,6 +215,7 @@
               class="sch-ag__date"
               :class="{ 'sch-ag__date--today': d.isToday }"
               @click="selectDay(d.key)"
+              @contextmenu.prevent.stop="openContextMenu($event, { kind: 'day', day: d.key })"
             >
               <b class="sch-num">{{ d.date }}</b>
               <span>{{ d.weekday }}</span>
@@ -225,6 +231,7 @@
                 class="sch-ag__it"
                 :class="[`sch-st--${statusOf(ev)}`, ev.color && `sch-c--${ev.color}`, `sch-ag__it--${ev.kind}`]"
                 @click="startEdit(ev)"
+                @contextmenu.prevent.stop="openContextMenu($event, { kind: 'event', event: ev })"
               >
                 <span class="sch-ag__tm sch-num">{{ timeText(ev) }}</span>
                 <span class="sch-ag__title">
@@ -260,8 +267,9 @@
               :title="t('schedulePage.cellHint')"
               @click="selectDay(cell.key)"
               @dblclick="startNewAt(cell.key)"
+              @contextmenu.prevent.stop="openContextMenu($event, { kind: 'day', day: cell.key })"
               @dragover.prevent="dropDay = cell.key"
-              @dragleave="dropDay = ''"
+              @dragleave.self="dropDay = ''"
               @drop.prevent="onDropDay(cell.key)"
             >
               <span class="sch-day__n sch-num"
@@ -281,6 +289,7 @@
                   draggable="true"
                   @dragstart.stop="dragEv = line.event"
                   @dragend="dragEv = null"
+                  @contextmenu.prevent.stop="openContextMenu($event, { kind: 'event', event: line.event })"
                 >
                   <span v-if="!line.event.all_day" class="sch-it__tm sch-num">{{ hm(line.event.start_at) }}</span>
                   <span class="sch-it__txt">{{ line.event.title }}</span>
@@ -309,8 +318,10 @@
       <aside v-show="dayPanelShown" class="sch-panel sch-dp" :aria-label="t('schedulePage.dayAria')">
         <ScheduleEventEditor
           v-if="editing"
-          :key="editing.event?.id ?? `new-${editing.kind}-${selectedDay}-${editing.time ?? ''}`"
+          ref="editorRef"
+          :key="editorSession"
           :event="editing.event"
+          :prefill="editing.prefill"
           :day="selectedDay"
           :kind="editing.kind"
           :time="editing.time"
@@ -344,6 +355,7 @@
               class="sch-ag__it"
               :class="[`sch-st--${statusOf(ev)}`, ev.color && `sch-c--${ev.color}`]"
               @click="openHit(ev)"
+              @contextmenu.prevent.stop="openContextMenu($event, { kind: 'event', event: ev })"
             >
               <span class="sch-ag__tm sch-num"
                 >{{ dayKey(new Date(ev.start_at)) }} {{ ev.all_day ? '' : hm(ev.start_at) }}</span
@@ -369,7 +381,7 @@
             </q-btn>
           </div>
 
-          <div class="sch-dp__body">
+          <div class="sch-dp__body" @contextmenu.prevent="openContextMenu($event, { kind: 'day', day: selectedDay })">
             <div class="sch-sect">
               {{ t('schedulePage.sectPlan') }}<span class="sch-sect__n sch-num">{{ dayPlans.length }}</span>
               <span class="sch-sp sch-hint">{{ t('schedulePage.planHint') }}</span>
@@ -380,6 +392,7 @@
               :key="ev.id + ev.recurrence_day"
               class="sch-ent"
               :class="ev.color && `sch-c--${ev.color}`"
+              @contextmenu.prevent.stop="openContextMenu($event, { kind: 'event', event: ev })"
             >
               <button type="button" class="sch-ent__main" @click="startEdit(ev)">
                 <span class="sch-ent__t sch-num">{{ timeText(ev) }}</span>
@@ -392,14 +405,14 @@
                     class="sch-it__rp"
                     :aria-label="t('schedulePage.recurring')"
                 /></span>
-                <span v-if="ev.location || ev.url" class="sch-ent__meta">
+                <span v-if="ev.location || safeEventUrl(ev.url)" class="sch-ent__meta">
                   <span v-if="ev.location" class="sch-chip"
                     ><q-icon name="place" size="13px" aria-hidden="true" />{{ ev.location }}</span
                   >
                   <a
-                    v-if="ev.url"
+                    v-if="safeEventUrl(ev.url)"
                     class="sch-chip sch-link"
-                    :href="ev.url"
+                    :href="safeEventUrl(ev.url)"
                     target="_blank"
                     rel="noopener noreferrer"
                     @click.stop
@@ -422,7 +435,7 @@
                 type="button"
                 class="sch-stbtn"
                 :class="`sch-st--${statusOf(ev)}`"
-                :disabled="statusBusy === ev.id"
+                :disabled="statusBusy === eventKey(ev)"
                 :aria-label="
                   t('schedulePage.statusAria', {
                     s: t(`schedulePage.status.${statusOf(ev)}`),
@@ -439,7 +452,12 @@
               {{ t('schedulePage.sectLog') }}<span class="sch-sect__n sch-num">{{ dayLogs.length }}</span>
             </div>
             <p v-if="!dayLogs.length" class="sch-hint">{{ t('schedulePage.emptyLog') }}</p>
-            <div v-for="ev in dayLogs" :key="ev.id" class="sch-ent sch-ent--log">
+            <div
+              v-for="ev in dayLogs"
+              :key="ev.id + ev.recurrence_day"
+              class="sch-ent sch-ent--log"
+              @contextmenu.prevent.stop="openContextMenu($event, { kind: 'event', event: ev })"
+            >
               <button type="button" class="sch-ent__main" @click="startEdit(ev)">
                 <span class="sch-ent__t sch-num">{{ timeText(ev) }}</span>
                 <span class="sch-ent__title">{{ ev.title }}</span>
@@ -458,7 +476,12 @@
                 }}<span class="sch-sect__n sch-num">{{ dayDrafts.length }}</span>
                 <span class="sch-sp sch-hint">{{ t('schedulePage.aiHint') }}</span>
               </div>
-              <div v-for="d in dayDrafts" :key="d.key" class="sch-ai">
+              <div
+                v-for="d in dayDrafts"
+                :key="d.key"
+                class="sch-ai"
+                @contextmenu.prevent.stop="openContextMenu($event, { kind: 'draft', draft: d, day: selectedDay })"
+              >
                 <p class="sch-ai__what">
                   <b class="sch-num">{{ hm(d.start_at) }}–{{ hm(d.end_at) }}</b> {{ d.title }}
                 </p>
@@ -492,22 +515,37 @@
     </template>
 
     <ScheduleICalDialog v-model="icalOpen" />
+    <ScheduleContextMenu
+      :visible="ctxMenu.visible"
+      :x="ctxMenu.x"
+      :y="ctxMenu.y"
+      :target="ctxMenu.target"
+      :mode="mode"
+      :today-key="dayKey(today)"
+      @select="onContextAction"
+      @close="closeContextMenu"
+    />
   </q-page>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { onBeforeRouteLeave } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { AxiosError } from 'axios';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
+import ScheduleContextMenu, {
+  type ScheduleContextAction,
+  type ScheduleContextTarget,
+} from '../features/schedule/components/ScheduleContextMenu.vue';
 import ScheduleEventEditor from '../features/schedule/components/ScheduleEventEditor.vue';
 import ScheduleICalDialog from '../features/schedule/components/ScheduleICalDialog.vue';
 import ScheduleWeekView from '../features/schedule/components/ScheduleWeekView.vue';
 import { isForbiddenApiError } from '../utils/kratosError';
 import {
   createEvent,
-  getEvent,
+  deleteEvent,
   listEventsRange,
   searchEvents,
   setEventStatus,
@@ -515,7 +553,8 @@ import {
   type EventInput,
 } from '../features/office/api';
 import { confirm } from '../composables/useAppConfirm';
-import type { OfficeEventKind, OfficeEventRow } from '../features/office/types';
+import { prompt } from '../composables/useAppPrompt';
+import type { OfficeEventKind, OfficeEventRow, OfficeEventStatus } from '../features/office/types';
 import { decideInboxItem, listInbox } from '../features/approval/api';
 import {
   bucketByDay,
@@ -531,9 +570,10 @@ import {
   parseDrafts,
   sameTimeOn,
   movedRange,
-  addExdate,
   lunarLabel,
   parseIcs,
+  hasUnsupportedIcsFields,
+  safeEventUrl,
   sortDay,
   weekStart,
   type DayCell,
@@ -558,25 +598,24 @@ const icalOpen = ref(false);
 
 // ---------- 拉取：每个可见月一次范围请求 + 一次草案列表 ----------
 
+let eventsRequest = 0;
 async function loadEvents() {
+  const request = ++eventsRequest;
   loading.value = true;
   pageError.value = '';
+  pageForbidden.value = false;
   try {
-    // 列表视图从选中那天起 30 天；其余按当月 6 周月格（盖住它里面的任何一周、一天）
-    const sel = parseDayKey(selectedDay.value);
-    const start = mode.value === 'agenda' ? sel : gridStart(month.value);
-    const end = new Date(
-      start.getFullYear(),
-      start.getMonth(),
-      start.getDate() + (mode.value === 'agenda' ? AGENDA_DAYS : 42),
-    );
-    events.value = await listEventsRange(start.toISOString(), end.toISOString());
+    const [start, end] = eventRange.value;
+    const rows = await listEventsRange(start.toISOString(), end.toISOString());
+    if (request !== eventsRequest) return;
+    events.value = rows;
     today.value = new Date();
   } catch (e) {
+    if (request !== eventsRequest) return;
     pageError.value = e instanceof Error ? e.message : String(e);
-    pageForbidden.value = isForbiddenApiError(e);
+    pageForbidden.value = isForbiddenApiError(e) && !editing.value;
   } finally {
-    loading.value = false;
+    if (request === eventsRequest) loading.value = false;
   }
 }
 
@@ -595,12 +634,12 @@ function reload() {
   void loadDrafts();
 }
 
-watch(month, () => void loadEvents());
 onMounted(reload);
 
 // ---------- 月份 ----------
 
-function goMonth(y: number, m: number) {
+async function goMonth(y: number, m: number) {
+  if (!(await canLeaveEditor())) return;
   month.value = new Date(y, m, 1);
   const now = today.value;
   // 换月后当天面板跟过去：本月就停在今天，别的月停在 1 号。
@@ -613,8 +652,8 @@ function shiftMonth(delta: number) {
 }
 
 function goToday() {
-  const now = new Date();
-  goMonth(now.getFullYear(), now.getMonth());
+  today.value = new Date();
+  void goMonth(today.value.getFullYear(), today.value.getMonth());
 }
 
 // ---------- 月 / 周 两种视图（选哪个记在本机） ----------
@@ -639,10 +678,7 @@ function writePref(key: string, v: string) {
 
 const VIEW_MODES: ViewMode[] = ['month', 'week', 'day', 'agenda'];
 const mode = ref<ViewMode>(VIEW_MODES.find((m) => m === readPref(MODE_KEY)) ?? 'month');
-watch(mode, (v) => {
-  writePref(MODE_KEY, v);
-  void loadEvents();
-});
+watch(mode, (v) => writePref(MODE_KEY, v));
 const modeOptions = computed(() => [
   { value: 'month', icon: 'calendar_view_month', slot: 'month', attrs: { 'aria-label': t('schedulePage.modeMonth') } },
   { value: 'week', icon: 'calendar_view_week', slot: 'week', attrs: { 'aria-label': t('schedulePage.modeWeek') } },
@@ -651,20 +687,36 @@ const modeOptions = computed(() => [
 ]);
 
 const AGENDA_DAYS = 30;
+const eventRange = computed(() => {
+  const monthStart = gridStart(month.value);
+  const monthEnd = new Date(monthStart.getFullYear(), monthStart.getMonth(), monthStart.getDate() + 42);
+  const selected = parseDayKey(selectedDay.value);
+  const start = mode.value === 'month' ? monthStart : mode.value === 'week' ? weekStart(selected) : selected;
+  const days = mode.value === 'month' ? 42 : mode.value === 'week' ? 7 : mode.value === 'day' ? 1 : AGENDA_DAYS;
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + days);
+  return [
+    new Date(Math.min(monthStart.getTime(), start.getTime())),
+    new Date(Math.max(monthEnd.getTime(), end.getTime())),
+  ] as const;
+});
+watch(
+  () => eventRange.value.map((d) => d.toISOString()).join('/'),
+  () => void loadEvents(),
+);
 
 /** 左右箭头：月视图翻月，周视图翻周。 */
-function shift(delta: number) {
+async function shift(delta: number) {
   if (mode.value === 'month') {
     shiftMonth(delta);
     return;
   }
+  if (!(await canLeaveEditor())) return;
   const d = parseDayKey(selectedDay.value);
   const step = mode.value === 'day' ? 1 : mode.value === 'agenda' ? AGENDA_DAYS : 7;
   const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + step * delta);
   selectedDay.value = dayKey(next);
   editing.value = null;
-  if (mode.value === 'agenda') void loadEvents();
-  // 拉取范围跟着「选中那天所在的月」走（6 周月格必然盖住它所在的整周）
+  // 选中日期跨月时同步月视图的月份。
   if (next.getMonth() !== month.value.getMonth() || next.getFullYear() !== month.value.getFullYear())
     month.value = new Date(next.getFullYear(), next.getMonth(), 1);
 }
@@ -696,8 +748,13 @@ const rangeLabel = computed(() => {
 // ---------- 当天面板可收起（收起后月历 / 周视图占满；编辑时自动展开） ----------
 
 const panelOpen = ref(readPref(PANEL_KEY) !== 'off');
-function togglePanel() {
-  panelOpen.value = !panelOpen.value;
+async function togglePanel() {
+  const next = !dayPanelShown.value;
+  if (editing.value) {
+    if (!(await canLeaveEditor())) return;
+    editing.value = null;
+  }
+  panelOpen.value = next;
   writePref(PANEL_KEY, panelOpen.value ? 'on' : 'off');
 }
 const dayPanelShown = computed(() => panelOpen.value || !!editing.value);
@@ -706,8 +763,9 @@ const dayPanelShown = computed(() => panelOpen.value || !!editing.value);
 function onKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const el = e.target as HTMLElement | null;
-  if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
-  if (document.querySelector('.q-dialog, .q-menu')) return;
+  if (el && (el.isContentEditable || el.closest('.sch-ed') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)))
+    return;
+  if (document.querySelector('.q-dialog, .q-menu, .sch-ctx-menu')) return;
   const act: Record<string, () => void> = {
     PageUp: () => shift(-1),
     PageDown: () => shift(1),
@@ -779,7 +837,9 @@ const dayWeekday = computed(() => {
   return selectedDay.value === dayKey(today.value) ? `${base} · ${t('schedulePage.today')}` : base;
 });
 
-function selectDay(key: string) {
+async function selectDay(key: string) {
+  if (key === selectedDay.value && editing.value) return;
+  if (!(await canLeaveEditor())) return;
   selectedDay.value = key;
   editing.value = null;
 }
@@ -804,47 +864,34 @@ function reminderText(n: number): string {
 
 const statusBusy = ref('');
 
-/** 重复日程的一次单独改：系列跳过这天，另建一条单次的（带上改动）。返回新建的那条。 */
-async function detachOccurrence(ev: OfficeEventRow, patch: Partial<EventInput>): Promise<OfficeEventRow> {
-  const series = await getEvent(ev.id);
-  await updateEvent(ev.id, {
-    title: series.title,
-    note: series.note,
-    start_at: series.start_at,
-    end_at: series.end_at,
-    timezone: series.timezone,
-    reminder_minutes: series.reminder_minutes,
-    exdates: addExdate(series.exdates, ev.recurrence_day),
-  });
-  return createEvent({
-    title: ev.title,
-    note: ev.note,
-    start_at: ev.start_at,
-    end_at: ev.end_at,
-    timezone: ev.timezone,
-    reminder_minutes: ev.reminder_minutes,
-    kind: ev.kind,
-    status: ev.status,
-    all_day: ev.all_day,
-    outcome: ev.outcome,
-    location: ev.location,
-    url: ev.url,
-    color: ev.color,
-    ...patch,
-  });
+function eventKey(ev: Pick<OfficeEventRow, 'id' | 'recurrence_day'>): string {
+  return `${ev.id}|${ev.recurrence_day}`;
 }
 
-async function cycleStatus(ev: OfficeEventRow) {
-  statusBusy.value = ev.id;
+/** 根系列 ID + 原始日期原子修改该次；再次修改仍返回同一分离实例。 */
+async function detachOccurrence(ev: OfficeEventRow, patch: Partial<EventInput>): Promise<OfficeEventRow> {
+  return updateEvent(ev.series_id || ev.id, { ...patch, recurrence_day: ev.recurrence_day });
+}
+
+async function changeEventStatus(ev: OfficeEventRow, targetStatus: OfficeEventStatus) {
+  if (statusBusy.value || ev.kind !== 'plan' || ev.status === targetStatus) return;
+  statusBusy.value = eventKey(ev);
   try {
     if (ev.recurrence_day) {
-      // 重复日程：只把这一次标成下一个状态
-      const row = await detachOccurrence(ev, { status: nextStatus(ev.status) });
+      // 重复日程：只把这一次标成目标状态
+      const row = await detachOccurrence(ev, { status: targetStatus });
       await loadEvents();
-      if (row.status === 'done') $q.notify({ message: t('schedulePage.detachedNote') });
+      if (row.status === 'done' && !row.outcome.trim()) {
+        $q.notify({
+          message: t('schedulePage.askOutcome', { title: row.title }),
+          actions: [{ label: t('schedulePage.writeOutcome'), color: 'primary', handler: () => startEdit(row) }],
+        });
+      } else {
+        $q.notify({ message: t('schedulePage.detachedNote') });
+      }
       return;
     }
-    const row = await setEventStatus(ev, nextStatus(ev.status));
+    const row = await setEventStatus(ev, targetStatus);
     events.value = events.value.map((e) => (e.id === row.id ? row : e));
     // 标完成时问一句「做成什么样」（08 §3.3），点了就地打开编辑写完成情况
     if (row.status === 'done' && !row.outcome.trim()) {
@@ -860,18 +907,235 @@ async function cycleStatus(ev: OfficeEventRow) {
   }
 }
 
+async function cycleStatus(ev: OfficeEventRow) {
+  await changeEventStatus(ev, nextStatus(ev.status));
+}
+
 // ---------- 就地编辑 ----------
 
-const editing = ref<{ event: OfficeEventRow | null; kind: OfficeEventKind; time?: string } | null>(null);
+const editing = ref<{
+  event: OfficeEventRow | null;
+  prefill?: Partial<OfficeEventRow> | null;
+  kind: OfficeEventKind;
+  time?: string;
+} | null>(null);
+const editorRef = ref<InstanceType<typeof ScheduleEventEditor> | null>(null);
+const editorSession = ref(0);
+let editorTrigger: HTMLElement | null = null;
+async function canLeaveEditor() {
+  return (await editorRef.value?.canClose()) ?? true;
+}
+onBeforeRouteLeave(canLeaveEditor);
 
-function startNew(kind: OfficeEventKind) {
+function rememberEditorTrigger() {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && !active.closest('.sch-ed')) editorTrigger = active;
+  editorSession.value++;
+}
+
+async function startNew(kind: OfficeEventKind) {
+  if (!(await canLeaveEditor())) return;
+  rememberEditorTrigger();
   editing.value = { event: null, kind };
 }
 
-/** 月视图双击某天 / 周视图点空白时段：在那天（那个时刻）新建计划。 */
-function startNewAt(day: string, time?: string) {
+/** 月视图双击某天 / 周视图点空白时段 / 右键菜单：在那天（那个时刻）新建计划或工作内容。 */
+async function startNewAt(day: string, time?: string, kind: OfficeEventKind = 'plan') {
+  if (!(await canLeaveEditor())) return;
+  rememberEditorTrigger();
   selectedDay.value = day;
-  editing.value = { event: null, kind: 'plan', time };
+  editing.value = { event: null, kind, time };
+}
+
+async function duplicateEvent(ev: OfficeEventRow) {
+  if (!(await canLeaveEditor())) return;
+  rememberEditorTrigger();
+  const start = new Date(ev.start_at);
+  selectedDay.value = Number.isNaN(start.getTime()) ? selectedDay.value : dayKey(start);
+  editing.value = {
+    event: null,
+    prefill: {
+      title: ev.title,
+      kind: ev.kind,
+      start_at: ev.start_at,
+      end_at: ev.end_at,
+      all_day: ev.all_day,
+      reminder_minutes: ev.reminder_minutes,
+      note: ev.note,
+      location: ev.location,
+      url: ev.url,
+      color: ev.color,
+    },
+    kind: ev.kind,
+  };
+}
+
+async function moveToTomorrow(ev: OfficeEventRow) {
+  const start = new Date(ev.start_at);
+  if (Number.isNaN(start.getTime())) return;
+  const tomorrow = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1, start.getHours(), start.getMinutes());
+  await moveEvent(ev, tomorrow);
+}
+
+async function copyEventTitle(ev: OfficeEventRow) {
+  try {
+    await navigator.clipboard.writeText(ev.title);
+    $q.notify({ type: 'positive', message: t('schedulePage.ctx.titleCopied') });
+  } catch {
+    $q.notify({ type: 'negative', message: t('schedulePage.ctx.copyFailed') });
+  }
+}
+
+async function deleteEventWithConfirm(ev: OfficeEventRow) {
+  try {
+    if (ev.recurrence_day) {
+      const which = await prompt({
+        title: t('schedulePage.deleteConfirmTitle'),
+        message: t('schedulePage.deleteRecurBody', { title: ev.title }),
+        type: 'radio',
+        items: [
+          { value: 'one', label: t('schedulePage.scopeOne') },
+          { value: 'all', label: t('schedulePage.scopeAll') },
+        ],
+        tone: 'danger',
+        confirmLabel: t('schedulePage.delete'),
+      });
+      if (!which) return;
+      const rootID = ev.series_id || ev.id;
+      if (which === 'one') await deleteEvent(rootID, ev.recurrence_day);
+      else await deleteEvent(rootID);
+    } else {
+      const ok = await confirm({
+        title: t('schedulePage.deleteConfirmTitle'),
+        message: t('schedulePage.deleteConfirmBody', { title: ev.title }),
+        tone: 'danger',
+      });
+      if (!ok) return;
+      await deleteEvent(ev.series_id || ev.id);
+    }
+    if (editing.value?.event && editing.value.event.id === ev.id) {
+      editing.value = null;
+    }
+    await loadEvents();
+  } catch (e) {
+    $q.notify({ type: 'negative', message: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+// ---------- 右键上下文菜单（AGENTS.md §6-18：拦截原生菜单，按业务目标弹出自定义菜单） ----------
+
+const ctxMenu = reactive<{
+  visible: boolean;
+  x: number;
+  y: number;
+  target: ScheduleContextTarget | null;
+}>({
+  visible: false,
+  x: 0,
+  y: 0,
+  target: null,
+});
+
+function isNativeEditableTarget(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  if (['INPUT', 'TEXTAREA'].includes(el.tagName)) return true;
+  const sel = window.getSelection()?.toString().trim();
+  return Boolean(sel);
+}
+
+function onPageContextMenu(e: MouseEvent) {
+  if (isNativeEditableTarget(e.target)) return;
+  e.preventDefault();
+  closeContextMenu();
+}
+
+function openContextMenu(e: MouseEvent, target: ScheduleContextTarget) {
+  ctxMenu.visible = true;
+  ctxMenu.x = e.clientX;
+  ctxMenu.y = e.clientY;
+  ctxMenu.target = target;
+}
+
+function closeContextMenu() {
+  ctxMenu.visible = false;
+  ctxMenu.target = null;
+}
+
+async function onContextAction(action: ScheduleContextAction, target: ScheduleContextTarget) {
+  if (target.kind === 'event') {
+    const ev = target.event;
+    switch (action) {
+      case 'edit':
+        await startEdit(ev);
+        return;
+      case 'statusTodo':
+        await changeEventStatus(ev, 'todo');
+        return;
+      case 'statusDoing':
+        await changeEventStatus(ev, 'doing');
+        return;
+      case 'statusDone':
+        await changeEventStatus(ev, 'done');
+        return;
+      case 'statusCancelled':
+        await changeEventStatus(ev, 'cancelled');
+        return;
+      case 'moveTomorrow':
+        await moveToTomorrow(ev);
+        return;
+      case 'duplicate':
+        await duplicateEvent(ev);
+        return;
+      case 'copyTitle':
+        await copyEventTitle(ev);
+        return;
+      case 'openUrl': {
+        const href = safeEventUrl(ev.url);
+        if (href) window.open(href, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      case 'delete':
+        await deleteEventWithConfirm(ev);
+        return;
+    }
+    return;
+  }
+
+  if (target.kind === 'draft') {
+    if (action === 'approveDraft') {
+      await decideDraft(target.draft, 'approve');
+    } else if (action === 'rejectDraft') {
+      await decideDraft(target.draft, 'reject');
+    } else if (action === 'selectDay') {
+      await selectDay(target.day);
+    }
+    return;
+  }
+
+  // kind === 'day'
+  switch (action) {
+    case 'newPlan':
+      await startNewAt(target.day, target.time, 'plan');
+      return;
+    case 'newLog':
+      await startNewAt(target.day, target.time, 'log');
+      return;
+    case 'viewDay':
+      await selectDay(target.day);
+      mode.value = 'day';
+      return;
+    case 'viewWeek':
+      await selectDay(target.day);
+      mode.value = 'week';
+      return;
+    case 'goToday':
+      goToday();
+      return;
+    case 'refresh':
+      reload();
+      return;
+  }
 }
 
 // ---------- 拖动改期 ----------
@@ -899,14 +1163,7 @@ async function moveEvent(ev: OfficeEventRow, start: Date) {
       $q.notify({ message: t('schedulePage.movedOne', { title: ev.title, when: `${dayKey(start)} ${hm(start_at)}` }) });
       return;
     }
-    const row = await updateEvent(ev.id, {
-      title: ev.title,
-      note: ev.note,
-      start_at,
-      end_at,
-      timezone: ev.timezone,
-      reminder_minutes: ev.reminder_minutes,
-    });
+    const row = await updateEvent(ev.id, { start_at, end_at });
     events.value = events.value.map((e) => (e.id === row.id ? row : e));
     selectedDay.value = dayKey(start);
     $q.notify({ message: t('schedulePage.moved', { title: row.title, when: `${dayKey(start)} ${hm(start_at)}` }) });
@@ -919,7 +1176,9 @@ async function moveEvent(ev: OfficeEventRow, start: Date) {
   }
 }
 
-function startEdit(ev: OfficeEventRow) {
+async function startEdit(ev: OfficeEventRow) {
+  if (!(await canLeaveEditor())) return;
+  rememberEditorTrigger();
   editing.value = { event: ev, kind: ev.kind };
 }
 
@@ -927,15 +1186,7 @@ function startEdit(ev: OfficeEventRow) {
 async function resizeEvent(ev: OfficeEventRow, end: Date) {
   try {
     if (ev.recurrence_day) await detachOccurrence(ev, { end_at: end.toISOString() });
-    else
-      await updateEvent(ev.id, {
-        title: ev.title,
-        note: ev.note,
-        start_at: ev.start_at,
-        end_at: end.toISOString(),
-        timezone: ev.timezone,
-        reminder_minutes: ev.reminder_minutes,
-      });
+    else await updateEvent(ev.id, { end_at: end.toISOString() });
     await loadEvents();
     $q.notify({ message: t('schedulePage.resized', { title: ev.title, end: hm(end.toISOString()) }) });
   } catch (e) {
@@ -989,7 +1240,8 @@ const searching = ref(false);
 const searchDone = ref(false);
 const searchHits = ref<OfficeEventRow[]>([]);
 
-function openSearch() {
+async function openSearch() {
+  if (!(await canLeaveEditor())) return;
   editing.value = null;
   searchOpen.value = true;
   if (!panelOpen.value) togglePanel();
@@ -1009,10 +1261,12 @@ async function runSearch() {
   }
 }
 
-function openHit(ev: OfficeEventRow) {
+async function openHit(ev: OfficeEventRow) {
   const d = new Date(ev.start_at);
-  goMonth(d.getFullYear(), d.getMonth());
+  await goMonth(d.getFullYear(), d.getMonth());
   selectedDay.value = dayKey(d);
+  searchOpen.value = false;
+  await startEdit(ev);
 }
 
 // ---------- 导入 .ics ----------
@@ -1023,7 +1277,12 @@ async function onIcsPicked(e: Event) {
   const file = input.files?.[0];
   input.value = '';
   if (!file) return;
-  const items = parseIcs(await file.text());
+  const text = await file.text();
+  if (hasUnsupportedIcsFields(text)) {
+    $q.notify({ type: 'warning', message: t('schedulePage.importUnsupported') });
+    return;
+  }
+  const items = parseIcs(text);
   if (!items.length) {
     $q.notify({ type: 'warning', message: t('schedulePage.importNone') });
     return;
@@ -1038,6 +1297,10 @@ async function onIcsPicked(e: Event) {
   let done = 0;
   let failed = 0;
   for (const it of items) {
+    if (it.url.trim() && !safeEventUrl(it.url)) {
+      failed += 1;
+      continue;
+    }
     const base: EventInput = {
       title: it.title,
       note: it.note,
@@ -1054,25 +1317,26 @@ async function onIcsPicked(e: Event) {
       await createEvent(base);
       done += 1;
     } catch {
-      // 重复规则不认 / 时间撞了：去掉重复、改成不占时间的全天外再试一次不合适，直接记失败
-      try {
-        await createEvent({ ...base, rrule: '' });
-        done += 1;
-      } catch {
-        failed += 1;
-      }
+      failed += 1;
     }
   }
   $q.notify({ type: failed ? 'warning' : 'positive', message: t('schedulePage.imported', { n: done, failed }) });
   await loadEvents();
 }
 
-function closeEditor() {
+async function restoreEditorFocus() {
+  await nextTick();
+  if (editorTrigger?.isConnected) editorTrigger.focus();
+}
+async function closeEditor() {
+  if (!(await canLeaveEditor())) return;
   editing.value = null;
+  void restoreEditorFocus();
 }
 
 function onSaved() {
   editing.value = null;
+  void restoreEditorFocus();
   void loadEvents();
 }
 

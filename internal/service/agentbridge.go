@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"aranea-agents/internal/biz/decision"
 	"aranea-agents/internal/biz/fleet"
 	"aranea-agents/internal/event"
+	"aranea-agents/internal/tools/preview"
 	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/auth"
@@ -40,6 +42,31 @@ func withAgentBridgeWorkspace(ctx context.Context) context.Context {
 		ctx = context.Background()
 	}
 	return workspace.WithContext(ctx, agentBridgeCallerWorkspace(ctx))
+}
+
+func redactCodingTask(t *agentbridge.CodingTask) *agentbridge.CodingTask {
+	if t == nil {
+		return nil
+	}
+	cp := *t
+	cp.Summary = preview.RedactAndTruncate(cp.Summary, acpSummaryLimit)
+	cp.Error = preview.RedactAndTruncate(cp.Error, acpSummaryLimit)
+	cp.LastExcerpt = preview.RedactAndTruncate(cp.LastExcerpt, acpSummaryLimit)
+	return &cp
+}
+
+func redactCodingTaskEvents(events []*agentbridge.CodingTaskEvent) []*agentbridge.CodingTaskEvent {
+	out := make([]*agentbridge.CodingTaskEvent, len(events))
+	for i, ev := range events {
+		if ev == nil {
+			continue
+		}
+		cp := *ev
+		cp.Title = preview.RedactAndTruncate(cp.Title, acpSummaryLimit)
+		cp.Text = preview.RedactAndTruncate(cp.Text, acpSummaryLimit)
+		out[i] = &cp
+	}
+	return out
 }
 
 // 前端 WS 通知类型（设计 §9：coding_task_progress / coding_task_completed 等）。
@@ -125,12 +152,15 @@ type AgentBridgeService struct {
 	pendingLiv      sync.Map // taskID → *pendingLiveness（M4 P3-5：失联确认卡）
 	always          sync.Map // taskID → true (本任务 allow_always)
 	permissionLocks taskLockRegistry
+	reviewLocks     taskLockRegistry
 	confirmSink     ConfirmSink
 	approvals       agentbridge.ApprovalRepo
 	approvalTimeout time.Duration
 	// decisions 是 M80 决策记录采集器（设计 §3.2 row 2 AgentBridge 链）。
 	// 可选：nil 时审批决议不双写 decision_records。
 	decisions decision.Collector
+	// codingMemory 是统一编程记忆用例（可选：nil 时不注入/不沉淀）。
+	codingMemory *biz.CodingMemoryUsecase
 }
 
 // NewAgentBridgeService 构造服务。
@@ -272,6 +302,10 @@ func (s *AgentBridgeService) DispatchTask(ctx context.Context, sessionID, agentK
 // DispatchTaskWithOrigin 03 P0：同 DispatchTask，额外落发起来源
 // （chat=会话内 LLM 派发 / workbench=看板表单直发）。
 func (s *AgentBridgeService) DispatchTaskWithOrigin(ctx context.Context, sessionID, agentKey, projectQuery, prompt, origin string) (*agentbridge.DispatchResult, error) {
+	return s.dispatchCodingInput(ctx, agentbridge.DispatchInput{SessionID: sessionID, AgentKey: agentKey, ProjectQuery: projectQuery, Prompt: prompt, Origin: origin})
+}
+
+func (s *AgentBridgeService) dispatchCodingInput(ctx context.Context, input agentbridge.DispatchInput) (*agentbridge.DispatchResult, error) {
 	if err := s.waitForRecovery(ctx); err != nil {
 		return nil, err
 	}
@@ -280,16 +314,14 @@ func (s *AgentBridgeService) DispatchTaskWithOrigin(ctx context.Context, session
 	if err != nil {
 		return nil, err
 	}
+	wsID := workspace.IDFromContext(ctx)
+	sessionID := input.SessionID
+	input.RawPrompt = input.Prompt
+	input.Prompt = s.enrichPromptWithCodingMemory(ctx, wsID, input.ProjectQuery, input.Prompt)
+	input.Workspace = wsID
 	h := newBridgeProgressHandler(s, sessionID)
-	res, err := uc.Dispatch(ctx, agentbridge.DispatchInput{
-		SessionID:    sessionID,
-		Workspace:    workspace.IDFromContext(ctx),
-		AgentKey:     agentKey,
-		ProjectQuery: projectQuery,
-		Prompt:       prompt,
-		Origin:       origin,
-		Handler:      h,
-	})
+	input.Handler = h
+	res, err := uc.Dispatch(ctx, input)
 	if res == nil || res.Task == nil {
 		// 歧义/错误路径：无任务实体，释放 handler 等待者且不发任何事件。
 		h.bind("", "", "")
@@ -297,6 +329,9 @@ func (s *AgentBridgeService) DispatchTaskWithOrigin(ctx context.Context, session
 	}
 	agentKeyResolved, projectName := s.resolveNames(res.Task.Workspace, res.Task.AgentID, res.Task.ProjectID)
 	h.bind(res.Task.ID, agentKeyResolved, projectName)
+	if res.Replayed || res.Task.Status != agentbridge.StatusRunning {
+		return res, nil
+	}
 	ctx = taskTraceCtx(ctx, res.Task.ID)
 	s.emitter(ctx, sessionID).LogDone("agentbridge.task.dispatch", "编程任务已派发",
 		event.P("task_id", res.Task.ID),
@@ -320,7 +355,32 @@ func (s *AgentBridgeService) GetTask(ctx context.Context, id string) (*agentbrid
 	if err != nil {
 		return nil, err
 	}
-	return uc.GetTask(ctx, id)
+	task, err := uc.GetTask(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return redactCodingTask(task), nil
+}
+
+func (s *AgentBridgeService) resumeCodingSession(ctx context.Context, id, continuation string) error {
+	if err := s.waitForRecovery(ctx); err != nil {
+		return err
+	}
+	uc, err := s.usecase()
+	if err != nil {
+		return err
+	}
+	task, err := uc.GetTask(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !agentbridge.SessionCanResume(task) {
+		return apierror.Conflict(apierror.DomainAgentBridge, "task session cannot be resumed")
+	}
+	agent, project := s.resolveNames(task.Workspace, task.AgentID, task.ProjectID)
+	handler := newBridgeProgressHandler(s, task.SessionID)
+	handler.bind(task.ID, agent, project)
+	return uc.ResumeTask(ctx, task.ID, continuation, handler)
 }
 
 // ListSessionTasks 列出会话任务（按创建时间倒序）。
@@ -333,7 +393,14 @@ func (s *AgentBridgeService) ListSessionTasks(ctx context.Context, sessionID str
 	if err != nil {
 		return nil, err
 	}
-	return uc.ListSessionTasks(ctx, sessionID, limit)
+	tasks, err := uc.ListSessionTasks(ctx, sessionID, limit)
+	if err != nil {
+		return nil, err
+	}
+	for i, task := range tasks {
+		tasks[i] = redactCodingTask(task)
+	}
+	return tasks, nil
 }
 
 // ListRecentTasks 03 P0：跨会话看板（agentKey 空=全部工具）。
@@ -346,7 +413,14 @@ func (s *AgentBridgeService) ListRecentTasks(ctx context.Context, limit int, age
 	if err != nil {
 		return nil, err
 	}
-	return uc.ListRecentTasks(ctx, limit, agentKey)
+	tasks, err := uc.ListRecentTasks(ctx, limit, agentKey)
+	if err != nil {
+		return nil, err
+	}
+	for i, task := range tasks {
+		tasks[i] = redactCodingTask(task)
+	}
+	return tasks, nil
 }
 
 // ListTaskEvents 03 P0 ④：任务步骤事件增量拉取（afterSeq 回放游标）。
@@ -357,12 +431,20 @@ func (s *AgentBridgeService) ListTaskEvents(ctx context.Context, taskID string, 
 	if s.events == nil {
 		return []*agentbridge.CodingTaskEvent{}, nil
 	}
-	return s.events.List(ctx, taskID, afterSeq, limit)
+	events, err := s.events.List(ctx, taskID, afterSeq, limit)
+	if err != nil {
+		return nil, err
+	}
+	return redactCodingTaskEvents(events), nil
 }
 
 // ReviewTask 03 P0：验收三动作（approve/reject/archive），落库后向发起会话
 // 发 WS 通知（看板/会话即时刷新）。
 func (s *AgentBridgeService) ReviewTask(ctx context.Context, id, action, comment string) (*agentbridge.CodingTask, error) {
+	return s.ReviewTaskWithEvidence(ctx, id, action, comment, "")
+}
+
+func (s *AgentBridgeService) ReviewTaskWithEvidence(ctx context.Context, id, action, comment, evidence string) (*agentbridge.CodingTask, error) {
 	if err := s.waitForRecovery(ctx); err != nil {
 		return nil, err
 	}
@@ -371,10 +453,39 @@ func (s *AgentBridgeService) ReviewTask(ctx context.Context, id, action, comment
 	if err != nil {
 		return nil, err
 	}
-	task, err := uc.ReviewTask(ctx, id, action, comment)
-	if err != nil {
-		return nil, err
+	action = strings.TrimSpace(action)
+	unlock := s.reviewLocks.Lock(id)
+	defer unlock()
+	var reviewed *agentbridge.CodingTask
+	apply := func(verified string) error {
+		var reviewErr error
+		reviewed, reviewErr = uc.ReviewTaskWithEvidence(ctx, id, action, comment, verified)
+		return reviewErr
 	}
+	if fl := fleetBridge.Load(); fl != nil && action == "approve" {
+		task, err := uc.GetTask(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		w, err := fl.CodingWorkspace(ctx, task.ID, task.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		if w.ID != "" {
+			if task.Status != agentbridge.StatusDone || evidence == "" {
+				return nil, apierror.FailedPrecondition(apierror.DomainAgentBridge, "open the finished coding task and inspect its checkout evidence before approval")
+			}
+			if err := fl.WithCodingApproval(ctx, task.ID, task.ProjectID, evidence, apply); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if reviewed == nil {
+		if err = apply(""); err != nil {
+			return nil, err
+		}
+	}
+	task := reviewed
 	agentKey, projectName := s.resolveNames(task.Workspace, task.AgentID, task.ProjectID)
 	s.publish(biz.NewSystemNoticeEvent(task.SessionID, noticeCodingTaskReviewed, comment, map[string]any{
 		"task_id":       task.ID,
@@ -382,10 +493,12 @@ func (s *AgentBridgeService) ReviewTask(ctx context.Context, id, action, comment
 		"project_name":  projectName,
 		"session_id":    task.SessionID,
 		"review_status": task.ReviewStatus,
+		"evidence_id":   task.ReviewedEvidenceID,
 	}))
 	s.emitter(ctx, task.SessionID).LogDone("agentbridge.task.review", "编程任务验收",
 		event.P("task_id", task.ID), event.P("review_status", task.ReviewStatus))
-	return task, nil
+	s.recordReviewedCodingMemory(ctx, task, action, comment, projectName)
+	return redactCodingTask(task), nil
 }
 
 // autoRoutePreference 03 P0 ②：自动路由分工表（先写死）——agent_key 空时
@@ -443,6 +556,7 @@ func (s *AgentBridgeService) OnTaskTerminal(t *agentbridge.CodingTask) {
 	if t == nil {
 		return
 	}
+	t = redactCodingTask(t)
 	s.always.Delete(t.ID)
 	agentKey, projectName := s.resolveNames(t.Workspace, t.AgentID, t.ProjectID)
 	meta := map[string]any{
@@ -461,16 +575,18 @@ func (s *AgentBridgeService) OnTaskTerminal(t *agentbridge.CodingTask) {
 			event.P("task_id", t.ID), event.P("agent_key", agentKey))
 		s.emitter(ctx, t.SessionID).LogDone("agentbridge.process.exit", "编程 Agent 进程已退出",
 			event.P("task_id", t.ID), event.P("agent_key", agentKey))
+		s.recordTerminalCodingMemory(ctx, t, projectName)
 	case agentbridge.StatusFailed:
 		meta["error"] = t.Error
 		s.publish(biz.NewSystemNoticeEvent(t.SessionID, noticeCodingTaskFailed, t.Error, meta))
 		s.emitter(ctx, t.SessionID).LogError("agentbridge.task.failed", "编程任务失败",
 			event.P("task_id", t.ID), event.P("agent_key", agentKey), event.P("error", t.Error))
-		// ACPSessionID 为空 = spawn 失败，进程从未启动，不发 process.exit。
-		if t.ACPSessionID != "" {
+		// 仅明确 spawn 失败且从未拿到进程 PID 时不发 process.exit。
+		if t.ChildPID > 0 || t.ACPSessionID != "" || !strings.HasPrefix(t.Error, "spawn failed:") {
 			s.emitter(ctx, t.SessionID).LogError("agentbridge.process.exit", "编程 Agent 进程异常退出",
 				event.P("task_id", t.ID), event.P("agent_key", agentKey), event.P("error", t.Error))
 		}
+		s.recordTerminalCodingMemory(ctx, t, projectName)
 	case agentbridge.StatusCancelled:
 		s.publish(biz.NewSystemNoticeEvent(t.SessionID, noticeCodingTaskCancelled, "编程任务已取消", meta))
 		s.emitter(ctx, t.SessionID).LogDone("agentbridge.task.cancelled", "编程任务取消",
@@ -515,7 +631,7 @@ func (s *AgentBridgeService) ProbeAgent(ctx context.Context, workspace, agentKey
 		}
 		return s.agents.UpdateProbe(ctx, agent.ID, true, errMsg)
 	}
-	msg := string(level) + ": " + detail
+	msg := preview.RedactAndTruncate(string(level)+": "+detail, acpSummaryLimit)
 	if uerr := s.agents.UpdateProbe(ctx, agent.ID, false, msg); uerr != nil {
 		return uerr
 	}
@@ -529,7 +645,8 @@ func (s *AgentBridgeService) ProbeAgent(ctx context.Context, workspace, agentKey
 }
 
 // RecoverActiveTasks expires or cancels durable approvals left by a restart,
-// then fails orphaned tasks. It never approves a permission or replays ACP.
+// reconciles already-decided approvals with their confirm steps, then fails
+// orphaned tasks. It never approves a permission or replays ACP.
 func (s *AgentBridgeService) RecoverActiveTasks(ctx context.Context) (retErr error) {
 	if err := s.startRecovery(); err != nil {
 		return err
@@ -553,6 +670,9 @@ func (s *AgentBridgeService) RecoverActiveTasks(ctx context.Context) (retErr err
 		expired, err := repo.ExpirePending(ctx, now, 1000)
 		for _, approval := range expired {
 			s.emitStoredApprovalDecision(ctx, approval)
+			if stepErr := s.closeBridgeApprovalStep(ctx, approval); stepErr != nil {
+				recoveryErr = errors.Join(recoveryErr, fmt.Errorf("close expired approval step %s: %w", approval.StepID, stepErr))
+			}
 		}
 		if err != nil {
 			recoveryErr = errors.Join(recoveryErr, err)
@@ -611,6 +731,9 @@ func (s *AgentBridgeService) RecoverActiveTasks(ctx context.Context) (retErr err
 				}
 				if changed {
 					s.emitStoredApprovalDecision(ctx, decided)
+					if stepErr := s.closeBridgeApprovalStep(ctx, decided); stepErr != nil {
+						recoveryErr = errors.Join(recoveryErr, fmt.Errorf("close recovered approval step %s: %w", decided.StepID, stepErr))
+					}
 				}
 			}
 			if len(pending) < 1000 {
@@ -625,6 +748,32 @@ func (s *AgentBridgeService) RecoverActiveTasks(ctx context.Context) (retErr err
 		recoveryErr = errors.Join(recoveryErr, err)
 	}
 	reconcilePending(false)
+
+reconcileTerminal:
+	for {
+		terminal, err := repo.ListTerminalWithBlockedSteps(ctx, 1000)
+		if err != nil {
+			recoveryErr = errors.Join(recoveryErr, err)
+			break
+		}
+		for _, approval := range terminal {
+			var stepErr error
+			switch approval.Status {
+			case agentbridge.ApprovalStatusApproved, agentbridge.ApprovalStatusDenied:
+				stepErr = s.completeBridgeApprovalStep(ctx, approval, approval.Status)
+			default:
+				stepErr = s.closeBridgeApprovalStep(ctx, approval)
+			}
+			if stepErr != nil {
+				recoveryErr = errors.Join(recoveryErr,
+					fmt.Errorf("reconcile decided approval step %s: %w", approval.StepID, stepErr))
+				break reconcileTerminal
+			}
+		}
+		if len(terminal) < 1000 {
+			break
+		}
+	}
 	return recoveryErr
 }
 
@@ -755,6 +904,7 @@ func (h *bridgeProgressHandler) OnUpdate(kind, text string) {
 	if h.taskID == "" {
 		return
 	}
+	text = preview.RedactAndTruncate(text, acpSummaryLimit)
 	h.persistEvent(kind, text)
 	h.mu.Lock()
 	now := h.svc.clock()

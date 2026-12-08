@@ -138,6 +138,9 @@ func (s *SkillService) ApplySkillImport(ctx context.Context, req *v1.ApplySkillI
 		}
 		return nil, apierror.BadRequest("SKILL_IMPORT", err.Error())
 	}
+	if len(result.CreatedSkillIDs) > 0 {
+		invalidateAllAgentBuildCaches()
+	}
 	return skillImportApplyResultToProto(result), nil
 }
 

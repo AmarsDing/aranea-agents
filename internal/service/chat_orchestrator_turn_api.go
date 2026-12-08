@@ -7,6 +7,7 @@ import (
 
 	chatv1 "aranea-agents/api/kratos/chat/v1"
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/appctx"
 	"aranea-agents/pkg/ctxuser"
@@ -180,6 +181,7 @@ func (o *ChatOrchestrator) submitChatMessageAsync(ctx context.Context, req *chat
 	// propagate it into the background context so the Runner session key,
 	// memory tools, and quota checks use the real user scope.
 	bgCtx := ctxuser.WithUserID(appctx.Ctx(), ctxuser.FromContext(ctx))
+	bgCtx = workspace.WithContext(bgCtx, workspace.IDFromContext(ctx))
 	bgCtx = contextWithPreAssignedMessageID(bgCtx, preMsgID)
 	safego.Go(bgCtx, "chat-submit-async", func() {
 		if _, err := o.Execute(bgCtx, input); err != nil {

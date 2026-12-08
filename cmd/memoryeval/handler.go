@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -42,6 +43,15 @@ type evalServer struct {
 	// server byte-identical to the textual-run behavior.
 	captioner *evalVLMCaptioner
 
+	// returnImages upgrades Search responses to AML Cycle-2 dual-track
+	// ContentPart[] (text + inline base64 original image_url) when
+	// EVAL_MEDIA_RETURN_IMAGES=true and EVAL_MEDIA_DIR is set.
+	returnImages       bool
+	maxReturnImages    int
+	maxSearchRespBytes int64
+	mediaSHAIndex      *evalMediaSHAIndex
+	crossModal         *evalCrossModalIndex
+
 	// searchAuditPath enables local, metadata-only Search diagnostics. It is
 	// disabled by default and never records returned memory or patch content.
 	searchAuditPath string
@@ -53,15 +63,25 @@ func newEvalServer(store biz.EvalMemoryStore, token string, lg loggateway.Logger
 		lg = loggateway.NewNoop()
 	}
 	s := &evalServer{
-		store:         store,
-		token:         token,
-		lg:            lg.With(loggateway.Domain("memoryeval")),
-		maxImageBytes: defaultMaxImageBytes,
-		maxMediaBytes: defaultMaxImagesBytes,
+		store:              store,
+		token:              token,
+		lg:                 lg.With(loggateway.Domain("memoryeval")),
+		maxImageBytes:      defaultMaxImageBytes,
+		maxMediaBytes:      defaultMaxImagesBytes,
+		maxReturnImages:    defaultEvalReturnMaxImages,
+		maxSearchRespBytes: defaultEvalSearchMaxBytes,
+		mediaSHAIndex:      newEvalMediaSHAIndex(),
 	}
 	s.maxBodyBytes = envInt64("EVAL_MAX_BODY_BYTES", 0)
 	if v := strings.TrimSpace(os.Getenv("EVAL_MEDIA_DIR")); v != "" {
 		s.mediaDir = v
+	}
+	s.returnImages = envBool("EVAL_MEDIA_RETURN_IMAGES")
+	if n := int(envInt64("EVAL_MEDIA_MAX_RETURN_IMAGES", 0)); n > 0 {
+		s.maxReturnImages = n
+	}
+	if n := envInt64("EVAL_MAX_SEARCH_RESPONSE_BYTES", 0); n > 0 {
+		s.maxSearchRespBytes = n
 	}
 	s.searchAuditPath = strings.TrimSpace(os.Getenv("EVAL_SEARCH_AUDIT_PATH"))
 	if n := envInt64("EVAL_MAX_IMAGE_BYTES", 0); n > 0 {
@@ -71,7 +91,17 @@ func newEvalServer(store biz.EvalMemoryStore, token string, lg loggateway.Logger
 		s.maxMediaBytes = n
 	}
 	s.captioner = newEvalVLMCaptionerFromEnv(s.lg, s.maxImageBytes)
+	s.crossModal = newEvalCrossModalIndexFromEnv(s.lg)
 	return s
+}
+
+func envBool(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
 }
 
 func envInt64(key string, def int64) int64 {
@@ -309,6 +339,7 @@ func (s *evalServer) handleAdd(w http.ResponseWriter, r *http.Request) {
 		req.RequestID = uuid.NewString()
 	}
 	mediaAck := 0
+	crossModalIndexed := 0
 	mediaBudget := s.maxMediaBytes
 	unknown := map[string]int{}
 	// Multimodal: caption all contract-valid images up front (bounded by the
@@ -319,7 +350,6 @@ func (s *evalServer) handleAdd(w http.ResponseWriter, r *http.Request) {
 			unknown[typ]++
 		}
 		body := strings.TrimSpace(m.body())
-		parts := s.persistMediaParts(req.RequestID, req.UserID, i, m.Content.images, &mediaAck, &mediaBudget)
 		// Captions become ordinary text atoms: an image-only message with a
 		// successful caption now stores searchable evidence instead of
 		// acknowledge-only (Q23 still holds when captioning is off/failed).
@@ -330,6 +360,7 @@ func (s *evalServer) handleAdd(w http.ResponseWriter, r *http.Request) {
 				body = lines
 			}
 		}
+		parts := s.persistMediaParts(r.Context(), req.RequestID, req.UserID, i, body, strings.TrimSpace(string(m.Timestamp)), m.Content.images, &mediaAck, &crossModalIndexed, &mediaBudget)
 		if body == "" {
 			continue
 		}
@@ -355,15 +386,16 @@ func (s *evalServer) handleAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(msgs) == 0 {
 		if mediaAck > 0 {
-			// FAQ Q23: an image-only batch must not fail. The caption-only
-			// intake acknowledges the payload but has no text evidence to
-			// store, so the store is not called and stored stays 0.
+			// FAQ Q23: an image-only batch must not fail. When cross-modal
+			// indexing stored visual vectors, report Stored accordingly;
+			// otherwise caption-only intake acknowledges with stored=0.
 			writeJSON(w, http.StatusOK, addResponse{
 				Success:   true,
 				RequestID: req.RequestID,
 				UserID:    req.UserID,
 				SessionID: strings.TrimSpace(req.SessionID),
 				Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
+				Stored:    crossModalIndexed,
 			})
 			return
 		}
@@ -397,7 +429,7 @@ func (s *evalServer) handleAdd(w http.ResponseWriter, r *http.Request) {
 // still succeed per FAQ Q23; the evidence copy is written only when
 // EVAL_MEDIA_DIR is set and both size budgets allow. Nothing here ever
 // fails the request — invalid payloads are logged and skipped.
-func (s *evalServer) persistMediaParts(requestID, userID string, msgIndex int, images []rawImageRef, ack *int, budget *int64) []biz.EvalContentPart {
+func (s *evalServer) persistMediaParts(ctx context.Context, requestID, userID string, msgIndex int, body, ts string, images []rawImageRef, ack *int, cmIndexed *int, budget *int64) []biz.EvalContentPart {
 	var parts []biz.EvalContentPart
 	for _, img := range images {
 		mime, payload, ok := parseEvalDataURI(img.URL)
@@ -407,7 +439,7 @@ func (s *evalServer) persistMediaParts(requestID, userID string, msgIndex int, i
 			continue
 		}
 		(*ack)++
-		if s.mediaDir == "" {
+		if s.mediaDir == "" && s.crossModal == nil {
 			// Caption retrieval still needs to know an image was attached.
 			// No bytes are decoded and no path is kept when the file sink is off.
 			parts = append(parts, biz.EvalContentPart{Type: "image_url", Index: img.Index, Mime: mime})
@@ -427,18 +459,29 @@ func (s *evalServer) persistMediaParts(requestID, userID string, msgIndex int, i
 			continue
 		}
 		*budget -= int64(len(raw))
-		path, err := saveEvalMediaPart(s.mediaDir, userID, requestID, msgIndex, img.Index, mime, raw)
-		if err != nil {
-			s.lg.Warn("eval media evidence write failed",
-				loggateway.StepID("memoryeval.add"), loggateway.Str("user_id", userID), loggateway.Err(err))
-			continue
+		shaHex := sha256Hex(raw)
+		var path string
+		if s.mediaDir != "" {
+			path, err = saveEvalMediaPart(s.mediaDir, userID, requestID, msgIndex, img.Index, mime, raw)
+			if err != nil {
+				s.lg.Warn("eval media evidence write failed",
+					loggateway.StepID("memoryeval.add"), loggateway.Str("user_id", userID), loggateway.Err(err))
+				continue
+			}
+			s.mediaSHAIndex.Record(userID, shaHex, path)
+		}
+		if s.crossModal != nil && shaHex != "" {
+			if s.crossModal.IndexImage(ctx, userID, requestID+":"+strconv.Itoa(msgIndex)+":"+strconv.Itoa(img.Index), shaHex, mime, body, ts, raw) && cmIndexed != nil {
+				(*cmIndexed)++
+			}
 		}
 		parts = append(parts, biz.EvalContentPart{
-			Type:  "image_url",
-			Index: img.Index,
-			Mime:  mime,
-			Bytes: len(raw),
-			Ref:   path,
+			Type:   "image_url",
+			Index:  img.Index,
+			Mime:   mime,
+			Bytes:  len(raw),
+			Ref:    path,
+			SHA256: shaHex,
 		})
 	}
 	return parts
@@ -534,7 +577,7 @@ func (s *evalServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, searchResponse{Data: []biz.EvalMemoryItem{}, Error: "user_id is required"})
 		return
 	}
-	if query == "" {
+	if query == "" && (s.crossModal == nil || len(req.Query.images) == 0) {
 		writeJSON(w, http.StatusBadRequest, searchResponse{Data: []biz.EvalMemoryItem{}, Error: "query is required"})
 		return
 	}
@@ -543,7 +586,17 @@ func (s *evalServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 		topK = 100 // platform default
 	}
 	started := time.Now()
-	items, err := s.store.SearchMemories(r.Context(), req.UserID, query, topK, req.Options...)
+	var (
+		items []biz.EvalMemoryItem
+		err   error
+	)
+	if query != "" {
+		items, err = s.store.SearchMemories(r.Context(), req.UserID, query, topK, req.Options...)
+	}
+	if err == nil && s.crossModal != nil {
+		visHits := s.crossModal.Search(r.Context(), req.UserID, query, req.Query.images, s.maxImageBytes, int(topK))
+		items = fuseEvalSearchWithCrossModal(items, visHits, topK)
+	}
 	s.auditSearch(started, req, query, topK, items, err)
 	if err != nil {
 		s.lg.Error("eval search failed",
@@ -553,6 +606,11 @@ func (s *evalServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	if items == nil {
 		items = []biz.EvalMemoryItem{}
+	}
+	if s.returnImages && s.mediaDir != "" {
+		mmItems := buildMultimodalSearchItems(s.mediaSHAIndex, s.mediaDir, req.UserID, items, s.maxSearchRespBytes, s.maxReturnImages, s.maxImageBytes)
+		writeJSON(w, http.StatusOK, multimodalSearchResponse{Data: mmItems})
+		return
 	}
 	writeJSON(w, http.StatusOK, searchResponse{Data: items})
 }

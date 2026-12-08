@@ -2,11 +2,15 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"sort"
 	"strings"
 	"time"
 
 	chatv1 "aranea-agents/api/kratos/chat/v1"
 	decisionv1 "aranea-agents/api/kratos/decision/v1"
+	"aranea-agents/internal/biz/agentbridge"
+	"aranea-agents/internal/biz/approval"
 	"aranea-agents/internal/biz/inbox"
 	"aranea-agents/pkg/apierror"
 
@@ -27,16 +31,79 @@ func (s *inboxHITLSource) Name() string { return inboxSourceHITL }
 
 func (s *inboxHITLSource) List(ctx context.Context, limit int) ([]inbox.Item, int64, error) {
 	now := s.deps.now()
-	records, err := s.fetch(ctx, now)
-	if err != nil {
-		return nil, 0, err
+	var items []inbox.Item
+	total := int64(0)
+	if s.deps.Decisions != nil {
+		records, err := s.fetch(ctx, now)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = inboxPendingHITL(records, now)
+		total += int64(len(items))
 	}
-	items := inboxPendingHITL(records, now)
-	total := int64(len(items))
+	if s.deps.Bridge != nil && inboxCan(ctx, approval.PermCodingDispatch) {
+		rows, err := s.deps.Bridge.ListPendingApprovals(ctx, limit)
+		if err != nil {
+			return nil, 0, err
+		}
+		count, err := s.deps.Bridge.CountPendingApprovals(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, row := range rows {
+			items = append(items, inboxCodingApprovalItem(row))
+		}
+		total += count
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if !a.DueAt.Equal(b.DueAt) {
+			return a.DueAt.Before(b.DueAt)
+		}
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.After(b.CreatedAt)
+		}
+		return a.NativeID < b.NativeID
+	})
 	if len(items) > limit {
 		items = items[:limit]
 	}
 	return items, total, nil
+}
+
+func inboxCodingApprovalItem(row agentbridge.Approval) inbox.Item {
+	title := strings.TrimSpace(row.Title)
+	if title == "" {
+		title = "编程工具等待确认"
+	}
+	requester := row.AgentKey
+	if requester == "" {
+		requester = row.RequestedBy
+	}
+	contextJSON, _ := json.Marshal(map[string]string{
+		"approval_id": row.ID,
+		"task_id":     row.TaskID,
+		"agent_key":   row.AgentKey,
+	})
+	return inbox.Item{
+		NativeID:    row.ID,
+		Kind:        inbox.KindConfirm,
+		Title:       inboxClip("编程工具确认："+title, 80),
+		Summary:     inboxClip(title, 200),
+		Risk:        inbox.RiskHigh,
+		Requester:   requester,
+		AgentKey:    row.AgentKey,
+		CreatedAt:   row.RequestedAt,
+		DueAt:       row.ExpiresAt,
+		Actions:     []string{inbox.ActionApprove, inbox.ActionReject},
+		Link:        "/chat?session=" + row.SessionID,
+		ContextJSON: string(contextJSON),
+		Ref: map[string]string{
+			"session_id":  row.SessionID,
+			"activity_id": row.StepID,
+			"approval_id": row.ID,
+		},
+	}
 }
 
 // fetch 取回看窗内的 HITL 记录，并按 correlation_id 回查补齐配对（已决的那一

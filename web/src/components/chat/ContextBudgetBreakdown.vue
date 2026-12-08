@@ -77,7 +77,7 @@ function segWidth(row: ContextBudgetRow): string {
   display: flex
   align-items: center
   justify-content: space-between
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   margin-bottom: var(--nt-space-1)
 
 .ctx-budget-breakdown__head-label
@@ -90,10 +90,10 @@ function segWidth(row: ContextBudgetRow): string {
 .ctx-budget-breakdown__stack
   display: flex
   height: 6px
-  border-radius: 3px
+  border-radius: var(--nt-radius-s)
   overflow: hidden
   background: color-mix(in srgb, var(--color-text-tertiary) 18%, transparent)
-  margin: 2px 0 8px
+  margin: calc(var(--nt-space-1) / 2) 0 var(--nt-space-2)
 
 .ctx-budget-breakdown__stack-seg
   height: 100%
@@ -101,24 +101,24 @@ function segWidth(row: ContextBudgetRow): string {
 .ctx-budget-breakdown__rows
   display: flex
   flex-direction: column
-  gap: 3px
+  gap: var(--nt-space-1)
   max-height: 180px
   overflow-y: auto
 
 .ctx-budget-breakdown__row
   display: flex
   align-items: center
-  gap: 6px
-  font-size: 11px
+  gap: var(--nt-space-2)
+  font-size: var(--nt-fs-micro)
 
 .ctx-budget-breakdown__row--sub
-  padding-left: 14px
+  padding-left: var(--nt-space-4)
   color: var(--color-text-tertiary)
 
 .ctx-budget-breakdown__dot
   width: 8px
   height: 8px
-  border-radius: 2px
+  border-radius: var(--nt-radius-s)
   flex-shrink: 0
 
 // 分项色：与 features/chat/contextBudget.ts ROW_DEFS 的 --chart-color-* 一一对应
@@ -168,7 +168,7 @@ function segWidth(row: ContextBudgetRow): string {
   font-variant-numeric: tabular-nums
 
 .ctx-budget-breakdown__estimate
-  margin-top: 6px
-  font-size: 10px
+  margin-top: var(--nt-space-2)
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
 </style>

@@ -3,41 +3,41 @@
 .provider-trend-dialog__body
   display: flex
   flex-direction: column
-  gap: 14px
-  padding: 14px 18px 18px
+  gap: var(--nt-space-4)
+  padding: var(--nt-space-4)
   position: relative
 
 .app-trend-kpi-grid
   display: grid
   grid-template-columns: repeat(4, minmax(0, 1fr))
-  gap: 10px
+  gap: var(--nt-space-3)
 
 .app-trend-kpi-card
   display: flex
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   min-width: 0
-  padding: 10px 12px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: 12px
   background: color-mix(in srgb, var(--glass-elevated) 88%, transparent)
 
 .app-trend-kpi-label
   color: var(--color-text-secondary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   letter-spacing: 0.02em
 
 .app-trend-kpi-value
   color: var(--color-text-heading)
-  font-size: 18px
+  font-size: var(--nt-fs-num-lg)
   font-weight: 700
   line-height: 1.25
 
 .app-trend-kpi-bar
   width: 100%
   height: 4px
-  margin-top: 6px
+  margin-top: var(--nt-space-2)
   border-radius: 999px
   overflow: hidden
   background: color-mix(in srgb, var(--color-accent) 12%, transparent)
@@ -51,31 +51,31 @@
 
 .app-trend-chart-panel
   position: relative
-  padding: 12px 14px 8px
+  padding: var(--nt-space-3) var(--nt-space-4) var(--nt-space-2)
   border: 1px solid var(--glass-border)
   border-radius: 12px
   background: color-mix(in srgb, var(--glass-elevated) 72%, transparent)
 
 .app-trend-chart-toolbar
-  margin-bottom: 4px
+  margin-bottom: var(--nt-space-1)
 
 .app-trend-chart-title
   color: var(--color-text-heading)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 650
 
 .app-trend-chart-caption
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
   color: var(--color-text-tertiary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
 
 .app-metric-toggle .q-btn
   min-height: 28px
-  padding: 0 10px
-  font-size: 11px
+  padding: 0 var(--nt-space-3)
+  font-size: var(--nt-fs-micro)
 
 .app-metric-toggle--sm .q-btn
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
 .provider-trend-range-select
   width: 110px
@@ -84,7 +84,7 @@
     min-height: 30px
 
   .q-field__native
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
 
   .q-field__marginal
     min-height: 30px
@@ -109,31 +109,31 @@
   justify-content: center
   height: 200px
   color: var(--color-text-tertiary)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
 
 .app-trend-detail-grid
   display: grid
   grid-template-columns: repeat(3, minmax(0, 1fr))
-  gap: 8px
+  gap: var(--nt-space-2)
 
 .app-trend-detail-item
   display: flex
   flex-direction: column
-  gap: 3px
+  gap: var(--nt-space-1)
   min-width: 0
-  padding: 8px 10px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: 8px
   background: color-mix(in srgb, var(--glass-elevated) 65%, transparent)
 
 .app-trend-detail-label
   color: var(--color-text-secondary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
 
 .app-trend-detail-value
   color: var(--color-text-heading)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 650
   overflow: hidden
   text-overflow: ellipsis
@@ -169,7 +169,7 @@
 
 .usage-donut__center-value
   color: var(--color-text-heading)
-  font-size: 16px
+  font-size: var(--nt-fs-title)
   font-weight: 700
   line-height: 1.2
   overflow: hidden
@@ -177,6 +177,6 @@
   white-space: nowrap
 
 .usage-donut__center-label
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
   color: var(--color-text-secondary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"aranea-agents/internal/agent/callbacks"
@@ -13,8 +14,79 @@ import (
 	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
+type loopGuardCallTokenKey struct{}
+
+// loopGuardCallToken pins the exact pre-mutation signature & load target
+// allocated in loopGuard.beforeHook and guarantees single-release semantics
+// across OnBeforeToolAborted, noteConfirmationOutcome, and afterHook (preventing
+// leaks when DB before_tool hooks mutate args.Arguments and preventing
+// double-release races with HITL confirmation exits).
+type loopGuardCallToken struct {
+	key        string
+	sig        string
+	loadTarget string
+	released   atomic.Bool
+}
+
+func (g *toolLoopGuard) releaseInflightOnce(ctx context.Context, toolName string, args []byte) {
+	if g == nil {
+		return
+	}
+	if tok, ok := ctx.Value(loopGuardCallTokenKey{}).(*loopGuardCallToken); ok && tok != nil {
+		if !tok.released.CompareAndSwap(false, true) {
+			return
+		}
+		g.mu.Lock()
+		if e, exists := g.entries[tok.key]; exists {
+			e.endInflight(tok.sig)
+			if tok.loadTarget != "" {
+				e.endInflightLoad(tok.loadTarget)
+			}
+		}
+		g.mu.Unlock()
+		return
+	}
+	key := loopGuardInvocationKey(ctx)
+	if key == "" {
+		return
+	}
+	sig := loopGuardSignature(toolName, args)
+	g.mu.Lock()
+	if e, exists := g.entries[key]; exists {
+		e.endInflight(sig)
+		if toolName == toolLoadToolName {
+			e.endInflightLoad(loopGuardToolLoadTarget(args))
+		}
+	}
+	g.mu.Unlock()
+}
+
+type loopGuardBeforeToolHook struct {
+	g  *toolLoopGuard
+	fn func(context.Context, *trpctool.BeforeToolArgs) (*trpctool.BeforeToolResult, error)
+}
+
+func (h *loopGuardBeforeToolHook) Point() callbacks.CallbackPoint { return callbacks.PointBeforeTool }
+func (h *loopGuardBeforeToolHook) Priority() int                  { return 4 }
+func (h *loopGuardBeforeToolHook) HandleBeforeTool(ctx context.Context, args *trpctool.BeforeToolArgs) (*trpctool.BeforeToolResult, error) {
+	return h.fn(ctx, args)
+}
+
+// OnBeforeToolAborted releases the inflight slot if a downstream BeforeTool hook
+// (command safety, circuit breaker, workspace sandbox, edit discipline, DB hook, etc.)
+// short-circuits or errors before the tool executes, preventing a 15-minute false
+// "parallel duplicate" lock on retries.
+func (h *loopGuardBeforeToolHook) OnBeforeToolAborted(ctx context.Context, args *trpctool.BeforeToolArgs) {
+	if h == nil || h.g == nil || args == nil {
+		return
+	}
+	h.g.releaseInflightOnce(ctx, args.ToolName, args.Arguments)
+}
+
 func (g *toolLoopGuard) beforeHook() callbacks.BeforeToolHook {
-	return callbacks.NewBeforeToolHook(4, func(ctx context.Context, args *trpctool.BeforeToolArgs) (*trpctool.BeforeToolResult, error) {
+	return &loopGuardBeforeToolHook{
+		g: g,
+		fn: func(ctx context.Context, args *trpctool.BeforeToolArgs) (*trpctool.BeforeToolResult, error) {
 		if args == nil {
 			return &trpctool.BeforeToolResult{Context: ctx}, nil
 		}
@@ -113,7 +185,16 @@ func (g *toolLoopGuard) beforeHook() callbacks.BeforeToolHook {
 		g.mu.Unlock()
 		switch v.kind {
 		case loopGuardBlockNone:
-			return &trpctool.BeforeToolResult{Context: ctx}, nil
+			loadTarget := ""
+			if args.ToolName == toolLoadToolName {
+				loadTarget = loopGuardToolLoadTarget(args.Arguments)
+			}
+			callCtx := context.WithValue(ctx, loopGuardCallTokenKey{}, &loopGuardCallToken{
+				key:        key,
+				sig:        sig,
+				loadTarget: loadTarget,
+			})
+			return &trpctool.BeforeToolResult{Context: callCtx}, nil
 		case loopGuardBlockParallel:
 			g.lg.Warn("tool loop guard blocked parallel duplicate call",
 				loggateway.StepID("agent.tool_loop_guard"),
@@ -315,5 +396,6 @@ func (g *toolLoopGuard) beforeHook() callbacks.BeforeToolHook {
 			"重发只会反复触发本拦截并消耗你的调用预算，不会产生任何新信息。完整取证结果回放：「%s」（你已连续 %d 次以相同参数调用；本节点累计被拦 %d 次，满 %d 次将被强制终止）。%s",
 			loopGuardMarker, args.ToolName, crossName, digest, v.consecutiveCount, v.blockedCount, loopGuardSaturatedStopThreshold, cue)
 		return nil, errors.New(msg)
-	})
+		},
+	}
 }

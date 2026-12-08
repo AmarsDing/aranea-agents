@@ -16,6 +16,123 @@ const CATEGORY_ICON: Record<string, string> = {
 /** 安全类：关掉后运行链路上就没有这层防护，页面要单独提醒 */
 export const SECURITY_CATEGORY = 'security';
 
+/** 没开的安全插件各自少了哪层保护 */
+export const PLUGIN_SECURITY_GAP_KEYS: Record<string, string> = {
+  sensitive_data_mask: 'cap.plugins.gap.mask',
+  output_policy: 'cap.plugins.gap.output',
+  confirmation_guard: 'cap.plugins.gap.confirm',
+  permission_guard: 'cap.plugins.gap.permission',
+};
+
+/** 和平台内置机制有重叠的插件：说清它在内置之外多做了什么 */
+export const PLUGIN_OVERLAP_KEYS: Record<string, string> = {
+  skill_usage_tracker: 'cap.plugins.overlap.skillTracker',
+  confirmation_guard: 'cap.plugins.overlap.confirmation',
+  permission_guard: 'cap.plugins.overlap.permission',
+  cost_guard: 'cap.plugins.overlap.cost',
+};
+
+const CATEGORY_LABEL_KEYS: Record<string, string> = {
+  observability: 'cap.plugins.categories.observability',
+  tracking: 'cap.plugins.categories.tracking',
+  reliability: 'cap.plugins.categories.reliability',
+  security: 'cap.plugins.categories.security',
+  governance: 'cap.plugins.categories.governance',
+  routing: 'cap.plugins.categories.routing',
+};
+
+export function pluginSecurityGapKey(key: string): string | undefined {
+  return PLUGIN_SECURITY_GAP_KEYS[key];
+}
+
+export function pluginOverlapKey(key: string): string | undefined {
+  return PLUGIN_OVERLAP_KEYS[key];
+}
+
+export function pluginCategoryLabel(category: string, t: T): string {
+  const i18nKey = CATEGORY_LABEL_KEYS[category];
+  return i18nKey ? t(i18nKey) : category || '—';
+}
+
+export type PluginConfigSummaryRow = {
+  key: string;
+  title: string;
+  description: string;
+  type: string;
+  value: unknown;
+  defaultValue: unknown;
+  isModified: boolean;
+};
+
+type RawSchemaProperty = {
+  type?: string;
+  title?: string;
+  description?: string;
+  default?: unknown;
+  items?: { type?: string };
+};
+
+function safeParseObject(raw?: string): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function sameConfigValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a == null && b == null) return true;
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
+/** 合并 Schema、默认配置与当前生效配置，输出可供右侧面板直接阅读的参数摘要行 */
+export function parsePluginConfigRows(
+  schemaJson?: string,
+  configJson?: string,
+  defaultConfigJson?: string,
+): PluginConfigSummaryRow[] {
+  const schema = safeParseObject(schemaJson);
+  const props =
+    schema.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)
+      ? (schema.properties as Record<string, RawSchemaProperty>)
+      : {};
+  const current = safeParseObject(configJson);
+  const defaults = safeParseObject(defaultConfigJson);
+
+  const keys = Array.from(new Set([...Object.keys(props), ...Object.keys(current), ...Object.keys(defaults)]));
+  return keys.map((key) => {
+    const def = props[key] ?? {};
+    const defaultValue = key in defaults ? defaults[key] : def.default;
+    const hasCurrent = key in current;
+    const value = hasCurrent ? current[key] : defaultValue;
+    const inferredType =
+      def.type ??
+      (Array.isArray(value)
+        ? 'array'
+        : typeof value === 'boolean'
+          ? 'boolean'
+          : typeof value === 'number'
+            ? 'number'
+            : 'string');
+    return {
+      key,
+      title: def.title || key,
+      description: def.description || '',
+      type: inferredType,
+      value,
+      defaultValue,
+      isModified: hasCurrent && !sameConfigValue(current[key], defaultValue),
+    };
+  });
+}
+
 export function pluginIcon(plugin: Pick<Plugin, 'category'>): string {
   return CATEGORY_ICON[plugin.category] ?? 'extension';
 }
@@ -48,8 +165,14 @@ export function pluginFacts(plugin: Plugin, t: T): CapFact[] {
   ];
 }
 
-export function pluginTags(plugin: Plugin): CapTag[] {
-  const tags: CapTag[] = [{ label: plugin.category }];
+export function pluginTags(plugin: Plugin, t?: T): CapTag[] {
+  const categoryLabel = t ? pluginCategoryLabel(plugin.category, t) : plugin.category;
+  const tags: CapTag[] = [
+    {
+      label: categoryLabel,
+      tone: plugin.category === SECURITY_CATEGORY ? 'watch' : undefined,
+    },
+  ];
   for (const point of (plugin.callback_points ?? []).slice(0, 2)) tags.push({ label: point, tone: 'pending' });
   const more = (plugin.callback_points ?? []).length - 2;
   if (more > 0) tags.push({ label: `+${more}` });

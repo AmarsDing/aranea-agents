@@ -77,7 +77,11 @@ const STATUS_META: Record<string, AppStatusMeta> = {
   task_timed_out: { tone: 'warning', icon: 'schedule', labelKey: 'common.status.taskTimedOut' },
   task_cancelled: { tone: 'neutral', icon: 'block', labelKey: 'common.status.taskCancelled' },
   task_crashed: { tone: 'danger', icon: 'report', labelKey: 'common.status.taskCrashed' },
-  task_pending_assignment: { tone: 'neutral', icon: 'hourglass_empty', labelKey: 'common.status.taskPendingAssignment' },
+  task_pending_assignment: {
+    tone: 'neutral',
+    icon: 'hourglass_empty',
+    labelKey: 'common.status.taskPendingAssignment',
+  },
   // 运行/计划
   loading: { tone: 'info', icon: 'sync', labelKey: 'common.status.loading' },
   waiting: { tone: 'neutral', icon: 'hourglass_empty', labelKey: 'common.status.waiting' },
@@ -99,6 +103,15 @@ const STATUS_META: Record<string, AppStatusMeta> = {
   detected: { tone: 'info', icon: 'search', labelKey: 'common.status.detected' },
   confirmed: { tone: 'success', icon: 'check_circle', labelKey: 'common.status.confirmed' },
   dismissed: { tone: 'neutral', icon: 'block', labelKey: 'common.status.dismissed' },
+  // 联邦治理与组织状态
+  allowed: { tone: 'success', icon: 'verified_user', labelKey: 'common.status.allowed' },
+  denied_trust: { tone: 'danger', icon: 'gpp_bad', labelKey: 'common.status.deniedTrust' },
+  denied_policy: { tone: 'danger', icon: 'policy', labelKey: 'common.status.deniedPolicy' },
+  denied_quota: { tone: 'warning', icon: 'speed', labelKey: 'common.status.deniedQuota' },
+  suspended: { tone: 'warning', icon: 'pause_circle', labelKey: 'common.status.suspended' },
+  trusted: { tone: 'success', icon: 'verified', labelKey: 'common.status.trusted' },
+  neutral: { tone: 'neutral', icon: 'remove_circle_outline', labelKey: 'common.status.neutral' },
+  untrusted: { tone: 'danger', icon: 'gpp_maybe', labelKey: 'common.status.untrusted' },
   // 美式拼写别名
   canceled: { tone: 'neutral', icon: 'block', labelKey: 'common.status.cancelled' },
 };

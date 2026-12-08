@@ -10,6 +10,7 @@ import (
 	"aranea-agents/internal/data/ent/agent"
 	"aranea-agents/internal/data/ent/platformskill"
 	"aranea-agents/internal/data/ent/predicate"
+	"aranea-agents/internal/data/ent/session"
 	"aranea-agents/internal/data/ent/skillinvocation"
 	"aranea-agents/pkg/apierror"
 
@@ -37,6 +38,40 @@ func runPredicates(q biz.SkillRunQuery) []predicate.SkillInvocation {
 func (r *skillRepo) SearchSkillInvocations(ctx context.Context, query biz.SkillRunQuery) (biz.SkillRunResult, error) {
 	c := r.data.RW().Read(ctx)
 	preds := runPredicates(query)
+	if privIDs := workspacePrivateIDs(ctx); privIDs != nil {
+		sharedOrOwn := workspaceSharedOrOwnIDs(ctx)
+		privAny := make([]any, len(privIDs))
+		for i, id := range privIDs {
+			privAny[i] = id
+		}
+		sharedAny := make([]any, len(sharedOrOwn))
+		for i, id := range sharedOrOwn {
+			sharedAny[i] = id
+		}
+		preds = append(preds, predicate.SkillInvocation(func(s *entsql.Selector) {
+			sesT := entsql.Table(session.Table).As("ws_ses")
+			s.Where(entsql.NotExists(
+				entsql.Select(sesT.C(session.FieldID)).From(sesT).Where(entsql.And(
+					entsql.ColumnsEQ(sesT.C(session.FieldID), s.C(skillinvocation.FieldSessionID)),
+					entsql.NotIn(sesT.C(session.FieldWorkspaceID), privAny...),
+				)),
+			))
+			agT := entsql.Table(agent.Table).As("ws_ag")
+			s.Where(entsql.NotExists(
+				entsql.Select(agT.C(agent.FieldID)).From(agT).Where(entsql.And(
+					entsql.ColumnsEQ(agT.C(agent.FieldID), s.C(skillinvocation.FieldAgentID)),
+					entsql.NotIn(agT.C(agent.FieldWorkspaceID), sharedAny...),
+				)),
+			))
+			skT := entsql.Table(platformskill.Table).As("ws_sk")
+			s.Where(entsql.NotExists(
+				entsql.Select(skT.C(platformskill.FieldID)).From(skT).Where(entsql.And(
+					entsql.ColumnsEQ(skT.C(platformskill.FieldID), s.C(skillinvocation.FieldSkillID)),
+					entsql.NotIn(skT.C(platformskill.FieldWorkspaceID), sharedAny...),
+				)),
+			))
+		}))
+	}
 	base := c.SkillInvocation.Query()
 	if len(preds) > 0 {
 		base = base.Where(preds...)

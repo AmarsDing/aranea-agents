@@ -28,7 +28,7 @@ func (s *ToolService) GetToolInvocationParams(ctx context.Context, req *v1.GetTo
 }
 
 func (s *ToolService) UpdateToolConfig(ctx context.Context, req *v1.UpdateToolConfigRequest) (*v1.Tool, error) {
-	if err := s.assertToolAccess(ctx, req.GetId()); err != nil {
+	if err := s.assertToolMutateAccess(ctx, req.GetId()); err != nil {
 		return nil, err
 	}
 	t, err := s.uc.UpdateToolConfig(ctx, req.GetId(), req.GetConfigJson())

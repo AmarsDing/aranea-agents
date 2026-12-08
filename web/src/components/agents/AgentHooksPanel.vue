@@ -1,17 +1,23 @@
 <template>
   <div class="agent-hooks-panel">
-    <div class="row items-center justify-between q-mb-md">
-      <!-- eslint-disable-next-line vue/no-v-html -- trusted i18n HTML hint -->
-      <p class="agent-hooks-panel__hint q-ma-none" v-html="t('hooksPage.agentPanel.hint')" />
-      <q-btn
-        flat
-        rounded
-        dense
-        no-caps
-        icon="open_in_new"
-        :label="t('hooksPage.agentPanel.btnGlobalHooks')"
-        :to="{ name: 'hooks' }"
-      />
+    <div class="section-heading">
+      <div class="section-heading__main">
+        <div class="section-title">
+          <span class="section-title__text">{{ t('agentAssembly.hooksTitle') }}</span>
+        </div>
+        <!-- eslint-disable-next-line vue/no-v-html -- trusted i18n HTML hint -->
+        <p class="settings-section__hint" v-html="t('hooksPage.agentPanel.hint')" />
+      </div>
+      <div class="settings-section__actions">
+        <q-btn
+          outline
+          dense
+          no-caps
+          icon="open_in_new"
+          :label="t('hooksPage.agentPanel.btnGlobalHooks')"
+          :to="{ name: 'hooks' }"
+        />
+      </div>
     </div>
 
     <q-banner v-if="loadError" rounded class="app-page-error-banner q-mb-md">
@@ -74,11 +80,15 @@
       </div>
     </q-expansion-item>
 
-    <template v-if="globalRows.length">
-      <div class="text-subtitle2 q-mt-lg q-mb-xs">{{ t('hooksPage.agentPanel.globalSectionTitle') }}</div>
-      <p class="text-caption text-grey q-mb-sm">{{ t('hooksPage.agentPanel.globalSectionCaption') }}</p>
+    <div v-if="globalRows.length" class="settings-subsection settings-subsection--flat q-mt-lg">
+      <div class="settings-subsection__head">
+        <div>
+          <div class="settings-subsection__title">{{ t('hooksPage.agentPanel.globalSectionTitle') }}</div>
+          <p class="settings-subsection__hint">{{ t('hooksPage.agentPanel.globalSectionCaption') }}</p>
+        </div>
+      </div>
       <HooksTable variant="agent" readonly :rows="globalRows" :loading="loading" />
-    </template>
+    </div>
 
     <app-dialog
       v-model="editOpen"

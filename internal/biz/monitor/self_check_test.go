@@ -220,9 +220,26 @@ func TestTraceProjectorChecker_NotStartedWarns(t *testing.T) {
 }
 
 func TestTraceProjectorChecker_StalledWarns(t *testing.T) {
-	// Projector used to receive events, but the last one is older than
-	// the idle timeout. This is the actual stall condition the original
-	// check failed to distinguish from idle.
+	// Projector has in-flight traces stuck without any event for >30m.
+	fp := &fakeTraceProjectorHealth{
+		started:     true,
+		hasEver:     true,
+		lastEventAt: time.Now().UTC().Add(-45 * time.Minute),
+		count:       2,
+	}
+	c := monitor.NewTraceProjectorChecker(fp)
+	result := c.Check(context.Background())
+	if result.Status != types.SelfCheckStatusWarning {
+		t.Errorf("expected warning for stalled projector, got %s (msg=%s)", result.Status, result.Message)
+	}
+	if !contains(result.Message, "stalled") {
+		t.Errorf("expected message to mention 'stalled', got %q", result.Message)
+	}
+}
+
+func TestTraceProjectorChecker_LongIdleWithoutInFlightPasses(t *testing.T) {
+	// Projector received events earlier, all traces finished (count == 0),
+	// and the instance has been idle >30m with no runner activity -> Passed.
 	fp := &fakeTraceProjectorHealth{
 		started:     true,
 		hasEver:     true,
@@ -231,8 +248,27 @@ func TestTraceProjectorChecker_StalledWarns(t *testing.T) {
 	}
 	c := monitor.NewTraceProjectorChecker(fp)
 	result := c.Check(context.Background())
+	if result.Status != types.SelfCheckStatusPassed {
+		t.Errorf("expected passed for long-idle projector with 0 in-flight traces, got %s (msg=%s)", result.Status, result.Message)
+	}
+}
+
+func TestTraceProjectorChecker_StalledWithRecentRunnerActivityWarns(t *testing.T) {
+	fp := &fakeTraceProjectorHealth{
+		started:     true,
+		hasEver:     true,
+		lastEventAt: time.Now().UTC().Add(-45 * time.Minute),
+		count:       0,
+	}
+	runnerRepo := &mockRepo{
+		listRecentRunnerCompletionsFn: func(context.Context, time.Duration, int) ([]monitor.RunnerCompletionRow, error) {
+			return []monitor.RunnerCompletionRow{{TraceID: "t1", CreatedAt: time.Now().UTC().Add(-2 * time.Minute).Format(time.RFC3339)}}, nil
+		},
+	}
+	c := monitor.NewTraceProjectorChecker(fp).WithRunnerRepo(runnerRepo)
+	result := c.Check(context.Background())
 	if result.Status != types.SelfCheckStatusWarning {
-		t.Errorf("expected warning for stalled projector, got %s (msg=%s)", result.Status, result.Message)
+		t.Errorf("expected warning when recent runner activity exists while projector idle, got %s (msg=%s)", result.Status, result.Message)
 	}
 	if !contains(result.Message, "stalled") {
 		t.Errorf("expected message to mention 'stalled', got %q", result.Message)

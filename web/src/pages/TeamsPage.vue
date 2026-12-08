@@ -82,6 +82,7 @@
             dense
             outlined
             clearable
+            clear-value=""
             debounce="200"
             :placeholder="t('teamsHub.searchPlaceholder')"
             :aria-label="t('teamsHub.searchPlaceholder')"
@@ -264,6 +265,7 @@
           :department-label="departmentLabel(inspector.team.value)"
           :lead="inspectedLead"
           :kind-label="kindLabel(inspector.team.value)"
+          :linked-graph-name="inspectedLinkedGraphName"
           :runs="inspector.recentRuns.value"
           :runs-loading="inspector.runsLoading.value"
           :runs-error="inspector.runsError.value"
@@ -271,6 +273,7 @@
           @edit="openEdit(inspector.team.value)"
           @runs="openRuns(inspector.team.value)"
           @orchestrate="openOrchestrate(inspector.team.value)"
+          @open-observatory="openTeamObservatory(inspector.team.value)"
           @open-agent="(a) => router.push({ name: 'agent-settings', params: { id: a.id } })"
           @open-run="(runId: string) => openRun(inspector.team.value!, runId)"
         />
@@ -358,6 +361,7 @@ import TeamRunsDialog from '../components/teams/TeamRunsDialog.vue';
 import TeamTestDialog from '../components/teams/TeamTestDialog.vue';
 import {
   agentName,
+  definitionGraphSource,
   modeOptions,
   parseDefinition,
   teamModeLabel,
@@ -436,6 +440,7 @@ const {
   definitionJSON,
   canSave,
   loadRows,
+  loadGraphsForEditor,
   openCreate,
   openEdit,
   resetToDerived,
@@ -472,7 +477,10 @@ const {
 } = useTeamsBulk(paginatedTeams, loadRows);
 
 // 筛选/分页变化必须清空选择：否则批量动作会作用到用户已看不见的行。
+// 批量操作执行期间（例如删除触发 reload 导致 pageMax 收缩并夹紧 currentPage）跳过清空，
+// 避免擦除部分失败的错误提示与待重试的失败项。
 watch([search, modeFilter, statusFilter, departmentFilter, showOrchestrated, currentPage, pageSize], () => {
+  if (teamsBulkBusy.value) return;
   clearTeamsSelection();
 });
 
@@ -635,6 +643,24 @@ const inspectedLead = computed(() => {
   const team = inspector.team.value;
   const id = team ? departmentLeadId(team) : '';
   return (id && storeAgents.value.find((a) => a.id === id)) || null;
+});
+
+watch(
+  () => inspector.team.value,
+  (team) => {
+    if (!team) return;
+    if (definitionGraphSource(parseDefinition(team)) === 'linked_external' && !graphOptions.value.length) {
+      loadGraphsForEditor();
+    }
+  },
+);
+
+const inspectedLinkedGraphName = computed(() => {
+  const team = inspector.team.value;
+  if (!team) return '';
+  const def = parseDefinition(team);
+  if (definitionGraphSource(def) !== 'linked_external' || !def.linked_graph_id) return '';
+  return graphOptions.value.find((g) => g.value === def.linked_graph_id)?.label ?? '';
 });
 
 function kindLabel(team: Team) {

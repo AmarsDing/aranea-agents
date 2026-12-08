@@ -33,6 +33,7 @@ func (TaskDeadLetter) Fields() []ent.Field {
 		field.String("status").Default("pending"),
 		field.String("created_at").Default(""),
 		field.String("resolved_at").Default(""),
+		field.String("workspace_id").Default("").MaxLen(256),
 	}
 }
 
@@ -40,5 +41,6 @@ func (TaskDeadLetter) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("status", "created_at"),
 		index.Fields("team_run_id"),
+		index.Fields("workspace_id", "status", "created_at").StorageKey("idx_task_dead_letters_workspace"),
 	}
 }

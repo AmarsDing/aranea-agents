@@ -366,4 +366,46 @@ describe('useCuStepStream composable', () => {
     expect(live.steps.value).toHaveLength(0);
     warn.mockRestore();
   });
+
+  it('rejects WS events with empty session_id when bound to a specific session', () => {
+    const { result } = withSetup(ref('cu-sess-1'));
+    captured.onMonitorEvent?.(mkEv({ session_id: '' }));
+    captured.onMonitorEvent?.(mkEv({ session_id: undefined }));
+    expect(result.steps.value).toHaveLength(0);
+  });
+
+  it('rejects all WS events when bound sessionId is empty (no cross-session leak)', () => {
+    const { result } = withSetup(ref('  '));
+    captured.onMonitorEvent?.(mkEv({ session_id: 'cu-sess-1' }));
+    expect(result.steps.value).toHaveLength(0);
+  });
+
+  it('resets steps/killState on sessionId change and drops stale audit replay responses', async () => {
+    let resolveFirst!: (v: { items: unknown[] }) => void;
+    listMock
+      .mockImplementationOnce(() => new Promise((r) => (resolveFirst = r)))
+      .mockResolvedValueOnce({
+        items: [{ stepIndex: 1, target: 'sess-2-step', path: 'a11y', action: 'click', result: 'ok', durationMs: 5 }],
+      });
+
+    const sid = ref('cu-sess-1');
+    const { result } = withSetup(sid);
+    captured.onMonitorEvent?.(mkEv({ session_id: 'cu-sess-1', metadata: { step_index: 1, result: 'cancelled' } }));
+    expect(result.killState.value).toBe('killed');
+    expect(result.steps.value).toHaveLength(1);
+
+    // Switch session: must immediately clear steps & killState
+    sid.value = 'cu-sess-2';
+    await flushPromises();
+    expect(result.killState.value).toBe('active');
+    expect(result.steps.value.map((s) => s.target)).toEqual(['sess-2-step']);
+
+    // Stale replay from cu-sess-1 resolves late — must be ignored
+    resolveFirst({
+      items: [{ stepIndex: 9, target: 'stale-step', path: 'a11y', action: 'click', result: 'cancelled' }],
+    });
+    await flushPromises();
+    expect(result.steps.value.map((s) => s.target)).toEqual(['sess-2-step']);
+    expect(result.killState.value).toBe('active');
+  });
 });

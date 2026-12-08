@@ -1,13 +1,13 @@
 <template>
-  <aside class="fleet-side" aria-label="运行台导航">
+  <aside class="fleet-side" :aria-label="$t('fleet.sidebar.aria')">
     <button type="button" class="fleet-side__search" @click="state.jumpOpen = true">
       <q-icon name="search" size="16px" />
-      <span>跳转</span>
+      <span>{{ $t('fleet.jump.title') }}</span>
       <kbd class="mono">Ctrl J</kbd>
     </button>
 
     <div class="fleet-side__head">
-      <span>项目</span>
+      <span>{{ $t('cc.compose.project') }}</span>
       <q-space />
       <q-input
         v-model="filter"
@@ -15,15 +15,15 @@
         borderless
         clearable
         class="fleet-side__filter"
-        placeholder="筛选"
-        aria-label="筛选 worktree"
+        :placeholder="$t('fleet.feed.filter')"
+        :aria-label="$t('fleet.sidebar.filter')"
       />
-      <q-btn dense flat round size="sm" icon="create_new_folder" aria-label="添加项目" @click="addOpen = true" />
+      <q-btn dense flat round size="sm" icon="create_new_folder" :aria-label="$t('fleet.sidebar.addProject')" @click="addOpen = true" />
     </div>
 
     <div class="fleet-side__tree">
       <div v-if="state.loaded && state.projects.length === 0" class="fleet-side__hint">
-        还没有项目。点右上角添加一个本机 git 仓库。
+        {{ $t('fleet.sidebar.noProjects') }}
       </div>
       <section v-for="p in state.projects" :key="p.id" class="fleet-proj">
         <div class="fleet-proj__row">
@@ -42,7 +42,7 @@
             round
             size="sm"
             icon="add"
-            :aria-label="`在 ${p.name} 新建 worktree`"
+            :aria-label="$t('fleet.sidebar.createWorktreeIn', { project: p.name })"
             @click="openCreate(p.id)"
           />
         </div>
@@ -60,10 +60,10 @@
                 "
               />
               <span class="fleet-ws__name">{{ w.name }}</span>
-              <span v-if="w.kind === 'primary'" class="fleet-ws__tag">主检出</span>
+              <span v-if="w.kind === 'primary'" class="fleet-ws__tag">{{ $t('fleet.sidebar.primaryCheckout') }}</span>
               <q-icon v-if="w.pinned" name="push_pin" size="12px" class="fleet-ws__pin" />
-              <span v-if="w.origin === 'orchestration'" class="fleet-ws__tag">编排</span>
-              <span v-if="w.origin === 'automation'" class="fleet-ws__tag">自动化</span>
+              <span v-if="w.origin === 'orchestration'" class="fleet-ws__tag">{{ $t('shell.nav.domain.orchestrate') }}</span>
+              <span v-if="w.origin === 'automation'" class="fleet-ws__tag">{{ $t('fleet.sidebar.automations') }}</span>
             </button>
             <div class="fleet-ws__branch mono">{{ w.status === 'failed' ? w.error : w.branch }}</div>
             <button
@@ -81,17 +81,17 @@
             </button>
             <q-menu touch-position context-menu>
               <q-list dense style="min-width: 180px">
-                <q-item v-close-popup clickable @click="rename(w)"><q-item-section>重命名</q-item-section></q-item>
+                <q-item v-close-popup clickable @click="rename(w)"><q-item-section>{{ $t('chat.rename') }}</q-item-section></q-item>
                 <q-item v-close-popup clickable @click="togglePin(w)"
-                  ><q-item-section>{{ w.pinned ? '取消置顶' : '置顶' }}</q-item-section></q-item
+                  ><q-item-section>{{ w.pinned ? $t('fleet.sidebar.unpin') : $t('fleet.sidebar.pin') }}</q-item-section></q-item
                 >
                 <template v-if="w.kind !== 'primary'">
                   <q-item v-close-popup clickable @click="toggleArchive(w)"
-                    ><q-item-section>{{ w.archived ? '取消归档' : '归档' }}</q-item-section></q-item
+                    ><q-item-section>{{ w.archived ? $t('fleet.sidebar.restore') : $t('fleet.sidebar.archive') }}</q-item-section></q-item
                   >
                   <q-separator />
                   <q-item v-close-popup clickable class="text-negative" @click="remove(w)"
-                    ><q-item-section>删除 worktree 与分支…</q-item-section></q-item
+                    ><q-item-section>{{ $t('fleet.sidebar.deleteWorkspaceAndBranch') }}</q-item-section></q-item
                   >
                 </template>
               </q-list>
@@ -103,7 +103,7 @@
             class="fleet-side__more"
             @click="showArchived[p.id] = !showArchived[p.id]"
           >
-            {{ showArchived[p.id] ? '隐藏' : '显示' }}已归档（{{ archivedCount(p.id) }}）
+              {{ $t(showArchived[p.id] ? 'fleet.sidebar.hideArchived' : 'fleet.sidebar.showArchived', { count: archivedCount(p.id) }) }}
           </button>
         </template>
       </section>
@@ -111,25 +111,25 @@
 
     <q-dialog v-model="addOpen">
       <q-card class="fleet-dialog">
-        <q-card-section class="text-subtitle1">添加项目</q-card-section>
+        <q-card-section class="text-subtitle1">{{ $t('fleet.sidebar.addProject') }}</q-card-section>
         <q-card-section class="q-gutter-sm">
           <q-input
             v-model="addPath"
             dense
             outlined
             autofocus
-            label="本机仓库路径"
-            placeholder="例如 E:\teamwork\aranea-agents"
+            :label="$t('fleet.sidebar.localRepositoryPath')"
+            :placeholder="$t('fleet.sidebar.repositoryExample')"
           />
-          <q-input v-model="addName" dense outlined label="显示名（可选）" />
+          <q-input v-model="addName" dense outlined :label="$t('fleet.sidebar.displayName')" />
         </q-card-section>
         <q-card-actions align="right">
-          <q-btn v-close-popup flat no-caps label="取消" />
+          <q-btn v-close-popup flat no-caps :label="$t('common.cancel')" />
           <q-btn
             unelevated
             no-caps
             color="primary"
-            label="添加"
+            :label="$t('toolsPage.schemaForm.add')"
             :loading="adding"
             :disable="!addPath.trim()"
             @click="doAdd"
@@ -141,6 +141,7 @@
 </template>
 
 <script setup lang="ts">
+import { i18n as workflowI18n } from '../../../i18n';
 import { reactive, ref } from 'vue';
 import { Dialog, Notify } from 'quasar';
 import * as api from '../api';
@@ -215,7 +216,7 @@ async function patch(w: Workspace, p: Parameters<typeof api.updateWorkspace>[1])
 }
 
 function rename(w: Workspace) {
-  Dialog.create({ title: '重命名', prompt: { model: w.name, type: 'text' }, cancel: true }).onOk((name: string) => {
+  Dialog.create({ title: workflowI18n.global.t('chat.rename'), prompt: { model: w.name, type: 'text' }, cancel: true }).onOk((name: string) => {
     if (name.trim() && name.trim() !== w.name) void patch(w, { name: name.trim() });
   });
 }
@@ -225,10 +226,10 @@ const toggleArchive = (w: Workspace) => patch(w, { archived: !w.archived });
 
 function remove(w: Workspace) {
   Dialog.create({
-    title: `删除 worktree「${w.name}」？`,
-    message: `会结束其中的终端、删除目录 ${w.path}，并删除分支 ${w.branch}。分支上有未合并的提交时会保留分支，不会丢提交。`,
-    cancel: { label: '取消', flat: true },
-    ok: { label: '删除', color: 'negative', unelevated: true },
+    title: workflowI18n.global.t('fleet.sidebar.deleteNamed', { name: w.name }),
+    message: workflowI18n.global.t('fleet.sidebar.deleteConsequences', { branch: w.branch }),
+    cancel: { label: workflowI18n.global.t('common.cancel'), flat: true },
+    ok: { label: workflowI18n.global.t('common.delete'), color: 'negative', unelevated: true },
   }).onOk(async () => {
     try {
       const res = await api.deleteWorkspace(w.id, false);
@@ -276,7 +277,7 @@ function remove(w: Workspace) {
     color: var(--nt-text-3)
     font-size: var(--nt-fs-micro)
   &:focus-visible
-    outline: 2px solid var(--nt-accent)
+    outline: var(--focus-ring)
     outline-offset: 2px
 .fleet-side__head
   display: flex
@@ -314,7 +315,7 @@ function remove(w: Workspace) {
   text-align: left
   cursor: pointer
   &:focus-visible
-    outline: 2px solid var(--nt-accent)
+    outline: var(--focus-ring)
     outline-offset: 2px
 .fleet-ws
   margin: 2px 0 2px var(--nt-space-2)
@@ -339,7 +340,7 @@ function remove(w: Workspace) {
   text-align: left
   cursor: pointer
   &:focus-visible
-    outline: 2px solid var(--nt-accent)
+    outline: var(--focus-ring)
     outline-offset: 2px
 .fleet-ws__name
   min-width: 0
@@ -355,7 +356,7 @@ function remove(w: Workspace) {
 .fleet-ws__pin
   color: var(--nt-text-3)
 .fleet-ws__branch
-  padding-left: 21px
+  padding-left: var(--nt-space-5)
   overflow: hidden
   color: var(--nt-text-3)
   font-size: var(--nt-fs-micro)
@@ -378,7 +379,7 @@ function remove(w: Workspace) {
   &:hover
     background: var(--nt-bg-3)
   &:focus-visible
-    outline: 2px solid var(--nt-accent)
+    outline: var(--focus-ring)
     outline-offset: 2px
 .fleet-ws__agentname
   flex: 1

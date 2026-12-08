@@ -43,6 +43,8 @@ export type SelfImprovementRunMsg = {
   verificationReport: SandboxGateResultMsg[] | undefined;
   criticReport: CriticReportMsg | undefined;
   governance: GovernanceDecisionMsg | undefined;
+  evidenceJson: string | undefined;
+  diagnoseOnly: boolean | undefined;
 };
 
 export type DiffStatsMsg = {
@@ -56,13 +58,17 @@ export type DiffStatsMsg = {
 // Offsets other than "Z" are also accepted.
 type wellKnownTimestamp = string;
 
-// DiagnosisMsg is the Analyst Agent structured output (D5).
+// DiagnosisMsg is the Analyst Agent structured output (D5 + Phase 1 Triage).
 export type DiagnosisMsg = {
   rootCause: string | undefined;
   affectedFiles: string[] | undefined;
   impactScope: string | undefined;
   fixStrategy: string | undefined;
   confidence: number | undefined;
+  rootCauseCategory: string | undefined;
+  problemPoints: string[] | undefined;
+  solutionSteps: string[] | undefined;
+  recommendedAction: string | undefined;
 };
 
 // SandboxGateResultMsg is one verification gate outcome (G1-G3/G5).
@@ -71,6 +77,7 @@ export type SandboxGateResultMsg = {
   passed: boolean | undefined;
   output: string | undefined;
   durationMs: number | undefined;
+  skipped: boolean | undefined;
 };
 
 // CriticReportMsg is the Critic Agent structured review (G4).
@@ -151,6 +158,37 @@ export type ControlRunRequest = {
 };
 
 export type ControlRunResponse = {
+};
+
+export type ConfirmDeployedRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+  reason: string | undefined;
+};
+
+export type ConfirmDeployedResponse = {
+};
+
+export type ProceedToPatchRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+};
+
+export type ProceedToPatchResponse = {
+};
+
+export type TriggerFromTraceRequest = {
+  //
+  // Behaviors: REQUIRED
+  traceId: string | undefined;
+  stepId: string | undefined;
+  diagnoseOnly: boolean | undefined;
+};
+
+export type TriggerFromTraceResponse = {
+  run: SelfImprovementRunMsg | undefined;
 };
 
 export type GetOutcomeStatsRequest = {
@@ -255,6 +293,15 @@ export interface SelfImprovementService {
   // UpdateRiskRules persists a new risk-classification rule set
   // (design §七; takes effect for newly-classified runs).
   UpdateRiskRules(request: UpdateRiskRulesRequest): Promise<UpdateRiskRulesResponse>;
+  // ConfirmDeployed transitions a branch_ready code/test run to observing
+  // after the operator confirms the branch has been merged & deployed live.
+  ConfirmDeployed(request: ConfirmDeployedRequest): Promise<ConfirmDeployedResponse>;
+  // ProceedToPatch promotes a diagnose_only run (awaiting_patch) to patching,
+  // reusing the already-computed Diagnosis.
+  ProceedToPatch(request: ProceedToPatchRequest): Promise<ProceedToPatchResponse>;
+  // TriggerFromTrace starts a self-improvement run directly from an operator-
+  // selected trace_id (building a redacted EvidenceBundle from flow_log_events).
+  TriggerFromTrace(request: TriggerFromTraceRequest): Promise<TriggerFromTraceResponse>;
 }
 
 type RequestType = {
@@ -488,6 +535,63 @@ export function createSelfImprovementServiceClient(
         service: "SelfImprovementService",
         method: "UpdateRiskRules",
       }) as Promise<UpdateRiskRulesResponse>;
+    },
+    ConfirmDeployed(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/self-improvement/runs/${request.id}/confirm-deployed`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "SelfImprovementService",
+        method: "ConfirmDeployed",
+      }) as Promise<ConfirmDeployedResponse>;
+    },
+    ProceedToPatch(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/self-improvement/runs/${request.id}/proceed-patch`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "SelfImprovementService",
+        method: "ProceedToPatch",
+      }) as Promise<ProceedToPatchResponse>;
+    },
+    TriggerFromTrace(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/self-improvement/runs/from-trace`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "SelfImprovementService",
+        method: "TriggerFromTrace",
+      }) as Promise<TriggerFromTraceResponse>;
     },
   };
 }

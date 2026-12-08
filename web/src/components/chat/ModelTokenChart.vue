@@ -211,7 +211,7 @@ watch(
   z-index: 20
   width: 260px
   pointer-events: none
-  padding: 10px 12px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 12px
   // 浮层会覆盖聊天正文，背景比常规玻璃更不透明以保证密排文字可读；
   // 仍基于 canvas-base 昼夜自适应 + 保留玻璃模糊
@@ -228,15 +228,15 @@ watch(
 
 .model-token-chart__hint
   margin-top: var(--nt-space-1)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
-  padding: 2px 4px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
 
 .model-token-chart__hover-head
   display: flex
   align-items: center
   justify-content: space-between
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-secondary)
   margin-bottom: var(--nt-space-1)
 
@@ -251,13 +251,13 @@ watch(
 .model-token-chart__hover-simple
   display: flex
   flex-direction: column
-  gap: 3px
+  gap: var(--nt-space-1)
 
 .model-token-chart__hover-row
   display: flex
   align-items: center
   justify-content: space-between
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-secondary)
 
 .model-token-chart__hover-value
@@ -267,16 +267,16 @@ watch(
 .model-token-chart__legend
   display: flex
   flex-direction: column
-  gap: 2px
-  padding: 6px 4px 2px
+  gap: calc(var(--nt-space-1) / 2)
+  padding: var(--nt-space-2) var(--nt-space-1) calc(var(--nt-space-1) / 2)
   max-height: 96px
   overflow-y: auto
 
 .model-token-chart__legend-item
   display: flex
   align-items: center
-  gap: 6px
-  font-size: 11px
+  gap: var(--nt-space-2)
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-secondary)
 
 .model-token-chart__legend-dot
@@ -301,5 +301,5 @@ watch(
   align-items: center
   justify-content: center
   color: var(--color-text-tertiary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 </style>

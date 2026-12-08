@@ -12,10 +12,14 @@ import (
 	"aranea-agents/internal/biz/types"
 	"aranea-agents/internal/data/ent"
 	"aranea-agents/internal/data/ent/experiencereport"
+	"aranea-agents/internal/data/ent/platformskill"
 	"aranea-agents/internal/data/ent/predicate"
+	"aranea-agents/internal/data/ent/session"
 	"aranea-agents/internal/data/ent/skillinvocation"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
+
+	entsql "entgo.io/ent/dialect/sql"
 )
 
 type SkillIntelligenceRepo struct {
@@ -33,7 +37,46 @@ var (
 
 // NewSkillIntelligenceRepo creates a new SkillIntelligenceRepo.
 func NewSkillIntelligenceRepo(data *Data, lg loggateway.Logger) *SkillIntelligenceRepo {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &SkillIntelligenceRepo{data: data, lg: lg}
+}
+
+// experienceReportWorkspacePredicates enforces tenant isolation on experience_reports
+// via their owning session (private) and skill (shared-or-own). Returns nil for system callers.
+func experienceReportWorkspacePredicates(ctx context.Context) []predicate.ExperienceReport {
+	privIDs := workspacePrivateIDs(ctx)
+	if privIDs == nil {
+		return nil
+	}
+	sharedOrOwn := workspaceSharedOrOwnIDs(ctx)
+	privAny := make([]any, len(privIDs))
+	for i, id := range privIDs {
+		privAny[i] = id
+	}
+	sharedAny := make([]any, len(sharedOrOwn))
+	for i, id := range sharedOrOwn {
+		sharedAny[i] = id
+	}
+	return []predicate.ExperienceReport{
+		predicate.ExperienceReport(func(s *entsql.Selector) {
+			sesT := entsql.Table(session.Table).As("er_ws_ses")
+			s.Where(entsql.NotExists(
+				entsql.Select(sesT.C(session.FieldID)).From(sesT).Where(entsql.And(
+					entsql.ColumnsEQ(sesT.C(session.FieldID), s.C(experiencereport.FieldSessionID)),
+					entsql.NotIn(sesT.C(session.FieldWorkspaceID), privAny...),
+				)),
+			))
+			skT := entsql.Table(platformskill.Table).As("er_ws_sk")
+			s.Where(entsql.NotExists(
+				entsql.Select(skT.C(platformskill.FieldID)).From(skT).Where(entsql.And(
+					entsql.ColumnsEQ(skT.C(platformskill.FieldID), s.C(experiencereport.FieldSkillID)),
+					entsql.NotIn(skT.C(platformskill.FieldWorkspaceID), sharedAny...),
+				)),
+			))
+		}),
+	}
 }
 
 // ── ExperienceReportReader ────────────────────────────────────────────────────
@@ -42,8 +85,9 @@ func (r *SkillIntelligenceRepo) ListBySkill(ctx context.Context, skillID string,
 	if limit <= 0 {
 		limit = 50
 	}
+	preds := append([]predicate.ExperienceReport{experiencereport.SkillIDEQ(skillID)}, experienceReportWorkspacePredicates(ctx)...)
 	rows, err := r.data.RW().Read(ctx).ExperienceReport.Query().
-		Where(experiencereport.SkillIDEQ(skillID)).
+		Where(preds...).
 		Order(ent.Desc(experiencereport.FieldCreatedAt)).
 		Limit(limit).
 		Offset(offset).
@@ -57,7 +101,10 @@ func (r *SkillIntelligenceRepo) ListBySkill(ctx context.Context, skillID string,
 }
 
 func (r *SkillIntelligenceRepo) GetByID(ctx context.Context, id string) (*biz.ExperienceReport, error) {
-	row, err := r.data.RW().Read(ctx).ExperienceReport.Get(ctx, id)
+	preds := append([]predicate.ExperienceReport{experiencereport.IDEQ(id)}, experienceReportWorkspacePredicates(ctx)...)
+	row, err := r.data.RW().Read(ctx).ExperienceReport.Query().
+		Where(preds...).
+		Only(ctx)
 	if err != nil {
 		return nil, entErrToBizErr(err, "SKILL_INTELLIGENCE")
 	}
@@ -115,7 +162,7 @@ func (r *SkillIntelligenceRepo) ListFiltered(ctx context.Context, skillID string
 	if limit <= 0 {
 		limit = 50
 	}
-	preds := buildExperienceReportPredicates(skillID, startTime, endTime)
+	preds := append(buildExperienceReportPredicates(skillID, startTime, endTime), experienceReportWorkspacePredicates(ctx)...)
 
 	count, err := r.data.RW().Read(ctx).ExperienceReport.Query().
 		Where(preds...).
@@ -160,6 +207,19 @@ func (r *SkillIntelligenceRepo) GetFailureTagCountsFiltered(ctx context.Context,
 		conds = append(conds, "created_at <= ?")
 		args = append(args, endTime.UTC().Format(time.RFC3339))
 	}
+	if privIDs := workspacePrivateIDs(ctx); privIDs != nil {
+		privPlaceholders := strings.TrimSuffix(strings.Repeat("?,", len(privIDs)), ",")
+		conds = append(conds, fmt.Sprintf("NOT EXISTS (SELECT 1 FROM %s er_ws_ses WHERE er_ws_ses.id = %s.session_id AND er_ws_ses.workspace_id NOT IN (%s))", session.Table, experiencereport.Table, privPlaceholders))
+		for _, id := range privIDs {
+			args = append(args, id)
+		}
+		sharedOrOwn := workspaceSharedOrOwnIDs(ctx)
+		sharedPlaceholders := strings.TrimSuffix(strings.Repeat("?,", len(sharedOrOwn)), ",")
+		conds = append(conds, fmt.Sprintf("NOT EXISTS (SELECT 1 FROM %s er_ws_sk WHERE er_ws_sk.id = %s.skill_id AND er_ws_sk.workspace_id NOT IN (%s))", platformskill.Table, experiencereport.Table, sharedPlaceholders))
+		for _, id := range sharedOrOwn {
+			args = append(args, id)
+		}
+	}
 	return r.queryFailureTagCounts(ctx, conds, args)
 }
 
@@ -195,7 +255,7 @@ func (r *SkillIntelligenceRepo) GetRootCauseReportsFiltered(ctx context.Context,
 	if limit <= 0 {
 		limit = 10
 	}
-	preds := buildExperienceReportPredicates(skillID, startTime, endTime)
+	preds := append(buildExperienceReportPredicates(skillID, startTime, endTime), experienceReportWorkspacePredicates(ctx)...)
 	preds = append(preds, experiencereport.IsSuccessEQ(false))
 	preds = append(preds, experiencereport.Or(
 		experiencereport.RootCauseAnalysisNEQ(""),
@@ -219,7 +279,7 @@ func (r *SkillIntelligenceRepo) GetRootCauseReportsFiltered(ctx context.Context,
 // average score in one GROUP BY query. AvgScore 为全量记录的加权平均（ent 的 Mean
 // 按 is_success 分组计算，需按组计数加权重算总平均）。
 func (r *SkillIntelligenceRepo) GetExperienceReportStatsFiltered(ctx context.Context, skillID string, startTime, endTime *time.Time) (*biz.ExperienceReportStats, error) {
-	preds := buildExperienceReportPredicates(skillID, startTime, endTime)
+	preds := append(buildExperienceReportPredicates(skillID, startTime, endTime), experienceReportWorkspacePredicates(ctx)...)
 
 	var aggRows []struct {
 		IsSuccess bool    `json:"is_success"`

@@ -63,6 +63,9 @@ func (r *mcpServerRepo) mcpListQuery(ctx context.Context, q biz.MCPListQuery) *e
 			platformmcpserver.DescriptionContainsFold(s),
 		))
 	}
+	if q.Enabled != nil {
+		pq = pq.Where(platformmcpserver.EnabledEQ(*q.Enabled))
+	}
 	return pq
 }
 

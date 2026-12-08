@@ -47,10 +47,20 @@ export function createHooksReadonlyTableColumns(t: I18nT): QTableColumn<HookRow>
   ];
 }
 
+/** RFC3339 → 本地紧凑时间（YYYY-MM-DD HH:mm:ss）；空值显示 — */
+export function formatDeliveryTime(value: string): string {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
 export function createHookDeliveryTableColumns(t: I18nT) {
   return [
     registryCol('created_at', t('hooksPage.deliveries.colTime'), 'created_at', 'left', REGISTRY_COL_W.time, {
       sortable: true,
+      format: (val: unknown) => formatDeliveryTime(String(val ?? '')),
     }),
     registryCol('hook_key', t('hooksPage.deliveries.colHook'), 'hook_key', 'left', REGISTRY_COL_W.desc),
     registryCol('status', t('hooksPage.deliveries.colStatus'), 'status', 'left', REGISTRY_COL_W.status, {
@@ -71,6 +81,7 @@ export function createHookDeliveryTableColumns(t: I18nT) {
       'right',
       REGISTRY_COL_W.metric,
     ),
+    registryColActions(REGISTRY_COL_W.narrow, t('hooksPage.colActions')),
   ];
 }
 

@@ -299,6 +299,9 @@ func pickVersion(out string) string {
 // backfillVersions 给早先装好、没记版本的工具补一次版本号（只补版本，不动更新时间）。
 func (u *Usecase) backfillVersions() {
 	for _, p := range ListPresets() {
+		if u.ctx.Err() != nil {
+			return
+		}
 		if p.ID == "shell" || !p.Available {
 			continue
 		}

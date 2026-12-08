@@ -1,5 +1,7 @@
 <template>
-  <q-badge v-if="badgeConfig" :label="badgeConfig.label" class="q-ml-xs" :class="`kind-badge--${badgeConfig.tone}`" />
+  <span v-if="badgeConfig" class="kind-badge" :class="`kind-badge--${badgeConfig.tone}`">
+    {{ badgeConfig.label }}
+  </span>
 </template>
 
 <script setup lang="ts">
@@ -20,19 +22,35 @@ const badgeConfig = computed(() => (props.kind ? (kindMap[props.kind] ?? null) :
 </script>
 
 <style scoped lang="sass">
+.kind-badge
+  display: inline-flex
+  align-items: center
+  height: 22px
+  padding: 0 var(--nt-space-2)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-pill)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1
+  white-space: nowrap
+
 .kind-badge--builtin
-  background: var(--color-accent)
-  color: var(--color-on-accent)
+  border-color: color-mix(in srgb, var(--nt-accent) 34%, transparent)
+  background: var(--nt-accent-soft)
+  color: var(--nt-accent)
 
 .kind-badge--preset
-  background: var(--color-success)
-  color: var(--color-on-accent)
+  border-color: color-mix(in srgb, var(--nt-accent-2) 38%, transparent)
+  background: color-mix(in srgb, var(--nt-accent-2) 12%, transparent)
+  color: var(--nt-accent-2)
 
 .kind-badge--marketplace
-  background: var(--color-accent-indigo)
-  color: var(--color-on-accent)
+  border-color: color-mix(in srgb, var(--nt-ai) 38%, transparent)
+  background: color-mix(in srgb, var(--nt-ai) 12%, transparent)
+  color: var(--nt-ai)
 
 .kind-badge--certified
-  background: var(--color-warning)
-  color: var(--color-on-accent)
+  border-color: color-mix(in srgb, var(--nt-warn) 38%, transparent)
+  background: color-mix(in srgb, var(--nt-warn) 12%, transparent)
+  color: var(--nt-warn)
 </style>

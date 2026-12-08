@@ -8,6 +8,20 @@ on:
 jobs:
   e2e:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: e2e_test_password
+          POSTGRES_DB: aranea
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d aranea"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
     steps:
       - uses: actions/checkout@v4
 
@@ -35,19 +49,29 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Build backend
-        run: go build -o bin/admin ./cmd/admin
+        run: go build -tags pgvector -o bin/admin ./cmd/admin
 
       - name: Start backend
         run: |
-          KRATOS_HTTP_AUTH_DISABLED=1 DEPLOY_ENV=dev ./bin/admin -conf ./configs &
-          # Wait for backend to be ready (up to 30s)
-          for i in $(seq 1 30); do
-            if curl -sf http://localhost:8800/health > /dev/null 2>&1; then
+          ARANEA_PG_DSN="postgres://postgres:e2e_test_password@127.0.0.1:5432/aranea?sslmode=disable" \
+          DAO_VECTOR_PGVECTOR=1 \
+          KRATOS_HTTP_AUTH_DISABLED=1 \
+          DEPLOY_ENV=dev \
+          ./bin/admin -conf ./configs &
+          # Wait for backend to be ready (up to 60s including P1 migrations)
+          ready=0
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8800/healthz > /dev/null 2>&1; then
               echo "Backend ready after ${i}s"
+              ready=1
               break
             fi
             sleep 1
           done
+          if [ "$ready" -ne 1 ]; then
+            echo "Backend /healthz did not become ready within 60s"
+            exit 1
+          fi
 
       - name: Build frontend
         working-directory: web
@@ -58,13 +82,19 @@ jobs:
         run: |
           npx vite preview --port 9301 --host 0.0.0.0 &
           # Wait for frontend to be ready (up to 15s)
+          ready=0
           for i in $(seq 1 15); do
             if curl -sf http://localhost:9301 > /dev/null 2>&1; then
               echo "Frontend ready after ${i}s"
+              ready=1
               break
             fi
             sleep 1
           done
+          if [ "$ready" -ne 1 ]; then
+            echo "Frontend preview on port 9301 did not become ready within 15s"
+            exit 1
+          fi
 
       - name: Run E2E tests
         working-directory: web

@@ -2,7 +2,6 @@ package provider
 
 import (
 	"aranea-agents/pkg/loggateway"
-	"aranea-agents/pkg/outboundguard"
 	"fmt"
 	"strings"
 
@@ -12,7 +11,7 @@ import (
 
 func trpcModelFromCandidate(c HACandidateConfig, parentCfg ProviderModelConfig, rt *RoundTrip, lg loggateway.Logger) (trpcmodel.Model, error) {
 	if baseURL := strings.TrimSpace(c.BaseURL); baseURL != "" {
-		if err := outboundguard.ValidateURL(baseURL); err != nil {
+		if err := llmBaseURLValidator.ValidateURL(baseURL); err != nil {
 			lg.Warn("HA 候选模型 URL 校验失败",
 				loggateway.StepID("provider.ha_candidate_url_blocked"),
 				loggateway.Str("candidate_name", c.Name),

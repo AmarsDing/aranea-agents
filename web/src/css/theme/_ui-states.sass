@@ -62,14 +62,14 @@
 
   &__title
     margin: 0
-    font-size: 15px
+    font-size: var(--nt-fs-title)
     font-weight: 600
     color: var(--color-text-primary)
 
   &__desc
     margin: 0
     max-width: 460px
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     line-height: 1.6
     color: var(--color-text-secondary)
 
@@ -99,7 +99,7 @@
     margin: 0
     padding: 0
     list-style: none
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     line-height: 1.5
     color: var(--color-text-tertiary)
 
@@ -117,7 +117,7 @@
     color: var(--color-text-secondary)
     text-decoration: none
     border-radius: var(--nt-radius-s, 6px)
-    padding: 1px 2px
+    padding: calc(var(--nt-space-1) / 2)
     transition: color 0.16s ease
 
     &:hover
@@ -148,7 +148,7 @@
 
   .q-field__control
     min-height: 34px
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
 
   .q-field__native
     color: var(--color-text-primary)
@@ -159,15 +159,15 @@
 .app-sidebar-subsection
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   width: 100%
   margin-top: var(--space-2)
-  padding: 4px var(--sidebar-padding-x) 2px
+  padding: var(--nt-space-1) var(--sidebar-padding-x) calc(var(--nt-space-1) / 2)
   border: 0
   border-radius: var(--nt-radius-s, 6px)
   background: transparent
   color: var(--sidebar-idle-section, var(--color-text-tertiary))
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   letter-spacing: 0.08em
   text-transform: uppercase
@@ -196,19 +196,19 @@
   border-radius: var(--nt-radius-l, 12px)
   border: 1px solid var(--glass-border)
   background: var(--surface-raised, var(--glass-surface))
-  box-shadow: var(--nt-shadow-depth, 0 16px 48px rgba(0, 5, 13, 0.44))
+  box-shadow: var(--nt-shadow-depth)
   overflow: hidden
 
 .app-command__input
   padding: var(--space-2) var(--space-4)
 
   .q-field__native
-    font-size: 14px
+    font-size: var(--nt-fs-body)
 
 .app-command__kbd
   font-family: var(--nt-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)
-  font-size: 10px
-  padding: 2px 6px
+  font-size: var(--nt-fs-micro)
+  padding: 2px var(--nt-space-2)
   border: 1px solid var(--glass-border)
   border-radius: var(--nt-radius-s, 6px)
   color: var(--color-text-tertiary)
@@ -227,20 +227,20 @@
 
 .app-command__path
   font-family: var(--nt-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
 
 .app-command__badge
-  padding: 1px 6px
+  padding: 2px var(--nt-space-2)
   border-radius: var(--nt-radius-pill, 999px)
   background: var(--color-accent-soft)
   color: var(--color-accent)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
 
 .app-command__empty
   padding: var(--space-8) var(--space-4)
   text-align: center
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   color: var(--color-text-tertiary)
 
 .app-command__footer
@@ -251,7 +251,7 @@
   border-top: 1px solid var(--glass-border)
 
 .app-command__hint
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
 
 // ---------- 确认框 ----------
@@ -269,9 +269,9 @@
     flex: 0 0 auto
     display: grid
     place-items: center
-    width: 44px
-    height: 44px
-    border-radius: var(--nt-radius-l, 12px)
+    width: 40px
+    height: 40px
+    border-radius: var(--nt-radius-m)
 
     &--danger
       color: var(--color-danger)
@@ -286,13 +286,13 @@
 
   &__title
     margin: 0
-    font-size: 15px
+    font-size: var(--nt-fs-title)
     font-weight: 600
     color: var(--color-text-primary)
 
   &__message
     margin: var(--space-1) 0 0
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     line-height: 1.6
     color: var(--color-text-secondary)
     word-break: break-word
@@ -308,7 +308,7 @@
 
   &__message
     margin: 0
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     line-height: 1.6
     color: var(--color-text-secondary)
     white-space: pre-line
@@ -347,11 +347,11 @@
     gap: var(--nt-space-1)
 
   &__option-label
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     color: var(--color-text-primary)
 
   &__option-hint
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-tertiary)
 
 // ---------- 语义提示条（替代 bg-orange-1 / bg-blue-1 之类的调色板直取） ----------
@@ -364,7 +364,7 @@
   border-radius: var(--nt-radius-m, 8px)
   background: var(--glass-surface)
   color: var(--color-text-secondary)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   line-height: 1.6
 
   &--warning
@@ -384,22 +384,21 @@
 
   code
     font-family: var(--nt-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)
-    font-size: 12px
-    padding: 0 4px
-    border-radius: 4px
+    font-size: var(--nt-fs-caption)
+    padding: 0 var(--nt-space-1)
+    border-radius: var(--nt-radius-s)
     background: color-mix(in srgb, var(--color-text-primary) 8%, transparent)
 
-// ---------- 无障碍兜底 ----------
+// ---------- 无障碍兜底（文本输入/下拉由蓝图冰青描边+轻柔外晕承接，不叠画黄色外环） ----------
 a:focus-visible,
 button:focus-visible,
 [role='button']:focus-visible,
 [tabindex]:focus-visible,
 .q-btn:focus-visible,
 .q-item:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible
-  outline: 2px solid var(--color-accent)
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible
+  outline: var(--focus-ring)
   outline-offset: 2px
 
 html[data-motion='reduced'] *,

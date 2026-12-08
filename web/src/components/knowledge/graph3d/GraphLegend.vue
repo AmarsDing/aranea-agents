@@ -60,11 +60,11 @@ const { t } = useI18n();
   &__row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 4px 6px;
+    gap: var(--nt-space-2);
+    padding: var(--nt-space-1) var(--nt-space-2);
     border-radius: 6px;
     cursor: pointer;
-    font-size: 12px;
+    font-size: var(--nt-fs-caption);
 
     &:hover {
       background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
@@ -89,11 +89,11 @@ const { t } = useI18n();
 
   &__count {
     color: var(--kb-text-dim, var(--color-text-tertiary));
-    font-size: 11px;
+    font-size: var(--nt-fs-micro);
   }
 
   &__empty {
-    font-size: 12px;
+    font-size: var(--nt-fs-caption);
     color: var(--kb-text-dim, var(--color-text-secondary));
   }
 }

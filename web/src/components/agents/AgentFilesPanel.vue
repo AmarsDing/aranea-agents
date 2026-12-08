@@ -1,9 +1,9 @@
-// Container: approved — feature-local panel; refineFn injected from Page via props.
+<!-- Container: approved — feature-local panel; refineFn injected from Page via props. -->
 <template>
   <q-splitter v-model="splitterModel" :limits="[18, 45]" class="agent-files-splitter fit">
     <template #before>
       <div class="agent-file-side column fit">
-        <q-list bordered separator class="agent-file-list col">
+        <q-list class="agent-file-list col">
           <q-item
             v-for="file in files"
             :key="file.name"
@@ -14,12 +14,12 @@
             @click="$emit('update:activeFile', file.name)"
           >
             <q-item-section>
-              <q-item-label>{{ file.name }}</q-item-label>
+              <q-item-label class="agent-file-item__name" translate="no">{{ file.name }}</q-item-label>
               <q-item-label caption class="agent-file-caption">
                 {{ fileTokenLabel(file.name, file.body) }}
-                <span v-if="!isInjected(file.name)" class="agent-file-not-injected"
-                  >· {{ $t('agentSettings.files.notInjected') }}</span
-                >
+                <span v-if="!isInjected(file.name)" class="agent-file-not-injected">{{
+                  $t('agentSettings.files.notInjected')
+                }}</span>
               </q-item-label>
             </q-item-section>
             <q-item-section v-if="isRemovable(file.name)" side>
@@ -30,6 +30,7 @@
                 size="sm"
                 icon="close"
                 class="agent-file-item__remove"
+                :aria-label="$t('agentSettings.files.removeTooltip')"
                 @click.stop="$emit('remove-file', file.name)"
               >
                 <q-tooltip>{{ $t('agentSettings.files.removeTooltip') }}</q-tooltip>
@@ -45,7 +46,7 @@
             :key="file.name"
             dense
             outline
-            rounded
+            no-caps
             color="primary"
             icon="add"
             size="sm"
@@ -58,15 +59,16 @@
 
     <template #after>
       <div class="agent-file-editor q-pa-md column fit">
-        <div class="row items-start justify-between q-gutter-md flex-shrink-0">
-          <div>
-            <div class="text-h6">{{ activeFile }}</div>
-            <div class="text-caption agent-file-caption">{{ activeFileMeta.caption }}</div>
+        <div class="agent-file-editor__head flex-shrink-0">
+          <div class="min-width-0">
+            <div class="agent-file-editor__filename" translate="no">{{ activeFile }}</div>
+            <div class="settings-section__hint">{{ activeFileMeta?.caption }}</div>
           </div>
-          <div class="row q-gutter-sm">
+          <div class="settings-section__actions">
             <q-btn
               outline
-              rounded
+              dense
+              no-caps
               icon="refresh"
               :label="$t('agentSettings.files.reload')"
               @click="$emit('confirm-reload')"
@@ -79,13 +81,15 @@
               :text="bodyModel"
               :refine-fn="props.refineFn"
               outline
+              dense
               @apply="(v: string) => emit('update-file-body', activeFile, v)"
               @error="(msg: string) => emit('refine-error', msg)"
             />
             <q-btn
               color="primary"
-              rounded
+              dense
               unelevated
+              no-caps
               icon="save"
               :label="$t('agentSettings.files.save')"
               :disable="!dirty"
@@ -95,7 +99,8 @@
         </div>
         <q-input v-model="bodyModel" class="q-mt-md app-markdown-editor" outlined type="textarea" label="Markdown" />
         <div class="agent-file-editor__footer flex-shrink-0">
-          {{ $t('agentSettings.files.tokenEstimateFooter', { count: activeTokenCount }) }}
+          <span>{{ $t('agentSettings.files.tokenEstimateFooter', { count: activeTokenCount }) }}</span>
+          <span v-if="dirty" class="settings-dirty">{{ $t('agentAssembly.dirty') }}</span>
         </div>
       </div>
     </template>
@@ -137,9 +142,7 @@ function fileTokenLabel(name: string, body: string) {
   const n = props.fileTokenByName?.[name];
   if (n != null && n > 0) return t('agentSettings.files.tokenEstimateLabel', { n });
   const count = tokenEstimateFor(body);
-  return count > 0
-    ? t('agentSettings.files.tokenEstimateLabel', { n: count })
-    : t('agentSettings.files.tokenEmpty');
+  return count > 0 ? t('agentSettings.files.tokenEstimateLabel', { n: count }) : t('agentSettings.files.tokenEmpty');
 }
 
 /** Footer uses the live local estimate so it tracks edits in real time. */

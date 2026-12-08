@@ -26,6 +26,7 @@ var (
 	_ bizevaluation.DatasetStore    = (*evalRepo)(nil)
 	_ bizevaluation.CaseStore       = (*evalRepo)(nil)
 	_ bizevaluation.RunStore        = (*evalRepo)(nil)
+	_ bizevaluation.RunLeaseStore   = (*evalRepo)(nil)
 	_ bizevaluation.RunQueryStore   = (*evalRepo)(nil)
 	_ bizevaluation.ResultStore     = (*evalRepo)(nil)
 	_ bizevaluation.GovernanceStore = (*evalRepo)(nil)
@@ -267,6 +268,9 @@ func (r *evalRepo) DeleteDataset(ctx context.Context, id string) error {
 		if _, err := e.ExecContext(txCtx, d.RenumberPlaceholders(`DELETE FROM eval_cases WHERE dataset_id=?`), id); err != nil {
 			return err
 		}
+		if _, err := e.ExecContext(txCtx, d.RenumberPlaceholders(`DELETE FROM eval_dataset_versions WHERE dataset_id=?`), id); err != nil {
+			return err
+		}
 		if _, err := e.ExecContext(txCtx, d.RenumberPlaceholders(`DELETE FROM eval_datasets WHERE id=?`), id); err != nil {
 			return err
 		}
@@ -330,10 +334,26 @@ func (r *evalRepo) ListCases(ctx context.Context, datasetID string) ([]biz.EvalC
 }
 
 func (r *evalRepo) UpdateCase(ctx context.Context, c biz.EvalCase) (biz.EvalCase, error) {
+	meta := strings.TrimSpace(c.MetadataJSON)
+	if meta == "" {
+		var existing string
+		err := queryRowScan(ctx, r.data.RWDB().WriteDB(ctx),
+			r.data.Dialect().RenumberPlaceholders(
+				`UPDATE eval_cases SET input=?, expected_output=? WHERE id=? AND dataset_id=? RETURNING metadata_json`),
+			[]any{c.Input, c.ExpectedOutput, c.ID, c.DatasetID}, &existing)
+		if err != nil {
+			if err == sql.ErrNoRows || apierror.IsCode(err, apierror.CodeNotFound) {
+				return biz.EvalCase{}, apierror.NotFound("EVAL", "case not found")
+			}
+			return biz.EvalCase{}, entErrToBizErr(err, "EVAL")
+		}
+		c.MetadataJSON = existing
+		return c, nil
+	}
 	res, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx,
 		r.data.Dialect().RenumberPlaceholders(
 			`UPDATE eval_cases SET input=?, expected_output=?, metadata_json=? WHERE id=? AND dataset_id=?`),
-		c.Input, c.ExpectedOutput, c.MetadataJSON, c.ID, c.DatasetID)
+		c.Input, c.ExpectedOutput, meta, c.ID, c.DatasetID)
 	if err != nil {
 		return biz.EvalCase{}, entErrToBizErr(err, "EVAL")
 	}
@@ -341,6 +361,7 @@ func (r *evalRepo) UpdateCase(ctx context.Context, c biz.EvalCase) (biz.EvalCase
 	if n == 0 {
 		return biz.EvalCase{}, apierror.NotFound("EVAL", "case not found")
 	}
+	c.MetadataJSON = meta
 	return c, nil
 }
 
@@ -462,6 +483,16 @@ func (r *evalRepo) UpdateRun(ctx context.Context, rn biz.EvalRun) error {
 	return entErrToBizErr(err, "EVAL")
 }
 
+// TouchRunLease refreshes only lease_until for in-flight runs so heartbeat
+// updates cannot race with concurrent progress or terminal UpdateRun writes.
+func (r *evalRepo) TouchRunLease(ctx context.Context, id, leaseUntil string) error {
+	_, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx,
+		r.data.Dialect().RenumberPlaceholders(
+			`UPDATE eval_runs SET lease_until=? WHERE id=? AND status IN ('pending','running')`),
+		leaseUntil, id)
+	return entErrToBizErr(err, "EVAL")
+}
+
 // FailStaleRuns sweeps orphan runs (Y10): any row still pending/running with
 // created_at before cutoff belonged to a dead process — the async executor
 // goroutine died with it. Mark failed so the UI stops showing phantom
@@ -509,14 +540,22 @@ func (r *evalRepo) DeleteRun(ctx context.Context, id string) error {
 //   - default workspace caller: sees own rows plus legacy rows (workspace_id=”)
 //   - other tenant callers: strict equality (own rows only)
 func evalRunsWorkspaceFilter(ctx context.Context) (string, []any) {
+	return evalRunsWorkspaceFilterAliased(ctx, "")
+}
+
+func evalRunsWorkspaceFilterAliased(ctx context.Context, alias string) (string, []any) {
 	if workspace.IsSystem(ctx) {
 		return "", nil
 	}
+	col := "workspace_id"
+	if alias != "" {
+		col = alias + ".workspace_id"
+	}
 	callerWS := workspace.IDFromContext(ctx)
 	if callerWS == workspace.DefaultWorkspaceID {
-		return ` AND workspace_id IN (?, ?)`, []any{callerWS, ""}
+		return ` AND ` + col + ` IN (?, ?)`, []any{callerWS, ""}
 	}
-	return ` AND workspace_id=?`, []any{callerWS}
+	return ` AND ` + col + `=?`, []any{callerWS}
 }
 
 func (r *evalRepo) ListRuns(ctx context.Context, datasetID, agentID string, limit, offset int) ([]biz.EvalRun, int, error) {

@@ -95,15 +95,38 @@ func NewOfficeAppsService(a *office.AppsUsecase) *OfficeAppsService {
 }
 
 func appToProto(a *office.App) *v1.OfficeApp {
+	kind := a.Kind
+	if kind == "" {
+		kind = office.AppKindWeb
+	}
+	authMode := a.AuthMode
+	if authMode == "" {
+		authMode = office.AppAuthModeNone
+	}
 	return &v1.OfficeApp{
-		Id:          a.ID,
-		WorkspaceId: a.WorkspaceID,
-		Name:        a.Name,
-		Url:         a.URL,
-		Icon:        a.Icon,
-		GroupName:   a.GroupName,
-		SortOrder:   int32(a.SortOrder),
-		CreatedAt:   timestamppb.New(a.CreatedAt),
+		Id:                 a.ID,
+		WorkspaceId:        a.WorkspaceID,
+		Name:               a.Name,
+		Url:                a.URL,
+		Icon:               a.Icon,
+		GroupName:          a.GroupName,
+		SortOrder:          int32(a.SortOrder),
+		CreatedAt:          timestamppb.New(a.CreatedAt),
+		Kind:               kind,
+		TargetPath:         a.TargetPath,
+		LaunchArgs:         a.LaunchArgs,
+		WorkingDir:         a.WorkingDir,
+		IconData:           a.IconData,
+		AuthMode:           authMode,
+		AuthUsername:       a.AuthUsername,
+		HasAuthSecret:      a.HasAuthSecret(),
+		PersistSession:     a.PersistSession,
+		AuthLoginUrl:       a.AuthLoginURL,
+		AuthUserSelector:   a.AuthUserSelector,
+		AuthPassSelector:   a.AuthPassSelector,
+		AuthSubmitSelector: a.AuthSubmitSelector,
+		AuthHeaderName:     a.AuthHeaderName,
+		AuthAutoSubmit:     a.AuthAutoSubmit,
 	}
 }
 
@@ -128,14 +151,31 @@ func (s *OfficeAppsService) UpsertApp(ctx context.Context, req *v1.UpsertAppRequ
 	if err != nil {
 		return nil, apierror.ToKratos(err)
 	}
-	a, err := s.apps.Upsert(ctx, &office.App{
-		ID:          req.GetId(),
-		WorkspaceID: ws,
-		Name:        req.GetName(),
-		URL:         req.GetUrl(),
-		Icon:        req.GetIcon(),
-		GroupName:   req.GetGroupName(),
-		SortOrder:   int(req.GetSortOrder()),
+	a, err := s.apps.UpsertWithAuth(ctx, &office.App{
+		ID:                 req.GetId(),
+		WorkspaceID:        ws,
+		Name:               req.GetName(),
+		URL:                req.GetUrl(),
+		Icon:               req.GetIcon(),
+		GroupName:          req.GetGroupName(),
+		SortOrder:          int(req.GetSortOrder()),
+		Kind:               req.GetKind(),
+		TargetPath:         req.GetTargetPath(),
+		LaunchArgs:         req.GetLaunchArgs(),
+		WorkingDir:         req.GetWorkingDir(),
+		IconData:           req.GetIconData(),
+		AuthMode:           req.GetAuthMode(),
+		AuthUsername:       req.GetAuthUsername(),
+		PersistSession:     req.GetPersistSession(),
+		AuthLoginURL:       req.GetAuthLoginUrl(),
+		AuthUserSelector:   req.GetAuthUserSelector(),
+		AuthPassSelector:   req.GetAuthPassSelector(),
+		AuthSubmitSelector: req.GetAuthSubmitSelector(),
+		AuthHeaderName:     req.GetAuthHeaderName(),
+		AuthAutoSubmit:     req.GetAuthAutoSubmit(),
+	}, office.AppAuthSecretInput{
+		PlainSecret: req.GetAuthSecret(),
+		ClearSecret: req.GetClearAuthSecret(),
 	})
 	if err != nil {
 		return nil, apierror.ToKratos(err)
@@ -152,4 +192,77 @@ func (s *OfficeAppsService) DeleteApp(ctx context.Context, req *v1.DeleteAppRequ
 		return nil, apierror.ToKratos(err)
 	}
 	return &emptypb.Empty{}, nil
+}
+
+func (s *OfficeAppsService) FetchWebIcon(ctx context.Context, req *v1.FetchWebIconRequest) (*v1.FetchWebIconResponse, error) {
+	if _, _, err := officeSubject(ctx); err != nil {
+		return nil, apierror.ToKratos(err)
+	}
+	res, err := s.apps.FetchWebIcon(ctx, req.GetUrl())
+	if err != nil {
+		return nil, apierror.ToKratos(err)
+	}
+	return &v1.FetchWebIconResponse{
+		IconData:    res.IconData,
+		PageTitle:   res.PageTitle,
+		ResolvedUrl: res.ResolvedURL,
+	}, nil
+}
+
+func (s *OfficeAppsService) ImportShortcut(ctx context.Context, req *v1.ImportShortcutRequest) (*v1.OfficeApp, error) {
+	_, ws, err := officeSubject(ctx)
+	if err != nil {
+		return nil, apierror.ToKratos(err)
+	}
+	a, err := s.apps.ImportShortcut(ctx, ws, req.GetFilename(), req.GetContent(), req.GetLocalPath(), req.GetGroupName())
+	if err != nil {
+		return nil, apierror.ToKratos(err)
+	}
+	return appToProto(a), nil
+}
+
+func (s *OfficeAppsService) LaunchApp(ctx context.Context, req *v1.LaunchAppRequest) (*v1.LaunchAppResponse, error) {
+	_, ws, err := officeSubject(ctx)
+	if err != nil {
+		return nil, apierror.ToKratos(err)
+	}
+	name, err := s.apps.Launch(ctx, ws, req.GetId())
+	if err != nil {
+		return nil, apierror.ToKratos(err)
+	}
+	return &v1.LaunchAppResponse{
+		Launched: true,
+		Message:  name,
+	}, nil
+}
+
+func (s *OfficeAppsService) ClearAppSession(ctx context.Context, req *v1.ClearAppSessionRequest) (*emptypb.Empty, error) {
+	_, ws, err := officeSubject(ctx)
+	if err != nil {
+		return nil, apierror.ToKratos(err)
+	}
+	if err := s.apps.ClearSession(ctx, ws, req.GetId()); err != nil {
+		return nil, apierror.ToKratos(err)
+	}
+	return &emptypb.Empty{}, nil
+}
+
+func (s *OfficeAppsService) ListLocalShortcuts(ctx context.Context, _ *emptypb.Empty) (*v1.ListLocalShortcutsResponse, error) {
+	if _, _, err := officeSubject(ctx); err != nil {
+		return nil, apierror.ToKratos(err)
+	}
+	items, err := s.apps.ListLocalShortcuts(ctx)
+	if err != nil {
+		return nil, apierror.ToKratos(err)
+	}
+	out := &v1.ListLocalShortcutsResponse{Items: make([]*v1.LocalShortcut, 0, len(items))}
+	for _, it := range items {
+		out.Items = append(out.Items, &v1.LocalShortcut{
+			Name:         it.Name,
+			ShortcutPath: it.ShortcutPath,
+			TargetPath:   it.TargetPath,
+			Source:       it.Source,
+		})
+	}
+	return out, nil
 }

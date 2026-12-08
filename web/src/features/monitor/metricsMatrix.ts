@@ -157,10 +157,17 @@ export function buildMetricsMatrix(slices: MatrixWindowSlice[]): MetricsMatrix {
     return { key: def.key, badDirection: def.badDirection, cells };
   });
 
+  function worstDangerInRow(row: MatrixRow | undefined): MatrixCell | null {
+    if (!row) return null;
+    const dangers = row.cells.filter((c) => c.tone === 'danger' && c.value != null);
+    if (!dangers.length) return null;
+    return dangers.reduce((a, b) => (badness(row.key, b.value) > badness(row.key, a.value) ? b : a));
+  }
+
   const worstCell =
-    rows.find((r) => r.key === 'error_rate')?.cells.find((c) => c.tone === 'danger') ??
-    rows.find((r) => r.key === 'success_rate')?.cells.find((c) => c.tone === 'danger') ??
-    rows.find((r) => r.key === 'p95_duration_ms')?.cells.find((c) => c.tone === 'danger') ??
+    worstDangerInRow(rows.find((r) => r.key === 'error_rate')) ??
+    worstDangerInRow(rows.find((r) => r.key === 'success_rate')) ??
+    worstDangerInRow(rows.find((r) => r.key === 'p95_duration_ms')) ??
     null;
 
   return {

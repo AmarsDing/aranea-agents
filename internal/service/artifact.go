@@ -142,7 +142,7 @@ func (s *ArtifactService) UploadArtifact(ctx context.Context, req *v1.UploadArti
 	if mime == "" {
 		mime = "application/octet-stream"
 	}
-	saved, err := s.uc.Save(ctx, req.GetSessionId(), req.GetName(), mime, data)
+	saved, err := s.uc.Save(artifactbiz.WithOrigin(ctx, artifactbiz.OriginUserUpload), req.GetSessionId(), req.GetName(), mime, data)
 	if err != nil {
 		return nil, err
 	}
@@ -510,6 +510,7 @@ func toProtoArtifactMeta(a biz.Artifact) *v1.ArtifactMeta {
 		StorageUri:  a.StorageURI,
 		Version:     int32(a.Version),
 		CreatedAt:   a.CreatedAt,
+		Origin:      a.Origin,
 	}
 }
 

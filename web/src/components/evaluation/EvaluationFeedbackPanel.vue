@@ -2,73 +2,92 @@
 <!-- P1-2 负反馈待审查列表：读取 monitor_events(chat.user_feedback, status=warning)，
      元数据自包含（input/output 快照），一键转为评估用例。 -->
 <template>
-  <q-card v-bind="$attrs" flat class="app-entity-glass-panel evaluation-feedback-panel">
-    <q-card-section class="row items-center justify-between">
-      <div>
-        <div class="text-h6">{{ $t('evaluationPage.feedbackReviewTitle') }}</div>
-        <div class="text-caption text-grey-7">{{ $t('evaluationPage.feedbackReviewSubtitle') }}</div>
+  <section
+    v-bind="$attrs"
+    class="op-panel evaluation-feedback-panel"
+    :aria-label="t('evaluationPage.feedbackReviewTitle')"
+  >
+    <header class="op-panel__head">
+      <h2 class="op-panel__title">
+        {{ t('evaluationPage.feedbackReviewTitle') }}
+        <span class="op-panel__count op-num">{{ rows.length }}</span>
+      </h2>
+      <button type="button" class="app-hint-btn" :aria-label="t('evaluationPage.feedbackReviewTitle')">
+        <q-icon name="error_outline" size="16px" aria-hidden="true" />
+        <q-tooltip anchor="bottom middle" self="top middle" :offset="[0, 8]" max-width="360px">
+          {{ t('evaluationPage.feedbackReviewSubtitle') }}
+        </q-tooltip>
+      </button>
+      <div class="op-panel__meta">
+        <q-btn
+          flat
+          round
+          dense
+          icon="refresh"
+          :aria-label="t('ops.common.refresh')"
+          :loading="loading"
+          @click="onRefresh"
+        >
+          <q-tooltip>{{ t('ops.common.refresh') }}</q-tooltip>
+        </q-btn>
       </div>
-      <q-btn
-        outline
-        dense
-        no-caps
-        color="primary"
-        icon="refresh"
-        :label="$t('common.refresh')"
-        :loading="loading"
-        @click="onRefresh"
-      />
-    </q-card-section>
-    <q-separator />
-    <q-card-section>
-      <AppRegistryTable
-        :shell="false"
-        :data-shell="true"
-        :rows="rows"
-        :columns="columns"
-        row-key="id"
-        :loading="loading"
-        hide-pagination
-        :pagination="{ rowsPerPage: 0 }"
-      >
-        <template #body-cell-input="props">
-          <q-td :props="props">
-            <span class="evaluation-feedback-panel__cell ellipsis-2-lines" :title="props.row.input">
-              {{ props.row.input || '—' }}
-            </span>
-          </q-td>
-        </template>
-        <template #body-cell-output="props">
-          <q-td :props="props">
-            <span class="evaluation-feedback-panel__cell ellipsis-2-lines" :title="props.row.output">
-              {{ props.row.output || '—' }}
-            </span>
-          </q-td>
-        </template>
-        <template #body-cell-actions="props">
-          <q-td :props="props">
-            <q-btn
-              flat
-              dense
-              no-caps
-              size="sm"
-              color="primary"
-              icon="playlist_add_check"
-              :label="$t('evaluationPage.feedbackConvertToCase')"
-              :disable="!props.row.input"
-              @click="convert(props.row)"
-            />
-          </q-td>
-        </template>
-        <template #no-data>
-          <div class="app-registry-empty app-entity-empty q-pa-md">
-            <q-icon name="thumb_up" size="32px" color="grey-6" />
-            <div class="text-body2">{{ $t('evaluationPage.feedbackReviewEmpty') }}</div>
-          </div>
-        </template>
-      </AppRegistryTable>
-    </q-card-section>
-  </q-card>
+    </header>
+
+    <AppStatePanel
+      v-if="loadError"
+      variant="error"
+      dense
+      :description="t('evaluationPage.feedbackLoadFailed')"
+      :action-label="t('ops.common.retry')"
+      action-icon="refresh"
+      @action="onRefresh"
+    />
+
+    <AppRegistryTable
+      v-else
+      :shell="false"
+      :data-shell="true"
+      :rows="rows"
+      :columns="columns"
+      row-key="id"
+      :loading="loading"
+      hide-pagination
+      :pagination="{ rowsPerPage: 0 }"
+    >
+      <template #body-cell-input="scope">
+        <q-td :props="scope">
+          <span class="evaluation-feedback-panel__cell ellipsis-2-lines" :title="scope.row.input">
+            {{ scope.row.input || t('ops.common.none') }}
+          </span>
+        </q-td>
+      </template>
+      <template #body-cell-output="scope">
+        <q-td :props="scope">
+          <span class="evaluation-feedback-panel__cell ellipsis-2-lines" :title="scope.row.output">
+            {{ scope.row.output || t('ops.common.none') }}
+          </span>
+        </q-td>
+      </template>
+      <template #body-cell-actions="scope">
+        <q-td :props="scope">
+          <q-btn
+            flat
+            dense
+            no-caps
+            size="sm"
+            color="primary"
+            icon="playlist_add_check"
+            :label="t('evaluationPage.feedbackConvertToCase')"
+            :disable="!scope.row.input"
+            @click="convert(scope.row)"
+          />
+        </q-td>
+      </template>
+      <template #no-data>
+        <p class="op-empty">{{ t('evaluationPage.feedbackReviewEmpty') }}</p>
+      </template>
+    </AppRegistryTable>
+  </section>
 
   <AddEvalCaseDialog
     v-model:open="caseOpen"
@@ -87,7 +106,7 @@
     @update:input="caseInput = $event"
     @update:expected-output="caseExpectedOutput = $event"
     @update:rubric="caseRubric = $event"
-    @submit="submitCase()"
+    @submit="onSubmitCase"
   />
 </template>
 
@@ -95,16 +114,23 @@
 import { computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
+import AppStatePanel from '../common/AppStatePanel.vue';
 import AppRegistryTable from '../layout/AppRegistryTable.vue';
 import AddEvalCaseDialog from './AddEvalCaseDialog.vue';
 import { useAddToEvalDataset } from '../../features/evaluation/useAddToEvalDataset';
 import { useFeedbackReview, type FeedbackReviewRow } from '../../features/evaluation/useFeedbackReview';
+import { useEvaluationStore } from '../../stores/evaluation';
 
-// Fragment root (card + dialog): keep parent-passed class (q-mt-md) on the card.
+// Fragment root (section + dialog): keep parent-passed class (q-mt-md) on the panel.
 defineOptions({ inheritAttrs: false });
+
+const emit = defineEmits<{
+  'case-added': [];
+}>();
 
 const { t } = useI18n();
 const $q = useQuasar();
+const evaluationStore = useEvaluationStore();
 const { loading, loadError, rows, load } = useFeedbackReview();
 const {
   open: caseOpen,
@@ -142,7 +168,17 @@ function convert(row: FeedbackReviewRow) {
     expected_output: row.output,
     source_task_id: row.task_id || undefined,
     source_session_id: row.session_id || undefined,
+    badcase: true,
+    default_rubric: row.comment || undefined,
   });
+}
+
+async function onSubmitCase() {
+  const ok = await submitCase();
+  if (ok) {
+    await evaluationStore.loadDatasets({ limit: 100 }).catch(() => {});
+    emit('case-added');
+  }
 }
 
 onMounted(onRefresh);

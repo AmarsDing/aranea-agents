@@ -12,22 +12,26 @@ import (
 	"testing"
 	"time"
 
+	v1 "aranea-agents/api/kratos/agentbridge/v1"
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/biz/agentbridge"
 	"aranea-agents/internal/biz/decision"
 	"aranea-agents/internal/workspace"
+	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/auth"
+	"aranea-agents/pkg/loggateway"
 )
 
 type abFakeApprovals struct {
-	mu         sync.Mutex
-	rows       map[string]agentbridge.Approval
-	records    map[string]decision.Record
-	nextID     int64
-	now        func() time.Time
-	nowHook    func() (time.Time, error)
-	expireHook func(string) error
-	decideHook func(agentbridge.ApprovalDecision) error
+	mu                  sync.Mutex
+	rows                map[string]agentbridge.Approval
+	records             map[string]decision.Record
+	nextID              int64
+	now                 func() time.Time
+	nowHook             func() (time.Time, error)
+	expireHook          func(string) error
+	decideHook          func(agentbridge.ApprovalDecision) error
+	terminalBlockedHook func() ([]agentbridge.Approval, error)
 }
 
 func newABFakeApprovals() *abFakeApprovals {
@@ -172,6 +176,13 @@ func (f *abFakeApprovals) ListAllPending(_ context.Context, after time.Time, aft
 	return out, nil
 }
 
+func (f *abFakeApprovals) ListTerminalWithBlockedSteps(context.Context, int) ([]agentbridge.Approval, error) {
+	if f.terminalBlockedHook != nil {
+		return f.terminalBlockedHook()
+	}
+	return nil, nil
+}
+
 func (f *abFakeApprovals) Decide(_ context.Context, id string, input agentbridge.ApprovalDecision) (agentbridge.Approval, bool, error) {
 	if f.decideHook != nil {
 		if err := f.decideHook(input); err != nil {
@@ -274,14 +285,28 @@ func (f *abFakeConfirmSink) CreateStep(_ context.Context, step biz.Step) (biz.St
 	return step, nil
 }
 
-func (f *abFakeConfirmSink) UpdateStep(_ context.Context, step biz.Step) (biz.Step, error) {
+func (f *abFakeConfirmSink) GetStep(_ context.Context, id string) (biz.Step, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	step, ok := f.steps[id]
+	if !ok {
+		return biz.Step{}, apierror.NotFound("STEP_V2", "step not found")
+	}
+	return step, nil
+}
+
+func (f *abFakeConfirmSink) CompleteConfirmStep(_ context.Context, step biz.Step) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.updateErr != nil {
-		return biz.Step{}, f.updateErr
+		return false, f.updateErr
+	}
+	stored, ok := f.steps[step.ID]
+	if !ok || stored.Status != biz.StepStatusToolBlocked || stored.Version != step.Version-1 {
+		return false, nil
 	}
 	f.steps[step.ID] = step
-	return step, nil
+	return true, nil
 }
 
 func requireApproval(t *testing.T, repo *abFakeApprovals, id string) agentbridge.Approval {
@@ -291,6 +316,41 @@ func requireApproval(t *testing.T, repo *abFakeApprovals, id string) agentbridge
 		t.Fatalf("get approval: %v", err)
 	}
 	return approval
+}
+
+func requirePendingApprovalID(t *testing.T, e *abSvcEnv, taskID string) string {
+	t.Helper()
+	pending, err := e.approvals.ListPendingByTask(context.Background(), taskID)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("pending approvals = %+v, err=%v", pending, err)
+	}
+	return pending[0].ID
+}
+
+func requireTaskApprovalID(t *testing.T, e *abSvcEnv, taskID string) string {
+	t.Helper()
+	var ids []string
+	for id, approval := range e.approvals.rows {
+		if approval.TaskID == taskID {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) != 1 {
+		t.Fatalf("approvals for task %s = %v", taskID, ids)
+	}
+	return ids[0]
+}
+
+func bindAwaitingBridgeTask(t *testing.T, bridge *AgentBridgeService, approval agentbridge.Approval) {
+	t.Helper()
+	tasks := newABFakeTasks()
+	tasks.byID[approval.TaskID] = &agentbridge.CodingTask{
+		ID: approval.TaskID, Workspace: approval.WorkspaceID,
+		SessionID: approval.SessionID, Status: agentbridge.StatusAwaitingApproval,
+	}
+	bridge.BindUsecase(agentbridge.NewAgentBridgeUsecase(agentbridge.UsecaseDeps{
+		Tasks: tasks, Listener: bridge, Logger: loggateway.NewNoop(),
+	}))
 }
 
 func TestAgentBridgeApproval_DurableBeforeNotice(t *testing.T) {
@@ -319,7 +379,7 @@ func TestAgentBridgeApproval_DurableBeforeNotice(t *testing.T) {
 			t.Fatalf("option %d did not round-trip: %+v", i, options[i])
 		}
 	}
-	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, agentbridge.DecisionApprove); err != nil {
+	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, approval.ID, agentbridge.DecisionApprove); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
 	decided := requireApproval(t, e.approvals, approval.ID)
@@ -331,10 +391,10 @@ func TestAgentBridgeApproval_DurableBeforeNotice(t *testing.T) {
 		t.Fatalf("decision audit = %+v, exists=%v", record, ok)
 	}
 	e.bus.waitNoticeType(t, noticeCodingTaskCompleted, 1)
-	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, agentbridge.DecisionApprove); err != nil {
+	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, approval.ID, agentbridge.DecisionApprove); err != nil {
 		t.Fatalf("duplicate confirmation must be idempotent: %v", err)
 	}
-	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, agentbridge.DecisionDeny); !errors.Is(err, agentbridge.ErrApprovalConflict) {
+	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, approval.ID, agentbridge.DecisionDeny); !errors.Is(err, agentbridge.ErrApprovalConflict) {
 		t.Fatalf("conflicting duplicate decision = %v", err)
 	}
 	if got := len(e.approvals.records); got != 1 {
@@ -462,7 +522,8 @@ func TestAgentBridgeApproval_TimeoutWinsLateConfirm(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("approval did not time out")
 	}
-	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, agentbridge.DecisionApprove); err == nil {
+	approvalID := requireTaskApprovalID(t, e, res.Task.ID)
+	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, approvalID, agentbridge.DecisionApprove); err == nil {
 		t.Fatal("late confirmation must not release or approve an expired approval")
 	}
 	pending, err := e.approvals.ListPendingByTask(context.Background(), res.Task.ID)
@@ -480,6 +541,10 @@ func TestAgentBridgeApproval_TimeoutWinsLateConfirm(t *testing.T) {
 	}
 	if expired != 1 {
 		t.Fatalf("expired approvals = %d, want 1", expired)
+	}
+	approvalID = requireTaskApprovalID(t, e, res.Task.ID)
+	if got := e.steps.steps[requireApproval(t, e.approvals, approvalID).StepID].Status; got != biz.StepStatusCancelled {
+		t.Fatalf("timed-out approval Step status = %q", got)
 	}
 }
 
@@ -541,6 +606,105 @@ func TestAgentBridgeApproval_RestartCancelsWithoutReplay(t *testing.T) {
 	}
 	if got := len(e.bus.noticesByType(noticeCodingTaskApproval)); got != 0 {
 		t.Fatalf("restart replayed %d approval notices", got)
+	}
+}
+
+func TestAgentBridgeApproval_RestartReconcilesDecidedApprovalStep(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		decision   string
+		status     agentbridge.ApprovalStatus
+		stepStatus biz.StepStatus
+	}{
+		{name: "approved", decision: agentbridge.DecisionApprove, status: agentbridge.ApprovalStatusApproved, stepStatus: biz.StepStatusCompleted},
+		{name: "denied", decision: agentbridge.DecisionDeny, status: agentbridge.ApprovalStatusDenied, stepStatus: biz.StepStatusCancelled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newABSvcEnv()
+			e.seedAgent("codex")
+			e.seedProject("aranea", `F:\aranea`)
+			taskID := dispatchPermissionTask(t, e, bridgePermOpts)
+			approvalID := requirePendingApprovalID(t, e, taskID)
+			p := e.svc.loadPending(approvalID)
+			if p == nil {
+				t.Fatal("live waiter not found")
+			}
+			if _, _, err := e.svc.decidePendingApproval(context.Background(), p, tc.decision); err != nil {
+				t.Fatalf("commit approval: %v", err)
+			}
+			decided := requireApproval(t, e.approvals, approvalID)
+			if decided.Status != tc.status || e.steps.steps[decided.StepID].Status != biz.StepStatusToolBlocked {
+				t.Fatalf("pre-restart state: approval=%+v step=%+v", decided, e.steps.steps[decided.StepID])
+			}
+			e.svc.clearPending(approvalID)
+			e.approvals.terminalBlockedHook = func() ([]agentbridge.Approval, error) {
+				step, ok := e.steps.steps[decided.StepID]
+				if ok && step.Status == biz.StepStatusToolBlocked {
+					return []agentbridge.Approval{decided}, nil
+				}
+				return nil, nil
+			}
+			noticesBefore := len(e.bus.noticesByType(noticeCodingTaskApproval))
+			if err := e.svc.BeginRecovery(); err != nil {
+				t.Fatalf("begin recovery: %v", err)
+			}
+			if err := e.svc.RecoverActiveTasks(context.Background()); err != nil {
+				t.Fatalf("recover: %v", err)
+			}
+			if got := e.steps.steps[decided.StepID].Status; got != tc.stepStatus {
+				t.Fatalf("recovered Step status = %q, want %q", got, tc.stepStatus)
+			}
+			if got := requireApproval(t, e.approvals, approvalID).Status; got != tc.status {
+				t.Fatalf("recovered approval status = %q, want %q", got, tc.status)
+			}
+			if got := len(e.approvals.records); got != 1 {
+				t.Fatalf("recovery wrote %d decision audits, want the original audit only", got)
+			}
+			if got := len(e.bus.noticesByType(noticeCodingTaskApproval)); got != noticesBefore {
+				t.Fatalf("recovery replayed %d approval notices", got-noticesBefore)
+			}
+			task, err := e.tasks.Get(context.Background(), taskID)
+			if err != nil || task.Status != agentbridge.StatusFailed {
+				t.Fatalf("recovered task = %+v, err=%v", task, err)
+			}
+		})
+	}
+}
+
+func TestAgentBridgeApproval_RestartTerminalStepFailureKeepsBarrier(t *testing.T) {
+	e := newABSvcEnv()
+	e.seedAgent("codex")
+	e.seedProject("aranea", `F:\aranea`)
+	taskID := dispatchPermissionTask(t, e, bridgePermOpts)
+	approvalID := requirePendingApprovalID(t, e, taskID)
+	p := e.svc.loadPending(approvalID)
+	if p == nil {
+		t.Fatal("live waiter not found")
+	}
+	if _, _, err := e.svc.decidePendingApproval(context.Background(), p, agentbridge.DecisionApprove); err != nil {
+		t.Fatalf("commit approval: %v", err)
+	}
+	decided := requireApproval(t, e.approvals, approvalID)
+	e.svc.clearPending(approvalID)
+	e.approvals.terminalBlockedHook = func() ([]agentbridge.Approval, error) {
+		return []agentbridge.Approval{decided}, nil
+	}
+	updateErr := errors.New("confirm step update unavailable")
+	e.steps.updateErr = updateErr
+	if err := e.svc.BeginRecovery(); err != nil {
+		t.Fatalf("begin recovery: %v", err)
+	}
+	if err := e.svc.RecoverActiveTasks(context.Background()); !errors.Is(err, updateErr) {
+		t.Fatalf("recover error = %v, want step update failure", err)
+	}
+	if got := e.steps.steps[decided.StepID].Status; got != biz.StepStatusToolBlocked {
+		t.Fatalf("failed recovery changed Step status to %q", got)
+	}
+	if got := requireApproval(t, e.approvals, approvalID).Status; got != agentbridge.ApprovalStatusApproved {
+		t.Fatalf("failed recovery changed approval status to %q", got)
+	}
+	if _, err := e.svc.GetTask(context.Background(), taskID); !errors.Is(err, updateErr) {
+		t.Fatalf("GetTask after failed recovery = %v, want persistent recovery error", err)
 	}
 }
 
@@ -629,7 +793,7 @@ func TestAgentBridgeApproval_WorkspaceCannotConfirmByTaskOrStep(t *testing.T) {
 	step := e.steps.steps[approval.StepID]
 	other := workspace.WithContext(context.Background(), "other")
 
-	if err := e.svc.ConfirmBridgePermission(other, taskID, agentbridge.DecisionApprove); err == nil {
+	if err := e.svc.ConfirmBridgePermission(other, taskID, approval.ID, agentbridge.DecisionApprove); err == nil {
 		t.Fatal("cross-workspace task confirmation must be rejected")
 	}
 	if _, err := e.svc.prepareBridgePermissionFromStep(other, step, "", true); err == nil {
@@ -640,11 +804,11 @@ func TestAgentBridgeApproval_WorkspaceCannotConfirmByTaskOrStep(t *testing.T) {
 	}
 
 	e.svc.clearPending(approval.ID)
-	if err := e.svc.ConfirmBridgePermission(other, taskID, agentbridge.DecisionApprove); err == nil {
+	if err := e.svc.ConfirmBridgePermission(other, taskID, approval.ID, agentbridge.DecisionApprove); err == nil {
 		t.Fatal("cross-workspace confirmation without a live waiter must be rejected")
 	}
 	e.svc.storePending(p)
-	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, agentbridge.DecisionApprove); err != nil {
+	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, approval.ID, agentbridge.DecisionApprove); err != nil {
 		t.Fatalf("owner workspace confirmation: %v", err)
 	}
 	e.bus.waitNoticeType(t, noticeCodingTaskCompleted, 1)
@@ -988,7 +1152,7 @@ func TestAgentBridgeApproval_RedactsSecretsAcrossDurableAndDisplaySurfaces(t *te
 			t.Fatalf("secret leaked into approval surface: %s", payload)
 		}
 	}
-	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, agentbridge.DecisionApprove); err != nil {
+	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, approval.ID, agentbridge.DecisionApprove); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
 	select {
@@ -1002,6 +1166,93 @@ func TestAgentBridgeApproval_RedactsSecretsAcrossDurableAndDisplaySurfaces(t *te
 	record := e.approvals.records[approval.DecisionKey]
 	if strings.Contains(record.Scenario+record.Reasoning, secret) || strings.Contains(record.Scenario, "curl") {
 		t.Fatalf("decision audit retained raw title: %+v", record)
+	}
+}
+
+func TestAgentBridgeRedaction_CanaryAcrossTaskEventNoticeAndAPI(t *testing.T) {
+	e := newABSvcEnv()
+	e.seedAgent("codex")
+	e.seedProject("aranea", `F:\aranea`)
+	const canary = "canary-secret-123456789"
+	raw := &abFakeSession{promptFn: func(_ context.Context, _, _ string, h agentbridge.EventHandler) (string, error) {
+		h.OnUpdate("tool_call", "curl Authorization: Bearer "+canary)
+		h.OnUpdate("agent_message_chunk", "result password="+canary)
+		return "summary token=" + canary, nil
+	}}
+	wrapped := sanitizedBridgeSession{ACPSession: raw}
+	e.factory.sessions = []*abFakeSession{{promptFn: wrapped.Prompt}}
+	res, err := e.svc.DispatchTask(context.Background(), "sess-canary", "codex", "aranea", "执行任务")
+	if err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	notices := e.bus.waitNoticeType(t, noticeCodingTaskCompleted, 1)
+	task, err := e.svc.GetTask(context.Background(), res.Task.ID)
+	if err != nil {
+		t.Fatalf("get task: %v", err)
+	}
+	protoTask, err := e.api.GetTask(context.Background(), &v1.GetTaskRequest{Id: res.Task.ID})
+	if err != nil {
+		t.Fatalf("get task API: %v", err)
+	}
+	events, err := e.svc.ListTaskEvents(context.Background(), res.Task.ID, 0, 100)
+	if err != nil {
+		t.Fatalf("list task events: %v", err)
+	}
+	payloads := []string{task.Summary, task.LastExcerpt, protoTask.Summary, protoTask.LastExcerpt, notices[0].Message}
+	for _, ev := range events {
+		payloads = append(payloads, ev.Title, ev.Text)
+	}
+	if len(events) == 0 {
+		t.Fatal("expected persisted provider events")
+	}
+	for _, payload := range payloads {
+		if strings.Contains(payload, canary) {
+			t.Fatalf("provider canary leaked into task surface: %q", payload)
+		}
+	}
+	if !strings.Contains(task.Summary, "[secret redacted]") || !strings.Contains(task.LastExcerpt, "[secret redacted]") {
+		t.Fatalf("task output was not redacted: summary=%q excerpt=%q", task.Summary, task.LastExcerpt)
+	}
+}
+
+func TestAgentBridgeRedaction_LegacyTaskEventsAndLivenessCard(t *testing.T) {
+	e := newABSvcEnv()
+	e.seedAgent("codex")
+	e.seedProject("aranea", `F:\aranea`)
+	const canary = "canary-secret-123456789"
+	legacy := &agentbridge.CodingTask{
+		ID: "legacy-task", Workspace: "default", SessionID: "sess-legacy",
+		AgentID: "agent-codex", ProjectID: "proj-aranea", Status: agentbridge.StatusDone,
+		Summary: "summary token=" + canary, Error: "error password=" + canary,
+		LastExcerpt: "excerpt Authorization: Bearer " + canary,
+	}
+	e.tasks.byID[legacy.ID] = legacy
+	if err := e.events.Append(context.Background(), &agentbridge.CodingTaskEvent{
+		TaskID: legacy.ID, Seq: 1, Kind: "tool_call", Title: "title token=" + canary, Text: "body secret=" + canary,
+	}); err != nil {
+		t.Fatalf("seed legacy event: %v", err)
+	}
+	protoTask, err := e.api.GetTask(context.Background(), &v1.GetTaskRequest{Id: legacy.ID})
+	if err != nil {
+		t.Fatalf("get legacy task API: %v", err)
+	}
+	events, err := e.svc.ListTaskEvents(context.Background(), legacy.ID, 0, 100)
+	if err != nil {
+		t.Fatalf("list legacy events: %v", err)
+	}
+	e.svc.OnTaskTerminal(legacy)
+	terminal := e.bus.waitNoticeType(t, noticeCodingTaskCompleted, 1)
+	p := &pendingLiveness{taskID: legacy.ID, sessionID: legacy.SessionID, title: "编程任务疑似失联"}
+	e.svc.emitLivenessCard(context.Background(), legacy, p, "codex", "aranea", "任务疑似失联")
+	step := e.steps.steps[p.stepID]
+	payloads := []string{protoTask.Summary, protoTask.Error, protoTask.LastExcerpt, terminal[0].Message, string(step.ToolArgs)}
+	for _, ev := range events {
+		payloads = append(payloads, ev.Title, ev.Text)
+	}
+	for _, payload := range payloads {
+		if strings.Contains(payload, canary) {
+			t.Fatalf("legacy canary leaked into read surface: %q", payload)
+		}
 	}
 }
 
@@ -1122,7 +1373,8 @@ func TestAgentBridgeApproval_AuditFailureReleasesWaiterAndCancelsTask(t *testing
 		t.Fatalf("dispatch: %v", err)
 	}
 	e.bus.waitNoticeType(t, noticeCodingTaskApproval, 1)
-	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, agentbridge.DecisionApprove); !errors.Is(err, auditErr) {
+	approvalID := requirePendingApprovalID(t, e, res.Task.ID)
+	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, approvalID, agentbridge.DecisionApprove); !errors.Is(err, auditErr) {
 		t.Fatalf("confirm error = %v, want audit failure", err)
 	}
 	select {
@@ -1183,11 +1435,13 @@ func TestAgentBridgeApproval_ConcurrentPermissionRequestsAreSerialized(t *testin
 		}
 	}
 	e.bus.waitNoticeType(t, noticeCodingTaskApproval, 1)
-	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, agentbridge.DecisionApprove); err != nil {
+	firstApprovalID := requirePendingApprovalID(t, e, res.Task.ID)
+	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, firstApprovalID, agentbridge.DecisionApprove); err != nil {
 		t.Fatalf("first confirm: %v", err)
 	}
 	e.bus.waitNoticeType(t, noticeCodingTaskApproval, 2)
-	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, agentbridge.DecisionApprove); err != nil {
+	secondApprovalID := requirePendingApprovalID(t, e, res.Task.ID)
+	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, secondApprovalID, agentbridge.DecisionApprove); err != nil {
 		t.Fatalf("second confirm: %v", err)
 	}
 	for i := 0; i < 2; i++ {
@@ -1208,5 +1462,178 @@ func TestAgentBridgeApproval_ConcurrentPermissionRequestsAreSerialized(t *testin
 	}
 	if approved != 2 {
 		t.Fatalf("approved requests = %d, want 2", approved)
+	}
+}
+
+func TestAgentBridgeApproval_StepFailureKeepsWaiterUntilExactRetry(t *testing.T) {
+	e := newABSvcEnv()
+	now := time.Now().UTC()
+	approval := agentbridge.Approval{
+		ID: "approval-step-retry", WorkspaceID: "default", TaskID: "task-step-retry",
+		SessionID: "sess-step-retry", StepID: "bridge-confirm-step-retry", AgentKey: "codex",
+		Title: "write file", OptionsJSON: json.RawMessage(`[{"OptionID":"allow","Kind":"allow_once"}]`),
+		Status: agentbridge.ApprovalStatusPending, DecisionKey: "decision-step-retry",
+		RequestedBy: "user-1", RequestedAt: now, ExpiresAt: now.Add(time.Minute),
+	}
+	args, _ := json.Marshal(map[string]any{
+		"source": agentbridge.ToolExternalCoding, "task_id": approval.TaskID,
+		"agent_key": approval.AgentKey, "approval_id": approval.ID,
+	})
+	step := biz.Step{
+		ID: approval.StepID, TurnID: approval.StepID, TaskID: approval.TaskID,
+		SessionID: approval.SessionID, SpiritSessionID: approval.SessionID,
+		Kind: biz.StepKindConfirm, AuthorAgentKey: approval.AgentKey,
+		ToolName: agentbridge.ToolExternalCoding, ToolArgs: args,
+		Status: biz.StepStatusToolBlocked, Version: 1,
+	}
+	if _, err := e.steps.CreateStep(context.Background(), step); err != nil {
+		t.Fatalf("create step: %v", err)
+	}
+	if _, err := e.approvals.Create(context.Background(), approval); err != nil {
+		t.Fatalf("create approval: %v", err)
+	}
+	bindAwaitingBridgeTask(t, e.svc, approval)
+	pending := &pendingApproval{
+		approvalID: approval.ID, taskID: approval.TaskID, sessionID: approval.SessionID,
+		stepID: approval.StepID, agentKey: approval.AgentKey, decisionKey: approval.DecisionKey,
+		done: make(chan approvalDecision, 1),
+	}
+	e.svc.storePending(pending)
+	e.steps.updateErr = errors.New("step store unavailable")
+	if err := e.svc.ConfirmBridgePermission(context.Background(), approval.TaskID, approval.ID, agentbridge.DecisionApprove); err == nil {
+		t.Fatal("Step persistence failure must be returned")
+	}
+	select {
+	case <-pending.done:
+		t.Fatal("waiter released before Step persistence")
+	default:
+	}
+	e.steps.updateErr = nil
+	if err := e.svc.ConfirmBridgePermission(context.Background(), approval.TaskID, approval.ID, agentbridge.DecisionApprove); err != nil {
+		t.Fatalf("exact retry: %v", err)
+	}
+	select {
+	case <-pending.done:
+	default:
+		t.Fatal("waiter not released after exact retry")
+	}
+	if got := e.steps.steps[approval.StepID].Status; got != biz.StepStatusCompleted {
+		t.Fatalf("retry Step status = %q", got)
+	}
+	if got := len(e.approvals.records); got != 1 {
+		t.Fatalf("decision audits = %d, want 1", got)
+	}
+}
+
+func TestAgentBridgeApproval_LateRetryCannotResolveNextPermission(t *testing.T) {
+	e := newABSvcEnv()
+	e.seedAgent("codex")
+	e.seedProject("aranea", `F:\aranea`)
+	e.svc.SetApprovalTimeout(2 * time.Second)
+	options := make(chan string, 2)
+	e.factory.sessions = []*abFakeSession{{
+		promptFn: func(ctx context.Context, _, _ string, h agentbridge.EventHandler) (string, error) {
+			first, err := h.OnPermission(ctx, "first permission", bridgePermOpts)
+			options <- first
+			if err != nil {
+				return "", err
+			}
+			second, err := h.OnPermission(ctx, "second permission", bridgePermOpts)
+			options <- second
+			return "ok", err
+		},
+	}}
+	res, err := e.svc.DispatchTask(context.Background(), "sess-late-retry", "codex", "aranea", "连续权限")
+	if err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	e.bus.waitNoticeType(t, noticeCodingTaskApproval, 1)
+	firstID := requirePendingApprovalID(t, e, res.Task.ID)
+	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, firstID, agentbridge.DecisionApprove); err != nil {
+		t.Fatalf("confirm first: %v", err)
+	}
+	if got := <-options; got != "allow" {
+		t.Fatalf("first option = %q", got)
+	}
+	e.bus.waitNoticeType(t, noticeCodingTaskApproval, 2)
+	secondID := requirePendingApprovalID(t, e, res.Task.ID)
+	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, firstID, agentbridge.DecisionApprove); err != nil {
+		t.Fatalf("idempotent first retry: %v", err)
+	}
+	if got := requireApproval(t, e.approvals, secondID).Status; got != agentbridge.ApprovalStatusPending {
+		t.Fatalf("old approval retry changed second approval to %q", got)
+	}
+	secondStep := e.steps.steps[requireApproval(t, e.approvals, secondID).StepID]
+	if secondStep.Status != biz.StepStatusToolBlocked {
+		t.Fatalf("old approval retry closed second Step: %+v", secondStep)
+	}
+	select {
+	case got := <-options:
+		t.Fatalf("second permission was released by old approval retry: %q", got)
+	default:
+	}
+	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, secondID, agentbridge.DecisionApprove); err != nil {
+		t.Fatalf("confirm second: %v", err)
+	}
+	if got := <-options; got != "allow" {
+		t.Fatalf("second option = %q", got)
+	}
+}
+
+func TestAgentBridgeApproval_CancelDuringWaiterRegistrationLeavesNoPending(t *testing.T) {
+	e := newABSvcEnv()
+	e.seedAgent("codex")
+	e.seedProject("aranea", `F:\aranea`)
+	done := make(chan error, 1)
+	e.factory.sessions = []*abFakeSession{{
+		promptFn: func(ctx context.Context, _, _ string, h agentbridge.EventHandler) (string, error) {
+			_, err := h.OnPermission(ctx, "write file", bridgePermOpts)
+			done <- err
+			return "", err
+		},
+	}}
+	var cancelOnce sync.Once
+	e.tasks.updateStatusHook = func(_ string, from, to agentbridge.TaskStatus) error {
+		if from == agentbridge.StatusRunning && to == agentbridge.StatusAwaitingApproval {
+			cancelOnce.Do(func() {
+				go func() {
+					for {
+						task, err := e.tasks.Get(context.Background(), "task-1")
+						if err == nil && task.Status == agentbridge.StatusAwaitingApproval {
+							_ = e.svc.CancelTask(context.Background(), task.ID)
+							return
+						}
+						time.Sleep(time.Millisecond)
+					}
+				}()
+			})
+		}
+		return nil
+	}
+	res, err := e.svc.DispatchTask(context.Background(), "sess-cancel-race", "codex", "aranea", "改文件")
+	if err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("permission must fail when cancellation wins setup")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("permission waiter stranded after cancellation")
+	}
+	pending, err := e.approvals.ListPendingByTask(context.Background(), res.Task.ID)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("pending approvals after cancellation = %+v, err=%v", pending, err)
+	}
+	for _, approval := range e.approvals.rows {
+		if e.svc.loadPending(approval.ID) != nil {
+			t.Fatalf("live waiter leaked for %s", approval.ID)
+		}
+	}
+	for _, step := range e.steps.steps {
+		if step.TaskID == res.Task.ID && step.Status == biz.StepStatusToolBlocked {
+			t.Fatalf("cancelled setup left blocked Step %s", step.ID)
+		}
 	}
 }

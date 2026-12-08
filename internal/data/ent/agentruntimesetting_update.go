@@ -1910,6 +1910,27 @@ func (_u *AgentRuntimeSettingUpdate) AddCompressionBufferRatio(v float64) *Agent
 	return _u
 }
 
+// SetL0CompressMaxTriggerTokens sets the "l0_compress_max_trigger_tokens" field.
+func (_u *AgentRuntimeSettingUpdate) SetL0CompressMaxTriggerTokens(v int) *AgentRuntimeSettingUpdate {
+	_u.mutation.ResetL0CompressMaxTriggerTokens()
+	_u.mutation.SetL0CompressMaxTriggerTokens(v)
+	return _u
+}
+
+// SetNillableL0CompressMaxTriggerTokens sets the "l0_compress_max_trigger_tokens" field if the given value is not nil.
+func (_u *AgentRuntimeSettingUpdate) SetNillableL0CompressMaxTriggerTokens(v *int) *AgentRuntimeSettingUpdate {
+	if v != nil {
+		_u.SetL0CompressMaxTriggerTokens(*v)
+	}
+	return _u
+}
+
+// AddL0CompressMaxTriggerTokens adds value to the "l0_compress_max_trigger_tokens" field.
+func (_u *AgentRuntimeSettingUpdate) AddL0CompressMaxTriggerTokens(v int) *AgentRuntimeSettingUpdate {
+	_u.mutation.AddL0CompressMaxTriggerTokens(v)
+	return _u
+}
+
 // SetCompressionBufferAdaptive sets the "compression_buffer_adaptive" field.
 func (_u *AgentRuntimeSettingUpdate) SetCompressionBufferAdaptive(v bool) *AgentRuntimeSettingUpdate {
 	_u.mutation.SetCompressionBufferAdaptive(v)
@@ -3148,6 +3169,12 @@ func (_u *AgentRuntimeSettingUpdate) sqlSave(ctx context.Context) (_node int, er
 	}
 	if value, ok := _u.mutation.AddedCompressionBufferRatio(); ok {
 		_spec.AddField(agentruntimesetting.FieldCompressionBufferRatio, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.L0CompressMaxTriggerTokens(); ok {
+		_spec.SetField(agentruntimesetting.FieldL0CompressMaxTriggerTokens, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedL0CompressMaxTriggerTokens(); ok {
+		_spec.AddField(agentruntimesetting.FieldL0CompressMaxTriggerTokens, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.CompressionBufferAdaptive(); ok {
 		_spec.SetField(agentruntimesetting.FieldCompressionBufferAdaptive, field.TypeBool, value)
@@ -5232,6 +5259,27 @@ func (_u *AgentRuntimeSettingUpdateOne) AddCompressionBufferRatio(v float64) *Ag
 	return _u
 }
 
+// SetL0CompressMaxTriggerTokens sets the "l0_compress_max_trigger_tokens" field.
+func (_u *AgentRuntimeSettingUpdateOne) SetL0CompressMaxTriggerTokens(v int) *AgentRuntimeSettingUpdateOne {
+	_u.mutation.ResetL0CompressMaxTriggerTokens()
+	_u.mutation.SetL0CompressMaxTriggerTokens(v)
+	return _u
+}
+
+// SetNillableL0CompressMaxTriggerTokens sets the "l0_compress_max_trigger_tokens" field if the given value is not nil.
+func (_u *AgentRuntimeSettingUpdateOne) SetNillableL0CompressMaxTriggerTokens(v *int) *AgentRuntimeSettingUpdateOne {
+	if v != nil {
+		_u.SetL0CompressMaxTriggerTokens(*v)
+	}
+	return _u
+}
+
+// AddL0CompressMaxTriggerTokens adds value to the "l0_compress_max_trigger_tokens" field.
+func (_u *AgentRuntimeSettingUpdateOne) AddL0CompressMaxTriggerTokens(v int) *AgentRuntimeSettingUpdateOne {
+	_u.mutation.AddL0CompressMaxTriggerTokens(v)
+	return _u
+}
+
 // SetCompressionBufferAdaptive sets the "compression_buffer_adaptive" field.
 func (_u *AgentRuntimeSettingUpdateOne) SetCompressionBufferAdaptive(v bool) *AgentRuntimeSettingUpdateOne {
 	_u.mutation.SetCompressionBufferAdaptive(v)
@@ -6500,6 +6548,12 @@ func (_u *AgentRuntimeSettingUpdateOne) sqlSave(ctx context.Context) (_node *Age
 	}
 	if value, ok := _u.mutation.AddedCompressionBufferRatio(); ok {
 		_spec.AddField(agentruntimesetting.FieldCompressionBufferRatio, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.L0CompressMaxTriggerTokens(); ok {
+		_spec.SetField(agentruntimesetting.FieldL0CompressMaxTriggerTokens, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedL0CompressMaxTriggerTokens(); ok {
+		_spec.AddField(agentruntimesetting.FieldL0CompressMaxTriggerTokens, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.CompressionBufferAdaptive(); ok {
 		_spec.SetField(agentruntimesetting.FieldCompressionBufferAdaptive, field.TypeBool, value)

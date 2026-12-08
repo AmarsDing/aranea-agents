@@ -124,7 +124,7 @@ var assemblyCueDropRank = map[assemblyCueKind]int{
 // 警、world-state、runtime cue 等）一律 protected——宁保勿丢（红线：不以牺
 // 牲任务达成度换 token）。
 func classifyAssemblyCue(msg trpcmodel.Message) assemblyCueKind {
-	c := msg.Content
+	c := dynamicCueText(msg)
 	switch {
 	case strings.HasPrefix(c, replyReminderCueMarker):
 		return cueKindReplyReminder

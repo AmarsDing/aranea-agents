@@ -241,17 +241,36 @@ export function toggleFav(list: QuickItem[], item: QuickItem): QuickItem[] {
 
 // ---------- Markdown 目录 ----------
 
-/** 标题列表（跳过代码块里的 #）。第 k 个对应渲染结果里第 k 个 h1–h6。 */
+/** 标题列表（跳过 YAML frontmatter 和代码块里的 #）。第 k 个对应渲染结果里第 k 个 h1–h6。 */
 export function mdHeadings(md: string): Array<{ level: number; text: string }> {
   const out: Array<{ level: number; text: string }> = [];
+  const lines = md.replace(/\r\n?/g, '\n').split('\n');
+  let i = 0;
+  // 跳过开头 YAML frontmatter（---\n...\n---）
+  if (lines[0]?.trim() === '---') {
+    for (let j = 1; j < lines.length; j++) {
+      if (lines[j]?.trim() === '---' || lines[j]?.trim() === '...') {
+        i = j + 1;
+        break;
+      }
+    }
+  }
   let fence = false;
-  for (const line of md.split('\n')) {
+  for (; i < lines.length; i++) {
+    const line = lines[i]!;
     if (/^\s*(```|~~~)/.test(line)) {
       fence = !fence;
       continue;
     }
     const m = !fence && /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
-    if (m) out.push({ level: m[1]!.length, text: m[2]! });
+    if (m) {
+      const clean = m[2]!
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/(\*\*|__|\*|_|~~)/g, '')
+        .trim();
+      out.push({ level: m[1]!.length, text: clean || m[2]! });
+    }
   }
   return out;
 }

@@ -39,8 +39,8 @@
       <div v-if="definition.members.length" class="team-card__members">
         <div class="member-list">
           <div
-            v-for="member in definition.members"
-            :key="`${team.id}-${member.agent_id}-${member.role}`"
+            v-for="(member, memberIdx) in definition.members"
+            :key="`${team.id}-${member.agent_id}-${member.role}-${memberIdx}`"
             class="member-row"
           >
             <q-avatar size="26px" color="primary" text-color="white" :icon="memberIcon(member.role)" />
@@ -154,8 +154,10 @@ defineEmits<{
 
 const definition = computed(() => parseDefinition(props.team));
 
-/** failed/cancelled teams can be reset to pending via RetryTeam RPC (backend state machine recover). */
-const canRetry = computed(() => ['failed', 'cancelled'].includes(props.team.status) && !props.team.readonly);
+/** failed/cancelled/partial_failure teams can be reset to pending via RetryTeam RPC (backend state machine recover). */
+const canRetry = computed(
+  () => ['failed', 'cancelled', 'partial_failure'].includes(props.team.status) && !props.team.readonly,
+);
 
 type TeamMember = ReturnType<typeof parseDefinition>['members'][number];
 

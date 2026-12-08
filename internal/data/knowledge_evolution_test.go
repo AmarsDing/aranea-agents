@@ -49,7 +49,7 @@ func TestEnsureKnowledgeSchema_M3EvolutionFreshShape(t *testing.T) {
 		var n int
 		if err := db.QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM information_schema.columns
-			 WHERE table_name='knowledge_fact_version' AND column_name=$1`, col).Scan(&n); err != nil {
+			 WHERE table_schema = current_schema() AND table_name='knowledge_fact_version' AND column_name=$1`, col).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		if n != 1 {

@@ -80,7 +80,7 @@ var registryBackedToolKeys = map[string]struct{}{
 	"send_email": {}, "todo_write": {}, "await_user_reply": {},
 	"claude_code": {},
 	// 以下按 internal/tools/trpc/effective_config.go 的开关装配（目录键 → 运行时工具集）
-	ToolKeyKanban: {}, ToolKeyCredential: {}, ToolKeyCalendar: {}, ToolKeyMail: {}, ToolKeyMailTask: {},
+	ToolKeyKanban: {}, ToolKeyCredential: {}, ToolKeyCalendar: {}, ToolKeyMail: {}, ToolKeyMailTask: {}, ToolKeyOfficeTask: {},
 	"coding_dispatch_task": {}, "coding_check_task": {}, "coding_cancel_task": {},
 }
 

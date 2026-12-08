@@ -90,7 +90,7 @@ func SplitCoreResidentTools(enabledTools []string, profile string) (core []strin
 	}
 
 	for _, key := range enabledTools {
-		if coreMap[key] {
+		if coreMap[key] || key == "read_tool_result" {
 			core = append(core, key)
 		} else {
 			deferred = append(deferred, key)
@@ -111,20 +111,27 @@ func SplitCoreResidentTools(enabledTools []string, profile string) (core []strin
 func MergeNonCoreMappedDeferred(deferredKeys []string, profile string) []string {
 	coreSet := CoreResidentToolsForProfile(profile)
 	coreMap := make(map[string]bool, len(coreSet))
+	coreRegNames := make(map[string]bool, len(coreSet))
 	for _, k := range coreSet {
 		coreMap[k] = true
+		if reg, ok := bizKeyToRegistryName[k]; ok {
+			coreRegNames[reg] = true
+		}
 	}
 	seen := make(map[string]bool, len(deferredKeys)+len(bizKeyToRegistryName))
 	out := make([]string, 0, len(deferredKeys)+len(bizKeyToRegistryName))
 	for _, k := range deferredKeys {
-		if seen[k] {
+		if seen[k] || k == "read_tool_result" {
+			continue
+		}
+		if reg, ok := bizKeyToRegistryName[k]; ok && coreRegNames[reg] {
 			continue
 		}
 		seen[k] = true
 		out = append(out, k)
 	}
-	for k := range bizKeyToRegistryName {
-		if coreMap[k] || seen[k] {
+	for k, reg := range bizKeyToRegistryName {
+		if coreMap[k] || seen[k] || k == "read_tool_result" || coreRegNames[reg] {
 			continue
 		}
 		seen[k] = true

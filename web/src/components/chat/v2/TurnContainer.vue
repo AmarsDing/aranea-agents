@@ -38,10 +38,16 @@
         :data-step-id="step.ID"
         @retry="(s) => $emit('error-retry', s)"
         @switch-model="(s) => $emit('error-switch-model', s)"
+        @rephrase="(s) => $emit('error-rephrase', s)"
+        @check-config="(s) => $emit('error-check-config', s)"
+        @remove-attachment="(s) => $emit('error-remove-attachment', s)"
+        @relogin="(s) => $emit('error-relogin', s)"
       />
     </template>
     <!-- 75：含 computer_use 会话时内嵌步骤流。运行中可急停；历史 turn 只读回放。 -->
     <CuStepStream v-if="cuSessionId" :session-id="cuSessionId" :readonly="!isLiveTurn" />
+    <!-- Antigravity Powertools 单轮折叠耗时与请求明细 -->
+    <TurnUsageDetails :turn="turn" />
   </div>
 </template>
 
@@ -59,6 +65,7 @@ import ConfirmBlock from '../ConfirmBlock.vue';
 import ErrorBlock from '../ErrorBlock.vue';
 import MemoryRecallChips from '../MemoryRecallChips.vue';
 import KnowledgeRecallChips from '../KnowledgeRecallChips.vue';
+import TurnUsageDetails from '../TurnUsageDetails.vue';
 import CuStepStream from '../../../features/computeruse/CuStepStream.vue';
 
 const props = defineProps<{ turn: Turn }>();
@@ -67,6 +74,10 @@ defineEmits<{
   'fork-turn': [turn: Turn];
   'error-retry': [step: Step];
   'error-switch-model': [step: Step];
+  'error-rephrase': [step: Step];
+  'error-check-config': [step: Step];
+  'error-remove-attachment': [step: Step];
+  'error-relogin': [step: Step];
 }>();
 
 // Safe i18n wrapper — 单测环境未装 i18n 插件时回退为 key。

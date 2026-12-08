@@ -19,6 +19,7 @@ else
 BUILD_DATE=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 endif
 LDFLAGS=-X main.Version=$(VERSION) -X main.Commit=$(COMMIT) -X main.BuildDate=$(BUILD_DATE)
+GO_BUILD_TAGS ?= pgvector
 
 # Cross-shell bin dir creation: PowerShell terminals lack sh.exe so make falls
 # back to cmd.exe, which rejects `mkdir -p`. Own recipe line (no && chaining:
@@ -119,7 +120,7 @@ cli-all: cli
 	GOOS=linux GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o ./bin/aranea-linux-amd64 ./cmd/aranea
 
 .PHONY: build
-# build (GO_BUILD_TAGS optional, e.g. GO_BUILD_TAGS=pgvector for the eval image)
+# build (defaults to GO_BUILD_TAGS=pgvector; override with GO_BUILD_TAGS="" if needed)
 build:
 	$(MKDIR_BIN)
 	go build -tags "$(GO_BUILD_TAGS)" -ldflags "$(LDFLAGS)" -o ./bin/ ./...
@@ -140,7 +141,7 @@ pgo-lint:
 # EP-ENG-07: gofmt check added via go run so CI catches formatting drift on any OS.
 lint:
 	go run ./cmd/araneactl/lint --root .
-	go vet ./...
+	go vet -tags "$(GO_BUILD_TAGS)" ./...
 	go run ./cmd/araneactl/fmtcheck --root .
 	$(MAKE) fieldguide-lint
 	@golangci-lint run ./... $(GOLANGCI_NULL) || $(GOLANGCI_IGNORE)
@@ -153,12 +154,12 @@ golangci-lint:
 .PHONY: test
 # run all Go tests (with -race for concurrent safety detection, aligned with CI)
 test:
-	go test -race -cover ./...
+	go test -tags "$(GO_BUILD_TAGS)" -race -cover ./...
 
 .PHONY: test-integration
 # run only integration tests (build tag: integration). Aligned with CI test-integration job.
 test-integration:
-	go test -race -tags=integration ./internal/service/... -run TestIntegration -count=1 -timeout 10m
+	go test -race -tags="integration,$(GO_BUILD_TAGS)" ./internal/service/... -run TestIntegration -count=1 -timeout 10m
 
 .PHONY: test-all
 # run unit tests followed by integration tests (full local verification suite).
@@ -172,7 +173,7 @@ archlint:
 .PHONY: smoke
 # basic smoke test (build + health check)
 smoke:
-	go build -o bin/admin-smoke ./cmd/admin 2>&1 && echo "smoke: build OK" && rm -f bin/admin-smoke
+	go build -tags "$(GO_BUILD_TAGS)" -o bin/admin-smoke ./cmd/admin 2>&1 && echo "smoke: build OK" && rm -f bin/admin-smoke
 
 # ---- Docker 部署（参照 TwinMonitor 全量 Docker 化方案，脚本位于 docker/）----
 .PHONY: docker-config docker-build docker-up docker-migrate docker-monitor docker-down sandbox-game-web

@@ -67,12 +67,31 @@ describe('session artifact lists', () => {
       .mockReturnValueOnce(old.promise)
       .mockResolvedValueOnce({ items: [meta('new')], total: 1 });
     const first = store.loadSessionArtifacts('A');
-    await store.loadSessionArtifacts('A');
+    // 写操作后的显式刷新（fresh）不复用在途请求
+    await store.loadSessionArtifacts('A', false, { fresh: true });
     old.reject(new Error('old failure'));
     await first;
     expect(store.sessionLists.A?.items[0]?.id).toBe('new');
     expect(store.sessionLists.A?.error).toBe('');
     expect(store.sessionLists.A?.loading).toBe(false);
+  });
+
+  it('shares one in-flight first-page request per session (C3)', async () => {
+    const pending = deferred<ListArtifactsResult>();
+    const store = useArtifactStore();
+    vi.mocked(listArtifacts).mockReturnValueOnce(pending.promise);
+    const loads = [store.loadSessionArtifacts('A'), store.loadSessionArtifacts('A'), store.loadSessionArtifacts('A')];
+    expect(listArtifacts).toHaveBeenCalledTimes(1);
+    pending.resolve({ items: [meta('a')], total: 1 });
+    await Promise.all(loads);
+    expect(store.sessionLists.A?.items.map((item) => item.id)).toEqual(['a']);
+    expect(store.sessionLists.A?.loading).toBe(false);
+
+    // 请求落地后再加载会重新请求
+    vi.mocked(listArtifacts).mockResolvedValueOnce({ items: [meta('b')], total: 1 });
+    await store.loadSessionArtifacts('A');
+    expect(listArtifacts).toHaveBeenCalledTimes(2);
+    expect(store.sessionLists.A?.items.map((item) => item.id)).toEqual(['b']);
   });
 
   it('discards a released query even when the same session is opened again', async () => {

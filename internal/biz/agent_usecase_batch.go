@@ -61,8 +61,8 @@ func (u *AgentUsecase) CreateWithFilesAndSettings(ctx context.Context, agent Age
 	}
 	files = withFileDefaults(files)
 
-	// DEV-10 FIXED: ConfigJSON is no longer written; cleared before persisting.
-	agent.ConfigJSON = ""
+	// Persist overlay keys (evaluation, knowledge, parallel_config) and a2a_proxy config.
+	agent.ConfigJSON = persistedConfigJSON(agent.ConfigJSON, agent, u.lg)
 
 	if err := u.tx.ExecInTx(ctx, func(txCtx context.Context) error {
 		if _, err := u.writer.CreateAgent(txCtx, agent); err != nil {
@@ -85,7 +85,7 @@ func (u *AgentUsecase) CreateWithFilesAndSettings(ctx context.Context, agent Age
 	}
 	readCtx := ctx
 	if ctx.Err() != nil {
-		readCtx = context.Background()
+		readCtx = context.WithoutCancel(ctx)
 	}
 	return u.Get(readCtx, agent.ID)
 }
@@ -134,8 +134,11 @@ func (u *AgentUsecase) BatchUpdateAgents(ctx context.Context, in AgentBatchUpdat
 				if err != nil {
 					return err
 				}
-				// AS-FSM-01: Validate state transition.
+				// AS-FSM-01: Validate state transition and protected-agent guards.
 				if a.Status != st {
+					if err := canTransitionProtectedAgentStatus(a, st); err != nil {
+						return err
+					}
 					if _, err := u.agentSM.Transition(ParseAgentState(a.Status), agentEventForTarget(ParseAgentState(st))); err != nil {
 						return apierror.BadRequest("AGENT", "invalid status transition from "+a.Status+" to "+st+" for agent "+id)
 					}

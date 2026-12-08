@@ -44,7 +44,7 @@
 
     <template #body-cell-sort="slotProps">
       <q-td :props="slotProps">
-        <span class="hooks-data-table__sort">{{ slotProps.row.sort_order }}</span>
+        <span class="hooks-data-table__sort op-num">{{ slotProps.row.sort_order }}</span>
       </q-td>
     </template>
 
@@ -54,6 +54,7 @@
           :model-value="slotProps.row.enabled"
           color="primary"
           dense
+          :aria-label="t('hooksPage.colEnabled')"
           :disable="togglingId === slotProps.row.id"
           @update:model-value="$emit('toggleEnabled', slotProps.row, Boolean($event))"
         />
@@ -70,6 +71,7 @@
             class="app-registry-icon-btn"
             color="secondary"
             icon="history"
+            :aria-label="t('hooksPage.tooltipViewRuns')"
             :to="hookRunsTo(slotProps.row)"
           >
             <q-tooltip>{{ t('hooksPage.tooltipViewRuns') }}</q-tooltip>
@@ -81,6 +83,7 @@
             class="app-registry-icon-btn"
             color="primary"
             icon="edit"
+            :aria-label="t('hooksPage.tooltipEdit')"
             @click="$emit('edit', slotProps.row)"
           >
             <q-tooltip>{{ t('hooksPage.tooltipEdit') }}</q-tooltip>
@@ -92,6 +95,7 @@
             class="app-registry-icon-btn"
             color="negative"
             icon="delete"
+            :aria-label="t('hooksPage.tooltipDelete')"
             @click="$emit('remove', slotProps.row)"
           >
             <q-tooltip>{{ t('hooksPage.tooltipDelete') }}</q-tooltip>

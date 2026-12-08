@@ -1,10 +1,15 @@
 import type { EvalCaseResult, EvalRun } from './types';
 
-function escapeCsvCell(value: string): string {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+/**
+ * Neutralize spreadsheet CSV formula injection (OWASP CSV injection: =, +, -, @, tab, CR)
+ * and apply standard RFC 4180 quoting.
+ */
+export function escapeCsvCell(value: string): string {
+  const safe = /^[\t\r]*[=+\-@]/.test(value) ? `'${value}` : value;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return value;
+  return safe;
 }
 
 function downloadBlob(filename: string, mime: string, body: string): void {

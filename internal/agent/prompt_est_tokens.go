@@ -17,11 +17,13 @@ import (
 func promptEstTokens(msgs []trpcmodel.Message) int {
 	blended := analyzePromptRequest(msgs).EstTokens
 	cjk := 0
+	images := 0
 	for _, m := range msgs {
 		cjk += cjkRuneCountMessage(m)
+		images += messageImagePartCount(m)
 	}
-	if cjk > blended {
-		return cjk
+	if cjkWithImg := cjk + images*imagePartEstTokensFloor; cjkWithImg > blended {
+		return cjkWithImg
 	}
 	return blended
 }

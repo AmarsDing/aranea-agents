@@ -42,7 +42,7 @@ func TestAgentBridgeService_ApprovalRelayApprove(t *testing.T) {
 	if notices[0].Meta["source"] != agentbridge.ToolExternalCoding {
 		t.Fatalf("approval notice source = %v", notices[0].Meta["source"])
 	}
-	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, agentbridge.DecisionApprove); err != nil {
+	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, requirePendingApprovalID(t, e, res.Task.ID), agentbridge.DecisionApprove); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
 	select {
@@ -90,7 +90,7 @@ func TestAgentBridgeService_ApprovalAlwaysCachesThisTask(t *testing.T) {
 	}
 	<-started
 	e.bus.waitNoticeType(t, noticeCodingTaskApproval, 1)
-	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, agentbridge.DecisionAlways); err != nil {
+	if err := e.svc.ConfirmBridgePermission(context.Background(), res.Task.ID, requirePendingApprovalID(t, e, res.Task.ID), agentbridge.DecisionAlways); err != nil {
 		t.Fatalf("confirm always: %v", err)
 	}
 	select {

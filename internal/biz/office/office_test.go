@@ -21,6 +21,39 @@ type fakeEventRepo struct {
 
 func newFakeEventRepo() *fakeEventRepo { return &fakeEventRepo{byID: map[string]*Event{}} }
 
+func (f *fakeEventRepo) WithCalendarTx(ctx context.Context, _ string, fn func(context.Context) error) error {
+	before := make(map[string]*Event, len(f.byID))
+	for id, ev := range f.byID {
+		cp := *ev
+		before[id] = &cp
+	}
+	if err := fn(ctx); err != nil {
+		f.byID = before
+		return err
+	}
+	return nil
+}
+
+func (f *fakeEventRepo) ListCalendarEvents(_ context.Context, userID string) ([]*Event, error) {
+	var out []*Event
+	for _, ev := range f.byID {
+		if ev.UserID == userID {
+			cp := *ev
+			out = append(out, &cp)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeEventRepo) GetOccurrence(ctx context.Context, userID, seriesID, day string) (*Event, error) {
+	for _, ev := range f.byID {
+		if ev.UserID == userID && ev.SeriesID == seriesID && ev.RecurrenceDay == day {
+			return f.GetEvent(ctx, ev.ID, userID)
+		}
+	}
+	return nil, ErrEventNotFound
+}
+
 func (f *fakeEventRepo) CreateEvent(_ context.Context, ev *Event) error {
 	cp := *ev
 	f.byID[ev.ID] = &cp
@@ -42,6 +75,11 @@ func (f *fakeEventRepo) DeleteEvent(_ context.Context, id, userID string) error 
 		return ErrEventNotFound
 	}
 	delete(f.byID, id)
+	for key, child := range f.byID {
+		if child.SeriesID == id && child.UserID == userID {
+			delete(f.byID, key)
+		}
+	}
 	return nil
 }
 
@@ -84,7 +122,7 @@ func (f *fakeEventRepo) CountOverlap(_ context.Context, userID string, start, en
 	}
 	n := 0
 	for _, ev := range f.byID {
-		if ev.UserID != userID || ev.ID == excludeID || ev.Kind == KindLog || ev.AllDay || ev.RRule != "" {
+		if ev.UserID != userID || ev.ID == excludeID || ev.Kind == KindLog || ev.Status == StatusCancelled || ev.AllDay || ev.RRule != "" {
 			continue
 		}
 		if overlap(ev.StartAt, ev.EndAt, start, end) {
@@ -115,9 +153,11 @@ func (f *fakeEventRepo) MarkReminded(_ context.Context, id string, at time.Time)
 
 type fakeDraftRepo struct {
 	byID           map[string]*ScheduleDraft
+	getCalls       int
 	approveCalls   int
 	approveErr     error
 	approveEvents  []*Event
+	rejectCalls    int
 	rejectNoteSeen string
 }
 
@@ -128,9 +168,10 @@ func (f *fakeDraftRepo) CreateDraft(_ context.Context, d *ScheduleDraft) error {
 	return nil
 }
 
-func (f *fakeDraftRepo) GetDraft(_ context.Context, id string) (*ScheduleDraft, error) {
+func (f *fakeDraftRepo) GetDraft(_ context.Context, workspaceID, id string) (*ScheduleDraft, error) {
+	f.getCalls++
 	d, ok := f.byID[id]
-	if !ok {
+	if strings.TrimSpace(workspaceID) == "" || !ok || d.WorkspaceID != workspaceID {
 		return nil, ErrDraftNotFound
 	}
 	return d, nil
@@ -156,27 +197,28 @@ func (f *fakeDraftRepo) CountPendingDrafts(_ context.Context, workspaceID string
 	return n, nil
 }
 
-func (f *fakeDraftRepo) ApproveDraftTx(_ context.Context, draftID, decidedBy string, events []*Event) error {
+func (f *fakeDraftRepo) ApproveDraftTx(_ context.Context, workspaceID, draftID, decidedBy string, events []*Event) error {
 	f.approveCalls++
 	f.approveEvents = events
-	if f.approveErr != nil {
-		return f.approveErr
-	}
 	d := f.byID[draftID]
-	if d == nil {
+	if strings.TrimSpace(workspaceID) == "" || d == nil || d.WorkspaceID != workspaceID {
 		return ErrDraftNotFound
 	}
 	if d.Status != DraftStatusPending {
 		return ErrDraftNotPending
+	}
+	if f.approveErr != nil {
+		return f.approveErr
 	}
 	d.Status = DraftStatusApproved
 	d.DecidedBy = decidedBy
 	return nil
 }
 
-func (f *fakeDraftRepo) RejectDraft(_ context.Context, draftID, decidedBy, note string) error {
+func (f *fakeDraftRepo) RejectDraft(_ context.Context, workspaceID, draftID, decidedBy, note string) error {
+	f.rejectCalls++
 	d := f.byID[draftID]
-	if d == nil {
+	if strings.TrimSpace(workspaceID) == "" || d == nil || d.WorkspaceID != workspaceID {
 		return ErrDraftNotFound
 	}
 	if d.Status != DraftStatusPending {
@@ -253,8 +295,16 @@ func (f *fakeAppRepo) UpsertApp(_ context.Context, a *App) error {
 	if f.apps == nil {
 		f.apps = map[string]*App{}
 	}
-	f.apps[a.ID] = a
+	cp := *a
+	f.apps[a.ID] = &cp
 	return nil
+}
+func (f *fakeAppRepo) GetApp(_ context.Context, id, workspaceID string) (*App, error) {
+	if a, ok := f.apps[id]; ok && a.WorkspaceID == workspaceID {
+		cp := *a
+		return &cp, nil
+	}
+	return nil, ErrAppNotFound
 }
 func (f *fakeAppRepo) DeleteApp(_ context.Context, id, workspaceID string) error {
 	if a, ok := f.apps[id]; ok && a.WorkspaceID == workspaceID {
@@ -548,7 +598,7 @@ func TestDraftUsecase_SubmitAndApprove(t *testing.T) {
 	}
 
 	// 批准：事件转换语义钉死（属主=提交人、source=agent_draft、task_ref 透传）。
-	if err := uc.ApproveDraft(ctx, d.ID, "boss-1"); err != nil {
+	if err := uc.ApproveDraft(ctx, "ws-1", d.ID, "boss-1"); err != nil {
 		t.Fatalf("ApproveDraft: %v", err)
 	}
 	if drafts.approveCalls != 1 || len(drafts.approveEvents) != 2 {
@@ -562,7 +612,7 @@ func TestDraftUsecase_SubmitAndApprove(t *testing.T) {
 		t.Fatalf("draft status after approve: %+v", got)
 	}
 	// 重复批准 409。
-	if err := uc.ApproveDraft(ctx, d.ID, "boss-1"); !errors.Is(err, ErrDraftNotPending) {
+	if err := uc.ApproveDraft(ctx, "ws-1", d.ID, "boss-1"); !errors.Is(err, ErrDraftNotPending) {
 		t.Fatalf("re-approve must be 409, got %v", err)
 	}
 	if drafts.approveCalls != 1 {
@@ -574,16 +624,16 @@ func TestDraftUsecase_SubmitAndApprove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := uc.ApproveDraft(ctx, d2.ID, "boss-1"); !errors.Is(err, ErrEventConflict) {
+	if err := uc.ApproveDraft(ctx, "ws-1", d2.ID, "boss-1"); !errors.Is(err, ErrEventConflict) {
 		t.Fatalf("conflict approve must surface 409, got %v", err)
 	}
 	drafts.approveErr = nil
 
 	// 拒绝：理由必填 400；正常拒绝留决议元数据、不落事件。
-	if err := uc.RejectDraft(ctx, d2.ID, "boss-1", "  "); !errors.Is(err, ErrRejectNoteRequired) {
+	if err := uc.RejectDraft(ctx, "ws-1", d2.ID, "boss-1", "  "); !errors.Is(err, ErrRejectNoteRequired) {
 		t.Fatalf("empty reject note must be 400, got %v", err)
 	}
-	if err := uc.RejectDraft(ctx, d2.ID, "boss-1", "时段撞车"); err != nil {
+	if err := uc.RejectDraft(ctx, "ws-1", d2.ID, "boss-1", "时段撞车"); err != nil {
 		t.Fatalf("RejectDraft: %v", err)
 	}
 	if got := drafts.byID[d2.ID]; got.Status != DraftStatusRejected || got.DecideNote != "时段撞车" {
@@ -591,6 +641,75 @@ func TestDraftUsecase_SubmitAndApprove(t *testing.T) {
 	}
 	if drafts.approveCalls != 2 {
 		t.Fatalf("reject must not reach approve tx (calls=%d, want 2)", drafts.approveCalls)
+	}
+}
+
+// TestDraftUsecase_DecisionScope 决议必须先按 workspace 读取；跨租户不暴露
+// 是否已处理，空 workspace 不读仓储，所有拒绝路径都不得写决议或事件。
+func TestDraftUsecase_DecisionScope(t *testing.T) {
+	cases := []struct {
+		name        string
+		workspaceID string
+		status      string
+		missing     bool
+		wantErr     error
+		wantReads   int
+	}{
+		{name: "other-workspace", workspaceID: "ws-2", status: DraftStatusPending, wantErr: ErrDraftNotFound, wantReads: 1},
+		{name: "other-workspace-approved", workspaceID: "ws-2", status: DraftStatusApproved, wantErr: ErrDraftNotFound, wantReads: 1},
+		{name: "other-workspace-rejected", workspaceID: "ws-2", status: DraftStatusRejected, wantErr: ErrDraftNotFound, wantReads: 1},
+		{name: "empty-workspace", workspaceID: "", status: DraftStatusPending, wantErr: ErrDraftNotFound},
+		{name: "blank-workspace", workspaceID: " \t ", status: DraftStatusPending, wantErr: ErrDraftNotFound},
+		{name: "missing-draft", workspaceID: "ws-1", status: DraftStatusPending, missing: true, wantErr: ErrDraftNotFound, wantReads: 1},
+		{name: "already-approved", workspaceID: "ws-1", status: DraftStatusApproved, wantErr: ErrDraftNotPending, wantReads: 1},
+		{name: "already-rejected", workspaceID: "ws-1", status: DraftStatusRejected, wantErr: ErrDraftNotPending, wantReads: 1},
+	}
+	for _, decision := range []string{"approve", "reject", "reject-without-note"} {
+		for _, tc := range cases {
+			t.Run(decision+"/"+tc.name, func(t *testing.T) {
+				drafts := newFakeDraftRepo()
+				uc := NewDraftUsecase(drafts)
+				ctx := context.Background()
+				d, err := uc.SubmitDraft(ctx, "ws-1", "u-1", "ag-1", "sess-1", []DraftItem{
+					{Title: "排期", StartAt: day(9), EndAt: day(10)},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				d.Status = tc.status
+				if tc.status != DraftStatusPending {
+					at := day(8)
+					d.DecidedBy = "original-boss"
+					d.DecideNote = "原决议"
+					d.DecidedAt = &at
+				}
+				before := *d
+				draftID := d.ID
+				if tc.missing {
+					draftID = "sd_missing"
+				}
+				switch decision {
+				case "approve":
+					err = uc.ApproveDraft(ctx, tc.workspaceID, draftID, "boss-2")
+				case "reject":
+					err = uc.RejectDraft(ctx, tc.workspaceID, draftID, "boss-2", "改期")
+				case "reject-without-note":
+					err = uc.RejectDraft(ctx, tc.workspaceID, draftID, "boss-2", " \t ")
+				}
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("decision error = %v, want %v", err, tc.wantErr)
+				}
+				if drafts.getCalls != tc.wantReads {
+					t.Fatalf("GetDraft calls = %d, want %d", drafts.getCalls, tc.wantReads)
+				}
+				if drafts.approveCalls != 0 || drafts.rejectCalls != 0 || len(drafts.approveEvents) != 0 {
+					t.Fatalf("denied decision reached writes: approve=%d reject=%d events=%d", drafts.approveCalls, drafts.rejectCalls, len(drafts.approveEvents))
+				}
+				if got := drafts.byID[d.ID]; got.Status != before.Status || got.DecidedBy != before.DecidedBy || got.DecideNote != before.DecideNote || got.DecidedAt != before.DecidedAt {
+					t.Fatalf("denied decision changed draft: %+v", got)
+				}
+			})
+		}
 	}
 }
 
@@ -784,5 +903,37 @@ func TestAppsUsecase_URLValidation(t *testing.T) {
 	}
 	if err := uc.Delete(ctx, a.ID, "ws-1"); err != nil {
 		t.Fatalf("delete: %v", err)
+	}
+}
+
+func TestScheduleUsecase_NormalizeTrimAndLogClearsRecurrence(t *testing.T) {
+	repo := newFakeEventRepo()
+	uc := NewScheduleUsecase(repo)
+	ctx := context.Background()
+
+	ev, err := uc.CreateEvent(ctx, &Event{
+		UserID:   "u-1",
+		Title:    "  周会  ",
+		Location: "  A301 ",
+		URL:      " https://meet.example.com/1 ",
+		Color:    " work ",
+		RRule:    " FREQ=DAILY;COUNT=3 ",
+		StartAt:  day(9),
+		EndAt:    day(10),
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if ev.Title != "周会" || ev.Location != "A301" || ev.URL != "https://meet.example.com/1" || ev.Color != "work" || ev.RRule != "FREQ=DAILY;COUNT=3" {
+		t.Fatalf("fields not trimmed on create: %+v", ev)
+	}
+
+	kindLog := KindLog
+	updated, err := uc.UpdateEvent(ctx, "u-1", &Event{ID: ev.ID, Title: "  复盘记录  "}, EventPatch{Kind: &kindLog})
+	if err != nil {
+		t.Fatalf("update to log: %v", err)
+	}
+	if updated.Title != "复盘记录" || updated.RRule != "" || updated.ExDates != "" {
+		t.Fatalf("log must trim title and clear rrule/exdates, got %+v", updated)
 	}
 }

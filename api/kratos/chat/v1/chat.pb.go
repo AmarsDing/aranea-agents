@@ -1647,10 +1647,9 @@ type EnqueueUserMessageRequest struct {
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	Content   string                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
 	// kind 是注入级别（P2-3 三级注入语义）：
-	//
-	//	"" / "steer" = 用户插话，优先经框架 steer 队列在下一 step 边界消费；
-	//	"followup"   = 显式追问，跳过 steer 直接入 pending 队列；
-	//	"inject"     = 系统上下文静默排队，不单独唤醒 turn。
+	//   "" / "steer" = 用户插话，优先经框架 steer 队列在下一 step 边界消费；
+	//   "followup"   = 显式追问，跳过 steer 直接入 pending 队列；
+	//   "inject"     = 系统上下文静默排队，不单独唤醒 turn。
 	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
 	// request_id 是客户端幂等键（与 WS/Submit 同一 pending-user-<uuid> 约定）；
 	// 重复 enqueue 不产生第二条排队消息。

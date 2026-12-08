@@ -110,6 +110,8 @@ func pbMemoryFact(raw []byte) (*v1.MemoryFact, error) {
 		PiiFlag:               jsonutil.IfaceBool(m, "pii_flag"),
 		QualityScore:          jsonutil.IfaceF64(m, "quality_score"),
 		PiiTypesJson:          jsonutil.IfaceStr(m, "pii_types"),
+		MetadataJson:          jsonutil.IfaceStr(m, "metadata_json"),
+		EmbedderEpoch:         jsonutil.IfaceStr(m, "embedder_epoch"),
 		CreatedAt:             jsonutil.IfaceStr(m, "created_at"),
 		UpdatedAt:             jsonutil.IfaceStr(m, "updated_at"),
 	}, nil

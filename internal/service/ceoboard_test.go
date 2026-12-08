@@ -358,6 +358,26 @@ func TestCeoboardGetOverviewVisibility(t *testing.T) {
 	if len(wfs) != 1 || wfs[0].GetId() != "wf.test-viewer" {
 		t.Fatalf("viewer 仅见 wf.test-viewer:%v", wfs)
 	}
+
+	// 回归：filterOverview 不得原地改写共享 ReportHolder.Loaded，viewer 访问后全权限调用仍须看到完整注册表。
+	fullAfter, err := svc.GetOverview(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded := fullAfter.GetRegistry().GetLoaded()
+	if len(loaded) != 2 {
+		t.Fatalf("viewer 裁剪后全权限视图注册表被污染: loaded=%v", loaded)
+	}
+	seen := map[string]bool{}
+	for _, id := range loaded {
+		seen[id] = true
+	}
+	if !seen["wf.test-viewer"] || !seen["wf.test-ceo"] {
+		t.Fatalf("viewer 裁剪原地改写了共享 Loaded 切片: loaded=%v", loaded)
+	}
+	if idx := indexOfNode(&registry.Workflow{}, "missing"); idx != -1 {
+		t.Fatalf("indexOfNode missing = %d, want -1", idx)
+	}
 }
 
 func TestCeoboardGetWorkflowForbidden(t *testing.T) {
@@ -610,9 +630,9 @@ func TestCeoboardReplayDeadLetterAuditTrail(t *testing.T) {
 	svc, _ := newCeoboardTestService(t, map[string]string{"wf.test-viewer.yaml": ceoboardTestWorkflowViewer})
 	ctx := viewerCtx()
 
-	// 重放不存在的死信:意图审计必须先落库,执行失败再补失败审计,返回 Conflict。
-	if _, err := svc.ReplayDeadLetter(ctx, &v1.ReplayDeadLetterRequest{Id: 999}); !apierror.IsCode(err, apierror.CodeConflict) {
-		t.Fatalf("重放不存在的死信应 Conflict:%v", err)
+	// 重放不存在的死信:意图审计必须先落库,执行失败再补失败审计,返回 NotFound(404)。
+	if _, err := svc.ReplayDeadLetter(ctx, &v1.ReplayDeadLetterRequest{Id: 999}); !apierror.IsCode(err, apierror.CodeNotFound) {
+		t.Fatalf("重放不存在的死信应 NotFound:%v", err)
 	}
 	audits, err := svc.ListAudit(ctx, &v1.ListAuditRequest{Action: "deadletter-replay"})
 	if err != nil {
@@ -694,5 +714,177 @@ func TestCeoboardExportAuditLimitClamp(t *testing.T) {
 func TestNewCeoboardServiceNilRuntime(t *testing.T) {
 	if got := NewCeoboardService(nil, nil); got != nil {
 		t.Fatal("rt 为 nil 时必须返回 nil(装配层跳过注册)")
+	}
+}
+
+func TestCeoboardReplayDeadLetterErrorMapping(t *testing.T) {
+	svc, st := newCeoboardTestService(t, map[string]string{"wf.test-viewer.yaml": ceoboardTestWorkflowViewer})
+	ctx := viewerCtx()
+
+	// 1. 不存在 → 404 NotFound
+	if _, err := svc.ReplayDeadLetter(ctx, &v1.ReplayDeadLetterRequest{Id: 9999}); !apierror.IsCode(err, apierror.CodeNotFound) {
+		t.Fatalf("不存在的死信应 NotFound, 实际 %v", err)
+	}
+
+	// 2. 不支持的类型 (nats-decode) → 400 BadRequest
+	natsID, err := st.AddDeadLetter(ctx, "nats-decode", "hcf", "k-nats", `{"a":1}`, "decode fail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReplayDeadLetter(ctx, &v1.ReplayDeadLetterRequest{Id: natsID}); !apierror.IsCode(err, apierror.CodeBadRequest) {
+		t.Fatalf("nats-decode 死信应 BadRequest, 实际 %v", err)
+	}
+
+	// 3. 载荷仍非法 JSON → 400 BadRequest 且未标记已重放
+	badID, err := st.AddDeadLetter(ctx, "webhook-process", "aranea", "k-bad-json", `{bad-json`, "parse err")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReplayDeadLetter(ctx, &v1.ReplayDeadLetterRequest{Id: badID}); !apierror.IsCode(err, apierror.CodeBadRequest) {
+		t.Fatalf("非法 JSON 死信重放应 BadRequest, 实际 %v", err)
+	}
+	if dl, err := st.GetDeadLetter(ctx, badID); err != nil || dl.ReplayedAt != nil {
+		t.Fatalf("失败重放不得标记已重放: dl=%+v err=%v", dl, err)
+	}
+
+	// 4. 有效载荷 → 成功，再次重放 → 409 Conflict
+	okID, err := st.AddDeadLetter(ctx, "webhook-process", "aranea", "k-ok", `{"event":"opportunity.created","opportunity":{"id":"o-1"}}`, "transient")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := svc.ReplayDeadLetter(ctx, &v1.ReplayDeadLetterRequest{Id: okID})
+	if err != nil || !resp.GetReplayed() || resp.GetStatus() != "ok" {
+		t.Fatalf("有效死信重放应成功: resp=%+v err=%v", resp, err)
+	}
+	if _, err := svc.ReplayDeadLetter(ctx, &v1.ReplayDeadLetterRequest{Id: okID}); !apierror.IsCode(err, apierror.CodeConflict) {
+		t.Fatalf("已重放死信再次重放应 Conflict, 实际 %v", err)
+	}
+}
+
+func TestCeoboardReplayDeadLetterInternalError(t *testing.T) {
+	dir := t.TempDir()
+	regDir := filepath.Join(dir, "workflows")
+	if err := os.MkdirAll(regDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(regDir, "wf.test-viewer.yaml"), []byte(ceoboardTestWorkflowViewer), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	client, rawDB := storetest.Open(t)
+	st := store.New(client, rawDB)
+	rt, err := ceoboard.NewRuntime(&conf.Ceoboard{
+		RegistryDir:   regDir,
+		SpoolDir:      filepath.Join(dir, "spool"),
+		ArchiveDir:    filepath.Join(dir, "archive"),
+		NatsPlatforms: ceoboardTestNATSPlatforms,
+	}, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewCeoboardService(rt, nil)
+	ctx := viewerCtx()
+
+	id, err := st.AddDeadLetter(ctx, "webhook-process", "aranea", "k-db-err", `{"event":"opportunity.created"}`, "transient")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 拦截 ceoboard_webhook_deliveries 插入模拟 DB 内部故障（审计表仍可用，不触发前门 503）。
+	if _, err := rawDB.Exec(`CREATE TRIGGER reject_wh_del BEFORE INSERT ON ceoboard_webhook_deliveries BEGIN SELECT RAISE(FAIL,'db write error'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReplayDeadLetter(ctx, &v1.ReplayDeadLetterRequest{Id: id}); !apierror.IsCode(err, apierror.CodeInternal) {
+		t.Fatalf("DB 内部失败应映射为 Internal(500), 实际 %v", err)
+	}
+}
+
+func TestCeoboardCustomWebhookSource(t *testing.T) {
+	const customWebhookWorkflow = `
+api_version: ceoboard/v1
+kind: Workflow
+id: wf.custom-wh
+name: 自定义 Webhook 流
+biz_line: ecommerce
+owner: qa
+version: 1
+permissions: [ceo, viewer]
+nodes:
+  - id: n-wh
+    name: 外部回调节点
+    order: 1
+    enter: "webhook(event='partner.order.created')"
+    exit: "webhook(event='partner.order.done')"
+    source:
+      adapter: webhook-recv
+      webhook_source: partner_x
+      dedupe_key: idempotency_key
+`
+	dir := t.TempDir()
+	regDir := filepath.Join(dir, "workflows")
+	if err := os.MkdirAll(regDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(regDir, "wf.custom-wh.yaml"), []byte(customWebhookWorkflow), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	client, _ := storetest.Open(t)
+	st := store.New(client, nil)
+	rt, err := ceoboard.NewRuntime(&conf.Ceoboard{
+		RegistryDir: regDir,
+		SpoolDir:    filepath.Join(dir, "spool"),
+		ArchiveDir:  filepath.Join(dir, "archive"),
+		Platforms: []*conf.Ceoboard_Platform{
+			{Id: "partner_x", Name: "Partner X", Probe: "GET http://127.0.0.1:1/healthz"},
+			{Id: "aranea", Name: "Aranea", Probe: "GET http://127.0.0.1:1/healthz"},
+		},
+	}, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewCeoboardService(rt, nil)
+	ctx := viewerCtx()
+
+	// 向 partner_x 与 aranea 各投一条事件，验证节点下钻/事件列表/平台关联均精准命中 partner_x。
+	hdr := make(http.Header)
+	hdr.Set("Idempotency-Key", "px-1")
+	ev := rt.Receiver.Ingest(ctx, "partner_x", hdr, []byte(`{"event":"partner.order.created","entity_id":"ord-1"}`))
+	if ev.PersistErr != nil || ev.Status != "ok" {
+		t.Fatalf("partner_x 投递失败: %+v", ev)
+	}
+	hdr2 := make(http.Header)
+	hdr2.Set("Idempotency-Key", "ar-1")
+	rt.Receiver.Ingest(ctx, "aranea", hdr2, []byte(`{"event":"partner.order.created","entity_id":"ord-ar"}`))
+
+	// 1. GetNode 应只返回 partner_x 的事件，而非硬编码 aranea。
+	nd, err := svc.GetNode(ctx, &v1.GetNodeRequest{WorkflowId: "wf.custom-wh", NodeId: "n-wh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nd.GetEvents()) != 1 || nd.GetEvents()[0].GetSource() != "partner_x" || nd.GetEvents()[0].GetKey() != "px-1" {
+		t.Fatalf("GetNode 应返回自定义源 partner_x 事件, 实际 %+v", nd.GetEvents())
+	}
+
+	// 2. GetPlatform: partner_x 关联 wf.custom-wh，aranea 不应错误关联。
+	platPX, err := svc.GetPlatform(ctx, &v1.GetPlatformRequest{Id: "partner_x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(platPX.GetWorkflows()) != 1 || platPX.GetWorkflows()[0].GetId() != "wf.custom-wh" {
+		t.Fatalf("partner_x 平台应关联 wf.custom-wh, 实际 %+v", platPX.GetWorkflows())
+	}
+	platAr, err := svc.GetPlatform(ctx, &v1.GetPlatformRequest{Id: "aranea"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(platAr.GetWorkflows()) != 0 {
+		t.Fatalf("aranea 不应错误关联自定义源工作流, 实际 %+v", platAr.GetWorkflows())
+	}
+
+	// 3. ListEvents: 按 partner_x 查询应返回白名单内事件。
+	evResp, err := svc.ListEvents(ctx, &v1.ListEventsRequest{Platform: "partner_x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evResp.GetItems()) != 1 || evResp.GetItems()[0].GetPlatform() != "partner_x" {
+		t.Fatalf("ListEvents(partner_x) 应返回 1 条自定义源事件, 实际 %+v", evResp.GetItems())
 	}
 }

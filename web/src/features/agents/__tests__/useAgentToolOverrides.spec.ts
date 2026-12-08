@@ -252,4 +252,17 @@ describe('useAgentToolOverrides 行内快捷操作', () => {
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'negative' }));
     expect(panel.pendingKeys.value.has('a')).toBe(false);
   });
+
+  it('快捷操作后静默刷新：不置 loading=true 且不重复拉取 catalog', async () => {
+    const panel = await setup([effectiveItem('a')]);
+    expect(fetchCatalog).toHaveBeenCalledTimes(1);
+    let loadingSeenTrue = false;
+    fetchEffectiveTools.mockImplementationOnce(async () => {
+      if (panel.loading.value) loadingSeenTrue = true;
+      return effective([effectiveItem('a')]);
+    });
+    await panel.quickSetMode(panel.rows.value[0], 'allow');
+    expect(loadingSeenTrue).toBe(false);
+    expect(fetchCatalog).toHaveBeenCalledTimes(1);
+  });
 });

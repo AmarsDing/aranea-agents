@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateRouteAccess } from '../routeAccess';
 
-const ALL = ['/agents', '/tools', '/sessions'];
+const ALL = ['/agents', '/tools', '/chat'];
 
 describe('evaluateRouteAccess', () => {
   it('放行白名单未获取的降级场景', () => {
@@ -32,10 +32,10 @@ describe('evaluateRouteAccess', () => {
   });
 
   it('白名单不含目标入口时拦截', () => {
-    expect(evaluateRouteAccess({ path: '/sessions', visiblePaths: ['/agents'], permissions: [] })).toEqual({
+    expect(evaluateRouteAccess({ path: '/chat', visiblePaths: ['/agents'], permissions: [] })).toEqual({
       allowed: false,
       reason: 'menu',
-      requiredPath: '/sessions',
+      requiredPath: '/chat',
     });
   });
 
@@ -45,11 +45,11 @@ describe('evaluateRouteAccess', () => {
   });
 
   it('空菜单下发按降级放行，superadmin 通配符放行', () => {
-    expect(evaluateRouteAccess({ path: '/sessions', visiblePaths: [], permissions: [] })).toEqual({
+    expect(evaluateRouteAccess({ path: '/chat', visiblePaths: [], permissions: [] })).toEqual({
       allowed: true,
       reason: 'degraded',
     });
-    expect(evaluateRouteAccess({ path: '/sessions', visiblePaths: ['/agents'], permissions: ['*'] })).toEqual({
+    expect(evaluateRouteAccess({ path: '/chat', visiblePaths: ['/agents'], permissions: ['*'] })).toEqual({
       allowed: true,
       reason: 'always',
     });

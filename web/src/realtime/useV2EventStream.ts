@@ -4,7 +4,7 @@
  * Graph / Teams / Knowledge / Orchestration (and Chat session streams) subscribe
  * here. Do not import useEnvelopeStream from production features.
  */
-import { onUnmounted } from 'vue';
+import { getCurrentInstance, onUnmounted } from 'vue';
 import type { V2WsEnvelope } from '../features/chat/v2Types';
 import { createWsSessionStream, type WsSessionStream, type WsSessionStreamOptions } from './createWsSessionStream';
 
@@ -24,8 +24,10 @@ export function useV2EventStream(opts: UseV2EventStreamOptions): UseV2EventStrea
   if (opts.autoConnect !== false) {
     stream.connect();
   }
-  onUnmounted(() => {
-    stream.disconnect();
-  });
+  if (getCurrentInstance()) {
+    onUnmounted(() => {
+      stream.disconnect();
+    });
+  }
   return stream;
 }

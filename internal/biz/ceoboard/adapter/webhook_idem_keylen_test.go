@@ -36,6 +36,7 @@ func TestWebhookIdempotencyKeyOverBudgetRejected(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 	r := NewWebhookReceiver(st, "")
+	r.SetAllowEmptyKey(true)
 	longKey := strings.Repeat("k", store.MaxIdempotencyKeyLen+1)
 	header := http.Header{"Idempotency-Key": []string{longKey}}
 	body := `{"event_id":"evt-r1-over","event":"x.y"}`
@@ -68,6 +69,7 @@ func TestWebhookIdempotencyKeyAtBudgetAccepted(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 	r := NewWebhookReceiver(st, "")
+	r.SetAllowEmptyKey(true)
 	key := strings.Repeat("k", store.MaxIdempotencyKeyLen)
 	header := http.Header{"Idempotency-Key": []string{key}}
 	body := `{"event_id":"evt-r1-at","event":"x.y"}`

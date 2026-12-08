@@ -5,7 +5,11 @@
       :key="member.agentId"
       class="team-member-tree-node__item"
       :class="{ 'team-member-tree-node__item--selectable': selectable }"
+      :role="selectable ? 'button' : undefined"
+      :tabindex="selectable ? 0 : undefined"
       @click="selectable && emit('select', member.agentId)"
+      @keydown.enter.prevent="selectable && emit('select', member.agentId)"
+      @keydown.space.prevent="selectable && emit('select', member.agentId)"
     >
       <q-avatar size="24px">
         <img v-if="member.avatarUrl" :src="member.avatarUrl" alt="" />
@@ -65,5 +69,5 @@ function memberStatusLabel(status: string) {
   min-width: 0
 
 .team-member-tree-node__role
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
 </style>

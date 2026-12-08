@@ -10,6 +10,7 @@
     :is-dark="isDark"
     group-name="team-members"
     empty-label="暂无成员"
+    readonly
     @reorder="onReorder"
   >
     <template #header>
@@ -126,8 +127,8 @@ const memberCards = computed<MemberCard[]>(() => {
       };
     });
   }
-  return (props.definition?.members ?? []).map((member) => ({
-    key: `${member.agent_id}-${member.role}`,
+  return (props.definition?.members ?? []).map((member, index) => ({
+    key: `${member.agent_id}-${member.role}-${index}`,
     label: member.name || '成员',
     role: member.role,
     roleLabel: teamRoleLabel(member.role),

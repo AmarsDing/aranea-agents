@@ -1,7 +1,15 @@
 <template>
-  <div class="channel-routing-rules column q-gutter-sm">
-    <div class="row items-center justify-between">
-      <div class="text-subtitle2">{{ t('channelEditor.routingRulesLabel') }}</div>
+  <div class="channel-routing-rules">
+    <div class="ch-rules__head">
+      <div class="ch-field__label-group">
+        <span class="ch-field__label">{{ t('channelEditor.routingRulesLabel') }}</span>
+        <button type="button" class="app-hint-btn" :aria-label="t('channelEditor.fieldHelpAria')">
+          <q-icon name="error_outline" size="15px" aria-hidden="true" />
+          <q-tooltip max-width="340px" anchor="top middle" self="bottom middle" :offset="[0, 6]">
+            {{ t('channelEditor.routingRulesHelp') }}
+          </q-tooltip>
+        </button>
+      </div>
       <q-btn
         flat
         dense
@@ -12,60 +20,68 @@
         @click="addRule"
       />
     </div>
-    <q-card v-for="rule in rules" :key="rule.id" flat bordered class="q-pa-sm">
-      <div class="row q-col-gutter-sm items-start">
-        <div class="col-12 col-md-5">
-          <q-input
-            v-model="rule.peer_pattern"
-            :label="t('channelEditor.routingRulesPeerPattern')"
-            dense
-            outlined
-            :hint="t('channelEditor.routingRulesPeerPatternHint')"
-            @update:model-value="emitRules"
-          />
-        </div>
-        <div class="col-12 col-md-3">
-          <q-select
-            v-model="rule.target_type"
-            :label="t('channelEditor.routingRulesTargetType')"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="targetTypeOptions"
-            @update:model-value="onTargetTypeChange(rule)"
-          />
-        </div>
-        <div class="col-12 col-md-3">
-          <q-select
-            v-if="rule.target_type === 'agent'"
-            v-model="rule.agent_id"
-            :label="t('channelEditor.routingAgentLabel')"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="agentOptions"
-            @update:model-value="emitRules"
-          />
-          <q-select
-            v-else
-            v-model="rule.team_id"
-            :label="t('channelEditor.routingTeamLabel')"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="teamOptions"
-            @update:model-value="emitRules"
-          />
-        </div>
-        <div class="col-12 col-md-1 row justify-end">
-          <q-btn flat dense round icon="delete" color="negative" @click="removeRule(rule.id)" />
-        </div>
+
+    <div v-if="rules.length" class="ch-rules__list">
+      <div v-for="rule in rules" :key="rule.id" class="ch-rule-row">
+        <q-input
+          v-model="rule.peer_pattern"
+          dense
+          outlined
+          class="cap-mono"
+          :label="t('channelEditor.routingRulesPeerPattern')"
+          :placeholder="t('channelEditor.routingRulesPeerPatternHint')"
+          @update:model-value="emitRules"
+        />
+        <q-select
+          v-model="rule.target_type"
+          dense
+          outlined
+          emit-value
+          map-options
+          options-dense
+          :label="t('channelEditor.routingRulesTargetType')"
+          :options="targetTypeOptions"
+          @update:model-value="onTargetTypeChange(rule)"
+        />
+        <q-select
+          v-if="rule.target_type === 'agent'"
+          v-model="rule.agent_id"
+          dense
+          outlined
+          emit-value
+          map-options
+          options-dense
+          :label="t('channelEditor.routingRulesTargetLabel')"
+          :options="agentOptions"
+          @update:model-value="emitRules"
+        />
+        <q-select
+          v-else
+          v-model="rule.team_id"
+          dense
+          outlined
+          emit-value
+          map-options
+          options-dense
+          :label="t('channelEditor.routingRulesTargetLabel')"
+          :options="teamOptions"
+          @update:model-value="emitRules"
+        />
+        <q-btn
+          flat
+          dense
+          round
+          icon="delete_outline"
+          color="negative"
+          :aria-label="t('connect.common.remove')"
+          @click="removeRule(rule.id)"
+        >
+          <q-tooltip>{{ t('connect.common.remove') }}</q-tooltip>
+        </q-btn>
       </div>
-    </q-card>
-    <div v-if="rules.length === 0" class="text-caption text-grey-7">
+    </div>
+
+    <div v-else class="ch-rules__empty">
       {{ t('channelEditor.rulesEmptyHint') }}
     </div>
   </div>
@@ -107,10 +123,10 @@ const rules = ref<ChannelRoutingRuleRow[]>([]);
 
 const agentOptions = computed(() => channelAgentSelectOptions(props.agents));
 const teamOptions = computed(() => channelTeamSelectOptions(props.teams));
-const targetTypeOptions = [
+const targetTypeOptions = computed(() => [
   { label: t('channelEditor.routingRulesTargetTypeAgent'), value: 'agent' },
   { label: t('channelEditor.routingRulesTargetTypeTeam'), value: 'team' },
-];
+]);
 
 function syncFromProps() {
   rules.value = (props.modelValue ?? []).map((raw, idx) => ({

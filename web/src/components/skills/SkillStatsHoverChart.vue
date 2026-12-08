@@ -194,7 +194,7 @@ useUsageChart(donutEl, donutOption, () => [health.value, locale.value]);
 :global(.skill-stats-tooltip)
   max-width: 432px
   padding: 0
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.5
   border-radius: 12px
   border: 1px solid var(--glass-border)
@@ -209,43 +209,43 @@ useUsageChart(donutEl, donutOption, () => [health.value, locale.value]);
 .skill-stats-panel
   width: 392px
   max-width: 78vw
-  padding: 12px 14px 14px
+  padding: var(--nt-space-3) var(--nt-space-4) var(--nt-space-4)
 
 .skill-stats-panel__head
   display: flex
   align-items: baseline
-  gap: 8px
-  padding-bottom: 8px
-  margin-bottom: 10px
+  gap: var(--nt-space-2)
+  padding-bottom: var(--nt-space-2)
+  margin-bottom: var(--nt-space-3)
   border-bottom: 1px solid var(--glass-border)
 
 .skill-stats-panel__title
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 700
   color: var(--color-text-heading)
 
 .skill-stats-panel__name
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
   overflow: hidden
   text-overflow: ellipsis
   white-space: nowrap
 
 .skill-stats-panel__section
-  margin-bottom: 2px
-  font-size: 11px
+  margin-bottom: calc(var(--nt-space-1) / 2)
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   letter-spacing: 0.02em
   color: var(--color-text-secondary)
 
 .skill-stats-panel__state
-  padding: 18px 0
+  padding: var(--nt-space-4) 0
   text-align: center
   color: var(--color-text-tertiary)
 
 // 趋势图：内层玻璃卡片，与 app-trend-chart-panel 同语言
 .skill-stats-panel__trend-wrap
-  padding: 8px 10px 4px
+  padding: var(--nt-space-2) var(--nt-space-3) var(--nt-space-1)
   border: 1px solid var(--glass-border)
   border-radius: 12px
   background: color-mix(in srgb, var(--glass-elevated) 72%, transparent)
@@ -257,15 +257,15 @@ useUsageChart(donutEl, donutOption, () => [health.value, locale.value]);
 .skill-stats-panel__row
   display: flex
   align-items: center
-  gap: 12px
-  margin-top: 10px
+  gap: var(--nt-space-3)
+  margin-top: var(--nt-space-3)
 
 .skill-stats-panel__donut-wrap
   position: relative
   flex-shrink: 0
   width: 104px
   height: 104px
-  padding: 6px
+  padding: var(--nt-space-2)
   border: 1px solid var(--glass-border)
   border-radius: 12px
   background: color-mix(in srgb, var(--glass-elevated) 72%, transparent)
@@ -284,11 +284,11 @@ useUsageChart(donutEl, donutOption, () => [health.value, locale.value]);
   pointer-events: none
 
   b
-    font-size: 15px
+    font-size: var(--nt-fs-title)
     color: var(--color-text-heading)
 
   span
-    font-size: 10px
+    font-size: var(--nt-fs-micro)
     color: var(--color-text-tertiary)
 
 // KPI 迷你卡：与 app-trend-kpi-card 同语言
@@ -296,26 +296,26 @@ useUsageChart(donutEl, donutOption, () => [health.value, locale.value]);
   flex: 1
   display: grid
   grid-template-columns: 1fr 1fr
-  gap: 8px
+  gap: var(--nt-space-2)
 
 .skill-stats-panel__metric
   display: flex
   flex-direction: column
-  gap: 1px
+  gap: calc(var(--nt-space-1) / 2)
   min-width: 0
-  padding: 7px 10px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: 8px
   background: color-mix(in srgb, var(--glass-elevated) 72%, transparent)
 
   span
-    font-size: 10px
+    font-size: var(--nt-fs-micro)
     font-weight: 600
     letter-spacing: 0.02em
     color: var(--color-text-secondary)
 
   b
-    font-size: 14px
+    font-size: var(--nt-fs-body)
     font-weight: 700
     line-height: 1.25
     color: var(--color-text-heading)

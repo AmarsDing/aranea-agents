@@ -3,6 +3,8 @@ package data
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"sort"
 	"strings"
 	"time"
 
@@ -119,6 +121,19 @@ func entSessionToBiz(e *ent.Session) biz.Session {
 	}
 }
 
+// sessionLightColumns is every sessions column except the two heavy JSON blobs
+// (runner_snapshot_json / state_json); used by list queries (B5).
+var sessionLightColumns = func() []string {
+	out := make([]string, 0, len(entsession.Columns))
+	for _, col := range entsession.Columns {
+		if col == entsession.FieldRunnerSnapshotJSON || col == entsession.FieldStateJSON {
+			continue
+		}
+		out = append(out, col)
+	}
+	return out
+}()
+
 func clampSessionLimit(limit int) int {
 	if limit <= 0 {
 		return 20
@@ -150,12 +165,17 @@ func (r *sessionRepo) SearchSessions(ctx context.Context, q biz.SessionSearchQue
 	}
 
 	orderOpts := sessionSearchOrder(q.SortBy, q.SortOrder)
-	rows, err := c.Session.Query().
+	query := c.Session.Query().
 		Where(wherePred).
 		Order(orderOpts...).
 		Limit(limit).
-		Offset(offset).
-		All(ctx)
+		Offset(offset)
+	var rows []*ent.Session
+	if q.Lightweight {
+		rows, err = query.Select(sessionLightColumns...).All(ctx)
+	} else {
+		rows, err = query.All(ctx)
+	}
 	if err != nil {
 		return biz.SessionListResult{}, entErrToBizErr(err, "SESSION")
 	}
@@ -270,6 +290,22 @@ func (r *sessionRepo) GetSessionByID(ctx context.Context, id string) (biz.Sessio
 	return entSessionToBiz(row), nil
 }
 
+// GetSessionByIDIncludingDeleted returns a session by ID regardless of deleted_at,
+// used by RestoreSession authorization checks so trashed sessions can be restored.
+func (r *sessionRepo) GetSessionByIDIncludingDeleted(ctx context.Context, id string) (biz.Session, error) {
+	c := r.data.RW().Read(ctx)
+	row, err := c.Session.Query().
+		Where(entsession.IDEQ(id)).
+		Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return biz.Session{}, apierror.NotFound(apierror.DomainSession, "not found")
+		}
+		return biz.Session{}, entErrToBizErr(err, "SESSION")
+	}
+	return entSessionToBiz(row), nil
+}
+
 func (r *sessionRepo) UpdateSessionTitle(ctx context.Context, id, title string) (biz.Session, error) {
 	c := r.data.RW().Write(ctx)
 	_, err := c.Session.Update().
@@ -350,6 +386,66 @@ WHERE id = $4 AND deleted_at = ''`, nowRFC3339(), key, value, id)
 	return nil
 }
 
+// PatchSessionMetadata applies key-level metadata changes atomically (B6):
+// merge sets top-level keys via jsonb `||`; appendArrays concatenates onto
+// top-level arrays (missing / non-array keys start from []). Each statement
+// re-reads the row under its row lock, so concurrent patches to different keys
+// (or appends to the same array) never lose each other's writes.
+func (r *sessionRepo) PatchSessionMetadata(ctx context.Context, id string, merge map[string]json.RawMessage, appendArrays map[string]json.RawMessage) error {
+	if !r.data.Dialect().IsPostgres() {
+		return apierror.Internal("SESSION", "metadata patch requires postgres")
+	}
+	return r.data.ExecInTx(ctx, func(txCtx context.Context) error {
+		db := r.data.RWDB().WriteDB(txCtx)
+		now := nowRFC3339()
+		if len(merge) > 0 {
+			raw, err := json.Marshal(merge)
+			if err != nil {
+				return apierror.BadRequest("SESSION", "invalid metadata merge")
+			}
+			res, err := db.ExecContext(txCtx, `
+UPDATE sessions
+SET metadata_json = (COALESCE(NULLIF(metadata_json, ''), '{}')::jsonb || $1::jsonb)::text,
+	updated_at = $2
+WHERE id = $3 AND deleted_at = ''`, string(raw), now, id)
+			if err != nil {
+				return entErrToBizErr(err, "SESSION")
+			}
+			if n, err := res.RowsAffected(); err == nil && n == 0 {
+				return entErrToBizErr(sql.ErrNoRows, "SESSION")
+			}
+		}
+		keys := make([]string, 0, len(appendArrays))
+		for k := range appendArrays {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			res, err := db.ExecContext(txCtx, `
+UPDATE sessions
+SET metadata_json = jsonb_set(
+		COALESCE(NULLIF(metadata_json, ''), '{}')::jsonb,
+		ARRAY[$1::text],
+		COALESCE(
+			CASE WHEN jsonb_typeof(COALESCE(NULLIF(metadata_json, ''), '{}')::jsonb -> $1::text) = 'array'
+				THEN COALESCE(NULLIF(metadata_json, ''), '{}')::jsonb -> $1::text END,
+			'[]'::jsonb
+		) || $2::jsonb,
+		true
+	)::text,
+	updated_at = $3
+WHERE id = $4 AND deleted_at = ''`, k, string(appendArrays[k]), now, id)
+			if err != nil {
+				return entErrToBizErr(err, "SESSION")
+			}
+			if n, err := res.RowsAffected(); err == nil && n == 0 {
+				return entErrToBizErr(sql.ErrNoRows, "SESSION")
+			}
+		}
+		return nil
+	})
+}
+
 func (r *sessionRepo) RestoreSession(ctx context.Context, id string) (biz.Session, error) {
 	c := r.data.RW().Write(ctx)
 	now := nowRFC3339()
@@ -420,6 +516,10 @@ func (r *sessionRepo) ArchiveSession(ctx context.Context, id string) (int, error
 	return n, nil
 }
 
+// DeleteSession moves a session into the recycle bin (soft delete).
+// Conversation data (turns, steps, summaries, tool results, memory evidence) is
+// preserved so RestoreSession can recover the full session intact. Hard deletion
+// happens only in PurgeDeletedSessionsBefore after the retention period expires.
 func (r *sessionRepo) DeleteSession(ctx context.Context, id string) (int, error) {
 	var n int
 	err := r.data.ExecInTx(ctx, func(txCtx context.Context) error {
@@ -431,16 +531,112 @@ func (r *sessionRepo) DeleteSession(ctx context.Context, id string) (int, error)
 			SetUpdatedAt(now).
 			Save(txCtx)
 		if err != nil {
-			return entErrToBizErr(err, "SESSION")
-		}
-		if affected == 0 {
-			n = 0
-			return nil
+			return err
 		}
 		n = affected
-		return cascadeDeleteBySession(txCtx, r.data, id)
+		if affected == 0 {
+			return nil
+		}
+		return clearSessionTransientRows(txCtx, r.data, id)
 	})
-	return n, entErrToBizErr(err, "SESSION")
+	if err != nil {
+		return 0, entErrToBizErr(err, "SESSION")
+	}
+	return n, nil
+}
+
+// clearSessionTransientRows removes queued/in-flight work rows when a session
+// enters the recycle bin. Conversation content stays for restore, but pending
+// follow-ups (89 FR-7: restart LoadAll must not revive them) and queued channel
+// turn jobs must not execute against a trashed session.
+func clearSessionTransientRows(ctx context.Context, d *Data, sessionID string) error {
+	if d == nil || sessionID == "" {
+		return nil
+	}
+	execer := d.RWDB().WriteDB(ctx)
+	for _, stmt := range []string{
+		`DELETE FROM pending_queue_entries WHERE session_id = ?`,
+		`DELETE FROM channel_turn_job WHERE session_id = ?`,
+	} {
+		if _, err := execer.ExecContext(ctx, d.Dialect().RenumberPlaceholders(stmt), sessionID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ArchiveIdleCronSessionsBefore archives scheduled-task sessions (dialog_mode
+// = cron) idle since before cutoffRFC3339 (C7 retention): every cron tick opens
+// a new session, so without this they pile up in the conversation center.
+// Running / awaiting sessions are never touched.
+func (r *sessionRepo) ArchiveIdleCronSessionsBefore(ctx context.Context, cutoffRFC3339 string) (int, error) {
+	if strings.TrimSpace(cutoffRFC3339) == "" {
+		return 0, apierror.BadRequest("SESSION", "cutoff timestamp is required")
+	}
+	now := nowRFC3339()
+	n, err := r.data.RW().Write(ctx).Session.Update().
+		Where(
+			entsession.DialogModeEQ("cron"),
+			entsession.ArchivedAtEQ(""),
+			entsession.DeletedAtEQ(""),
+			entsession.PinnedAtEQ(""),
+			entsession.UpdatedAtLT(cutoffRFC3339),
+			entsession.StatusNotIn(string(session.SessionStatusRunning), string(session.SessionStatusAwaitingConfirmation)),
+		).
+		SetArchivedAt(now).
+		Save(ctx)
+	if err != nil {
+		return 0, entErrToBizErr(err, "SESSION")
+	}
+	return n, nil
+}
+
+// PurgeDeletedSessionsBefore permanently deletes trashed sessions whose
+// deleted_at is older than cutoffRFC3339, cascading all child records and memory
+// evidence. Returns the IDs of purged sessions so callers can clean up blobs.
+func (r *sessionRepo) PurgeDeletedSessionsBefore(ctx context.Context, cutoffRFC3339 string, limit int) ([]string, error) {
+	if strings.TrimSpace(cutoffRFC3339) == "" {
+		return nil, apierror.BadRequest("SESSION", "cutoff timestamp is required")
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	c := r.data.RW().Read(ctx)
+	ids, err := c.Session.Query().
+		Where(entsession.DeletedAtNEQ(""), entsession.DeletedAtLT(cutoffRFC3339)).
+		Order(entsession.ByDeletedAt()).
+		Limit(limit).
+		IDs(ctx)
+	if err != nil {
+		return nil, entErrToBizErr(err, "SESSION")
+	}
+	var purged []string
+	for _, id := range ids {
+		txErr := r.data.ExecInTx(ctx, func(txCtx context.Context) error {
+			if err := cascadeDeleteBySession(txCtx, r.data, id); err != nil {
+				return err
+			}
+			_, err := r.data.RW().Write(txCtx).Session.Delete().
+				Where(entsession.IDEQ(id), entsession.DeletedAtNEQ("")).
+				Exec(txCtx)
+			return err
+		})
+		if txErr != nil {
+			r.data.lg.Warn("purge trashed session failed",
+				loggateway.StepID("data.session.purge"),
+				loggateway.SessionID(id),
+				loggateway.Err(txErr))
+			continue
+		}
+		if derr := NewMemoryEvidenceStore(r.data).DeleteEvidenceBySession(ctx, id); derr != nil {
+			r.data.lg.Warn("purge session memory evidence failed",
+				loggateway.StepID("data.session.purge_evidence"),
+				loggateway.SessionID(id),
+				loggateway.Err(derr))
+		}
+		purged = append(purged, id)
+	}
+	return purged, nil
 }
 
 // DeleteSessionsByAgentID soft-deletes all non-active sessions of an agent.

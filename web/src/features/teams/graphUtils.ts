@@ -4,8 +4,9 @@ export function buildGraphFromDefinition(def: TeamDefinition): NonNullable<TeamD
   const members = [...(def.members || [])].sort((a, b) => a.sort_order - b.sort_order);
   const layout = graphLayoutForMode(def.mode || 'sequential');
   const mode = def.mode || 'sequential';
+  const memberIds = uniqueMemberIDs(members);
   const memberNodes: TeamDefinitionGraphNode[] = members.map((member, index) => ({
-    id: graphMemberID(member, index),
+    id: memberIds[index],
     type: 'agent',
     label: member.name || member.role || `Agent ${index + 1}`,
     agent_id: member.agent_id,
@@ -14,15 +15,21 @@ export function buildGraphFromDefinition(def: TeamDefinition): NonNullable<TeamD
     y: graphY(mode, index, members.length),
   }));
   const nodes: TeamDefinitionGraphNode[] = [{ id: 'start', type: 'start', label: '开始', x: 0, y: 80 }, ...memberNodes];
-  if (mode === 'parallel' && memberNodes.length > 1) {
+  const hasJoin = mode === 'parallel' && memberNodes.length > 1;
+  if (hasJoin) {
     nodes.push({ id: 'join', type: 'join', label: '并行汇合', x: graphEndX(mode, members.length) - 90, y: 80 });
   }
   nodes.push({ id: 'end', type: 'end', label: '结束', x: graphEndX(mode, members.length), y: 80 });
-  return { version: 1, layout, nodes, edges: buildGraphEdges(mode, members, def.synthesizer_agent_id) };
+  return { version: 1, layout, nodes, edges: buildGraphEdges(mode, members, memberIds, def.synthesizer_agent_id, hasJoin) };
 }
 
-function buildGraphEdges(mode: string, members: TeamDefinition['members'], synthesizerAgentId?: string) {
-  const ids = members.map(graphMemberID);
+function buildGraphEdges(
+  mode: string,
+  members: TeamDefinition['members'],
+  ids: string[],
+  synthesizerAgentId?: string,
+  hasJoin = false,
+) {
   if (ids.length === 0) return [{ id: 'start-end', source: 'start', target: 'end', label: 'no members' }];
   if (mode === 'adaptive') {
     return [
@@ -37,12 +44,16 @@ function buildGraphEdges(mode: string, members: TeamDefinition['members'], synth
     ];
   }
   if (mode === 'parallel') {
-    const synthId = resolveSynthesizerMemberId(members, synthesizerAgentId);
+    const synthId = resolveSynthesizerMemberId(members, ids, synthesizerAgentId);
     const workerIds = synthId ? ids.filter((id) => id !== synthId) : ids;
     const downstream = synthId || 'end';
     const edges = workerIds.map((id) => ({ id: `start-${id}`, source: 'start', target: id, label: 'fan out' }));
-    edges.push(...workerIds.map((id) => ({ id: `${id}-join`, source: id, target: 'join', label: 'join' })));
-    edges.push({ id: 'join-downstream', source: 'join', target: downstream, label: synthId ? 'synthesize' : 'finish' });
+    if (hasJoin) {
+      edges.push(...workerIds.map((id) => ({ id: `${id}-join`, source: id, target: 'join', label: 'join' })));
+      edges.push({ id: 'join-downstream', source: 'join', target: downstream, label: synthId ? 'synthesize' : 'finish' });
+    } else {
+      edges.push(...workerIds.map((id) => ({ id: `${id}-${downstream}`, source: id, target: downstream, label: synthId ? 'synthesize' : 'finish' })));
+    }
     if (synthId) edges.push({ id: `${synthId}-end`, source: synthId, target: 'end', label: 'final' });
     return edges;
   }
@@ -76,18 +87,28 @@ function buildGraphEdges(mode: string, members: TeamDefinition['members'], synth
   });
 }
 
-function graphMemberID(member: TeamDefinition['members'][number], index: number) {
-  return `member-${member.sort_order || index + 1}`;
+function uniqueMemberIDs(members: TeamDefinition['members']): string[] {
+  const used = new Set<string>();
+  return members.map((member, index) => {
+    const base = `member-${member.sort_order || index + 1}`;
+    let id = base;
+    let suffix = 2;
+    while (used.has(id)) {
+      id = `${base}-${suffix++}`;
+    }
+    used.add(id);
+    return id;
+  });
 }
 
-function resolveSynthesizerMemberId(members: TeamDefinition['members'], synthesizerAgentId?: string) {
+function resolveSynthesizerMemberId(members: TeamDefinition['members'], ids: string[], synthesizerAgentId?: string) {
   const synthAgent = String(synthesizerAgentId || '').trim();
   if (synthAgent) {
     const idx = members.findIndex((m) => String(m.agent_id || '').trim() === synthAgent);
-    if (idx >= 0) return graphMemberID(members[idx], idx);
+    if (idx >= 0) return ids[idx];
   }
-  const synth = members.find((m) => String(m.role || '').toLowerCase() === 'synthesizer');
-  if (synth) return graphMemberID(synth, members.indexOf(synth));
+  const synthIdx = members.findIndex((m) => String(m.role || '').toLowerCase() === 'synthesizer');
+  if (synthIdx >= 0) return ids[synthIdx];
   return '';
 }
 

@@ -65,10 +65,13 @@ func RunSocketMode(
 	// guard 保证每次（重新）建立一条 open、每个故障期一条 error。
 	flowGuard := &runtime.ConnectFlowGuard{}
 
-	safego.Go(ctx, "channel.slack.socketmode", func() {
+	runCtx, runCancel := context.WithCancel(ctx)
+	defer runCancel()
+
+	safego.Go(runCtx, "channel.slack.socketmode", func() {
 		for {
 			select {
-			case <-ctx.Done():
+			case <-runCtx.Done():
 				return
 			case evt, ok := <-socketClient.Events:
 				if !ok {
@@ -102,7 +105,9 @@ func RunSocketMode(
 						loggateway.Err(incErr),
 					)
 				case socketmode.EventTypeEventsAPI:
-					socketClient.Ack(*evt.Request)
+					if evt.Request != nil {
+						socketClient.Ack(*evt.Request)
+					}
 					inner, ok := evt.Data.(slackevents.EventsAPIEvent)
 					if !ok || inner.Type != slackevents.CallbackEvent {
 						continue

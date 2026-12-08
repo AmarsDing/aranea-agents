@@ -287,6 +287,7 @@ type LlmProviderModelUsecase struct {
 
 	catalogChangeMu    sync.Mutex
 	catalogChangeHooks []func()
+	spiritAlignMu      sync.Mutex
 }
 
 // NewLlmProviderModelUsecase 构造 Usecase。statsInjector 可为 nil。
@@ -392,6 +393,7 @@ func (u *LlmProviderModelUsecase) Create(ctx context.Context, in ProviderModel) 
 			loggateway.Str("model_id", out.ID),
 			loggateway.Err(err))
 	}
+	u.maybeAlignOrphanSpiritModel(ctx, out)
 	u.notifyCatalogChange()
 	return sanitizeProviderModelForAPI(out), nil
 }
@@ -481,6 +483,11 @@ func (u *LlmProviderModelUsecase) Update(ctx context.Context, id string, patch P
 		items := []ProviderModel{result}
 		u.statsInjector.InjectStats(ctx, items)
 		result = items[0]
+	}
+	if out.Enabled {
+		u.maybeAlignOrphanSpiritModel(ctx, out)
+	} else {
+		u.maybeRealignDisabledSpiritModel(ctx, out)
 	}
 	u.notifyCatalogChange()
 	return result, nil

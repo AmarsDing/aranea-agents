@@ -15,9 +15,10 @@ var (
 	// 13 位毫秒级 Unix 时间戳）一律保留——工具输出中时间戳远比号码常见，
 	// 误伤时间戳对排查日志的伤害大于漏脱敏一个无格式号码。
 	// "00" 前缀分支带 \b，避免在纯数字时间戳中段（如 1700000000000 内的 00…）误匹配。
-	phoneRE   = regexp.MustCompile(`(?:\+\d{1,3}[\s-]?|\b00\d{1,3}[\s-]?)(?:\d[\s-]?){6,11}\d|\b\d{2,4}(?:[\s-]\d{3,4}){2,3}`)
+	phoneRE    = regexp.MustCompile(`(?:\+\d{1,3}[\s-]?|\b00\d{1,3}[\s-]?)(?:\d[\s-]?){6,11}\d|\b\d{2,4}(?:[\s-]\d{3,4}){2,3}`)
 	secretKVRE = regexp.MustCompile(`(?i)"(?:api[_-]?key|secret|token|password|authorization)"\s*:\s*"[^"]*"`)
-	secretRE   = regexp.MustCompile(`(?i)(api[_-]?key|secret|token|password|authorization|bearer)\s*[:=]\s*\S{8,}`)
+	secretRE   = regexp.MustCompile(`(?i)(api[_-]?key|secret|token|password|authorization|bearer)\s*(?::\s*|=|\s)\S{8,}`)
+	bearerRE   = regexp.MustCompile(`(?i)\bbearer\s+\S{8,}`)
 
 	// API key patterns with word-boundary anchoring to prevent false positives
 	// (e.g. task-, disk-, risk- prefixed words that end in -sk).
@@ -78,6 +79,7 @@ func RedactAndTruncate(raw string, maxLen int) string {
 	s = slackTokenRE.ReplaceAllString(s, "[secret redacted]")
 	s = stripeKeyRE.ReplaceAllString(s, "[secret redacted]")
 	s = authBearerRE.ReplaceAllString(s, "[secret redacted]")
+	s = bearerRE.ReplaceAllString(s, "[secret redacted]")
 	s = jwtRE.ReplaceAllString(s, "[secret redacted]")
 	s = privateKeyRE.ReplaceAllString(s, "[secret redacted]")
 	s = privateKeyHeadRE.ReplaceAllString(s, "[secret redacted]")
@@ -87,11 +89,14 @@ func RedactAndTruncate(raw string, maxLen int) string {
 	s = emailRE.ReplaceAllString(s, "[email redacted]")
 	s = phoneRE.ReplaceAllString(s, "[phone redacted]")
 	s = secretKVRE.ReplaceAllString(s, `"[secret redacted]"`)
+	const redactedMarker = "[secret redacted]"
+	s = strings.ReplaceAll(s, redactedMarker, "\x00REDACTED\x00")
 	// Always apply generic secretRE — it catches assignments (password=xxx)
 	// that were not matched by any specific pattern above. The 8-character
 	// minimum on the value prevents short tokens like "abc" from being
 	// redacted, avoiding false positives.
-	s = secretRE.ReplaceAllString(s, "[secret redacted]")
+	s = secretRE.ReplaceAllString(s, redactedMarker)
+	s = strings.ReplaceAll(s, "\x00REDACTED\x00", redactedMarker)
 	runes := []rune(s)
 	if len(runes) > maxLen {
 		return string(runes[:maxLen])

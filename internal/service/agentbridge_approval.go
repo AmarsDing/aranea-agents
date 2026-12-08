@@ -44,7 +44,6 @@ type pendingApproval struct {
 	agentKey    string
 	title       string
 	decisionKey string
-	options     []agentbridge.PermissionOption
 	done        chan approvalDecision
 }
 
@@ -52,7 +51,8 @@ type pendingApproval struct {
 // source=external_coding. Durable approval requires a non-nil sink.
 type ConfirmSink interface {
 	CreateStep(ctx context.Context, s biz.Step) (biz.Step, error)
-	UpdateStep(ctx context.Context, s biz.Step) (biz.Step, error)
+	GetStep(ctx context.Context, id string) (biz.Step, error)
+	CompleteConfirmStep(ctx context.Context, s biz.Step) (bool, error)
 }
 
 // SetConfirmSink wires step persistence after ChatService exists
@@ -81,6 +81,20 @@ func (s *AgentBridgeService) approvalRepo() agentbridge.ApprovalRepo {
 	return s.approvals
 }
 
+func (s *AgentBridgeService) ListThreadApprovals(ctx context.Context, sessionID, workspaceID string, limit int) ([]agentbridge.Approval, error) {
+	if s == nil {
+		return nil, apierror.Unavailable(apierror.DomainAgentBridge, "approval store unavailable")
+	}
+	if err := s.waitForRecovery(ctx); err != nil {
+		return nil, err
+	}
+	reader, ok := s.approvalRepo().(agentbridge.ApprovalThreadReader)
+	if !ok {
+		return nil, apierror.Unavailable(apierror.DomainAgentBridge, "thread approval store unavailable")
+	}
+	return reader.ListForThread(ctx, sessionID, workspaceID, limit)
+}
+
 func (s *AgentBridgeService) ListPendingApprovals(ctx context.Context, limit int) ([]agentbridge.Approval, error) {
 	if err := s.waitForRecovery(ctx); err != nil {
 		return nil, err
@@ -101,6 +115,30 @@ func (s *AgentBridgeService) ListPendingApprovals(ctx context.Context, limit int
 		return nil, err
 	}
 	return repo.ListPending(ctx, principal.EffectiveWorkspaceID(), now, limit)
+}
+
+func (s *AgentBridgeService) PendingApprovalID(ctx context.Context, taskID string) (string, error) {
+	if err := s.waitForRecovery(ctx); err != nil {
+		return "", err
+	}
+	repo := s.approvalRepo()
+	if repo == nil {
+		return "", apierror.Unavailable(apierror.DomainAgentBridge, "approval store unavailable")
+	}
+	pending, err := repo.ListPendingByTask(ctx, strings.TrimSpace(taskID))
+	if err != nil {
+		return "", err
+	}
+	if len(pending) == 0 {
+		return "", nil
+	}
+	if len(pending) != 1 {
+		return "", apierror.Conflict(apierror.DomainAgentBridge, "multiple pending approvals for task %s", taskID)
+	}
+	if err := workspace.AssertWorkspace(agentBridgeCallerWorkspace(ctx), pending[0].WorkspaceID); err != nil {
+		return "", err
+	}
+	return pending[0].ID, nil
 }
 
 func (s *AgentBridgeService) CountPendingApprovals(ctx context.Context) (int64, error) {
@@ -219,10 +257,6 @@ func (h *bridgeProgressHandler) OnPermission(ctx context.Context, title string, 
 	if err != nil {
 		return "", err
 	}
-	if err := uc.MarkAwaitingApproval(h.taskID); err != nil {
-		return h.abortApproval(ctx, uc, approval, "task_state_transition_failed", err)
-	}
-
 	pending := &pendingApproval{
 		approvalID:  approval.ID,
 		taskID:      h.taskID,
@@ -231,18 +265,24 @@ func (h *bridgeProgressHandler) OnPermission(ctx context.Context, title string, 
 		agentKey:    h.agentKey,
 		title:       approval.Title,
 		decisionKey: approval.DecisionKey,
-		options:     opts,
 		done:        make(chan approvalDecision, 1),
 	}
 	h.svc.storePending(pending)
+	if err := uc.MarkAwaitingApproval(h.taskID); err != nil {
+		h.svc.clearPending(pending.approvalID)
+		return h.abortApproval(ctx, uc, approval, "task_state_transition_failed", err)
+	}
 	h.persistEvent("permission", pending.title)
 	if err := h.svc.emitApprovalRequest(ctx, h, pending); err != nil {
 		h.svc.clearPending(pending.approvalID)
 		return h.abortApproval(ctx, uc, approval, "approval_event_publish_failed", err)
 	}
 
-	if t, terr := uc.GetTask(ctx, h.taskID); terr == nil && t.Status == agentbridge.StatusCancelling {
+	if t, terr := uc.GetTask(ctx, h.taskID); terr != nil || t.Status != agentbridge.StatusAwaitingApproval {
 		h.svc.clearPending(pending.approvalID)
+		if terr != nil {
+			return h.abortApproval(ctx, uc, approval, "task_state_check_failed", terr)
+		}
 		return h.abortApproval(ctx, uc, approval, "task_cancelled_during_approval_setup",
 			apierror.Unavailable(apierror.DomainAgentBridge, "task cancelled during approval setup"))
 	}
@@ -280,12 +320,7 @@ func (h *bridgeProgressHandler) OnPermission(ctx context.Context, title string, 
 			if errors.Is(err, agentbridge.ErrApprovalConflict) {
 				stored, getErr := repo.Get(ctx, pending.approvalID)
 				if getErr == nil && (stored.Status == agentbridge.ApprovalStatusApproved || stored.Status == agentbridge.ApprovalStatusDenied) {
-					select {
-					case dec := <-pending.done:
-						return h.finishApprovalWait(ctx, uc, pending, dec)
-					case <-ctx.Done():
-						return h.abortApproval(ctx, uc, approval, "approval_context_cancelled", ctx.Err())
-					}
+					return h.finishDecidedApprovalWait(ctx, uc, approval, pending)
 				}
 			}
 			return h.abortApproval(ctx, uc, approval, "approval_expiry_failed", err)
@@ -293,18 +328,19 @@ func (h *bridgeProgressHandler) OnPermission(ctx context.Context, title string, 
 		if !changed {
 			stored, getErr := repo.Get(ctx, pending.approvalID)
 			if getErr == nil && (stored.Status == agentbridge.ApprovalStatusApproved || stored.Status == agentbridge.ApprovalStatusDenied) {
-				select {
-				case dec := <-pending.done:
-					return h.finishApprovalWait(ctx, uc, pending, dec)
-				case <-ctx.Done():
-					return h.abortApproval(ctx, uc, approval, "approval_context_cancelled", ctx.Err())
-				}
+				return h.finishDecidedApprovalWait(ctx, uc, approval, pending)
 			}
 			return h.abortApproval(ctx, uc, approval, "approval_not_pending", agentbridge.ErrApprovalConflict)
 		}
 		h.svc.emitBridgeDecisionRecord(context.Background(), pending, "timeout", "")
-		if err := uc.CancelFromApprovalTimeout(h.taskID); err != nil {
-			return "", errors.Join(apierror.Unavailable(apierror.DomainAgentBridge, "approval timed out"), err)
+		cancelErr := uc.CancelFromApprovalTimeout(h.taskID)
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), approvalCleanupTimeout)
+		stepErr := h.svc.closeBridgeApprovalStep(cleanupCtx, approval)
+		cleanupCancel()
+		if cancelErr != nil || stepErr != nil {
+			return "", errors.Join(
+				apierror.Unavailable(apierror.DomainAgentBridge, "approval timed out"),
+				cancelErr, stepErr)
 		}
 		h.svc.emitApprovalTimeout(h.sessionID, h.taskID, h.agentKey)
 		return "", apierror.Unavailable(apierror.DomainAgentBridge, "approval timed out")
@@ -329,6 +365,9 @@ func (h *bridgeProgressHandler) abortApproval(ctx context.Context, uc *agentbrid
 	if err := h.svc.cancelApproval(cleanupCtx, approval, reason); err != nil {
 		errs = append(errs, fmt.Errorf("cancel approval: %w", err))
 	}
+	if err := h.svc.closeBridgeApprovalStep(cleanupCtx, approval); err != nil {
+		errs = append(errs, fmt.Errorf("close approval step: %w", err))
+	}
 	if err := uc.CancelFromApprovalFailure(h.taskID, reason); err != nil {
 		errs = append(errs, fmt.Errorf("cancel task: %w", err))
 	}
@@ -348,6 +387,20 @@ func (h *bridgeProgressHandler) finishApprovalWait(ctx context.Context, uc *agen
 		return h.abortApproval(ctx, uc, approval, "approval_resume_failed", err)
 	}
 	return dec.optionID, nil
+}
+
+func (h *bridgeProgressHandler) finishDecidedApprovalWait(ctx context.Context, uc *agentbridge.AgentBridgeUsecase, approval agentbridge.Approval, p *pendingApproval) (string, error) {
+	timer := time.NewTimer(approvalCleanupTimeout)
+	defer timer.Stop()
+	select {
+	case dec := <-p.done:
+		return h.finishApprovalWait(ctx, uc, p, dec)
+	case <-timer.C:
+		return h.abortApproval(ctx, uc, approval, "approval_delivery_timeout",
+			apierror.Unavailable(apierror.DomainAgentBridge, "approved permission could not be delivered"))
+	case <-ctx.Done():
+		return h.abortApproval(ctx, uc, approval, "approval_context_cancelled", ctx.Err())
+	}
 }
 
 func (s *AgentBridgeService) cachedAlwaysOption(taskID string, opts []agentbridge.PermissionOption) (string, bool) {
@@ -376,27 +429,6 @@ func (s *AgentBridgeService) loadPending(approvalID string) *pendingApproval {
 	}
 	p, _ := v.(*pendingApproval)
 	return p
-}
-
-func (s *AgentBridgeService) loadPendingForTask(taskID string) (*pendingApproval, error) {
-	var found *pendingApproval
-	ambiguous := false
-	s.pending.Range(func(_, value any) bool {
-		p, _ := value.(*pendingApproval)
-		if p == nil || p.taskID != taskID {
-			return true
-		}
-		if found != nil {
-			ambiguous = true
-			return false
-		}
-		found = p
-		return true
-	})
-	if ambiguous {
-		return nil, apierror.Conflict(apierror.DomainAgentBridge, "multiple pending approvals for task %s", taskID)
-	}
-	return found, nil
 }
 
 func bridgeActorKey(ctx context.Context) string {
@@ -539,9 +571,9 @@ func (s *AgentBridgeService) confirmWriter() ConfirmSink {
 	return s.confirmSink
 }
 
-// ConfirmBridgePermission unblocks a waiting OnPermission after the durable
-// approval CAS and decision audit have committed.
-func (s *AgentBridgeService) ConfirmBridgePermission(ctx context.Context, taskID, decision string) error {
+// ConfirmBridgePermission commits one exact durable approval, closes its
+// confirm Step, and only then releases the ACP waiter.
+func (s *AgentBridgeService) ConfirmBridgePermission(ctx context.Context, taskID, approvalID, decision string) error {
 	if s == nil {
 		return apierror.Internal(apierror.DomainAgentBridge, "service unavailable")
 	}
@@ -549,45 +581,129 @@ func (s *AgentBridgeService) ConfirmBridgePermission(ctx context.Context, taskID
 		return err
 	}
 	taskID = strings.TrimSpace(taskID)
-	if taskID == "" {
-		return apierror.BadRequest(apierror.DomainAgentBridge, "task_id is required")
+	approvalID = strings.TrimSpace(approvalID)
+	if taskID == "" || approvalID == "" {
+		return apierror.BadRequest(apierror.DomainAgentBridge, "task_id and approval_id are required")
 	}
-	p, err := s.loadPendingForTask(taskID)
+	repo := s.approvalRepo()
+	if repo == nil {
+		return apierror.Unavailable(apierror.DomainAgentBridge, "approval store unavailable")
+	}
+	approval, err := repo.Get(ctx, approvalID)
 	if err != nil {
 		return err
 	}
+	if approval.TaskID != taskID {
+		return apierror.Forbidden(apierror.DomainAgentBridge, "approval task binding mismatch")
+	}
+	if err := workspace.AssertWorkspace(agentBridgeCallerWorkspace(ctx), approval.WorkspaceID); err != nil {
+		return err
+	}
+	decision = normalizeBridgeDecision(decision)
+	if _, _, err := agentbridge.ResolvePermissionOption(approvalOptionsFromStorage(approval.OptionsJSON), decision, false); err != nil {
+		return err
+	}
+	want := bridgeApprovalStatus(decision)
+	p := s.loadPending(approvalID)
 	if p == nil {
-		repo := s.approvalRepo()
-		if repo == nil {
-			return apierror.Unavailable(apierror.DomainAgentBridge, "approval store unavailable")
-		}
-		approval, err := repo.GetLatestByTask(ctx, taskID)
-		if err != nil {
-			if errors.Is(err, agentbridge.ErrApprovalNotFound) {
-				return apierror.Conflict(apierror.DomainAgentBridge, "no pending approval for task %s", taskID)
-			}
-			return err
-		}
-		if err := workspace.AssertWorkspace(agentBridgeCallerWorkspace(ctx), approval.WorkspaceID); err != nil {
-			return err
-		}
-		decision = normalizeBridgeDecision(decision)
-		want := agentbridge.ApprovalStatusDenied
-		if decision == agentbridge.DecisionApprove || decision == agentbridge.DecisionAlways {
-			want = agentbridge.ApprovalStatusApproved
-		}
 		if approval.Status != want {
 			return agentbridge.ErrApprovalConflict
 		}
-		return nil
+		return s.completeBridgeConfirmStep(ctx, approval, decision)
 	}
-	decision = normalizeBridgeDecision(decision)
-	optionID, changed, err := s.decidePendingApproval(ctx, p, decision)
+	if p.taskID != approval.TaskID || p.sessionID != approval.SessionID ||
+		p.stepID != approval.StepID || p.agentKey != approval.AgentKey {
+		return apierror.Internal(apierror.DomainAgentBridge, "pending approval binding mismatch")
+	}
+	optionID, _, err := s.decidePendingApproval(ctx, p, decision)
 	if err != nil {
 		return err
 	}
-	if changed {
-		s.releasePending(p, optionID)
+	if err := s.completeBridgeConfirmStep(ctx, approval, decision); err != nil {
+		return err
+	}
+	s.releasePending(p, optionID)
+	return nil
+}
+
+func approvalOptionsFromStorage(raw []byte) []agentbridge.PermissionOption {
+	var options []agentbridge.PermissionOption
+	if json.Unmarshal(raw, &options) != nil {
+		return nil
+	}
+	return options
+}
+
+func bridgeApprovalStatus(decision string) agentbridge.ApprovalStatus {
+	if decision == agentbridge.DecisionApprove || decision == agentbridge.DecisionAlways {
+		return agentbridge.ApprovalStatusApproved
+	}
+	return agentbridge.ApprovalStatusDenied
+}
+
+func (s *AgentBridgeService) closeBridgeApprovalStep(ctx context.Context, approval agentbridge.Approval) error {
+	err := s.completeBridgeApprovalStep(ctx, approval, agentbridge.ApprovalStatusCancelled)
+	if errors.Is(err, apierror.NotFound("STEP_V2", "")) {
+		return nil
+	}
+	return err
+}
+
+func (s *AgentBridgeService) completeBridgeConfirmStep(ctx context.Context, approval agentbridge.Approval, decision string) error {
+	return s.completeBridgeApprovalStep(ctx, approval, bridgeApprovalStatus(decision))
+}
+
+func (s *AgentBridgeService) completeBridgeApprovalStep(ctx context.Context, approval agentbridge.Approval, approvalStatus agentbridge.ApprovalStatus) error {
+	sink := s.confirmWriter()
+	if sink == nil {
+		return apierror.Unavailable(apierror.DomainAgentBridge, "confirm step store unavailable")
+	}
+	step, err := sink.GetStep(ctx, approval.StepID)
+	if err != nil {
+		return err
+	}
+	if step.Kind != biz.StepKindConfirm || step.ID != approval.StepID ||
+		step.TaskID != approval.TaskID || step.SessionID != approval.SessionID ||
+		!IsExternalCodingConfirm(step) {
+		return apierror.Internal(apierror.DomainAgentBridge, "confirm step binding mismatch")
+	}
+	args := map[string]any{}
+	if len(step.ToolArgs) > 0 && json.Unmarshal(step.ToolArgs, &args) != nil {
+		return apierror.Internal(apierror.DomainAgentBridge, "confirm step arguments are invalid")
+	}
+	if id, _ := args["approval_id"].(string); id != approval.ID {
+		return apierror.Internal(apierror.DomainAgentBridge, "confirm step approval mismatch")
+	}
+	if step.AuthorAgentKey != "" && step.AuthorAgentKey != approval.AgentKey {
+		return apierror.Internal(apierror.DomainAgentBridge, "confirm step agent mismatch")
+	}
+	nextStatus := biz.StepStatusCompleted
+	if approvalStatus != agentbridge.ApprovalStatusApproved {
+		nextStatus = biz.StepStatusCancelled
+	}
+	if step.Status == nextStatus {
+		return nil
+	}
+	if step.Status != biz.StepStatusToolBlocked {
+		return agentbridge.ErrApprovalConflict
+	}
+	now := time.Now().UTC()
+	step.Status = nextStatus
+	step.CompletedAt = &now
+	step.Version++
+	updated, err := sink.CompleteConfirmStep(ctx, step)
+	if err != nil {
+		return err
+	}
+	if updated {
+		return nil
+	}
+	stored, err := sink.GetStep(ctx, step.ID)
+	if err != nil {
+		return err
+	}
+	if stored.Status != nextStatus {
+		return agentbridge.ErrApprovalConflict
 	}
 	return nil
 }
@@ -815,12 +931,9 @@ func (s *AgentBridgeService) prepareBridgePermissionFromStep(ctx context.Context
 	if p.taskID != approval.TaskID || p.sessionID != approval.SessionID || p.stepID != approval.StepID {
 		return nil, apierror.Internal(apierror.DomainAgentBridge, "pending approval binding mismatch")
 	}
-	optionID, changed, err := s.decidePendingApproval(ctx, p, decision)
+	optionID, _, err := s.decidePendingApproval(ctx, p, decision)
 	if err != nil {
 		return nil, err
-	}
-	if !changed {
-		return func() {}, nil
 	}
 	return func() { s.releasePending(p, optionID) }, nil
 }
@@ -828,6 +941,14 @@ func (s *AgentBridgeService) prepareBridgePermissionFromStep(ctx context.Context
 func (s *AgentBridgeService) ConfirmBridgePermissionFromStep(ctx context.Context, step biz.Step, reply string, approved bool) error {
 	release, err := s.prepareBridgePermissionFromStep(ctx, step, reply, approved)
 	if err != nil {
+		return err
+	}
+	repo := s.approvalRepo()
+	approval, err := repo.GetByStepID(ctx, step.ID)
+	if err != nil {
+		return err
+	}
+	if err := s.completeBridgeConfirmStep(ctx, approval, decisionFromConfirmReply(reply, approved)); err != nil {
 		return err
 	}
 	release()

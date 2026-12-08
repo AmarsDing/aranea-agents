@@ -109,7 +109,7 @@ func analyzePromptRequest(messages []trpcmodel.Message) promptComposeReport {
 			report.UserMsgs++
 			report.UserChars += ch
 			if isDynamicCueMessage(m) {
-				for k, v := range classifySystemSections(m.Content) {
+				for k, v := range classifySystemSections(dynamicCueText(m)) {
 					report.Sections[k] += v
 				}
 			}

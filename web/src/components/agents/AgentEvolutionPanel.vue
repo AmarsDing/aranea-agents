@@ -27,115 +27,20 @@
       <div class="section-heading">
         <div class="section-heading__main">
           <div class="section-title">
-            <span class="section-title__text">{{ $t('agentSettings.evolution.pipelineSectionTitle') }}</span>
-          </div>
-          <p class="settings-section__hint">{{ $t('agentSettings.evolution.pipelineSectionHint') }}</p>
-        </div>
-      </div>
-      <q-list separator class="app-glass-list q-mb-md">
-        <q-item class="app-glass-list__item--md">
-          <q-item-section>
-            <q-item-label>{{ $t('agentSettings.evolution.pipelineEnableLabel') }}</q-item-label>
-            <q-item-label caption>{{ $t('agentSettings.evolution.pipelineEnableCaption') }}</q-item-label>
-          </q-item-section>
-          <q-item-section side><q-toggle v-model="evolutionSettings.enabled" /></q-item-section>
-        </q-item>
-        <q-item class="app-glass-list__item--md">
-          <q-item-section>
-            <q-item-label>{{ $t('agentSettings.evolution.autoApplyLabel') }}</q-item-label>
-            <q-item-label caption>{{ $t('agentSettings.evolution.autoApplyCaption') }}</q-item-label>
-          </q-item-section>
-          <q-item-section side>
-            <q-toggle v-model="evolutionSettings.auto_apply" :disable="!evolutionSettings.enabled" />
-          </q-item-section>
-        </q-item>
-      </q-list>
-      <q-banner rounded class="settings-info-banner settings-info-banner--bordered q-mb-md">
-        {{ $t('agentSettings.evolution.pipelineNotLiveBanner') }}
-      </q-banner>
-      <div class="app-form-field-grid app-form-field-grid--2col">
-        <q-input
-          v-model.number="evolutionSettings.min_episodes"
-          dense
-          outlined
-          type="number"
-          :label="$t('agentSettings.evolution.minEpisodesLabel')"
-          :min="1"
-          :max="10000"
-          :hint="$t('agentSettings.evolution.minEpisodesHint')"
-          @blur="clampIntField(evolutionSettings, 'min_episodes', 1, 10000)"
-        />
-        <q-input
-          v-model.number="evolutionSettings.min_negative_feedback"
-          dense
-          outlined
-          type="number"
-          :label="$t('agentSettings.evolution.minNegativeFeedbackLabel')"
-          :min="1"
-          :max="10000"
-          :hint="$t('agentSettings.evolution.minNegativeFeedbackHint')"
-          @blur="clampIntField(evolutionSettings, 'min_negative_feedback', 1, 10000)"
-        />
-        <q-input
-          v-model.number="evolutionSettings.throttle_hours"
-          dense
-          outlined
-          type="number"
-          :label="$t('agentSettings.evolution.throttleHoursLabel')"
-          :min="1"
-          :max="8760"
-          :hint="$t('agentSettings.evolution.throttleHoursHint')"
-          @blur="clampIntField(evolutionSettings, 'throttle_hours', 1, 8760)"
-        />
-        <q-input
-          v-model.number="evolutionSettings.proposal_ttl_days"
-          dense
-          outlined
-          type="number"
-          :label="$t('agentSettings.evolution.proposalTtlDaysLabel')"
-          :min="1"
-          :max="365"
-          :hint="$t('agentSettings.evolution.proposalTtlDaysHint')"
-          @blur="clampIntField(evolutionSettings, 'proposal_ttl_days', 1, 365)"
-        />
-        <q-input
-          v-model.number="evolutionSettings.persona_max_chars"
-          dense
-          outlined
-          type="number"
-          :label="$t('agentSettings.evolution.personaMaxCharsLabel')"
-          :min="1"
-          :max="20000"
-          :hint="$t('agentSettings.evolution.personaMaxCharsHint')"
-          @blur="clampIntField(evolutionSettings, 'persona_max_chars', 1, 20000)"
-        />
-        <q-input
-          v-model.number="evolutionSettings.system_prompt_max_appends"
-          dense
-          outlined
-          type="number"
-          :label="$t('agentSettings.evolution.maxAppendsLabel')"
-          :min="0"
-          :max="50"
-          :hint="$t('agentSettings.evolution.maxAppendsHint')"
-          @blur="clampIntField(evolutionSettings, 'system_prompt_max_appends', 0, 50)"
-        />
-      </div>
-    </section>
-
-    <section class="settings-section">
-      <div class="section-heading">
-        <div class="section-heading__main">
-          <div class="section-title">
             <span class="section-title__text">{{ $t('agentSettings.evalAutoTitle') }}</span>
           </div>
           <p class="settings-section__hint">
             {{ $t('agentSettings.evalAutoHint') }}
           </p>
         </div>
+        <div class="settings-section__actions">
+          <q-toggle v-model="evalAuto.auto_after_turn" :label="$t('agentSettings.evalAutoEnable')" />
+        </div>
       </div>
-      <div class="app-form-field-grid app-form-field-grid--2col">
-        <q-toggle v-model="evalAuto.auto_after_turn" :label="$t('agentSettings.evalAutoEnable')" />
+      <div
+        class="app-form-field-grid app-form-field-grid--4col"
+        :class="{ 'settings-subsection--dimmed': !evalAuto.auto_after_turn }"
+      >
         <q-select
           v-model="evalAuto.dataset_id"
           dense
@@ -183,6 +88,7 @@
       <q-banner
         v-if="evalAuto.auto_after_turn && !evalAuto.dataset_id"
         rounded
+        role="alert"
         class="settings-info-banner settings-info-banner--bordered q-mt-md"
       >
         {{ $t('agentSettings.evalAutoNoDatasetWarning') }}
@@ -199,71 +105,93 @@
         </div>
         <q-btn-toggle
           v-model="rangeModel"
-          rounded
           unelevated
           toggle-color="primary"
           :options="rangeOptions"
           :disable="!metricsEnabled"
         />
       </div>
-      <q-banner
-        v-if="!metricsEnabled"
-        rounded
-        class="settings-info-banner settings-info-banner--bordered q-mt-sm"
-      >
+      <q-banner v-if="!metricsEnabled" rounded class="settings-info-banner settings-info-banner--bordered q-mt-sm">
         {{ $t('agentSettings.evolution.metricsDisabledBanner') }}
       </q-banner>
       <template v-else>
         <q-inner-loading :showing="metricsLoading" :label="$t('agentSettings.evolution.metricsLoading')" />
+        <q-banner
+          v-if="!metricsLoading && metrics?.partial"
+          dense
+          rounded
+          class="settings-info-banner settings-info-banner--bordered q-mt-sm"
+          role="alert"
+        >
+          <template #avatar>
+            <q-icon name="warning_amber" color="warning" />
+          </template>
+          {{ $t('agentSettings.evolution.metricsPartialBanner') }}
+          <span v-if="metrics.partial_errors?.length" class="text-caption q-ml-xs">
+            ({{ metrics.partial_errors.join('; ') }})
+          </span>
+        </q-banner>
         <div v-if="!metricsLoading" class="app-metrics-grid q-mt-sm">
-        <q-card flat bordered class="overview-metric-card app-metrics-grid__item">
-          <q-card-section class="overview-metric-card__body">
-            <div class="row items-center q-gutter-sm">
-              <q-icon name="query_stats" color="primary" size="26px" />
-              <div class="overview-metric-card__label">{{ $t('agentSettings.evolution.toolSuccessRateLabel') }}</div>
-            </div>
-            <div class="overview-metric-card__value">{{ formatPercent(metrics?.tool_success_rate) }}</div>
-            <div class="overview-metric-card__caption">{{ $t('agentSettings.evolution.totalEpisodesCaption', { count: metrics?.total_episodes ?? 0 }) }}</div>
-          </q-card-section>
-        </q-card>
-        <q-card flat bordered class="overview-metric-card app-metrics-grid__item">
-          <q-card-section class="overview-metric-card__body">
-            <div class="row items-center q-gutter-sm">
-              <q-icon name="travel_explore" color="primary" size="26px" />
-              <div class="overview-metric-card__label">{{ $t('agentSettings.evolution.retrievalQualityLabel') }}</div>
-            </div>
-            <div v-if="hasRetrievalData" class="overview-metric-card__value">
-              {{ formatPercent(metrics?.retrieval_quality) }}
-            </div>
-            <div v-else class="overview-metric-card__value text-grey-6">{{ $t('agentSettings.evolution.noData') }}</div>
-            <div class="overview-metric-card__caption">
-              {{ hasRetrievalData ? $t('agentSettings.evolution.retrievalQualityCaption') : $t('agentSettings.evolution.retrievalNoCallsCaption') }}
-            </div>
-          </q-card-section>
-        </q-card>
-        <q-card flat bordered class="overview-metric-card app-metrics-grid__item">
-          <q-card-section class="overview-metric-card__body">
-            <div class="row items-center q-gutter-sm">
-              <q-icon name="tips_and_updates" color="primary" size="26px" />
-              <div class="overview-metric-card__label">{{ $t('agentSettings.evolution.suggestionsCardLabel') }}</div>
-            </div>
-            <div class="overview-metric-card__value">{{ pendingSuggestionsCount }}</div>
-            <div class="overview-metric-card__caption">{{ $t('agentSettings.evolution.pendingSuggestionsCaption') }}</div>
-          </q-card-section>
-        </q-card>
-      </div>
-      <div v-if="metrics?.tool_success_series?.length" class="q-mt-md">
-        <div class="settings-subsection__title q-mb-sm">{{ $t('agentSettings.evolution.toolSuccessTrendTitle') }}</div>
-        <div class="app-mini-bar-chart">
-          <div
-            v-for="(pt, idx) in metrics.tool_success_series"
-            :key="idx"
-            class="app-mini-bar-chart__bar"
-            :style="{ height: `${Math.max(4, Math.round((pt.value ?? 0) * 100))}%` }"
-            :title="`${pt.date}: ${formatPercent(pt.value)}`"
-          />
+          <q-card flat bordered class="overview-metric-card app-metrics-grid__item">
+            <q-card-section class="overview-metric-card__body">
+              <div class="row items-center q-gutter-sm">
+                <q-icon name="query_stats" color="primary" size="24px" />
+                <div class="overview-metric-card__label">{{ $t('agentSettings.evolution.toolSuccessRateLabel') }}</div>
+              </div>
+              <div class="overview-metric-card__value ar-num">{{ formatPercent(metrics?.tool_success_rate) }}</div>
+              <div class="overview-metric-card__caption">
+                {{ $t('agentSettings.evolution.totalEpisodesCaption', { count: metrics?.total_episodes ?? 0 }) }}
+              </div>
+            </q-card-section>
+          </q-card>
+          <q-card flat bordered class="overview-metric-card app-metrics-grid__item">
+            <q-card-section class="overview-metric-card__body">
+              <div class="row items-center q-gutter-sm">
+                <q-icon name="travel_explore" color="primary" size="24px" />
+                <div class="overview-metric-card__label">{{ $t('agentSettings.evolution.retrievalQualityLabel') }}</div>
+              </div>
+              <div v-if="hasRetrievalData" class="overview-metric-card__value ar-num">
+                {{ formatPercent(metrics?.retrieval_quality) }}
+              </div>
+              <div v-else class="overview-metric-card__value text-grey-6">
+                {{ $t('agentSettings.evolution.noData') }}
+              </div>
+              <div class="overview-metric-card__caption">
+                {{
+                  hasRetrievalData
+                    ? $t('agentSettings.evolution.retrievalQualityCaption')
+                    : $t('agentSettings.evolution.retrievalNoCallsCaption')
+                }}
+              </div>
+            </q-card-section>
+          </q-card>
+          <q-card flat bordered class="overview-metric-card app-metrics-grid__item">
+            <q-card-section class="overview-metric-card__body">
+              <div class="row items-center q-gutter-sm">
+                <q-icon name="tips_and_updates" color="primary" size="24px" />
+                <div class="overview-metric-card__label">{{ $t('agentSettings.evolution.suggestionsCardLabel') }}</div>
+              </div>
+              <div class="overview-metric-card__value ar-num">{{ pendingSuggestionsCount }}</div>
+              <div class="overview-metric-card__caption">
+                {{ $t('agentSettings.evolution.pendingSuggestionsCaption') }}
+              </div>
+            </q-card-section>
+          </q-card>
         </div>
-      </div>
+        <div v-if="metrics?.tool_success_series?.length" class="q-mt-md">
+          <div class="settings-subsection__title q-mb-sm">
+            {{ $t('agentSettings.evolution.toolSuccessTrendTitle') }}
+          </div>
+          <div class="app-mini-bar-chart">
+            <div
+              v-for="(pt, idx) in metrics.tool_success_series"
+              :key="idx"
+              class="app-mini-bar-chart__bar"
+              :style="{ height: `${Math.max(4, Math.round((pt.value ?? 0) * 100))}%` }"
+              :title="`${pt.date}: ${formatPercent(pt.value)}`"
+            />
+          </div>
+        </div>
       </template>
     </section>
 
@@ -277,7 +205,7 @@
         </div>
       </div>
       <div v-if="suggestions.length === 0" class="app-empty-state-center app-empty-state-center--sm">
-        <q-icon name="tips_and_updates" size="36px" color="grey-5" />
+        <q-icon name="tips_and_updates" size="32px" color="grey-5" />
         <div class="text-body1">{{ $t('agentSettings.evolution.suggestionsEmptyTitle') }}</div>
         <div class="text-caption">{{ $t('agentSettings.evolution.suggestionsEmptyCaption') }}</div>
       </div>
@@ -339,55 +267,175 @@
       </q-list>
     </section>
 
-    <section class="settings-section settings-section--success">
-      <div class="section-heading">
-        <div class="section-heading__main">
-          <div class="section-title">
-            <span class="section-title__text">{{ $t('agentSettings.evolution.guardrailsSectionTitle') }}</span>
+    <section v-if="pro" class="settings-section">
+      <q-expansion-item
+        dense
+        icon="science"
+        :label="$t('domains.agentEvolution.reservedParamsTitle')"
+        :caption="$t('domains.agentEvolution.reservedParamsHint')"
+      >
+        <div class="q-pt-md q-gutter-lg">
+          <div>
+            <div class="section-heading">
+              <div class="section-heading__main">
+                <div class="section-title">
+                  <span class="section-title__text">{{ $t('agentSettings.evolution.pipelineSectionTitle') }}</span>
+                </div>
+                <p class="settings-section__hint">{{ $t('agentSettings.evolution.pipelineSectionHint') }}</p>
+              </div>
+            </div>
+            <q-banner rounded class="settings-info-banner settings-info-banner--bordered q-mb-md">
+              {{ $t('agentSettings.evolution.pipelineNotLiveBanner') }}
+            </q-banner>
+            <q-list separator class="app-glass-list q-mb-md">
+              <q-item class="app-glass-list__item--md">
+                <q-item-section>
+                  <q-item-label>{{ $t('agentSettings.evolution.pipelineEnableLabel') }}</q-item-label>
+                  <q-item-label caption>{{ $t('agentSettings.evolution.pipelineEnableCaption') }}</q-item-label>
+                </q-item-section>
+                <q-item-section side><q-toggle v-model="evolutionSettings.enabled" disable /></q-item-section>
+              </q-item>
+              <q-item class="app-glass-list__item--md">
+                <q-item-section>
+                  <q-item-label>{{ $t('agentSettings.evolution.autoApplyLabel') }}</q-item-label>
+                  <q-item-label caption>{{ $t('agentSettings.evolution.autoApplyCaption') }}</q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <q-toggle v-model="evolutionSettings.auto_apply" disable />
+                </q-item-section>
+              </q-item>
+            </q-list>
+            <div class="app-form-field-grid app-form-field-grid--2col">
+              <q-input
+                v-model.number="evolutionSettings.min_episodes"
+                dense
+                outlined
+                disable
+                type="number"
+                :label="$t('agentSettings.evolution.minEpisodesLabel')"
+                :min="1"
+                :max="10000"
+                :hint="$t('agentSettings.evolution.minEpisodesHint')"
+                @blur="clampIntField(evolutionSettings, 'min_episodes', 1, 10000)"
+              />
+              <q-input
+                v-model.number="evolutionSettings.min_negative_feedback"
+                dense
+                outlined
+                disable
+                type="number"
+                :label="$t('agentSettings.evolution.minNegativeFeedbackLabel')"
+                :min="1"
+                :max="10000"
+                :hint="$t('agentSettings.evolution.minNegativeFeedbackHint')"
+                @blur="clampIntField(evolutionSettings, 'min_negative_feedback', 1, 10000)"
+              />
+              <q-input
+                v-model.number="evolutionSettings.throttle_hours"
+                dense
+                outlined
+                disable
+                type="number"
+                :label="$t('agentSettings.evolution.throttleHoursLabel')"
+                :min="1"
+                :max="8760"
+                :hint="$t('agentSettings.evolution.throttleHoursHint')"
+                @blur="clampIntField(evolutionSettings, 'throttle_hours', 1, 8760)"
+              />
+              <q-input
+                v-model.number="evolutionSettings.proposal_ttl_days"
+                dense
+                outlined
+                disable
+                type="number"
+                :label="$t('agentSettings.evolution.proposalTtlDaysLabel')"
+                :min="1"
+                :max="365"
+                :hint="$t('agentSettings.evolution.proposalTtlDaysHint')"
+                @blur="clampIntField(evolutionSettings, 'proposal_ttl_days', 1, 365)"
+              />
+              <q-input
+                v-model.number="evolutionSettings.persona_max_chars"
+                dense
+                outlined
+                disable
+                type="number"
+                :label="$t('agentSettings.evolution.personaMaxCharsLabel')"
+                :min="1"
+                :max="20000"
+                :hint="$t('agentSettings.evolution.personaMaxCharsHint')"
+                @blur="clampIntField(evolutionSettings, 'persona_max_chars', 1, 20000)"
+              />
+              <q-input
+                v-model.number="evolutionSettings.system_prompt_max_appends"
+                dense
+                outlined
+                disable
+                type="number"
+                :label="$t('agentSettings.evolution.maxAppendsLabel')"
+                :min="0"
+                :max="50"
+                :hint="$t('agentSettings.evolution.maxAppendsHint')"
+                @blur="clampIntField(evolutionSettings, 'system_prompt_max_appends', 0, 50)"
+              />
+            </div>
           </div>
-          <p class="settings-section__hint">{{ $t('agentSettings.evolution.guardrailsSectionHint') }}</p>
+
+          <div>
+            <div class="section-heading">
+              <div class="section-heading__main">
+                <div class="section-title">
+                  <span class="section-title__text">{{ $t('agentSettings.evolution.guardrailsSectionTitle') }}</span>
+                </div>
+                <p class="settings-section__hint">{{ $t('agentSettings.evolution.guardrailsSectionHint') }}</p>
+              </div>
+            </div>
+            <q-banner rounded class="settings-info-banner settings-info-banner--bordered q-mb-md">
+              {{ $t('agentSettings.evolution.guardrailsNotLiveBanner') }}
+            </q-banner>
+            <div class="app-form-field-grid app-form-field-grid--2col">
+              <q-input
+                v-model.number="guardrails.max_change_per_period"
+                dense
+                outlined
+                disable
+                type="number"
+                step="0.01"
+                :label="$t('agentSettings.evolution.maxChangeLabel')"
+                :min="0"
+                :max="1"
+                :hint="$t('agentSettings.evolution.maxChangeHint')"
+                @blur="clampFloatField(guardrails, 'max_change_per_period', 0, 1)"
+              />
+              <q-input
+                v-model.number="guardrails.min_data_points"
+                dense
+                outlined
+                disable
+                type="number"
+                :label="$t('agentSettings.evolution.minDataPointsLabel')"
+                :min="1"
+                :max="100000"
+                :hint="$t('agentSettings.evolution.minDataPointsHint')"
+                @blur="clampIntField(guardrails, 'min_data_points', 1, 100000)"
+              />
+              <q-input
+                v-model.number="guardrails.rollback_on_decline_percent"
+                dense
+                outlined
+                disable
+                type="number"
+                suffix="%"
+                :label="$t('agentSettings.evolution.rollbackDeclineLabel')"
+                :min="0"
+                :max="100"
+                :hint="$t('agentSettings.evolution.rollbackDeclineHint')"
+                @blur="clampIntField(guardrails, 'rollback_on_decline_percent', 0, 100)"
+              />
+            </div>
+          </div>
         </div>
-      </div>
-      <q-banner rounded class="settings-info-banner settings-info-banner--bordered q-mb-md">
-        {{ $t('agentSettings.evolution.guardrailsNotLiveBanner') }}
-      </q-banner>
-      <div class="app-form-field-grid app-form-field-grid--2col">
-        <q-input
-          v-model.number="guardrails.max_change_per_period"
-          dense
-          outlined
-          type="number"
-          step="0.01"
-          :label="$t('agentSettings.evolution.maxChangeLabel')"
-          :min="0"
-          :max="1"
-          :hint="$t('agentSettings.evolution.maxChangeHint')"
-          @blur="clampFloatField(guardrails, 'max_change_per_period', 0, 1)"
-        />
-        <q-input
-          v-model.number="guardrails.min_data_points"
-          dense
-          outlined
-          type="number"
-          :label="$t('agentSettings.evolution.minDataPointsLabel')"
-          :min="1"
-          :max="100000"
-          :hint="$t('agentSettings.evolution.minDataPointsHint')"
-          @blur="clampIntField(guardrails, 'min_data_points', 1, 100000)"
-        />
-        <q-input
-          v-model.number="guardrails.rollback_on_decline_percent"
-          dense
-          outlined
-          type="number"
-          suffix="%"
-          :label="$t('agentSettings.evolution.rollbackDeclineLabel')"
-          :min="0"
-          :max="100"
-          :hint="$t('agentSettings.evolution.rollbackDeclineHint')"
-          @blur="clampIntField(guardrails, 'rollback_on_decline_percent', 0, 100)"
-        />
-      </div>
+      </q-expansion-item>
     </section>
 
     <AgentEvolutionRejectDialog
@@ -417,6 +465,7 @@ import { useI18n } from 'vue-i18n';
 import type { EvolutionKey } from './agentUi';
 import type { AgentRuntimeConfigForm } from '../../features/agents/agentRuntimeConfig';
 import { useAgentEvolutionPanel } from '../../features/agents/useAgentEvolutionPanel';
+import { useProMode } from '../../features/prefs/proMode';
 import { formatDate } from '../../shared/format';
 import AgentEvolutionRejectDialog from './AgentEvolutionRejectDialog.vue';
 import AgentEvolutionSuggestionDialog from './AgentEvolutionSuggestionDialog.vue';
@@ -432,9 +481,10 @@ const props = defineProps<{
   evalDatasetOptions?: { label: string; value: string }[];
   loadingEvalDatasets?: boolean;
 }>();
-defineEmits<{ 'load-eval-datasets': [] }>();
+const emit = defineEmits<{ 'load-eval-datasets': []; 'files-changed': [] }>();
 
 const { t } = useI18n();
+const { pro } = useProMode();
 
 const evolutionRange = ref('30d');
 
@@ -459,6 +509,7 @@ const {
 } = useAgentEvolutionPanel(
   () => props.agentId,
   () => evolutionRange.value,
+  () => emit('files-changed'),
 );
 
 const rejectTargetTitle = computed(() => suggestions.value.find((s) => s.id === rejectingId.value)?.title ?? '');

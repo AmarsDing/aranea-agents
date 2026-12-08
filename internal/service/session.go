@@ -9,6 +9,7 @@ import (
 	"aranea-agents/internal/conf"
 	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
+	"aranea-agents/pkg/ctxuser"
 	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/strutil"
 
@@ -145,6 +146,35 @@ func toProtoSession(s biz.Session, metrics *biz.SessionMetrics) *v1.Session {
 	return p
 }
 
+// toProtoSessionLite is the list/tree projection (B5): runner snapshot and
+// state JSON can each run to tens of KB per row and no list consumer reads
+// them, so collection endpoints never ship them.
+func toProtoSessionLite(s biz.Session, metrics *biz.SessionMetrics) *v1.Session {
+	p := toProtoSession(s, metrics)
+	p.RunnerSnapshotJson = ""
+	p.StateJson = ""
+	return p
+}
+
+// listSessionMetrics batch-loads metrics for a page of sessions (one query
+// instead of one per row). Returns nil when the metrics table is disabled.
+func (s *SessionService) listSessionMetrics(ctx context.Context, items []biz.Session) map[string]*biz.SessionMetrics {
+	if !conf.DAOSessionMetricsTable() || s.metricsCache == nil || len(items) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(items))
+	for i := range items {
+		ids = append(ids, items[i].ID)
+	}
+	m, err := s.metricsCache.ListSessionMetricsByIDs(ctx, ids)
+	if err != nil {
+		s.lg.Warn("session metrics batch lookup failed",
+			loggateway.StepID("session.metrics"), loggateway.Int("count", len(ids)), loggateway.Err(err))
+		return nil
+	}
+	return m
+}
+
 func toProtoTimeline(t biz.SessionTimeline) *v1.SessionTimeline {
 	items := make([]*v1.SessionTimelineItem, 0, len(t.Items))
 	for i := range t.Items {
@@ -243,6 +273,14 @@ func (s *SessionService) getSessionMetrics(ctx context.Context, sessionID string
 //  3. 查 session → session.WorkspaceID；session 不存在或查询失败 → NotFound（不泄露存在性）
 //  4. workspace.AssertWorkspace 校验；不匹配 → NotFound（不泄露存在性）
 func (s *SessionService) assertSessionAccess(ctx context.Context, sessionID string) error {
+	return s.assertSessionAccessOpts(ctx, sessionID, false)
+}
+
+func (s *SessionService) assertSessionAccessIncludingDeleted(ctx context.Context, sessionID string) error {
+	return s.assertSessionAccessOpts(ctx, sessionID, true)
+}
+
+func (s *SessionService) assertSessionAccessOpts(ctx context.Context, sessionID string, includeDeleted bool) error {
 	if sessionID == "" {
 		return nil
 	}
@@ -254,19 +292,25 @@ func (s *SessionService) assertSessionAccess(ctx context.Context, sessionID stri
 	if s.uc == nil {
 		return apierror.NotFound(apierror.DomainSession, "session not found")
 	}
-	sess, err := s.uc.Get(ctx, sessionID)
+	var sess biz.Session
+	var err error
+	if includeDeleted {
+		sess, err = s.uc.GetIncludingDeleted(ctx, sessionID)
+	} else {
+		sess, err = s.uc.Get(ctx, sessionID)
+	}
 	if err != nil {
 		if apierror.IsCode(err, apierror.CodeNotFound) {
 			return apierror.NotFound(apierror.DomainSession, "session not found")
 		}
 		return err
 	}
-	if err := workspace.AssertWorkspace(workspace.IDFromContext(ctx), sess.WorkspaceID); err != nil {
-		s.lg.Warn("session access denied: workspace mismatch",
+	if err := checkSessionOwnership(ctx, sess); err != nil {
+		s.lg.Warn("session access denied",
 			loggateway.StepID("session.idor"),
 			loggateway.Str("session_id", sessionID),
 			loggateway.Str("caller_ws", workspace.IDFromContext(ctx)))
-		return apierror.NotFound(apierror.DomainSession, "session not found")
+		return err
 	}
 	return nil
 }
@@ -274,10 +318,16 @@ func (s *SessionService) assertSessionAccess(ctx context.Context, sessionID stri
 // SearchSessions implements GET /v1/sessions.
 func (s *SessionService) SearchSessions(ctx context.Context, req *v1.SearchSessionsRequest) (*v1.SearchSessionsResponse, error) {
 	q := searchQueryFromProto(req)
-	// P2-C: 系统 caller 看全部；非系统 caller 只看自己 workspace 的 session。
-	// workspace.IsSystem 为 true 时 callerWS 留空，data 层不做 workspace 过滤。
+	q.Lightweight = true
+	// P2-C + A2: 系统 caller 看全部；非系统 caller 只看自己 workspace 的 session；
+	// 非管理员用户强制按本人过滤，防止同工作区越权列出他人会话。
 	if !workspace.IsSystem(ctx) {
 		q.WorkspaceID = workspace.IDFromContext(ctx)
+		if !isSessionAdmin(ctx) {
+			if authUserID := sessionCallerUserID(ctx); authUserID != ctxuser.DefaultUserID {
+				q.UserID = authUserID
+			}
+		}
 	}
 	res, err := s.uc.Search(ctx, q)
 	if err != nil {
@@ -289,8 +339,9 @@ func (s *SessionService) SearchSessions(ctx context.Context, req *v1.SearchSessi
 		Offset: int32(res.Offset),
 		Items:  make([]*v1.Session, 0, len(res.Items)),
 	}
+	metrics := s.listSessionMetrics(ctx, res.Items)
 	for i := range res.Items {
-		out.Items = append(out.Items, toProtoSession(res.Items[i], s.getSessionMetrics(ctx, res.Items[i].ID)))
+		out.Items = append(out.Items, toProtoSessionLite(res.Items[i], metrics[res.Items[i].ID]))
 	}
 	return out, nil
 }
@@ -314,6 +365,13 @@ func (s *SessionService) CreateSession(ctx context.Context, req *v1.CreateSessio
 	// 系统 caller 保留 req.WorkspaceId（允许 cron/admin 显式指定目标 workspace）。
 	if !workspace.IsSystem(ctx) {
 		in.WorkspaceID = workspace.IDFromContext(ctx)
+		// A2: 非管理员创建的会话属主恒为调用者（不信任客户端 user_id），否则
+		// 列表按本人过滤后会看不到自己刚建的会话，也会被同工作区他人读到。
+		if uid := sessionCallerUserID(ctx); uid != ctxuser.DefaultUserID {
+			if !isSessionAdmin(ctx) || strings.TrimSpace(in.UserID) == "" {
+				in.UserID = uid
+			}
+		}
 	}
 	created, err := s.uc.Create(ctx, in)
 	if err != nil {
@@ -357,7 +415,10 @@ func (s *SessionService) GetSession(ctx context.Context, req *v1.GetSessionReque
 	if err != nil {
 		return nil, mapSessionErr(err)
 	}
-	return toProtoSession(out, s.getSessionMetrics(ctx, out.ID)), nil
+	// B5：runner 快照是运行时内部状态（单条可达数十 KB），没有任何 HTTP 消费方，不外发。
+	p := toProtoSession(out, s.getSessionMetrics(ctx, out.ID))
+	p.RunnerSnapshotJson = ""
+	return p, nil
 }
 
 // ForkSession implements POST /v1/sessions/{id}/fork（79-runtime-governance R6）。
@@ -425,6 +486,21 @@ func (s *SessionService) UpdateSession(ctx context.Context, req *v1.UpdateSessio
 	if err != nil {
 		return nil, mapSessionErr(err)
 	}
+	// B6：按键合并 / 数组追加在库内原子完成，不再整份覆盖。
+	if mergeJSON, appendJSON := req.GetMetadataMergeJson(), req.GetMetadataAppendJson(); mergeJSON != "" || appendJSON != "" {
+		if err := s.uc.PatchMetadata(ctx, req.GetId(), mergeJSON, appendJSON); err != nil {
+			return nil, mapSessionErr(err)
+		}
+		if mergeJSON != "" {
+			names = append(names, "metadata_merge")
+		}
+		if appendJSON != "" {
+			names = append(names, "metadata_append")
+		}
+		if out, err = s.uc.Get(ctx, req.GetId()); err != nil {
+			return nil, mapSessionErr(err)
+		}
+	}
 	recordAudit(ctx, s.mon, biz.AdminAuditEntry{
 		Action:     biz.AuditAction(biz.AuditVerbUpdate, "session"),
 		Resource:   "session",
@@ -474,13 +550,19 @@ func (s *SessionService) ArchiveSession(ctx context.Context, req *v1.ArchiveSess
 
 // RestoreSession implements POST /v1/sessions/{id}/restore.
 func (s *SessionService) RestoreSession(ctx context.Context, req *v1.RestoreSessionRequest) (*v1.Session, error) {
-	if err := s.assertSessionAccess(ctx, req.GetId()); err != nil {
+	if err := s.assertSessionAccessIncludingDeleted(ctx, req.GetId()); err != nil {
 		return nil, err
 	}
 	out, err := s.uc.Restore(ctx, req.GetId())
 	if err != nil {
 		return nil, mapSessionErr(err)
 	}
+	recordAudit(ctx, s.mon, biz.AdminAuditEntry{
+		Action:     biz.AuditAction(biz.AuditVerbUpdate, "session"),
+		Resource:   "session",
+		ResourceID: req.GetId(),
+		Summary:    "action=restore",
+	})
 	return toProtoSession(out, s.getSessionMetrics(ctx, out.ID)), nil
 }
 
@@ -738,7 +820,7 @@ func (s *SessionService) ListChildSessions(ctx context.Context, req *v1.ListChil
 	}
 	out := make([]*v1.Session, 0, len(sessions))
 	for i := range sessions {
-		out = append(out, toProtoSession(sessions[i], nil))
+		out = append(out, toProtoSessionLite(sessions[i], nil))
 	}
 	return &v1.ListChildSessionsResponse{Sessions: out}, nil
 }
@@ -772,7 +854,7 @@ func bizSessionTreeToProto(t *biz.SessionTree) *v1.SessionTreeNode {
 		return nil
 	}
 	return &v1.SessionTreeNode{
-		Session:  toProtoSession(t.Root, nil),
+		Session:  toProtoSessionLite(t.Root, nil),
 		Children: bizSessionTreeNodesToProto(t.Children),
 	}
 }
@@ -786,7 +868,7 @@ func bizSessionTreeNodesToProto(nodes []*biz.SessionTreeNode) []*v1.SessionTreeN
 			continue
 		}
 		out = append(out, &v1.SessionTreeNode{
-			Session:  toProtoSession(n.Session, nil),
+			Session:  toProtoSessionLite(n.Session, nil),
 			Children: bizSessionTreeNodesToProto(n.Children),
 		})
 	}

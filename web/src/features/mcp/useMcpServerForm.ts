@@ -1,8 +1,18 @@
+import { i18n as workflowI18n } from '../../i18n';
 import { computed, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import type { PlatformResourceInput } from '../platform/types';
-import type { McpKeyValue, McpServerConfig, McpServerFormValue, McpServerMetadata, McpServerRow } from './types';
-import { parseJSON, mcpTestNotify } from './utils';
+import type {
+  McpKeyValue,
+  McpProbeMode,
+  McpServerConfig,
+  McpServerFormValue,
+  McpServerMetadata,
+  McpServerRow,
+  McpServerValidateResult,
+} from './types';
+import { parseJSON, mcpTestNotify, diagnoseMcpErrorKey } from './utils';
+import { parseMcpQuickInput, slugifyMcpKey } from './importers';
 import { useMcpStore } from '../../stores/mcp';
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -24,7 +34,22 @@ const authTypeOptions = [
 const probeModeOptions = [
   { label: '连通性（默认）', value: 'connectivity' },
   { label: '带认证探活', value: 'auth_aware' },
+  { label: '完整握手', value: 'full_handshake' },
 ];
+
+function normalizeFormTransport(raw?: string): 'stdio' | 'sse' | 'streamable_http' {
+  const v = (raw || '').trim().toLowerCase();
+  if (v === 'stdio' || v === 'sse') return v;
+  if (v === 'streamable' || v === 'streamable_http' || v === 'streamablehttp' || v === 'http') {
+    return 'streamable_http';
+  }
+  return 'streamable_http';
+}
+
+function normalizeFormProbeMode(raw?: string): McpProbeMode {
+  if (raw === 'auth_aware' || raw === 'full_handshake') return raw;
+  return 'connectivity';
+}
 
 function emptyForm(): McpServerFormValue {
   return {
@@ -66,7 +91,9 @@ function isHttpUrl(value: string) {
 }
 
 function isSensitiveKey(key: string) {
-  return /authorization|token|secret|password|key/i.test(key);
+  const lower = key.trim().toLowerCase();
+  if (!lower || lower === 'token_url' || lower.endsWith('_url')) return false;
+  return /authorization|token|secret|password|key|cookie|bearer/i.test(lower);
 }
 
 function recordToPairs(record: Record<string, string>): McpKeyValue[] {
@@ -78,7 +105,7 @@ function pairsToRecord(pairs: McpKeyValue[]) {
 }
 
 function slugRule(value: string) {
-  return slugPattern.test(value) || '仅支持小写字母、数字、连字符，且不能以连字符开头或结尾';
+  return slugPattern.test(value) || workflowI18n.global.t('scheduling.validation.slug');
 }
 
 function urlRule(value: string) {
@@ -104,6 +131,14 @@ export function useMcpServerForm(
   const testing = ref(false);
   const validating = ref(false);
   const serverError = ref('');
+  const validatePreview = ref<{
+    ok: boolean;
+    message: string;
+    toolNames: string[];
+    toolCount?: number;
+    hint: string;
+  } | null>(null);
+  const keyManuallyEdited = ref(false);
   const form = reactive<McpServerFormValue>(emptyForm());
 
   const usesUrl = computed(() => form.transport === 'sse' || form.transport === 'streamable_http');
@@ -119,15 +154,55 @@ export function useMcpServerForm(
     },
   );
 
+  watch(
+    () => form.display_name,
+    (val) => {
+      if (props.row || keyManuallyEdited.value) return;
+      const slug = slugifyMcpKey(val);
+      if (val.trim() && slug !== 'mcp-server') {
+        form.name = slug;
+      }
+    },
+  );
+
+  function markKeyEdited() {
+    keyManuallyEdited.value = true;
+  }
+
+  function applyQuickInput(raw: string): boolean {
+    const parsed = parseMcpQuickInput(raw);
+    if (!parsed) return false;
+    form.transport = parsed.transport;
+    if (parsed.transport === 'stdio') {
+      form.command = parsed.command;
+      form.argsText = parsed.args.join('\n');
+      form.url = '';
+    } else {
+      form.url = parsed.url;
+      form.command = '';
+      form.argsText = '';
+    }
+    if (!form.name.trim()) {
+      form.name = parsed.key;
+    }
+    if (!form.display_name.trim()) {
+      form.display_name = parsed.displayName;
+    }
+    validatePreview.value = null;
+    return true;
+  }
+
   function resetForm() {
     serverError.value = '';
+    validatePreview.value = null;
+    keyManuallyEdited.value = Boolean(props.row);
     const row = props.row;
     const config = parseJSON<McpServerConfig>(row?.config_json, {});
     Object.assign(form, {
       name: row?.key || '',
       display_name: row?.name || '',
       description: row?.description || '',
-      transport: config.transport || 'streamable_http',
+      transport: normalizeFormTransport(config.transport),
       url: config.url || '',
       command: config.command || '',
       argsText: (config.args || []).join('\n'),
@@ -148,7 +223,7 @@ export function useMcpServerForm(
       enabled: row?.enabled ?? true,
       require_user_credentials: Boolean(config.require_user_credentials),
       allow_adhoc_http: Boolean(config.allow_adhoc_http),
-      probe_mode: config.probe_mode === 'auth_aware' ? 'auth_aware' : 'connectivity',
+      probe_mode: normalizeFormProbeMode(config.probe_mode),
     });
   }
 
@@ -156,18 +231,44 @@ export function useMcpServerForm(
     await persist({ close: true, notify: true });
   }
 
+  function applyValidatePreview(result: McpServerValidateResult) {
+    const details = result.details ?? {};
+    const toolNames = Array.isArray(details.tool_names)
+      ? details.tool_names.filter((x): x is string => typeof x === 'string')
+      : [];
+    const toolCount = typeof details.tool_count === 'number' ? details.tool_count : undefined;
+    const msg = result.message || (result.ok ? 'OK' : result.status);
+    const diagKey = result.ok ? '' : diagnoseMcpErrorKey(msg);
+    validatePreview.value = {
+      ok: result.ok,
+      message: msg,
+      toolNames,
+      toolCount,
+      hint: diagKey ? workflowI18n.global.t(diagKey) : '',
+    };
+  }
+
   async function runValidate() {
     validating.value = true;
     serverError.value = '';
+    validatePreview.value = null;
     try {
       const payload = buildPayload();
-      const result = await mcpStore.validate(payload.enabled ?? true, payload.config_json ?? '{}');
+      const result = await mcpStore.validate(payload.enabled ?? true, payload.config_json ?? '{}', props.row?.id);
+      applyValidatePreview(result);
       $q.notify({
         type: result.ok ? 'positive' : 'warning',
-        message: result.message || (result.ok ? '配置有效' : result.status),
+        message: result.message || (result.ok ? 'OK' : result.status),
       });
     } catch (err) {
-      serverError.value = err instanceof Error ? err.message : '预检失败';
+      serverError.value = err instanceof Error ? err.message : workflowI18n.global.t('domains.mcpForm.validate');
+      const diagKey = diagnoseMcpErrorKey(serverError.value);
+      validatePreview.value = {
+        ok: false,
+        message: serverError.value,
+        toolNames: [],
+        hint: diagKey ? workflowI18n.global.t(diagKey) : '',
+      };
       $q.notify({ type: 'negative', message: serverError.value });
     } finally {
       validating.value = false;
@@ -213,6 +314,7 @@ export function useMcpServerForm(
 
   function buildPayload(): PlatformResourceInput {
     const existingMetadata = parseJSON<McpServerMetadata>(props.row?.metadata_json, {});
+    const existingConfig = parseJSON<McpServerConfig>(props.row?.config_json, {});
     const config: McpServerConfig = {
       transport: form.transport,
       url: usesUrl.value ? form.url.trim() : '',
@@ -231,6 +333,7 @@ export function useMcpServerForm(
       require_user_credentials: form.require_user_credentials,
       allow_adhoc_http: form.allow_adhoc_http,
       probe_mode: form.probe_mode || 'connectivity',
+      ...(existingConfig.disabled_tools?.length ? { disabled_tools: existingConfig.disabled_tools } : {}),
     };
     if (form.auth_type) {
       const auth: McpServerConfig['auth'] = {
@@ -244,7 +347,7 @@ export function useMcpServerForm(
         access_token: form.auth_access_token.trim(),
         refresh_token: form.auth_refresh_token.trim(),
       };
-      if (isOAuthAuth.value ? auth.access_token || auth.client_id : auth.api_key) {
+      if (isOAuthAuth.value ? auth.access_token || auth.client_id || auth.refresh_token : auth.api_key) {
         config.auth = auth;
       }
     }
@@ -274,6 +377,7 @@ export function useMcpServerForm(
     testing,
     validating,
     serverError,
+    validatePreview,
     usesUrl,
     canSave,
     isOAuthAuth,
@@ -285,6 +389,8 @@ export function useMcpServerForm(
     saveAndTest,
     addPair,
     removePair,
+    markKeyEdited,
+    applyQuickInput,
     slugRule,
     urlRule,
     commandRule,

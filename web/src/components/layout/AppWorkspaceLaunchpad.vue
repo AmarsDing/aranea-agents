@@ -2,7 +2,7 @@
   <nav class="ui-bento-grid" :aria-label="label">
     <RouterLink
       v-for="item in items"
-      :key="item.to"
+      :key="item.key ?? item.to"
       :to="item.to"
       class="ui-bento-card"
       :class="[`ui-bento-card--${item.tone ?? 'cyan'}`, { 'ui-bento-card--hero': item.featured }]"
@@ -26,6 +26,7 @@ import { RouterLink } from 'vue-router';
 defineProps<{
   label: string;
   items: ReadonlyArray<{
+    key?: string;
     to: string;
     title: string;
     description: string;

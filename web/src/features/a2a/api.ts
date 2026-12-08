@@ -15,6 +15,7 @@ import type {
   ListAuditResult,
   DiscoverRemoteInput,
   RegisterRemoteAgentInput,
+  UpdateRemoteAgentInput,
   A2ARemoteAgent,
   UpdateAgentCardInput,
   A2AGatewayEntry,
@@ -149,6 +150,8 @@ function mapRemoteAgent(raw: unknown): A2ARemoteAgent {
     updated_at: pickStr(r, 'updated_at', 'updatedAt'),
     healthy: pickBool(r, 'healthy', 'healthy') || false,
     last_health_at: pickStr(r, 'last_health_at', 'lastHealthAt'),
+    org_id: pickStr(r, 'org_id', 'orgId'),
+    last_health_error: pickStr(r, 'last_health_error', 'lastHealthError'),
   };
 }
 
@@ -170,7 +173,24 @@ export async function registerRemoteAgent(input: RegisterRemoteAgentInput): Prom
     authType: input.auth_type ?? '',
     authConfigJson: input.auth_config_json ?? '',
     enabled: input.enabled ?? true,
+    orgId: input.org_id ?? '',
   });
+  return mapRemoteAgent(raw);
+}
+
+export async function updateRemoteAgent(id: string, input: UpdateRemoteAgentInput): Promise<A2ARemoteAgent> {
+  const raw = await svc.UpdateRemoteAgent({
+    id,
+    ...(input.display_name !== undefined ? { displayName: input.display_name } : {}),
+    ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
+    ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+    ...(input.org_id !== undefined ? { orgId: input.org_id } : {}),
+  });
+  return mapRemoteAgent(raw);
+}
+
+export async function probeRemoteAgent(id: string): Promise<A2ARemoteAgent> {
+  const raw = await svc.ProbeRemoteAgent({ id });
   return mapRemoteAgent(raw);
 }
 

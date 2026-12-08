@@ -62,7 +62,9 @@ type SIGovernanceRouterDeps struct {
 	// AutoApplyQuotaPerDay ≤0 → auto-apply 关闭（auto/notify 一律转 approval）。
 	// 生产与代码零值默认 0；开启时用正数（D10 建议 DefaultSIAutoApplyQuotaPerDay）。
 	AutoApplyQuotaPerDay int32
-	Lg                   loggateway.Logger
+	// LiveRiskRules, when set, supplies live DailyAutoQuota updates from UpdateRiskRules.
+	LiveRiskRules *LiveSIRiskRules
+	Lg            loggateway.Logger
 }
 
 // SIGovernanceRouter routes awaiting_governance runs to their apply channel.
@@ -73,6 +75,7 @@ type SIGovernanceRouter struct {
 	approvals  SIApprovalSink
 	applyDrive SIApplyDriver
 	dailyMax   int32
+	liveRules  *LiveSIRiskRules
 	lg         loggateway.Logger
 
 	dailyCount atomic.Int32
@@ -96,8 +99,25 @@ func NewSIGovernanceRouter(deps SIGovernanceRouterDeps) *SIGovernanceRouter {
 		approvals:  deps.Approvals,
 		applyDrive: deps.ApplyDriver,
 		dailyMax:   dailyMax,
+		liveRules:  deps.LiveRiskRules,
 		lg:         lg.With(loggateway.Domain("self_improve_router")),
 	}
+}
+
+func (r *SIGovernanceRouter) effectiveDailyMax() int32 {
+	if r.liveRules != nil {
+		lr, updated := r.liveRules.GetWithFlag()
+		if updated {
+			if lr.DailyAutoQuota < 0 {
+				return 0
+			}
+			return lr.DailyAutoQuota
+		}
+		if lr.DailyAutoQuota > 0 {
+			return lr.DailyAutoQuota
+		}
+	}
+	return r.dailyMax
 }
 
 // Route applies the governance decision of one awaiting_governance run and
@@ -192,7 +212,7 @@ func (r *SIGovernanceRouter) escalateToApproval(ctx context.Context, run *SelfIm
 	r.lg.Info("self-improve auto-apply quota exhausted, escalated to approval",
 		loggateway.StepID("si_router.escalate"),
 		loggateway.Str("run_id", run.ID),
-		loggateway.Int("daily_max", int(r.dailyMax)))
+		loggateway.Int("daily_max", int(r.effectiveDailyMax())))
 	if err := r.submitApproval(ctx, run); err != nil {
 		return "", err
 	}
@@ -235,6 +255,7 @@ func (r *SIGovernanceRouter) reject(ctx context.Context, run *SelfImprovementRun
 // consumeAutoQuota atomically takes one daily auto-apply slot (24h window,
 // V2 计数模式). Returns false when the quota is exhausted.
 func (r *SIGovernanceRouter) consumeAutoQuota() bool {
+	max := r.effectiveDailyMax()
 	now := time.Now()
 	if now.Sub(time.Unix(r.dailyReset.Load(), 0)) >= 24*time.Hour {
 		r.dailyCount.Store(0)
@@ -242,7 +263,7 @@ func (r *SIGovernanceRouter) consumeAutoQuota() bool {
 	}
 	for {
 		cur := r.dailyCount.Load()
-		if cur >= r.dailyMax {
+		if cur >= max {
 			return false
 		}
 		if r.dailyCount.CompareAndSwap(cur, cur+1) {

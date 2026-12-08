@@ -58,6 +58,9 @@ func NewMemoryAdminUsecase(admin MemoryAdminDeps, vec *MemoryUsecase, indexSync 
 	if admin == nil && vec == nil {
 		return nil
 	}
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &MemoryAdminUsecase{admin: admin, vec: vec, indexSync: indexSync, factWriter: factWriter, lg: lg}
 }
 

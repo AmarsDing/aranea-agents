@@ -46,9 +46,13 @@ type KnowledgeCollection struct {
 	VaultBackend string `protobuf:"bytes,15,opt,name=vault_backend,json=vaultBackend,proto3" json:"vault_backend,omitempty"` // local | team
 	// 工作台 › 资料：资料库所在空间 mine（我的资料）| company（公司资料）。
 	// 未登记的存量库按后端归：team → company，其余 → mine。
-	Space         string `protobuf:"bytes,16,opt,name=space,proto3" json:"space,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Space string `protobuf:"bytes,16,opt,name=space,proto3" json:"space,omitempty"`
+	// true when root_path is set but the backend process cannot reach it (not
+	// mounted in the container, removed, not a directory). Such a library cannot
+	// serve as an agent working directory; the UI disables it in pickers.
+	RootPathUnavailable bool `protobuf:"varint,17,opt,name=root_path_unavailable,json=rootPathUnavailable,proto3" json:"root_path_unavailable,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *KnowledgeCollection) Reset() {
@@ -191,6 +195,13 @@ func (x *KnowledgeCollection) GetSpace() string {
 		return x.Space
 	}
 	return ""
+}
+
+func (x *KnowledgeCollection) GetRootPathUnavailable() bool {
+	if x != nil {
+		return x.RootPathUnavailable
+	}
+	return false
 }
 
 // KnowledgeDocument is one source document ingested into a collection.
@@ -5563,7 +5574,7 @@ var File_kratos_knowledge_v1_knowledge_proto protoreflect.FileDescriptor
 
 const file_kratos_knowledge_v1_knowledge_proto_rawDesc = "" +
 	"\n" +
-	"#kratos/knowledge/v1/knowledge.proto\x12\x13kratos.knowledge.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xeb\x03\n" +
+	"#kratos/knowledge/v1/knowledge.proto\x12\x13kratos.knowledge.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\"\x9f\x04\n" +
 	"\x13KnowledgeCollection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -5586,7 +5597,8 @@ const file_kratos_knowledge_v1_knowledge_proto_rawDesc = "" +
 	"\flast_sync_at\x18\x0e \x01(\tR\n" +
 	"lastSyncAt\x12#\n" +
 	"\rvault_backend\x18\x0f \x01(\tR\fvaultBackend\x12\x14\n" +
-	"\x05space\x18\x10 \x01(\tR\x05space\"\xcc\x04\n" +
+	"\x05space\x18\x10 \x01(\tR\x05space\x122\n" +
+	"\x15root_path_unavailable\x18\x11 \x01(\bR\x13rootPathUnavailable\"\xcc\x04\n" +
 	"\x11KnowledgeDocument\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rcollection_id\x18\x02 \x01(\tR\fcollectionId\x12\x16\n" +

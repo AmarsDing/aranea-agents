@@ -123,6 +123,9 @@ func NewMemoryService(factReader biz.L3FactReader, factWriter biz.L3FactWriter, 
 	if factReader == nil {
 		return nil
 	}
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &memoryService{
 		factReader:      factReader,
 		factWriter:      factWriter,
@@ -160,6 +163,9 @@ func (s *memoryService) AddMemory(ctx context.Context, uk trpcmemory.UserKey, me
 	// Bi-temporal (P3-8): new memories are valid from creation time.
 	// ValidUntil stays empty (= currently valid).
 	upsert.ValidFrom = now
+	if drop := biz.EnforceFactUpsertEpistemicGuard(upsert.Statement, upsert.FactKind, upsert.SourceKind, "trpc_tool", biz.TrustTierAgentInferred); drop != "" {
+		return errors.New("memory rejected by epistemic guard: " + drop)
+	}
 	applyPIIScan(&upsert, mem)
 	raw, err := s.factWriter.UpsertFactRow(ctx, upsert)
 	if err != nil {
@@ -181,6 +187,9 @@ func (s *memoryService) UpdateMemory(ctx context.Context, mk trpcmemory.Key, mem
 	id := strings.TrimSpace(mk.MemoryID)
 	if id == "" {
 		return errors.New("memory id is required")
+	}
+	if err := s.assertFactOwnership(ctx, id, mk.AppName, mk.UserID); err != nil {
+		return err
 	}
 	uk := trpcmemory.UserKey{AppName: mk.AppName, UserID: mk.UserID}
 	// Resolve update options to extract Kind and UpdateResult sink.
@@ -205,6 +214,9 @@ func (s *memoryService) UpdateMemory(ctx context.Context, mk trpcmemory.Key, mem
 	}
 	upsert := trpcFactUpsert(uk, upsertID, mem, topics, factKind, now, now)
 	upsert.ValidFrom = now
+	if drop := biz.EnforceFactUpsertEpistemicGuard(upsert.Statement, upsert.FactKind, upsert.SourceKind, "trpc_tool", biz.TrustTierAgentInferred); drop != "" {
+		return errors.New("memory rejected by epistemic guard: " + drop)
+	}
 	applyPIIScan(&upsert, mem)
 	raw, err := s.factWriter.InvalidateAndUpsertFactTx(ctx, oldID, upsert)
 	if err != nil {
@@ -278,7 +290,52 @@ func (s *memoryService) DeleteMemory(ctx context.Context, mk trpcmemory.Key) err
 	if err := assertL3WriteAllowed(ctx, s.settingsLoader, mk.AppName); err != nil {
 		return err
 	}
-	return s.factWriter.DeleteFactRow(ctx, mk.MemoryID)
+	id := strings.TrimSpace(mk.MemoryID)
+	if id == "" {
+		return errors.New("memory id is required")
+	}
+	if err := s.assertFactOwnership(ctx, id, mk.AppName, mk.UserID); err != nil {
+		return err
+	}
+	return s.factWriter.DeleteFactRow(ctx, id)
+}
+
+// assertFactOwnership prevents cross-user / cross-agent IDOR when UpdateMemory
+// or DeleteMemory is invoked by an LLM tool with an arbitrary memory UUID.
+func (s *memoryService) assertFactOwnership(ctx context.Context, factID, appName, userID string) error {
+	if s.factReader == nil || factID == "" {
+		return nil
+	}
+	rows, err := s.factReader.GetFactRowsByIDs(ctx, []string{factID})
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	var row factRow
+	if json.Unmarshal(rows[0], &row) != nil {
+		return nil
+	}
+	callerUser := strings.TrimSpace(userID)
+	callerApp := strings.TrimSpace(appName)
+	rowUser := strings.TrimSpace(row.UserID)
+	if rowUser != "" && callerUser != "" && rowUser != callerUser {
+		return errors.New("permission denied: cannot modify another user's memory")
+	}
+	if rowUser != "" && callerUser == "" {
+		return errors.New("permission denied: user identity required to modify user-owned memory")
+	}
+	if strings.EqualFold(strings.TrimSpace(row.ScopeType), factScopeTypeAgent) {
+		rowScope := strings.TrimSpace(row.ScopeID)
+		if rowScope != "" && callerApp != "" && rowScope != callerApp {
+			return errors.New("permission denied: cannot modify another agent's memory")
+		}
+	}
+	if rowAgent := strings.TrimSpace(row.AgentID); rowAgent != "" && callerApp != "" && rowAgent != callerApp {
+		return errors.New("permission denied: cannot modify another agent's memory")
+	}
+	return nil
 }
 
 func (s *memoryService) ClearMemories(ctx context.Context, uk trpcmemory.UserKey) error {
@@ -810,36 +867,54 @@ func (s *memoryService) ProactiveRecall(ctx context.Context, uk trpcmemory.UserK
 		return nil, nil
 	}
 
-	// Collect candidate entries from each query, deduplicating by ID.
-	seen := make(map[string]*memx.Entry, topK)
+	// Collect candidate entries from each query concurrently (bounded at 4)
+	// and deduplicate by ID.
+	const proactiveRecallConcurrency = 4
+	sem := make(chan struct{}, proactiveRecallConcurrency)
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		seen = make(map[string]*memx.Entry, topK)
+		now  = time.Now()
+	)
 	for _, q := range queries {
-		entries, err := s.SearchMemories(ctx, uk, q)
-		if err != nil {
-			// Degrade gracefully on search errors — log and continue.
-			s.lg.Warn("proactive recall search failed",
-				loggateway.StepID("memory.proactive_recall"),
-				loggateway.Str("query", q),
-				loggateway.Err(err))
-			continue
-		}
-		for _, e := range entries {
-			if e == nil || e.ID == "" {
-				continue
+		q := q
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			entries, err := s.SearchMemories(ctx, uk, q)
+			if err != nil {
+				// Degrade gracefully on search errors — log and continue.
+				s.lg.Warn("proactive recall search failed",
+					loggateway.StepID("memory.proactive_recall"),
+					loggateway.Str("query", q),
+					loggateway.Err(err))
+				return
 			}
-			// Bi-temporal filter: skip invalidated memories.
-			if e.ValidUntil != nil && e.ValidUntil.Before(time.Now()) {
-				continue
-			}
-			if existing, ok := seen[e.ID]; ok {
-				// Keep the higher score.
-				if e.Score > existing.Score {
+			mu.Lock()
+			defer mu.Unlock()
+			for _, e := range entries {
+				if e == nil || e.ID == "" {
+					continue
+				}
+				// Bi-temporal filter: skip invalidated memories.
+				if e.ValidUntil != nil && e.ValidUntil.Before(now) {
+					continue
+				}
+				if existing, ok := seen[e.ID]; ok {
+					// Keep the higher score.
+					if e.Score > existing.Score {
+						seen[e.ID] = e
+					}
+				} else {
 					seen[e.ID] = e
 				}
-			} else {
-				seen[e.ID] = e
 			}
-		}
+		}()
 	}
+	wg.Wait()
 
 	if len(seen) == 0 {
 		return nil, nil

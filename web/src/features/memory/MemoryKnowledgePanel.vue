@@ -42,6 +42,15 @@
           :options="factStatusOptions"
           @update:model-value="$emit('update:factStatus', $event as string | null)"
         />
+        <q-btn-toggle
+          v-model="domainFilter"
+          dense
+          unelevated
+          no-caps
+          toggle-color="primary"
+          :options="domainFilterOptions"
+          :aria-label="$t('memMetadata.modalityFilter')"
+        />
         <template #actions>
           <q-btn flat rounded no-caps icon="restart_alt" :label="t('memory.knowledge.reset')" @click="$emit('reset')" />
           <q-btn
@@ -76,12 +85,12 @@
           <span class="memory-knowledge-stats__label">{{ t('memory.knowledge.statsArchived') }}</span>
         </div>
         <div class="memory-knowledge-stats__item">
-          <span class="memory-knowledge-stats__value">{{ factRows.length }}</span>
+          <span class="memory-knowledge-stats__value">{{ filteredFactRows.length }}</span>
           <span class="memory-knowledge-stats__label">{{ t('memory.knowledge.statsListed') }}</span>
         </div>
       </div>
 
-      <q-card-section v-if="!loadingFacts && factRows.length === 0" class="app-registry-empty app-empty-state-center">
+      <q-card-section v-if="!loadingFacts && filteredFactRows.length === 0" class="app-registry-empty app-empty-state-center">
         <q-icon name="psychology_alt" size="44px" color="grey-6" />
         <div class="text-subtitle1 q-mt-sm">{{ t('memory.knowledge.emptyTitle') }}</div>
         <div class="text-caption text-grey-7">{{ t('memory.knowledge.emptyCaption') }}</div>
@@ -92,7 +101,7 @@
           <AppRegistryTable
             :shell="false"
             table-class="memory-facts-table"
-            :rows="factRows"
+            :rows="filteredFactRows"
             :columns="factColumns"
             row-key="id"
             :loading="loadingFacts"
@@ -103,6 +112,17 @@
               <q-td :props="slotProps">
                 <AppRegistryHoverTip :text="factHoverText(slotProps.row)">
                   <div class="memory-fact-statement">
+                    <q-chip
+                      dense
+                      square
+                      size="sm"
+                      outline
+                      :icon="rowDomainBadge(slotProps.row).icon"
+                      :color="rowDomainBadge(slotProps.row).color"
+                      class="memory-fact-statement__kind"
+                    >
+                      {{ rowDomainBadge(slotProps.row).label }}
+                    </q-chip>
                     <q-chip
                       v-if="slotProps.row.fact_kind"
                       dense
@@ -181,6 +201,8 @@
 </template>
 
 <script setup lang="ts">
+import { i18n as workflowI18n } from '../../i18n';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { QTableProps } from 'quasar';
 import AppPageToolbar from '../../components/layout/AppPageToolbar.vue';
@@ -188,10 +210,16 @@ import AppRegistryTable from '../../components/layout/AppRegistryTable.vue';
 import AppRegistryHoverTip from '../../components/layout/AppRegistryHoverTip.vue';
 import AppRegistryPagination from '../../components/layout/AppRegistryPagination.vue';
 import type { MemoryFact } from './types';
+import {
+  domainBadgeMeta,
+  filterFactsByDomain,
+  resolveFactDomain,
+  type MemoryDomainFilter,
+} from './memoryModality';
 
 const { t } = useI18n();
 
-defineProps<{
+const props = defineProps<{
   factsEndpointReady: boolean;
   factKeyword: string;
   factScope: string | null;
@@ -209,6 +237,19 @@ defineProps<{
   pageSize: number;
   pageMax: number;
 }>();
+
+const domainFilter = ref<MemoryDomainFilter>('all');
+const domainFilterOptions = [
+  { label: workflowI18n.global.t('memMetadata.all'), value: 'all' },
+  { label: workflowI18n.global.t('memMetadata.text'), value: 'text' },
+  { label: workflowI18n.global.t('memMetadata.coding'), value: 'code' },
+  { label: workflowI18n.global.t('memMetadata.multimodal'), value: 'multimodal' },
+];
+const filteredFactRows = computed(() => filterFactsByDomain(props.factRows, domainFilter.value));
+
+function rowDomainBadge(row: MemoryFact) {
+  return domainBadgeMeta(resolveFactDomain(row));
+}
 
 defineEmits<{
   'update:factKeyword': [value: string];
@@ -274,14 +315,14 @@ function kindLabel(factKind?: string) {
 
 .memory-fact-statement__kind {
   flex-shrink: 0;
-  margin-top: 1px;
+  margin-top: calc(var(--nt-space-1) / 2);
 }
 
 .memory-fact-statement__text {
   color: var(--color-text-primary);
-  font-size: 13px;
+  font-size: var(--nt-fs-panel);
   line-height: 1.5;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .memory-knowledge-toolbar {
@@ -301,13 +342,13 @@ function kindLabel(factKind?: string) {
 }
 
 .memory-knowledge-stats__value {
-  font-size: 20px;
+  font-size: var(--nt-fs-num-lg);
   font-weight: 700;
   color: var(--color-text-primary);
 }
 
 .memory-knowledge-stats__label {
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
   color: var(--color-text-secondary);
 }
 </style>

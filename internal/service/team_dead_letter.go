@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	v1 "aranea-agents/api/kratos/team/v1"
@@ -46,17 +47,21 @@ func (s *TeamService) ListTaskDeadLetters(ctx context.Context, req *v1.ListTaskD
 		Status:    strings.TrimSpace(req.GetStatus()),
 		Limit:     int(req.GetLimit()),
 	}
+	sharedTeams := map[string]bool{}
 	switch {
 	case sessionID == "" && teamID == "" && req.GetWorkspaceScope():
 		// 个人工作台告警 lane：无具体 team/session 上下文，按调用方 workspace
-		// 可见团队收敛（ListByWorkspace 空 workspaceID = 系统 caller 全见）。
-		teams, err := s.uc.ListByWorkspace(ctx, workspace.IDFromContext(ctx))
+		// 可见团队收敛（ReadableFilterID: system caller 返回 "" 全见）。
+		teams, err := s.uc.ListByWorkspace(ctx, workspace.ReadableFilterID(ctx))
 		if err != nil {
 			return nil, err
 		}
 		ids := make([]string, 0, len(teams))
 		for _, t := range teams {
 			ids = append(ids, t.ID)
+			if t.WorkspaceID == "" {
+				sharedTeams[t.ID] = true
+			}
 		}
 		if len(ids) == 0 {
 			return &v1.ListTaskDeadLettersResponse{}, nil
@@ -64,13 +69,21 @@ func (s *TeamService) ListTaskDeadLetters(ctx context.Context, req *v1.ListTaskD
 		filter.TeamIDs = ids
 	case sessionID == "" && teamID == "":
 		return nil, apierror.BadRequest("TEAM", "session_id or team_id is required")
-	case teamID != "":
-		if err := s.assertTeamAccess(ctx, teamID); err != nil { // N5: IDOR
-			return nil, err
-		}
 	default:
-		if err := s.assertSpiritSessionAccess(ctx, sessionID); err != nil { // N5: IDOR
-			return nil, err
+		// Validate BOTH teamID and sessionID independently when supplied so
+		// providing a shared team_id cannot bypass session_id ownership checks.
+		if teamID != "" {
+			if err := s.assertTeamAccess(ctx, teamID); err != nil { // N5: IDOR
+				return nil, err
+			}
+			if t, tErr := s.uc.Get(ctx, teamID); tErr == nil && t.WorkspaceID == "" {
+				sharedTeams[teamID] = true
+			}
+		}
+		if sessionID != "" {
+			if err := s.assertSpiritSessionAccess(ctx, sessionID); err != nil { // N5: IDOR
+				return nil, err
+			}
 		}
 	}
 	items, err := s.uc.ListTaskDeadLetters(ctx, filter)
@@ -79,6 +92,22 @@ func (s *TeamService) ListTaskDeadLetters(ctx context.Context, req *v1.ListTaskD
 	}
 	out := make([]*v1.TaskDeadLetter, 0, len(items))
 	for _, item := range items {
+		if !workspace.IsSystem(ctx) {
+			if strings.TrimSpace(item.WorkspaceID) != "" {
+				if workspace.AssertWorkspace(workspace.IDFromContext(ctx), item.WorkspaceID) != nil {
+					continue
+				}
+			} else if sharedTeams[item.TeamID] {
+				// Legacy/system dead letter on a shared team without workspace_id:
+				// verify owning session when available; fail closed if unattributable.
+				if strings.TrimSpace(item.SessionID) == "" {
+					continue
+				}
+				if s.sessions != nil && s.assertSpiritSessionAccess(ctx, item.SessionID) != nil {
+					continue
+				}
+			}
+		}
 		cp := item
 		out = append(out, taskDeadLetterToProto(cp))
 	}
@@ -283,10 +312,17 @@ func (s *TeamService) SynthesizeResults(ctx context.Context, req *v1.SynthesizeR
 		Strategy:       string(output.Strategy),
 		UnifiedSummary: output.Content,
 	}
+	var completedCount, failedCount int
 	for _, tr := range output.TeamResults {
 		findings := []string{}
 		if tr.KeyFindings != "" {
 			findings = append(findings, tr.KeyFindings)
+		}
+		switch strings.ToLower(strings.TrimSpace(tr.Status)) {
+		case biz.TeamStatusCompleted, biz.TeamRunStatusSuccess:
+			completedCount++
+		case biz.TeamStatusFailed, biz.TeamStatusCancelled, biz.TeamStatusPartialFailure, "blocked":
+			failedCount++
 		}
 		resp.TeamResults = append(resp.TeamResults, &v1.SynthesisTeamResult{
 			TeamId:        tr.TeamID,
@@ -295,6 +331,13 @@ func (s *TeamService) SynthesizeResults(ctx context.Context, req *v1.SynthesizeR
 			ResultSummary: tr.Summary,
 			KeyFindings:   findings,
 		})
+	}
+	if total := len(output.TeamResults); total > 0 {
+		resp.SuccessRate = float64(completedCount) / float64(total)
+		resp.PartialFailure = completedCount > 0 && failedCount > 0
+		if resp.PartialFailure {
+			resp.CascadeNote = fmt.Sprintf("%d/%d teams completed; %d failed or blocked", completedCount, total, failedCount)
+		}
 	}
 	return resp, nil
 }
@@ -308,7 +351,7 @@ func (s *TeamService) ArchiveTeam(ctx context.Context, req *v1.ArchiveTeamReques
 	if teamID == "" {
 		return nil, apierror.BadRequest("TEAM", "team_id is required")
 	}
-	if err := s.assertTeamAccess(ctx, teamID); err != nil { // N5: IDOR
+	if err := s.assertTeamMutateAccess(ctx, teamID); err != nil { // N5: IDOR
 		return nil, err
 	}
 	team, err := s.uc.TransitionStatus(ctx, teamID, biz.TeamStatusArchived)
@@ -330,7 +373,7 @@ func (s *TeamService) RetryTeam(ctx context.Context, req *v1.RetryTeamRequest) (
 	if teamID == "" {
 		return nil, apierror.BadRequest("TEAM", "team_id is required")
 	}
-	if err := s.assertTeamAccess(ctx, teamID); err != nil { // N5: IDOR
+	if err := s.assertTeamMutateAccess(ctx, teamID); err != nil { // N5: IDOR
 		return nil, err
 	}
 	team, err := s.uc.RetryTeam(ctx, teamID)

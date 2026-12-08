@@ -7,6 +7,7 @@
  */
 import { createChatService } from '../../services';
 import { asRecord, pickStr } from '../../shared/wireJson';
+import { parseKratosApiError } from '../../utils/kratosError';
 import type {
   ChatOption,
   SendMessageOptions,
@@ -62,6 +63,22 @@ export function isChatQueueFullError(err: unknown): boolean {
   return false;
 }
 
+export function isChatRunEndedError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  if (/CHAT_RUN_ENDED/.test(msg)) return true;
+  const nested = err instanceof ChatApiError ? err.cause : err;
+  if (typeof nested === 'object' && nested !== null) {
+    const rec = nested as {
+      reason?: unknown;
+      response?: { status?: number; data?: { reason?: unknown; message?: unknown } };
+    };
+    if (String(rec.reason ?? '').includes('CHAT_RUN_ENDED')) return true;
+    if (String(rec.response?.data?.reason ?? '').includes('CHAT_RUN_ENDED')) return true;
+    if (String(rec.response?.data?.message ?? '').includes('CHAT_RUN_ENDED')) return true;
+  }
+  return false;
+}
+
 function wrapChatError(err: unknown, fallback: string): never {
   if (err instanceof ChatApiError) throw err;
   const message = err instanceof Error ? err.message : fallback;
@@ -109,10 +126,17 @@ export async function sendMessage(payload: {
     });
     // B2: ACK-only — messageId/turnId pre-assigned on accept (SP-1e);
     // message content still arrives via WS events only.
+    const rawStatus = String(data.status ?? '').trim();
+    const normalizedStatus: MessageAck['status'] =
+      rawStatus === 'queued' || rawStatus === 'accepted' || rawStatus === 'duplicate' || rawStatus === 'rejected'
+        ? rawStatus
+        : data.accepted
+          ? 'accepted'
+          : 'rejected';
     return {
       messageId: data.messageId ?? '',
       turnId: data.turnId ?? '',
-      status: (data.status as 'queued' | 'accepted') ?? (data.accepted ? 'accepted' : 'rejected'),
+      status: normalizedStatus,
     };
   } catch (err) {
     wrapChatError(err, 'sendMessage failed');
@@ -223,6 +247,13 @@ export async function enqueueMessage(
   }
 }
 
+export function isRunNotFoundError(err: unknown): boolean {
+  const parsed = parseKratosApiError(err);
+  if (parsed.status === 404) return true;
+  if (parsed.reason && /NOT_FOUND/i.test(parsed.reason)) return true;
+  return /no run found for session/i.test(parsed.message);
+}
+
 export async function getRunStatus(sessionId: string): Promise<RunStatus> {
   try {
     const data = await chatService.GetRunStatus({ sessionId });
@@ -241,6 +272,17 @@ export async function getRunStatus(sessionId: string): Promise<RunStatus> {
       awaitToolCallId: data.awaitToolCallId ?? undefined,
     };
   } catch (err) {
+    // 后端 GetRunStatus 对已过 TerminalStatusTTL（10 分钟）且已清空 run_id 的历史终态快照
+    // 会返回 HTTP 404 "no run found for session"（见 chat_part2.go / R3-Q13）。
+    // 这表示该会话当前无在途运行（idle），不应被重连对账误判为同步失败。
+    if (isRunNotFoundError(err)) {
+      return {
+        runId: '',
+        status: 'idle',
+        errorMessage: '',
+        updatedAt: '',
+      };
+    }
     wrapChatError(err, 'getRunStatus failed');
   }
 }

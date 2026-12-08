@@ -67,6 +67,7 @@ func (h *ChannelIngress) enqueueOutboundText(
 			reply = preview.FormatAssistantReplyForIM(platform, reply)
 		}
 	}
+	reply = h.sanitizeChannelLockdownOutbound(ctx, chRow, platform, recipient, reply, extra)
 	if strings.TrimSpace(reply) == "" {
 		h.lg.Warn("Channel outbound empty after format",
 			loggateway.StepID(flowStepChannelOutbound),

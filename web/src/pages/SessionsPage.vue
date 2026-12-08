@@ -36,11 +36,7 @@
       @clear="clearSelection"
     />
 
-    <AppStatePanel
-      v-if="pageState === 'loading'"
-      variant="loading"
-      :rows="5"
-    />
+    <AppStatePanel v-if="pageState === 'loading'" variant="loading" :rows="5" />
     <AppStatePanel
       v-else-if="pageState === 'error'"
       variant="error"
@@ -49,10 +45,7 @@
       action-icon="refresh"
       @action="loadRows"
     />
-    <AppStatePanel
-      v-else-if="pageState === 'forbidden'"
-      variant="forbidden"
-    />
+    <AppStatePanel v-else-if="pageState === 'forbidden'" variant="forbidden" />
     <AppStatePanel
       v-else-if="pageState === 'empty'"
       variant="empty"

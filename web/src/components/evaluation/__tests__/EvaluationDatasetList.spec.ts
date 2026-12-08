@@ -1,25 +1,25 @@
 // 五态契约：数据集列表在失败时不得再渲染「暂无数据集」（2026-11-10 标准符合性核对第 3 条）。
 import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
+import { createI18n } from 'vue-i18n';
+import { uiOpsZh } from '../../../i18n/locales/ui-ops';
 import EvaluationDatasetList from '../EvaluationDatasetList.vue';
 import type { EvalDataset } from '../../../features/evaluation/types';
 
-const quasarStubs = {
-  'q-card': { template: '<div><slot /></div>' },
-  'q-card-section': { template: '<div><slot /></div>' },
-  'q-separator': { template: '<hr />' },
-  'q-list': { template: '<div><slot /></div>' },
-  'q-item': { template: '<div><slot /></div>' },
-  'q-item-section': { template: '<div><slot /></div>' },
-  'q-item-label': { template: '<div><slot /></div>' },
-};
+const i18n = createI18n({
+  legacy: false,
+  locale: 'zh-CN',
+  messages: {
+    'zh-CN': { ops: uiOpsZh },
+  },
+});
 
 const dataset = { id: 'ds-1', name: '基线集', case_count: 12 } as EvalDataset;
 
 function mountList(props: Record<string, unknown>) {
   return mount(EvaluationDatasetList, {
     props: { datasets: [], selectedId: '', ...props },
-    global: { stubs: quasarStubs },
+    global: { plugins: [i18n] },
   });
 }
 

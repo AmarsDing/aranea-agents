@@ -483,6 +483,7 @@ export function useChannelEditorForm(
       extraConfig.app_id = feishuAppId.value.trim();
       extraConfig.region = feishuRegion.value;
     }
+    const existingAccounts = parseJSON<ChannelConfig>(props.row?.config_json, {}).accounts;
     const config: ChannelConfig = {
       type: selectedType.value,
       receive_mode: receiveMode.value,
@@ -495,7 +496,7 @@ export function useChannelEditorForm(
           : { default_agent_id: defaultAgentId.value.trim() }),
       },
       config: extraConfig,
-      accounts: [],
+      accounts: Array.isArray(existingAccounts) ? existingAccounts : [],
     };
     const metadata: ChannelMetadata = {
       ...parseJSON<Record<string, unknown>>(metadataExtraText.value, {}),
@@ -584,12 +585,16 @@ export function useChannelEditorForm(
   });
   let wechatILinkTimer: ReturnType<typeof setInterval> | null = null;
   let wechatILinkDeadline = 0;
+  let wechatILinkLoginGen = 0;
+  let wechatILinkPolling = false;
 
   function stopWechatILinkTimer() {
+    wechatILinkLoginGen += 1;
     if (wechatILinkTimer) {
       clearInterval(wechatILinkTimer);
       wechatILinkTimer = null;
     }
+    wechatILinkPolling = false;
   }
 
   function resetWechatILink() {
@@ -601,6 +606,7 @@ export function useChannelEditorForm(
   }
 
   async function pollWechatILinkStatus() {
+    if (wechatILinkPolling || !modelOpen.value) return;
     const channelId = props.row?.id;
     if (!channelId) {
       resetWechatILink();
@@ -611,34 +617,46 @@ export function useChannelEditorForm(
       wechatILink.status = 'expired';
       return;
     }
+    const gen = wechatILinkLoginGen;
+    wechatILinkPolling = true;
     try {
       const res = await wechatILinkPoll(channelId, wechatILink.session);
+      if (gen !== wechatILinkLoginGen || !modelOpen.value) return;
       if (res.status === 'confirmed') {
         stopWechatILinkTimer();
         wechatILink.status = 'confirmed';
         emit('tested'); // refresh channel list so credential status updates
         $q.notify({ type: 'positive', message: t('channelEditor.wechatILink.confirmed') });
+      } else if (res.status === 'expired') {
+        stopWechatILinkTimer();
+        wechatILink.status = 'expired';
       }
     } catch {
       // transient poll failure: keep polling until deadline
+    } finally {
+      wechatILinkPolling = false;
     }
   }
 
   async function startWechatILinkLogin() {
     const channelId = props.row?.id;
     if (!channelId) return;
+    stopWechatILinkTimer();
+    const gen = wechatILinkLoginGen;
     wechatILink.status = 'wait';
     wechatILink.errorMsg = '';
     wechatILink.qrcode = '';
     try {
       const res = await wechatILinkLogin(channelId);
       // 后端透传的是 iLink 原始 qrcode_img_content（扫码内容，非图片），需本地编码成二维码
-      wechatILink.qrcode = await resolveWechatILinkQrcodeDataUrl(res.qrcode_data_url);
+      const qrDataUrl = await resolveWechatILinkQrcodeDataUrl(res.qrcode_data_url);
+      if (gen !== wechatILinkLoginGen || !modelOpen.value) return;
+      wechatILink.qrcode = qrDataUrl;
       wechatILink.session = res.qrcode_session;
       wechatILinkDeadline = Date.now() + 3 * 60 * 1000;
-      stopWechatILinkTimer();
       wechatILinkTimer = setInterval(() => void pollWechatILinkStatus(), 2000);
     } catch (err) {
+      if (gen !== wechatILinkLoginGen || !modelOpen.value) return;
       wechatILink.status = 'error';
       wechatILink.errorMsg = err instanceof Error ? err.message : String(err);
     }

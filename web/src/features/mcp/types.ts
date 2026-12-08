@@ -23,6 +23,8 @@ export type McpAuthConfig = {
   refresh_token?: string;
 };
 
+export type McpProbeMode = 'connectivity' | 'auth_aware' | 'full_handshake';
+
 export type McpServerConfig = {
   transport?: McpTransport;
   url?: string;
@@ -36,7 +38,8 @@ export type McpServerConfig = {
   session_reconnect_max?: number;
   require_user_credentials?: boolean;
   allow_adhoc_http?: boolean;
-  probe_mode?: 'connectivity' | 'auth_aware' | string;
+  probe_mode?: McpProbeMode | string;
+  disabled_tools?: string[];
 };
 
 export type McpServerMetadata = {
@@ -78,7 +81,7 @@ export type McpServerFormValue = {
   enabled: boolean;
   require_user_credentials: boolean;
   allow_adhoc_http: boolean;
-  probe_mode: 'connectivity' | 'auth_aware';
+  probe_mode: McpProbeMode;
 };
 
 export type McpServerRow = PlatformResource & {
@@ -113,4 +116,47 @@ export type McpUserCredentialInput = {
   credential_key: string;
   secret: string;
   status?: string;
+};
+
+export type McpRuntimeStatus = {
+  name: string;
+  available: boolean;
+  path: string;
+  version: string;
+};
+
+export type McpServerToolInfo = {
+  name: string;
+  description: string;
+  input_schema_json: string;
+  disabled: boolean;
+};
+
+export type McpServerResourceInfo = {
+  name: string;
+  uri: string;
+  description: string;
+  mime_type: string;
+};
+
+export type McpServerInspectResult = {
+  ok: boolean;
+  message: string;
+  duration_ms: number;
+  tools: McpServerToolInfo[];
+  resources: McpServerResourceInfo[];
+};
+
+export type McpServerCallToolResult = {
+  ok: boolean;
+  result_json: string;
+  error_message: string;
+  duration_ms: number;
+};
+
+export type McpServerAgentRef = {
+  agent_id: string;
+  agent_key: string;
+  display_name: string;
+  mode: string;
 };

@@ -6,8 +6,9 @@ import type { Agent } from '../agents/types';
 import type { Team } from '../teams/types';
 import type { CronTaskConfig, CronTaskMetadata, CronTaskRow } from './types';
 import type { FleetAutomation, FleetProject } from './types';
+import { i18n } from '../../i18n';
 import {
-  CRON_SYSTEM_TARGETS,
+  cronSystemTargetLabel,
   cronTargetKind,
   describeCronSchedule,
   describeFleetSchedule,
@@ -23,9 +24,10 @@ export interface ScheduleItem {
   kind: 'cron' | 'fleet';
   id: string;
   name: string;
-  sub: string; // 任务标识 / 项目名
+  sub: string; // Agent 模型 / 运行台项目名
   schedule: string; // 人话计划
   target: string; // Agent: xx / Team: xx / 系统 · xx / claude · 项目
+  agent: Agent | null;
   state: ScheduleState;
   enabled: boolean;
   nextRunAt: string;
@@ -37,11 +39,11 @@ export interface ScheduleItem {
   searchText: string;
 }
 
-export const STATE_LABEL: Record<ScheduleState, string> = {
-  active: '运行中',
-  paused: '已暂停',
-  dead: '失败停用',
-};
+const t = i18n.global.t;
+
+export function scheduleStateLabel(state: ScheduleState): string {
+  return t(`scheduling.state.${state}`);
+}
 
 function outcomeOf(status: string | undefined): ScheduleOutcome {
   if (!status) return '';
@@ -54,14 +56,34 @@ function outcomeOf(status: string | undefined): ScheduleOutcome {
 
 export function cronTargetLabel(cfg: CronTaskConfig, agentId: string, agents: Agent[], teams: Team[]): string {
   const kind = cronTargetKind(cfg);
-  if (CRON_SYSTEM_TARGETS[kind]) return `系统 · ${CRON_SYSTEM_TARGETS[kind]}`;
+  const systemLabel = cronSystemTargetLabel(kind);
+  if (systemLabel) return t('scheduling.system.targetLabel', { label: systemLabel });
   if (kind === 'team') {
     const team = teams.find((x) => x.id === cfg.team_id);
-    return `Team · ${team?.display_name || team?.team_key || cfg.team_id || '未选'}`;
+    return `Team · ${team?.display_name || team?.team_key || cfg.team_id || t('scheduling.form.noTarget')}`;
   }
-  if (!agentId) return 'Agent · 默认';
+  if (!agentId) return `Agent · ${t('scheduling.form.defaultTarget')}`;
   const agent = agents.find((x) => x.id === agentId);
   return `Agent · ${agent?.display_name || agent?.agent_key || agentId}`;
+}
+
+export function resolveCronAgent(cfg: CronTaskConfig, agentId: string, agents: Agent[]): Agent | null {
+  const kind = cronTargetKind(cfg);
+  const agent = agentId
+    ? agents.find((x) => x.id === agentId)
+    : kind === 'agent'
+      ? agents.find((x) => x.is_default)
+      : undefined;
+  return agent ?? null;
+}
+
+export function cronAgentModelLabel(cfg: CronTaskConfig, agentId: string, agents: Agent[]): string {
+  const agent = resolveCronAgent(cfg, agentId, agents);
+  if (!agent) return '';
+  const provider = agent.provider?.trim() || '';
+  const model = agent.model?.trim() || '';
+  if (provider && model) return `${provider} / ${model}`;
+  return model;
 }
 
 export function cronItem(row: CronTaskRow, agents: Agent[], teams: Team[]): ScheduleItem {
@@ -69,15 +91,18 @@ export function cronItem(row: CronTaskRow, agents: Agent[], teams: Team[]): Sche
   const meta = parseCronJSON<CronTaskMetadata>(row.metadata_json, {});
   const state: ScheduleState = row.status === 'dead' ? 'dead' : row.enabled ? 'active' : 'paused';
   const target = cronTargetLabel(cfg, row.agent_id, agents, teams);
+  const agent = resolveCronAgent(cfg, row.agent_id, agents);
+  const model = cronAgentModelLabel(cfg, row.agent_id, agents);
   const schedule = describeCronSchedule(cfg);
   return {
     key: `cron:${row.id}`,
     kind: 'cron',
     id: row.id,
     name: row.name || row.key,
-    sub: row.key,
+    sub: model,
     schedule,
     target,
+    agent,
     state,
     enabled: row.enabled,
     nextRunAt: state === 'active' ? meta.next_run_at || '' : '',
@@ -85,7 +110,7 @@ export function cronItem(row: CronTaskRow, agents: Agent[], teams: Team[]): Sche
     lastOutcome: outcomeOf(meta.last_run_status),
     lastError: meta.last_error || '',
     failureCount: Number(meta.failure_count || 0),
-    searchText: [row.key, row.name, row.description, cfg.message, cfg.cron_expression, schedule, target]
+    searchText: [row.key, row.name, row.description, cfg.message, cfg.cron_expression, schedule, target, model]
       .join(' ')
       .toLowerCase(),
   };
@@ -102,7 +127,8 @@ export function fleetItem(a: FleetAutomation, projects: FleetProject[]): Schedul
     name: a.name,
     sub: project,
     schedule,
-    target: `${a.agent} · ${a.worktreeMode === 'primary' ? '主检出' : '新 worktree'}`,
+    target: `${a.agent} · ${t(a.worktreeMode === 'primary' ? 'fleet.sidebar.primaryCheckout' : 'scheduling.form.newWorktree')}`,
+    agent: null,
     state: a.enabled ? 'active' : 'paused',
     enabled: a.enabled,
     nextRunAt: a.enabled ? a.nextRunAt : '',

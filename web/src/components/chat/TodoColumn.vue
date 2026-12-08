@@ -81,8 +81,8 @@ onBeforeUnmount(() => {
 .todo-column__header
   display: flex
   align-items: center
-  gap: 6px
-  padding: 8px 10px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-bottom: 1px solid color-mix(in srgb, var(--glass-border) 50%, transparent)
 
 .todo-column__dot
@@ -102,7 +102,7 @@ onBeforeUnmount(() => {
   background: var(--color-success)
 
 .todo-column__title
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   color: var(--color-text-secondary)
   flex: 1
@@ -110,21 +110,21 @@ onBeforeUnmount(() => {
   letter-spacing: 0.3px
 
 .todo-column__count
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   color: var(--color-text-secondary)
   background: color-mix(in srgb, var(--color-text-secondary) 10%, transparent)
   border-radius: 8px
-  padding: 1px 6px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   line-height: 16px
 
 .todo-column__body
-  padding: 6px 4px
+  padding: var(--nt-space-2) var(--nt-space-1)
 
 .todo-column__empty
   text-align: center
   color: var(--color-text-secondary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   padding: var(--nt-space-3) 0
   opacity: 0.5
 </style>

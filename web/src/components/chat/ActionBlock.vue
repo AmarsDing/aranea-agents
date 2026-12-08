@@ -4,7 +4,15 @@
     <!-- Todo write: render structured plan list instead of raw JSON -->
     <TodoInlineList v-if="isTodo" :event="todoEvent" />
     <template v-else>
-      <div class="act-activity__header" @click="toggleExpand">
+      <div
+        class="act-activity__header"
+        role="button"
+        tabindex="0"
+        :aria-expanded="expanded"
+        @click="toggleExpand"
+        @keydown.enter.prevent="toggleExpand"
+        @keydown.space.prevent="toggleExpand"
+      >
         <span class="act-activity__icon">{{ toolIcon }}</span>
         <span class="act-activity__tool-label">{{ step.ToolName }}</span>
         <span v-if="headerHint" class="act-activity__hint" :title="headerHint">{{ headerHint }}</span>
@@ -15,11 +23,7 @@
            渲染可点产物卡片（如 officecli_render 的渲染产物），折叠态也可见，
            点击经 artifactStore.openArtifactPreview 打开全局预览弹窗。
            媒体工具排除——MediaToolDetail 已内联预览。 -->
-      <ArtifactRefCard
-        v-if="artifactRef"
-        :artifact-id="artifactRef.id"
-        :name="artifactRef.name"
-      />
+      <ArtifactRefCard v-if="artifactRef" :artifact-id="artifactRef.id" :name="artifactRef.name" />
       <!-- Per-category dispatch: pick the specialized detail component based
            on toolCategory (inferred from toolName via classifyTool). Falls
            back to GenericToolDetail for unknown categories. -->
@@ -257,8 +261,26 @@ function toggleExpand() {
   toggle();
 }
 
+const hasToolResultError = computed(() => {
+  if (props.step.ToolErrorCode?.trim()) return true;
+  const raw = props.step.ToolResult;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return /^executeToolCall:\s*Error:/i.test(trimmed) || /^Error:/i.test(trimmed);
+  }
+  const rec = parsedToolResult.value;
+  if (!rec) return false;
+  if (typeof rec.error === 'string' && rec.error.trim().length > 0) return true;
+  if (typeof rec.message === 'string' && /^Error:/i.test(rec.message.trim())) return true;
+  return false;
+});
+
+const effectiveStatus = computed<Step['Status']>(() =>
+  props.step.Status === 'completed' && hasToolResultError.value ? 'failed' : props.step.Status,
+);
+
 const statusClass = computed(() => {
-  const s = props.step.Status;
+  const s = effectiveStatus.value;
   return {
     'act-activity__status--running': s === 'running' || s === 'tool_running' || s === 'pending',
     'act-activity__status--success': s === 'completed',
@@ -272,7 +294,7 @@ const statusClass = computed(() => {
 });
 
 const statusIcon = computed(() => {
-  switch (props.step.Status) {
+  switch (effectiveStatus.value) {
     case 'running':
     case 'tool_running':
     case 'pending':
@@ -298,21 +320,21 @@ const formattedDuration = computed(() => formatDuration(props.step.ToolDurationM
   &__header
     display: flex
     align-items: center
-    gap: 6px
+    gap: var(--nt-space-2)
     padding: var(--nt-space-1) 0
     cursor: pointer
     user-select: none
 
   &__icon
-    font-size: 14px
+    font-size: var(--nt-fs-body)
 
   &__tool-label
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     color: var(--color-text-primary)
     font-weight: 500
 
   &__hint
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
     margin-left: var(--nt-space-1)
     max-width: 280px
@@ -321,7 +343,7 @@ const formattedDuration = computed(() => formatDuration(props.step.ToolDurationM
     white-space: nowrap
 
   &__status
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     &--success
       color: var(--color-success)
     &--failed
@@ -336,7 +358,7 @@ const formattedDuration = computed(() => formatDuration(props.step.ToolDurationM
       color: var(--color-text-secondary)
 
   &__duration
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--color-text-secondary)
 
   &__detail

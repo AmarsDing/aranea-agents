@@ -936,7 +936,7 @@ func TestExportUsageEventsCSV(t *testing.T) {
 				if len(lines) != 2 {
 					t.Fatalf("expected 2 lines (header + 1 data), got %d", len(lines))
 				}
-				if !strings.Contains(lines[1], "100,200,300,500,1200") {
+				if !strings.Contains(lines[1], "100,200,0,0,300,500,1200") {
 					t.Errorf("data line missing token/cost values: %q", lines[1])
 				}
 			},
@@ -975,6 +975,9 @@ func TestExportUsageEventsCSV(t *testing.T) {
 				r.listModelUsageEventsFn = func(_ context.Context, q usage.Query) ([]usage.TokenUsageEvent, error) {
 					if q.Limit != 5000 {
 						t.Errorf("Limit = %d, want 5000", q.Limit)
+					}
+					if !q.Export {
+						t.Errorf("Export = false, want true")
 					}
 					return nil, nil
 				}

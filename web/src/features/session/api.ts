@@ -1,4 +1,5 @@
 import { createSessionService, createSessionV2Service } from '../../services/index';
+import { requestHandler } from '../../services/axiosHandler';
 import type {
   ChatMessageRow,
   Session as KratosSession,
@@ -34,6 +35,7 @@ import type {
   SessionTurn,
   CompactSessionResult,
   MessageSearchResult,
+  SessionSummaryItem,
 } from './types';
 import type { Message } from '../../domain/types';
 import { parseMessageOptions } from '../chat/parseMessageOptions';
@@ -478,11 +480,13 @@ export async function updateSessionTitle(id: string, title: string): Promise<Ses
     dialogMode: undefined,
     defaultProvider: undefined,
     defaultModel: undefined,
+    metadataMergeJson: undefined,
+    metadataAppendJson: undefined,
   });
   return kratosSessionToLegacy(data);
 }
 
-/** 只改 metadata_json（整段替换；要保留别的键先用原值合并） */
+/** 只改 metadata_json（整段替换；要保留别的键先用原值合并）。局部修改请用 patchSessionMetadata。 */
 export async function updateSessionMetadata(id: string, metadataJson: string): Promise<Session> {
   const data = await sessionApi.UpdateSession({
     id,
@@ -493,6 +497,33 @@ export async function updateSessionMetadata(id: string, metadataJson: string): P
     dialogMode: undefined,
     defaultProvider: undefined,
     defaultModel: undefined,
+    metadataMergeJson: undefined,
+    metadataAppendJson: undefined,
+  });
+  return kratosSessionToLegacy(data);
+}
+
+/**
+ * 按键改 metadata（B6）：merge 的顶层键原子合并、append 的数组原子追加，其他键不动。
+ * 不再「先读整份 → 改几个键 → 整份写回」，并发写互不覆盖。
+ */
+export async function patchSessionMetadata(
+  id: string,
+  patch: { merge?: Record<string, unknown>; append?: Record<string, unknown[]> },
+): Promise<Session> {
+  const hasMerge = !!patch.merge && Object.keys(patch.merge).length > 0;
+  const hasAppend = !!patch.append && Object.keys(patch.append).length > 0;
+  const data = await sessionApi.UpdateSession({
+    id,
+    title: undefined,
+    tagsJson: undefined,
+    visibility: undefined,
+    metadataJson: undefined,
+    dialogMode: undefined,
+    defaultProvider: undefined,
+    defaultModel: undefined,
+    metadataMergeJson: hasMerge ? JSON.stringify(patch.merge) : undefined,
+    metadataAppendJson: hasAppend ? JSON.stringify(patch.append) : undefined,
   });
   return kratosSessionToLegacy(data);
 }
@@ -628,6 +659,8 @@ export async function updateSession(
     defaultProvider: fields.default_provider,
     defaultModel: fields.default_model,
     metadataJson: undefined,
+    metadataMergeJson: undefined,
+    metadataAppendJson: undefined,
   });
   return kratosSessionToLegacy(data);
 }
@@ -682,6 +715,29 @@ export async function listSessionTurns(
 export async function getCompressStatus(sessionId: string): Promise<CompressStatus> {
   const data = await sessionApi.GetCompressStatus({ sessionId });
   return (data.status ?? 'normal') as CompressStatus;
+}
+
+export async function listSessionSummaries(sessionId: string): Promise<SessionSummaryItem[]> {
+  if (!sessionId) return [];
+  const res = asRecord(
+    await requestHandler({
+      path: `/v1/sessions/${encodeURIComponent(sessionId)}/summaries`,
+      method: 'GET',
+      body: null,
+    }),
+  );
+  const rawItems = Array.isArray(res?.items) ? res.items : [];
+  return rawItems.map((entry) => {
+    const row = asRecord(entry) ?? {};
+    return {
+      id: pickStr(row, 'id'),
+      from_turn: Number(row.from_turn ?? 0) || 0,
+      to_turn: Number(row.to_turn ?? 0) || 0,
+      token_estimate: Number(row.token_estimate ?? 0) || 0,
+      summary_markdown: pickStr(row, 'summary_markdown'),
+      created_at: pickStr(row, 'created_at'),
+    };
+  });
 }
 
 // AF-FE-14: List activities for a session (Activity-First architecture)

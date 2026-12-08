@@ -6,6 +6,7 @@
         dense
         outlined
         clearable
+        debounce="120"
         :placeholder="$t('agentSettings.toolOverrideSearchPlaceholder')"
         class="tool-overrides__search"
       >
@@ -38,14 +39,36 @@
       <span v-if="overriddenCount" class="tool-overrides__count">
         {{ $t('toolsPage.agentTools.overriddenBadge', { count: overriddenCount }) }}
       </span>
-      <q-btn flat dense no-caps icon="refresh" :label="$t('common.refresh')" :loading="loading" @click="reload()" />
+      <q-btn
+        v-if="groupedRows.length > 1 && !hasActiveFilter"
+        flat
+        dense
+        round
+        size="sm"
+        :icon="allCollapsed ? 'unfold_more' : 'unfold_less'"
+        :aria-label="allCollapsed ? $t('toolsPage.agentTools.expandAll') : $t('toolsPage.agentTools.collapseAll')"
+        @click="toggleAllGroups()"
+      >
+        <q-tooltip>{{
+          allCollapsed ? $t('toolsPage.agentTools.expandAll') : $t('toolsPage.agentTools.collapseAll')
+        }}</q-tooltip>
+      </q-btn>
+      <q-btn
+        flat
+        dense
+        no-caps
+        icon="refresh"
+        :label="$t('common.refresh')"
+        :loading="refreshing"
+        @click="reload({ refreshCatalog: true })"
+      />
     </div>
 
     <q-banner v-if="!toolsEnabled" rounded class="settings-warning-banner">
       {{ $t('toolsPage.agentTools.masterOff') }}
     </q-banner>
 
-    <div v-if="loading" class="tool-overrides__loading">
+    <div v-if="loading && !groupedRows.length" class="tool-overrides__loading">
       <q-spinner-dots size="28px" />
     </div>
     <div v-else-if="!groupedRows.length" class="tool-overrides__empty">
@@ -54,8 +77,15 @@
 
     <div v-else class="tool-overrides__groups">
       <section v-for="group in groupedRows" :key="group.category" class="tool-group">
-        <button type="button" class="tool-group__head" @click="toggleGroup(group.category)">
-          <q-icon :name="collapsed.has(group.category) ? 'chevron_right' : 'expand_more'" size="18px" />
+        <button
+          type="button"
+          class="tool-group__head"
+          :aria-expanded="!isGroupCollapsed(group.category)"
+          @click="toggleGroup(group.category)"
+        >
+          <span class="material-icons tool-group__chev" aria-hidden="true">{{
+            isGroupCollapsed(group.category) ? 'chevron_right' : 'expand_more'
+          }}</span>
           <span class="tool-group__name">{{ group.category }}</span>
           <span class="tool-group__meta">
             {{ $t('toolsPage.agentTools.groupSummary', { count: group.rows.length }) }}
@@ -64,7 +94,7 @@
             {{ $t('toolsPage.agentTools.overriddenBadge', { count: group.overriddenCount }) }}
           </span>
         </button>
-        <ul v-show="!collapsed.has(group.category)" class="tool-group__list">
+        <ul v-if="!isGroupCollapsed(group.category)" class="tool-group__list">
           <li
             v-for="row in group.rows"
             :key="row.tool_key"
@@ -83,54 +113,52 @@
             <div class="tool-row__controls">
               <q-spinner v-if="pendingKeys.has(row.tool_key)" size="18px" color="primary" />
               <template v-else>
-                <q-btn-toggle
-                  :model-value="row.override?.mode ?? 'inherit'"
-                  dense
-                  no-caps
-                  unelevated
-                  class="tool-row__mode"
-                  :options="modeSegOptions"
-                  @update:model-value="quickSetMode(row, String($event))"
-                />
-                <q-btn
+                <div class="tool-row__mode" role="group" :aria-label="row.tool_key">
+                  <button
+                    v-for="opt in modeSegOptions"
+                    :key="opt.value"
+                    type="button"
+                    class="tool-row__mode-btn"
+                    :class="[
+                      `tool-row__mode-btn--${opt.value}`,
+                      { 'is-active': (row.override?.mode ?? 'inherit') === opt.value },
+                    ]"
+                    :aria-pressed="(row.override?.mode ?? 'inherit') === opt.value"
+                    @click="quickSetMode(row, opt.value)"
+                  >
+                    {{ opt.label }}
+                  </button>
+                </div>
+                <button
                   v-if="row.catalog_requires_confirmation"
-                  flat
-                  dense
-                  round
-                  size="sm"
-                  icon="lock"
-                  color="warning"
+                  type="button"
+                  class="tool-row__icon-btn tool-row__icon-btn--warn is-locked"
+                  :title="$t('toolsPage.agentTools.confirmLockedHint')"
                   :aria-label="$t('toolsPage.agentTools.confirmLockedHint')"
                 >
-                  <q-tooltip>{{ $t('toolsPage.agentTools.confirmLockedHint') }}</q-tooltip>
-                </q-btn>
-                <q-btn
+                  <span class="material-icons tool-row__ic" aria-hidden="true">lock</span>
+                </button>
+                <button
                   v-else
-                  flat
-                  dense
-                  round
-                  size="sm"
-                  icon="warning"
-                  :color="row.effective_requires_confirmation ? 'warning' : undefined"
-                  :class="{ 'tool-row__confirm--off': !row.effective_requires_confirmation }"
+                  type="button"
+                  class="tool-row__icon-btn"
+                  :class="row.effective_requires_confirmation ? 'tool-row__icon-btn--warn' : 'tool-row__confirm--off'"
+                  :title="$t('toolsPage.agentTools.requiresConfirmation')"
                   :aria-label="$t('toolsPage.agentTools.requiresConfirmation')"
+                  :aria-pressed="row.effective_requires_confirmation"
                   @click="quickToggleConfirm(row)"
                 >
-                  <q-tooltip>{{ $t('toolsPage.agentTools.requiresConfirmation') }}</q-tooltip>
-                </q-btn>
-                <q-btn
-                  flat
-                  dense
-                  round
-                  size="sm"
-                  icon="tune"
+                  <span class="material-icons tool-row__ic" aria-hidden="true">warning</span>
+                </button>
+                <button
+                  type="button"
+                  class="tool-row__icon-btn"
+                  :title="row.override ? $t('toolsPage.agentTools.editOverride') : $t('toolsPage.agentTools.addOverride')"
                   :aria-label="row.override ? $t('toolsPage.agentTools.editOverride') : $t('toolsPage.agentTools.addOverride')"
                   @click="openEditor(row)"
                 >
-                  <q-tooltip>{{
-                    row.override ? $t('toolsPage.agentTools.editOverride') : $t('toolsPage.agentTools.addOverride')
-                  }}</q-tooltip>
-                </q-btn>
+                  <span class="material-icons tool-row__ic" aria-hidden="true">tune</span>
+                </button>
               </template>
             </div>
           </li>
@@ -172,7 +200,8 @@
 
 <script setup lang="ts">
 // Container: Agent 设置「工具覆盖」分区；编排 useAgentToolOverrides，行内快捷操作点击即存。
-import { computed, ref, toRef } from 'vue';
+// 性能关键：每行采用原生 button + material-icons（零 Quasar 组件实例开销），配合分组按需挂载（v-if）与大列表默认折叠。
+import { computed, ref, toRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AgentToolOverrideEditorDialog from './AgentToolOverrideEditorDialog.vue';
 import AppDialog from '../common/AppDialog.vue';
@@ -186,8 +215,10 @@ const { t } = useI18n();
 
 const {
   loading,
+  refreshing,
   saving,
   toolsEnabled,
+  rows,
   search,
   stateFilter,
   groupFilter,
@@ -213,14 +244,61 @@ const {
   cancelRemoveOverride,
 } = useAgentToolOverrides(toRef(props, 'agentId'));
 
+/** 工具总数超过此阈值时，首次加载默认仅展开含覆盖的分组（或首组），避免一次展开数百行。 */
+const AUTO_COLLAPSE_ROW_THRESHOLD = 24;
+
 /** 分组折叠为纯 UI 状态，保留在容器本地。 */
 const collapsed = ref<Set<string>>(new Set());
+let foldInitializedForAgent = '';
+
+const hasActiveFilter = computed(() =>
+  Boolean(String(search.value ?? '').trim() || stateFilter.value || groupFilter.value || onlyOverridden.value),
+);
+
+// 首次加载完当前 Agent 的工具清单时，按总量决定默认折叠态；切换 Agent 时重新初始化。
+watch(
+  [() => props.agentId, groupedRows],
+  ([id, groups]) => {
+    if (!id || !groups.length) return;
+    if (foldInitializedForAgent === id) return;
+    foldInitializedForAgent = id;
+    if (rows.value.length <= AUTO_COLLAPSE_ROW_THRESHOLD) {
+      collapsed.value = new Set();
+      return;
+    }
+    const next = new Set<string>();
+    const hasAnyOverride = groups.some((g) => g.overriddenCount > 0);
+    groups.forEach((g, idx) => {
+      const keepOpen = hasAnyOverride ? g.overriddenCount > 0 : idx === 0;
+      if (!keepOpen) next.add(g.category);
+    });
+    collapsed.value = next;
+  },
+  { immediate: true },
+);
+
+function isGroupCollapsed(category: string): boolean {
+  if (hasActiveFilter.value) return false;
+  return collapsed.value.has(category);
+}
 
 function toggleGroup(category: string) {
   const next = new Set(collapsed.value);
   if (next.has(category)) next.delete(category);
   else next.add(category);
   collapsed.value = next;
+}
+
+const allCollapsed = computed(
+  () => groupedRows.value.length > 0 && groupedRows.value.every((g) => collapsed.value.has(g.category)),
+);
+
+function toggleAllGroups() {
+  if (allCollapsed.value) {
+    collapsed.value = new Set();
+  } else {
+    collapsed.value = new Set(groupedRows.value.map((g) => g.category));
+  }
 }
 
 const modeSegOptions = computed(() => [

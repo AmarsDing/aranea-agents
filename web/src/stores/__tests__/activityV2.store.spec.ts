@@ -895,4 +895,33 @@ describe('contract_mismatch advisory (P1-1)', () => {
     s.clearAll();
     expect(s.getContractMismatch('pb-1')).toBeUndefined();
   });
+
+  it('appendStepDelta ignores late streaming chunks once a step reaches terminal status', () => {
+    const s = useChatActivityStore();
+    s.upsertStep({
+      ID: 'step-term-1',
+      TurnID: 'turn-1',
+      TaskID: 'task-1',
+      SessionID: 'sess-1',
+      SpiritSessionID: 'sess-1',
+      Kind: 'reply',
+      AuthorAgentKey: 'spirit',
+      Seq: 1,
+      Version: 2,
+      Content: 'Final authoritative answer',
+      Reasoning: '',
+      ToolName: '',
+      ToolCallID: '',
+      ToolArgs: null,
+      ToolResult: null,
+      ToolDurationMs: 0,
+      ToolErrorCode: '',
+      Status: 'completed',
+      IsFinal: true,
+      StartedAt: '',
+      CompletedAt: '2026-12-06T00:00:00Z',
+    });
+    s.appendStepDelta('step-term-1', 'content', 'stale late chunk', 99);
+    expect(s.steps.get('step-term-1')?.Content).toBe('Final authoritative answer');
+  });
 });

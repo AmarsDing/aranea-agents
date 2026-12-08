@@ -7,14 +7,19 @@ import {
 import { KRATOS_API_LONG_TIMEOUT_MS, kratosApi } from '../../services/axiosHandler';
 import type {
   ICalTokenRow,
+  LocalShortcutRow,
   MailAccountRow,
   MailAttachmentRow,
   MailboxSummaryRow,
   MailMessageRow,
   MailProviderRow,
+  MailReplyDraftResult,
   MailTestResult,
   MailTlsMode,
+  MailTriageResult,
   MailView,
+  OfficeAppAuthMode,
+  OfficeAppKind,
   OfficeAppRow,
   OfficeEventKind,
   OfficeEventRow,
@@ -24,6 +29,7 @@ import type {
   OfficeTaskFileRow,
   OfficeTaskRow,
   OfficeTaskStatus,
+  WebIconFetchResult,
 } from './types';
 
 // office 套件 API 适配（E 阶段 W1c）：proto 生成客户端 → 页内行模型。
@@ -51,6 +57,7 @@ function wireToEvent(raw: Record<string, unknown>): OfficeEventRow {
     rrule: String(raw.rrule ?? ''),
     exdates: String(raw.exdates ?? ''),
     recurrence_day: String(raw.recurrenceDay ?? raw.recurrence_day ?? ''),
+    series_id: String(raw.seriesId ?? raw.series_id ?? ''),
   };
 }
 
@@ -85,6 +92,8 @@ export type EventInput = {
   rrule?: string;
   /** 只在更新时用：整串替换 */
   exdates?: string;
+  /** 只在更新时用：根系列 ID + 原始日期，原子修改该次。 */
+  recurrence_day?: string;
 };
 
 export async function createEvent(input: EventInput): Promise<OfficeEventRow> {
@@ -112,7 +121,7 @@ export async function getEvent(id: string): Promise<OfficeEventRow> {
   return wireToEvent((await createOfficeScheduleService().GetEvent({ id })) as Record<string, unknown>);
 }
 
-export async function updateEvent(id: string, input: EventInput): Promise<OfficeEventRow> {
+export async function updateEvent(id: string, input: Partial<EventInput>): Promise<OfficeEventRow> {
   const res = await createOfficeScheduleService().UpdateEvent({
     id,
     title: input.title,
@@ -131,27 +140,18 @@ export async function updateEvent(id: string, input: EventInput): Promise<Office
     color: input.color,
     rrule: input.rrule,
     exdates: input.exdates,
+    recurrenceDay: input.recurrence_day,
   });
   return wireToEvent(res as Record<string, unknown>);
 }
 
-/** 只改状态（如点一下「进行中 → 已完成」）。后端每次都会应用提醒分钟数（0 = 关提醒），所以把原值带上。 */
+/** 只改状态；未传的标题、提醒等字段保持服务端当前值。 */
 export async function setEventStatus(ev: OfficeEventRow, status: OfficeEventStatus): Promise<OfficeEventRow> {
-  const res = await createOfficeScheduleService().UpdateEvent({
-    id: ev.id,
-    title: ev.title,
-    // note 不传 = 不改（传空串会清空说明）
-    startAt: undefined,
-    endAt: undefined,
-    timezone: '',
-    reminderMinutes: ev.reminder_minutes,
-    status,
-  });
-  return wireToEvent(res as Record<string, unknown>);
+  return updateEvent(ev.id, { status });
 }
 
-export async function deleteEvent(id: string): Promise<void> {
-  await createOfficeScheduleService().DeleteEvent({ id });
+export async function deleteEvent(id: string, recurrenceDay?: string): Promise<void> {
+  await createOfficeScheduleService().DeleteEvent({ id, recurrenceDay });
 }
 
 // ---------- 通知中心 ----------
@@ -228,6 +228,11 @@ export async function revokeICalToken(id: string): Promise<void> {
 // ---------- 应用启动器 ----------
 
 function wireToApp(raw: Record<string, unknown>): OfficeAppRow {
+  const kindRaw = String(raw.kind ?? '').toLowerCase();
+  const kind: OfficeAppKind = kindRaw === 'desktop' ? 'desktop' : 'web';
+  const authModeRaw = String(raw.authMode ?? raw.auth_mode ?? 'none').toLowerCase();
+  const auth_mode: OfficeAppAuthMode =
+    authModeRaw === 'form' || authModeRaw === 'cookie' || authModeRaw === 'header' ? authModeRaw : 'none';
   return {
     id: String(raw.id ?? ''),
     name: String(raw.name ?? ''),
@@ -235,6 +240,21 @@ function wireToApp(raw: Record<string, unknown>): OfficeAppRow {
     icon: String(raw.icon ?? ''),
     group_name: String(raw.groupName ?? raw.group_name ?? ''),
     sort_order: Number(raw.sortOrder ?? raw.sort_order ?? 0),
+    kind,
+    target_path: String(raw.targetPath ?? raw.target_path ?? ''),
+    launch_args: String(raw.launchArgs ?? raw.launch_args ?? ''),
+    working_dir: String(raw.workingDir ?? raw.working_dir ?? ''),
+    icon_data: String(raw.iconData ?? raw.icon_data ?? ''),
+    auth_mode,
+    auth_username: String(raw.authUsername ?? raw.auth_username ?? ''),
+    has_auth_secret: Boolean(raw.hasAuthSecret ?? raw.has_auth_secret ?? false),
+    persist_session: Boolean(raw.persistSession ?? raw.persist_session ?? false),
+    auth_login_url: String(raw.authLoginUrl ?? raw.auth_login_url ?? ''),
+    auth_user_selector: String(raw.authUserSelector ?? raw.auth_user_selector ?? ''),
+    auth_pass_selector: String(raw.authPassSelector ?? raw.auth_pass_selector ?? ''),
+    auth_submit_selector: String(raw.authSubmitSelector ?? raw.auth_submit_selector ?? ''),
+    auth_header_name: String(raw.authHeaderName ?? raw.auth_header_name ?? ''),
+    auth_auto_submit: Boolean(raw.authAutoSubmit ?? raw.auth_auto_submit ?? true),
   };
 }
 
@@ -249,6 +269,22 @@ export type AppInput = {
   icon: string;
   group_name: string;
   sort_order: number;
+  kind?: OfficeAppKind;
+  target_path?: string;
+  launch_args?: string;
+  working_dir?: string;
+  icon_data?: string;
+  auth_mode?: OfficeAppAuthMode;
+  auth_username?: string;
+  auth_secret?: string;
+  clear_auth_secret?: boolean;
+  persist_session?: boolean;
+  auth_login_url?: string;
+  auth_user_selector?: string;
+  auth_pass_selector?: string;
+  auth_submit_selector?: string;
+  auth_header_name?: string;
+  auth_auto_submit?: boolean;
 };
 
 export async function upsertApp(id: string, input: AppInput): Promise<OfficeAppRow> {
@@ -259,12 +295,78 @@ export async function upsertApp(id: string, input: AppInput): Promise<OfficeAppR
     icon: input.icon,
     groupName: input.group_name,
     sortOrder: input.sort_order,
+    kind: input.kind ?? 'web',
+    targetPath: input.target_path ?? '',
+    launchArgs: input.launch_args ?? '',
+    workingDir: input.working_dir ?? '',
+    iconData: input.icon_data ?? '',
+    authMode: input.auth_mode ?? 'none',
+    authUsername: input.auth_username ?? '',
+    authSecret: input.auth_secret ?? '',
+    clearAuthSecret: input.clear_auth_secret ?? false,
+    persistSession: input.persist_session ?? false,
+    authLoginUrl: input.auth_login_url ?? '',
+    authUserSelector: input.auth_user_selector ?? '',
+    authPassSelector: input.auth_pass_selector ?? '',
+    authSubmitSelector: input.auth_submit_selector ?? '',
+    authHeaderName: input.auth_header_name ?? '',
+    authAutoSubmit: input.auth_auto_submit ?? true,
   });
   return wireToApp(res as Record<string, unknown>);
 }
 
 export async function deleteApp(id: string): Promise<void> {
   await createOfficeAppsService().DeleteApp({ id });
+}
+
+export async function clearAppSession(id: string): Promise<void> {
+  await createOfficeAppsService().ClearAppSession({ id });
+}
+
+export async function fetchAppWebIcon(url: string): Promise<WebIconFetchResult> {
+  const res = (await createOfficeAppsService().FetchWebIcon({ url })) as Record<string, unknown>;
+  return {
+    icon_data: String(res.iconData ?? res.icon_data ?? ''),
+    page_title: String(res.pageTitle ?? res.page_title ?? ''),
+    resolved_url: String(res.resolvedUrl ?? res.resolved_url ?? ''),
+  };
+}
+
+export async function importAppShortcut(input: {
+  filename?: string;
+  file?: Blob;
+  local_path?: string;
+  group_name?: string;
+}): Promise<OfficeAppRow> {
+  const content = input.file ? await blobToBase64(input.file) : '';
+  const res = await createOfficeAppsService().ImportShortcut({
+    filename: input.filename ?? '',
+    content,
+    localPath: input.local_path ?? '',
+    groupName: input.group_name ?? '',
+  });
+  return wireToApp(res as Record<string, unknown>);
+}
+
+export async function launchDesktopApp(id: string): Promise<{ launched: boolean; message: string }> {
+  const res = (await createOfficeAppsService().LaunchApp({ id })) as Record<string, unknown>;
+  return {
+    launched: Boolean(res.launched ?? false),
+    message: String(res.message ?? ''),
+  };
+}
+
+export async function listLocalShortcuts(): Promise<LocalShortcutRow[]> {
+  const res = await createOfficeAppsService().ListLocalShortcuts({});
+  return (res.items ?? []).map((raw) => {
+    const r = raw as Record<string, unknown>;
+    return {
+      name: String(r.name ?? ''),
+      shortcut_path: String(r.shortcutPath ?? r.shortcut_path ?? ''),
+      target_path: String(r.targetPath ?? r.target_path ?? ''),
+      source: String(r.source ?? 'desktop'),
+    };
+  });
 }
 
 // ---------- 邮件聚合（W1d） ----------
@@ -300,6 +402,7 @@ function wireToMailMessage(raw: Record<string, unknown>): MailMessageRow {
     snippet: String(raw.snippet ?? ''),
     received_at: String(raw.receivedAt ?? raw.received_at ?? ''),
     task_ref: String(raw.taskRef ?? raw.task_ref ?? ''),
+    quadrant: String(raw.quadrant ?? ''),
     has_attachments: Boolean(raw.hasAttachments ?? raw.has_attachments ?? false),
     to: String(raw.to ?? ''),
     cc: String(raw.cc ?? ''),
@@ -447,6 +550,7 @@ export async function getMailboxSummary(): Promise<MailboxSummaryRow> {
   }
   return {
     inbox_unread: Number(res.inboxUnread ?? 0),
+    action_needed: Number(res.actionNeeded ?? 0),
     flagged: Number(res.flagged ?? 0),
     task: Number(res.task ?? 0),
     attachments: Number(res.attachments ?? 0),
@@ -485,10 +589,32 @@ export async function markMailMessages(
   return Number(res.updated ?? 0);
 }
 
-/** 视图（可限定账户）里的未读全部标已读。 */
-export async function markAllMailRead(view: MailView, accountId = ''): Promise<number> {
-  const res = await createOfficeMailService().MarkAllRead({ view, accountId });
+/** 视图（可限定账户和标签）里的未读全部标已读。 */
+export async function markAllMailRead(view: MailView, accountId = '', label = ''): Promise<number> {
+  const res = await createOfficeMailService().MarkAllRead({ view, accountId, label });
   return Number(res.updated ?? 0);
+}
+
+/** 邮件 AI 四象限分拣（Q1..Q4 + 理由）。 */
+export async function classifyMailMessage(id: string): Promise<MailTriageResult> {
+  const res = (await createOfficeMailService().ClassifyMessage({ id })) as Record<string, unknown>;
+  return {
+    quadrant: String(res.quadrant ?? ''),
+    label: String(res.label ?? ''),
+    reason: String(res.reason ?? ''),
+    source: String(res.source ?? ''),
+  };
+}
+
+/** 邮件 AI 起草回复（仅返回草稿文本，不直接发信）。 */
+export async function generateMailReplyDraft(id: string, instruction = ''): Promise<MailReplyDraftResult> {
+  const res = (await createOfficeMailService().GenerateReplyDraft({ id, instruction })) as Record<string, unknown>;
+  return {
+    subject: String(res.subject ?? ''),
+    to: String(res.to ?? ''),
+    body: String(res.body ?? ''),
+    source: String(res.source ?? ''),
+  };
 }
 
 /** 同一会话（主题去掉 Re: / 回复: 后相同）的往来，按时间正序。 */
@@ -569,6 +695,8 @@ export type MailOutgoingInput = {
   body_html?: string;
   /** 定时发送：ISO 时间，晚于现在 = 存成定时草稿 */
   send_at?: string;
+  /** 从草稿 / 转发原信中排除的已有附件 id */
+  exclude_attachment_ids?: string[];
 };
 
 async function outgoingWire(input: MailOutgoingInput) {
@@ -591,6 +719,7 @@ async function outgoingWire(input: MailOutgoingInput) {
     attachments,
     bodyHtml: input.body_html ?? '',
     sendAt: input.send_at || undefined,
+    excludeAttachmentIds: input.exclude_attachment_ids ?? [],
   };
 }
 

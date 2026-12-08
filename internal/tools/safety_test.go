@@ -79,6 +79,20 @@ func TestCatalogResultCacheAllowed(t *testing.T) {
 	if CatalogResultCacheAllowed("read_lints") {
 		t.Error("CatalogResultCacheAllowed(read_lints) = true, want false (diagnostics go stale)")
 	}
+	// Read-only external catalog tools (mcp_* / openapi_*) are NOT cached by
+	// ToolDecorator (IsCacheable == false) and must be allowed when catalog
+	// metadata opts into cache_enabled=true.
+	for _, name := range []string{"mcp_docs_search", "mcp_github_get_issue", "openapi_weather_get_forecast"} {
+		if !CatalogResultCacheAllowed(name) {
+			t.Errorf("CatalogResultCacheAllowed(%q) = false, want true (read-only external catalog tool)", name)
+		}
+	}
+	// Mutating external MCP/OpenAPI verbs stay blocked even if misconfigured.
+	for _, name := range []string{"mcp_fs_write_file", "mcp_github_create_issue", "openapi_users_delete_user", "mcp_shell_exec_cmd"} {
+		if CatalogResultCacheAllowed(name) {
+			t.Errorf("CatalogResultCacheAllowed(%q) = true, want false (mutating external verb)", name)
+		}
+	}
 }
 
 // TestClassifyTool_KnownExclusive verifies that tools without

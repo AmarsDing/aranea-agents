@@ -590,10 +590,9 @@ function parseNodeMetaStatement(node: UnifiedGraphNode): string {
 <style>
 .memory-card,
 .memory-tabs-card {
-  border-radius: 18px;
+  border-radius: var(--nt-radius-l);
   border: 1px solid var(--glass-border);
   background: var(--glass-surface);
-  backdrop-filter: blur(var(--glass-blur-default));
 }
 
 .memory-tabs-card {

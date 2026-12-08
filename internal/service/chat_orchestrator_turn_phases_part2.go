@@ -51,7 +51,7 @@ func (o *ChatOrchestrator) buildTurnRunner(
 	safego.Go(ctx, "chat.cue.prefetch", func() {
 		pctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
-		prefetchCh <- chatagent.PrefetchTurnCues(pctx, deps, ag, content, sess.ID, chatagent.UserIDFromCtx(ctx))
+		prefetchCh <- chatagent.PrefetchTurnCues(pctx, deps, ag, content, sess.ID, chatagent.UserIDFromCtx(ctx), sess.TeamID)
 	})
 
 	agentStart := time.Now()

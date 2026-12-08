@@ -2,15 +2,14 @@ package office
 
 import (
 	"context"
+	"errors"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-// ScheduleUsecase 日程用例（CRUD + 范围聚合 + 任务双向联动）。
-// 属主隔离：全部读写以 JWT 主体 userID 为界（构造期由 service 层传入，
-// 不接受请求体自报）。
 type ScheduleUsecase struct {
 	events EventRepo
 }
@@ -19,7 +18,6 @@ func NewScheduleUsecase(events EventRepo) *ScheduleUsecase {
 	return &ScheduleUsecase{events: events}
 }
 
-// validateWindow 端点校验（平移 workbench：end>start 强制、title 必填）。
 func validateWindow(title string, start, end time.Time) error {
 	if strings.TrimSpace(title) == "" {
 		return ErrTitleRequired
@@ -30,19 +28,13 @@ func validateWindow(title string, start, end time.Time) error {
 	return nil
 }
 
-// ensureNoOverlap 409 冲突检测（平移 workbench：同一用户时间段重叠即冲突）。
-func (u *ScheduleUsecase) countOverlap(ctx context.Context, userID string, start, end time.Time, excludeID string) error {
-	n, err := u.events.CountOverlap(ctx, userID, start, end, excludeID)
-	if err != nil {
-		return err
-	}
-	if n > 0 {
-		return ErrEventConflict
-	}
-	return nil
-}
-
 func normalizeEvent(ev *Event) {
+	ev.Title = strings.TrimSpace(ev.Title)
+	ev.Location = strings.TrimSpace(ev.Location)
+	ev.URL = strings.TrimSpace(ev.URL)
+	ev.Color = strings.TrimSpace(ev.Color)
+	ev.RRule = strings.TrimSpace(ev.RRule)
+	ev.ExDates = strings.TrimSpace(ev.ExDates)
 	if ev.Timezone == "" {
 		ev.Timezone = DefaultTimezone
 	}
@@ -55,9 +47,13 @@ func normalizeEvent(ev *Event) {
 	if ev.Status == "" {
 		ev.Status = StatusTodo
 	}
+	// 工作记录是事后留痕，不参与重复展开。
+	if ev.Kind == KindLog {
+		ev.RRule = ""
+		ev.ExDates = ""
+	}
 }
 
-// validateKindStatus 类型、状态、重复规则白名单（normalizeEvent 之后调用）。
 func validateKindStatus(ev *Event) error {
 	if !ValidKind(ev.Kind) {
 		return ErrInvalidKind
@@ -71,48 +67,56 @@ func validateKindStatus(ev *Event) error {
 	return nil
 }
 
-// occupiesTime 只有「定了时间段的计划」占用时间：工作记录（log）和全天
-// 计划都不参与 409 重叠检测（仓储侧计数同口径）。
-// shortcut: 重复日程不参与重叠检测（要展开每一次去比），有用户反馈撞车再按范围展开比对。
-func occupiesTime(ev *Event) bool { return ev.Kind == KindPlan && !ev.AllDay && ev.RRule == "" }
+func occupiesTime(ev *Event) bool {
+	return ev.Kind == KindPlan && ev.Status != StatusCancelled && !ev.AllDay
+}
 
-// CreateEvent 手工建事件（409 语义平移 verify-schedule S4 createEvent 路径）。
+func (u *ScheduleUsecase) checkConflict(ctx context.Context, ev *Event) error {
+	if !occupiesTime(ev) {
+		return nil
+	}
+	candidate, err := newConflictEvent(ev)
+	if err != nil {
+		return err
+	}
+	if err := checkSelfConflict(ctx, candidate); err != nil {
+		return err
+	}
+	rows, err := u.events.ListCalendarEvents(ctx, ev.UserID)
+	if err != nil {
+		return err
+	}
+	return CheckEventConflicts(ctx, ev, rows)
+}
+
 func (u *ScheduleUsecase) CreateEvent(ctx context.Context, ev *Event) (*Event, error) {
+	normalizeEvent(ev)
 	if err := validateWindow(ev.Title, ev.StartAt, ev.EndAt); err != nil {
 		return nil, err
 	}
-	normalizeEvent(ev)
 	if err := validateKindStatus(ev); err != nil {
 		return nil, err
-	}
-	if occupiesTime(ev) {
-		if err := u.countOverlap(ctx, ev.UserID, ev.StartAt, ev.EndAt, ""); err != nil {
-			return nil, err
-		}
 	}
 	ev.ID = "ev_" + uuid.NewString()
 	if ev.Source == "" {
 		ev.Source = SourceManual
 	}
-	if err := u.events.CreateEvent(ctx, ev); err != nil {
+	err := u.events.WithCalendarTx(ctx, ev.UserID, func(txCtx context.Context) error {
+		if err := u.checkConflict(txCtx, ev); err != nil {
+			return err
+		}
+		return u.events.CreateEvent(txCtx, ev)
+	})
+	if err != nil {
 		return nil, err
 	}
 	return ev, nil
 }
 
-// UpdateEvent 部分更新：title/note 空串=保持原值；start/end 零值=保持；
-// timezone 空串=保持；reminder_minutes 恒应用（proto3 标量无 presence，
-// 0 语义=关闭提醒——见 proto UpdateEventRequest 注释）。改时间后复检 409
-// （排除自身）；提醒窗口变化时重置提醒投递标记（reminded_at 清空重投）。
-// extra 里的类型 / 状态 / 全天 / 完成情况 nil = 不改（可以清空完成情况、取消全天）；
-// 变成「定了时间段的计划」时（改时间、log→plan、取消全天）复检 409。
-func (u *ScheduleUsecase) UpdateEvent(ctx context.Context, userID string, patch *Event, extra EventPatch) (*Event, error) {
-	cur, err := u.events.GetEvent(ctx, patch.ID, userID)
-	if err != nil {
-		return nil, err
-	}
+func applyEventPatch(cur, patch *Event, extra EventPatch) (bool, error) {
+	occupiedBefore := occupiesTime(cur)
 	if strings.TrimSpace(patch.Title) != "" {
-		cur.Title = patch.Title
+		cur.Title = strings.TrimSpace(patch.Title)
 	}
 	if extra.Note != nil {
 		cur.Note = *extra.Note
@@ -120,28 +124,33 @@ func (u *ScheduleUsecase) UpdateEvent(ctx context.Context, userID string, patch 
 		cur.Note = patch.Note
 	}
 	timeChanged := false
-	if !patch.StartAt.IsZero() {
+	if !patch.StartAt.IsZero() && !patch.StartAt.Equal(cur.StartAt) {
 		cur.StartAt = patch.StartAt
 		timeChanged = true
 	}
-	if !patch.EndAt.IsZero() {
+	if !patch.EndAt.IsZero() && !patch.EndAt.Equal(cur.EndAt) {
 		cur.EndAt = patch.EndAt
 		timeChanged = true
 	}
-	if patch.Timezone != "" {
+	if patch.Timezone != "" && patch.Timezone != cur.Timezone {
+		timeChanged = timeChanged || cur.RRule != ""
 		cur.Timezone = patch.Timezone
 	}
-	reminderChanged := patch.ReminderMinutes != cur.ReminderMinutes
-	cur.ReminderMinutes = patch.ReminderMinutes
-	occupiedBefore := occupiesTime(cur)
+	reminderChanged := false
+	if extra.ReminderMinutes != nil {
+		minutes := max(0, *extra.ReminderMinutes)
+		reminderChanged = minutes != cur.ReminderMinutes
+		cur.ReminderMinutes = minutes
+	}
 	if extra.Kind != nil {
 		cur.Kind = *extra.Kind
 	}
 	if extra.Status != nil {
 		cur.Status = *extra.Status
 	}
-	if extra.AllDay != nil {
+	if extra.AllDay != nil && cur.AllDay != *extra.AllDay {
 		cur.AllDay = *extra.AllDay
+		timeChanged = true
 	}
 	if extra.Outcome != nil {
 		cur.Outcome = *extra.Outcome
@@ -149,10 +158,14 @@ func (u *ScheduleUsecase) UpdateEvent(ctx context.Context, userID string, patch 
 	for _, f := range []struct {
 		dst *string
 		src *string
-	}{{&cur.Location, extra.Location}, {&cur.URL, extra.URL}, {&cur.Color, extra.Color}, {&cur.ExDates, extra.ExDates}} {
+	}{{&cur.Location, extra.Location}, {&cur.URL, extra.URL}, {&cur.Color, extra.Color}} {
 		if f.src != nil {
 			*f.dst = strings.TrimSpace(*f.src)
 		}
+	}
+	if extra.ExDates != nil && strings.TrimSpace(*extra.ExDates) != cur.ExDates {
+		cur.ExDates = strings.TrimSpace(*extra.ExDates)
+		timeChanged = true
 	}
 	if extra.RRule != nil && strings.TrimSpace(*extra.RRule) != cur.RRule {
 		cur.RRule = strings.TrimSpace(*extra.RRule)
@@ -160,34 +173,155 @@ func (u *ScheduleUsecase) UpdateEvent(ctx context.Context, userID string, patch 
 	}
 	normalizeEvent(cur)
 	if err := validateKindStatus(cur); err != nil {
-		return nil, err
+		return false, err
 	}
 	if err := validateWindow(cur.Title, cur.StartAt, cur.EndAt); err != nil {
-		return nil, err
-	}
-	if occupiesTime(cur) && (timeChanged || !occupiedBefore) {
-		if err := u.countOverlap(ctx, userID, cur.StartAt, cur.EndAt, cur.ID); err != nil {
-			return nil, err
-		}
+		return false, err
 	}
 	if timeChanged || reminderChanged {
 		cur.RemindedAt = nil
 	}
-	if err := u.events.UpdateEvent(ctx, cur); err != nil {
-		return nil, err
+	return timeChanged || (!occupiedBefore && occupiesTime(cur)), nil
+}
+
+func (u *ScheduleUsecase) UpdateEvent(ctx context.Context, userID string, patch *Event, extra EventPatch) (*Event, error) {
+	var out *Event
+	err := u.events.WithCalendarTx(ctx, userID, func(txCtx context.Context) error {
+		cur, err := u.events.GetEvent(txCtx, patch.ID, userID)
+		if err != nil {
+			return err
+		}
+		check, err := applyEventPatch(cur, patch, extra)
+		if err != nil {
+			return err
+		}
+		if check {
+			if err := u.checkConflict(txCtx, cur); err != nil {
+				return err
+			}
+		}
+		if err := u.events.UpdateEvent(txCtx, cur); err != nil {
+			return err
+		}
+		out = cur
+		return nil
+	})
+	return out, err
+}
+
+func (u *ScheduleUsecase) occurrence(ctx context.Context, userID, seriesID, day string) (*Event, *Event, error) {
+	series, err := u.events.GetEvent(ctx, seriesID, userID)
+	if err != nil {
+		return nil, nil, err
 	}
-	return cur, nil
+	if series.RRule == "" || series.SeriesID != "" {
+		return nil, nil, ErrEventNotFound
+	}
+	date, err := time.ParseInLocation("2006-01-02", day, locOrUTC(series.Timezone))
+	if err != nil || date.Format("2006-01-02") != day {
+		return nil, nil, ErrInvalidTimeRange
+	}
+	original := *series
+	original.ExDates = ""
+	for _, ev := range ExpandRecurring([]*Event{&original}, date, date.AddDate(0, 0, 1)) {
+		if ev.RecurrenceDay == day {
+			return series, ev, nil
+		}
+	}
+	return nil, nil, ErrEventNotFound
+}
+
+func skipOccurrence(exdates, day string) string {
+	set := map[string]bool{day: true}
+	for _, d := range strings.Split(exdates, ",") {
+		if d = strings.TrimSpace(d); d != "" {
+			set[d] = true
+		}
+	}
+	days := make([]string, 0, len(set))
+	for d := range set {
+		days = append(days, d)
+	}
+	sort.Strings(days)
+	return strings.Join(days, ",")
+}
+
+func (u *ScheduleUsecase) UpdateOccurrence(ctx context.Context, userID, seriesID, day string, patch *Event, extra EventPatch) (*Event, error) {
+	var out *Event
+	err := u.events.WithCalendarTx(ctx, userID, func(txCtx context.Context) error {
+		series, original, err := u.occurrence(txCtx, userID, seriesID, day)
+		if err != nil {
+			return err
+		}
+		cur, err := u.events.GetOccurrence(txCtx, userID, seriesID, day)
+		create := errors.Is(err, ErrEventNotFound)
+		if err != nil && !create {
+			return err
+		}
+		if create {
+			cur = original
+			cur.ID = "ev_" + uuid.NewString()
+			cur.CreatedAt = time.Time{}
+			if series.RemindedAt == nil || series.RemindedAt.Before(original.StartAt) {
+				cur.RemindedAt = nil
+			}
+		}
+		cur.SeriesID, cur.RecurrenceDay = seriesID, day
+		cur.RRule, cur.ExDates = "", ""
+		extra.RRule, extra.ExDates = nil, nil
+		if _, err := applyEventPatch(cur, patch, extra); err != nil {
+			return err
+		}
+		series.ExDates = skipOccurrence(series.ExDates, day)
+		if err := u.events.UpdateEvent(txCtx, series); err != nil {
+			return err
+		}
+		if err := u.checkConflict(txCtx, cur); err != nil {
+			return err
+		}
+		if create {
+			err = u.events.CreateEvent(txCtx, cur)
+		} else {
+			err = u.events.UpdateEvent(txCtx, cur)
+		}
+		if err == nil {
+			out = cur
+		}
+		return err
+	})
+	return out, err
+}
+
+func (u *ScheduleUsecase) DeleteOccurrence(ctx context.Context, userID, seriesID, day string) error {
+	return u.events.WithCalendarTx(ctx, userID, func(txCtx context.Context) error {
+		series, _, err := u.occurrence(txCtx, userID, seriesID, day)
+		if err != nil {
+			return err
+		}
+		cur, err := u.events.GetOccurrence(txCtx, userID, seriesID, day)
+		if err != nil && !errors.Is(err, ErrEventNotFound) {
+			return err
+		}
+		if cur != nil {
+			if err := u.events.DeleteEvent(txCtx, cur.ID, userID); err != nil {
+				return err
+			}
+		}
+		series.ExDates = skipOccurrence(series.ExDates, day)
+		return u.events.UpdateEvent(txCtx, series)
+	})
 }
 
 func (u *ScheduleUsecase) DeleteEvent(ctx context.Context, id, userID string) error {
-	return u.events.DeleteEvent(ctx, id, userID)
+	return u.events.WithCalendarTx(ctx, userID, func(txCtx context.Context) error {
+		return u.events.DeleteEvent(txCtx, id, userID)
+	})
 }
 
 func (u *ScheduleUsecase) GetEvent(ctx context.Context, id, userID string) (*Event, error) {
 	return u.events.GetEvent(ctx, id, userID)
 }
 
-// ListEventsRange K-1 范围聚合（月历一次请求）。区间合法性 400。重复日程按范围展开。
 func (u *ScheduleUsecase) ListEventsRange(ctx context.Context, userID string, start, end time.Time) ([]*Event, error) {
 	if start.IsZero() || end.IsZero() || !end.After(start) {
 		return nil, ErrInvalidTimeRange
@@ -196,10 +330,9 @@ func (u *ScheduleUsecase) ListEventsRange(ctx context.Context, userID string, st
 	if err != nil {
 		return nil, err
 	}
-	return expandRecurring(rows, start, end), nil
+	return ExpandRecurring(rows, start, end), nil
 }
 
-// SearchEvents 关键字找日程（1-200 条，默认 50）。
 func (u *ScheduleUsecase) SearchEvents(ctx context.Context, userID, keyword string, limit int) ([]*Event, error) {
 	keyword = strings.TrimSpace(keyword)
 	if keyword == "" {
@@ -217,38 +350,17 @@ func (u *ScheduleUsecase) SearchEvents(ctx context.Context, userID, keyword stri
 	return u.events.SearchEvents(ctx, userID, keyword, limit)
 }
 
-// ScheduleTask 任务→日程正向联动（409 语义同手工创建；标题缺省自动
-// 「执行：」前缀，平移 workbench scheduleTask）。
 func (u *ScheduleUsecase) ScheduleTask(ctx context.Context, workspaceID, userID, taskRef, taskTitle string, start, end time.Time, reminderMinutes int) (*Event, error) {
 	if strings.TrimSpace(taskRef) == "" || strings.TrimSpace(taskTitle) == "" {
 		return nil, ErrTitleRequired
 	}
-	if err := validateWindow("x", start, end); err != nil {
-		return nil, err
-	}
-	if err := u.countOverlap(ctx, userID, start, end, ""); err != nil {
-		return nil, err
-	}
-	ev := &Event{
-		ID:              "ev_" + uuid.NewString(),
-		WorkspaceID:     workspaceID,
-		UserID:          userID,
-		TaskRef:         taskRef,
-		TaskTitle:       taskTitle,
-		Title:           "执行：" + taskTitle,
-		StartAt:         start,
-		EndAt:           end,
-		ReminderMinutes: reminderMinutes,
-		Source:          SourceTaskSchedule,
-	}
-	normalizeEvent(ev)
-	if err := u.events.CreateEvent(ctx, ev); err != nil {
-		return nil, err
-	}
-	return ev, nil
+	return u.CreateEvent(ctx, &Event{
+		WorkspaceID: workspaceID, UserID: userID, TaskRef: taskRef, TaskTitle: taskTitle,
+		Title: "执行：" + taskTitle, StartAt: start, EndAt: end,
+		ReminderMinutes: reminderMinutes, Source: SourceTaskSchedule,
+	})
 }
 
-// ListTaskEvents 时间块反查（平移 workbench taskEvents：本人 + task 限定）。
 func (u *ScheduleUsecase) ListTaskEvents(ctx context.Context, userID, taskRef string) ([]*Event, error) {
 	if strings.TrimSpace(taskRef) == "" {
 		return nil, ErrTitleRequired

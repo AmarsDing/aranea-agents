@@ -1,5 +1,14 @@
 <template>
-  <div class="taxonomy-picker" @click="!disable && (menuOpen = !menuOpen)">
+  <div
+    class="taxonomy-picker"
+    role="button"
+    :tabindex="disable ? -1 : 0"
+    :aria-expanded="menuOpen"
+    :aria-disabled="disable ? 'true' : undefined"
+    @click="!disable && (menuOpen = !menuOpen)"
+    @keydown.enter.self.prevent="!disable && (menuOpen = !menuOpen)"
+    @keydown.space.self.prevent="!disable && (menuOpen = !menuOpen)"
+  >
     <q-field
       :model-value="displayLabel"
       :class="['taxonomy-field', controlClass]"

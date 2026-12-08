@@ -11,23 +11,17 @@ html body.body--dark,
 html body:not(.body--dark)
   --scifi-grid: color-mix(in srgb, var(--nt-accent) 5%, transparent)
   --scifi-edge: linear-gradient(90deg, transparent, var(--nt-accent-border) 30%, var(--nt-accent-border) 70%, transparent)
-  // 壳层玻璃恢复一点通透（深空皮肤里压平了），数据背板仍不透明
-  --glass-surface: color-mix(in srgb, var(--nt-bg-1) 82%, transparent)
-  --glass-surface-hover: color-mix(in srgb, var(--nt-bg-2) 90%, transparent)
-  --glass-blur-default: 10px
-  --glass-blur-hover: 10px
-  --glass-blur-medium: 12px
-  // 侧栏密度与形态（_sidebar.sass 全部读这些变量）
+  // 侧栏密度与形态（_sidebar.sass 全部读这些变量；玻璃表面与默认 blur 由活动皮肤 _skin-blueprint 控制）
   --sidebar-radius: var(--nt-radius-l)
   --sidebar-bg: color-mix(in srgb, var(--nt-bg-1) 78%, transparent)
   --sidebar-border: var(--nt-border-1)
   --sidebar-overlay: linear-gradient(180deg, var(--nt-accent-soft), transparent 22%)
-  --sidebar-padding-x: 8px
-  --sidebar-item-indent: 10px
-  --sidebar-section-padding: 14px 8px 6px
-  --sidebar-section-font-size: 11px
-  --sidebar-item-padding-x: 8px
-  --sidebar-item-padding-y: 4px
+  --sidebar-padding-x: var(--nt-space-2)
+  --sidebar-item-indent: var(--nt-space-3)
+  --sidebar-section-padding: var(--nt-space-3) var(--nt-space-2) var(--nt-space-1)
+  --sidebar-section-font-size: var(--nt-fs-micro)
+  --sidebar-item-padding-x: var(--nt-space-2)
+  --sidebar-item-padding-y: var(--nt-space-1)
   --sidebar-item-gap: 2px
   --sidebar-item-radius: var(--nt-radius-m)
   --sidebar-item-min-height: 36px
@@ -39,7 +33,7 @@ html body:not(.body--dark)
   --sidebar-item-active-color: var(--nt-text-0)
   --sidebar-item-active-shadow: inset 2px 0 0 var(--nt-accent), var(--nt-glow-soft)
   --sidebar-icon-size: 18px
-  --sidebar-icon-gap: 10px
+  --sidebar-icon-gap: var(--nt-space-2)
   --sidebar-icon-color: var(--nt-text-3)
   --sidebar-icon-active-color: var(--nt-accent)
 
@@ -131,12 +125,12 @@ html body .app-sidebar-nav
     font-variant-numeric: tabular-nums
     letter-spacing: 0
 
-  // 图标座：圆角小方块，选中时点亮
+  // 图标座：圆角小方块，选中时点亮（离散 32px 档位，18px 图标占比 56.25%）
   .q-item__section--avatar
-    flex: 0 0 28px
-    min-width: 28px
-    max-width: 28px
-    height: 28px
+    flex: 0 0 32px
+    min-width: 32px
+    max-width: 32px
+    height: 32px
     background: var(--nt-bg-2)
     border: 1px solid var(--nt-border-1)
     border-radius: var(--nt-radius-m)
@@ -168,10 +162,10 @@ html body .app-sidebar-nav
 
   // 收藏星标平时隐去，悬停、聚焦或已收藏时出现
   .app-sidebar-favorite
-    width: 28px
-    min-width: 28px
-    height: 28px
-    min-height: 28px
+    width: 32px
+    min-width: 32px
+    height: 32px
+    min-height: 32px
     opacity: 0
     transition: opacity var(--nt-transition)
 
@@ -204,17 +198,15 @@ html body .app-sidebar-divider
     height: 44px
     min-height: 44px
 
-// ——— 4. 卡片：半透明毛玻璃 + 淡描边 + 顶缘一道内高光（发光描边仅悬停 / 聚焦） ———
-// 选择器带 :root，权重压过 _ui-controls 的 body.body--dark .q-card（它排在本文件之后）
+// ——— 4. 卡片：通透渐变面板 + 1px 淡描边 + 顶缘内高光（模糊只留给壳层，避免同视口叠加 >2 层 blur） ———
 html:root body .q-card,
 html:root body .app-pane-card,
 html:root body .app-page-toolbar
   position: relative
-  background: var(--nt-glass-panel)
+  background: var(--nt-glass-panel), var(--nt-bg-1)
   border: 1px solid var(--nt-glass-border)
   border-radius: var(--nt-radius-l)
   box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
-  backdrop-filter: var(--nt-glass-filter)
   transition: border-color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
 
 html:root body .q-card:hover,
@@ -264,14 +256,19 @@ html body .q-dialog__backdrop
   backdrop-filter: blur(4px)
 
 // ——— 5. 控件 ———
-// 主按钮：悬停发光、按下回落；次要与文字按钮只变底色
+// 主按钮：浅色半透明底 + 冰青细描边，悬停柔光、按下回落；次要与图标按钮柔和提亮
 html body .q-btn
   border-radius: var(--nt-radius-m)
-  font-weight: 600
+  font-weight: 500
   letter-spacing: 0.01em
-  transition: box-shadow var(--nt-transition), transform var(--nt-transition), background-color var(--nt-transition)
+  transition: box-shadow var(--nt-transition), transform var(--nt-transition), background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
 
-  &.q-btn--round,
+  &.q-btn--round
+    border-radius: var(--nt-radius-m)
+
+    &.q-btn--dense
+      border-radius: var(--nt-radius-s)
+
   &.q-btn--fab
     border-radius: var(--nt-radius-pill)
 
@@ -279,43 +276,188 @@ html body .q-btn
     transform: translateY(1px)
 
 html body .q-btn.bg-primary:not(.q-btn--outline):not(.q-btn--flat):not(.disabled):hover
-  box-shadow: var(--nt-glow-accent)
+  box-shadow: var(--glass-inner-highlight), var(--nt-glow-soft)
 
 html body .q-btn.bg-negative:not(.q-btn--outline):not(.q-btn--flat):not(.disabled):hover
-  box-shadow: var(--nt-glow-danger)
+  box-shadow: var(--glass-inner-highlight), var(--nt-glow-danger)
 
 // 输入（文本框、下拉、日期等 q-field）：比面板暗一级的凹槽，描边只留一圈很淡的线；
 // 悬停描边略亮，聚焦换冰青描边并外发一圈柔光。不再用 Quasar 默认的亮白描边。
-// 选择器带 :root，权重压过 _ui-controls（它排在本文件之后）
+// 选择器带 :root，权重压过 _ui-controls（它排在本文件之前）
 html:root body .q-field--outlined .q-field__control,
 html:root body .q-field--filled .q-field__control
   background: var(--nt-field-bg)
   border-radius: var(--nt-radius-m)
   box-shadow: none
-  transition: box-shadow var(--nt-transition)
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), box-shadow var(--nt-transition)
 
   &::before
     background: none
     border: 1px solid var(--nt-field-border)
     border-radius: inherit
+    transition: border-color var(--nt-transition)
 
   &:hover::before
     border-color: var(--nt-border-2)
 
-html:root body .q-field--outlined.q-field--highlighted .q-field__control,
-html:root body .q-field--filled.q-field--highlighted .q-field__control
-  box-shadow: 0 0 0 3px var(--nt-accent-soft)
+html:root body .q-field--outlined.q-field--highlighted:not(.q-field--error) .q-field__control,
+html:root body .q-field--filled.q-field--highlighted:not(.q-field--error) .q-field__control
+  box-shadow: 0 0 0 2px var(--nt-accent-soft)
 
-html:root body .q-field--outlined.q-field--highlighted .q-field__control::after
+html:root body .q-field--outlined.q-field--highlighted:not(.q-field--error) .q-field__control::after
   border-width: 1px
-  border-color: var(--nt-accent)
+  border-color: color-mix(in srgb, var(--nt-accent) 75%, transparent)
 
-// 输入框的焦点由外面这一圈冰青描边 + 柔光表示；里面的原生 input 不再被全局兜底规则
-// （_ui-controls 的 :where(...):focus-visible，带 !important）另画一个方框
+html:root body .q-field--outlined.q-field--error .q-field__control,
+html:root body .q-field--filled.q-field--error .q-field__control
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nt-danger) 18%, transparent)
+
+html:root body .q-field--outlined.q-field--error .q-field__control::after
+  border-width: 1px
+  border-color: var(--nt-danger)
+
+// 输入框/文本框/下拉框的聚焦统一由克制的 1px 冰青描边 + 轻柔外晕表达，不再叠画黄色外环喧宾夺主
 .q-field__native:focus-visible,
 .q-field__input:focus-visible,
-.app-dock__form input:focus-visible
+.app-dock__form input:focus-visible,
+input:not([type='checkbox']):not([type='radio']):not([type='range']):focus-visible,
+textarea:focus-visible,
+select:focus-visible
   outline: 0 !important
+
+// 下拉选择（q-select）：统一触发态、箭头动效、无边框行内态与多选胶囊
+html:root body .q-select
+  .q-field__native,
+  .q-field__input
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-body)
+
+    &::placeholder
+      color: var(--nt-text-3)
+
+  .q-select__dropdown-icon
+    color: var(--nt-text-3)
+    font-size: 18px
+    transition: transform var(--nt-transition), color var(--nt-transition)
+
+  .q-field__focusable-action
+    color: var(--nt-text-3)
+    transition: color var(--nt-transition)
+
+    &:hover
+      color: var(--nt-text-0)
+
+  &:not(.q-field--disabled):hover
+    .q-select__dropdown-icon
+      color: var(--nt-text-1)
+
+  &.q-field--outlined:not(.q-field--disabled):hover .q-field__control
+    background: color-mix(in srgb, var(--nt-field-bg) 82%, var(--nt-bg-2))
+
+  &.q-field--focused:not(.q-field--error),
+  &.q-field--highlighted:not(.q-field--error)
+    .q-select__dropdown-icon
+      color: var(--nt-accent)
+
+  &.q-field--error
+    .q-select__dropdown-icon
+      color: var(--nt-danger)
+
+  &.q-field--disabled
+    opacity: 0.56
+    cursor: not-allowed
+
+    .q-field__control::before
+      border-style: dashed
+      border-color: var(--nt-border-0)
+
+  // 无边框行内下拉（表格/邮件头等）：平时轻量、悬停显底、展开点亮冰青
+  &.q-field--borderless
+    .q-field__control
+      padding: 0 var(--nt-space-2)
+      border-radius: var(--nt-radius-s)
+      transition: background-color var(--nt-transition)
+
+    &:not(.q-field--disabled):hover .q-field__control
+      background: var(--nt-tile-hover)
+
+    &.q-field--focused .q-field__control,
+    &.q-field--highlighted .q-field__control
+      background: var(--nt-accent-soft)
+
+  // 多选模式胶囊标签（use-chips）
+  .q-chip
+    height: 24px
+    margin: 2px 4px 2px 0
+    padding: 0 var(--nt-space-2)
+    background: var(--nt-accent-soft)
+    border: 1px solid color-mix(in srgb, var(--nt-accent) 32%, var(--nt-border-1))
+    border-radius: var(--nt-radius-pill)
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-caption)
+    font-weight: 500
+
+    .q-chip__icon--remove
+      color: var(--nt-text-2)
+      opacity: 0.85
+
+      &:hover
+        color: var(--nt-text-0)
+        opacity: 1
+
+// 下拉按钮（q-btn-dropdown）：箭头颜色与展开反馈对齐 q-select
+html:root body .q-btn-dropdown
+  .q-btn-dropdown__arrow
+    color: var(--nt-text-2)
+    font-size: 18px
+    transition: transform var(--nt-transition), color var(--nt-transition)
+
+  &:not(.disabled):hover .q-btn-dropdown__arrow,
+  &[aria-expanded='true'] .q-btn-dropdown__arrow
+    color: var(--nt-accent)
+
+// 原生 <select>：与 q-select 共用蓝图凹槽、纯令牌双斜线箭头与昼夜 color-scheme
+html body.body--dark select
+  color-scheme: dark
+
+html body:not(.body--dark) select
+  color-scheme: light
+
+html:root body select:not(.cc-sel select)
+  appearance: none
+  -webkit-appearance: none
+  padding-right: 30px
+  background-color: var(--nt-field-bg)
+  background-image: linear-gradient(45deg, transparent 50%, var(--nt-text-2) 50%), linear-gradient(135deg, var(--nt-text-2) 50%, transparent 50%)
+  background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%
+  background-size: 5px 5px, 5px 5px
+  background-repeat: no-repeat
+  border: 1px solid var(--nt-field-border)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-0)
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), box-shadow var(--nt-transition)
+
+  &:hover:not(:disabled)
+    background-color: color-mix(in srgb, var(--nt-field-bg) 82%, var(--nt-bg-2))
+    border-color: var(--nt-border-2)
+    background-image: linear-gradient(45deg, transparent 50%, var(--nt-text-0) 50%), linear-gradient(135deg, var(--nt-text-0) 50%, transparent 50%)
+
+  &:focus:not(:disabled)
+    border-color: color-mix(in srgb, var(--nt-accent) 75%, transparent)
+    box-shadow: 0 0 0 2px var(--nt-accent-soft)
+    background-image: linear-gradient(45deg, transparent 50%, var(--nt-accent) 50%), linear-gradient(135deg, var(--nt-accent) 50%, transparent 50%)
+    outline: none
+
+  &:disabled
+    opacity: 0.56
+    cursor: not-allowed
+    border-style: dashed
+
+  option,
+  optgroup
+    background-color: var(--nt-bg-2)
+    color: var(--nt-text-0)
 
 // 复选框：圆角小方块，未选时的边框不刺眼
 html:root body .q-checkbox__bg
@@ -346,13 +488,13 @@ html body .q-tabs
     background: var(--nt-accent)
     box-shadow: var(--nt-glow-accent)
 
-// 分段切换（q-btn-toggle）：一条暗槽，选中块铺一层冰青底。
+// 分段切换（q-btn-toggle）：柔和半透明轨道，选中块铺一层冰青底。
 // 去掉 outline 模式下每个按钮自己的描边——它和外面的槽叠成「框里套框」
 html:root body .q-btn-toggle
-  gap: 2px
-  padding: 3px
-  background: var(--nt-field-bg)
-  border: 1px solid var(--nt-field-border)
+  gap: calc(var(--nt-space-1) / 2)
+  padding: var(--nt-space-1)
+  background: var(--nt-tab-track-bg, var(--nt-tile-bg))
+  border: 1px solid var(--nt-tab-track-border, var(--nt-border-1))
   border-radius: var(--nt-radius-m)
   box-shadow: none
 
@@ -373,7 +515,7 @@ html:root body .q-btn-toggle
     color: var(--nt-accent)
 
 // 表格：数据区不透明，表头小号等宽，悬停整行点亮
-html body .q-table__container
+html:root body .q-table__container
   background: var(--nt-data-bg)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-l)
@@ -409,20 +551,83 @@ html body .q-badge
   font-family: var(--nt-font-mono)
   font-variant-numeric: tabular-nums
 
-// 菜单与提示：抬起的小面板
-html body .q-menu
-  background: var(--nt-bg-2)
-  border: 1px solid var(--nt-border-2)
+// 菜单与下拉弹层（q-menu / q-select popup）：关联浮层继承壳层玻璃材质（1px 内描边 + 上沿高光 + 同心圆角 8px 外 / 6px 内）
+html:root body .q-menu
+  color: var(--nt-text-1)
+  background: var(--nt-glass-bg)
+  border: 1px solid var(--nt-glass-border)
   border-radius: var(--nt-radius-m)
-  box-shadow: var(--nt-shadow-depth)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
+  backdrop-filter: var(--nt-glass-filter)
+  -webkit-backdrop-filter: var(--nt-glass-filter)
+  scrollbar-width: thin
+  scrollbar-color: var(--nt-border-2) transparent
+
+  &::-webkit-scrollbar
+    width: 5px
+    height: 5px
+
+  &::-webkit-scrollbar-track
+    background: transparent
+
+  &::-webkit-scrollbar-thumb
+    border-radius: var(--nt-radius-s)
+    background-color: var(--nt-border-2)
+
+  &::-webkit-scrollbar-thumb:hover
+    background-color: var(--nt-accent-border)
+
+  // 同时覆盖 q-list 与 q-select 的 q-virtual-scroll__content，确保同心圆角内边距（4px）
+  > .q-list,
+  > .q-virtual-scroll__content
+    padding: var(--nt-space-1)
 
   .q-item
     min-height: 36px
+    margin: 1px 0
+    padding: var(--nt-space-1) var(--nt-space-3)
     border-radius: var(--nt-radius-s)
+    color: var(--nt-text-1)
+    font-size: var(--nt-fs-body)
+    line-height: 1.4
+    transition: background-color var(--nt-transition), color var(--nt-transition)
 
-    &:hover,
-    &.q-manual-focusable--focused
+    &.q-item--dense
+      min-height: 32px
+      padding: var(--nt-space-1) var(--nt-space-2)
+
+    .q-item__label--caption
+      color: var(--nt-text-3)
+      font-size: var(--nt-fs-caption)
+
+    .q-item__section--avatar,
+    .q-item__section--side
+      color: var(--nt-text-2)
+
+    &:hover:not(.disabled),
+    &.q-manual-focusable--focused:not(.disabled)
+      background: var(--nt-tile-hover)
+      color: var(--nt-text-0)
+
+    &.q-item--active,
+    &.q-item--selected,
+    &[aria-selected='true']
       background: var(--nt-accent-soft)
+      color: var(--nt-accent)
+      font-weight: 600
+      box-shadow: inset 2px 0 0 var(--nt-accent)
+
+      .q-item__section--avatar,
+      .q-item__section--side
+        color: var(--nt-accent)
+
+      &:hover:not(.disabled),
+      &.q-manual-focusable--focused:not(.disabled)
+        background: var(--nt-accent-hover)
+
+    &.disabled
+      opacity: 0.45
+      cursor: not-allowed
 
 html body .q-tooltip
   background: var(--nt-bg-3)

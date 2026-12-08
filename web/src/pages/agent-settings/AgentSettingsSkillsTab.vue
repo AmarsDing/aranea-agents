@@ -17,14 +17,14 @@
         <div class="settings-section__actions">
           <q-btn
             flat
-            rounded
             dense
             no-caps
+            icon="refresh"
             label="刷新列表"
             :loading="loadingSkillSlugs"
             @click="$emit('load-skill-slugs')"
           />
-          <q-btn flat rounded dense no-caps label="恢复默认" @click="confirmReset" />
+          <q-btn flat dense no-caps icon="restart_alt" label="恢复默认" @click="confirmReset" />
         </div>
       </div>
 
@@ -44,13 +44,16 @@
             emit-value
             map-options
             :options="skillLoadModeOptions"
-            label="skill_load_mode"
-            hint="默认 progressive（对齐渐进披露：先 skill_load 再执行）；需 Skill 正文常驻上下文时改 session"
+            :label="t('agentAssembly.skillLoadModeLabel')"
+            hint="skill_load_mode：默认 progressive（先 skill_load 再执行）；需正文常驻上下文时改 session"
           />
         </div>
 
-        <div class="settings-subsection">
-          <div class="settings-subsection__head row items-center justify-between">
+        <div
+          class="settings-subsection"
+          :class="{ 'settings-subsection--dimmed': !config.skillRuntime.intent_routing_enabled }"
+        >
+          <div class="settings-subsection__head">
             <div>
               <div class="settings-subsection__title">意图收窄</div>
               <p class="settings-subsection__hint">根据用户消息关键词匹配意图路径，缩小 Skill 候选集。</p>
@@ -66,6 +69,7 @@
               label="最多意图路径数"
               :min="1"
               :max="32"
+              :disable="!config.skillRuntime.intent_routing_enabled"
             />
             <q-input
               v-model.number="config.skillRuntime.max_skills_in_toolset"
@@ -75,6 +79,7 @@
               label="工具集内 Skill 上限"
               :min="1"
               :max="256"
+              :disable="!config.skillRuntime.intent_routing_enabled"
             />
           </div>
         </div>
@@ -97,6 +102,7 @@
               use-input
               new-value-mode="add-unique"
               input-debounce="0"
+              :virtual-scroll-slice-size="30"
               :options="skillSlugOptions"
               option-label="label"
               option-value="value"
@@ -115,6 +121,7 @@
               use-input
               new-value-mode="add-unique"
               input-debounce="0"
+              :virtual-scroll-slice-size="30"
               :options="skillSlugOptions"
               option-label="label"
               option-value="value"
@@ -160,30 +167,34 @@
       </div>
 
       <template v-if="config.tools.enabled">
-        <div class="app-form-field-grid app-form-field-grid--2col q-mb-md">
+        <div class="as-form-row q-mb-sm">
           <q-select
             v-model="config.tools.profile"
+            class="as-field-md"
             dense
             outlined
             emit-value
             map-options
             label="工具配置文件"
-            hint="chat_only / read_only / coding / research / full（另：minimal·safe 别名，system_admin·spirit 系统内部）"
+            hint="chat_only / read_only / coding / research / full"
             :options="toolProfileOptions"
           />
-          <q-banner v-if="config.tools.profile === 'full'" class="app-grid-span-full settings-warning-banner" rounded>
-            <strong>full</strong> 配置文件会暴露平台全部工具，仅建议在受信环境使用。
-          </q-banner>
           <q-input
             v-model="config.tools.tool_call_prefix"
+            class="as-field-sm"
             dense
             outlined
+            input-class="ar-mono"
             label="工具调用前缀"
-            hint="如 proxy_，解析前会从工具名剥离"
+            hint="如 proxy_，解析前剥离"
           />
+        </div>
+        <q-banner v-if="config.tools.profile === 'full'" class="settings-warning-banner q-mb-md" rounded>
+          <strong>full</strong> 配置文件会暴露平台全部工具，仅建议在受信环境使用。
+        </q-banner>
+        <div class="app-form-field-grid app-form-field-grid--3col q-mb-md">
           <q-select
             v-model="config.tools.allow"
-            class="app-grid-span-full"
             dense
             outlined
             multiple
@@ -191,6 +202,7 @@
             color="primary"
             emit-value
             map-options
+            :virtual-scroll-slice-size="30"
             label="允许"
             :options="toolSelectOptions"
             :loading="loadingCatalogTools"
@@ -204,6 +216,7 @@
             color="primary"
             emit-value
             map-options
+            :virtual-scroll-slice-size="30"
             label="拒绝"
             :options="toolSelectOptions"
             :loading="loadingCatalogTools"
@@ -217,6 +230,7 @@
             color="primary"
             emit-value
             map-options
+            :virtual-scroll-slice-size="30"
             label="并行白名单"
             :options="toolSelectOptions"
             :loading="loadingCatalogTools"
@@ -227,51 +241,57 @@
         </q-banner>
 
         <div class="settings-subsection settings-subsection--flat q-mb-md">
-          <div class="settings-subsection__head row items-center justify-between">
+          <div class="settings-subsection__head">
             <div>
               <div class="settings-subsection__title">工具重试</div>
               <p class="settings-subsection__hint">失败时指数退避 + 随机抖动。</p>
             </div>
             <q-toggle v-model="config.tools.retry.enabled" />
           </div>
-          <div v-if="config.tools.retry.enabled" class="app-form-field-grid app-form-field-grid--2col">
-            <q-input
-              v-model.number="config.tools.retry.max_attempts"
-              dense
-              outlined
-              type="number"
-              label="最大重试次数"
-              hint="含首次调用"
-            />
-            <q-input
-              v-model.number="config.tools.retry.initial_interval_ms"
-              dense
-              outlined
-              type="number"
-              label="初始间隔 (ms)"
-            />
-            <q-input
-              v-model.number="config.tools.retry.backoff_factor"
-              dense
-              outlined
-              type="number"
-              step="0.1"
-              label="退避因子"
-            />
-            <q-input
-              v-model.number="config.tools.retry.max_interval_ms"
-              dense
-              outlined
-              type="number"
-              label="最大间隔 (ms)"
-            />
-            <q-toggle v-model="config.tools.retry.jitter" label="随机抖动" />
-          </div>
+          <template v-if="config.tools.retry.enabled">
+            <div class="app-form-field-grid app-form-field-grid--4col">
+              <q-input
+                v-model.number="config.tools.retry.max_attempts"
+                dense
+                outlined
+                type="number"
+                label="最大重试次数"
+                hint="含首次调用"
+              />
+              <q-input
+                v-model.number="config.tools.retry.initial_interval_ms"
+                dense
+                outlined
+                type="number"
+                label="初始间隔 (ms)"
+              />
+              <q-input
+                v-model.number="config.tools.retry.backoff_factor"
+                dense
+                outlined
+                type="number"
+                step="0.1"
+                label="退避因子"
+              />
+              <q-input
+                v-model.number="config.tools.retry.max_interval_ms"
+                dense
+                outlined
+                type="number"
+                label="最大间隔 (ms)"
+              />
+            </div>
+            <div class="as-toggle-row q-mt-xs">
+              <q-toggle v-model="config.tools.retry.jitter" label="随机抖动" />
+            </div>
+          </template>
         </div>
 
-        <div class="settings-subsection settings-subsection--flat q-mb-md">
-          <div class="settings-subsection__title q-mb-sm">并行与流式</div>
-          <div class="app-form-field-grid app-form-field-grid--2col">
+        <div class="settings-subsection settings-subsection--flat">
+          <div class="settings-subsection__head">
+            <div class="settings-subsection__title">并行与流式</div>
+          </div>
+          <div class="as-toggle-row">
             <q-toggle v-model="config.tools.parallel_enabled" label="并行工具调用" />
             <q-toggle v-model="config.tools.streaming_enabled" label="流式工具（StreamableCall）" />
           </div>
@@ -308,7 +328,7 @@
       </div>
       <q-select
         v-model="config.code_executor_type"
-        class="app-field-md"
+        class="as-field-md"
         dense
         outlined
         emit-value

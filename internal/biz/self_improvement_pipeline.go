@@ -50,6 +50,13 @@ type SICriticStage interface {
 	Review(ctx context.Context, run *SelfImprovementRun, patch *PatcherOutput) (*CriticReport, error)
 }
 
+// SIAgentEvolutionSink delegates agent/skill-scoped findings from Analyst triage
+// to the agent/skill evolution lane instead of patching platform source code.
+// Stability:evolving
+type SIAgentEvolutionSink interface {
+	DelegateAgentEvolution(ctx context.Context, run *SelfImprovementRun, diag *Diagnosis) error
+}
+
 // SelfImprovementPipelineDeps carries the pipeline's injected dependencies.
 type SelfImprovementPipelineDeps struct {
 	Analyst      SIAnalystStage
@@ -59,11 +66,12 @@ type SelfImprovementPipelineDeps struct {
 	Suggestions  UnifiedEvolutionQueryReader
 	RunReader    SelfImprovementRunReader
 	RunWriter    SelfImprovementRunWriter
-	Classifier   *SIRiskClassifier // nil → 默认规则
-	ActivitySink SIActivitySink    // nil → 不挂载过程活动（T3.6）
-	Control      *SIControlPlane   // nil → 无用户介入（T3.6）
-	MaxAttempts  int               // ≤0 → 3
-	MaxDiffLines int               // ≤0 → DefaultMaxDiffLines
+	Classifier   *SIRiskClassifier    // nil → 默认规则
+	ActivitySink SIActivitySink       // nil → 不挂载过程活动（T3.6）
+	Control      *SIControlPlane      // nil → 无用户介入（T3.6）
+	AgentEvoSink SIAgentEvolutionSink // nil → 仅记录分诊结论并安全关闭
+	MaxAttempts  int                  // ≤0 → 3
+	MaxDiffLines int                  // ≤0 → DefaultMaxDiffLines
 	Lg           loggateway.Logger
 }
 
@@ -79,6 +87,7 @@ type SelfImprovementPipelineUsecase struct {
 	classifier   *SIRiskClassifier
 	activitySink SIActivitySink
 	control      *SIControlPlane
+	agentEvoSink SIAgentEvolutionSink
 	maxAttempts  int
 	maxDiffLines int
 	lg           loggateway.Logger
@@ -120,6 +129,7 @@ func NewSelfImprovementPipelineUsecase(deps SelfImprovementPipelineDeps) *SelfIm
 		classifier:   classifier,
 		activitySink: deps.ActivitySink,
 		control:      deps.Control,
+		agentEvoSink: deps.AgentEvoSink,
 		maxAttempts:  maxAttempts,
 		maxDiffLines: maxDiffLines,
 		lg:           lg.With(loggateway.Domain("self_improve_pipeline")),
@@ -131,7 +141,12 @@ const siConfidenceFloor = 0.5
 
 // siClosedReasonRecordOnlyPrefix 是 record_only 关闭原因的前缀（低置信度仅
 // 记录，补丁从未应用）。outcome 归因按此前缀区分 effective/neutral。
-const siClosedReasonRecordOnlyPrefix = "record_only"
+const (
+	siClosedReasonRecordOnlyPrefix       = "record_only"
+	siClosedReasonExternalPrefix         = "external_transient"
+	siClosedReasonDelegatedAgentPrefix   = "delegated_agent_evolution"
+	siClosedReasonIneffectivePrefix      = "ineffective"
+)
 
 // Execute runs the pipeline for one detected run until a terminal or
 // governance-waiting state. Stage errors fail the run (status=failed) and are
@@ -263,32 +278,72 @@ func (uc *SelfImprovementPipelineUsecase) Execute(ctx context.Context, runID str
 	if err := transition(RunEventDiagnose); err != nil {
 		return err
 	}
-	// 用户介入（S4）：Analyst LLM 调用可能分钟级，调用前消费一次控制指令。
-	if cmd, ok := pollControl(); ok {
-		if exitErr, exit := handleControl(cmd); exit {
-			return exitErr
+	var diagnosis *Diagnosis
+	if run.Diagnosis != nil && strings.TrimSpace(run.Diagnosis.RootCause) != "" && !siIsDiagnoseOnly(run.Metadata) {
+		// Resumed from awaiting_patch via ProceedToPatch: reuse existing Diagnosis without re-billing Analyst LLM.
+		diagnosis = run.Diagnosis
+	} else {
+		// 用户介入（S4）：Analyst LLM 调用可能分钟级，调用前消费一次控制指令。
+		if cmd, ok := pollControl(); ok {
+			if exitErr, exit := handleControl(cmd); exit {
+				return exitErr
+			}
 		}
-	}
-	cursor.stage, cursor.attempt = SIStageDiagnosing, 0
-	emitStage(SIStageDiagnosing, 0, ActivityStatusRunning, "")
-	var sug *UnifiedEvolutionSuggestion
-	if uc.suggestions != nil {
-		if s, serr := uc.suggestions.GetByID(ctx, run.SuggestionID); serr == nil {
-			sug = s
+		cursor.stage, cursor.attempt = SIStageDiagnosing, 0
+		emitStage(SIStageDiagnosing, 0, ActivityStatusRunning, "")
+		var sug *UnifiedEvolutionSuggestion
+		if uc.suggestions != nil && strings.TrimSpace(run.SuggestionID) != "" {
+			if s, serr := uc.suggestions.GetByID(ctx, run.SuggestionID); serr == nil {
+				sug = s
+			}
 		}
-	}
-	diagnosis, err := uc.analyst.Analyze(ctx, run, sug)
-	if err != nil {
-		return failWith(fmt.Errorf("analyst: %w", err))
-	}
-	run.Diagnosis = diagnosis
-	emitStage(SIStageDiagnosing, 0, ActivityStatusCompleted, "")
-	cursor.stage = ""
-	if diagnosis.Confidence < siConfidenceFloor {
-		run.ClosedReason = fmt.Sprintf("%s: confidence %.2f < %.2f", siClosedReasonRecordOnlyPrefix, diagnosis.Confidence, siConfidenceFloor)
-		uc.lg.Info("self-improve run record-only (low confidence)",
-			loggateway.StepID("si_pipeline.record_only"), loggateway.Str("run_id", run.ID))
-		return transition(RunEventRecordOnly)
+		// Mirror suggestion's redacted evidence_bundle onto run.Metadata so both the
+		// console drawer and Watchdog fingerprint recurrence checks can inspect it.
+		if sug != nil && len(sug.Metadata) > 0 && !siMetaHasKey(run.Metadata, SIMetaEvidenceBundle) {
+			if eb := siExtractRawMetaKey(sug.Metadata, SIMetaEvidenceBundle); len(eb) > 0 {
+				run.Metadata = siWatchMetaMerge(run.Metadata, SIMetaEvidenceBundle, eb)
+			}
+		}
+		var aerr error
+		diagnosis, aerr = uc.analyst.Analyze(ctx, run, sug)
+		if aerr != nil {
+			return failWith(fmt.Errorf("analyst: %w", aerr))
+		}
+		run.Diagnosis = diagnosis
+		emitStage(SIStageDiagnosing, 0, ActivityStatusCompleted, "")
+		cursor.stage = ""
+		if diagnosis.Confidence < siConfidenceFloor {
+			run.ClosedReason = fmt.Sprintf("%s: confidence %.2f < %.2f", siClosedReasonRecordOnlyPrefix, diagnosis.Confidence, siConfidenceFloor)
+			uc.lg.Info("self-improve run record-only (low confidence)",
+				loggateway.StepID("si_pipeline.record_only"), loggateway.Str("run_id", run.ID))
+			return transition(RunEventRecordOnly)
+		}
+		// Phase 1 四路分诊：外部上游故障与单个 Agent 提示词/技能问题绝不送去改平台源码。
+		switch diagnosis.RootCauseCategory {
+		case SIRootCauseExternalTransient:
+			run.ClosedReason = siTruncateClosedReason(fmt.Sprintf("%s: %s", siClosedReasonExternalPrefix, diagnosis.RootCause))
+			uc.lg.Info("self-improve run triaged as external_transient, skipping patcher",
+				loggateway.StepID("si_pipeline.triage_external"), loggateway.Str("run_id", run.ID))
+			return transition(RunEventRecordOnly)
+		case SIRootCauseAgentOrSkill:
+			if uc.agentEvoSink != nil {
+				if derr := uc.agentEvoSink.DelegateAgentEvolution(ctx, run, diagnosis); derr != nil {
+					uc.lg.Warn("self-improve agent evolution delegation degraded",
+						loggateway.StepID("si_pipeline.triage_agent"),
+						loggateway.Str("run_id", run.ID), loggateway.Err(derr))
+				}
+			}
+			run.ClosedReason = siTruncateClosedReason(fmt.Sprintf("%s: %s", siClosedReasonDelegatedAgentPrefix, diagnosis.RootCause))
+			uc.lg.Info("self-improve run triaged as agent_or_skill, delegated out of repo patcher",
+				loggateway.StepID("si_pipeline.triage_agent"), loggateway.Str("run_id", run.ID))
+			return transition(RunEventRecordOnly)
+		}
+		// Phase 2 只诊不修模式：输出问题点与解决方案后停在 awaiting_patch，待人工确认再生成补丁。
+		if siIsDiagnoseOnly(run.Metadata) {
+			uc.lg.Info("self-improve run paused at awaiting_patch (diagnose_only)",
+				loggateway.StepID("si_pipeline.diagnose_only"), loggateway.Str("run_id", run.ID))
+			return transition(RunEventDiagnoseDone)
+		}
 	}
 
 	// ── Patching ────────────────────────────────────────────────────────────
@@ -331,6 +386,9 @@ func (uc *SelfImprovementPipelineUsecase) Execute(ctx context.Context, runID str
 		}
 
 		// Fail-fast 策略门禁（Verify 前，不消耗沙盒 Gate）。
+		if serr := ValidateDiffSafety(patch.Diff); serr != nil {
+			return rejectWith("unsafe_diff: " + serr.Error())
+		}
 		if verr := ValidateDiffSize(patch.Diff, uc.maxDiffLines); verr != nil {
 			return rejectWith("oversize_diff: " + verr.Error())
 		}

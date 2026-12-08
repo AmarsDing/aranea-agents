@@ -33,9 +33,11 @@ func (s *ChatService) GetRunStatus(ctx context.Context, req *chatv1.GetRunStatus
 				resp.Status = snap.Status
 				resp.ErrorMessage = snap.ErrorMessage
 				resp.UpdatedAt = snap.UpdatedAt
-			} else {
-				return nil, apierror.NotFound(apierror.DomainChat, "no run found for session")
 			}
+			// else: stale leftover without run_id (SP-1e) — answer the idle
+			// zero-state instead of 404, so idle sessions stop leaving red
+			// entries in the network panel (C11); the dirty snapshot is still
+			// never served.
 		} else {
 			resp.RunId = snap.RunID
 			resp.Status = snap.Status

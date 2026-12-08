@@ -215,7 +215,43 @@ export const useChatSessionStore = defineStore('chatSession', () => {
 
   // --- Original methods (kept for backward compat, prefer unified methods) ---
 
+  // C3（2026-12-08）：同一 agent / 关键词 / 代际的首页加载在途时复用同一个 promise。
+  // 切换 agent 时 selectedAgentId watcher 与 selectAgent 会并发各拉一次同样的列表。
+  let inFlightFirstPage: { key: string; promise: Promise<void> } | null = null;
+
   async function loadAgentSessions(agentId: string, opts?: { refreshOnly?: boolean }) {
+    if (!agentId) return;
+    if (opts?.refreshOnly) return runLoadAgentSessions(agentId, opts);
+    const keyword = agentId === _currentAgentId ? sessionListKeyword.value.trim() : '';
+    const key = [agentId, keyword, _loadGeneration].join('\u0000');
+    if (inFlightFirstPage?.key === key) return inFlightFirstPage.promise;
+    const entry = { key, promise: runLoadAgentSessions(agentId, opts) };
+    inFlightFirstPage = entry;
+    try {
+      await entry.promise;
+    } finally {
+      if (inFlightFirstPage === entry) inFlightFirstPage = null;
+    }
+  }
+
+  /**
+   * C3（2026-12-08）：嵌入式对话（会话中心详情）不显示侧栏会话列表，不必拉列表。
+   * 只记住当前 agent；切到别的 agent 时清掉旧 agent 的列表，避免之后进入完整
+   * 聊天页时 refreshOnly 合并把别的 agent 的会话混进来。
+   */
+  function adoptAgentWithoutList(agentId: string) {
+    if (!agentId) return;
+    if (agentId !== _currentAgentId) {
+      sessions.value = [];
+      sessionsTotal.value = 0;
+      listOffset.value = 0;
+      sessionListKeyword.value = '';
+    }
+    _currentAgentId = agentId;
+    error.value = null;
+  }
+
+  async function runLoadAgentSessions(agentId: string, opts?: { refreshOnly?: boolean }) {
     if (!agentId) return;
     // 切换 agent 时清空搜索词，避免把上一个 agent 的过滤条件带过来
     if (agentId !== _currentAgentId) {
@@ -599,7 +635,11 @@ export const useChatSessionStore = defineStore('chatSession', () => {
     }
   }
 
-  function reconcileFromServer(sessionId: string, serverSession: Session) {
+  function reconcileFromServer(
+    sessionId: string,
+    serverSession: Session,
+    opts?: { forceServerContext?: boolean },
+  ) {
     const id = sessionId.trim();
     if (!id) return;
     const local = findSessionById(id);
@@ -621,16 +661,20 @@ export const useChatSessionStore = defineStore('chatSession', () => {
             context_used_tokens: local.context_used_tokens ?? 0,
           }
         : undefined,
+      opts,
     );
     patchSessionMetricsLocal(id, patch);
   }
 
-  async function fetchAndReconcileSession(sessionId: string): Promise<void> {
+  async function fetchAndReconcileSession(
+    sessionId: string,
+    opts?: { forceServerContext?: boolean },
+  ): Promise<void> {
     const id = sessionId.trim();
     if (!id) return;
     try {
       const serverSession = await getSession(id);
-      reconcileFromServer(id, serverSession);
+      reconcileFromServer(id, serverSession, opts);
     } catch (e: unknown) {
       error.value = e instanceof Error ? e.message : String(e);
     }
@@ -678,7 +722,7 @@ export const useChatSessionStore = defineStore('chatSession', () => {
   async function compactSessionAction(sessionId: string, preserveInstruction?: string): Promise<CompactSessionResult> {
     const result = await compactSession(sessionId, preserveInstruction);
     if (result.compacted) {
-      await fetchAndReconcileSession(sessionId);
+      await fetchAndReconcileSession(sessionId, { forceServerContext: true });
     }
     return result;
   }
@@ -713,11 +757,19 @@ export const useChatSessionStore = defineStore('chatSession', () => {
 
   // --- Compress status ---
   const compressStatus = ref<CompressStatus>('normal');
+  let compressStatusSeq = 0;
 
   async function fetchCompressStatus(sessionId: string): Promise<CompressStatus> {
+    const seq = ++compressStatusSeq;
     try {
       const status = await getCompressStatus(sessionId);
-      compressStatus.value = status;
+      const matchesCurrent =
+        selectedSession.value?.id === sessionId ||
+        teamSelectedSessionId.value === sessionId ||
+        (!selectedSession.value && !teamSelectedSessionId.value);
+      if (seq === compressStatusSeq && matchesCurrent) {
+        compressStatus.value = status;
+      }
       return status;
     } catch (err) {
       // 压缩状态查询失败降级为当前值（不阻断会话操作），但要留痕
@@ -727,6 +779,7 @@ export const useChatSessionStore = defineStore('chatSession', () => {
   }
 
   function resetCompressStatus() {
+    compressStatusSeq += 1;
     compressStatus.value = 'normal';
   }
 
@@ -782,6 +835,7 @@ export const useChatSessionStore = defineStore('chatSession', () => {
     clearSessionsByKind,
     // Original methods (for direct agent/team access)
     loadAgentSessions,
+    adoptAgentWithoutList,
     loadTeamSessions,
     addAgentSession,
     addTeamSession,

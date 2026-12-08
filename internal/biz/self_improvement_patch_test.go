@@ -3,6 +3,8 @@ package biz
 import (
 	"context"
 	"testing"
+
+	"aranea-agents/pkg/apierror"
 )
 
 // ── T2.1: RepoSandbox port (design §4.2) ─────────────────────────────────────
@@ -247,6 +249,43 @@ func TestParseUnifiedDiffFiles(t *testing.T) {
 		},
 		{name: "empty diff", diff: "", want: nil},
 		{name: "garbage without headers", diff: "hello\nworld\n", want: nil},
+		{
+			name: "pure git rename without ---/+++",
+			diff: "diff --git a/internal/biz/old.go b/internal/biz/new.go\n" +
+				"similarity index 100%\n" +
+				"rename from internal/biz/old.go\n" +
+				"rename to internal/biz/new.go\n",
+			want: []PatchFileChange{{Path: "internal/biz/new.go", OldPath: "internal/biz/old.go", Kind: PatchChangeRenamed}},
+		},
+		{
+			name: "timestamped ---/+++ headers stripped",
+			diff: "--- a/docs/a.md\t2026-12-07 00:00:00 +0000\n" +
+				"+++ b/docs/a.md\t2026-12-07 00:00:01 +0000\n" +
+				"@@ -1 +1 @@\n-a\n+b\n",
+			want: []PatchFileChange{{Path: "docs/a.md", Kind: PatchChangeModified}},
+		},
+		{
+			name: "GIT binary patch flagged unsafe",
+			diff: "diff --git a/assets/logo.png b/assets/logo.png\n" +
+				"new file mode 100644\n" +
+				"GIT binary patch\nliteral 4\nLcmZQzU|<0R00031\n",
+			want: []PatchFileChange{{Path: "assets/logo.png", Kind: PatchChangeAdded, UnsafeReason: "binary patch is forbidden"}},
+		},
+		{
+			name: "Binary files line flagged unsafe",
+			diff: "diff --git a/assets/a.bin b/assets/a.bin\n" +
+				"Binary files a/assets/a.bin and b/assets/a.bin differ\n",
+			want: []PatchFileChange{{Path: "assets/a.bin", Kind: PatchChangeModified, UnsafeReason: "binary patch is forbidden"}},
+		},
+		{
+			name: "symlink mode 120000 flagged unsafe",
+			diff: "diff --git a/link b/link\n" +
+				"new file mode 120000\n" +
+				"--- /dev/null\n" +
+				"+++ b/link\n" +
+				"@@ -0,0 +1 @@\n+/etc/passwd\n",
+			want: []PatchFileChange{{Path: "link", Kind: PatchChangeAdded, UnsafeReason: "symlink mode 120000 is forbidden"}},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -341,6 +380,41 @@ func TestCheckProtectedFiles(t *testing.T) {
 			changes: []PatchFileChange{{Path: "internal/biz/chat_usecase.go", Kind: PatchChangeModified}},
 			wantHit: nil,
 		},
+		{
+			name:    "self-improvement biz file blocked",
+			changes: []PatchFileChange{{Path: "internal/biz/self_improvement_risk.go", Kind: PatchChangeModified}},
+			wantHit: []string{"internal/biz/self_improvement_risk.go"},
+		},
+		{
+			name:    "self-improvement service file blocked",
+			changes: []PatchFileChange{{Path: "internal/service/self_improvement.go", Kind: PatchChangeModified}},
+			wantHit: []string{"internal/service/self_improvement.go"},
+		},
+		{
+			name:    "permission registry generated file blocked",
+			changes: []PatchFileChange{{Path: "internal/server/middleware/permission_registry_gen.go", Kind: PatchChangeModified}},
+			wantHit: []string{"internal/server/middleware/permission_registry_gen.go"},
+		},
+		{
+			name:    "pb.go generated file blocked",
+			changes: []PatchFileChange{{Path: "api/kratos/hook/v1/hook.pb.go", Kind: PatchChangeModified}},
+			wantHit: []string{"api/kratos/hook/v1/hook.pb.go"},
+		},
+		{
+			name:    "nested ent generated file blocked",
+			changes: []PatchFileChange{{Path: "internal/data/ent/agent/agent.go", Kind: PatchChangeModified}},
+			wantHit: []string{"internal/data/ent/agent/agent.go"},
+		},
+		{
+			name:    "any wire_gen.go blocked",
+			changes: []PatchFileChange{{Path: "cmd/worker/wire_gen.go", Kind: PatchChangeModified}},
+			wantHit: []string{"cmd/worker/wire_gen.go"},
+		},
+		{
+			name:    "unsafe binary/symlink change blocked",
+			changes: []PatchFileChange{{Path: "link", Kind: PatchChangeAdded, UnsafeReason: "symlink mode 120000 is forbidden"}},
+			wantHit: []string{"link"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -402,6 +476,14 @@ func TestValidateDiffSize(t *testing.T) {
 	}
 	if err := ValidateDiffSize(mk(501), 500); err == nil {
 		t.Error("501 additions over cap, want error")
+	} else if ae, ok := apierror.From(err); !ok || ae.Domain != "SELF_IMPROVEMENT" {
+		t.Errorf("ValidateDiffSize error domain = %q, want SELF_IMPROVEMENT", ae.Domain)
+	}
+	if err := ValidateDiffSafety("diff --git a/x b/x\nnew file mode 120000\n"); err == nil {
+		t.Error("expected ValidateDiffSafety to reject symlink mode 120000")
+	}
+	if err := ValidateDiffSafety("diff --git a/x b/x\nGIT binary patch\n"); err == nil {
+		t.Error("expected ValidateDiffSafety to reject GIT binary patch")
 	}
 	if err := ValidateDiffSize(mk(600), 0); err == nil {
 		t.Error("maxLines=0 should use default cap and reject 600")

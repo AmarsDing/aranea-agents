@@ -43,13 +43,13 @@ func breakdownQueryWhere(query biz.UsageBreakdownQuery) (string, []any) {
 // breakdownSortFieldWhitelist maps user-facing sort field names to SQL expressions.
 // Only keys in this map are allowed; unknown fields fall back to call_count DESC.
 // This prevents SQL injection via sort_field parameter.
-// Daily-table variant: avg_* / success_rate are stored columns maintained by rollup.
+// Daily-table variant: aggregate expressions valid under PostgreSQL GROUP BY.
 var breakdownSortFieldWhitelist = map[string]string{
 	"call_count":           "SUM(call_count)",
 	"total_tokens":         "SUM(total_tokens)",
 	"total_cost_micro_usd": "SUM(total_cost_micro_usd)",
-	"success_rate":         "success_rate",
-	"avg_latency_ms":       "avg_latency_ms",
+	"success_rate":         "COALESCE(1.0 * SUM(success_count) / NULLIF(SUM(request_count), 0), 0)",
+	"avg_latency_ms":       "COALESCE(1.0 * SUM(avg_latency_ms * request_count) / NULLIF(SUM(request_count), 0), 0)",
 }
 
 // breakdownSortFieldWhitelistRealtime is the events-table variant: averages and
@@ -58,8 +58,8 @@ var breakdownSortFieldWhitelistRealtime = map[string]string{
 	"call_count":           "SUM(call_count)",
 	"total_tokens":         "SUM(total_tokens)",
 	"total_cost_micro_usd": "SUM(total_cost_micro_usd)",
-	"success_rate":         "1.0 * SUM(CASE WHEN " + sqlUsageStatusSuccess + " THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0)",
-	"avg_latency_ms":       "AVG(latency_ms)",
+	"success_rate":         "COALESCE(1.0 * SUM(CASE WHEN " + sqlUsageStatusSuccess + " THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 0)",
+	"avg_latency_ms":       sqlUsageAvgLatency,
 }
 
 // breakdownSortClause returns the ORDER BY clause for the breakdown query.
@@ -113,7 +113,9 @@ func (r *usageRepo) ListAllModelsBreakdown(ctx context.Context, query biz.UsageB
 	order := breakdownSortClause(query.SortField, query.SortDir)
 	dataArgs := append(append([]any{}, args...), limit, offset)
 	dataSQL := r.data.Dialect().RenumberPlaceholders(`SELECT provider_code, model_api_id,
-		 COALESCE(SUM(call_count), 0), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(total_tokens), 0),
+		 COALESCE(SUM(call_count), 0), COALESCE(SUM(failed_count), 0),
+		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+		 COALESCE(SUM(cached_input_tokens), 0), COALESCE(SUM(total_tokens), 0),
 		 COALESCE(SUM(total_cost_micro_usd), 0),
 		 COALESCE(SUM(avg_latency_ms * request_count) / NULLIF(SUM(request_count), 0), 0),
 		 COALESCE(SUM(avg_tokens_per_second * request_count) / NULLIF(SUM(request_count), 0), 0),
@@ -129,17 +131,18 @@ func (r *usageRepo) ListAllModelsBreakdown(ctx context.Context, query biz.UsageB
 	items := make([]biz.UsageBreakdownRow, 0, pageSizeOut)
 	for rows.Next() {
 		var item biz.UsageBreakdownRow
-		if err = rows.Scan(&item.ProviderCode, &item.ModelAPIID, &item.CallCount, &item.InputTokens, &item.OutputTokens, &item.TotalTokens, &item.TotalCostMicroUSD, &item.AvgLatencyMS, &item.AvgTokensPerSecond, &item.SuccessRate); err != nil {
+		if err = rows.Scan(&item.ProviderCode, &item.ModelAPIID, &item.CallCount, &item.FailedCount, &item.InputTokens, &item.OutputTokens, &item.CachedInputTokens, &item.TotalTokens, &item.TotalCostMicroUSD, &item.AvgLatencyMS, &item.AvgTokensPerSecond, &item.SuccessRate); err != nil {
 			return biz.UsageBreakdownResult{}, entErrToBizErr(err, apierror.DomainData)
 		}
 		item.ModelDisplayName = item.ModelAPIID
+		item.CacheHitRate = computeCacheHitRate(item.CachedInputTokens, item.InputTokens)
 		items = append(items, item)
 	}
 	if err = entErrToBizErr(rows.Err(), apierror.DomainData); err != nil {
 		return biz.UsageBreakdownResult{}, err
 	}
 	return biz.UsageBreakdownResult{
-		Items:    mergeUsageBreakdownByAlias(items),
+		Items:    mergeUsageBreakdownByAliasSorted(items, query.SortField, query.SortDir),
 		Total:    total,
 		Page:     pageOut,
 		PageSize: pageSizeOut,
@@ -168,9 +171,13 @@ func (r *usageRepo) ListAllModelsBreakdownRealtime(ctx context.Context, query bi
 	order := breakdownSortClauseFrom(breakdownSortFieldWhitelistRealtime, query.SortField, query.SortDir)
 	dataArgs := append(append([]any{}, args...), limit, offset)
 	dataSQL := r.data.Dialect().RenumberPlaceholders(`SELECT provider_code, model_api_id,
-		 COALESCE(SUM(call_count), 0), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(total_tokens), 0),
+		 COALESCE(SUM(call_count), 0),
+		 COALESCE(SUM(CASE WHEN ` + sqlUsageStatusFailed + ` THEN 1 ELSE 0 END), 0),
+		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+		 COALESCE(SUM(cached_input_tokens), 0), COALESCE(SUM(COALESCE(cache_write_tokens, 0)), 0),
+		 COALESCE(SUM(total_tokens), 0),
 		 COALESCE(SUM(total_cost_micro_usd), 0),
-		 COALESCE(AVG(latency_ms), 0), COALESCE(AVG(tokens_per_second), 0),
+		 ` + sqlUsageAvgLatency + `, ` + sqlUsageAvgTTFT + `, ` + sqlUsageAvgTPS + `,
 		 COALESCE(1.0 * SUM(CASE WHEN ` + sqlUsageStatusSuccess + ` THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 0)
 		 FROM model_token_usage_events` + where +
 		" GROUP BY provider_code, model_api_id ORDER BY " + order + " LIMIT ? OFFSET ?")
@@ -183,17 +190,18 @@ func (r *usageRepo) ListAllModelsBreakdownRealtime(ctx context.Context, query bi
 	items := make([]biz.UsageBreakdownRow, 0, pageSizeOut)
 	for rows.Next() {
 		var item biz.UsageBreakdownRow
-		if err = rows.Scan(&item.ProviderCode, &item.ModelAPIID, &item.CallCount, &item.InputTokens, &item.OutputTokens, &item.TotalTokens, &item.TotalCostMicroUSD, &item.AvgLatencyMS, &item.AvgTokensPerSecond, &item.SuccessRate); err != nil {
+		if err = rows.Scan(&item.ProviderCode, &item.ModelAPIID, &item.CallCount, &item.FailedCount, &item.InputTokens, &item.OutputTokens, &item.CachedInputTokens, &item.CacheWriteTokens, &item.TotalTokens, &item.TotalCostMicroUSD, &item.AvgLatencyMS, &item.AvgTTFTMS, &item.AvgTokensPerSecond, &item.SuccessRate); err != nil {
 			return biz.UsageBreakdownResult{}, entErrToBizErr(err, apierror.DomainData)
 		}
 		item.ModelDisplayName = item.ModelAPIID
+		item.CacheHitRate = computeCacheHitRate(item.CachedInputTokens, item.InputTokens)
 		items = append(items, item)
 	}
 	if err = entErrToBizErr(rows.Err(), apierror.DomainData); err != nil {
 		return biz.UsageBreakdownResult{}, err
 	}
 	return biz.UsageBreakdownResult{
-		Items:    mergeUsageBreakdownByAlias(items),
+		Items:    mergeUsageBreakdownByAliasSorted(items, query.SortField, query.SortDir),
 		Total:    total,
 		Page:     pageOut,
 		PageSize: pageSizeOut,

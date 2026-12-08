@@ -39,21 +39,21 @@ export function useAwaitReply() {
   }
 
   function createSubmitHandlers(deps: AwaitReplySubmitDeps) {
-    async function submitAwaitingReply() {
+    async function submitAwaitingReply(): Promise<boolean> {
       const sid = deps.resolveSessionId();
       const text = deps.inputText.value.trim();
-      if (!sid || !text) return;
+      if (!sid || !text) return false;
       const runtime = useChatRuntimeStore();
       try {
         const ok = await runtime.submitAwaitReply(sid, text, deps.awaitingRunId.value || undefined);
         if (ok) {
           deps.inputText.value = '';
           await deps.refreshRunStatus();
-        } else {
-          deps.notifyError('提交回复未被接受，请重试');
+          return true;
         }
-      } catch (err) {
-        deps.notifyError(err instanceof Error ? err.message : '提交回复失败');
+        return false;
+      } catch {
+        return false;
       }
     }
 

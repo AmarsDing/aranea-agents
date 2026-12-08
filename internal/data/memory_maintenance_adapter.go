@@ -21,6 +21,9 @@ func NewMemoryConsolidationWriterAdapter(data *Data, lg loggateway.Logger) biz.M
 	if data == nil {
 		return nil
 	}
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &memoryConsolidationWriterAdapter{data: data, lg: lg}
 }
 
@@ -104,6 +107,7 @@ func (a *memoryConsolidationWriterAdapter) UpsertFactsAndEpisodeBatch(ctx contex
 			if meta == "" {
 				meta = "{}"
 			}
+			contentEnc, _ := biz.FactEnvelopeEncrypt(ctx, a.data.factCipher, red.statement, red.details, fp)
 			_, err := e.ExecContext(txCtx, a.data.Dialect().RenumberPlaceholders(`INSERT INTO memory_facts (
 			id, scope_type, scope_id, workspace_id, user_id, team_id, agent_id,
 			statement, statement_normalized, fingerprint, details_markdown,
@@ -113,10 +117,11 @@ func (a *memoryConsolidationWriterAdapter) UpsertFactsAndEpisodeBatch(ctx contex
 			source_kind, source_episode_id, source_session_id, source_message_id, source_external,
 			version, status, superseded_by,
 			pii_flag, redacted_statement, pii_types,
-			quality_score, metadata_json, created_at, updated_at
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+			quality_score, metadata_json, created_at, updated_at, content_enc, valid_from
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(scope_type, scope_id, fingerprint) DO UPDATE SET
 			statement = excluded.statement, details_markdown = excluded.details_markdown,
+			content_enc = CASE WHEN excluded.content_enc <> '' THEN excluded.content_enc ELSE memory_facts.content_enc END,
 			confidence = excluded.confidence, importance = excluded.importance,
 			fact_kind = excluded.fact_kind, tags_json = excluded.tags_json,
 			source_kind = excluded.source_kind, source_session_id = excluded.source_session_id,
@@ -124,6 +129,7 @@ func (a *memoryConsolidationWriterAdapter) UpsertFactsAndEpisodeBatch(ctx contex
 			version = memory_facts.version + 1, status = excluded.status,
 			pii_flag = excluded.pii_flag, redacted_statement = excluded.redacted_statement,
 			pii_types = excluded.pii_types,
+			valid_from = CASE WHEN memory_facts.valid_from = '' THEN excluded.valid_from ELSE memory_facts.valid_from END,
 			metadata_json = excluded.metadata_json, updated_at = excluded.updated_at`),
 				id,
 				strings.TrimSpace(f.ScopeType),
@@ -144,7 +150,7 @@ func (a *memoryConsolidationWriterAdapter) UpsertFactsAndEpisodeBatch(ctx contex
 				"",
 				1, status, "",
 				red.piiFlag, red.original, red.piiTypesJSON,
-				0, meta, now, now,
+				defaultFactQualityScore, meta, now, now, contentEnc, now,
 			)
 			if err != nil {
 				a.lg.Warn("consolidation fact upsert failed", loggateway.StepID("memory.consolidation_fact_fail"), loggateway.Err(err))
@@ -280,9 +286,27 @@ func (a *memoryFactIndexMaintainerAdapter) ListStaleIndexFacts(ctx context.Conte
 	if batchSize <= 0 {
 		batchSize = 50
 	}
+	if maxAttempts <= 0 {
+		maxAttempts = 8
+	}
+	epoch := ActiveEmbedderEpoch()
+	var (
+		q    string
+		args []any
+	)
+	if epoch != "" {
+		// Epoch drift (embedder_epoch <> ?) intentionally bypasses old-epoch
+		// index_attempts caps so historical disabled/fresh rows automatically
+		// re-embed under the newly deployed model epoch; markFactIndexStale
+		// stamps the new epoch on failure so broken models still cap cleanly.
+		q = sqlFactSelect + ` WHERE ((embedding_status IN ('stale','failed','pending') AND COALESCE(index_attempts, 0) < ?) OR embedder_epoch <> ?) AND status = 'active' AND deleted_at = '' ORDER BY updated_at ASC LIMIT ?`
+		args = []any{maxAttempts, epoch, batchSize}
+	} else {
+		q = sqlFactSelect + ` WHERE embedding_status IN ('stale','failed','pending') AND COALESCE(index_attempts, 0) < ? AND status = 'active' AND deleted_at = '' ORDER BY updated_at ASC LIMIT ?`
+		args = []any{maxAttempts, batchSize}
+	}
 	rows, err := a.data.RWDB().ReadDB(ctx).QueryContext(ctx,
-		a.data.Dialect().RenumberPlaceholders(sqlFactSelect+` WHERE embedding_status IN ('stale','failed','pending') AND status = 'active' AND deleted_at = '' LIMIT ?`),
-		batchSize)
+		a.data.Dialect().RenumberPlaceholders(q), args...)
 	if err != nil {
 		return nil, entErrToBizErr(err, "MEMORY_L3")
 	}

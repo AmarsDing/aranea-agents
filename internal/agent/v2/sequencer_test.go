@@ -982,3 +982,67 @@ func TestSequencer_CriticalDelegateAfterClose(t *testing.T) {
 		t.Fatal("subscriber did not receive the terminal frame after close")
 	}
 }
+
+func TestSequencer_PrePersistedStepAndSyntheticWsErrSkipPersist(t *testing.T) {
+	t.Parallel()
+
+	rs := &fakeRepoSet{}
+	bus := event.NewV2Bus()
+	outbox := &fakeOutbox{}
+	s := NewSequencer(rs, bus, loggateway.NewNoop(),
+		WithPublishBuffer(16),
+		WithPersistBuffer(16),
+		WithEventOutbox(outbox),
+	)
+	defer s.Close()
+
+	subCh, cancelSub := bus.Subscribe(biz.EventSubscribeOptions{})
+	defer cancelSub()
+
+	stepEv := biz.NewStepCreatedEvent(biz.Step{
+		ID:              "task-1-clarify-post",
+		TaskID:          "task-1",
+		SessionID:       "sess-1",
+		SpiritSessionID: "sess-1",
+		Kind:            biz.StepKindClarify,
+		Status:          biz.StepStatusAwaitingInput,
+	})
+	stepEv.MarkPrePersisted()
+	s.Publish(context.Background(), stepEv)
+
+	wsErrEv := biz.NewTaskFailedEvent(biz.Task{
+		ID:        "ws-err-123",
+		SessionID: "sess-1",
+		Status:    biz.TaskStatusFailed,
+	})
+	bus.Publish(context.Background(), wsErrEv)
+
+	if err := s.Flush(context.Background()); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if len(rs.steps) != 0 {
+		t.Fatalf("PrePersisted StepCreatedEvent must skip duplicate UpsertStep, got %d", len(rs.steps))
+	}
+	if len(rs.terminal) != 0 || len(rs.tasks) != 0 {
+		t.Fatalf("synthetic ws-err-* must skip repo persist, got tasks=%d terminal=%d", len(rs.tasks), len(rs.terminal))
+	}
+
+	outbox.mu.Lock()
+	defer outbox.mu.Unlock()
+	if len(outbox.inserted) != 0 {
+		t.Fatalf("synthetic ws-err-* must not write outbox rows, got %+v", outbox.inserted)
+	}
+
+	received := 0
+	for received < 2 {
+		select {
+		case <-subCh:
+			received++
+		case <-time.After(2 * time.Second):
+			t.Fatalf("expected 2 live WS events on bus, got %d", received)
+		}
+	}
+}

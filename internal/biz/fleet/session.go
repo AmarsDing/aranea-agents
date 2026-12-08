@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"regexp"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"aranea-agents/pkg/safego"
 	"github.com/aymanbagabas/go-pty"
 )
 
@@ -25,6 +27,7 @@ const (
 
 // sessionSpec 是起一个终端所需的全部参数（重启时原样复用）。
 type sessionSpec struct {
+	ReservedID  string
 	WorkspaceID string
 	Agent       string
 	Title       string
@@ -36,6 +39,7 @@ type sessionSpec struct {
 	TrustKey    string   // 非空 = 屏幕出现目录信任框时自动按一次（只给运行台自己建的 worktree）
 	RunID       string
 	TaskID      string
+	DispatchID  string
 	Role        string
 	Env         []string
 	Argv        []string // 非空 = 原样启动（登录子命令等），不加档位参数
@@ -49,11 +53,16 @@ type Frame struct {
 	ExitCode int
 }
 
+// OutputFrame is a compatibility alias for Frame.
+type OutputFrame = Frame
+
 // Session 是一个跑在伪终端里的进程。
 type Session struct {
-	id    string
-	token string
-	spec  sessionSpec
+	codingOutcome string // guarded by mu, set by authenticated fleetctl report
+	codingSummary string
+	id            string
+	token         string
+	spec          sessionSpec
 
 	onStatus func(s *Session, old, next string)
 
@@ -62,6 +71,7 @@ type Session struct {
 	closePTY        func() // 每个伪终端只关一次：Windows ConPTY 重复关闭会让本进程崩溃
 	cmd             *pty.Cmd
 	buf             []byte
+	screen          *termScreen // 按光标位置还原出的屏幕：ReadText、预览读它，不读字节流水账
 	subs            map[int]chan Frame
 	nextSub         int
 	status          string
@@ -79,12 +89,19 @@ type Session struct {
 	tailSig         string    // 屏幕最后几行的文字：停在确认菜单上还在不停重画的工具（CodeBuddy），
 	tailSigSince    time.Time // 字节一直在来、文字却不变，靠它和这个时间认出「等你」
 	pendingPrompt   string
+	reviewInput     string
+	startSig        string // 上一段输出后画面上的字（只有装饰在动时不变）
 	exited          bool
 	killed          bool // 由人或运行台主动结束：不发「已退出」通知
+	hibernating     bool // 正在休眠摘除：拒绝并发附着与输入
 	cols, rows      int
 	resizedAt       time.Time
-	exitCode        int
-	pid             int
+	exitCode          int
+	pid                    int
+	providerSessionID      string
+	mobileAttached         bool
+	hookAuthoritativeUntil time.Time
+	statusDetail           string
 }
 
 func newSession(id, token string, spec sessionSpec, onStatus func(*Session, string, string)) *Session {
@@ -116,14 +133,18 @@ func (s *Session) start(argv []string) error {
 	now := time.Now()
 	s.mu.Lock()
 	s.p, s.cmd, s.closePTY = p, cmd, closeOnce
+	if s.screen != nil {
+		s.screen.close()
+	}
+	s.screen = newTermScreen(cols, 32)
 	s.startedAt, s.lastOutput, s.statusChangedAt = now, time.Time{}, now
-	s.exited, s.killed, s.exitCode, s.firstOutput, s.prompted, s.trustSent = false, false, 0, false, false, false
+	s.exited, s.killed, s.hibernating, s.exitCode, s.firstOutput, s.prompted, s.trustSent = false, false, false, 0, false, false, false
 	s.cols, s.rows = cols, 32
 	s.status = StatusStarting
 	if s.spec.Agent == "shell" || s.spec.Agent == "" {
 		s.status = StatusShell
 	}
-	s.pendingPrompt = s.spec.Prompt
+	s.pendingPrompt, s.startSig = s.spec.Prompt, ""
 	if cmd.Process != nil {
 		s.pid = cmd.Process.Pid
 	}
@@ -162,6 +183,9 @@ func (s *Session) waitLoop(cmd *pty.Cmd, p pty.Pty, closePTY func()) {
 		s.mu.Unlock()
 		return
 	}
+	if s.screen != nil {
+		s.screen.close()
+	}
 	s.exited, s.exitCode = true, code
 	old := s.status
 	if code == 0 || s.killed { // 人或运行台主动结束的不算异常（被杀进程的退出码非 0）
@@ -192,12 +216,26 @@ func (s *Session) appendOutput(data []byte) {
 	if len(s.buf) > scrollbackMax {
 		s.buf = append([]byte(nil), s.buf[len(s.buf)-scrollbackKeep:]...)
 	}
+	if s.screen != nil {
+		s.screen.write(data)
+	}
 	if t := parseOSCTitle(data); t != "" {
 		s.title = t
 	}
 	// 只改了终端标题的一段（CodeBuddy 停在确认菜单上还每 200ms 换一次标题里的转圈字）：
 	// 留在回放里，但不算屏幕上的新内容——否则既显得一直在忙，又会把确认菜单挤出判定用的尾部缓冲
-	if !oscOnly(data) {
+	// 画面上的字（字母、数字、汉字）没变也不算新内容：豆包的欢迎页和答完之后的画面上，装饰一直在重画，
+	// 输出永远不「安静」——首句提示发不出去，答完了也一直显示运行中（2026-11-22 实测）。
+	// 干活时各家的进度行都带秒数或计数，字会变，仍算在忙
+	visible := !oscOnly(data)
+	if visible && s.screen != nil {
+		sig := s.screen.wordSig()
+		if s.firstOutput && sig == s.startSig {
+			visible = false
+		}
+		s.startSig = sig
+	}
+	if visible {
 		s.tail = append(s.tail, data...)
 		if len(s.tail) > tailMax {
 			s.tail = append([]byte(nil), s.tail[len(s.tail)-tailMax/2:]...)
@@ -225,7 +263,7 @@ func (s *Session) Subscribe() ([]byte, <-chan Frame, func()) {
 	defer s.mu.Unlock()
 	snap := append([]byte(nil), s.buf...)
 	ch := make(chan Frame, subBuffer)
-	if s.exited {
+	if s.exited || s.hibernating {
 		ch <- Frame{Exit: true, ExitCode: s.exitCode}
 		close(ch)
 		return snap, ch, func() {}
@@ -246,15 +284,15 @@ func (s *Session) Subscribe() ([]byte, <-chan Frame, func()) {
 // Write 把键盘输入写进终端。
 func (s *Session) Write(data []byte) error {
 	s.mu.Lock()
-	p, exited := s.p, s.exited
-	if !exited {
+	p, exited, hibernating := s.p, s.exited, s.hibernating
+	if !exited && !hibernating {
 		s.lastInput = time.Now()
 		if bytes.ContainsAny(data, "\r\n") {
 			s.prompted = true
 		}
 	}
 	s.mu.Unlock()
-	if p == nil || exited {
+	if p == nil || exited || hibernating {
 		return errors.New("terminal is not running")
 	}
 	_, err := p.Write(data)
@@ -302,6 +340,54 @@ func (s *Session) Paste(text string, submit bool) error {
 	return nil
 }
 
+func (s *Session) submitReviewPrompt(ctx context.Context, text string) (err error) {
+	s.mu.Lock()
+	s.reviewInput = "submitting"
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.reviewInput = "submitted"
+		if err != nil {
+			s.reviewInput = "failed"
+		}
+	}()
+	text = strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text)
+	if plainTypeAgents[s.spec.Agent] {
+		for _, r := range strings.Join(strings.Fields(text), " ") {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := s.Write([]byte(string(r))); err != nil {
+				return err
+			}
+			time.Sleep(typeGap)
+		}
+	} else if err := s.Write([]byte("\x1b[200~" + text + "\x1b[201~")); err != nil {
+		return err
+	}
+	// Terminal UIs consume bracketed paste before treating the next key as Submit.
+	timer := time.NewTimer(250 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return s.Write([]byte("\r"))
+	}
+}
+
+func (s *Session) reviewInputState() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reviewInput
+}
+
 // Resize 调整终端尺寸。
 func (s *Session) Resize(cols, rows int) {
 	if cols < 10 || rows < 3 || cols > 1000 || rows > 500 {
@@ -312,6 +398,9 @@ func (s *Session) Resize(cols, rows int) {
 	same := cols == s.cols && rows == s.rows
 	if !same {
 		s.cols, s.rows, s.resizedAt = cols, rows, time.Now()
+		if s.screen != nil {
+			s.screen.resize(cols, rows)
+		}
 	}
 	s.mu.Unlock()
 	if p != nil && !exited && !same {
@@ -344,7 +433,7 @@ func (s *Session) Info() TerminalInfo {
 		ID: s.id, WorkspaceID: s.spec.WorkspaceID, Agent: s.spec.Agent, Title: s.displayTitle(),
 		Status: s.status, FullAccess: s.spec.FullAccess, Mode: s.spec.Mode, PID: s.pid, StartedAt: s.startedAt,
 		ExitCode: s.exitCode, LastActivityAt: s.lastOutput, StatusChangedAt: s.statusChangedAt,
-		Preview: previewLines(s.tail, 5), RunID: s.spec.RunID, TaskID: s.spec.TaskID, Role: s.spec.Role,
+		Preview: s.previewLocked(5), RunID: s.spec.RunID, TaskID: s.spec.TaskID, DispatchID: s.spec.DispatchID, Role: s.spec.Role,
 	}
 }
 
@@ -359,21 +448,61 @@ func (s *Session) displayTitle() string {
 	return t
 }
 
-// ReadText 返回去掉控制字符后的最近 n 行输出（编排里 worker-read 用）。
+// promptSent 首句提示是否已经送进终端（没有首句提示的终端一直算已送）。
+func (s *Session) promptSent() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pendingPrompt == ""
+}
+
+// ReadText 返回屏幕上最近 n 行字（滚出去的历史 + 当前画面，空行和纯框线行不算）。
+// 派活取回复、判确认框、编排里 worker-read 都读它。
 func (s *Session) ReadText(n int) string {
 	s.mu.Lock()
-	data := s.buf
-	if len(data) > 64<<10 {
-		data = data[len(data)-64<<10:]
-	}
-	// 截掉的开头可能切在一个汉字中间：清掉残字节（这段文字会进任务的摘要、事件和 proto）
-	text := StripANSI(strings.ToValidUTF8(string(data), ""))
+	lines := s.screenLinesLocked()
 	s.mu.Unlock()
-	lines := nonEmptyLines(text)
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// screenLinesLocked 取屏幕上的非空行；还没有屏幕（没起进程）或模拟器读不出来时退回按字节流去控制符。
+func (s *Session) screenLinesLocked() []string {
+	if s.screen != nil {
+		var out []string
+		for _, l := range s.screen.lines() {
+			// 模拟器按格子存字，理论上都是合法 UTF-8；这段文字会进任务摘要、事件和 proto，再保一道
+			if t := strings.TrimSpace(strings.ToValidUTF8(l, "")); t != "" && !isBoxDrawing(t) {
+				out = append(out, t)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	data := s.buf
+	if len(data) > 64<<10 {
+		data = data[len(data)-64<<10:]
+	}
+	// 截掉的开头可能切在一个汉字中间：清掉残字节
+	return nonEmptyLines(StripANSI(strings.ToValidUTF8(string(data), "")))
+}
+
+// previewLocked 是终端卡片上的最近几行。
+func (s *Session) previewLocked(n int) string {
+	lines := s.screenLinesLocked()
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		if r := []rune(l); len(r) > 160 {
+			l = string(r[:160]) + "…"
+		}
+		out[i] = l
+	}
+	return strings.Join(out, "\n")
 }
 
 // tick 每秒调用一次，按输出节奏、终端标题和屏幕尾部判定状态。
@@ -381,6 +510,11 @@ func (s *Session) tick(now time.Time) {
 	s.mu.Lock()
 	if s.exited || s.status == StatusShell {
 		s.windowBytes = 0
+		s.mu.Unlock()
+		return
+	}
+	if !s.hookAuthoritativeUntil.IsZero() && now.Before(s.hookAuthoritativeUntil) {
+		s.prevWindow, s.windowBytes = s.windowBytes, 0
 		s.mu.Unlock()
 		return
 	}
@@ -450,7 +584,15 @@ func (s *Session) tick(now time.Time) {
 		_ = s.Write([]byte(trustKey))
 	}
 	if prompt != "" {
-		_ = s.Paste(prompt, true)
+		if s.spec.Role == "review" {
+			safego.GoBackground("fleet.review.first_prompt", func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				_ = s.submitReviewPrompt(ctx, prompt)
+			})
+		} else {
+			_ = s.Paste(prompt, true)
+		}
 	}
 	if next != old && s.onStatus != nil {
 		s.onStatus(s, old, next)

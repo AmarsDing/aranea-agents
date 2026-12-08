@@ -86,7 +86,7 @@ func (r *EndpointRegistry) InvalidateAll() {
 
 // ServeHTTP implements http.Handler.
 func (r *EndpointRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	if r == nil || r.builder == nil {
+	if r == nil || r.builder == nil || r.a2aUC == nil {
 		http.NotFound(w, req)
 		return
 	}

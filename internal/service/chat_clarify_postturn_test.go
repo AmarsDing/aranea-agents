@@ -126,7 +126,7 @@ func TestSuspendTurnWithClarificationQuestion_Mechanics(t *testing.T) {
 	orch := newPostTurnTestOrch(stepReader, stepWriter, seq, stateMgr)
 
 	input := biz.TurnInput{SessionID: "sess-1", Content: "查一下金鹏科技", AgentKey: "test-agent"}
-	if !orch.suspendTurnWithClarificationQuestion(context.Background(), postTurnClarifyEnabledAgent(), input, "task-1", "请补充股票代码或交易所？", nil) {
+	if !orch.suspendTurnWithClarificationQuestion(context.Background(), postTurnClarifyEnabledAgent(), input, "task-1", "请补充股票代码或交易所？", nil, nil) {
 		t.Fatal("expected suspended")
 	}
 
@@ -165,6 +165,9 @@ func TestSuspendTurnWithClarificationQuestion_Mechanics(t *testing.T) {
 	if len(seq.published) != 1 {
 		t.Fatalf("expected 1 event published, got %d", len(seq.published))
 	}
+	if stepEv, ok := seq.published[0].(*biz.StepCreatedEvent); !ok || !stepEv.IsPrePersisted() {
+		t.Fatalf("expected StepCreatedEvent marked PrePersisted to avoid duplicate Sequencer UpsertStep, got %T (%+v)", seq.published[0], seq.published[0])
+	}
 
 	// session → awaiting_confirmation(reason=clarification)
 	if len(stateMgr.statuses) != 1 || stateMgr.statuses[0] != sessstatus.SessionStatusAwaitingConfirmation {
@@ -192,7 +195,7 @@ func TestSuspendTurn_NilStepReaderFallback(t *testing.T) {
 	orch := newPostTurnTestOrch(nil, stepWriter, seq, stateMgr)
 
 	input := biz.TurnInput{SessionID: "sess-1", Content: "hi"}
-	if !orch.suspendTurnWithClarificationQuestion(context.Background(), postTurnClarifyEnabledAgent(), input, "task-1", "问题？", nil) {
+	if !orch.suspendTurnWithClarificationQuestion(context.Background(), postTurnClarifyEnabledAgent(), input, "task-1", "问题？", nil, nil) {
 		t.Fatal("expected suspended even without step reader")
 	}
 	if stepWriter.created[0].Seq != 1 {

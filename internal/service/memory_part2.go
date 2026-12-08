@@ -33,12 +33,16 @@ func (s *MemoryService) UpsertMemoryFact(ctx context.Context, req *v1.UpsertMemo
 	if err != nil {
 		return nil, err
 	}
-	raw, err := s.admin.UpsertFactRow(ctx, biz.FactUpsert{
+	userID, err := authorizeMemoryUserField(ctx, scopeType, scopeID, f.GetUserId())
+	if err != nil {
+		return nil, err
+	}
+	upsert := biz.FactUpsert{
 		ID:                    strings.TrimSpace(f.GetId()),
 		ScopeType:             scopeType,
 		ScopeID:               scopeID,
 		WorkspaceID:           wsID,
-		UserID:                strings.TrimSpace(f.GetUserId()),
+		UserID:                userID,
 		TeamID:                strings.TrimSpace(f.GetTeamId()),
 		AgentID:               strings.TrimSpace(f.GetAgentId()),
 		Statement:             strings.TrimSpace(f.GetStatement()),
@@ -60,9 +64,14 @@ func (s *MemoryService) UpsertMemoryFact(ctx context.Context, req *v1.UpsertMemo
 		Status:                f.GetStatus(),
 		PIIFlag:               f.GetPiiFlag(),
 		PIITypes:              parsePIITypesJSON(f.GetPiiTypesJson()),
+		MetadataJSON:          strings.TrimSpace(f.GetMetadataJson()),
 		CreatedAt:             strings.TrimSpace(f.GetCreatedAt()),
 		UpdatedAt:             strings.TrimSpace(f.GetUpdatedAt()),
-	})
+	}
+	if drop := biz.EnforceFactUpsertEpistemicGuard(upsert.Statement, upsert.FactKind, upsert.SourceKind, "api", biz.TrustTierUserDirect); drop != "" {
+		return nil, apierror.BadRequest(apierror.DomainMemory, "statement rejected by epistemic guard: "+drop)
+	}
+	raw, err := s.admin.UpsertFactRow(ctx, upsert)
 	if err != nil {
 		return nil, err
 	}
@@ -99,9 +108,13 @@ func (s *MemoryService) AppendEvolutionEvent(ctx context.Context, req *v1.Append
 	if err := s.assertAgentMemoryAccess(ctx, aid); err != nil {
 		return nil, err
 	}
+	wsID, err := authorizeMemoryWorkspaceField(ctx, req.GetWorkspaceId())
+	if err != nil {
+		return nil, err
+	}
 	raw, err := s.admin.InsertEvolutionEventRow(ctx, biz.EvolutionEventInsert{
 		AgentID:       aid,
-		WorkspaceID:   strings.TrimSpace(req.GetWorkspaceId()),
+		WorkspaceID:   wsID,
 		EventKind:     strings.TrimSpace(req.GetEventKind()),
 		Kind:          strings.TrimSpace(req.GetKind()),
 		TargetField:   strings.TrimSpace(req.GetTargetField()),

@@ -73,6 +73,15 @@ func NewMemorySleepTimeWorker(interval time.Duration, service *memory.SleepTimeS
 	}
 }
 
+// SetSceneStore wires the EverMemOS MemScene incremental curation store onto
+// the underlying SleepTimeService (V2 Wave A2).
+func (w *MemorySleepTimeWorker) SetSceneStore(store biz.MemorySceneStore, factLister biz.MemoryPreferenceLister) {
+	if w == nil || w.service == nil {
+		return
+	}
+	w.service.SetSceneStore(store, factLister)
+}
+
 // WithCircuitBreaker attaches a circuit breaker to the worker's job runner.
 // When the circuit is open, consolidation jobs are rejected immediately
 // instead of being retried. Returns the receiver for chaining.

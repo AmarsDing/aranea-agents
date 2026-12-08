@@ -115,6 +115,24 @@ message CodingTask {
   string review_status = 18; // 空=未验收 / approved / rejected / archived
   string review_comment = 19;
   string reviewed_at = 20;
+  // 当前挂起审批的精确身份；确认请求必须回传，禁止按 task 猜测。
+  string pending_approval_id = 21;
+  string worktree_id = 22;
+  string base_sha = 23;
+  string evidence_id = 24;
+  string reviewed_evidence_id = 25;
+  string worktree_branch = 26;
+  string draft_pull_request_repository = 27;
+  string draft_pull_request_url = 28;
+  bool session_resume_available = 29;
+  CodingReviewProgress review_progress = 30;
+}
+
+message CodingReviewProgress {
+  string stage = 1;
+  int32 open_notes = 2;
+  string agent = 3;
+  string requested_at = 4;
 }
 
 message ListTasksRequest {
@@ -133,6 +151,34 @@ message GetTaskRequest {
   string id = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
+message ResumeCodingSessionRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string continuation = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message CreateDraftPullRequestRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string evidence_id = 2 [(google.api.field_behavior) = REQUIRED];
+  string title = 3 [(google.api.field_behavior) = REQUIRED];
+  string body = 4;
+}
+
+message DraftPullRequest {
+  string repository = 1;
+  int64 number = 2;
+  string url = 3;
+  string head_sha = 4;
+  string base_sha = 5;
+  string state = 6;
+}
+
+message DraftPullRequestStatus {
+  string state = 1;
+  string checks_state = 2;
+  repeated string failing_checks = 3;
+  int32 total_checks = 4;
+}
+
 message CancelTaskRequest {
   string id = 1 [(google.api.field_behavior) = REQUIRED];
 }
@@ -145,6 +191,8 @@ message DispatchTaskRequest {
   string project_query = 3 [(google.api.field_behavior) = REQUIRED]; // 项目名（消歧同 LLM 路径）
   string prompt = 4 [(google.api.field_behavior) = REQUIRED];
   string origin = 5; // 空=workbench；chat 由 LLM 工具路径使用
+  string request_id = 6; // 同一调用人下的提交去重键
+  string office_task_id = 7; // 可选，已有交办任务；校验属主后与执行记录同事务绑定
 }
 
 message ProjectCandidate {
@@ -188,12 +236,14 @@ message ListTaskEventsResponse {
 message ConfirmTaskPermissionRequest {
   string id = 1 [(google.api.field_behavior) = REQUIRED];
   string decision = 2 [(google.api.field_behavior) = REQUIRED];
+  string approval_id = 3 [(google.api.field_behavior) = REQUIRED];
 }
 
 message ReviewTaskRequest {
   string id = 1 [(google.api.field_behavior) = REQUIRED];
   string action = 2 [(google.api.field_behavior) = REQUIRED];
   string comment = 3;
+  string evidence_id = 4; // 通过托管工作树的交付时绑定已查看的内容快照
 }
 
 // 权限码（评审 2026-11-09 H4 补录，本域原在 P1-6 普查范围外）：
@@ -282,5 +332,23 @@ service AgentBridgeService {
       post: "/v1/agentbridge/tasks/{id}/review"
       body: "*"
     };
+  }
+
+  rpc CreateDraftPullRequest(CreateDraftPullRequestRequest) returns (DraftPullRequest) {
+    option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
+    option (google.api.http) = {
+      post: "/v1/agentbridge/tasks/{id}/draft-pull-request"
+      body: "*"
+    };
+  }
+
+  rpc GetDraftPullRequestStatus(GetTaskRequest) returns (DraftPullRequestStatus) {
+    option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
+    option (google.api.http) = {get: "/v1/agentbridge/tasks/{id}/draft-pull-request"};
+  }
+
+  rpc ResumeCodingSession(ResumeCodingSessionRequest) returns (CodingTask) {
+    option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
+    option (google.api.http) = {post: "/v1/agentbridge/tasks/{id}/resume-session" body: "*"};
   }
 }

@@ -345,6 +345,36 @@ func TestFederationService_UpsertPolicyValidation(t *testing.T) {
 	}
 }
 
+func TestFederationService_ListAndDeletePolicies(t *testing.T) {
+	svc, _, _ := newTestFederationService(t, nil, nil, nil)
+	created, err := svc.UpsertFederationPolicy(fedAdminCtx(), &v1.UpsertFederationPolicyRequest{
+		CallerOrgId: "local", CalleeOrgId: "org-b", Action: "allow", MaxPerMin: 30, DailyQuota: 500,
+	})
+	if err != nil {
+		t.Fatalf("UpsertFederationPolicy() error: %v", err)
+	}
+	listResp, err := svc.ListFederationPolicies(context.Background(), &v1.ListFederationPoliciesRequest{})
+	if err != nil {
+		t.Fatalf("ListFederationPolicies() error: %v", err)
+	}
+	if len(listResp.GetItems()) != 1 || listResp.GetItems()[0].GetId() != created.GetId() {
+		t.Fatalf("listResp = %+v", listResp)
+	}
+	if _, err := svc.DeleteFederationPolicy(context.Background(), &v1.DeleteFederationPolicyRequest{Id: created.GetId()}); !apierror.IsCode(err, apierror.CodeUnauthorized) {
+		t.Fatalf("no-auth delete err = %v, want 401", err)
+	}
+	if _, err := svc.DeleteFederationPolicy(fedAdminCtx(), &v1.DeleteFederationPolicyRequest{Id: created.GetId()}); err != nil {
+		t.Fatalf("DeleteFederationPolicy() error: %v", err)
+	}
+	afterResp, err := svc.ListFederationPolicies(context.Background(), &v1.ListFederationPoliciesRequest{})
+	if err != nil {
+		t.Fatalf("ListFederationPolicies(after) error: %v", err)
+	}
+	if len(afterResp.GetItems()) != 0 {
+		t.Fatalf("expected 0 policies after delete, got %d", len(afterResp.GetItems()))
+	}
+}
+
 // --- DiscoverFederationAgents ---
 
 func TestFederationService_DiscoverAgentsMapping(t *testing.T) {

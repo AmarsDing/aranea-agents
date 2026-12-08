@@ -13,6 +13,8 @@ import (
 	"aranea-agents/pkg/apierror"
 
 	"aranea-agents/internal/biz/shared"
+	"aranea-agents/internal/workspace"
+	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -61,7 +63,7 @@ type Usecase struct {
 	// pricingCache memoizes resolvePricing results（hit 与 miss 同缓存）for
 	// pricingLookupTTL — see usage_pricing.go（对抗评审 C9 修正）。
 	pricingCache sync.Map
-	lg              loggateway.Logger
+	lg           loggateway.Logger
 }
 
 // NewUsecase constructs a UsageUsecase.
@@ -114,6 +116,9 @@ func (u *Usecase) normalizeQuery(query Query, now time.Time) Query {
 	if query.StartDate != "" && query.EndDate != "" {
 		return query
 	}
+	if strings.EqualFold(strings.TrimSpace(query.Range), "all") && query.StartDate == "" && query.EndDate == "" {
+		return query
+	}
 	end := dateKey(now)
 	start := now.AddDate(0, 0, -(defaultQueryRangeDays - 1))
 	switch query.Range {
@@ -123,6 +128,10 @@ func (u *Usecase) normalizeQuery(query Query, now time.Time) Query {
 		start = now.AddDate(0, 0, -6)
 	case "month":
 		start = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	case "90d":
+		start = now.AddDate(0, 0, -89)
+	case "53w", "365d":
+		start = now.AddDate(0, 0, -370)
 	case "30d", "":
 		start = now.AddDate(0, 0, -(defaultQueryRangeDays - 1))
 	default:
@@ -151,10 +160,14 @@ func MapRepoErr(err error) error {
 }
 
 // dailySupported returns false when the query uses filters not supported by the
-// daily rollup table. The daily table (model_token_usage_daily) has no team_id
-// column, so TeamID-filtered queries must use the real-time events path.
+// daily rollup table. The daily table (model_token_usage_daily) has no team_id,
+// status, effort, or session_id columns, so queries carrying any of those
+// filters must use the real-time events path.
 func (u *Usecase) dailySupported(query Query) bool {
-	return query.TeamID == ""
+	return query.TeamID == "" &&
+		query.Status == "" &&
+		query.Effort == "" &&
+		query.SessionID == ""
 }
 
 // Overview returns the full usage dashboard data.
@@ -213,7 +226,7 @@ func (u *Usecase) Overview(ctx context.Context, query Query) (Overview, error) {
 	})
 	eg.Go(func() error {
 		var e error
-		if useDaily && rangeQuery.EndDate < todayKey {
+		if useDaily && rangeQuery.EndDate != "" && rangeQuery.EndDate < todayKey {
 			rangeSummary, e = u.repo.GetModelUsageSummaryFromDaily(egCtx, rangeQuery)
 		} else {
 			rangeSummary, e = u.repo.GetModelUsageSummary(egCtx, rangeQuery)
@@ -223,7 +236,7 @@ func (u *Usecase) Overview(ctx context.Context, query Query) (Overview, error) {
 	eg.Go(func() error { var e error; trends, e = u.Trends(egCtx, rangeQuery); return e })
 	eg.Go(func() error {
 		var e error
-		if useDaily && rangeQuery.EndDate < todayKey {
+		if useDaily && rangeQuery.EndDate != "" && rangeQuery.EndDate < todayKey {
 			topModels, e = u.repo.ListTopModelUsageFromDaily(egCtx, withLimit(rangeQuery, 8))
 		} else {
 			topModels, e = u.repo.ListTopModelUsage(egCtx, withLimit(rangeQuery, 8))
@@ -232,7 +245,7 @@ func (u *Usecase) Overview(ctx context.Context, query Query) (Overview, error) {
 	})
 	eg.Go(func() error {
 		var e error
-		if useDaily && rangeQuery.EndDate < todayKey {
+		if useDaily && rangeQuery.EndDate != "" && rangeQuery.EndDate < todayKey {
 			topAgents, e = u.repo.ListTopAgentUsageFromDaily(egCtx, withLimit(rangeQuery, 8))
 		} else {
 			topAgents, e = u.repo.ListTopAgentUsage(egCtx, withLimit(rangeQuery, 8))
@@ -242,7 +255,9 @@ func (u *Usecase) Overview(ctx context.Context, query Query) (Overview, error) {
 	eg.Go(func() error { var e error; anomalies, e = u.repo.ListModelUsageEvents(egCtx, anomalyQuery); return e })
 
 	var quotaErr, ineffErr error
-	eg.Go(func() error { quotaDash, quotaErr = u.QuotaDashboard(egCtx); return nil })
+	if isPrivilegedUsageCaller(ctx) {
+		eg.Go(func() error { quotaDash, quotaErr = u.QuotaDashboard(egCtx); return nil })
+	}
 	eg.Go(func() error { inefficient, ineffErr = u.InefficientModels(egCtx, rangeQuery); return nil })
 
 	if err := eg.Wait(); err != nil {
@@ -279,7 +294,7 @@ func (u *Usecase) Trends(ctx context.Context, query Query) ([]TrendPoint, error)
 	}
 	todayKey := dateKey(u.now())
 
-	if u.dailySupported(q) && q.EndDate < todayKey {
+	if u.dailySupported(q) && q.EndDate != "" && q.EndDate < todayKey {
 		return u.repo.ListModelUsageDailyTrends(ctx, q)
 	}
 	return u.repo.ListModelUsageTrends(ctx, q)
@@ -302,7 +317,7 @@ func (u *Usecase) TopAgents(ctx context.Context, query Query) ([]BreakdownRow, e
 // 表必然滞后于 events 表，此时改走实时聚合，保证总览页摘要/Top 榜/总览表三块同源。
 func (u *Usecase) AllModelsBreakdown(ctx context.Context, query BreakdownQuery) (BreakdownResult, error) {
 	q := u.normalizeBreakdownQuery(query, u.now())
-	if q.EndDate < dateKey(u.now()) {
+	if q.EndDate != "" && q.EndDate < dateKey(u.now()) {
 		return u.repo.ListAllModelsBreakdown(ctx, q)
 	}
 	return u.repo.ListAllModelsBreakdownRealtime(ctx, q)
@@ -312,6 +327,9 @@ func (u *Usecase) AllModelsBreakdown(ctx context.Context, query BreakdownQuery) 
 // 并归一化分页参数（page≥1, page_size 默认 20，最大 100）。
 // 与 normalizeQuery 不同：BreakdownQuery 不复用 Query 结构（语义不同）。
 func (u *Usecase) normalizeBreakdownQuery(query BreakdownQuery, now time.Time) BreakdownQuery {
+	if strings.EqualFold(strings.TrimSpace(query.Range), "all") && query.StartDate == "" && query.EndDate == "" {
+		return query
+	}
 	if query.StartDate == "" || query.EndDate == "" {
 		end := dateKey(now)
 		var start time.Time
@@ -322,6 +340,10 @@ func (u *Usecase) normalizeBreakdownQuery(query BreakdownQuery, now time.Time) B
 			start = now.AddDate(0, 0, -6)
 		case "month":
 			start = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+		case "90d":
+			start = now.AddDate(0, 0, -89)
+		case "53w", "365d":
+			start = now.AddDate(0, 0, -370)
 		case "30d", "":
 			start = now.AddDate(0, 0, -(defaultQueryRangeDays - 1))
 		default:
@@ -389,4 +411,14 @@ func (u *Usecase) RecordTokenUsageEvent(ctx context.Context, e TokenUsageEvent) 
 
 func (u *Usecase) RollupDailyHourly(ctx context.Context, e TokenUsageEvent) error {
 	return u.repo.RollupDailyHourly(ctx, e)
+}
+
+func isPrivilegedUsageCaller(ctx context.Context) bool {
+	if workspace.IsSystem(ctx) {
+		return true
+	}
+	if a, ok := auth.FromContext(ctx); ok && a.HasAdminAccess() {
+		return true
+	}
+	return false
 }

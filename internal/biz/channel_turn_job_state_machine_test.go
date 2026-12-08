@@ -267,3 +267,12 @@ func TestChannelTurnJobStateMachine_FullLifecycle_AsyncWatcherDirect(t *testing.
 		t.Fatalf("expected terminal state, got %q", current)
 	}
 }
+
+func TestChannelTurnJobStateMachine_UnknownStatusConsistent(t *testing.T) {
+	if CanTransitionChannelTurnJob("bogus_status", JobEventStart) {
+		t.Fatal("CanTransitionChannelTurnJob must return false for unknown status")
+	}
+	if _, err := TransitionChannelTurnJob("bogus_status", JobEventStart); err == nil {
+		t.Fatal("TransitionChannelTurnJob must return error for unknown status")
+	}
+}

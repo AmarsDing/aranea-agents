@@ -499,90 +499,7 @@ func (uc *EvolutionUsecase) RejectSuggestion(ctx context.Context, agentID string
 // RollbackSuggestion restores the agent's prompt files to the state captured
 // in the pre-apply snapshot and updates the suggestion status to "rolled_back".
 func (uc *EvolutionUsecase) RollbackSuggestion(ctx context.Context, agentID string, suggestionID string) (EvolutionSuggestion, error) {
-	agentID = strings.TrimSpace(agentID)
-	suggestionID = strings.TrimSpace(suggestionID)
-	if agentID == "" || suggestionID == "" {
-		return EvolutionSuggestion{}, apierror.BadRequest("EVOLUTION", "agent_id and suggestion_id are required")
-	}
-	s, err := uc.GetSuggestionByID(ctx, suggestionID)
-	if err != nil {
-		return EvolutionSuggestion{}, err
-	}
-	if s.AgentID != agentID {
-		return EvolutionSuggestion{}, apierror.NotFound("EVOLUTION", "suggestion not found for this agent")
-	}
-	if s.Status != EvolutionStatusApplied {
-		return EvolutionSuggestion{}, apierror.BadRequest("EVOLUTION", "only applied suggestions can be rolled back")
-	}
-	// AS-FSM-01: Validate state transition via state machine.
-	if _, err := uc.evolutionSM.Transition(ParseEvolutionState(s.Status), EvolutionEventRollback); err != nil {
-		return EvolutionSuggestion{}, apierror.BadRequest("EVOLUTION", "invalid status transition from "+s.Status+" to rolled_back")
-	}
-	if s.PreApplySnapshot == "" {
-		return EvolutionSuggestion{}, apierror.BadRequest("EVOLUTION", "no pre-apply snapshot available for rollback")
-	}
-	// Decode the snapshot: map[filename]content
-	var snapshot map[string]string
-	if err := json.Unmarshal([]byte(s.PreApplySnapshot), &snapshot); err != nil {
-		return EvolutionSuggestion{}, apierror.BadRequest("EVOLUTION", "invalid pre-apply snapshot data")
-	}
-	// P1-2: files created by apply (recorded in EvoMetaCreatedFiles) must be
-	// deleted on rollback — they have no pre-apply state to restore.
-	createdByApply := map[string]bool{}
-	for _, n := range s.CreatedFiles {
-		createdByApply[n] = true
-	}
-	// Load current files and restore from snapshot.
-	files, err := uc.agents.ListAgentPromptFiles(ctx, agentID)
-	if err != nil {
-		return EvolutionSuggestion{}, err
-	}
-	kept := files[:0]
-	for _, f := range files {
-		if createdByApply[f.Name] {
-			continue
-		}
-		kept = append(kept, f)
-	}
-	files = kept
-	for i, f := range files {
-		if content, ok := snapshot[f.Name]; ok {
-			files[i].Body = content
-		}
-	}
-	// Wrap file replacement + status update in a transaction when a txProvider
-	// is configured so a status-update failure rolls back the file restore
-	// (red line #24). The status write carries a CAS precondition on 'applied'
-	// so a concurrent retry/transition surfaces as Conflict (B-1).
-	markRolledBack := func(c context.Context) error {
-		ok, err := uc.store.UpdateStatusCAS(c, suggestionID, []string{EvolutionStatusApplied}, EvolutionStatusRolledBack, "", "")
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return apierror.Conflict("EVOLUTION", "suggestion %s status changed concurrently; retry", suggestionID)
-		}
-		return nil
-	}
-	if uc.txProvider != nil {
-		err := uc.txProvider.ExecInTx(ctx, func(txCtx context.Context) error {
-			if _, err := uc.agents.ReplaceAgentPromptFiles(txCtx, agentID, files); err != nil {
-				return err
-			}
-			return markRolledBack(txCtx)
-		})
-		if err != nil {
-			return EvolutionSuggestion{}, err
-		}
-		return uc.GetSuggestionByID(ctx, suggestionID)
-	}
-	if _, err := uc.agents.ReplaceAgentPromptFiles(ctx, agentID, files); err != nil {
-		return EvolutionSuggestion{}, err
-	}
-	if err := markRolledBack(ctx); err != nil {
-		return EvolutionSuggestion{}, err
-	}
-	return uc.GetSuggestionByID(ctx, suggestionID)
+	return uc.rollbackSuggestionWithAudit(ctx, agentID, suggestionID, "", "")
 }
 
 // savePreApplySnapshot captures the current content of all prompt files as a
@@ -597,7 +514,13 @@ func (uc *EvolutionUsecase) savePreApplySnapshot(ctx context.Context, suggestion
 	if err != nil {
 		return err
 	}
-	return uc.store.UpdateMetadataKey(ctx, suggestionID, EvoMetaPreApplySnapshot, string(data))
+	if err := uc.store.UpdateMetadataKey(ctx, suggestionID, EvoMetaPreApplySnapshot, string(data)); err != nil {
+		return err
+	}
+	if len(files) > 0 && files[0].AgentID != "" {
+		uc.capturePreApplyQualityBaseline(ctx, files[0].AgentID, suggestionID)
+	}
+	return nil
 }
 
 // replaceOrAppendPersona writes personaContent into the "## Persona" section

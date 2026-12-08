@@ -15,6 +15,32 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 )
 
+func (r *agentRepo) LockAgentForUpdate(ctx context.Context, id string) error {
+	if !r.data.Dialect().IsPostgres() {
+		return nil
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil
+	}
+	rows, err := r.data.RW().Write(ctx).QueryContext(
+		ctx,
+		r.data.Dialect().RenumberPlaceholders("SELECT id FROM agents WHERE id = ? AND deleted_at = '' FOR UPDATE"),
+		id,
+	)
+	if err != nil {
+		return entErrToBizErr(err, "AGENT")
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return entErrToBizErr(err, "AGENT")
+		}
+		return shared.ErrNotFound
+	}
+	return rows.Err()
+}
+
 func (r *agentRepo) categoryPositionIDsForFilter(ctx context.Context, categoryID string) ([]string, error) {
 	categoryID = strings.TrimSpace(categoryID)
 	if categoryID == "" {
@@ -171,8 +197,12 @@ func (r *agentRepo) SearchAgents(ctx context.Context, q biz.AgentListQuery) (biz
 }
 
 func (r *agentRepo) ListAgentCreators(ctx context.Context) ([]biz.AgentCreator, error) {
+	preds := []predicate.Agent{agent.DeletedAtEQ(""), agent.CreatedByNEQ("")}
+	if ids := workspaceSharedOrOwnIDs(ctx); ids != nil {
+		preds = append(preds, agent.WorkspaceIDIn(ids...))
+	}
 	rows, err := r.data.RW().Read(ctx).Agent.Query().
-		Where(agent.DeletedAtEQ(""), agent.CreatedByNEQ("")).
+		Where(preds...).
 		Select(agent.FieldCreatedBy).
 		GroupBy(agent.FieldCreatedBy).
 		Strings(ctx)
@@ -224,8 +254,12 @@ func (r *agentRepo) ListAgentsByIDs(ctx context.Context, ids []string) ([]biz.Ag
 	if len(ids) == 0 {
 		return nil, nil
 	}
+	preds := []predicate.Agent{agent.IDIn(ids...), agent.DeletedAtEQ("")}
+	if wsIDs := workspaceSharedOrOwnIDs(ctx); wsIDs != nil {
+		preds = append(preds, agent.WorkspaceIDIn(wsIDs...))
+	}
 	rows, err := r.data.RW().Read(ctx).Agent.Query().
-		Where(agent.IDIn(ids...), agent.DeletedAtEQ("")).
+		Where(preds...).
 		All(ctx)
 	if err != nil {
 		return nil, entErrToBizErr(err, "AGENT")

@@ -28,6 +28,8 @@
     role="region"
     :aria-label="t('chat.reasoningTitle', '思考过程')"
     @click="onClick"
+    @keydown.enter.self.prevent="onClick"
+    @keydown.space.self.prevent="onClick"
     @keydown.escape="onEscape"
   >
     <!-- ===== Streaming + collapsed: status indicator (existing behavior) ===== -->
@@ -70,11 +72,25 @@
         <span class="thinking-block__label-text">{{ displayLabel }}</span>
         <span v-if="streaming" class="thinking-block__pulse" aria-hidden="true" />
         <span v-if="durationMs != null" class="thinking-block__duration">{{ formattedDuration }}</span>
-        <span class="thinking-block__toggle" @click.stop="onClick">▼</span>
+        <span
+          class="thinking-block__toggle"
+          role="button"
+          tabindex="0"
+          :aria-expanded="!collapsed"
+          @click.stop="onClick"
+          @keydown.enter.stop.prevent="onClick"
+          @keydown.space.stop.prevent="onClick"
+          >▼</span
+        >
       </div>
       <div class="thinking-block__collapse-wrapper">
         <div class="thinking-block__collapse-inner">
-          <div class="thinking-block__body" :class="{ 'thinking-block__body--streaming': streaming }">
+          <div
+            ref="viewportRef"
+            class="thinking-block__body"
+            :class="{ 'thinking-block__body--streaming': streaming }"
+            @scroll.passive="onViewportScroll"
+          >
             <div v-segmented-markdown="parts" class="thinking-block__content chat-message-prose" />
             <span v-if="streaming" class="thinking-block__cursor" aria-hidden="true" />
           </div>
@@ -220,6 +236,13 @@ function scrollToBottom() {
   }
 }
 
+function onViewportScroll() {
+  const vp = viewportRef.value;
+  if (!vp) return;
+  const distanceFromBottom = vp.scrollHeight - vp.scrollTop - vp.clientHeight;
+  userScrolledUp.value = distanceFromBottom > 16;
+}
+
 // Auto-scroll during streaming
 watch(reasoning, () => {
   if (streaming.value && !userScrolledUp.value) {
@@ -305,7 +328,7 @@ $border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent)
   color: var(--color-text-secondary)
   font-size: $font-size-inline
   font-family: inherit
-  padding: 2px 0
+  padding: calc(var(--nt-space-1) / 2) 0
 
 .thinking-block__thinking-text
   font-style: italic
@@ -314,12 +337,12 @@ $border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent)
 .thinking-block__streaming-indicator
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   cursor: pointer
   color: var(--color-text-secondary)
   font-size: $font-size-inline
   font-family: inherit
-  padding: 2px 0
+  padding: calc(var(--nt-space-1) / 2) 0
   transition: opacity 0.15s ease
 
   &:hover
@@ -331,7 +354,7 @@ $border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent)
 
   &:hover
     background: color-mix(in srgb, var(--color-text-primary) 4%, transparent)
-    border-radius: 4px
+    border-radius: var(--nt-radius-s)
 
 .thinking-block__streaming-text
   font-style: italic
@@ -354,13 +377,13 @@ $border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent)
   height: 14px
   background: var(--color-accent)
   vertical-align: middle
-  margin-left: 2px
+  margin-left: calc(var(--nt-space-1) / 2)
   animation: thinking-blink 0.8s step-end infinite
 
 // ===== Duration badge =====
 .thinking-block__duration
   color: var(--color-text-tertiary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   margin-left: var(--nt-space-1)
 
 // ===== Collapse/expand animation (grid-template-rows) =====
@@ -388,7 +411,7 @@ $border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent)
 .thinking-block--card .thinking-block__label
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   cursor: pointer
   padding: var(--nt-space-1) 0
   user-select: none
@@ -396,7 +419,7 @@ $border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent)
 
   &:hover
     background: color-mix(in srgb, var(--color-text-primary) 4%, transparent)
-    border-radius: 4px
+    border-radius: var(--nt-radius-s)
 
 .thinking-block__label-icon
   flex-shrink: 0
@@ -409,12 +432,12 @@ $border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent)
 .thinking-block__toggle
   margin-left: auto
   color: var(--color-text-tertiary)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   cursor: pointer
 
 // ===== US-24/§6.8.3: Inline collapsed span (🧠 + summary + ▶) =====
 .thinking-block__icon-emoji
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   line-height: inherit
   vertical-align: -1px
   margin-right: var(--nt-space-1)
@@ -426,7 +449,7 @@ $border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent)
   font-size: var(--q-font-size, 14px)
   line-height: var(--q-line-height, 1.5)
   background: transparent
-  padding: 2px 0
+  padding: calc(var(--nt-space-1) / 2) 0
   user-select: none
   transition: color 0.15s ease
 
@@ -439,7 +462,7 @@ $border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent)
 .thinking-block__collapsed-toggle
   margin-left: var(--nt-space-1)
   color: var(--color-text-tertiary)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
 
 // ===== US-24/§6.8.3: Inline short (reasoning < 30 chars, no toggle) =====
 .thinking-block__inline-short
@@ -448,7 +471,7 @@ $border-accent: color-mix(in srgb, var(--color-accent) 40%, transparent)
   font-size: var(--q-font-size, 14px)
   line-height: var(--q-line-height, 1.5)
   background: transparent
-  padding: 2px 0
+  padding: calc(var(--nt-space-1) / 2) 0
 
   .thinking-block__inline-text
     color: var(--color-text-tertiary)

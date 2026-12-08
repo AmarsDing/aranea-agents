@@ -1,7 +1,5 @@
 <template>
   <div class="provider-wizard-panel">
-    <h3 class="provider-step-heading">高可用</h3>
-    <p class="provider-step-hint">配置 failover 链路与备用 Provider。</p>
     <ProviderHAConfig
       :model-value="providerHAForm"
       :provider-type-options="haCandidateProviderTypeOptions"

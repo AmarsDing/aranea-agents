@@ -283,16 +283,56 @@ func firstSummaryLine(md string) string {
 	if md == "" {
 		return ""
 	}
-	for _, line := range strings.Split(md, "\n") {
-		t := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "#"))
-		t = strings.TrimSpace(t)
-		if t != "" {
-			r := []rune(t)
-			if len(r) > 160 {
-				return string(r[:160]) + "…"
+	var fallbackHeading string
+	inFence := false
+	for _, rawLine := range strings.Split(md, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "```") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		// 跳过分隔线
+		trimmedRule := strings.Trim(line, "-*_ ")
+		if trimmedRule == "" && len(line) >= 3 {
+			continue
+		}
+		// 纯 Markdown 标题行（如 "## 0. Handoff Card"）不当作内容摘要，仅保留作最后兜底
+		if strings.HasPrefix(line, "#") {
+			heading := strings.TrimSpace(strings.TrimLeft(line, "#"))
+			if heading != "" && fallbackHeading == "" {
+				fallbackHeading = heading
 			}
-			return t
+			continue
+		}
+		// 去掉引用前缀与无序/有序列表前缀
+		t := strings.TrimSpace(strings.TrimPrefix(line, ">"))
+		for _, prefix := range []string{"- ", "* ", "+ "} {
+			if strings.HasPrefix(t, prefix) {
+				t = strings.TrimSpace(strings.TrimPrefix(t, prefix))
+				break
+			}
+		}
+		t = strings.TrimSpace(strings.ReplaceAll(t, "**", ""))
+		if t != "" {
+			return truncateSummaryLine(t, 160)
 		}
 	}
+	if fallbackHeading != "" {
+		return truncateSummaryLine(fallbackHeading, 160)
+	}
 	return ""
+}
+
+func truncateSummaryLine(s string, maxRunes int) string {
+	r := []rune(s)
+	if len(r) > maxRunes {
+		return string(r[:maxRunes]) + "…"
+	}
+	return s
 }

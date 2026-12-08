@@ -184,6 +184,9 @@ type ListMCPServersRequest struct {
 	Page          int32                  `protobuf:"varint,1,opt,name=page,proto3" json:"page,omitempty"`                         // 1-based
 	PageSize      int32                  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"` // default: 20
 	Search        string                 `protobuf:"bytes,3,opt,name=search,proto3" json:"search,omitempty"`
+	Transport     string                 `protobuf:"bytes,4,opt,name=transport,proto3" json:"transport,omitempty"`                           // optional: stdio | sse | streamable
+	Enabled       string                 `protobuf:"bytes,5,opt,name=enabled,proto3" json:"enabled,omitempty"`                               // optional: "true" | "false" | ""
+	HealthStatus  string                 `protobuf:"bytes,6,opt,name=health_status,json=healthStatus,proto3" json:"health_status,omitempty"` // optional: ok | error | degraded | unknown | ""
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -235,6 +238,27 @@ func (x *ListMCPServersRequest) GetPageSize() int32 {
 func (x *ListMCPServersRequest) GetSearch() string {
 	if x != nil {
 		return x.Search
+	}
+	return ""
+}
+
+func (x *ListMCPServersRequest) GetTransport() string {
+	if x != nil {
+		return x.Transport
+	}
+	return ""
+}
+
+func (x *ListMCPServersRequest) GetEnabled() string {
+	if x != nil {
+		return x.Enabled
+	}
+	return ""
+}
+
+func (x *ListMCPServersRequest) GetHealthStatus() string {
+	if x != nil {
+		return x.HealthStatus
 	}
 	return ""
 }
@@ -316,13 +340,18 @@ func (x *ListMCPServersResponse) GetSummary() *MCPUsageSummary {
 	return nil
 }
 
-// MCPUsageSummary 是 MCP 采纳汇总：多少 Agent 的有效工具策略开启了 MCP 门禁。
+// MCPUsageSummary 是 MCP 采纳与全量目录汇总统计，避免前端按单页计算漏数。
 type MCPUsageSummary struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	EnabledAgentCount int32                  `protobuf:"varint,1,opt,name=enabled_agent_count,json=enabledAgentCount,proto3" json:"enabled_agent_count,omitempty"` // 开启 mcp_tool_set / mcp_broker 门禁的 agent 数
-	TotalAgentCount   int32                  `protobuf:"varint,2,opt,name=total_agent_count,json=totalAgentCount,proto3" json:"total_agent_count,omitempty"`       // 全部 agent 数，供展示「N / M」
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	EnabledAgentCount  int32                  `protobuf:"varint,1,opt,name=enabled_agent_count,json=enabledAgentCount,proto3" json:"enabled_agent_count,omitempty"`    // 开启 mcp_tool_set / mcp_broker 门禁的 agent 数
+	TotalAgentCount    int32                  `protobuf:"varint,2,opt,name=total_agent_count,json=totalAgentCount,proto3" json:"total_agent_count,omitempty"`          // 全部 agent 数，供展示「N / M」
+	TotalServerCount   int32                  `protobuf:"varint,3,opt,name=total_server_count,json=totalServerCount,proto3" json:"total_server_count,omitempty"`       // 可见服务器总数（不受搜索/分页影响）
+	EnabledServerCount int32                  `protobuf:"varint,4,opt,name=enabled_server_count,json=enabledServerCount,proto3" json:"enabled_server_count,omitempty"` // 已启用服务器总数
+	HealthyServerCount int32                  `protobuf:"varint,5,opt,name=healthy_server_count,json=healthyServerCount,proto3" json:"healthy_server_count,omitempty"` // 连接正常（ok）的服务器总数
+	ErrorServerCount   int32                  `protobuf:"varint,6,opt,name=error_server_count,json=errorServerCount,proto3" json:"error_server_count,omitempty"`       // 连接异常（error）的服务器总数
+	TotalToolCount     int32                  `protobuf:"varint,7,opt,name=total_tool_count,json=totalToolCount,proto3" json:"total_tool_count,omitempty"`             // 全量已发现工具总数
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *MCPUsageSummary) Reset() {
@@ -365,6 +394,41 @@ func (x *MCPUsageSummary) GetEnabledAgentCount() int32 {
 func (x *MCPUsageSummary) GetTotalAgentCount() int32 {
 	if x != nil {
 		return x.TotalAgentCount
+	}
+	return 0
+}
+
+func (x *MCPUsageSummary) GetTotalServerCount() int32 {
+	if x != nil {
+		return x.TotalServerCount
+	}
+	return 0
+}
+
+func (x *MCPUsageSummary) GetEnabledServerCount() int32 {
+	if x != nil {
+		return x.EnabledServerCount
+	}
+	return 0
+}
+
+func (x *MCPUsageSummary) GetHealthyServerCount() int32 {
+	if x != nil {
+		return x.HealthyServerCount
+	}
+	return 0
+}
+
+func (x *MCPUsageSummary) GetErrorServerCount() int32 {
+	if x != nil {
+		return x.ErrorServerCount
+	}
+	return 0
+}
+
+func (x *MCPUsageSummary) GetTotalToolCount() int32 {
+	if x != nil {
+		return x.TotalToolCount
 	}
 	return 0
 }
@@ -722,9 +786,12 @@ func (x *MCPServerTestResponse) GetDetailsJson() string {
 }
 
 type ValidateMCPServerRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	ConfigJson    string                 `protobuf:"bytes,2,opt,name=config_json,json=configJson,proto3" json:"config_json,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Enabled    bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	ConfigJson string                 `protobuf:"bytes,2,opt,name=config_json,json=configJson,proto3" json:"config_json,omitempty"`
+	// Optional existing server ID: when validating an edited server whose secrets
+	// were returned redacted ("******"), merge stored encrypted secrets before probing.
+	ServerId      string `protobuf:"bytes,3,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -769,6 +836,13 @@ func (x *ValidateMCPServerRequest) GetEnabled() bool {
 func (x *ValidateMCPServerRequest) GetConfigJson() string {
 	if x != nil {
 		return x.ConfigJson
+	}
+	return ""
+}
+
+func (x *ValidateMCPServerRequest) GetServerId() string {
+	if x != nil {
+		return x.ServerId
 	}
 	return ""
 }
@@ -1181,6 +1255,666 @@ func (x *DeleteMCPServerUserCredentialRequest) GetCredentialKey() string {
 	return ""
 }
 
+type MCPRuntimeStatus struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Available     bool                   `protobuf:"varint,2,opt,name=available,proto3" json:"available,omitempty"`
+	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	Version       string                 `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MCPRuntimeStatus) Reset() {
+	*x = MCPRuntimeStatus{}
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MCPRuntimeStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MCPRuntimeStatus) ProtoMessage() {}
+
+func (x *MCPRuntimeStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MCPRuntimeStatus.ProtoReflect.Descriptor instead.
+func (*MCPRuntimeStatus) Descriptor() ([]byte, []int) {
+	return file_kratos_mcp_server_v1_mcp_server_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *MCPRuntimeStatus) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *MCPRuntimeStatus) GetAvailable() bool {
+	if x != nil {
+		return x.Available
+	}
+	return false
+}
+
+func (x *MCPRuntimeStatus) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *MCPRuntimeStatus) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+type CheckMCPRuntimesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Runtimes      []*MCPRuntimeStatus    `protobuf:"bytes,1,rep,name=runtimes,proto3" json:"runtimes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckMCPRuntimesResponse) Reset() {
+	*x = CheckMCPRuntimesResponse{}
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckMCPRuntimesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckMCPRuntimesResponse) ProtoMessage() {}
+
+func (x *CheckMCPRuntimesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckMCPRuntimesResponse.ProtoReflect.Descriptor instead.
+func (*CheckMCPRuntimesResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_mcp_server_v1_mcp_server_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *CheckMCPRuntimesResponse) GetRuntimes() []*MCPRuntimeStatus {
+	if x != nil {
+		return x.Runtimes
+	}
+	return nil
+}
+
+type MCPServerToolInfo struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Name            string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description     string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	InputSchemaJson string                 `protobuf:"bytes,3,opt,name=input_schema_json,json=inputSchemaJson,proto3" json:"input_schema_json,omitempty"`
+	Disabled        bool                   `protobuf:"varint,4,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *MCPServerToolInfo) Reset() {
+	*x = MCPServerToolInfo{}
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MCPServerToolInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MCPServerToolInfo) ProtoMessage() {}
+
+func (x *MCPServerToolInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MCPServerToolInfo.ProtoReflect.Descriptor instead.
+func (*MCPServerToolInfo) Descriptor() ([]byte, []int) {
+	return file_kratos_mcp_server_v1_mcp_server_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *MCPServerToolInfo) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *MCPServerToolInfo) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *MCPServerToolInfo) GetInputSchemaJson() string {
+	if x != nil {
+		return x.InputSchemaJson
+	}
+	return ""
+}
+
+func (x *MCPServerToolInfo) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
+	}
+	return false
+}
+
+type MCPServerResourceInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Uri           string                 `protobuf:"bytes,2,opt,name=uri,proto3" json:"uri,omitempty"`
+	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	MimeType      string                 `protobuf:"bytes,4,opt,name=mime_type,json=mimeType,proto3" json:"mime_type,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MCPServerResourceInfo) Reset() {
+	*x = MCPServerResourceInfo{}
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MCPServerResourceInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MCPServerResourceInfo) ProtoMessage() {}
+
+func (x *MCPServerResourceInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MCPServerResourceInfo.ProtoReflect.Descriptor instead.
+func (*MCPServerResourceInfo) Descriptor() ([]byte, []int) {
+	return file_kratos_mcp_server_v1_mcp_server_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *MCPServerResourceInfo) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *MCPServerResourceInfo) GetUri() string {
+	if x != nil {
+		return x.Uri
+	}
+	return ""
+}
+
+func (x *MCPServerResourceInfo) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *MCPServerResourceInfo) GetMimeType() string {
+	if x != nil {
+		return x.MimeType
+	}
+	return ""
+}
+
+type InspectMCPServerToolsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InspectMCPServerToolsRequest) Reset() {
+	*x = InspectMCPServerToolsRequest{}
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InspectMCPServerToolsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InspectMCPServerToolsRequest) ProtoMessage() {}
+
+func (x *InspectMCPServerToolsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InspectMCPServerToolsRequest.ProtoReflect.Descriptor instead.
+func (*InspectMCPServerToolsRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_mcp_server_v1_mcp_server_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *InspectMCPServerToolsRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type InspectMCPServerToolsResponse struct {
+	state         protoimpl.MessageState   `protogen:"open.v1"`
+	Ok            bool                     `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Message       string                   `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	DurationMs    int64                    `protobuf:"varint,3,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	Tools         []*MCPServerToolInfo     `protobuf:"bytes,4,rep,name=tools,proto3" json:"tools,omitempty"`
+	Resources     []*MCPServerResourceInfo `protobuf:"bytes,5,rep,name=resources,proto3" json:"resources,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InspectMCPServerToolsResponse) Reset() {
+	*x = InspectMCPServerToolsResponse{}
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InspectMCPServerToolsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InspectMCPServerToolsResponse) ProtoMessage() {}
+
+func (x *InspectMCPServerToolsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InspectMCPServerToolsResponse.ProtoReflect.Descriptor instead.
+func (*InspectMCPServerToolsResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_mcp_server_v1_mcp_server_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *InspectMCPServerToolsResponse) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *InspectMCPServerToolsResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *InspectMCPServerToolsResponse) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *InspectMCPServerToolsResponse) GetTools() []*MCPServerToolInfo {
+	if x != nil {
+		return x.Tools
+	}
+	return nil
+}
+
+func (x *InspectMCPServerToolsResponse) GetResources() []*MCPServerResourceInfo {
+	if x != nil {
+		return x.Resources
+	}
+	return nil
+}
+
+type CallMCPServerToolRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	ToolName      string                 `protobuf:"bytes,2,opt,name=tool_name,json=toolName,proto3" json:"tool_name,omitempty"`
+	ArgumentsJson string                 `protobuf:"bytes,3,opt,name=arguments_json,json=argumentsJson,proto3" json:"arguments_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CallMCPServerToolRequest) Reset() {
+	*x = CallMCPServerToolRequest{}
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CallMCPServerToolRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CallMCPServerToolRequest) ProtoMessage() {}
+
+func (x *CallMCPServerToolRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CallMCPServerToolRequest.ProtoReflect.Descriptor instead.
+func (*CallMCPServerToolRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_mcp_server_v1_mcp_server_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *CallMCPServerToolRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CallMCPServerToolRequest) GetToolName() string {
+	if x != nil {
+		return x.ToolName
+	}
+	return ""
+}
+
+func (x *CallMCPServerToolRequest) GetArgumentsJson() string {
+	if x != nil {
+		return x.ArgumentsJson
+	}
+	return ""
+}
+
+type CallMCPServerToolResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	ResultJson    string                 `protobuf:"bytes,2,opt,name=result_json,json=resultJson,proto3" json:"result_json,omitempty"`
+	ErrorMessage  string                 `protobuf:"bytes,3,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	DurationMs    int64                  `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CallMCPServerToolResponse) Reset() {
+	*x = CallMCPServerToolResponse{}
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CallMCPServerToolResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CallMCPServerToolResponse) ProtoMessage() {}
+
+func (x *CallMCPServerToolResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CallMCPServerToolResponse.ProtoReflect.Descriptor instead.
+func (*CallMCPServerToolResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_mcp_server_v1_mcp_server_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *CallMCPServerToolResponse) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *CallMCPServerToolResponse) GetResultJson() string {
+	if x != nil {
+		return x.ResultJson
+	}
+	return ""
+}
+
+func (x *CallMCPServerToolResponse) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *CallMCPServerToolResponse) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+type MCPServerAgentRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	AgentKey      string                 `protobuf:"bytes,2,opt,name=agent_key,json=agentKey,proto3" json:"agent_key,omitempty"`
+	DisplayName   string                 `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	Mode          string                 `protobuf:"bytes,4,opt,name=mode,proto3" json:"mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MCPServerAgentRef) Reset() {
+	*x = MCPServerAgentRef{}
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MCPServerAgentRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MCPServerAgentRef) ProtoMessage() {}
+
+func (x *MCPServerAgentRef) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MCPServerAgentRef.ProtoReflect.Descriptor instead.
+func (*MCPServerAgentRef) Descriptor() ([]byte, []int) {
+	return file_kratos_mcp_server_v1_mcp_server_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *MCPServerAgentRef) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *MCPServerAgentRef) GetAgentKey() string {
+	if x != nil {
+		return x.AgentKey
+	}
+	return ""
+}
+
+func (x *MCPServerAgentRef) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *MCPServerAgentRef) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
+type ListMCPServerAgentsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMCPServerAgentsRequest) Reset() {
+	*x = ListMCPServerAgentsRequest{}
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMCPServerAgentsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMCPServerAgentsRequest) ProtoMessage() {}
+
+func (x *ListMCPServerAgentsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMCPServerAgentsRequest.ProtoReflect.Descriptor instead.
+func (*ListMCPServerAgentsRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_mcp_server_v1_mcp_server_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ListMCPServerAgentsRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type ListMCPServerAgentsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*MCPServerAgentRef   `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	Total         int32                  `protobuf:"varint,2,opt,name=total,proto3" json:"total,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMCPServerAgentsResponse) Reset() {
+	*x = ListMCPServerAgentsResponse{}
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMCPServerAgentsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMCPServerAgentsResponse) ProtoMessage() {}
+
+func (x *ListMCPServerAgentsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_mcp_server_v1_mcp_server_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMCPServerAgentsResponse.ProtoReflect.Descriptor instead.
+func (*ListMCPServerAgentsResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_mcp_server_v1_mcp_server_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ListMCPServerAgentsResponse) GetItems() []*MCPServerAgentRef {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListMCPServerAgentsResponse) GetTotal() int32 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
 var File_kratos_mcp_server_v1_mcp_server_proto protoreflect.FileDescriptor
 
 const file_kratos_mcp_server_v1_mcp_server_proto_rawDesc = "" +
@@ -1208,20 +1942,28 @@ const file_kratos_mcp_server_v1_mcp_server_proto_rawDesc = "" +
 	"\x06shared\x18\r \x01(\bR\x06shared\x12$\n" +
 	"\vagent_count\x18\x0e \x01(\x05H\x00R\n" +
 	"agentCount\x88\x01\x01B\x0e\n" +
-	"\f_agent_count\"`\n" +
+	"\f_agent_count\"\xbd\x01\n" +
 	"\x15ListMCPServersRequest\x12\x12\n" +
 	"\x04page\x18\x01 \x01(\x05R\x04page\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x16\n" +
-	"\x06search\x18\x03 \x01(\tR\x06search\"\xd7\x01\n" +
+	"\x06search\x18\x03 \x01(\tR\x06search\x12\x1c\n" +
+	"\ttransport\x18\x04 \x01(\tR\ttransport\x12\x18\n" +
+	"\aenabled\x18\x05 \x01(\tR\aenabled\x12#\n" +
+	"\rhealth_status\x18\x06 \x01(\tR\fhealthStatus\"\xd7\x01\n" +
 	"\x16ListMCPServersResponse\x125\n" +
 	"\x05items\x18\x01 \x03(\v2\x1f.kratos.mcp_server.v1.MCPServerR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x05R\x05total\x12\x12\n" +
 	"\x04page\x18\x03 \x01(\x05R\x04page\x12\x1b\n" +
 	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\x12?\n" +
-	"\asummary\x18\x05 \x01(\v2%.kratos.mcp_server.v1.MCPUsageSummaryR\asummary\"m\n" +
+	"\asummary\x18\x05 \x01(\v2%.kratos.mcp_server.v1.MCPUsageSummaryR\asummary\"\xd7\x02\n" +
 	"\x0fMCPUsageSummary\x12.\n" +
 	"\x13enabled_agent_count\x18\x01 \x01(\x05R\x11enabledAgentCount\x12*\n" +
-	"\x11total_agent_count\x18\x02 \x01(\x05R\x0ftotalAgentCount\"\x83\x02\n" +
+	"\x11total_agent_count\x18\x02 \x01(\x05R\x0ftotalAgentCount\x12,\n" +
+	"\x12total_server_count\x18\x03 \x01(\x05R\x10totalServerCount\x120\n" +
+	"\x14enabled_server_count\x18\x04 \x01(\x05R\x12enabledServerCount\x120\n" +
+	"\x14healthy_server_count\x18\x05 \x01(\x05R\x12healthyServerCount\x12,\n" +
+	"\x12error_server_count\x18\x06 \x01(\x05R\x10errorServerCount\x12(\n" +
+	"\x10total_tool_count\x18\a \x01(\x05R\x0etotalToolCount\"\x83\x02\n" +
 	"\x16CreateMCPServerRequest\x12\x16\n" +
 	"\x03key\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x03key\x12\x18\n" +
 	"\x04name\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\x04name\x12 \n" +
@@ -1247,11 +1989,12 @@ const file_kratos_mcp_server_v1_mcp_server_proto_rawDesc = "" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12!\n" +
-	"\fdetails_json\x18\x04 \x01(\tR\vdetailsJson\"U\n" +
+	"\fdetails_json\x18\x04 \x01(\tR\vdetailsJson\"r\n" +
 	"\x18ValidateMCPServerRequest\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1f\n" +
 	"\vconfig_json\x18\x02 \x01(\tR\n" +
-	"configJson\"\x80\x01\n" +
+	"configJson\x12\x1b\n" +
+	"\tserver_id\x18\x03 \x01(\tR\bserverId\"\x80\x01\n" +
 	"\x19ValidateMCPServerResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x18\n" +
@@ -1285,16 +2028,67 @@ const file_kratos_mcp_server_v1_mcp_server_proto_rawDesc = "" +
 	"$DeleteMCPServerUserCredentialRequest\x12(\n" +
 	"\rmcp_server_id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\vmcpServerId\x12\x1d\n" +
 	"\auser_id\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\x06userId\x12+\n" +
-	"\x0ecredential_key\x18\x03 \x01(\tB\x04\xe2A\x01\x02R\rcredentialKey2\x98\f\n" +
+	"\x0ecredential_key\x18\x03 \x01(\tB\x04\xe2A\x01\x02R\rcredentialKey\"r\n" +
+	"\x10MCPRuntimeStatus\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
+	"\tavailable\x18\x02 \x01(\bR\tavailable\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\tR\aversion\"^\n" +
+	"\x18CheckMCPRuntimesResponse\x12B\n" +
+	"\bruntimes\x18\x01 \x03(\v2&.kratos.mcp_server.v1.MCPRuntimeStatusR\bruntimes\"\x91\x01\n" +
+	"\x11MCPServerToolInfo\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12*\n" +
+	"\x11input_schema_json\x18\x03 \x01(\tR\x0finputSchemaJson\x12\x1a\n" +
+	"\bdisabled\x18\x04 \x01(\bR\bdisabled\"|\n" +
+	"\x15MCPServerResourceInfo\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
+	"\x03uri\x18\x02 \x01(\tR\x03uri\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x1b\n" +
+	"\tmime_type\x18\x04 \x01(\tR\bmimeType\"4\n" +
+	"\x1cInspectMCPServerToolsRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"\xf4\x01\n" +
+	"\x1dInspectMCPServerToolsResponse\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1f\n" +
+	"\vduration_ms\x18\x03 \x01(\x03R\n" +
+	"durationMs\x12=\n" +
+	"\x05tools\x18\x04 \x03(\v2'.kratos.mcp_server.v1.MCPServerToolInfoR\x05tools\x12I\n" +
+	"\tresources\x18\x05 \x03(\v2+.kratos.mcp_server.v1.MCPServerResourceInfoR\tresources\"z\n" +
+	"\x18CallMCPServerToolRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12!\n" +
+	"\ttool_name\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\btoolName\x12%\n" +
+	"\x0earguments_json\x18\x03 \x01(\tR\rargumentsJson\"\x92\x01\n" +
+	"\x19CallMCPServerToolResponse\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x1f\n" +
+	"\vresult_json\x18\x02 \x01(\tR\n" +
+	"resultJson\x12#\n" +
+	"\rerror_message\x18\x03 \x01(\tR\ferrorMessage\x12\x1f\n" +
+	"\vduration_ms\x18\x04 \x01(\x03R\n" +
+	"durationMs\"\x82\x01\n" +
+	"\x11MCPServerAgentRef\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1b\n" +
+	"\tagent_key\x18\x02 \x01(\tR\bagentKey\x12!\n" +
+	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12\x12\n" +
+	"\x04mode\x18\x04 \x01(\tR\x04mode\"2\n" +
+	"\x1aListMCPServerAgentsRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"r\n" +
+	"\x1bListMCPServerAgentsResponse\x12=\n" +
+	"\x05items\x18\x01 \x03(\v2'.kratos.mcp_server.v1.MCPServerAgentRefR\x05items\x12\x14\n" +
+	"\x05total\x18\x02 \x01(\x05R\x05total2\x86\x11\n" +
 	"\x10MCPServerService\x12\x84\x01\n" +
 	"\x0eListMCPServers\x12+.kratos.mcp_server.v1.ListMCPServersRequest\x1a,.kratos.mcp_server.v1.ListMCPServersResponse\"\x17\x82\xd3\xe4\x93\x02\x11\x12\x0f/v1/mcp-servers\x12|\n" +
-	"\x0fCreateMCPServer\x12,.kratos.mcp_server.v1.CreateMCPServerRequest\x1a\x1f.kratos.mcp_server.v1.MCPServer\"\x1a\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/v1/mcp-servers\x12x\n" +
+	"\x0fCreateMCPServer\x12,.kratos.mcp_server.v1.CreateMCPServerRequest\x1a\x1f.kratos.mcp_server.v1.MCPServer\"\x1a\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/v1/mcp-servers\x12|\n" +
+	"\x10CheckMCPRuntimes\x12\x16.google.protobuf.Empty\x1a..kratos.mcp_server.v1.CheckMCPRuntimesResponse\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/mcp-servers/runtimes\x12x\n" +
 	"\fGetMCPServer\x12).kratos.mcp_server.v1.GetMCPServerRequest\x1a\x1f.kratos.mcp_server.v1.MCPServer\"\x1c\x82\xd3\xe4\x93\x02\x16\x12\x14/v1/mcp-servers/{id}\x12\x8a\x01\n" +
 	"\x0fUpdateMCPServer\x12,.kratos.mcp_server.v1.UpdateMCPServerRequest\x1a\x1f.kratos.mcp_server.v1.MCPServer\"(\x82\xd3\xe4\x93\x02\":\n" +
 	"mcp_server2\x14/v1/mcp-servers/{id}\x12u\n" +
 	"\x0fDeleteMCPServer\x12,.kratos.mcp_server.v1.DeleteMCPServerRequest\x1a\x16.google.protobuf.Empty\"\x1c\x82\xd3\xe4\x93\x02\x16*\x14/v1/mcp-servers/{id}\x12\x8e\x01\n" +
 	"\rTestMCPServer\x12*.kratos.mcp_server.v1.TestMCPServerRequest\x1a+.kratos.mcp_server.v1.MCPServerTestResponse\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/v1/mcp-servers/{id}/test\x12\x99\x01\n" +
-	"\x11ValidateMCPServer\x12..kratos.mcp_server.v1.ValidateMCPServerRequest\x1a/.kratos.mcp_server.v1.ValidateMCPServerResponse\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/mcp-servers/validate\x12\xcf\x01\n" +
+	"\x11ValidateMCPServer\x12..kratos.mcp_server.v1.ValidateMCPServerRequest\x1a/.kratos.mcp_server.v1.ValidateMCPServerResponse\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/mcp-servers/validate\x12\xa9\x01\n" +
+	"\x15InspectMCPServerTools\x122.kratos.mcp_server.v1.InspectMCPServerToolsRequest\x1a3.kratos.mcp_server.v1.InspectMCPServerToolsResponse\"'\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/v1/mcp-servers/{id}/inspect\x12\x9f\x01\n" +
+	"\x11CallMCPServerTool\x12..kratos.mcp_server.v1.CallMCPServerToolRequest\x1a/.kratos.mcp_server.v1.CallMCPServerToolResponse\")\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/v1/mcp-servers/{id}/call-tool\x12\x9f\x01\n" +
+	"\x13ListMCPServerAgents\x120.kratos.mcp_server.v1.ListMCPServerAgentsRequest\x1a1.kratos.mcp_server.v1.ListMCPServerAgentsResponse\"#\x82\xd3\xe4\x93\x02\x1d\x12\x1b/v1/mcp-servers/{id}/agents\x12\xcf\x01\n" +
 	"\x1cListMCPServerUserCredentials\x129.kratos.mcp_server.v1.ListMCPServerUserCredentialsRequest\x1a:.kratos.mcp_server.v1.ListMCPServerUserCredentialsResponse\"8\x82\xd3\xe4\x93\x022\x120/v1/mcp-servers/{mcp_server_id}/user-credentials\x12\xc7\x01\n" +
 	"\x1dUpsertMCPServerUserCredential\x12:.kratos.mcp_server.v1.UpsertMCPServerUserCredentialRequest\x1a-.kratos.mcp_server.v1.MCPServerUserCredential\";\x82\xd3\xe4\x93\x025:\x01*\"0/v1/mcp-servers/{mcp_server_id}/user-credentials\x12\xb7\x01\n" +
 	"\x1dDeleteMCPServerUserCredential\x12:.kratos.mcp_server.v1.DeleteMCPServerUserCredentialRequest\x1a\x16.google.protobuf.Empty\"B\x82\xd3\xe4\x93\x02<:\x01*\"7/v1/mcp-servers/{mcp_server_id}/user-credentials/deleteBG\n" +
@@ -1312,7 +2106,7 @@ func file_kratos_mcp_server_v1_mcp_server_proto_rawDescGZIP() []byte {
 	return file_kratos_mcp_server_v1_mcp_server_proto_rawDescData
 }
 
-var file_kratos_mcp_server_v1_mcp_server_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_kratos_mcp_server_v1_mcp_server_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_kratos_mcp_server_v1_mcp_server_proto_goTypes = []any{
 	(*MCPServer)(nil),                            // 0: kratos.mcp_server.v1.MCPServer
 	(*ListMCPServersRequest)(nil),                // 1: kratos.mcp_server.v1.ListMCPServersRequest
@@ -1331,38 +2125,61 @@ var file_kratos_mcp_server_v1_mcp_server_proto_goTypes = []any{
 	(*ListMCPServerUserCredentialsResponse)(nil), // 14: kratos.mcp_server.v1.ListMCPServerUserCredentialsResponse
 	(*UpsertMCPServerUserCredentialRequest)(nil), // 15: kratos.mcp_server.v1.UpsertMCPServerUserCredentialRequest
 	(*DeleteMCPServerUserCredentialRequest)(nil), // 16: kratos.mcp_server.v1.DeleteMCPServerUserCredentialRequest
-	(*emptypb.Empty)(nil),                        // 17: google.protobuf.Empty
+	(*MCPRuntimeStatus)(nil),                     // 17: kratos.mcp_server.v1.MCPRuntimeStatus
+	(*CheckMCPRuntimesResponse)(nil),             // 18: kratos.mcp_server.v1.CheckMCPRuntimesResponse
+	(*MCPServerToolInfo)(nil),                    // 19: kratos.mcp_server.v1.MCPServerToolInfo
+	(*MCPServerResourceInfo)(nil),                // 20: kratos.mcp_server.v1.MCPServerResourceInfo
+	(*InspectMCPServerToolsRequest)(nil),         // 21: kratos.mcp_server.v1.InspectMCPServerToolsRequest
+	(*InspectMCPServerToolsResponse)(nil),        // 22: kratos.mcp_server.v1.InspectMCPServerToolsResponse
+	(*CallMCPServerToolRequest)(nil),             // 23: kratos.mcp_server.v1.CallMCPServerToolRequest
+	(*CallMCPServerToolResponse)(nil),            // 24: kratos.mcp_server.v1.CallMCPServerToolResponse
+	(*MCPServerAgentRef)(nil),                    // 25: kratos.mcp_server.v1.MCPServerAgentRef
+	(*ListMCPServerAgentsRequest)(nil),           // 26: kratos.mcp_server.v1.ListMCPServerAgentsRequest
+	(*ListMCPServerAgentsResponse)(nil),          // 27: kratos.mcp_server.v1.ListMCPServerAgentsResponse
+	(*emptypb.Empty)(nil),                        // 28: google.protobuf.Empty
 }
 var file_kratos_mcp_server_v1_mcp_server_proto_depIdxs = []int32{
 	0,  // 0: kratos.mcp_server.v1.ListMCPServersResponse.items:type_name -> kratos.mcp_server.v1.MCPServer
 	3,  // 1: kratos.mcp_server.v1.ListMCPServersResponse.summary:type_name -> kratos.mcp_server.v1.MCPUsageSummary
 	0,  // 2: kratos.mcp_server.v1.UpdateMCPServerRequest.mcp_server:type_name -> kratos.mcp_server.v1.MCPServer
 	12, // 3: kratos.mcp_server.v1.ListMCPServerUserCredentialsResponse.items:type_name -> kratos.mcp_server.v1.MCPServerUserCredential
-	1,  // 4: kratos.mcp_server.v1.MCPServerService.ListMCPServers:input_type -> kratos.mcp_server.v1.ListMCPServersRequest
-	4,  // 5: kratos.mcp_server.v1.MCPServerService.CreateMCPServer:input_type -> kratos.mcp_server.v1.CreateMCPServerRequest
-	5,  // 6: kratos.mcp_server.v1.MCPServerService.GetMCPServer:input_type -> kratos.mcp_server.v1.GetMCPServerRequest
-	6,  // 7: kratos.mcp_server.v1.MCPServerService.UpdateMCPServer:input_type -> kratos.mcp_server.v1.UpdateMCPServerRequest
-	7,  // 8: kratos.mcp_server.v1.MCPServerService.DeleteMCPServer:input_type -> kratos.mcp_server.v1.DeleteMCPServerRequest
-	8,  // 9: kratos.mcp_server.v1.MCPServerService.TestMCPServer:input_type -> kratos.mcp_server.v1.TestMCPServerRequest
-	10, // 10: kratos.mcp_server.v1.MCPServerService.ValidateMCPServer:input_type -> kratos.mcp_server.v1.ValidateMCPServerRequest
-	13, // 11: kratos.mcp_server.v1.MCPServerService.ListMCPServerUserCredentials:input_type -> kratos.mcp_server.v1.ListMCPServerUserCredentialsRequest
-	15, // 12: kratos.mcp_server.v1.MCPServerService.UpsertMCPServerUserCredential:input_type -> kratos.mcp_server.v1.UpsertMCPServerUserCredentialRequest
-	16, // 13: kratos.mcp_server.v1.MCPServerService.DeleteMCPServerUserCredential:input_type -> kratos.mcp_server.v1.DeleteMCPServerUserCredentialRequest
-	2,  // 14: kratos.mcp_server.v1.MCPServerService.ListMCPServers:output_type -> kratos.mcp_server.v1.ListMCPServersResponse
-	0,  // 15: kratos.mcp_server.v1.MCPServerService.CreateMCPServer:output_type -> kratos.mcp_server.v1.MCPServer
-	0,  // 16: kratos.mcp_server.v1.MCPServerService.GetMCPServer:output_type -> kratos.mcp_server.v1.MCPServer
-	0,  // 17: kratos.mcp_server.v1.MCPServerService.UpdateMCPServer:output_type -> kratos.mcp_server.v1.MCPServer
-	17, // 18: kratos.mcp_server.v1.MCPServerService.DeleteMCPServer:output_type -> google.protobuf.Empty
-	9,  // 19: kratos.mcp_server.v1.MCPServerService.TestMCPServer:output_type -> kratos.mcp_server.v1.MCPServerTestResponse
-	11, // 20: kratos.mcp_server.v1.MCPServerService.ValidateMCPServer:output_type -> kratos.mcp_server.v1.ValidateMCPServerResponse
-	14, // 21: kratos.mcp_server.v1.MCPServerService.ListMCPServerUserCredentials:output_type -> kratos.mcp_server.v1.ListMCPServerUserCredentialsResponse
-	12, // 22: kratos.mcp_server.v1.MCPServerService.UpsertMCPServerUserCredential:output_type -> kratos.mcp_server.v1.MCPServerUserCredential
-	17, // 23: kratos.mcp_server.v1.MCPServerService.DeleteMCPServerUserCredential:output_type -> google.protobuf.Empty
-	14, // [14:24] is the sub-list for method output_type
-	4,  // [4:14] is the sub-list for method input_type
-	4,  // [4:4] is the sub-list for extension type_name
-	4,  // [4:4] is the sub-list for extension extendee
-	0,  // [0:4] is the sub-list for field type_name
+	17, // 4: kratos.mcp_server.v1.CheckMCPRuntimesResponse.runtimes:type_name -> kratos.mcp_server.v1.MCPRuntimeStatus
+	19, // 5: kratos.mcp_server.v1.InspectMCPServerToolsResponse.tools:type_name -> kratos.mcp_server.v1.MCPServerToolInfo
+	20, // 6: kratos.mcp_server.v1.InspectMCPServerToolsResponse.resources:type_name -> kratos.mcp_server.v1.MCPServerResourceInfo
+	25, // 7: kratos.mcp_server.v1.ListMCPServerAgentsResponse.items:type_name -> kratos.mcp_server.v1.MCPServerAgentRef
+	1,  // 8: kratos.mcp_server.v1.MCPServerService.ListMCPServers:input_type -> kratos.mcp_server.v1.ListMCPServersRequest
+	4,  // 9: kratos.mcp_server.v1.MCPServerService.CreateMCPServer:input_type -> kratos.mcp_server.v1.CreateMCPServerRequest
+	28, // 10: kratos.mcp_server.v1.MCPServerService.CheckMCPRuntimes:input_type -> google.protobuf.Empty
+	5,  // 11: kratos.mcp_server.v1.MCPServerService.GetMCPServer:input_type -> kratos.mcp_server.v1.GetMCPServerRequest
+	6,  // 12: kratos.mcp_server.v1.MCPServerService.UpdateMCPServer:input_type -> kratos.mcp_server.v1.UpdateMCPServerRequest
+	7,  // 13: kratos.mcp_server.v1.MCPServerService.DeleteMCPServer:input_type -> kratos.mcp_server.v1.DeleteMCPServerRequest
+	8,  // 14: kratos.mcp_server.v1.MCPServerService.TestMCPServer:input_type -> kratos.mcp_server.v1.TestMCPServerRequest
+	10, // 15: kratos.mcp_server.v1.MCPServerService.ValidateMCPServer:input_type -> kratos.mcp_server.v1.ValidateMCPServerRequest
+	21, // 16: kratos.mcp_server.v1.MCPServerService.InspectMCPServerTools:input_type -> kratos.mcp_server.v1.InspectMCPServerToolsRequest
+	23, // 17: kratos.mcp_server.v1.MCPServerService.CallMCPServerTool:input_type -> kratos.mcp_server.v1.CallMCPServerToolRequest
+	26, // 18: kratos.mcp_server.v1.MCPServerService.ListMCPServerAgents:input_type -> kratos.mcp_server.v1.ListMCPServerAgentsRequest
+	13, // 19: kratos.mcp_server.v1.MCPServerService.ListMCPServerUserCredentials:input_type -> kratos.mcp_server.v1.ListMCPServerUserCredentialsRequest
+	15, // 20: kratos.mcp_server.v1.MCPServerService.UpsertMCPServerUserCredential:input_type -> kratos.mcp_server.v1.UpsertMCPServerUserCredentialRequest
+	16, // 21: kratos.mcp_server.v1.MCPServerService.DeleteMCPServerUserCredential:input_type -> kratos.mcp_server.v1.DeleteMCPServerUserCredentialRequest
+	2,  // 22: kratos.mcp_server.v1.MCPServerService.ListMCPServers:output_type -> kratos.mcp_server.v1.ListMCPServersResponse
+	0,  // 23: kratos.mcp_server.v1.MCPServerService.CreateMCPServer:output_type -> kratos.mcp_server.v1.MCPServer
+	18, // 24: kratos.mcp_server.v1.MCPServerService.CheckMCPRuntimes:output_type -> kratos.mcp_server.v1.CheckMCPRuntimesResponse
+	0,  // 25: kratos.mcp_server.v1.MCPServerService.GetMCPServer:output_type -> kratos.mcp_server.v1.MCPServer
+	0,  // 26: kratos.mcp_server.v1.MCPServerService.UpdateMCPServer:output_type -> kratos.mcp_server.v1.MCPServer
+	28, // 27: kratos.mcp_server.v1.MCPServerService.DeleteMCPServer:output_type -> google.protobuf.Empty
+	9,  // 28: kratos.mcp_server.v1.MCPServerService.TestMCPServer:output_type -> kratos.mcp_server.v1.MCPServerTestResponse
+	11, // 29: kratos.mcp_server.v1.MCPServerService.ValidateMCPServer:output_type -> kratos.mcp_server.v1.ValidateMCPServerResponse
+	22, // 30: kratos.mcp_server.v1.MCPServerService.InspectMCPServerTools:output_type -> kratos.mcp_server.v1.InspectMCPServerToolsResponse
+	24, // 31: kratos.mcp_server.v1.MCPServerService.CallMCPServerTool:output_type -> kratos.mcp_server.v1.CallMCPServerToolResponse
+	27, // 32: kratos.mcp_server.v1.MCPServerService.ListMCPServerAgents:output_type -> kratos.mcp_server.v1.ListMCPServerAgentsResponse
+	14, // 33: kratos.mcp_server.v1.MCPServerService.ListMCPServerUserCredentials:output_type -> kratos.mcp_server.v1.ListMCPServerUserCredentialsResponse
+	12, // 34: kratos.mcp_server.v1.MCPServerService.UpsertMCPServerUserCredential:output_type -> kratos.mcp_server.v1.MCPServerUserCredential
+	28, // 35: kratos.mcp_server.v1.MCPServerService.DeleteMCPServerUserCredential:output_type -> google.protobuf.Empty
+	22, // [22:36] is the sub-list for method output_type
+	8,  // [8:22] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_kratos_mcp_server_v1_mcp_server_proto_init() }
@@ -1377,7 +2194,7 @@ func file_kratos_mcp_server_v1_mcp_server_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kratos_mcp_server_v1_mcp_server_proto_rawDesc), len(file_kratos_mcp_server_v1_mcp_server_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

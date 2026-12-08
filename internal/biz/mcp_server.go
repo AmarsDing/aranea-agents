@@ -72,6 +72,47 @@ type MCPToolDiscoverer interface {
 	DiscoverTools(ctx context.Context, serverKey string, configJSON string) ([]string, error)
 }
 
+// MCPServerInspectTool is a rich tool entry returned by InspectMCPServer.
+type MCPServerInspectTool struct {
+	Name            string
+	Description     string
+	InputSchemaJSON string
+	Disabled        bool
+}
+
+// MCPServerInspectResource is a resource entry returned by InspectMCPServer.
+type MCPServerInspectResource struct {
+	Name        string
+	URI         string
+	Description string
+	MimeType    string
+}
+
+// MCPServerInspectResult is the outcome of InspectMCPServer.
+type MCPServerInspectResult struct {
+	OK         bool
+	Message    string
+	DurationMs int64
+	Tools      []MCPServerInspectTool
+	Resources  []MCPServerInspectResource
+}
+
+// MCPServerCallToolResult is the outcome of CallMCPServerTool.
+type MCPServerCallToolResult struct {
+	OK           bool
+	ResultJSON   string
+	ErrorMessage string
+	DurationMs   int64
+}
+
+// MCPToolInspector performs full schema inspection and playground tool calls
+// against an MCP server. extraHeaders carries optional per-user credentials.
+// Stability:evolving
+type MCPToolInspector interface {
+	InspectServer(ctx context.Context, serverKey, configJSON string, extraHeaders map[string]string) ([]MCPServerInspectTool, []MCPServerInspectResource, error)
+	CallTool(ctx context.Context, serverKey, configJSON string, extraHeaders map[string]string, toolName string, args map[string]any) (string, bool, error)
+}
+
 // MCPServer matches legacy PlatformResource for mcp-servers.
 type MCPServer struct {
 	ID           string
@@ -97,10 +138,23 @@ type MCPListQuery struct {
 	// WorkspaceID filters by tenant visibility (P2-B).
 	// empty = system caller (see all); non-empty = tenant caller
 	// (see shared with workspace_id="" + own with workspace_id==WorkspaceID).
-	WorkspaceID string
-	Search      string
-	Limit       int
-	Offset      int
+	WorkspaceID  string
+	Search       string
+	Transport    string // optional: stdio | sse | streamable
+	Enabled      *bool  // optional: nil = all
+	HealthStatus string // optional: ok | error | degraded | unknown
+	Limit        int
+	Offset       int
+}
+
+// MCPCatalogStats summarizes all workspace-visible MCP servers independent of
+// search/filter/pagination so summary bars remain accurate across pages.
+type MCPCatalogStats struct {
+	TotalServers   int
+	EnabledServers int
+	HealthyServers int
+	ErrorServers   int
+	TotalTools     int
 }
 
 // MCPListResult is a page of MCP servers plus the filter-scoped total.
@@ -148,6 +202,7 @@ type MCPServerUsecase struct {
 	metaEdit   MCPMetadataEditor
 	crypto     *CredentialCrypto
 	discoverer MCPToolDiscoverer
+	inspector  MCPToolInspector
 }
 
 func NewMCPServerUsecase(repo MCPServerRepo, credRepo MCPServerUserCredentialRepo, prober MCPProber, metaEdit MCPMetadataEditor, crypto *CredentialCrypto) *MCPServerUsecase {
@@ -161,11 +216,20 @@ func (u *MCPServerUsecase) SetToolDiscoverer(d MCPToolDiscoverer) {
 	u.discoverer = d
 }
 
+// SetToolInspector injects the optional full-schema inspection and playground
+// call capability used by the admin detail drawer.
+func (u *MCPServerUsecase) SetToolInspector(ins MCPToolInspector) {
+	u.inspector = ins
+}
+
 func (u *MCPServerUsecase) List(ctx context.Context, q MCPListQuery) ([]MCPServer, error) {
 	return u.repo.ListMCPServers(ctx, q)
 }
 
 // ListPaged returns a page of MCP servers for the admin registry UI.
+// When JSON-column filters (Transport / HealthStatus) are set, filters cleanly
+// over the workspace-scoped set in memory so normalized transport aliases
+// (streamable_http == streamable) and absent health_status ("unknown") match accurately.
 func (u *MCPServerUsecase) ListPaged(ctx context.Context, q MCPListQuery) (MCPListResult, error) {
 	if q.Limit <= 0 {
 		q.Limit = 20
@@ -176,7 +240,121 @@ func (u *MCPServerUsecase) ListPaged(ctx context.Context, q MCPListQuery) (MCPLi
 	if q.Offset < 0 {
 		q.Offset = 0
 	}
-	return u.repo.ListMCPServersPaged(ctx, q)
+	transportFilter := normalizeMCPFilterTransport(q.Transport)
+	healthFilter := strings.ToLower(strings.TrimSpace(q.HealthStatus))
+	if transportFilter == "" && healthFilter == "" {
+		return u.repo.ListMCPServersPaged(ctx, q)
+	}
+	all, err := u.repo.ListMCPServers(ctx, MCPListQuery{
+		WorkspaceID: q.WorkspaceID,
+		Search:      q.Search,
+		Enabled:     q.Enabled,
+	})
+	if err != nil {
+		return MCPListResult{}, err
+	}
+	filtered := make([]MCPServer, 0, len(all))
+	for _, row := range all {
+		if transportFilter != "" && extractMCPServerTransport(row.ConfigJSON) != transportFilter {
+			continue
+		}
+		if healthFilter != "" && extractMCPServerHealth(row.MetadataJSON) != healthFilter {
+			continue
+		}
+		filtered = append(filtered, row)
+	}
+	total := len(filtered)
+	start := q.Offset
+	if start > total {
+		start = total
+	}
+	end := start + q.Limit
+	if end > total {
+		end = total
+	}
+	return MCPListResult{Items: filtered[start:end], Total: total, Limit: q.Limit, Offset: q.Offset}, nil
+}
+
+// ComputeCatalogStats computes full-catalog counts across all servers visible
+// to workspaceID (independent of search/filter/pagination).
+func (u *MCPServerUsecase) ComputeCatalogStats(ctx context.Context, workspaceID string) (MCPCatalogStats, error) {
+	rows, err := u.repo.ListMCPServers(ctx, MCPListQuery{WorkspaceID: workspaceID})
+	if err != nil {
+		return MCPCatalogStats{}, err
+	}
+	var st MCPCatalogStats
+	st.TotalServers = len(rows)
+	for _, row := range rows {
+		if row.Enabled {
+			st.EnabledServers++
+		}
+		var meta map[string]any
+		if strings.TrimSpace(row.MetadataJSON) != "" {
+			_ = json.Unmarshal([]byte(row.MetadataJSON), &meta)
+		}
+		hs := strings.ToLower(strings.TrimSpace(asString(meta["health_status"])))
+		switch hs {
+		case "ok":
+			st.HealthyServers++
+		case "error":
+			st.ErrorServers++
+		default:
+			if strings.TrimSpace(asString(meta["last_error_message"])) != "" && hs != "degraded" && hs != "auth_required" {
+				st.ErrorServers++
+			}
+		}
+		if tc, ok := detailsInt(meta["tool_count"]); ok && tc > 0 {
+			st.TotalTools += tc
+		}
+	}
+	return st, nil
+}
+
+func normalizeMCPFilterTransport(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "stdio":
+		return "stdio"
+	case "sse":
+		return "sse"
+	case "streamable", "streamable_http", "streamablehttp", "http":
+		return "streamable"
+	default:
+		return ""
+	}
+}
+
+func extractMCPServerTransport(configJSON string) string {
+	var cfg struct {
+		Transport string `json:"transport"`
+	}
+	if json.Unmarshal([]byte(configJSON), &cfg) != nil {
+		return "stdio"
+	}
+	if t := normalizeMCPFilterTransport(cfg.Transport); t != "" {
+		return t
+	}
+	return "stdio"
+}
+
+func extractMCPServerHealth(metadataJSON string) string {
+	var meta map[string]any
+	if strings.TrimSpace(metadataJSON) == "" || json.Unmarshal([]byte(metadataJSON), &meta) != nil {
+		return "unknown"
+	}
+	hs := strings.ToLower(strings.TrimSpace(asString(meta["health_status"])))
+	switch hs {
+	case "ok":
+		return "ok"
+	case "error":
+		return "error"
+	case "degraded", "auth_required":
+		return "degraded"
+	default:
+		if strings.TrimSpace(asString(meta["last_error_message"])) != "" {
+			return "error"
+		}
+		return "unknown"
+	}
 }
 
 func (u *MCPServerUsecase) Get(ctx context.Context, id string) (MCPServer, error) {
@@ -400,7 +578,137 @@ func (u *MCPServerUsecase) ValidateConfig(ctx context.Context, configJSON string
 	if err != nil {
 		return MCPTestResult{OK: false, Status: "error", Message: err.Error()}
 	}
+	if err := validateMCPConfigURLs(cfgJSON); err != nil {
+		return MCPTestResult{OK: false, Status: "error", Message: err.Error()}
+	}
 	return u.prober.Evaluate(ctx, true, cfgJSON)
+}
+
+// ValidateConfigWithMerge merges redacted ("******") or blank secrets from an
+// existing stored config_json before running ValidateConfig (fixes false 401s
+// when admins validate an edited server without re-entering secrets).
+func (u *MCPServerUsecase) ValidateConfigWithMerge(ctx context.Context, existingConfigJSON, patchConfigJSON string) (MCPTestResult, string) {
+	merged, err := MergeMCPConfigJSONForUpdate(existingConfigJSON, patchConfigJSON)
+	if err != nil {
+		return MCPTestResult{OK: false, Status: "error", Message: err.Error()}, patchConfigJSON
+	}
+	return u.ValidateConfig(ctx, merged), merged
+}
+
+// InspectMCPServer runs a full handshake (initialize + tools/list + resources/list)
+// returning complete tool schemas and resources, and refreshes metadata_json tool counts.
+func (u *MCPServerUsecase) InspectMCPServer(ctx context.Context, id, userID string) (MCPServerInspectResult, error) {
+	if strings.TrimSpace(id) == "" {
+		return MCPServerInspectResult{}, apierror.BadRequest("MCP_SERVER", "id is required")
+	}
+	row, err := u.repo.GetMCPServer(ctx, id)
+	if err != nil {
+		return MCPServerInspectResult{}, err
+	}
+	if u.inspector == nil {
+		return MCPServerInspectResult{OK: false, Message: "工具检视能力未配置"}, nil
+	}
+	cfgJSON, extraHeaders, err := u.prepareInspectRuntime(ctx, row, userID)
+	if err != nil {
+		return MCPServerInspectResult{OK: false, Message: err.Error()}, nil
+	}
+	started := time.Now()
+	toolsList, resList, ierr := u.inspector.InspectServer(ctx, row.Key, cfgJSON, extraHeaders)
+	elapsed := time.Since(started).Milliseconds()
+	if ierr != nil {
+		if u.metaEdit != nil {
+			meta := u.metaEdit.ApplyToolDiscoveryError(u.metaEdit.Parse(row.MetadataJSON), ierr.Error(), time.Now().UTC())
+			if raw, merr := u.metaEdit.Marshal(meta); merr == nil {
+				_ = u.repo.UpdateMCPServerMetadata(ctx, row.ID, raw, "")
+			}
+		}
+		return MCPServerInspectResult{OK: false, Message: ierr.Error(), DurationMs: elapsed}, nil
+	}
+	// Persist updated tool_count/tool_names back into metadata_json so cards stay fresh.
+	if u.metaEdit != nil {
+		names := make([]string, 0, len(toolsList))
+		for _, t := range toolsList {
+			if !t.Disabled {
+				names = append(names, t.Name)
+			}
+		}
+		meta := u.metaEdit.ApplyToolDiscovery(u.metaEdit.Parse(row.MetadataJSON), len(names), names, time.Now().UTC())
+		if raw, merr := u.metaEdit.Marshal(meta); merr == nil {
+			_ = u.repo.UpdateMCPServerMetadata(ctx, row.ID, raw, "")
+		}
+	}
+	return MCPServerInspectResult{
+		OK:         true,
+		Message:    "ok",
+		DurationMs: elapsed,
+		Tools:      toolsList,
+		Resources:  resList,
+	}, nil
+}
+
+// CallMCPServerTool executes a single tool on the target MCP server for the admin Playground.
+func (u *MCPServerUsecase) CallMCPServerTool(ctx context.Context, id, userID, toolName, argsJSON string) (MCPServerCallToolResult, error) {
+	if strings.TrimSpace(id) == "" {
+		return MCPServerCallToolResult{}, apierror.BadRequest("MCP_SERVER", "id is required")
+	}
+	toolName = strings.TrimSpace(toolName)
+	if toolName == "" {
+		return MCPServerCallToolResult{}, apierror.BadRequest("MCP_SERVER", "tool_name is required")
+	}
+	row, err := u.repo.GetMCPServer(ctx, id)
+	if err != nil {
+		return MCPServerCallToolResult{}, err
+	}
+	if u.inspector == nil {
+		return MCPServerCallToolResult{OK: false, ErrorMessage: "工具试运行能力未配置"}, nil
+	}
+	args := map[string]any{}
+	if raw := strings.TrimSpace(argsJSON); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &args); err != nil {
+			return MCPServerCallToolResult{}, apierror.BadRequest("MCP_SERVER", "arguments_json must be a valid JSON object: "+err.Error())
+		}
+	}
+	cfgJSON, extraHeaders, err := u.prepareInspectRuntime(ctx, row, userID)
+	if err != nil {
+		return MCPServerCallToolResult{OK: false, ErrorMessage: err.Error()}, nil
+	}
+	started := time.Now()
+	resultJSON, isErr, cerr := u.inspector.CallTool(ctx, row.Key, cfgJSON, extraHeaders, toolName, args)
+	elapsed := time.Since(started).Milliseconds()
+	if cerr != nil {
+		return MCPServerCallToolResult{OK: false, ErrorMessage: cerr.Error(), DurationMs: elapsed}, nil
+	}
+	return MCPServerCallToolResult{
+		OK:           !isErr,
+		ResultJSON:   resultJSON,
+		ErrorMessage: "",
+		DurationMs:   elapsed,
+	}, nil
+}
+
+func (u *MCPServerUsecase) prepareInspectRuntime(ctx context.Context, row MCPServer, userID string) (string, map[string]string, error) {
+	cfgJSON, err := u.configJSONForRuntime(ctx, row.ConfigJSON)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := validateMCPConfigURLs(cfgJSON); err != nil {
+		return "", nil, err
+	}
+	var sc MCPServerConfig
+	if err := json.Unmarshal([]byte(cfgJSON), &sc); err != nil {
+		return "", nil, apierror.BadRequest("MCP_SERVER", "config_json parse failed: "+err.Error())
+	}
+	if !sc.RequireUserCredentials {
+		return cfgJSON, nil, nil
+	}
+	if strings.TrimSpace(userID) == "" {
+		return "", nil, apierror.BadRequest("MCP_SERVER", "该服务器要求配置个人凭据，请先在「凭据」页签保存凭据")
+	}
+	headers, err := u.ResolveUserAuthHeaders(ctx, row.Key, userID, sc)
+	if err != nil {
+		return "", nil, err
+	}
+	return cfgJSON, headers, nil
 }
 
 // configJSONForRuntime decrypts at-rest secrets when crypto is configured (C-05).
@@ -600,6 +908,9 @@ func (u *MCPServerUsecase) discover(ctx context.Context, serverKey string, store
 		// 当作 false，将真实问题延迟到 discoverer 的网络/子进程阶段才显现。
 		return MCPToolDiscoveryResult{OK: false, Message: "配置解析失败: " + err.Error()}
 	}
+	if err := validateMCPConfigURLs(cfgJSON); err != nil {
+		return MCPToolDiscoveryResult{OK: false, Message: err.Error()}
+	}
 	if probeCfg.RequireUserCredentials {
 		return MCPToolDiscoveryResult{OK: false, Message: "该服务器要求按用户凭据，无用户上下文时无法自动发现工具"}
 	}
@@ -632,13 +943,16 @@ func validateMCPConfigURLs(configJSON string) error {
 		}
 		if argsRaw, ok := cfg["args"].([]any); ok {
 			for _, a := range argsRaw {
-				s, _ := a.(string)
+				s, ok := a.(string)
+				if !ok {
+					return apierror.BadRequest("MCP_SERVER", "mcp stdio args must be strings")
+				}
 				if err := validateMCPStdioArg(s); err != nil {
 					return err
 				}
 			}
 		}
-	case "sse", "streamable", "streamable_http":
+	case "sse", "streamable", "streamable_http", "streamablehttp", "http":
 		url, _ := cfg["url"].(string)
 		if strings.TrimSpace(url) == "" {
 			return apierror.BadRequest("MCP_SERVER", "mcp "+transport+" transport requires url")

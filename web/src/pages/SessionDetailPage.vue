@@ -94,71 +94,71 @@
 
       <div class="session-detail-workspace">
         <main class="session-detail-workspace__main">
-      <q-tabs
-        v-model="activeTab"
-        dense
-        class="text-grey-7"
-        active-color="primary"
-        indicator-color="primary"
-        align="left"
-        narrow-indicator
-      >
-        <q-tab name="turns" icon="sync_alt" :label="t('sessionDetail.tabs.turns')" />
-        <q-tab name="runs" icon="play_circle" :label="t('sessionDetail.tabs.runs')" />
-        <q-tab
-          v-if="showParticipants"
-          name="participants"
-          icon="groups"
-          :label="t('sessionDetail.tabs.participants')"
-        />
-        <q-tab name="messages" icon="chat" :label="t('sessionDetail.tabs.messages')" />
-        <q-tab name="timeline" icon="timeline" :label="t('sessionDetail.tabs.timeline')" />
-      </q-tabs>
+          <q-tabs
+            v-model="activeTab"
+            dense
+            class="text-grey-7"
+            active-color="primary"
+            indicator-color="primary"
+            align="left"
+            narrow-indicator
+          >
+            <q-tab name="turns" icon="sync_alt" :label="t('sessionDetail.tabs.turns')" />
+            <q-tab name="runs" icon="play_circle" :label="t('sessionDetail.tabs.runs')" />
+            <q-tab
+              v-if="showParticipants"
+              name="participants"
+              icon="groups"
+              :label="t('sessionDetail.tabs.participants')"
+            />
+            <q-tab name="messages" icon="chat" :label="t('sessionDetail.tabs.messages')" />
+            <q-tab name="timeline" icon="timeline" :label="t('sessionDetail.tabs.timeline')" />
+          </q-tabs>
 
-      <q-separator />
+          <q-separator />
 
-      <q-tab-panels v-model="activeTab" animated class="bg-transparent">
-        <q-tab-panel name="turns" class="q-pa-none q-mt-md">
-          <SessionTurnsPanel :session-id="session.id" />
-        </q-tab-panel>
+          <q-tab-panels v-model="activeTab" animated class="bg-transparent">
+            <q-tab-panel name="turns" class="q-pa-none q-mt-md">
+              <SessionTurnsPanel :session-id="session.id" />
+            </q-tab-panel>
 
-        <q-tab-panel name="runs" class="q-pa-none q-mt-md">
-          <SessionRunsPanel :session-id="session.id" />
-        </q-tab-panel>
+            <q-tab-panel name="runs" class="q-pa-none q-mt-md">
+              <SessionRunsPanel :session-id="session.id" />
+            </q-tab-panel>
 
-        <q-tab-panel v-if="showParticipants" name="participants" class="q-pa-none q-mt-md">
-          <SessionParticipantsPanel :session-id="session.id" />
-        </q-tab-panel>
+            <q-tab-panel v-if="showParticipants" name="participants" class="q-pa-none q-mt-md">
+              <SessionParticipantsPanel :session-id="session.id" />
+            </q-tab-panel>
 
-        <q-tab-panel name="messages" class="q-pa-none q-mt-md">
-          <div class="session-detail-message-measure">
-            <SessionMessagesPanel :session-id="session.id" />
-          </div>
-        </q-tab-panel>
+            <q-tab-panel name="messages" class="q-pa-none q-mt-md">
+              <div class="session-detail-message-measure">
+                <SessionMessagesPanel :session-id="session.id" />
+              </div>
+            </q-tab-panel>
 
-        <q-tab-panel name="timeline" class="q-pa-none q-mt-md">
-          <SessionTimelinePanel
-            :session-id="session.id"
-            :session-title="session.title || '未命名会话'"
-            :focus-tool-id="focusToolId"
-            :timeline="timelinePanel.timeline.value"
-            :loading="timelinePanel.loading.value"
-            :error="timelinePanel.error.value"
-            :kind-filter="timelinePanel.kindFilter.value"
-            :sort-order="timelinePanel.sortOrder.value"
-            :stats="timelinePanel.stats.value"
-            :offset="timelinePanel.offset.value"
-            :total="timelinePanel.total.value"
-            :page-size="timelinePanel.pageSize"
-            :page-label="timelinePanel.pageLabel.value"
-            @refresh="timelinePanel.loadTimeline"
-            @update:kind-filter="timelinePanel.kindFilter.value = $event"
-            @update:sort-order="timelinePanel.sortOrder.value = $event"
-            @prev-page="timelinePanel.prevPage"
-            @next-page="timelinePanel.nextPage"
-          />
-        </q-tab-panel>
-      </q-tab-panels>
+            <q-tab-panel name="timeline" class="q-pa-none q-mt-md">
+              <SessionTimelinePanel
+                :session-id="session.id"
+                :session-title="session.title || '未命名会话'"
+                :focus-tool-id="focusToolId"
+                :timeline="timelinePanel.timeline.value"
+                :loading="timelinePanel.loading.value"
+                :error="timelinePanel.error.value"
+                :kind-filter="timelinePanel.kindFilter.value"
+                :sort-order="timelinePanel.sortOrder.value"
+                :stats="timelinePanel.stats.value"
+                :offset="timelinePanel.offset.value"
+                :total="timelinePanel.total.value"
+                :page-size="timelinePanel.pageSize"
+                :page-label="timelinePanel.pageLabel.value"
+                @refresh="timelinePanel.loadTimeline"
+                @update:kind-filter="timelinePanel.kindFilter.value = $event"
+                @update:sort-order="timelinePanel.sortOrder.value = $event"
+                @prev-page="timelinePanel.prevPage"
+                @next-page="timelinePanel.nextPage"
+              />
+            </q-tab-panel>
+          </q-tab-panels>
         </main>
         <aside class="session-detail-workspace__context">
           <q-card flat class="session-detail-context app-surface-l2">

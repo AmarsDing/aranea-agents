@@ -46,6 +46,9 @@ func (s *MemoryService) CopyMemoryFact(ctx context.Context, req *v1.CopyMemoryFa
 		return nil, apierror.Forbidden(apierror.DomainMemory,
 			"PII-flagged user facts are quarantined and cannot be copied across scopes")
 	}
+	if err := s.assertAgentScopeIfAgent(ctx, srcScopeType, srcScopeID); err != nil {
+		return nil, err
+	}
 	if _, err := authorizeMemoryScope(ctx, srcScopeType, srcScopeID, false); err != nil {
 		return nil, err
 	}

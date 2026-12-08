@@ -24,13 +24,19 @@ export type QuickAddOutcome =
     }
   | { ok: false; message: string; link: string };
 
-/** 一句话落成什么：有附件时只能是任务（随手记录不带附件）。 */
-export function quickAddPlan(raw: string, recipients: readonly Recipient[], hasFiles: boolean) {
+/** 一句话落成什么：有附件时只能是任务或交办（随手记录不带附件）；未显式指定对象时可落到默认执行人（如精灵）。 */
+export function quickAddPlan(
+  raw: string,
+  recipients: readonly Recipient[],
+  hasFiles: boolean,
+  defaultRecipient: Recipient | null = null,
+) {
   const parsed = parseCommand(raw, recipients);
   const recipient = recipients.find((r) => recipientRef(r) === parsed.recipientRef) ?? null;
   if (parsed.intent === 'note' && !hasFiles)
     return { kind: 'note' as const, title: parsed.text || raw.trim(), recipient: null };
   if (recipient) return { kind: 'delegate' as const, title: parsed.text || raw.trim(), recipient };
+  if (defaultRecipient) return { kind: 'delegate' as const, title: raw.trim(), recipient: defaultRecipient };
   return { kind: 'task' as const, title: raw.trim(), recipient: null };
 }
 
@@ -62,10 +68,11 @@ export async function quickAdd(
   files: readonly File[],
   deps: {
     recipients: readonly Recipient[];
+    defaultRecipient?: Recipient | null;
     dispatch: (task: OfficeTaskRow, recipient: Recipient) => Promise<DelegateOutcome>;
   },
 ): Promise<QuickAddOutcome> {
-  const plan = quickAddPlan(raw, deps.recipients, files.length > 0);
+  const plan = quickAddPlan(raw, deps.recipients, files.length > 0, deps.defaultRecipient ?? null);
   if (!plan.title) return { ok: false, message: 'empty', link: '' };
   let task: OfficeTaskRow;
   try {

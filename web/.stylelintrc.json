@@ -31,5 +31,5 @@
     "color-function-notation": "modern",
     "declaration-property-value-keyword-no-deprecated": true
   },
-  "ignoreFiles": ["dist/**", ".quasar/**", "node_modules/**", "**/*.sass", "**/*.scss"]
+  "ignoreFiles": ["dist/**", ".quasar/**", "node_modules/**", "src/css/theme/_nt-tokens.css", "**/*.sass", "**/*.scss"]
 }

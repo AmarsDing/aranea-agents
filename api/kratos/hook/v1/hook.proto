@@ -5,6 +5,7 @@ package kratos.hook.v1;
 import "google/api/annotations.proto";
 import "google/api/field_behavior.proto";
 import "google/protobuf/empty.proto";
+import "aranea/auth/v1/requirement.proto";
 
 option go_package = "aranea-agents/api/kratos/hook/v1;v1";
 option java_multiple_files = true;
@@ -96,9 +97,11 @@ message ListHookDeliveriesResponse {
 
 service HookService {
   rpc ListHooks(ListHooksRequest) returns (ListHooksResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "hook.manage"};
     option (google.api.http) = {get: "/v1/hooks"};
   }
   rpc CreateHook(CreateHookRequest) returns (Hook) {
+    option (aranea.auth.v1.requirement) = {permission: "hook.manage"};
     option (google.api.http) = {
       post: "/v1/hooks"
       body: "*"
@@ -108,18 +111,22 @@ service HookService {
   // to avoid gorilla/mux matching the variable segment first
   // (e.g. "deliveries" as {id}).
   rpc ListHookDeliveries(ListHookDeliveriesRequest) returns (ListHookDeliveriesResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "hook.manage"};
     option (google.api.http) = {get: "/v1/hooks/deliveries"};
   }
   rpc GetHook(GetHookRequest) returns (Hook) {
+    option (aranea.auth.v1.requirement) = {permission: "hook.manage"};
     option (google.api.http) = {get: "/v1/hooks/{id}"};
   }
   rpc UpdateHook(UpdateHookRequest) returns (Hook) {
+    option (aranea.auth.v1.requirement) = {permission: "hook.manage"};
     option (google.api.http) = {
       patch: "/v1/hooks/{id}"
       body: "hook"
     };
   }
   rpc DeleteHook(DeleteHookRequest) returns (google.protobuf.Empty) {
+    option (aranea.auth.v1.requirement) = {permission: "hook.manage"};
     option (google.api.http) = {delete: "/v1/hooks/{id}"};
   }
 }

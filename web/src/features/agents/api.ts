@@ -244,6 +244,8 @@ export async function getAgentEvolutionMetrics(agentId: string, timeRange: strin
       date: p.date ?? '',
       value: p.value ?? 0,
     })),
+    partial: Boolean(res.partial),
+    partial_errors: res.partialErrors ?? [],
   };
 }
 

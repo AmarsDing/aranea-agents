@@ -31,6 +31,13 @@ type TurnInput struct {
 	// §3.2.1 — a Task corresponds to one user input; system-push Turns are
 	// continuation Turns on the same Task, not new Tasks.
 	ParentTaskID string
+	// DisplayContent 是用户气泡/Task.UserMessage 展示原文；为空时回退 Content。
+	// 当自由回复解除前置澄清时，Content 会注入澄清上下文与原始需求供 LLM 理解，
+	// DisplayContent 保留用户本次实际发送的原文，避免 UI 气泡被系统拼接文本污染。
+	DisplayContent string
+	// SkipClarification 跳过前置澄清门与后置自动提问转换（防澄清循环），
+	// 用于自由输入直接作答澄清后新开独立 Task 的场景（无需借 ParentTaskID 挂回旧任务）。
+	SkipClarification bool
 	// Synthesis 标记本 turn 为精灵总结 turn（所有团队完成后由 TeamStarter
 	// 触发）。沿 TurnIntent→执行链路→v2 ProjectMeta 透传，reply step 的
 	// AuthorAgentKey 覆盖为 SynthesisAuthorAgentKey，供前端总结徽章高亮。

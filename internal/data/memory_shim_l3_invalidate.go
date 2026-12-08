@@ -9,6 +9,37 @@ import (
 	"aranea-agents/pkg/apierror"
 )
 
+// purgeInvalidatedFactVectors removes stale embeddings for an invalidated or
+// superseded fact from both the shared vector_embeddings index and the
+// cross-modal visual vector table so obsolete facts never evict fresh top-K
+// hits (NeurIPS 2026 "Obsolete Facts in Agent Memory" mitigation).
+// Best-effort: vector cleanup failures never roll back the committed SQL state.
+func (r *l3FactRepo) purgeInvalidatedFactVectors(ctx context.Context, factID string) {
+	factID = strings.TrimSpace(factID)
+	if r == nil || factID == "" {
+		return
+	}
+	if r.vectorStore != nil {
+		_ = r.vectorStore.Delete(ctx, factID)
+	}
+	r.purgeInvalidatedFactAuxiliaryRows(ctx, factID)
+}
+
+// purgeInvalidatedFactAuxiliaryRows removes multimodal visual vectors, binary
+// patches, and L3<->L4 entity-fact bridge links for a deleted/invalidated fact
+// without issuing a redundant vectorStore.Delete call.
+func (r *l3FactRepo) purgeInvalidatedFactAuxiliaryRows(ctx context.Context, factID string) {
+	factID = strings.TrimSpace(factID)
+	if r == nil || factID == "" || r.data == nil || r.data.RWDB() == nil {
+		return
+	}
+	db := r.data.RWDB().WriteDB(ctx)
+	d := r.data.Dialect()
+	_, _ = db.ExecContext(ctx, d.RenumberPlaceholders(`DELETE FROM memory_visual_vectors WHERE fact_id = ?`), factID)
+	_, _ = db.ExecContext(ctx, d.RenumberPlaceholders(`DELETE FROM memory_visual_patches WHERE fact_id = ?`), factID)
+	_, _ = db.ExecContext(ctx, d.RenumberPlaceholders(`DELETE FROM memory_entity_facts WHERE fact_id = ?`), factID)
+}
+
 // InvalidateFact marks a fact as superseded by setting valid_until to the
 // current time (bi-temporal validity, P3-8). The row is preserved for
 // historical reconstruction queries. Returns the updated row as JSON.
@@ -16,13 +47,14 @@ func (r *l3FactRepo) InvalidateFact(ctx context.Context, factID string) ([]byte,
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	var result []byte
 	err := r.data.ExecInTx(ctx, func(txCtx context.Context) error {
-		_, execErr := r.data.RWDB().WriteDB(txCtx).ExecContext(txCtx,
-			r.data.Dialect().RenumberPlaceholders(`UPDATE memory_facts SET valid_until = ?, updated_at = ? WHERE id = ? AND valid_until = ''`),
+		e := TxExecerFromCtx(txCtx, r.data.RWDB().WriteHandle())
+		_, execErr := e.ExecContext(txCtx,
+			r.data.Dialect().RenumberPlaceholders(`UPDATE memory_facts SET valid_until = ?, status = CASE WHEN status = 'active' THEN 'superseded' ELSE status END, updated_at = ? WHERE id = ? AND valid_until = ''`),
 			now, now, factID)
 		if execErr != nil {
 			return execErr
 		}
-		rows, queryErr := r.data.RWDB().ReadDB(txCtx).QueryContext(txCtx,
+		rows, queryErr := e.QueryContext(txCtx,
 			r.data.Dialect().RenumberPlaceholders(sqlFactSelect+` WHERE id = ?`), factID)
 		if queryErr != nil {
 			return queryErr
@@ -37,6 +69,7 @@ func (r *l3FactRepo) InvalidateFact(ctx context.Context, factID string) ([]byte,
 	if err != nil {
 		return nil, entErrToBizErr(err, "MEMORY_L3")
 	}
+	r.purgeInvalidatedFactVectors(ctx, factID)
 	return result, nil
 }
 
@@ -90,6 +123,7 @@ func (r *l3FactRepo) InvalidateAndUpsertFactTx(ctx context.Context, oldFactID st
 	validUntil := strings.TrimSpace(in.ValidUntil)
 	contextNote := strings.TrimSpace(in.ContextNote)
 	oldID := strings.TrimSpace(oldFactID)
+	contentEnc, _ := biz.FactEnvelopeEncrypt(ctx, r.data.factCipher, statement, details, fp)
 
 	var result []byte
 	err := r.data.ExecInTx(ctx, func(txCtx context.Context) error {
@@ -97,8 +131,8 @@ func (r *l3FactRepo) InvalidateAndUpsertFactTx(ctx context.Context, oldFactID st
 
 		if oldID != "" {
 			_, execErr := e.ExecContext(txCtx,
-				r.data.Dialect().RenumberPlaceholders(`UPDATE memory_facts SET valid_until = ?, updated_at = ? WHERE id = ? AND valid_until = ''`),
-				now, now, oldID)
+				r.data.Dialect().RenumberPlaceholders(`UPDATE memory_facts SET valid_until = ?, status = CASE WHEN status = 'active' THEN 'superseded' ELSE status END, superseded_by = ?, updated_at = ? WHERE id = ? AND valid_until = ''`),
+				now, id, now, oldID)
 			if execErr != nil {
 				return execErr
 			}
@@ -118,10 +152,11 @@ func (r *l3FactRepo) InvalidateAndUpsertFactTx(ctx context.Context, oldFactID st
 		quality_score, pii_types, metadata_json, created_at, updated_at,
 		archived_at, deleted_at,
 		valid_from, valid_until, links, keywords, tags,
-		context_note
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		context_note, content_enc
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(scope_type, scope_id, fingerprint) DO UPDATE SET
 		statement = excluded.statement, details_markdown = excluded.details_markdown,
+		content_enc = CASE WHEN excluded.content_enc <> '' THEN excluded.content_enc ELSE memory_facts.content_enc END,
 		confidence = excluded.confidence, importance = excluded.importance,
 		use_count = memory_facts.use_count + excluded.use_count, hit_count = memory_facts.hit_count + excluded.hit_count,
 	positive_feedback_count = memory_facts.positive_feedback_count + excluded.positive_feedback_count,
@@ -165,7 +200,7 @@ ON CONFLICT(scope_type, scope_id, fingerprint) DO UPDATE SET
 			defaultFactQualityScore, piiTypesJSON, meta, createdAt, updatedAt,
 			"", "",
 			validFrom, validUntil, links, keywords, tags,
-			contextNote,
+			contextNote, contentEnc,
 		)
 		if execErr != nil {
 			return execErr
@@ -189,6 +224,9 @@ ON CONFLICT(scope_type, scope_id, fingerprint) DO UPDATE SET
 	})
 	if err != nil {
 		return nil, entErrToBizErr(err, "MEMORY_L3")
+	}
+	if oldID != "" {
+		r.purgeInvalidatedFactVectors(ctx, oldID)
 	}
 	return result, nil
 }

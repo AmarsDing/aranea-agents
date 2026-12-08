@@ -119,8 +119,13 @@ func siApplyFixture(t *testing.T, run *SelfImprovementRun, mutate func(*SelfImpr
 
 // ── tests ────────────────────────────────────────────────────────────────────
 
-func TestSIApplyUsecase_CodeKindMergesAndObserves(t *testing.T) {
-	uc, store, applier, _ := siApplyFixture(t, siApplyingRun(PatchKindCode, "internal/biz/foo.go"), nil)
+func TestSIApplyUsecase_CodeKindLandsBranchReadyAndPromotesOnDeploy(t *testing.T) {
+	deployed := false
+	uc, store, applier, _ := siApplyFixture(t, siApplyingRun(PatchKindCode, "internal/biz/foo.go"), func(d *SelfImprovementApplyUsecaseDeps) {
+		d.DeployChecker = siDeployCheckFn(func(context.Context, string) (bool, error) {
+			return deployed, nil
+		})
+	})
 
 	if err := uc.Apply(context.Background(), "run-1"); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -138,19 +143,44 @@ func TestSIApplyUsecase_CodeKindMergesAndObserves(t *testing.T) {
 	if got := siApplyEffectiveOn(run); got != siApplyEffectiveMerge {
 		t.Fatalf("effective_on = %q, want %s", got, siApplyEffectiveMerge)
 	}
-	if run.Status != RunStatusObserving {
-		t.Fatalf("Status = %s, 期望 observing", run.Status)
+	// Phase 2: code patch waits in branch_ready until merged & deployed (no fake observing!).
+	if run.Status != RunStatusBranchReady {
+		t.Fatalf("Status = %s, 期望 branch_ready", run.Status)
 	}
-	if run.ObserveUntil == nil || time.Until(*run.ObserveUntil) < 23*time.Hour {
-		t.Fatalf("ObserveUntil 未按默认 24h 观察窗设置: %v", run.ObserveUntil)
+	if run.ObserveUntil != nil {
+		t.Fatalf("ObserveUntil 应为空直到合并上线, got %v", run.ObserveUntil)
+	}
+	// Before deploy: PromoteEligible leaves run in branch_ready.
+	if err := uc.PromoteEligible(context.Background()); err != nil {
+		t.Fatalf("PromoteEligible(pre-deploy): %v", err)
+	}
+	if store.run.Status != RunStatusBranchReady {
+		t.Fatalf("pre-deploy Status = %s, want branch_ready", store.run.Status)
+	}
+	// After deploy: PromoteEligible promotes branch_ready → observing with 24h window.
+	deployed = true
+	if err := uc.PromoteEligible(context.Background()); err != nil {
+		t.Fatalf("PromoteEligible(post-deploy): %v", err)
+	}
+	if store.run.Status != RunStatusObserving {
+		t.Fatalf("post-deploy Status = %s, want observing", store.run.Status)
+	}
+	if store.run.ObserveUntil == nil || time.Until(*store.run.ObserveUntil) < 23*time.Hour {
+		t.Fatalf("ObserveUntil 未按默认 24h 观察窗设置: %v", store.run.ObserveUntil)
 	}
 	want := [][2]SelfImprovementRunStatus{
-		{RunStatusApplying, RunStatusApplied},
-		{RunStatusApplied, RunStatusObserving},
+		{RunStatusApplying, RunStatusBranchReady},
+		{RunStatusBranchReady, RunStatusObserving},
 	}
 	if fmt.Sprintf("%v", store.transitions) != fmt.Sprintf("%v", want) {
 		t.Fatalf("transitions = %v, 期望 %v", store.transitions, want)
 	}
+}
+
+type siDeployCheckFn func(ctx context.Context, commitSHA string) (bool, error)
+
+func (f siDeployCheckFn) IsCommitDeployed(ctx context.Context, commitSHA string) (bool, error) {
+	return f(ctx, commitSHA)
 }
 
 func TestSIApplyUsecase_SoftKindsHotReload(t *testing.T) {
@@ -276,10 +306,10 @@ func TestSIApplyUsecase_ApplierErrorFails(t *testing.T) {
 }
 
 func TestSIApplyUsecase_ObservingSlotFullStaysApplied(t *testing.T) {
-	uc, store, _, _ := siApplyFixture(t, siApplyingRun(PatchKindCode, "internal/biz/foo.go"), nil)
+	uc, store, _, _ := siApplyFixture(t, siApplyingRun(PatchKindConfig, "configs/foo.yaml"), nil)
 	for i := 0; i < 3; i++ {
 		store.others = append(store.others, SelfImprovementRun{
-			ID: fmt.Sprintf("obs-%d", i), Status: RunStatusObserving, Diff: siApplyDiff("internal/biz/other.go"),
+			ID: fmt.Sprintf("obs-%d", i), Status: RunStatusObserving, Diff: siApplyDiff("configs/other.yaml"),
 		})
 	}
 	if err := uc.Apply(context.Background(), "run-1"); err != nil {
@@ -294,9 +324,9 @@ func TestSIApplyUsecase_ObservingSlotFullStaysApplied(t *testing.T) {
 }
 
 func TestSIApplyUsecase_CorePathConflictStaysApplied(t *testing.T) {
-	uc, store, _, _ := siApplyFixture(t, siApplyingRun(PatchKindCode, "internal/agent/runtime/x.go"), nil)
+	uc, store, _, _ := siApplyFixture(t, siApplyingRun(PatchKindConfig, "internal/agent/runtime/x.yaml"), nil)
 	store.others = []SelfImprovementRun{
-		{ID: "obs-1", Status: RunStatusObserving, Diff: siApplyDiff("internal/agent/other/y.go")},
+		{ID: "obs-1", Status: RunStatusObserving, Diff: siApplyDiff("internal/agent/other/y.yaml")},
 	}
 	if err := uc.Apply(context.Background(), "run-1"); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -307,9 +337,9 @@ func TestSIApplyUsecase_CorePathConflictStaysApplied(t *testing.T) {
 }
 
 func TestSIApplyUsecase_CorePathDisjointObserves(t *testing.T) {
-	uc, store, _, _ := siApplyFixture(t, siApplyingRun(PatchKindCode, "internal/agent/runtime/x.go"), nil)
+	uc, store, _, _ := siApplyFixture(t, siApplyingRun(PatchKindConfig, "internal/agent/runtime/x.yaml"), nil)
 	store.others = []SelfImprovementRun{
-		{ID: "obs-1", Status: RunStatusObserving, Diff: siApplyDiff("internal/service/chat_foo.go")},
+		{ID: "obs-1", Status: RunStatusObserving, Diff: siApplyDiff("internal/service/chat_foo.yaml")},
 	}
 	if err := uc.Apply(context.Background(), "run-1"); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -354,7 +384,7 @@ func TestSIApplyUsecase_ConcurrentApplies(t *testing.T) {
 	// 全部应进入 observing（验证 usecase 内部无共享态数据竞争，-race）。
 	store := &siRunStore{}
 	for i := 0; i < n; i++ {
-		run := siApplyingRun(PatchKindCode, fmt.Sprintf("internal/biz/f%d.go", i))
+		run := siApplyingRun(PatchKindConfig, fmt.Sprintf("configs/f%d.yaml", i))
 		run.ID = fmt.Sprintf("run-%d", i)
 		store.others = append(store.others, *run)
 	}

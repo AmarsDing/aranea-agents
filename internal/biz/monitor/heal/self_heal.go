@@ -52,6 +52,12 @@ type HealRecordRepo interface {
 	DeleteHealRecordsOlderThan(ctx context.Context, olderThan time.Time) (int, error)
 }
 
+// HealStatsAggregator is an optional HealRecordRepo extension that aggregates
+// heal statistics directly in SQL to avoid unbounded full-table Go pagination.
+type HealStatsAggregator interface {
+	AggregateHealStats(ctx context.Context) (HealStats, error)
+}
+
 // HealRecordQuery filters heal records for listing.
 type HealRecordQuery struct {
 	RuleID    string

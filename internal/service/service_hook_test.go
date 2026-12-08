@@ -216,3 +216,23 @@ func TestPatchFromProtoHook_Disabled(t *testing.T) {
 		t.Fatal("expected enabled=false")
 	}
 }
+
+func TestToProtoHook_MasksWebhookSecret(t *testing.T) {
+	h := biz.Hook{
+		ID:         "hook-secret",
+		Key:        "notify_hook",
+		ConfigJSON: `{"callback_point":"after_agent","action":{"type":"notify","webhook_url":"https://example.com/h","webhook_secret":"plain-secret-value"}}`,
+	}
+	pb := service.ToProtoHook(h)
+	got := pb.GetConfigJson()
+	if got == h.ConfigJSON || got == "" {
+		t.Fatalf("expected masked config_json, got %q", got)
+	}
+	cfg, err := hook.ParseConfig(got, nil)
+	if err != nil {
+		t.Fatalf("ParseConfig(masked): %v", err)
+	}
+	if cfg.Action.WebhookSecret != hook.MaskedWebhookSecret {
+		t.Fatalf("WebhookSecret = %q, want %q", cfg.Action.WebhookSecret, hook.MaskedWebhookSecret)
+	}
+}

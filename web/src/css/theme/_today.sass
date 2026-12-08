@@ -1,7 +1,6 @@
 // 工作台「今日」页（/workbench）：类名 today- 前缀，取值只走 --nt-* 令牌。
 // 版面（照设计稿，一屏）：四张摘要卡；下面三列——待我处理（列表 + 处理台）｜今日时间线、我的任务｜最新邮件、交办中。
 // 内容多的卡片在卡片里滚动；宽度不到 1100 时改成普通的上下排，整页滚动。
-@import "./_nt-tokens.css"
 
 .today-page
   display: flex
@@ -11,6 +10,29 @@
   color: var(--nt-text-1)
   font-family: var(--nt-font-sans)
   font-size: var(--nt-fs-body)
+
+// 展示新手引导卡时放开单屏高度锁定，避免 720–800px 矮屏把三列工作区压成一条
+.today-page--onboarding
+  height: auto
+
+  .today-grid
+    min-height: 520px
+
+  .today-side > .today-panel
+    flex: 1 0 auto
+    min-height: 220px
+
+// 动态任务面板专注全屏形态：收起摘要卡与右侧辅助列，整屏聚焦任务树与 Agent 检视舱
+.today-page--mission-focus
+  .today-sum,
+  .today-side
+    display: none
+
+  .today-grid
+    grid-template-columns: minmax(0, 1fr)
+
+    > :first-child
+      grid-column: 1 / -1
 
 // 内边距收紧：上 8 / 左右 12；底部留到指令窗（收起时的半圆按钮、展开时的整个面板）不压住内容为止。
 // 壳层的 `html body .app-standard-page` 和暗色下 `body.body--dark .app-standard-page` 会压过单类选择器，
@@ -55,13 +77,16 @@ html body .app-standard-page.today-page
   pointer-events: auto
   translate: 0 0
 
-// ——— 栅格与面板 ———
+// ——— 栅格与面板（与上方 .today-sum 共用 4 等分列轨：动态任务舱跨前 2 列对齐「今天到期」右缘，后 2 列严格对齐「进行中」「邮件」） ———
 .today-grid
   display: grid
   flex: 1
-  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) minmax(0, 1fr)
+  grid-template-columns: repeat(4, minmax(0, 1fr))
   gap: var(--nt-space-3)
   min-height: 0
+
+  > :first-child
+    grid-column: span 2
 
 .today-side
   display: flex
@@ -73,7 +98,7 @@ html body .app-standard-page.today-page
   > .today-panel
     flex: 1 1 0
 
-// 面板与摘要卡：半透明毛玻璃，淡描边 + 顶缘内高光 + 一层景深
+// 面板与摘要卡：与日程/邮件/资料统一的蓝图半透明毛玻璃（节能档 eco 自动降级为 --nt-bg-1 实底）
 .today-panel,
 .today-sum__card
   background: var(--nt-glass-panel)
@@ -109,6 +134,7 @@ html body .app-standard-page.today-page
   font-size: var(--nt-fs-title)
   font-weight: 600
   line-height: 1.4
+  text-wrap: balance
 
 .today-panel__count
   margin-left: var(--nt-space-2)
@@ -135,7 +161,7 @@ html body .app-standard-page.today-page
 .today-timeline__body:focus-visible,
 .today-delegated__row:focus-visible,
 .today-tag:focus-visible
-  outline: 2px solid var(--nt-accent)
+  outline: var(--focus-ring)
   outline-offset: 4px
 
 // 空状态：一块虚线取景框，而不是一行飘着的字
@@ -176,7 +202,7 @@ html body .app-standard-page.today-page
 .today-inbox__row
   display: flex
   flex: none
-  align-items: center
+  align-items: flex-start
   gap: var(--nt-space-3)
   min-height: 44px
   padding: var(--nt-space-2) var(--nt-space-3)
@@ -196,10 +222,11 @@ html body .app-standard-page.today-page
   border-color: var(--nt-accent-border)
   box-shadow: inset 3px 0 0 var(--nt-accent)
 
-// 风险 / 状态小标：同色淡底 + 同色淡描边，不再是一圈亮线
+// 风险 / 状态小标：同色淡底 + 同色淡描边，对齐多行标题首行垂直中心
 .today-risk
   flex: none
   min-width: 28px
+  margin-top: calc(var(--nt-space-1) / 2)
   padding: 0 var(--nt-space-2)
   background: color-mix(in srgb, currentColor 14%, transparent)
   border: 1px solid color-mix(in srgb, currentColor 30%, transparent)
@@ -481,7 +508,10 @@ html body .app-standard-page.today-page
   color: var(--nt-warn)
 
 .today-state--running
-  color: var(--nt-text-2)
+  color: var(--nt-run)
+
+.today-state--done
+  color: var(--nt-success)
 
 // ——— 任务生命周期（2026-11-20）：今日页两块任务 + 任务页四栏看板共用 ———
 // 视觉：卡片 = 近不透明数据背板 + 左缘状态色；AI 在跑的有呼吸点；拖动时半透明占位。
@@ -603,7 +633,7 @@ html body .app-standard-page.today-page
 .tk-due
   display: inline-flex
   align-items: center
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
 
 .tk-due--today
   color: var(--nt-warn)
@@ -624,7 +654,7 @@ html body .app-standard-page.today-page
   display: flex
   flex: none
   align-items: center
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   opacity: .72
   transition: opacity var(--nt-transition)
 
@@ -640,7 +670,7 @@ html body .app-standard-page.today-page
   display: inline-block
   width: 6px
   height: 6px
-  margin-right: 4px
+  margin-right: var(--nt-space-1)
   vertical-align: middle
   background: var(--nt-run)
   border-radius: var(--nt-radius-pill)
@@ -660,13 +690,9 @@ html body .app-standard-page.today-page
   50%
     opacity: .3
 
-// —— 派给 AI 的对象菜单 ——
+// —— 派给 AI 的对象菜单（背景/描边/阴影继承全站 .q-menu 蓝图玻璃壳） ——
 .tk-pick
   min-width: 260px
-  background: var(--nt-data-raised)
-  border: 1px solid var(--nt-border-1)
-  border-radius: var(--nt-radius-m)
-  box-shadow: var(--nt-shadow-depth)
 
 .tk-pick__box
   padding: var(--nt-space-2)
@@ -736,17 +762,17 @@ html body .app-standard-page.today-page
 .tk-moves
   min-width: 140px
 
-// —— 详情抽屉（第二版）：标题 + 状态行 → 执行卡 → 详情 → 附件 → 关联 ——
+// —— 详情抽屉（蓝图美学重设计）：任务档案头 → 行动指挥卡 → 任务说明 → 附件资料 → 日程安排 ——
 .tk-detail
   position: relative
   display: flex
   flex-direction: column
-  gap: var(--nt-space-5)
+  gap: var(--nt-space-6)
 
 .tk-detail--drag
   outline: 1px dashed var(--nt-accent)
   outline-offset: 4px
-  border-radius: var(--nt-radius-m)
+  border-radius: var(--nt-radius-l)
 
 .tk-detail__drop
   position: absolute
@@ -755,221 +781,580 @@ html body .app-standard-page.today-page
   place-items: center
   margin: 0
   background: var(--nt-scrim-light)
-  border-radius: var(--nt-radius-m)
+  border-radius: var(--nt-radius-l)
   color: var(--nt-accent)
   font-size: var(--nt-fs-panel)
+  font-weight: 600
   pointer-events: none
 
 .tk-hidden-input
   display: none
 
-// 顶部：标题像标题一样大，点进去就能改；下面一行状态
-.tk-detail__hero
+// 1. 任务档案头：大标题 + 2×2 精密属性网格 + 节点式阶段轨
+.tk-brief
   display: flex
   flex-direction: column
-  gap: var(--nt-space-2)
+  gap: var(--nt-space-4)
+
+.tk-detail__title-wrap
+  position: relative
+  display: flex
+  align-items: center
 
 .tk-detail__title
   width: 100%
-  padding: var(--nt-space-1) var(--nt-space-2)
+  padding: var(--nt-space-1) var(--nt-space-8) var(--nt-space-1) var(--nt-space-2)
   margin-left: calc(var(--nt-space-2) * -1)
-  background: none
+  background: transparent
   border: 1px solid transparent
-  border-radius: var(--nt-radius-s)
+  border-radius: var(--nt-radius-m)
   color: var(--nt-text-0)
   font: inherit
-  font-size: var(--nt-fs-title)
+  font-size: var(--nt-fs-num-lg)
   font-weight: 600
-  line-height: 1.4
+  line-height: 1.3
+  letter-spacing: -0.015em
+  transition: border-color var(--nt-transition), background var(--nt-transition)
 
   &:hover
+    background: var(--nt-tile-bg)
     border-color: var(--nt-border-1)
 
   &:focus
-    background: var(--nt-data-inset)
+    background: var(--nt-field-bg)
     border-color: var(--nt-accent)
-    outline: 0
+    outline: var(--focus-ring)
+    outline-offset: 2px
 
-.tk-detail__meta
-  display: flex
-  flex-wrap: wrap
-  align-items: center
-  gap: var(--nt-space-1) var(--nt-space-3)
-  color: var(--nt-text-2)
-  font-size: var(--nt-fs-caption)
-
-.tk-detail__who,
-.tk-detail__count
-  display: inline-flex
-  align-items: center
-  gap: 4px
-
-.tk-detail__updated
-  margin-left: auto
+.tk-detail__title-edit
+  position: absolute
+  right: var(--nt-space-2)
   color: var(--nt-text-3)
+  opacity: 0
+  pointer-events: none
+  transition: opacity var(--nt-transition)
 
-// 执行卡：一块近不透明的数据背板，左缘状态色
-.tk-exec
+.tk-detail__title-wrap:hover .tk-detail__title-edit,
+.tk-detail__title-wrap:focus-within .tk-detail__title-edit
+  opacity: 1
+
+// 蓝图 2×2 精密属性网格（呼应蓝图样稿 .facts：顶部极细线 + 上标弱标签 + 下标高对比值）
+.tk-facts
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: var(--nt-space-3) var(--nt-space-4)
+  margin: 0
+
+.tk-facts__cell
   display: flex
   flex-direction: column
-  gap: var(--nt-space-3)
-  padding: var(--nt-space-3) var(--nt-space-4)
-  background: var(--nt-data-bg)
+  gap: var(--nt-space-1)
+  min-width: 0
+  padding-top: var(--nt-space-2)
+  border-top: 1px solid var(--nt-border-0)
+
+.tk-facts__label
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.3
+  letter-spacing: 0.03em
+
+.tk-facts__val
+  display: flex
+  align-items: center
+  min-height: 28px
+  margin: 0
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+
+.tk-facts__val--row
+  gap: var(--nt-space-1)
+
+.tk-facts__val--due
+  gap: var(--nt-space-1)
+
+.tk-facts__icon
+  flex: none
+  color: var(--nt-text-3)
+
+.tk-facts__text
+  overflow: hidden
+  color: var(--nt-text-1)
+  font-weight: 500
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.tk-facts__date
+  min-width: 0
+  max-width: 100%
+  height: 28px
+  padding: 0 var(--nt-space-2)
+  margin-left: calc(var(--nt-space-2) * -1)
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: inherit
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-caption)
+  font-variant-numeric: tabular-nums
+  color-scheme: dark
+  transition: border-color var(--nt-transition), background var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-bg)
+    border-color: var(--nt-border-1)
+
+  &:focus
+    background: var(--nt-field-bg)
+    border-color: var(--nt-accent)
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+// 节点式生命周期轨：3 步（个人）或 4 步（AI 委派）
+.tk-steps
+  display: grid
+  grid-template-columns: repeat(4, minmax(0, 1fr))
+  gap: 0
+  margin: 0
+  padding: var(--nt-space-2) 0 0
+  border-top: 1px solid var(--nt-border-0)
+  list-style: none
+
+.tk-steps--three
+  grid-template-columns: repeat(3, minmax(0, 1fr))
+
+.tk-steps__item
+  position: relative
+  display: flex
+  flex-direction: column
+  align-items: center
+  gap: var(--nt-space-1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  text-align: center
+
+  &:not(:last-child)::after
+    content: ''
+    position: absolute
+    top: 10px
+    left: calc(50% + 14px)
+    right: calc(-50% + 14px)
+    height: 1px
+    background: var(--nt-border-1)
+
+.tk-steps__item--done
+  color: var(--nt-text-2)
+
+  &:not(:last-child)::after
+    background: var(--nt-accent-border)
+
+.tk-steps__item--on
+  color: var(--nt-accent)
+  font-weight: 600
+
+.tk-steps__node
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 20px
+  height: 20px
+  background: var(--nt-data-inset)
   border: 1px solid var(--nt-border-1)
-  border-left: 3px solid var(--nt-border-2)
-  border-radius: var(--nt-radius-m)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  font-variant-numeric: tabular-nums
+
+.tk-steps__item--done .tk-steps__node
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+  color: var(--nt-accent)
+
+.tk-steps__item--on .tk-steps__node
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent)
+  color: var(--nt-accent)
+  box-shadow: var(--nt-glow-soft)
+
+.tk-steps__label
+  line-height: 1.3
+
+// 2. 核心行动指挥卡：全页唯一卡片焦点，单一上方光源 + 克制状态柔光渐变 + 同心圆角（12/8/6）
+.tk-exec
+  --tk-exec-tone: var(--nt-border-2)
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-4)
+  padding: var(--nt-space-4)
+  background: linear-gradient(155deg, color-mix(in srgb, var(--tk-exec-tone) 8%, transparent), transparent 52%), var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
+  border-left: 3px solid var(--tk-exec-tone)
+  border-radius: var(--nt-radius-l)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
 
 .tk-exec--running
-  border-left-color: var(--nt-run)
+  --tk-exec-tone: var(--nt-run)
 
 .tk-exec--stuck
-  border-left-color: var(--nt-danger)
+  --tk-exec-tone: var(--nt-danger)
 
 .tk-exec--review
-  border-left-color: var(--nt-warn)
+  --tk-exec-tone: var(--nt-warn)
 
-.tk-exec__line
+.tk-exec--done
+  --tk-exec-tone: var(--nt-success)
+
+.tk-exec__head
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-3)
+
+.tk-exec__icon
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 32px
+  height: 32px
+  background: color-mix(in srgb, var(--tk-exec-tone) 12%, transparent)
+  border: 1px solid color-mix(in srgb, var(--tk-exec-tone) 30%, transparent)
+  border-radius: var(--nt-radius-m)
+  color: var(--tk-exec-tone)
+
+.tk-exec__icon--idle
+  background: var(--nt-tile-bg)
+  border-color: var(--nt-border-1)
+  color: var(--nt-text-2)
+
+.tk-exec__copy
+  display: flex
+  flex: 1
+  flex-direction: column
+  gap: var(--nt-space-1)
+  min-width: 0
+
+.tk-exec__title
   margin: 0
-  color: var(--nt-text-1)
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-panel)
+  font-weight: 600
+  line-height: 1.4
 
-  strong
-    color: var(--nt-text-0)
-
-.tk-exec--stuck .tk-exec__line strong
+.tk-exec--stuck .tk-exec__title
   color: var(--nt-danger)
 
+.tk-exec__reason
+  color: var(--nt-text-2)
+  font-weight: 400
+
+.tk-exec__desc
+  margin: 0
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.55
+  text-wrap: pretty
+
 .tk-exec__step
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
   margin: 0
   padding: var(--nt-space-2) var(--nt-space-3)
   background: var(--nt-data-inset)
+  border: 1px solid var(--nt-border-0)
   border-left: 2px solid var(--nt-accent-border)
   border-radius: var(--nt-radius-s)
   color: var(--nt-text-1)
   font-size: var(--nt-fs-caption)
+  line-height: 1.5
 
 .tk-exec__step-label
-  display: block
-  margin-bottom: 2px
   color: var(--nt-text-3)
   font-size: var(--nt-fs-micro)
+  font-weight: 500
+
+.tk-exec__step-text
+  color: var(--nt-text-1)
 
 .tk-exec__acts
   display: flex
   flex-wrap: wrap
+  align-items: center
   gap: var(--nt-space-2)
 
-// 小节标题：图标 + 字，右侧可挂一个动作
-.tk-detail__block
+.tk-exec .tk-btn-action
+  min-height: 36px
+  padding: 0 var(--nt-space-4) 0 var(--nt-space-3)
+  border-radius: var(--nt-radius-s)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  letter-spacing: 0.01em
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &::before
+    border-radius: var(--nt-radius-s)
+
+  .q-icon
+    font-size: 16px
+
+  .on-left
+    margin-right: var(--nt-space-2)
+
+.tk-exec .tk-btn-action--primary
+  font-weight: 600
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-ink-inverse) 32%, transparent)
+
+.tk-exec .tk-btn-action--secondary
+  background: var(--nt-tile-bg)
+  color: var(--nt-text-0)
+
+  &::before
+    border-color: var(--nt-border-2)
+
+  &:hover
+    background: var(--nt-accent-soft)
+    color: var(--nt-text-0)
+
+    &::before
+      border-color: var(--nt-accent-border)
+
+.tk-exec .tk-btn-action--ai .q-icon
+  color: var(--nt-ai)
+
+.tk-exec .tk-btn-action--ghost
+  padding: 0 var(--nt-space-2)
+  color: var(--nt-text-3)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-1)
+
+.tk-exec .tk-btn-action--end
+  margin-left: auto
+
+.tk-exec__note-box
+  padding-top: var(--nt-space-3)
+  border-top: 1px solid var(--nt-border-0)
+
+.tk-exec__note-toggle
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-1) 0
+  background: transparent
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  cursor: pointer
+  transition: color var(--nt-transition)
+
+  &:hover
+    color: var(--nt-accent)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+.tk-exec__note-panel
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  margin-top: var(--nt-space-2)
+
+.tk-exec__note-hint
+  margin: 0
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.45
+
+.tk-exec__divider
+  padding-top: var(--nt-space-3)
+  border-top: 1px solid var(--nt-border-0)
+
+.tk-exec__follow
   display: flex
   flex-direction: column
   gap: var(--nt-space-2)
 
-.tk-detail__h
+.tk-exec__follow-bar
   display: flex
   align-items: center
-  gap: var(--nt-space-1)
+  justify-content: space-between
+  gap: var(--nt-space-2)
+
+// 3–5. 去框化内容小节：统一左对齐轴线、顶部极细线区隔、内紧外松
+.tk-detail__block
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+  padding-top: var(--nt-space-4)
+  border-top: 1px solid var(--nt-border-0)
+
+.tk-detail__block-head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+
+.tk-detail__h
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
   margin: 0
   color: var(--nt-text-1)
   font-size: var(--nt-fs-panel)
   font-weight: 600
+  line-height: 1.35
 
   .q-icon
     color: var(--nt-text-3)
 
-.tk-detail__h-act
-  margin-left: auto
-  font-weight: 400
-
-.tk-detail__sub
+.tk-detail__badge
   display: inline-flex
   align-items: center
-  gap: var(--nt-space-1)
+  justify-content: center
+  min-width: 20px
+  height: 20px
+  padding: 0 var(--nt-space-1)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-pill)
   color: var(--nt-text-2)
-  font-size: var(--nt-fs-caption)
+  font-size: var(--nt-fs-micro)
+  font-weight: 500
+  font-variant-numeric: tabular-nums
+
+.tk-detail__head-hint
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.tk-detail__h-act
+  font-weight: 500
 
 .tk-detail__muted
   margin: 0
   color: var(--nt-text-3)
   font-size: var(--nt-fs-caption)
+  line-height: 1.5
 
-.tk-detail__row
+// 蓝图凹槽多行输入区（让 Quasar q-input 融入蓝图材质）
+.tk-textarea
+  .q-field__control
+    background: var(--nt-field-bg)
+    border-radius: var(--nt-radius-m)
+
+  .q-field__control::before
+    border-color: var(--nt-field-border)
+
+  .q-field__native
+    color: var(--nt-text-1)
+    line-height: 1.6
+
+.tk-textarea--doc
+  .q-field__control
+    background: color-mix(in srgb, var(--nt-field-bg) 72%, transparent)
+
+.tk-field
   display: flex
-  align-items: center
-  gap: var(--nt-space-2)
-  margin: 0
+  flex-direction: column
+  gap: var(--nt-space-1)
 
-.tk-detail__row--wrap
-  flex-wrap: wrap
-
-.tk-detail__row--between
-  justify-content: space-between
-
-.tk-detail__label
+.tk-field__label
   color: var(--nt-text-2)
   font-size: var(--nt-fs-caption)
+  font-weight: 500
+  line-height: 1.4
 
 .tk-detail__delete
   margin-right: auto
 
-// 生命周期条：四段，已过的点亮、当前的描边
-.tk-steps
-  display: grid
-  grid-template-columns: repeat(4, minmax(0, 1fr))
+.tk-detail__esc
+  display: inline-flex
+  align-items: center
   gap: var(--nt-space-1)
-  margin: 0
-  padding: 0
-  list-style: none
-
-.tk-steps__item
-  padding: var(--nt-space-1) 0
-  border-top: 3px solid var(--nt-border-1)
   color: var(--nt-text-3)
-  font-size: var(--nt-fs-caption)
-  text-align: center
+  font-size: var(--nt-fs-micro)
 
-.tk-steps__item--done
-  border-top-color: var(--nt-accent-border)
+.tk-kbd
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  min-width: 24px
+  height: 20px
+  padding: 0 var(--nt-space-1)
+  background: var(--nt-data-inset)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
   color: var(--nt-text-2)
-
-.tk-steps__item--on
-  border-top-color: var(--nt-accent)
-  color: var(--nt-accent)
-  font-weight: 600
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-micro)
+  line-height: 1
 
 // 附件拖放区与列表
 .tk-drop
   display: flex
   width: 100%
-  font: inherit
   align-items: center
-  justify-content: center
-  gap: var(--nt-space-2)
-  min-height: 56px
-  padding: var(--nt-space-3)
+  gap: var(--nt-space-3)
+  min-height: 60px
+  padding: var(--nt-space-3) var(--nt-space-4)
   background: var(--nt-data-inset)
   border: 1px dashed var(--nt-border-2)
-  border-radius: var(--nt-radius-m)
+  border-radius: var(--nt-radius-l)
   color: var(--nt-text-2)
-  font-size: var(--nt-fs-caption)
-  text-align: center
+  font: inherit
+  text-align: left
   cursor: pointer
-  transition: border-color var(--nt-transition), color var(--nt-transition)
+  transition: border-color var(--nt-transition), background var(--nt-transition), color var(--nt-transition)
 
   &:hover,
   &:focus-visible
+    background: var(--nt-accent-soft)
     border-color: var(--nt-accent)
-    color: var(--nt-accent)
-    outline: 0
+    color: var(--nt-text-0)
+    outline: var(--focus-ring)
+    outline-offset: 2px
 
 .tk-drop--on
   border-color: var(--nt-accent)
   background: var(--nt-accent-soft)
   color: var(--nt-accent)
 
-.tk-files
+.tk-drop__icon
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 32px
+  height: 32px
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-accent)
+
+.tk-drop__copy
   display: flex
   flex-direction: column
   gap: var(--nt-space-1)
+  min-width: 0
+
+.tk-drop__title
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  line-height: 1.35
+
+.tk-drop__sub
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.35
+
+.tk-files
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
   margin: 0
   padding: 0
   list-style: none
@@ -979,22 +1364,35 @@ html body .app-standard-page.today-page
   align-items: center
   gap: var(--nt-space-2)
   min-height: 44px
-  padding: var(--nt-space-1) var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
   background: var(--nt-tile-bg)
   border: 1px solid var(--nt-border-0)
-  border-radius: var(--nt-radius-s)
+  border-radius: var(--nt-radius-m)
+  transition: background var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    border-color: var(--nt-border-1)
 
 .tk-file--pending
   opacity: .7
 
 .tk-file__thumb
-  width: 36px
-  height: 36px
+  width: 32px
+  height: 32px
   object-fit: cover
   border-radius: var(--nt-radius-s)
 
-.tk-file__icon
-  width: 36px
+.tk-file__seat
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 32px
+  height: 32px
+  background: var(--nt-data-inset)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-s)
   color: var(--nt-text-2)
 
 .tk-file__name
@@ -1002,28 +1400,77 @@ html body .app-standard-page.today-page
   min-width: 0
   overflow: hidden
   color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
   text-overflow: ellipsis
   white-space: nowrap
 
 .tk-file__meta
   flex: none
   color: var(--nt-text-3)
-  font-size: var(--nt-fs-caption)
+  font-size: var(--nt-fs-micro)
+  font-variant-numeric: tabular-nums
 
+// 日程排期列表与表单
 .tk-events
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
   margin: 0
   padding: 0
   list-style: none
-  color: var(--nt-text-2)
+
+.tk-events__item
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
   font-size: var(--nt-fs-caption)
 
-  li
-    padding: 2px 0
+.tk-events__icon
+  flex: none
+  color: var(--nt-text-3)
+
+.tk-events__time
+  flex: none
+  color: var(--nt-text-2)
+  font-variant-numeric: tabular-nums
 
 .tk-events__title
-  margin-left: var(--nt-space-2)
-  font-family: var(--nt-font-sans)
+  flex: 1
+  min-width: 0
+  overflow: hidden
   color: var(--nt-text-1)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.tk-sched-form
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3)
+  background: var(--nt-data-inset)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+
+.tk-sched-form__grid
+  display: grid
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr))
+  gap: var(--nt-space-3)
+
+  .tk-input
+    width: 100%
+
+.tk-sched-form__acts
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+
+@media (max-width: 399px)
+  .tk-facts
+    grid-template-columns: minmax(0, 1fr)
 
 // —— 任务页看板：四栏，每栏在栏内滚动（新任务在底部指令窗里写）——
 .tk-board
@@ -1084,6 +1531,9 @@ html body .app-standard-page.today-page
 
   .today-grid
     grid-template-columns: minmax(0, 1fr)
+
+    > :first-child
+      grid-column: 1 / -1
 
   .today-sum
     grid-template-columns: repeat(2, minmax(0, 1fr))
@@ -1164,7 +1614,7 @@ html body .app-standard-page.today-page
   cursor: pointer
 
   &:focus-visible
-    outline: 2px solid var(--nt-accent)
+    outline: var(--focus-ring)
     outline-offset: 4px
 
 .today-delegated__item

@@ -2,6 +2,7 @@
 package hook
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -18,6 +19,11 @@ import (
 	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/webhookurl"
 )
+
+// MaskedWebhookSecret is the sentinel mask returned by read APIs whenever
+// action.webhook_secret is non-empty, and recognized by Update to preserve
+// an existing stored secret.
+const MaskedWebhookSecret = "******"
 
 var hookIDRand uint64
 
@@ -103,6 +109,9 @@ type Usecase struct {
 
 // NewUsecase constructs a HookUsecase.
 func NewUsecase(repo Repo, lg loggateway.Logger) *Usecase {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &Usecase{repo: repo, lg: lg}
 }
 
@@ -149,6 +158,7 @@ func (u *Usecase) Create(ctx context.Context, in Hook) (Hook, error) {
 	if err := ValidateConfigForSave(in.ConfigJSON, u.lg); err != nil {
 		return Hook{}, err
 	}
+	in.ConfigJSON = compactConfigJSON(in.ConfigJSON)
 	return u.repo.CreateHook(ctx, in)
 }
 
@@ -162,14 +172,20 @@ func (u *Usecase) Update(ctx context.Context, id string, patch HookPatch) (Hook,
 		return Hook{}, err
 	}
 	merged := cur
-	if patch.Key != nil && *patch.Key != "" {
-		merged.Key = *patch.Key
+	if patch.Key != nil {
+		if k := strings.TrimSpace(*patch.Key); k != "" {
+			merged.Key = k
+		}
 	}
-	if patch.Name != nil && *patch.Name != "" {
-		merged.Name = *patch.Name
+	if patch.Name != nil {
+		if n := strings.TrimSpace(*patch.Name); n != "" {
+			merged.Name = n
+		}
 	}
-	if patch.Status != nil && *patch.Status != "" {
-		merged.Status = *patch.Status
+	if patch.Status != nil {
+		if st := strings.TrimSpace(*patch.Status); st != "" {
+			merged.Status = st
+		}
 	}
 	if patch.Description != nil {
 		merged.Description = *patch.Description
@@ -181,7 +197,7 @@ func (u *Usecase) Update(ctx context.Context, id string, patch HookPatch) (Hook,
 		merged.SortOrder = *patch.SortOrder
 	}
 	if patch.ConfigJSON != nil {
-		merged.ConfigJSON = *patch.ConfigJSON
+		merged.ConfigJSON = preserveWebhookSecret(cur.ConfigJSON, *patch.ConfigJSON)
 	}
 	if patch.MetadataJSON != nil {
 		merged.MetadataJSON = *patch.MetadataJSON
@@ -189,7 +205,94 @@ func (u *Usecase) Update(ctx context.Context, id string, patch HookPatch) (Hook,
 	if err := ValidateConfigForSave(merged.ConfigJSON, u.lg); err != nil {
 		return Hook{}, err
 	}
+	merged.ConfigJSON = compactConfigJSON(merged.ConfigJSON)
 	return u.repo.UpdateHook(ctx, merged)
+}
+
+// MaskConfigSecret masks action.webhook_secret inside configJSON as
+// MaskedWebhookSecret ("******") when non-empty, leaving all other JSON keys
+// untouched. Empty or non-JSON input is returned unchanged.
+func MaskConfigSecret(configJSON string) string {
+	raw := strings.TrimSpace(configJSON)
+	if raw == "" {
+		return configJSON
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		return configJSON
+	}
+	action, ok := doc["action"].(map[string]any)
+	if !ok {
+		return configJSON
+	}
+	secret, ok := action["webhook_secret"].(string)
+	if !ok || strings.TrimSpace(secret) == "" {
+		return configJSON
+	}
+	action["webhook_secret"] = MaskedWebhookSecret
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return configJSON
+	}
+	return string(out)
+}
+
+// preserveWebhookSecret keeps the existing stored action.webhook_secret on
+// Update when the incoming action type is still "notify" and the incoming
+// secret is omitted/empty or equal to MaskedWebhookSecret ("******").
+func preserveWebhookSecret(existingJSON, incomingJSON string) string {
+	if strings.TrimSpace(incomingJSON) == "" {
+		return incomingJSON
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(incomingJSON), &doc); err != nil {
+		return incomingJSON
+	}
+	action, ok := doc["action"].(map[string]any)
+	if !ok {
+		return incomingJSON
+	}
+	actionType := strings.ToLower(strings.TrimSpace(fmtString(action["type"])))
+	inSecret := strings.TrimSpace(fmtString(action["webhook_secret"]))
+
+	oldSecret := ""
+	if oldCfg, err := ParseConfig(existingJSON, loggateway.NewNoop()); err == nil {
+		oldSecret = strings.TrimSpace(oldCfg.Action.WebhookSecret)
+	}
+
+	if actionType == "notify" {
+		if (inSecret == "" || inSecret == MaskedWebhookSecret) && oldSecret != "" {
+			action["webhook_secret"] = oldSecret
+			if out, err := json.Marshal(doc); err == nil {
+				return string(out)
+			}
+		} else if inSecret == MaskedWebhookSecret && oldSecret == "" {
+			action["webhook_secret"] = ""
+			if out, err := json.Marshal(doc); err == nil {
+				return string(out)
+			}
+		}
+	} else if inSecret == MaskedWebhookSecret {
+		action["webhook_secret"] = ""
+		if out, err := json.Marshal(doc); err == nil {
+			return string(out)
+		}
+	}
+	return incomingJSON
+}
+
+// compactConfigJSON strips insignificant JSON whitespace while preserving key
+// order so substring filters on callback_point always match reliably.
+func compactConfigJSON(configJSON string) string {
+	trimmed := strings.TrimSpace(configJSON)
+	if trimmed == "" {
+		return configJSON
+	}
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, []byte(trimmed)); err != nil {
+		return configJSON
+	}
+	return buf.String()
 }
 
 // Delete removes a hook.
@@ -321,7 +424,23 @@ func ValidateConfigForSave(configJSON string, lg loggateway.Logger) error {
 	if err != nil {
 		return apierror.BadRequest("HOOK", "invalid config_json: "+err.Error())
 	}
+	if cfg.CallbackPoint != "" && !isKnownCallbackPoint(cfg.CallbackPoint) {
+		return apierror.BadRequest("HOOK", "invalid callback_point: %s", cfg.CallbackPoint)
+	}
 	action := strings.ToLower(strings.TrimSpace(cfg.Action.Type))
+	if action != "" {
+		switch action {
+		case "log", "notify", "block", "modify":
+		default:
+			return apierror.BadRequest("HOOK", "invalid action.type: %s", cfg.Action.Type)
+		}
+	}
+	if cfg.Action.NotifyMaxRetries < 0 || cfg.Action.NotifyMaxRetries > 10 {
+		return apierror.BadRequest("HOOK", "notify_max_retries must be between 0 and 10")
+	}
+	if cfg.Action.NotifyTimeoutSec < 0 || cfg.Action.NotifyTimeoutSec > 60 {
+		return apierror.BadRequest("HOOK", "notify_timeout_sec must be between 0 and 60")
+	}
 	if action != "notify" {
 		return nil
 	}
@@ -333,6 +452,15 @@ func ValidateConfigForSave(configJSON string, lg loggateway.Logger) error {
 		return apierror.BadRequest("HOOK", err.Error())
 	}
 	return nil
+}
+
+func isKnownCallbackPoint(point string) bool {
+	switch point {
+	case "before_agent", "after_agent", "before_model", "after_model", "before_tool", "after_tool", "on_event":
+		return true
+	default:
+		return false
+	}
 }
 
 // ── Hook delivery ─────────────────────────────────────────────────────────────
@@ -383,7 +511,9 @@ type DeliveryListResult struct {
 
 // DeliveryRepo persists notify delivery rows.
 type DeliveryRepo interface {
-	Insert(ctx context.Context, d Delivery) error
+	// Insert persists a delivery row. Returns (true, nil) when a new row was
+	// inserted, or (false, nil) when a duplicate idempotency_key/id conflicted.
+	Insert(ctx context.Context, d Delivery) (bool, error)
 	UpdateResult(ctx context.Context, id string, status DeliveryStatus, attemptCount int, lastError string) error
 	List(ctx context.Context, q DeliveryQuery) (DeliveryListResult, error)
 	// ListStalePending returns pending deliveries whose updated_at is older than
@@ -434,9 +564,21 @@ func NormalizeDeliveryStatus(s string) DeliveryStatus {
 func DeliveryIdempotencyKey(hookID string, payload map[string]any) string {
 	h := sha256.New()
 	h.Write([]byte(hookID))
+	if eventID, ok := payload["event_id"]; ok {
+		if s := fmtString(eventID); s != "" {
+			h.Write([]byte{0})
+			h.Write([]byte("event_id:"))
+			h.Write([]byte(s))
+		}
+	}
 	if eventType, ok := payload["event_type"]; ok {
 		h.Write([]byte{0})
 		h.Write([]byte(fmtString(eventType)))
+	} else if point, ok := payload["point"]; ok {
+		if s := fmtString(point); s != "" {
+			h.Write([]byte{0})
+			h.Write([]byte(s))
+		}
 	}
 	if runID, ok := payload["run_id"]; ok {
 		h.Write([]byte{0})
@@ -511,6 +653,9 @@ type Resolver struct {
 
 // NewResolver creates a resolver backed by HookUsecase.
 func NewResolver(uc *Usecase, lg loggateway.Logger) *Resolver {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &Resolver{uc: uc, lg: lg}
 }
 

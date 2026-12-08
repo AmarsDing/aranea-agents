@@ -255,6 +255,30 @@ describe('大屏显示 · 积分与额度', () => {
     expect(row.sub).toContain('DEEPSEEK_API_KEY');
   });
 
+  it('订阅套餐无余额但有实时限额窗口时高亮展示最紧窗口百分比且不灰显', () => {
+    const [row] = creditRows(
+      null,
+      [credit({ platform: 'claude', source: 'auto', plan: 'max', remaining: -1, total: -1 })],
+      [
+        {
+          agent: 'claude',
+          source: 'claude cli',
+          sessions: 0,
+          windows: [
+            { label: '5h', tokens: 0, percent: 100, resetsAt: '' },
+            { label: '7d', tokens: 0, percent: 41, resetsAt: '' },
+          ],
+        },
+      ],
+      t,
+    );
+    expect(row.missing).toBe(false);
+    expect(row.value).toBe('100%');
+    expect(row.tone).toBe('danger');
+    expect(row.windows).toHaveLength(2);
+    expect(row.editable).toBe(false);
+  });
+
   it('没配置预算、拿不到积分时没有任何一行', () => {
     expect(creditRows(null, null, null, t)).toEqual([]);
   });

@@ -15,6 +15,7 @@ import { useChatSessionStore } from '../../../stores/chat/sessionStore';
 import { useChatMessageStore } from '../../../stores/chat/messageStore';
 import { useChatRuntimeStore } from '../../../stores/chat/runtimeStore';
 import { useChatConversationStore } from '../../../stores/chat/conversationStore';
+import { useLlmRetryStore } from '../../../stores/chat/llmRetryStore';
 import { useSpiritTeamStore } from '../../../stores/spirit';
 import { useChatConfirmFlows } from './useChatConfirmFlows';
 import { useChatRunStatus } from './useChatRunStatus';
@@ -57,8 +58,10 @@ import { useChatActivityStore } from '../../../stores/chat/activityV2Store';
 import { useChatV2EventHandlers } from './useChatV2EventHandlers';
 import { useChatStallWatchdog } from './useChatStallWatchdog';
 import { useChatCompressPolling } from './useChatCompressPolling';
-import type { V2WsEnvelope, Task } from '../v2Types';
+import { isChatQueueFullError, isChatRunEndedError } from '../api';
+import type { V2WsEnvelope, Task, Step } from '../v2Types';
 import { useAddToEvalDataset } from '../../evaluation/useAddToEvalDataset';
+import { plannerFormFromSettings, serializePlannerForm } from '../../agents/plannerConfig';
 import { useSessionTree } from './useSessionTree';
 
 /**
@@ -84,7 +87,16 @@ export function resolvePanelSessionId(args: {
   return null;
 }
 
-export function useChatWorkspace() {
+export type UseChatWorkspaceOptions = {
+  /**
+   * C3（2026-12-08）：嵌在会话中心详情里（ChatWorkspace embedded），不显示侧栏会话列表，
+   * 会话由地址里的 session / agent 决定——不再为侧栏拉 agent 会话列表。
+   */
+  embedded?: boolean;
+};
+
+export function useChatWorkspace(options: UseChatWorkspaceOptions = {}) {
+  const embedded = options.embedded === true;
   const { t } = useI18n();
   const $q = useQuasar();
   const route = useRoute();
@@ -160,16 +172,93 @@ export function useChatWorkspace() {
     forceSetRunStatus,
   } = runStatusCtrl;
 
-  const providerOpts = useChatProviderOptions(appStore);
+  let modelSyncSeq = 0;
+  async function syncAgentModelFromChat(agentId: string, provider: string, model: string) {
+    const seq = ++modelSyncSeq;
+    try {
+      const full = await agentDetailStore.fetchById(agentId);
+      if (seq !== modelSyncSeq) return;
+      const patchPayload: Partial<Agent> = { ...full, provider, model };
+      delete patchPayload.files;
+      const updated = await agentDetailStore.patch(agentId, patchPayload);
+      if (seq !== modelSyncSeq) return;
+      appStore.upsertAgent(updated);
+      displayAgents.value = displayAgents.value.map((a) => (a.id === updated.id ? { ...a, ...updated } : a));
+    } catch (err) {
+      if (seq !== modelSyncSeq) return;
+      $q.notify({
+        type: 'warning',
+        message:
+          err instanceof Error && err.message
+            ? `${t('chat.modelSyncAgentFailed')}：${err.message}`
+            : t('chat.modelSyncAgentFailed'),
+      });
+    }
+  }
+
+  let thinkingSyncSeq = 0;
+  async function syncAgentThinkingEffortFromChat(agentId: string, effort: string) {
+    const seq = ++thinkingSyncSeq;
+    try {
+      const full = await agentDetailStore.fetchById(agentId);
+      if (seq !== thinkingSyncSeq) return;
+      const form = plannerFormFromSettings(full.planner_kind, full.planner_config_json);
+      if (!effort) {
+        if (form.kind === 'builtin') {
+          form.builtin.reasoning_effort = '';
+          form.builtin.thinking_enabled = null;
+          if (!form.builtin.thinking_tokens) {
+            form.kind = '';
+          }
+        }
+      } else if (effort === 'off') {
+        form.kind = 'builtin';
+        form.builtin.reasoning_effort = '';
+        form.builtin.thinking_enabled = false;
+      } else {
+        form.kind = 'builtin';
+        form.builtin.reasoning_effort = effort;
+        form.builtin.thinking_enabled = true;
+      }
+      const serialized = serializePlannerForm(form);
+      const patchPayload: Partial<Agent> = {
+        ...full,
+        planner_kind: serialized.planner_kind,
+        planner_config_json: serialized.planner_config_json,
+      };
+      delete patchPayload.files;
+      const updated = await agentDetailStore.patch(agentId, patchPayload);
+      if (seq !== thinkingSyncSeq) return;
+      appStore.upsertAgent(updated);
+      displayAgents.value = displayAgents.value.map((a) => (a.id === updated.id ? { ...a, ...updated } : a));
+    } catch (err) {
+      if (seq !== thinkingSyncSeq) return;
+      $q.notify({
+        type: 'warning',
+        message:
+          err instanceof Error && err.message
+            ? `${t('chat.thinkingSyncFailed')}：${err.message}`
+            : t('chat.thinkingSyncFailed'),
+      });
+    }
+  }
+
+  const providerOpts = useChatProviderOptions(appStore, {
+    entityKind: () => sessionStore.entityKind,
+    onAgentModelPersist: syncAgentModelFromChat,
+    onAgentThinkingEffortPersist: syncAgentThinkingEffortFromChat,
+  });
   const {
     dialogMode,
     modelProvider,
+    thinkingEffort,
     modeOpts,
     provOpts,
     providerModels,
     loadChatOptions,
     onModeChange,
     onProviderChange,
+    onThinkingEffortChange,
   } = providerOpts;
 
   const selectedProviderModel = computed(() =>
@@ -299,8 +388,16 @@ export function useChatWorkspace() {
     focusTurnId.value = undefined;
   }
 
-  const { fileRef, attachments, hasAttachments, pickFile, onFileChange, uploadFile, removeAttachment } =
-    useChatAttachments(sessionIdForArtifacts);
+  const {
+    fileRef,
+    attachments,
+    hasAttachments,
+    pickFile,
+    onFileChange,
+    uploadFile,
+    replaceAttachment,
+    removeAttachment,
+  } = useChatAttachments(sessionIdForArtifacts);
   onBeforeRouteLeave(() => {
     if (!hasAttachments.value || !authStore.user) return true;
     return confirm({
@@ -412,6 +509,7 @@ export function useChatWorkspace() {
               appStore.selectedAgent = hydrated;
               appStore.upsertAgent(hydrated);
             }
+            if (embedded) return; // 嵌入式：侧栏不显示，会话由 focusSessionById 按地址定位
             await sessionStore.loadAgentSessions(id);
             if (!sessionStore.selectedSession) {
               sessionStore.selectedSession = sessionStore.sessions[0] ?? null;
@@ -455,7 +553,13 @@ export function useChatWorkspace() {
     inputText,
     awaitingRunId,
     awaitKind,
-    refreshRunStatus: refreshRunStatusForUi,
+    refreshRunStatus: async () => {
+      try {
+        await reconcileRunStatusForUi();
+      } catch {
+        // Best-effort status reconciliation after await reply submission.
+      }
+    },
     notifyError: (message) => $q.notify({ type: 'negative', message }),
   });
 
@@ -522,6 +626,7 @@ export function useChatWorkspace() {
     selectedProviderModel,
     makeSessionTitle,
     t,
+    skipSessionList: () => embedded,
   });
 
   // Channel focus / session list refresh for inbound; chat timeline is v2-only.
@@ -664,6 +769,17 @@ export function useChatWorkspace() {
     onArtifactDeleted: removeArtifactFromList,
   } = useChatSessionArtifacts(sessionIdForArtifacts);
 
+  watch(
+    () => runStatus.value,
+    (next, prev) => {
+      const wasActive = prev === 'running' || prev === 'pending';
+      const isNowDone = next === 'idle' || next === 'completed' || next === 'failed';
+      if (wasActive && isNowDone && sessionIdForArtifacts.value) {
+        void reloadSessionArtifacts();
+      }
+    },
+  );
+
   function onArtifactDeleted(id: string) {
     removeArtifactFromList(id);
     const sid = selectedSessionForUi.value?.id;
@@ -697,6 +813,7 @@ export function useChatWorkspace() {
     streamManager,
     sender,
     runStatus,
+    forceSetRunStatus,
     selectedSessionId: computed(() => selectedSessionForUi.value?.id),
     notify: (opts) => $q.notify(opts),
     t,
@@ -709,21 +826,35 @@ export function useChatWorkspace() {
     () => runStatus.value === 'running' || runStatus.value === 'pending' || sender.sending.value,
   );
 
-  // Refresh background jobs when run transitions to idle (tasks may complete after turn ends)
+  // Refresh artifacts & background jobs when run transitions from an active state
+  // to any terminal state (idle / completed / failed / cancelled).
   watch(runStatus, (newVal, oldVal) => {
-    if (newVal === 'idle' && oldVal !== 'idle') {
+    const wasActive =
+      oldVal === 'running' ||
+      oldVal === 'pending' ||
+      oldVal === 'awaiting_user' ||
+      oldVal === 'sync' ||
+      oldVal === 'durable';
+    const isTerminal = newVal === 'idle' || newVal === 'completed' || newVal === 'failed' || newVal === 'cancelled';
+    if ((wasActive && isTerminal) || (newVal === 'idle' && oldVal !== 'idle')) {
       void reloadSessionArtifacts();
       jobsRefreshNonce.value += 1;
     }
     // Bugfix P1#4: WS send success path doesn't call markSendingDone() —
     // sending.value stays true after the run ends. Reset sending whenever
-    // runStatus reaches a terminal state (idle/completed/failed/cancelled).
+    // runStatus reaches a terminal state (idle/completed/failed/cancelled),
+    // and clear stranded loading/retry banners (e.g. when a run finished while
+    // disconnected and reconciled via REST).
     // awaiting_user is NOT terminal — the user still needs to reply.
-    if (
-      sender.sending.value &&
-      (newVal === 'idle' || newVal === 'completed' || newVal === 'failed' || newVal === 'cancelled')
-    ) {
-      sender.markSendingDone();
+    if (isTerminal) {
+      if (sender.sending.value) {
+        sender.markSendingDone();
+      }
+      contextualLoading.clearMessage();
+      const activeSid = selectedSessionForUi.value?.id;
+      if (activeSid) {
+        useLlmRetryStore().clearTransient(activeSid);
+      }
     }
   });
 
@@ -749,9 +880,16 @@ export function useChatWorkspace() {
   }
 
   function stopStreaming() {
-    streamManager.cancelActiveStream();
     const sid = selectedSessionForUi.value?.id;
-    sender.stopStreaming(sid);
+    if (sid) {
+      // Single authoritative cancel over HTTP POST /v1/chat/stop so clicking
+      // Stop does not race WS cancel + HTTP stop into RunRegistry's second-
+      // Cancel stuck-runner force-delete safety valve.
+      void sender.stopStreaming(sid);
+      return;
+    }
+    streamManager.cancelActiveStream();
+    void sender.stopStreaming(undefined);
   }
 
   async function onEnqueueWhileRunning(content: string) {
@@ -772,6 +910,26 @@ export function useChatWorkspace() {
       }
       $q.notify({ type: 'warning', message: t('chat.enqueueRejected', 'Could not enqueue message') });
     } catch (err) {
+      if (isChatRunEndedError(err)) {
+        // Active run finished while submitting from the follow-up box; dispatch
+        // directly as a normal turn so the user's message is not dropped.
+        if (selectedSessionForUi.value?.id !== sid) return;
+        forceSetRunStatus('idle');
+        const trimmed = content.trim();
+        if (sessionStore.entityKind === 'team') {
+          await sender.sendTeamMessage(trimmed, undefined, { forceNewTurn: true });
+        } else {
+          await sender.sendAgentUserContent(trimmed, undefined, { forceNewTurn: true });
+        }
+        return;
+      }
+      if (isChatQueueFullError(err)) {
+        $q.notify({
+          type: 'warning',
+          message: t('chat.enqueueQueueFull', '排队消息已满，请稍后再试'),
+        });
+        return;
+      }
       $q.notify({
         type: 'negative',
         message: err instanceof Error ? err.message : t('chat.enqueueRejected', 'Could not enqueue message'),
@@ -848,10 +1006,31 @@ export function useChatWorkspace() {
    * so handlers can log diagnostics or correlate with the failed turn.
    */
 
-  /** Retry: find the latest failed pending-user message and re-send it. */
-  async function onErrorRetry() {
+  /** Retry: retry the v2 task owning the failed step, or fall back to failed pending-user message. */
+  async function onErrorRetry(step?: Step) {
     const sid = selectedSessionForUi.value?.id;
     if (!sid) return;
+    if (step) {
+      const taskId = step.TaskID || (step.TurnID ? activityStore.turns.get(step.TurnID)?.TaskID : undefined);
+      const task = taskId ? activityStore.tasks.get(taskId) : undefined;
+      if (task?.UserMessage?.trim()) {
+        const wasActive = runStatus.value === 'running' || runStatus.value === 'pending';
+        if (wasActive) {
+          // Single authoritative cancel over HTTP POST /v1/chat/stop.
+          await sender.stopStreaming(sid);
+          if (selectedSessionForUi.value?.id !== sid) return;
+          forceSetRunStatus('idle');
+        }
+        const entityKind = sessionStore.entityKind;
+        const sendOpts = wasActive ? { forceNewTurn: true } : undefined;
+        if (entityKind === 'team') {
+          await sender.sendTeamMessage(task.UserMessage, undefined, sendOpts);
+        } else {
+          await sender.sendAgentUserContent(task.UserMessage, undefined, sendOpts);
+        }
+        return;
+      }
+    }
     const failed = pendingMessages.value.find((m) => m.id.startsWith('pending-user-') && m.status === 'failed');
     if (failed) {
       await sender.retryFailedMessage(failed.id);
@@ -915,14 +1094,13 @@ export function useChatWorkspace() {
       await messageStore.loadMessages(replace ? { sessionId, replace: true } : { sessionId });
       await v2Promise;
     } catch (err) {
-      if (generation !== viewLoadGeneration || sessionId !== selectedSessionForUi.value?.id) return;
+      if (generation !== viewLoadGeneration) return;
       $q.notify({
         type: 'negative',
         message: err instanceof Error ? err.message : t('chat.loadMessagesFailed'),
       });
     } finally {
-      if (generation === viewLoadGeneration && sessionId === selectedSessionForUi.value?.id)
-        sessionLoading.value = false;
+      if (generation === viewLoadGeneration) sessionLoading.value = false;
     }
   }
 
@@ -941,6 +1119,10 @@ export function useChatWorkspace() {
         isAwaitingUser.value = false;
         awaitingRunId.value = '';
         clearAwaitMeta();
+        contextualLoading.clearMessage();
+        sessionStore.resetCompressStatus();
+        stopCompressPolling();
+        sender.markSendingDone();
         sender.clearFailedPendingForSession(prevSid);
         return;
       }
@@ -949,6 +1131,10 @@ export function useChatWorkspace() {
       stopCompressPolling();
       startCompressPolling();
       if (sid !== prevSid) {
+        isAwaitingUser.value = false;
+        awaitingRunId.value = '';
+        clearAwaitMeta();
+        contextualLoading.clearMessage();
         sender.clearFailedPendingForSession(prevSid);
         // Bugfix P1#5: previous run's sending state must not leak into the
         // newly-selected session. onSessionSwitch only resets runStatus via
@@ -1219,6 +1405,7 @@ export function useChatWorkspace() {
       inputText,
       dialogMode,
       modelProvider,
+      thinkingEffort,
       modeOpts,
       provOpts,
       attachments,
@@ -1243,10 +1430,12 @@ export function useChatWorkspace() {
       submitA2UIUserAction,
       onModeChange,
       onProviderChange,
+      onThinkingEffortChange,
       stopStreaming,
       pickFile,
       onFileChange,
       uploadFile,
+      replaceAttachment,
       removeAttachment,
       onCancelPending,
       onInterruptPending,

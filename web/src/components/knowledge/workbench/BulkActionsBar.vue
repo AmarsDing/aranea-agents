@@ -114,14 +114,14 @@ function onMoveSubmit() {
 .kb-bulk-bar
   display: flex
   align-items: center
-  gap: 8px
-  margin: 4px
-  padding: 6px 10px
+  gap: var(--nt-space-2)
+  margin: var(--nt-space-1)
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: var(--kb-radius-glass)
   background: rgba(var(--hud-sky-rgb), 0.10)
   box-shadow: inset 0 0 0 1px var(--kb-accent-cyan)
   color: var(--kb-text-primary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
   &__count
     flex: none
@@ -131,7 +131,7 @@ function onMoveSubmit() {
   &__actions
     display: flex
     align-items: center
-    gap: 4px
+    gap: var(--nt-space-1)
     margin-left: auto
 
   &__btn

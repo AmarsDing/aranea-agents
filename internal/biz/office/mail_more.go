@@ -183,11 +183,12 @@ func moveByMessageID(cli MailImapClient, from, to, msgID string) error {
 	return nil
 }
 
-// SendDueDrafts 发出到点的定时草稿。失败的退回普通草稿（不每分钟重试一次地骚扰服务器），记审计。
+// SendDueDrafts 发出到点的定时草稿。先原子抢占清掉 send_at 防并发/重入重复发信；
+// 失败的保持普通草稿状态（不每分钟重试一次地骚扰服务器），记审计。
 func (u *MailSyncUsecase) SendDueDrafts(ctx context.Context) {
-	due, err := u.messages.ListDueScheduledDrafts(ctx, u.now(), 20)
+	due, err := u.messages.ClaimDueScheduledDrafts(ctx, u.now(), 20)
 	if err != nil {
-		u.lg.Warn("mail scheduled send: scan failed", loggateway.Err(err))
+		u.lg.Warn("mail scheduled send: claim failed", loggateway.Err(err))
 		return
 	}
 	for _, d := range due {
@@ -198,9 +199,6 @@ func (u *MailSyncUsecase) SendDueDrafts(ctx context.Context) {
 		if err != nil {
 			u.lg.Warn("mail scheduled send failed", loggateway.Str("draft_id", d.ID), loggateway.Err(err))
 			u.recordAuditCtx(ctx, "send.mail_scheduled", d.AccountID, "ok=false draft="+d.ID+" err="+mailErrSummary(err))
-			if err := u.messages.ClearDraftSendAt(ctx, d.ID); err != nil {
-				u.lg.Warn("mail scheduled send: clear send_at failed", loggateway.Err(err))
-			}
 		}
 	}
 }
@@ -248,7 +246,7 @@ func threadKey(subject string) string {
 	return strings.ToLower(strings.TrimSpace(subjectPrefix.ReplaceAllString(subject, "")))
 }
 
-// Thread 同一会话的往来（主题去前缀后相同）。主题为空时只有它自己。
+// Thread 同一会话的往来（同账户、主题去前缀后相同）。主题为空时只有它自己。
 func (u *MailMessageUsecase) Thread(ctx context.Context, userID, id string) ([]*MailMessage, error) {
 	m, err := u.messages.GetMailMessage(ctx, id, userID)
 	if err != nil {
@@ -259,7 +257,7 @@ func (u *MailMessageUsecase) Thread(ctx context.Context, userID, id string) ([]*
 		m.Body, m.BodyHTML = "", ""
 		return []*MailMessage{m}, nil
 	}
-	return u.messages.ListThread(ctx, userID, key, 50)
+	return u.messages.ListThread(ctx, userID, m.AccountID, key, 50)
 }
 
 // MailContactHit 联想结果。
@@ -319,28 +317,31 @@ func (u *MailMessageUsecase) SuggestContacts(ctx context.Context, userID, q stri
 	return out, nil
 }
 
-// MarkAllRead 视图（可限定账户）里的未读全部标已读，返回改到的 id（调用方回写服务器）。
-func (u *MailMessageUsecase) MarkAllRead(ctx context.Context, userID, view, accountID string) ([]string, error) {
+// MarkAllRead 视图（可限定账户和标签）里的未读全部标已读，返回改到的 id（调用方回写服务器）。
+func (u *MailMessageUsecase) MarkAllRead(ctx context.Context, userID, view, accountID, label string) ([]string, error) {
 	if view == "" {
 		view = MailViewInbox
 	}
 	switch view {
-	case MailViewInbox, MailViewUnread, MailViewFlagged, MailViewTask, MailViewAttachments, MailViewArchived, MailViewSpam:
+	case MailViewInbox, MailViewUnread, MailViewAction, MailViewFlagged, MailViewTask, MailViewAttachments, MailViewArchived, MailViewSpam:
 	default:
 		return nil, ErrMailViewInvalid
 	}
-	return u.messages.MarkViewSeen(ctx, userID, view, accountID)
+	if label != "" && !validLabel(label) {
+		return nil, ErrMailLabelInvalid
+	}
+	return u.messages.MarkViewSeen(ctx, userID, view, accountID, label)
 }
 
 func (u *MailMessageUsecase) ListBlocked(ctx context.Context, userID string) ([]string, error) {
 	return u.messages.ListBlockedSenders(ctx, userID)
 }
 
-// Block 拒收：名单里加上，并把这个发件人已有的收件箱邮件标成垃圾邮件。
-func (u *MailMessageUsecase) Block(ctx context.Context, userID, address string) (int64, error) {
+// Block 拒收：名单里加上，并把这个发件人已有的收件箱邮件标成垃圾邮件，返回被标为垃圾邮件的 id 列表。
+func (u *MailMessageUsecase) Block(ctx context.Context, userID, address string) ([]string, error) {
 	a, err := mail.ParseAddress(strings.TrimSpace(address))
 	if err != nil {
-		return 0, ErrMailAddressInvalid
+		return nil, ErrMailAddressInvalid
 	}
 	return u.messages.BlockSender(ctx, userID, strings.ToLower(a.Address))
 }

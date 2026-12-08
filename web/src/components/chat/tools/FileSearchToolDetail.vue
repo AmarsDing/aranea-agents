@@ -80,32 +80,32 @@ const results = computed<SearchResultEntry[]>(() => {
 <style lang="sass" scoped>
 .tool-detail
   &__row
-    margin-bottom: 6px
+    margin-bottom: var(--nt-space-2)
     &--error
       .tool-detail__code
         border-color: var(--color-danger)
 
   &__label
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--color-text-secondary)
-    margin-bottom: 2px
+    margin-bottom: calc(var(--nt-space-1) / 2)
 
   &__label-inline
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
 
   &__inline
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     background: var(--glass-surface)
     border: 1px solid var(--glass-border)
-    border-radius: 4px
-    padding: 1px 6px
+    border-radius: var(--nt-radius-s)
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
     word-break: break-all
     &--path
       color: var(--color-accent)
 
   &__line
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
 
   &__list
@@ -116,19 +116,19 @@ const results = computed<SearchResultEntry[]>(() => {
     overflow-y: auto
 
   &__list-item
-    font-size: 12px
-    padding: 2px 0
+    font-size: var(--nt-fs-caption)
+    padding: calc(var(--nt-space-1) / 2) 0
     color: var(--color-text-primary)
     border-bottom: 1px solid var(--glass-border)
     &:last-child
       border-bottom: none
 
   &__code
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     background: var(--glass-surface)
     border: 1px solid var(--glass-border)
     border-radius: 6px
-    padding: 6px 8px
+    padding: var(--nt-space-1) var(--nt-space-2)
     overflow-x: auto
     max-height: 240px
     overflow-y: auto

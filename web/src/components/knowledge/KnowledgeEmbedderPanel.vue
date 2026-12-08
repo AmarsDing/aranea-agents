@@ -79,8 +79,8 @@ function save() {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 16px;
+    gap: var(--nt-space-3);
+    margin-bottom: var(--nt-space-4);
   }
 
   &__title-wrap {
@@ -89,14 +89,14 @@ function save() {
 
   &__badge {
     flex: none;
-    margin-top: 2px;
+    margin-top: calc(var(--nt-space-1) / 2);
   }
 
   &__actions {
     display: flex;
     justify-content: flex-end;
-    margin-top: 16px;
-    padding-top: 12px;
+    margin-top: var(--nt-space-4);
+    padding-top: var(--nt-space-3);
     border-top: 1px solid var(--color-border-soft);
   }
 }

@@ -102,6 +102,10 @@ func (o *ChatOrchestrator) runSingleAgentViaTRPC(
 		stopHeartbeat = func() {}
 	}
 
+	var degradedCancel context.CancelFunc
+	setDegradedCancel := func(cancel context.CancelFunc) {
+		degradedCancel = cancel
+	}
 	defer func() {
 		stopHeartbeat()
 		emitter.FinishRoot(turnStatus)
@@ -109,9 +113,12 @@ func (o *ChatOrchestrator) runSingleAgentViaTRPC(
 		o.recordTurnUsage(ctx, emitter, sessionID, runID, ag.AgentKey, ag.ID, prov, mod, turnStatus,
 			resultPromptTok, resultCompletionTok, resultCachedTok, resultCacheWriteTok, resultReasoningTok, resultUsageSource, resultModelCallCount, time.Since(turnStart), turnErrMsg,
 			resultFirstTokenMs, chatagent.ConfirmWaitMS(ctx))
-		if turnStatus != "ok" && resultPromptTok > 0 {
+		if turnStatus != "ok" && turnStatus != "timeout_degraded" && resultPromptTok > 0 {
 
 			o.patchSessionContextUsage(ctx, sessionID, sess, ag, prov, mod, resultLastRoundPromptTok, resultLastRoundCompletionTok)
+		}
+		if degradedCancel != nil {
+			degradedCancel()
 		}
 	}()
 
@@ -196,7 +203,8 @@ func (o *ChatOrchestrator) runSingleAgentViaTRPC(
 	eg.Go(func() error {
 		o.publishTurnProgress(ctx, sessionID, "preparing_tools", nil)
 		var buildErr error
-		buildResult, buildErr = o.buildTurnRunner(egCtx, sess, ag, admit, emitter, content)
+		buildCtx := withAwaitHookContext(egCtx, ctx)
+		buildResult, buildErr = o.buildTurnRunner(buildCtx, sess, ag, admit, emitter, content)
 		return buildErr
 	})
 
@@ -384,10 +392,11 @@ func (o *ChatOrchestrator) runSingleAgentViaTRPC(
 		}
 	}
 
+	var failureAlreadyPublished bool
 	o.publishTurnProgress(ctx, sessionID, "starting", nil)
 	emitter.LogStart("chat.turn.execute", "开始执行对话轮次", event.P("run_id", runID))
 	defer func() {
-		if turnStatus != "ok" {
+		if turnStatus != "ok" && turnStatus != "timeout_degraded" {
 			rollbackRunnerSession()
 
 			if !o.runWasCancelled(ctx, sessionID, turnErr) {
@@ -395,12 +404,10 @@ func (o *ChatOrchestrator) runSingleAgentViaTRPC(
 				failCtx := context.Background()
 				o.setRunStatus(failCtx, sessionID, runID, "failed", safeErrMsgForWS(turnErr))
 				o.transitionSessionStatus(failCtx, sessionID, sessstatus.SessionStatusInterrupted, sessstatus.StatusReasonError)
-				// E2E-B2: publish task.failed only for genuine failures. On
-				// user-cancel the projector already emits the authoritative
-				// task.cancelled; publishing a fabricated failed Task here
-				// upserts a ghost failure card next to the real cancelled one
-				// (two conflicting terminal states for the same turn).
-				if turnErr != nil {
+				// E2E-B2: publish task.failed only for genuine failures that have
+				// not already emitted an authoritative task.failed via turnProjector
+				// or inner phase failure handlers (prevents duplicate ghost cards).
+				if turnErr != nil && !failureAlreadyPublished {
 					o.publishTurnFailure(sessionID, runID, "chat-service", turnErr, "")
 				}
 			}
@@ -437,8 +444,18 @@ func (o *ChatOrchestrator) runSingleAgentViaTRPC(
 	execResult, err := o.phases().executeTurn(ctx, sess, input, ag, admit, emitter, traceBridge, deps, runner, attachmentRefs, intentRunOpts, turnStart)
 	resultModelCallCount = execResult.result.ModelCallCount
 	resultFirstTokenMs = execResult.result.FirstTokenMs
+	resultPromptTok = execResult.result.PromptTok
+	resultCompletionTok = execResult.result.CompletionTok
+	resultCachedTok = execResult.result.CachedTok
+	resultCacheWriteTok = execResult.result.CacheWriteTok
+	resultReasoningTok = execResult.result.ReasoningTok
+	resultLastRoundPromptTok = execResult.result.LastRoundPromptTok
+	resultLastRoundCompletionTok = execResult.result.LastRoundCompletionTok
+	if execResult.result.PromptTok > 0 || execResult.result.CompletionTok > 0 {
+		resultUsageSource = chatagent.UsageSourceStreaming
+	}
 	if err != nil {
-
+		failureAlreadyPublished = true
 		markTurnError(&turnStatus, &turnErr, &turnErrMsg, err)
 		// 2026-10-29 活跃 run 泄漏修复：EXECUTE 失败（首字节超时/上下文溢出/
 		// 供应商故障）同样必须终结 session run。此前仅成功路径注册 Finish
@@ -466,9 +483,18 @@ func (o *ChatOrchestrator) runSingleAgentViaTRPC(
 	turnPhase.Store("persisting")
 	persistResult, err := o.phases().persistTurn(&ctx, sess, ag, admit, execResult, emitter, turnStart, &turnStatus, &turnErr, &turnErrMsg)
 	if err != nil {
-
+		failureAlreadyPublished = true
 		markTurnError(&turnStatus, &turnErr, &turnErrMsg, err)
 		return execResult.userMsg, biz.ChatMessage{}, err
+	}
+	// When persistTurn degraded a timed-out turn that already produced content,
+	// detach cancellation for post-turn cleanup and defers while preserving all
+	// context values (inPendingLoop, RootTaskActivityID, ctxuser, workspace, ...).
+	// degradedCancel is invoked at the very end of the outermost defer.
+	if turnStatus == "timeout_degraded" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		setDegradedCancel(cancel)
 	}
 	resultPromptTok = persistResult.promptTok
 	resultCompletionTok = persistResult.completionTok
@@ -482,7 +508,7 @@ func (o *ChatOrchestrator) runSingleAgentViaTRPC(
 	userMsgPersisted := execResult.userMsgPersisted
 	userMsg := execResult.userMsg
 	defer func() {
-		if userMsgPersisted && turnStatus != "ok" {
+		if userMsgPersisted && turnStatus != "ok" && turnStatus != "timeout_degraded" {
 			if err := o.td().Sessions.UpdateChatMessageStatus(ctx, sessionID, userMsg.ID, "failed", turnErrMsg); err != nil {
 				o.lg().Warn("用户消息失败状态更新失败", loggateway.StepID("chat.user_msg_status_fail"), loggateway.Str("message_id", userMsg.ID), loggateway.Err(err))
 			}

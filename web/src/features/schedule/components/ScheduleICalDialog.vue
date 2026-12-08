@@ -18,7 +18,7 @@
       <q-banner v-if="newFeedUrl" rounded class="sch-ical__once">
         <div class="text-caption">{{ t('schedulePage.icalOnceHint') }}</div>
         <div class="row items-center no-wrap q-gutter-sm q-mt-xs">
-          <code class="sch-num sch-ical__url">{{ absolute(newFeedUrl) }}</code>
+          <code class="sch-num sch-ical__url">{{ newFeedUrl }}</code>
           <q-btn
             flat
             dense
@@ -64,6 +64,7 @@ import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import AppDialog from '../../../components/common/AppDialog.vue';
+import { getBackendOrigin } from '../../../config/runtime';
 import { createICalToken, listICalTokens, revokeICalToken } from '../../office/api';
 import type { ICalTokenRow } from '../../office/types';
 import { dayKey } from '../model';
@@ -95,11 +96,14 @@ async function refresh() {
 }
 
 async function createToken() {
+  if (saving.value || !name.value.trim()) return;
   saving.value = true;
   error.value = '';
   try {
+    // 明文只返回一次：先确认后端地址可用，避免创建无法复制使用的令牌。
+    const base = feedBase();
     const tk = await createICalToken(name.value.trim());
-    newFeedUrl.value = tk.feed_url;
+    newFeedUrl.value = absolute(tk.feed_url, base);
     name.value = '';
     await refresh();
   } catch (e) {
@@ -118,13 +122,25 @@ async function revokeToken(tk: ICalTokenRow) {
   }
 }
 
-function absolute(path: string): string {
-  return path ? `${window.location.origin}${path}` : '';
+function feedBase(): string {
+  try {
+    const base = new URL(getBackendOrigin() || window.location.origin);
+    if (!['http:', 'https:'].includes(base.protocol) || base.origin === 'null') throw new Error();
+    return base.origin;
+  } catch {
+    throw new Error(t('schedulePage.icalInvalidBase'));
+  }
+}
+
+function absolute(path: string, base: string): string {
+  const url = new URL(path, base);
+  if (!path.trim() || !['http:', 'https:'].includes(url.protocol)) throw new Error(t('schedulePage.invalidUrl'));
+  return url.href;
 }
 
 async function copyFeedUrl() {
   try {
-    await navigator.clipboard.writeText(absolute(newFeedUrl.value));
+    await navigator.clipboard.writeText(newFeedUrl.value);
     $q.notify({ type: 'positive', message: t('schedulePage.icalCopied') });
   } catch {
     $q.notify({ type: 'negative', message: t('schedulePage.icalCopyFailed') });

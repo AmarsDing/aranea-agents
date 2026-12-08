@@ -2,27 +2,29 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
-import { WEBHOOK_EVENT_TYPES, WEBHOOK_SECRET_MASK, type WebhookRow } from './types';
+import { WEBHOOK_EVENT_TYPES, WEBHOOK_SECRET_MASK, type WebhookEventType, type WebhookRow } from './types';
 import { testWebhook, type WebhookTestResult } from './api';
+import { isValidWebhookUrl, parseWebhookEvents } from './webhookUi';
 import { useWebhooksStore } from '../../stores/webhooks';
 import { isForbiddenApiError } from '../../utils/kratosError';
 import { confirm } from '../../composables/useAppConfirm';
 import type { CapStat } from '../../components/capability/capTypes';
 
-interface WebhookDialogExposed {
-  reset: () => void;
-  fill: (row: WebhookRow) => void;
-  getPayload: () => Partial<WebhookRow> | null;
-}
+export { parseWebhookEvents };
 
-export function parseWebhookEvents(json: string): string[] {
-  if (!json?.trim()) return [];
-  try {
-    const parsed = JSON.parse(json);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
-  } catch {
-    return [];
-  }
+export type WebhookTestSnapshot = WebhookTestResult & {
+  tested_at: string;
+};
+
+export type WebhookCreateSeed = {
+  name?: string;
+  eventTypes?: WebhookEventType[];
+};
+
+interface WebhookDialogExposed {
+  reset: (seed?: WebhookCreateSeed) => void;
+  fill: (row: WebhookRow, opts?: { focusSecret?: boolean }) => void;
+  getPayload: () => Partial<WebhookRow> | null;
 }
 
 export function useWebhooksPage() {
@@ -37,16 +39,19 @@ export function useWebhooksPage() {
   const loaded = ref(false);
   const search = ref('');
   const stateFilter = ref('');
+  const eventFilter = ref('');
+  const viewMode = ref<'cards' | 'table'>('cards');
   const page = ref(1);
   const pageSize = ref(24);
   const editorOpen = ref(false);
   const editingId = ref('');
+  const focusSecret = ref(false);
   const busyId = ref('');
   const testingId = ref('');
   const dialogRef = ref<WebhookDialogExposed | null>(null);
   const inspectedId = ref('');
   /** 本次打开页面以来每条推送最近一次测试的结果（后端不存投递记录，只能看这一次的） */
-  const lastTest = ref<Record<string, WebhookTestResult>>({});
+  const lastTest = ref<Record<string, WebhookTestSnapshot>>({});
 
   // shortcut: 出站推送一般只有个位数，整表读回在前端筛选/分页，状态条的数才准；上百条时改回服务端分页 + 计数接口
   const filteredRows = computed(() => {
@@ -54,9 +59,17 @@ export function useWebhooksPage() {
     return storeRows.value.filter((row) => {
       if (stateFilter.value === 'enabled' && !row.enabled) return false;
       if (stateFilter.value === 'disabled' && row.enabled) return false;
-      return !q || row.name.toLowerCase().includes(q) || row.url.toLowerCase().includes(q);
+      if (eventFilter.value && !parseWebhookEvents(row.event_types_json).includes(eventFilter.value)) {
+        return false;
+      }
+      if (!q) return true;
+      const eventsText = parseWebhookEvents(row.event_types_json).join(' ').toLowerCase();
+      return row.name.toLowerCase().includes(q) || row.url.toLowerCase().includes(q) || eventsText.includes(q);
     });
   });
+
+  const filtersActive = computed(() => Boolean(search.value.trim() || stateFilter.value || eventFilter.value));
+
   const total = computed(() => filteredRows.value.length);
   const pageMax = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
   const pagedRows = computed(() =>
@@ -66,12 +79,37 @@ export function useWebhooksPage() {
   const stats = computed<Array<CapStat & { clickable: boolean }>>(() => {
     const all = storeRows.value.length;
     const on = storeRows.value.filter((row) => row.enabled).length;
+    const signed = storeRows.value.filter((row) => Boolean(row.secret)).length;
     return [
-      { key: '', label: t('connect.common.all'), value: all, clickable: true },
-      { key: 'enabled', label: t('connect.common.enabled'), value: on, tone: 'ok', clickable: true },
-      { key: 'disabled', label: t('connect.common.disabled'), value: all - on, tone: 'off', clickable: true },
+      {
+        key: '',
+        label: t('connect.common.all'),
+        value: all,
+        sub: t('connect.webhooks.statsAllSub', { signed, unsigned: all - signed }),
+        clickable: true,
+      },
+      {
+        key: 'enabled',
+        label: t('connect.common.enabled'),
+        value: on,
+        sub: t('connect.webhooks.statsEnabledSub'),
+        tone: 'ok',
+        clickable: true,
+      },
+      {
+        key: 'disabled',
+        label: t('connect.common.disabled'),
+        value: all - on,
+        sub: t('connect.webhooks.statsDisabledSub'),
+        tone: 'off',
+        clickable: true,
+      },
     ];
   });
+
+  const editingOriginal = computed(() =>
+    editingId.value ? (storeRows.value.find((row) => row.id === editingId.value) ?? null) : null,
+  );
 
   const inspected = computed(() => storeRows.value.find((row) => row.id === inspectedId.value) ?? null);
   const inspectorOpen = computed({
@@ -81,22 +119,17 @@ export function useWebhooksPage() {
     },
   });
 
-  watch([search, stateFilter, pageSize], () => {
+  watch([search, stateFilter, eventFilter, pageSize], () => {
     page.value = 1;
   });
   watch(pageMax, (max) => {
     if (page.value > max) page.value = max;
   });
 
-  // 仅做格式预检（http/https + 可解析）；公网/内网可达性由后端 SSRF 守卫裁决，
-  // 其报错信息会经 saveWebhook 的 catch 原样提示，避免前后端规则不一致误拦合法地址。
-  function isValidWebhookUrl(url: string): boolean {
-    try {
-      const u = new URL(url);
-      return u.protocol === 'https:' || u.protocol === 'http:';
-    } catch {
-      return false;
-    }
+  function resetFilters() {
+    search.value = '';
+    stateFilter.value = '';
+    eventFilter.value = '';
   }
 
   async function loadRows() {
@@ -116,15 +149,17 @@ export function useWebhooksPage() {
     return found ? t(found.labelKey) : evt;
   }
 
-  function openCreate() {
+  function openCreate(seed?: WebhookCreateSeed) {
     editingId.value = '';
-    dialogRef.value?.reset();
+    focusSecret.value = false;
+    dialogRef.value?.reset(seed);
     editorOpen.value = true;
   }
 
-  function openEdit(row: WebhookRow) {
+  function openEdit(row: WebhookRow, opts?: { focusSecret?: boolean }) {
     editingId.value = row.id;
-    dialogRef.value?.fill(row);
+    focusSecret.value = Boolean(opts?.focusSecret);
+    dialogRef.value?.fill(row, opts);
     editorOpen.value = true;
   }
 
@@ -190,7 +225,10 @@ export function useWebhooksPage() {
     testingId.value = row.id;
     try {
       const res = await testWebhook(row.id);
-      lastTest.value = { ...lastTest.value, [row.id]: res };
+      lastTest.value = {
+        ...lastTest.value,
+        [row.id]: { ...res, tested_at: new Date().toISOString() },
+      };
       $q.notify({
         type: res.success ? 'positive' : 'negative',
         timeout: res.success ? 3000 : 8000,
@@ -253,9 +291,14 @@ export function useWebhooksPage() {
     forbidden,
     search,
     stateFilter,
+    eventFilter,
+    filtersActive,
+    viewMode,
     stats,
     editorOpen,
     editingId,
+    editingOriginal,
+    focusSecret,
     busyId,
     testingId,
     dialogRef,
@@ -269,6 +312,7 @@ export function useWebhooksPage() {
     inspectorOpen,
     lastTest,
     eventLabel,
+    resetFilters,
     loadRows,
     openCreate,
     openEdit,

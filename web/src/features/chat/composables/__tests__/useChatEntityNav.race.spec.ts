@@ -145,9 +145,12 @@ describe('session navigation intent ownership', () => {
     });
     c.deps.sessionStore.loadTeamSessions = vi.fn().mockResolvedValue(undefined);
     c.deps.messageStore.loadMessages = vi.fn().mockResolvedValue(undefined);
+    c.deps.messageStore.clearAllMessages = vi.fn();
+    c.deps.streamManager.disconnectChatStream = vi.fn();
     c.deps.streamManager.ensureTeamStream = vi.fn();
     await c.api.focusSessionById('team-session');
     expect(c.api.navigationError.value).toBe('');
+    expect(c.deps.streamManager.disconnectChatStream).toHaveBeenCalledTimes(1);
     expect(c.deps.sessionStore.teamSelectedSessionId).toBe('team-session');
     expect(c.deps.sessionStore.teamSessions.team?.[0]?.id).toBe('team-session');
     c.scope.stop();

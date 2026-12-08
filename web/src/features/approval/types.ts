@@ -32,6 +32,32 @@ export type ApprovalItemRow = {
   created_at: string;
 };
 
+/** 审批条目按需拉取的领域业务详情（诊断根因、变更预览、目标名称、沙箱结果与直达路由）。 */
+export type ApprovalItemDetail = {
+  /** 问题诊断 / 触发原因 / 任务摘要等完整业务说明 */
+  diagnosis: string;
+  /** 任务原始指令或额外背景（如 task_review.prompt） */
+  prompt?: string;
+  /** 失败报错信息（如 task_review.error） */
+  errorText?: string;
+  /** 建议修改预览 / 草案正文（unified diff 或 skill draft body） */
+  diffPreview?: string;
+  /** 细分建议类型（prompt / persona / skill / orchestration_optimization 等） */
+  suggestionType?: string;
+  /** 目标对象的可读名称（如 Agent 显示名 / 技能名 / 项目名） */
+  targetName?: string;
+  /** 目标对象副说明（如 Agent 模型或描述） */
+  targetSub?: string;
+  /** 是否携带可执行自动补丁；false 表示仅巡检提示，点击「通过」会被后端拦截 */
+  applicable?: boolean;
+  /** 沙箱验证详细结果对象 */
+  sandboxResult?: Record<string, unknown> | null;
+  /** 日程草案结构化条目（schedule_draft） */
+  scheduleItems?: { title: string; start?: string; end?: string; note?: string }[];
+  /** 跳转源对象的站内路由 */
+  targetRoute?: string;
+};
+
 export type RiskMatrixRowModel = {
   matcher_key: string;
   risk: RiskLevelKey;

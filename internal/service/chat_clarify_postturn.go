@@ -13,6 +13,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"time"
 
@@ -40,8 +41,8 @@ func (o *ChatOrchestrator) maybeSuspendTurnForClarification(
 	sessionID := strings.TrimSpace(input.SessionID)
 
 	// ── 守卫条件（任一命中即不转换）──
-	// 续跑 turn（ParentTaskID 非空）不转换，防澄清循环——与澄清门一致。
-	if input.ParentTaskID != "" {
+	// 续跑 turn（ParentTaskID 非空或 SkipClarification=true）不转换，防澄清循环——与澄清门一致。
+	if input.ParentTaskID != "" || input.SkipClarification {
 		return false
 	}
 	// 精灵总结 turn / 评测合成 turn 不挂起等待用户。
@@ -110,7 +111,8 @@ func (o *ChatOrchestrator) maybeSuspendTurnForClarification(
 	if question == "" {
 		question = trailingQuestionFallback(replyText)
 	}
-	return o.suspendTurnWithClarificationQuestion(ctx, ag, input, taskID, question, emitter)
+	options := extractPostTurnOptions(replyText)
+	return o.suspendTurnWithClarificationQuestion(ctx, ag, input, taskID, question, options, emitter)
 }
 
 // suspendTurnWithClarificationQuestion 发布 awaiting_input 澄清卡片并挂起
@@ -122,6 +124,7 @@ func (o *ChatOrchestrator) suspendTurnWithClarificationQuestion(
 	ag biz.Agent,
 	input biz.TurnInput,
 	taskID, question string,
+	options []string,
 	emitter *event.TraceEmitter,
 ) bool {
 	sessionID := strings.TrimSpace(input.SessionID)
@@ -129,10 +132,9 @@ func (o *ChatOrchestrator) suspendTurnWithClarificationQuestion(
 		Version: 1,
 		Kind:    biz.ClarificationEnvelopeKind,
 		Questions: []biz.ClarificationQuestion{{
-			Question: question,
-			Mode:     biz.ClarificationModeSingle,
-			// 自由文本问答：无预置选项/推荐，用户经卡片「其他」输入或自由回复作答。
-			Options:     nil,
+			Question:    question,
+			Mode:        biz.ClarificationModeSingle,
+			Options:     options,
 			Recommended: nil,
 		}},
 		OriginalInput: input.Content,
@@ -170,8 +172,11 @@ func (o *ChatOrchestrator) suspendTurnWithClarificationQuestion(
 		return false
 	}
 	// 只发 step.created：task 由本 turn 投影早已存在，重发 task.created 无意义。
+	// CreateStep 已在上方同步落库，标记 PrePersisted 避免 Sequencer 二次冗余 UpsertStep。
 	if o.v2Seq != nil {
-		o.v2Seq.Publish(ctx, biz.NewStepCreatedEvent(step))
+		stepEv := biz.NewStepCreatedEvent(step)
+		stepEv.MarkPrePersisted()
+		o.v2Seq.Publish(ctx, stepEv)
 	}
 
 	// Session → awaiting_confirmation（reason=clarification）。本函数先于
@@ -230,4 +235,109 @@ func trailingQuestionFallback(reply string) string {
 		return reply
 	}
 	return last
+}
+
+var (
+	postTurnNumberedRe   = regexp.MustCompile(`^\s*(?:\d+[.、)）]|（\d+）|\(\d+\))\s+(.+?)\s*$`)
+	postTurnBulletRe     = regexp.MustCompile(`^\s*[-*•]\s+(.+?)\s*$`)
+	postTurnSubBulletRe  = regexp.MustCompile(`^\s{2,}[-*•]\s+`)
+	postTurnBoldRe       = regexp.MustCompile(`\*\*(.+?)\*\*`)
+	postTurnCodeRe       = regexp.MustCompile("`([^`]+)`")
+	postTurnNonOptionRe  = regexp.MustCompile(`我就可以|我可以|我将|我会|我能|能够帮你|可以帮你|例如|比如|说明|注意|一旦你明确`)
+	postTurnQuestionRe   = regexp.MustCompile(`[?？]\s*$|你希望|请选择|你可以选择|想让我|需要我`)
+	postTurnOpenSubQRe   = regexp.MustCompile(`^(?:你想要|你想|你需要|你的|是否|最终用途|还有什么|请问|什么|哪些|哪个)`)
+)
+
+func cleanPostTurnOption(raw string) string {
+	s := postTurnBoldRe.ReplaceAllString(raw, "$1")
+	s = postTurnCodeRe.ReplaceAllString(s, "$1")
+	return strings.TrimSpace(s)
+}
+
+func looksLikeOpenSubQuestions(items []string) bool {
+	if len(items) == 0 {
+		return false
+	}
+	open := 0
+	for _, it := range items {
+		hasDesc := strings.Contains(it, "：") || strings.Contains(it, ":")
+		endsQ := strings.HasSuffix(it, "?") || strings.HasSuffix(it, "？")
+		if !hasDesc && endsQ && postTurnOpenSubQRe.MatchString(it) {
+			open++
+		}
+	}
+	return open*2 >= len(items)
+}
+
+// extractPostTurnOptions 从 AI 回复中提取紧跟在提问引导句后的可选项列表，
+// 排除「一旦明确了这些，我就可以：」等能力说明列表与多道开放式子问题。
+func extractPostTurnOptions(reply string) []string {
+	lines := strings.Split(strings.TrimSpace(reply), "\n")
+	if len(lines) == 0 {
+		return nil
+	}
+	type listBlock struct {
+		intro string
+		items []string
+	}
+	var blocks []listBlock
+	for i := 0; i < len(lines); {
+		numM := postTurnNumberedRe.FindStringSubmatch(lines[i])
+		var bulM []string
+		if len(numM) == 0 {
+			bulM = postTurnBulletRe.FindStringSubmatch(lines[i])
+		}
+		if len(numM) == 0 && len(bulM) == 0 {
+			i++
+			continue
+		}
+		intro := ""
+		for k := i - 1; k >= 0; k-- {
+			if prev := strings.TrimSpace(lines[k]); prev != "" {
+				intro = cleanPostTurnOption(prev)
+				break
+			}
+		}
+		isNum := len(numM) > 0
+		re := postTurnBulletRe
+		if isNum {
+			re = postTurnNumberedRe
+		}
+		var items []string
+		for i < len(lines) {
+			if strings.TrimSpace(lines[i]) == "" {
+				i++
+				continue
+			}
+			if m := re.FindStringSubmatch(lines[i]); len(m) > 1 {
+				if item := cleanPostTurnOption(m[1]); item != "" {
+					items = append(items, item)
+				}
+				i++
+				continue
+			}
+			if isNum && postTurnSubBulletRe.MatchString(lines[i]) {
+				i++
+				continue
+			}
+			break
+		}
+		if len(items) >= 2 {
+			if len(items) > 8 {
+				items = items[:8]
+			}
+			blocks = append(blocks, listBlock{intro: intro, items: items})
+		}
+	}
+	for b := len(blocks) - 1; b >= 0; b-- {
+		blk := blocks[b]
+		if blk.intro == "" || postTurnNonOptionRe.MatchString(blk.intro) || !postTurnQuestionRe.MatchString(blk.intro) {
+			continue
+		}
+		if looksLikeOpenSubQuestions(blk.items) {
+			continue
+		}
+		return blk.items
+	}
+	return nil
 }

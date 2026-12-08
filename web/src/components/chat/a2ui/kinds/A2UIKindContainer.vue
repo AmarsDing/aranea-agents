@@ -11,7 +11,14 @@
     </q-card>
   </template>
   <template v-else-if="kind === 'Modal'">
-    <div class="a2ui-modal-entry" @click="emit('update:modalOpen', true)">
+    <div
+      class="a2ui-modal-entry"
+      role="button"
+      tabindex="0"
+      @click="emit('update:modalOpen', true)"
+      @keydown.enter="emit('update:modalOpen', true)"
+      @keydown.space.prevent="emit('update:modalOpen', true)"
+    >
       <A2UIComponentNode
         v-if="ctx.modalEntryId"
         :component-id="ctx.modalEntryId"

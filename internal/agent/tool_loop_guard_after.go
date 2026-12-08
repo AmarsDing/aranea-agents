@@ -29,15 +29,15 @@ func (g *toolLoopGuard) afterHook() callbacks.AfterToolHook {
 		if key == "" {
 			return &trpctool.AfterToolResult{Context: ctx}, nil
 		}
+		g.releaseInflightOnce(ctx, args.ToolName, args.Arguments)
 		sig := loopGuardSignature(args.ToolName, args.Arguments)
+		if tok, ok := ctx.Value(loopGuardCallTokenKey{}).(*loopGuardCallToken); ok && tok != nil && tok.sig != "" {
+			sig = tok.sig
+		}
 		// Q1 plan-execute 漂移观测的锁外发射负载（driftAt>0 且未发过才发射）。
 		driftAt := 0
 		g.mu.Lock()
 		e := g.entryLocked(key, time.Now())
-		e.endInflight(sig)
-		if args.ToolName == toolLoadToolName {
-			e.endInflightLoad(loopGuardToolLoadTarget(args.Arguments))
-		}
 		// A2'b 空转轮记账：本轮发生了真实工具调用。失败/检索空结果均不计
 		// 产出（roundProductive 保持 false），BeforeModel 续轮结算空转轮次。
 		e.roundSawTool = true
@@ -156,6 +156,69 @@ func (g *toolLoopGuard) afterHook() callbacks.AfterToolHook {
 		}
 		return &trpctool.AfterToolResult{Context: ctx}, nil
 	})
+}
+
+// recordCachedHit accounts for a BeforeTool result-cache hit (which short-circuits
+// tool execution and skips AfterTool). Without recording cached hits, a model
+// repeating an identical cached tool call would keep sameCount pinned at 1 and
+// loop indefinitely.
+func (g *toolLoopGuard) recordCachedHit(ctx context.Context, toolName string, rawArgs []byte, result any) {
+	if g == nil {
+		return
+	}
+	key := loopGuardInvocationKey(ctx)
+	if key == "" {
+		return
+	}
+	g.releaseInflightOnce(ctx, toolName, rawArgs)
+	sig := loopGuardSignature(toolName, rawArgs)
+	if tok, ok := ctx.Value(loopGuardCallTokenKey{}).(*loopGuardCallToken); ok && tok != nil && tok.sig != "" {
+		sig = tok.sig
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e := g.entryLocked(key, time.Now())
+	e.roundSawTool = true
+	if class := loopGuardErrorClass(toolName, result, nil); class != "" {
+		e.noteErrorClass(toolName, class)
+		e.lastSig = sig
+		e.lastTool = toolName
+		e.lastResultKey = ""
+		e.sameCount = 0
+		e.lastFailed = true
+		e.appendCallLocked(sig, toolName)
+		return
+	}
+	e.clearErrorClass(toolName)
+	e.forbiddenStreak = 0
+	rk := loopGuardResultKey(result)
+	sameResult := e.lastSig == sig && !e.lastFailed && e.lastResultKey == rk
+	if e.lastSig == sig && !e.lastFailed && (sameResult || loopGuardVolatileResultTool(toolName)) {
+		e.sameCount++
+	} else {
+		e.sameCount = 1
+	}
+	e.lastSig = sig
+	e.lastTool = toolName
+	e.lastResultKey = rk
+	e.lastResultDigest = loopGuardResultDigest(result)
+	e.lastFailed = false
+	productive := true
+	if isEmpty, ok := loopGuardEmptyResultTools[toolName]; ok {
+		if isEmpty(result) {
+			productive = false
+			if e.emptyStreak == nil {
+				e.emptyStreak = map[string]int{}
+			}
+			e.emptyStreak[toolName]++
+		} else {
+			delete(e.emptyStreak, toolName)
+		}
+	}
+	if productive {
+		e.roundProductive = true
+	}
+	e.appendCallLocked(sig, toolName)
 }
 
 // modelHook 是空转轮次早停（A2'b）与 wall-time 软闸（Q1）的 BeforeModel 侧：

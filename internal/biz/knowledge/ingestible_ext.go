@@ -10,16 +10,24 @@ import (
 //   - 本文件在 biz 层，只做扩展名判定，不依赖 infra 抽取器（保持分层：biz 不 import internal/knowledge）。
 //   - 两类：文本直读（零成本）与需抽取（office/图片，由 applier 编译为 Markdown）。
 
-// textDirectExts 文本直读集合：applier 直接读取字节作为正文（Markdown 处理）。
-var textDirectExts = map[string]struct{}{
-	".md": {}, ".markdown": {}, ".txt": {}, ".text": {}, ".log": {},
-	".json": {}, ".csv": {}, ".tsv": {}, ".yaml": {}, ".yml": {},
-	".xml": {}, ".html": {}, ".htm": {},
+// docTextExts 文档类文本直读集合（A2 默认收录，不再包含 .log）。
+var docTextExts = map[string]struct{}{
+	".md": {}, ".markdown": {}, ".txt": {}, ".text": {},
+	".html": {}, ".htm": {},
 }
 
-// extractExts 需抽取集合：office 文档与图片，applier 经抽取器编译为 Markdown。
-var extractExts = map[string]struct{}{
+// dataTextExts 数据类文本直读集合（A2 改为按库开启，默认不收）。
+var dataTextExts = map[string]struct{}{
+	".json": {}, ".csv": {}, ".tsv": {}, ".yaml": {}, ".yml": {}, ".xml": {},
+}
+
+// extractDocExts 需抽取文档集合（office / PDF，A2 默认收录）。
+var extractDocExts = map[string]struct{}{
 	".pdf": {}, ".doc": {}, ".docx": {}, ".xlsx": {}, ".pptx": {},
+}
+
+// imageExts 图片抽取集合（D6 默认开启，可按库关闭）。
+var imageExts = map[string]struct{}{
 	".png": {}, ".jpg": {}, ".jpeg": {}, ".webp": {},
 }
 
@@ -28,22 +36,49 @@ func extOf(name string) string {
 	return strings.ToLower(filepath.Ext(name))
 }
 
-// IsIngestibleExt 报告文件名是否可被 vault 同步摄取（扫描白名单）。
-func IsIngestibleExt(name string) bool {
+// IsImageExt 报告文件名是否为图片扩展名。
+func IsImageExt(name string) bool {
+	_, ok := imageExts[extOf(name)]
+	return ok
+}
+
+// IsIngestibleWithPolicy 按库级策略判定文件扩展名是否允许收录（A2）。
+func IsIngestibleWithPolicy(name string, policy IngestPolicy) bool {
 	ext := extOf(name)
 	if ext == "" {
 		return false
 	}
-	if _, ok := textDirectExts[ext]; ok {
+	if _, ok := docTextExts[ext]; ok {
 		return true
 	}
-	_, ok := extractExts[ext]
-	return ok
+	if _, ok := extractDocExts[ext]; ok {
+		return true
+	}
+	if policy.EnableDataExts {
+		if _, ok := dataTextExts[ext]; ok {
+			return true
+		}
+	}
+	if policy.EnableImages {
+		if _, ok := imageExts[ext]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// IsIngestibleExt 报告文件名是否可被默认策略摄取（兼容旧调用方）。
+func IsIngestibleExt(name string) bool {
+	return IsIngestibleWithPolicy(name, DefaultIngestPolicy())
 }
 
 // NeedsExtraction 报告该文件是否需经抽取器编译（true）还是文本直读（false）。
 // 仅对 IsIngestibleExt 为 true 的名字有意义；不可摄取名字按直读处理（调用方先过白名单）。
 func NeedsExtraction(name string) bool {
-	_, ok := extractExts[extOf(name)]
+	ext := extOf(name)
+	if _, ok := extractDocExts[ext]; ok {
+		return true
+	}
+	_, ok := imageExts[ext]
 	return ok
 }

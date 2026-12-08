@@ -43,26 +43,36 @@ type coreShardFP struct {
 	CallAgent          bool
 	Kanban             bool
 	HasKanbanBridge    bool
-	Credential         bool
-	HasCredentialVault bool
-	ReadDocument       bool
-	ReadSpreadsheet    bool
-	Datetime           bool
-	Message            bool
-	HasOutboundRouter  bool
-	SubAgent           bool
-	HasSubAgentService bool
-	ClientBridge       bool
-	HasClientBridgeSvc bool
-	CodingBridge       bool
-	HasCodingBridgeSvc bool
-	BrowserEnabled     bool
-	Browser            *browser.PlaywrightMCPConfig
-	ComputerUse        bool
-	HasComputerUseUC   bool
-	SandboxFS          bool
-	HasSandboxFSStore  bool
-	HasBlobReader      bool
+	Credential            bool
+	HasCredentialVault    bool
+	HasCredentialExecutor bool
+	Calendar              bool
+	HasCalendarService    bool
+	Mail                  bool
+	MailTask              bool
+	OfficeTask            bool
+	HasMailService        bool
+	ReadDocument          bool
+	ReadSpreadsheet       bool
+	ReadLints             bool
+	DeleteFile            bool
+	Datetime              bool
+	Message               bool
+	HasOutboundRouter     bool
+	SubAgent              bool
+	HasSubAgentService    bool
+	ClientBridge          bool
+	HasClientBridgeSvc    bool
+	CodingBridge          bool
+	HasCodingBridgeSvc    bool
+	BrowserEnabled        bool
+	Browser               *browser.PlaywrightMCPConfig
+	ComputerUse           bool
+	HasComputerUseUC      bool
+	SandboxFS             bool
+	HasSandboxFSStore     bool
+	HasBlobReader         bool
+	HasSpillStore         bool
 }
 
 func coreShardFPFromConfig(agentID string, cfg tooltrpc.ToolsetConfig) coreShardFP {
@@ -101,8 +111,17 @@ func coreShardFPFromConfig(agentID string, cfg tooltrpc.ToolsetConfig) coreShard
 		HasKanbanBridge:        cfg.KanbanBridge != nil,
 		Credential:             cfg.Credential,
 		HasCredentialVault:     cfg.CredentialVault != nil,
+		HasCredentialExecutor:  cfg.CredentialExecutor != nil,
+		Calendar:               cfg.Calendar,
+		HasCalendarService:     cfg.CalendarService != nil,
+		Mail:                   cfg.Mail,
+		MailTask:               cfg.MailTask,
+		OfficeTask:             cfg.OfficeTask,
+		HasMailService:         cfg.MailService != nil,
 		ReadDocument:           cfg.ReadDocument,
 		ReadSpreadsheet:        cfg.ReadSpreadsheet,
+		ReadLints:              cfg.ReadLints,
+		DeleteFile:             cfg.DeleteFile,
 		Datetime:               cfg.Datetime,
 		Message:                cfg.Message,
 		HasOutboundRouter:      cfg.OutboundRouter != nil,
@@ -119,5 +138,6 @@ func coreShardFPFromConfig(agentID string, cfg tooltrpc.ToolsetConfig) coreShard
 		SandboxFS:              cfg.SandboxFS,
 		HasSandboxFSStore:      cfg.SandboxFSStore != nil,
 		HasBlobReader:          cfg.BlobReader != nil,
+		HasSpillStore:          cfg.SpillStore != nil,
 	}
 }

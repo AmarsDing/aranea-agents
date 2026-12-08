@@ -11,6 +11,7 @@ import {
   formatCronShort,
 } from '../../../components/cron/cronTaskUtils';
 import type { CronTaskRow } from '../types';
+import { i18n } from '../../../i18n';
 
 describe('describeCronExpression', () => {
   it.each([
@@ -55,6 +56,17 @@ describe('describeFleetSchedule', () => {
     ['hourly', '每小时'],
   ])('%s → %s', (raw, want) => {
     expect(describeFleetSchedule(raw)).toBe(want);
+  });
+
+  it('formats schedules in the selected language without changing their stored expressions', () => {
+    const priorLocale = i18n.global.locale.value;
+    try {
+      i18n.global.locale.value = 'en-US';
+      expect(describeFleetSchedule('weekly mon 09:00')).toBe('Every Mon 09:00');
+      expect(describeCronExpression('0 4 1 * *')).toBe('Day 1 of each month at 04:00');
+    } finally {
+      i18n.global.locale.value = priorLocale;
+    }
   });
 });
 
@@ -115,5 +127,30 @@ describe('applyCronRowToForm timezone', () => {
       form,
     );
     expect(form.timezone).toBe('UTC');
+  });
+});
+
+describe('cronAgentModelLabel / cronItem subtitle', () => {
+  it('shows agent provider / model instead of raw task key', async () => {
+    const { cronAgentModelLabel, cronItem } = await import('../scheduleItems');
+    const agents = [
+      { id: 'a-ceo', agent_key: 'gm-sw', display_name: 'GM', provider: 'openai', model: 'gpt-5.4', is_default: false },
+      { id: 'a-def', agent_key: 'default', display_name: 'Default', provider: '', model: 'claude-sonnet-4', is_default: true },
+    ] as unknown as import('../../agents/types').Agent[];
+
+    const gmRow = {
+      id: 't-gm',
+      key: 'gm_report:99348a0c-a889-4b92-a061-b338b57fdd68',
+      name: '软件工程公司 · 总经理汇报',
+      agent_id: 'a-ceo',
+      enabled: true,
+      status: 'active',
+      config_json: '{"target_type":"gm_report","schedule_type":"cron","cron_expression":"20 8,12,20 * * *"}',
+      metadata_json: '{}',
+    } as unknown as CronTaskRow;
+
+    expect(cronItem(gmRow, agents, []).sub).toBe('openai / gpt-5.4');
+    expect(cronAgentModelLabel({ target_type: 'agent' }, '', agents)).toBe('claude-sonnet-4');
+    expect(cronAgentModelLabel({ target_type: 'model_registry_sync' }, '', agents)).toBe('');
   });
 });

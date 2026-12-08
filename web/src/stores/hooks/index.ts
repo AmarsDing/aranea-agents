@@ -20,33 +20,49 @@ export const useHooksStore = defineStore('hooks', () => {
   const deliveriesTotal = ref(0);
   const deliveriesLoading = ref(false);
 
+  let hooksSeq = 0;
+  let deliveriesSeq = 0;
+  let currentHooksPage = 1;
+
   async function loadHooks(query?: HookListQuery): Promise<HookRow[]> {
+    const seq = ++hooksSeq;
     loading.value = true;
     try {
       if (query) {
+        currentHooksPage = query.page ?? 1;
         const result = await listHooksPaged(query);
+        if (seq !== hooksSeq) return hooks.value;
         hooks.value = result.items;
         total.value = result.total;
         return hooks.value;
       }
-      hooks.value = await listHooks();
-      total.value = hooks.value.length;
+      currentHooksPage = 1;
+      const list = await listHooks();
+      if (seq !== hooksSeq) return hooks.value;
+      hooks.value = list;
+      total.value = list.length;
       return hooks.value;
     } finally {
-      loading.value = false;
+      if (seq === hooksSeq) loading.value = false;
     }
   }
 
-  async function addHook(input: {
-    key: string;
-    name: string;
-    description?: string;
-    enabled?: boolean;
-    sort_order?: number;
-    rule: HookRuleConfig;
-  }): Promise<HookRow> {
+  async function addHook(
+    input: {
+      key: string;
+      name: string;
+      description?: string;
+      enabled?: boolean;
+      sort_order?: number;
+      rule: HookRuleConfig;
+    },
+    options?: { optimistic?: boolean },
+  ): Promise<HookRow> {
     const created = await createHook(input);
-    hooks.value = [created, ...hooks.value.filter((row) => row.id !== created.id)];
+    // 非第 1 页或调用方即将从服务端重拉列表时，避免乐观前插造成错页闪动。
+    if (options?.optimistic !== false && currentHooksPage === 1) {
+      hooks.value = [created, ...hooks.value.filter((row) => row.id !== created.id)];
+    }
     total.value += 1;
     return created;
   }
@@ -71,14 +87,16 @@ export const useHooksStore = defineStore('hooks', () => {
   async function loadDeliveries(
     query: HookDeliveryListQuery = {},
   ): Promise<{ items: HookDeliveryRow[]; total: number }> {
+    const seq = ++deliveriesSeq;
     deliveriesLoading.value = true;
     try {
       const data = await listHookDeliveries(query);
+      if (seq !== deliveriesSeq) return data;
       deliveries.value = data.items;
       deliveriesTotal.value = data.total;
       return data;
     } finally {
-      deliveriesLoading.value = false;
+      if (seq === deliveriesSeq) deliveriesLoading.value = false;
     }
   }
 

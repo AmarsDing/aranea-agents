@@ -47,6 +47,25 @@ func TestPublishTurnFailure_usesEnvelopeErrorFromTurn(t *testing.T) {
 	}
 }
 
+func TestPublishTurnFailure_bypassesSequencerWhenEventBusPresent(t *testing.T) {
+	activityBus := &captureEventBus{}
+	seq := &stubEventPublisher{}
+	evtPub := newChatTurnEventPublisher(nil, activityBus, seq, loggateway.NewNoop())
+
+	evtPub.PublishTurnFailure("sess-1", "run-1", "chat-service", errors.New("boom"), "")
+
+	if len(seq.published) != 0 {
+		t.Fatalf("synthetic ws-err-* must bypass Sequencer when eventBus is wired, got %d seq events", len(seq.published))
+	}
+	events := activityBus.snapshot()
+	if len(events) != 1 {
+		t.Fatalf("expected 1 transient bus event, got %d", len(events))
+	}
+	if biz.IsCriticalDeliveryEvent(events[0]) {
+		t.Fatal("synthetic ws-err-* event must not be classified as critical outbox delivery")
+	}
+}
+
 func TestPublishTurnFailure_pendingID(t *testing.T) {
 	activityBus := &captureEventBus{}
 	evtPub := newChatTurnEventPublisher(nil, activityBus, nil, loggateway.NewNoop())

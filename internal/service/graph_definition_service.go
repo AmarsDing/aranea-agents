@@ -17,6 +17,14 @@ import (
 // 租户私有 graph（workspace_id="ws-xxx"）仅归属租户可见。
 // 失败时返回 NotFound（避免泄露资源存在性），并记录 Warn 日志。
 func (s *GraphService) assertGraphAccess(ctx context.Context, graphID string) error {
+	return s.checkGraphAccess(ctx, graphID, false)
+}
+
+func (s *GraphService) assertGraphMutateAccess(ctx context.Context, graphID string) error {
+	return s.checkGraphAccess(ctx, graphID, true)
+}
+
+func (s *GraphService) checkGraphAccess(ctx context.Context, graphID string, mutate bool) error {
 	if graphID == "" {
 		return nil
 	}
@@ -27,11 +35,20 @@ func (s *GraphService) assertGraphAccess(ctx context.Context, graphID string) er
 		}
 		return err
 	}
-	if err := workspace.AssertWorkspaceOrShared(workspace.IDFromContext(ctx), def.WorkspaceID); err != nil {
+	callerWS := workspace.IDFromContext(ctx)
+	if mutate {
+		err = workspace.AssertWorkspaceMutate(callerWS, def.WorkspaceID)
+		if err != nil && def.WorkspaceID == "" && canMutateSharedResource(ctx, callerWS) {
+			err = nil
+		}
+	} else {
+		err = workspace.AssertWorkspaceOrShared(callerWS, def.WorkspaceID)
+	}
+	if err != nil {
 		s.lg.Warn("graph access denied: workspace mismatch",
 			loggateway.StepID("graph.idor"),
 			loggateway.Str("graph_id", graphID),
-			loggateway.Str("caller_ws", workspace.IDFromContext(ctx)))
+			loggateway.Str("caller_ws", callerWS))
 		return apierror.NotFound("GRAPH", "graph definition not found")
 	}
 	return nil
@@ -136,7 +153,7 @@ func (s *GraphService) ListGraphs(ctx context.Context, req *graphv1.ListGraphsRe
 }
 
 func (s *GraphService) UpdateGraph(ctx context.Context, req *graphv1.UpdateGraphRequest) (*graphv1.UpdateGraphResponse, error) {
-	if err := s.assertGraphAccess(ctx, req.Id); err != nil { // P2-B: IDOR
+	if err := s.assertGraphMutateAccess(ctx, req.Id); err != nil { // P2-B: IDOR
 		return nil, err
 	}
 	def := &biz.GraphDefinition{
@@ -198,7 +215,7 @@ func (s *GraphService) UpdateGraph(ctx context.Context, req *graphv1.UpdateGraph
 }
 
 func (s *GraphService) DeleteGraph(ctx context.Context, req *graphv1.DeleteGraphRequest) (*graphv1.DeleteGraphResponse, error) {
-	if err := s.assertGraphAccess(ctx, req.Id); err != nil { // P2-B: IDOR
+	if err := s.assertGraphMutateAccess(ctx, req.Id); err != nil { // P2-B: IDOR
 		return nil, err
 	}
 	err := s.uc.DeleteGraph(ctx, req.Id)
@@ -212,9 +229,9 @@ func (s *GraphService) ReorderGraphs(ctx context.Context, req *graphv1.ReorderGr
 	if len(req.Ids) == 0 {
 		return &graphv1.ReorderGraphsResponse{}, nil
 	}
-	// P2-B: IDOR — 校验 caller 对所有待排序 graph 的访问权限。
+	// P2-B: IDOR — 校验 caller 对所有待排序 graph 的写权限。
 	for _, id := range req.Ids {
-		if err := s.assertGraphAccess(ctx, id); err != nil {
+		if err := s.assertGraphMutateAccess(ctx, id); err != nil {
 			return nil, err
 		}
 	}
@@ -359,7 +376,7 @@ func (s *GraphService) ListGraphVersions(ctx context.Context, req *graphv1.ListG
 }
 
 func (s *GraphService) RollbackGraphVersion(ctx context.Context, req *graphv1.RollbackGraphVersionRequest) (*graphv1.RollbackGraphVersionResponse, error) {
-	if err := s.assertGraphAccess(ctx, req.GraphId); err != nil { // P2-B: IDOR
+	if err := s.assertGraphMutateAccess(ctx, req.GraphId); err != nil { // P2-B: IDOR
 		return nil, err
 	}
 	saved, err := s.uc.RollbackGraphVersion(ctx, req.GraphId, int(req.Version))
@@ -374,7 +391,7 @@ func (s *GraphService) RollbackGraphVersion(ctx context.Context, req *graphv1.Ro
 }
 
 func (s *GraphService) SaveGraphAsTemplate(ctx context.Context, req *graphv1.SaveGraphAsTemplateRequest) (*graphv1.SaveGraphAsTemplateResponse, error) {
-	if err := s.assertGraphAccess(ctx, req.GraphId); err != nil { // P2-B: IDOR
+	if err := s.assertGraphMutateAccess(ctx, req.GraphId); err != nil { // P2-B: IDOR
 		return nil, err
 	}
 	meta, err := s.uc.SaveGraphAsTemplate(ctx, req.GraphId, req.TemplateName, req.Category, req.Description)

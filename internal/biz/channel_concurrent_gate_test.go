@@ -68,3 +68,27 @@ func TestChannelConcurrentGate_ReleaseNonExistent(t *testing.T) {
 	defer g.Close()
 	g.release("nonexistent", "peer", false)
 }
+
+func TestChannelConcurrentGate_DoubleReleaseIsIdempotent(t *testing.T) {
+	g := NewChannelConcurrentGate()
+	defer g.Close()
+
+	rel1, ok1 := g.TryAcquire("ch1", "peer1", false, 2)
+	rel2, ok2 := g.TryAcquire("ch1", "peer1", false, 2)
+	if !ok1 || !ok2 {
+		t.Fatalf("expected both acquires to succeed")
+	}
+	// Releasing rel1 twice must only free one slot, not rel2's slot.
+	rel1()
+	rel1()
+
+	rel3, ok3 := g.TryAcquire("ch1", "peer1", false, 2)
+	if !ok3 {
+		t.Fatal("third acquire should succeed after rel1 freed one slot")
+	}
+	if _, ok4 := g.TryAcquire("ch1", "peer1", false, 2); ok4 {
+		t.Fatal("fourth acquire must fail because rel2 and rel3 still hold both slots")
+	}
+	rel2()
+	rel3()
+}

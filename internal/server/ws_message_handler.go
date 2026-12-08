@@ -9,6 +9,7 @@ import (
 	chatv1 "aranea-agents/api/kratos/chat/v1"
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/event"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/appctx"
 	"aranea-agents/pkg/ctxuser"
@@ -68,8 +69,12 @@ func (s *WSServer) handleUpstream(wc *wsConn, raw []byte) {
 
 	case "cancel":
 		if s.canceller != nil {
-			// P0-02 fix: propagate authenticated userID for ownership checks downstream.
-			s.canceller.CancelRun(ctxuser.WithUserID(context.Background(), wc.userID), wc.sessionID)
+			// P0-02 fix: propagate authenticated userID and workspaceID for ownership & tenant isolation checks downstream.
+			cancelCtx := ctxuser.WithUserID(context.Background(), wc.userID)
+			if wsID := wc.effectiveWorkspaceID(); wsID != "" {
+				cancelCtx = workspace.WithContext(cancelCtx, wsID)
+			}
+			s.canceller.CancelRun(cancelCtx, wc.sessionID)
 		}
 
 	case "resume_task":
@@ -160,10 +165,10 @@ func (s *WSServer) handleUserMessage(wc *wsConn, up wsUpstream) {
 	// StopGeneration (RunRegistry.Cancel) instead. Aligns with HTTP path
 	// (submitChatMessageAsync) and the No-Timeout principle (2026-06-18).
 	//
-	// P0-02 fix: propagate the authenticated userID into the turn context so
-	// the Runner session key, memory tools, and quota checks use the real user
-	// scope instead of default_user.
-	turnCtx := ctxuser.WithUserID(appctx.Ctx(), wc.userID)
+	// P0-02 fix: propagate the authenticated userID and workspaceID into the
+	// turn context so the Runner session key, memory tools, quota checks, and
+	// multi-tenant repo isolation use the real user & workspace scope.
+	turnCtx := workspace.WithContext(ctxuser.WithUserID(appctx.Ctx(), wc.userID), wc.effectiveWorkspaceID())
 	safego.Go(turnCtx, "ws-user-message", func() {
 		if err := s.turnExecutor.ExecuteTurn(turnCtx, input); err != nil {
 			s.lg.With(loggateway.SessionID(sessionID)).Warn("WebSocket 用户消息发送失败", loggateway.StepID("ws.send_failed"), loggateway.Err(err))
@@ -196,8 +201,8 @@ func (s *WSServer) handleResumeTask(wc *wsConn, up wsUpstream) {
 		return
 	}
 	// Derive from appctx so the resume outlives the WS connection (aligns
-	// with user_message handling). Propagate the authenticated userID.
-	resumeCtx := ctxuser.WithUserID(appctx.Ctx(), wc.userID)
+	// with user_message handling). Propagate the authenticated userID & workspaceID.
+	resumeCtx := workspace.WithContext(ctxuser.WithUserID(appctx.Ctx(), wc.userID), wc.effectiveWorkspaceID())
 	safego.Go(resumeCtx, "ws-resume-task", func() {
 		if err := s.resumer.ResumeInterruptedTask(resumeCtx, sessionID, taskID); err != nil {
 			s.lg.With(loggateway.SessionID(sessionID)).Warn("WebSocket 任务续跑失败",
@@ -229,15 +234,18 @@ func (s *WSServer) handleEnqueueMessage(wc *wsConn, up wsUpstream) {
 
 	sessionID := wc.sessionID
 	requestID := strings.TrimSpace(up.RequestID)
+	kind, _ := payload["kind"].(string)
 	req := &chatv1.EnqueueUserMessageRequest{
 		SessionId: sessionID,
 		Content:   strings.TrimSpace(content),
+		Kind:      strings.TrimSpace(kind),
+		RequestId: requestID,
 	}
 
 	// Derive from appctx.Ctx() so the enqueue outlives the WebSocket connection
 	// (aligns with HTTP path and No-Timeout principle).
-	// P0-02 fix: propagate authenticated userID into the turn context.
-	enqCtx := ctxuser.WithUserID(appctx.Ctx(), wc.userID)
+	// P0-02 fix: propagate authenticated userID and workspaceID into the turn context.
+	enqCtx := workspace.WithContext(ctxuser.WithUserID(appctx.Ctx(), wc.userID), wc.effectiveWorkspaceID())
 	safego.Go(enqCtx, "ws-enqueue-message", func() {
 		resp, err := s.sender.EnqueueUserMessage(enqCtx, req)
 		if err != nil {

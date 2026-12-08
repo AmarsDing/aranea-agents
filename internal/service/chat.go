@@ -13,6 +13,7 @@ import (
 	"aranea-agents/internal/outbound"
 	rt "aranea-agents/internal/runtime"
 	subagenttool "aranea-agents/internal/tools/subagent"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/ctxuser"
 	"aranea-agents/pkg/loggateway"
@@ -126,8 +127,25 @@ func (s *ChatService) BindAgentBridge(bridge *AgentBridgeService) {
 	}
 	s.bridge = bridge
 	if s.orch != nil {
-		bridge.SetConfirmSink(s.orch.stepWriter())
+		bridge.SetConfirmSink(chatConfirmStepSink{reader: s.orch.stepReader(), writer: s.orch.stepWriter()})
 	}
+}
+
+type chatConfirmStepSink struct {
+	reader biz.StepV2Reader
+	writer biz.StepV2Writer
+}
+
+func (s chatConfirmStepSink) CreateStep(ctx context.Context, step biz.Step) (biz.Step, error) {
+	return s.writer.CreateStep(ctx, step)
+}
+
+func (s chatConfirmStepSink) GetStep(ctx context.Context, id string) (biz.Step, error) {
+	return s.reader.GetStep(ctx, id)
+}
+
+func (s chatConfirmStepSink) CompleteConfirmStep(ctx context.Context, step biz.Step) (bool, error) {
+	return s.writer.CompleteConfirmStep(ctx, step)
 }
 
 // publishModeBMemberSession projects a background subagent start as an orphan
@@ -196,15 +214,28 @@ func (s *ChatService) assertSessionAccess(ctx context.Context, sessionID string)
 	if authUserID == ctxuser.DefaultUserID {
 		return nil
 	}
-	if s == nil || s.sessions == nil {
-		return nil
+	if s == nil {
+		return apierror.Internal(apierror.DomainChat, "session store unavailable")
 	}
-	sess, err := s.sessions.Get(ctx, sessionID)
+	var sess biz.Session
+	var err error
+	if s.sessions != nil {
+		sess, err = s.sessions.Get(ctx, sessionID)
+	} else if s.orch != nil && s.orch.td().Sessions != nil {
+		sess, err = s.orch.td().Sessions.Get(ctx, sessionID)
+	} else {
+		return apierror.Internal(apierror.DomainChat, "session store unavailable")
+	}
 	if err != nil {
 		if apierror.IsCode(err, apierror.CodeNotFound) {
 			return apierror.NotFound(apierror.DomainSession, "session not found")
 		}
 		return err
+	}
+	if !workspace.IsSystem(ctx) {
+		if err := workspace.AssertWorkspace(workspace.IDFromContext(ctx), sess.WorkspaceID); err != nil {
+			return apierror.Forbidden(apierror.DomainChat, "session does not belong to the active workspace")
+		}
 	}
 	if sess.UserID != "" && authUserID != sess.UserID {
 		return apierror.Forbidden(apierror.DomainChat, "session does not belong to the authenticated user")
@@ -286,6 +317,9 @@ func (s *ChatService) StopGeneration(ctx context.Context, req *chatv1.StopGenera
 	sessionID := strings.TrimSpace(req.GetSessionId())
 	if sessionID == "" {
 		return nil, apierror.BadRequest(apierror.DomainChat, "session_id is required")
+	}
+	if err := s.assertSessionAccess(ctx, sessionID); err != nil {
+		return nil, err
 	}
 	stopped := s.orch.CancelRun(ctx, sessionID)
 	return &chatv1.StopGenerationResponse{Stopped: stopped}, nil

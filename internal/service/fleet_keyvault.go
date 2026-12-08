@@ -39,6 +39,11 @@ func (v toolKeyVault) Reveal(ctx context.Context, ws string, id int64) (string, 
 		biz.ExecutionActor{ActorType: "system", ActorKey: "fleet"})
 }
 
+func (v toolKeyVault) RevealGitHubToken(ctx context.Context, ws string, id int64) (string, error) {
+	return v.uc.RevealSiteTokenForExecution(workspace.WithContext(ctx, ws), id, "github.com", "github_draft_pr",
+		biz.ExecutionActorFromContext(ctx))
+}
+
 func (v toolKeyVault) Delete(ctx context.Context, ws string, id int64) error {
 	return v.uc.Delete(workspace.WithContext(ctx, ws), id)
 }

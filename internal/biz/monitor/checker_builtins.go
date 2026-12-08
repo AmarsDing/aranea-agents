@@ -261,6 +261,7 @@ type TraceProjectorHealthChecker interface {
 //     → Warning. Catches wiring bugs.
 type TraceProjectorChecker struct {
 	projector   TraceProjectorHealthChecker
+	runnerRepo  RunnerCompletionRepo
 	idleTimeout time.Duration
 }
 
@@ -268,6 +269,16 @@ type TraceProjectorChecker struct {
 // A zero idleTimeout falls back to the default (30 minutes).
 func NewTraceProjectorChecker(projector TraceProjectorHealthChecker) *TraceProjectorChecker {
 	return &TraceProjectorChecker{projector: projector, idleTimeout: defaultTraceProjectorIdleTimeout}
+}
+
+// WithRunnerRepo wires an optional runner-completion reader so the checker can
+// distinguish a genuinely idle instance (no recent runs) from a stalled
+// projector (recent runner completions with no projected trace events).
+func (c *TraceProjectorChecker) WithRunnerRepo(repo RunnerCompletionRepo) *TraceProjectorChecker {
+	if c != nil {
+		c.runnerRepo = repo
+	}
+	return c
 }
 
 func (c *TraceProjectorChecker) Name() string { return "trace_projector" }
@@ -312,15 +323,29 @@ func (c *TraceProjectorChecker) Check(ctx context.Context) types.SelfCheckResult
 		return result
 
 	case hasEver && !lastAt.IsZero() && now.Sub(lastAt) > timeout:
-		// Projector used to receive events but hasn't seen any in a while.
-		// This is the actual stall condition: subscription is up but
-		// traffic has stopped.
-		result.Status = types.SelfCheckStatusWarning
-		result.Message = fmt.Sprintf(
-			"trace projector stalled: no event received in the last %s (last event at %s)",
-			timeout.Truncate(time.Second), lastAt.Format(time.RFC3339),
-		)
-		return result
+		// Idle instances with 0 in-flight traces and no recent runner activity
+		// are healthy; flag a stall only when in-flight traces are stuck OR
+		// recent runner completions were observed without projector events.
+		if count > 0 {
+			result.Status = types.SelfCheckStatusWarning
+			result.Message = fmt.Sprintf(
+				"trace projector stalled: %d active trace(s) with no event received in the last %s (last event at %s)",
+				count, timeout.Truncate(time.Second), lastAt.Format(time.RFC3339),
+			)
+			return result
+		}
+		if c.runnerRepo != nil {
+			rows, err := c.runnerRepo.ListRecentRunnerCompletions(ctx, timeout, 1)
+			if err == nil && len(rows) > 0 {
+				result.Details["recent_runner_completion_at"] = rows[0].CreatedAt
+				result.Status = types.SelfCheckStatusWarning
+				result.Message = fmt.Sprintf(
+					"trace projector stalled: recent runner activity detected but no event received in the last %s (last event at %s)",
+					timeout.Truncate(time.Second), lastAt.Format(time.RFC3339),
+				)
+				return result
+			}
+		}
 	}
 
 	// Healthy: projector started, and either still receiving events or

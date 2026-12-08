@@ -15,6 +15,7 @@ export interface ComposerActionDeps {
   streamManager: ReturnType<typeof useChatStreamManager>;
   sender: ReturnType<typeof useChatSender>;
   runStatus: Ref<string>;
+  forceSetRunStatus?: (status: 'idle') => void;
   selectedSessionId: Ref<string | undefined>;
   notify: (opts: { type: string; message: string }) => void;
   t: (key: string, fallbackOrNamed?: string | Record<string, unknown>) => string;
@@ -80,14 +81,9 @@ export function useChatComposerActions(deps: ComposerActionDeps) {
     );
   }
 
-  function regenerateMessage(message: { id: string; content_markdown: string; role: string }) {
+  async function regenerateMessage(message: { id: string; content_markdown: string; role: string }) {
     const sid = selectedSessionId.value;
     if (!sid) return;
-    if (runStatus.value === 'running' || runStatus.value === 'pending') {
-      streamManager.cancelActiveStream();
-      sender.stopStreaming(sid);
-    }
-
     let userMsg = '';
     if (message.role === 'user') {
       // Regenerate from the selected user message itself.
@@ -105,11 +101,21 @@ export function useChatComposerActions(deps: ComposerActionDeps) {
       }
     }
     if (!userMsg) return;
+    const wasActive = runStatus.value === 'running' || runStatus.value === 'pending';
+    if (wasActive) {
+      // Single authoritative cancel over HTTP POST /v1/chat/stop (avoid racing
+      // WS cancel + HTTP stop into RunRegistry's second-Cancel force-delete).
+      await sender.stopStreaming(sid);
+      if (selectedSessionId.value !== sid) return;
+      deps.forceSetRunStatus?.('idle');
+    }
     const entityKind = sessionStore.entityKind;
     if (entityKind === 'team') {
-      sender.sendTeamMessage(userMsg);
+      if (wasActive) await sender.sendTeamMessage(userMsg, undefined, { forceNewTurn: true });
+      else await sender.sendTeamMessage(userMsg);
     } else {
-      sender.sendAgentUserContent(userMsg);
+      if (wasActive) await sender.sendAgentUserContent(userMsg, undefined, { forceNewTurn: true });
+      else await sender.sendAgentUserContent(userMsg);
     }
   }
 
@@ -124,16 +130,22 @@ export function useChatComposerActions(deps: ComposerActionDeps) {
       confirmLabel: t('common.confirm', '确认'),
       tone: 'primary',
     });
-    if (!ok) return;
-    if (runStatus.value === 'running' || runStatus.value === 'pending') {
-      streamManager.cancelActiveStream();
-      sender.stopStreaming(sid);
+    if (!ok || selectedSessionId.value !== sid) return;
+    const wasActive = runStatus.value === 'running' || runStatus.value === 'pending';
+    if (wasActive) {
+      // Single authoritative cancel over HTTP POST /v1/chat/stop (avoid racing
+      // WS cancel + HTTP stop into RunRegistry's second-Cancel force-delete).
+      await sender.stopStreaming(sid);
+      if (selectedSessionId.value !== sid) return;
+      deps.forceSetRunStatus?.('idle');
     }
     const entityKind = sessionStore.entityKind;
     if (entityKind === 'team') {
-      sender.sendTeamMessage(task.UserMessage);
+      if (wasActive) await sender.sendTeamMessage(task.UserMessage, undefined, { forceNewTurn: true });
+      else await sender.sendTeamMessage(task.UserMessage);
     } else {
-      sender.sendAgentUserContent(task.UserMessage);
+      if (wasActive) await sender.sendAgentUserContent(task.UserMessage, undefined, { forceNewTurn: true });
+      else await sender.sendAgentUserContent(task.UserMessage);
     }
   }
 

@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"unicode/utf8"
+	"time"
 
 	"aranea-agents/internal/biz"
 	bizknowledge "aranea-agents/internal/biz/knowledge"
@@ -72,16 +72,19 @@ ORDER BY doc_id, chunk_index`, clauses, limitPH)
 // chunks.created_at——整页重插会把旧知识的时间戳刷成「刚才」。
 const recencyDecayLambda = 6.774e-9
 
-// recencyScoreSQL 把基础语义分包成「分 × exp(-λ·age) × stale降权」表达式；JOIN 别名 d 固定
-// 指向 knowledge_documents。GREATEST 防时钟回拨产生负 age（反而加分）。
-// stale 降权（P1-c）：M4 stale 治理置位 d.stale_at 的陈旧词条 ×0.5——降权非排除，
-// 陈旧知识仍可命中但让位新鲜知识；内容变更清 NULL 复活。
+// recencyScoreSQL 把基础语义分包成「分 × exp(-λ·age) × stale降权 × 来源档位权重」表达式（C7）；
+// JOIN 别名 d 固定指向 knowledge_documents。GREATEST 防时钟回拨产生负 age（反而加分）。
+// stale 降权（P1-c）：M4 stale 治理置位 d.stale_at 的陈旧词条 ×0.5——降权非排除。
+// 来源档位权重（C7）：甲档 alpha ×1.15、乙档 beta ×1.0、丙档 gamma ×0.75。
 func recencyScoreSQL(base string) string {
-	return fmt.Sprintf(`(%s) * EXP(-%g * GREATEST(EXTRACT(EPOCH FROM (now() - d.updated_at)), 0)) * CASE WHEN d.stale_at IS NULL THEN 1.0 ELSE 0.5 END`, base, recencyDecayLambda)
+	return fmt.Sprintf(`(%s) * EXP(-%g * GREATEST(EXTRACT(EPOCH FROM (now() - d.updated_at)), 0)) * CASE WHEN d.stale_at IS NULL THEN 1.0 ELSE 0.5 END * CASE COALESCE(d.index_tier, 'alpha') WHEN 'alpha' THEN 1.15 WHEN 'beta' THEN 1.0 ELSE 0.75 END`, base, recencyDecayLambda)
 }
 
 // recencyJoinSQL 是 recencyScoreSQL 配套的 JOIN 子句；主表别名固定 c。
 const recencyJoinSQL = `JOIN knowledge_documents d ON d.id = c.doc_id`
+
+// chunkMetaWithDocSQL C6：在返回的分块元数据中附带文档更新日期与索引档位，供提示词时间推理与引用展示使用。
+const chunkMetaWithDocSQL = `(COALESCE(c.metadata, '{}'::jsonb) || jsonb_build_object('updated_at', to_char(d.updated_at, 'YYYY-MM-DD'), 'index_tier', COALESCE(NULLIF(d.index_tier, ''), 'alpha')))::text`
 
 // annCandidateLimit 是 IVFFlat 内层窗口：先按向量距离取候选，再在窗口上算
 // recency/stale 重排。topK×4，下限 20、上限 80——既让索引可用，又给时间衰减留候选。
@@ -243,33 +246,26 @@ func (r *knowledgeRepo) SearchChunksBM25(ctx context.Context, q biz.KnowledgeSea
 		extraArgs = append(extraArgs, a...)
 	}
 
-	var searches []func() ([]biz.KnowledgeChunk, error)
-	for i, query := range bizknowledge.LexicalSearchQueries(q.Query) {
+	// A5：彻底去掉两路全表扫描（searchChunksBigramOverlap 7.98s 与 searchChunksSubstring 31.5s），
+	// 改为全走 GIN 索引的两路并发检索（应用层中文二元组/英文词元 tsvector + pg_trgm），
+	// 且每路独立限时（lexicalBranchTimeout = 1.5s），超时的一路直接丢弃不拖累其他路。
+	const lexicalBranchTimeout = 1500 * time.Millisecond
+
+	var searches []func(branchCtx context.Context) ([]biz.KnowledgeChunk, error)
+	for _, query := range bizknowledge.LexicalSearchQueries(q.Query) {
 		query := query
 		one := q
 		one.Query = query
-		searches = append(searches, func() ([]biz.KnowledgeChunk, error) {
-			return r.searchChunksTsvector(ctx, one, extraClauses, extraArgs)
-		})
-		searches = append(searches, func() ([]biz.KnowledgeChunk, error) {
-			return r.searchChunksTrigram(ctx, one, extraClauses, extraArgs)
-		})
-
-		subLimit := 4
-		if i > 0 {
-			subLimit = 8
-		}
-		if utf8.RuneCountInString(query) <= subLimit {
-			searches = append(searches, func() ([]biz.KnowledgeChunk, error) {
-				return r.searchChunksSubstring(ctx, one, extraClauses, extraArgs)
+		if tsq := bizknowledge.BuildSearchTSQuery(query); tsq != "" {
+			searches = append(searches, func(branchCtx context.Context) ([]biz.KnowledgeChunk, error) {
+				return r.searchChunksSearchTokens(branchCtx, one, tsq, extraClauses, extraArgs)
 			})
 		}
-	}
-
-	if bigrams := bizknowledge.CJKBigrams(q.Query); len(bigrams) >= 2 {
-		one := q
-		searches = append(searches, func() ([]biz.KnowledgeChunk, error) {
-			return r.searchChunksBigramOverlap(ctx, one, bigrams, extraClauses, extraArgs)
+		searches = append(searches, func(branchCtx context.Context) ([]biz.KnowledgeChunk, error) {
+			return r.searchChunksTsvector(branchCtx, one, extraClauses, extraArgs)
+		})
+		searches = append(searches, func(branchCtx context.Context) ([]biz.KnowledgeChunk, error) {
+			return r.searchChunksTrigram(branchCtx, one, extraClauses, extraArgs)
 		})
 	}
 
@@ -281,7 +277,9 @@ func (r *knowledgeRepo) SearchChunksBM25(ctx context.Context, q biz.KnowledgeSea
 		i, search := i, search
 		safego.Go(ctx, "knowledge.search.lexical_branch", func() {
 			defer wg.Done()
-			results[i], errs[i] = search()
+			branchCtx, cancel := context.WithTimeout(ctx, lexicalBranchTimeout)
+			defer cancel()
+			results[i], errs[i] = search(branchCtx)
 		})
 	}
 	wg.Wait()
@@ -301,9 +299,36 @@ func (r *knowledgeRepo) SearchChunksBM25(ctx context.Context, q biz.KnowledgeSea
 	return mergeBM25Rankings(successful, q.TopK), nil
 }
 
+// searchChunksSearchTokens A5：查询应用层分词向量列 search_tokens（GIN 倒排索引），
+// 解决 PG simple 配置不切中文的问题，且全程走索引。
+func (r *knowledgeRepo) searchChunksSearchTokens(ctx context.Context, q biz.KnowledgeSearchQuery, tsQuery string, extraClauses string, extraArgs []any) ([]biz.KnowledgeChunk, error) {
+	raw := fmt.Sprintf(`
+SELECT c.id, c.doc_id, c.collection_id, c.content, %s, c.chunk_index, c.parent_chunk_id,
+       %s AS score
+FROM knowledge_chunks c
+%s
+WHERE c.collection_id = $2
+  AND c.chunk_role = 'child'
+  AND c.search_tokens IS NOT NULL
+  AND c.search_tokens @@ to_tsquery('simple', $1)
+  %s
+ORDER BY score DESC
+LIMIT $%d`, chunkMetaWithDocSQL, recencyScoreSQL(`ts_rank_cd(c.search_tokens, to_tsquery('simple', $1))`), recencyJoinSQL, extraClauses, 3+len(extraArgs))
+
+	args := []any{tsQuery, q.CollectionID}
+	args = append(args, extraArgs...)
+	args = append(args, q.TopK)
+	rows, err := r.data.Postgres().QueryContext(ctx, raw, args...)
+	if err != nil {
+		return nil, entErrToBizErr(err, "knowledge")
+	}
+	defer rows.Close()
+	return scanChunks(rows)
+}
+
 func (r *knowledgeRepo) searchChunksTsvector(ctx context.Context, q biz.KnowledgeSearchQuery, extraClauses string, extraArgs []any) ([]biz.KnowledgeChunk, error) {
 	raw := fmt.Sprintf(`
-SELECT c.id, c.doc_id, c.collection_id, c.content, c.metadata::text, c.chunk_index, c.parent_chunk_id,
+SELECT c.id, c.doc_id, c.collection_id, c.content, %s, c.chunk_index, c.parent_chunk_id,
        %s AS score
 FROM knowledge_chunks c
 %s
@@ -312,7 +337,7 @@ WHERE c.collection_id = $2
   AND to_tsvector('simple', c.content) @@ plainto_tsquery('simple', $1)
   %s
 ORDER BY score DESC
-LIMIT $%d`, recencyScoreSQL(`ts_rank(to_tsvector('simple', c.content), plainto_tsquery('simple', $1))`), recencyJoinSQL, extraClauses, 3+len(extraArgs))
+LIMIT $%d`, chunkMetaWithDocSQL, recencyScoreSQL(`ts_rank(to_tsvector('simple', c.content), plainto_tsquery('simple', $1))`), recencyJoinSQL, extraClauses, 3+len(extraArgs))
 
 	args := []any{q.Query, q.CollectionID}
 	args = append(args, extraArgs...)
@@ -328,7 +353,7 @@ LIMIT $%d`, recencyScoreSQL(`ts_rank(to_tsvector('simple', c.content), plainto_t
 func (r *knowledgeRepo) searchChunksTrigram(ctx context.Context, q biz.KnowledgeSearchQuery, extraClauses string, extraArgs []any) ([]biz.KnowledgeChunk, error) {
 
 	raw := fmt.Sprintf(`
-SELECT c.id, c.doc_id, c.collection_id, c.content, c.metadata::text, c.chunk_index, c.parent_chunk_id,
+SELECT c.id, c.doc_id, c.collection_id, c.content, %s, c.chunk_index, c.parent_chunk_id,
        %s AS score
 FROM knowledge_chunks c
 %s
@@ -337,7 +362,7 @@ WHERE c.collection_id = $2
   AND c.content %%> $1
   %s
 ORDER BY score DESC
-LIMIT $%d`, recencyScoreSQL(`word_similarity($1, c.content)`), recencyJoinSQL, extraClauses, 3+len(extraArgs))
+LIMIT $%d`, chunkMetaWithDocSQL, recencyScoreSQL(`word_similarity($1, c.content)`), recencyJoinSQL, extraClauses, 3+len(extraArgs))
 
 	args := []any{q.Query, q.CollectionID}
 	args = append(args, extraArgs...)

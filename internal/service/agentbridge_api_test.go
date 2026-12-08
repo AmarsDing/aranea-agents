@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	v1 "aranea-agents/api/kratos/agentbridge/v1"
+	"aranea-agents/internal/biz"
 	"aranea-agents/internal/biz/agentbridge"
 	"aranea-agents/internal/workspace"
 )
@@ -193,7 +194,7 @@ func TestAgentBridgeAPI_TaskAccessIsWorkspaceScoped(t *testing.T) {
 	if _, err := e.api.ReviewTask(other, &v1.ReviewTaskRequest{Id: own.ID, Action: "approve"}); err == nil {
 		t.Fatal("cross-workspace ReviewTask must be rejected")
 	}
-	if _, err := e.api.ConfirmTaskPermission(other, &v1.ConfirmTaskPermissionRequest{Id: own.ID, Decision: "approve"}); err == nil {
+	if _, err := e.api.ConfirmTaskPermission(other, &v1.ConfirmTaskPermissionRequest{Id: own.ID, ApprovalId: "approval-other", Decision: "approve"}); err == nil {
 		t.Fatal("cross-workspace ConfirmTaskPermission must be rejected")
 	}
 	if _, err := e.api.ListTaskEvents(other, &v1.ListTaskEventsRequest{TaskId: own.ID}); err == nil {
@@ -257,6 +258,27 @@ func TestMaskAgentEnv_Idempotent(t *testing.T) {
 	}
 	if got := maskAgentEnv(nil); got != nil {
 		t.Fatalf("nil env must stay nil, got %v", got)
+	}
+}
+
+func TestAgentBridgeAPI_ConfirmTaskPermissionClosesExactStep(t *testing.T) {
+	e := newABSvcEnv()
+	e.seedAgent("codex")
+	e.seedProject("aranea", `F:\aranea`)
+	taskID := dispatchPermissionTask(t, e, bridgePermOpts)
+	approvalID := requirePendingApprovalID(t, e, taskID)
+	got, err := e.api.GetTask(context.Background(), &v1.GetTaskRequest{Id: taskID})
+	if err != nil || got.PendingApprovalId != approvalID {
+		t.Fatalf("pending approval projection = %+v, err=%v", got, err)
+	}
+	if _, err := e.api.ConfirmTaskPermission(context.Background(), &v1.ConfirmTaskPermissionRequest{
+		Id: taskID, ApprovalId: approvalID, Decision: agentbridge.DecisionApprove,
+	}); err != nil {
+		t.Fatalf("confirm: %v", err)
+	}
+	approval := requireApproval(t, e.approvals, approvalID)
+	if step := e.steps.steps[approval.StepID]; step.Status != biz.StepStatusCompleted {
+		t.Fatalf("confirm Step after direct API decision = %+v", step)
 	}
 }
 

@@ -34,6 +34,9 @@ const (
 	// ToolKeyMailTask 是邮件转任务动词授权键（mail_to_task，中风险——建个人
 	// 任务+回写 task_ref，幂等）。种子 enabled=false，按 agent 授予。
 	ToolKeyMailTask = "mail_task"
+	// ToolKeyOfficeTask 是工作台个人任务工具集授权键（office_task_list /
+	// office_task_create / office_task_update 三动词同闸）。身份从会话解析，属主隔离在服务端。
+	ToolKeyOfficeTask = "office_task"
 )
 
 // Tool is capability catalog row + aggregates.
@@ -497,6 +500,9 @@ func WithApprovalPolicyStore(store ApprovalPolicyStore) ToolUsecaseOption {
 }
 
 func NewToolUsecase(repo ToolRepo, sys SettingRepo, lg loggateway.Logger, opts ...ToolUsecaseOption) *ToolUsecase {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	uc := &ToolUsecase{repo: repo, sys: sys, lg: lg}
 	for _, opt := range opts {
 		opt(uc)
@@ -577,9 +583,6 @@ func (u *ToolUsecase) Update(ctx context.Context, id string, in ToolUpsertInput)
 	if strings.TrimSpace(id) == "" {
 		return Tool{}, apierror.BadRequest("TOOL", "id is required")
 	}
-	if err := validateToolUpsert(in); err != nil {
-		return Tool{}, err
-	}
 	existing, err := u.repo.GetTool(ctx, id)
 	if err != nil {
 		return Tool{}, err
@@ -587,9 +590,12 @@ func (u *ToolUsecase) Update(ctx context.Context, id string, in ToolUpsertInput)
 	if err := assertToolMutable(existing, in); err != nil {
 		return Tool{}, err
 	}
-	// A4: same mask round-trip guard as UpdateToolConfig — clients editing
-	// other fields may echo back the redacted config_json verbatim.
+	// A4: restore masked secrets BEFORE validating schema/SSRF so a redacted
+	// secret placeholder neither fails schema constraints nor bypasses post-merge validation.
 	in.ConfigJSON = MergeMaskedToolConfig(existing.ConfigJSON, in.ConfigJSON, existing.ConfigSchemaJSON)
+	if err := validateToolUpsert(in); err != nil {
+		return Tool{}, err
+	}
 	t, err := u.repo.UpdateTool(ctx, id, in)
 	if err != nil {
 		return Tool{}, err

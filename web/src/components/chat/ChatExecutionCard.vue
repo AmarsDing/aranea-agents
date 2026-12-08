@@ -357,7 +357,6 @@ const hasMetadata = computed(() => Boolean(props.event.run_id?.trim() || props.e
   border-radius: 8px
   border: 1px solid color-mix(in srgb, var(--glass-border) 65%, transparent)
   background: color-mix(in srgb, var(--glass-surface) 55%, transparent)
-  backdrop-filter: blur(var(--glass-blur-default))
   overflow: hidden
   transition: border-color 0.2s ease
 
@@ -384,7 +383,7 @@ const hasMetadata = computed(() => Boolean(props.event.run_id?.trim() || props.e
 
 .chat-execution-card__avatar
   flex-shrink: 0
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
 
 .chat-execution-card__body
   padding: 0 var(--space-3) var(--space-3)

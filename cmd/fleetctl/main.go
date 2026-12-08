@@ -18,8 +18,11 @@ import (
 
 const usage = `fleetctl <命令> [--键 值 ...]
 
-协调者：task-create  worker-start  status  check  worker-read  send  answer  worker-stop  done
-worker：report  ask  status
+协调者：task-create  worker-start [--runner ID]  runners  status  check [--all]  worker-read  send  answer  worker-stop  done
+worker：report  ask [--human]  check  status  checkpoint [--status S --comment C | --read]
+钩子：hook-status --status working|needs_input|done|idle [--detail D]
+编码任务：report  checkpoint
+编码记忆：memory --query "<报错首行、文件或函数名>"   查本仓库同类问题的已验证修法
 
 示例：
   fleetctl task-create --title "补单测" --spec "给 office 模块补单元测试，覆盖率 ≥80%"
@@ -39,7 +42,20 @@ func main() {
 	if err != nil {
 		fail(err.Error())
 	}
-	body, _ := json.Marshal(map[string]any{"cmd": os.Args[1], "args": args})
+	command := os.Args[1]
+	host := os.Getenv("ARANEA_FLEET_REMOTE_HOST")
+	var requestBody any = map[string]any{"cmd": command, "args": args}
+	if host != "" {
+		if command != "ask" && command != "check" && command != "status" {
+			fail("远端 Worker 可调用 ask、check 或 status，完成结果由 Runner 收集。")
+		}
+		requestBody = map[string]any{
+			"host_id": host, "generation": os.Getenv("ARANEA_FLEET_REMOTE_GENERATION"),
+			"task_id": os.Getenv("ARANEA_FLEET_REMOTE_TASK"), "dispatch_id": os.Getenv("ARANEA_FLEET_REMOTE_DISPATCH"),
+			"action": command, "args": args,
+		}
+	}
+	body, _ := json.Marshal(requestBody)
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		fail(err.Error())
@@ -60,7 +76,7 @@ func main() {
 	if json.Unmarshal(raw, &out) != nil {
 		fail(fmt.Sprintf("运行台返回了无法解析的结果（HTTP %d）：%s", resp.StatusCode, strings.TrimSpace(string(raw))))
 	}
-	if !out.OK {
+	if !out.OK && (host == "" || resp.StatusCode != http.StatusOK) {
 		fail(out.Error)
 	}
 	fmt.Println(out.Output)

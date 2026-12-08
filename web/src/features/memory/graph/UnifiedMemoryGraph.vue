@@ -360,7 +360,7 @@ onUnmounted(() => {
 
 .graph-replay-item {
   min-height: 28px;
-  padding: 2px 0;
+  padding: calc(var(--nt-space-1) / 2) 0;
 }
 
 .graph-replay__dot {

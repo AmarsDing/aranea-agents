@@ -93,8 +93,8 @@ func (r *knowledgeRepo) insertChunksTx(ctx context.Context, tx *sql.Tx, chunks [
 	// G-39（ADR-KN-20261021-G）：legacy embedding 列退出写路径（浸泡期列保留、
 	// 恒 NULL），向量只落 chunk_embeddings 侧表。
 	stmt, err := tx.PrepareContext(ctx,
-		`INSERT INTO knowledge_chunks (id, doc_id, collection_id, content, metadata, chunk_index, parent_chunk_id, chunk_role)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`)
+		`INSERT INTO knowledge_chunks (id, doc_id, collection_id, content, metadata, chunk_index, parent_chunk_id, chunk_role, search_tokens)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,to_tsvector('simple', $9))`)
 	if err != nil {
 		return entErrToBizErr(err, "knowledge")
 	}
@@ -132,7 +132,8 @@ func (r *knowledgeRepo) insertChunksTx(ctx context.Context, tx *sql.Tx, chunks [
 		if ch.IsParent {
 			role = "parent"
 		}
-		if _, err := stmt.ExecContext(ctx, ch.ID, ch.DocID, ch.CollectionID, ch.Content, meta, ch.ChunkIndex, ch.ParentChunkID, role); err != nil {
+		tokens := bizknowledge.BuildSearchTokenString(ch.Content)
+		if _, err := stmt.ExecContext(ctx, ch.ID, ch.DocID, ch.CollectionID, ch.Content, meta, ch.ChunkIndex, ch.ParentChunkID, role, tokens); err != nil {
 			r.lg.Warn("chunk insert failed", loggateway.StepID("knowledge.chunk_insert_fail"), loggateway.Err(err))
 			return entErrToBizErr(err, "knowledge")
 		}

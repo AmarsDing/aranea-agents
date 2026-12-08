@@ -1,37 +1,43 @@
 <template>
   <div class="column q-gutter-sm tool-schema-builder">
-    <div class="row items-center justify-between q-gutter-sm">
-      <div class="col min-width-0">
-        <div class="text-subtitle2">{{ title }}</div>
-        <p class="app-registry-muted-caption q-mb-none q-mt-xs">{{ hint }}</p>
+    <div class="tool-schema-builder__head">
+      <div class="tool-schema-builder__title-wrap">
+        <span class="tool-schema-builder__title">{{ title }}</span>
+        <button v-if="hint" type="button" class="app-hint-btn" :aria-label="`${title}说明`">
+          <q-icon name="error_outline" size="14px" aria-hidden="true" />
+          <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="340px">
+            {{ hint }}
+          </q-tooltip>
+        </button>
       </div>
-      <div class="row q-gutter-xs col-auto">
+      <div class="tool-schema-builder__actions">
         <q-btn
           flat
           dense
-          no-caps
+          round
           size="sm"
-          :label="$t('toolsPage.schemaBuilder.addField')"
           icon="add"
+          :aria-label="$t('toolsPage.schemaBuilder.addField')"
           :disable="readonly"
           @click="addRow"
-        />
+        >
+          <q-tooltip>{{ $t('toolsPage.schemaBuilder.addField') }}</q-tooltip>
+        </q-btn>
         <q-btn
           flat
           dense
-          no-caps
+          round
           size="sm"
-          :label="showJson ? $t('toolsPage.schemaBuilder.fieldView') : 'JSON'"
+          :icon="showJson ? 'view_list' : 'data_object'"
+          :aria-label="showJson ? $t('toolsPage.schemaBuilder.fieldView') : 'JSON'"
           @click="toggleJson"
-        />
+        >
+          <q-tooltip>{{ showJson ? $t('toolsPage.schemaBuilder.fieldView') : '切换 JSON 源码视图' }}</q-tooltip>
+        </q-btn>
       </div>
     </div>
 
     <div v-if="!showJson" class="column q-gutter-sm">
-      <q-banner rounded dense class="settings-info-banner">
-        {{ $t('toolsPage.schemaBuilder.bannerPre') }}<code>object.properties</code
-        >{{ $t('toolsPage.schemaBuilder.bannerPost') }}
-      </q-banner>
       <div v-for="(row, idx) in rows" :key="row.key || `row-${idx}`" class="tool-schema-builder__field-card">
         <div class="app-form-field-grid app-form-field-grid--2col">
           <q-input
@@ -99,7 +105,9 @@
             class="app-registry-icon-btn"
             :aria-label="$t('toolsPage.schemaBuilder.removeField')"
             @click="removeRow(idx)"
-          />
+          >
+            <q-tooltip>{{ $t('toolsPage.schemaBuilder.removeField') }}</q-tooltip>
+          </q-btn>
         </div>
       </div>
       <div v-if="!rows.length" class="app-registry-muted-caption">{{ $t('toolsPage.schemaBuilder.empty') }}</div>

@@ -102,7 +102,8 @@ func MTLSHTTPClient(raw string) (*http.Client, error) {
 	}
 	timeout := time.Duration(a2abiz.DefaultRemoteInvokeTimeoutSec) * time.Second
 	return &http.Client{
-		Timeout: timeout,
+		Timeout:       timeout,
+		CheckRedirect: ssrfCheckRedirect,
 		Transport: &http.Transport{
 			TLSClientConfig: tlsCfg,
 			// C-07: mtls clients keep the SSRF dial filter — their

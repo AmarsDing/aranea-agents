@@ -25,6 +25,10 @@ export type KnowledgeCollection = {
   // 工作台 › 资料：资料库所在空间 mine（我的资料）| company（公司资料）。
   // 未登记的存量库按后端归：team → company，其余 → mine。
   space: string | undefined;
+  // true when root_path is set but the backend process cannot reach it (not
+  // mounted in the container, removed, not a directory). Such a library cannot
+  // serve as an agent working directory; the UI disables it in pickers.
+  rootPathUnavailable: boolean | undefined;
 };
 
 // KnowledgeDocument is one source document ingested into a collection.

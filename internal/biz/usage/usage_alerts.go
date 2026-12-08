@@ -2,7 +2,8 @@ package usage
 
 import (
 	"context"
-	"fmt"
+	"encoding/csv"
+	"strconv"
 	"strings"
 	"time"
 
@@ -135,15 +136,22 @@ func (u *Usecase) QuotaDashboard(ctx context.Context) (QuotaDashboard, error) {
 	if len(quotas) == 0 {
 		return dash, nil
 	}
-	spentMap, batchErr := u.repo.BatchSumScopeCost(ctx, quotas)
-	if batchErr != nil {
-		u.lg.Warn("quota_dashboard.batch_failed", loggateway.StepID("usage"), loggateway.Err(batchErr))
-	}
-	var maxUtil float64
+	normalized := make([]Quota, 0, len(quotas))
 	for _, q := range quotas {
 		if q.MonthlyMicroUSD <= 0 {
 			continue
 		}
+		normalized = append(normalized, u.normalizeQuotaPeriod(ctx, q))
+	}
+	if len(normalized) == 0 {
+		return dash, nil
+	}
+	spentMap, batchErr := u.repo.BatchSumScopeCost(ctx, normalized)
+	if batchErr != nil {
+		u.lg.Warn("quota_dashboard.batch_failed", loggateway.StepID("usage"), loggateway.Err(batchErr))
+	}
+	var maxUtil float64
+	for _, q := range normalized {
 		key := q.ScopeType + ":" + q.ScopeID
 		spent, ok := spentMap[key]
 		if !ok && batchErr != nil {
@@ -224,6 +232,7 @@ func (u *Usecase) ExportUsageEventsCSV(ctx context.Context, query Query) (string
 	if query.Limit <= 0 || query.Limit > csvExportMaxRows {
 		query.Limit = csvExportMaxRows
 	}
+	query.Export = true
 	events, err := u.Events(ctx, query)
 	if err != nil {
 		return "", err
@@ -233,14 +242,69 @@ func (u *Usecase) ExportUsageEventsCSV(ctx context.Context, query Query) (string
 
 func formatUsageEventsCSV(events []TokenUsageEvent) string {
 	var b strings.Builder
-	b.WriteString("occurred_at,usage_kind,agent_id,provider_code,model_api_id,session_id,team_id,input_tokens,output_tokens,total_tokens,total_cost_micro_usd,latency_ms,status,error_message\n")
+	w := csv.NewWriter(&b)
+	_ = w.Write([]string{
+		"occurred_at",
+		"usage_kind",
+		"agent_id",
+		"provider_code",
+		"model_api_id",
+		"session_id",
+		"team_id",
+		"input_tokens",
+		"output_tokens",
+		"cached_input_tokens",
+		"reasoning_tokens",
+		"total_tokens",
+		"total_cost_micro_usd",
+		"latency_ms",
+		"status",
+		"error_code",
+		"error_message",
+	})
 	for _, e := range events {
-		b.WriteString(fmt.Sprintf("%q,%q,%q,%q,%q,%q,%q,%d,%d,%d,%d,%d,%q,%q\n",
-			e.OccurredAt, e.UsageKind, e.AgentID, e.ProviderCode, e.ModelAPIID, e.SessionID, e.TeamID,
-			e.InputTokens, e.OutputTokens, e.TotalTokens, e.TotalCostMicroUSD, e.LatencyMS, e.Status, csvEscape(e.ErrorMessage),
-		))
+		_ = w.Write([]string{
+			csvFormulaSafe(e.OccurredAt),
+			csvFormulaSafe(e.UsageKind),
+			csvFormulaSafe(e.AgentID),
+			csvFormulaSafe(e.ProviderCode),
+			csvFormulaSafe(e.ModelAPIID),
+			csvFormulaSafe(e.SessionID),
+			csvFormulaSafe(e.TeamID),
+			strconv.Itoa(e.InputTokens),
+			strconv.Itoa(e.OutputTokens),
+			strconv.Itoa(e.CachedInputTokens),
+			strconv.Itoa(e.ReasoningTokens),
+			strconv.Itoa(e.TotalTokens),
+			strconv.FormatInt(e.TotalCostMicroUSD, 10),
+			strconv.Itoa(e.LatencyMS),
+			csvFormulaSafe(e.Status),
+			csvFormulaSafe(e.ErrorCode),
+			csvFormulaSafe(e.ErrorMessage),
+		})
 	}
+	w.Flush()
 	return b.String()
+}
+
+// csvFormulaSafe neutralizes spreadsheet formula injection (CSV/DDE injection)
+// by prefixing a leading single quote when a cell starts with '=', '+', '-',
+// '@', '\t', or '\r' (including after leading spaces).
+func csvFormulaSafe(s string) string {
+	if s == "" {
+		return ""
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	if trimmed := strings.TrimLeft(s, " "); len(trimmed) > 0 {
+		switch trimmed[0] {
+		case '=', '+', '-', '@', '\t', '\r':
+			return "'" + s
+		}
+	}
+	return s
 }
 
 func csvEscape(s string) string {

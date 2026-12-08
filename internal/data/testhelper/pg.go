@@ -17,10 +17,9 @@ import (
 	"github.com/lib/pq"
 )
 
-// defaultTestPGDSN targets the isolated aranea-test-pg instance so tests never
-// touch development data. Override it with ARANEA_TEST_PG_DSN in CI or when the
-// instance requires authentication.
-const defaultTestPGDSN = "postgres://postgres@127.0.0.1:55433/aranea_test?sslmode=disable"
+// Use-SharedTestPg.ps1 supplies the password for the precreated test database.
+// CI can supply its own ARANEA_TEST_PG_DSN.
+const defaultTestPGDSN = "postgres://aranea_test_app@127.0.0.1:5436/aranea_test?sslmode=disable"
 
 // TestPGDSN resolves the Postgres DSN used by the test suite.
 // ARANEA_TEST_PG_DSN wins; otherwise the local dev default is used.
@@ -83,6 +82,18 @@ func SetupTestPG(t *testing.T) (*ent.Client, *sql.DB) {
 // database (a clear connect error surfaces otherwise).
 func ensureTestDatabase(t *testing.T, dsn string) {
 	t.Helper()
+	probe, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatalf("open test postgres: %v", err)
+	}
+	err = probe.PingContext(context.Background())
+	probe.Close()
+	if err == nil {
+		return
+	}
+	if err, ok := err.(*pq.Error); !ok || err.Code != "3D000" {
+		t.Fatalf("connect to test postgres (set ARANEA_TEST_PG_DSN): %v", err)
+	}
 	u, err := url.Parse(dsn)
 	if err != nil || u.Scheme == "" {
 		return

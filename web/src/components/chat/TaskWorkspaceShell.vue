@@ -169,7 +169,7 @@ watch(contextVisible, (visible) => emit('context-visible', visible), { immediate
     min-width: 0
     background: var(--glass-elevated)
   :deep([tabindex='-1']:focus)
-    outline: 2px solid var(--color-accent-text)
+    outline: var(--focus-ring)
     outline-offset: 2px
   :deep(.task-context)
     order: 2

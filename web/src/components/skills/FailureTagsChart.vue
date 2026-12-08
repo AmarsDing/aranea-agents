@@ -107,7 +107,7 @@ useUsageChart(chartEl, barOption, () => [slices.value]);
   height: 260px
 
 .failure-tags-chart__hint
-  margin-top: 8px
+  margin-top: var(--nt-space-2)
   font-size: 0.78rem
   color: var(--color-text-secondary)
 </style>

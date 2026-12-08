@@ -1,21 +1,5 @@
 <template>
   <q-page class="app-standard-page cap-page skills-page">
-    <!-- 标签字典、运行记录、进化建议、经验报告都在子页签里，这里只留新建与上传 -->
-    <Teleport defer to="#app-tab-actions">
-      <q-btn
-        flat
-        dense
-        round
-        icon="refresh"
-        :title="t('cap.common.refresh')"
-        :aria-label="t('cap.common.refresh')"
-        :loading="loading"
-        @click="loadRows"
-      />
-      <q-btn flat dense no-caps icon="upload_file" :label="t('cap.skills.upload')" @click="openUpload" />
-      <q-btn unelevated dense no-caps color="primary" icon="add" :label="t('cap.skills.create')" @click="openCreate" />
-    </Teleport>
-
     <skill-upload-placeholder
       ref="uploadRef"
       :upload-skill-zip="uploadSkillZip"
@@ -30,8 +14,13 @@
 
     <skill-filesystem-alert-banner
       :health="filesystemHealth"
-      @filter-pending="filterPendingFilesystem"
-      @filter-missing="filterMissingFilesystem"
+      :pending-active="activeStat === 'pending'"
+      :missing-active="activeStat === 'missing'"
+      :batch-publishing="batchPublishing"
+      :batch-progress="batchPublishProgress"
+      @filter-pending="onTogglePendingFilter"
+      @filter-missing="onToggleMissingFilter"
+      @batch-publish="onBatchPublishPending"
     />
 
     <div class="cap-bar" role="search">
@@ -72,8 +61,15 @@
         :options="filteredTagOptions"
         @filter="onTagFilter"
       />
-      <q-btn flat dense no-caps icon="tune" :label="t('cap.skills.filters.more')">
+      <q-btn
+        flat
+        dense
+        round
+        icon="tune"
+        :aria-label="t('cap.skills.filters.more')"
+      >
         <q-badge v-if="moreFilterCount" floating rounded color="primary">{{ moreFilterCount }}</q-badge>
+        <q-tooltip>{{ t('cap.skills.filters.more') }}</q-tooltip>
         <q-menu anchor="bottom right" self="top right">
           <div class="cap-filter-menu">
             <q-select
@@ -128,16 +124,52 @@
           </div>
         </q-menu>
       </q-btn>
-      <span class="cap-bar__spacer" />
       <q-btn
         v-if="filtersActive"
         flat
         dense
-        no-caps
+        round
         icon="filter_alt_off"
-        :label="t('cap.common.reset')"
+        :aria-label="t('cap.common.reset')"
         @click="resetFilters"
-      />
+      >
+        <q-tooltip>{{ t('cap.common.reset') }}</q-tooltip>
+      </q-btn>
+      <span class="cap-bar__spacer" />
+      <div class="cap-bar__actions">
+        <q-btn
+          flat
+          dense
+          round
+          icon="refresh"
+          :aria-label="t('cap.common.refresh')"
+          :loading="loading"
+          @click="loadRows"
+        >
+          <q-tooltip>{{ t('cap.common.refresh') }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          flat
+          dense
+          round
+          icon="upload_file"
+          :aria-label="t('cap.skills.upload')"
+          @click="openUpload"
+        >
+          <q-tooltip>{{ t('cap.skills.upload') }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          unelevated
+          dense
+          round
+          color="primary"
+          icon="add"
+          :aria-label="t('cap.skills.create')"
+          @click="openCreate"
+        >
+          <q-tooltip>{{ t('cap.skills.create') }}</q-tooltip>
+        </q-btn>
+      </div>
     </div>
 
     <AppStatePanel v-if="pageState === 'loading'" variant="loading" :rows="5" />
@@ -317,6 +349,8 @@ const {
   forbidden,
   togglingId,
   publishingId,
+  batchPublishing,
+  batchPublishProgress,
   publishingEcosystemId,
   duplicatingId,
   ecosystemPublishOpen,
@@ -338,6 +372,7 @@ const {
   filterPendingFilesystem,
   filterMissingFilesystem,
   onPublishSkill,
+  onBatchPublishPending,
   onPublishToEcosystem,
   onDuplicateSkill,
   onToggleEnabled,
@@ -435,7 +470,10 @@ const stats = computed(() => {
       label: t('cap.skills.stats.root'),
       value: !h ? '—' : h.root_accessible ? t('cap.skills.stats.rootOk') : t('cap.skills.stats.rootBad'),
       tone: rootTone,
-      hint: h?.resolved_root,
+      hint: h?.resolved_root ? `${h.resolved_root}（点击复制路径）` : undefined,
+      sub: h?.resolved_root || undefined,
+      subMono: true,
+      clickable: Boolean(h?.resolved_root),
     },
   ];
 });
@@ -447,12 +485,38 @@ const activeStat = computed(() => {
 });
 
 function onPickStat(key: string) {
+  if (key === 'root') {
+    const rootPath = filesystemHealth.value?.resolved_root;
+    if (rootPath && navigator.clipboard?.writeText) {
+      void navigator.clipboard
+        .writeText(rootPath)
+        .then(() => notify({ type: 'positive', message: `已复制技能目录路径：${rootPath}` }))
+        .catch(() => {});
+    }
+    return;
+  }
   if (key === activeStat.value) {
     resetFilters();
     return;
   }
   if (key === 'pending') filterPendingFilesystem();
   if (key === 'missing') filterMissingFilesystem();
+}
+
+function onTogglePendingFilter() {
+  if (activeStat.value === 'pending') {
+    resetFilters();
+    return;
+  }
+  filterPendingFilesystem();
+}
+
+function onToggleMissingFilter() {
+  if (activeStat.value === 'missing') {
+    resetFilters();
+    return;
+  }
+  filterMissingFilesystem();
 }
 
 const pageState = computed(() =>

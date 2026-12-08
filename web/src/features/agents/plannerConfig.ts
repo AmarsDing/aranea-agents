@@ -133,7 +133,7 @@ function isValidJsonObject(raw: string): boolean {
 
 export function validatePlannerForm(form: PlannerFormState): string | null {
   if (form.kind === 'builtin') {
-    const effort = form.builtin.reasoning_effort.trim().toLowerCase();
+    const effort = String(form.builtin.reasoning_effort ?? '').trim().toLowerCase();
     if (effort && !VALID_REASONING_EFFORTS.has(effort)) {
       return 'reasoning_effort 必须是 low、medium、high 或 max';
     }
@@ -170,7 +170,7 @@ export function serializePlannerForm(form: PlannerFormState): {
   }
   if (kind === 'builtin') {
     const payload: Record<string, unknown> = {};
-    const effort = form.builtin.reasoning_effort.trim();
+    const effort = String(form.builtin.reasoning_effort ?? '').trim();
     if (effort) payload.reasoning_effort = effort;
     if (form.builtin.thinking_enabled !== null) {
       payload.thinking_enabled = form.builtin.thinking_enabled;

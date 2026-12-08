@@ -2,10 +2,14 @@ package biz
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"aranea-agents/pkg/loggateway"
+	"aranea-agents/pkg/safego"
 )
 
 const (
@@ -70,6 +74,12 @@ type L3RecallQuery struct {
 	Query     string
 	Limit     int32
 	MinScore  float64
+	// Optional structured filter pushdown (P0-2 coding/multimodal isolation).
+	FactKindPrefix string
+	CodeRepo       string
+	// IncludeSuperseded enables StateMem temporal queries ("previously", "before
+	// migration", "as of YYYY-MM-DD") to retrieve superseded historical facts.
+	IncludeSuperseded bool
 	// QueryEmbedding / EmbedAttempted (P0-C, 2026-08-11): preset per-turn
 	// embedding from the composite layered path; see L2RecallQuery.
 	QueryEmbedding []float32
@@ -79,6 +89,13 @@ type L3RecallQuery struct {
 // SessionL3RecallStore is the persistence port for L3 recall (implemented by sessionmemory.Store).
 type SessionL3RecallStore interface {
 	RecallL3Facts(ctx context.Context, scopeType, scopeID, userID, query string, queryEmbedding []float32, limit int32, minScore float64) ([][]byte, error)
+}
+
+// SessionL3FilteredRecallStore is an optional extension implemented by stores
+// capable of pushing down fact_kind prefix and structured repo filters into
+// SQL and pgvector metadata predicates (preventing top-K eviction).
+type SessionL3FilteredRecallStore interface {
+	RecallL3FactsFiltered(ctx context.Context, q L3RecallQuery) ([][]byte, error)
 }
 
 // SessionL3ScoredRecallStore returns scored L3 hits for fused multi-scope recall.
@@ -118,6 +135,9 @@ func NewMemoryL3RecallUsecase(store SessionL3RecallStore, scored SessionL3Scored
 	if store == nil {
 		return nil
 	}
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &MemoryL3RecallUsecase{store: store, scored: scored, embedder: embedder, lg: lg}
 }
 
@@ -143,10 +163,23 @@ func (uc *MemoryL3RecallUsecase) RecallFacts(ctx context.Context, q L3RecallQuer
 		cancel()
 		if err == nil {
 			qvec = vec
-		} else {
+		} else if uc.lg != nil {
 			uc.lg.Warn("L3 recall embed failed, degrading to non-vector search",
 				loggateway.StepID("memory.l3_embed_fail"),
 				loggateway.Err(err))
+		}
+	}
+	if strings.TrimSpace(q.FactKindPrefix) != "" || strings.TrimSpace(q.CodeRepo) != "" || q.IncludeSuperseded {
+		if filtered, ok := uc.store.(SessionL3FilteredRecallStore); ok {
+			fq := q
+			fq.ScopeType = strings.TrimSpace(q.ScopeType)
+			fq.ScopeID = strings.TrimSpace(q.ScopeID)
+			fq.UserID = strings.TrimSpace(q.UserID)
+			fq.Query = query
+			fq.MinScore = minScore
+			fq.QueryEmbedding = qvec
+			fq.EmbedAttempted = true
+			return filtered.RecallL3FactsFiltered(ctx, fq)
 		}
 	}
 	return uc.store.RecallL3Facts(ctx, strings.TrimSpace(q.ScopeType), strings.TrimSpace(q.ScopeID), strings.TrimSpace(q.UserID), query, qvec, q.Limit, minScore)
@@ -186,7 +219,7 @@ func (uc *MemoryL3RecallUsecase) RecallFactsFused(ctx context.Context, q L3Fused
 		cancel()
 		if err == nil {
 			qvec = vec
-		} else {
+		} else if uc.lg != nil {
 			uc.lg.Warn("L3 fused recall embed failed, degrading to non-vector search",
 				loggateway.StepID("memory.l3_fused_embed_fail"),
 				loggateway.Err(err))
@@ -204,13 +237,35 @@ func (uc *MemoryL3RecallUsecase) RecallFactsFused(ctx context.Context, q L3Fused
 		perScope = 12
 	}
 
+	targets := L3ScopeTargets(q.Runtime, q.Scopes)
+	userID := strings.TrimSpace(q.Runtime.UserID)
 	var merged []RecallHit
-	for _, target := range L3ScopeTargets(q.Runtime, q.Scopes) {
-		hits, err := uc.scored.RecallL3Hits(ctx, target.ScopeType, target.ScopeID, strings.TrimSpace(q.Runtime.UserID), query, qvec, perScope)
-		if err != nil {
-			return nil, err
+	if len(targets) <= 1 {
+		for _, target := range targets {
+			hits, err := uc.scored.RecallL3Hits(ctx, target.ScopeType, target.ScopeID, userID, query, qvec, perScope)
+			if err != nil {
+				return nil, err
+			}
+			merged = append(merged, hits...)
 		}
-		merged = append(merged, hits...)
+	} else {
+		perTargetHits := make([][]RecallHit, len(targets))
+		perTargetErrs := make([]error, len(targets))
+		var wg sync.WaitGroup
+		for i, target := range targets {
+			wg.Add(1)
+			go func(idx int, t L3ScopeTarget) {
+				defer wg.Done()
+				perTargetHits[idx], perTargetErrs[idx] = uc.scored.RecallL3Hits(ctx, t.ScopeType, t.ScopeID, userID, query, qvec, perScope)
+			}(i, target)
+		}
+		wg.Wait()
+		for i := range targets {
+			if perTargetErrs[i] != nil {
+				return nil, perTargetErrs[i]
+			}
+			merged = append(merged, perTargetHits[i]...)
+		}
 	}
 	// Fuse Ebbinghaus decay factor into Total before ranking. When Decay > 0,
 	// Total is scaled by (0.7 + 0.3*Decay); when Decay == 0 (not computed),
@@ -234,6 +289,7 @@ func (uc *MemoryL3RecallUsecase) RecallFactsFused(ctx context.Context, q L3Fused
 
 	seen := make(map[string]struct{})
 	out := make([][]byte, 0, lim)
+	survivingIDs := make([]string, 0, lim)
 	for _, hit := range merged {
 		if effMinScore > 0 && hit.Scores.Total < effMinScore {
 			continue
@@ -249,12 +305,52 @@ func (uc *MemoryL3RecallUsecase) RecallFactsFused(ctx context.Context, q L3Fused
 			continue
 		}
 		seen[key] = struct{}{}
+		if strings.TrimSpace(hit.ID) != "" {
+			survivingIDs = append(survivingIDs, strings.TrimSpace(hit.ID))
+		}
 		if len(hit.Raw) > 0 {
-			out = append(out, append([]byte(nil), hit.Raw...))
+			rawCopy := append([]byte(nil), hit.Raw...)
+			if hit.Scores.Decay > 0 {
+				rawCopy = patchRawHitDecayedTotal(rawCopy, hit.Scores.Total)
+			}
+			out = append(out, rawCopy)
 		}
 		if len(out) >= lim {
 			break
 		}
 	}
+	// Record recalled_count ONLY for surviving hits after threshold filtering &
+	// truncation, eliminating the zombie anti-forgetting loop on raw top-24 noise.
+	// Run asynchronously off the TTFT critical path with a bounded timeout.
+	if len(survivingIDs) > 0 {
+		if rec, ok := uc.scored.(interface {
+			RecordRecalledFacts(ctx context.Context, factIDs []string) error
+		}); ok {
+			idsCopy := append([]string(nil), survivingIDs...)
+			bgBase := context.WithoutCancel(ctx)
+			safego.Go(bgBase, "memory.l3_record_recalled", func() {
+				bgCtx, cancel := context.WithTimeout(bgBase, 5*time.Second)
+				defer cancel()
+				_ = rec.RecordRecalledFacts(bgCtx, idsCopy)
+			})
+		}
+	}
 	return out, nil
+}
+
+func patchRawHitDecayedTotal(raw []byte, decayedTotal float64) []byte {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return raw
+	}
+	sc, ok := m["scores"].(map[string]any)
+	if !ok {
+		sc = map[string]any{}
+		m["scores"] = sc
+	}
+	sc["total"] = decayedTotal
+	if updated, err := json.Marshal(m); err == nil {
+		return updated
+	}
+	return raw
 }

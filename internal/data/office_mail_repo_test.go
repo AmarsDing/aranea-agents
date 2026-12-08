@@ -579,8 +579,8 @@ func TestOfficeMailRepo_RoundTwo(t *testing.T) {
 		t.Fatalf("remove label: %q", got.Labels)
 	}
 
-	// 会话
-	th, err := repo.ListThread(ctx, "u-9", "周报", 10)
+	// 会话（同账户隔离）
+	th, err := repo.ListThread(ctx, "u-9", "acc-9", "周报", 10)
 	if err != nil || len(th) != 2 {
 		t.Fatalf("thread: n=%d err=%v", len(th), err)
 	}
@@ -589,14 +589,14 @@ func TestOfficeMailRepo_RoundTwo(t *testing.T) {
 		t.Fatalf("address fields: %v", f)
 	}
 	// 全部已读
-	ids, err := repo.MarkViewSeen(ctx, "u-9", office.MailViewInbox, "")
+	ids, err := repo.MarkViewSeen(ctx, "u-9", office.MailViewInbox, "", "")
 	if err != nil || len(ids) != 2 {
 		t.Fatalf("mark all read: %v err=%v", ids, err)
 	}
 	// 拒收：名单 + 已有的标垃圾
-	n, err := repo.BlockSender(ctx, "u-9", "ad@spam.cn")
-	if err != nil || n != 1 {
-		t.Fatalf("block: n=%d err=%v", n, err)
+	blockedIDs, err := repo.BlockSender(ctx, "u-9", "ad@spam.cn")
+	if err != nil || len(blockedIDs) != 1 {
+		t.Fatalf("block: ids=%v err=%v", blockedIDs, err)
 	}
 	if list, _ := repo.ListBlockedSenders(ctx, "u-9"); len(list) != 1 {
 		t.Fatalf("blocked list: %v", list)

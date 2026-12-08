@@ -125,6 +125,16 @@ export async function upsertFederationPolicy(input: UpsertFederationPolicyInput)
   return mapFederationPolicy(raw);
 }
 
+export async function listFederationPolicies(): Promise<FederationPolicy[]> {
+  const res = asRecord(await svc.ListFederationPolicies({}));
+  const itemsRaw = res.items ?? res.Items;
+  return Array.isArray(itemsRaw) ? itemsRaw.map(mapFederationPolicy) : [];
+}
+
+export async function deleteFederationPolicy(id: string): Promise<void> {
+  await svc.DeleteFederationPolicy({ id });
+}
+
 // ---------- Directory ----------
 
 export async function discoverFederationAgents(

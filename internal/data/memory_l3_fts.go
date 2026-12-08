@@ -51,6 +51,10 @@ const (
 // Blank queries return nil — callers degrade to vector-only / Go-keyword
 // scoring.
 func (r *l3FactRepo) searchL3FTS(ctx context.Context, scopeType, scopeID, userID, query string, limit int) ([]string, error) {
+	return r.searchL3FTSWithHistory(ctx, scopeType, scopeID, userID, query, limit, false)
+}
+
+func (r *l3FactRepo) searchL3FTSWithHistory(ctx context.Context, scopeType, scopeID, userID, query string, limit int, includeSuperseded bool) ([]string, error) {
 	query = strings.TrimSpace(query)
 	if r == nil || r.data == nil || query == "" {
 		return nil, nil
@@ -60,9 +64,11 @@ func (r *l3FactRepo) searchL3FTS(ctx context.Context, scopeType, scopeID, userID
 	}
 	tsv := `to_tsvector('simple', statement || ' ' || COALESCE(details_markdown, ''))`
 	tsq := buildL3FTSQuery(query)
-	clauses := []string{
-		"status = 'active'", "deleted_at = ''", "valid_until = ''", factPIIGateClause,
-		tsv + ` @@ to_tsquery('simple', ?)`,
+	clauses := []string{"deleted_at = ''", factPIIGateClause, tsv + ` @@ to_tsquery('simple', ?)`}
+	if includeSuperseded {
+		clauses = append([]string{"status IN ('active','superseded')"}, clauses...)
+	} else {
+		clauses = append([]string{"status = 'active'", "valid_until = ''"}, clauses...)
 	}
 	args := []any{tsq}
 	if scopeType != "" {
@@ -103,14 +109,18 @@ func (r *l3FactRepo) searchL3FTS(ctx context.Context, scopeType, scopeID, userID
 // (searchL3FTSCJK, ranked first-list-wins dedup) so 中文部分词面查询也进
 // 候选池；英文 FTS 行为不削弱（英文通道仍是主列表）。
 func (r *l3FactRepo) ftsCandidateIDs(ctx context.Context, scopeType, scopeID, userID, query string, limit int) []string {
-	ids, err := r.searchL3FTS(ctx, scopeType, scopeID, userID, query, limit)
+	return r.ftsCandidateIDsWithHistory(ctx, scopeType, scopeID, userID, query, limit, false)
+}
+
+func (r *l3FactRepo) ftsCandidateIDsWithHistory(ctx context.Context, scopeType, scopeID, userID, query string, limit int, includeSuperseded bool) []string {
+	ids, err := r.searchL3FTSWithHistory(ctx, scopeType, scopeID, userID, query, limit, includeSuperseded)
 	if err != nil {
 		r.data.lg.Warn("L3 FTS candidate search failed, degrading to non-FTS recall",
 			loggateway.StepID("memory.l3_fts_search"),
 			loggateway.Err(err))
 		ids = nil
 	}
-	return mergeRankedIDLists(ids, r.ftsCJKCandidateIDs(ctx, scopeType, scopeID, userID, query, limit))
+	return mergeRankedIDLists(ids, r.ftsCJKCandidateIDsWithHistory(ctx, scopeType, scopeID, userID, query, limit, includeSuperseded))
 }
 
 // ──────────────────────────────────────────────────────────
@@ -160,6 +170,10 @@ func isMissingCJKFTS(err error) bool {
 // errors degrade to nil (debug-logged); other errors keep entErrToBizErr
 // semantics.
 func (r *l3FactRepo) searchL3FTSCJK(ctx context.Context, scopeType, scopeID, userID, query string, limit int) ([]string, error) {
+	return r.searchL3FTSCJKWithHistory(ctx, scopeType, scopeID, userID, query, limit, false)
+}
+
+func (r *l3FactRepo) searchL3FTSCJKWithHistory(ctx context.Context, scopeType, scopeID, userID, query string, limit int, includeSuperseded bool) ([]string, error) {
 	query = strings.TrimSpace(query)
 	if r == nil || r.data == nil || query == "" || !hasCJKRune(query) {
 		return nil, nil
@@ -188,11 +202,16 @@ func (r *l3FactRepo) searchL3FTSCJK(ctx context.Context, scopeType, scopeID, use
 	// 中间空格归一由 PG 解析器规整），否则 planner 无法匹配索引。
 	cjkFTSExpr := `to_tsvector('simple', bigram_text(statement))`
 	clauses := []string{
-		"status = 'active'", "deleted_at = ''", "valid_until = ''", factPIIGateClause,
+		"deleted_at = ''", factPIIGateClause,
 		`(? = '' OR scope_type = ?)`,
 		`(? = '' OR scope_id = ?)`,
 		`(? = '' OR user_id = ?)`,
 		cjkFTSExpr + ` @@ to_tsquery('simple', ?)`,
+	}
+	if includeSuperseded {
+		clauses = append([]string{"status IN ('active','superseded')"}, clauses...)
+	} else {
+		clauses = append([]string{"status = 'active'", "valid_until = ''"}, clauses...)
 	}
 	args := []any{scopeType, scopeType, scopeID, scopeID, userID, userID, tsq}
 	q := `SELECT id FROM memory_facts WHERE ` + strings.Join(clauses, " AND ") +
@@ -223,7 +242,11 @@ func (r *l3FactRepo) searchL3FTSCJK(ctx context.Context, scopeType, scopeID, use
 // ftsCJKCandidateIDs is the best-effort wrapper around searchL3FTSCJK: CJK
 // channel errors degrade to no CJK candidates rather than failing recall.
 func (r *l3FactRepo) ftsCJKCandidateIDs(ctx context.Context, scopeType, scopeID, userID, query string, limit int) []string {
-	ids, err := r.searchL3FTSCJK(ctx, scopeType, scopeID, userID, query, limit)
+	return r.ftsCJKCandidateIDsWithHistory(ctx, scopeType, scopeID, userID, query, limit, false)
+}
+
+func (r *l3FactRepo) ftsCJKCandidateIDsWithHistory(ctx context.Context, scopeType, scopeID, userID, query string, limit int, includeSuperseded bool) []string {
+	ids, err := r.searchL3FTSCJKWithHistory(ctx, scopeType, scopeID, userID, query, limit, includeSuperseded)
 	if err != nil {
 		r.data.lg.Warn("L3 CJK FTS candidate search failed, degrading to non-CJK-FTS recall",
 			loggateway.StepID("memory.l3_fts_cjk_search"),

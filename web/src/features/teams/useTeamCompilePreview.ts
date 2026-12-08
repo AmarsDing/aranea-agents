@@ -1,6 +1,6 @@
 // TECH-DEBT(FL5): composable 直接调用 orchestration/compileApi 而非通过 Store，
 // 因为编译预览是即时操作且不需要全局状态。如需持久化编译结果应迁入 Store。
-import { ref, watch, type MaybeRefOrGetter, toValue } from 'vue';
+import { onBeforeUnmount, ref, watch, type MaybeRefOrGetter, toValue } from 'vue';
 import { compileTeamGraph, type CompileTeamGraphResult } from '../orchestration/compileApi';
 
 export type CompileIssue = { message?: string; code?: string; warning?: boolean };
@@ -22,10 +22,13 @@ export function useTeamCompilePreview(editingId: MaybeRefOrGetter<string>, defin
   const compileIssues = ref<CompileIssue[]>([]);
 
   let compileDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let compileSeq = 0;
 
   async function refreshCompile() {
+    const seq = ++compileSeq;
     const json = toValue(definitionJSON)?.trim();
     if (!json || json === '{}' || !json.includes('members') || !hasEnabledMember(json)) {
+      compileLoading.value = false;
       compileResult.value = null;
       compileError.value = '';
       compileIssues.value = [];
@@ -35,18 +38,23 @@ export function useTeamCompilePreview(editingId: MaybeRefOrGetter<string>, defin
     compileError.value = '';
     try {
       const teamId = toValue(editingId)?.trim() || 'draft-preview';
-      compileResult.value = await compileTeamGraph(teamId, json);
-      compileIssues.value = (compileResult.value.issues ?? []).map((i) => ({
+      const result = await compileTeamGraph(teamId, json);
+      if (seq !== compileSeq) return;
+      compileResult.value = result;
+      compileIssues.value = (result.issues ?? []).map((i) => ({
         message: i.message,
         code: i.code,
         warning: Boolean(i.warning),
       }));
     } catch (e) {
+      if (seq !== compileSeq) return;
       compileError.value = e instanceof Error ? e.message : String(e);
       compileResult.value = null;
       compileIssues.value = [];
     } finally {
-      compileLoading.value = false;
+      if (seq === compileSeq) {
+        compileLoading.value = false;
+      }
     }
   }
 
@@ -54,6 +62,14 @@ export function useTeamCompilePreview(editingId: MaybeRefOrGetter<string>, defin
     if (compileDebounceTimer) clearTimeout(compileDebounceTimer);
     compileDebounceTimer = setTimeout(refreshCompile, 400);
   }
+
+  onBeforeUnmount(() => {
+    if (compileDebounceTimer) {
+      clearTimeout(compileDebounceTimer);
+      compileDebounceTimer = null;
+    }
+    compileSeq++;
+  });
 
   watch(() => [toValue(editingId), toValue(definitionJSON)], scheduleCompileRefresh, { immediate: true });
 

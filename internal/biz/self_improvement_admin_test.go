@@ -2,9 +2,12 @@ package biz
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
@@ -60,6 +63,10 @@ func TestSIAdmin_ApproveTransitionsAndDrives(t *testing.T) {
 	}
 	if store.run.ApprovedBy != "alice" {
 		t.Fatalf("ApprovedBy = %q, want alice", store.run.ApprovedBy)
+	}
+	var meta map[string]any
+	if err := json.Unmarshal(store.run.Metadata, &meta); err != nil || meta["approval_reason"] != "looks safe" {
+		t.Fatalf("approval_reason not persisted in Metadata: %s (err=%v)", string(store.run.Metadata), err)
 	}
 	if len(driver.applyCalls) != 1 || driver.applyCalls[0] != "run-1" {
 		t.Fatalf("driver 应被驱动一次, 实际 %v", driver.applyCalls)
@@ -127,6 +134,9 @@ func TestSIAdmin_RollbackObserving(t *testing.T) {
 	if store.run.Status != RunStatusRolledBack {
 		t.Fatalf("status = %s, want rolled_back", store.run.Status)
 	}
+	if store.run.ClosedReason != "manual rollback by alice: p95 regression" {
+		t.Fatalf("ClosedReason = %q, want operator reason preserved", store.run.ClosedReason)
+	}
 }
 
 // Rollback applied（排队中）同样允许。
@@ -141,6 +151,9 @@ func TestSIAdmin_RollbackApplied(t *testing.T) {
 	}
 	if store.run.Status != RunStatusRolledBack {
 		t.Fatalf("status = %s, want rolled_back", store.run.Status)
+	}
+	if store.run.ClosedReason != "manual rollback by alice" {
+		t.Fatalf("ClosedReason = %q, want %q", store.run.ClosedReason, "manual rollback by alice")
 	}
 }
 
@@ -170,15 +183,18 @@ func TestSIAdmin_RollbackApplierFailurePropagates(t *testing.T) {
 	}
 }
 
-// Close observing → closed 终态。
+// Close observing → closed 终态，并保留操作员 reason。
 func TestSIAdmin_CloseObserving(t *testing.T) {
 	uc, store, _, _ := siAdminFixture(t,
 		[]SelfImprovementRun{siAdminRun("run-1", RunStatusObserving)}, nil)
-	if err := uc.Close(context.Background(), "run-1", "alice"); err != nil {
+	if err := uc.Close(context.Background(), "run-1", "alice", "metrics stable"); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	if store.run.Status != RunStatusClosed {
 		t.Fatalf("status = %s, want closed", store.run.Status)
+	}
+	if store.run.ClosedReason != "manual close by alice: metrics stable" {
+		t.Fatalf("ClosedReason = %q, want operator reason preserved", store.run.ClosedReason)
 	}
 }
 
@@ -186,7 +202,7 @@ func TestSIAdmin_CloseObserving(t *testing.T) {
 func TestSIAdmin_CloseAppliedConflict(t *testing.T) {
 	uc, store, _, _ := siAdminFixture(t,
 		[]SelfImprovementRun{siAdminRun("run-1", RunStatusApplied)}, nil)
-	err := uc.Close(context.Background(), "run-1", "alice")
+	err := uc.Close(context.Background(), "run-1", "alice", "")
 	if !apierror.IsCode(err, apierror.CodeConflict) {
 		t.Fatalf("err = %v, want Conflict", err)
 	}
@@ -387,6 +403,8 @@ func TestSIAdmin_UpdateRiskRulesValidation(t *testing.T) {
 	}{
 		{"negative threshold", SIRiskRules{LowMaxLines: -1}},
 		{"low > medium", SIRiskRules{LowMaxLines: 300, MediumMaxLines: 100}},
+		{"normalized low > default medium", SIRiskRules{LowMaxLines: 500, MediumMaxLines: 0}},
+		{"default low > custom medium", SIRiskRules{LowMaxLines: 0, MediumMaxLines: 50}},
 		{"blank glob", SIRiskRules{CorePathGlobs: []string{"  "}}},
 		{"invalid glob", SIRiskRules{CorePathGlobs: []string{"[unclosed"}}},
 	}
@@ -404,5 +422,69 @@ func TestSIAdmin_UpdateRiskRulesNilRepo(t *testing.T) {
 	uc, _, _, _ := siAdminFixture(t, nil, nil)
 	if _, err := uc.UpdateRiskRules(context.Background(), "alice", SIRiskRules{}); !apierror.IsCode(err, apierror.CodeInternal) {
 		t.Fatalf("err = %v, want Internal", err)
+	}
+}
+
+// UpdateRiskRules 热更新 LiveSIRiskRules，无需重启。
+func TestSIAdmin_UpdateRiskRulesHotReloadsLiveRules(t *testing.T) {
+	fake := &siRiskRuleRepoFake{}
+	live := NewLiveSIRiskRules(SIRiskRules{LowMaxLines: 100})
+	uc, _, _, _ := siAdminFixture(t, nil, func(d *SelfImprovementAdminDeps) {
+		d.RiskRules = fake
+		d.LiveRiskRules = live
+	})
+	want := SIRiskRules{LowMaxLines: 40, MediumMaxLines: 180, DailyAutoQuota: 3}
+	if _, err := uc.UpdateRiskRules(context.Background(), "alice", want); err != nil {
+		t.Fatalf("UpdateRiskRules: %v", err)
+	}
+	got := live.Get()
+	if got.LowMaxLines != 40 || got.MediumMaxLines != 180 || got.DailyAutoQuota != 3 {
+		t.Fatalf("live rules not refreshed: got %+v", got)
+	}
+}
+
+// Rollback 并发竞态防护：若 CAS 失败（例如 Watchdog 已将 run 关闭为 closed），
+// 必须直接返回 Conflict 且绝不调用 applier.Rollback 破坏已确认生效的快照/分支。
+type conflictOnUpdateWriter struct {
+	*siRunStore
+}
+
+func (w *conflictOnUpdateWriter) Update(_ context.Context, run *SelfImprovementRun, from SelfImprovementRunStatus) error {
+	return apierror.Conflict("SELF_IMPROVEMENT", "run %s already closed", run.ID)
+}
+
+func TestSIAdmin_RollbackCASConflictNeverCallsApplier(t *testing.T) {
+	store := &siRunStore{run: func() *SelfImprovementRun { r := siAdminRun("run-race", RunStatusObserving); return &r }()}
+	applier := &siWatchApplierFake{}
+	uc, err := NewSelfImprovementAdminUsecase(SelfImprovementAdminDeps{
+		RunReader: store,
+		RunWriter: &conflictOnUpdateWriter{siRunStore: store},
+		Applier:   applier,
+		Lg:        loggateway.NewNoop(),
+	})
+	if err != nil {
+		t.Fatalf("NewSelfImprovementAdminUsecase: %v", err)
+	}
+	err = uc.Rollback(context.Background(), "run-race", "alice", "late rollback")
+	if !apierror.IsCode(err, apierror.CodeConflict) {
+		t.Fatalf("err = %v, want Conflict", err)
+	}
+	if applier.rollbackCalls != 0 {
+		t.Fatalf("applier.Rollback must NOT be invoked after CAS conflict, got %d calls", applier.rollbackCalls)
+	}
+}
+
+func TestSITruncateClosedReason_UTF8Safe(t *testing.T) {
+	// 200 Chinese characters = 600 bytes (> 512)
+	s := strings.Repeat("中文测试", 50)
+	got := siTruncateClosedReason(s)
+	if len(got) > siClosedReasonMaxLen {
+		t.Fatalf("len(got) = %d, want <= %d", len(got), siClosedReasonMaxLen)
+	}
+	if !utf8.ValidString(got) {
+		t.Fatalf("truncated string is not valid UTF-8: %x", got)
+	}
+	if !strings.HasSuffix(got, "...") {
+		t.Fatalf("expected ... suffix, got %q", got[len(got)-10:])
 	}
 }

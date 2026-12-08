@@ -672,8 +672,12 @@ func (s *LocalFS) GC(ctx context.Context, now time.Time) (GCStats, error) {
 			}
 			stats.Scanned++
 			if info.ModTime().UTC().Before(expireBefore) {
-				stats.ReclaimedBytes += info.Size()
-				stats.Removed += lenOrZero(os.Remove(p))
+				if rmErr := os.Remove(p); rmErr != nil {
+					remember(rmErr)
+				} else {
+					stats.ReclaimedBytes += info.Size()
+					stats.Removed++
+				}
 			} else if isSpill {
 				survivors = append(survivors, candidate{path: p, mod: info.ModTime().UTC(), size: info.Size()})
 				total += info.Size()
@@ -721,13 +725,6 @@ func (s *LocalFS) GC(ctx context.Context, now time.Time) (GCStats, error) {
 		return stats, firstErr
 	}
 	return stats, nil
-}
-
-func lenOrZero(err error) int {
-	if err == nil {
-		return 1
-	}
-	return 0
 }
 
 // envelope is the on-disk JSON document. Content is []byte so encoding/json

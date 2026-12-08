@@ -28,6 +28,9 @@ var (
 )
 
 func NewSkillMergeRepo(data *Data, lg loggateway.Logger) *SkillMergeRepo {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &SkillMergeRepo{data: data, lg: lg}
 }
 
@@ -72,6 +75,7 @@ func (r *SkillMergeRepo) GetFullSkillForMerge(ctx context.Context, skillID strin
 		Body:        body,
 		Tags:        tags,
 		Status:      skill.Status,
+		WorkspaceID: skill.WorkspaceID,
 	}, nil
 }
 

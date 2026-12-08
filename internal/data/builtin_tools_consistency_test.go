@@ -104,6 +104,7 @@ var overrideOnlyDisabledSeeds = map[string]string{
 	"coding_dispatch_task": "76-coding-agent-bridge §13：外部编程 CLI 桥，per-agent override 授予",
 	"coding_check_task":    "76-coding-agent-bridge §13：同上",
 	"coding_cancel_task":   "76-coding-agent-bridge §13：同上",
+	"credential":           "E 阶段 §3 V-1：凭据托管执行动词（高风险），默认关闭 + 环境闸，per-agent override 授予",
 }
 
 // I4：enabled=false 的种子必须存在至少一条启用路径（opt-in 表 或 登记的

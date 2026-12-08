@@ -1,7 +1,6 @@
 // Harness › 运行与治理（实时运转 / 健康与告警 / 追踪与日志 / 流程健康 / 用量成本 / 质量评估 / 自我改进 / Hook 规则）共用版式。
 // 类名 op- 前缀，取值只走 --nt-* 令牌；材质与「连接」领域（cx-）、今日页一致：毛玻璃面板 + 淡描边 + 顶缘内高光。
 // 版式：一行页头 → 四格状态 → 面板栅格；面板里是一条一块的行，空态是虚线取景框。
-@import "./_nt-tokens.css"
 // 材质令牌 --nt-glass-panel / --nt-tile-* 来自 2026-11-19 的面板材质调整；带回退值，皮肤没这几个令牌时退到 glass-bg / data-raised / accent-soft。
 
 .op-page
@@ -32,7 +31,7 @@
   position: relative
   display: flex
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   min-width: 0
   padding: var(--nt-space-3) var(--nt-space-4)
   background: var(--nt-glass-panel, var(--nt-glass-bg))
@@ -95,7 +94,7 @@ button.op-kpi
     border-color: var(--nt-accent-border)
 
   &:focus-visible
-    outline: 2px solid var(--nt-focus-ring, var(--nt-accent))
+    outline: var(--focus-ring)
     outline-offset: 4px
 
 // ——— 栅格 ———
@@ -107,6 +106,12 @@ button.op-kpi
 
 .op-grid--health
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr)
+  align-items: stretch
+
+  > .op-panel
+    display: flex
+    flex-direction: column
+    height: 100%
 
 .op-grid--wide-left
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr)
@@ -123,19 +128,177 @@ button.op-kpi
 
 .op-panel__head
   display: flex
-  flex-wrap: wrap
+  flex-wrap: nowrap
   align-items: center
-  gap: var(--nt-space-2) var(--nt-space-3)
+  gap: var(--nt-space-2)
+  min-height: 36px
   margin: 0 0 var(--nt-space-3)
-  padding-bottom: var(--nt-space-3)
+  padding-bottom: var(--nt-space-2)
   border-bottom: 1px solid var(--nt-border-1)
 
 .op-panel__title
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
   margin: 0
   color: var(--nt-text-1)
   font-size: var(--nt-fs-title)
   font-weight: 600
-  line-height: 1.4
+  line-height: 1.35
+  white-space: nowrap
+
+// 单行内联页面工具栏（AGENTS.md §6 第 19 条）：标题/筛选/页签左对齐，操作按钮单行右对齐，不占独立空白顶栏
+.op-toolbar
+  display: flex
+  flex-wrap: nowrap
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-3)
+  min-height: 40px
+
+  &__left
+    display: flex
+    flex: 1 1 auto
+    flex-wrap: nowrap
+    align-items: center
+    gap: var(--nt-space-2)
+    min-width: 0
+
+  &__right
+    display: flex
+    flex: 0 0 auto
+    flex-wrap: nowrap
+    align-items: center
+    gap: var(--nt-space-2)
+
+  &__title
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-1)
+    margin: 0
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-title)
+    font-weight: 600
+    line-height: 1.35
+    white-space: nowrap
+
+// 页签与右侧操作同行排布（追踪与日志、流程健康）
+.op-tabs-bar
+  display: flex
+  flex-wrap: nowrap
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-1)
+
+  .op-tabs.q-tabs
+    flex: 1 1 auto
+    min-width: 0
+    border-bottom: 0
+
+  &__actions
+    display: flex
+    flex: 0 0 auto
+    flex-wrap: nowrap
+    align-items: center
+    gap: var(--nt-space-2)
+    padding-bottom: var(--nt-space-1)
+
+// 工具栏紧凑语义告警触发钮（点击弹出完整问题清单，取代主列表上方的大块提示墙）
+.op-alert-pill
+  display: inline-flex
+  flex: 0 0 auto
+  align-items: center
+  gap: var(--nt-space-1)
+  height: 30px
+  padding: 0 var(--nt-space-3)
+  border: 1px solid color-mix(in srgb, var(--nt-warn) 40%, transparent)
+  border-radius: var(--nt-radius-s)
+  background: color-mix(in srgb, var(--nt-warn) 14%, transparent)
+  color: var(--nt-warn)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  white-space: nowrap
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: color-mix(in srgb, var(--nt-warn) 22%, transparent)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &--danger
+    border-color: color-mix(in srgb, var(--nt-danger) 42%, transparent)
+    background: color-mix(in srgb, var(--nt-danger) 14%, transparent)
+    color: var(--nt-danger)
+
+    &:hover
+      background: color-mix(in srgb, var(--nt-danger) 22%, transparent)
+
+// 深度检视弹框中的键值网格与代码块
+.op-kv-grid
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: var(--nt-space-2) var(--nt-space-4)
+  padding: var(--nt-space-3)
+  background: var(--nt-tile-bg, var(--nt-data-raised))
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+
+  &__item
+    display: flex
+    flex-direction: column
+    gap: 2px
+    min-width: 0
+
+  &__label
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-micro)
+
+  &__val
+    overflow: hidden
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-caption)
+    text-overflow: ellipsis
+    white-space: nowrap
+
+.op-code-block
+  margin: 0
+  padding: var(--nt-space-3)
+  max-height: 320px
+  overflow: auto
+  background: var(--nt-data-inset)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-1)
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.5
+  white-space: pre-wrap
+  word-break: break-word
+
+.op-form-grid-2
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: var(--nt-space-3)
+  width: 100%
+
+.op-form-field
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  min-width: 0
+  width: 100%
+
+  &__label
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-1)
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-caption)
+    font-weight: 500
 
 .op-panel__count
   margin-left: var(--nt-space-2)
@@ -196,7 +359,7 @@ a.op-row
     border-color: var(--nt-border-1)
 
   &:focus-visible
-    outline: 2px solid var(--nt-focus-ring, var(--nt-accent))
+    outline: var(--focus-ring)
     outline-offset: 2px
 
 .op-row__main
@@ -343,7 +506,46 @@ a.op-row
   color: var(--nt-text-3)
   text-align: center
 
-// ——— 实时运转 ———
+// ——— 实时运转（单屏双栏指挥舱：左在岗员工零滚动自适应板 + 右独立实时动态流） ———
+html body .app-standard-page.op-page--live
+  gap: var(--nt-space-3)
+  height: 0
+  overflow: hidden
+  padding: var(--nt-space-3) var(--nt-space-4) max(var(--nt-space-3), var(--app-dock-space, 0px))
+
+.op-kpis--compact
+  flex: 0 0 auto
+  gap: var(--nt-space-3)
+
+  .op-kpi
+    padding: var(--nt-space-2) var(--nt-space-3)
+
+    &__value
+      line-height: 1.2
+
+.op-live-main
+  display: grid
+  flex: 1 1 0
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr)
+  gap: var(--nt-space-3)
+  align-items: stretch
+  min-height: 0
+  overflow: hidden
+
+.op-live-feed
+  display: flex
+  flex-direction: column
+  min-height: 0
+  height: 100%
+
+  .op-panel__head
+    flex: 0 0 auto
+
+  .op-feed__list
+    flex: 1 1 0
+    min-height: 0
+    max-height: none
+
 .op-col
   display: flex
   flex-direction: column
@@ -359,7 +561,7 @@ a.op-row
     text-decoration: underline
 
   &:focus-visible
-    outline: 2px solid var(--nt-focus-ring, var(--nt-accent))
+    outline: var(--focus-ring)
     outline-offset: 4px
 
 a.op-kpi
@@ -372,7 +574,7 @@ a.op-kpi
     border-color: var(--nt-border-1)
 
   &:focus-visible
-    outline: 2px solid var(--nt-focus-ring, var(--nt-accent))
+    outline: var(--focus-ring)
     outline-offset: 4px
 
 .op-kpi--run
@@ -540,7 +742,29 @@ a.op-kpi
   .op-guide
     padding: var(--nt-space-4)
 
+  .op-toolbar,
+  .op-tabs-bar
+    flex-wrap: wrap
+
+  .op-kv-grid,
+  .op-form-grid-2
+    grid-template-columns: minmax(0, 1fr)
+
 @media (max-width: 1099px)
+  html body .app-standard-page.op-page--live
+    height: auto
+    overflow: visible
+
+  .op-live-main
+    grid-template-columns: minmax(0, 1fr)
+    overflow: visible
+
+    > .live-staff
+      height: 440px
+
+  .op-live-feed
+    max-height: 360px
+
   .op-grid,
   .op-grid--health,
   .op-grid--wide-left

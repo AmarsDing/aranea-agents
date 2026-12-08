@@ -38,7 +38,7 @@ func (m *Manager) runSupervised(
 	starter StarterWithLogger,
 	platform, mode string,
 ) {
-	defer m.remove(ch.ID)
+	defer m.removeIfFingerprint(ch.ID, fp)
 	runCtx := parentCtx
 	cancelRun := func() {}
 	leaseKey := biz.ChannelRuntimeLeaseKey(ch.ID, platform)
@@ -120,7 +120,10 @@ func (m *Manager) runSupervised(
 
 		// Add jitter to avoid thundering herd when multiple channels
 		// disconnect simultaneously (e.g., platform-side restart).
-		jitter := time.Duration(rand.Int64N(int64(backoff) / 2))
+		var jitter time.Duration
+		if half := int64(backoff) / 2; half > 0 {
+			jitter = time.Duration(rand.Int64N(half))
+		}
 		sleepDuration := backoff/2 + jitter
 		m.lg.Info("渠道连接器准备重连",
 			loggateway.StepID("channel.runtime.connector_reconnect"),

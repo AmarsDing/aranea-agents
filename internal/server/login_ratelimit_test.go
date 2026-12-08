@@ -218,17 +218,74 @@ func TestFilterIgnoresServerErrors(t *testing.T) {
 }
 
 func TestFilterPrefersXForwardedFor(t *testing.T) {
+	t.Setenv("KRATOS_TRUSTED_PROXY_CIDRS", "")
 	l, _ := newTestLimiter(time.Now())
 	for i := 0; i < l.maxFailures; i++ {
+		// Leftmost 203.0.113.7 is attacker-forged; rightmost 70.41.3.18 was
+		// appended by the trusted loopback proxy and is the real client IP.
 		runFilter(l, loginRequest(t, "127.0.0.1:1234", "203.0.113.7, 70.41.3.18"), http.StatusUnauthorized)
 	}
-	// The XFF first hop must be the locked identity, not the proxy peer.
-	if _, locked := l.check("203.0.113.7"); !locked {
-		t.Fatal("expected lockout keyed by XFF first hop")
+	if _, locked := l.check("70.41.3.18"); !locked {
+		t.Fatal("expected lockout keyed by rightmost untrusted XFF hop")
+	}
+	if _, locked := l.check("203.0.113.7"); locked {
+		t.Fatal("attacker-forged leftmost XFF hop must not be locked")
 	}
 	if _, locked := l.check("127.0.0.1"); locked {
 		t.Fatal("proxy peer must not be locked")
 	}
+}
+
+func TestClientIP_RightToLeftTrustedProxyWalk(t *testing.T) {
+	t.Run("ignores forged leftmost hop behind loopback proxy", func(t *testing.T) {
+		t.Setenv("KRATOS_TRUSTED_PROXY_CIDRS", "")
+		r := loginRequest(t, "127.0.0.1:4321", "1.2.3.4, 198.51.100.77")
+		if got := clientIP(r); got != "198.51.100.77" {
+			t.Fatalf("clientIP = %q, want 198.51.100.77", got)
+		}
+	})
+
+	t.Run("skips multiple trusted proxy hops right-to-left", func(t *testing.T) {
+		t.Setenv("KRATOS_TRUSTED_PROXY_CIDRS", "10.0.0.0/8, 192.168.10.5")
+		r := loginRequest(t, "127.0.0.1:4321", "203.0.113.99, 198.51.100.12, 10.1.2.3, 192.168.10.5")
+		if got := clientIP(r); got != "198.51.100.12" {
+			t.Fatalf("clientIP = %q, want 198.51.100.12", got)
+		}
+	})
+
+	t.Run("direct off-host trusted proxy peer", func(t *testing.T) {
+		t.Setenv("KRATOS_TRUSTED_PROXY_CIDRS", "10.0.0.0/8")
+		r := loginRequest(t, "10.9.8.7:5000", "203.0.113.1, 198.51.100.20")
+		if got := clientIP(r); got != "198.51.100.20" {
+			t.Fatalf("clientIP = %q, want 198.51.100.20", got)
+		}
+	})
+
+	t.Run("untrusted direct peer ignores XFF completely", func(t *testing.T) {
+		t.Setenv("KRATOS_TRUSTED_PROXY_CIDRS", "10.0.0.0/8")
+		r := loginRequest(t, "198.51.100.42:5000", "203.0.113.7")
+		if got := clientIP(r); got != "198.51.100.42" {
+			t.Fatalf("clientIP = %q, want 198.51.100.42", got)
+		}
+	})
+
+	t.Run("multiple XFF headers walked right-to-left", func(t *testing.T) {
+		t.Setenv("KRATOS_TRUSTED_PROXY_CIDRS", "10.0.0.0/8")
+		r := loginRequest(t, "127.0.0.1:4321", "")
+		r.Header.Add("X-Forwarded-For", "1.1.1.1")
+		r.Header.Add("X-Forwarded-For", "198.51.100.55, 10.2.3.4")
+		if got := clientIP(r); got != "198.51.100.55" {
+			t.Fatalf("clientIP = %q, want 198.51.100.55", got)
+		}
+	})
+
+	t.Run("all-trusted hops falls back to leftmost trusted IP", func(t *testing.T) {
+		t.Setenv("KRATOS_TRUSTED_PROXY_CIDRS", "10.0.0.0/8")
+		r := loginRequest(t, "127.0.0.1:4321", "10.0.0.2, 10.0.0.3")
+		if got := clientIP(r); got != "10.0.0.2" {
+			t.Fatalf("clientIP = %q, want 10.0.0.2", got)
+		}
+	})
 }
 
 func TestFilterConcurrentSafety(t *testing.T) {
@@ -242,4 +299,64 @@ func TestFilterConcurrentSafety(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestLoginRateLimitHardening_NilLoggerCanonicalPathAndCap(t *testing.T) {
+	t.Run("nil logger and non-canonical login paths are still rate-limited", func(t *testing.T) {
+		l, _ := newTestLimiter(time.Now())
+		next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusUnauthorized)
+		})
+		handler := loginRateLimitFilter(l, nil)(next)
+
+		for i := 0; i < l.burst; i++ {
+			req := httptest.NewRequest(http.MethodPost, "//v1/admins/./login", nil)
+			req.RemoteAddr = "198.51.100.88:5555"
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("attempt %d: got %d, want 401", i, rec.Code)
+			}
+		}
+		req := httptest.NewRequest(http.MethodPost, "/v1/admins/foo/../login", nil)
+		req.RemoteAddr = "198.51.100.88:5555"
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("expected 429 on non-canonical login path after burst, got %d", rec.Code)
+		}
+	})
+
+	t.Run("buckets map is capped at 10000 and sweep is throttled to once per minute", func(t *testing.T) {
+		start := time.Now()
+		l, now := newTestLimiter(start)
+		// Trigger initial sweep timestamp, then verify sweep does not run within 1 min.
+		l.check("10.0.0.1")
+		*now = start.Add(l.idleTTL + 10*time.Second)
+		// Advance only 30s after first check? No, advance past idleTTL to verify throttle:
+		// First sweep happened at `start`; advancing 30s keeps lastSweep within 1m so nothing evicted.
+		*now = start.Add(30 * time.Second)
+		l.mu.Lock()
+		l.buckets["10.0.0.1"].lastSeen = start.Add(-20 * time.Minute)
+		l.mu.Unlock()
+		l.check("10.0.0.2")
+		l.mu.Lock()
+		_, stillThere := l.buckets["10.0.0.1"]
+		l.mu.Unlock()
+		if !stillThere {
+			t.Fatal("sweepLocked must be throttled to once per minute")
+		}
+
+		// Fill beyond loginLimiterMaxBuckets and confirm map stays bounded.
+		*now = start.Add(2 * time.Minute)
+		for i := 0; i < loginLimiterMaxBuckets+50; i++ {
+			l.check("ip-" + strconv.Itoa(i))
+		}
+		l.mu.Lock()
+		size := len(l.buckets)
+		l.mu.Unlock()
+		if size > loginLimiterMaxBuckets {
+			t.Fatalf("buckets size=%d exceeds cap %d", size, loginLimiterMaxBuckets)
+		}
+	})
 }

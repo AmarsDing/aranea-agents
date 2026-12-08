@@ -95,6 +95,10 @@ type Query struct {
 	// sees all workspaces); non-empty = restrict to that workspace only.
 	// Service layer injects this from ctx; clients cannot forge it.
 	WorkspaceID string
+	// Export indicates a bulk CSV export query (allows repo limit up to
+	// csvExportMaxRows instead of the standard paged list cap of 200).
+	// Set internally by ExportUsageEventsCSV; never mapped from client proto.
+	Export bool
 }
 
 // EventsResult is a page of usage events plus the filter-scoped total.
@@ -112,11 +116,17 @@ type Summary struct {
 	CancelledCount     int
 	InputTokens        int
 	OutputTokens       int
+	CachedInputTokens  int
+	CacheWriteTokens   int
+	ReasoningTokens    int
+	EmbeddingTokens    int
 	TotalTokens        int
 	TotalCostMicroUSD  int64
 	AvgLatencyMS       float64
+	AvgTTFTMS          float64
 	AvgTokensPerSecond float64
 	SuccessRate        float64
+	CacheHitRate       float64
 }
 
 // TrendPoint is one data point on a usage trend chart.
@@ -125,13 +135,17 @@ type TrendPoint struct {
 	CallCount          int
 	InputTokens        int
 	OutputTokens       int
+	CachedInputTokens  int
+	CacheWriteTokens   int
 	TotalTokens        int
 	TotalCostMicroUSD  int64
 	SuccessCount       int
 	FailedCount        int
 	CancelledCount     int
 	AvgLatencyMS       float64
+	AvgTTFTMS          float64
 	AvgTokensPerSecond float64
+	CacheHitRate       float64
 }
 
 // BreakdownRow is one row in a usage breakdown table.
@@ -142,13 +156,18 @@ type BreakdownRow struct {
 	AgentID            string
 	AgentKey           string
 	CallCount          int
+	FailedCount        int
 	InputTokens        int
 	OutputTokens       int
+	CachedInputTokens  int
+	CacheWriteTokens   int
 	TotalTokens        int
 	TotalCostMicroUSD  int64
 	AvgLatencyMS       float64
+	AvgTTFTMS          float64
 	AvgTokensPerSecond float64
 	SuccessRate        float64
+	CacheHitRate       float64
 	// LastActiveDate is YYYY-MM-DD of the most recent daily usage bucket (optional).
 	LastActiveDate string
 }

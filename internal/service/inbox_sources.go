@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -56,16 +57,16 @@ const (
 
 // InboxDeps 是收件箱来源依赖的领域服务；为 nil 的依赖对应来源不注册。
 type InboxDeps struct {
-	Approvals   *approval.Aggregator
-	Bridge      *AgentBridgeService
-	Agents      *AgentService
-	SkillEvo    *SkillEvolutionSuggestionService
-	Schedule    *OfficeScheduleService
-	Chat        *ChatService
-	Decisions   *DecisionRecordService
-	Review      *ReviewService
-	Teams       *TeamService
-	Cron        *CronService
+	Approvals *approval.Aggregator
+	Bridge    *AgentBridgeService
+	Agents    *AgentService
+	SkillEvo  *SkillEvolutionSuggestionService
+	Schedule  *OfficeScheduleService
+	Chat      *ChatService
+	Decisions *DecisionRecordService
+	Review    *ReviewService
+	Teams     *TeamService
+	Cron      *CronService
 	// GMCronRuns 核销总经理汇报（「知道了」）；为 nil 时总经理汇报来源不注册。
 	GMCronRuns  GMCronStore
 	nowOverride func() time.Time // 测试注入
@@ -86,7 +87,7 @@ func NewInboxAggregator(d InboxDeps) *inbox.Aggregator {
 			sources = append(sources, &inboxApprovalSource{kind: kind, deps: d})
 		}
 	}
-	if d.Decisions != nil && d.Chat != nil {
+	if d.Chat != nil && (d.Decisions != nil || d.Bridge != nil) {
 		sources = append(sources, &inboxHITLSource{deps: d})
 	}
 	if d.Review != nil {
@@ -195,6 +196,12 @@ func (s *inboxApprovalSource) List(ctx context.Context, limit int) ([]inbox.Item
 	}
 	out := make([]inbox.Item, 0, len(rows))
 	for _, r := range rows {
+		link, itemActions := "/approvals", actions
+		if s.kind == approval.KindTaskReview {
+			link = "/coding-tasks?focus=" + url.QueryEscape(r.ID)
+			// Individual coding review handles the current worktree evidence.
+			itemActions = nil
+		}
 		out = append(out, inbox.Item{
 			NativeID:           r.ID,
 			Kind:               kind,
@@ -204,9 +211,9 @@ func (s *inboxApprovalSource) List(ctx context.Context, limit int) ([]inbox.Item
 			Requester:          r.Requester,
 			AgentKey:           r.AgentKey,
 			CreatedAt:          r.CreatedAt,
-			Actions:            actions,
+			Actions:            itemActions,
 			RejectRequiresNote: true,
-			Link:               "/approvals",
+			Link:               link,
 			ContextJSON:        r.ContextJSON,
 		})
 	}

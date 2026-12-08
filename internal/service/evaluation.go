@@ -231,13 +231,12 @@ func (s *EvaluationService) RunEvaluation(ctx context.Context, req *v1.RunEvalua
 	}
 	// An empty dataset would produce a "completed" run with zero scores —
 	// that row then pollutes the trend series and can be picked up as the
-	// publish gate's baseline, triggering spurious drop alerts.
-	cases, err := s.uc.ListCases(ctx, req.GetDatasetId())
-	if err != nil {
+	// publish gate's baseline, triggering spurious drop alerts. When an
+	// immutable dataset_version_id is specified, verify its snapshot cases
+	// instead of live cases so re-running historical versions works even if
+	// live cases were later deleted.
+	if err := s.ensureRunHasCases(ctx, req.GetDatasetId(), req.GetDatasetVersionId()); err != nil {
 		return nil, err
-	}
-	if len(cases) == 0 {
-		return nil, apierror.BadRequest("EVAL", "dataset has no cases")
 	}
 	// EVAL-13: without a runner the run would sit in "pending" until the next
 	// process restart sweep (Y10) — fail fast instead of creating a zombie.
@@ -307,6 +306,9 @@ func (s *EvaluationService) CancelRun(ctx context.Context, req *v1.CancelRunRequ
 func (s *EvaluationService) DeleteRun(ctx context.Context, req *v1.DeleteRunRequest) (*emptypb.Empty, error) {
 	if _, err := s.assertEvalRunAccess(ctx, req.GetId()); err != nil {
 		return nil, err
+	}
+	if s.runner != nil {
+		s.runner.Cancel(req.GetId())
 	}
 	return &emptypb.Empty{}, s.uc.DeleteRun(ctx, req.GetId())
 }
@@ -533,8 +535,43 @@ func (s *EvaluationService) ListRunPreferences(ctx context.Context, req *v1.List
 	return &v1.ListRunPreferencesResponse{Items: out}, nil
 }
 
+// ensureRunHasCases verifies the run has at least one case to execute.
+// When datasetVersionID is set, it validates the snapshot belongs to datasetID
+// and contains cases (allowing historical snapshot runs even if live cases are
+// empty). Otherwise it checks live cases for datasetID.
+func (s *EvaluationService) ensureRunHasCases(ctx context.Context, datasetID, datasetVersionID string) error {
+	if vid := strings.TrimSpace(datasetVersionID); vid != "" {
+		v, err := s.uc.GetDatasetVersion(ctx, vid)
+		if err != nil {
+			return err
+		}
+		if v.ID == "" {
+			return apierror.NotFound("EVAL", "dataset version not found")
+		}
+		if v.DatasetID != strings.TrimSpace(datasetID) {
+			return apierror.BadRequest("EVAL", "dataset_version_id does not belong to this dataset")
+		}
+		if len(v.Cases) == 0 {
+			return apierror.BadRequest("EVAL", "dataset version has no cases")
+		}
+		return nil
+	}
+	cases, err := s.uc.ListCases(ctx, datasetID)
+	if err != nil {
+		return err
+	}
+	if len(cases) == 0 {
+		return apierror.BadRequest("EVAL", "dataset has no cases")
+	}
+	return nil
+}
+
 // GetEvalGate returns the singleton publish-gate config (P2-1).
+// The config is a platform-global singleton → system/admin only (matches UpdateEvalGate).
 func (s *EvaluationService) GetEvalGate(ctx context.Context, req *v1.GetEvalGateRequest) (*v1.EvalGateConfig, error) {
+	if err := s.assertSystemCaller(ctx); err != nil {
+		return nil, err
+	}
 	cfg, err := s.uc.GetGateConfig(ctx, req.GetAgentId())
 	if err != nil {
 		return nil, err

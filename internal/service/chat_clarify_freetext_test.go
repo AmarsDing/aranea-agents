@@ -296,9 +296,16 @@ func TestResolveClarificationFreeText_Hit_CompletesStepAndRewritesInput(t *testi
 	if got.AgentKey != "agent-1" {
 		t.Errorf("rewritten input lost AgentKey: %q", got.AgentKey)
 	}
-	// 续跑 turn 必须挂接 gate 创建的 Task（同一任务卡片下展示澄清+执行）
-	if got.ParentTaskID != pc.TaskID {
-		t.Errorf("got.ParentTaskID = %q, want %q", got.ParentTaskID, pc.TaskID)
+	// 自由输入直接作答澄清时应保留独立用户任务（ParentTaskID 为空 + SkipClarification 防循环），
+	// 让 AI 回复渲染在用户新发送的消息下方且刷新不丢。
+	if got.ParentTaskID != "" {
+		t.Errorf("got.ParentTaskID = %q, want empty (standalone user task)", got.ParentTaskID)
+	}
+	if !got.SkipClarification {
+		t.Errorf("got.SkipClarification = false, want true")
+	}
+	if got.DisplayContent != "做成内部工具即可" {
+		t.Errorf("got.DisplayContent = %q, want %q", got.DisplayContent, "做成内部工具即可")
 	}
 }
 
@@ -461,11 +468,17 @@ func TestResolveClarificationFreeText_RestartEmptyCache_RebuildsFromStep(t *test
 	if !strings.Contains(got.Content, "做成内部工具即可") || !strings.Contains(got.Content, "帮我做个应用") {
 		t.Errorf("rewritten content missing context or original input: %q", got.Content)
 	}
-	if got.AgentKey != "agent-1" {
-		t.Errorf("rebuilt AgentKey = %q, want step.AuthorAgentKey agent-1", got.AgentKey)
+	if got.AgentKey != "incoming-agent" {
+		t.Errorf("AgentKey = %q, want incoming-agent", got.AgentKey)
 	}
-	if got.ParentTaskID != step.TaskID {
-		t.Errorf("ParentTaskID = %q, want %q", got.ParentTaskID, step.TaskID)
+	if got.ParentTaskID != "" {
+		t.Errorf("ParentTaskID = %q, want empty (standalone user task)", got.ParentTaskID)
+	}
+	if !got.SkipClarification {
+		t.Errorf("SkipClarification = false, want true")
+	}
+	if got.DisplayContent != "做成内部工具即可" {
+		t.Errorf("DisplayContent = %q, want %q", got.DisplayContent, "做成内部工具即可")
 	}
 	if len(stateMgr.statuses) != 1 || stateMgr.statuses[0] != sessstatus.SessionStatusRunning {
 		t.Errorf("session transitions = %v, want [running]", stateMgr.statuses)
@@ -665,4 +678,78 @@ func TestResolveClarificationFreeText_RestartEmptyCache_LegacyEnvelope_HealedByT
 	if len(stepWriter.updated) != 1 || stepWriter.updated[0].Status != biz.StepStatusCompleted {
 		t.Errorf("expected clarify step completed via free text, got %+v", stepWriter.updated)
 	}
+}
+
+func TestResolveClarificationFreeText_CompletesOldRunningTaskAndSupportsPostTurn(t *testing.T) {
+	t.Run("pre-turn free-text finalizes old running task and publishes TaskCompletedEvent", func(t *testing.T) {
+		stepReader := &stubStepV2ReaderByID{steps: map[string]biz.Step{}}
+		stepWriter := &recordingStepV2Writer{}
+		seq := &stubEventPublisher{}
+		orch := newClarifyFreeTextTestOrch(stepReader, stepWriter, seq, &stubSessionStateTransitor{})
+		taskRepo := &stubTaskV2Repo{
+			writer: &stubTaskV2Writer{},
+			tasks: map[string]biz.Task{
+				"task-clarify-1": {
+					ID:          "task-clarify-1",
+					SessionID:   "sess-1",
+					UserMessage: "帮我做个游戏",
+					Status:      biz.TaskStatusRunning,
+					Version:     1,
+				},
+			},
+		}
+		orch.core.TaskV2 = taskRepo
+
+		step, pc := seedPendingClarifyStep(t, "sess-1")
+		stepReader.steps[step.ID] = step
+		orch.pendingClarifications.Store("sess-1", pc)
+
+		got, _ := orch.resolveClarificationFreeText(context.Background(), biz.TurnInput{
+			SessionID: "sess-1",
+			Content:   "Three.js 贪吃蛇",
+			RequestID: "pending-user-snake",
+		})
+		if got.ParentTaskID != "" || !got.SkipClarification || got.DisplayContent != "Three.js 贪吃蛇" || got.RequestID != "pending-user-snake" {
+			t.Fatalf("unexpected resolved input: %+v", got)
+		}
+		if len(taskRepo.writer.upserted) != 1 {
+			t.Fatalf("expected old running task finalized once, got %d upserts", len(taskRepo.writer.upserted))
+		}
+		if taskRepo.writer.upserted[0].Status != biz.TaskStatusCompleted || taskRepo.writer.upserted[0].Version != 2 {
+			t.Errorf("old task not completed cleanly: %+v", taskRepo.writer.upserted[0])
+		}
+		var sawTaskCompleted bool
+		for _, ev := range seq.published {
+			if _, ok := ev.(*biz.TaskCompletedEvent); ok {
+				sawTaskCompleted = true
+			}
+		}
+		if !sawTaskCompleted {
+			t.Errorf("expected TaskCompletedEvent published for old pending task, got %d events", len(seq.published))
+		}
+	})
+
+	t.Run("post-turn clarify free-text keeps raw content without re-wrapping original input", func(t *testing.T) {
+		stepReader := &stubStepV2ReaderByID{steps: map[string]biz.Step{}}
+		stepWriter := &recordingStepV2Writer{}
+		orch := newClarifyFreeTextTestOrch(stepReader, stepWriter, &stubEventPublisher{}, &stubSessionStateTransitor{})
+
+		step, pc := seedPendingClarifyStep(t, "sess-1")
+		step.ID = pc.TaskID + "-clarify-post"
+		pc.StepID = step.ID
+		stepReader.steps[step.ID] = step
+		orch.pendingClarifications.Store("sess-1", pc)
+
+		got, _ := orch.resolveClarificationFreeText(context.Background(), biz.TurnInput{
+			SessionID: "sess-1",
+			Content:   "帮我直接生成贪吃蛇代码",
+			RequestID: "pending-user-post",
+		})
+		if got.Content != "帮我直接生成贪吃蛇代码" {
+			t.Errorf("post-turn free-text should keep raw content, got %q", got.Content)
+		}
+		if got.ParentTaskID != "" || !got.SkipClarification || got.DisplayContent != "帮我直接生成贪吃蛇代码" {
+			t.Errorf("unexpected post-turn resolved input: %+v", got)
+		}
+	})
 }

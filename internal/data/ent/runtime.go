@@ -297,6 +297,10 @@ func init() {
 	agent.DefaultDomainPath = agentDescDomainPath.Default.(string)
 	// agent.DomainPathValidator is a validator for the "domain_path" field. It is called by the builders before save.
 	agent.DomainPathValidator = agentDescDomainPath.Validators[0].(func(string) error)
+	// agentDescMetadataJSON is the schema descriptor for metadata_json field.
+	agentDescMetadataJSON := agentFields[29].Descriptor()
+	// agent.DefaultMetadataJSON holds the default value on creation for the metadata_json field.
+	agent.DefaultMetadataJSON = agentDescMetadataJSON.Default.(string)
 	// agentDescID is the schema descriptor for id field.
 	agentDescID := agentFields[0].Descriptor()
 	// agent.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -815,176 +819,180 @@ func init() {
 	agentruntimesettingDescCompressionBufferRatio := agentruntimesettingFields[110].Descriptor()
 	// agentruntimesetting.DefaultCompressionBufferRatio holds the default value on creation for the compression_buffer_ratio field.
 	agentruntimesetting.DefaultCompressionBufferRatio = agentruntimesettingDescCompressionBufferRatio.Default.(float64)
+	// agentruntimesettingDescL0CompressMaxTriggerTokens is the schema descriptor for l0_compress_max_trigger_tokens field.
+	agentruntimesettingDescL0CompressMaxTriggerTokens := agentruntimesettingFields[111].Descriptor()
+	// agentruntimesetting.DefaultL0CompressMaxTriggerTokens holds the default value on creation for the l0_compress_max_trigger_tokens field.
+	agentruntimesetting.DefaultL0CompressMaxTriggerTokens = agentruntimesettingDescL0CompressMaxTriggerTokens.Default.(int)
 	// agentruntimesettingDescCompressionBufferAdaptive is the schema descriptor for compression_buffer_adaptive field.
-	agentruntimesettingDescCompressionBufferAdaptive := agentruntimesettingFields[111].Descriptor()
+	agentruntimesettingDescCompressionBufferAdaptive := agentruntimesettingFields[112].Descriptor()
 	// agentruntimesetting.DefaultCompressionBufferAdaptive holds the default value on creation for the compression_buffer_adaptive field.
 	agentruntimesetting.DefaultCompressionBufferAdaptive = agentruntimesettingDescCompressionBufferAdaptive.Default.(bool)
 	// agentruntimesettingDescSoftTriggerRatio is the schema descriptor for soft_trigger_ratio field.
-	agentruntimesettingDescSoftTriggerRatio := agentruntimesettingFields[112].Descriptor()
+	agentruntimesettingDescSoftTriggerRatio := agentruntimesettingFields[113].Descriptor()
 	// agentruntimesetting.DefaultSoftTriggerRatio holds the default value on creation for the soft_trigger_ratio field.
 	agentruntimesetting.DefaultSoftTriggerRatio = agentruntimesettingDescSoftTriggerRatio.Default.(float64)
 	// agentruntimesettingDescHardTriggerRatio is the schema descriptor for hard_trigger_ratio field.
-	agentruntimesettingDescHardTriggerRatio := agentruntimesettingFields[113].Descriptor()
+	agentruntimesettingDescHardTriggerRatio := agentruntimesettingFields[114].Descriptor()
 	// agentruntimesetting.DefaultHardTriggerRatio holds the default value on creation for the hard_trigger_ratio field.
 	agentruntimesetting.DefaultHardTriggerRatio = agentruntimesettingDescHardTriggerRatio.Default.(float64)
 	// agentruntimesettingDescAssemblyBudgetSoftTokens is the schema descriptor for assembly_budget_soft_tokens field.
-	agentruntimesettingDescAssemblyBudgetSoftTokens := agentruntimesettingFields[114].Descriptor()
+	agentruntimesettingDescAssemblyBudgetSoftTokens := agentruntimesettingFields[115].Descriptor()
 	// agentruntimesetting.DefaultAssemblyBudgetSoftTokens holds the default value on creation for the assembly_budget_soft_tokens field.
 	agentruntimesetting.DefaultAssemblyBudgetSoftTokens = agentruntimesettingDescAssemblyBudgetSoftTokens.Default.(int)
 	// agentruntimesettingDescAssemblyBudgetHardTokens is the schema descriptor for assembly_budget_hard_tokens field.
-	agentruntimesettingDescAssemblyBudgetHardTokens := agentruntimesettingFields[115].Descriptor()
+	agentruntimesettingDescAssemblyBudgetHardTokens := agentruntimesettingFields[116].Descriptor()
 	// agentruntimesetting.DefaultAssemblyBudgetHardTokens holds the default value on creation for the assembly_budget_hard_tokens field.
 	agentruntimesetting.DefaultAssemblyBudgetHardTokens = agentruntimesettingDescAssemblyBudgetHardTokens.Default.(int)
 	// agentruntimesettingDescSessionSummaryEnabled is the schema descriptor for session_summary_enabled field.
-	agentruntimesettingDescSessionSummaryEnabled := agentruntimesettingFields[116].Descriptor()
+	agentruntimesettingDescSessionSummaryEnabled := agentruntimesettingFields[117].Descriptor()
 	// agentruntimesetting.DefaultSessionSummaryEnabled holds the default value on creation for the session_summary_enabled field.
 	agentruntimesetting.DefaultSessionSummaryEnabled = agentruntimesettingDescSessionSummaryEnabled.Default.(bool)
 	// agentruntimesettingDescSkillLoadMode is the schema descriptor for skill_load_mode field.
-	agentruntimesettingDescSkillLoadMode := agentruntimesettingFields[117].Descriptor()
+	agentruntimesettingDescSkillLoadMode := agentruntimesettingFields[118].Descriptor()
 	// agentruntimesetting.DefaultSkillLoadMode holds the default value on creation for the skill_load_mode field.
 	agentruntimesetting.DefaultSkillLoadMode = agentruntimesettingDescSkillLoadMode.Default.(string)
 	// agentruntimesettingDescCodeExecutorType is the schema descriptor for code_executor_type field.
-	agentruntimesettingDescCodeExecutorType := agentruntimesettingFields[118].Descriptor()
+	agentruntimesettingDescCodeExecutorType := agentruntimesettingFields[119].Descriptor()
 	// agentruntimesetting.DefaultCodeExecutorType holds the default value on creation for the code_executor_type field.
 	agentruntimesetting.DefaultCodeExecutorType = agentruntimesettingDescCodeExecutorType.Default.(string)
 	// agentruntimesettingDescMaxLlmCalls is the schema descriptor for max_llm_calls field.
-	agentruntimesettingDescMaxLlmCalls := agentruntimesettingFields[119].Descriptor()
+	agentruntimesettingDescMaxLlmCalls := agentruntimesettingFields[120].Descriptor()
 	// agentruntimesetting.DefaultMaxLlmCalls holds the default value on creation for the max_llm_calls field.
 	agentruntimesetting.DefaultMaxLlmCalls = agentruntimesettingDescMaxLlmCalls.Default.(int)
 	// agentruntimesettingDescMaxToolIterations is the schema descriptor for max_tool_iterations field.
-	agentruntimesettingDescMaxToolIterations := agentruntimesettingFields[120].Descriptor()
+	agentruntimesettingDescMaxToolIterations := agentruntimesettingFields[121].Descriptor()
 	// agentruntimesetting.DefaultMaxToolIterations holds the default value on creation for the max_tool_iterations field.
 	agentruntimesetting.DefaultMaxToolIterations = agentruntimesettingDescMaxToolIterations.Default.(int)
 	// agentruntimesettingDescPlannerKind is the schema descriptor for planner_kind field.
-	agentruntimesettingDescPlannerKind := agentruntimesettingFields[121].Descriptor()
+	agentruntimesettingDescPlannerKind := agentruntimesettingFields[122].Descriptor()
 	// agentruntimesetting.DefaultPlannerKind holds the default value on creation for the planner_kind field.
 	agentruntimesetting.DefaultPlannerKind = agentruntimesettingDescPlannerKind.Default.(string)
 	// agentruntimesettingDescPlannerConfigJSON is the schema descriptor for planner_config_json field.
-	agentruntimesettingDescPlannerConfigJSON := agentruntimesettingFields[122].Descriptor()
+	agentruntimesettingDescPlannerConfigJSON := agentruntimesettingFields[123].Descriptor()
 	// agentruntimesetting.DefaultPlannerConfigJSON holds the default value on creation for the planner_config_json field.
 	agentruntimesetting.DefaultPlannerConfigJSON = agentruntimesettingDescPlannerConfigJSON.Default.(string)
 	// agentruntimesettingDescRalphLoopMaxIterations is the schema descriptor for ralph_loop_max_iterations field.
-	agentruntimesettingDescRalphLoopMaxIterations := agentruntimesettingFields[123].Descriptor()
+	agentruntimesettingDescRalphLoopMaxIterations := agentruntimesettingFields[124].Descriptor()
 	// agentruntimesetting.DefaultRalphLoopMaxIterations holds the default value on creation for the ralph_loop_max_iterations field.
 	agentruntimesetting.DefaultRalphLoopMaxIterations = agentruntimesettingDescRalphLoopMaxIterations.Default.(int)
 	// agentruntimesettingDescRalphLoopCompletionPromise is the schema descriptor for ralph_loop_completion_promise field.
-	agentruntimesettingDescRalphLoopCompletionPromise := agentruntimesettingFields[124].Descriptor()
+	agentruntimesettingDescRalphLoopCompletionPromise := agentruntimesettingFields[125].Descriptor()
 	// agentruntimesetting.DefaultRalphLoopCompletionPromise holds the default value on creation for the ralph_loop_completion_promise field.
 	agentruntimesetting.DefaultRalphLoopCompletionPromise = agentruntimesettingDescRalphLoopCompletionPromise.Default.(string)
 	// agentruntimesettingDescRalphLoopVerifyCommand is the schema descriptor for ralph_loop_verify_command field.
-	agentruntimesettingDescRalphLoopVerifyCommand := agentruntimesettingFields[125].Descriptor()
+	agentruntimesettingDescRalphLoopVerifyCommand := agentruntimesettingFields[126].Descriptor()
 	// agentruntimesetting.DefaultRalphLoopVerifyCommand holds the default value on creation for the ralph_loop_verify_command field.
 	agentruntimesetting.DefaultRalphLoopVerifyCommand = agentruntimesettingDescRalphLoopVerifyCommand.Default.(string)
 	// agentruntimesettingDescRalphLoopVerifyTimeoutSeconds is the schema descriptor for ralph_loop_verify_timeout_seconds field.
-	agentruntimesettingDescRalphLoopVerifyTimeoutSeconds := agentruntimesettingFields[126].Descriptor()
+	agentruntimesettingDescRalphLoopVerifyTimeoutSeconds := agentruntimesettingFields[127].Descriptor()
 	// agentruntimesetting.DefaultRalphLoopVerifyTimeoutSeconds holds the default value on creation for the ralph_loop_verify_timeout_seconds field.
 	agentruntimesetting.DefaultRalphLoopVerifyTimeoutSeconds = agentruntimesettingDescRalphLoopVerifyTimeoutSeconds.Default.(int)
 	// agentruntimesettingDescRalphLoopPromiseTagOpen is the schema descriptor for ralph_loop_promise_tag_open field.
-	agentruntimesettingDescRalphLoopPromiseTagOpen := agentruntimesettingFields[127].Descriptor()
+	agentruntimesettingDescRalphLoopPromiseTagOpen := agentruntimesettingFields[128].Descriptor()
 	// agentruntimesetting.DefaultRalphLoopPromiseTagOpen holds the default value on creation for the ralph_loop_promise_tag_open field.
 	agentruntimesetting.DefaultRalphLoopPromiseTagOpen = agentruntimesettingDescRalphLoopPromiseTagOpen.Default.(string)
 	// agentruntimesettingDescRalphLoopPromiseTagClose is the schema descriptor for ralph_loop_promise_tag_close field.
-	agentruntimesettingDescRalphLoopPromiseTagClose := agentruntimesettingFields[128].Descriptor()
+	agentruntimesettingDescRalphLoopPromiseTagClose := agentruntimesettingFields[129].Descriptor()
 	// agentruntimesetting.DefaultRalphLoopPromiseTagClose holds the default value on creation for the ralph_loop_promise_tag_close field.
 	agentruntimesetting.DefaultRalphLoopPromiseTagClose = agentruntimesettingDescRalphLoopPromiseTagClose.Default.(string)
 	// agentruntimesettingDescRalphLoopVerifyWorkDir is the schema descriptor for ralph_loop_verify_work_dir field.
-	agentruntimesettingDescRalphLoopVerifyWorkDir := agentruntimesettingFields[129].Descriptor()
+	agentruntimesettingDescRalphLoopVerifyWorkDir := agentruntimesettingFields[130].Descriptor()
 	// agentruntimesetting.DefaultRalphLoopVerifyWorkDir holds the default value on creation for the ralph_loop_verify_work_dir field.
 	agentruntimesetting.DefaultRalphLoopVerifyWorkDir = agentruntimesettingDescRalphLoopVerifyWorkDir.Default.(string)
 	// agentruntimesettingDescOutputSchemaJSON is the schema descriptor for output_schema_json field.
-	agentruntimesettingDescOutputSchemaJSON := agentruntimesettingFields[130].Descriptor()
+	agentruntimesettingDescOutputSchemaJSON := agentruntimesettingFields[131].Descriptor()
 	// agentruntimesetting.DefaultOutputSchemaJSON holds the default value on creation for the output_schema_json field.
 	agentruntimesetting.DefaultOutputSchemaJSON = agentruntimesettingDescOutputSchemaJSON.Default.(string)
 	// agentruntimesettingDescModelSelector is the schema descriptor for model_selector field.
-	agentruntimesettingDescModelSelector := agentruntimesettingFields[131].Descriptor()
+	agentruntimesettingDescModelSelector := agentruntimesettingFields[132].Descriptor()
 	// agentruntimesetting.DefaultModelSelector holds the default value on creation for the model_selector field.
 	agentruntimesetting.DefaultModelSelector = agentruntimesettingDescModelSelector.Default.(string)
 	// agentruntimesettingDescToolsRetryEnabled is the schema descriptor for tools_retry_enabled field.
-	agentruntimesettingDescToolsRetryEnabled := agentruntimesettingFields[132].Descriptor()
+	agentruntimesettingDescToolsRetryEnabled := agentruntimesettingFields[133].Descriptor()
 	// agentruntimesetting.DefaultToolsRetryEnabled holds the default value on creation for the tools_retry_enabled field.
 	agentruntimesetting.DefaultToolsRetryEnabled = agentruntimesettingDescToolsRetryEnabled.Default.(bool)
 	// agentruntimesettingDescToolsRetryMaxAttempts is the schema descriptor for tools_retry_max_attempts field.
-	agentruntimesettingDescToolsRetryMaxAttempts := agentruntimesettingFields[133].Descriptor()
+	agentruntimesettingDescToolsRetryMaxAttempts := agentruntimesettingFields[134].Descriptor()
 	// agentruntimesetting.DefaultToolsRetryMaxAttempts holds the default value on creation for the tools_retry_max_attempts field.
 	agentruntimesetting.DefaultToolsRetryMaxAttempts = agentruntimesettingDescToolsRetryMaxAttempts.Default.(int)
 	// agentruntimesettingDescToolsRetryInitialIntervalMs is the schema descriptor for tools_retry_initial_interval_ms field.
-	agentruntimesettingDescToolsRetryInitialIntervalMs := agentruntimesettingFields[134].Descriptor()
+	agentruntimesettingDescToolsRetryInitialIntervalMs := agentruntimesettingFields[135].Descriptor()
 	// agentruntimesetting.DefaultToolsRetryInitialIntervalMs holds the default value on creation for the tools_retry_initial_interval_ms field.
 	agentruntimesetting.DefaultToolsRetryInitialIntervalMs = agentruntimesettingDescToolsRetryInitialIntervalMs.Default.(int)
 	// agentruntimesettingDescToolsRetryBackoffFactor is the schema descriptor for tools_retry_backoff_factor field.
-	agentruntimesettingDescToolsRetryBackoffFactor := agentruntimesettingFields[135].Descriptor()
+	agentruntimesettingDescToolsRetryBackoffFactor := agentruntimesettingFields[136].Descriptor()
 	// agentruntimesetting.DefaultToolsRetryBackoffFactor holds the default value on creation for the tools_retry_backoff_factor field.
 	agentruntimesetting.DefaultToolsRetryBackoffFactor = agentruntimesettingDescToolsRetryBackoffFactor.Default.(float64)
 	// agentruntimesettingDescToolsRetryMaxIntervalMs is the schema descriptor for tools_retry_max_interval_ms field.
-	agentruntimesettingDescToolsRetryMaxIntervalMs := agentruntimesettingFields[136].Descriptor()
+	agentruntimesettingDescToolsRetryMaxIntervalMs := agentruntimesettingFields[137].Descriptor()
 	// agentruntimesetting.DefaultToolsRetryMaxIntervalMs holds the default value on creation for the tools_retry_max_interval_ms field.
 	agentruntimesetting.DefaultToolsRetryMaxIntervalMs = agentruntimesettingDescToolsRetryMaxIntervalMs.Default.(int)
 	// agentruntimesettingDescToolsRetryJitter is the schema descriptor for tools_retry_jitter field.
-	agentruntimesettingDescToolsRetryJitter := agentruntimesettingFields[137].Descriptor()
+	agentruntimesettingDescToolsRetryJitter := agentruntimesettingFields[138].Descriptor()
 	// agentruntimesetting.DefaultToolsRetryJitter holds the default value on creation for the tools_retry_jitter field.
 	agentruntimesetting.DefaultToolsRetryJitter = agentruntimesettingDescToolsRetryJitter.Default.(bool)
 	// agentruntimesettingDescToolsParallelEnabled is the schema descriptor for tools_parallel_enabled field.
-	agentruntimesettingDescToolsParallelEnabled := agentruntimesettingFields[138].Descriptor()
+	agentruntimesettingDescToolsParallelEnabled := agentruntimesettingFields[139].Descriptor()
 	// agentruntimesetting.DefaultToolsParallelEnabled holds the default value on creation for the tools_parallel_enabled field.
 	agentruntimesetting.DefaultToolsParallelEnabled = agentruntimesettingDescToolsParallelEnabled.Default.(bool)
 	// agentruntimesettingDescToolsStreamingEnabled is the schema descriptor for tools_streaming_enabled field.
-	agentruntimesettingDescToolsStreamingEnabled := agentruntimesettingFields[139].Descriptor()
+	agentruntimesettingDescToolsStreamingEnabled := agentruntimesettingFields[140].Descriptor()
 	// agentruntimesetting.DefaultToolsStreamingEnabled holds the default value on creation for the tools_streaming_enabled field.
 	agentruntimesetting.DefaultToolsStreamingEnabled = agentruntimesettingDescToolsStreamingEnabled.Default.(bool)
 	// agentruntimesettingDescToolsCircuitBreakerEnabled is the schema descriptor for tools_circuit_breaker_enabled field.
-	agentruntimesettingDescToolsCircuitBreakerEnabled := agentruntimesettingFields[140].Descriptor()
+	agentruntimesettingDescToolsCircuitBreakerEnabled := agentruntimesettingFields[141].Descriptor()
 	// agentruntimesetting.DefaultToolsCircuitBreakerEnabled holds the default value on creation for the tools_circuit_breaker_enabled field.
 	agentruntimesetting.DefaultToolsCircuitBreakerEnabled = agentruntimesettingDescToolsCircuitBreakerEnabled.Default.(bool)
 	// agentruntimesettingDescToolsCircuitBreakerOverridesJSON is the schema descriptor for tools_circuit_breaker_overrides_json field.
-	agentruntimesettingDescToolsCircuitBreakerOverridesJSON := agentruntimesettingFields[141].Descriptor()
+	agentruntimesettingDescToolsCircuitBreakerOverridesJSON := agentruntimesettingFields[142].Descriptor()
 	// agentruntimesetting.DefaultToolsCircuitBreakerOverridesJSON holds the default value on creation for the tools_circuit_breaker_overrides_json field.
 	agentruntimesetting.DefaultToolsCircuitBreakerOverridesJSON = agentruntimesettingDescToolsCircuitBreakerOverridesJSON.Default.(string)
 	// agentruntimesettingDescToolsDeferredJSON is the schema descriptor for tools_deferred_json field.
-	agentruntimesettingDescToolsDeferredJSON := agentruntimesettingFields[142].Descriptor()
+	agentruntimesettingDescToolsDeferredJSON := agentruntimesettingFields[143].Descriptor()
 	// agentruntimesetting.DefaultToolsDeferredJSON holds the default value on creation for the tools_deferred_json field.
 	agentruntimesetting.DefaultToolsDeferredJSON = agentruntimesettingDescToolsDeferredJSON.Default.(string)
 	// agentruntimesettingDescToolsCommandSafetyEnabled is the schema descriptor for tools_command_safety_enabled field.
-	agentruntimesettingDescToolsCommandSafetyEnabled := agentruntimesettingFields[143].Descriptor()
+	agentruntimesettingDescToolsCommandSafetyEnabled := agentruntimesettingFields[144].Descriptor()
 	// agentruntimesetting.DefaultToolsCommandSafetyEnabled holds the default value on creation for the tools_command_safety_enabled field.
 	agentruntimesetting.DefaultToolsCommandSafetyEnabled = agentruntimesettingDescToolsCommandSafetyEnabled.Default.(bool)
 	// agentruntimesettingDescToolsExecutionTimeoutSec is the schema descriptor for tools_execution_timeout_sec field.
-	agentruntimesettingDescToolsExecutionTimeoutSec := agentruntimesettingFields[144].Descriptor()
+	agentruntimesettingDescToolsExecutionTimeoutSec := agentruntimesettingFields[145].Descriptor()
 	// agentruntimesetting.DefaultToolsExecutionTimeoutSec holds the default value on creation for the tools_execution_timeout_sec field.
 	agentruntimesetting.DefaultToolsExecutionTimeoutSec = agentruntimesettingDescToolsExecutionTimeoutSec.Default.(int)
 	// agentruntimesettingDescLoopGuardToolLoadMax is the schema descriptor for loop_guard_tool_load_max field.
-	agentruntimesettingDescLoopGuardToolLoadMax := agentruntimesettingFields[145].Descriptor()
+	agentruntimesettingDescLoopGuardToolLoadMax := agentruntimesettingFields[146].Descriptor()
 	// agentruntimesetting.DefaultLoopGuardToolLoadMax holds the default value on creation for the loop_guard_tool_load_max field.
 	agentruntimesetting.DefaultLoopGuardToolLoadMax = agentruntimesettingDescLoopGuardToolLoadMax.Default.(int)
 	// agentruntimesettingDescLoopGuardWallSoftSec is the schema descriptor for loop_guard_wall_soft_sec field.
-	agentruntimesettingDescLoopGuardWallSoftSec := agentruntimesettingFields[146].Descriptor()
+	agentruntimesettingDescLoopGuardWallSoftSec := agentruntimesettingFields[147].Descriptor()
 	// agentruntimesetting.DefaultLoopGuardWallSoftSec holds the default value on creation for the loop_guard_wall_soft_sec field.
 	agentruntimesetting.DefaultLoopGuardWallSoftSec = agentruntimesettingDescLoopGuardWallSoftSec.Default.(int)
 	// agentruntimesettingDescLoopGuardWallHardSec is the schema descriptor for loop_guard_wall_hard_sec field.
-	agentruntimesettingDescLoopGuardWallHardSec := agentruntimesettingFields[147].Descriptor()
+	agentruntimesettingDescLoopGuardWallHardSec := agentruntimesettingFields[148].Descriptor()
 	// agentruntimesetting.DefaultLoopGuardWallHardSec holds the default value on creation for the loop_guard_wall_hard_sec field.
 	agentruntimesetting.DefaultLoopGuardWallHardSec = agentruntimesettingDescLoopGuardWallHardSec.Default.(int)
 	// agentruntimesettingDescForgetPolicyJSON is the schema descriptor for forget_policy_json field.
-	agentruntimesettingDescForgetPolicyJSON := agentruntimesettingFields[148].Descriptor()
+	agentruntimesettingDescForgetPolicyJSON := agentruntimesettingFields[149].Descriptor()
 	// agentruntimesetting.DefaultForgetPolicyJSON holds the default value on creation for the forget_policy_json field.
 	agentruntimesetting.DefaultForgetPolicyJSON = agentruntimesettingDescForgetPolicyJSON.Default.(string)
 	// agentruntimesettingDescToolWeightJSON is the schema descriptor for tool_weight_json field.
-	agentruntimesettingDescToolWeightJSON := agentruntimesettingFields[149].Descriptor()
+	agentruntimesettingDescToolWeightJSON := agentruntimesettingFields[150].Descriptor()
 	// agentruntimesetting.DefaultToolWeightJSON holds the default value on creation for the tool_weight_json field.
 	agentruntimesetting.DefaultToolWeightJSON = agentruntimesettingDescToolWeightJSON.Default.(string)
 	// agentruntimesettingDescDreamSnapshotJSON is the schema descriptor for dream_snapshot_json field.
-	agentruntimesettingDescDreamSnapshotJSON := agentruntimesettingFields[150].Descriptor()
+	agentruntimesettingDescDreamSnapshotJSON := agentruntimesettingFields[151].Descriptor()
 	// agentruntimesetting.DefaultDreamSnapshotJSON holds the default value on creation for the dream_snapshot_json field.
 	agentruntimesetting.DefaultDreamSnapshotJSON = agentruntimesettingDescDreamSnapshotJSON.Default.(string)
 	// agentruntimesettingDescVerificationTruncateChars is the schema descriptor for verification_truncate_chars field.
-	agentruntimesettingDescVerificationTruncateChars := agentruntimesettingFields[151].Descriptor()
+	agentruntimesettingDescVerificationTruncateChars := agentruntimesettingFields[152].Descriptor()
 	// agentruntimesetting.DefaultVerificationTruncateChars holds the default value on creation for the verification_truncate_chars field.
 	agentruntimesetting.DefaultVerificationTruncateChars = agentruntimesettingDescVerificationTruncateChars.Default.(int)
 	// agentruntimesettingDescCreatedAt is the schema descriptor for created_at field.
-	agentruntimesettingDescCreatedAt := agentruntimesettingFields[152].Descriptor()
+	agentruntimesettingDescCreatedAt := agentruntimesettingFields[153].Descriptor()
 	// agentruntimesetting.DefaultCreatedAt holds the default value on creation for the created_at field.
 	agentruntimesetting.DefaultCreatedAt = agentruntimesettingDescCreatedAt.Default.(string)
 	// agentruntimesettingDescUpdatedAt is the schema descriptor for updated_at field.
-	agentruntimesettingDescUpdatedAt := agentruntimesettingFields[153].Descriptor()
+	agentruntimesettingDescUpdatedAt := agentruntimesettingFields[154].Descriptor()
 	// agentruntimesetting.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	agentruntimesetting.DefaultUpdatedAt = agentruntimesettingDescUpdatedAt.Default.(string)
 	// agentruntimesettingDescID is the schema descriptor for id field.
@@ -7031,6 +7039,12 @@ func init() {
 	taskdeadletterDescResolvedAt := taskdeadletterFields[11].Descriptor()
 	// taskdeadletter.DefaultResolvedAt holds the default value on creation for the resolved_at field.
 	taskdeadletter.DefaultResolvedAt = taskdeadletterDescResolvedAt.Default.(string)
+	// taskdeadletterDescWorkspaceID is the schema descriptor for workspace_id field.
+	taskdeadletterDescWorkspaceID := taskdeadletterFields[12].Descriptor()
+	// taskdeadletter.DefaultWorkspaceID holds the default value on creation for the workspace_id field.
+	taskdeadletter.DefaultWorkspaceID = taskdeadletterDescWorkspaceID.Default.(string)
+	// taskdeadletter.WorkspaceIDValidator is a validator for the "workspace_id" field. It is called by the builders before save.
+	taskdeadletter.WorkspaceIDValidator = taskdeadletterDescWorkspaceID.Validators[0].(func(string) error)
 	// taskdeadletterDescID is the schema descriptor for id field.
 	taskdeadletterDescID := taskdeadletterFields[0].Descriptor()
 	// taskdeadletter.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -7377,6 +7391,12 @@ func init() {
 	teamrun.DefaultTeamRunV2ID = teamrunDescTeamRunV2ID.Default.(string)
 	// teamrun.TeamRunV2IDValidator is a validator for the "team_run_v2_id" field. It is called by the builders before save.
 	teamrun.TeamRunV2IDValidator = teamrunDescTeamRunV2ID.Validators[0].(func(string) error)
+	// teamrunDescWorkspaceID is the schema descriptor for workspace_id field.
+	teamrunDescWorkspaceID := teamrunFields[22].Descriptor()
+	// teamrun.DefaultWorkspaceID holds the default value on creation for the workspace_id field.
+	teamrun.DefaultWorkspaceID = teamrunDescWorkspaceID.Default.(string)
+	// teamrun.WorkspaceIDValidator is a validator for the "workspace_id" field. It is called by the builders before save.
+	teamrun.WorkspaceIDValidator = teamrunDescWorkspaceID.Validators[0].(func(string) error)
 	// teamrunDescID is the schema descriptor for id field.
 	teamrunDescID := teamrunFields[0].Descriptor()
 	// teamrun.IDValidator is a validator for the "id" field. It is called by the builders before save.

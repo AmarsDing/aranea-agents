@@ -302,7 +302,7 @@ const failedMemberCount = computed(() => props.team.members.filter((m) => m.stat
   border-radius: 50%
   background: color-mix(in srgb, var(--color-accent) 10%, var(--glass-surface))
   color: var(--color-accent)
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   display: flex
   align-items: center
@@ -344,7 +344,7 @@ const failedMemberCount = computed(() => props.team.members.filter((m) => m.stat
   line-height: 1.3
 
 .team-progress-card__summary
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
   line-height: 1.3
 
@@ -352,8 +352,8 @@ const failedMemberCount = computed(() => props.team.members.filter((m) => m.stat
   display: flex
   align-items: center
   margin-left: var(--nt-space-8)
-  padding: 2px 6px
-  border-radius: 4px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
   background: color-mix(in srgb, var(--color-warning) 8%, transparent)
 
 .team-progress-card__cancel
@@ -384,8 +384,8 @@ const failedMemberCount = computed(() => props.team.members.filter((m) => m.stat
   display: flex
   align-items: center
   margin-left: var(--nt-space-8)
-  padding: 2px 6px
-  border-radius: 4px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
   color: var(--color-danger)
   background: color-mix(in srgb, var(--color-danger) 6%, transparent)
 
@@ -393,8 +393,8 @@ const failedMemberCount = computed(() => props.team.members.filter((m) => m.stat
   display: flex
   align-items: center
   margin-left: var(--nt-space-8)
-  padding: 2px 6px
-  border-radius: 4px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
   color: var(--color-warning)
   background: color-mix(in srgb, var(--color-warning) 8%, transparent)
 
@@ -410,7 +410,7 @@ const failedMemberCount = computed(() => props.team.members.filter((m) => m.stat
   border: 1px solid var(--glass-border)
 
 .team-progress-card__detail-item
-  padding: 2px 0
+  padding: calc(var(--nt-space-1) / 2) 0
 
 .team-progress-card__detail-avatar
   width: 16px
@@ -420,7 +420,7 @@ const failedMemberCount = computed(() => props.team.members.filter((m) => m.stat
   display: flex
   align-items: center
   justify-content: center
-  font-size: 8px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   color: var(--color-text-secondary)
   flex-shrink: 0
@@ -442,7 +442,7 @@ const failedMemberCount = computed(() => props.team.members.filter((m) => m.stat
   border-radius: 50%
   background: color-mix(in srgb, var(--color-accent) 10%, var(--glass-surface))
   color: var(--color-accent)
-  font-size: 9px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   display: flex
   align-items: center
@@ -450,9 +450,9 @@ const failedMemberCount = computed(() => props.team.members.filter((m) => m.stat
 
 .tp-action-btn
   border: none
-  border-radius: 4px
-  padding: 2px 8px
-  font-size: 11px
+  border-radius: var(--nt-radius-s)
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   line-height: 1.4
   cursor: pointer
@@ -473,7 +473,7 @@ const failedMemberCount = computed(() => props.team.members.filter((m) => m.stat
 // Expand/collapse transition
 .tp-expand-enter-active,
 .tp-expand-leave-active
-  transition: all 0.2s ease
+  transition: opacity 0.2s ease, max-height 0.2s ease, margin-top 0.2s ease
   overflow: hidden
 
 .tp-expand-enter-from,

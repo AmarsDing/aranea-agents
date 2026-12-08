@@ -443,27 +443,62 @@ func actorTypeOrDefault(t string) string {
 // DecideExecution 放行后调用。返回值绝不出现在日志/prompt/API 响应；
 // 调用方用完应立即丢弃。失败时落 failed 审计并 fail-closed。
 func (u *CredentialUsecase) RevealSecretForExecution(ctx context.Context, id int64, action string, actor ExecutionActor) (string, error) {
+	return u.revealCredentialForExecution(ctx, id, action, actor, "")
+}
+
+// RevealSiteTokenForExecution reads the destination, kind and encrypted token
+// from the same record before releasing a token to a registered integration.
+func (u *CredentialUsecase) RevealSiteTokenForExecution(ctx context.Context, id int64, site, action string, actor ExecutionActor) (string, error) {
+	site = NormalizeCredentialSite(site)
+	if site == "" {
+		return "", apierror.BadRequest("CREDENTIAL", "credential destination is required")
+	}
+	return u.revealCredentialForExecution(ctx, id, action, actor, site)
+}
+
+func (u *CredentialUsecase) revealCredentialForExecution(ctx context.Context, id int64, action string, actor ExecutionActor, expectedSite string) (string, error) {
 	if err := u.requireCrypto(); err != nil {
 		return "", err
 	}
-	cred, enc, err := u.repo.GetCredentialSecret(ctx, u.workspaceOf(ctx), id)
-	if err != nil {
-		return "", err
-	}
-	plain, err := u.crypto.DecryptSecret(ctx, enc)
-	if err != nil {
+	site := expectedSite
+	audit := func(verdict, reason string) {
 		u.RecordExecution(ctx, CredentialExecution{
 			CredentialID: id,
-			Site:         cred.Site,
+			Site:         site,
 			Action:       action,
 			ActorType:    actorTypeOrDefault(actor.ActorType),
 			ActorKey:     actor.ActorKey,
 			AgentID:      actor.AgentID,
 			SessionID:    actor.SessionID,
-			Verdict:      CredentialVerdictFailed,
-			Reason:       "decrypt failed",
+			Verdict:      verdict,
+			Reason:       reason,
 		})
+	}
+	cred, enc, err := u.repo.GetCredentialSecret(ctx, u.workspaceOf(ctx), id)
+	if err != nil {
+		if expectedSite != "" {
+			audit(CredentialVerdictDeniedNotFound, "integration credential unavailable")
+		}
 		return "", err
+	}
+	site = cred.Site
+	if expectedSite != "" {
+		if NormalizeCredentialSite(cred.Site) != expectedSite || cred.SecretKind != CredentialKindToken {
+			audit(CredentialVerdictDeniedPolicy, "credential site or kind does not match the integration")
+			return "", apierror.FailedPrecondition("CREDENTIAL", "integration requires a token for its registered site")
+		}
+		if cred.Sensitivity == CredentialSensitivityHigh || u.IsHighSensitivitySite(expectedSite) {
+			audit(CredentialVerdictDeniedSensitivity, "credential is marked sensitive")
+			return "", apierror.Forbidden("CREDENTIAL", "integration cannot use high-sensitivity credentials")
+		}
+	}
+	plain, err := u.crypto.DecryptSecret(ctx, enc)
+	if err != nil {
+		audit(CredentialVerdictFailed, "decrypt failed")
+		return "", err
+	}
+	if expectedSite != "" {
+		audit(CredentialVerdictAllowed, "")
 	}
 	return plain, nil
 }

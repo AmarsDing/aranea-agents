@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -126,12 +127,20 @@ func TestEventDeliveryOutbox_InsertAndListAfter(t *testing.T) {
 		t.Fatalf("unknown event_id should return empty, got %d", len(unknown))
 	}
 
-	// Duplicate (session_id, seq) is ignored (ON CONFLICT DO NOTHING).
+	// FR-9: Idempotent retry with the same (session_id, seq, event_id) succeeds
+	// silently without adding a duplicate row; colliding on (session_id, seq) with
+	// a different event_id surfaces ErrEventOutboxSeqConflict so callers can re-seq.
 	if err := repo.Insert(ctx, biz.EventDeliveryOutboxRow{
-		ID: "row-dup", SessionID: "sess-1", Seq: 1, EventID: "v2:sess-1:1:dup",
+		ID: "row-dup-same", SessionID: "sess-1", Seq: 1, EventID: "v2:sess-1:1:task.completed:t1",
 		Kind: "task.completed", Payload: []byte(`{}`), CreatedAt: now,
 	}); err != nil {
-		t.Fatalf("duplicate insert: %v", err)
+		t.Fatalf("idempotent same-event insert: %v", err)
+	}
+	if err := repo.Insert(ctx, biz.EventDeliveryOutboxRow{
+		ID: "row-dup-conflict", SessionID: "sess-1", Seq: 1, EventID: "v2:sess-1:1:dup",
+		Kind: "task.completed", Payload: []byte(`{}`), CreatedAt: now,
+	}); !errors.Is(err, biz.ErrEventOutboxSeqConflict) {
+		t.Fatalf("seq conflict with different event_id: got %v, want ErrEventOutboxSeqConflict", err)
 	}
 	all, err := repo.ListAfter(ctx, "sess-1", "", 0, 100)
 	if err != nil {

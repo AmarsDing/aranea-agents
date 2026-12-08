@@ -21,14 +21,17 @@ const _ = http.SupportPackageIsVersion1
 
 const OperationSelfImprovementServiceApproveRun = "/kratos.self_improvement.v1.SelfImprovementService/ApproveRun"
 const OperationSelfImprovementServiceCloseRun = "/kratos.self_improvement.v1.SelfImprovementService/CloseRun"
+const OperationSelfImprovementServiceConfirmDeployed = "/kratos.self_improvement.v1.SelfImprovementService/ConfirmDeployed"
 const OperationSelfImprovementServiceControlRun = "/kratos.self_improvement.v1.SelfImprovementService/ControlRun"
 const OperationSelfImprovementServiceGetOutcomeStats = "/kratos.self_improvement.v1.SelfImprovementService/GetOutcomeStats"
 const OperationSelfImprovementServiceGetRiskRules = "/kratos.self_improvement.v1.SelfImprovementService/GetRiskRules"
 const OperationSelfImprovementServiceGetRun = "/kratos.self_improvement.v1.SelfImprovementService/GetRun"
 const OperationSelfImprovementServiceGetStatus = "/kratos.self_improvement.v1.SelfImprovementService/GetStatus"
 const OperationSelfImprovementServiceListRuns = "/kratos.self_improvement.v1.SelfImprovementService/ListRuns"
+const OperationSelfImprovementServiceProceedToPatch = "/kratos.self_improvement.v1.SelfImprovementService/ProceedToPatch"
 const OperationSelfImprovementServiceRejectRun = "/kratos.self_improvement.v1.SelfImprovementService/RejectRun"
 const OperationSelfImprovementServiceRollbackRun = "/kratos.self_improvement.v1.SelfImprovementService/RollbackRun"
+const OperationSelfImprovementServiceTriggerFromTrace = "/kratos.self_improvement.v1.SelfImprovementService/TriggerFromTrace"
 const OperationSelfImprovementServiceUpdateRiskRules = "/kratos.self_improvement.v1.SelfImprovementService/UpdateRiskRules"
 
 type SelfImprovementServiceHTTPServer interface {
@@ -36,6 +39,9 @@ type SelfImprovementServiceHTTPServer interface {
 	ApproveRun(context.Context, *ApproveRunRequest) (*ApproveRunResponse, error)
 	// CloseRun CloseRun closes an observing run early (confirmed effective).
 	CloseRun(context.Context, *CloseRunRequest) (*CloseRunResponse, error)
+	// ConfirmDeployed ConfirmDeployed transitions a branch_ready code/test run to observing
+	// after the operator confirms the branch has been merged & deployed live.
+	ConfirmDeployed(context.Context, *ConfirmDeployedRequest) (*ConfirmDeployedResponse, error)
 	// ControlRun ControlRun issues a user-intervention command to an in-flight run
 	// (pause / skip_retry / rollback). The command is consumed asynchronously
 	// by the pipeline at stage boundaries; only runs in
@@ -59,10 +65,16 @@ type SelfImprovementServiceHTTPServer interface {
 	// ListRuns ListRuns returns runs filtered by status / risk_level / trigger_source
 	// with pagination. Heavy fields (diff/diagnosis/report) are omitted.
 	ListRuns(context.Context, *ListRunsRequest) (*ListRunsResponse, error)
+	// ProceedToPatch ProceedToPatch promotes a diagnose_only run (awaiting_patch) to patching,
+	// reusing the already-computed Diagnosis.
+	ProceedToPatch(context.Context, *ProceedToPatchRequest) (*ProceedToPatchResponse, error)
 	// RejectRun RejectRun rejects an awaiting_governance run (reason required).
 	RejectRun(context.Context, *RejectRunRequest) (*RejectRunResponse, error)
 	// RollbackRun RollbackRun manually rolls back an applied/observing run.
 	RollbackRun(context.Context, *RollbackRunRequest) (*RollbackRunResponse, error)
+	// TriggerFromTrace TriggerFromTrace starts a self-improvement run directly from an operator-
+	// selected trace_id (building a redacted EvidenceBundle from flow_log_events).
+	TriggerFromTrace(context.Context, *TriggerFromTraceRequest) (*TriggerFromTraceResponse, error)
 	// UpdateRiskRules UpdateRiskRules persists a new risk-classification rule set
 	// (design §七; takes effect for newly-classified runs).
 	UpdateRiskRules(context.Context, *UpdateRiskRulesRequest) (*UpdateRiskRulesResponse, error)
@@ -81,6 +93,9 @@ func RegisterSelfImprovementServiceHTTPServer(s *http.Server, srv SelfImprovemen
 	r.GET("/v1/self-improvement/status", _SelfImprovementService_GetStatus0_HTTP_Handler(srv))
 	r.GET("/v1/self-improvement/risk-rules", _SelfImprovementService_GetRiskRules0_HTTP_Handler(srv))
 	r.PUT("/v1/self-improvement/risk-rules", _SelfImprovementService_UpdateRiskRules0_HTTP_Handler(srv))
+	r.POST("/v1/self-improvement/runs/{id}/confirm-deployed", _SelfImprovementService_ConfirmDeployed0_HTTP_Handler(srv))
+	r.POST("/v1/self-improvement/runs/{id}/proceed-patch", _SelfImprovementService_ProceedToPatch0_HTTP_Handler(srv))
+	r.POST("/v1/self-improvement/runs/from-trace", _SelfImprovementService_TriggerFromTrace0_HTTP_Handler(srv))
 }
 
 func _SelfImprovementService_ListRuns2_HTTP_Handler(srv SelfImprovementServiceHTTPServer) func(ctx http.Context) error {
@@ -328,11 +343,86 @@ func _SelfImprovementService_UpdateRiskRules0_HTTP_Handler(srv SelfImprovementSe
 	}
 }
 
+func _SelfImprovementService_ConfirmDeployed0_HTTP_Handler(srv SelfImprovementServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ConfirmDeployedRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSelfImprovementServiceConfirmDeployed)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ConfirmDeployed(ctx, req.(*ConfirmDeployedRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ConfirmDeployedResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SelfImprovementService_ProceedToPatch0_HTTP_Handler(srv SelfImprovementServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ProceedToPatchRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSelfImprovementServiceProceedToPatch)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ProceedToPatch(ctx, req.(*ProceedToPatchRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ProceedToPatchResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SelfImprovementService_TriggerFromTrace0_HTTP_Handler(srv SelfImprovementServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in TriggerFromTraceRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSelfImprovementServiceTriggerFromTrace)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.TriggerFromTrace(ctx, req.(*TriggerFromTraceRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*TriggerFromTraceResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type SelfImprovementServiceHTTPClient interface {
 	// ApproveRun ApproveRun approves a high-risk run (awaiting_governance → applying).
 	ApproveRun(ctx context.Context, req *ApproveRunRequest, opts ...http.CallOption) (rsp *ApproveRunResponse, err error)
 	// CloseRun CloseRun closes an observing run early (confirmed effective).
 	CloseRun(ctx context.Context, req *CloseRunRequest, opts ...http.CallOption) (rsp *CloseRunResponse, err error)
+	// ConfirmDeployed ConfirmDeployed transitions a branch_ready code/test run to observing
+	// after the operator confirms the branch has been merged & deployed live.
+	ConfirmDeployed(ctx context.Context, req *ConfirmDeployedRequest, opts ...http.CallOption) (rsp *ConfirmDeployedResponse, err error)
 	// ControlRun ControlRun issues a user-intervention command to an in-flight run
 	// (pause / skip_retry / rollback). The command is consumed asynchronously
 	// by the pipeline at stage boundaries; only runs in
@@ -356,10 +446,16 @@ type SelfImprovementServiceHTTPClient interface {
 	// ListRuns ListRuns returns runs filtered by status / risk_level / trigger_source
 	// with pagination. Heavy fields (diff/diagnosis/report) are omitted.
 	ListRuns(ctx context.Context, req *ListRunsRequest, opts ...http.CallOption) (rsp *ListRunsResponse, err error)
+	// ProceedToPatch ProceedToPatch promotes a diagnose_only run (awaiting_patch) to patching,
+	// reusing the already-computed Diagnosis.
+	ProceedToPatch(ctx context.Context, req *ProceedToPatchRequest, opts ...http.CallOption) (rsp *ProceedToPatchResponse, err error)
 	// RejectRun RejectRun rejects an awaiting_governance run (reason required).
 	RejectRun(ctx context.Context, req *RejectRunRequest, opts ...http.CallOption) (rsp *RejectRunResponse, err error)
 	// RollbackRun RollbackRun manually rolls back an applied/observing run.
 	RollbackRun(ctx context.Context, req *RollbackRunRequest, opts ...http.CallOption) (rsp *RollbackRunResponse, err error)
+	// TriggerFromTrace TriggerFromTrace starts a self-improvement run directly from an operator-
+	// selected trace_id (building a redacted EvidenceBundle from flow_log_events).
+	TriggerFromTrace(ctx context.Context, req *TriggerFromTraceRequest, opts ...http.CallOption) (rsp *TriggerFromTraceResponse, err error)
 	// UpdateRiskRules UpdateRiskRules persists a new risk-classification rule set
 	// (design §七; takes effect for newly-classified runs).
 	UpdateRiskRules(ctx context.Context, req *UpdateRiskRulesRequest, opts ...http.CallOption) (rsp *UpdateRiskRulesResponse, err error)
@@ -393,6 +489,21 @@ func (c *SelfImprovementServiceHTTPClientImpl) CloseRun(ctx context.Context, in 
 	pattern := "/v1/self-improvement/runs/{id}/close"
 	path := binding.EncodeURL(pattern, in, false)
 	opts = append(opts, http.Operation(OperationSelfImprovementServiceCloseRun))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ConfirmDeployed ConfirmDeployed transitions a branch_ready code/test run to observing
+// after the operator confirms the branch has been merged & deployed live.
+func (c *SelfImprovementServiceHTTPClientImpl) ConfirmDeployed(ctx context.Context, in *ConfirmDeployedRequest, opts ...http.CallOption) (*ConfirmDeployedResponse, error) {
+	var out ConfirmDeployedResponse
+	pattern := "/v1/self-improvement/runs/{id}/confirm-deployed"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationSelfImprovementServiceConfirmDeployed))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
@@ -496,6 +607,21 @@ func (c *SelfImprovementServiceHTTPClientImpl) ListRuns(ctx context.Context, in 
 	return &out, nil
 }
 
+// ProceedToPatch ProceedToPatch promotes a diagnose_only run (awaiting_patch) to patching,
+// reusing the already-computed Diagnosis.
+func (c *SelfImprovementServiceHTTPClientImpl) ProceedToPatch(ctx context.Context, in *ProceedToPatchRequest, opts ...http.CallOption) (*ProceedToPatchResponse, error) {
+	var out ProceedToPatchResponse
+	pattern := "/v1/self-improvement/runs/{id}/proceed-patch"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationSelfImprovementServiceProceedToPatch))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // RejectRun RejectRun rejects an awaiting_governance run (reason required).
 func (c *SelfImprovementServiceHTTPClientImpl) RejectRun(ctx context.Context, in *RejectRunRequest, opts ...http.CallOption) (*RejectRunResponse, error) {
 	var out RejectRunResponse
@@ -516,6 +642,21 @@ func (c *SelfImprovementServiceHTTPClientImpl) RollbackRun(ctx context.Context, 
 	pattern := "/v1/self-improvement/runs/{id}/rollback"
 	path := binding.EncodeURL(pattern, in, false)
 	opts = append(opts, http.Operation(OperationSelfImprovementServiceRollbackRun))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TriggerFromTrace TriggerFromTrace starts a self-improvement run directly from an operator-
+// selected trace_id (building a redacted EvidenceBundle from flow_log_events).
+func (c *SelfImprovementServiceHTTPClientImpl) TriggerFromTrace(ctx context.Context, in *TriggerFromTraceRequest, opts ...http.CallOption) (*TriggerFromTraceResponse, error) {
+	var out TriggerFromTraceResponse
+	pattern := "/v1/self-improvement/runs/from-trace"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationSelfImprovementServiceTriggerFromTrace))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {

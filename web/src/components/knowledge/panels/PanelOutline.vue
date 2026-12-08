@@ -36,5 +36,5 @@ const { t } = useI18n();
 @use './panel-shared'
 
 .kb-panel-outline__item
-  font-size: 12.5px
+  font-size: var(--nt-fs-body)
 </style>

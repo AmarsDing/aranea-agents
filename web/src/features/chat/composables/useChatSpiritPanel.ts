@@ -293,7 +293,7 @@ export function useChatSpiritPanel(workspace: Workspace) {
     for (const ms of activityStore.memberSessions.values()) {
       if (ms.SessionID === sessionId) {
         const prev = ms.Status;
-        activityStore.upsertMemberSession({ ...ms, Status: status });
+        activityStore.patchMemberSessionStatusByChatSession(sessionId, status);
         return prev;
       }
     }

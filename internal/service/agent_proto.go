@@ -3,6 +3,8 @@ package service
 import (
 	v1 "aranea-agents/api/kratos/agent/v1"
 	"aranea-agents/internal/biz"
+
+	"google.golang.org/protobuf/proto"
 )
 
 func fromProtoFile(pb *v1.AgentPromptFile) biz.AgentPromptFile {
@@ -75,8 +77,6 @@ func fromProtoAgent(pb *v1.Agent) biz.Agent {
 		Provider:           pb.GetProvider(),
 		Model:              pb.GetModel(),
 		Status:             pb.GetStatus(),
-		IsDefault:          biz.BoolPtr(pb.GetIsDefault()),
-		IsFavorite:         biz.BoolPtr(pb.GetIsFavorite()),
 		Icon:               pb.GetIcon(),
 		AgentDescription:   pb.GetAgentDescription(),
 		PositionID:         pb.GetPositionId(),
@@ -95,6 +95,12 @@ func fromProtoAgent(pb *v1.Agent) biz.Agent {
 		AgentKind:          pb.GetAgentKind(),
 		A2AProxy:           fromProtoA2AProxy(pb.GetA2AProxyConfig()),
 		Readonly:           pb.GetReadonly(),
+	}
+	if pb.IsDefault != nil {
+		a.IsDefault = biz.BoolPtr(*pb.IsDefault)
+	}
+	if pb.IsFavorite != nil {
+		a.IsFavorite = biz.BoolPtr(*pb.IsFavorite)
 	}
 	biz.HydrateAgentKind(&a)
 	if s := fromProtoRuntime(pb.GetSettings()); s != nil {
@@ -115,8 +121,8 @@ func toProtoAgent(b biz.Agent) *v1.Agent {
 		Provider:              b.Provider,
 		Model:                 b.Model,
 		Status:                b.Status,
-		IsDefault:             biz.BoolVal(b.IsDefault),
-		IsFavorite:            biz.BoolVal(b.IsFavorite),
+		IsDefault:             proto.Bool(biz.BoolVal(b.IsDefault)),
+		IsFavorite:            proto.Bool(biz.BoolVal(b.IsFavorite)),
 		Icon:                  b.Icon,
 		AgentDescription:      b.AgentDescription,
 		PositionId:            b.PositionID,

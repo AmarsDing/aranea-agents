@@ -4,33 +4,41 @@
     :persistent="persistent || loading"
     :position="dialogPosition"
     :maximized="maximized"
+    :aria-labelledby="titleId"
+    :aria-busy="loading"
     no-refocus
     @escape-key="requestClose"
     @hide="restoreFocus"
   >
-    <q-card class="app-dialog" :class="cardClasses" :aria-labelledby="titleId" :aria-busy="loading">
+    <q-card class="app-dialog" :class="cardClasses">
       <q-card-section class="app-dialog__header">
         <div class="app-dialog__header-main">
           <slot name="header-prefix" />
           <div class="app-dialog__heading">
-            <q-icon v-if="icon" :name="icon" size="22px" aria-hidden="true" />
+            <q-icon v-if="icon" :name="icon" size="20px" aria-hidden="true" />
             <div class="app-dialog__heading-copy">
               <h2 :id="titleId" class="app-dialog__title">{{ title }}</h2>
               <p v-if="subtitle" class="app-dialog__subtitle">{{ subtitle }}</p>
             </div>
           </div>
         </div>
-        <q-btn
-          flat
-          round
-          dense
-          icon="close"
-          data-test="dialog-close"
-          :disable="loading"
-          :aria-label="t('shell.common.close')"
-          @click="closeExplicit"
-        />
+        <div class="app-dialog__header-actions">
+          <slot name="header-actions" />
+          <q-btn
+            flat
+            round
+            dense
+            icon="close"
+            data-test="dialog-close"
+            :disable="loading"
+            :aria-label="t('shell.common.close')"
+            @click="closeExplicit"
+          />
+        </div>
       </q-card-section>
+      <div v-if="$slots.subheader" class="app-dialog__subheader">
+        <slot name="subheader" />
+      </div>
       <q-card-section class="app-dialog__body"><slot /></q-card-section>
       <q-card-actions v-if="$slots.actions" align="right" class="app-dialog__actions">
         <slot name="actions" />

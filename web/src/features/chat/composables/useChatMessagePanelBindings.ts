@@ -60,7 +60,7 @@ export function buildSpiritStatusBarModel(input: SpiritStatusBarModelInput): Spi
   const { teams, activeTeam, usageSnapshot } = input;
   const running = teams.filter((t) => t.status === 'running' || t.status === 'pending').length;
   const interrupted = teams.filter((t) => t.status === 'interrupted').length;
-  const completed = teams.filter((t) => t.status === 'completed').length;
+  const completed = teams.filter((t) => t.status === 'completed' || t.status === 'partial_failure').length;
   const totalTokenIn = activeTeam?.tokenIn ?? 0;
   const totalTokenOut = activeTeam?.tokenOut ?? 0;
   const tokenUsage =
@@ -113,6 +113,7 @@ export function resolveMemberChatSessionId(args: {
 type MemberSessionPatchStore = {
   memberSessions: Map<string, MemberSession>;
   upsertMemberSession: (ms: MemberSession) => void;
+  patchMemberSessionStatusByChatSession?: (chatSessionId: string, status: MemberSessionStatus) => boolean;
 };
 
 /**
@@ -128,7 +129,11 @@ export function patchMemberSessionStatus(
   for (const ms of store.memberSessions.values()) {
     if (ms.SessionID === sessionId) {
       const prev = ms.Status;
-      store.upsertMemberSession({ ...ms, Status: status });
+      if (store.patchMemberSessionStatusByChatSession) {
+        store.patchMemberSessionStatusByChatSession(sessionId, status);
+      } else {
+        store.upsertMemberSession({ ...ms, Status: status });
+      }
       return prev;
     }
   }

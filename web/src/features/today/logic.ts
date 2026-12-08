@@ -253,7 +253,7 @@ export function classifyDelegated(tasks: readonly DelegatedTaskInput[], now: Dat
       agentKey: task.agentKey ?? '',
       state,
       at,
-      to: `/coding-tasks?focus=${encodeURIComponent(id)}`,
+      to: `/tasks?focus=${encodeURIComponent(id)}`,
       officeTaskId: '',
       detail: '',
     });

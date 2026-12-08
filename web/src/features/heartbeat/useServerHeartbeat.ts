@@ -5,6 +5,7 @@ import { getCurrentAdmin } from '../admin/api';
 import { useAuthStore } from '../../stores/auth';
 import { Notify } from 'quasar';
 import { getBackendOrigin, isWsSameOriginAsPage, isLocalHttpOrigin, readAccessTokenCookie } from '../../config/runtime';
+import { dismissServerRestartingNotice, showServerRestartingNotice } from './serverRestartNotice';
 import {
   HEARTBEAT_PING_INTERVAL_MS,
   HEARTBEAT_PONG_TIMEOUT_MS,
@@ -56,7 +57,7 @@ export async function checkBackendHealth(): Promise<boolean> {
   }
 }
 
-/** DEV 专用：后端优雅关闭后轮询 /healthz 等待其完成重启，超时视为未恢复。 */
+/** 后端优雅关闭后轮询 /healthz 等待其完成重启，超时视为暂未恢复。 */
 async function waitForBackendRecovery(): Promise<boolean> {
   const deadline = Date.now() + HEARTBEAT_SHUTDOWN_RECOVERY_TIMEOUT_MS;
   while (Date.now() < deadline) {
@@ -66,30 +67,21 @@ async function waitForBackendRecovery(): Promise<boolean> {
   return false;
 }
 
-async function shouldForceLogout(shutdown: boolean): Promise<boolean> {
-  if (shutdown) {
-    // DEV 下后端热重启是常态：等 /healthz 恢复后重新校验会话，仍有效则不强制登出；
-    // 生产保持原语义——收到 server_shutdown 即要求重新登录。
-    if (import.meta.env.DEV) {
-      if (!(await waitForBackendRecovery())) return true;
-      try {
-        await getCurrentAdmin();
-        return false;
-      } catch {
-        return true;
-      }
-    }
-    return true;
-  }
-  if (import.meta.env.DEV) return false;
-  if (!(await checkBackendHealth())) return true;
-  const auth = useAuthStore();
-  if (!auth.user) return false;
+function isAuthFailure(e: unknown): boolean {
+  const status = (e as { response?: { status?: number } } | null)?.response?.status;
+  return status === 401;
+}
+
+/**
+ * 会话校验：只有「鉴权真的失败」（401 或校验返回无用户）才视为失效；
+ * 网络错误 / 5xx（后端还在起来的路上）不算，继续重连。
+ */
+async function sessionCheckFails(): Promise<boolean> {
   try {
-    await getCurrentAdmin();
-    return false;
-  } catch {
-    return true;
+    const admin = await getCurrentAdmin();
+    return !admin;
+  } catch (e) {
+    return isAuthFailure(e);
   }
 }
 
@@ -179,6 +171,7 @@ function createHeartbeat(options?: ServerHeartbeatOptions) {
       degradedNotified = false;
       shutdownReceived = false;
       clearInitialTimer();
+      dismissServerRestartingNotice();
       touchLastAlive();
       startPing();
       startTimeoutCheck();
@@ -339,33 +332,47 @@ function createHeartbeat(options?: ServerHeartbeatOptions) {
     try {
       isAlive.value = false;
       const wasShutdown = shutdownReceived;
-      let dismissRecovering: (() => void) | null = null;
-      if (wasShutdown && import.meta.env.DEV) {
-        dismissRecovering = Notify.create({
-          type: 'info',
-          message: i18n.global.t('heartbeat.serverRestarting'),
-          timeout: 0,
-          group: 'heartbeat-recovering',
-        }) as () => void;
-      }
-      const forceLogout = await shouldForceLogout(wasShutdown);
-      dismissRecovering?.();
 
-      if (!forceLogout) {
-        if (wasShutdown) {
-          // DEV：后端已恢复且会话仍然有效，无需重新登录
+      if (wasShutdown) {
+        // C10（2026-12-08）：server_shutdown 只是后端优雅重启，登录并未失效。
+        // 所有环境统一：非阻断提示 → 等 /healthz 恢复 → 校验会话；只有校验明确
+        // 失败（401 / 无用户）才走下方登出分支。未在窗口内恢复则保留提示、继续退避重连。
+        showServerRestartingNotice();
+        const recovered = await waitForBackendRecovery();
+        const authFailed = recovered ? await sessionCheckFails() : false;
+        if (!authFailed) {
           shutdownReceived = false;
-          Notify.create({ type: 'positive', message: i18n.global.t('heartbeat.serverRecovered'), timeout: 3000 });
-        } else if (!degradedNotified) {
-          degradedNotified = true;
-          Notify.create({
-            type: 'info',
-            message: i18n.global.t('heartbeat.connectionDegraded'),
-            timeout: 4000,
-          });
+          if (recovered) {
+            dismissServerRestartingNotice();
+            Notify.create({ type: 'positive', message: i18n.global.t('heartbeat.serverRecovered'), timeout: 3000 });
+          }
+          reconnectProbe();
+          return;
         }
-        reconnectProbe();
-        return;
+        dismissServerRestartingNotice();
+      } else {
+        const healthy = await checkBackendHealth();
+        if (!healthy) {
+          // C10：无 server_shutdown 广播的硬重启/断网同样不强行登出，
+          // 保留用户与草稿，展示非阻断重连提示并继续退避重连。
+          showServerRestartingNotice();
+          reconnectProbe();
+          return;
+        }
+        const auth = useAuthStore();
+        const authFailed = auth.user ? await sessionCheckFails() : false;
+        if (!authFailed) {
+          if (!degradedNotified) {
+            degradedNotified = true;
+            Notify.create({
+              type: 'info',
+              message: i18n.global.t('heartbeat.connectionDegraded'),
+              timeout: 4000,
+            });
+          }
+          reconnectProbe();
+          return;
+        }
       }
 
       if (notifiedDown) return;

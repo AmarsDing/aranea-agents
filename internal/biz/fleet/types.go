@@ -30,6 +30,7 @@ const (
 	WorkspaceReady    = "ready"
 	WorkspaceFailed   = "failed"
 	WorkspaceDeleting = "deleting"
+	WorkspaceRemoved  = "removed"
 )
 
 // worktree 种类：primary = 项目主检出（不可删），worktree = 运行台建的。
@@ -61,6 +62,9 @@ type Project struct {
 
 // Workspace 是一个 worktree（或项目主检出）。
 type Workspace struct {
+	CodingTaskID string `json:"coding_task_id,omitempty"`
+	CodingActive bool   `json:"coding_active,omitempty"`
+	BaseSHA      string `json:"base_sha,omitempty"`
 	ID           string `json:"id"`
 	ProjectID    string `json:"project_id"`
 	Name         string `json:"name"`
@@ -97,21 +101,24 @@ type TerminalInfo struct {
 	Preview         string
 	RunID           string
 	TaskID          string
+	DispatchID      string
 	Role            string
 }
 
 // Note 是 diff 上的一条行批注。
 type Note struct {
-	ID          string `json:"id"`
-	WorkspaceID string `json:"workspace_id"`
-	Path        string `json:"path"`
-	Line        int    `json:"line"`
-	Side        string `json:"side"`
-	Body        string `json:"body"`
-	LineText    string `json:"line_text,omitempty"`
-	Resolved    bool   `json:"resolved,omitempty"`
-	SentAt      string `json:"sent_at,omitempty"`
-	CreatedAt   string `json:"created_at"`
+	ID           string `json:"id"`
+	WorkspaceID  string `json:"workspace_id"`
+	Path         string `json:"path"`
+	Line         int    `json:"line"`
+	Side         string `json:"side"`
+	Body         string `json:"body"`
+	LineText     string `json:"line_text,omitempty"`
+	EvidenceID   string `json:"evidence_id,omitempty"`
+	Resolved     bool   `json:"resolved,omitempty"`
+	SentAt       string `json:"sent_at,omitempty"`
+	UsedInReview bool   `json:"used_in_review,omitempty"`
+	CreatedAt    string `json:"created_at"`
 }
 
 // Event 是动态流里的一条记录。
@@ -133,12 +140,14 @@ type Run struct {
 	Objective             string `json:"objective"`
 	ProjectID             string `json:"project_id"`
 	WorkspaceID           string `json:"workspace_id"`
+	TenantWorkspaceID     string `json:"tenant_workspace_id,omitempty"`
 	CoordinatorTerminalID string `json:"coordinator_terminal_id"`
 	Agent                 string `json:"agent"`
 	FullAccess            bool   `json:"full_access,omitempty"`
 	Status                string `json:"status"`
 	CreatedAt             string `json:"created_at"`
 	UpdatedAt             string `json:"updated_at"`
+	RequestFingerprint    string `json:"request_fingerprint,omitempty"`
 }
 
 // Task 是编排里的一个子任务；dispatch 是它在某个 worker 终端上的一次尝试。
@@ -153,9 +162,15 @@ type Task struct {
 	WorkerWorkspaceID string   `json:"worker_workspace_id,omitempty"`
 	WorkerAgent       string   `json:"worker_agent,omitempty"`
 	DispatchID        string   `json:"dispatch_id,omitempty"`
+	BaseSHA           string   `json:"base_sha,omitempty"`
+	ResultSHA         string   `json:"result_sha,omitempty"`
 	Outcome           string   `json:"outcome,omitempty"`
 	Summary           string   `json:"summary,omitempty"`
 	FilesModified     []string `json:"files_modified,omitempty"`
+	RunnerID          string   `json:"runner_id,omitempty"`
+	RunnerGeneration  string   `json:"runner_generation,omitempty"`
+	RunnerAnchorSHA   string   `json:"runner_anchor_sha,omitempty"`
+	RunnerLog         string   `json:"runner_log,omitempty"`
 	CreatedAt         string   `json:"created_at"`
 	UpdatedAt         string   `json:"updated_at"`
 }
@@ -174,6 +189,7 @@ type Message struct {
 	Options    []string `json:"options,omitempty"`
 	Read       bool     `json:"read,omitempty"`
 	Answer     string   `json:"answer,omitempty"`
+	HumanOnly  bool     `json:"human_only,omitempty"`
 	CreatedAt  string   `json:"created_at"`
 }
 
@@ -211,9 +227,10 @@ type AgentUsage struct {
 	UpdatedAt string
 	Sessions  int64
 
-	// 最近一次 Codex 额度快照里的套餐与积分（只有 codex 有），给平台积分用，不进 /v1/fleet/usage。
-	codexLimits *codexRateLimits
-	codexAt     int64
+	// 最近一次 Codex / Claude 额度快照（不进 /v1/fleet/usage，给平台积分面板复用同一份 60s 缓存）。
+	codexLimits  *codexRateLimits
+	codexAt      int64
+	claudeCredit *PlatformCredit
 }
 
 // 存储里的记录种类。

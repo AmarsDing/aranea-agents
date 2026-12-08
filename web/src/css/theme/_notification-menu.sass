@@ -1,0 +1,859 @@
+// 侧栏「通知中心」弹出卡片面板（q-menu 经 Quasar Portal 挂载到 body，必须在全局层定义样式；
+// 取值一律走 --nt-* 蓝图/通用令牌，不写裸色值）。
+
+.q-menu.office-notification-menu,
+.q-menu.inbound-notification-menu,
+.q-menu.quick-mail-menu
+  width: min(440px, calc(100vw - 24px))
+  max-width: min(440px, calc(100vw - 24px)) !important
+  max-height: min(620px, calc(100dvh - 32px)) !important
+  overflow: hidden
+  display: flex
+  flex-direction: column
+  border-radius: var(--nt-radius-m)
+
+.ntf-panel
+  display: flex
+  flex-direction: column
+  width: 100%
+  max-height: min(620px, calc(100dvh - 32px))
+  min-height: 0
+
+.ntf-panel__head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  min-height: 40px
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-1)
+  flex-shrink: 0
+
+.ntf-panel__title-wrap
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+
+.ntf-panel__title
+  margin: 0
+  font-size: var(--nt-fs-panel)
+  font-weight: 600
+  line-height: 1.35
+  color: var(--nt-text-0)
+  white-space: nowrap
+
+.ntf-panel__unread-pill
+  display: inline-flex
+  align-items: center
+  height: 20px
+  padding: 0 var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-accent-soft)
+  border: 1px solid var(--nt-accent-border)
+  color: var(--nt-accent)
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1
+  white-space: nowrap
+
+.ntf-panel__all-read
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  white-space: nowrap
+
+.ntf-panel__actions
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  flex-shrink: 0
+  flex-wrap: nowrap
+
+.ntf-panel__filters
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-0)
+  overflow-x: auto
+  flex-shrink: 0
+  scrollbar-width: none
+
+  &::-webkit-scrollbar
+    display: none
+
+.ntf-filter-chip
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  height: 24px
+  padding: 0 var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  border: 1px solid var(--nt-border-0)
+  background: var(--nt-tile-bg)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  font-weight: 500
+  line-height: 1
+  white-space: nowrap
+  flex-shrink: 0
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    border-color: var(--nt-border-1)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &--active
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
+
+.ntf-filter-chip__num
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+  opacity: 0.85
+
+.ntf-panel__body
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3) var(--nt-space-3)
+  overflow-y: auto
+  flex: 1 1 auto
+  min-height: 0
+  overscroll-behavior: contain
+
+.ntf-panel__empty
+  display: flex
+  flex-direction: column
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-6) var(--nt-space-4)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  text-align: center
+
+.ntf-card
+  position: relative
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3)
+  border-radius: var(--nt-radius-m)
+  border: 1px solid var(--nt-border-0)
+  background: var(--nt-tile-bg)
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), box-shadow var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-border-1)
+    background: var(--nt-tile-hover)
+
+  &--unread
+    background: var(--nt-bg-2)
+    border-color: var(--nt-accent-border)
+    border-left: 3px solid var(--nt-accent)
+    box-shadow: var(--nt-glow-soft)
+    cursor: pointer
+
+    &:hover
+      background: var(--nt-bg-3)
+      border-color: var(--nt-accent)
+
+.ntf-card__head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  min-width: 0
+
+.ntf-card__head-left
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+  flex: 1 1 auto
+
+.ntf-card__head-right
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  flex-shrink: 0
+
+.ntf-card__unread-dot
+  width: 6px
+  height: 6px
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-accent)
+  box-shadow: var(--nt-glow-accent)
+  flex-shrink: 0
+
+.ntf-kind-pill
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  height: 20px
+  padding: 0 var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1
+  white-space: nowrap
+  flex-shrink: 0
+
+  &--channel
+    background: color-mix(in srgb, var(--nt-run) 14%, transparent)
+    color: var(--nt-run)
+    border: 1px solid color-mix(in srgb, var(--nt-run) 34%, transparent)
+
+  &--mail_digest
+    background: color-mix(in srgb, var(--nt-accent) 14%, transparent)
+    color: var(--nt-accent)
+    border: 1px solid color-mix(in srgb, var(--nt-accent) 34%, transparent)
+
+  &--schedule_reminder
+    background: color-mix(in srgb, var(--nt-warn) 14%, transparent)
+    color: var(--nt-warn)
+    border: 1px solid color-mix(in srgb, var(--nt-warn) 36%, transparent)
+
+  &--approval_todo
+    background: color-mix(in srgb, var(--nt-ai) 14%, transparent)
+    color: var(--nt-ai)
+    border: 1px solid color-mix(in srgb, var(--nt-ai) 36%, transparent)
+
+  &--system
+    background: color-mix(in srgb, var(--nt-info) 14%, transparent)
+    color: var(--nt-info)
+    border: 1px solid color-mix(in srgb, var(--nt-info) 34%, transparent)
+
+.ntf-card__title
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  color: var(--nt-text-0)
+  min-width: 0
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ntf-card__count
+  display: inline-flex
+  align-items: center
+  height: 18px
+  padding: 0 var(--nt-space-1)
+  border-radius: var(--nt-radius-s)
+  background: var(--nt-bg-1)
+  border: 1px solid var(--nt-border-0)
+  color: var(--nt-text-2)
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+  font-size: var(--nt-fs-micro)
+  line-height: 1
+  white-space: nowrap
+  flex-shrink: 0
+
+.ntf-card__ts
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  white-space: nowrap
+
+.ntf-card__window
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  line-height: 1.3
+
+.ntf-mail-list
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+
+.ntf-mail-card
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  width: 100%
+  padding: var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
+  border: 1px solid var(--nt-border-0)
+  background: var(--nt-data-inset, var(--nt-bg-1))
+  text-align: left
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-bg-2)
+    border-color: var(--nt-accent-border)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 1px
+
+.ntf-mail-card__meta
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+
+.ntf-mail-tag
+  display: inline-flex
+  align-items: center
+  height: 18px
+  padding: 0 var(--nt-space-1)
+  border-radius: var(--nt-radius-s)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1
+  white-space: nowrap
+  flex-shrink: 0
+
+  &--alert
+    background: color-mix(in srgb, var(--nt-danger) 16%, transparent)
+    color: var(--nt-danger)
+
+  &--security
+    background: color-mix(in srgb, var(--nt-warn) 16%, transparent)
+    color: var(--nt-warn)
+
+  &--notice
+    background: color-mix(in srgb, var(--nt-info) 16%, transparent)
+    color: var(--nt-info)
+
+  &--newsletter
+    background: var(--nt-tile-bg)
+    color: var(--nt-text-2)
+
+.ntf-mail-card__sender
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  color: var(--nt-text-1)
+  white-space: nowrap
+  overflow: hidden
+  text-overflow: ellipsis
+  max-width: 45%
+  flex-shrink: 0
+
+.ntf-mail-card__addr
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  white-space: nowrap
+  overflow: hidden
+  text-overflow: ellipsis
+  min-width: 0
+  flex: 1 1 auto
+
+.ntf-mail-card__subject
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  color: var(--nt-text-0)
+  line-height: 1.45
+  display: -webkit-box
+  -webkit-line-clamp: 2
+  -webkit-box-orient: vertical
+  overflow: hidden
+  overflow-wrap: anywhere
+
+.ntf-card__body
+  margin: 0
+  font-size: var(--nt-fs-caption)
+  color: var(--nt-text-1)
+  line-height: 1.5
+  white-space: pre-line
+  overflow-wrap: anywhere
+
+.ntf-card__foot
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  padding-top: var(--nt-space-1)
+  border-top: 1px solid var(--nt-border-0)
+
+.ntf-card__foot-left
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+
+.ntf-card__more-hint
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  white-space: nowrap
+
+.ntf-card__link-btn
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  padding: 2px var(--nt-space-2)
+  border: 0
+  border-radius: var(--nt-radius-s)
+  background: transparent
+  color: var(--nt-accent)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1.4
+  white-space: nowrap
+  cursor: pointer
+  transition: background-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-accent-soft)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+.ntf-card__toggle-btn
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  padding: 2px var(--nt-space-1)
+  border: 0
+  border-radius: var(--nt-radius-s)
+  background: transparent
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  font-weight: 500
+  line-height: 1.4
+  white-space: nowrap
+  cursor: pointer
+  transition: color var(--nt-transition), background-color var(--nt-transition)
+
+  &:hover
+    color: var(--nt-text-0)
+    background: var(--nt-tile-hover)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+// ——— 侧栏「快捷邮件」实时速览浮层（qm- 前缀） ———
+
+.qm-badge
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+
+  &--urgent
+    background: var(--nt-danger) !important
+    color: var(--nt-on-accent) !important
+
+  &--calm
+    background: var(--nt-accent) !important
+    color: var(--nt-on-accent) !important
+
+.qm-panel
+  display: flex
+  flex-direction: column
+  width: 100%
+  max-height: min(620px, calc(100dvh - 32px))
+  min-height: 0
+
+.qm-panel__head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  min-height: 40px
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-1)
+  flex-shrink: 0
+
+.qm-panel__title-wrap
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+
+.qm-panel__title
+  margin: 0
+  font-size: var(--nt-fs-panel)
+  font-weight: 600
+  line-height: 1.35
+  color: var(--nt-text-0)
+  white-space: nowrap
+
+.qm-panel__unread-pill
+  display: inline-flex
+  align-items: center
+  height: 20px
+  padding: 0 var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1
+  white-space: nowrap
+
+  &--urgent
+    background: color-mix(in srgb, var(--nt-danger) 16%, transparent)
+    border: 1px solid color-mix(in srgb, var(--nt-danger) 42%, transparent)
+    color: var(--nt-danger)
+
+  &--calm,
+  &--none
+    background: var(--nt-accent-soft)
+    border: 1px solid var(--nt-accent-border)
+    color: var(--nt-accent)
+
+.qm-panel__all-read
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  white-space: nowrap
+
+.qm-panel__actions
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  flex-shrink: 0
+  flex-wrap: nowrap
+
+.qm-panel__alert
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-1) var(--nt-space-3)
+  background: color-mix(in srgb, var(--nt-warn) 12%, transparent)
+  border-bottom: 1px solid color-mix(in srgb, var(--nt-warn) 32%, transparent)
+  color: var(--nt-warn)
+  font-size: var(--nt-fs-micro)
+  flex-shrink: 0
+
+.qm-panel__alert-text
+  flex: 1 1 auto
+  min-width: 0
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.qm-panel__tabs
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-0)
+  overflow-x: auto
+  flex-shrink: 0
+  scrollbar-width: none
+
+  &::-webkit-scrollbar
+    display: none
+
+.qm-panel__body
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-2) var(--nt-space-3) var(--nt-space-3)
+  overflow-y: auto
+  flex: 1 1 auto
+  min-height: 0
+  overscroll-behavior: contain
+
+.qm-panel__empty
+  display: flex
+  flex-direction: column
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-6) var(--nt-space-4)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  text-align: center
+
+.qm-section
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+
+.qm-section__head
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: 0 2px
+
+.qm-section__title
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  color: var(--nt-text-3)
+  letter-spacing: 0.02em
+
+  &--priority
+    color: var(--nt-accent)
+
+.qm-section__count
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+
+.qm-section__toggle
+  margin-left: auto
+
+.qm-section__list
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+
+.qm-card
+  position: relative
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-radius: var(--nt-radius-m)
+  border: 1px solid var(--nt-border-0)
+  background: var(--nt-tile-bg)
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover,
+  &:focus-within
+    background: var(--nt-tile-hover)
+    border-color: var(--nt-border-1)
+
+    .qm-card__actions
+      opacity: 1
+      pointer-events: auto
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &--unread
+    background: var(--nt-bg-2)
+    border-color: var(--nt-border-1)
+    border-left: 3px solid var(--nt-accent)
+
+    &:hover,
+    &:focus-within
+      background: var(--nt-bg-3)
+      border-color: var(--nt-accent-border)
+
+    .qm-card__sender,
+    .qm-card__subject
+      color: var(--nt-text-0)
+      font-weight: 600
+
+  &--feed
+    border-left-color: var(--nt-border-2)
+
+.qm-avatar
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 24px
+  height: 24px
+  margin-top: 2px
+  border-radius: var(--nt-radius-s)
+  font-size: var(--nt-fs-micro)
+  font-weight: 700
+  flex-shrink: 0
+
+  &--1
+    background: color-mix(in srgb, var(--nt-line-1) 18%, transparent)
+    color: var(--nt-line-1)
+
+  &--2
+    background: color-mix(in srgb, var(--nt-line-2) 18%, transparent)
+    color: var(--nt-line-2)
+
+  &--3
+    background: color-mix(in srgb, var(--nt-line-3) 18%, transparent)
+    color: var(--nt-line-3)
+
+  &--4
+    background: color-mix(in srgb, var(--nt-line-4) 18%, transparent)
+    color: var(--nt-line-4)
+
+  &--5
+    background: color-mix(in srgb, var(--nt-line-5) 18%, transparent)
+    color: var(--nt-line-5)
+
+.qm-card__main
+  display: flex
+  flex-direction: column
+  gap: 2px
+  min-width: 0
+  flex: 1 1 auto
+
+.qm-card__top
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+
+.qm-card__sender
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  color: var(--nt-text-1)
+  white-space: nowrap
+  overflow: hidden
+  text-overflow: ellipsis
+  min-width: 0
+
+.qm-tag
+  display: inline-flex
+  align-items: center
+  height: 18px
+  padding: 0 var(--nt-space-1)
+  border-radius: var(--nt-radius-s)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1
+  white-space: nowrap
+  flex-shrink: 0
+
+  &--danger
+    background: color-mix(in srgb, var(--nt-danger) 16%, transparent)
+    color: var(--nt-danger)
+
+  &--warn
+    background: color-mix(in srgb, var(--nt-warn) 16%, transparent)
+    color: var(--nt-warn)
+
+  &--info
+    background: color-mix(in srgb, var(--nt-info) 16%, transparent)
+    color: var(--nt-info)
+
+.qm-card__time
+  margin-left: auto
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  white-space: nowrap
+  flex-shrink: 0
+
+.qm-card__subject
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  color: var(--nt-text-1)
+  line-height: 1.4
+  display: -webkit-box
+  -webkit-line-clamp: 2
+  -webkit-box-orient: vertical
+  overflow: hidden
+  overflow-wrap: anywhere
+
+.qm-card__bottom
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+
+.qm-card__snippet
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  line-height: 1.4
+  white-space: nowrap
+  overflow: hidden
+  text-overflow: ellipsis
+  min-width: 0
+  flex: 1 1 auto
+
+.qm-card__meta-icon
+  display: inline-flex
+  align-items: center
+  color: var(--nt-text-3)
+  flex-shrink: 0
+
+  &--task
+    color: var(--nt-success)
+
+.qm-card__acct
+  display: inline-flex
+  align-items: center
+  height: 16px
+  padding: 0 var(--nt-space-1)
+  border-radius: var(--nt-radius-s)
+  background: var(--nt-bg-1)
+  border: 1px solid var(--nt-border-0)
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  white-space: nowrap
+  max-width: 80px
+  overflow: hidden
+  text-overflow: ellipsis
+  flex-shrink: 0
+
+.qm-card__actions
+  position: absolute
+  top: var(--nt-space-1)
+  right: var(--nt-space-2)
+  display: inline-flex
+  align-items: center
+  gap: 2px
+  padding: 2px var(--nt-space-1)
+  border-radius: var(--nt-radius-s)
+  background: var(--nt-bg-1)
+  border: 1px solid var(--nt-border-1)
+  box-shadow: var(--nt-shadow-depth)
+  opacity: 0
+  pointer-events: none
+  transition: opacity var(--nt-transition)
+
+.qm-star--on
+  color: var(--nt-warn) !important
+
+.qm-panel__foot
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-top: 1px solid var(--nt-border-0)
+  flex-shrink: 0
+
+.qm-panel__foot-meta
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+  white-space: nowrap
+
+.qm-link-btn
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  padding: 2px var(--nt-space-2)
+  border: 0
+  border-radius: var(--nt-radius-s)
+  background: transparent
+  color: var(--nt-accent)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1.4
+  white-space: nowrap
+  cursor: pointer
+  transition: background-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-accent-soft)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+@media (hover: none)
+  .qm-card__actions
+    position: static
+    opacity: 1
+    pointer-events: auto
+    align-self: flex-end
+    margin-top: var(--nt-space-1)

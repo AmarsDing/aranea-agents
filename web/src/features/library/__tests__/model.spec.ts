@@ -103,10 +103,12 @@ describe('快速访问与目录', () => {
     expect(toggleFav([], it1)).toHaveLength(1);
     expect(toggleFav([it1, it2], it1).map((x) => x.doc)).toEqual(['b']);
   });
-  it('Markdown 标题，跳过代码块', () => {
-    expect(mdHeadings('# 一\ntext\n```\n# 不是\n```\n### 三 ##\n')).toEqual([
+  it('Markdown 标题，跳过代码块与 YAML frontmatter，清理行内格式', () => {
+    expect(
+      mdHeadings('---\ntitle: demo\n# yaml comment\n---\n# **一**\ntext\n```\n# 不是\n```\n### [三](https://example.com) `code` ##\n'),
+    ).toEqual([
       { level: 1, text: '一' },
-      { level: 3, text: '三' },
+      { level: 3, text: '三 code' },
     ]);
   });
 });

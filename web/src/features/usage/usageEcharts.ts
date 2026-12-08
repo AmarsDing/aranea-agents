@@ -17,21 +17,21 @@ export function ensureUsageEcharts(): void {
 
 export function usageChartPalette() {
   return {
-    accent: readCssVar('--color-accent', '#e9a23b'),
-    positive: readCssVar('--color-success', '#4CAF7C'),
-    negative: readCssVar('--color-danger', '#E55C5C'),
-    text: readCssVar('--color-text-secondary', '#6b7280'),
-    heading: readCssVar('--color-text-heading', '#1a2030'),
-    border: readCssVar('--glass-border', 'rgba(128,128,128,0.18)'),
-    surface: readCssVar('--canvas-base', '#ffffff'),
-    /** 分类色板：复用 --chart-color-* token，昼夜各自协调。 */
+    accent: readCssVar('--nt-accent', 'currentColor'),
+    positive: readCssVar('--nt-success', 'currentColor'),
+    negative: readCssVar('--nt-danger', 'currentColor'),
+    text: readCssVar('--nt-text-2', 'currentColor'),
+    heading: readCssVar('--nt-text-0', 'currentColor'),
+    border: readCssVar('--nt-border-1', 'transparent'),
+    surface: readCssVar('--nt-bg-0', 'transparent'),
+    /** 分类色板：基于 --nt-* 语义令牌，随主题与皮肤自动协调。 */
     series: [
-      readCssVar('--chart-color-memory', '#06b6d4'),
-      readCssVar('--chart-color-skills', '#8b5cf6'),
-      readCssVar('--chart-color-system-prompt', '#e9a23b'),
-      readCssVar('--chart-color-session-summary', '#10b981'),
-      readCssVar('--chart-color-user-message', '#ec4899'),
-      readCssVar('--chart-color-history', '#6b7280'),
+      readCssVar('--nt-accent', 'currentColor'),
+      readCssVar('--nt-ai', 'currentColor'),
+      readCssVar('--nt-warn', 'currentColor'),
+      readCssVar('--nt-success', 'currentColor'),
+      readCssVar('--nt-danger', 'currentColor'),
+      readCssVar('--nt-info', 'currentColor'),
     ],
   };
 }

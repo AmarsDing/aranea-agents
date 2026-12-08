@@ -1,103 +1,174 @@
 <template>
   <q-page class="mobile-tasks-page column no-wrap">
+    <!-- 待我处理签收卡：直接复用桌面 useInbox（/v1/inbox 与 /v1/inbox/decide） -->
+    <section class="mobile-signoff" :aria-label="t('today.inbox.title')">
+      <div v-if="signoffOffline" class="mobile-signoff__offline" role="status">
+        {{ t('mobile.tasks.offline') }}
+      </div>
+      <div v-else-if="signoffNotice" class="mobile-signoff__notice" role="status">
+        {{ signoffNotice }}
+      </div>
+
+      <div class="mobile-signoff__head">
+        <h2 class="mobile-signoff__title">{{ t('today.inbox.title') }}</h2>
+        <span v-if="inbox.total.value > 0" class="mobile-signoff__badge mobile-tasks__mono">
+          {{ inbox.total.value }}
+        </span>
+        <q-space />
+        <q-btn
+          flat
+          dense
+          round
+          icon="refresh"
+          :loading="inbox.loading.value"
+          :aria-label="t('today.refresh')"
+          @click="refreshAll"
+        />
+      </div>
+
+      <div v-if="!inbox.loaded.value" class="mobile-signoff__empty">
+        {{ t('today.inbox.loading') }}
+      </div>
+      <div v-else-if="inbox.rows.value.length === 0" class="mobile-signoff__empty">
+        {{ t('today.inbox.empty') }}
+      </div>
+      <div v-else class="mobile-signoff__list">
+        <article v-for="item in signoffItems" :key="item.id" class="mobile-signoff__item">
+          <div class="mobile-signoff__meta">
+            <span class="mobile-signoff__risk" :class="`mobile-signoff__risk--${item.risk_level}`">
+              {{ t(`today.risk.${item.risk_level}`) }}
+            </span>
+            <span class="mobile-signoff__source">{{ sourceLabel(item.source) }}</span>
+            <span v-if="item.requester || item.agent_key" class="mobile-signoff__who">
+              {{ item.requester || item.agent_key }}
+            </span>
+          </div>
+          <div class="mobile-signoff__summary">{{ item.title || item.summary }}</div>
+          <div class="mobile-signoff__actions">
+            <q-btn
+              v-if="item.actions.includes('approve')"
+              unelevated
+              no-caps
+              class="mobile-signoff__btn"
+              :color="isArmed(item.id, 'approve') ? 'warning' : 'positive'"
+              :label="isArmed(item.id, 'approve') ? t('mobile.tasks.confirmTap') : t('today.action.approve')"
+              :disable="signoffOffline || inbox.busyIds.value.has(item.id)"
+              @click="onDecide(item, 'approve')"
+            />
+            <q-btn
+              v-if="item.actions.includes('reject')"
+              outline
+              no-caps
+              class="mobile-signoff__btn"
+              color="negative"
+              :label="isArmed(item.id, 'reject') ? t('mobile.tasks.confirmTap') : t('today.action.reject')"
+              :disable="signoffOffline || inbox.busyIds.value.has(item.id)"
+              @click="onDecide(item, 'reject')"
+            />
+            <q-btn
+              v-if="item.actions.includes('ack')"
+              unelevated
+              no-caps
+              class="mobile-signoff__btn"
+              color="positive"
+              :label="isArmed(item.id, 'ack') ? t('mobile.tasks.confirmTap') : t('today.action.ack')"
+              :disable="signoffOffline || inbox.busyIds.value.has(item.id)"
+              @click="onDecide(item, 'ack')"
+            />
+            <q-btn
+              v-if="item.actions.includes('resolve')"
+              outline
+              no-caps
+              class="mobile-signoff__btn"
+              color="primary"
+              :label="isArmed(item.id, 'resolve') ? t('mobile.tasks.confirmTap') : t('today.action.resolve')"
+              :disable="signoffOffline || inbox.busyIds.value.has(item.id)"
+              @click="onDecide(item, 'resolve')"
+            />
+            <q-btn
+              v-if="item.actions.length === 0 && item.link"
+              flat
+              no-caps
+              class="mobile-signoff__btn"
+              color="primary"
+              :label="t('today.inbox.openDetail')"
+              @click="onOpenLink(item.link)"
+            />
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 我的待办与进行中（复用 useTodaySide('tasks')） -->
+    <section
+      v-if="activeTasks.length > 0 || side.delegated.value.length > 0"
+      class="mobile-active-tasks"
+      :aria-label="t('today.tasks.title')"
+    >
+      <div class="mobile-active-tasks__head">
+        <h2 class="mobile-signoff__title">{{ t('today.tasks.title') }}</h2>
+        <span class="mobile-active-tasks__count mobile-tasks__mono">
+          {{ activeTasks.length + side.delegated.value.length }}
+        </span>
+      </div>
+      <ul class="mobile-active-tasks__list" role="list">
+        <li v-for="task in activeTasks.slice(0, 6)" :key="task.id" class="mobile-active-tasks__row">
+          <q-btn
+            flat
+            dense
+            round
+            icon="check_circle_outline"
+            :disable="side.taskBusy.value.has(task.id)"
+            :aria-label="t('today.tasks.complete', { title: task.title })"
+            @click="onCompleteTask(task.id)"
+          />
+          <span class="mobile-active-tasks__title">{{ task.title }}</span>
+        </li>
+        <li
+          v-for="row in side.delegated.value.slice(0, 4)"
+          :key="row.id"
+          class="mobile-active-tasks__row mobile-active-tasks__row--delegated"
+        >
+          <span class="mobile-active-tasks__state" :class="`mobile-active-tasks__state--${row.state}`">
+            {{ t(`today.delegated.state.${row.state}`) }}
+          </span>
+          <span class="mobile-active-tasks__title">{{ row.title }}</span>
+          <q-btn
+            v-if="row.to"
+            flat
+            dense
+            no-caps
+            size="sm"
+            color="primary"
+            :label="t('today.inbox.openDetail')"
+            @click="onOpenLink(row.to)"
+          />
+        </li>
+      </ul>
+    </section>
+
+    <!-- 当前会话任务流 -->
     <div v-if="!workspace.coreReady" class="col flex flex-center">
       <q-spinner-dots size="40px" color="accent" />
     </div>
 
     <template v-else>
-      <!-- 作战总台 P0：简版签收卡（床头不诊断只签收；数据同源 useYouQueue） -->
-      <section v-if="signoffVisible" class="mobile-signoff">
-        <div v-if="signoffOffline" class="mobile-signoff__offline">{{ t('workbench.mobile.offline') }}</div>
-        <div v-else-if="signoffNotice" class="mobile-signoff__notice">{{ signoffNotice }}</div>
-        <div class="mobile-signoff__head row items-center q-px-md q-py-xs">
-          <div class="text-subtitle2 text-weight-bold">{{ t('workbench.mobile.title') }}</div>
-          <q-space />
-          <span v-if="youQueue.total.value > 0" class="mobile-signoff__badge">{{ youQueue.total.value }}</span>
-        </div>
-        <div v-if="youQueue.total.value === 0" class="q-px-md q-pb-sm text-caption text-grey">
-          {{ t('workbench.mobile.empty') }}
-        </div>
-        <div v-else class="mobile-signoff__list">
-          <div v-for="item in signoffItems" :key="item.id" class="mobile-signoff__item">
-            <div class="mobile-signoff__meta">
-              <span class="text-weight-medium">{{ item.who }}</span>
-              <span class="text-grey">{{ laneLabel(item.lane) }}</span>
-            </div>
-            <div class="mobile-signoff__summary">{{ item.summary }}</div>
-            <div class="mobile-signoff__actions row q-gutter-sm">
-              <q-btn
-                v-if="item.action === 'approve'"
-                unelevated
-                no-caps
-                class="mobile-signoff__btn mobile-signoff__btn--ok"
-                :label="isArmed(item.id, 'approved') ? t('workbench.mobile.confirmHint') : t('workbench.you.approve')"
-                :color="isArmed(item.id, 'approved') ? 'warning' : 'positive'"
-                :disable="signoffOffline || busyMap.has(item.id)"
-                @click="onSignoff(item, 'approved')"
-              />
-              <q-btn
-                v-if="item.action === 'approve'"
-                outline
-                no-caps
-                class="mobile-signoff__btn"
-                color="negative"
-                :label="isArmed(item.id, 'rejected') ? t('workbench.mobile.confirmHint') : t('workbench.you.reject')"
-                :disable="signoffOffline || busyMap.has(item.id)"
-                @click="onSignoff(item, 'rejected')"
-              />
-              <q-btn
-                v-else-if="item.action === 'ack'"
-                unelevated
-                no-caps
-                class="mobile-signoff__btn mobile-signoff__btn--ok"
-                color="positive"
-                :label="isArmed(item.id, 'acked') ? t('workbench.mobile.confirmHint') : t('workbench.you.ack')"
-                :disable="signoffOffline || busyMap.has(item.id)"
-                @click="onSignoff(item, 'acked')"
-              />
-              <q-btn
-                v-else-if="item.action === 'resolve'"
-                outline
-                no-caps
-                class="mobile-signoff__btn"
-                color="primary"
-                :label="isArmed(item.id, 'resolved') ? t('workbench.mobile.confirmHint') : t('workbench.you.resolve')"
-                :disable="signoffOffline || busyMap.has(item.id)"
-                @click="onSignoff(item, 'resolved')"
-              />
-              <q-btn
-                v-else
-                flat
-                no-caps
-                class="mobile-signoff__btn"
-                color="primary"
-                :label="t('workbench.you.goto')"
-                @click="onGoto(item)"
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <div class="mobile-tasks-page__header column q-px-md q-py-sm">
-        <div class="text-subtitle1 text-weight-bold">{{ t('mobile.tasksTitle') }}</div>
-        <div v-if="session" class="text-caption text-grey ellipsis">{{ sessionTitle }}</div>
+      <div class="mobile-tasks-page__header">
+        <div class="mobile-tasks-page__title">{{ t('mobile.tasksTitle') }}</div>
+        <div v-if="session" class="mobile-tasks-page__sub">{{ sessionTitle }}</div>
       </div>
 
-      <!-- 未选会话：引导回会话 Tab -->
-      <div v-if="viewState === 'no-session'" class="col column flex-center q-pa-xl text-grey">
-        <q-icon name="task_alt" size="48px" class="q-mb-md" />
-        <div class="text-body2 q-mb-md">{{ t('mobile.noSessionForTasks') }}</div>
+      <div v-if="viewState === 'no-session'" class="col column flex-center mobile-tasks-page__empty">
+        <q-icon name="task_alt" size="40px" class="q-mb-md" />
+        <div class="mobile-tasks-page__empty-text q-mb-md">{{ t('mobile.noSessionForTasks') }}</div>
         <q-btn unelevated no-caps color="primary" :label="t('mobile.goToSessions')" @click="goToSessions" />
       </div>
 
-      <!-- 有会话无任务 -->
-      <div v-else-if="viewState === 'empty'" class="col column flex-center q-pa-xl text-grey">
-        <q-icon name="playlist_play" size="48px" class="q-mb-md" />
-        <div class="text-body2">{{ t('mobile.tasksEmpty') }}</div>
+      <div v-else-if="viewState === 'empty'" class="col column flex-center mobile-tasks-page__empty">
+        <q-icon name="playlist_play" size="40px" class="q-mb-md" />
+        <div class="mobile-tasks-page__empty-text">{{ t('mobile.tasksEmpty') }}</div>
       </div>
 
-      <!-- 任务执行流：复用桌面 TaskList（纵向时间线，activityV2Store 全复用） -->
       <q-scroll-area v-else ref="scrollRef" class="col">
         <div class="q-pa-sm">
           <TaskList
@@ -126,78 +197,77 @@ import type { QScrollArea } from 'quasar';
 import { useQuasar } from 'quasar';
 import TaskList from '../../components/chat/v2/TaskList.vue';
 import { prompt } from '../../composables/useAppPrompt';
+import type { InboxAction, InboxItemRow } from '../../features/approval/api';
 import { injectChatWorkspace } from '../../features/chat/composables/chatWorkspaceInjection';
 import { useChatMessagePanelBindings } from '../../features/chat/composables/useChatMessagePanelBindings';
 import { useActivityQueries } from '../../features/chat/composables/useActivityQueries';
 import { CHAT_SCROLL_EL_KEY } from '../../features/chat/composables/useLazyTaskHydration';
 import { resolveMobileTasksView } from '../../features/chat/composables/mobileTasksView';
-import { useYouQueue } from '../../features/workbench/useYouQueue';
-import { globalWsHubConnected } from '../../realtime/globalWsHub';
-import type { YouItem, YouLaneId } from '../../features/workbench/types';
+import { useInbox } from '../../features/today/useInbox';
+import { useTodaySide } from '../../features/today/useTodaySide';
+import { useNetworkStatus } from '../../features/mobile/useNetworkStatus';
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const $q = useQuasar();
 const router = useRouter();
 const workspace = injectChatWorkspace();
 const { handlers } = useChatMessagePanelBindings(workspace);
 const queries = useActivityQueries();
 
-// ——— 作战总台 P0：签收卡（与桌面 YOU 金门同源） ———
-const youQueue = useYouQueue();
-const signoffOffline = ref(!globalWsHubConnected());
+const inbox = useInbox();
+const side = useTodaySide('tasks');
+
+const { online } = useNetworkStatus();
+const signoffOffline = computed(() => !online.value);
 const armedMap = ref(new Map<string, number>());
-const busyMap = ref(new Set<string>());
 const armTick = ref(0);
-let offlineTimer: ReturnType<typeof setInterval> | null = null;
 let armTimer: ReturnType<typeof setInterval> | null = null;
 
-const signoffItems = computed(() => youQueue.lanes.value.flatMap((l) => l.items));
-const signoffVisible = computed(() => true);
-/** 信任态不说谎：任一 lane 拉取失败 / 审批无权限时，卡头必须显式说明而非静默少几条 */
+const signoffItems = computed(() => inbox.rows.value.slice(0, 10));
+const activeTasks = computed(() => side.tasks.value.filter((task) => task.status !== 'done'));
+
 const signoffNotice = computed(() => {
-  if (youQueue.lanes.value.some((l) => l.denied)) return t('workbench.you.noPermission');
-  // 明细失败：不展示可能已过期的可签行（已清空），必须显式提示刷新后重取
-  if (youQueue.lanes.value.some((l) => l.detailFailed)) return t('workbench.you.detailFailed');
-  if (youQueue.lanes.value.some((l) => l.degraded)) return t('workbench.you.degradedTip');
+  if (inbox.failed.value) return t('today.inbox.failed');
+  if (inbox.degraded.value.length > 0) {
+    return t('today.inbox.degraded', { sources: inbox.degraded.value.join(', ') });
+  }
   return '';
 });
 
-function laneLabel(lane: YouLaneId): string {
-  return t(`workbench.lanes.${lane}`);
+function sourceLabel(source: string): string {
+  const key = `today.source.${source}`;
+  return te(key) ? t(key) : source;
 }
 
-function isArmed(id: string, verb: string): boolean {
+function isArmed(id: string, action: InboxAction): boolean {
   void armTick.value;
-  const at = armedMap.value.get(`${id}:${verb}`);
-  return !!at && Date.now() - at < 4000;
+  const at = armedMap.value.get(`${id}:${action}`);
+  return Boolean(at) && Date.now() - (at ?? 0) < 4000;
 }
 
-/** 桌面深链映射到移动路由（chat 会话用 mobile-chat，其余按路径原样跳） */
-function onGoto(item: YouItem): void {
-  const to = item.to ?? '';
+function onOpenLink(to: string): void {
+  if (!to) return;
   if (to.startsWith('/chat')) {
-    const session = new URLSearchParams(to.split('?')[1] ?? '').get('session') ?? '';
-    void router.push({ name: 'mobile-chat', query: session ? { session } : {} });
+    const sessionId = new URLSearchParams(to.split('?')[1] ?? '').get('session') ?? '';
+    void router.push({ name: 'mobile-chat', query: sessionId ? { session: sessionId } : {} });
     return;
   }
-  if (to) void router.push(to);
+  void router.push(to);
 }
 
-/** 拒绝理由必须由用户真实输入（与桌面同口径）；取消则不发请求 */
 async function promptRejectReason(): Promise<string> {
   const reason = await prompt({
-    title: t('workbench.you.reasonPlaceholder'),
+    title: t('today.inbox.rejectNote'),
     type: 'textarea',
     required: true,
   });
   return reason ?? '';
 }
 
-/** 大触面 A/R + 二次点按确认（资金/高危类口径；滑动组件待 Quasar 原生件落地后升级）；离线灰条拒绝一切签批 */
-async function onSignoff(item: YouItem, verb: 'approved' | 'rejected' | 'acked' | 'resolved'): Promise<void> {
-  if (signoffOffline.value || busyMap.value.has(item.id)) return;
-  const key = `${item.id}:${verb}`;
-  if (!isArmed(item.id, verb)) {
+async function onDecide(item: InboxItemRow, action: InboxAction): Promise<void> {
+  if (signoffOffline.value || inbox.busyIds.value.has(item.id)) return;
+  const key = `${item.id}:${action}`;
+  if (!isArmed(item.id, action)) {
     const next = new Map(armedMap.value);
     next.set(key, Date.now());
     armedMap.value = next;
@@ -206,22 +276,36 @@ async function onSignoff(item: YouItem, verb: 'approved' | 'rejected' | 'acked' 
   const next = new Map(armedMap.value);
   next.delete(key);
   armedMap.value = next;
-  const busy = new Set(busyMap.value);
-  busy.add(item.id);
-  busyMap.value = busy;
-  try {
-    const note = verb === 'rejected' ? await promptRejectReason() : '';
-    if (verb === 'rejected' && !note) return;
-    await youQueue.sign(item, verb, note);
-  } catch (err) {
-    // 异常合约（设计 §4.2）：驳回弹出 reason（不落戳、条目仍在等签，不欺骗）
-    const reason = err instanceof Error ? err.message : String(err);
-    $q.notify({ type: 'negative', message: t('workbench.sign.failed', { reason }) });
-  } finally {
-    const done = new Set(busyMap.value);
-    done.delete(item.id);
-    busyMap.value = done;
+
+  let note = '';
+  if (action === 'reject' && item.reject_requires_note) {
+    note = await promptRejectReason();
+    if (!note) return;
   }
+  const outcome = await inbox.decide(item, action, note);
+  if (outcome.ok) {
+    $q.notify({
+      type: 'positive',
+      message: t(`today.result.${action}`, { title: item.title || item.summary }),
+      timeout: 2000,
+    });
+  } else if (outcome.gone) {
+    $q.notify({ type: 'info', message: t('today.result.gone'), timeout: 2500 });
+  } else if (outcome.message) {
+    $q.notify({ type: 'negative', message: t('today.result.failed', { message: outcome.message }) });
+  }
+}
+
+async function onCompleteTask(taskId: string): Promise<void> {
+  const err = await side.completeTask(taskId);
+  if (err) {
+    $q.notify({ type: 'negative', message: t('today.tasks.saveFailed', { message: err }) });
+  }
+}
+
+function refreshAll(): void {
+  void inbox.refresh();
+  void side.refresh();
 }
 
 const session = computed(() => workspace.session.selectedSessionForUi);
@@ -229,8 +313,6 @@ const sessionTitle = computed(() => session.value?.title || t('chat.untitledSess
 const taskCount = computed(() => (session.value ? queries.getSessionTasks(session.value.id).length : 0));
 const viewState = computed(() => resolveMobileTasksView(session.value?.id, taskCount.value));
 
-// TaskList 的懒水合 IntersectionObserver 需要滚动容器：把 q-scroll-area 的
-// 滚动目标 provide 出去（key 与桌面 ChatMessageList 相同）。
 const scrollRef = ref<QScrollArea | null>(null);
 const scrollEl = ref<HTMLElement | null>(null);
 provide(CHAT_SCROLL_EL_KEY, scrollEl);
@@ -238,10 +320,6 @@ provide(CHAT_SCROLL_EL_KEY, scrollEl);
 onMounted(() => {
   const target = scrollRef.value?.getScrollTarget();
   scrollEl.value = target instanceof HTMLElement ? target : null;
-  offlineTimer = setInterval(() => {
-    signoffOffline.value = !globalWsHubConnected();
-  }, 2000);
-  // 二次点按 4s 武装窗口的视觉过期：tick 驱动 isArmed 重算并惰性清理过期键
   armTimer = setInterval(() => {
     armTick.value = Date.now();
     let dirty = false;
@@ -257,7 +335,6 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-  if (offlineTimer) clearInterval(offlineTimer);
   if (armTimer) clearInterval(armTimer);
 });
 
@@ -267,76 +344,247 @@ function goToSessions() {
 </script>
 
 <style scoped>
-.mobile-tasks-page__header {
-  border-bottom: 1px solid color-mix(in srgb, var(--color-shadow) 8%, transparent);
+.mobile-tasks-page {
+  background: var(--nt-bg-0);
+  color: var(--nt-text-1);
+}
+
+.mobile-tasks__mono {
+  font-family: var(--nt-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .mobile-signoff {
-  border-bottom: 1px solid color-mix(in srgb, var(--wb-await) 30%, transparent);
-  background: color-mix(in srgb, var(--wb-await) 6%, transparent);
+  flex: none;
+  border-bottom: 1px solid var(--nt-border-1);
+  background: color-mix(in srgb, var(--nt-warn) 6%, var(--nt-bg-1));
 }
 
 .mobile-signoff__offline {
-  padding: 4px 16px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--color-text-secondary);
-  background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+  padding: var(--nt-space-1) var(--nt-space-4);
+  font-size: var(--nt-fs-caption);
+  color: var(--nt-warn);
+  background: color-mix(in srgb, var(--nt-warn) 14%, transparent);
 }
 
 .mobile-signoff__notice {
-  padding: 4px 16px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--color-text-secondary);
-  border-bottom: 1px dashed color-mix(in srgb, var(--wb-await) 25%, transparent);
+  padding: var(--nt-space-1) var(--nt-space-4);
+  font-size: var(--nt-fs-caption);
+  color: var(--nt-text-2);
+  border-bottom: 1px solid var(--nt-border-0);
+}
+
+.mobile-signoff__head {
+  display: flex;
+  align-items: center;
+  gap: var(--nt-space-2);
+  padding: var(--nt-space-2) var(--nt-space-4);
+}
+
+.mobile-signoff__title {
+  margin: 0;
+  font-size: var(--nt-fs-panel);
+  font-weight: 600;
+  color: var(--nt-text-0);
 }
 
 .mobile-signoff__badge {
   min-width: 20px;
-  padding: 1px 6px;
-  border-radius: 8px;
-  font-size: 11px;
+  padding: 2px var(--nt-space-2);
+  border-radius: var(--nt-radius-pill);
+  font-size: var(--nt-fs-micro);
   font-weight: 600;
   text-align: center;
-  color: var(--color-on-accent);
-  background: var(--wb-await);
+  color: var(--nt-on-accent);
+  background: var(--nt-warn);
+}
+
+.mobile-signoff__empty {
+  padding: 0 var(--nt-space-4) var(--nt-space-3);
+  font-size: var(--nt-fs-caption);
+  color: var(--nt-text-2);
 }
 
 .mobile-signoff__list {
-  max-height: 38vh;
+  max-height: 36vh;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nt-space-2);
+  padding: 0 var(--nt-space-3) var(--nt-space-3);
 }
 
 .mobile-signoff__item {
-  padding: 8px 16px;
-  border-top: 1px dashed color-mix(in srgb, var(--wb-await) 35%, transparent);
-}
-
-.mobile-signoff__item:first-child {
-  border-top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nt-space-2);
+  padding: var(--nt-space-3);
+  border-radius: var(--nt-radius-m);
+  background: var(--nt-bg-1);
+  border: 1px solid var(--nt-border-1);
 }
 
 .mobile-signoff__meta {
   display: flex;
-  gap: 8px;
-  font-size: 12px;
-  margin-bottom: 2px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nt-space-2);
+  font-size: var(--nt-fs-micro);
+  color: var(--nt-text-2);
+}
+
+.mobile-signoff__risk {
+  padding: 1px var(--nt-space-2);
+  border-radius: var(--nt-radius-pill);
+  border: 1px solid var(--nt-border-1);
+}
+
+.mobile-signoff__risk--high {
+  color: var(--nt-danger);
+  border-color: color-mix(in srgb, var(--nt-danger) 45%, transparent);
+}
+
+.mobile-signoff__risk--medium {
+  color: var(--nt-warn);
+  border-color: color-mix(in srgb, var(--nt-warn) 45%, transparent);
+}
+
+.mobile-signoff__risk--low {
+  color: var(--nt-text-3);
+}
+
+.mobile-signoff__source {
+  color: var(--nt-text-2);
+}
+
+.mobile-signoff__who {
+  color: var(--nt-text-3);
 }
 
 .mobile-signoff__summary {
-  font-size: 13px;
-  line-height: 1.5;
-  margin-bottom: 8px;
+  font-size: var(--nt-fs-body);
+  line-height: 1.45;
+  color: var(--nt-text-0);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
+.mobile-signoff__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nt-space-2);
+}
+
 .mobile-signoff__btn {
-  flex: 1;
+  flex: 1 1 100px;
   min-height: 44px;
   font-weight: 600;
+}
+
+.mobile-active-tasks {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nt-space-2);
+  padding: var(--nt-space-3) var(--nt-space-4);
+  border-bottom: 1px solid var(--nt-border-1);
+  background: var(--nt-bg-1);
+}
+
+.mobile-active-tasks__head {
+  display: flex;
+  align-items: center;
+  gap: var(--nt-space-2);
+}
+
+.mobile-active-tasks__count {
+  font-size: var(--nt-fs-caption);
+  color: var(--nt-text-3);
+}
+
+.mobile-active-tasks__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nt-space-1);
+  max-height: 24vh;
+  overflow-y: auto;
+}
+
+.mobile-active-tasks__row {
+  display: flex;
+  align-items: center;
+  gap: var(--nt-space-2);
+  min-height: 44px;
+  padding: 0 var(--nt-space-2);
+  border-radius: var(--nt-radius-m);
+  background: var(--nt-tile-bg);
+}
+
+.mobile-active-tasks__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--nt-fs-caption);
+  color: var(--nt-text-0);
+}
+
+.mobile-active-tasks__state {
+  flex: none;
+  padding: 1px var(--nt-space-2);
+  border-radius: var(--nt-radius-pill);
+  font-size: var(--nt-fs-micro);
+  background: var(--nt-bg-2);
+  color: var(--nt-text-2);
+}
+
+.mobile-active-tasks__state--stuck {
+  color: var(--nt-danger);
+}
+
+.mobile-active-tasks__state--review {
+  color: var(--nt-warn);
+}
+
+.mobile-active-tasks__state--running {
+  color: var(--nt-accent);
+}
+
+.mobile-tasks-page__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nt-space-1);
+  padding: var(--nt-space-3) var(--nt-space-4);
+  border-bottom: 1px solid var(--nt-border-1);
+}
+
+.mobile-tasks-page__title {
+  font-size: var(--nt-fs-panel);
+  font-weight: 600;
+  color: var(--nt-text-0);
+}
+
+.mobile-tasks-page__sub {
+  font-size: var(--nt-fs-caption);
+  color: var(--nt-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-tasks-page__empty {
+  padding: var(--nt-space-8) var(--nt-space-4);
+  color: var(--nt-text-2);
+  text-align: center;
+}
+
+.mobile-tasks-page__empty-text {
+  font-size: var(--nt-fs-body);
 }
 </style>

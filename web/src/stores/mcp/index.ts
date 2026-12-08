@@ -11,11 +11,19 @@ import {
   listMcpUserCredentials,
   upsertMcpUserCredential,
   deleteMcpUserCredential,
+  checkMcpRuntimes,
+  inspectMcpServerTools,
+  callMcpServerTool,
+  listMcpServerAgents,
   type PlatformResourceInput,
   type McpServerListQuery,
   type McpUsageSummary,
 } from '../../features/mcp/api';
 import type {
+  McpRuntimeStatus,
+  McpServerAgentRef,
+  McpServerCallToolResult,
+  McpServerInspectResult,
   McpServerRow,
   McpServerTestResult,
   McpServerValidateResult,
@@ -29,22 +37,30 @@ export const useMcpStore = defineStore('mcp', () => {
   const loading = ref(false);
   /** MCP 采纳汇总（使用方数量）；后端 best-effort，可能为 null。 */
   const usageSummary = ref<McpUsageSummary | null>(null);
+  const runtimes = ref<McpRuntimeStatus[]>([]);
+  const runtimesLoaded = ref(false);
+
+  let loadSeq = 0;
 
   async function loadServers(query?: McpServerListQuery) {
+    const seq = ++loadSeq;
     loading.value = true;
     try {
       if (query) {
         const result = await listMcpServersPaged(query);
+        if (seq !== loadSeq) return result;
         servers.value = result.items;
         total.value = result.total;
         usageSummary.value = result.summary ?? null;
         return result;
       }
-      servers.value = await listMcpServers();
+      const list = await listMcpServers();
+      if (seq !== loadSeq) return { items: list, total: list.length, page: 1, page_size: list.length };
+      servers.value = list;
       total.value = servers.value.length;
       return { items: servers.value, total: total.value, page: 1, page_size: total.value };
     } finally {
-      loading.value = false;
+      if (seq === loadSeq) loading.value = false;
     }
   }
 
@@ -71,8 +87,31 @@ export const useMcpStore = defineStore('mcp', () => {
     return testMcpServer(id);
   }
 
-  async function validate(enabled: boolean, configJson: string): Promise<McpServerValidateResult> {
-    return validateMcpServer(enabled, configJson);
+  async function validate(enabled: boolean, configJson: string, serverId?: string): Promise<McpServerValidateResult> {
+    return serverId ? validateMcpServer(enabled, configJson, serverId) : validateMcpServer(enabled, configJson);
+  }
+
+  async function loadRuntimes(force = false): Promise<McpRuntimeStatus[]> {
+    if (runtimesLoaded.value && !force) return runtimes.value;
+    try {
+      runtimes.value = await checkMcpRuntimes();
+      runtimesLoaded.value = true;
+    } catch {
+      // best-effort: do not block page load
+    }
+    return runtimes.value;
+  }
+
+  async function inspectServer(id: string): Promise<McpServerInspectResult> {
+    return inspectMcpServerTools(id);
+  }
+
+  async function callTool(id: string, toolName: string, argumentsJson: string): Promise<McpServerCallToolResult> {
+    return callMcpServerTool(id, toolName, argumentsJson);
+  }
+
+  async function fetchServerAgents(id: string): Promise<McpServerAgentRef[]> {
+    return listMcpServerAgents(id);
   }
 
   async function fetchUserCredentials(mcpServerId: string, userId: string): Promise<McpUserCredential[]> {
@@ -92,12 +131,18 @@ export const useMcpStore = defineStore('mcp', () => {
     total,
     loading,
     usageSummary,
+    runtimes,
+    runtimesLoaded,
     loadServers,
+    loadRuntimes,
     addServer,
     editServer,
     removeServer,
     test,
     validate,
+    inspectServer,
+    callTool,
+    fetchServerAgents,
     fetchUserCredentials,
     saveUserCredential,
     removeUserCredential,

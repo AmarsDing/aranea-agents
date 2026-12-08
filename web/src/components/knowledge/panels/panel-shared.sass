@@ -2,25 +2,25 @@
 .kb-panel-list
   display: flex
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
 
 .kb-panel-group
   display: flex
   flex-direction: column
-  gap: 2px
-  margin-bottom: 6px
+  gap: calc(var(--nt-space-1) / 2)
+  margin-bottom: var(--nt-space-2)
 
   &__head
     display: flex
     align-items: center
-    gap: 6px
+    gap: var(--nt-space-2)
     width: 100%
-    padding: 4px 8px
+    padding: var(--nt-space-1) var(--nt-space-2)
     border: 0
     border-radius: 6px
     background: transparent
     color: var(--kb-text-primary)
-    font-size: 12.5px
+    font-size: var(--nt-fs-body)
     font-weight: 600
     text-align: left
     cursor: pointer
@@ -32,7 +32,7 @@
     &--static
       cursor: default
       color: var(--kb-text-dim)
-      font-size: 11px
+      font-size: var(--nt-fs-micro)
       text-transform: uppercase
       letter-spacing: 0.06em
 
@@ -47,8 +47,8 @@
   &__count
     flex: none
     margin-left: auto
-    font-size: 10px
-    padding: 0 6px
+    font-size: var(--nt-fs-micro)
+    padding: 0 var(--nt-space-2)
     border-radius: 8px
     color: var(--kb-text-dim)
     background: var(--kb-glass-highlight)
@@ -57,14 +57,14 @@
 .kb-panel-item
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   width: 100%
-  padding: 4px 8px 4px 20px
+  padding: var(--nt-space-1) var(--nt-space-2) var(--nt-space-1) var(--nt-space-5)
   border: 0
   border-radius: 6px
   background: transparent
   color: var(--kb-text-dim)
-  font-size: 12.5px
+  font-size: var(--nt-fs-body)
   text-align: left
   cursor: pointer
 
@@ -74,7 +74,7 @@
 
   &--static
     cursor: default
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     line-height: 1.5
     display: -webkit-box
     -webkit-line-clamp: 2
@@ -88,10 +88,10 @@
   &--dangling
     cursor: default
     color: var(--kb-text-dim)
-    border-left: 2px dashed rgba(122, 138, 165, 0.4)
+    border-left: 2px dashed var(--glass-border)
 
 .kb-panel-empty
-  padding: 14px 8px
+  padding: var(--nt-space-3) var(--nt-space-2)
   color: var(--kb-text-dim)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   text-align: center

@@ -39,7 +39,9 @@ type PendingMessage struct {
 	// Kind 是注入级别（P2-3 三级注入语义）："" / "followup" = 追问（turn 结束后
 	// 作为新 turn 输入）；"inject" = 静默上下文（不单独唤醒 turn，仅随下一条
 	// followup 作为上下文前缀合入）。空值兼容旧快照。
-	Kind string `json:"kind,omitempty"`
+	Kind         string `json:"kind,omitempty"`
+	ParentTaskID string `json:"parent_task_id,omitempty"`
+	Synthesis    bool   `json:"synthesis,omitempty"`
 }
 
 // PendingQueueStore persists the in-memory follow-up queues (Postgres).
@@ -219,11 +221,13 @@ func (q *PendingMessageQueue) EnqueueFollowup(sessionID, content, separator stri
 		// 合并后的条目回到 followup 级（Kind 置空）：用户追问文本合入 inject
 		// 条目时不得继承其静默语义，否则用户消息会被意外吞掉。
 		queue[last] = PendingMessage{
-			ID:        queue[last].ID,
-			Content:   merged,
-			Status:    queue[last].Status,
-			CreatedAt: queue[last].CreatedAt,
-			Priority:  queue[last].Priority,
+			ID:           queue[last].ID,
+			Content:      merged,
+			Status:       queue[last].Status,
+			CreatedAt:    queue[last].CreatedAt,
+			Priority:     queue[last].Priority,
+			ParentTaskID: queue[last].ParentTaskID,
+			Synthesis:    queue[last].Synthesis,
 		}
 		q.queues[sessionID] = append([]PendingMessage(nil), queue...)
 		id := queue[last].ID
@@ -317,6 +321,31 @@ func (q *PendingMessageQueue) Peek(sessionID string) (PendingMessage, bool) {
 		return PendingMessage{}, false
 	}
 	return queue[0], true
+}
+
+// SetEntryMeta attaches TurnInput metadata (ParentTaskID / Synthesis) to an
+// already-enqueued pending entry so queued Spirit synthesis turns preserve
+// their parent task attachment when drained by processPendingQueue.
+func (q *PendingMessageQueue) SetEntryMeta(sessionID, pendingID, parentTaskID string, synthesis bool) bool {
+	if q == nil || sessionID == "" || pendingID == "" {
+		return false
+	}
+	q.mu.Lock()
+	queue := q.queues[sessionID]
+	found := false
+	for i := range queue {
+		if queue[i].ID == pendingID {
+			queue[i].ParentTaskID = parentTaskID
+			queue[i].Synthesis = synthesis
+			found = true
+			break
+		}
+	}
+	q.mu.Unlock()
+	if found {
+		q.schedulePersist()
+	}
+	return found
 }
 
 func (q *PendingMessageQueue) Dequeue(sessionID string) (PendingMessage, bool) {
@@ -465,12 +494,14 @@ func (q *PendingMessageQueue) Update(sessionID, entryID, newContent string) bool
 	for i, e := range queue {
 		if e.ID == entryID {
 			queue[i] = PendingMessage{
-				ID:        e.ID,
-				Content:   newContent,
-				Status:    e.Status,
-				CreatedAt: e.CreatedAt,
-				Priority:  e.Priority,
-				Kind:      e.Kind,
+				ID:           e.ID,
+				Content:      newContent,
+				Status:       e.Status,
+				CreatedAt:    e.CreatedAt,
+				Priority:     e.Priority,
+				Kind:         e.Kind,
+				ParentTaskID: e.ParentTaskID,
+				Synthesis:    e.Synthesis,
 			}
 			q.queues[sessionID] = append([]PendingMessage(nil), queue...)
 			ok = true
@@ -524,12 +555,14 @@ func (q *PendingMessageQueue) SetPriority(sessionID, pendingID string, priority 
 	for i, e := range queue {
 		if e.ID == pendingID {
 			queue[i] = PendingMessage{
-				ID:        e.ID,
-				Content:   e.Content,
-				Status:    e.Status,
-				CreatedAt: e.CreatedAt,
-				Priority:  priority,
-				Kind:      e.Kind,
+				ID:           e.ID,
+				Content:      e.Content,
+				Status:       e.Status,
+				CreatedAt:    e.CreatedAt,
+				Priority:     priority,
+				Kind:         e.Kind,
+				ParentTaskID: e.ParentTaskID,
+				Synthesis:    e.Synthesis,
 			}
 			q.queues[sessionID] = append([]PendingMessage(nil), queue...)
 			ok = true

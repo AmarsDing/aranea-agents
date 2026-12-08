@@ -31,10 +31,26 @@ const reconsolidationBoostDelta = 0.2
 // It depends on the narrow biz.L4ReconsolidationStore (2 methods) plus a
 // *HebbianUpdater so that mock implementations only need to stub the relevant
 // surface (per DB-N3 / AS-FIT-01).
+// L4AnyEdgeReinforcer is an optional REALM (ICML 2026) extension allowing
+// retrieval-driven reconsolidation to reinforce any active edge type linking
+// two co-recalled entities (e.g. knows_as, prefers, works_at) rather than only
+// hard-coded RELATED_TO edges.
+type L4AnyEdgeReinforcer interface {
+	ReinforceAnyActiveRelation(ctx context.Context, nodeA, nodeB string) (reinforced bool, err error)
+}
+
 type ReconsolidationService struct {
-	store   biz.L4ReconsolidationStore
-	hebbian *HebbianUpdater
-	lg      loggateway.Logger
+	store       biz.L4ReconsolidationStore
+	hebbian     *HebbianUpdater
+	anyEdge     L4AnyEdgeReinforcer
+	lg          loggateway.Logger
+}
+
+// SetAnyEdgeReinforcer attaches an optional REALM multi-relation reinforcer.
+func (s *ReconsolidationService) SetAnyEdgeReinforcer(r L4AnyEdgeReinforcer) {
+	if s != nil {
+		s.anyEdge = r
+	}
 }
 
 // NewReconsolidationService constructs a ReconsolidationService. store may be
@@ -89,13 +105,20 @@ func (s *ReconsolidationService) OnRecall(
 	// Step 2: Hebbian reinforcement for co-recalled entities (best-effort).
 	// use_count is not bumped on recall — L3 injected_count/cited_count and
 	// L4 RecordEntityReinforcement are the honest usage counters (C2).
-	if s.hebbian != nil {
+	if s.anyEdge != nil || s.hebbian != nil {
 		for _, otherID := range recalledWith {
-			if err := s.hebbian.ReinforceConnection(ctx, nodeID, otherID, biz.RelationRelatedTo); err != nil {
-				s.lg.Warn("reconsolidation: Hebbian reinforcement failed (best-effort)",
-					loggateway.Str("nodeA", nodeID),
-					loggateway.Str("nodeB", otherID),
-					loggateway.Err(err))
+			if s.anyEdge != nil {
+				if reinforced, rerr := s.anyEdge.ReinforceAnyActiveRelation(ctx, nodeID, otherID); rerr == nil && reinforced {
+					continue
+				}
+			}
+			if s.hebbian != nil {
+				if err := s.hebbian.ReinforceConnection(ctx, nodeID, otherID, biz.RelationRelatedTo); err != nil {
+					s.lg.Warn("reconsolidation: Hebbian reinforcement failed (best-effort)",
+						loggateway.Str("nodeA", nodeID),
+						loggateway.Str("nodeB", otherID),
+						loggateway.Err(err))
+				}
 			}
 		}
 	}

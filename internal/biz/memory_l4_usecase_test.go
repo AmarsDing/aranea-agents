@@ -216,3 +216,22 @@ func TestL4ChinesePreferencePattern(t *testing.T) {
 		}
 	}
 }
+
+func TestL4GraphUsecase_WriteFromUserText_DistinctUniqueKeysPerUser(t *testing.T) {
+	repo := &mockL4GraphRepo{}
+	uc := NewL4GraphUsecase(repo, loggateway.NewNoop())
+	if _, err := uc.WriteFromUserText(context.Background(), "ag1", "user-a", "My name is Alex. I prefer dark mode"); err != nil {
+		t.Fatalf("user-a write: %v", err)
+	}
+	if _, err := uc.WriteFromUserText(context.Background(), "ag1", "user-b", "My name is Alex. I prefer dark mode"); err != nil {
+		t.Fatalf("user-b write: %v", err)
+	}
+	seenKeys := map[string]string{}
+	for _, e := range repo.entities {
+		k := e.ScopeType + "|" + e.ScopeID + "|" + e.EntityType + "|" + e.NameNormalized
+		if prevUser, dup := seenKeys[k]; dup && prevUser != e.UserID {
+			t.Fatalf("UNIQUE key collision across users (%q vs %q) for key %q", prevUser, e.UserID, k)
+		}
+		seenKeys[k] = e.UserID
+	}
+}

@@ -32,6 +32,7 @@ function mapMeta(raw: unknown): ArtifactMeta {
     storage_uri: pickStr(r, 'storage_uri', 'storageUri'),
     version: pickI32(r, 'version', 'version'),
     created_at: pickStr(r, 'created_at', 'createdAt'),
+    origin: pickStr(r, 'origin', 'origin'),
   };
 }
 

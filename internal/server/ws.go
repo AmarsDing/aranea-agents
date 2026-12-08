@@ -17,6 +17,7 @@ import (
 	"aranea-agents/internal/event"
 	"aranea-agents/internal/event/contract"
 	"aranea-agents/internal/tools/clientbridge"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/safego"
@@ -306,10 +307,11 @@ func (s *WSServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	userID := fmt.Sprintf("%d", claims.UserID)
 
-	// Global mode (session_id=*) requires admin access — prevents any
-	// authenticated user from subscribing to all sessions' events.
-	if globalMode && !claims.HasAdminAccess() {
-		http.Error(w, "admin access required for global subscription", http.StatusForbidden)
+	// Global mode (session_id=*) requires admin access or system.monitor
+	// permission — prevents ordinary users from subscribing to all sessions'
+	// monitor events while letting monitor-role operators connect.
+	if globalMode && !claims.HasAdminAccess() && !claims.HasPermission("system.monitor") {
+		http.Error(w, "admin access or system.monitor permission required for global subscription", http.StatusForbidden)
 		return
 	}
 
@@ -357,7 +359,16 @@ func (s *WSServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Build connection object
-	wc := s.newWSConn(conn, sessionID, userID, claims.TokenVersion, globalMode, probeMode, r)
+	workspaceID := workspace.IDFromContext(r.Context())
+	if claims != nil {
+		if bound := claims.EffectiveWorkspaceID(); bound != "" {
+			workspaceID = bound
+		}
+	}
+	wc := s.newWSConn(conn, sessionID, userID, workspaceID, claims.TokenVersion, globalMode, probeMode, r)
+	if !globalMode && !probeMode {
+		wc.beginReplay()
+	}
 
 	// Register connection with atomic limit admission (M1): the HTTP 429
 	// precheck above is only a cheap early filter; handshakes that raced past
@@ -384,8 +395,9 @@ func (s *WSServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	// B-06: replay missed critical outbox frames before "connected" so the
 	// client applies them prior to treating the stream as caught up.
 	lastEventID := strings.TrimSpace(r.URL.Query().Get("last_event_id"))
-	if !globalMode && !probeMode && lastEventID != "" {
+	if !globalMode && !probeMode {
 		s.replayOutbox(wc, sessionID, lastEventID)
+		wc.finishReplay()
 	}
 
 	// Send connected message
@@ -446,7 +458,7 @@ func wsAuthenticate(r *http.Request) (*auth.Auth, error) {
 
 // newWSConn creates a wsConn from the upgraded WebSocket connection and request parameters.
 // tokenVersion 是握手期 JWT 的 tv claim，供 P1-4 会话吊销比对（长连接不逐请求校验）。
-func (s *WSServer) newWSConn(conn *websocket.Conn, sessionID, userID string, tokenVersion int64, globalMode, probeMode bool, r *http.Request) *wsConn {
+func (s *WSServer) newWSConn(conn *websocket.Conn, sessionID, userID, workspaceID string, tokenVersion int64, globalMode, probeMode bool, r *http.Request) *wsConn {
 	logEnabled := r.URL.Query().Get("log_enabled") == "1" || r.URL.Query().Get("log_enabled") == "true"
 	if globalMode && !probeMode && !logEnabled && s.serverConf != nil && s.serverConf.ProcessLogEnabled() {
 		logEnabled = true
@@ -463,6 +475,7 @@ func (s *WSServer) newWSConn(conn *websocket.Conn, sessionID, userID string, tok
 		conn:         conn,
 		sessionID:    sessionID,
 		userID:       userID,
+		workspaceID:  workspaceID,
 		tokenVersion: tokenVersion,
 		channels:     wsBuildChannels(globalMode, probeMode),
 		filterKey:    filterKey,

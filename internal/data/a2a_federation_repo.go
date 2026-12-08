@@ -79,6 +79,8 @@ func (r *A2AFederationRepo) UpsertOrg(ctx context.Context, org biza2a.Federation
 	}
 	// Upsert by unique domain. joined_at and id are excluded from the update set
 	// so re-registration preserves the original registration time and identity.
+	// Preserve existing auth_config_json when re-registering with an empty secret
+	// unless auth_type is explicitly reset to "none".
 	err := create.
 		OnConflictColumns(federationorg.FieldDomain).
 		Update(func(u *dataent.FederationOrgUpsert) {
@@ -86,7 +88,9 @@ func (r *A2AFederationRepo) UpsertOrg(ctx context.Context, org biza2a.Federation
 			u.UpdatePublicBaseURL()
 			u.UpdateTrustLevel()
 			u.UpdateAuthType()
-			u.UpdateAuthConfigJSON()
+			if org.AuthConfigJSON != "" || org.AuthType == biza2a.AuthTypeNone {
+				u.UpdateAuthConfigJSON()
+			}
 			u.UpdateStatus()
 			u.UpdateUpdatedAt()
 		}).

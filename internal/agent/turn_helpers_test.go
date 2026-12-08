@@ -423,3 +423,80 @@ func TestConsumeEventStream_usageSourceEmptyOnError(t *testing.T) {
 		t.Fatalf("reply=%q want %q", result.Reply.String(), "partial reply")
 	}
 }
+
+func TestConsumeEventStream_RunnerCompletionPreservesMultiRoundTotalsAndAnthropicCacheOccupancy(t *testing.T) {
+	events := make(chan *trpcevent.Event, 4)
+	go func() {
+		defer close(events)
+		// Round 1 (e.g. tool call): 1000 input + 500 cache_read + 200 cache_write = 1700 normalized input, 100 out
+		events <- &trpcevent.Event{
+			Author: "agent",
+			Response: &trpcmodel.Response{
+				Object: trpcmodel.ObjectTypeChatCompletion,
+				Usage: &trpcmodel.Usage{
+					PromptTokens:     1000,
+					CompletionTokens: 100,
+					PromptTokensDetails: trpcmodel.PromptTokensDetails{
+						CachedTokens:        500,
+						CacheReadTokens:     500,
+						CacheCreationTokens: 200,
+					},
+				},
+			},
+		}
+		// Round 2 (final answer): 400 input + 1800 cache_read = 2200 normalized input, 80 out
+		// (PromptTokens dropped 1000 -> 400 or normalized 1700 -> 2200; distinct round via new usage)
+		events <- &trpcevent.Event{
+			Author: "agent",
+			Response: &trpcmodel.Response{
+				Object: trpcmodel.ObjectTypeChatCompletion,
+				Usage: &trpcmodel.Usage{
+					PromptTokens:     400,
+					CompletionTokens: 80,
+					PromptTokensDetails: trpcmodel.PromptTokensDetails{
+						CachedTokens:    1800,
+						CacheReadTokens: 1800,
+					},
+				},
+			},
+		}
+		// RunnerCompletion carries only final round usage (Anthropic shape: PromptTokens=400, CacheReadTokens=1800)
+		events <- &trpcevent.Event{
+			Author: "agent",
+			Response: &trpcmodel.Response{
+				Object: trpcmodel.ObjectTypeRunnerCompletion,
+				Done:   true,
+				Usage: &trpcmodel.Usage{
+					PromptTokens:     400,
+					CompletionTokens: 80,
+					PromptTokensDetails: trpcmodel.PromptTokensDetails{
+						CachedTokens:    1800,
+						CacheReadTokens: 1800,
+					},
+				},
+			},
+		}
+	}()
+
+	result := ConsumeEventStream(context.Background(), events, ProjectMeta{SessionID: "s-anth"}, nil, loggateway.NewNoop())
+	// Multi-round totals must NOT be clobbered by single-round RunnerCompletion!
+	if result.PromptTok != 3900 {
+		t.Fatalf("PromptTok=%d, want 3900 (1700 + 2200)", result.PromptTok)
+	}
+	if result.CompletionTok != 180 {
+		t.Fatalf("CompletionTok=%d, want 180 (100 + 80)", result.CompletionTok)
+	}
+	if result.CachedTok != 2300 {
+		t.Fatalf("CachedTok=%d, want 2300 (500 + 1800)", result.CachedTok)
+	}
+	if result.CacheWriteTok != 200 {
+		t.Fatalf("CacheWriteTok=%d, want 200", result.CacheWriteTok)
+	}
+	// Context occupancy must include Anthropic cache_read (400 + 1800 = 2200), not raw 400!
+	if result.LastRoundPromptTok != 2200 {
+		t.Fatalf("LastRoundPromptTok=%d, want 2200 (normalized Anthropic final round)", result.LastRoundPromptTok)
+	}
+	if result.LastRoundCompletionTok != 80 {
+		t.Fatalf("LastRoundCompletionTok=%d, want 80", result.LastRoundCompletionTok)
+	}
+}

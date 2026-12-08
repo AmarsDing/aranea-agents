@@ -193,6 +193,11 @@ func DomainPath(v string) predicate.Agent {
 	return predicate.Agent(sql.FieldEQ(FieldDomainPath, v))
 }
 
+// MetadataJSON applies equality check predicate on the "metadata_json" field. It's identical to MetadataJSONEQ.
+func MetadataJSON(v string) predicate.Agent {
+	return predicate.Agent(sql.FieldEQ(FieldMetadataJSON, v))
+}
+
 // AgentKeyEQ applies the EQ predicate on the "agent_key" field.
 func AgentKeyEQ(v string) predicate.Agent {
 	return predicate.Agent(sql.FieldEQ(FieldAgentKey, v))
@@ -1706,6 +1711,71 @@ func DomainPathEqualFold(v string) predicate.Agent {
 // DomainPathContainsFold applies the ContainsFold predicate on the "domain_path" field.
 func DomainPathContainsFold(v string) predicate.Agent {
 	return predicate.Agent(sql.FieldContainsFold(FieldDomainPath, v))
+}
+
+// MetadataJSONEQ applies the EQ predicate on the "metadata_json" field.
+func MetadataJSONEQ(v string) predicate.Agent {
+	return predicate.Agent(sql.FieldEQ(FieldMetadataJSON, v))
+}
+
+// MetadataJSONNEQ applies the NEQ predicate on the "metadata_json" field.
+func MetadataJSONNEQ(v string) predicate.Agent {
+	return predicate.Agent(sql.FieldNEQ(FieldMetadataJSON, v))
+}
+
+// MetadataJSONIn applies the In predicate on the "metadata_json" field.
+func MetadataJSONIn(vs ...string) predicate.Agent {
+	return predicate.Agent(sql.FieldIn(FieldMetadataJSON, vs...))
+}
+
+// MetadataJSONNotIn applies the NotIn predicate on the "metadata_json" field.
+func MetadataJSONNotIn(vs ...string) predicate.Agent {
+	return predicate.Agent(sql.FieldNotIn(FieldMetadataJSON, vs...))
+}
+
+// MetadataJSONGT applies the GT predicate on the "metadata_json" field.
+func MetadataJSONGT(v string) predicate.Agent {
+	return predicate.Agent(sql.FieldGT(FieldMetadataJSON, v))
+}
+
+// MetadataJSONGTE applies the GTE predicate on the "metadata_json" field.
+func MetadataJSONGTE(v string) predicate.Agent {
+	return predicate.Agent(sql.FieldGTE(FieldMetadataJSON, v))
+}
+
+// MetadataJSONLT applies the LT predicate on the "metadata_json" field.
+func MetadataJSONLT(v string) predicate.Agent {
+	return predicate.Agent(sql.FieldLT(FieldMetadataJSON, v))
+}
+
+// MetadataJSONLTE applies the LTE predicate on the "metadata_json" field.
+func MetadataJSONLTE(v string) predicate.Agent {
+	return predicate.Agent(sql.FieldLTE(FieldMetadataJSON, v))
+}
+
+// MetadataJSONContains applies the Contains predicate on the "metadata_json" field.
+func MetadataJSONContains(v string) predicate.Agent {
+	return predicate.Agent(sql.FieldContains(FieldMetadataJSON, v))
+}
+
+// MetadataJSONHasPrefix applies the HasPrefix predicate on the "metadata_json" field.
+func MetadataJSONHasPrefix(v string) predicate.Agent {
+	return predicate.Agent(sql.FieldHasPrefix(FieldMetadataJSON, v))
+}
+
+// MetadataJSONHasSuffix applies the HasSuffix predicate on the "metadata_json" field.
+func MetadataJSONHasSuffix(v string) predicate.Agent {
+	return predicate.Agent(sql.FieldHasSuffix(FieldMetadataJSON, v))
+}
+
+// MetadataJSONEqualFold applies the EqualFold predicate on the "metadata_json" field.
+func MetadataJSONEqualFold(v string) predicate.Agent {
+	return predicate.Agent(sql.FieldEqualFold(FieldMetadataJSON, v))
+}
+
+// MetadataJSONContainsFold applies the ContainsFold predicate on the "metadata_json" field.
+func MetadataJSONContainsFold(v string) predicate.Agent {
+	return predicate.Agent(sql.FieldContainsFold(FieldMetadataJSON, v))
 }
 
 // And groups predicates with the AND operator between them.

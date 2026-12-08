@@ -1,14 +1,8 @@
 <template>
   <div class="reply-block" :class="{ 'reply-block--streaming': streaming }">
-    <!-- Card variant -->
-    <div class="reply-block__label">
-      <span class="reply-block__icon">💬</span>
-      <span class="reply-block__label-text">{{ label }}</span>
-      <!-- 精灵总结徽章（2026-07-27）：synthesis turn 的 reply = 全部任务总结报告 -->
-      <span v-if="isSynthesis" class="reply-block__synthesis-badge">
-        {{ t('chat.v2.synthesisBadge') }}
-      </span>
-      <span v-if="streaming" class="pulse-dot"></span>
+    <!-- 回复就是正文，不再套「💬 回复」标题和卡片框；只有精灵总结（全部任务的总结报告）挂一枚徽章 -->
+    <div v-if="isSynthesis" class="reply-block__label">
+      <span class="reply-block__synthesis-badge">{{ t('chat.v2.synthesisBadge') }}</span>
     </div>
     <div class="reply-block__content">
       <div v-segmented-markdown="parts" class="reply-block__markdown chat-message-prose" @click="onCiteClick"></div>
@@ -84,7 +78,6 @@ function onCiteClick(ev: MouseEvent) {
 // --- Bridge computeds: derive legacy fields from Step prop ---
 const content = computed(() => props.step.Content);
 const streaming = computed(() => props.step.Status === 'running');
-const isFinal = computed(() => props.step.IsFinal);
 const messageId = computed(() => props.step.ID);
 
 const { t } = useSafeI18n();
@@ -93,64 +86,38 @@ const { t } = useSafeI18n();
 const SYNTHESIS_AUTHOR_KEY = 'spirit-synthesis';
 const isSynthesis = computed(() => props.step.AuthorAgentKey === SYNTHESIS_AUTHOR_KEY);
 
-const label = computed(() =>
-  isFinal.value ? t('chat.agentBlock.finalReply') : t('chat.agentBlock.intermediateReply'),
-);
-
 const parts = computed(() => citeParts(renderChatMarkdownParts(messageId.value, content.value, streaming.value)));
 </script>
 
 <style lang="sass" scoped>
-// Agent replies are left-aligned (mirroring user bubbles which are
-// right-aligned). Without max-width, the reply block fills the entire
-// parent width, making its right edge align with the user bubble's right
-// edge — visually indistinguishable from a right-aligned bubble.
-// Constraint: 85% keeps long content readable while leaving a visible
-// gutter on the right that distinguishes agent from user.
+// 助手回复：左侧正文，不加框（经典聊天窗口里只有用户那一侧是气泡）
 .reply-block
-  max-width: 85%
-  align-self: flex-start
+  margin: var(--nt-space-1) 0
 
   &__label
-    display: flex
-    align-items: center
-    gap: 6px
     padding: var(--nt-space-1) 0
 
-  &__icon
-    font-size: 14px
-
-  &__label-text
-    font-size: 13px
-    color: var(--color-text-primary)
-    font-weight: 600
-
-  // 精灵总结徽章（2026-07-27）：accent 底色胶囊，与普通回复视觉区分
+  // 精灵总结徽章（2026-07-27）：与普通回复区分
   &__synthesis-badge
-    font-size: 11px
+    padding: 2px var(--nt-space-2)
+    border-radius: var(--nt-radius-pill)
+    color: var(--nt-accent)
+    background: var(--nt-accent-soft)
+    font-size: var(--nt-fs-micro)
     font-weight: 600
-    line-height: 1
-    padding: 3px 8px
-    border-radius: 999px
-    color: var(--color-accent)
-    background: color-mix(in srgb, var(--color-accent) 14%, transparent)
-    border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent)
 
   &__content
-    padding: 10px 14px
-    background: var(--glass-elevated)
-    border: 1px solid var(--glass-border)
-    border-radius: 12px
-    font-size: 14px
+    color: var(--nt-text-1)
+    font-size: var(--nt-fs-body)
     line-height: 1.7
     word-break: break-word
 
     :deep(.kb-cite)
       display: inline
-      padding: 0 2px
-      margin: 0 1px
+      padding: 0 calc(var(--nt-space-1) / 2)
+      margin: 0 calc(var(--nt-space-1) / 2)
       border: 0
-      border-radius: 4px
+      border-radius: var(--nt-radius-s)
       font: inherit
       font-size: 0.85em
       font-weight: 700
@@ -162,22 +129,4 @@ const parts = computed(() => citeParts(renderChatMarkdownParts(messageId.value, 
 
       &:hover
         background: color-mix(in srgb, var(--color-accent) 22%, transparent)
-
-// 夜间助手气泡切换为标准玻璃 token（§6.14 要求夜 --glass-surface）
-body.body--dark .reply-block__content
-  background: var(--glass-surface)
-
-// Chat UI fix: streaming state — pulsing left border to signal "agent is
-// still typing". Pairs with the existing pulse-dot + cursor-blink inside.
-.reply-block--streaming
-  .reply-block__content
-    border-left: 2px solid var(--color-accent)
-    box-shadow: -1px 0 0 var(--color-accent)
-    animation: reply-streaming-pulse 1.6s ease-in-out infinite
-
-@keyframes reply-streaming-pulse
-  0%, 100%
-    border-left-color: var(--color-accent)
-  50%
-    border-left-color: color-mix(in srgb, var(--color-accent) 40%, transparent)
 </style>

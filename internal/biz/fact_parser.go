@@ -12,23 +12,42 @@ type FactMark struct {
 	Content    string
 }
 
-var factRegex = regexp.MustCompile(`<fact\s+type="([^"]+)"\s+confidence="([^"]+)">\s*([\s\S]*?)\s*</fact>`)
+// factBlockRegex matches complete <fact ...>...</fact> tags regardless of
+// attribute order or quote style (single/double quotes), while leaving unclosed
+// tags untouched.
+var (
+	factBlockRegex = regexp.MustCompile(`<fact\b([^>]*)>\s*([\s\S]*?)\s*</fact>`)
+	factAttrRegex  = regexp.MustCompile(`\b(type|confidence)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+)
+
+func parseFactAttrs(attrStr string) (factType, confidence string) {
+	for _, m := range factAttrRegex.FindAllStringSubmatch(attrStr, -1) {
+		val := m[2]
+		if val == "" {
+			val = m[3]
+		}
+		switch strings.ToLower(m[1]) {
+		case "type":
+			factType = strings.TrimSpace(val)
+		case "confidence":
+			confidence = strings.TrimSpace(val)
+		}
+	}
+	if factType == "" {
+		factType = "domain_knowledge"
+	}
+	if confidence == "" {
+		confidence = "medium"
+	}
+	return factType, confidence
+}
 
 // ParseFactMarks extracts <fact> tags from agent response text.
 // Returns the clean response (without tags) and extracted facts.
 func ParseFactMarks(response string) (clean string, facts []FactMark) {
-	matches := factRegex.FindAllStringSubmatch(response, -1)
-	for _, m := range matches {
-		if len(m) >= 4 {
-			facts = append(facts, FactMark{
-				Type:       strings.TrimSpace(m[1]),
-				Confidence: strings.TrimSpace(m[2]),
-				Content:    strings.TrimSpace(m[3]),
-			})
-		}
-	}
+	facts = ExtractFactMarksOnly(response)
 	// Remove tags from response for user display
-	clean = factRegex.ReplaceAllString(response, "")
+	clean = factBlockRegex.ReplaceAllString(response, "")
 	clean = strings.TrimSpace(clean)
 	return
 }
@@ -46,20 +65,25 @@ func StripFactMarks(text string) string {
 	if !HasFactMarks(text) {
 		return text
 	}
-	return strings.TrimSpace(factRegex.ReplaceAllString(text, ""))
+	return strings.TrimSpace(factBlockRegex.ReplaceAllString(text, ""))
 }
 
 // ExtractFactMarksOnly extracts facts without modifying the original response.
 // Useful when you need to check facts but preserve the original text.
 func ExtractFactMarksOnly(response string) []FactMark {
 	var facts []FactMark
-	matches := factRegex.FindAllStringSubmatch(response, -1)
+	matches := factBlockRegex.FindAllStringSubmatch(response, -1)
 	for _, m := range matches {
-		if len(m) >= 4 {
+		if len(m) >= 3 {
+			content := strings.TrimSpace(m[2])
+			if content == "" {
+				continue
+			}
+			factType, confidence := parseFactAttrs(m[1])
 			facts = append(facts, FactMark{
-				Type:       strings.TrimSpace(m[1]),
-				Confidence: strings.TrimSpace(m[2]),
-				Content:    strings.TrimSpace(m[3]),
+				Type:       factType,
+				Confidence: confidence,
+				Content:    content,
 			})
 		}
 	}

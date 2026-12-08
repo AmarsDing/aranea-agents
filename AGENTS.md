@@ -1,7 +1,7 @@
 # Aranea-Agents — AI Agent Instructions
 
 > Cursor / Claude Code 入口。人类开发者见 [README.md](./README.md)。
-> 完整规范在 `.trae/skills/` 下的 SKILLs 中，本文件为精简索引。内容冲突时以 SKILL 为准。
+> 前端必先核对 [工作区规则 §6](../AGENTS.md) 与 [04-落地检查清单](../docs/NovaTrader/design/04-落地检查清单.md)（守住「固定共用规则 vs 蓝图皮肤层」与一级面板毛玻璃统一），按需跳读 [前端执行手册](../docs/_shared/design/FRONTEND-DEV-GUIDE.md) 与 [09-UI排版布局与艺术美学规范](../docs/_shared/design/09-UI排版布局与艺术美学规范.md)。项目工程及其他专项细则按下方 SKILL 索引。
 
 ## SKILL 索引
 
@@ -11,7 +11,7 @@
 |------|-------|------|
 | 后端 Go | `aranea-coding-guide` | 架构铁律、分层规范、框架集成（详细版） |
 | 后端 Go OOP | `go-oop-guide` | 通用 Go OOP 编程指导 |
-| 前端 | `aranea-frontend-guide` | 数据流铁律、分层规范、UX 主题（详细版） |
+| 前端 | [工作区前端手册](../docs/_shared/design/FRONTEND-DEV-GUIDE.md) · [09 UI排版美学](../docs/_shared/design/09-UI排版布局与艺术美学规范.md) | 前端流程、样式、结构排版/材质分寸/迭代美学与验证；项目 SKILL 补充分层与数据流 |
 | 前端 Vue 3 | `vue-frontend-guide` | 通用 Vue 3 编程指导 |
 
 ### 文档类
@@ -57,21 +57,12 @@
 | 测试 Logger | 优先使用 `loggateway.NewNoop()`，避免 `loggateway.Global()` |
 | 前端日志 | 无框架，仅 `console.warn/info`，禁止 `console.log` |
 
-> 详细规则见 `project_rules.md` §日志架构约束
+## 模块关联与文档位置（开发前必读）
 
-## 模块关联（开发前必读）
-
-> **模块不是孤岛。改任何模块前，必须先读关联文档。**
-
-| 文档 | 路径 | 何时读 |
-|------|------|--------|
-| 模块交叉参考 | `docs/development/65-module-cross-reference-full.md` | **每次开发前必读**——查找目标模块的所有上游依赖、下游影响、共享契约、事件、数据库、前端对应 |
-| 系统架构总览 | `docs/development/0-system-diagram.md` | 了解项目全貌和每个模块的静态职责 |
-| 数据库架构 | `docs/development/66-database-architecture.md` | 数据库设计与访问模式 |
+> **模块不是孤岛。改任何模块前，先查影响面与关联文档。**
+> 历史 `docs/development/` 资料已迁入工作区中枢 `../docs/aranea-agents/`（按 `plan/ design/ review/ research/ guide/ reference/` 分类）；跨文件调用链与影响面优先用 graphify（[graphify使用规范](../docs/_shared/guide/graphify使用规范.md)）查询。
 
 ## 架构评判标准（AS 系列）
-
-> 建设性指引，补充"禁止性红线"的不足。详细方案见 `docs/reports/2026-06-11-review-architecture-runtime-pain-points.md`。
 
 | 编号 | 标准 | 核心要求 |
 |------|------|---------|
@@ -87,12 +78,12 @@
 - **新变更推荐流程**：需求探索 → 规格设计 → TDD 实施 → 验证归档
 - 需求变更时回退到设计阶段，禁止直接改代码适应新需求
 - 只改与任务直接相关的文件；不顺带 refactor 相邻模块
-- **开发前必读模块交叉参考手册**（`docs/development/65-module-cross-reference-full.md`），确认所有关联影响面
-- **组织/专项铁律**（禁止改架构）：[`docs/development/org-invariants.md`](./docs/development/org-invariants.md)。公司→部门→岗位；每个业务 Agent 是挂岗专项，自带身份/工具/MCP/技能；`dept_lead`/`company_lead` 是治理岗不是干活人；编排只绑花名册，不把员工做成精灵分身。细则 [M67](./docs/development/67-organization-redesign.md) + [M78](./docs/development/78-org-aware-orchestration.md)
+- 跨模块改动前先查 `../docs/aranea-agents/` 对应文档及 graphify 影响面
+- **组织/专项铁律**（禁止改架构）：[`org-invariants.md`](../docs/aranea-agents/plan/temp-archive/development/org-invariants.md)。公司→部门→岗位；每个业务 Agent 是挂岗专项，自带身份/工具/MCP/技能；`dept_lead`/`company_lead` 是治理岗不是干活人；编排只绑花名册，不把员工做成精灵分身。细则见 [M78](../docs/aranea-agents/plan/temp-archive/development/78-org-aware-orchestration.md)
 
 ## 组织与专项铁律（改编排/Agent/组织前必读）
 
-> 完整不变量：[`docs/development/org-invariants.md`](./docs/development/org-invariants.md)。与下文冲突时以该文档 + M67/M78 为准。**禁止**把编制表改回「行业分类海选」或「全员共用精灵工具箱」。
+> 完整不变量：[`docs/development/org-invariants.md`](../docs/aranea-agents/plan/temp-archive/development/org-invariants.md)。与下文冲突时以该文档 + M67/M78 为准。**禁止**把编制表改回「行业分类海选」或「全员共用精灵工具箱」。
 
 | 层 | 是什么 | 禁止 |
 |----|--------|------|
@@ -159,5 +150,4 @@
 
 **触发同步的条件**：新增/删除/重命名 RPC、Schema、核心文件；完成待办任务；新增模块功能。
 **豁免**：纯 bug 修复、不改变行为的重构、测试代码、配置调参。
-
-> 详细规则见 `project_rules.md` §六「文档同步纪律」
+**长期资料落盘**：新增方案/设计/评审/指南统一写入 `../docs/aranea-agents/<type>/`（遵循根 [AGENTS.md §7](../AGENTS.md)）。

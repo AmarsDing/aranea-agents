@@ -10,14 +10,18 @@ import {
   invokeA2A,
   listA2AAudit,
   listRemoteAgents,
+  probeRemoteAgent,
   registerRemoteAgent,
   updateAgentCard,
+  updateRemoteAgent,
 } from '../../features/a2a/api';
 import {
   deleteFederationOrg,
+  deleteFederationPolicy,
   discoverFederationAgents,
   invokeFederatedAgent,
   listFederationOrgs,
+  listFederationPolicies,
   queryFederationAuditLogs,
   registerFederationOrg,
   setFederationTrustLevel,
@@ -49,6 +53,7 @@ import type {
   ListAuditResult,
   RegisterRemoteAgentInput,
   UpdateAgentCardInput,
+  UpdateRemoteAgentInput,
 } from '../../features/a2a/types';
 
 export const useA2AStore = defineStore('a2a', () => {
@@ -118,6 +123,18 @@ export const useA2AStore = defineStore('a2a', () => {
     return created;
   }
 
+  async function updateRemote(id: string, input: UpdateRemoteAgentInput): Promise<A2ARemoteAgent> {
+    const updated = await updateRemoteAgent(id, input);
+    remoteAgents.value = remoteAgents.value.map((r) => (r.id === updated.id ? updated : r));
+    return updated;
+  }
+
+  async function probeRemote(id: string): Promise<A2ARemoteAgent> {
+    const updated = await probeRemoteAgent(id);
+    remoteAgents.value = remoteAgents.value.map((r) => (r.id === updated.id ? updated : r));
+    return updated;
+  }
+
   async function removeRemote(id: string): Promise<void> {
     await deleteRemoteAgent(id);
     remoteAgents.value = remoteAgents.value.filter((r) => r.id !== id);
@@ -130,13 +147,18 @@ export const useA2AStore = defineStore('a2a', () => {
   async function loadGateway(
     params: { workspace?: string; capability?: string; checkHealth?: boolean } = {},
   ): Promise<A2AGatewayEntry[]> {
-    gatewayEntries.value = await gatewayDiscoverAgents(params);
+    gatewayEntries.value = await gatewayDiscoverAgents({
+      workspace: params.workspace,
+      capability: params.capability,
+      check_health: params.checkHealth,
+    });
     return gatewayEntries.value;
   }
 
   // ---------- 联邦 A2A 网络 ----------
 
   const federationOrgs = ref<FederationOrg[]>([]);
+  const federationPolicies = ref<FederationPolicy[]>([]);
   const federationAgents = ref<FederationAgentEntry[]>([]);
   const federationAuditLog = ref<FederationAuditResult>({ items: [], total: 0 });
 
@@ -162,8 +184,23 @@ export const useA2AStore = defineStore('a2a', () => {
     return org;
   }
 
+  async function loadFederationPolicies(): Promise<FederationPolicy[]> {
+    federationPolicies.value = await listFederationPolicies();
+    return federationPolicies.value;
+  }
+
   async function saveFederationPolicy(input: UpsertFederationPolicyInput): Promise<FederationPolicy> {
-    return upsertFederationPolicy(input);
+    const saved = await upsertFederationPolicy(input);
+    const exists = federationPolicies.value.some((p) => p.id === saved.id);
+    federationPolicies.value = exists
+      ? federationPolicies.value.map((p) => (p.id === saved.id ? saved : p))
+      : [...federationPolicies.value, saved];
+    return saved;
+  }
+
+  async function removeFederationPolicy(id: string): Promise<void> {
+    await deleteFederationPolicy(id);
+    federationPolicies.value = federationPolicies.value.filter((p) => p.id !== id);
   }
 
   /** 手动同步某组织的远程 Agent Card（FED-F7），返回成功同步数量。 */
@@ -204,18 +241,23 @@ export const useA2AStore = defineStore('a2a', () => {
     loadAudit,
     loadRemoteAgents,
     registerRemote,
+    updateRemote,
+    probeRemote,
     removeRemote,
     previewRemote,
     loadGateway,
     // 联邦
     federationOrgs,
+    federationPolicies,
     federationAgents,
     federationAuditLog,
     loadFederationOrgs,
     registerFederation,
     removeFederationOrg,
     updateFederationTrust,
+    loadFederationPolicies,
     saveFederationPolicy,
+    removeFederationPolicy,
     syncFederationCards,
     loadFederationDirectory,
     invokeFederated,

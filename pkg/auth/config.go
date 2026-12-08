@@ -7,7 +7,34 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
+
+var (
+	authSecretKey  string
+	authSecretMu   sync.RWMutex
+	authSecretOnce sync.Once
+)
+
+// Lazy initialization lets non-server tools import auth without JWT configuration.
+func currentAuthSecret() string {
+	authSecretMu.RLock()
+	secret := authSecretKey
+	authSecretMu.RUnlock()
+	if secret != "" {
+		return secret
+	}
+	authSecretOnce.Do(func() {
+		authSecretMu.Lock()
+		defer authSecretMu.Unlock()
+		if authSecretKey == "" {
+			authSecretKey = authSecretFromEnv("KRATOS_AUTH_SECRET")
+		}
+	})
+	authSecretMu.RLock()
+	defer authSecretMu.RUnlock()
+	return authSecretKey
+}
 
 // authSecretFromEnv retrieves the JWT signing secret from the environment variable.
 // EP-SEC-01: If the secret is not configured outside of dev/test/CI contexts, the
@@ -113,7 +140,7 @@ func cookieNameFromEnv(key string) string {
 }
 
 func ParseTokenFromRequest(tokenStr string) (*Auth, error) {
-	return ParseToken(tokenStr, authSecretKey)
+	return ParseToken(tokenStr, currentAuthSecret())
 }
 
 // SetSecretForTesting overrides the package-level JWT signing secret
@@ -122,7 +149,9 @@ func ParseTokenFromRequest(tokenStr string) (*Auth, error) {
 // use in tests that exercise the production auth path end-to-end and need
 // generated tokens to pass verification. Production code must NEVER call this.
 func SetSecretForTesting(newSecret string) string {
-	prev := authSecretKey
+	prev := currentAuthSecret()
+	authSecretMu.Lock()
 	authSecretKey = newSecret
+	authSecretMu.Unlock()
 	return prev
 }

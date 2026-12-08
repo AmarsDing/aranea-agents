@@ -12,6 +12,7 @@ import (
 	"aranea-agents/internal/agent/reposkills"
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/decide"
+	"aranea-agents/internal/provider"
 	"aranea-agents/internal/skill/manifest"
 	"aranea-agents/internal/skill/render"
 	"aranea-agents/internal/tools/skillruntime"
@@ -100,7 +101,7 @@ func newSkillGuidanceBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callbacks.Ca
 		if result == nil {
 			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
 		}
-		cue, ok := fullSkillGuidanceCue(ctx, deps, result.Slugs)
+		cue, ok := fullSkillGuidanceCue(ctx, ag, deps, result.Slugs)
 		if !ok || cue == "" {
 			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
 		}
@@ -116,7 +117,7 @@ func newSkillGuidanceBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callbacks.Ca
 // Returns (cue, ok): ok=false on transient DB error — the caller skips
 // injection and retries on the next model call; cue=="" with ok=true means
 // the empty outcome was computed (and cached), skip injection.
-func fullSkillGuidanceCue(ctx context.Context, deps TRPCBuilderDeps, slugs []string) (string, bool) {
+func fullSkillGuidanceCue(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps, slugs []string) (string, bool) {
 	inv, invOK := trpcagent.InvocationFromContext(ctx)
 	if invOK && inv != nil {
 		if cached, hit := inv.GetState(skillGuidanceCueMemoStateKey); hit {
@@ -128,6 +129,28 @@ func fullSkillGuidanceCue(ctx context.Context, deps TRPCBuilderDeps, slugs []str
 	entries, err := deps.SkillUC.BatchGetSkillGuidance(ctx, slugs)
 	if err != nil {
 		return "", false
+	}
+	// Supplement DB guidance with repo-local workspace skills (e.g. $workspace-skill
+	// mentions attached by attachWorkspaceSkillMentions that do not exist in DB).
+	if wsEntries := workspaceSkillEntries(ctx, ag, deps); len(wsEntries) > 0 && len(slugs) > 0 {
+		found := make(map[string]bool, len(entries))
+		for _, e := range entries {
+			found[strings.ToLower(strings.TrimSpace(e.Slug))] = true
+		}
+		for _, slug := range slugs {
+			key := strings.ToLower(strings.TrimSpace(slug))
+			if key == "" || found[key] {
+				continue
+			}
+			ws, ok := reposkills.Lookup(wsEntries, slug)
+			if !ok {
+				continue
+			}
+			if body, ok := readWorkspaceSkillMD(ws.Dir); ok {
+				found[key] = true
+				entries = append(entries, biz.SkillGuidanceEntry{Slug: ws.Slug, Guidance: body})
+			}
+		}
 	}
 	cue := renderSkillGuidanceCue(entries)
 	if invOK && inv != nil {
@@ -142,15 +165,28 @@ func renderSkillGuidanceCue(entries []biz.SkillGuidanceEntry) string {
 	if len(entries) == 0 {
 		return ""
 	}
+	const header = "## Available Skills\n\nThe following skills are routed for this turn. Use the skill_run tool to invoke them, or skill_load to load additional skills.\n\n"
 	var b strings.Builder
-	b.WriteString("## Available Skills\n\nThe following skills are routed for this turn. Use the skill_run tool to invoke them, or skill_load to load additional skills.\n\n")
-	totalChars := 0
+	b.WriteString(header)
+	totalChars := utf8.RuneCountInString(header)
 	written := 0
 	for _, e := range entries {
 		m := manifest.Parse(e.Guidance)
 		guidance := render.SkillGuidance(m, render.RenderOptions{Mode: render.ModeAIOptimized})
 		entry := fmt.Sprintf("### %s\n%s\n\n", e.Slug, guidance)
-		if totalChars+utf8.RuneCountInString(entry) > maxSkillGuidanceChars {
+		entryChars := utf8.RuneCountInString(entry)
+		if totalChars+entryChars > maxSkillGuidanceChars {
+			if written == 0 {
+				// Never drop the #1 highest-ranked/mentioned skill just because its
+				// guidance alone exceeds maxSkillGuidanceChars: include a boundary-
+				// truncated slice instead of returning "".
+				avail := maxSkillGuidanceChars - totalChars - 64
+				if avail > 0 {
+					b.WriteString(truncateAtMarkdownBoundary(entry, avail))
+					b.WriteByte('\n')
+					written = 1
+				}
+			}
 			remaining := len(entries) - written
 			if remaining > 0 {
 				b.WriteString(fmt.Sprintf("... and %d more skills (truncated)\n", remaining))
@@ -158,7 +194,7 @@ func renderSkillGuidanceCue(entries []biz.SkillGuidanceEntry) string {
 			break
 		}
 		b.WriteString(entry)
-		totalChars += utf8.RuneCountInString(entry)
+		totalChars += entryChars
 		written++
 	}
 	if written == 0 {
@@ -295,6 +331,15 @@ func attachWorkspaceSkillMentions(ctx context.Context, ag biz.Agent, deps TRPCBu
 	if result.Reasons == nil {
 		result.Reasons = map[string]string{}
 	}
+	denied := map[string]bool{}
+	if ag.Settings != nil && strings.TrimSpace(ag.Settings.GetSkillRuntimeJSON()) != "" {
+		policy := biz.ParseSkillRuntimePolicy(ag.Settings.GetSkillRuntimeJSON())
+		for _, d := range policy.DeniedSlugs {
+			if k := strings.ToLower(strings.TrimSpace(d)); k != "" {
+				denied[k] = true
+			}
+		}
+	}
 	seen := make(map[string]bool, len(result.Slugs)+len(mentions))
 	for _, s := range result.Slugs {
 		seen[strings.ToLower(strings.TrimSpace(s))] = true
@@ -306,6 +351,10 @@ func attachWorkspaceSkillMentions(ctx context.Context, ag biz.Agent, deps TRPCBu
 			continue
 		}
 		slug := strings.ToLower(strings.TrimSpace(e.Slug))
+		if denied[slug] {
+			result.Reasons[slug] = "denied by skill runtime policy"
+			continue
+		}
 		result.Reasons[slug] = "user mention"
 		if seen[slug] {
 			continue
@@ -336,15 +385,15 @@ func newTokenUsageAccumulatorAfterHook() callbacks.Callback {
 		if !ok || inv == nil {
 			return &trpcmodel.AfterModelResult{Context: ctx}, nil
 		}
-		u := args.Response.Usage
+		in, out, _, _, _ := provider.NormalizeUsageTokens(args.Response.Usage)
 		prev, _ := inv.GetState(skillTokenUsageStateKey)
 		snap := tokenUsageSnapshot{}
 		if p, ok := prev.(tokenUsageSnapshot); ok {
 			snap = p
 		}
-		snap.PromptTokens += u.PromptTokens
-		snap.CompletionTokens += u.CompletionTokens
-		snap.TotalTokens += u.TotalTokens
+		snap.PromptTokens += in
+		snap.CompletionTokens += out
+		snap.TotalTokens += in + out
 		inv.SetState(skillTokenUsageStateKey, snap)
 		return &trpcmodel.AfterModelResult{Context: ctx}, nil
 	})

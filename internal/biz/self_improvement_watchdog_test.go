@@ -7,19 +7,24 @@ import (
 	"testing"
 	"time"
 
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 )
 
 // ── watchdog fakes ───────────────────────────────────────────────────────────
 
 type siWatchMetricsFake struct {
-	calls int
-	snap  *MetricsSnapshot
-	err   error
+	calls    int
+	lastCtx  context.Context
+	seenCtxs []context.Context
+	snap     *MetricsSnapshot
+	err      error
 }
 
-func (m *siWatchMetricsFake) Snapshot(_ context.Context, _ time.Duration) (*MetricsSnapshot, error) {
+func (m *siWatchMetricsFake) Snapshot(ctx context.Context, _ time.Duration) (*MetricsSnapshot, error) {
 	m.calls++
+	m.lastCtx = ctx
+	m.seenCtxs = append(m.seenCtxs, ctx)
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -332,5 +337,35 @@ func TestSIWatchdog_CASConflictSilent(t *testing.T) {
 	}
 	if err := uc.ScanOnce(context.Background()); err != nil {
 		t.Fatalf("CAS 冲突应静默: %v", err)
+	}
+}
+
+// 多租户采样：无 workspace_id 的全局 run 走 SystemWorkspace（绝不静默退回 default）；
+// metadata 带 workspace_id 的 run 按该租户上下文采样。
+func TestSIWatchdog_MultiTenantWorkspaceSampling(t *testing.T) {
+	past := time.Now().Add(-time.Minute)
+	globalRun := siWatchRun("run-global", &past, nil)
+
+	tenantRun := siWatchRun("run-tenant", &past, nil)
+	tenantMeta, _ := json.Marshal(map[string]any{"workspace_id": "ws-tenant-42"})
+	tenantRun.Metadata = tenantMeta
+
+	uc, _, metrics, _, _ := siWatchFixture(t, []SelfImprovementRun{globalRun, tenantRun}, nil)
+	metrics.snap = &MetricsSnapshot{ErrorRate: 0.05, P95MS: 300}
+
+	// Pass plain context.Background() (no workspace attached).
+	if err := uc.ScanOnce(context.Background()); err != nil {
+		t.Fatalf("ScanOnce: %v", err)
+	}
+	if len(metrics.seenCtxs) != 2 {
+		t.Fatalf("expected 2 Snapshot calls, got %d", len(metrics.seenCtxs))
+	}
+	if !workspace.IsSystem(metrics.seenCtxs[0]) {
+		t.Fatalf("global run must sample with SystemWorkspace, got ws=%q isSystem=%v",
+			workspace.IDFromContext(metrics.seenCtxs[0]), workspace.IsSystem(metrics.seenCtxs[0]))
+	}
+	if workspace.IsSystem(metrics.seenCtxs[1]) || workspace.IDFromContext(metrics.seenCtxs[1]) != "ws-tenant-42" {
+		t.Fatalf("tenant run must sample with ws-tenant-42, got ws=%q isSystem=%v",
+			workspace.IDFromContext(metrics.seenCtxs[1]), workspace.IsSystem(metrics.seenCtxs[1]))
 	}
 }

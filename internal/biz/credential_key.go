@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"os"
 	"strings"
+	"sync"
 
 	"aranea-agents/pkg/apierror"
+	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -17,11 +19,15 @@ type SystemSettingCredentialKeyRepo interface {
 	EnsureCredentialEncryptionKey(ctx context.Context) (string, error)
 }
 
-const invalidCredentialKeyMsg = "ARANEA_CREDENTIAL_KEY must be 32-byte hex or base64"
+const (
+	invalidCredentialKeyMsg      = "ARANEA_CREDENTIAL_KEY must be 32-byte hex or base64"
+	prodCredentialKeyRequiredMsg = "ARANEA_CREDENTIAL_KEY is required outside dev/test environments; refusing to auto-persist master key in database (set ARANEA_CREDENTIAL_KEY to a 32-byte hex or base64 key)"
+)
 
 type CredentialCrypto struct {
-	resolver CredentialKeyResolver
-	lg       loggateway.Logger
+	resolver           CredentialKeyResolver
+	lg                 loggateway.Logger
+	dbFallbackWarnOnce sync.Once
 }
 
 func NewCredentialCrypto(resolver CredentialKeyResolver, lg loggateway.Logger) *CredentialCrypto {
@@ -29,10 +35,13 @@ func NewCredentialCrypto(resolver CredentialKeyResolver, lg loggateway.Logger) *
 }
 
 func (c *CredentialCrypto) IsAvailable() bool {
-	if c.resolver != nil {
+	if strings.TrimSpace(os.Getenv(envCredentialKey)) != "" {
 		return true
 	}
-	return strings.TrimSpace(os.Getenv(envCredentialKey)) != ""
+	if !auth.DevOrTestEnv() {
+		return false
+	}
+	return c.resolver != nil
 }
 
 // RequireKeyForSecret G-38 ⑤ 铁律链（④ RequireKeyForSecret 签名化 graft）：仅校验
@@ -51,7 +60,16 @@ func (c *CredentialCrypto) RequireKeyForSecret(ctx context.Context) error {
 
 func (c *CredentialCrypto) aesKey(ctx context.Context) ([]byte, error) {
 	if c.resolver != nil {
-		return c.resolver(ctx)
+		key, err := c.resolver(ctx)
+		if err == nil && len(key) == 32 && strings.TrimSpace(os.Getenv(envCredentialKey)) == "" {
+			c.dbFallbackWarnOnce.Do(func() {
+				if c.lg != nil {
+					c.lg.Warn("ARANEA_CREDENTIAL_KEY unset: falling back to auto-generated DB-stored credential_encryption_key (allowed only in local/dev mode; set ARANEA_CREDENTIAL_KEY in production)",
+						loggateway.StepID("credential.key_db_fallback"))
+				}
+			})
+		}
+		return key, err
 	}
 	raw := strings.TrimSpace(os.Getenv(envCredentialKey))
 	if raw == "" {
@@ -70,6 +88,11 @@ func ResolveCredentialAESKey(ctx context.Context, sys SystemSettingCredentialKey
 			return nil, apierror.BadRequest("CREDENTIAL_KEY", invalidCredentialKeyMsg)
 		}
 		return key, nil
+	}
+	// Fail-closed outside dev/test/CI: never auto-persist the master AES-256 key
+	// in plaintext inside the same Postgres database it encrypts.
+	if !auth.DevOrTestEnv() {
+		return nil, apierror.FailedPrecondition("CREDENTIAL_KEY", prodCredentialKeyRequiredMsg)
 	}
 	if sys == nil {
 		return nil, nil

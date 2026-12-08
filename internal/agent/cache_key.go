@@ -9,6 +9,7 @@ import (
 
 	"aranea-agents/internal/agent/planner"
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/workspace"
 
 	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 )
@@ -27,10 +28,16 @@ type buildKeyFP struct {
 	MCPHash      string
 	CustomTools  []string
 	ProjectRoot  string
+	WorkspaceID  string
+	HasAwaitHook bool
 }
 
 // computeBuildKeyFP 计算指纹字段集。
 func computeBuildKeyFP(ag biz.Agent, deps TRPCBuilderDeps, toolHash, skillHash, mcpHash string) buildKeyFP {
+	wsID := strings.TrimSpace(deps.WorkspaceID)
+	if wsID == workspace.DefaultWorkspaceID {
+		wsID = ""
+	}
 	fp := buildKeyFP{
 		AgentID:      ag.ID,
 		AgentUpdated: ag.UpdatedAt,
@@ -41,6 +48,8 @@ func computeBuildKeyFP(ag biz.Agent, deps TRPCBuilderDeps, toolHash, skillHash, 
 		MCPHash:      mcpHash,
 		CustomTools:  customToolNames(deps.CustomTools),
 		ProjectRoot:  strings.TrimSpace(deps.ProjectRoot),
+		WorkspaceID:  wsID,
+		HasAwaitHook: deps.AwaitHook != nil,
 	}
 	if s := settingsFingerprintView(ag.Settings); s != nil {
 		// P1-2 + P0-2A：resolver 托管字段与 no_rebuild 桶字段已清零
@@ -66,7 +75,8 @@ func (fp buildKeyFP) mcpOnlyDelta(other buildKeyFP) bool {
 	if fp.AgentID != other.AgentID || fp.AgentUpdated != other.AgentUpdated ||
 		fp.ConfigJSON != other.ConfigJSON || fp.DialogMode != other.DialogMode ||
 		fp.SettingsJSON != other.SettingsJSON || fp.ToolHash != other.ToolHash ||
-		fp.SkillHash != other.SkillHash || fp.ProjectRoot != other.ProjectRoot {
+		fp.SkillHash != other.SkillHash || fp.ProjectRoot != other.ProjectRoot ||
+		fp.WorkspaceID != other.WorkspaceID || fp.HasAwaitHook != other.HasAwaitHook {
 		return false
 	}
 	if len(fp.CustomTools) != len(other.CustomTools) {

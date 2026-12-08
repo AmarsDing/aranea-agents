@@ -27,6 +27,7 @@ var (
 	_ biza2a.InvocationRepo        = (*a2aRepo)(nil)
 	_ biza2a.AuditRepo             = (*a2aRepo)(nil)
 	_ biza2a.RemoteAgentRepo       = (*a2aRepo)(nil)
+	_ biza2a.RemoteAgentUpdater    = (*a2aRepo)(nil)
 	_ biza2a.RemoteAgentCardWriter = (*a2aRepo)(nil)
 )
 
@@ -451,6 +452,31 @@ func (r *a2aRepo) UpdateRemoteAgentHealth(ctx context.Context, id string, ok boo
 		r.data.Dialect().RenumberPlaceholders(`UPDATE a2a_remote_agents SET last_health_at=?, last_health_ok=?, last_health_error=?, updated_at=? WHERE id=?`),
 		now, okInt, strings.TrimSpace(errMsg), now, id)
 	return entErrToBizErr(err, "A2A")
+}
+
+// UpdateRemoteAgent updates mutable metadata (display_name, workspace, enabled, org_id).
+func (r *a2aRepo) UpdateRemoteAgent(ctx context.Context, agent biz.A2ARemoteAgent) (biz.A2ARemoteAgent, error) {
+	if r == nil || r.data == nil {
+		return biz.A2ARemoteAgent{}, apierror.Internal("A2A", "a2a db nil")
+	}
+	id := strings.TrimSpace(agent.ID)
+	if id == "" {
+		return biz.A2ARemoteAgent{}, apierror.BadRequest("A2A", "id is required")
+	}
+	enabled := 0
+	if agent.Enabled {
+		enabled = 1
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx,
+		r.data.Dialect().RenumberPlaceholders(
+			`UPDATE a2a_remote_agents SET display_name=?, workspace=?, enabled=?, org_id=?, updated_at=? WHERE id=?`),
+		agent.DisplayName, agent.Workspace, enabled, agent.OrgID, now, id)
+	if err != nil {
+		return biz.A2ARemoteAgent{}, entErrToBizErr(err, "A2A")
+	}
+	agent.UpdatedAt = now
+	return agent, nil
 }
 
 // UpdateRemoteAgentCard persists a re-discovered agent card (federation card

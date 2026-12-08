@@ -28,17 +28,22 @@ const (
 )
 
 func buildToolFilter(s *biz.AgentRuntimeSettings, dm *deferred.DeferredToolManager, lg loggateway.Logger) trpctool.FilterFunc {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	var filters []trpctool.FilterFunc
-	if denyList, err := biz.JSONStringList(s.ToolsDenyJSON); err != nil {
-		// Fail-closed: when deny list JSON is malformed, block ALL tools
-		// rather than silently allowing denied tools to be used.
-		lg.Error("tools deny list JSON parse failed; FAILING CLOSED — all tools blocked",
-			loggateway.StepID("agent.tool_build"),
-			loggateway.Err(err),
-		)
-		filters = append(filters, func(_ context.Context, _ trpctool.Tool) bool { return false })
-	} else if len(denyList) > 0 {
-		filters = append(filters, trpctool.NewExcludeToolNamesFilter(denyList...))
+	if s != nil {
+		if denyList, err := biz.JSONStringList(s.ToolsDenyJSON); err != nil {
+			// Fail-closed: when deny list JSON is malformed, block ALL tools
+			// rather than silently allowing denied tools to be used.
+			lg.Error("tools deny list JSON parse failed; FAILING CLOSED — all tools blocked",
+				loggateway.StepID("agent.tool_build"),
+				loggateway.Err(err),
+			)
+			filters = append(filters, func(_ context.Context, _ trpctool.Tool) bool { return false })
+		} else if len(denyList) > 0 {
+			filters = append(filters, trpctool.NewExcludeToolNamesFilter(denyList...))
+		}
 	}
 	if dm != nil {
 		filters = append(filters, dm.ToolFilter())
@@ -118,42 +123,92 @@ func toolExecutionTimeoutHooks(timeoutFn func() time.Duration, lg loggateway.Log
 	}
 	var pendingCancels sync.Map
 
-	before := trpccallbacks.NewBeforeToolHook(0, func(ctx context.Context, args *trpctool.BeforeToolArgs) (*trpctool.BeforeToolResult, error) {
-		timeout := timeoutFn()
-		timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
-		// Use tool call ID as key; fall back to tool name if ID is empty.
-		key := toolCallCancelKey(args)
-		pendingCancels.Store(key, pendingEntry{cancel: cancel, timeout: timeout})
-		return &trpctool.BeforeToolResult{Context: timeoutCtx}, nil
-	})
-
-	// E2E-H2: 90 = 晚于输出限流器(60)/补偿(60)/提醒(60)，保证 cancel 不再
-	// 抢先撕掉下游 after-hook 的 ctx（见函数注释）。
-	after := trpccallbacks.NewAfterToolHook(90, func(ctx context.Context, args *trpctool.AfterToolArgs) (*trpctool.AfterToolResult, error) {
-		key := toolCallCancelKeyFromAfter(args)
-		var applied time.Duration
-		if v, ok := pendingCancels.LoadAndDelete(key); ok {
-			entry := v.(pendingEntry)
-			entry.cancel()
-			applied = entry.timeout
-		}
-		// Log timeout detection for observability. Only report when the tool
-		// actually failed (or produced no result) AND the context expired.
-		if ctx.Err() == context.DeadlineExceeded && (args.Error != nil || args.Result == nil) {
-			toolName := ""
-			if args != nil && args.Declaration != nil {
-				toolName = args.Declaration.Name
+	// P1-3: priority 90 places timeout creation AFTER param rules (3), approval
+	// policy (3), loop guard (4), result cache (4), and HITL confirmation (10),
+	// so waiting on human confirmation does not burn tool execution timeout and
+	// rejected/cached calls do not leak pendingCancels entries.
+	before := &timeoutBeforeToolHook{
+		prio: 90,
+		fn: func(ctx context.Context, args *trpctool.BeforeToolArgs) (*trpctool.BeforeToolResult, error) {
+			timeout := timeoutFn()
+			timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
+			// Use tool call ID as key; fall back to tool name if ID is empty.
+			key := toolCallCancelKey(args)
+			pendingCancels.Store(key, pendingEntry{cancel: cancel, timeout: timeout})
+			return &trpctool.BeforeToolResult{Context: timeoutCtx}, nil
+		},
+		abortFn: func(_ context.Context, args *trpctool.BeforeToolArgs) {
+			key := toolCallCancelKey(args)
+			if v, ok := pendingCancels.LoadAndDelete(key); ok {
+				v.(pendingEntry).cancel()
 			}
-			lg.Warn("tool execution timed out",
-				loggateway.StepID("agent.tool_execution_timeout"),
-				loggateway.Str("tool_name", toolName),
-				loggateway.Str("timeout", applied.String()),
-			)
-		}
-		return &trpctool.AfterToolResult{}, nil
-	})
+		},
+	}
+
+	// E2E-H2: 90 = 晚于输出限流器(60)/补偿(60)/提醒(60)，并实现 CleanupAfterToolHook
+	// 确保在链尾（含用户 DB after_tool 钩子之后、CustomResult 短路或错误退出时）
+	// 始终释放 cancel()，防止下游拿到已取消 ctx 或泄漏 10 分钟定时器。
+	after := &timeoutAfterToolHook{
+		prio: 90,
+		fn: func(ctx context.Context, args *trpctool.AfterToolArgs) (*trpctool.AfterToolResult, error) {
+			key := toolCallCancelKeyFromAfter(args)
+			var applied time.Duration
+			if v, ok := pendingCancels.LoadAndDelete(key); ok {
+				entry := v.(pendingEntry)
+				entry.cancel()
+				applied = entry.timeout
+			}
+			// Log timeout detection for observability. Only report when the tool
+			// actually failed (or produced no result) AND the context expired.
+			if ctx.Err() == context.DeadlineExceeded && (args == nil || args.Error != nil || args.Result == nil) {
+				toolName := ""
+				if args != nil && args.Declaration != nil {
+					toolName = args.Declaration.Name
+				}
+				lg.Warn("tool execution timed out",
+					loggateway.StepID("agent.tool_execution_timeout"),
+					loggateway.Str("tool_name", toolName),
+					loggateway.Str("timeout", applied.String()),
+				)
+			}
+			return &trpctool.AfterToolResult{}, nil
+		},
+	}
 
 	return []trpccallbacks.Callback{before, after}
+}
+
+type timeoutBeforeToolHook struct {
+	prio    int
+	fn      func(context.Context, *trpctool.BeforeToolArgs) (*trpctool.BeforeToolResult, error)
+	abortFn func(context.Context, *trpctool.BeforeToolArgs)
+}
+
+func (h *timeoutBeforeToolHook) Point() trpccallbacks.CallbackPoint {
+	return trpccallbacks.PointBeforeTool
+}
+func (h *timeoutBeforeToolHook) Priority() int { return h.prio }
+func (h *timeoutBeforeToolHook) HandleBeforeTool(ctx context.Context, args *trpctool.BeforeToolArgs) (*trpctool.BeforeToolResult, error) {
+	return h.fn(ctx, args)
+}
+func (h *timeoutBeforeToolHook) OnBeforeToolAborted(ctx context.Context, args *trpctool.BeforeToolArgs) {
+	if h.abortFn != nil {
+		h.abortFn(ctx, args)
+	}
+}
+
+type timeoutAfterToolHook struct {
+	prio int
+	fn   func(context.Context, *trpctool.AfterToolArgs) (*trpctool.AfterToolResult, error)
+}
+
+func (h *timeoutAfterToolHook) Point() trpccallbacks.CallbackPoint {
+	return trpccallbacks.PointAfterTool
+}
+func (h *timeoutAfterToolHook) Priority() int            { return h.prio }
+func (h *timeoutAfterToolHook) IsCleanupAfterTool() bool { return true }
+func (h *timeoutAfterToolHook) HandleAfterTool(ctx context.Context, args *trpctool.AfterToolArgs) (*trpctool.AfterToolResult, error) {
+	return h.fn(ctx, args)
 }
 
 // toolCallCancelKey derives a unique key for the pending cancel map from BeforeToolArgs.

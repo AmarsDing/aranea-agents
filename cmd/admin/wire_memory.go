@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/biz/decision"
 	"aranea-agents/internal/conf"
 	"aranea-agents/internal/data"
+	"aranea-agents/internal/decide"
 	"aranea-agents/internal/memory"
 	"aranea-agents/internal/memory/memx"
 	memtrpc "aranea-agents/internal/memory/trpc"
@@ -106,6 +108,7 @@ func provideFactWritePipeline(
 		Notifier:      notifier,
 		AllowRules:    data.NewMemoryFactAllowRuleRepo(d, lg),
 		SessionGrants: sessionGrants,
+		SlotLookup:    data.NewFactSlotLookup(d),
 		LG:            lg,
 	}
 	// Guard against typed-nil interfaces: a nil *MemoryUsecase wrapped in the
@@ -113,6 +116,14 @@ func provideFactWritePipeline(
 	// panic on first Embed call.
 	if vec != nil {
 		deps.Embedder = vec
+	}
+	// JEV Phase 2 shadow hook: when ARANEA_MEM_SHADOW=on, asynchronously double-
+	// record production FactWriteAdjudicator verdicts into M80 memory_shadow
+	// (consolidation_adjudicate) for gold harvesting without blocking writes.
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("ARANEA_MEM_SHADOW")), "on") {
+		lc := decision.NewOutboxCollector(data.NewDecisionRepoFromData(d), lg)
+		lc.Start(context.Background())
+		deps.AdjudicationObserver = decide.NewFactAdjudicationShadowObserver(decide.NewRecorder(lc, lg))
 	}
 	return biz.NewFactWritePipeline(deps)
 }
@@ -138,7 +149,7 @@ func provideMemoryFactPendingDecider(d *data.Data, sessionGrants *biz.MemoryFact
 	if d == nil {
 		return nil
 	}
-	return biz.NewMemoryFactPendingDecider(
+	dec := biz.NewMemoryFactPendingDecider(
 		data.NewMemoryFactPendingRepoFromData(d),
 		data.NewL3FactWriterAdapter(d, d.VectorStore()),
 		data.NewMemoryActionLogWriter(d),
@@ -146,6 +157,10 @@ func provideMemoryFactPendingDecider(d *data.Data, sessionGrants *biz.MemoryFact
 		sessionGrants,
 		lg,
 	)
+	unifiedMemoryHooks.mu.Lock()
+	unifiedMemoryHooks.pendingDecider = dec
+	unifiedMemoryHooks.mu.Unlock()
+	return dec
 }
 
 func provideEpisodeIndexSync(vec *biz.MemoryUsecase, d *data.Data) biz.EpisodeIndexSyncer {
@@ -188,6 +203,9 @@ func provideMemoryCompositeRecall(d *data.Data, memSvc memx.Service, l2Recall bi
 	// memories based on conversation context (P3-11).
 	if proactiveRecaller := memtrpc.NewProactiveRecallAdapter(memSvc); proactiveRecaller != nil {
 		uc.SetProactiveRecaller(proactiveRecaller)
+	}
+	if sceneRepo := data.NewMemorySceneRepo(d); sceneRepo != nil {
+		uc.SetSceneStore(sceneRepo)
 	}
 	return uc
 }
@@ -320,11 +338,14 @@ func provideReconsolidationService(d *data.Data, lg loggateway.Logger) biz.L4Rec
 	if d == nil {
 		return nil
 	}
-	return memory.NewReconsolidationService(
+	svc := memory.NewReconsolidationService(
 		data.NewL4ReconsolidationStore(d),
 		memory.NewHebbianUpdater(data.NewL4HebbianStore(d), lg),
 		lg,
 	)
+	// V2 Wave A2 (REALM): reinforce any active L4 edge connecting co-recalled entities.
+	svc.SetAnyEdgeReinforcer(data.NewL4AnyEdgeReinforcerRepo(d))
+	return svc
 }
 
 func providePersistenceSet(

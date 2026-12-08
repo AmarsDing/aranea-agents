@@ -43,6 +43,13 @@ var evalNumValueRe = regexp.MustCompile(`(-?\d+(?:\.\d+)?)([\p{Han}A-Za-z%/℃°
 // the scanner below uses isEvalNumWordRune directly).
 var evalNumWordRe = regexp.MustCompile(`[\p{Han}A-Za-z]+`)
 
+// evalNumLatinMonth is the closed month-name alternation (AMC P3 评审 round-6
+// wf_4a116bcd-373 NUMDIGEST-DATEMASK-GREED)：原来 `[a-z]*` 尾巴是未锚定的
+// 前缀匹配——「3 marathons」「junior」「mayonnaise」「decimal」这类月份
+// 前缀词把真实计数抹成日期。枚举全名/合法缩写后，marathons 在 'mar' 后的
+// 续段不满足 month-day 的 `\.?sep+\d`、在 day-of-month 的 `\b` 锚下也不成立。
+const evalNumLatinMonth = `(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)`
+
 // evalNumDateMask replaces absolute date forms with spaces BEFORE scanning,
 // so 2025年5月6日 / 2025-05-06 / May 1 / in 2025 never seed a metric series.
 // Latin-month and bare-year forms are calendar grammar, same as the CN/ISO
@@ -52,9 +59,11 @@ var evalNumDateMask = []*regexp.Regexp{
 	regexp.MustCompile(`\b\d{4}-\d{1,2}-\d{1,2}\b`),
 	regexp.MustCompile(`\b\d{1,2}/\d{1,2}/\d{4}\b`),
 	regexp.MustCompile(`\b\d{1,2}月\d{1,2}日?`),
-	regexp.MustCompile(`(?i)\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b`),
-	regexp.MustCompile(`(?i)\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b`),
-	regexp.MustCompile(`(?i)\b(?:in|on|of|year)\s+(?:19|20)\d{2}\b`),
+	// AMC P3 评审 round-5 F2（同类）：月份/年份分隔同样吃非 ASCII 空白
+	// （"May<U+00A0>1" 漏掩会让裸日份落进序列，topic 落到 "may"）。
+	regexp.MustCompile(`(?i)\b` + evalNumLatinMonth + `\.?` + evalNumIdentSep + `+\d{1,2}(?:st|nd|rd|th)?\b`),
+	regexp.MustCompile(`(?i)\b\d{1,2}(?:st|nd|rd|th)?` + evalNumIdentSep + `+(?:of` + evalNumIdentSep + `+)?` + evalNumLatinMonth + `\b`),
+	regexp.MustCompile(`(?i)\b(?:in|on|of|year)` + evalNumIdentSep + `+(?:19|20)\d{2}\b`),
 	regexp.MustCompile(`(?:19|20)\d{2}年`),
 }
 
@@ -67,8 +76,26 @@ var evalNumDateMask = []*regexp.Regexp{
 // （中文标签也常见 "工号-9527"/"工号is9527"，CN 用户说 ID 的常态说法是
 // "我的id是9527"，过去时 "my id was 3688" 同样是标识符陈述）；连接词覆盖
 // 是/为/is/was/were/:/#/- 全组合。
+// evalNumIdentSep is the whitespace class for the identifier mask (AMC P3
+// 评审 round-5 F2): RE2 \s is ASCII-only, U+3000 was the round-4 addition —
+// NBSP/窄空格族（网页/Office 粘贴的 U+00A0、U+2000–U+200A、U+202F、U+205F）
+// 同样是标识符标签与数字之间的分隔语法，漏掩会让短数字段落进数值序列。
+const evalNumIdentSep = `[\s\x{00A0}\x{2000}-\x{200A}\x{202F}\x{205F}\x{3000}\x{FEFF}]`
+
 var evalNumIdentMask = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(?:工号|编号|员工号|学号|考号|会员号|订单号|卡号|账号|账户号|尾号|票号|单号|房号|门牌号|护照号|证件号|病历号|\b(?:id|uid|ssn|code)\b)\s*(?:是|为|is|was|were|[:：#-])?\s*\d{3,}`),
+	// AMC P3 评审 round-4 G5/G6：连接符补全角 ＃ 与破折号 –—，空白补
+	// ideographic space（\x{3000}）；EN 标签收复数（ids/uids/ssns/codes）、
+	// be 动词补 are——「the ids are 3688」「工号—9527」「编号＃9527」
+	// 「工号　9527」同属标识符语法，裸落会把尾号吸进数值序列。
+	// AMC P3 评审 round-5 F1：连接组从单 token 放宽为零到多——口语叠连
+	// 「工号是：9527」「尾号是-3688」（动词连接词 + 标点连接词）此前两条
+	// 交替路径都在 \d{3,} 前耗死，遮罩整段空转，尾号照样落进数值序列。
+	// AMC P3 评审 round-6（wf_4a116bcd-373 NUMDIGEST-EN-ATTACHED-LEAK）：
+	// 去掉 EN 标签组尾部 \b——字母↔数字之间本无词边界，「id3688」
+	// 「uid3688」「code3688」此前抓不住；保留标签前 \b 防 embedded 误判
+	// （'decoded' 内 'code' 前无边界）。零连接组负责标签直贴数字。
+	regexp.MustCompile(`(?i)(?:工号|编号|员工号|学号|考号|会员号|订单号|卡号|账号|账户号|尾号|票号|单号|房号|门牌号|护照号|证件号|病历号|\b(?:ids?|uids?|ssns?|codes?))` +
+		evalNumIdentSep + `*(?:(?:是|为|is|was|were|are|[:：#＃\-–—])` + evalNumIdentSep + `*)*\d{3,}`),
 }
 
 // evalNumUnitParticles are aspect/mood close-particles (了/的/是/呢…) that

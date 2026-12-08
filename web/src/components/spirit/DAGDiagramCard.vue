@@ -115,7 +115,6 @@ const verifyNodeClass = (vn: VerificationNode) => {
   border-radius: 12px
   border: 1px solid var(--glass-border)
   background: color-mix(in srgb, var(--glass-surface) 55%, transparent)
-  backdrop-filter: blur(var(--glass-blur-default))
 
 .dag-diagram-card__icon
   display: flex
@@ -141,11 +140,11 @@ const verifyNodeClass = (vn: VerificationNode) => {
 .dag-diagram-card__node
   display: flex
   align-items: baseline
-  gap: 6px
+  gap: var(--nt-space-2)
   font-size: var(--text-xs)
   color: var(--color-text-secondary)
-  padding: 2px 4px
-  border-radius: 4px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
+  border-radius: var(--nt-radius-s)
   border: 1px solid transparent
 
 .dag-diagram-card__prefix

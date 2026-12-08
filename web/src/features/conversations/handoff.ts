@@ -27,6 +27,12 @@ export interface CcMeta {
   /** 交办登记没建成时，验收结果记在资料袋上 */
   cc_reviewed?: boolean;
   cc_links?: CcLink[];
+  /** 关联的「工作台 › 资料」工作空间/目录 ID（KnowledgeCollection.id） */
+  cc_workspace_lib_id?: string;
+  /** 关联的工作目录相对子路径（空串代表根目录） */
+  cc_workspace_dir?: string;
+  /** 关联的工作空间显示名缓存 */
+  cc_workspace_name?: string;
 }
 
 export function parseMeta(json: string | undefined): CcMeta & Record<string, unknown> {

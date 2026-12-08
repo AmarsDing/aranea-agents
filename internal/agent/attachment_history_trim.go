@@ -29,11 +29,16 @@ import (
 // 该轮曾有图片输入，需要取回时可直接说明）。
 const imageHistoryPlaceholder = "[历史图片附件已省略]"
 
-// trimHistoricalImageParts 把最后一条带图消息之前的全部图片 part 替换为
-// 文本占位，返回裁剪的 part 数。msgs 为 request 副本（调用方负责副本语义）。
+// trimHistoricalImageParts 把最后一条真实对话带图消息之前的全部历史图片 part
+// 替换为文本占位，返回裁剪的 part 数。trailing dynamic cue（例如 memory_inject
+// 回注的多模态记忆原图）不参与 lastImg 判定也不被当作历史裁剪，避免记忆回注图
+// 覆盖并误裁当前轮用户刚上传的图片。
 func trimHistoricalImageParts(msgs []trpcmodel.Message) (trimmed int) {
 	lastImg := -1
 	for i := range msgs {
+		if isDynamicCueMessage(msgs[i]) {
+			continue
+		}
 		if messageImagePartCount(msgs[i]) > 0 {
 			lastImg = i
 		}
@@ -42,6 +47,9 @@ func trimHistoricalImageParts(msgs []trpcmodel.Message) (trimmed int) {
 		return 0
 	}
 	for i := 0; i < lastImg; i++ {
+		if isDynamicCueMessage(msgs[i]) {
+			continue
+		}
 		msg := &msgs[i]
 		if messageImagePartCount(*msg) == 0 {
 			continue

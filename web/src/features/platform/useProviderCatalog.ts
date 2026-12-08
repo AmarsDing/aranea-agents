@@ -27,6 +27,7 @@ export function useProviderCatalog(deps: {
 
   const catalogProviderId = ref('');
   const catalogProviderSearch = ref('');
+  const catalogProviderFilterLocal = ref('');
   const catalogProviders = ref<CatalogProviderSummary[]>([]);
   const catalogModels = ref<CatalogModelSummary[]>([]);
   const catalogModelFilterLocal = ref('');
@@ -34,13 +35,22 @@ export function useProviderCatalog(deps: {
   const catalogLoading = ref(false);
   const catalogModelsLoading = ref(false);
 
-  const catalogProviderOptions = computed(() =>
-    catalogProviders.value.map((p) => ({
+  const catalogProviderOptions = computed(() => {
+    const q = catalogProviderFilterLocal.value.trim().toLowerCase();
+    const list = q
+      ? catalogProviders.value.filter((p) => [p.id, p.name, p.api].some((v) => (v || '').toLowerCase().includes(q)))
+      : catalogProviders.value;
+    return list.map((p) => ({
       label: p.name || p.id || '',
       value: p.id || '',
       caption: `${p.modelCount ?? 0} 模型 · ${p.api || '—'}`,
-    })),
-  );
+    }));
+  });
+
+  function filterCatalogProvidersLocal(val: string, update: (fn: () => void) => void) {
+    catalogProviderFilterLocal.value = val;
+    update(() => {});
+  }
 
   const selectedCatalogProvider = computed(
     () => catalogProviders.value.find((p) => p.id === catalogProviderId.value) ?? null,
@@ -153,7 +163,8 @@ export function useProviderCatalog(deps: {
   });
 
   watch(catalogModels, (models) => {
-    if (!deps.dialogOpen.value || !useCatalogModelPicker.value || !models.length) return;
+    // 编辑已有模型时不得用目录默认值覆写用户已保存的展示名、上下文、输出上限与价格
+    if (!deps.dialogOpen.value || deps.editingId.value || !useCatalogModelPicker.value || !models.length) return;
     const id = deps.providerForm.model_api_id.trim();
     if (id && models.some((m) => m.id === id)) {
       applyCatalogModel(id);
@@ -173,7 +184,7 @@ export function useProviderCatalog(deps: {
   }
 
   async function reloadCatalogProviders() {
-    await ensureCatalogLoaded(catalogProviderSearch.value.trim());
+    await ensureCatalogLoaded((catalogProviderSearch.value ?? '').trim());
   }
 
   function applyProviderRuntimeFields(providerId: string) {
@@ -182,23 +193,31 @@ export function useProviderCatalog(deps: {
     deps.providerForm.variant = rt.variant || 'openai';
   }
 
+  let modelsLoadSeq = 0;
+
   async function loadCatalogModels(providerId: string, q = '', includeDeprecated = false) {
+    const seq = ++modelsLoadSeq;
     if (!providerId) {
       catalogModels.value = [];
       catalogModelTotal.value = 0;
+      catalogModelsLoading.value = false;
       return;
     }
     catalogModelsLoading.value = true;
     try {
       const res = await listCatalogModels(providerId, q, includeDeprecated, 500, 0);
+      if (seq !== modelsLoadSeq) return;
       catalogModels.value = res.items;
       catalogModelTotal.value = res.total;
     } catch (error) {
+      if (seq !== modelsLoadSeq) return;
       catalogModels.value = [];
       catalogModelTotal.value = 0;
       $q.notify({ type: 'warning', message: errorMessage(error) || '加载目录模型失败' });
     } finally {
-      catalogModelsLoading.value = false;
+      if (seq === modelsLoadSeq) {
+        catalogModelsLoading.value = false;
+      }
     }
   }
 
@@ -272,6 +291,7 @@ export function useProviderCatalog(deps: {
     ensureCatalogLoaded,
     reloadCatalogProviders,
     loadCatalogModels,
+    filterCatalogProvidersLocal,
     filterCatalogModelsLocal,
     applyCatalogProvider,
     applyCatalogModel,

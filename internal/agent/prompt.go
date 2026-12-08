@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -135,7 +136,8 @@ The factual statement in third person, one sentence.
 </fact>
 
 Categories:
-- "identity": User's name, preferences, personal attributes
+- "identity": User's name or personal attributes
+- "preference": User's preferences, habits, or style choices
 - "instruction": Instructions about how you should behave or identify
 - "domain_knowledge": Facts about the user's work, projects, or domain
 
@@ -380,6 +382,24 @@ func DynamicRuntimeCapabilityCue(ctx context.Context, d Deps, ag biz.Agent) stri
 	// guidance so the LLM does not waste turns trying to call a missing tool.
 	if ag.AgentKey == biz.SpiritAgentKey && !existingKeys["plan_and_execute"] && level >= cueLevelStandard {
 		b.WriteString("- IMPORTANT: plan_and_execute is NOT available this session. For multi-step tasks, use subagents_spawn to delegate to sub-agents instead. Do NOT attempt to call plan_and_execute.\n")
+	}
+	// Media generation honesty boundary: when no image/video generation tool is
+	// enabled in this turn, explicitly forbid promising to generate images/videos.
+	hasImageGen := existingKeys["generate_image"] || existingKeys["create_image"] || existingKeys["image_generation"]
+	hasVideoGen := existingKeys["generate_video"] || existingKeys["create_video"] || existingKeys["image_to_video"] || existingKeys["text_to_video"]
+	if !hasImageGen && !hasVideoGen && level >= cueLevelCompact {
+		b.WriteString("- Media generation boundary: NO image or video generation tool is enabled in this session. You CANNOT directly generate, redraw, render, or output image/video files. If the user asks to generate, edit, or render an image or video, clearly tell them upfront that image/video generation is currently unavailable (requires a configured media provider and enabled generate_image tool), and only offer text prompts, layout ideas, or SVG/HTML code alternatives if helpful. NEVER promise to generate an image now or pretend generation is in progress.\n")
+	}
+	if existingKeys["save_file"] && level >= cueLevelCompact {
+		if sw, ok := workspace.SessionWorkspaceFromContext(ctx); ok && sw.RootDir != "" {
+			label := sw.Name
+			if label == "" {
+				label = sw.RootDir
+			}
+			b.WriteString(fmt.Sprintf("- Bound workspace directory: %s. When the user asks to save, write, create, or export code/documents locally, call the exact tool `file_save_file` (do NOT guess `save_file`) with ONLY a relative `file_name` (e.g. \"3d_snake.html\", NEVER pass an absolute path). If the file already exists on disk and the user asks to save another copy / duplicate without overwriting, call `file_copy_file(source_file, dest_file)` directly instead of rewriting or regenerating the file contents! If write permission is needed, the system will automatically show an approval card to the user — NEVER refuse by claiming you lack local filesystem permission. After `file_save_file` or `file_copy_file` succeeds (or if the user denies permission), report the result/path concisely and NEVER paste or rewrite the entire file code again in chat.\n", label))
+		} else {
+			b.WriteString("- File saving: `file_save_file` is available in this session's workspace. When the user asks to save code/documents to a file, call `file_save_file` directly with a relative `file_name` instead of refusing or pasting the entire file code again in chat.\n")
+		}
 	}
 	if hasWorkspaceSearch && level >= cueLevelFull && !skipToolCue {
 		editStep := "replace_content for targeted edits (or save_file for new files)"

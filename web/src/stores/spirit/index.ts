@@ -1115,8 +1115,33 @@ export const useSpiritTeamStore = defineStore('spiritTeam', () => {
    */
   function updateMemberFromV2MemberSession(ms: MemberSession) {
     if (!ms.AgentKey) return;
-    for (const team of teams.value) {
+    const targetTeamId = ms.TeamID?.trim();
+    if (targetTeamId) {
+      const team = teams.value.find((t) => t.id === targetTeamId);
+      if (!team) return;
       const member = team.members.find((m) => m.agentKey === ms.AgentKey);
+      if (member) {
+        member.status = ms.Status ?? member.status;
+        if (ms.AgentName && !member.displayName) member.displayName = ms.AgentName;
+        if (ms.AvatarURL && !member.avatarUrl) member.avatarUrl = ms.AvatarURL;
+        if (ms.SessionID) member.chatSessionId = ms.SessionID;
+      }
+      return;
+    }
+    const targetSessionId = ms.SessionID?.trim();
+    if (targetSessionId) {
+      for (const team of teams.value) {
+        const member = team.members.find((m) => m.chatSessionId === targetSessionId);
+        if (member) {
+          member.status = ms.Status ?? member.status;
+          if (ms.AgentName && !member.displayName) member.displayName = ms.AgentName;
+          if (ms.AvatarURL && !member.avatarUrl) member.avatarUrl = ms.AvatarURL;
+          return;
+        }
+      }
+    }
+    for (const team of teams.value) {
+      const member = team.members.find((m) => m.agentKey === ms.AgentKey && (!targetSessionId || !m.chatSessionId));
       if (member) {
         member.status = ms.Status ?? member.status;
         if (ms.AgentName && !member.displayName) member.displayName = ms.AgentName;

@@ -447,10 +447,12 @@ func consolidateEpisodesCount(ctx context.Context, deps Deps, agentID string) (i
 	// Best-effort: log but don't fail — the distillation succeeded.
 	if len(episodeIDs) > 0 {
 		if _, delErr := deps.MemoryAdmin.DeleteFactRowsByIDs(ctx, episodeIDs); delErr != nil {
-			deps.LG.Warn("dream_cycle: consolidate_episodes failed to delete original episodic facts",
-				loggateway.StepID("memory_butler.dream.consolidate.delete_episodes"),
-				loggateway.Str("agent_id", agentID),
-				loggateway.Err(delErr))
+			if deps.LG != nil {
+				deps.LG.Warn("dream_cycle: consolidate_episodes failed to delete original episodic facts",
+					loggateway.StepID("memory_butler.dream.consolidate.delete_episodes"),
+					loggateway.Str("agent_id", agentID),
+					loggateway.Err(delErr))
+			}
 		}
 	}
 	return len(unique), nil
@@ -491,12 +493,16 @@ func buildFactSnapshotsForIDs(ctx context.Context, deps Deps, agentID string, id
 		if !idSet[factID] {
 			continue
 		}
+		kind := jsonutil.IfaceStr(m, "fact_kind")
+		if kind == "" {
+			kind = jsonutil.IfaceStr(m, "kind")
+		}
 		snapshots = append(snapshots, biz.FactSnapshot{
 			ID:        factID,
 			Statement: jsonutil.IfaceStr(m, "statement"),
 			ScopeType: jsonutil.IfaceStr(m, "scope_type"),
 			ScopeID:   jsonutil.IfaceStr(m, "scope_id"),
-			Kind:      jsonutil.IfaceStr(m, "kind"),
+			Kind:      kind,
 		})
 	}
 	return snapshots

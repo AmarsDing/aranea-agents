@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"aranea-agents/internal/biz"
 	"aranea-agents/pkg/apierror"
@@ -373,5 +374,20 @@ func TestSIRepoApplier_Rollback_NothingToRollBack(t *testing.T) {
 	run := &biz.SelfImprovementRun{ID: "run-cm4"}
 	if err := a.Rollback(context.Background(), run, "no-op"); err == nil {
 		t.Error("rollback with neither commit nor snapshot should fail")
+	}
+}
+
+func TestSICommitMessage_UTF8SafeTruncation(t *testing.T) {
+	run := &biz.SelfImprovementRun{
+		ID:        "run-utf8",
+		Diagnosis: &biz.Diagnosis{RootCause: strings.Repeat("修复高并发下中文日志截断异常问题", 10)},
+	}
+	msg := siCommitMessage(run)
+	if !utf8.ValidString(msg) {
+		t.Fatalf("siCommitMessage produced invalid UTF-8: %x", msg)
+	}
+	firstLine := strings.SplitN(msg, "\n", 2)[0]
+	if !strings.HasSuffix(firstLine, "...") {
+		t.Fatalf("expected truncated subject with ..., got %q", firstLine)
 	}
 }

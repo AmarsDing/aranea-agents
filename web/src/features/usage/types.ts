@@ -11,6 +11,8 @@ export type ModelUsageQuery = {
   model_api_id?: string;
   agent_id?: string;
   team_id?: string;
+  session_id?: string;
+  message_id?: string;
   usage_kind?: string;
   status?: string;
   limit?: number;
@@ -34,11 +36,17 @@ export type ModelUsageSummary = {
   cancelled_count: number;
   input_tokens: number;
   output_tokens: number;
+  cached_input_tokens?: number;
+  cache_write_tokens?: number;
+  reasoning_tokens?: number;
+  embedding_tokens?: number;
   total_tokens: number;
   total_cost_micro_usd: number;
   avg_latency_ms: number;
+  avg_ttft_ms?: number;
   avg_tokens_per_second: number;
   success_rate: number;
+  cache_hit_rate?: number;
 };
 
 export type ModelUsageTrendPoint = {
@@ -46,13 +54,17 @@ export type ModelUsageTrendPoint = {
   call_count: number;
   input_tokens: number;
   output_tokens: number;
+  cached_input_tokens?: number;
+  cache_write_tokens?: number;
   total_tokens: number;
   total_cost_micro_usd: number;
   success_count: number;
   failed_count: number;
   cancelled_count: number;
   avg_latency_ms: number;
+  avg_ttft_ms?: number;
   avg_tokens_per_second: number;
+  cache_hit_rate?: number;
 };
 
 export type ModelUsageBreakdownRow = {
@@ -62,13 +74,18 @@ export type ModelUsageBreakdownRow = {
   agent_id: string;
   agent_key: string;
   call_count: number;
+  failed_count?: number;
   input_tokens: number;
   output_tokens: number;
+  cached_input_tokens?: number;
+  cache_write_tokens?: number;
   total_tokens: number;
   total_cost_micro_usd: number;
   avg_latency_ms: number;
+  avg_ttft_ms?: number;
   avg_tokens_per_second: number;
   success_rate: number;
+  cache_hit_rate?: number;
 };
 
 export type ModelTokenUsageEvent = {
@@ -100,6 +117,7 @@ export type ModelTokenUsageEvent = {
   input_tokens: number;
   output_tokens: number;
   cached_input_tokens?: number;
+  cache_write_tokens?: number;
   reasoning_tokens?: number;
   embedding_tokens?: number;
   total_tokens: number;
@@ -111,6 +129,7 @@ export type ModelTokenUsageEvent = {
   input_cost_micro_usd?: number;
   output_cost_micro_usd?: number;
   cached_input_cost_micro_usd?: number;
+  cache_write_cost_micro_usd?: number;
   reasoning_cost_micro_usd?: number;
   embedding_cost_micro_usd?: number;
   total_cost_micro_usd: number;
@@ -128,6 +147,8 @@ export type ModelTokenUsageEvent = {
   metadata_json?: string;
   /** LBG-6：从 metadata_json["effort"] 解析的思考强度档位；未记录时为空 */
   effort?: string;
+  /** P2-2：从 metadata_json["cost_status"] 或顶层字段解析的计费状态（如 no_pricing） */
+  cost_status?: string;
   created_at?: string;
 };
 
@@ -136,6 +157,24 @@ export type UsageQuotaDashboard = {
   total_cap_micro_usd: number;
   total_spent_micro_usd: number;
   max_utilization_ratio: number;
+};
+
+export type ProviderQuotaBucket = {
+  id: string;
+  group: string;
+  window: string;
+  remainingFraction?: number;
+  remainingAmount?: number;
+  resetAt?: string;
+  disabled?: boolean;
+};
+
+export type ProviderQuotaSnapshot = {
+  provider?: string;
+  observedAt: string;
+  stale?: boolean;
+  refreshing?: boolean;
+  buckets: ProviderQuotaBucket[];
 };
 
 export type BudgetAlert = {
@@ -172,6 +211,7 @@ export type ModelUsageOverview = {
   top_agents: ModelUsageBreakdownRow[];
   anomalies: ModelTokenUsageEvent[];
   quota_dashboard?: UsageQuotaDashboard;
+  antigravity_quota?: ProviderQuotaSnapshot;
   inefficient_models?: UsageModelInsight[];
 };
 

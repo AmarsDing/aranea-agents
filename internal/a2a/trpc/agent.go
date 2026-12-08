@@ -27,6 +27,10 @@ func BuildTRPCA2AAgent(_ context.Context, ag biz.Agent, cfg biz.A2AProxyConfig) 
 	if remoteURL == "" {
 		return nil, apierror.BadRequest(apierror.DomainAgent, "a2a_proxy remote_url is required")
 	}
+	// C-07: enforce the same SSRF validation on proxy agents as remote card discovery/invoke.
+	if err := a2a.ValidateRemoteURL(remoteURL); err != nil {
+		return nil, apierror.BadRequest(apierror.DomainA2A, "remote_url blocked by SSRF policy").WithCause(err)
+	}
 
 	opts := []a2aagent.Option{
 		a2aagent.WithName(ag.AgentKey),
@@ -42,8 +46,11 @@ func BuildTRPCA2AAgent(_ context.Context, ag biz.Agent, cfg biz.A2AProxyConfig) 
 	if timeoutSec <= 0 {
 		timeoutSec = 30
 	}
+	timeout := time.Duration(timeoutSec) * time.Second
 	clientOpts := []a2aclient.Option{
-		a2aclient.WithTimeout(time.Duration(timeoutSec) * time.Second),
+		// Place SSRF-safe HTTP client first so mTLS auth options (which also embed
+		// ssrfSafeDialer + ssrfCheckRedirect) can replace it cleanly.
+		a2aclient.WithHTTPClient(a2a.NewSSRFSafeHTTPClient(timeout)),
 		// V-2：对端为舰队内 aranea 时以共享密钥给 X-User-ID 加签，
 		// 恢复 P0 未签名头拒信后的身份传递（密钥未配置则不加签）。
 		// 出库后为应用层中间件实现（internal/a2a/identity_hmac_middleware.go）。
@@ -55,6 +62,7 @@ func BuildTRPCA2AAgent(_ context.Context, ag biz.Agent, cfg biz.A2AProxyConfig) 
 	} else {
 		clientOpts = append(clientOpts, authOpts...)
 	}
+	clientOpts = append(clientOpts, a2aclient.WithTimeout(timeout))
 	opts = append(opts, a2aagent.WithA2AClientExtraOptions(clientOpts...))
 
 	proxy, err := a2aagent.New(opts...)

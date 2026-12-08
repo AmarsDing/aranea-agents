@@ -2,7 +2,6 @@ package a2a
 
 import (
 	"context"
-	"strconv"
 	"sync"
 	"time"
 
@@ -27,9 +26,14 @@ type FederationLimiterFactory func(maxPerMin int) Limiter
 //
 // Both backends are fail-closed: a limiter/count error blocks the call with a
 // 500-class error rather than silently skipping governance.
+type cachedPairLimiter struct {
+	maxPerMin int
+	limiter   Limiter
+}
+
 type QuotaChecker struct {
 	mu       sync.Mutex
-	limiters map[string]Limiter
+	limiters map[string]cachedPairLimiter
 	factory  FederationLimiterFactory
 	engine   *PolicyEngine
 	audits   FederationAuditRepo
@@ -42,7 +46,7 @@ type QuotaChecker struct {
 // against a nil factory fails closed with a 500 rather than panicking.
 func NewQuotaChecker(engine *PolicyEngine, audits FederationAuditRepo, factory FederationLimiterFactory, lg loggateway.Logger) *QuotaChecker {
 	return &QuotaChecker{
-		limiters: make(map[string]Limiter),
+		limiters: make(map[string]cachedPairLimiter),
 		factory:  factory,
 		engine:   engine,
 		audits:   audits,
@@ -52,21 +56,22 @@ func NewQuotaChecker(engine *PolicyEngine, audits FederationAuditRepo, factory F
 }
 
 // limiterFor returns the cached per-pair limiter, building one when the pair
-// or its MaxPerMin changed (policy updates reset the window state). A nil
-// factory with a MaxPerMin policy is a composition-root misconfiguration;
-// fail closed (nil, false) rather than panic so Check returns a 500.
+// or its MaxPerMin changed (policy updates reset the window state and replace
+// the previous entry so limiters do not leak). A nil factory with a MaxPerMin
+// policy is a composition-root misconfiguration; fail closed (nil, false)
+// rather than panic so Check returns a 500.
 func (q *QuotaChecker) limiterFor(callerOrgID, calleeOrgID string, maxPerMin int) (Limiter, bool) {
 	if q.factory == nil {
 		return nil, false
 	}
-	key := callerOrgID + "\x00" + calleeOrgID + "\x00" + strconv.Itoa(maxPerMin)
+	key := callerOrgID + "\x00" + calleeOrgID
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if lim, ok := q.limiters[key]; ok {
-		return lim, true
+	if entry, ok := q.limiters[key]; ok && entry.maxPerMin == maxPerMin {
+		return entry.limiter, true
 	}
 	lim := q.factory(maxPerMin)
-	q.limiters[key] = lim
+	q.limiters[key] = cachedPairLimiter{maxPerMin: maxPerMin, limiter: lim}
 	return lim, true
 }
 

@@ -29,7 +29,7 @@ var _ FilteredVectorStore = (*PgVectorStore)(nil)
 // pgVectorMetaFilterKeys are the meta keys SearchFiltered accepts. Each one
 // has a btree expression index (ensureTable) so a filtered search reads only
 // the matching rows instead of scanning every vector in the table.
-var pgVectorMetaFilterKeys = []string{"user_id", "agent_id"}
+var pgVectorMetaFilterKeys = []string{"user_id", "agent_id", "scope_type", "scope_id", "repo"}
 
 var pgVectorMetaKeyRe = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
 
@@ -70,6 +70,14 @@ func (s *PgVectorStore) ensureTable(ctx context.Context) error {
 			s.lg.Warn("create vector meta filter index failed; filtered search falls back to a table scan",
 				loggateway.StepID("data.vector"), loggateway.Str("meta_key", key), loggateway.Err(err))
 		}
+	}
+	// Best-effort HNSW ANN index for cosine similarity search (pgvector >= 0.5).
+	hnswName := strings.ReplaceAll(s.tableName, ".", "_") + "_embedding_hnsw_idx"
+	hnswDDL := fmt.Sprintf(`CREATE INDEX IF NOT EXISTS %s ON %s USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)`,
+		hnswName, s.tableName)
+	if _, err := s.db.ExecContext(ctx, hnswDDL); err != nil && s.lg != nil {
+		s.lg.Warn("create vector HNSW index skipped (fallback to exact scan)",
+			loggateway.StepID("data.vector"), loggateway.Err(err))
 	}
 	return nil
 }

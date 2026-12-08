@@ -6,6 +6,7 @@ import (
 	"aranea-agents/internal/biz"
 
 	"aranea-agents/pkg/apierror"
+	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
 	trpcfunction "trpc.group/trpc-go/trpc-agent-go/tool/function"
 )
 
@@ -82,7 +83,11 @@ func NewBuildOrchestrationGraphTool(builder GraphBuilderPort) *trpcfunction.Func
 
 			// Only execute the graph if a builder implementation is available.
 			if builder != nil {
-				execID, err := builder.BuildAndExecute(ctx, config, "")
+				sessionID := ""
+				if inv, ok := trpcagent.InvocationFromContext(ctx); ok && inv != nil && inv.Session != nil {
+					sessionID = inv.Session.ID
+				}
+				execID, err := builder.BuildAndExecute(ctx, config, sessionID)
 				if err != nil {
 					return BuildOrchestrationGraphOutput{}, err
 				}
@@ -108,14 +113,22 @@ func BuildGraphConfig(input BuildOrchestrationGraphInput) (biz.GraphBuildConfig,
 	agentKeys := buildAgentNodes(&nodes, input.Agents)
 	buildDependencyEdges(&edges, entryNode, input.Agents, agentKeys)
 
+	fellBackToSequential := false
 	if hasCycle(nodes, edges) {
 		warnings = append(warnings, "cycle detected in dependency graph; falling back to sequential chain")
 		buildSequentialChainEdges(&edges, entryNode, input.Agents)
+		fellBackToSequential = true
 	}
 
 	mergeNode := "merge_results"
 	nodes = append(nodes, biz.NodeDef{ID: mergeNode, Type: biz.NodeTypeFunction, FuncRef: biz.SkipNodeFuncRef})
-	buildMergeEdges(&edges, input.Agents, mergeNode)
+	if fellBackToSequential {
+		if len(input.Agents) > 0 {
+			edges = append(edges, biz.EdgeDef{From: input.Agents[len(input.Agents)-1].AgentKey, To: mergeNode})
+		}
+	} else {
+		buildMergeEdges(&edges, input.Agents, mergeNode)
+	}
 
 	finishNode := "finish"
 	nodes = append(nodes, biz.NodeDef{ID: finishNode, Type: biz.NodeTypeFunction, FuncRef: biz.SkipNodeFuncRef})

@@ -151,8 +151,9 @@ type MailOutgoing struct {
 	DraftID     string // 从草稿发出时，发完删掉草稿
 	Attachments []MailOutgoingAttachment
 	BodyHTML    string     // 带格式的正文（同时发纯文本 Body）；空 = 纯文本
-	SendAt      *time.Time // 晚于现在 = 存成定时草稿
-	References  string     // 定时草稿到点发出时：草稿里存的 References（原信可能已删）
+	SendAt               *time.Time // 晚于现在 = 存成定时草稿
+	References           string     // 定时草稿到点发出时：草稿里存的 References（原信可能已删）
+	ExcludeAttachmentIDs []string   // 从草稿 / 转发原信中排除的已有附件 id
 }
 
 // MailOutgoingAttachment 随信附件。

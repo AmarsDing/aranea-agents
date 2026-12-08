@@ -23,6 +23,7 @@ export function defaultDefinition(): TeamDefinition {
     description: '',
     runtime_engine: 'graph',
     team_graph_runtime: true,
+    enable_checkpoint: true,
     mode: 'sequential',
     max_concurrency: 2,
     timeout_seconds: 600,

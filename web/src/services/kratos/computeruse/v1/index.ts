@@ -43,6 +43,30 @@ export type ListComputerUseStepsResponse = {
   items: ComputerUseStep[] | undefined;
 };
 
+// ComputerUseSessionSummary 桌面会话摘要（监控页会话列表：合并活跃内存态与持久化审计态）。
+export type ComputerUseSessionSummary = {
+  sessionId: string | undefined;
+  agentKey: string | undefined;
+  status: string | undefined;
+  goal: string | undefined;
+  stepCount: number | undefined;
+  failedCount: number | undefined;
+  dangerCount: number | undefined;
+  lastTarget: string | undefined;
+  lastResult: string | undefined;
+  createdAt: string | undefined;
+  updatedAt: string | undefined;
+  active: boolean | undefined;
+};
+
+export type ListComputerUseSessionsRequest = {
+  limit: number | undefined;
+};
+
+export type ListComputerUseSessionsResponse = {
+  items: ComputerUseSessionSummary[] | undefined;
+};
+
 // GetComputerUseStatusResponse sidecar / 视觉组件健康状态。
 export type GetComputerUseStatusResponse = {
   sidecar: string | undefined;
@@ -52,6 +76,8 @@ export type GetComputerUseStatusResponse = {
 };
 
 export interface ComputerUseService {
+  // 会话列表（活跃内存态 + 持久化审计聚合，监控页桌面会话面板）。
+  ListComputerUseSessions(request: ListComputerUseSessionsRequest): Promise<ListComputerUseSessionsResponse>;
   // 急停：取消进行中动作并将会话置为 cancelled。
   KillComputerUseSession(request: KillComputerUseSessionRequest): Promise<KillComputerUseSessionResponse>;
   // 审计步骤查询（监控页）。
@@ -72,6 +98,26 @@ export function createComputerUseServiceClient(
   handler: RequestHandler
 ): ComputerUseService {
   return {
+    ListComputerUseSessions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/computeruse/sessions`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.limit) {
+        queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "ComputerUseService",
+        method: "ListComputerUseSessions",
+      }) as Promise<ListComputerUseSessionsResponse>;
+    },
     KillComputerUseSession(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.id) {
         throw new Error("missing required field request.id");

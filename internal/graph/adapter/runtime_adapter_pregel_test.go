@@ -87,3 +87,46 @@ func TestConvertTrpcEvent_GraphExecutionNotDone_NoType(t *testing.T) {
 		t.Fatalf("non-done execution event must not map, got %q", got.Type)
 	}
 }
+
+// P1-8: forwardEvents must detect Pregel interrupt carriers (ObjectTypeGraphPregelStep
+// with InterruptKey != "") as sawInterrupt=true and flush usage with a detached
+// context even when the caller ctx is already cancelled.
+func TestForwardEvents_PregelInterruptAndWithoutCancelFlush(t *testing.T) {
+	t.Parallel()
+	var gotStatus string
+	var gotCtxErr error
+	rec := biz.GraphUsageRecorderFunc(func(ctx context.Context, in biz.GraphRunUsageInput) error {
+		gotStatus = in.Status
+		gotCtxErr = ctx.Err()
+		return nil
+	})
+	acc := newGraphUsageAccumulator("sess-1", "exec-1", "g-1", rec, loggateway.NewNoop())
+	r := &trpcGraphRuntime{
+		graphID:  "g-1",
+		execID:   "exec-1",
+		lg:       loggateway.NewNoop(),
+		usageAcc: acc,
+	}
+	in := make(chan *trpcevent.Event, 2)
+	in <- usageEvent("resp-1", "gpt-test", 10, 5)
+	in <- trpcgraph.NewPregelInterruptEvent(
+		trpcgraph.WithPregelEventInvocationID("inv-1"),
+		trpcgraph.WithPregelEventStepNumber(2),
+		trpcgraph.WithPregelEventNodeID("review-1"),
+		trpcgraph.WithPregelEventInterruptKey("hitl"),
+		trpcgraph.WithPregelEventLineageID("lineage-1"),
+	)
+	close(in)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out := make(chan biz.GraphRuntimeEvent, 8)
+	r.forwardEvents(ctx, in, out, nil)
+
+	if gotStatus != "interrupted" {
+		t.Fatalf("usage flush status = %q, want interrupted", gotStatus)
+	}
+	if gotCtxErr != nil {
+		t.Fatalf("usage flush ctx should be detached from cancelled caller ctx, got %v", gotCtxErr)
+	}
+}

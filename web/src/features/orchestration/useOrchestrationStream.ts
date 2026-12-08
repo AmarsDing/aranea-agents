@@ -1,12 +1,12 @@
-import { ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import { createV2EventStream } from '../../realtime/useV2EventStream';
 import type { SystemNoticeEventPayload, V2WsEnvelope } from '../chat/v2Types';
 import { agentNodeStateFromMetadata, type AgentNodeState, type OrchestrationAgentStatusMetadata } from './types';
 
 export function useOrchestrationStream(sessionId: string, runId: string) {
   const nodes = ref(new Map<string, AgentNodeState>());
-  const connected = ref(false);
-  let stream: ReturnType<typeof createV2EventStream> | null = null;
+  const streamRef = shallowRef<ReturnType<typeof createV2EventStream> | null>(null);
+  const connected = computed(() => Boolean(streamRef.value?.connected.value));
 
   function seed(items: AgentNodeState[]) {
     const next = new Map<string, AgentNodeState>();
@@ -17,9 +17,8 @@ export function useOrchestrationStream(sessionId: string, runId: string) {
   }
 
   function disconnect() {
-    stream?.disconnect();
-    stream = null;
-    connected.value = false;
+    streamRef.value?.disconnect();
+    streamRef.value = null;
   }
 
   // Backend: NewSystemNoticeEvent(sessionID, "orchestration_status", "", meta)
@@ -43,14 +42,14 @@ export function useOrchestrationStream(sessionId: string, runId: string) {
   }
 
   if (sessionId.trim() && runId.trim()) {
-    stream = createV2EventStream({
+    const s = createV2EventStream({
       sessionId,
       channels: ['team', 'graph', 'monitor'],
       autoConnect: false,
       onV2Event: applyV2,
     });
-    stream.connect();
-    connected.value = true;
+    streamRef.value = s;
+    s.connect();
   }
 
   return { nodes, connected, seed, disconnect };

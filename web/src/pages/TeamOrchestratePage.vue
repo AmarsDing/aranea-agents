@@ -3,21 +3,21 @@
     <div class="team-orchestrate-page__toolbar graph-editor-page__toolbar">
       <q-btn flat dense round icon="arrow_back" @click="goBack" />
       <div class="graph-workbench__toolbar-meta">
-        <div class="team-orchestrate-page__title">{{ teamRow?.display_name || 'Team 编排' }}</div>
+        <div class="team-orchestrate-page__title">{{ teamRow?.display_name || $t('runObservatory.team.orchestrate') }}</div>
         <div v-if="compiled" class="graph-workbench__subtitle">
-          {{ teamModeLabel(compiled.mode) }}编排
+          {{ teamModeLabel(compiled.mode) }}{{ $t('shell.nav.domain.orchestrate') }}
           <span v-if="liveMode"> · 运行中</span>
         </div>
       </div>
       <q-space />
-      <q-badge v-if="liveConnected" rounded class="team-orchestrate-page__live-badge">实时</q-badge>
+      <q-badge v-if="liveConnected" rounded class="team-orchestrate-page__live-badge">{{ $t('ceoboard.ops.windows.realtime') }}</q-badge>
       <AppStatusChip v-if="compiled" :status="compiled.valid ? 'valid' : 'invalid'" />
       <q-btn
         v-if="liveMode && activeRun"
         flat
         dense
         icon="insights"
-        label="观测台"
+        :label="$t('runObservatory.team.dashboard')"
         color="primary"
         @click="openObservatory"
       />
@@ -25,26 +25,26 @@
         flat
         dense
         icon="account_tree"
-        label="在 Graph 编辑器中打开"
+        :label="$t('runObservatory.team.openGraphEditor')"
         :loading="openingGraphEditor"
         data-test="open-graph-editor"
         @click="openInGraphEditor"
       />
       <q-btn flat dense round icon="refresh" :loading="loading" @click="reload">
-        <q-tooltip>重新编译</q-tooltip>
+        <q-tooltip>{{ $t('runObservatory.team.recompile') }}</q-tooltip>
       </q-btn>
     </div>
 
     <q-banner v-if="readOnly" dense rounded class="q-ma-md bg-orange-1 text-dark">
       <div class="row items-center wrap q-gutter-sm">
-        <span>团队有进行中的 Run，画布与看板已切换为实时模式。编排编辑请在团队编辑对话框中进行。</span>
+        <span>{{ $t('runObservatory.team.activeHint') }}</span>
         <q-btn
           v-if="activeRun"
           flat
           dense
           color="primary"
           icon="insights"
-          label="打开观测台"
+          :label="$t('runObservatory.team.openDashboard')"
           @click="openObservatory"
         />
       </div>
@@ -89,16 +89,16 @@
     <AppStatePanel
       v-else-if="!definition && !compiled"
       variant="empty"
-      title="该团队暂无编排数据"
-      description="请先在团队编辑对话框中配置成员与流程，再回到此页查看编排。"
+      :title="$t('runObservatory.team.noOrchestration')"
+      :description="$t('runObservatory.team.setupHint')"
       icon="account_tree"
       class="q-ma-md"
     />
     <template v-else>
       <q-tabs v-model="activeTab" dense align="left" class="team-orchestrate-page__tabs" active-color="primary">
-        <q-tab name="canvas" label="编排画布" />
-        <q-tab name="kanban" :label="liveMode ? '工作看板' : '成员看板'" />
-        <q-tab name="info" label="编排信息" />
+        <q-tab name="canvas" :label="$t('teamsHub.orchestrate')" />
+        <q-tab name="kanban" :label="liveMode ? $t('runObservatory.team.workBoard') : $t('runObservatory.team.membersBoard')" />
+        <q-tab name="info" :label="$t('runObservatory.team.orchestrationInfo')" />
       </q-tabs>
 
       <div v-show="activeTab === 'canvas'" class="team-orchestrate-page__body graph-workbench__body">
@@ -136,7 +136,7 @@
       </div>
 
       <aside v-show="activeTab === 'info'" class="team-orchestrate-page__sidebar">
-        <div class="text-subtitle2 q-mb-sm">执行方式</div>
+        <div class="text-subtitle2 q-mb-sm">{{ $t('runObservatory.team.executionMode') }}</div>
         <div class="text-body2 q-mb-md">{{ topologySummary || '—' }}</div>
 
         <div class="text-subtitle2 q-mb-sm">成员</div>

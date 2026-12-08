@@ -86,6 +86,7 @@ type ToolsetConfig struct {
 	// MailService；nil 时对应开关被裁剪（诚实降级）。
 	Mail          bool
 	MailTask      bool
+	OfficeTask    bool
 	MailService   mailpkg.Service
 	MemoryEnabled bool
 	MemoryTools   []trpctool.Tool
@@ -306,6 +307,11 @@ func BuildToolsets(ctx context.Context, cfg ToolsetConfig, lg loggateway.Logger)
 	}
 	if cfg.MailTask {
 		for _, t := range mailpkg.NewTaskToolset(cfg.MailService) {
+			customTools = append(customTools, t)
+		}
+	}
+	if cfg.OfficeTask {
+		for _, t := range mailpkg.NewOfficeTaskToolset(cfg.MailService) {
 			customTools = append(customTools, t)
 		}
 	}

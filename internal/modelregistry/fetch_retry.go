@@ -54,10 +54,12 @@ func attemptCatalogFetch(ctx context.Context, fetch func() (FetchResult, error),
 		if attempt > 0 {
 			delay := fetchRetryBase * time.Duration(1<<(attempt-1))
 			lg.Warn("Model registry fetch retry", loggateway.StepID("model_registry.fetch.retry"), loggateway.Int("attempt", attempt+1), loggateway.Duration(int64(delay/time.Millisecond)), loggateway.Err(lastErr))
+			timer := time.NewTimer(delay)
 			select {
 			case <-ctx.Done():
+				timer.Stop()
 				return FetchResult{}, ctx.Err()
-			case <-time.After(delay):
+			case <-timer.C:
 			}
 		}
 		res, err := fetch()
@@ -91,7 +93,18 @@ func fetchCatalogHTTPOnce(ctx context.Context, sourceURL, ifNoneMatch string) (F
 		req.Header.Set("If-None-Match", ifNoneMatch)
 	}
 
-	client := &http.Client{Timeout: defaultFetchTimeout}
+	client := &http.Client{
+		Timeout: defaultFetchTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return fmt.Errorf("fetch catalog: too many redirects")
+			}
+			if req.URL == nil {
+				return fmt.Errorf("fetch catalog: empty redirect url")
+			}
+			return ValidateDirectorySourceURL(req.URL.String())
+		},
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return FetchResult{}, err

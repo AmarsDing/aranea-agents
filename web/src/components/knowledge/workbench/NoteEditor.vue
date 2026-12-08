@@ -21,7 +21,7 @@ import {
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { autocompletion, closeBrackets } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, redo, undo } from '@codemirror/commands';
 import {
   parseWikiLinks,
   resolveWikiTarget,
@@ -500,7 +500,160 @@ function scrollToOffsetExact(offset: number) {
   }
 }
 
-defineExpose({ scrollToOffset, scrollToOffsetPassive, scrollToOffsetExact, flushPendingContent: flushContentUpdate });
+/** 可视化编辑工具栏操作（插入/包裹选区、块前缀、撤销/重做）。 */
+export type NoteFormatAction =
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'bold'
+  | 'italic'
+  | 'strike'
+  | 'code'
+  | 'codeblock'
+  | 'quote'
+  | 'ul'
+  | 'ol'
+  | 'task'
+  | 'table'
+  | 'link'
+  | 'hr'
+  | 'undo'
+  | 'redo';
+
+function applyFormat(action: NoteFormatAction) {
+  if (!view || props.readOnly) return;
+  if (action === 'undo') {
+    undo(view);
+    view.focus();
+    return;
+  }
+  if (action === 'redo') {
+    redo(view);
+    view.focus();
+    return;
+  }
+  const { state } = view;
+  const sel = state.selection.main;
+  const selected = state.sliceDoc(sel.from, sel.to);
+
+  const wrap = (before: string, after: string, placeholder: string) => {
+    const inner = selected || placeholder;
+    const insert = `${before}${inner}${after}`;
+    const anchor = sel.from + before.length;
+    view!.dispatch({
+      changes: { from: sel.from, to: sel.to, insert },
+      selection: { anchor, head: anchor + inner.length },
+    });
+  };
+
+  const prefixLines = (prefix: string) => {
+    const fromLine = state.doc.lineAt(sel.from);
+    const toLine = state.doc.lineAt(sel.to);
+    const changes: Array<{ from: number; to: number; insert: string }> = [];
+    for (let ln = fromLine.number; ln <= toLine.number; ln++) {
+      const line = state.doc.line(ln);
+      const p = prefix === '1. ' ? `${ln - fromLine.number + 1}. ` : prefix;
+      changes.push({ from: line.from, to: line.from, insert: p });
+    }
+    view!.dispatch({ changes });
+  };
+
+  switch (action) {
+    case 'h1':
+      prefixLines('# ');
+      break;
+    case 'h2':
+      prefixLines('## ');
+      break;
+    case 'h3':
+      prefixLines('### ');
+      break;
+    case 'bold':
+      wrap('**', '**', t('library.editor.bold'));
+      break;
+    case 'italic':
+      wrap('*', '*', t('library.editor.italic'));
+      break;
+    case 'strike':
+      wrap('~~', '~~', t('library.editor.strike'));
+      break;
+    case 'code':
+      wrap('`', '`', 'code');
+      break;
+    case 'codeblock':
+      wrap('\n```\n', '\n```\n', '// code');
+      break;
+    case 'quote':
+      prefixLines('> ');
+      break;
+    case 'ul':
+      prefixLines('- ');
+      break;
+    case 'ol':
+      prefixLines('1. ');
+      break;
+    case 'task':
+      prefixLines('- [ ] ');
+      break;
+    case 'link':
+      wrap('[', '](https://)', t('library.editor.link'));
+      break;
+    case 'table': {
+      const tpl = '\n| Col 1 | Col 2 | Col 3 |\n| --- | --- | --- |\n| ... | ... | ... |\n';
+      view.dispatch({
+        changes: { from: sel.from, to: sel.to, insert: tpl },
+        selection: { anchor: sel.from + tpl.length },
+      });
+      break;
+    }
+    case 'hr': {
+      const tpl = '\n---\n';
+      view.dispatch({
+        changes: { from: sel.from, to: sel.to, insert: tpl },
+        selection: { anchor: sel.from + tpl.length },
+      });
+      break;
+    }
+  }
+  view.focus();
+}
+
+function getScrollElement(): HTMLElement | null {
+  return view?.scrollDOM ?? null;
+}
+
+/** 返回当前编辑器视口顶部对应的 1-based 精确行号（含行内小数进度，用于分屏预览精准对齐）。 */
+function getTopVisibleLine(): number {
+  if (!view) return 1;
+  const top = view.scrollDOM.scrollTop;
+  const block = view.lineBlockAtHeight(top);
+  const line = view.state.doc.lineAt(block.from);
+  const frac = block.height > 0 ? Math.min(1, Math.max(0, (top - block.top) / block.height)) : 0;
+  return line.number + frac;
+}
+
+/** 将编辑器滚动到指定 1-based 行号（含小数进度）对齐视口顶部。 */
+function scrollToLine(targetLine: number) {
+  if (!view) return;
+  const maxLine = view.state.doc.lines;
+  const clamped = Math.min(maxLine, Math.max(1, targetLine));
+  const ln = Math.floor(clamped);
+  const frac = clamped - ln;
+  const lineInfo = view.state.doc.line(ln);
+  const block = view.lineBlockAt(lineInfo.from);
+  view.scrollDOM.scrollTop = Math.max(0, Math.round(block.top + frac * block.height));
+}
+
+defineExpose({
+  scrollToOffset,
+  scrollToOffsetPassive,
+  scrollToOffsetExact,
+  flushPendingContent: flushContentUpdate,
+  applyFormat,
+  getScrollElement,
+  getTopVisibleLine,
+  scrollToLine,
+});
 </script>
 
 <style lang="sass" scoped>

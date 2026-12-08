@@ -1,4 +1,4 @@
-// Container: approved — feature-local panel/dialog; data from Page composable via props.
+<!-- Container: approved — feature-local panel/dialog; data from Page composable via props. -->
 <template>
   <div class="channel-turn-jobs-panel">
     <div class="row items-center justify-between q-mb-sm">
@@ -13,7 +13,7 @@
         @click="load"
       />
     </div>
-    <p class="text-caption text-grey-7 q-mb-sm">{{ t('channelEditor.turnJobsHint') }}</p>
+    <p class="text-caption app-text-secondary q-mb-sm">{{ t('channelEditor.turnJobsHint') }}</p>
     <q-banner v-if="error" dense rounded class="bg-negative text-white q-mb-sm">{{ error }}</q-banner>
     <AppRegistryTable
       :rows="rows"
@@ -37,7 +37,7 @@
         </q-td>
       </template>
       <template #no-data>
-        <div class="full-width text-center text-grey-6 q-pa-md">{{ t('channelEditor.turnJobsEmpty') }}</div>
+        <div class="full-width text-center app-text-secondary q-pa-md">{{ t('channelEditor.turnJobsEmpty') }}</div>
       </template>
     </AppRegistryTable>
   </div>

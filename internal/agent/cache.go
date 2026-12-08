@@ -15,6 +15,7 @@ import (
 	"aranea-agents/internal/event/contract"
 	arametrics "aranea-agents/internal/metrics"
 	"aranea-agents/internal/workspace"
+	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/safego"
 	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
@@ -49,6 +50,9 @@ type buildCacheEntry struct {
 	// face 是 P0-2B 热替换元数据（key 指纹 + 分片拓扑 + flat 名集）；
 	// nil 表示不可作为换面兄弟（测试 put 等无元数据路径）。
 	face *faceMeta
+	// swapping 互斥同一 sibling entry 上的并发热替换（受 BuildCache.mu 保护），
+	// 防止两个不同 newKey 的 miss 并发改写同一存活 agent 或提前释放其 shard hold。
+	swapping bool
 }
 
 // BuildCache is a thread-safe LRU cache for built trpc LLMAgents.
@@ -73,6 +77,10 @@ type BuildCache struct {
 
 	// singleflight coalesces concurrent cache-miss builds for the same key.
 	sfGroup singleflight.Group
+	// rebuildGroup isolates background dirty_rebuild from foreground cache-miss
+	// singleflight so a foreground miss never coalesces onto a discardable
+	// background rebuild (which may return nil when evicted mid-build).
+	rebuildGroup singleflight.Group
 
 	// graveyard holds ToolSets retired from live entries (replaced or
 	// evicted). They are closed by the sweeper only after retireDelay,
@@ -222,6 +230,34 @@ func (c *BuildCache) put(key string, ag trpcagent.Agent, a2uiResult *planner.A2U
 	return c.putWithFace(key, ag, a2uiResult, toolSets, nil)
 }
 
+// replaceIfPresentWithFace replaces an existing dirty cache entry in-place.
+// Unlike putWithFace, if key was evicted (e.g. via Evict on agent deletion or
+// LRU pressure) or already replaced by a newer generation while a background
+// dirty rebuild was running, it closes the newly built ToolSets and returns
+// nil instead of resurrecting a deleted entry or clobbering a clean generation.
+func (c *BuildCache) replaceIfPresentWithFace(key string, expectedHandle *agentHandle, ag trpcagent.Agent, a2uiResult *planner.A2UIResult, toolSets []trpctool.ToolSet, face *faceMeta) *agentHandle {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ag == nil {
+		return nil
+	}
+	e, ok := c.items[key]
+	if c.closed || !ok || !e.dirty || (expectedHandle != nil && e.handle != expectedHandle) {
+		safego.Go(context.Background(), "agent.cache.close_toolsets", func() { closeToolSetsNow(c.lg, toolSets, key) })
+		return nil
+	}
+	h := newAgentHandle(ag)
+	c.retireToolSets(e.toolSets, key, e.handle)
+	c.lruList.MoveToFront(e.elem)
+	e.agent = h.agent
+	e.a2ui = a2uiResult
+	e.dirty = false
+	e.toolSets = toolSets
+	e.handle = h
+	e.face = face
+	return h
+}
+
 // putWithFace 同 put，额外持久化 P0-2B 热替换元数据（nil 表示该 entry
 // 不参与在线换面）。
 func (c *BuildCache) putWithFace(key string, ag trpcagent.Agent, a2uiResult *planner.A2UIResult, toolSets []trpctool.ToolSet, face *faceMeta) *agentHandle {
@@ -282,6 +318,24 @@ func (c *BuildCache) Invalidate(agentID string) {
 		if idx >= 0 && k[:idx] == agentID {
 			e.dirty = true
 		}
+	}
+	c.mu.Unlock()
+}
+
+// Evict removes all cache entries for the given agentID and retires their
+// ToolSets to the graveyard. Use on agent deletion so MCP/stdio ToolSets are
+// reclaimed instead of waiting for LRU pressure.
+func (c *BuildCache) Evict(agentID string) {
+	c.mu.Lock()
+	var keys []string
+	for k := range c.items {
+		idx := strings.Index(k, ":")
+		if idx >= 0 && k[:idx] == agentID {
+			keys = append(keys, k)
+		}
+	}
+	for _, k := range keys {
+		c.evict(k)
 	}
 	c.mu.Unlock()
 }
@@ -362,6 +416,12 @@ func InvalidateAgentCache(agentID string) {
 	globalBuildCache.Invalidate(agentID)
 }
 
+// EvictAgentCache immediately removes all cached entries for a deleted agent
+// and retires its ToolSets for cleanup.
+func EvictAgentCache(agentID string) {
+	globalBuildCache.Evict(agentID)
+}
+
 // InvalidateAllAgentCaches marks every cached agent as dirty, triggering
 // background rebuilds. Call this when a platform-wide resource (tool catalog,
 // skill list, MCP servers) changes and potentially affects all agents.
@@ -379,8 +439,12 @@ func InvalidateAllAgentCaches() {
 // latency) and a background rebuild is triggered to refresh the cache for
 // subsequent requests.
 func BuildTRPCLLMAgentCached(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps, lg loggateway.Logger) (trpcagent.Agent, error) {
+	deps.ApplyProcessRuntimeDefaults()
 	if root, ok := workspace.ProjectRootFromContext(ctx); ok {
 		deps.ProjectRoot = root
+	}
+	if wsID, ok := workspace.FromContext(ctx); ok {
+		deps.WorkspaceID = wsID
 	}
 	key := BuildCacheKey(ag, deps, deps.ToolVersionHash, deps.SkillVersionHash, deps.MCPVersionHash)
 
@@ -389,10 +453,13 @@ func BuildTRPCLLMAgentCached(ctx context.Context, ag biz.Agent, deps TRPCBuilder
 	globalBuildCache.mu.Lock()
 	entry, ok := globalBuildCache.items[key]
 	var cachedAgent trpcagent.Agent
+	var cachedHandle *agentHandle
 	var dirty bool
 	var emitHitFlow bool
 	if ok {
+		globalBuildCache.lruList.MoveToFront(entry.elem)
 		cachedAgent = entry.agent
+		cachedHandle = entry.handle
 		dirty = entry.dirty
 		// 命中是每请求级高频事件：流程日志按 entry 节流（进程日志/指标仍逐次打）。
 		if time.Since(entry.lastHitFlowAt) >= cacheHitFlowLogInterval {
@@ -417,19 +484,25 @@ func BuildTRPCLLMAgentCached(ctx context.Context, ag biz.Agent, deps TRPCBuilder
 			}
 
 			// Kick off a background build to refresh this cache entry.
-			// Use singleflight to coalesce if multiple requests hit the same dirty key.
+			// Use dedicated rebuildGroup so foreground cache misses never
+			// coalesce onto a discardable background rebuild.
 			safego.Go(context.Background(), "agent.cache.dirty_rebuild", func() {
-				globalBuildCache.sfGroup.Do(key, func() (interface{}, error) {
+				globalBuildCache.rebuildGroup.Do(key, func() (interface{}, error) {
 					buildCtx := context.WithoutCancel(ctx)
 					built, toolSets, face, buildErr := agentBuildFn(buildCtx, ag, deps, lg)
 					if buildErr != nil {
 						lg.Warn("Agent 后台重建失败", loggateway.StepID("agent.cache_rebuild_fail"), loggateway.Str("agent_id", ag.ID), loggateway.Err(buildErr))
 						return nil, buildErr
 					}
-					// 后台重建只负责换代；返回值无人消费，put 内部完成旧代际退役。
-					globalBuildCache.putWithFace(key, built, nil, toolSets, face)
+					// 后台重建只负责换代；若条目在重建期间已被 Evict 或已换代，
+					// 不得重新插入复活条目或覆盖干净代际，直接关闭新 ToolSets。
+					h := globalBuildCache.replaceIfPresentWithFace(key, cachedHandle, built, nil, toolSets, face)
+					if h == nil {
+						lg.Info("Agent 后台重建结果已丢弃（缓存条目已被驱逐或换代）", loggateway.StepID("agent.cache_rebuild_discarded"), loggateway.Str("agent_id", ag.ID), loggateway.Str("cache_key", key))
+						return nil, nil
+					}
 					lg.Info("Agent 后台重建完成", loggateway.StepID("agent.cache_rebuild_done"), loggateway.Str("agent_id", ag.ID), loggateway.Str("cache_key", key))
-					return built, nil
+					return h.agent, nil
 				})
 			})
 
@@ -454,6 +527,19 @@ func BuildTRPCLLMAgentCached(ctx context.Context, ag biz.Agent, deps TRPCBuilder
 	// Use context.WithoutCancel so that one caller's cancellation does not
 	// abort the build shared by other callers.
 	v, err, _ := globalBuildCache.sfGroup.Do(key, func() (interface{}, error) {
+		// Double-check inside singleflight: a racing miss that observed !ok
+		// before an earlier caller finished populating or hot-swapping key
+		// may enter sfGroup.Do after the first flight exited. Re-checking
+		// avoids a redundant full build (and prevents hot-swap sibling misses).
+		globalBuildCache.mu.Lock()
+		if existing, exists := globalBuildCache.items[key]; exists && !existing.dirty && existing.agent != nil {
+			globalBuildCache.lruList.MoveToFront(existing.elem)
+			existingAgent := existing.agent
+			globalBuildCache.mu.Unlock()
+			return existingAgent, nil
+		}
+		globalBuildCache.mu.Unlock()
+
 		buildCtx := context.WithoutCancel(ctx)
 		// P0-2B：miss 先尝试在线热替换——兄弟 entry（仅 MCPHash 异）原地换面，
 		// 命中则跳过整实例构建；不兼容返回 nil 回退全量构建（现状语义兜底）。
@@ -496,7 +582,11 @@ func BuildTRPCLLMAgentCached(ctx context.Context, ag biz.Agent, deps TRPCBuilder
 	if err != nil {
 		return nil, err
 	}
-	return v.(trpcagent.Agent), nil
+	builtAgent, ok := v.(trpcagent.Agent)
+	if !ok || builtAgent == nil {
+		return nil, apierror.Internal(apierror.DomainAgent, "agent cache build returned nil agent")
+	}
+	return builtAgent, nil
 }
 
 // LookupA2UIByAgentKey returns the cached A2UI result for the given agent key.

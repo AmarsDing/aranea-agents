@@ -13,10 +13,12 @@ option java_multiple_files = true;
 option java_package = "api.kratos.office.v1";
 
 // ============================================================================
-// OfficeAppsService —— 应用启动器（K-5 拍板随 office 同批平移）
+// OfficeAppsService —— 应用启动器（K-5 + 桌面快捷方式/图标抓取扩展）
 //
-// F1 范围：URL 快捷方式（注册/分组/打开=前端新窗口）。command 类本机命令
-// 启动属远控执行面（须挂沙箱/审批闸），后置到 F2 另行评估，本期不实现。
+// 支持两类应用：
+//   - web：网页应用（http/https），自动抓取网页 favicon 图标，点击新标签打开；
+//   - desktop：操作系统本机应用（拖入 .lnk/.url/.exe 快捷图标或从本机快捷方式选择），
+//     提取系统应用图标展示，点击在宿主机快速拉起应用窗口。
 // ============================================================================
 
 message OfficeApp {
@@ -24,19 +26,52 @@ message OfficeApp {
   string workspace_id = 2;
   string name = 3;
   string url = 4;
-  string icon = 5; // 图标名（前端图标集）
+  string icon = 5; // 图标名（前端图标集，兜底用）
   string group_name = 6;
   int32 sort_order = 7;
   google.protobuf.Timestamp created_at = 8;
+  string kind = 9; // "web"（默认）| "desktop"
+  string target_path = 10; // 本机应用可执行文件/快捷方式路径
+  string launch_args = 11; // 本机应用启动参数
+  string working_dir = 12; // 本机应用工作目录
+  string icon_data = 13; // 网页 favicon 或本机应用图标（data:image/...;base64,...）
+  // 网页应用登录态与自动登录元数据（永不含明文/密文密码或 Cookie）
+  string auth_mode = 14; // "none"（默认）| "form" | "cookie" | "header"
+  string auth_username = 15; // form 模式账号名（非敏感展示）
+  bool has_auth_secret = 16; // 是否已保存加密凭据（密码 / Cookie / Token）
+  bool persist_session = 17; // 是否启用应用专属持久化浏览器 Profile（保留登录态与多账号隔离）
+  string auth_login_url = 18; // 可选：独立登录页地址（空则使用 url）
+  string auth_user_selector = 19; // 可选：自定义账号输入框 CSS 选择器
+  string auth_pass_selector = 20; // 可选：自定义密码输入框 CSS 选择器
+  string auth_submit_selector = 21; // 可选：自定义登录按钮 CSS 选择器
+  string auth_header_name = 22; // header 模式请求头名（默认 Authorization）
+  bool auth_auto_submit = 23; // form 模式填完后是否自动点击登录
 }
 
 message UpsertAppRequest {
   string id = 1; // 空 = 新建
   string name = 2 [(google.api.field_behavior) = REQUIRED];
-  string url = 3 [(google.api.field_behavior) = REQUIRED];
+  string url = 3; // kind=web 时必填
   string icon = 4;
   string group_name = 5;
   int32 sort_order = 6;
+  string kind = 7; // "web" | "desktop"（空默认 "web"）
+  string target_path = 8; // kind=desktop 时必填
+  string launch_args = 9;
+  string working_dir = 10;
+  string icon_data = 11; // 留空时服务端尝试自动抓取网页图标或提取本机图标
+  // 网页应用登录配置（auth_secret 写后即弃，编辑留空保留原加密凭据）
+  string auth_mode = 12; // "none" | "form" | "cookie" | "header"
+  string auth_username = 13;
+  string auth_secret = 14; // 密码 / Cookie 串或 JSON / Header 值（加密落库）
+  bool clear_auth_secret = 15; // true = 主动清空已存加密凭据
+  bool persist_session = 16;
+  string auth_login_url = 17;
+  string auth_user_selector = 18;
+  string auth_pass_selector = 19;
+  string auth_submit_selector = 20;
+  string auth_header_name = 21;
+  bool auth_auto_submit = 22;
 }
 
 message DeleteAppRequest {
@@ -45,6 +80,47 @@ message DeleteAppRequest {
 
 message ListAppsResponse {
   repeated OfficeApp items = 1;
+}
+
+message FetchWebIconRequest {
+  string url = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message FetchWebIconResponse {
+  string icon_data = 1; // data:image/...;base64,...
+  string page_title = 2;
+  string resolved_url = 3;
+}
+
+message ImportShortcutRequest {
+  string filename = 1; // 拖入的文件名（如 WeChat.lnk / Code.exe / GitHub.url）
+  bytes content = 2; // 拖入的 .lnk / .url 文件字节（.exe 可留空，由服务端按文件名定位）
+  string local_path = 3; // 已解析的本机绝对路径（桌面端拖放或从快捷方式列表选择时传入）
+  string group_name = 4; // 可选目标分组
+}
+
+message LaunchAppRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message LaunchAppResponse {
+  bool launched = 1;
+  string message = 2;
+}
+
+message LocalShortcut {
+  string name = 1;
+  string shortcut_path = 2;
+  string target_path = 3;
+  string source = 4; // "desktop" | "start_menu"
+}
+
+message ListLocalShortcutsResponse {
+  repeated LocalShortcut items = 1;
+}
+
+message ClearAppSessionRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
 service OfficeAppsService {
@@ -62,5 +138,37 @@ service OfficeAppsService {
   rpc DeleteApp(DeleteAppRequest) returns (google.protobuf.Empty) {
     option (aranea.auth.v1.requirement) = {permission: "office.apps"};
     option (google.api.http) = {delete: "/v1/office/apps/{id}"};
+  }
+  rpc FetchWebIcon(FetchWebIconRequest) returns (FetchWebIconResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "office.apps"};
+    option (google.api.http) = {
+      post: "/v1/office/apps/fetch-icon"
+      body: "*"
+    };
+  }
+  rpc ImportShortcut(ImportShortcutRequest) returns (OfficeApp) {
+    option (aranea.auth.v1.requirement) = {permission: "office.apps"};
+    option (google.api.http) = {
+      post: "/v1/office/apps/import-shortcut"
+      body: "*"
+    };
+  }
+  rpc LaunchApp(LaunchAppRequest) returns (LaunchAppResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "office.apps"};
+    option (google.api.http) = {
+      post: "/v1/office/apps/{id}/launch"
+      body: "*"
+    };
+  }
+  rpc ClearAppSession(ClearAppSessionRequest) returns (google.protobuf.Empty) {
+    option (aranea.auth.v1.requirement) = {permission: "office.apps"};
+    option (google.api.http) = {
+      post: "/v1/office/apps/{id}/clear-session"
+      body: "*"
+    };
+  }
+  rpc ListLocalShortcuts(google.protobuf.Empty) returns (ListLocalShortcutsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "office.apps"};
+    option (google.api.http) = {get: "/v1/office/apps/local-shortcuts"};
   }
 }

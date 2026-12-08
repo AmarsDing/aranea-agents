@@ -57,7 +57,9 @@ type TeamRun struct {
 	// TraceID holds the value of the "trace_id" field.
 	TraceID string `json:"trace_id,omitempty"`
 	// TeamRunV2ID holds the value of the "team_run_v2_id" field.
-	TeamRunV2ID  string `json:"team_run_v2_id,omitempty"`
+	TeamRunV2ID string `json:"team_run_v2_id,omitempty"`
+	// WorkspaceID holds the value of the "workspace_id" field.
+	WorkspaceID  string `json:"workspace_id,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -68,7 +70,7 @@ func (*TeamRun) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case teamrun.FieldTokenIn, teamrun.FieldTokenOut, teamrun.FieldCostMicroUsd, teamrun.FieldDurationMs:
 			values[i] = new(sql.NullInt64)
-		case teamrun.FieldID, teamrun.FieldTeamID, teamrun.FieldSessionID, teamrun.FieldMessageID, teamrun.FieldMode, teamrun.FieldStatus, teamrun.FieldInputPreview, teamrun.FieldOutputPreview, teamrun.FieldErrorMessage, teamrun.FieldTopologyJSON, teamrun.FieldStartedAt, teamrun.FieldFinishedAt, teamrun.FieldCreatedAt, teamrun.FieldUpdatedAt, teamrun.FieldGraphExecutionID, teamrun.FieldDefinitionSnapshotJSON, teamrun.FieldTraceID, teamrun.FieldTeamRunV2ID:
+		case teamrun.FieldID, teamrun.FieldTeamID, teamrun.FieldSessionID, teamrun.FieldMessageID, teamrun.FieldMode, teamrun.FieldStatus, teamrun.FieldInputPreview, teamrun.FieldOutputPreview, teamrun.FieldErrorMessage, teamrun.FieldTopologyJSON, teamrun.FieldStartedAt, teamrun.FieldFinishedAt, teamrun.FieldCreatedAt, teamrun.FieldUpdatedAt, teamrun.FieldGraphExecutionID, teamrun.FieldDefinitionSnapshotJSON, teamrun.FieldTraceID, teamrun.FieldTeamRunV2ID, teamrun.FieldWorkspaceID:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -217,6 +219,12 @@ func (_m *TeamRun) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.TeamRunV2ID = value.String
 			}
+		case teamrun.FieldWorkspaceID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field workspace_id", values[i])
+			} else if value.Valid {
+				_m.WorkspaceID = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -315,6 +323,9 @@ func (_m *TeamRun) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("team_run_v2_id=")
 	builder.WriteString(_m.TeamRunV2ID)
+	builder.WriteString(", ")
+	builder.WriteString("workspace_id=")
+	builder.WriteString(_m.WorkspaceID)
 	builder.WriteByte(')')
 	return builder.String()
 }

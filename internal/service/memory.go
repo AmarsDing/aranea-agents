@@ -223,6 +223,12 @@ func (s *MemoryService) ReviewPIIFact(ctx context.Context, req *v1.ReviewPIIFact
 		return nil, apierror.BadRequest(apierror.DomainMemory, "fact_id is required")
 	}
 	action := strings.TrimSpace(req.GetAction())
+	if action != "approve" && action != "reject" {
+		return nil, apierror.BadRequest(apierror.DomainMemory, "action must be 'approve' or 'reject'")
+	}
+	if err := s.assertFactWriteAccess(ctx, factID); err != nil {
+		return nil, err
+	}
 	switch action {
 	case "approve":
 		if err := s.admin.ApprovePIIFact(ctx, factID); err != nil {
@@ -232,8 +238,6 @@ func (s *MemoryService) ReviewPIIFact(ctx context.Context, req *v1.ReviewPIIFact
 		if err := s.admin.RejectPIIFact(ctx, factID); err != nil {
 			return nil, err
 		}
-	default:
-		return nil, apierror.BadRequest(apierror.DomainMemory, "action must be 'approve' or 'reject'")
 	}
 	raw, err := s.admin.GetFactByID(ctx, factID)
 	if err != nil {
@@ -273,8 +277,16 @@ func (s *MemoryService) ReviewMemoryFact(ctx context.Context, req *v1.ReviewMemo
 		FactKind:        strings.TrimSpace(req.GetFactKind()),
 		TagsJSON:        strings.TrimSpace(req.GetTagsJson()),
 	}
-	if action == biz.FactReviewRefine && in.Statement == "" {
-		return nil, apierror.BadRequest(apierror.DomainMemory, "statement is required for refine")
+	if action == biz.FactReviewRefine {
+		if in.Statement == "" {
+			return nil, apierror.BadRequest(apierror.DomainMemory, "statement is required for refine")
+		}
+		if drop := biz.EnforceFactUpsertEpistemicGuard(in.Statement, in.FactKind, "review_refine", "api", biz.TrustTierUserDirect); drop != "" {
+			return nil, apierror.BadRequest(apierror.DomainMemory, "statement rejected by epistemic guard: "+drop)
+		}
+	}
+	if err := s.assertFactWriteAccess(ctx, factID); err != nil {
+		return nil, err
 	}
 	raw, err := s.admin.ReviewFact(ctx, in)
 	if err != nil {
@@ -458,11 +470,15 @@ func (s *MemoryService) ListMemoryEntities(ctx context.Context, req *v1.ListMemo
 	if err != nil {
 		return nil, err
 	}
+	userID, err := authorizeMemoryUserField(ctx, scopeType, scopeID, req.GetUserId())
+	if err != nil {
+		return nil, err
+	}
 	rows, total, err := s.admin.ListEntityRows(ctx, biz.ListEntityRowsParams{
 		ScopeType:   scopeType,
 		ScopeID:     scopeID,
 		WorkspaceID: wsID,
-		UserID:      strings.TrimSpace(req.GetUserId()),
+		UserID:      userID,
 		EntityType:  strings.TrimSpace(req.GetEntityType()),
 		Status:      strings.TrimSpace(req.GetStatus()),
 		Keyword:     strings.TrimSpace(req.GetKeyword()),

@@ -3,7 +3,7 @@
     <div class="team-run-observatory__toolbar">
       <q-btn flat dense round icon="arrow_back" @click="goBack" />
       <div>
-        <div class="team-run-observatory__title">Team 运行观测</div>
+        <div class="team-run-observatory__title">{{ $t('runObservatory.run.heading') }}</div>
         <div v-if="observatory" class="text-caption text-grey-7">
           {{ observatory.mode }} · {{ observatory.status }} · {{ runId }}
           <q-btn
@@ -28,13 +28,13 @@
         no-caps
         color="primary"
         icon="account_tree"
-        label="Graph 执行视角"
+        :label="$t('runObservatory.run.graphPerspective')"
         class="q-mr-sm"
         :loading="graphRunViewLoading"
         data-test="open-graph-run-view"
         @click="openGraphRunView"
       >
-        <q-tooltip>在 Graph 运行页查看本次执行（/graphs/:id/run/:execId）</q-tooltip>
+        <q-tooltip>{{ $t('runObservatory.run.graphLink') }}</q-tooltip>
       </q-btn>
       <AppStatusChip v-if="observatory" :status="observatory.status" />
     </div>
@@ -68,8 +68,8 @@
     <AppStatePanel
       v-else-if="!loading && !error && !observatory"
       variant="empty"
-      title="未找到该运行数据"
-      description="请确认运行 ID 是否正确，或返回 Team Runs 列表重新选择。"
+      :title="$t('runObservatory.run.missing')"
+      :description="$t('runObservatory.run.missingHint')"
       icon="timeline"
       class="q-ma-md"
     />
@@ -96,13 +96,13 @@
       </section>
       <section class="team-run-observatory__kanban">
         <q-tabs v-model="observatoryTab" dense align="left" class="q-mb-md">
-          <q-tab name="agents" label="Agent 工作看板" />
+          <q-tab name="agents" :label="$t('runObservatory.run.agentBoard')" />
           <q-tab name="timeline" label="Timeline (RPC)" />
           <q-tab name="summary" label="Summary" />
           <q-tab name="hitl" label="HITL" :disable="!waitingReviewNodes.length">
             <q-badge v-if="waitingReviewNodes.length" floating color="warning">{{ waitingReviewNodes.length }}</q-badge>
           </q-tab>
-          <q-tab name="tasks" label="任务看板" :disable="!graphExecutionId" />
+          <q-tab name="tasks" :label="$t('graphs.kanbanTitle')" :disable="!graphExecutionId" />
           <q-tab name="checkpoints" label="Checkpoint" :disable="!checkpointTabEnabled" />
         </q-tabs>
         <q-tab-panels v-model="observatoryTab" animated>
@@ -133,7 +133,7 @@
             <q-list v-else-if="runSummary" dense bordered separator class="rounded-borders">
               <q-item>
                 <q-item-section>
-                  <q-item-label caption>状态</q-item-label>
+                  <q-item-label caption>{{ $t('schedulePage.fieldStatus') }}</q-item-label>
                   <q-item-label>{{ runSummary.status }}</q-item-label>
                 </q-item-section>
                 <q-item-section side>
@@ -142,29 +142,29 @@
               </q-item>
               <q-item v-if="runSummary.output_preview">
                 <q-item-section>
-                  <q-item-label caption>输出预览</q-item-label>
+                  <q-item-label caption>{{ $t('runObservatory.run.outputPreview') }}</q-item-label>
                   <q-item-label class="text-body2">{{ runSummary.output_preview }}</q-item-label>
                 </q-item-section>
               </q-item>
               <q-item v-if="runSummary.error_message">
                 <q-item-section>
-                  <q-item-label caption>错误</q-item-label>
+                  <q-item-label caption>{{ $t('chat.toolError') }}</q-item-label>
                   <q-item-label class="text-negative">{{ runSummary.error_message }}</q-item-label>
                 </q-item-section>
               </q-item>
               <q-item>
                 <q-item-section>
-                  <q-item-label caption>成员 / 工具</q-item-label>
+                  <q-item-label caption>{{ $t('runObservatory.run.membersTools') }}</q-item-label>
                   <q-item-label
                     >{{ runSummary.member_count }} 成员 · {{ runSummary.tool_call_count }} 工具调用</q-item-label
                   >
                 </q-item-section>
               </q-item>
             </q-list>
-            <div v-else class="text-caption text-grey-7 q-pa-sm">暂无 Run Summary</div>
+            <div v-else class="text-caption text-grey-7 q-pa-sm">{{ $t('runObservatory.run.noSummary') }}</div>
           </q-tab-panel>
           <q-tab-panel name="hitl" class="q-pa-none">
-            <div v-if="!waitingReviewNodes.length" class="text-caption text-grey-7 q-pa-sm">当前无等待审核节点。</div>
+            <div v-if="!waitingReviewNodes.length" class="text-caption text-grey-7 q-pa-sm">{{ $t('runObservatory.run.noWaitingReview') }}</div>
             <q-list v-else dense bordered separator class="rounded-borders">
               <q-item
                 v-for="node in waitingReviewNodes"
@@ -177,7 +177,7 @@
                 </q-item-section>
                 <q-item-section>
                   <q-item-label>{{ node.agent_name || node.node_id }}</q-item-label>
-                  <q-item-label caption>{{ node.error_message || node.output_preview || '等待审核' }}</q-item-label>
+                  <q-item-label caption>{{ node.error_message || node.output_preview || $t('runObservatory.run.reviewWaiting') }}</q-item-label>
                 </q-item-section>
                 <q-item-section side>
                   <q-btn

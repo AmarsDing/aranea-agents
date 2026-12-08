@@ -337,7 +337,37 @@ func (r *stepV2Repo) CompleteClarificationStep(ctx context.Context, s biz.Step) 
 	return n > 0, nil
 }
 
-// UpsertStep applies optimistic-concurrency upsert (see UpsertTask for semantics).
+func (r *stepV2Repo) CompleteConfirmStep(ctx context.Context, s biz.Step) (bool, error) {
+	if r == nil || r.data == nil {
+		return false, fmt.Errorf("step v2 repo: database not configured")
+	}
+	if s.Status != biz.StepStatusCompleted && s.Status != biz.StepStatusCancelled {
+		return false, fmt.Errorf("step v2 repo: invalid confirm terminal status %s", s.Status)
+	}
+	if s.Version <= 0 {
+		return false, fmt.Errorf("step v2 repo: invalid confirm target version %d", s.Version)
+	}
+	b := r.data.RW().Write(ctx).StepV2.Update().
+		Where(
+			stepv2.ID(s.ID),
+			stepv2.TaskIDEQ(s.TaskID),
+			stepv2.SessionIDEQ(s.SessionID),
+			stepv2.KindEQ(string(biz.StepKindConfirm)),
+			stepv2.StatusEQ(string(biz.StepStatusToolBlocked)),
+			stepv2.VersionEQ(s.Version-1),
+		).
+		SetStatus(string(s.Status)).
+		SetVersion(s.Version)
+	if s.CompletedAt != nil {
+		b.SetCompletedAt(*s.CompletedAt)
+	}
+	n, err := b.Save(ctx)
+	if err != nil {
+		return false, entErrToBizErr(err, "STEP_V2")
+	}
+	return n > 0, nil
+}
+
 func (r *stepV2Repo) UpsertStep(ctx context.Context, s biz.Step) (biz.Step, error) {
 	if r == nil || r.data == nil {
 		return biz.Step{}, fmt.Errorf("step v2 repo: database not configured")

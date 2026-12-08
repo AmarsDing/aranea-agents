@@ -95,15 +95,19 @@ func newContextCompressionBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callbac
 			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
 		}
 		lg := deps.Logger()
-		// 1. Estimate token usage ratio over the FULLY-INJECTED request.
-		estTokens := promptEstTokensGated(args.Request.Messages, lg)
+		// 1. Estimate token usage ratio over the FULLY-INJECTED request (including tools schema).
+		schemaEst := toolsSchemaEstTokens(args.Request)
+		estTokens := promptEstTokensGated(args.Request.Messages, lg) + schemaEst
 		win := resolveCompressionContextWindow(ctx, deps, ag)
 		ratio := llmcontext.ContextRatio(estTokens, win)
 		// 2. Hard threshold gate.
 		if ratio < threshold {
 			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
 		}
-		target := int(float64(win) * threshold * truncationTargetFactor)
+		target := int(float64(win)*threshold*truncationTargetFactor) - schemaEst
+		if target < 0 {
+			target = 0
+		}
 		// Capture the zones before mutation: the marker sits at headLen (the
 		// true eviction boundary); the degradation chain may only drop from
 		// the tail zone (dynamic trailing system cues), never the static
@@ -115,7 +119,35 @@ func newContextCompressionBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callbac
 		// 3. History truncation: reserve the marker's tokens up front so the
 		// post-insertion estimate stays under target in a single pass.
 		markerReserve := estTokensFromChars(utf8.RuneCountInString(buildTruncationMarker(len(conv))))
-		keepMsgs, evictedMsgs := partitionMessagesByTokenBudget(args.Request.Messages, target-markerReserve)
+		working := args.Request.Messages
+		droppedCues := 0
+		keepMsgs, evictedMsgs := partitionMessagesByTokenBudget(working, target-markerReserve)
+		// Guard: if oversized tail dynamic cues starved convBudget and caused
+		// ALL conversation messages (including the current user turn) to be
+		// evicted, drop tail dynamic cues first and re-partition so the current
+		// user turn is preserved whenever possible.
+		if len(conv) > 0 && len(evictedMsgs) == len(conv) && len(tail) > 0 {
+			trimmedMsgs := append([]trpcmodel.Message(nil), working...)
+			for remaining := len(tail); remaining > 0; remaining-- {
+				tailStart := len(trimmedMsgs) - remaining
+				largest := tailStart
+				largestTok := -1
+				for i := tailStart; i < len(trimmedMsgs); i++ {
+					if tok := messageEstTokensGated(trimmedMsgs[i]); tok > largestTok {
+						largestTok = tok
+						largest = i
+					}
+				}
+				trimmedMsgs = append(trimmedMsgs[:largest], trimmedMsgs[largest+1:]...)
+				droppedCues++
+				keepTry, evictTry := partitionMessagesByTokenBudget(trimmedMsgs, target-markerReserve)
+				keepMsgs, evictedMsgs = keepTry, evictTry
+				if len(evictTry) < len(conv) {
+					break
+				}
+			}
+			tail = tail[:len(tail)-droppedCues]
+		}
 		beforeChars := 0
 		for _, m := range evictedMsgs {
 			beforeChars += len(m.Content)
@@ -127,10 +159,9 @@ func newContextCompressionBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callbac
 			// 上下文预算台账（29-token §9.6）：仅计量，不改注入逻辑。
 			recordContextBudgetOnce(ctx, ContextBudgetCategoryOtherDynamic, utf8.RuneCountInString(marker.Content))
 		}
-		// 4. Degradation chain: drop tail dynamic cues (largest first) while
+		// 4. Degradation chain: drop remaining tail dynamic cues (largest first) while
 		// the estimate still exceeds target. Tail cues occupy the final
 		// len(tail) positions of `out` (head + marker? + keptConv + tail).
-		droppedCues := 0
 		for remaining := len(tail); remaining > 0 && promptEstTokensGated(out, lg) > target; remaining-- {
 			tailStart := len(out) - remaining
 			largest := tailStart

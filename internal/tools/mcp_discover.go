@@ -14,12 +14,15 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
 	mcpdefaults "aranea-agents/internal/mcp"
 	mcpconfig "aranea-agents/internal/mcp/config"
+
+	tmcp "trpc.group/trpc-go/trpc-mcp-go"
 )
 
 // DiscoverMCPToolNames performs a real MCP handshake (initialize + tools/list)
@@ -84,6 +87,161 @@ func friendlyDiscoveryError(err error) error {
 	}
 }
 
+// MCPDiscoveredTool is a rich tool schema returned by InspectMCPServer.
+type MCPDiscoveredTool struct {
+	Name            string
+	Description     string
+	InputSchemaJSON string
+	Disabled        bool
+}
+
+// MCPDiscoveredResource is a resource summary returned by InspectMCPServer.
+type MCPDiscoveredResource struct {
+	Name        string
+	URI         string
+	Description string
+	MimeType    string
+}
+
+// MCPInspectResult holds full tools + optional resources from a single MCP handshake.
+type MCPInspectResult struct {
+	Tools     []MCPDiscoveredTool
+	Resources []MCPDiscoveredResource
+}
+
+// InspectMCPServer runs a single initialize + tools/list (+ best-effort resources/list)
+// handshake and returns full tool descriptions, JSON input schemas, and disabled flags.
+func InspectMCPServer(ctx context.Context, cfg MCPServerConfig) (MCPInspectResult, error) {
+	timeout := mcpdefaults.DefaultDiscoveryTimeoutSec
+	if cfg.TimeoutSec > 0 {
+		timeout = cfg.TimeoutSec
+	}
+	if timeout > 60 {
+		timeout = 60
+	}
+	dctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
+	defer cancel()
+
+	connCfg := cfg.ToConnectionConfig()
+	client, err := newOneShotMCPClient(connCfg, cfg.Headers)
+	if err != nil {
+		return MCPInspectResult{}, friendlyDiscoveryError(err)
+	}
+	defer func() { _ = client.Close() }()
+
+	if _, err := client.Initialize(dctx, &tmcp.InitializeRequest{}); err != nil {
+		return MCPInspectResult{}, friendlyDiscoveryError(err)
+	}
+
+	toolRes, err := client.ListTools(dctx, &tmcp.ListToolsRequest{})
+	if err != nil {
+		return MCPInspectResult{}, friendlyDiscoveryError(err)
+	}
+
+	disabledSet := make(map[string]bool, len(cfg.DisabledTools))
+	for _, d := range cfg.DisabledTools {
+		if k := strings.ToLower(strings.TrimSpace(d)); k != "" {
+			disabledSet[k] = true
+		}
+	}
+	prefix := strings.TrimSpace(cfg.ToolPrefix)
+
+	out := MCPInspectResult{}
+	if toolRes != nil {
+		out.Tools = make([]MCPDiscoveredTool, 0, len(toolRes.Tools))
+		for _, t := range toolRes.Tools {
+			name := strings.TrimSpace(t.Name)
+			if name == "" {
+				continue
+			}
+			if prefix != "" && !strings.HasPrefix(name, prefix) {
+				continue
+			}
+			schemaJSON := `{"type":"object","properties":{}}`
+			if len(t.RawInputSchema) > 0 {
+				schemaJSON = string(t.RawInputSchema)
+			} else if t.InputSchema != nil {
+				if raw, merr := json.Marshal(t.InputSchema); merr == nil && len(raw) > 0 {
+					schemaJSON = string(raw)
+				}
+			}
+			out.Tools = append(out.Tools, MCPDiscoveredTool{
+				Name:            name,
+				Description:     strings.TrimSpace(t.Description),
+				InputSchemaJSON: schemaJSON,
+				Disabled:        disabledSet[strings.ToLower(name)],
+			})
+		}
+	}
+
+	// Best-effort resources/list: many MCP servers do not implement resources;
+	// ignore errors here so tool inspection still succeeds.
+	if resList, rerr := client.ListResources(dctx, &tmcp.ListResourcesRequest{}); rerr == nil && resList != nil {
+		limit := len(resList.Resources)
+		if limit > mcpResourceListCap {
+			limit = mcpResourceListCap
+		}
+		out.Resources = make([]MCPDiscoveredResource, 0, limit)
+		for i := 0; i < limit; i++ {
+			r := resList.Resources[i]
+			out.Resources = append(out.Resources, MCPDiscoveredResource{
+				Name:        strings.TrimSpace(r.Name),
+				URI:         strings.TrimSpace(r.URI),
+				Description: strings.TrimSpace(r.Description),
+				MimeType:    strings.TrimSpace(r.MimeType),
+			})
+		}
+	}
+
+	return out, nil
+}
+
+// CallMCPTool executes one tool call on cfg in a bounded one-shot MCP session
+// (used by the admin Playground to verify real tool execution end-to-end).
+func CallMCPTool(ctx context.Context, cfg MCPServerConfig, toolName string, args map[string]any) (string, bool, error) {
+	toolName = strings.TrimSpace(toolName)
+	if toolName == "" {
+		return "", false, fmt.Errorf("tool_name is required")
+	}
+	timeout := mcpdefaults.DefaultDiscoveryTimeoutSec
+	if cfg.TimeoutSec > 0 {
+		timeout = cfg.TimeoutSec
+	}
+	if timeout > 60 {
+		timeout = 60
+	}
+	callCtx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
+	defer cancel()
+
+	connCfg := cfg.ToConnectionConfig()
+	client, err := newOneShotMCPClient(connCfg, cfg.Headers)
+	if err != nil {
+		return "", false, friendlyDiscoveryError(err)
+	}
+	defer func() { _ = client.Close() }()
+
+	if _, err := client.Initialize(callCtx, &tmcp.InitializeRequest{}); err != nil {
+		return "", false, friendlyDiscoveryError(err)
+	}
+	if args == nil {
+		args = map[string]any{}
+	}
+	res, err := client.CallTool(callCtx, &tmcp.CallToolRequest{
+		Params: tmcp.CallToolParams{
+			Name:      toolName,
+			Arguments: args,
+		},
+	})
+	if err != nil {
+		return "", false, err
+	}
+	raw, err := json.Marshal(res)
+	if err != nil {
+		return "", false, fmt.Errorf("encode tool result: %w", err)
+	}
+	return string(raw), res != nil && res.IsError, nil
+}
+
 // MCPServerConfigFromServerConfig converts a stored config_json shape into a
 // runtime toolset config for one-shot operations (tool discovery). headers
 // must already carry resolved auth (api_key / bearer token); per-user
@@ -99,6 +257,7 @@ func MCPServerConfigFromServerConfig(name string, sc mcpconfig.ServerConfig, hea
 		Headers:             headers,
 		TimeoutSec:          sc.TimeoutSec,
 		ToolPrefix:          sc.ToolPrefix,
+		DisabledTools:       sc.DisabledTools,
 		SessionReconnectMax: sc.SessionReconnectMax,
 	}
 }

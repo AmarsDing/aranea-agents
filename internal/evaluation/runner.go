@@ -82,6 +82,32 @@ func (r *Runner) AttachJudgeStats(s *JudgeCallStats) {
 	}
 }
 
+// MaxInFlight returns the maximum number of concurrent evaluation runs.
+func (r *Runner) MaxInFlight() int {
+	if r == nil {
+		return 0
+	}
+	if r.slots == nil {
+		return DefaultMaxInFlight
+	}
+	return cap(r.slots)
+}
+
+// AvailableSlots returns the number of currently available concurrency slots.
+func (r *Runner) AvailableSlots() int {
+	if r == nil {
+		return 0
+	}
+	if r.slots == nil {
+		return DefaultMaxInFlight
+	}
+	avail := cap(r.slots) - len(r.slots)
+	if avail < 0 {
+		return 0
+	}
+	return avail
+}
+
 func (r *Runner) tryAcquire() bool {
 	if r == nil || r.slots == nil {
 		return true
@@ -339,6 +365,11 @@ func (r *Runner) executeFramework(
 ) error {
 	stopLease := r.startLeaseHeartbeat(ctx, run.ID)
 	defer stopLease()
+	if r.judgeStats != nil {
+		// Ensure per-run judge stats map entry is always reclaimed even on error,
+		// cancel, or panic paths. take() is idempotent when already consumed below.
+		defer r.judgeStats.take(run.ID)
+	}
 	ctx = WithJudgeRunID(ctx, run.ID)
 	if run.Model != "" || run.Prompt != "" || run.Tools != "" {
 		ctx = biz.WithEvalRunOverride(ctx, biz.EvalRunOverride{Model: run.Model, Prompt: run.Prompt, Tools: run.Tools})
@@ -350,6 +381,9 @@ func (r *Runner) executeFramework(
 		UseUserSimulation: useUserSimulation,
 	})
 	if err != nil {
+		if r.judgeStats != nil {
+			run.JudgeCalls, run.JudgeTokens = r.judgeStats.take(run.ID)
+		}
 		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 			return r.cancelRun(ctx, run)
 		}

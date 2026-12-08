@@ -71,6 +71,72 @@ func (mcpToolDiscovererAdapter) DiscoverTools(ctx context.Context, serverKey str
 	return tools.DiscoverMCPToolNames(ctx, tools.MCPServerConfigFromServerConfig(serverKey, cfg, headers))
 }
 
+func mergeMCPExtraHeaders(base, extra map[string]string) map[string]string {
+	if len(extra) == 0 {
+		return base
+	}
+	out := make(map[string]string, len(base)+len(extra))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out
+}
+
+func (mcpToolDiscovererAdapter) InspectServer(ctx context.Context, serverKey, configJSON string, extraHeaders map[string]string) ([]biz.MCPServerInspectTool, []biz.MCPServerInspectResource, error) {
+	cfg, err := mcpconfig.ParseServerConfigJSON(configJSON)
+	if err != nil {
+		return nil, nil, fmt.Errorf("config_json 格式错误: %w", err)
+	}
+	headers, err := mcpprobe.ResolveHeaders(ctx, func(ctx context.Context, auth mcpconfig.AuthConfig) (string, error) {
+		return chatagent.ResolveMCPAuthToken(ctx, serverKey, auth)
+	}, cfg)
+	if err != nil {
+		return nil, nil, fmt.Errorf("鉴权凭据解析失败: %w", err)
+	}
+	headers = mergeMCPExtraHeaders(headers, extraHeaders)
+	res, err := tools.InspectMCPServer(ctx, tools.MCPServerConfigFromServerConfig(serverKey, cfg, headers))
+	if err != nil {
+		return nil, nil, err
+	}
+	toolsOut := make([]biz.MCPServerInspectTool, 0, len(res.Tools))
+	for _, t := range res.Tools {
+		toolsOut = append(toolsOut, biz.MCPServerInspectTool{
+			Name:            t.Name,
+			Description:     t.Description,
+			InputSchemaJSON: t.InputSchemaJSON,
+			Disabled:        t.Disabled,
+		})
+	}
+	resOut := make([]biz.MCPServerInspectResource, 0, len(res.Resources))
+	for _, r := range res.Resources {
+		resOut = append(resOut, biz.MCPServerInspectResource{
+			Name:        r.Name,
+			URI:         r.URI,
+			Description: r.Description,
+			MimeType:    r.MimeType,
+		})
+	}
+	return toolsOut, resOut, nil
+}
+
+func (mcpToolDiscovererAdapter) CallTool(ctx context.Context, serverKey, configJSON string, extraHeaders map[string]string, toolName string, args map[string]any) (string, bool, error) {
+	cfg, err := mcpconfig.ParseServerConfigJSON(configJSON)
+	if err != nil {
+		return "", false, fmt.Errorf("config_json 格式错误: %w", err)
+	}
+	headers, err := mcpprobe.ResolveHeaders(ctx, func(ctx context.Context, auth mcpconfig.AuthConfig) (string, error) {
+		return chatagent.ResolveMCPAuthToken(ctx, serverKey, auth)
+	}, cfg)
+	if err != nil {
+		return "", false, fmt.Errorf("鉴权凭据解析失败: %w", err)
+	}
+	headers = mergeMCPExtraHeaders(headers, extraHeaders)
+	return tools.CallMCPTool(ctx, tools.MCPServerConfigFromServerConfig(serverKey, cfg, headers), toolName, args)
+}
+
 // mcpMetadataAdapter wraps internal/mcp/metadata to implement biz.MCPMetadataEditor.
 type mcpMetadataAdapter struct{}
 

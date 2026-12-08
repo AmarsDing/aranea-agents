@@ -31,7 +31,7 @@ func NewSessionL2RecallStore(data *Data, vs vector.VectorStore) biz.SessionL2Rec
 // Compile-time interface check.
 var _ biz.SessionL2RecallStore = (*l2RecallRepo)(nil)
 
-func (r *l2RecallRepo) RecallL2Episodes(ctx context.Context, agentID, sessionID, query string, queryEmbedding []float32, limit int32) ([][]byte, error) {
+func (r *l2RecallRepo) RecallL2Episodes(ctx context.Context, agentID, sessionID, userID, query string, queryEmbedding []float32, limit int32) ([][]byte, error) {
 	l2 := newL2EpisodeRepo(r.data, r.vectorStore)
-	return l2.RecallL2Episodes(ctx, agentID, sessionID, query, queryEmbedding, limit)
+	return l2.RecallL2Episodes(ctx, agentID, sessionID, userID, query, queryEmbedding, limit)
 }

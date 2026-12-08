@@ -29,7 +29,11 @@
           v-for="(issue, idx) in filteredIssues"
           :key="`${issue.level}-${issue.code}-${issue.nodeId}-${idx}`"
           :class="['graph-validation-dock__row', `graph-validation-dock__row--${issue.level}`]"
+          role="button"
+          tabindex="0"
           @click="onRowClick(issue)"
+          @keydown.enter.prevent="onRowClick(issue)"
+          @keydown.space.prevent="onRowClick(issue)"
         >
           <q-icon
             :name="issue.level === 'error' ? 'error' : 'warning'"

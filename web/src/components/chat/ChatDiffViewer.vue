@@ -104,8 +104,8 @@ const summary = computed(() => {
 }
 
 .chat-diff-viewer__header {
-  padding: 6px 10px;
-  gap: 6px;
+  padding: var(--nt-space-2) var(--nt-space-3);
+  gap: var(--nt-space-2);
   border-bottom: 1px solid var(--glass-border);
   background: color-mix(in srgb, var(--color-text-primary) 4%, transparent);
 }
@@ -116,7 +116,7 @@ const summary = computed(() => {
 }
 
 .chat-diff-viewer__file {
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
   font-weight: 600;
   color: var(--color-text-primary);
   font-family: monospace;
@@ -126,14 +126,14 @@ const summary = computed(() => {
 .chat-diff-viewer__summary {
   flex-shrink: 0;
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: var(--nt-fs-micro);
 }
 
 .chat-diff-viewer__hunks {
   max-height: 320px;
   overflow-y: auto;
   font-family: monospace;
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
   line-height: 1.5;
 }
 
@@ -151,7 +151,7 @@ const summary = computed(() => {
 
 .chat-diff-viewer__line {
   display: flex;
-  padding: 0 10px;
+  padding: 0 var(--nt-space-3);
   min-height: 20px;
 }
 
@@ -185,7 +185,7 @@ const summary = computed(() => {
 }
 
 .chat-diff-viewer__actions {
-  padding: 4px 10px;
+  padding: var(--nt-space-1) var(--nt-space-3);
   border-top: 1px solid var(--glass-border);
 }
 </style>

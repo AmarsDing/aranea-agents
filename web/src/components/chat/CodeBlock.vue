@@ -13,7 +13,16 @@
     </div>
 
     <!-- Collapsed state -->
-    <div v-if="isCollapsed" class="code-block__collapsed" @click="isCollapsed = false">
+    <div
+      v-if="isCollapsed"
+      class="code-block__collapsed"
+      role="button"
+      tabindex="0"
+      aria-expanded="false"
+      @click="isCollapsed = false"
+      @keydown.enter.prevent="isCollapsed = false"
+      @keydown.space.prevent="isCollapsed = false"
+    >
       ▶ {{ t('chat.codeBlock.expandLine', { count: lineCount }) }}
     </div>
 
@@ -22,7 +31,16 @@
     <pre v-else class="code-block__body"><code v-html="highlightedHtml" /></pre>
 
     <!-- Collapse toggle (only when expanded and > 20 lines) -->
-    <div v-if="!isCollapsed && lineCount > 20" class="code-block__collapse" @click="isCollapsed = true">
+    <div
+      v-if="!isCollapsed && lineCount > 20"
+      class="code-block__collapse"
+      role="button"
+      tabindex="0"
+      aria-expanded="true"
+      @click="isCollapsed = true"
+      @keydown.enter.prevent="isCollapsed = true"
+      @keydown.space.prevent="isCollapsed = true"
+    >
       {{ t('chat.codeBlock.collapseLine') }}
     </div>
   </div>
@@ -83,11 +101,11 @@ async function handleCopy() {
   display: flex
   align-items: center
   justify-content: space-between
-  padding: 4px 10px
+  padding: var(--nt-space-1) var(--nt-space-3)
   border-bottom: 1px solid var(--glass-border, var(--color-border))
 
 .code-block__lang
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   text-transform: uppercase
   letter-spacing: 0.05em
   color: var(--color-text-tertiary)
@@ -99,9 +117,9 @@ async function handleCopy() {
   background: none
   border: none
   cursor: pointer
-  padding: 2px
+  padding: calc(var(--nt-space-1) / 2)
   color: var(--color-text-tertiary)
-  border-radius: 4px
+  border-radius: var(--nt-radius-s)
   transition: color 0.15s ease, background 0.15s ease
   &:hover
     color: var(--color-text-primary)

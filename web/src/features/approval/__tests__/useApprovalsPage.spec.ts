@@ -11,13 +11,17 @@ import {
 import type { ApprovalItemRow } from '../types';
 
 vi.mock('quasar', () => ({ useQuasar: () => ({ notify: vi.fn() }) }));
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-i18n')>()),
+  useI18n: () => ({ t: (key: string) => key }),
+}));
 vi.mock('../../../stores/auth', () => ({ useAuthStore: () => ({ user: { id: 7 } }) }));
 vi.mock('../../../stores/nav', () => ({
   useNavStore: () => ({ permissions: [], ensureMenus: vi.fn() }),
 }));
 vi.mock('../api', () => ({
   decideApproval: vi.fn(async () => undefined),
+  fetchApprovalItemDetail: vi.fn(async () => ({ diagnosis: '' })),
   getApprovalSummary: vi.fn(async () => ({ counts: {}, total: 0 })),
   getRiskMatrix: vi.fn(async () => []),
   isConflictError: vi.fn(() => false),

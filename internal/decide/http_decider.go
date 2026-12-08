@@ -20,10 +20,12 @@ import (
 )
 
 const (
-	envJEVURL     = "ARANEA_JEV_URL"
-	envJEVModel   = "ARANEA_JEV_MODEL"
-	envJEVTimeout = "ARANEA_JEV_TIMEOUT"
-	envJEVBackend = "ARANEA_JEV_BACKEND"
+	envJEVURL       = "ARANEA_JEV_URL"
+	envJEVModel     = "ARANEA_JEV_MODEL"
+	envJEVTimeout   = "ARANEA_JEV_TIMEOUT"
+	envJEVBackend   = "ARANEA_JEV_BACKEND"
+	envJEVEpoch     = "ARANEA_JEV_EPOCH"
+	envJEVTempsJSON = "ARANEA_JEV_TEMPS_JSON"
 
 	defaultJEVModel   = "openjev-q4"
 	defaultJEVTimeout = 8 * time.Second
@@ -37,21 +39,51 @@ const (
 )
 
 // HTTPDecider calls an OpenJev / System-One compatible endpoint.
-// Prefer POST {base}/v1/systemone when the server implements it; otherwise
+// Prefer batched POST {base}/v1/systemone when the server implements it; otherwise
 // fall back to lettered POST {base}/v1/chat/completions with thinking disabled
 // (llama.cpp builds without PR #29818 return 501 on /v1/systemone).
 type HTTPDecider struct {
 	base    string
 	model   string
 	backend string
+	epoch   string
+	temps   map[string]float64 // optional per-bucket calibration temperature (TempBucketKey -> T)
 	client  *http.Client
 	lg      loggateway.Logger
 	// systemOneProbe overrides systemOneProbeTimeout in tests.
 	systemOneProbe time.Duration
 }
 
-// DeciderFromEnv builds an HTTPDecider when ARANEA_JEV_URL is set; otherwise nil.
-// Safe to call at every NewRecorder: absent env keeps shadow incumbent-only.
+// WithEpoch attaches the decision-model epoch (P13/P20) stamped onto answers.
+func (d *HTTPDecider) WithEpoch(epoch string) *HTTPDecider {
+	if d != nil {
+		d.epoch = strings.TrimSpace(epoch)
+	}
+	return d
+}
+
+// WithTemperatures attaches per-bucket calibration temperatures keyed by
+// TempBucketKey (e.g. "choice:2", "choice:3-5", "choice:6-10", "choice:11+").
+func (d *HTTPDecider) WithTemperatures(temps map[string]float64) *HTTPDecider {
+	if d != nil && len(temps) > 0 {
+		cp := make(map[string]float64, len(temps))
+		for k, v := range temps {
+			cp[k] = v
+		}
+		d.temps = cp
+	}
+	return d
+}
+
+var envDeciderCache struct {
+	mu  sync.Mutex
+	key string
+	val *HTTPDecider
+}
+
+// DeciderFromEnv builds (or reuses a process-cached) HTTPDecider when
+// ARANEA_JEV_URL is set; otherwise nil. Safe to call at every NewRecorder:
+// absent env keeps shadow incumbent-only without recreating http.Client pools.
 func DeciderFromEnv(lg loggateway.Logger) Decider {
 	base := strings.TrimRight(strings.TrimSpace(os.Getenv(envJEVURL)), "/")
 	if base == "" {
@@ -74,17 +106,92 @@ func DeciderFromEnv(lg loggateway.Logger) Decider {
 	if backend == "" {
 		backend = defaultJEVBackend
 	}
-	return &HTTPDecider{
+	epoch := strings.TrimSpace(os.Getenv(envJEVEpoch))
+	tempsSpec := strings.TrimSpace(os.Getenv(envJEVTempsJSON))
+
+	cacheKey := fmt.Sprintf("%s|%s|%s|%s|%s|%s", base, model, timeout, backend, epoch, tempsSpec)
+	envDeciderCache.mu.Lock()
+	defer envDeciderCache.mu.Unlock()
+	if envDeciderCache.val != nil && envDeciderCache.key == cacheKey {
+		return envDeciderCache.val
+	}
+	dec := &HTTPDecider{
 		base:    base,
 		model:   model,
 		backend: backend,
+		epoch:   epoch,
+		temps:   parseTempsFromEnvSpec(tempsSpec),
+		client:  outboundguard.NewClient(timeout),
+		lg:      lg.With(loggateway.Domain("jev_http")),
+	}
+	envDeciderCache.key = cacheKey
+	envDeciderCache.val = dec
+	return dec
+}
+
+// NewHTTPDecider builds an uncached decider for an explicit endpoint with no
+// calibration temperatures attached. Offline tools (cmd/jevtool gate-eval) use
+// it to read the model's raw distribution regardless of process environment.
+func NewHTTPDecider(base, model string, timeout time.Duration, lg loggateway.Logger) *HTTPDecider {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
+	if timeout <= 0 {
+		timeout = defaultJEVTimeout
+	}
+	model = strings.TrimSpace(model)
+	if model == "" {
+		model = defaultJEVModel
+	}
+	return &HTTPDecider{
+		base:    strings.TrimRight(strings.TrimSpace(base), "/"),
+		model:   model,
+		backend: defaultJEVBackend,
 		client:  outboundguard.NewClient(timeout),
 		lg:      lg.With(loggateway.Domain("jev_http")),
 	}
 }
 
-// Decide runs one forward pass over the question batch. Unreachable / malformed
-// responses return an error so the caller keeps incumbent-only shadow records.
+// CalibrationConfiguredFor reports whether ARANEA_JEV_TEMPS_JSON carries a
+// per-question temperature (TempQuestionKey) for questionID. Live gates require
+// it: a shared option-count bucket fitted on other questions is not evidence
+// that this question's confidence is calibrated.
+func CalibrationConfiguredFor(questionID string) bool {
+	temps := parseTempsFromEnvSpec(strings.TrimSpace(os.Getenv(envJEVTempsJSON)))
+	t, ok := temps[TempQuestionKey(questionID)]
+	return ok && t > 0
+}
+
+// parseTempsFromEnvSpec parses ARANEA_JEV_TEMPS_JSON as either inline JSON
+// (`{"choice:2":1.4}`) or a file path produced by `cmd/jevtool calibrate`.
+func parseTempsFromEnvSpec(spec string) map[string]float64 {
+	if spec == "" {
+		return nil
+	}
+	raw := []byte(spec)
+	if !strings.HasPrefix(spec, "{") {
+		b, err := os.ReadFile(spec)
+		if err != nil {
+			return nil
+		}
+		raw = b
+	}
+	var m map[string]float64
+	if err := json.Unmarshal(raw, &m); err != nil || len(m) == 0 {
+		return nil
+	}
+	return m
+}
+
+type preparedQuestion struct {
+	q        Question
+	keys     []string
+	criteria map[string]string
+}
+
+// Decide runs a single batched forward pass over /v1/systemone whenever
+// supported (amortizing GPU latency across all questions sharing one state),
+// falling back to per-question lettered chat when /v1/systemone is unavailable.
 func (d *HTTPDecider) Decide(ctx context.Context, state map[string]any, questions []Question) (map[string]Answer, error) {
 	if d == nil || d.base == "" {
 		return nil, fmt.Errorf("decide: http decider not configured")
@@ -92,40 +199,38 @@ func (d *HTTPDecider) Decide(ctx context.Context, state map[string]any, question
 	if len(questions) == 0 {
 		return map[string]Answer{}, nil
 	}
-	out := make(map[string]Answer, len(questions))
+	prepared := make([]preparedQuestion, 0, len(questions))
 	for _, q := range questions {
-		start := time.Now()
-		ans, err := d.decideOne(ctx, state, q)
-		if err != nil {
-			return nil, err
+		criteria := q.Criteria
+		if len(criteria) == 0 {
+			criteria = criteriaFromState(q, state)
 		}
-		ans.LatencyMS = time.Since(start).Milliseconds()
-		ans.Backend = d.backend
-		out[q.ID] = ans
+		if len(criteria) == 0 {
+			return nil, fmt.Errorf("decide: question %s has no option keys", q.ID)
+		}
+		qq := q
+		qq.Criteria = criteria
+		prepared = append(prepared, preparedQuestion{
+			q:        qq,
+			keys:     optionKeys(qq, criteria),
+			criteria: criteria,
+		})
 	}
-	return out, nil
-}
 
-func (d *HTTPDecider) decideOne(ctx context.Context, state map[string]any, q Question) (Answer, error) {
-	criteria := q.Criteria
-	if len(criteria) == 0 {
-		criteria = criteriaFromState(q, state)
-	}
-	if len(criteria) == 0 {
-		return Answer{}, fmt.Errorf("decide: question %s has no option keys", q.ID)
-	}
-	keys := sortedKeys(criteria)
-	// Prefer native systemone when this base has not already failed the probe.
-	// 404/501 and a probe timeout are remembered so later questions go straight
-	// to lettered chat. Each NewRecorder builds its own client, so the memory
-	// is process-wide and keyed by base URL.
 	if !systemOneSkipped(d.base) {
+		start := time.Now()
 		probe := d.probeBudget()
 		pctx, cancel := context.WithTimeout(ctx, probe)
-		ans, err := d.systemOne(pctx, state, q, keys, criteria)
+		batchAns, err := d.systemOneBatch(pctx, state, prepared)
 		cancel()
 		if err == nil {
-			return ans, nil
+			elapsed := time.Since(start).Milliseconds()
+			out := make(map[string]Answer, len(prepared))
+			for _, pq := range prepared {
+				ans := d.finalizeAnswer(batchAns[pq.q.ID], pq.q, len(pq.keys), elapsed)
+				out[pq.q.ID] = ans
+			}
+			return out, nil
 		}
 		if isMissingRoute(err) || probeTimedOut(ctx, err) {
 			markSystemOneSkipped(d.base)
@@ -138,7 +243,36 @@ func (d *HTTPDecider) decideOne(ctx context.Context, state map[string]any, q Que
 				loggateway.StepID("jev.systemone"), loggateway.Err(err))
 		}
 	}
-	return d.letteredChat(ctx, state, q, keys, criteria)
+
+	out := make(map[string]Answer, len(prepared))
+	for _, pq := range prepared {
+		start := time.Now()
+		ans, err := d.letteredChat(ctx, state, pq.q, pq.keys, pq.criteria)
+		if err != nil {
+			return nil, err
+		}
+		out[pq.q.ID] = d.finalizeAnswer(ans, pq.q, len(pq.keys), time.Since(start).Milliseconds())
+	}
+	return out, nil
+}
+
+func (d *HTTPDecider) finalizeAnswer(ans Answer, q Question, optCount int, latencyMS int64) Answer {
+	if len(d.temps) > 0 && len(ans.Probabilities) > 0 {
+		// A per-question temperature wins over the shared option-count bucket.
+		temp, ok := d.temps[TempQuestionKey(q.ID)]
+		if !ok {
+			temp, ok = d.temps[TempBucketKey(q.Type, optCount)]
+		}
+		if ok && temp > 0 {
+			ans.Probabilities, ans.Confidence = ApplyTemperatureCalibration(ans.Probabilities, temp)
+		}
+	}
+	ans.LatencyMS = latencyMS
+	ans.Backend = d.backend
+	if d.epoch != "" {
+		ans.Epoch = d.epoch
+	}
+	return ans
 }
 
 func (d *HTTPDecider) probeBudget() time.Duration {
@@ -148,16 +282,27 @@ func (d *HTTPDecider) probeBudget() time.Duration {
 	return systemOneProbeTimeout
 }
 
+// systemOneSkipCooldown bounds how long a transient /v1/systemone failure or
+// timeout suppresses batch probing before half-open re-probing resumes.
+const systemOneSkipCooldown = 60 * time.Second
+
 var systemOneSkip struct {
 	mu    sync.Mutex
-	bases map[string]struct{}
+	bases map[string]time.Time
 }
 
 func systemOneSkipped(base string) bool {
 	systemOneSkip.mu.Lock()
 	defer systemOneSkip.mu.Unlock()
-	_, ok := systemOneSkip.bases[base]
-	return ok
+	until, ok := systemOneSkip.bases[base]
+	if !ok {
+		return false
+	}
+	if time.Now().After(until) {
+		delete(systemOneSkip.bases, base)
+		return false
+	}
+	return true
 }
 
 func markSystemOneSkipped(base string) {
@@ -167,9 +312,9 @@ func markSystemOneSkipped(base string) {
 	systemOneSkip.mu.Lock()
 	defer systemOneSkip.mu.Unlock()
 	if systemOneSkip.bases == nil {
-		systemOneSkip.bases = map[string]struct{}{}
+		systemOneSkip.bases = map[string]time.Time{}
 	}
-	systemOneSkip.bases[base] = struct{}{}
+	systemOneSkip.bases[base] = time.Now().Add(systemOneSkipCooldown)
 }
 
 func resetSystemOneSkip() {
@@ -189,9 +334,74 @@ func probeTimedOut(parent context.Context, err error) bool {
 }
 
 type systemOneReq struct {
-	Model     string         `json:"model"`
-	State     map[string]any `json:"state"`
-	Questions []Question     `json:"questions"`
+	Model     string              `json:"model"`
+	State     map[string]any      `json:"state"`
+	Questions []systemOneQuestion `json:"questions"`
+}
+
+// systemOneQuestion is the wire form of Question. It carries the same fields,
+// but writes criteria in the prepared option order: the server presents
+// options in JSON object order and the model's answer depends on it.
+type systemOneQuestion struct {
+	ID           string          `json:"id"`
+	Plane        string          `json:"plane"`
+	Type         string          `json:"type"`
+	Instructions string          `json:"instructions"`
+	Criteria     orderedCriteria `json:"criteria"`
+	Slots        []string        `json:"slots"`
+}
+
+// orderedCriteria marshals an option map as a JSON object in a fixed key order.
+type orderedCriteria struct {
+	keys   []string
+	values map[string]string
+}
+
+func (o orderedCriteria) MarshalJSON() ([]byte, error) {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, k := range o.keys {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		kb, err := json.Marshal(k)
+		if err != nil {
+			return nil, err
+		}
+		vb, err := json.Marshal(o.values[k])
+		if err != nil {
+			return nil, err
+		}
+		b.Write(kb)
+		b.WriteByte(':')
+		b.Write(vb)
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
+}
+
+// optionKeys returns the order option keys are presented in: q.OptionOrder
+// when it is an exact permutation of the criteria keys, otherwise sorted keys.
+func optionKeys(q Question, criteria map[string]string) []string {
+	if len(q.OptionOrder) == len(criteria) && len(criteria) > 0 {
+		seen := make(map[string]struct{}, len(criteria))
+		valid := true
+		for _, k := range q.OptionOrder {
+			if _, ok := criteria[k]; !ok {
+				valid = false
+				break
+			}
+			if _, dup := seen[k]; dup {
+				valid = false
+				break
+			}
+			seen[k] = struct{}{}
+		}
+		if valid {
+			return append([]string(nil), q.OptionOrder...)
+		}
+	}
+	return sortedKeys(criteria)
 }
 
 type systemOneResp struct {
@@ -201,36 +411,49 @@ type systemOneResp struct {
 	} `json:"answers"`
 }
 
-func (d *HTTPDecider) systemOne(ctx context.Context, state map[string]any, q Question, keys []string, criteria map[string]string) (Answer, error) {
-	qq := q
-	qq.Criteria = criteria
-	body, err := json.Marshal(systemOneReq{Model: d.model, State: state, Questions: []Question{qq}})
+func (d *HTTPDecider) systemOneBatch(ctx context.Context, state map[string]any, prepared []preparedQuestion) (map[string]Answer, error) {
+	qs := make([]systemOneQuestion, len(prepared))
+	for i, pq := range prepared {
+		qs[i] = systemOneQuestion{
+			ID:           pq.q.ID,
+			Plane:        pq.q.Plane,
+			Type:         pq.q.Type,
+			Instructions: pq.q.Instructions,
+			Criteria:     orderedCriteria{keys: pq.keys, values: pq.criteria},
+			Slots:        pq.q.Slots,
+		}
+	}
+	body, err := json.Marshal(systemOneReq{Model: d.model, State: state, Questions: qs})
 	if err != nil {
-		return Answer{}, err
+		return nil, err
 	}
 	raw, status, err := d.post(ctx, d.base+"/v1/systemone", body)
 	if err != nil {
-		return Answer{}, err
+		return nil, err
 	}
 	if status == http.StatusNotFound || status == http.StatusNotImplemented {
-		return Answer{}, missingRouteError{status: status}
+		return nil, missingRouteError{status: status}
 	}
 	if status < 200 || status >= 300 {
-		return Answer{}, fmt.Errorf("decide: systemone status %d: %s", status, truncate(string(raw), 200))
+		return nil, fmt.Errorf("decide: systemone status %d: %s", status, truncate(string(raw), 200))
 	}
 	var resp systemOneResp
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return Answer{}, err
+		return nil, err
 	}
-	slot, ok := resp.Answers[q.ID]
-	if !ok || len(slot.Probabilities) == 0 {
-		return Answer{}, fmt.Errorf("decide: systemone missing answer for %s", q.ID)
+	out := make(map[string]Answer, len(prepared))
+	for _, pq := range prepared {
+		slot, ok := resp.Answers[pq.q.ID]
+		if !ok || len(slot.Probabilities) == 0 {
+			return nil, fmt.Errorf("decide: systemone missing answer for %s", pq.q.ID)
+		}
+		conf := slot.Confidence
+		if conf <= 0 {
+			conf = maxProb(slot.Probabilities)
+		}
+		out[pq.q.ID] = Answer{Probabilities: slot.Probabilities, Confidence: conf, Source: AnswerSourceSystemOne}
 	}
-	conf := slot.Confidence
-	if conf <= 0 {
-		conf = maxProb(slot.Probabilities)
-	}
-	return Answer{Probabilities: slot.Probabilities, Confidence: conf}, nil
+	return out, nil
 }
 
 type chatReq struct {
@@ -281,7 +504,7 @@ func (d *HTTPDecider) letteredChat(ctx context.Context, state map[string]any, q 
 		return Answer{}, fmt.Errorf("decide: cannot map letter %q to options", letter)
 	}
 	probs := softOneHot(keys, idx)
-	return Answer{Probabilities: probs, Confidence: probs[keys[idx]]}, nil
+	return Answer{Probabilities: probs, Confidence: probs[keys[idx]], Source: AnswerSourceLettered}, nil
 }
 
 func (d *HTTPDecider) post(ctx context.Context, url string, body []byte) ([]byte, int, error) {

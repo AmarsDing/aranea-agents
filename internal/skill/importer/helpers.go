@@ -93,7 +93,7 @@ func validationError(msg string) error {
 // (defends against zipslip, including Windows drive prefixes, absolute paths, and
 // path-traversal escapes after filepath.Clean). TPM-P1-07.
 func ensurePathWithin(absBase, relName string) error {
-	if filepath.IsAbs(relName) {
+	if filepath.IsAbs(relName) || filepath.VolumeName(relName) != "" || (len(relName) >= 2 && relName[1] == ':') {
 		return unsafePathError(ErrUnsafePathAbsolute, relName)
 	}
 	cleaned := filepath.Clean(relName)

@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -102,6 +103,35 @@ func EditUserIDFromCtx(ctx context.Context) string {
 
 // --- Shared helpers ---
 
+// factEditOwnerAllowed enforces caller agent/user isolation on memory edit
+// tools so an agent or user cannot read or overwrite another tenant's fact UUID.
+func factEditOwnerAllowed(ctx context.Context, factMap map[string]any) bool {
+	callerUser := strings.TrimSpace(EditUserIDFromCtx(ctx))
+	callerAgent := strings.TrimSpace(EditAgentIDFromCtx(ctx))
+	rowUser := strings.TrimSpace(jsonutil.IfaceStr(factMap, "user_id"))
+	rowAgent := strings.TrimSpace(jsonutil.IfaceStr(factMap, "agent_id"))
+	scopeType := strings.TrimSpace(jsonutil.IfaceStr(factMap, "scope_type"))
+	scopeID := strings.TrimSpace(jsonutil.IfaceStr(factMap, "scope_id"))
+
+	if callerUser != "" {
+		if rowUser != "" && rowUser != callerUser {
+			return false
+		}
+		if scopeType == "user" && scopeID != "" && scopeID != callerUser {
+			return false
+		}
+	}
+	if callerAgent != "" {
+		if scopeType == "agent" && scopeID != "" && scopeID != callerAgent {
+			return false
+		}
+		if rowAgent != "" && scopeType == "agent" && rowAgent != callerAgent {
+			return false
+		}
+	}
+	return true
+}
+
 // fetchFact retrieves a fact row by ID and returns its parsed map and statement.
 func fetchFact(ctx context.Context, reader FactReader, factID string) (map[string]any, string, error) {
 	rows, err := reader.GetFactRowsByIDs(ctx, []string{factID})
@@ -115,11 +145,29 @@ func fetchFact(ctx context.Context, reader FactReader, factID string) (map[strin
 	if err != nil {
 		return nil, "", fmt.Errorf("parse fact row: %w", err)
 	}
+	if !factEditOwnerAllowed(ctx, m) {
+		return nil, "", apierror.NotFound(apierror.DomainMemory, fmt.Sprintf("fact %q not found", factID))
+	}
 	statement := jsonutil.IfaceStr(m, "statement")
 	if statement == "" {
 		return nil, "", apierror.BadRequest(apierror.DomainMemory, "fact has empty statement")
 	}
 	return m, statement, nil
+}
+
+// biTemporalFactWriter is an optional extension implemented by production
+// l3FactRepo so editing a fact's statement performs a bi-temporal supersede
+// (invalidating the old row and inserting a new versioned row) instead of
+// hitting a primary-key conflict on id when the statement fingerprint changes.
+type biTemporalFactWriter interface {
+	InvalidateAndUpsertFactTx(ctx context.Context, oldFactID string, in biz.FactUpsert) ([]byte, error)
+}
+
+func factFloat(m map[string]any, key string) float64 {
+	if v, ok := m[key].(float64); ok {
+		return v
+	}
+	return 0
 }
 
 // applyEdit persists the edited fact, re-syncs the index, and writes an action log entry.
@@ -131,16 +179,50 @@ func applyEdit(ctx context.Context, factMap map[string]any, newStatement, action
 	}
 
 	factID := jsonutil.IfaceStr(factMap, "id")
-	in := biz.FactUpsert{
-		ID:          factID,
-		ScopeType:   jsonutil.IfaceStr(factMap, "scope_type"),
-		ScopeID:     jsonutil.IfaceStr(factMap, "scope_id"),
-		WorkspaceID: jsonutil.IfaceStr(factMap, "workspace_id"),
-		UserID:      jsonutil.IfaceStr(factMap, "user_id"),
-		AgentID:     jsonutil.IfaceStr(factMap, "agent_id"),
-		Statement:   newStatement,
+	factKind := jsonutil.IfaceStr(factMap, "fact_kind")
+	if drop := biz.EnforceFactUpsertEpistemicGuard(newStatement, factKind, "agent_edit", "", biz.TrustTierAgentInferred); drop != "" {
+		return apierror.BadRequest(apierror.DomainMemory, "memory edit rejected by epistemic guard: "+drop)
 	}
-	raw, err := writer.UpsertFactRow(ctx, in)
+	existingMeta := jsonutil.IfaceStr(factMap, "metadata_json")
+	existingTier := biz.ParseFactMetadataEnvelope(existingMeta).TrustTier
+	if existingTier != "" && !biz.CanSupersedeByTrust(existingTier, biz.TrustTierAgentInferred) {
+		return apierror.BadRequest(apierror.DomainMemory, "memory edit rejected: insufficient trust tier to overwrite "+string(existingTier))
+	}
+
+	oldStatement := jsonutil.IfaceStr(factMap, "statement")
+	in := biz.FactUpsert{
+		ID:              factID,
+		ScopeType:       jsonutil.IfaceStr(factMap, "scope_type"),
+		ScopeID:         jsonutil.IfaceStr(factMap, "scope_id"),
+		WorkspaceID:     jsonutil.IfaceStr(factMap, "workspace_id"),
+		UserID:          jsonutil.IfaceStr(factMap, "user_id"),
+		TeamID:          jsonutil.IfaceStr(factMap, "team_id"),
+		AgentID:         jsonutil.IfaceStr(factMap, "agent_id"),
+		Statement:       newStatement,
+		DetailsMarkdown: newStatement,
+		FactKind:        factKind,
+		TagsJSON:        jsonutil.IfaceStr(factMap, "tags_json"),
+		Confidence:      factFloat(factMap, "confidence"),
+		Importance:      factFloat(factMap, "importance"),
+		SourceKind:      jsonutil.IfaceStr(factMap, "source_kind"),
+		SourceEpisodeID: jsonutil.IfaceStr(factMap, "source_episode_id"),
+		SourceSessionID: jsonutil.IfaceStr(factMap, "source_session_id"),
+		SourceMessageID: jsonutil.IfaceStr(factMap, "source_message_id"),
+		MetadataJSON:    existingMeta,
+		Status:          "active",
+	}
+	var (
+		raw []byte
+		err error
+	)
+	if btw, ok := writer.(biTemporalFactWriter); ok && strings.TrimSpace(newStatement) != strings.TrimSpace(oldStatement) && factID != "" {
+		// Bi-temporal update: generate a fresh row ID and supersede oldFactID
+		// so the new fingerprint never collides with the old primary key.
+		in.ID = ""
+		raw, err = btw.InvalidateAndUpsertFactTx(ctx, factID, in)
+	} else {
+		raw, err = writer.UpsertFactRow(ctx, in)
+	}
 	if err != nil {
 		return err
 	}
@@ -152,13 +234,17 @@ func applyEdit(ctx context.Context, factMap map[string]any, newStatement, action
 
 	// Best-effort action log — failure does not block the edit.
 	if logWriter := ActionLogWriterFromCtx(ctx); logWriter != nil {
+		metaBytes, _ := json.Marshal(map[string]string{
+			"old": truncate(oldStatement, 200),
+			"new": truncate(newStatement, 200),
+		})
 		_ = logWriter.WriteMemoryActionLog(ctx, biz.MemoryPolicyRecord{
 			Action:        action,
 			TargetKind:    "fact",
 			TargetID:      factID,
 			Reason:        reason,
 			PolicyVersion: "agent_edit_v1",
-			MetadataJSON:  fmt.Sprintf(`{"old":"%s","new":"%s"}`, truncate(jsonutil.IfaceStr(factMap, "statement"), 200), truncate(newStatement, 200)),
+			MetadataJSON:  string(metaBytes),
 		})
 	}
 
@@ -166,10 +252,11 @@ func applyEdit(ctx context.Context, factMap map[string]any, newStatement, action
 }
 
 func truncate(s string, n int) string {
-	if len(s) <= n {
+	runes := []rune(s)
+	if len(runes) <= n {
 		return s
 	}
-	return s[:n] + "..."
+	return string(runes[:n]) + "..."
 }
 
 // --- memory_replace ---

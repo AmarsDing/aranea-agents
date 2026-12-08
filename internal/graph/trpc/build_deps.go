@@ -6,6 +6,7 @@ import (
 	"aranea-agents/internal/biz"
 
 	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
+	trpcgraph "trpc.group/trpc-go/trpc-agent-go/graph"
 	trpcmodel "trpc.group/trpc-go/trpc-agent-go/model"
 	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 )
@@ -35,9 +36,10 @@ type FunctionResolver interface {
 // GraphNodeResolverSet groups all resolver interfaces for graph node types.
 // Wire assembles this set in internal/service; graph/trpc consumes it.
 type GraphNodeResolverSet struct {
-	Models       ModelResolver
-	Tools        ToolResolver
-	Agents       AgentResolver
-	Functions    FunctionResolver
-	NodeBreakers *biz.NodeCircuitBreakerRegistry
+	Models          ModelResolver
+	Tools           ToolResolver
+	Agents          AgentResolver
+	Functions       FunctionResolver
+	NodeBreakers    *biz.NodeCircuitBreakerRegistry
+	CheckpointSaver trpcgraph.CheckpointSaver
 }

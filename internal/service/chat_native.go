@@ -8,6 +8,7 @@ import (
 	chatv1 "aranea-agents/api/kratos/chat/v1"
 	chatagent "aranea-agents/internal/agent"
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/runtime/turn"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 )
@@ -176,22 +177,26 @@ func (s *ChatService) tryAdmissionBeforePersistence(ctx context.Context, input b
 	if !handled {
 		return biz.TurnResult{}, nil, false
 	}
+	if verdict.Action == turn.AdmissionQueued && verdict.PendingID != "" && (input.ParentTaskID != "" || input.Synthesis) {
+		s.orch.chatUC.SetPendingEntryMeta(sessionID, verdict.PendingID, input.ParentTaskID, input.Synthesis)
+	}
 	result, err := turnResultFromAdmissionVerdict(verdict)
 	return result, err, true
 }
 
 func turnIntentFromInput(input biz.TurnInput) biz.TurnIntent {
 	return biz.TurnIntent{
-		SessionID:     input.SessionID,
-		AgentKey:      input.AgentKey,
-		TeamID:        input.TeamID,
-		Content:       input.Content,
-		AttachmentIDs: input.Options.AttachmentIDs,
-		Options:       input.Options,
-		Timeouts:      input.Timeouts,
-		EntryConfig:   input.EntryConfig,
-		ParentTaskID:  input.ParentTaskID,
-		Synthesis:     input.Synthesis,
+		SessionID:      input.SessionID,
+		AgentKey:       input.AgentKey,
+		TeamID:         input.TeamID,
+		Content:        input.Content,
+		AttachmentIDs:  input.Options.AttachmentIDs,
+		IdempotencyKey: input.RequestID,
+		Options:        input.Options,
+		Timeouts:       input.Timeouts,
+		EntryConfig:    input.EntryConfig,
+		ParentTaskID:   input.ParentTaskID,
+		Synthesis:      input.Synthesis,
 		// Voice 必须透传：pipeline 出口 TurnIntent.TurnInput() 重建后，
 		// orchestrator 依此打 voice fast-path（关思考）与跳过主动召回。
 		Voice: input.Voice,

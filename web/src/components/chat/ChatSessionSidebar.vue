@@ -525,18 +525,17 @@ function sessionTime(session: SessionView) {
 .chat-session-search__input :deep(.q-field__control) {
   border-radius: 12px;
   background: color-mix(in srgb, var(--glass-surface) 80%, transparent);
-  backdrop-filter: blur(var(--glass-blur-default));
 }
 
-.chat-session-search__input :deep(.q-field__control):before {
+.chat-session-search__input :deep(.q-field__control)::before {
   border-color: var(--glass-border);
 }
 
-.chat-session-search__input :deep(.q-field__control):hover:before {
+.chat-session-search__input :deep(.q-field__control):hover::before {
   border-color: var(--glass-border-hover);
 }
 
-.chat-session-search__input :deep(.q-field--focused .q-field__control):after {
+.chat-session-search__input :deep(.q-field--focused .q-field__control)::after {
   border-color: var(--color-accent);
 }
 
@@ -554,7 +553,7 @@ function sessionTime(session: SessionView) {
 
 .chat-session-list-status--end {
   text-align: center;
-  opacity: 0.8;
+  opacity: 80%;
 }
 
 .chat-session-list-progress {
@@ -618,7 +617,7 @@ function sessionTime(session: SessionView) {
   flex-shrink: 0;
   min-width: 40px;
   height: 32px;
-  padding: 0 14px;
+  padding: 0 var(--nt-space-4);
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-accent) 16%, var(--glass-elevated));
   color: var(--color-text-primary);
@@ -628,7 +627,6 @@ function sessionTime(session: SessionView) {
   line-height: 1;
   letter-spacing: 0.02em;
   box-shadow: var(--glass-inner-highlight);
-  backdrop-filter: blur(var(--glass-blur-default));
 }
 
 :global(.body--dark) .chat-session-count-badge {
@@ -650,7 +648,6 @@ function sessionTime(session: SessionView) {
   overflow: hidden;
   box-sizing: border-box;
   border-radius: 12px;
-  backdrop-filter: blur(var(--glass-blur-default));
 }
 
 .chat-session-main {
@@ -691,7 +688,7 @@ function sessionTime(session: SessionView) {
 }
 
 .chat-session-fork-badge__icon {
-  margin-right: 2px;
+  margin-right: calc(var(--nt-space-1) / 2);
 }
 
 .chat-session-pin {
@@ -796,7 +793,6 @@ function sessionTime(session: SessionView) {
   font-weight: 700;
   letter-spacing: 0.02em;
   padding: var(--space-1) var(--space-2);
-  backdrop-filter: blur(var(--glass-blur-subtle));
 }
 
 .chat-session-item--active .chat-session-time-badge {

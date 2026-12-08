@@ -65,17 +65,17 @@ func (f *skillFilesystem) CreateSkillDir(slug string, body string) (string, erro
 	if slug == "" {
 		return "", apierror.BadRequest(apierror.DomainSkill, "slug is required for skill directory creation")
 	}
-	// Reject path traversal attempts (Unix and Windows).
-	if strings.Contains(slug, "..") || strings.Contains(slug, "/") || strings.Contains(slug, "\\") {
+	// Reject path traversal attempts (Unix and Windows) and "." (root itself).
+	if slug == "." || strings.Contains(slug, "..") || strings.Contains(slug, "/") || strings.Contains(slug, "\\") {
 		return "", apierror.BadRequest(apierror.DomainSkill, "slug contains unsafe path characters")
 	}
 	// Reject Windows drive prefixes (e.g. "C:").
-	if len(slug) >= 2 && slug[1] == ':' {
+	if filepath.VolumeName(slug) != "" || (len(slug) >= 2 && slug[1] == ':') {
 		return "", apierror.BadRequest(apierror.DomainSkill, "slug contains unsafe path characters")
 	}
 	root := f.resolveRootFn(context.Background())
 	dir := filepath.Join(root, slug)
-	// Verify the resolved path is within root.
+	// Verify the resolved path is strictly within root (Windows-safe via filepath.Rel).
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", apierror.BadRequest(apierror.DomainSkill, "invalid skill slug")
@@ -84,7 +84,8 @@ func (f *skillFilesystem) CreateSkillDir(slug string, body string) (string, erro
 	if err != nil {
 		return "", apierror.BadRequest(apierror.DomainSkill, "invalid skill root")
 	}
-	if absDir != absRoot && !strings.HasPrefix(absDir, absRoot+string(os.PathSeparator)) {
+	rel, err := filepath.Rel(absRoot, absDir)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return "", apierror.BadRequest(apierror.DomainSkill, "slug escapes root directory")
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -154,17 +155,26 @@ func (f *skillFilesystem) ReadFile(dir string, relPath string) (skill.SkillFileC
 }
 
 func (f *skillFilesystem) WriteFile(dir string, relPath string, content string) error {
-	_, path, err := f.SafeFilePath(dir, relPath)
+	root, path, err := f.SafeFilePath(dir, relPath)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(content), 0o644)
+	if path == root {
+		return apierror.BadRequest(apierror.DomainSkill, "unsafe skill file path")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return AtomicWriteFile(path, []byte(content), 0o644)
 }
 
 func (f *skillFilesystem) DeleteFile(dir string, relPath string) error {
-	_, path, err := f.SafeFilePath(dir, relPath)
+	root, path, err := f.SafeFilePath(dir, relPath)
 	if err != nil {
 		return err
+	}
+	if path == root {
+		return apierror.BadRequest(apierror.DomainSkill, "unsafe skill file path")
 	}
 	return os.Remove(path)
 }
@@ -187,14 +197,32 @@ func (f *skillFilesystem) RemoveSkillDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	if absDir == absRoot {
-		return apierror.BadRequest(apierror.DomainSkill, "refusing to remove the skill storage root")
-	}
-	if absDir != absRoot && !strings.HasPrefix(absDir, absRoot+string(os.PathSeparator)) {
+	rel, relErr := filepath.Rel(absRoot, absDir)
+	if relErr != nil {
 		return apierror.BadRequest(apierror.DomainSkill, "skill dir escapes root directory")
 	}
-	if _, statErr := os.Stat(absDir); os.IsNotExist(statErr) {
+	if rel == "." {
+		return apierror.BadRequest(apierror.DomainSkill, "refusing to remove the skill storage root")
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return apierror.BadRequest(apierror.DomainSkill, "skill dir escapes root directory")
+	}
+	info, statErr := os.Lstat(absDir)
+	if os.IsNotExist(statErr) {
 		return nil
+	}
+	if statErr != nil {
+		return statErr
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return apierror.BadRequest(apierror.DomainSkill, "refusing to remove symlink skill dir")
+	}
+	if resolvedRoot, rErr := filepath.EvalSymlinks(absRoot); rErr == nil {
+		if resolvedDir, dErr := filepath.EvalSymlinks(absDir); dErr == nil {
+			if rRel, err := filepath.Rel(resolvedRoot, resolvedDir); err != nil || rRel == "." || rRel == ".." || strings.HasPrefix(rRel, ".."+string(os.PathSeparator)) {
+				return apierror.BadRequest(apierror.DomainSkill, "skill dir escapes root directory")
+			}
+		}
 	}
 	return os.RemoveAll(absDir)
 }
@@ -211,9 +239,11 @@ func (f *skillFilesystem) DirExists(dir string) bool {
 }
 
 func (f *skillFilesystem) SafeFilePath(dir string, relPath string) (string, string, error) {
-	relPath = strings.TrimSpace(filepath.ToSlash(relPath))
-	if relPath == "" || strings.Contains(relPath, "..") || strings.HasPrefix(relPath, "/") {
-		return "", "", errors.New("unsafe skill file path")
+	rawRel := strings.TrimSpace(relPath)
+	relPath = strings.TrimSpace(filepath.ToSlash(rawRel))
+	if relPath == "" || strings.Contains(relPath, "..") || strings.HasPrefix(relPath, "/") ||
+		filepath.IsAbs(rawRel) || filepath.VolumeName(rawRel) != "" || (len(relPath) >= 2 && relPath[1] == ':') {
+		return "", "", apierror.BadRequest(apierror.DomainSkill, "unsafe skill file path")
 	}
 	path := filepath.Join(dir, filepath.FromSlash(relPath))
 	absRoot, err := filepath.Abs(dir)
@@ -227,10 +257,41 @@ func (f *skillFilesystem) SafeFilePath(dir string, relPath string) (string, stri
 	// Use filepath.Rel for robust containment check (Windows-compatible).
 	rel, err := filepath.Rel(absRoot, absPath)
 	if err != nil {
-		return "", "", errors.New("skill file path escapes skill directory")
+		return "", "", apierror.BadRequest(apierror.DomainSkill, "skill file path escapes skill directory")
 	}
 	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-		return "", "", errors.New("skill file path escapes skill directory")
+		return "", "", apierror.BadRequest(apierror.DomainSkill, "skill file path escapes skill directory")
+	}
+	// Symlink defense: ensure resolved existing target (or nearest existing parent) stays inside canonical root.
+	if canonicalRoot, rErr := filepath.EvalSymlinks(absRoot); rErr == nil {
+		if info, lErr := os.Lstat(absPath); lErr == nil {
+			if absPath != absRoot && info.Mode()&os.ModeSymlink != 0 {
+				return "", "", apierror.BadRequest(apierror.DomainSkill, "symlink skill file path is not allowed")
+			}
+			if canonicalPath, pErr := filepath.EvalSymlinks(absPath); pErr == nil {
+				if cRel, err := filepath.Rel(canonicalRoot, canonicalPath); err != nil || cRel == ".." || strings.HasPrefix(cRel, ".."+string(os.PathSeparator)) {
+					return "", "", apierror.BadRequest(apierror.DomainSkill, "skill file path escapes skill directory")
+				}
+			}
+		} else if os.IsNotExist(lErr) {
+			// Walk up to the nearest existing ancestor directory and verify it doesn't escape via symlink.
+			ancestor := filepath.Dir(absPath)
+			for {
+				if _, aErr := os.Lstat(ancestor); aErr == nil {
+					if canonicalAnc, cErr := filepath.EvalSymlinks(ancestor); cErr == nil {
+						if cRel, err := filepath.Rel(canonicalRoot, canonicalAnc); err != nil || cRel == ".." || strings.HasPrefix(cRel, ".."+string(os.PathSeparator)) {
+							return "", "", apierror.BadRequest(apierror.DomainSkill, "skill file path escapes skill directory")
+						}
+					}
+					break
+				}
+				next := filepath.Dir(ancestor)
+				if next == ancestor {
+					break
+				}
+				ancestor = next
+			}
+		}
 	}
 	return absRoot, absPath, nil
 }

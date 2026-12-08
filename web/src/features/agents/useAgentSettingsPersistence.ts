@@ -85,6 +85,7 @@ export function useAgentSettingsPersistence(deps: UseAgentSettingsPersistenceDep
   const pageLoading = ref(true);
   const modelChanged = ref(false);
   const advancedDialog = ref(false);
+  const saving = ref(false);
 
   function runtimeHydrateHooks(): AgentRuntimeHydrateHooks {
     return {
@@ -99,7 +100,11 @@ export function useAgentSettingsPersistence(deps: UseAgentSettingsPersistenceDep
     };
   }
 
-  async function applyLoadedAgent(agent: Agent | null | undefined) {
+  let loadSeq = 0;
+
+  async function applyLoadedAgent(agent: Agent | null | undefined, expectedSeq?: number) {
+    const isStale = () => expectedSeq !== undefined && expectedSeq !== loadSeq;
+    if (isStale()) return false;
     if (!agent?.id) {
       loadError.value = '未找到该 Agent';
       return false;
@@ -120,15 +125,22 @@ export function useAgentSettingsPersistence(deps: UseAgentSettingsPersistenceDep
     }
     deps.snapshotFiles();
     deps.syncPreviewModeFromAgent(deps.form.system_prompt_mode);
-    await deps.loadPromptPreview();
+    try {
+      await deps.loadPromptPreview();
+    } catch {
+      // Prompt preview failure must not block loading the settings page.
+    }
+    if (isStale()) return false;
     await deps.primeThumbnailCache();
+    if (isStale()) return false;
     void deps.refreshFileTokenEstimates(deps.form.id);
     modelChanged.value = false;
     deps.onClean?.();
     return true;
   }
 
-  async function saveAgent() {
+  async function saveAgent(): Promise<boolean> {
+    if (saving.value) return false;
     if (!deps.selectedProviderModelID.value) {
       // Allow empty model (agent will inherit from chat interface at runtime).
       // Only block if the model was explicitly set but is orphaned/disabled.
@@ -137,82 +149,134 @@ export function useAgentSettingsPersistence(deps: UseAgentSettingsPersistenceDep
           type: 'negative',
           message: '当前模型不在 Provider 目录或已禁用，请在「模型管理」修正后重新选择',
         });
-        return;
+        return false;
       }
     }
-    if (modelChanged.value) {
-      // Skip model validation when clearing the model (agent will inherit from chat interface).
-      if (deps.form.provider || deps.form.model) {
-        const modelResult = await deps.runAgentModelValidate();
-        if (!modelResult.ok) {
-          deps.$q.notify({
-            type: 'negative',
-            message: modelResult.message || '模型不可用，请检查 Provider 管理中的目录配置',
-          });
-          return;
+    saving.value = true;
+    try {
+      if (modelChanged.value) {
+        // Skip model validation when clearing the model (agent will inherit from chat interface).
+        if (deps.form.provider || deps.form.model) {
+          const modelResult = await deps.runAgentModelValidate();
+          if (!modelResult.ok) {
+            deps.$q.notify({
+              type: 'negative',
+              message: modelResult.message || '模型不可用，请检查 Provider 管理中的目录配置',
+            });
+            return false;
+          }
         }
       }
-    }
-    const plannerErr = deps.validatePlannerFormState();
-    if (plannerErr) {
-      deps.$q.notify({ type: 'negative', message: plannerErr });
-      return;
-    }
-    const ralphErr = deps.validateRalphLoopFormState();
-    if (ralphErr) {
-      deps.$q.notify({ type: 'negative', message: ralphErr });
-      return;
-    }
-    const fileRows = deps.filesForSave();
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { settings: _settings, ...formWithoutSettings } = deps.form;
-      const updated = await deps.detailStore.patch(deps.form.id, {
-        ...formWithoutSettings,
-        settings: deps.buildSettingsPayload({
+      const plannerErr = deps.validatePlannerFormState();
+      if (plannerErr) {
+        deps.$q.notify({ type: 'negative', message: plannerErr });
+        return false;
+      }
+      const ralphErr = deps.validateRalphLoopFormState();
+      if (ralphErr) {
+        deps.$q.notify({ type: 'negative', message: ralphErr });
+        return false;
+      }
+      const fileRows = deps.filesForSave();
+      const { settings: loadedSettings, ...formWithoutSettings } = deps.form;
+      // Preserve proto-carried AgentRuntimeSettings fields that do not have
+      // dedicated UI editors (e.g. memory_compact_enabled, l0_snapshot_enabled,
+      // recall budgets, circuit breaker, compression ratios) beneath form values.
+      const mergedSettings = {
+        ...(loadedSettings ?? {}),
+        ...deps.buildSettingsPayload({
           ...deps.serializePlannerFormState(),
           ...deps.serializeRalphLoopFormState(),
         }),
+      };
+      const updated = await deps.detailStore.patch(deps.form.id, {
+        ...formWithoutSettings,
+        settings: mergedSettings,
         files: fileRows.map(({ name, body, sort_order }) => ({ name, body, sort_order })),
         config_json: deps.buildConfigJson(fileRows),
       });
       Object.assign(deps.form, updated);
       deps.hydrateSettings(updated, runtimeHydrateHooks());
       deps.appStore.upsertAgent(updated);
+      deps.hydrateFiles(updated.files ?? []);
       deps.snapshotFiles();
-      await deps.loadPromptPreview();
+      try {
+        await deps.loadPromptPreview();
+      } catch {
+        // ignore preview refresh error after save
+      }
       await deps.primeThumbnailCache();
       void deps.refreshFileTokenEstimates(deps.form.id);
       modelChanged.value = false;
       deps.onClean?.();
       deps.$q.notify({ type: 'positive', message: '已保存' });
+      return true;
     } catch (e) {
       deps.$q.notify({ type: 'negative', message: e instanceof Error ? e.message : '保存失败' });
+      return false;
+    } finally {
+      saving.value = false;
     }
   }
 
   async function handleAdvancedSave(payload: AgentAdvancedSettingsForm) {
+    const prev = { ...deps.advancedState };
+    let saved = false;
     try {
-      await deps.onAdvancedSave(payload, saveAgent);
-      advancedDialog.value = false;
+      await deps.onAdvancedSave(payload, async () => {
+        saved = await saveAgent();
+      });
+      if (saved) {
+        advancedDialog.value = false;
+      } else {
+        Object.assign(deps.advancedState, prev);
+      }
     } catch {
-      // saveAgent already shows error notification
+      Object.assign(deps.advancedState, prev);
     }
   }
 
   async function reloadAgent() {
     const id = deps.agentId.value;
     if (!id) return;
+    const seq = ++loadSeq;
     try {
       const agent = await deps.detailStore.fetchById(id);
-      await applyLoadedAgent(agent);
+      if (seq !== loadSeq) return;
+      await applyLoadedAgent(agent, seq);
     } catch (e) {
+      if (seq !== loadSeq) return;
       deps.$q.notify({ type: 'negative', message: e instanceof Error ? e.message : '刷新 Agent 失败' });
+    } finally {
+      if (seq === loadSeq) {
+        pageLoading.value = false;
+      }
+    }
+  }
+
+  async function switchAgent(newId: string) {
+    const id = newId.trim();
+    if (!id) return;
+    const seq = ++loadSeq;
+    loadError.value = '';
+    pageLoading.value = true;
+    try {
+      const agent = await deps.detailStore.fetchById(id);
+      if (seq !== loadSeq) return;
+      await applyLoadedAgent(agent, seq);
+    } catch (e) {
+      if (seq !== loadSeq) return;
+      loadError.value = e instanceof Error ? e.message : deps.t('domains.agentSettings.loadFailed');
+    } finally {
+      if (seq === loadSeq) {
+        pageLoading.value = false;
+      }
     }
   }
 
   async function loadInitial() {
     const id = deps.agentId.value;
+    const seq = ++loadSeq;
     if (!id) {
       loadError.value = '缺少 Agent ID';
       pageLoading.value = false;
@@ -230,11 +294,15 @@ export function useAgentSettingsPersistence(deps: UseAgentSettingsPersistenceDep
         deps.loadCodeExecutorCapabilities(),
         deps.channelsStore.loadChannels().catch(() => {}),
       ]);
-      await applyLoadedAgent(agent);
+      if (seq !== loadSeq) return;
+      await applyLoadedAgent(agent, seq);
     } catch (e) {
-      loadError.value = e instanceof Error ? e.message : '加载 Agent 失败';
+      if (seq !== loadSeq) return;
+      loadError.value = e instanceof Error ? e.message : deps.t('domains.agentSettings.loadFailed');
     } finally {
-      pageLoading.value = false;
+      if (seq === loadSeq) {
+        pageLoading.value = false;
+      }
     }
   }
 
@@ -246,6 +314,7 @@ export function useAgentSettingsPersistence(deps: UseAgentSettingsPersistenceDep
     saveAgent,
     handleAdvancedSave,
     reloadAgent,
+    switchAgent,
     loadInitial,
     applyLoadedAgent,
   };

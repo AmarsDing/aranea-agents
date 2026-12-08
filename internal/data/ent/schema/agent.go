@@ -67,5 +67,6 @@ func (Agent) Fields() []ent.Field {
 		// B.10.21: mission-driven matching. 出生登记于 AgentFactory；手工 Agent 默认空。
 		field.Text("mission_statement").Default("").Comment("agent 长期使命陈述（使命驱动匹配）"),
 		field.String("domain_path").Default("").MaxLen(256).Comment("归一化领域路径（如 创作/文学）"),
+		field.Text("metadata_json").Default("{}").Comment("JSON metadata overlay (e.g. skip_category_responsibility)"),
 	}
 }

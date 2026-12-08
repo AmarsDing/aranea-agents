@@ -76,13 +76,14 @@ type CodingTask struct {
 	HeartbeatMiss int
 	LivenessState string // healthy / silent / suspect / lost
 	// 03 P0：发起来源（chat=会话内 LLM 派发 / workbench=看板表单直发）与验收结果。
-	Origin        string
-	ReviewStatus  string // "" / approved / rejected / archived
-	ReviewComment string
-	ReviewedAt    string
-	CreatedAt     string
-	UpdatedAt     string
-	CompletedAt   string
+	Origin             string
+	ReviewStatus       string // "" / approved / rejected / archived
+	ReviewComment      string
+	ReviewedEvidenceID string
+	ReviewedAt         string
+	CreatedAt          string
+	UpdatedAt          string
+	CompletedAt        string
 }
 
 // TaskPatch 是 UpdateStatus CAS 时携带的字段补丁（空值字段不更新）。

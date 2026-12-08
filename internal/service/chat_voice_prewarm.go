@@ -84,8 +84,7 @@ func (p *VoiceTurnPrewarmer) PrewarmTurn(ctx context.Context, sessionID string) 
 
 	// 与 runNativeAgentTurnBody 同源解析（语音 Turn 的 input.Options 为空）。
 	dialogMode := strutil.FirstNonEmpty("", sess.DialogMode, "default")
-	prov := strutil.FirstNonEmpty("", sess.DefaultProvider, ag.Provider)
-	mod := strutil.FirstNonEmpty("", sess.DefaultModel, ag.Model)
+	prov, mod := resolveAgentTurnProviderModel("", "", ag, sess)
 	prov, mod = p.orch.resolveProviderModelFallback(ctx, prov, mod)
 
 	deps, err := p.orch.agentBuild.BuildTRPCDeps(ctx, AgentBuildParams{

@@ -4,6 +4,7 @@ import (
 	"aranea-agents/pkg/loggateway"
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 )
@@ -311,5 +312,80 @@ func TestUpdateRunRefreshesInFlightLease(t *testing.T) {
 	}
 	if repo.runs[0].LeaseUntil == "2000-01-01T00:00:00Z" || repo.runs[0].LeaseUntil == "" {
 		t.Fatalf("in-flight UpdateRun must refresh lease, got %q", repo.runs[0].LeaseUntil)
+	}
+}
+
+func TestUpdateCase_MetadataPreservedAndValidated(t *testing.T) {
+	repo := &mockRepo{cases: []Case{{ID: "c1", DatasetID: "ds-1", Input: "old", MetadataJSON: `{"tag":"keep"}`}}}
+	uc := NewUsecase(StoresFrom(repo), loggateway.NewNoop())
+
+	got, err := uc.UpdateCase(context.Background(), Case{ID: "c1", DatasetID: "ds-1", Input: "new", ExpectedOutput: "out"})
+	if err != nil {
+		t.Fatalf("UpdateCase empty metadata failed: %v", err)
+	}
+	if got.MetadataJSON != `{"tag":"keep"}` {
+		t.Fatalf("expected metadata preserved, got %q", got.MetadataJSON)
+	}
+
+	if _, err := uc.UpdateCase(context.Background(), Case{ID: "c1", DatasetID: "ds-1", Input: "new", MetadataJSON: `{not-json`}); err == nil {
+		t.Fatal("invalid metadata_json must be rejected")
+	}
+
+	got2, err := uc.UpdateCase(context.Background(), Case{ID: "c1", DatasetID: "ds-1", Input: "new", MetadataJSON: `{"tag":"updated"}`})
+	if err != nil {
+		t.Fatalf("UpdateCase valid metadata failed: %v", err)
+	}
+	if got2.MetadataJSON != `{"tag":"updated"}` {
+		t.Fatalf("expected updated metadata, got %q", got2.MetadataJSON)
+	}
+}
+
+func TestAnnotateCaseResult_ValidatesHumanScoreRange(t *testing.T) {
+	repo := &mockRepo{}
+	uc := NewUsecase(StoresFrom(repo), loggateway.NewNoop())
+
+	for _, bad := range []float32{-0.01, 1.01, float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1))} {
+		v := bad
+		if _, err := uc.AnnotateCaseResult(context.Background(), "r1", "res1", CaseResultAnnotation{HumanScore: &v}); err == nil {
+			t.Fatalf("expected error for invalid human_score=%v", bad)
+		}
+	}
+	for _, good := range []float32{0, 0.5, 1} {
+		v := good
+		if _, err := uc.AnnotateCaseResult(context.Background(), "r1", "res1", CaseResultAnnotation{HumanScore: &v}); err != nil {
+			t.Fatalf("unexpected error for valid human_score=%v: %v", good, err)
+		}
+	}
+}
+
+type leaseTrackingRepo struct {
+	mockRepo
+	touchedID    string
+	touchedUntil string
+	updateCalled bool
+}
+
+func (r *leaseTrackingRepo) TouchRunLease(_ context.Context, id, leaseUntil string) error {
+	r.touchedID = id
+	r.touchedUntil = leaseUntil
+	return nil
+}
+
+func (r *leaseTrackingRepo) UpdateRun(ctx context.Context, rn Run) error {
+	r.updateCalled = true
+	return r.mockRepo.UpdateRun(ctx, rn)
+}
+
+func TestTouchRunLease_UsesTargetedLeaseStore(t *testing.T) {
+	repo := &leaseTrackingRepo{}
+	uc := NewUsecase(StoresFrom(repo), loggateway.NewNoop())
+	if err := uc.TouchRunLease(context.Background(), "r-lease"); err != nil {
+		t.Fatalf("TouchRunLease failed: %v", err)
+	}
+	if repo.touchedID != "r-lease" || repo.touchedUntil == "" {
+		t.Fatalf("expected targeted TouchRunLease called, id=%q until=%q", repo.touchedID, repo.touchedUntil)
+	}
+	if repo.updateCalled {
+		t.Fatal("TouchRunLease must not fall back to full UpdateRun when RunLeaseStore is implemented")
 	}
 }

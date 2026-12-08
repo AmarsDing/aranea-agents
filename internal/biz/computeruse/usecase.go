@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -273,6 +274,88 @@ func (u *ComputerUseUsecase) ListSteps(ctx context.Context, sessionID string) ([
 		return nil, nil
 	}
 	return u.d.Audit.ListSteps(ctx, sessionID)
+}
+
+// ListSessions 合并活跃内存会话与持久化审计会话，按 UpdatedAt 倒序返回最近会话摘要。
+func (u *ComputerUseUsecase) ListSessions(ctx context.Context, limit int) ([]SessionSummary, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	byID := make(map[string]SessionSummary)
+	if lister, ok := u.d.Audit.(SessionLister); ok && lister != nil {
+		persisted, err := lister.ListSessions(ctx, limit)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range persisted {
+			if s.Status == "" {
+				if s.LastResult == string(StepCancelled) {
+					s.Status = string(SessionCancelled)
+				} else if s.LastResult == string(StepFailed) {
+					s.Status = string(SessionFailed)
+				} else {
+					s.Status = "recorded"
+				}
+			}
+			byID[s.SessionID] = s
+		}
+	}
+
+	u.mu.Lock()
+	for id, s := range u.sessions {
+		if s == nil {
+			continue
+		}
+		cur, exists := byID[id]
+		if !exists {
+			cur = SessionSummary{
+				SessionID: s.ID,
+				AgentKey:  s.AgentKey,
+				CreatedAt: s.CreatedAt,
+				UpdatedAt: s.UpdatedAt,
+			}
+		}
+		cur.Status = string(s.Status)
+		cur.Active = !IsTerminal(s.Status)
+		if s.Goal != "" {
+			cur.Goal = s.Goal
+		}
+		if s.AgentKey != "" && cur.AgentKey == "" {
+			cur.AgentKey = s.AgentKey
+		}
+		if s.StepsUsed > cur.StepCount {
+			cur.StepCount = s.StepsUsed
+		}
+		if cur.CreatedAt.IsZero() || (!s.CreatedAt.IsZero() && s.CreatedAt.Before(cur.CreatedAt)) {
+			cur.CreatedAt = s.CreatedAt
+		}
+		if s.UpdatedAt.After(cur.UpdatedAt) {
+			cur.UpdatedAt = s.UpdatedAt
+		}
+		byID[id] = cur
+	}
+	u.mu.Unlock()
+
+	out := make([]SessionSummary, 0, len(byID))
+	for _, s := range byID {
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Active != out[j].Active {
+			return out[i].Active
+		}
+		if !out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
+			return out[i].UpdatedAt.After(out[j].UpdatedAt)
+		}
+		return out[i].SessionID > out[j].SessionID
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }
 
 // Status 健康状态：sidecar（gateway.Info 探测）+ 视觉组件可用性。

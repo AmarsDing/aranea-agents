@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { TeamRunEvent } from '../../teams/types';
 import type { PlatformResource, MonitorTrace } from '../types';
 import {
+  buildMonitorEventsQuery,
   categoryForEventType,
   severityForPersistedStatus,
   severityForWsEvent,
@@ -284,5 +285,23 @@ describe('persistedEventToView', () => {
       traces,
     );
     expect(view.subtitle).not.toContain('{');
+  });
+});
+
+describe('buildMonitorEventsQuery', () => {
+  it('maps valid severities to status and ignores all / unknown / prototype keys', () => {
+    expect(buildMonitorEventsQuery({ type: 'all', severity: 'critical', page: 1, pageSize: 15 }).status).toBe('error');
+    expect(buildMonitorEventsQuery({ type: 'all', severity: ' WARN ', page: 1, pageSize: 15 }).status).toBe('warn');
+    expect(buildMonitorEventsQuery({ type: 'all', severity: 'all', page: 1, pageSize: 15 }).status).toBeUndefined();
+    expect(
+      buildMonitorEventsQuery({ type: 'all', severity: 'toString', page: 1, pageSize: 15 }).status,
+    ).toBeUndefined();
+  });
+
+  it('passes trimmed keyword and omits blank keyword', () => {
+    expect(buildMonitorEventsQuery({ type: 'all', severity: 'all', keyword: '  Runner  ', page: 1, pageSize: 15 }).keyword).toBe(
+      'Runner',
+    );
+    expect(buildMonitorEventsQuery({ type: 'all', severity: 'all', keyword: '   ', page: 1, pageSize: 15 }).keyword).toBeUndefined();
   });
 });

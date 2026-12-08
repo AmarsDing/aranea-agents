@@ -46,7 +46,7 @@ const { t } = useI18n();
 
   &__header
     min-height: 48px
-    padding: 4px 8px 4px 16px
+    padding: var(--nt-space-1) var(--nt-space-2) var(--nt-space-1) var(--nt-space-4)
     border-bottom: 1px solid var(--glass-border)
     color: var(--color-text-primary)
 

@@ -148,6 +148,7 @@ func scanFactRowJSON(ctx context.Context, rows *sql.Rows, cipher biz.FactContent
 		contextNote                        string
 		indexAttempts                      int
 		contentEnc                         string
+		embedderEpoch                      string
 	)
 	if err := rows.Scan(
 		&id, &stype, &sid, &wid, &uid, &tid, &aid,
@@ -163,7 +164,7 @@ func scanFactRowJSON(ctx context.Context, rows *sql.Rows, cipher biz.FactContent
 		&ttlD, &decay, &nextD, &lastU, &exp,
 		&meta, &qScore, &piiTypes, &ca, &ua, &arch, &del,
 		&validFrom, &validUntil, &links, &keywords, &llmTags,
-		&decayScore, &contextNote, &indexAttempts, &contentEnc,
+		&decayScore, &contextNote, &indexAttempts, &contentEnc, &embedderEpoch,
 	); err != nil {
 		return nil, err
 	}
@@ -197,7 +198,7 @@ func scanFactRowJSON(ctx context.Context, rows *sql.Rows, cipher biz.FactContent
 		"valid_from": validFrom, "valid_until": validUntil,
 		"links": links, "keywords": keywords, "tags": llmTags,
 		"decay_score": decayScore, "context_note": contextNote,
-		"index_attempts": indexAttempts,
+		"index_attempts": indexAttempts, "embedder_epoch": embedderEpoch,
 	}
 	return json.Marshal(m)
 }

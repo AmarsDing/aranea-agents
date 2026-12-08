@@ -1560,6 +1560,10 @@ type MemoryFact struct {
 	RecalledCount int32 `protobuf:"varint,30,opt,name=recalled_count,json=recalledCount,proto3" json:"recalled_count,omitempty"`
 	InjectedCount int32 `protobuf:"varint,31,opt,name=injected_count,json=injectedCount,proto3" json:"injected_count,omitempty"`
 	CitedCount    int32 `protobuf:"varint,32,opt,name=cited_count,json=citedCount,proto3" json:"cited_count,omitempty"`
+	// Unified memory structured metadata envelope (coding repo/verify/files,
+	// multimodal artifact/mime/sha256/caption_model) and active embedder epoch.
+	MetadataJson  string `protobuf:"bytes,33,opt,name=metadata_json,json=metadataJson,proto3" json:"metadata_json,omitempty"`
+	EmbedderEpoch string `protobuf:"bytes,34,opt,name=embedder_epoch,json=embedderEpoch,proto3" json:"embedder_epoch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1816,6 +1820,20 @@ func (x *MemoryFact) GetCitedCount() int32 {
 		return x.CitedCount
 	}
 	return 0
+}
+
+func (x *MemoryFact) GetMetadataJson() string {
+	if x != nil {
+		return x.MetadataJson
+	}
+	return ""
+}
+
+func (x *MemoryFact) GetEmbedderEpoch() string {
+	if x != nil {
+		return x.EmbedderEpoch
+	}
+	return ""
 }
 
 type ListMemoryEntitiesRequest struct {
@@ -8231,7 +8249,7 @@ const file_kratos_memory_v1_memory_proto_rawDesc = "" +
 	"\bagent_id\x18\x05 \x01(\tR\aagentId\"h\n" +
 	"\x1cListConflictingFactsResponse\x122\n" +
 	"\x05items\x18\x01 \x03(\v2\x1c.kratos.memory.v1.MemoryFactR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x05R\x05total\"\xc4\b\n" +
+	"\x05total\x18\x02 \x01(\x05R\x05total\"\x90\t\n" +
 	"\n" +
 	"MemoryFact\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -8275,7 +8293,9 @@ const file_kratos_memory_v1_memory_proto_rawDesc = "" +
 	"\x0erecalled_count\x18\x1e \x01(\x05R\rrecalledCount\x12%\n" +
 	"\x0einjected_count\x18\x1f \x01(\x05R\rinjectedCount\x12\x1f\n" +
 	"\vcited_count\x18  \x01(\x05R\n" +
-	"citedCount\"\x92\x02\n" +
+	"citedCount\x12#\n" +
+	"\rmetadata_json\x18! \x01(\tR\fmetadataJson\x12%\n" +
+	"\x0eembedder_epoch\x18\" \x01(\tR\rembedderEpoch\"\x92\x02\n" +
 	"\x19ListMemoryEntitiesRequest\x12\x1d\n" +
 	"\n" +
 	"scope_type\x18\x01 \x01(\tR\tscopeType\x12\x19\n" +

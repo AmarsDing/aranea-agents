@@ -240,7 +240,7 @@ const {
 
 <style scoped lang="sass">
 .skill-tags-filter
-  margin-bottom: 16px
+  margin-bottom: var(--nt-space-4)
 
 .skill-tags-dialog-card
   min-width: 420px
@@ -249,8 +249,8 @@ const {
 .skill-tags-stat
   display: inline-flex
   align-items: center
-  gap: 5px
-  padding: 4px 12px
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-1) var(--nt-space-3)
   border-radius: 999px
   font-size: var(--text-xs)
   font-weight: 600
@@ -276,9 +276,9 @@ const {
   align-items: center
   justify-content: center
   min-width: 22px
-  padding: 1px 8px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 999px
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   line-height: 1.5
   color: var(--color-text-secondary)
@@ -290,7 +290,7 @@ const {
 .skill-tag-pill
   display: inline-flex
   align-items: center
-  padding: 3px 10px
+  padding: var(--nt-space-1) var(--nt-space-3)
   border-radius: 999px
   font-size: var(--text-xs)
   font-weight: 600
@@ -318,9 +318,9 @@ body.body--dark .skill-tag-pill
 .skill-tag-badge
   display: inline-flex
   align-items: center
-  padding: 1px 7px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 999px
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 700
   line-height: 1.5
   letter-spacing: 0.04em

@@ -2,9 +2,11 @@ package approval
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -377,5 +379,42 @@ func TestMatrixPutAudited(t *testing.T) {
 	}
 	if len(repo.putRows) != 1 || sink.calls != 1 {
 		t.Fatal("invalid put must not touch repo/audit")
+	}
+}
+
+func TestEvolutionToItem_EnrichesDiagnosisAndApplicability(t *testing.T) {
+	meta, _ := json.Marshal(map[string]any{
+		biz.EvoMetaTitle:       "工具成功率偏低",
+		biz.EvoMetaLegacyType:  "prompt",
+		biz.EvoMetaDiffPreview: "- old\n+ new",
+	})
+	row := biz.UnifiedEvolutionSuggestion{
+		ID:              "evo-42",
+		TargetType:      biz.EvolutionTargetAgent,
+		TargetID:        "agent___memory__",
+		ActionType:      biz.EvolutionActionEvolve,
+		TriggerSource:   "agent_config",
+		TriggerReason:   "工具成功率偏低",
+		DraftBody:       "近30d工具成功率 45.0%（阈值 75%）。建议检查工具 allow/deny 与 Skill 挂载策略。",
+		LifecycleStatus: "draft",
+		Priority:        1,
+		Metadata:        meta,
+	}
+	item := evolutionToItem(KindEvolutionSuggestion, &row)
+	if !strings.Contains(item.Summary, "45.0%") {
+		t.Fatalf("expected Summary to carry DraftBody diagnosis, got %q", item.Summary)
+	}
+	var ctx map[string]any
+	if err := json.Unmarshal([]byte(item.ContextJSON), &ctx); err != nil {
+		t.Fatalf("unmarshal context: %v", err)
+	}
+	if ctx["diagnosis"] != row.DraftBody {
+		t.Fatalf("diagnosis = %v, want %q", ctx["diagnosis"], row.DraftBody)
+	}
+	if ctx["applicable"] != false {
+		t.Fatalf("applicable = %v, want false for notification-only suggestion", ctx["applicable"])
+	}
+	if ctx["diff_preview"] != "- old\n+ new" {
+		t.Fatalf("diff_preview = %v", ctx["diff_preview"])
 	}
 }

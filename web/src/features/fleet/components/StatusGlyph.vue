@@ -15,10 +15,10 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { STATUS_TEXT } from '../useFleet';
+import { fleetStatusLabel } from '../useFleet';
 
 const props = defineProps<{ status: string }>();
-const label = computed(() => STATUS_TEXT[props.status] ?? props.status);
+const label = computed(() => fleetStatusLabel(props.status));
 </script>
 
 <style scoped lang="sass">

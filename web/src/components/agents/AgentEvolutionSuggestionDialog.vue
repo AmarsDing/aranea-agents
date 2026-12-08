@@ -85,8 +85,8 @@ function formatDate(iso: string): string {
   background: var(--glass-elevated)
   border: 1px solid var(--glass-border)
   border-radius: 6px
-  padding: 12px
-  font-size: 13px
+  padding: var(--nt-space-3)
+  font-size: var(--nt-fs-panel)
   line-height: 1.5
   white-space: pre-wrap
   word-break: break-word

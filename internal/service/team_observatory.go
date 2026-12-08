@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"unicode/utf8"
 
 	v1 "aranea-agents/api/kratos/team/v1"
 	"aranea-agents/internal/biz"
@@ -81,7 +82,11 @@ func truncateObservatoryPayload(s string) string {
 	if len(s) <= observatoryPayloadMaxBytes {
 		return s
 	}
-	return s[:observatoryPayloadMaxBytes] + "…[truncated]"
+	cut := observatoryPayloadMaxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…[truncated]"
 }
 
 func toProtoActivitySnapshot(a *biz.ActivitySnapshot) *v1.ActivitySnapshotView {

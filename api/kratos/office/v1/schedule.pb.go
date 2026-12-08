@@ -55,6 +55,7 @@ type OfficeEvent struct {
 	Exdates string `protobuf:"bytes,23,opt,name=exdates,proto3" json:"exdates,omitempty"` // 跳过的日期（YYYY-MM-DD，逗号分隔）
 	// 列表按范围展开重复日程时，这一项是哪天的那一次（YYYY-MM-DD）；非空 = 展开出来的一次，id 是系列的 id
 	RecurrenceDay string `protobuf:"bytes,24,opt,name=recurrence_day,json=recurrenceDay,proto3" json:"recurrence_day,omitempty"`
+	SeriesId      string `protobuf:"bytes,25,opt,name=series_id,json=seriesId,proto3" json:"series_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -257,6 +258,13 @@ func (x *OfficeEvent) GetRecurrenceDay() string {
 	return ""
 }
 
+func (x *OfficeEvent) GetSeriesId() string {
+	if x != nil {
+		return x.SeriesId
+	}
+	return ""
+}
+
 type CreateEventRequest struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Title           string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
@@ -421,7 +429,7 @@ type UpdateEventRequest struct {
 	StartAt         *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=start_at,json=startAt,proto3" json:"start_at,omitempty"`
 	EndAt           *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=end_at,json=endAt,proto3" json:"end_at,omitempty"`
 	Timezone        string                 `protobuf:"bytes,6,opt,name=timezone,proto3" json:"timezone,omitempty"`
-	ReminderMinutes int32                  `protobuf:"varint,7,opt,name=reminder_minutes,json=reminderMinutes,proto3" json:"reminder_minutes,omitempty"`
+	ReminderMinutes *int32                 `protobuf:"varint,7,opt,name=reminder_minutes,json=reminderMinutes,proto3,oneof" json:"reminder_minutes,omitempty"`
 	// 以下有 presence：不传 = 不改；传空串 / false = 清空（如去掉完成情况、取消全天）
 	Kind          *string `protobuf:"bytes,8,opt,name=kind,proto3,oneof" json:"kind,omitempty"`
 	Status        *string `protobuf:"bytes,9,opt,name=status,proto3,oneof" json:"status,omitempty"`
@@ -430,8 +438,9 @@ type UpdateEventRequest struct {
 	Location      *string `protobuf:"bytes,12,opt,name=location,proto3,oneof" json:"location,omitempty"`
 	Url           *string `protobuf:"bytes,13,opt,name=url,proto3,oneof" json:"url,omitempty"`
 	Color         *string `protobuf:"bytes,14,opt,name=color,proto3,oneof" json:"color,omitempty"`
-	Rrule         *string `protobuf:"bytes,15,opt,name=rrule,proto3,oneof" json:"rrule,omitempty"`     // 传空串 = 不再重复
-	Exdates       *string `protobuf:"bytes,16,opt,name=exdates,proto3,oneof" json:"exdates,omitempty"` // 整串替换
+	Rrule         *string `protobuf:"bytes,15,opt,name=rrule,proto3,oneof" json:"rrule,omitempty"`                                // 传空串 = 不再重复
+	Exdates       *string `protobuf:"bytes,16,opt,name=exdates,proto3,oneof" json:"exdates,omitempty"`                            // 整串替换
+	RecurrenceDay string  `protobuf:"bytes,17,opt,name=recurrence_day,json=recurrenceDay,proto3" json:"recurrence_day,omitempty"` // 非空时原子修改系列中的这一次
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -509,8 +518,8 @@ func (x *UpdateEventRequest) GetTimezone() string {
 }
 
 func (x *UpdateEventRequest) GetReminderMinutes() int32 {
-	if x != nil {
-		return x.ReminderMinutes
+	if x != nil && x.ReminderMinutes != nil {
+		return *x.ReminderMinutes
 	}
 	return 0
 }
@@ -574,6 +583,13 @@ func (x *UpdateEventRequest) GetRrule() string {
 func (x *UpdateEventRequest) GetExdates() string {
 	if x != nil && x.Exdates != nil {
 		return *x.Exdates
+	}
+	return ""
+}
+
+func (x *UpdateEventRequest) GetRecurrenceDay() string {
+	if x != nil {
+		return x.RecurrenceDay
 	}
 	return ""
 }
@@ -721,6 +737,7 @@ func (x *GetEventRequest) GetId() string {
 type DeleteEventRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	RecurrenceDay string                 `protobuf:"bytes,2,opt,name=recurrence_day,json=recurrenceDay,proto3" json:"recurrence_day,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -758,6 +775,13 @@ func (*DeleteEventRequest) Descriptor() ([]byte, []int) {
 func (x *DeleteEventRequest) GetId() string {
 	if x != nil {
 		return x.Id
+	}
+	return ""
+}
+
+func (x *DeleteEventRequest) GetRecurrenceDay() string {
+	if x != nil {
+		return x.RecurrenceDay
 	}
 	return ""
 }
@@ -1570,7 +1594,7 @@ var File_kratos_office_v1_schedule_proto protoreflect.FileDescriptor
 
 const file_kratos_office_v1_schedule_proto_rawDesc = "" +
 	"\n" +
-	"\x1fkratos/office/v1/schedule.proto\x12\x10kratos.office.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/httpbody.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a aranea/auth/v1/requirement.proto\"\xf6\x05\n" +
+	"\x1fkratos/office/v1/schedule.proto\x12\x10kratos.office.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/httpbody.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a aranea/auth/v1/requirement.proto\"\x93\x06\n" +
 	"\vOfficeEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x17\n" +
@@ -1599,7 +1623,8 @@ const file_kratos_office_v1_schedule_proto_rawDesc = "" +
 	"\x05color\x18\x15 \x01(\tR\x05color\x12\x14\n" +
 	"\x05rrule\x18\x16 \x01(\tR\x05rrule\x12\x18\n" +
 	"\aexdates\x18\x17 \x01(\tR\aexdates\x12%\n" +
-	"\x0erecurrence_day\x18\x18 \x01(\tR\rrecurrenceDay\"\xd5\x03\n" +
+	"\x0erecurrence_day\x18\x18 \x01(\tR\rrecurrenceDay\x12\x1b\n" +
+	"\tseries_id\x18\x19 \x01(\tR\bseriesId\"\xd5\x03\n" +
 	"\x12CreateEventRequest\x12\x1a\n" +
 	"\x05title\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x05title\x12\x12\n" +
 	"\x04note\x18\x02 \x01(\tR\x04note\x12;\n" +
@@ -1616,26 +1641,29 @@ const file_kratos_office_v1_schedule_proto_rawDesc = "" +
 	"\blocation\x18\f \x01(\tR\blocation\x12\x10\n" +
 	"\x03url\x18\r \x01(\tR\x03url\x12\x14\n" +
 	"\x05color\x18\x0e \x01(\tR\x05color\x12\x14\n" +
-	"\x05rrule\x18\x0f \x01(\tR\x05rrule\"\xf4\x04\n" +
+	"\x05rrule\x18\x0f \x01(\tR\x05rrule\"\xb5\x05\n" +
 	"\x12UpdateEventRequest\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x17\n" +
 	"\x04note\x18\x03 \x01(\tH\x00R\x04note\x88\x01\x01\x125\n" +
 	"\bstart_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\astartAt\x121\n" +
 	"\x06end_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x05endAt\x12\x1a\n" +
-	"\btimezone\x18\x06 \x01(\tR\btimezone\x12)\n" +
-	"\x10reminder_minutes\x18\a \x01(\x05R\x0freminderMinutes\x12\x17\n" +
-	"\x04kind\x18\b \x01(\tH\x01R\x04kind\x88\x01\x01\x12\x1b\n" +
-	"\x06status\x18\t \x01(\tH\x02R\x06status\x88\x01\x01\x12\x1c\n" +
+	"\btimezone\x18\x06 \x01(\tR\btimezone\x12.\n" +
+	"\x10reminder_minutes\x18\a \x01(\x05H\x01R\x0freminderMinutes\x88\x01\x01\x12\x17\n" +
+	"\x04kind\x18\b \x01(\tH\x02R\x04kind\x88\x01\x01\x12\x1b\n" +
+	"\x06status\x18\t \x01(\tH\x03R\x06status\x88\x01\x01\x12\x1c\n" +
 	"\aall_day\x18\n" +
-	" \x01(\bH\x03R\x06allDay\x88\x01\x01\x12\x1d\n" +
-	"\aoutcome\x18\v \x01(\tH\x04R\aoutcome\x88\x01\x01\x12\x1f\n" +
-	"\blocation\x18\f \x01(\tH\x05R\blocation\x88\x01\x01\x12\x15\n" +
-	"\x03url\x18\r \x01(\tH\x06R\x03url\x88\x01\x01\x12\x19\n" +
-	"\x05color\x18\x0e \x01(\tH\aR\x05color\x88\x01\x01\x12\x19\n" +
-	"\x05rrule\x18\x0f \x01(\tH\bR\x05rrule\x88\x01\x01\x12\x1d\n" +
-	"\aexdates\x18\x10 \x01(\tH\tR\aexdates\x88\x01\x01B\a\n" +
-	"\x05_noteB\a\n" +
+	" \x01(\bH\x04R\x06allDay\x88\x01\x01\x12\x1d\n" +
+	"\aoutcome\x18\v \x01(\tH\x05R\aoutcome\x88\x01\x01\x12\x1f\n" +
+	"\blocation\x18\f \x01(\tH\x06R\blocation\x88\x01\x01\x12\x15\n" +
+	"\x03url\x18\r \x01(\tH\aR\x03url\x88\x01\x01\x12\x19\n" +
+	"\x05color\x18\x0e \x01(\tH\bR\x05color\x88\x01\x01\x12\x19\n" +
+	"\x05rrule\x18\x0f \x01(\tH\tR\x05rrule\x88\x01\x01\x12\x1d\n" +
+	"\aexdates\x18\x10 \x01(\tH\n" +
+	"R\aexdates\x88\x01\x01\x12%\n" +
+	"\x0erecurrence_day\x18\x11 \x01(\tR\rrecurrenceDayB\a\n" +
+	"\x05_noteB\x13\n" +
+	"\x11_reminder_minutesB\a\n" +
 	"\x05_kindB\t\n" +
 	"\a_statusB\n" +
 	"\n" +
@@ -1654,9 +1682,10 @@ const file_kratos_office_v1_schedule_proto_rawDesc = "" +
 	"\x14SearchEventsResponse\x123\n" +
 	"\x05items\x18\x01 \x03(\v2\x1d.kratos.office.v1.OfficeEventR\x05items\"'\n" +
 	"\x0fGetEventRequest\x12\x14\n" +
-	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"*\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"Q\n" +
 	"\x12DeleteEventRequest\x12\x14\n" +
-	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"\x84\x01\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12%\n" +
+	"\x0erecurrence_day\x18\x02 \x01(\tR\rrecurrenceDay\"\x84\x01\n" +
 	"\x16ListEventsRangeRequest\x126\n" +
 	"\x05start\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x02R\x05start\x122\n" +
 	"\x03end\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x02R\x03end\"N\n" +

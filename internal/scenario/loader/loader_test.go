@@ -365,3 +365,61 @@ func TestLoadCompanySpec_NotFound(t *testing.T) {
 		t.Fatal("LoadCompanySpec() expected error for missing dir, got nil")
 	}
 }
+
+func TestLoadCompanySpec_SoftwareDevCoreToolProfiles(t *testing.T) {
+	spec, err := LoadCompanySpec("..", "softwaredev")
+	if err != nil {
+		t.Fatalf("LoadCompanySpec(softwaredev) error = %v", err)
+	}
+	byKey := make(map[string]AgentSpec, len(spec.Agents))
+	for _, a := range spec.Agents {
+		byKey[a.Key] = a
+	}
+
+	researchKeys := []string{
+		"go-senior-architect",
+		"go-senior-code-review",
+		"vue3-senior-code-review",
+		"system-architect-general",
+		"security-architect-general",
+		"product-manager-general",
+		"api-architect-design",
+	}
+	for _, k := range researchKeys {
+		a, ok := byKey[k]
+		if !ok {
+			t.Fatalf("missing expected softwaredev agent %q", k)
+		}
+		if a.ToolsProfile != "research" {
+			t.Errorf("%s: ToolsProfile = %q, want research", k, a.ToolsProfile)
+		}
+		if len(a.ToolsAllow) != 3 || a.ToolsAllow[0] != "read_lints" || a.ToolsAllow[1] != "use_skill" || a.ToolsAllow[2] != "mcp_broker" {
+			t.Errorf("%s: unexpected ToolsAllow = %v", k, a.ToolsAllow)
+		}
+	}
+
+	codingKeys := []string{
+		"go-senior-general",
+		"vue3-senior-general",
+		"python-senior-general",
+		"typescript-expert-general",
+		"devops-engineer-general",
+		"qa-engineer-general",
+		"dba-postgresql",
+	}
+	for _, k := range codingKeys {
+		a, ok := byKey[k]
+		if !ok {
+			t.Fatalf("missing expected softwaredev agent %q", k)
+		}
+		if a.ToolsProfile != "coding" {
+			t.Errorf("%s: ToolsProfile = %q, want coding", k, a.ToolsProfile)
+		}
+		if len(a.ToolsAllow) != 2 || a.ToolsAllow[0] != "group:sandbox" || a.ToolsAllow[1] != "read_lints" {
+			t.Errorf("%s: unexpected ToolsAllow = %v", k, a.ToolsAllow)
+		}
+		if len(a.ToolsDeny) != 4 || a.ToolsDeny[0] != "shell_exec" || a.ToolsDeny[1] != "exec_command" || a.ToolsDeny[2] != "claude_code" || a.ToolsDeny[3] != "delete_file" {
+			t.Errorf("%s: unexpected ToolsDeny = %v", k, a.ToolsDeny)
+		}
+	}
+}

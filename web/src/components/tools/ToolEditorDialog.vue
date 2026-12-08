@@ -2,58 +2,112 @@
   <AppDialog
     :model-value="open"
     :title="editingId ? t('toolsPage.editor.editTitle') : t('toolsPage.editor.createTitle')"
-    :subtitle="editingId ? form.display_name : ''"
+    :subtitle="editingId ? form.display_name || form.key : ''"
     size="xl"
+    card-class="tool-editor-dialog"
     :loading="saving"
     @update:model-value="onDialogUpdate"
   >
     <template #header-prefix>
-      <q-btn flat dense round icon="arrow_back" class="app-registry-icon-btn" :disable="saving" @click="tryClose">
+      <q-btn
+        flat
+        dense
+        round
+        icon="arrow_back"
+        :aria-label="t('toolsPage.editor.back')"
+        :disable="saving"
+        @click="tryClose"
+      >
         <q-tooltip>{{ t('toolsPage.editor.back') }}</q-tooltip>
       </q-btn>
-      <q-btn flat dense round icon="help_outline" class="app-registry-icon-btn" @click="helpOpen = true">
+      <q-btn
+        flat
+        dense
+        round
+        icon="help_outline"
+        :aria-label="t('toolsPage.editor.help')"
+        @click="helpOpen = true"
+      >
         <q-tooltip>{{ t('toolsPage.editor.help') }}</q-tooltip>
       </q-btn>
     </template>
 
-    <div class="tool-editor-shell__body">
-      <aside class="tool-editor-aside">
+    <template #header-actions>
+      <span v-if="dirty" class="tool-editor-header__dirty">
+        <span class="cap-dot cap-dot--watch" aria-hidden="true" />
+        未保存
+      </span>
+      <q-btn
+        flat
+        dense
+        no-caps
+        no-wrap
+        :label="t('toolsPage.editor.cancel')"
+        :disable="saving"
+        @click="tryClose"
+      >
+        <q-tooltip>{{ t('toolsPage.editor.cancel') }}</q-tooltip>
+      </q-btn>
+      <q-btn
+        unelevated
+        dense
+        no-caps
+        no-wrap
+        color="primary"
+        icon="save"
+        :label="t('toolsPage.editor.save')"
+        :loading="saving"
+        @click="$emit('save')"
+      >
+        <q-tooltip>{{ t('toolsPage.editor.save') }} (Ctrl+S)</q-tooltip>
+      </q-btn>
+      <span class="tool-editor-header__divider" aria-hidden="true" />
+    </template>
+
+    <div
+      class="tool-editor-shell__body"
+      @keydown.ctrl.s.prevent="$emit('save')"
+      @keydown.meta.s.prevent="$emit('save')"
+    >
+      <aside class="tool-editor-aside" aria-label="工具配置导航">
         <div class="tool-editor-aside__nav">
           <div class="tool-editor-aside__nav-title">{{ t('toolsPage.editor.navTitle') }}</div>
-          <div
+          <button
             v-for="(section, idx) in navSections"
             :key="section.id"
+            type="button"
             class="tool-editor-aside__nav-item"
             :class="{ 'tool-editor-aside__nav-item--active': activeSection === section.id }"
             @click="scrollToSection(section.id)"
           >
-            <div class="tool-editor-aside__nav-num">{{ idx + 1 }}</div>
-            <div class="tool-editor-aside__nav-text">
-              <div class="tool-editor-aside__nav-label">{{ section.label }}</div>
-              <div class="tool-editor-aside__nav-hint">{{ section.hint }}</div>
-            </div>
-          </div>
+            <span class="tool-editor-aside__nav-num cap-mono">{{ idx + 1 }}</span>
+            <span class="tool-editor-aside__nav-text">
+              <span class="tool-editor-aside__nav-label">{{ section.label }}</span>
+              <span class="tool-editor-aside__nav-hint">{{ section.hint }}</span>
+            </span>
+          </button>
         </div>
 
         <div class="tool-editor-aside__validation">
           <div class="tool-editor-aside__nav-title">{{ t('toolsPage.editor.validationTitle') }}</div>
-          <div
-            v-for="check in validationChecks"
-            :key="check.key"
-            class="tool-editor-aside__check row items-center q-gutter-xs"
-          >
-            <q-icon :name="check.ok ? 'check_circle' : 'error'" :color="check.ok ? 'positive' : 'warning'" size="xs" />
-            <span class="text-caption">{{ check.label }}</span>
+          <div v-for="check in validationChecks" :key="check.key" class="tool-editor-aside__check">
+            <span class="cap-dot" :class="check.ok ? 'cap-dot--ok' : 'cap-dot--watch'" aria-hidden="true" />
+            <span class="tool-editor-aside__check-label" :class="{ 'tool-editor-aside__check-label--warn': !check.ok }">
+              {{ check.label }}
+            </span>
           </div>
         </div>
 
         <div v-if="editingId && diffLines.length" class="tool-editor-aside__diff">
-          <div class="tool-editor-aside__nav-title">{{ t('toolsPage.editor.diffTitle') }}</div>
+          <div class="tool-editor-aside__nav-title">
+            {{ t('toolsPage.editor.diffTitle') }}
+            <span class="tool-editor-aside__diff-count cap-mono">{{ diffLines.length }}</span>
+          </div>
           <div class="tool-editor-aside__diff-list">
-            <div v-for="(line, i) in diffLines.slice(0, 6)" :key="i" class="tool-editor-aside__diff-line text-caption">
+            <div v-for="(line, i) in diffLines.slice(0, 6)" :key="i" class="tool-editor-aside__diff-line" :title="line">
               {{ line }}
             </div>
-            <div v-if="diffLines.length > 6" class="text-caption text-grey">
+            <div v-if="diffLines.length > 6" class="tool-editor-aside__diff-more">
               {{ t('toolsPage.editor.diffMore', { count: diffLines.length - 6 }) }}
             </div>
           </div>
@@ -63,18 +117,20 @@
       <main class="tool-editor-main">
         <div ref="scrollContainer" class="tool-editor-main__scroll" @scroll="onScroll">
           <div class="tool-editor-main__content">
+            <!-- 1. 基础信息 -->
             <section id="section-basic" class="tool-editor-section">
-              <div class="tool-editor-section__header">
-                <div class="tool-editor-section__step">1</div>
-                <div>
-                  <h3 class="tool-editor-section__title">{{ t('toolsPage.editor.basicTitle') }}</h3>
-                  <p class="tool-editor-section__desc">
+              <header class="tool-editor-section__header">
+                <span class="tool-editor-section__step cap-mono">1</span>
+                <h3 class="tool-editor-section__title">{{ t('toolsPage.editor.basicTitle') }}</h3>
+                <button type="button" class="app-hint-btn" aria-label="查看基础信息说明">
+                  <q-icon name="error_outline" size="15px" aria-hidden="true" />
+                  <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="340px">
                     {{ t('toolsPage.editor.basicDesc') }}
-                  </p>
-                </div>
-              </div>
+                  </q-tooltip>
+                </button>
+              </header>
 
-              <div v-if="!editingId" class="tool-template-grid q-mb-md">
+              <div v-if="!editingId" class="tool-template-grid">
                 <button
                   v-for="tpl in templates"
                   :key="tpl.id"
@@ -84,90 +140,123 @@
                   @click="$emit('apply-template', tpl.id)"
                 >
                   <span class="tool-template-card__label">{{ tpl.label }}</span>
-                  <span class="tool-template-card__caption">{{ tpl.caption }}</span>
+                  <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="260px">
+                    {{ tpl.caption }}
+                  </q-tooltip>
                 </button>
               </div>
 
-              <div class="app-form-field-grid app-form-field-grid--2col">
-                <tool-field-hint-input
-                  :model-value="form.key"
-                  :label="t('toolsPage.editor.fieldKey')"
-                  :hint="hints.key"
-                  :disable="Boolean(editingId)"
-                  @update:model-value="$emit('patch-form', { key: $event })"
-                />
-                <tool-field-hint-input
-                  :model-value="form.display_name"
-                  :label="t('toolsPage.editor.fieldName')"
-                  :hint="hints.display_name"
-                  @update:model-value="$emit('patch-form', { display_name: $event })"
-                />
+              <div class="tool-editor-basic-grid">
+                <div class="tool-editor-basic-grid__row-2">
+                  <tool-field-hint-input
+                    :model-value="form.key"
+                    :label="t('toolsPage.editor.fieldKey')"
+                    :hint="hints.key"
+                    :disable="Boolean(editingId)"
+                    mono
+                    @update:model-value="$emit('patch-form', { key: $event })"
+                  />
+                  <tool-field-hint-input
+                    :model-value="form.display_name"
+                    :label="t('toolsPage.editor.fieldName')"
+                    :hint="hints.display_name"
+                    @update:model-value="$emit('patch-form', { display_name: $event })"
+                  />
+                </div>
+
+                <div class="tool-editor-basic-grid__row-3">
+                  <q-input
+                    :model-value="form.category"
+                    dense
+                    outlined
+                    class="cap-mono"
+                    :label="t('toolsPage.editor.fieldCategory')"
+                    @update:model-value="$emit('patch-form', { category: String($event ?? 'custom') })"
+                  >
+                    <q-tooltip v-if="hints.category" anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="300px">
+                      {{ hints.category }}
+                    </q-tooltip>
+                  </q-input>
+
+                  <q-select
+                    v-if="!editingId"
+                    :model-value="form.source"
+                    dense
+                    outlined
+                    emit-value
+                    map-options
+                    :label="t('toolsPage.editor.fieldSource')"
+                    :options="sourceOptions"
+                    @update:model-value="$emit('patch-form', { source: String($event ?? 'external') })"
+                  >
+                    <q-tooltip v-if="hints.source" anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="300px">
+                      {{ hints.source }}
+                    </q-tooltip>
+                  </q-select>
+                  <q-input
+                    v-else
+                    :model-value="form.source"
+                    dense
+                    outlined
+                    readonly
+                    class="cap-mono"
+                    :label="t('toolsPage.editor.fieldSource')"
+                  >
+                    <q-tooltip v-if="hints.source" anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="300px">
+                      {{ hints.source }}
+                    </q-tooltip>
+                  </q-input>
+
+                  <q-select
+                    :model-value="form.risk_level"
+                    dense
+                    outlined
+                    emit-value
+                    map-options
+                    :label="t('toolsPage.editor.fieldRisk')"
+                    :options="riskOptions"
+                    @update:model-value="$emit('patch-form', { risk_level: String($event ?? 'low') })"
+                  >
+                    <q-tooltip v-if="hints.risk_level" anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="300px">
+                      {{ hints.risk_level }}
+                    </q-tooltip>
+                  </q-select>
+                </div>
+
                 <q-input
-                  class="app-grid-span-full app-field-long"
+                  class="tool-editor-basic-grid__desc"
                   :model-value="form.description"
                   dense
                   outlined
                   autogrow
                   type="textarea"
                   :label="t('toolsPage.editor.fieldDesc')"
-                  :hint="hints.description"
                   @update:model-value="$emit('patch-form', { description: String($event ?? '') })"
-                />
-                <q-input
-                  :model-value="form.category"
-                  dense
-                  outlined
-                  :label="t('toolsPage.editor.fieldCategory')"
-                  :hint="hints.category"
-                  @update:model-value="$emit('patch-form', { category: String($event ?? 'custom') })"
-                />
-                <q-select
-                  v-if="!editingId"
-                  :model-value="form.source"
-                  dense
-                  outlined
-                  emit-value
-                  map-options
-                  :label="t('toolsPage.editor.fieldSource')"
-                  :hint="hints.source"
-                  :options="sourceOptions"
-                  @update:model-value="$emit('patch-form', { source: String($event ?? 'external') })"
-                />
-                <q-input
-                  v-else
-                  :model-value="form.source"
-                  dense
-                  outlined
-                  readonly
-                  :label="t('toolsPage.editor.fieldSource')"
-                  :hint="hints.source"
-                />
-                <q-select
-                  :model-value="form.risk_level"
-                  dense
-                  outlined
-                  emit-value
-                  map-options
-                  :label="t('toolsPage.editor.fieldRisk')"
-                  :hint="hints.risk_level"
-                  :options="riskOptions"
-                  @update:model-value="$emit('patch-form', { risk_level: String($event ?? 'low') })"
-                />
+                >
+                  <q-tooltip v-if="hints.description" anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="340px">
+                    {{ hints.description }}
+                  </q-tooltip>
+                </q-input>
               </div>
             </section>
 
+            <!-- 2. 运行策略 -->
             <section id="section-policy" class="tool-editor-section">
-              <div class="tool-editor-section__header">
-                <div class="tool-editor-section__step">2</div>
-                <div>
-                  <h3 class="tool-editor-section__title">{{ t('toolsPage.editor.policyTitle') }}</h3>
-                  <p class="tool-editor-section__desc">{{ t('toolsPage.editor.policyDesc') }}</p>
-                </div>
-              </div>
+              <header class="tool-editor-section__header">
+                <span class="tool-editor-section__step cap-mono">2</span>
+                <h3 class="tool-editor-section__title">{{ t('toolsPage.editor.policyTitle') }}</h3>
+                <button type="button" class="app-hint-btn" aria-label="查看运行策略说明">
+                  <q-icon name="error_outline" size="15px" aria-hidden="true" />
+                  <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="340px">
+                    {{ t('toolsPage.editor.policyDesc') }}
+                  </q-tooltip>
+                </button>
+              </header>
 
-              <q-banner v-if="registryLocked" rounded class="settings-warning-banner q-mb-sm">
-                {{ t('toolsPage.editor.registryBanner') }}
-              </q-banner>
+              <div v-if="registryLocked" class="cap-note tool-editor-note" role="note">
+                <q-icon name="lock_outline" size="16px" aria-hidden="true" />
+                <span class="cap-note__body">{{ t('toolsPage.editor.registryBanner') }}</span>
+              </div>
 
               <tool-policy-toggle-list
                 :form="form"
@@ -175,28 +264,35 @@
                 @patch-form="$emit('patch-form', $event)"
               />
 
-              <q-banner rounded dense class="settings-info-banner q-mt-sm">
-                {{ t('toolsPage.editor.agentConfigPre')
-                }}<router-link :to="{ name: 'agents' }" class="text-primary">{{
-                  t('toolsPage.editor.agentConfigLink')
-                }}</router-link
-                >{{ t('toolsPage.editor.agentConfigPost') }}
-              </q-banner>
+              <div class="cap-note cap-note--info tool-editor-note">
+                <q-icon name="info_outline" size="16px" aria-hidden="true" />
+                <span class="cap-note__body">
+                  {{ t('toolsPage.editor.agentConfigPre')
+                  }}<router-link :to="{ name: 'agents' }" class="tool-editor-note__link">{{
+                    t('toolsPage.editor.agentConfigLink')
+                  }}</router-link
+                  >{{ t('toolsPage.editor.agentConfigPost') }}
+                </span>
+              </div>
             </section>
 
+            <!-- 3. 调用参数 -->
             <section id="section-params" class="tool-editor-section">
-              <div class="tool-editor-section__header">
-                <div class="tool-editor-section__step">3</div>
-                <div>
-                  <h3 class="tool-editor-section__title">{{ t('toolsPage.editor.paramsTitle') }}</h3>
-                  <p class="tool-editor-section__desc">{{ t('toolsPage.editor.paramsDesc') }}</p>
-                  <p class="tool-editor-section__desc-detail">
-                    <strong>{{ t('toolsPage.editor.paramsWhen') }}</strong
-                    >{{ t('toolsPage.editor.paramsWhenText') }} <strong>{{ t('toolsPage.editor.paramsAfter') }}</strong
-                    >{{ t('toolsPage.editor.paramsAfterText') }}
-                  </p>
-                </div>
-              </div>
+              <header class="tool-editor-section__header">
+                <span class="tool-editor-section__step cap-mono">3</span>
+                <h3 class="tool-editor-section__title">{{ t('toolsPage.editor.paramsTitle') }}</h3>
+                <button type="button" class="app-hint-btn" aria-label="查看调用参数说明">
+                  <q-icon name="error_outline" size="15px" aria-hidden="true" />
+                  <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="380px">
+                    <div>{{ t('toolsPage.editor.paramsDesc') }}</div>
+                    <div class="q-mt-xs">
+                      {{ t('toolsPage.editor.paramsWhen') }}{{ t('toolsPage.editor.paramsWhenText') }}
+                      {{ t('toolsPage.editor.paramsAfter') }}{{ t('toolsPage.editor.paramsAfterText') }}
+                    </div>
+                  </q-tooltip>
+                </button>
+              </header>
+
               <tool-schema-builder
                 :model-value="form.parameters_schema_json"
                 :title="t('toolsPage.editor.paramsBuilderTitle')"
@@ -204,15 +300,13 @@
                 :readonly="schemaReadonly"
                 @update:model-value="$emit('patch-form', { parameters_schema_json: $event })"
               />
-              <q-expansion-item dense-toggle :label="t('toolsPage.editor.resultExpLabel')" class="q-mt-md">
-                <div class="q-pt-sm">
-                  <p class="tool-editor-section__desc-detail">
-                    {{ t('toolsPage.editor.resultDesc') }}
-                  </p>
+
+              <q-expansion-item dense dense-toggle :label="t('toolsPage.editor.resultExpLabel')" class="tool-editor-exp">
+                <div class="tool-editor-exp__body">
                   <tool-schema-builder
                     :model-value="form.result_schema_json"
                     :title="t('toolsPage.editor.resultBuilderTitle')"
-                    :hint="hints.result_schema_json"
+                    :hint="`${t('toolsPage.editor.resultDesc')} ${hints.result_schema_json}`"
                     :readonly="schemaReadonly"
                     @update:model-value="$emit('patch-form', { result_schema_json: $event })"
                   />
@@ -220,50 +314,67 @@
               </q-expansion-item>
             </section>
 
+            <!-- 4. 管理员配置 -->
             <section id="section-config" class="tool-editor-section">
-              <div class="tool-editor-section__header">
-                <div class="tool-editor-section__step">4</div>
-                <div>
-                  <h3 class="tool-editor-section__title">{{ t('toolsPage.editor.configTitle') }}</h3>
-                  <p class="tool-editor-section__desc">
-                    {{ t('toolsPage.editor.configDesc') }}
-                  </p>
-                  <p class="tool-editor-section__desc-detail">
-                    <strong>{{ t('toolsPage.editor.configWhen') }}</strong
-                    >{{ t('toolsPage.editor.configWhenText') }} <strong>{{ t('toolsPage.editor.configAfter') }}</strong
-                    >{{ t('toolsPage.editor.configAfterText') }}
-                  </p>
-                </div>
-              </div>
+              <header class="tool-editor-section__header">
+                <span class="tool-editor-section__step cap-mono">4</span>
+                <h3 class="tool-editor-section__title">{{ t('toolsPage.editor.configTitle') }}</h3>
+                <button type="button" class="app-hint-btn" aria-label="查看管理员配置说明">
+                  <q-icon name="error_outline" size="15px" aria-hidden="true" />
+                  <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="380px">
+                    <div>{{ t('toolsPage.editor.configDesc') }}</div>
+                    <div class="q-mt-xs">
+                      {{ t('toolsPage.editor.configWhen') }}{{ t('toolsPage.editor.configWhenText') }}
+                      {{ t('toolsPage.editor.configAfter') }}{{ t('toolsPage.editor.configAfterText') }}
+                    </div>
+                  </q-tooltip>
+                </button>
+              </header>
 
               <q-expansion-item
+                dense
                 dense-toggle
                 :default-opened="!hasConfigSchema"
                 :label="t('toolsPage.editor.configSchemaExpLabel')"
-                class="q-mb-md"
+                class="tool-editor-exp"
               >
-                <div class="q-pt-sm">
-                  <p class="tool-editor-section__desc-detail">
-                    {{ t('toolsPage.editor.configSchemaDesc') }}
-                  </p>
+                <div class="tool-editor-exp__body">
                   <tool-schema-builder
                     :model-value="form.config_schema_json"
                     :title="t('toolsPage.editor.configSchemaBuilderTitle')"
-                    :hint="hints.config_schema_json"
+                    :hint="`${t('toolsPage.editor.configSchemaDesc')} ${hints.config_schema_json}`"
                     :readonly="schemaReadonly"
                     @update:model-value="$emit('patch-form', { config_schema_json: $event })"
                   />
                 </div>
               </q-expansion-item>
 
-              <div class="tool-editor-section__subtitle">{{ t('toolsPage.editor.currentConfig') }}</div>
-              <q-banner v-if="form.key === 'web_research'" rounded dense class="settings-info-banner q-mb-sm">
-                {{ t('toolsPage.editor.webResearchPre')
-                }}<router-link :to="{ name: 'settings' }" class="text-primary">{{
-                  t('toolsPage.editor.webResearchLink')
-                }}</router-link
-                >{{ t('toolsPage.editor.webResearchPost') }}
-              </q-banner>
+              <div class="tool-editor-section__subhead">
+                <span class="tool-editor-section__subtitle">{{ t('toolsPage.editor.currentConfig') }}</span>
+                <button
+                  v-if="hints.config_json"
+                  type="button"
+                  class="app-hint-btn"
+                  aria-label="查看当前配置说明"
+                >
+                  <q-icon name="error_outline" size="15px" aria-hidden="true" />
+                  <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="340px">
+                    {{ hints.config_json }}
+                  </q-tooltip>
+                </button>
+              </div>
+
+              <div v-if="form.key === 'web_research'" class="cap-note cap-note--info tool-editor-note">
+                <q-icon name="info_outline" size="16px" aria-hidden="true" />
+                <span class="cap-note__body">
+                  {{ t('toolsPage.editor.webResearchPre')
+                  }}<router-link :to="{ name: 'settings' }" class="tool-editor-note__link">{{
+                    t('toolsPage.editor.webResearchLink')
+                  }}</router-link
+                  >{{ t('toolsPage.editor.webResearchPost') }}
+                </span>
+              </div>
+
               <template v-if="hasConfigSchema">
                 <tool-schema-form
                   :schema-json="form.config_schema_json"
@@ -278,101 +389,121 @@
                 outlined
                 autogrow
                 dense
-                class="app-field-long"
+                class="cap-mono"
                 :label="t('toolsPage.editor.configJsonLabel')"
-                :hint="hints.config_json"
                 :readonly="schemaReadonly"
                 :error="Boolean(jsonErrors.config_json)"
                 :error-message="jsonErrors.config_json"
                 @update:model-value="$emit('patch-form', { config_json: String($event ?? '{}') })"
-              />
-              <q-banner v-if="extraConfigKeys.length" rounded class="settings-warning-banner q-mt-sm">
-                {{ t('toolsPage.editor.extraKeysBanner', { keys: extraConfigKeys.join(', ') }) }}
-              </q-banner>
+              >
+                <q-tooltip v-if="hints.config_json" anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="340px">
+                  {{ hints.config_json }}
+                </q-tooltip>
+              </q-input>
+
+              <div v-if="extraConfigKeys.length" class="cap-note tool-editor-note" role="alert">
+                <q-icon name="warning_amber" size="16px" aria-hidden="true" />
+                <span class="cap-note__body">
+                  {{ t('toolsPage.editor.extraKeysBanner', { keys: extraConfigKeys.join(', ') }) }}
+                </span>
+              </div>
             </section>
 
+            <!-- 5. 高级选项 -->
             <section id="section-advanced" class="tool-editor-section">
-              <div class="tool-editor-section__header">
-                <div class="tool-editor-section__step">5</div>
-                <div>
-                  <h3 class="tool-editor-section__title">{{ t('toolsPage.editor.advancedTitle') }}</h3>
-                  <p class="tool-editor-section__desc">{{ t('toolsPage.editor.advancedDesc') }}</p>
-                  <p class="tool-editor-section__desc-detail">
-                    <strong>{{ t('toolsPage.editor.advancedWhen') }}</strong
-                    >{{ t('toolsPage.editor.advancedWhenText') }}
-                    <strong>{{ t('toolsPage.editor.advancedAfter') }}</strong
-                    >{{ t('toolsPage.editor.advancedAfterText') }}
-                  </p>
-                </div>
+              <header class="tool-editor-section__header">
+                <span class="tool-editor-section__step cap-mono">5</span>
+                <h3 class="tool-editor-section__title">{{ t('toolsPage.editor.advancedTitle') }}</h3>
+                <button type="button" class="app-hint-btn" aria-label="查看高级选项说明">
+                  <q-icon name="error_outline" size="15px" aria-hidden="true" />
+                  <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]" max-width="380px">
+                    <div>{{ t('toolsPage.editor.advancedDesc') }}</div>
+                    <div class="q-mt-xs">
+                      {{ t('toolsPage.editor.advancedWhen') }}{{ t('toolsPage.editor.advancedWhenText') }}
+                      {{ t('toolsPage.editor.advancedAfter') }}{{ t('toolsPage.editor.advancedAfterText') }}
+                    </div>
+                  </q-tooltip>
+                </button>
+              </header>
+
+              <div v-if="registryLocked" class="cap-note cap-note--info tool-editor-note">
+                <q-icon name="lock_outline" size="16px" aria-hidden="true" />
+                <span class="cap-note__body">{{ t('toolsPage.editor.advancedRegistryBanner') }}</span>
               </div>
-              <q-banner v-if="registryLocked" rounded dense class="settings-info-banner q-mb-sm">
-                {{ t('toolsPage.editor.advancedRegistryBanner') }}
-              </q-banner>
-              <q-expansion-item dense-toggle :label="t('toolsPage.editor.defaultConfigExp')">
-                <div class="q-pt-sm column q-gutter-sm">
-                  <ul v-if="defaultDiffLines.length" class="app-registry-muted-caption q-pl-md q-ma-none">
-                    <li v-for="(line, i) in defaultDiffLines" :key="i">{{ line }}</li>
-                  </ul>
-                  <q-input
-                    :model-value="form.default_config_json"
-                    type="textarea"
-                    outlined
-                    autogrow
-                    dense
-                    class="app-field-long"
-                    :label="t('toolsPage.editor.defaultConfigLabel')"
-                    :readonly="registryLocked"
-                    :error="Boolean(jsonErrors.default_config_json)"
-                    :error-message="jsonErrors.default_config_json"
-                    @update:model-value="$emit('patch-form', { default_config_json: String($event ?? '{}') })"
-                  />
-                  <q-btn
-                    v-if="!registryLocked"
-                    flat
-                    dense
-                    no-caps
-                    size="sm"
-                    :label="t('toolsPage.editor.copyFromCurrent')"
-                    @click="$emit('patch-form', { default_config_json: form.config_json })"
-                  />
-                </div>
-              </q-expansion-item>
-              <q-expansion-item dense-toggle :label="t('toolsPage.editor.metadataExp')">
-                <div class="q-pt-sm">
-                  <q-input
-                    :model-value="form.metadata_json"
-                    type="textarea"
-                    outlined
-                    autogrow
-                    dense
-                    class="app-field-long"
-                    :label="t('toolsPage.editor.metadataLabel')"
-                    :readonly="registryLocked"
-                    :error="Boolean(jsonErrors.metadata_json)"
-                    :error-message="jsonErrors.metadata_json"
-                    @update:model-value="$emit('patch-form', { metadata_json: String($event ?? '{}') })"
-                  />
-                </div>
-              </q-expansion-item>
-              <q-expansion-item dense-toggle :label="t('toolsPage.editor.rawExp')">
-                <div class="q-pt-sm column q-gutter-sm">
-                  <q-input
-                    v-for="field in rawFields"
-                    :key="field.key"
-                    :model-value="form[field.key]"
-                    type="textarea"
-                    outlined
-                    autogrow
-                    dense
-                    class="app-field-long"
-                    :label="field.label"
-                    :readonly="registryLocked"
-                    :error="Boolean(jsonErrors[field.key])"
-                    :error-message="jsonErrors[field.key]"
-                    @update:model-value="$emit('patch-form', { [field.key]: String($event ?? '{}') })"
-                  />
-                </div>
-              </q-expansion-item>
+
+              <div class="tool-editor-exp-stack">
+                <q-expansion-item dense dense-toggle :label="t('toolsPage.editor.defaultConfigExp')" class="tool-editor-exp">
+                  <div class="tool-editor-exp__body column q-gutter-sm">
+                    <ul v-if="defaultDiffLines.length" class="app-registry-muted-caption q-pl-md q-ma-none">
+                      <li v-for="(line, i) in defaultDiffLines" :key="i">{{ line }}</li>
+                    </ul>
+                    <q-input
+                      :model-value="form.default_config_json"
+                      type="textarea"
+                      outlined
+                      autogrow
+                      dense
+                      class="cap-mono"
+                      :label="t('toolsPage.editor.defaultConfigLabel')"
+                      :readonly="registryLocked"
+                      :error="Boolean(jsonErrors.default_config_json)"
+                      :error-message="jsonErrors.default_config_json"
+                      @update:model-value="$emit('patch-form', { default_config_json: String($event ?? '{}') })"
+                    />
+                    <div v-if="!registryLocked" class="row justify-end">
+                      <q-btn
+                        flat
+                        dense
+                        round
+                        size="sm"
+                        icon="content_copy"
+                        :aria-label="t('toolsPage.editor.copyFromCurrent')"
+                        @click="$emit('patch-form', { default_config_json: form.config_json })"
+                      >
+                        <q-tooltip>{{ t('toolsPage.editor.copyFromCurrent') }}</q-tooltip>
+                      </q-btn>
+                    </div>
+                  </div>
+                </q-expansion-item>
+
+                <q-expansion-item dense dense-toggle :label="t('toolsPage.editor.metadataExp')" class="tool-editor-exp">
+                  <div class="tool-editor-exp__body">
+                    <q-input
+                      :model-value="form.metadata_json"
+                      type="textarea"
+                      outlined
+                      autogrow
+                      dense
+                      class="cap-mono"
+                      :label="t('toolsPage.editor.metadataLabel')"
+                      :readonly="registryLocked"
+                      :error="Boolean(jsonErrors.metadata_json)"
+                      :error-message="jsonErrors.metadata_json"
+                      @update:model-value="$emit('patch-form', { metadata_json: String($event ?? '{}') })"
+                    />
+                  </div>
+                </q-expansion-item>
+
+                <q-expansion-item dense dense-toggle :label="t('toolsPage.editor.rawExp')" class="tool-editor-exp">
+                  <div class="tool-editor-exp__body column q-gutter-sm">
+                    <q-input
+                      v-for="field in rawFields"
+                      :key="field.key"
+                      :model-value="form[field.key]"
+                      type="textarea"
+                      outlined
+                      autogrow
+                      dense
+                      class="cap-mono"
+                      :label="field.label"
+                      :readonly="registryLocked"
+                      :error="Boolean(jsonErrors[field.key])"
+                      :error-message="jsonErrors[field.key]"
+                      @update:model-value="$emit('patch-form', { [field.key]: String($event ?? '{}') })"
+                    />
+                  </div>
+                </q-expansion-item>
+              </div>
             </section>
           </div>
         </div>
@@ -380,24 +511,11 @@
     </div>
 
     <tool-editor-help-drawer v-model:open="helpOpen" />
-
-    <template #actions>
-      <q-btn outline no-caps :label="t('toolsPage.editor.cancel')" @click="tryClose" />
-      <q-btn
-        no-caps
-        unelevated
-        class="app-registry-primary-btn"
-        icon="save"
-        :label="t('toolsPage.editor.save')"
-        :loading="saving"
-        @click="$emit('save')"
-      />
-    </template>
   </AppDialog>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AppDialog from '../common/AppDialog.vue';
 import { toolCreateTemplates, toolFieldHints, isRegistryLockedTool } from '../../features/tools/toolEditorCopy';
@@ -456,8 +574,6 @@ watch(
   () => props.activeSection,
   (id) => {
     if (!id || !props.open) return;
-    // 变化源自本地（onScroll 滚动监听 / scrollToSection 已处理）时不重复滚动，
-    // 否则手动滚动会被 watch 回写"吸回"到分区顶部。
     if (id === localSection.value) return;
     scrollToSection(id);
   },
@@ -502,7 +618,6 @@ const extraConfigKeys = computed(() => configExtraKeys(props.form.config_json, p
 
 const defaultDiffLines = computed(() => configDiffSummary(props.form.config_json, props.form.default_config_json));
 
-// 变更预览：当前表单 vs 打开时快照（真差分，与 dirty 判定同口径）。
 const diffLines = computed(() => {
   if (!props.editingId) return [];
   return diffToolFormLines(
@@ -522,7 +637,6 @@ const validationChecks = computed(() => {
   );
   const errors = validateToolJsonFields(fieldObj, keys);
   return [
-    // 与 store save() 的客户端校验口径一致：必填 → JSON → 多余字段。
     {
       key: 'required',
       label: t('toolsPage.editor.checkRequired'),
@@ -547,14 +661,11 @@ function scrollToSection(id: string) {
   const el = document.getElementById(`section-${id}`);
   const scroller = scrollContainer.value;
   if (!el || !scroller) return;
-  // 平滑滚动期间抑制滚动监听：否则 onScroll 会把 activeSection 抢回当前位置，
-  // 经 watch 回写后把滚动目标又拉回顶部，导致导航失效（实测停在 scrollTop≈75）。
   scrollSpySuppressUntil.value = Date.now() + 800;
   clearTimeout(scrollSpyTimer);
   scrollSpyTimer = setTimeout(() => {
     scrollSpySuppressUntil.value = 0;
   }, 850);
-  // rect 坐标系：section 的 offsetParent 是 q-card 而非滚动容器，offsetTop 不能直接用于 scrollTo。
   const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 16;
   scroller.scrollTo({ top, behavior: 'smooth' });
 }
@@ -575,7 +686,6 @@ function onScroll() {
 }
 
 function tryClose() {
-  // 未保存确认弹窗上收 Page 层（红线 #4）：由父级决定放弃或继续编辑。
   if (props.dirty) {
     emit('request-close');
   } else {
@@ -588,12 +698,11 @@ function onDialogUpdate(val: boolean) {
     tryClose();
   }
 }
-</script>
 
-<style scoped>
-/* 迁到 AppDialog 后滚动容器由 dialog body 提供：两栏布局须占满 body 可视高度，
-   main 侧保留自己的滚动节点（scroll-spy 依赖 ref + @scroll）。 */
-.tool-editor-shell__body {
-  height: 100%;
-}
-</style>
+onBeforeUnmount(() => {
+  if (scrollSpyTimer) {
+    clearTimeout(scrollSpyTimer);
+    scrollSpyTimer = undefined;
+  }
+});
+</script>

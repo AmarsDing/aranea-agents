@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import {
   listTeams,
+  getTeam,
   createTeam,
   updateTeam,
   duplicateTeam,
@@ -92,11 +93,19 @@ export const useTeamsStore = defineStore('teams', () => {
     return res;
   }
 
-  async function fetchTeam(id: string) {
-    let team = teams.value.find((t) => t.id === id) ?? null;
+  async function fetchTeam(id: string, force = false) {
+    let team = force ? null : (teams.value.find((t) => t.id === id) ?? null);
     if (!team) {
-      await loadTeams();
-      team = teams.value.find((t) => t.id === id) ?? null;
+      try {
+        team = await getTeam(id);
+        const exists = teams.value.some((t) => t.id === team!.id);
+        teams.value = exists
+          ? teams.value.map((t) => (t.id === team!.id ? team! : t))
+          : [team, ...teams.value];
+      } catch {
+        await loadTeams();
+        team = teams.value.find((t) => t.id === id) ?? null;
+      }
     }
     if (!team) {
       throw new Error('Team not found');
@@ -177,10 +186,62 @@ export const useTeamsStore = defineStore('teams', () => {
 
   // ── Runs upsert (called from WS events) ──
 
+  function mergeNonEmptyRun(prev: TeamRun, incoming: TeamRun): TeamRun {
+    return {
+      ...prev,
+      ...incoming,
+      team_id: incoming.team_id || prev.team_id,
+      session_id: incoming.session_id || prev.session_id,
+      message_id: incoming.message_id || prev.message_id,
+      mode: incoming.mode || prev.mode,
+      status: incoming.status || prev.status,
+      input_preview: incoming.input_preview || prev.input_preview,
+      output_preview: incoming.output_preview || prev.output_preview,
+      token_in: incoming.token_in || prev.token_in,
+      token_out: incoming.token_out || prev.token_out,
+      cost_micro_usd: incoming.cost_micro_usd || prev.cost_micro_usd,
+      duration_ms: incoming.duration_ms || prev.duration_ms,
+      error_message: incoming.error_message || prev.error_message,
+      topology_json: incoming.topology_json || prev.topology_json,
+      graph_execution_id: incoming.graph_execution_id || prev.graph_execution_id,
+      trace_id: incoming.trace_id || prev.trace_id,
+      cache_hit_ratio: incoming.cache_hit_ratio ?? prev.cache_hit_ratio,
+      started_at: incoming.started_at || prev.started_at,
+      finished_at: incoming.finished_at || prev.finished_at,
+      created_at: incoming.created_at || prev.created_at,
+      updated_at: incoming.updated_at || prev.updated_at,
+    };
+  }
+
+  function mergeNonEmptyStep(prev: TeamRunStep, incoming: TeamRunStep): TeamRunStep {
+    return {
+      ...prev,
+      ...incoming,
+      team_id: incoming.team_id || prev.team_id,
+      agent_id: incoming.agent_id || prev.agent_id,
+      agent_key: incoming.agent_key || prev.agent_key,
+      agent_name: incoming.agent_name || prev.agent_name,
+      role: incoming.role || prev.role,
+      sort_order: incoming.sort_order || prev.sort_order,
+      status: incoming.status || prev.status,
+      input_preview: incoming.input_preview || prev.input_preview,
+      output_preview: incoming.output_preview || prev.output_preview,
+      token_in: incoming.token_in || prev.token_in,
+      token_out: incoming.token_out || prev.token_out,
+      cost_micro_usd: incoming.cost_micro_usd || prev.cost_micro_usd,
+      duration_ms: incoming.duration_ms || prev.duration_ms,
+      error_message: incoming.error_message || prev.error_message,
+      started_at: incoming.started_at || prev.started_at,
+      finished_at: incoming.finished_at || prev.finished_at,
+      created_at: incoming.created_at || prev.created_at,
+      tool_call_count: incoming.tool_call_count || prev.tool_call_count,
+    };
+  }
+
   function upsertRun(run: TeamRun) {
     const index = runs.value.findIndex((item) => item.id === run.id);
     if (index >= 0) {
-      runs.value = runs.value.map((item) => (item.id === run.id ? run : item));
+      runs.value = runs.value.map((item) => (item.id === run.id ? mergeNonEmptyRun(item, run) : item));
       return;
     }
     runs.value = [run, ...runs.value].slice(0, TEAM_RUNS_LOCAL_MAX);
@@ -189,12 +250,16 @@ export const useTeamsStore = defineStore('teams', () => {
   function upsertRunStep(step: TeamRunStep) {
     const current = stepsByRun.value[step.run_id] ?? [];
     const exists = current.some((item) => item.id === step.id);
-    const next = exists ? current.map((item) => (item.id === step.id ? step : item)) : [...current, step];
+    const next = exists
+      ? current.map((item) => (item.id === step.id ? mergeNonEmptyStep(item, step) : item))
+      : [...current, step];
     next.sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at));
     stepsByRun.value = { ...stepsByRun.value, [step.run_id]: next };
   }
 
   function clearRunsState() {
+    runs.value = [];
+    runsError.value = '';
     summariesByRun.value = {};
     stepsByRun.value = {};
     detailsByRun.value = {};

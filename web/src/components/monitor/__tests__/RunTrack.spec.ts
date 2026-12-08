@@ -44,7 +44,16 @@ const i18n = createI18n({
 
 const spans = [
   { id: 'root', name: 'agent.run', kind: 'agent', status: 'ok', start_ms: 0, duration_ms: 600 },
-  { id: 'tool', parent_id: 'root', name: 'tool.search', kind: 'tool', status: 'error', start_ms: 100, duration_ms: 200, error: 'HTTP 500' },
+  {
+    id: 'tool',
+    parent_id: 'root',
+    name: 'tool.search',
+    kind: 'tool',
+    status: 'error',
+    start_ms: 100,
+    duration_ms: 200,
+    error: 'HTTP 500',
+  },
   { id: 'retry', parent_id: 'root', name: 'tool.retry', kind: 'tool', status: 'ok', start_ms: 400, duration_ms: 100 },
 ];
 

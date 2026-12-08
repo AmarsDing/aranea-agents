@@ -15,6 +15,10 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('quasar', () => ({ useQuasar: () => ({ notify: vi.fn() }) }));
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('../../../../stores/auth', () => ({ useAuthStore: () => ({ user: null, sessionChecked: true }) }));
+vi.mock('../../../heartbeat/serverRestartNotice', () => ({
+  showServerRestartingNotice: vi.fn(),
+  dismissServerRestartingNotice: vi.fn(),
+}));
 vi.mock('../../useEnvelopeStream', () => {
   const create = (sid: string, callbacks: Record<string, () => void>) => {
     const stream = {

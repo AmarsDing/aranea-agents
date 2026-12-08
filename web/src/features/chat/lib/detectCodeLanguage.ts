@@ -11,6 +11,8 @@ import rust from 'highlight.js/lib/languages/rust';
 import java from 'highlight.js/lib/languages/java';
 import markdown from 'highlight.js/lib/languages/markdown';
 import shell from 'highlight.js/lib/languages/shell';
+import xml from 'highlight.js/lib/languages/xml';
+import css from 'highlight.js/lib/languages/css';
 
 // Register languages
 hljs.registerLanguage('typescript', typescript);
@@ -25,6 +27,9 @@ hljs.registerLanguage('rust', rust);
 hljs.registerLanguage('java', java);
 hljs.registerLanguage('markdown', markdown);
 hljs.registerLanguage('shell', shell);
+hljs.registerLanguage('xml', xml);
+hljs.registerLanguage('html', xml);
+hljs.registerLanguage('css', css);
 
 const LANG_CANDIDATES = [
   'typescript',
@@ -39,6 +44,9 @@ const LANG_CANDIDATES = [
   'java',
   'markdown',
   'shell',
+  'html',
+  'xml',
+  'css',
 ];
 
 // --- Highlight memo（借鉴 Grok OpenCodeHighlighter 的持久化思想） ---

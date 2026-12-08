@@ -55,7 +55,15 @@ describe('buildRunTrack', () => {
   it('firstFailedId 定位自身失败的步骤，后代失败上卷不误判', () => {
     const track = buildRunTrack([
       span({ id: 'root', name: 'agent.run', start_ms: 0, duration_ms: 500, status: 'ok' }),
-      span({ id: 'child', parent_id: 'root', name: 'tool.call', start_ms: 100, duration_ms: 50, status: 'error', error: 'boom' }),
+      span({
+        id: 'child',
+        parent_id: 'root',
+        name: 'tool.call',
+        start_ms: 100,
+        duration_ms: 50,
+        status: 'error',
+        error: 'boom',
+      }),
       span({ id: 'later', parent_id: 'root', name: 'tool.retry', start_ms: 200, duration_ms: 50, status: 'error' }),
     ]);
 

@@ -58,16 +58,19 @@ export async function listFlowLogs(params: {
   const items = (data.items ?? []).map((row) => {
     const r = obj(row);
     const severity = String(r.severity ?? 'info');
+    const title = String(r.title ?? '');
+    const rawMsg = String(r.message ?? '');
     return {
       id: String(r.id ?? ''),
       time: String(r.createdAt ?? r.created_at ?? ''),
       level: flowSeverityToLevel(severity),
-      message: [r.title, r.message].filter(Boolean).join(' — ') || String(r.stepId ?? ''),
+      message: rawMsg || title || String(r.stepId ?? r.step_id ?? ''),
       source: String(r.agentKey ?? r.agent_key ?? 'flow'),
       created_at: String(r.createdAt ?? r.created_at ?? ''),
       kind: 'flow' as const,
       severity,
-      title: String(r.title ?? ''),
+      title,
+      hint: String(r.hint ?? ''),
       step_id: String(r.stepId ?? r.step_id ?? ''),
       trace_id: String(r.traceId ?? r.trace_id ?? ''),
       run_id: String(r.runId ?? r.run_id ?? ''),
@@ -169,6 +172,7 @@ export async function listMonitorEvents(query: MonitorEventsQuery = {}): Promise
     eventTypes: query.event_types,
     excludeEventTypes: query.exclude_event_types,
     hideLinkedCompletions: query.hide_linked_completions,
+    keyword: query.keyword,
   });
   const items = (res.items ?? []).map((item: unknown) => platformResourceFromWire(item));
   return { items, total: Number(res.total ?? items.length) };
@@ -273,6 +277,7 @@ export function subscribeMonitorRuntimeEventsWs(
     logEnabled: false,
     onConnected: () => onConnected?.(),
     onDisconnected: () => onDisconnected?.(),
+    onServerShutdown: (reason) => onError?.(reason || 'Server shutdown'),
     onV2Event: (envelope) => {
       const mapped = teamRunEventFromV2Event(envelope);
       if (mapped) onEvent(mapped);
@@ -401,6 +406,11 @@ function alertRuleFromWire(raw: unknown): MonitorAlertRule {
     notify_webhook_url: String(r.notify_webhook_url ?? r.notifyWebhookUrl ?? ''),
     notify_channel_id: String(r.notify_channel_id ?? r.notifyChannelId ?? ''),
     cooldown_minutes: Number(r.cooldown_minutes ?? r.cooldownMinutes ?? 60),
+    firing_state: String(r.firing_state ?? r.firingState ?? ''),
+    last_fired_at: String(r.last_fired_at ?? r.lastFiredAt ?? ''),
+    last_fired_value: Number(r.last_fired_value ?? r.lastFiredValue ?? 0),
+    recovered_at: String(r.recovered_at ?? r.recoveredAt ?? ''),
+    reminder_minutes: Number(r.reminder_minutes ?? r.reminderMinutes ?? 0),
   };
 }
 
@@ -443,6 +453,11 @@ export async function putMonitorAlertRules(rules: MonitorAlertRule[]): Promise<M
       notifyWebhookUrl: r.notify_webhook_url ?? '',
       notifyChannelId: r.notify_channel_id ?? '',
       cooldownMinutes: r.cooldown_minutes ?? 60,
+      firingState: r.firing_state,
+      lastFiredAt: r.last_fired_at,
+      lastFiredValue: r.last_fired_value,
+      recoveredAt: r.recovered_at,
+      reminderMinutes: r.reminder_minutes,
     })),
   });
   const items = (res as { items?: unknown[] }).items ?? [];
@@ -454,16 +469,20 @@ export type { RunnerMetricsSummary } from './types';
 export async function getRunnerMetrics(windowMinutes = 60): Promise<RunnerMetricsSummary> {
   const res = await monitor.GetRunnerMetrics({ windowMinutes });
   const r = obj(res);
+  const optNum = (snake: unknown, camel: unknown): number | undefined => {
+    const raw = snake ?? camel;
+    return raw != null ? Number(raw) : undefined;
+  };
   return {
     window_minutes: Number(r.window_minutes ?? r.windowMinutes ?? windowMinutes),
     total_runs: Number(r.total_runs ?? r.totalRuns ?? 0),
     error_runs: Number(r.error_runs ?? r.errorRuns ?? 0),
     error_rate: Number(r.error_rate ?? r.errorRate ?? 0),
     success_rate: Number(r.success_rate ?? r.successRate ?? 0),
-    avg_duration_ms: r.avg_duration_ms != null ? Number(r.avg_duration_ms ?? r.avgDurationMs) : undefined,
-    p50_duration_ms: r.p50_duration_ms != null ? Number(r.p50_duration_ms ?? r.p50DurationMs) : undefined,
-    p95_duration_ms: r.p95_duration_ms != null ? Number(r.p95_duration_ms ?? r.p95DurationMs) : undefined,
-    p99_duration_ms: r.p99_duration_ms != null ? Number(r.p99_duration_ms ?? r.p99DurationMs) : undefined,
+    avg_duration_ms: optNum(r.avg_duration_ms, r.avgDurationMs),
+    p50_duration_ms: optNum(r.p50_duration_ms, r.p50DurationMs),
+    p95_duration_ms: optNum(r.p95_duration_ms, r.p95DurationMs),
+    p99_duration_ms: optNum(r.p99_duration_ms, r.p99DurationMs),
   };
 }
 
@@ -551,9 +570,14 @@ export async function listHealRecords(limit = 10): Promise<PaginatedResult<HealR
       fix_action_type: String(r.fixActionType ?? ''),
       status: String(r.status ?? ''),
       reason: String(r.reason ?? ''),
-      session_id: String(r.sessionId ?? ''),
-      trace_id: String(r.traceId ?? ''),
-      created_at: String(r.createdAt ?? ''),
+      session_id: String(r.sessionId ?? r.session_id ?? ''),
+      trace_id: String(r.traceId ?? r.trace_id ?? ''),
+      created_at: String(r.createdAt ?? r.created_at ?? ''),
+      confidence: r.confidence != null ? Number(r.confidence) : undefined,
+      runtime_heal_attempts:
+        (r.runtimeHealAttempts ?? r.runtime_heal_attempts) != null
+          ? Number(r.runtimeHealAttempts ?? r.runtime_heal_attempts)
+          : undefined,
     };
   });
   return { items, total: Number(res.total ?? items.length) };

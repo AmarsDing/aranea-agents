@@ -1,19 +1,22 @@
 <template>
   <footer class="app-registry-pagination app-registry-pagination--card q-mt-md">
-    <div class="app-registry-pagination__summary">{{ total }} {{ label ?? t('common.pagination.unit') }}</div>
+    <div class="app-registry-pagination__summary cx-num">{{ total }} {{ label ?? t('common.pagination.unit') }}</div>
     <div class="app-registry-pagination__controls row items-center no-wrap">
+      <span class="app-registry-pagination__per-label">{{ t('common.pagination.perPage') }}</span>
       <q-select
         :model-value="pageSize"
         dense
         outlined
         emit-value
         map-options
-        :label="t('common.pagination.perPage')"
+        :aria-label="t('common.pagination.perPage')"
         :options="pageSizeOptionsResolved"
-        class="app-registry-pagination__page-size app-glass-control"
+        class="app-registry-pagination__page-size app-glass-control cx-num"
         @update:model-value="emit('update:pageSize', Number($event))"
       />
-      <span class="app-registry-pagination__page-label">{{ t('common.pagination.pageOf', { page, max: pageMax }) }}</span>
+      <span class="app-registry-pagination__page-label cx-num">{{
+        t('common.pagination.pageOf', { page, max: pageMax })
+      }}</span>
       <q-btn
         round
         dense

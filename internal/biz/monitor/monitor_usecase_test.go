@@ -872,7 +872,7 @@ func TestGetRunnerMetrics_CountTotalError(t *testing.T) {
 func TestGetRunnerMetrics_CountErrorsError(t *testing.T) {
 	repo := &mockRepo{
 		countMonitorEventsSinceFn: func(_ context.Context, eventKey, status, since, until string) (int32, error) {
-			if status == "error" {
+			if status != "" {
 				return 0, fmt.Errorf("count error")
 			}
 			return 100, nil
@@ -1921,13 +1921,16 @@ func TestEvaluateAlerts_WithRingBuffer(t *testing.T) {
 	rb := monitor.NewMetricRingBuffer()
 	rb.RecordCompletion("error", 100)
 	rb.RecordCompletion("error", 200)
+	rb.RecordCompletion("failed", 150)
+	rb.RecordCompletion("timeout", 250)
 	rb.RecordCompletion("success", 300)
+	rb.RecordCompletion("success", 310)
 	reg := monitor.NewAlertMetricRegistry()
 	reg.Register(monitor.NewRunnerErrorRateMetric(repo, rb))
 	uc := monitor.NewUsecase(repo, repo, repo, repo, repo, notifier, monitor.WithRegistry(reg))
 	uc.EvaluateAlerts(context.Background())
 	if !notifyCalled {
-		t.Error("Ring buffer showing 2/3 error rate should fire alert above 0.5 threshold")
+		t.Error("Ring buffer showing 4/6 error rate should fire alert above 0.5 threshold")
 	}
 }
 
@@ -2048,5 +2051,38 @@ func TestRecordRunnerCompletion_FeedsEvalWorker(t *testing.T) {
 	wr := rb.SumLastN(60)
 	if wr.Total != 1 || wr.Errors != 1 {
 		t.Fatalf("ring buffer not fed: total=%d errors=%d", wr.Total, wr.Errors)
+	}
+}
+
+func TestRecordRunnerCompletion_DuplicateDoesNotDoubleCountAndNilBridgeSafe(t *testing.T) {
+	repo := &mockRepo{
+		existsRunnerCompletionFn: func(context.Context, string, string) (bool, error) { return true, nil },
+		patchRunnerCompletionMetadataFn: func(context.Context, string, string, string, string) (bool, error) {
+			return true, nil
+		},
+	}
+	rb := monitor.NewMetricRingBuffer()
+	uc := monitor.NewUsecase(repo, repo, repo, repo, repo, nil)
+	w := monitor.NewAlertEvalWorker(uc, rb, loggateway.NewNoop())
+	uc.SetEvalWorker(w)
+
+	err := uc.RecordRunnerCompletion(context.Background(),
+		monitor.EventWrite{EventKey: "runner.completion", Status: "error"},
+		monitor.RunnerCompletionLinkParams{
+			SessionID: "s1", RunID: "r1", InvocationID: "i1", UsageEventID: "u1", TraceID: "t1",
+			Status: "error", DurationMs: 120, Bridge: nil,
+		},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	wr := rb.SumLastN(60)
+	if wr.Total != 0 || wr.Errors != 0 {
+		t.Fatalf("duplicate completion must not re-feed ring buffer: total=%d errors=%d", wr.Total, wr.Errors)
+	}
+	if err := uc.LinkRunnerCompletionUsage(context.Background(), monitor.RunnerCompletionLinkParams{
+		SessionID: "s1", RunID: "r1", UsageEventID: "u1", Bridge: nil,
+	}); err != nil {
+		t.Fatalf("LinkRunnerCompletionUsage with nil Bridge failed: %v", err)
 	}
 }

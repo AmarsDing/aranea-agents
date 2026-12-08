@@ -73,24 +73,32 @@ export function useAgentHooksPanel(agentId: () => string, agentKey: () => string
     { immediate: true },
   );
 
+  let effectiveToolsSeq = 0;
+
   /** 当前 Agent 生效工具 key 集合（后端聚合，经 tools store），用于 Tool 下拉「已启用」标注。 */
   watch(
     () => agentId(),
     async (id) => {
+      const seq = ++effectiveToolsSeq;
       if (!id) {
+        loadingEnabledToolKeys.value = false;
         enabledToolKeys.value = [];
         return;
       }
       loadingEnabledToolKeys.value = true;
       try {
         const eff = await toolsStore.fetchEffectiveTools(id);
+        if (seq !== effectiveToolsSeq) return;
         enabledToolKeys.value = (eff.items ?? [])
           .filter((it) => it.effective_state === 'allowed')
           .map((it) => it.tool_key);
       } catch {
+        if (seq !== effectiveToolsSeq) return;
         enabledToolKeys.value = [];
       } finally {
-        loadingEnabledToolKeys.value = false;
+        if (seq === effectiveToolsSeq) {
+          loadingEnabledToolKeys.value = false;
+        }
       }
     },
     { immediate: true },
@@ -125,7 +133,7 @@ export function useAgentHooksPanel(agentId: () => string, agentKey: () => string
     const key = `${prefix}-hook-${Date.now()}`.replace(/[^a-zA-Z0-9_-]/g, '_');
     const rule = cloneHookRuleConfig(draftRule.value);
     rule.condition.agent_id = currentAgentRef();
-    const name = draftName.value.trim() || t('hooksPage.agentPanel.defaultHookName', { prefix });
+    const name = String(draftName.value ?? '').trim() || t('hooksPage.agentPanel.defaultHookName', { prefix });
     saving.value = true;
     try {
       const created = await hooksStore.addHook({

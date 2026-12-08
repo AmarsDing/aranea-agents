@@ -230,6 +230,9 @@ func TestMCPServerService_TestMCPServer_AppendsDiscovery(t *testing.T) {
 	if !strings.Contains(res.GetMessage(), "2 个工具") {
 		t.Fatalf("message should mention tool count, got %q", res.GetMessage())
 	}
+	if !strings.HasPrefix(res.GetMessage(), "connected") {
+		t.Fatalf("discovery suffix must append to base probe message instead of overwriting it, got %q", res.GetMessage())
+	}
 	var details map[string]any
 	if err := json.Unmarshal([]byte(res.GetDetailsJson()), &details); err != nil {
 		t.Fatal(err)
@@ -445,5 +448,16 @@ func TestMCPServerService_UpdateMCPServer_IgnoresSystemManagedFields(t *testing.
 	}
 	if got.MetadataJSON != `{"health_status":"error","reconnect_count":3}` {
 		t.Errorf("metadata_json must survive admin update, got %q", got.MetadataJSON)
+	}
+}
+
+func TestMCPServerService_GetMCPServer_EmptyIDRejected(t *testing.T) {
+	svc := newTestMCPServerService(&fakeMCPRepo{servers: map[string]biz.MCPServer{}})
+	_, err := svc.GetMCPServer(workspace.WithContext(context.Background(), "default"), &mcpv1.GetMCPServerRequest{Id: ""})
+	if err == nil {
+		t.Fatal("expected BadRequest for empty id, got nil")
+	}
+	if !apierror.IsCode(err, apierror.CodeBadRequest) {
+		t.Fatalf("expected BadRequest, got %v", err)
 	}
 }

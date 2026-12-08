@@ -753,4 +753,48 @@ var ddlMigrationsLate = []ddlMigration{
 	{Version: 20261343, Name: "team_graph_project_workspace", SQL: "sql/migrations/20261343_team_graph_project_workspace.sql"},
 	// 20261344 agent_bridge_approval：持久审批是真相源，终态 CAS 与唯一审计同事务。
 	{Version: 20261344, Name: "agent_bridge_approval", SQL: "sql/migrations/20261344_agent_bridge_approval.sql"},
+	// 20261345 control_plane_automation：scoped automation devices / pairing codes / OAuth codes。
+	{Version: 20261345, Name: "control_plane_automation", SQL: "sql/migrations/20261345_control_plane_automation.sql"},
+	// 20261346 unified_memory_indexes_and_media_cache（统一记忆架构 Phase 2/4，2026-11-30，
+	// 避开 20261345 control_plane_automation 顺延至 20261346）：
+	// 新增 SHA-256 持久化多模态转写缓存表 memory_media_caption_cache、跨模态视觉向量表
+	// memory_visual_vectors，以及 memory_facts 编程域 / 多模态域 / embedder_epoch 漂移扫描部分索引。幂等重跑安全。
+	{Version: 20261346, Name: "unified_memory_indexes_and_media_cache", SQL: "sql/migrations/20261346_unified_memory_indexes_and_media_cache.sql"},
+	// 20261347 memory_v2_scenes_entity_facts_and_visual_patches（统一记忆 V2 Wave A/C，2026-12-01）：
+	// 新增中观主题聚类持久化表 memory_scenes、二值量化多向量晚交互表 memory_visual_patches（PG MaxSim）
+	// 以及 memory_entity_facts(entity_id, fact_id) 索引以激活 L3↔L4 HippoRAG 2 二部图桥接。幂等重跑安全。
+	{Version: 20261347, Name: "memory_v2_scenes_entity_facts_and_visual_patches", SQL: "sql/migrations/20261347_memory_v2_scenes_entity_facts_and_visual_patches.sql"},
+	{Version: 20261348, Name: "coding_dispatch_receipts", SQL: "sql/migrations/20261348_coding_dispatch_receipts.sql"},
+	// 20261349 team_agent_audit_columns（Team & Agent 深度审计）：
+	// 补齐 agents.metadata_json、agent_runtime_settings.l0_compress_max_trigger_tokens、
+	// team_runs.workspace_id、task_dead_letters.workspace_id 及索引。幂等。
+	{Version: 20261349, Name: "team_agent_audit_columns", SQL: "sql/migrations/20261349_team_agent_audit_columns.sql"},
+	// 20261350 coding_dispatch_receipts_reconcile（2026-12-06 真机回归修复）：
+	// 存量库在 2026-12-03 曾以版本号 20261348 记录 agent_bridge_powertools，导致同号
+	// 20261348_coding_dispatch_receipts 被迁移器跳过，缺表/缺 review_evidence_id 列致
+	// GET /v1/agentbridge/tasks 500。幂等补齐，新旧库重跑均安全。
+	{Version: 20261350, Name: "coding_dispatch_receipts_reconcile", SQL: "sql/migrations/20261350_coding_dispatch_receipts_reconcile.sql"},
+	// 20261351 llmgateway_persistence（Single-User Production Phase 3）：
+	// 嵌入式合规 AI Gateway 状态持久化（llmgateway_state / llmgateway_members /
+	// llmgateway_groups / llmgateway_virtual_keys，虚拟密钥仅存 SHA-256 哈希与前缀）。幂等。
+	{Version: 20261351, Name: "llmgateway_persistence", SQL: "sql/migrations/20261351_llmgateway_persistence.sql"},
+	// 20261352 pending_queue_continuation：追问队列持久行补齐 parent_task_id /
+	// synthesis 两列，防止进程重启后排队中的团队收口/续传消息丢失父任务关联。幂等。
+	{Version: 20261352, Name: "pending_queue_continuation", SQL: "sql/migrations/20261352_pending_queue_continuation.sql"},
+	// 20261353 office_apps_desktop：应用启动器扩展网页 favicon（icon_data）与
+	// 操作系统桌面快捷方式（kind / target_path / launch_args / working_dir）。幂等。
+	{Version: 20261353, Name: "office_apps_desktop", SQL: "sql/migrations/20261353_office_apps_desktop.sql"},
+	// 20261354 office_apps_auth：网页应用支持加密登录凭据（auth_secret_enc）与
+	// 独立持久浏览器会话（persist_session / auth_mode / 填表选择器 / 请求头配置）。幂等。
+	{Version: 20261354, Name: "office_apps_auth", SQL: "sql/migrations/20261354_office_apps_auth.sql"},
+	// 20261360 memory_evidence_chunks（原文证据层，2026-12-07）：逐字保存用户与助手
+	// 原话的约 300 词切块（说话人、时间），配合 memory_evidence_vectors 向量表做
+	// 词面+向量融合召回并带回相邻轮次。20261355–20261359 留给并行会话。幂等。
+	{Version: 20261360, Name: "memory_evidence_chunks", SQL: "sql/migrations/20261360_memory_evidence_chunks.sql"},
+	// 20261361 memory_evidence_text_index：证据层 pg_trgm + FTS GIN 索引，仅 Postgres。
+	{Version: 20261361, Name: "memory_evidence_text_index", Func: ddlMemoryEvidenceTextIndex},
+	// 20261371 session_summary_heading_backfill（工作台对话页检查 B3）：清空被误存成
+	// 摘要模板标题（"# 0. Handoff Card"）的会话列表摘要。20261362–20261370 留给并行会话。幂等。
+	{Version: 20261371, Name: "session_summary_heading_backfill", SQL: "sql/migrations/20261371_session_summary_heading_backfill.sql"},
+	{Version: 20261372, Name: "office_event_occurrences", SQL: "sql/migrations/20261372_office_event_occurrences.sql"},
 }

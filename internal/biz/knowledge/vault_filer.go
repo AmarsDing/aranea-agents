@@ -106,6 +106,7 @@ func SanitizeRelPath(rel string) (string, error) {
 
 // resolve 将已 sanitize 的相对路径解析为 root 内绝对路径，并防御性校验包含关系。
 func resolve(root, rel string) (string, error) {
+	root, _ = ResolveVaultRoot(root)
 	rootAbs, err := filepath.Abs(root)
 	if err != nil {
 		return "", apierror.Internal("knowledge", "vault: resolve root").WithCause(err)
@@ -533,7 +534,8 @@ type DirInfo struct {
 func (f *VaultFiler) ListSubdirs(root, relPrefix string) ([]DirInfo, error) {
 	var target string
 	if strings.TrimSpace(relPrefix) == "" {
-		abs, err := filepath.Abs(root)
+		mappedRoot, _ := ResolveVaultRoot(root)
+		abs, err := filepath.Abs(mappedRoot)
 		if err != nil {
 			return nil, apierror.Internal("knowledge", "vault: resolve root").WithCause(err)
 		}
@@ -566,6 +568,61 @@ func (f *VaultFiler) ListSubdirs(root, relPrefix string) ([]DirInfo, error) {
 			continue
 		}
 		out = append(out, DirInfo{Name: e.Name(), ModTime: info.ModTime()})
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	return out, nil
+}
+
+// LocalFileInfo 表示 vault 本地目录下一层常规文件的实时元信息。
+type LocalFileInfo struct {
+	Name    string
+	Size    int64
+	ModTime time.Time
+}
+
+// ListFiles 返回 root/relPrefix 下的直接非隐藏常规文件（供工作目录树即时展现新落盘文件，
+// 不必等待后台 30s 索引扫描完成）。
+func (f *VaultFiler) ListFiles(root, relPrefix string) ([]LocalFileInfo, error) {
+	var target string
+	if strings.TrimSpace(relPrefix) == "" {
+		mappedRoot, _ := ResolveVaultRoot(root)
+		abs, err := filepath.Abs(mappedRoot)
+		if err != nil {
+			return nil, apierror.Internal("knowledge", "vault: resolve root").WithCause(err)
+		}
+		target = abs
+	} else {
+		rel, err := SanitizeRelPath(relPrefix)
+		if err != nil {
+			return nil, err
+		}
+		resolved, err := resolve(root, rel)
+		if err != nil {
+			return nil, err
+		}
+		target = resolved
+	}
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, apierror.Internal("knowledge", "vault: read dir %s", relPrefix).WithCause(err)
+	}
+	out := make([]LocalFileInfo, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		out = append(out, LocalFileInfo{
+			Name:    e.Name(),
+			Size:    info.Size(),
+			ModTime: info.ModTime(),
+		})
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out, nil
@@ -669,6 +726,7 @@ func (f *VaultFiler) backupToTrash(root, target, rel string) error {
 }
 
 func uniqueTrashPath(root, rel string) (string, error) {
+	root, _ = ResolveVaultRoot(root)
 	rootAbs, err := filepath.Abs(root)
 	if err != nil {
 		return "", apierror.Internal("knowledge", "vault: resolve root").WithCause(err)

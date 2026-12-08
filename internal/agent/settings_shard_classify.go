@@ -112,6 +112,7 @@ var settingsFieldClassification = map[string]settingsFieldClass{
 	"L3MaxPerRecallChars":      classFullRebuild,
 	"L3RecallBudgetTokens":     classFullRebuild,
 	"L3InjectProvenance":       classFullRebuild, // ResolveMemoryRuntimePolicy 构建时固化
+	"L3InjectProvenanceSet":    classNoRebuild,   // proto 可选字段显式传入标记，仅 UpdateAgentSettings 合并消费，构建路径零引用
 	"L4Enabled":                classFullRebuild,
 	"L4GraphInjectNeighbors":   classFullRebuild,
 	"L4GraphMaxNeighbors":      classFullRebuild,

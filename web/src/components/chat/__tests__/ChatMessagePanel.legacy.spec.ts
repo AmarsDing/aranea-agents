@@ -18,7 +18,6 @@ const stubs = {
   ChatMessageList: defineComponent({ template: '<div class="chat-message-list-stub" />' }),
   ChatComposer: defineComponent({ template: '<div class="chat-composer-stub" />' }),
   ChatHeaderUsagePanel: defineComponent({ template: '<div />' }),
-  ChatHeaderPromptBar: defineComponent({ template: '<div />' }),
   ChatReasoningDrawer: defineComponent({ template: '<div />' }),
   ChatRunnerStatus: defineComponent({ template: '<div />' }),
   ChatTeamMemberStrip: defineComponent({ template: '<div />' }),

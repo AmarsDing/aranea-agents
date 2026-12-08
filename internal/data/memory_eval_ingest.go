@@ -313,12 +313,16 @@ func evalAttachMedia(metaJSON string, parts []biz.EvalContentPart) string {
 		if strings.TrimSpace(p.Mime) == "" && strings.TrimSpace(p.Type) == "" {
 			continue
 		}
-		media = append(media, map[string]any{
+		entry := map[string]any{
 			"type":  p.Type,
 			"index": p.Index,
 			"mime":  p.Mime,
 			"bytes": p.Bytes,
-		})
+		}
+		if sha := strings.TrimSpace(p.SHA256); sha != "" {
+			entry["sha256"] = sha
+		}
+		media = append(media, entry)
 	}
 	if len(media) == 0 {
 		return metaJSON

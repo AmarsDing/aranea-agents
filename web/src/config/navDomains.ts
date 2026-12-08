@@ -30,52 +30,76 @@ export type NavDomainKey =
   | 'ops'
   | 'settings';
 
+type ChildDef = string | { path: string; proOnly?: boolean; tooltipKey?: string };
+
 type PrimaryDef = {
   path: string;
   /** 在页签里换一个更贴切的叫法（不改原菜单文案） */
   labelKey?: string;
-  children?: string[];
+  /** 在子页签第一项里展示的叫法（不改侧栏与面包屑的父页名称） */
+  overviewLabelKey?: string;
+  /** 子页签悬浮说明 */
+  tooltipKey?: string;
+  /** 可选徽标文案（如示例业务线标注） */
+  badgeKey?: string;
+  /** 仅在专业模式导航中展示（直达 URL 仍可访问） */
+  proOnly?: boolean;
+  children?: ChildDef[];
 };
 
 type DomainDef = {
   key: NavDomainKey;
   module: NavModuleKey;
   icon: string;
+  /** 仅在专业模式导航中展示（直达 URL 仍可访问） */
+  proOnly?: boolean;
   primaries: PrimaryDef[];
 };
 
+function childPath(child: ChildDef): string {
+  return typeof child === 'string' ? child : child.path;
+}
+
+function isChildProOnly(child: ChildDef): boolean {
+  return typeof child !== 'string' && Boolean(child.proOnly);
+}
+
+function childTooltipKey(child: ChildDef): string | undefined {
+  return typeof child === 'string' ? undefined : child.tooltipKey;
+}
+
 export const NAV_DOMAIN_DEFS: DomainDef[] = [
-  // ——— 工作台：顶部 6 个页签，合并前的旧页面先挂在子页签里 ———
+  // ——— 工作台：顶部 6 个页签 ———
   {
     key: 'workbench',
     module: 'workbench',
     icon: 'space_dashboard',
     primaries: [
       { path: '/workbench', labelKey: 'shell.nav.tab.today', children: ['/approvals'] },
-      // 编码任务 2026-11-21 起在任务的列表视图里看（按执行者筛选）；原页面挪到 Harness › 运行台 下面
       { path: '/tasks' },
-      // 任务工作区是「带任务进展的对话」，归到对话下面
-      { path: '/chat', labelKey: 'shell.nav.tab.chat', children: ['/task-workspace', '/sessions', '/companion'] },
+      { path: '/chat', labelKey: 'shell.nav.tab.chat', children: [{ path: '/companion', proOnly: true }] },
       { path: '/schedule' },
       { path: '/mail' },
       { path: '/knowledge', labelKey: 'shell.nav.tab.library', children: ['/artifacts'] },
     ],
   },
-  // ——— 看板：总览 + 业务线（目前只有电商这一条线有页面） ———
+  // ——— 看板：总览 + 示例业务线（专业模式可见，或直达访问） ———
   {
     key: 'business',
     module: 'board',
     icon: 'account_tree',
     primaries: [
-      { path: '/ceo/company', labelKey: 'shell.nav.tab.boardHome', children: ['/ceo/overview'] },
+      { path: '/ceo/company', labelKey: 'shell.nav.tab.boardHome' },
       {
         path: '/ecommerce-loop',
         labelKey: 'shell.nav.tab.ecommerce',
+        badgeKey: 'shell.nav.tab.sampleBadge',
+        proOnly: true,
         children: ['/content-inbox', '/review-queue', '/opportunity-board', '/sourcing'],
       },
     ],
   },
-  // ——— Harness：首页 + 五个领域，在二级侧栏里 ———
+  // ——— AI 底座：首页 + 五个领域，标准模式只展示核心子集，专业模式展开全部工程能力 ———
   {
     key: 'home',
     module: 'harness',
@@ -92,24 +116,38 @@ export const NAV_DOMAIN_DEFS: DomainDef[] = [
     key: 'orchestrate',
     module: 'harness',
     icon: 'schema',
-    primaries: [{ path: '/graphs' }, { path: '/fleet', children: ['/coding-tasks'] }, { path: '/cron' }],
+    primaries: [{ path: '/fleet' }, { path: '/cron', proOnly: true }, { path: '/graphs', proOnly: true }],
   },
   {
     key: 'capability',
     module: 'harness',
     icon: 'extension',
     primaries: [
-      { path: '/tools', children: ['/tools/runs', '/tools/audits'] },
+      { path: '/settings/coding-tools' },
       {
         path: '/skills',
-        children: ['/skills/runs', '/skills/tags', '/skills/evolution-suggestions', '/skills/experience-reports'],
+        children: [
+          { path: '/skills/runs', proOnly: true },
+          { path: '/skills/tags', proOnly: true },
+          { path: '/skills/evolution-suggestions', proOnly: true },
+          { path: '/skills/experience-reports', proOnly: true },
+        ],
       },
-      { path: '/plugins', children: ['/plugins/runs'] },
+      {
+        path: '/tools',
+        proOnly: true,
+        overviewLabelKey: 'shell.nav.toolCatalog',
+        tooltipKey: 'shell.nav.toolCatalogTip',
+        children: [
+          { path: '/tools/runs', tooltipKey: 'shell.nav.toolRunsTip' },
+          { path: '/tools/audits', proOnly: true, tooltipKey: 'shell.nav.toolAuditsTip' },
+        ],
+      },
       { path: '/mcp-servers' },
-      { path: '/settings/coding-tools' },
-      { path: '/memory' },
+      { path: '/memory', proOnly: true },
+      { path: '/plugins', proOnly: true, children: ['/plugins/runs'] },
       // 知识层（双链、图谱、治理）从工作台 › 资料挪过来（10-资料.md D5）
-      { path: '/knowledge/notes' },
+      { path: '/knowledge/notes', proOnly: true },
     ],
   },
   {
@@ -119,9 +157,9 @@ export const NAV_DOMAIN_DEFS: DomainDef[] = [
     primaries: [
       { path: '/models' },
       { path: '/channels' },
-      { path: '/credentials' },
-      { path: '/webhooks' },
-      { path: '/a2a' },
+      { path: '/credentials', proOnly: true },
+      { path: '/webhooks', proOnly: true },
+      { path: '/a2a', proOnly: true },
     ],
   },
   {
@@ -130,14 +168,15 @@ export const NAV_DOMAIN_DEFS: DomainDef[] = [
     icon: 'monitor_heart',
     primaries: [
       // 2026-11-19 重排：按「回答什么问题」改名，监控页拆成健康与告警 + 追踪与日志（04-Harness系统.md §12）
-      { path: '/monitor/live', labelKey: 'ops.nav.live' },
-      { path: '/monitor/health' },
-      { path: '/monitor/logs', labelKey: 'ops.nav.traces' },
-      { path: '/ceo/oncall', labelKey: 'ops.nav.flows' },
+      // 面向独立开发者：标准模式下保留「用量成本」直观可查，其余监控/治理页收进专业模式
+      { path: '/monitor/live', labelKey: 'ops.nav.live', proOnly: true },
+      { path: '/monitor/health', proOnly: true },
+      { path: '/monitor/logs', labelKey: 'ops.nav.traces', proOnly: true },
+      { path: '/ceo/oncall', labelKey: 'ops.nav.flows', proOnly: true },
       { path: '/usage/events', labelKey: 'ops.nav.usage' },
-      { path: '/evaluation', labelKey: 'ops.nav.evaluation' },
-      { path: '/self-improvement', labelKey: 'ops.nav.selfImprovement' },
-      { path: '/hooks', labelKey: 'ops.nav.hooks', children: ['/hooks/deliveries'] },
+      { path: '/evaluation', labelKey: 'ops.nav.evaluation', proOnly: true },
+      { path: '/self-improvement', labelKey: 'ops.nav.selfImprovement', proOnly: true },
+      { path: '/hooks', labelKey: 'ops.nav.hooks', proOnly: true, children: ['/hooks/deliveries'] },
     ],
   },
   // ——— 壳层：模块栏底部的应用、设置 ———
@@ -149,8 +188,8 @@ export const NAV_DOMAIN_DEFS: DomainDef[] = [
   },
 ];
 
-export type DomainPage = NavLeaf & { tabLabelKey: string };
-export type DomainPrimary = DomainPage & { children: DomainPage[] };
+export type DomainPage = NavLeaf & { tabLabelKey: string; badgeKey?: string; tooltipKey?: string };
+export type DomainPrimary = DomainPage & { overviewLabelKey?: string; children: DomainPage[] };
 export type NavDomain = {
   key: NavDomainKey;
   module: NavModuleKey;
@@ -158,6 +197,11 @@ export type NavDomain = {
   icon: string;
   labelKey: string;
   primaries: DomainPrimary[];
+};
+
+export type BuildNavDomainsOptions = {
+  /** false = 标准单人模式（隐藏 proOnly 工程项）；true = 专业模式（完整控制台）。默认 true。 */
+  proMode?: boolean;
 };
 
 function leafIndex(): Map<string, NavLeaf> {
@@ -170,50 +214,70 @@ export function assignedPaths(): Set<string> {
   for (const domain of NAV_DOMAIN_DEFS) {
     for (const primary of domain.primaries) {
       out.add(primary.path);
-      for (const child of primary.children ?? []) out.add(child);
+      for (const child of primary.children ?? []) out.add(childPath(child));
     }
   }
   return out;
 }
 
 /**
- * 按可见性构建领域树：无权限的页面不出现；一个领域下没有可见页面时整个领域隐藏。
+ * 按可见性与双模式构建领域树：无权限的页面不出现；标准模式下隐藏 proOnly 工程项；
+ * 一个领域下没有可见页面时整个领域隐藏。
  * 菜单里新增了却还没登记到任何领域的入口，追加到「设置」末尾，避免入口凭空消失
  * （单测会拦住这种情况，提示补登记）。
  */
-export function buildNavDomains(isVisible: (path: string) => boolean): NavDomain[] {
+export function buildNavDomains(
+  isVisible: (path: string) => boolean,
+  options: BuildNavDomainsOptions = {},
+): NavDomain[] {
+  const proMode = options.proMode ?? true;
   const leaves = leafIndex();
-  const page = (path: string, labelKey?: string): DomainPage | null => {
+  const page = (path: string, labelKey?: string, badgeKey?: string, tooltipKey?: string): DomainPage | null => {
     const leaf = leaves.get(path);
     if (!leaf || !navLeafVisible(leaf, isVisible)) return null;
-    return { ...leaf, tabLabelKey: labelKey ?? leaf.labelKey };
+    return {
+      ...leaf,
+      tabLabelKey: labelKey ?? leaf.labelKey,
+      ...(badgeKey ? { badgeKey } : {}),
+      ...(tooltipKey ? { tooltipKey } : {}),
+    };
   };
   const assigned = assignedPaths();
   const orphans = [...leaves.values()].filter((leaf) => !assigned.has(leaf.to));
 
-  return NAV_DOMAIN_DEFS.map((def) => {
-    const primaries: DomainPrimary[] = [];
-    for (const p of def.primaries) {
-      const head = page(p.path, p.labelKey);
-      if (!head) continue;
-      const children = (p.children ?? []).map((c) => page(c)).filter((c): c is DomainPage => c !== null);
-      primaries.push({ ...head, children });
-    }
-    if (def.key === 'settings') {
-      for (const leaf of orphans) {
-        const extra = page(leaf.to);
-        if (extra) primaries.push({ ...extra, children: [] });
+  return NAV_DOMAIN_DEFS.filter((def) => proMode || !def.proOnly)
+    .map((def) => {
+      const primaries: DomainPrimary[] = [];
+      for (const p of def.primaries) {
+        if (!proMode && p.proOnly) continue;
+        const head = page(p.path, p.labelKey, p.badgeKey, p.tooltipKey);
+        if (!head) continue;
+        const children = (p.children ?? [])
+          .filter((c) => proMode || !isChildProOnly(c))
+          .map((c) => page(childPath(c), undefined, undefined, childTooltipKey(c)))
+          .filter((c): c is DomainPage => c !== null);
+        primaries.push({
+          ...head,
+          ...(p.overviewLabelKey ? { overviewLabelKey: p.overviewLabelKey } : {}),
+          children,
+        });
       }
-    }
-    return {
-      key: def.key,
-      module: def.module,
-      moduleLabelKey: `shell.nav.module.${def.module}`,
-      icon: def.icon,
-      labelKey: `shell.nav.domain.${def.key}`,
-      primaries,
-    };
-  }).filter((domain) => domain.primaries.length > 0);
+      if (def.key === 'settings') {
+        for (const leaf of orphans) {
+          const extra = page(leaf.to);
+          if (extra) primaries.push({ ...extra, children: [] });
+        }
+      }
+      return {
+        key: def.key,
+        module: def.module,
+        moduleLabelKey: `shell.nav.module.${def.module}`,
+        icon: def.icon,
+        labelKey: `shell.nav.domain.${def.key}`,
+        primaries,
+      };
+    })
+    .filter((domain) => domain.primaries.length > 0);
 }
 
 /** 点模块时的落点：首选该模块的 home；没权限看 home 时退到本模块第一个可见页面。 */
@@ -224,7 +288,10 @@ export function moduleLanding(key: NavModuleKey, domains: readonly NavDomain[]):
 }
 
 /** 路由别名：详情页路径 → 所属入口（与 navView 保持一致）。 */
-const PATH_ALIASES: Array<[string, string]> = [['/teams', '/team']];
+const PATH_ALIASES: Array<[string, string]> = [
+  ['/teams', '/team'],
+  ['/sessions', '/chat'],
+];
 
 function normalize(path: string): string {
   for (const [from, to] of PATH_ALIASES) {

@@ -12,17 +12,25 @@ export function useChannelTurnJobsPanel(channelId: () => string) {
   const rows = ref<ChannelTurnJobRow[]>([]);
   const columns = channelTurnJobsColumns(t);
 
+  let loadSeq = 0;
+
   async function load() {
     const id = channelId();
     if (!id) return;
+    const seq = ++loadSeq;
     loading.value = true;
     error.value = '';
     try {
-      rows.value = await channelsStore.loadTurnJobs(id, 30);
+      const nextRows = await channelsStore.loadTurnJobs(id, 30);
+      if (seq !== loadSeq) return;
+      rows.value = nextRows;
     } catch (err) {
+      if (seq !== loadSeq) return;
       error.value = err instanceof Error ? err.message : t('channelEditor.loadFailed');
     } finally {
-      loading.value = false;
+      if (seq === loadSeq) {
+        loading.value = false;
+      }
     }
   }
 

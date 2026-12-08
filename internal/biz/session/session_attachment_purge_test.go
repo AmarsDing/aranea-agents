@@ -9,8 +9,20 @@ import (
 	"testing"
 )
 
-// ① Delete 成功后调用注入的附件 purger（携带调用方 ctx 与会话 id）。
-func TestSessionUsecase_DeletePurgesAttachments(t *testing.T) {
+type mockTrashPurgeRepo struct {
+	*mockSessionRepo
+	purgeFn func(ctx context.Context, cutoff string, limit int) ([]string, error)
+}
+
+func (m *mockTrashPurgeRepo) PurgeDeletedSessionsBefore(ctx context.Context, cutoff string, limit int) ([]string, error) {
+	if m.purgeFn != nil {
+		return m.purgeFn(ctx, cutoff, limit)
+	}
+	return nil, nil
+}
+
+// ① Delete 移入回收站（真软删）必须保留附件，以便 Restore 完整恢复。
+func TestSessionUsecase_DeleteKeepsAttachmentsForRecycleBin(t *testing.T) {
 	repo := &mockSessionRepo{
 		getSessionByIDFn: func(_ context.Context, id string) (Session, error) {
 			return Session{ID: id, AgentID: "agent-1", Status: string(SessionStatusCompleted)}, nil
@@ -28,13 +40,34 @@ func TestSessionUsecase_DeletePurgesAttachments(t *testing.T) {
 	if err := uc.Delete(context.Background(), "s-1"); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	if len(purged) != 1 || purged[0] != "s-1" {
-		t.Fatalf("T-3: delete must purge session attachments, got %v", purged)
+	if len(purged) != 0 {
+		t.Fatalf("A1: soft delete (recycle bin) must keep session attachments for restore, got %v", purged)
 	}
+}
 
-	// 未注入 purger 时不得 panic（测试/CLI 形态默认）。
-	if err := newTestUsecase(repo, &mockAgentLookup{}, &mockTeamLookup{}).Delete(context.Background(), "s-1"); err != nil {
-		t.Fatalf("delete without purger: %v", err)
+// ①b PurgeExpiredTrash 永久清理过期回收站会话时触发附件清理。
+func TestSessionUsecase_PurgeExpiredTrashPurgesAttachments(t *testing.T) {
+	repo := &mockSessionRepo{}
+	purgerRepo := &mockTrashPurgeRepo{
+		mockSessionRepo: repo,
+		purgeFn: func(_ context.Context, _ string, _ int) ([]string, error) {
+			return []string{"s-old-1", "s-old-2"}, nil
+		},
+	}
+	var purged []string
+	uc := newTestUsecase(repo, &mockAgentLookup{}, &mockTeamLookup{})
+	uc.sessionMutator = purgerRepo
+	uc.SetAttachmentPurger(func(_ context.Context, sessionID string) error {
+		purged = append(purged, sessionID)
+		return nil
+	})
+
+	n, err := uc.PurgeExpiredTrash(context.Background(), 30, 100)
+	if err != nil {
+		t.Fatalf("purge expired trash: %v", err)
+	}
+	if n != 2 || len(purged) != 2 || purged[0] != "s-old-1" || purged[1] != "s-old-2" {
+		t.Fatalf("expected 2 purged sessions with attachments cleaned, got n=%d purged=%v", n, purged)
 	}
 }
 

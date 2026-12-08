@@ -84,6 +84,7 @@ export const useAgentsPageStore = defineStore('agentsPage', () => {
 
   async function removeListedAgent(id: string) {
     await deleteAgentApi(id);
+    emitSessionMutation({ type: 'agent_removed', agentId: id });
     await loadAgentList();
   }
 
@@ -115,7 +116,20 @@ export const useAgentsPageStore = defineStore('agentsPage', () => {
     if (ids.length === 0) return 0;
     const affected = await batchUpdateAgentsApi(ids, action);
     selectedAgentIds.value = selectedAgentIds.value.filter((id) => !ids.includes(id));
+    if (action.delete) {
+      for (const id of ids) {
+        emitSessionMutation({ type: 'agent_removed', agentId: id });
+      }
+    }
     await loadAgentList();
+    if (action.status) {
+      const idSet = new Set(ids);
+      for (const ag of agents.value) {
+        if (idSet.has(ag.id)) {
+          emitSessionMutation({ type: 'agent_updated', agent: ag });
+        }
+      }
+    }
     return affected;
   }
 

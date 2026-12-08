@@ -8,6 +8,7 @@ import (
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/tools"
 	"aranea-agents/internal/tools/cache"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 
 	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
@@ -46,7 +47,27 @@ func cachePolicyFromSnapshot(catalog *toolBuildCatalog, toolKey string) cache.Ca
 	return cache.PolicyFromToolJSON(e.MetadataJSON, e.ConfigJSON)
 }
 
+// scopedToolCacheKey namespaces callback result-cache lookups by tenant
+// workspace, user, and project root so the process-wide defaultToolResultCache
+// never leaks tool outputs across tenants or users.
+func scopedToolCacheKey(ctx context.Context, toolKey string) string {
+	wsID := strings.TrimSpace(workspace.IDFromContext(ctx))
+	userID := strings.TrimSpace(UserIDFromCtx(ctx))
+	projectRoot, _ := workspace.ProjectRootFromContext(ctx)
+	projectRoot = strings.TrimSpace(projectRoot)
+	if projectRoot == "" {
+		if sw, ok := workspace.SessionWorkspaceFromContext(ctx); ok {
+			projectRoot = strings.TrimSpace(sw.RootDir)
+		}
+	}
+	return wsID + "\x00" + userID + "\x00" + projectRoot + "\x00" + toolKey
+}
+
 func newToolResultCacheBeforeHook(deps TRPCBuilderDeps, catalog *toolBuildCatalog) callbacks.BeforeToolHook {
+	return newToolResultCacheBeforeHookWithLoopGuard(deps, catalog, nil)
+}
+
+func newToolResultCacheBeforeHookWithLoopGuard(deps TRPCBuilderDeps, catalog *toolBuildCatalog, loopGuard *toolLoopGuard) callbacks.BeforeToolHook {
 	lg := deps.Logger()
 	rc := deps.resultCache()
 	return callbacks.NewBeforeToolHook(4, func(ctx context.Context, args *trpctool.BeforeToolArgs) (*trpctool.BeforeToolResult, error) {
@@ -63,8 +84,15 @@ func newToolResultCacheBeforeHook(deps TRPCBuilderDeps, catalog *toolBuildCatalo
 		if !tools.CatalogResultCacheAllowed(toolKey) {
 			return &trpctool.BeforeToolResult{Context: ctx}, nil
 		}
-		if hit, ok := rc.Get(toolKey, args.Arguments); ok {
+		if hit, ok := rc.Get(scopedToolCacheKey(ctx, toolKey), args.Arguments); ok {
 			lg.Info("工具结果缓存命中", loggateway.StepID("agent.tool.cache_hit"), loggateway.Phase("done"), loggateway.Str("tool", toolKey))
+			// A cache hit short-circuits tool execution and skips AfterTool.
+			// Record the hit in loopGuard before returning CustomResult so
+			// repeated identical cached calls still increment sameCount /
+			// recentSigs / roundSawTool and cannot bypass loop protection.
+			if loopGuard != nil {
+				loopGuard.recordCachedHit(ctx, toolKey, args.Arguments, hit)
+			}
 			return &trpctool.BeforeToolResult{Context: ctx, CustomResult: hit}, nil
 		}
 		return &trpctool.BeforeToolResult{Context: ctx}, nil
@@ -88,7 +116,7 @@ func newToolResultCacheAfterHook(deps TRPCBuilderDeps, catalog *toolBuildCatalog
 		if !tools.CatalogResultCacheAllowed(toolKey) {
 			return &trpctool.AfterToolResult{Context: ctx}, nil
 		}
-		rc.Put(toolKey, args.Arguments, args.Result, policy.TTL)
+		rc.Put(scopedToolCacheKey(ctx, toolKey), args.Arguments, args.Result, policy.TTL)
 		return &trpctool.AfterToolResult{Context: ctx}, nil
 	})
 }

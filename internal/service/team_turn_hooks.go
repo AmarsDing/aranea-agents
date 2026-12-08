@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -52,6 +53,7 @@ func (o *ChatOrchestrator) executeTeamTurnViaHooks(
 
 	runID := uuid.NewString()
 	teamCtx, teamCancel := context.WithCancel(ctx)
+	defer teamCancel()
 	// S-5（2026-08-05）：团队 chat 入口注入 RootTaskActivityID 并幂等建根
 	// Task v2——与单 agent 路径（chat_orchestrator_turn.go:443）同一姿态。
 	// 此前团队路径在注入点前提前 return，runner/service 派生 v2 ID 时 run
@@ -79,13 +81,13 @@ func (o *ChatOrchestrator) executeTeamTurnViaHooks(
 	if unlock != nil {
 		unlock()
 	}
+	skipPendingDrain := false
 	defer func() {
 		o.runs.Finish(sessionID, runID)
 		// Skip processPendingQueue when this turn was started from inside
-		// the iterative pending-queue loop (see processPendingQueue). The
-		// loop owns draining the queue; re-entering would spawn a new
-		// goroutine per message, re-introducing the chain we eliminated.
-		if !inPendingLoop(ctx) {
+		// the iterative pending-queue loop (see processPendingQueue) or when
+		// the turn paused / entered waiting_human.
+		if !skipPendingDrain && !inPendingLoop(ctx) {
 			o.processPendingQueue(sessionID, sess, biz.Agent{}, "", "", "",
 				string(chatagent.RootTaskActivityIDFromCtx(ctx)))
 		}
@@ -93,6 +95,14 @@ func (o *ChatOrchestrator) executeTeamTurnViaHooks(
 
 	userMsg, assistantMsg, err = o.team().TeamsNative.RunTurnFromInput(teamCtx, sess, input)
 	if err != nil {
+		if errors.Is(err, biz.ErrTeamRunPaused) {
+			skipPendingDrain = true
+			o.lg().Info("team turn paused; preserving paused state without cascading cancellation",
+				loggateway.StepID("chat.team_turn.paused"),
+				loggateway.Str("session_id", sessionID),
+				loggateway.Str("run_id", runID))
+			return userMsg, assistantMsg, nil
+		}
 		// D1-F1（87-orchestration-chain-hardening）：用户停止导致的 runner
 		// 中断 → 根 Task 落 cancelled、终态回调 cancelled（errMsg 保留原文供
 		// 下游分类器），跳过 SetRunStatus(failed) 与 transitionSessionStatus
@@ -113,17 +123,19 @@ func (o *ChatOrchestrator) executeTeamTurnViaHooks(
 			}
 			return userMsg, assistantMsg, err
 		}
+		persistCtx, persistCancel := context.WithTimeout(context.WithoutCancel(teamCtx), 10*time.Second)
+		defer persistCancel()
 		if !isContinuation {
-			o.terminalizeTeamTurnRootTask(ctx, string(rootTaskID), biz.TaskStatusFailed)
+			o.terminalizeTeamTurnRootTask(persistCtx, string(rootTaskID), biz.TaskStatusFailed)
 		}
-		if serr := o.runStatus().SetRunStatus(ctx, sessionID, runID, biz.TeamRunStatusFailed, err.Error()); serr != nil {
+		if serr := o.runStatus().SetRunStatus(persistCtx, sessionID, runID, biz.TeamRunStatusFailed, err.Error()); serr != nil {
 			o.lg().Warn("set run status failed on team turn error",
 				loggateway.StepID("chat.team_turn.fail"),
 				loggateway.Str("session_id", sessionID),
 				loggateway.Str("run_id", runID),
 				loggateway.Err(serr))
 		}
-		o.transitionSessionStatus(ctx, sessionID, sessstatus.SessionStatusInterrupted, sessstatus.StatusReasonError)
+		o.transitionSessionStatus(persistCtx, sessionID, sessstatus.SessionStatusInterrupted, sessstatus.StatusReasonError)
 		o.publishTurnFailure(sessionID, runID, "chat-service", err, "")
 		// 2026-07-29 F-1/F-3：standalone（Mode A）团队 ParentSessionID 为空，
 		// 回退 team session ID 作为聚合根（与 runner deriveSpiritSessionID
@@ -133,9 +145,30 @@ func (o *ChatOrchestrator) executeTeamTurnViaHooks(
 			if spiritID == "" {
 				spiritID = sessionID
 			}
-			o.teamStarter().HandleTeamTurnResult(teamCtx, spiritID, teamID, "failed", err.Error(), "")
+			o.teamStarter().HandleTeamTurnResult(persistCtx, spiritID, teamID, "failed", err.Error(), "")
 		}
 		return userMsg, assistantMsg, err
+	}
+
+	if assistantMsg.Status == biz.TeamRunStatusWaitingHuman {
+		skipPendingDrain = true
+		// biz.NewRunStateMachine only allows running -> awaiting_user (not "waiting_human"),
+		// and the frontend composer/status components natively handle "awaiting_user".
+		if err := o.runStatus().SetRunStatus(ctx, sessionID, runID, string(biz.RunStateAwaitingUser), ""); err != nil {
+			o.lg().Warn("set run status failed on team turn waiting_human",
+				loggateway.StepID("chat.team_turn.waiting_human"),
+				loggateway.Str("session_id", sessionID),
+				loggateway.Str("run_id", runID),
+				loggateway.Err(err))
+		}
+		// Keep root task non-terminal (paused/open) and do NOT notify Spirit
+		// that the team completed while waiting for human input.
+		o.transitionSessionStatus(ctx, sessionID, sessstatus.SessionStatusAwaitingConfirmation, sessstatus.StatusReasonAgentAwaitingReply)
+		o.recordTeamSessionTurn(ctx, sessionID, strings.TrimSpace(sess.TeamID),
+			userMsg.ID, assistantMsg.ID, "", "",
+			assistantMsg.TokenIn, assistantMsg.TokenOut, assistantMsg.TokenCached, assistantMsg.ContentMarkdown,
+			int(time.Since(teamTurnStart).Milliseconds()))
+		return userMsg, assistantMsg, nil
 	}
 
 	if err := o.runStatus().SetRunStatus(ctx, sessionID, runID, "completed", ""); err != nil {
@@ -179,11 +212,15 @@ func (o *ChatOrchestrator) ensureTeamTurnRootTask(ctx context.Context, sess biz.
 	if spiritID == "" {
 		spiritID = strings.TrimSpace(sess.ID)
 	}
+	userMsg := strings.TrimSpace(input.DisplayContent)
+	if userMsg == "" {
+		userMsg = strings.TrimSpace(input.Content)
+	}
 	now := time.Now().UTC()
 	if _, err := writer.UpsertTask(ctx, biz.Task{
 		ID:          rootTaskID,
 		SessionID:   spiritID,
-		UserMessage: strings.TrimSpace(input.Content),
+		UserMessage: userMsg,
 		Status:      biz.TaskStatusRunning,
 		Version:     1,
 		CreatedAt:   now,

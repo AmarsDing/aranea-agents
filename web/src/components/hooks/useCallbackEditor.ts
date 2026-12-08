@@ -1,6 +1,11 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { cloneHookRuleConfig, defaultHookRuleConfig, type HookRuleConfig } from '../../features/hooks/types';
+import {
+  cloneHookRuleConfig,
+  defaultHookRuleConfig,
+  serializeHookConfig,
+  type HookRuleConfig,
+} from '../../features/hooks/types';
 import { isOnEventPoint, isToolCallbackPoint, parseModifyPatchText, stringifyModifyPatch } from './callbackEditorUi';
 import { HOOK_EVENT_TYPE_VALUES, useCallbackPointOptions } from '../../features/callback/constants';
 
@@ -34,6 +39,18 @@ function validateWebhookUrl(url: string, t: (key: string) => string): string {
   return '';
 }
 
+function isOptionalIntInRange(raw: unknown, min: number, max: number): boolean {
+  if (raw === undefined || raw === null || raw === '') return true;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= min && n <= max;
+}
+
+function normalizeOptionalNumber(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const n = Number(raw);
+  return Number.isNaN(n) ? undefined : n;
+}
+
 export function useCallbackEditor(
   props: Readonly<CallbackEditorProps>,
   emit: {
@@ -49,6 +66,8 @@ export function useCallbackEditor(
   const modifyPatchError = ref('');
   const showSecret = ref(false);
   const webhookUrlError = ref('');
+  /** 记录本组件最近一次向上 emit 的快照，避免父级回传触发重复格式化导致光标跳动。 */
+  let lastEmittedRuleJson = '';
 
   const pointOptions = useCallbackPointOptions();
   const actionOptions = computed(() => [
@@ -84,7 +103,16 @@ export function useCallbackEditor(
   watch(
     () => props.modelValue,
     (value) => {
-      localRule.value = value ? cloneHookRuleConfig(value) : defaultHookRuleConfig(props.agentId, props.agentKey);
+      const incoming = value ? cloneHookRuleConfig(value) : defaultHookRuleConfig(props.agentId, props.agentKey);
+      const incomingJson = serializeHookConfig(incoming);
+      if (lastEmittedRuleJson && incomingJson === lastEmittedRuleJson) {
+        lastEmittedRuleJson = '';
+        return;
+      }
+      lastEmittedRuleJson = '';
+      localRule.value = incoming;
+      webhookUrlError.value =
+        incoming.action.type === 'notify' ? validateWebhookUrl(String(incoming.action.webhook_url ?? ''), t) : '';
       syncModifyText();
     },
     { immediate: true, deep: true },
@@ -124,6 +152,8 @@ export function useCallbackEditor(
         action.notify_max_retries = undefined;
         action.notify_timeout_sec = undefined;
         webhookUrlError.value = '';
+      } else {
+        webhookUrlError.value = validateWebhookUrl(String(action.webhook_url ?? ''), t);
       }
       if (type !== 'log') {
         action.log_level = undefined;
@@ -147,12 +177,35 @@ export function useCallbackEditor(
     modifyPatchText.value = stringifyModifyPatch(localRule.value.action.modify_patch);
   }
 
-  const valid = computed(() => !webhookUrlError.value && !modifyPatchError.value);
+  const webhookUrlMissing = computed(
+    () => showNotifyFields.value && !String(localRule.value.action.webhook_url ?? '').trim(),
+  );
+  const notifyRetriesInvalid = computed(
+    () => showNotifyFields.value && !isOptionalIntInRange(localRule.value.action.notify_max_retries, 0, 10),
+  );
+  const notifyTimeoutInvalid = computed(
+    () => showNotifyFields.value && !isOptionalIntInRange(localRule.value.action.notify_timeout_sec, 0, 60),
+  );
+
+  const valid = computed(
+    () =>
+      !webhookUrlMissing.value &&
+      !webhookUrlError.value &&
+      !modifyPatchError.value &&
+      !notifyRetriesInvalid.value &&
+      !notifyTimeoutInvalid.value,
+  );
 
   watch(valid, (v) => emit('update:valid', v), { immediate: true });
 
   function emitChange() {
-    emit('update:modelValue', cloneHookRuleConfig(localRule.value));
+    const cloned = cloneHookRuleConfig(localRule.value);
+    if (cloned.action.type === 'notify') {
+      cloned.action.notify_max_retries = normalizeOptionalNumber(cloned.action.notify_max_retries);
+      cloned.action.notify_timeout_sec = normalizeOptionalNumber(cloned.action.notify_timeout_sec);
+    }
+    lastEmittedRuleJson = serializeHookConfig(cloned);
+    emit('update:modelValue', cloned);
   }
 
   function emitMeta() {
@@ -188,6 +241,10 @@ export function useCallbackEditor(
     showMessageField,
     showSecret,
     webhookUrlError,
+    webhookUrlMissing,
+    notifyRetriesInvalid,
+    notifyTimeoutInvalid,
+    valid,
     useToolSelect,
     filteredToolOptions,
     eventTypeOptions,

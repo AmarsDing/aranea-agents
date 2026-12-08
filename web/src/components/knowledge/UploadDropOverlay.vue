@@ -74,21 +74,21 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 36px 56px;
+  gap: var(--nt-space-2);
+  padding: var(--nt-space-10) var(--nt-space-16);
   border: 2px dashed var(--q-primary);
   border-radius: 12px;
   background: var(--glass-surface);
 }
 
 .upload-drop-overlay__title {
-  font-size: 18px;
+  font-size: var(--nt-fs-num-lg);
   font-weight: 600;
   color: var(--q-primary);
 }
 
 .upload-drop-overlay__hint {
-  font-size: 12.5px;
-  opacity: 0.72;
+  font-size: var(--nt-fs-body);
+  opacity: 72%;
 }
 </style>

@@ -17,6 +17,7 @@ import (
 	rt "aranea-agents/internal/runtime"
 	"aranea-agents/internal/runtime/turn"
 	"aranea-agents/internal/telemetry/turntrace"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/ctxuser"
 	"aranea-agents/pkg/loggateway"
@@ -79,6 +80,9 @@ func (o *ChatOrchestrator) RunNativeAgentTurnWithOutcome(ctx context.Context, in
 		if rejectReason != "" {
 			return biz.TurnResult{Outcome: biz.TurnOutcomeFailed}, enqueueRejectError(rejectReason)
 		}
+		if input.ParentTaskID != "" || input.Synthesis {
+			o.chatUC.SetPendingEntryMeta(sessionID, pendingID, input.ParentTaskID, input.Synthesis)
+		}
 		flow.Log("chat.restored_enqueue", event.FlowPhaseDone, "恢复队列强制入队", event.P("pending_id", pendingID))
 		o.triggerPendingDrainFromIdle(ctx, sessionID)
 		return biz.TurnResult{Outcome: biz.TurnOutcomeQueued, PendingID: pendingID}, ErrTurnMessageQueued
@@ -86,15 +90,22 @@ func (o *ChatOrchestrator) RunNativeAgentTurnWithOutcome(ctx context.Context, in
 
 	contextPressure := o.sessionContextPressure(ctx, input)
 	if verdict, handled := o.checkTurnAdmission(input, hasActive, contextPressure); handled {
+		if verdict.Action == turn.AdmissionQueued && verdict.PendingID != "" && (input.ParentTaskID != "" || input.Synthesis) {
+			o.chatUC.SetPendingEntryMeta(sessionID, verdict.PendingID, input.ParentTaskID, input.Synthesis)
+		}
 		return turnResultFromAdmissionVerdict(verdict)
 	}
 
 	userMsg, assistantMsg, err := o.runNativeAgentTurnBody(ctx, input, flow)
 	if err != nil {
 		if isTurnMessageQueued(err) {
+			pid := o.LastPendingMessageID(sessionID)
+			if pid != "" && (input.ParentTaskID != "" || input.Synthesis) {
+				o.chatUC.SetPendingEntryMeta(sessionID, pid, input.ParentTaskID, input.Synthesis)
+			}
 			return biz.TurnResult{
 				Outcome:   biz.TurnOutcomeQueued,
-				PendingID: o.LastPendingMessageID(sessionID),
+				PendingID: pid,
 			}, err
 		}
 		return biz.TurnResult{Outcome: biz.TurnOutcomeFailed, UserMsg: userMsg}, err
@@ -200,12 +211,41 @@ func (o *ChatOrchestrator) runNativeAgentTurnBody(ctx context.Context, input biz
 	// Skip for system-initiated turns (default_user) and shared sessions
 	// (empty UserID) to avoid breaking cron/channel/durable entry points.
 	authUserID := ctxuser.FromContext(ctx)
-	if authUserID != ctxuser.DefaultUserID && sess.UserID != "" && authUserID != sess.UserID {
-		unlock()
-		flow.LogError("chat.session_ownership", "会话归属校验失败",
-			event.P("auth_user", authUserID), event.P("session_user", sess.UserID))
-		return biz.ChatMessage{}, biz.ChatMessage{}, apierror.Forbidden(apierror.DomainChatNative,
-			"session does not belong to the authenticated user")
+	if authUserID != ctxuser.DefaultUserID {
+		if !workspace.IsSystem(ctx) {
+			if err := workspace.AssertWorkspace(workspace.IDFromContext(ctx), sess.WorkspaceID); err != nil {
+				unlock()
+				flow.LogError("chat.session_workspace", "会话工作区校验失败",
+					event.P("caller_ws", workspace.IDFromContext(ctx)), event.P("session_ws", sess.WorkspaceID))
+				return biz.ChatMessage{}, biz.ChatMessage{}, apierror.Forbidden(apierror.DomainChatNative,
+					"session does not belong to the active workspace")
+			}
+		}
+		if sess.UserID != "" && authUserID != sess.UserID {
+			unlock()
+			flow.LogError("chat.session_ownership", "会话归属校验失败",
+				event.P("auth_user", authUserID), event.P("session_user", sess.UserID))
+			return biz.ChatMessage{}, biz.ChatMessage{}, apierror.Forbidden(apierror.DomainChatNative,
+				"session does not belong to the authenticated user")
+		}
+	}
+	// Hydrate session owner and tenant workspace onto ctx for system-initiated
+	// turns (durable resume, cron, mailbox, channel) so downstream memory
+	// recall/extraction, KB visibility, tool caches, and quotas remain strictly
+	// scoped to the session's real user and workspace.
+	if authUserID == ctxuser.DefaultUserID {
+		if ownerUID := strings.TrimSpace(sess.UserID); ownerUID != "" {
+			ctx = ctxuser.WithUserID(ctx, ownerUID)
+		}
+	}
+	if _, hasWS := workspace.FromContext(ctx); !hasWS || workspace.IsSystem(ctx) {
+		wsID := strings.TrimSpace(sess.WorkspaceID)
+		if wsID == "" && workspace.IsSystem(ctx) {
+			wsID = workspace.DefaultWorkspaceID
+		}
+		if wsID != "" {
+			ctx = workspace.WithContext(ctx, wsID)
+		}
 	}
 
 	// 澄清等待态自由回复：cache 命中或（重启/他副本）从信封重建。
@@ -214,6 +254,10 @@ func (o *ChatOrchestrator) runNativeAgentTurnBody(ctx context.Context, input biz
 	if intentArt != nil {
 		ctx = intent.WithArtifact(ctx, intentArt)
 	}
+
+	// 重启后首轮在 admit / 澄清门 / sequencer 发事件前先恢复 V2 共享序号水位，
+	// 防止 system.run_status 或澄清门 task/step 从 1 起号撞 outbox seq 或倒挂时间线。
+	o.restoreV2SeqIfNeeded(ctx, sessionID)
 
 	if strings.EqualFold(strings.TrimSpace(sess.OwnerType), "team") {
 		return o.executeTeamTurnViaHooks(ctx, sess, input, flow, unlock)
@@ -253,11 +297,8 @@ func (o *ChatOrchestrator) runNativeAgentTurnBody(ctx context.Context, input biz
 	}
 
 	dialogMode := strings.TrimSpace(input.Options.DialogMode)
-	prov := strings.TrimSpace(input.Options.Provider)
-	mod := strings.TrimSpace(input.Options.Model)
 	dialogMode = strutil.FirstNonEmpty(dialogMode, sess.DialogMode, "default")
-	prov = strutil.FirstNonEmpty(prov, sess.DefaultProvider, ag.Provider)
-	mod = strutil.FirstNonEmpty(mod, sess.DefaultModel, ag.Model)
+	prov, mod := resolveAgentTurnProviderModel(input.Options.Provider, input.Options.Model, ag, sess)
 	prov, mod = o.resolveProviderModelFallback(ctx, prov, mod)
 	o.syncSessionProviderModel(ctx, sessionID, sess, prov, mod)
 	flow.LogDone("chat.provider_resolve", "Provider/Model已解析", event.P("provider", prov), event.P("model", mod), event.P("dialog_mode", dialogMode))
@@ -296,6 +337,34 @@ func (o *ChatOrchestrator) runNativeAgentTurnBody(ctx context.Context, input biz
 		}
 	}
 	return userMsg, assistantMsg, err
+}
+
+// resolveAgentTurnProviderModel resolves (provider, model) for a single-agent turn.
+// Precedence: explicit per-request override > agent's current configured model >
+// session default (used only when the agent itself has no configured model).
+// This ensures changing an agent's model takes effect immediately even when
+// continuing an existing session whose DefaultProvider/DefaultModel was stamped earlier.
+func resolveAgentTurnProviderModel(optProv, optMod string, ag biz.Agent, sess biz.Session) (string, string) {
+	prov := strings.TrimSpace(optProv)
+	mod := strings.TrimSpace(optMod)
+	if prov != "" && mod != "" {
+		return prov, mod
+	}
+	agProv := strings.TrimSpace(ag.Provider)
+	agMod := strings.TrimSpace(ag.Model)
+	if prov == "" && mod == "" {
+		if agProv != "" && agMod != "" {
+			return agProv, agMod
+		}
+		sessProv := strings.TrimSpace(sess.DefaultProvider)
+		sessMod := strings.TrimSpace(sess.DefaultModel)
+		if sessProv != "" && sessMod != "" && agProv == "" && agMod == "" {
+			return sessProv, sessMod
+		}
+	}
+	prov = strutil.FirstNonEmpty(prov, agProv, sess.DefaultProvider)
+	mod = strutil.FirstNonEmpty(mod, agMod, sess.DefaultModel)
+	return prov, mod
 }
 
 func (o *ChatOrchestrator) resolveProviderModelFallback(ctx context.Context, prov, mod string) (string, string) {

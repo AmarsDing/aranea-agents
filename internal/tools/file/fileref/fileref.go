@@ -17,7 +17,6 @@ package fileref
 import (
 	"context"
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -65,7 +64,7 @@ type Ref struct {
 
 // WorkspaceRef builds a workspace:// reference for the given relative path.
 func WorkspaceRef(rel string) string {
-	return WorkspacePrefix + strings.TrimSpace(rel)
+	return WorkspacePrefix + strings.ReplaceAll(strings.TrimSpace(rel), "\\", "/")
 }
 
 // Parse parses raw into a Ref.
@@ -133,7 +132,7 @@ func IsInternalFileRef(raw string) bool {
 		strings.HasPrefix(s, WorkspacePrefix) ||
 		strings.HasPrefix(s, HostPrefix) ||
 		strings.HasPrefix(s, filePrefix) ||
-		filepath.IsAbs(s)
+		isAbsRefPath(s)
 }
 
 // DisplayName returns a safe basename for a supported internal file ref.
@@ -160,15 +159,28 @@ func DisplayName(raw string) string {
 		return refBaseName(strings.TrimPrefix(s, HostPrefix))
 	case strings.HasPrefix(s, filePrefix):
 		return refBaseName(strings.TrimPrefix(s, filePrefix))
-	case filepath.IsAbs(s):
+	case isAbsRefPath(s):
 		return refBaseName(s)
 	default:
 		return ""
 	}
 }
 
+func hasWindowsDrivePrefix(s string) bool {
+	if len(s) < 2 || s[1] != ':' {
+		return false
+	}
+	c := s[0]
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isAbsRefPath(s string) bool {
+	return filepath.IsAbs(s) || filepath.VolumeName(s) != "" || hasWindowsDrivePrefix(s) || strings.HasPrefix(s, "/") || strings.HasPrefix(s, "\\")
+}
+
 func refBaseName(raw string) string {
-	base := path.Base(strings.TrimSpace(raw))
+	normalized := strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/")
+	base := path.Base(normalized)
 	switch base {
 	case "", ".", "/", "..":
 		return ""
@@ -182,20 +194,25 @@ func cleanRelPath(p string) (string, error) {
 	if s == "" || s == "." {
 		return "", nil
 	}
-	if filepath.IsAbs(s) {
+	if isAbsRefPath(s) {
 		return "", fmt.Errorf(
 			"absolute paths are not allowed: %s",
 			p,
 		)
 	}
 
-	clean := filepath.Clean(s)
+	// Workspace file references always use slash-separated URI paths across OSes.
+	clean := path.Clean(strings.ReplaceAll(s, "\\", "/"))
 	if clean == "." {
 		return "", nil
 	}
-	parent := ".."
-	sep := string(os.PathSeparator)
-	if clean == parent || strings.HasPrefix(clean, parent+sep) {
+	if isAbsRefPath(clean) {
+		return "", fmt.Errorf(
+			"absolute paths are not allowed: %s",
+			p,
+		)
+	}
+	if clean == ".." || strings.HasPrefix(clean, "../") {
 		return "", fmt.Errorf(
 			"path traversal is not allowed: %s",
 			p,

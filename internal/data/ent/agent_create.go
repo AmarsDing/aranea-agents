@@ -382,6 +382,20 @@ func (_c *AgentCreate) SetNillableDomainPath(v *string) *AgentCreate {
 	return _c
 }
 
+// SetMetadataJSON sets the "metadata_json" field.
+func (_c *AgentCreate) SetMetadataJSON(v string) *AgentCreate {
+	_c.mutation.SetMetadataJSON(v)
+	return _c
+}
+
+// SetNillableMetadataJSON sets the "metadata_json" field if the given value is not nil.
+func (_c *AgentCreate) SetNillableMetadataJSON(v *string) *AgentCreate {
+	if v != nil {
+		_c.SetMetadataJSON(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *AgentCreate) SetID(v string) *AgentCreate {
 	_c.mutation.SetID(v)
@@ -519,6 +533,10 @@ func (_c *AgentCreate) defaults() {
 		v := agent.DefaultDomainPath
 		_c.mutation.SetDomainPath(v)
 	}
+	if _, ok := _c.mutation.MetadataJSON(); !ok {
+		v := agent.DefaultMetadataJSON
+		_c.mutation.SetMetadataJSON(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -631,6 +649,9 @@ func (_c *AgentCreate) check() error {
 		if err := agent.DomainPathValidator(v); err != nil {
 			return &ValidationError{Name: "domain_path", err: fmt.Errorf(`ent: validator failed for field "Agent.domain_path": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.MetadataJSON(); !ok {
+		return &ValidationError{Name: "metadata_json", err: errors.New(`ent: missing required field "Agent.metadata_json"`)}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := agent.IDValidator(v); err != nil {
@@ -784,6 +805,10 @@ func (_c *AgentCreate) createSpec() (*Agent, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.DomainPath(); ok {
 		_spec.SetField(agent.FieldDomainPath, field.TypeString, value)
 		_node.DomainPath = value
+	}
+	if value, ok := _c.mutation.MetadataJSON(); ok {
+		_spec.SetField(agent.FieldMetadataJSON, field.TypeString, value)
+		_node.MetadataJSON = value
 	}
 	return _node, _spec
 }
@@ -1182,6 +1207,18 @@ func (u *AgentUpsert) SetDomainPath(v string) *AgentUpsert {
 // UpdateDomainPath sets the "domain_path" field to the value that was provided on create.
 func (u *AgentUpsert) UpdateDomainPath() *AgentUpsert {
 	u.SetExcluded(agent.FieldDomainPath)
+	return u
+}
+
+// SetMetadataJSON sets the "metadata_json" field.
+func (u *AgentUpsert) SetMetadataJSON(v string) *AgentUpsert {
+	u.Set(agent.FieldMetadataJSON, v)
+	return u
+}
+
+// UpdateMetadataJSON sets the "metadata_json" field to the value that was provided on create.
+func (u *AgentUpsert) UpdateMetadataJSON() *AgentUpsert {
+	u.SetExcluded(agent.FieldMetadataJSON)
 	return u
 }
 
@@ -1636,6 +1673,20 @@ func (u *AgentUpsertOne) SetDomainPath(v string) *AgentUpsertOne {
 func (u *AgentUpsertOne) UpdateDomainPath() *AgentUpsertOne {
 	return u.Update(func(s *AgentUpsert) {
 		s.UpdateDomainPath()
+	})
+}
+
+// SetMetadataJSON sets the "metadata_json" field.
+func (u *AgentUpsertOne) SetMetadataJSON(v string) *AgentUpsertOne {
+	return u.Update(func(s *AgentUpsert) {
+		s.SetMetadataJSON(v)
+	})
+}
+
+// UpdateMetadataJSON sets the "metadata_json" field to the value that was provided on create.
+func (u *AgentUpsertOne) UpdateMetadataJSON() *AgentUpsertOne {
+	return u.Update(func(s *AgentUpsert) {
+		s.UpdateMetadataJSON()
 	})
 }
 
@@ -2257,6 +2308,20 @@ func (u *AgentUpsertBulk) SetDomainPath(v string) *AgentUpsertBulk {
 func (u *AgentUpsertBulk) UpdateDomainPath() *AgentUpsertBulk {
 	return u.Update(func(s *AgentUpsert) {
 		s.UpdateDomainPath()
+	})
+}
+
+// SetMetadataJSON sets the "metadata_json" field.
+func (u *AgentUpsertBulk) SetMetadataJSON(v string) *AgentUpsertBulk {
+	return u.Update(func(s *AgentUpsert) {
+		s.SetMetadataJSON(v)
+	})
+}
+
+// UpdateMetadataJSON sets the "metadata_json" field to the value that was provided on create.
+func (u *AgentUpsertBulk) UpdateMetadataJSON() *AgentUpsertBulk {
+	return u.Update(func(s *AgentUpsert) {
+		s.UpdateMetadataJSON()
 	})
 }
 

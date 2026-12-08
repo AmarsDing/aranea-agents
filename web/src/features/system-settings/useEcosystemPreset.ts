@@ -34,12 +34,13 @@ export function useEcosystemPreset() {
 
   function notifyLoadResult(
     industry: string,
-    result?: { agents_created: number; teams_created: number; taxonomy_nodes: number },
+    result?: { agents_created: number; teams_created: number; org_nodes?: number; taxonomy_nodes?: number },
   ) {
     if (result) {
+      const orgNodes = result.org_nodes ?? result.taxonomy_nodes ?? 0;
       $q.notify({
         type: 'positive',
-        message: `已加载 ${industry}：Agent ${result.agents_created}，Team ${result.teams_created}，分类节点 ${result.taxonomy_nodes}`,
+        message: `已加载 ${industry}：Agent ${result.agents_created}，Team ${result.teams_created}，组织节点 ${orgNodes}`,
       });
     }
   }
@@ -99,9 +100,10 @@ export function useEcosystemPreset() {
       const res = await settingsStore.unloadEcosystemPreset([industry]);
       const result = res.results?.[industry];
       if (result) {
+        const orgNodesDeleted = result.org_nodes_deleted ?? result.taxonomy_nodes_deleted ?? 0;
         $q.notify({
           type: 'positive',
-          message: `已卸载 ${industry}：删除 Agent ${result.agents_deleted}，Team ${result.teams_deleted}，分类节点 ${result.taxonomy_nodes_deleted}`,
+          message: `已卸载 ${industry}：删除 Agent ${result.agents_deleted}，Team ${result.teams_deleted}，组织节点 ${orgNodesDeleted}`,
         });
       }
       notifyErrors(res.errors);

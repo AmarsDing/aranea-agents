@@ -14,7 +14,7 @@ vi.mock('quasar', () => ({
 
 // healthTooltip 断言依赖「已翻译 + 插值」的三个键；刻意不注册的键
 // （notTested / notEnabledNotTested）返回裸 key，供断言锁定未探测分支。
-vi.mock('vue-i18n', () => {
+vi.mock('vue-i18n', async (importOriginal) => {
   const messages: Record<string, string> = {
     'mcpPage.lastHealthSuccess': '最近成功：{at}',
     'mcpPage.healthToolsDiscovered': '；已发现 {n} 个工具',
@@ -29,7 +29,7 @@ vi.mock('vue-i18n', () => {
       template,
     );
   };
-  return { useI18n: () => ({ t }) };
+  return { ...(await importOriginal<typeof import('vue-i18n')>()), useI18n: () => ({ t }) };
 });
 
 vi.mock('../../../stores/auth', async () => {

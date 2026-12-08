@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -138,15 +140,59 @@ func addWorktree(ctx context.Context, repo, path, branch, startFrom string) erro
 }
 
 func removeWorktree(ctx context.Context, repo, path string) error {
-	if _, err := runGit(ctx, repo, "worktree", "remove", "--force", path); err != nil {
+	if _, err := runGit(ctx, repo, "worktree", "remove", path); err != nil {
 		if _, statErr := os.Stat(path); os.IsNotExist(statErr) {
-			_, _ = runGit(ctx, repo, "worktree", "prune")
 			return nil
 		}
 		return err
 	}
-	_, _ = runGit(ctx, repo, "worktree", "prune")
 	return nil
+}
+
+func checkManagedWorktree(root, repo, path string) error {
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return fmt.Errorf("无法确认工作树根目录: %w", err)
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return fmt.Errorf("无法确认工作树路径: %w", err)
+	}
+	rel, err := filepath.Rel(root, resolved)
+	if err != nil || !filepath.IsLocal(rel) || rel == "." {
+		return errors.New("工作树不在运行台托管目录内")
+	}
+	primary, err := filepath.EvalSymlinks(repo)
+	if err != nil || sameCheckoutPath(primary, resolved) || !sameCheckoutPath(resolved, path) {
+		return errors.New("工作树路径未通过托管校验")
+	}
+	return nil
+}
+
+func sameCheckoutPath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func registeredWorktree(ctx context.Context, repo, path string) (bool, error) {
+	out, err := runGit(ctx, repo, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return false, err
+	}
+	for _, field := range strings.Split(out, "\x00") {
+		if dir, ok := strings.CutPrefix(field, "worktree "); ok && sameCheckoutPath(dir, path) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func worktreeDirty(ctx context.Context, dir string) (bool, error) {
+	status, err := runGit(ctx, dir, "status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none")
+	return status != "", err
 }
 
 // deleteBranch：force=false 时用 -d，git 认为有未合并提交会拒绝——这时保留分支。
@@ -172,22 +218,44 @@ func copyWorktreeIncludes(ctx context.Context, repo, dst string) []string {
 		if rel == "" || strings.HasPrefix(rel, "#") || strings.ContainsAny(rel, "*?[!") || strings.Contains(rel, "..") {
 			continue
 		}
-		if _, err := runGit(ctx, repo, "ls-files", "--error-unmatch", rel); err == nil {
+		rel = filepath.FromSlash(rel)
+		if !filepath.IsLocal(rel) || strings.EqualFold(strings.Split(rel, string(filepath.Separator))[0], ".git") {
+			continue
+		}
+		if _, err := runGit(ctx, repo, "check-ignore", "--", rel); err != nil {
+			continue
+		}
+		if _, err := runGit(ctx, repo, "ls-files", "--error-unmatch", "--", rel); err == nil {
 			continue // 被跟踪的文件 worktree 里本来就有
 		}
 		src := filepath.Join(repo, filepath.FromSlash(rel))
-		info, err := os.Stat(src)
-		if err != nil || info.IsDir() {
+		real, err := filepath.EvalSymlinks(src)
+		if err != nil || !sameCheckoutPath(real, src) {
+			continue
+		}
+		info, err := os.Lstat(src)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
 			continue
 		}
 		data, err := os.ReadFile(src)
 		if err != nil {
 			continue
 		}
-		target := filepath.Join(dst, filepath.FromSlash(rel))
-		if os.MkdirAll(filepath.Dir(target), 0o755) == nil && os.WriteFile(target, data, info.Mode().Perm()) == nil {
-			copied = append(copied, rel)
+		targetRoot, err := os.OpenRoot(dst)
+		if err != nil {
+			continue
 		}
+		if targetRoot.MkdirAll(filepath.Dir(rel), 0o755) == nil {
+			target, err := targetRoot.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			if err == nil {
+				_, writeErr := target.Write(data)
+				closeErr := target.Close()
+				if writeErr == nil && closeErr == nil {
+					copied = append(copied, filepath.ToSlash(rel))
+				}
+			}
+		}
+		_ = targetRoot.Close()
 	}
 	return copied
 }
@@ -338,14 +406,18 @@ type DiffFile struct {
 
 // DiffResult 是 worktree 相对起点的全部改动（已提交 + 未提交 + 未跟踪）。
 type DiffResult struct {
-	BaseRef   string
-	MergeBase string
-	Files     []DiffFile
-	Additions int
-	Deletions int
+	BaseRef    string
+	MergeBase  string
+	Files      []DiffFile
+	Additions  int
+	Deletions  int
+	EvidenceID string
 }
 
 func gitDiff(ctx context.Context, dir, base string) (DiffResult, error) {
+	if !isGitRepo(ctx, dir) {
+		return DiffResult{BaseRef: base}, nil
+	}
 	mb := mergeBase(ctx, dir, base)
 	out, err := runGit(ctx, dir, "diff", "--no-ext-diff", "-M", "-U3", mb)
 	if err != nil {
@@ -369,7 +441,22 @@ func gitDiff(ctx context.Context, dir, base string) (DiffResult, error) {
 
 func untrackedFile(dir, rel string) DiffFile {
 	f := DiffFile{Path: rel, Status: "untracked"}
-	data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+	name := filepath.FromSlash(rel)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return f
+	}
+	defer root.Close()
+	info, err := root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return f
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		return f
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxUntrackedSize+1))
 	if err != nil {
 		return f
 	}

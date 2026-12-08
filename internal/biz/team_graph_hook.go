@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 )
@@ -123,6 +124,11 @@ func (u *TeamUsecase) bindExternalGraph(ctx context.Context, team *Team, spec *O
 	target, err := u.graphReader.GetDefinition(ctx, targetID)
 	if err != nil || target == nil {
 		return apierror.BadRequest("TEAM", "linked graph %s not found", targetID)
+	}
+	// Cross-workspace isolation: a tenant team may only link a graph in its
+	// own workspace or a shared graph (workspace_id == "").
+	if wsErr := workspace.AssertWorkspaceOrShared(workspace.IDFromContext(ctx), target.WorkspaceID); wsErr != nil {
+		return apierror.NotFound("TEAM", "linked graph %s not found", targetID)
 	}
 	// 循环关联防御（B8）：external 目标不得是其他 team 的 owned 图，
 	// 避免 team A 的图被 team B 关联后级联删除误伤。

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -349,21 +350,32 @@ func (s *TeamStarter) StartTeamTurn(ctx context.Context, sessionID string, conte
 		guard.Runs.StoreCancelable(sessionID, runID, cancel)
 	}
 	doUnlock()
+	skipPendingDrain := false
 	defer func() {
 		if guard != nil && guard.Runs != nil {
 			guard.Runs.Finish(sessionID, runID)
 		}
 		cancel()
 		// D2-②：turn 结束后排空排队队列（调度入口此前无人排干——排队消息
-		// 与「稍后执行」类消息丢失）。
-		if guard != nil && guard.DrainPending != nil {
+		// 与「稍后执行」类消息丢失）。paused / waiting_human 态禁止排空，
+		// 否则待审批/暂停中的团队会被排队消息强行推进。
+		if !skipPendingDrain && guard != nil && guard.DrainPending != nil {
 			guard.DrainPending(sessionID)
 		}
 	}()
 
-	_, _, err = s.team.TeamsNative.RunTurnFromInput(turnCtx, sess, input)
+	_, asstMsg, err := s.team.TeamsNative.RunTurnFromInput(turnCtx, sess, input)
 
 	if err != nil {
+		if errors.Is(err, biz.ErrTeamRunPaused) {
+			skipPendingDrain = true
+			s.lg.Info("团队 Turn 已暂停，保留 paused 状态不级联取消",
+				loggateway.StepID("spirit.start_team_paused"),
+				loggateway.Str("session_id", sessionID),
+				loggateway.Str("team_id", teamID),
+			)
+			return nil
+		}
 		// D1-F1（87-orchestration-chain-hardening）：用户停止导致的 runner
 		// 中断（与 runWasCancelled 同一判别 isUserCancelledErr）→ 会话落
 		// interrupted("user_cancelled")、团队终态回调 cancelled，errMsg 保留
@@ -397,6 +409,16 @@ func (s *TeamStarter) StartTeamTurn(ctx context.Context, sessionID string, conte
 			s.HandleTeamTurnResult(bookCtx, spiritSessionID, teamID, teamStatus, err.Error(), "")
 		}
 		return err
+	}
+
+	if asstMsg.Status == biz.TeamRunStatusWaitingHuman {
+		skipPendingDrain = true
+		s.lg.Info("团队 Turn 暂停等待人工审批，保持运行等待态",
+			loggateway.StepID("spirit.start_team_waiting_human"),
+			loggateway.Str("session_id", sessionID),
+			loggateway.Str("team_id", teamID),
+		)
+		return nil
 	}
 
 	if err := s.sessions.TransitionStatus(ctx, sessionID, sessstatus.SessionStatusCompleted, ""); err != nil {

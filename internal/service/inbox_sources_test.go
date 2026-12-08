@@ -1,18 +1,34 @@
 package service
 
 import (
+	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
 	cronv1 "aranea-agents/api/kratos/cron/v1"
 	decisionv1 "aranea-agents/api/kratos/decision/v1"
+	"aranea-agents/internal/biz"
+	"aranea-agents/internal/biz/agentbridge"
 	"aranea-agents/internal/biz/inbox"
+	"aranea-agents/pkg/auth"
+	"aranea-agents/pkg/ctxuser"
+	"aranea-agents/pkg/loggateway"
 
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var inboxTestNow = time.Date(2026, 11, 15, 10, 0, 0, 0, time.UTC)
+
+func TestInboxRegistersDurableCodingApprovalsWithoutDecisionSource(t *testing.T) {
+	agg := NewInboxAggregator(InboxDeps{Bridge: &AgentBridgeService{}, Chat: &ChatService{}})
+	sources := agg.Sources()
+	if len(sources) != 1 || sources[0] != inboxSourceHITL {
+		t.Fatalf("registered sources = %v, want [%s]", sources, inboxSourceHITL)
+	}
+}
 
 func hitlRecord(t *testing.T, key, outcome, cid, sessionID string, age time.Duration, agent string) *decisionv1.DecisionRecord {
 	t.Helper()
@@ -139,12 +155,129 @@ func TestNewInboxAggregatorRegistersOnlyWiredSources(t *testing.T) {
 	got := NewInboxAggregator(InboxDeps{Review: &ReviewService{}, Cron: &CronService{}, Decisions: &DecisionRecordService{}}).Sources()
 	want := []string{inboxSourcePublish, inboxSourceOpportunity, inboxSourceCronFailure}
 	if len(got) != len(want) {
-		t.Fatalf("sources = %v want %v (hitl needs both decisions and chat)", got, want)
+		t.Fatalf("sources = %v want %v (hitl needs chat plus decisions or bridge)", got, want)
 	}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("sources = %v want %v", got, want)
 		}
+	}
+}
+
+func inboxApprovalFixture(id, workspace string, expires time.Time) agentbridge.Approval {
+	return agentbridge.Approval{
+		ID: id, WorkspaceID: workspace, TaskID: "task-" + id, SessionID: "session-" + id,
+		StepID: "bridge-confirm-" + id, AgentKey: "codex", Title: "write file",
+		OptionsJSON: json.RawMessage(`[{"OptionID":"allow","Kind":"allow_once"}]`),
+		Status:      agentbridge.ApprovalStatusPending, DecisionKey: "decision-" + id, RequestedBy: "user-1",
+		RequestedAt: inboxTestNow.Add(-time.Minute), ExpiresAt: expires,
+	}
+}
+
+func inboxPrincipal(workspace string, roles ...string) *auth.Auth {
+	return &auth.Auth{UserID: 1, WorkspaceID: workspace, Roles: roles}
+}
+
+func TestInboxCodingApprovalsVisibilityExpiryAndCount(t *testing.T) {
+	repo := newABFakeApprovals()
+	repo.now = func() time.Time { return inboxTestNow }
+	bridge := NewAgentBridgeService(AgentBridgeServiceDeps{Approvals: repo, Logger: loggateway.NewNoop()})
+	for _, approval := range []agentbridge.Approval{
+		inboxApprovalFixture("a1", "default", inboxTestNow.Add(time.Minute)),
+		inboxApprovalFixture("a2", "default", inboxTestNow.Add(2*time.Minute)),
+		inboxApprovalFixture("expired", "default", inboxTestNow),
+		inboxApprovalFixture("other", "other", inboxTestNow.Add(time.Minute)),
+	} {
+		if _, err := repo.Create(context.Background(), approval); err != nil {
+			t.Fatalf("seed %s: %v", approval.ID, err)
+		}
+	}
+	source := &inboxHITLSource{deps: InboxDeps{Bridge: bridge, nowOverride: func() time.Time { return inboxTestNow }}}
+	ctx := auth.NewContext(context.Background(), inboxPrincipal("default", "superadmin"))
+	items, total, err := source.List(ctx, 1)
+	if err != nil || total != 2 || len(items) != 1 {
+		t.Fatalf("default items=%+v total=%d err=%v", items, total, err)
+	}
+	item := items[0]
+	if item.NativeID != "a1" || item.Kind != inbox.KindConfirm || item.Risk != inbox.RiskHigh {
+		t.Fatalf("item = %+v", item)
+	}
+	if item.Ref["activity_id"] != "bridge-confirm-a1" || item.Ref["session_id"] != "session-a1" {
+		t.Fatalf("ref = %v", item.Ref)
+	}
+	if !item.DueAt.Equal(inboxTestNow.Add(time.Minute)) || item.AgentKey != "codex" || item.Requester != "codex" {
+		t.Fatalf("attribution/due = %+v", item)
+	}
+	if strings.Contains(item.ContextJSON, "options") || strings.Contains(item.ContextJSON, "allow_once") {
+		t.Fatalf("permission options leaked into display context: %s", item.ContextJSON)
+	}
+	otherCtx := auth.NewContext(context.Background(), inboxPrincipal("other", "superadmin"))
+	items, total, err = source.List(otherCtx, 10)
+	if err != nil || total != 1 || len(items) != 1 || items[0].NativeID != "other" {
+		t.Fatalf("other workspace items=%+v total=%d err=%v", items, total, err)
+	}
+	deniedCtx := auth.NewContext(context.Background(), inboxPrincipal("default", "auditor"))
+	items, total, err = source.List(deniedCtx, 10)
+	if err != nil || total != 0 || len(items) != 0 {
+		t.Fatalf("permission denied items=%+v total=%d err=%v", items, total, err)
+	}
+	items, total, err = source.List(context.Background(), 10)
+	if err != nil || total != 0 || len(items) != 0 {
+		t.Fatalf("unauthenticated items=%+v total=%d err=%v", items, total, err)
+	}
+}
+
+func TestInboxCodingApprovalDecideRoutesThroughConfirmStep(t *testing.T) {
+	step := toolBlockedConfirmStep()
+	step.ID = "bridge-confirm-inbox"
+	step.TurnID = step.ID
+	step.TaskID = "task-inbox"
+	step.ToolName = agentbridge.ToolExternalCoding
+	step.ToolArgs = json.RawMessage(`{"source":"external_coding","task_id":"task-inbox","agent_key":"codex"}`)
+	svc, _, writer := newConfirmActivityTestSvc(stubAwaitCoord{}, step)
+	repo := newABFakeApprovals()
+	repo.now = func() time.Time { return inboxTestNow }
+	approval := inboxApprovalFixture("inbox", "default", inboxTestNow.Add(time.Minute))
+	approval.TaskID = step.TaskID
+	approval.SessionID = step.SessionID
+	approval.StepID = step.ID
+	approval.RequestedAt = time.Now().UTC().Add(-time.Minute)
+	approval.ExpiresAt = time.Now().UTC().Add(time.Minute)
+	if _, err := repo.Create(context.Background(), approval); err != nil {
+		t.Fatalf("seed approval: %v", err)
+	}
+	bridge := NewAgentBridgeService(AgentBridgeServiceDeps{Approvals: repo, Logger: loggateway.NewNoop()})
+	bindAwaitingBridgeTask(t, bridge, approval)
+	pending := &pendingApproval{
+		approvalID: approval.ID, taskID: approval.TaskID, sessionID: approval.SessionID,
+		stepID: approval.StepID, agentKey: approval.AgentKey, decisionKey: approval.DecisionKey,
+		done: make(chan approvalDecision, 1),
+	}
+	bridge.storePending(pending)
+	svc.BindAgentBridge(bridge)
+	source := &inboxHITLSource{deps: InboxDeps{Bridge: bridge, Chat: svc, nowOverride: func() time.Time { return inboxTestNow }}}
+	ctx := auth.NewContext(ctxuser.WithUserID(context.Background(), "user-1"), inboxPrincipal("default", "superadmin"))
+	items, total, err := source.List(ctx, 10)
+	if err != nil || total != 1 || len(items) != 1 {
+		t.Fatalf("list items=%+v total=%d err=%v", items, total, err)
+	}
+	if err := source.Decide(ctx, items[0], inbox.ActionApprove, ""); err != nil {
+		t.Fatalf("decide: %v", err)
+	}
+	decided := requireApproval(t, repo, approval.ID)
+	if decided.Status != agentbridge.ApprovalStatusApproved || decided.DecisionRecordID == nil {
+		t.Fatalf("decided approval = %+v", decided)
+	}
+	if len(writer.updated) != 1 || writer.updated[0].ID != step.ID || writer.updated[0].Status != biz.StepStatusCompleted {
+		t.Fatalf("confirm Step updates = %+v", writer.updated)
+	}
+	select {
+	case decision := <-pending.done:
+		if decision.optionID == "" || decision.err != nil {
+			t.Fatalf("released decision = %+v", decision)
+		}
+	default:
+		t.Fatal("ACP waiter was not released")
 	}
 }
 

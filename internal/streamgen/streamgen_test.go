@@ -1,6 +1,9 @@
 package streamgen
 
-import "testing"
+import (
+	"sync"
+	"testing"
+)
 
 func TestLabelEmptyWhenNeverBumped(t *testing.T) {
 	if got := Label("inv-never"); got != "" {
@@ -37,5 +40,29 @@ func TestBumpEmptyIDNoop(t *testing.T) {
 	}
 	if len(entries) != 0 && entries[""] != nil {
 		t.Fatal("Bump(empty) must not create an entry")
+	}
+}
+
+func TestBumpAndLabelConcurrentRaceFree(t *testing.T) {
+	const id = "inv-concurrent-race"
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				_ = Bump(id)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				_ = Label(id)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := Label(id); got == "" {
+		t.Fatal("expected non-empty label after concurrent bumps")
 	}
 }

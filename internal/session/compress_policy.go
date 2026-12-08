@@ -2,6 +2,7 @@ package session
 
 import (
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -455,7 +456,7 @@ func effectiveBudget(contextWindow, reservedSystem int, bufferRatio float64) int
 func softTriggerTokensPolicy(p CompressPolicy, contextWindow int) int {
 	reserved := calculateReservedSystemPolicy(p, p.Profile.ToolsProfile)
 	budget := effectiveBudget(contextWindow, reserved, p.Threshold.BufferRatio)
-	return reserved + int(float64(budget)*p.Threshold.SoftTriggerRatio) + int(float64(contextWindow)*p.Threshold.BufferRatio)
+	return reserved + int(float64(budget)*p.Threshold.SoftTriggerRatio)
 }
 
 // softTriggerTokens returns the token count at which async compression should trigger.
@@ -466,14 +467,14 @@ func softTriggerTokens(ag biz.Agent, contextWindow int) int {
 	if ag.Settings != nil && ag.Settings.SoftTriggerRatio > 0 {
 		ratio = ag.Settings.SoftTriggerRatio
 	}
-	return reserved + int(float64(budget)*ratio) + int(float64(contextWindow)*compressionBufferRatio(ag))
+	return reserved + int(float64(budget)*ratio)
 }
 
 // hardTriggerTokensPolicy returns the hard trigger token count using CompressPolicy.
 func hardTriggerTokensPolicy(p CompressPolicy, contextWindow int) int {
 	reserved := calculateReservedSystemPolicy(p, p.Profile.ToolsProfile)
 	budget := effectiveBudget(contextWindow, reserved, p.Threshold.BufferRatio)
-	return reserved + int(float64(budget)*p.Threshold.HardTriggerRatio) + int(float64(contextWindow)*p.Threshold.BufferRatio)
+	return reserved + int(float64(budget)*p.Threshold.HardTriggerRatio)
 }
 
 // hardTriggerTokens returns the token count at which sync compression should trigger.
@@ -484,7 +485,7 @@ func hardTriggerTokens(ag biz.Agent, contextWindow int) int {
 	if ag.Settings != nil && ag.Settings.HardTriggerRatio > 0 {
 		ratio = ag.Settings.HardTriggerRatio
 	}
-	return reserved + int(float64(budget)*ratio) + int(float64(contextWindow)*compressionBufferRatio(ag))
+	return reserved + int(float64(budget)*ratio)
 }
 
 // ConversationMode represents the detected conversation pattern.
@@ -519,15 +520,23 @@ const (
 
 // AdaptiveBufferState tracks token increments for adaptive buffer ratio adjustment.
 // Thread-safety: instances are stored in compressBufferManager.buffer (sync.Map).
-// LastAccessed is accessed atomically to avoid data races between the compress
-// goroutine (writer) and the GC goroutine (reader). All other fields are only
-// accessed within runCompress, which is serialized per-session by tryStartCompress
-// CAS lock, so no additional mutex is needed for those.
+// LastAccessed is accessed atomically for lock-free GC scans. All mutable fields
+// (LastUsedTokens, ConsecutiveLowCount, CurrentRatio) are guarded by mu because
+// getAdaptiveBufferRatio can be called from concurrent compression checks or
+// manual compress requests for the same session.
 type AdaptiveBufferState struct {
+	mu                  sync.Mutex
 	LastUsedTokens      int
 	ConsecutiveLowCount int
 	CurrentRatio        float64
 	lastAccessedUnix    atomic.Int64
+}
+
+// GetCurrentRatio returns the current adaptive buffer ratio safely under lock.
+func (s *AdaptiveBufferState) GetCurrentRatio() float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.CurrentRatio
 }
 
 // LastAccessed returns the last access time of this state.
@@ -560,6 +569,9 @@ func NewAdaptiveBufferState(initialRatio float64) *AdaptiveBufferState {
 // UpdateAdaptiveBuffer adjusts the buffer ratio based on token increment and conversation mode.
 // Returns the new effective ratio (clamped to [0.10, 0.25]).
 func (s *AdaptiveBufferState) UpdateAdaptiveBuffer(usedTokens, contextWindow int, mode ConversationMode) float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	increment := usedTokens - s.LastUsedTokens
 	buffer := float64(contextWindow) * s.CurrentRatio
 

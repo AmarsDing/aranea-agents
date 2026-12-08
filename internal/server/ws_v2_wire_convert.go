@@ -132,6 +132,7 @@ func teamRunToWire(tr biz.TeamRun) teamRunWire {
 		Version:         tr.Version,
 		Error:           tr.Error,
 		HeartbeatAt:     tr.HeartbeatAt,
+		TeamID:          tr.TeamID,
 	}
 }
 
@@ -152,6 +153,7 @@ func memberSessionToWire(ms biz.MemberSession) memberSessionWire {
 		StartedAt:       ms.StartedAt,
 		FinishedAt:      ms.FinishedAt,
 		Error:           ms.Error,
+		TeamID:          ms.TeamID,
 	}
 }
 

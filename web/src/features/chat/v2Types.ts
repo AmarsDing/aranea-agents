@@ -5,7 +5,7 @@ import type { SkillCatalogEntry } from '../skills/types';
 // === Status / Kind string-literal unions ===
 
 export type TaskStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
-export type TurnStatus = 'running' | 'completed' | 'failed';
+export type TurnStatus = 'running' | 'completed' | 'failed' | 'cancelled';
 export type StepKind = 'thinking' | 'action' | 'reply' | 'notice' | 'confirm' | 'error' | 'clarify';
 export type StepStatus =
   | 'pending'
@@ -18,7 +18,15 @@ export type StepStatus =
   | 'awaiting_input';
 export type TeamRunStatus = 'running' | 'paused' | 'completed' | 'failed' | 'partial_failure' | 'cancelled';
 export type MemberSessionStatus = 'pending' | 'running' | 'paused' | 'completed' | 'failed' | 'skipped';
-export type TeamStageStatus = 'pending' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled' | 'waiting_human';
+export type TeamStageStatus =
+  | 'pending'
+  | 'running'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'partial_failure'
+  | 'cancelled'
+  | 'waiting_human';
 export type TeamStageStage = 'assembled' | 'planning' | 'executing' | 'completed' | 'failed';
 export type PlanStrategy = 'sequential' | 'parallel' | 'dag' | 'coordinator';
 export type PlanStatus = 'planning' | 'executing' | 'completed' | 'failed' | 'partial_failure';
@@ -51,6 +59,7 @@ export interface Turn {
   AgentKey: string;
   TeamID: string;
   TeamStageID: string;
+  RuntimeInvocationID?: string;
   Seq: number;
   Version: number;
   Status: TurnStatus;
@@ -118,6 +127,7 @@ export interface ClarificationEnvelope {
   kind: string; // fixed "clarification"
   questions: ClarificationQuestion[];
   answers: ClarificationAnswer[] | null;
+  free_text?: string;
 }
 
 export interface TeamStage {
@@ -154,6 +164,7 @@ export interface TeamRun {
   Version: number;
   Error: string;
   HeartbeatAt?: string | null;
+  TeamID?: string;
 }
 
 export interface MemberSession {
@@ -172,6 +183,7 @@ export interface MemberSession {
   StartedAt: string;
   FinishedAt: string | null;
   Error: string;
+  TeamID?: string;
 }
 
 export interface TokenUsage {

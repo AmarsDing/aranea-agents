@@ -26,12 +26,24 @@ export function useTeamsBulk(rows: Ref<Team[]>, reload: () => Promise<void>) {
   );
 
   const retryable = computed(() =>
-    selectedRows.value.filter((row) => !row.readonly && ['failed', 'cancelled'].includes(row.status)),
+    selectedRows.value.filter(
+      (row) => !row.readonly && ['failed', 'cancelled', 'partial_failure'].includes(row.status),
+    ),
   );
   const archivable = computed(() =>
-    selectedRows.value.filter((row) => !row.readonly && isValidStatusTransition(row.status, 'archived')),
+    selectedRows.value.filter(
+      (row) => !row.readonly && row.status !== 'archived' && isValidStatusTransition(row.status, 'archived'),
+    ),
   );
-  const removable = computed(() => selectedRows.value.filter((row) => !row.readonly));
+  const removable = computed(() =>
+    selectedRows.value.filter(
+      (row) =>
+        !row.readonly &&
+        !row.is_default &&
+        row.kind !== 'system_builtin' &&
+        row.kind !== 'ecosystem_preset',
+    ),
+  );
 
   /** 批量条动作合同：删除为破坏性操作，需二次确认。 */
   const actions = computed<BulkAction[]>(() => [
@@ -57,7 +69,7 @@ export function useTeamsBulk(rows: Ref<Team[]>, reload: () => Promise<void>) {
       icon: 'delete',
       tone: 'danger',
       requiresConfirm: true,
-      confirmLabel: t('shell.bulkBar.teamsDeleteConfirm', { n: count.value }),
+      confirmLabel: t('shell.bulkBar.teamsDeleteConfirm', { n: removable.value.length }),
       disabled: removable.value.length === 0,
       hint: removable.value.length === 0 ? t('shell.bulkBar.teamsDeleteHint') : undefined,
     },
@@ -94,17 +106,25 @@ export function useTeamsBulk(rows: Ref<Team[]>, reload: () => Promise<void>) {
     delete: (id) => deleteTeam(id),
   };
 
+  function eligibleIdsFor(key: string): string[] {
+    if (key === 'retry') return retryable.value.map((row) => row.id);
+    if (key === 'archive') return archivable.value.map((row) => row.id);
+    if (key === 'delete') return removable.value.map((row) => row.id);
+    return [...selectedIds.value];
+  }
+
   async function run(key: string) {
     const invoke = runners[key];
     if (!invoke || busy.value) return;
-    const ids = [...selectedIds.value];
+    const ids = eligibleIdsFor(key);
     if (ids.length === 0) return;
     busy.value = key;
     error.value = '';
     try {
       const report = await runBulkSequential(ids, invoke);
       if (report.failures.length > 0) {
-        // 部分失败：保留选择让用户重试，失败原因就地展示。
+        // 部分失败：仅保留失败项供用户重试，已成功删除/处理的项从选择中移除。
+        selectedIds.value = new Set(report.failures.map((f) => f.id));
         error.value = t('shell.bulkBar.failure', {
           failed: report.failures.length,
           total: ids.length,

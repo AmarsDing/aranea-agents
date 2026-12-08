@@ -1,30 +1,25 @@
 <template>
   <q-page class="app-standard-page app-registry-page artifacts-page">
-    <AppPageHero
-      :kicker="t('artifact.page.kicker')"
-      :title="t('artifact.page.title')"
-      :subtitle="t('artifact.page.subtitle')"
-    >
-      <template #actions>
-        <q-btn
-          v-if="workspaceReturn"
-          flat
-          no-caps
-          icon="arrow_back"
-          :label="t('taskWorkspace.returnToWorkspace')"
-          @click="returnToWorkspace"
-        />
-        <q-btn
-          color="primary"
-          unelevated
-          rounded
-          no-caps
-          icon="upload"
-          :label="t('artifact.page.upload')"
-          @click="uploadOpen = true"
-        />
-      </template>
-    </AppPageHero>
+    <Teleport defer to="#app-tab-actions">
+      <q-btn
+        v-if="workspaceReturn"
+        flat
+        dense
+        no-caps
+        icon="arrow_back"
+        :label="t('taskWorkspace.returnToWorkspace')"
+        @click="returnToWorkspace"
+      />
+      <q-btn
+        color="primary"
+        unelevated
+        dense
+        no-caps
+        icon="upload"
+        :label="t('artifact.page.upload')"
+        @click="uploadOpen = true"
+      />
+    </Teleport>
 
     <q-tabs
       :model-value="activeTab"
@@ -235,7 +230,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import AppPageHero from '../components/layout/AppPageHero.vue';
 import AppPageToolbar from '../components/layout/AppPageToolbar.vue';
 import AppRegistryTable from '../components/layout/AppRegistryTable.vue';
 import AppRegistryPagination from '../components/layout/AppRegistryPagination.vue';
@@ -335,18 +329,18 @@ const tableGroups = computed(() => {
 .artifacts-page__group-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 4px 0 8px;
+  gap: var(--nt-space-2);
+  margin: var(--nt-space-1) 0 var(--nt-space-2);
 }
 
 .artifacts-page__group-title {
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--nt-fs-panel);
   word-break: break-all;
 }
 
 .artifacts-page__group-caption {
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
   color: var(--color-text-secondary);
 }
 </style>

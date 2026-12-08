@@ -149,7 +149,7 @@ message ListMessagesRequest {
   string quadrant = 2;   // 旧口径，已不用
   int32 page = 3;
   int32 page_size = 4; // <=0 默认 50，>200 截 200
-  // 视图：inbox（默认）| unread | flagged | task | attachments | sent | drafts | archived | spam | trash
+  // 视图：inbox（默认）| unread | action | flagged | task | attachments | sent | drafts | archived | spam | trash
   string view = 5;
   string keyword = 6; // 主题、发件人、收件人、抄送、正文、附件名
   string label = 7;   // 只看带这个标签的（view 照常生效）
@@ -184,6 +184,7 @@ message MailboxSummary {
   int64 spam_unread = 9; // 垃圾邮件里没读的
   int64 trash = 10;      // 已删除里的总数
   repeated MailLabelCount labels = 11; // 各标签的邮件数（不含已删除）
+  int64 action_needed = 12; // 需要处理的收件箱邮件（Q1/Q2/Q3）
 }
 
 message MailLabelCount {
@@ -208,10 +209,11 @@ message MarkMessagesRequest {
   string remove_label = 8;   // 去标签
 }
 
-// MarkAllReadRequest 把一个视图（可限定账户）里的未读全部标为已读。
+// MarkAllReadRequest 把一个视图（可限定账户和标签）里的未读全部标为已读。
 message MarkAllReadRequest {
   string view = 1;
   string account_id = 2;
+  string label = 3;
 }
 
 message ListThreadRequest {
@@ -322,6 +324,7 @@ message SaveDraftRequest {
   string forward_of_id = 8;
   repeated OutgoingAttachment attachments = 9;
   string body_html = 10;
+  repeated string exclude_attachment_ids = 11; // 从旧草稿 / 原信中移除的已有附件 id
 }
 
 message SaveDraftResponse {
@@ -395,10 +398,34 @@ message SendMailRequest {
   repeated OutgoingAttachment attachments = 9;
   string body_html = 10; // 带格式的正文（同时发 body 纯文本）；空 = 纯文本
   google.protobuf.Timestamp send_at = 11; // 定时发送：晚于现在就存成定时草稿，到点自动发
+  repeated string exclude_attachment_ids = 12; // 从草稿 / 转发原信中排除的已有附件 id
 }
 
 message SendMailResponse {
   string send_id = 1; // 「已发送」里那封信的 id
+}
+
+message ClassifyMessageRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message ClassifyMessageResponse {
+  string quadrant = 1; // Q1 | Q2 | Q3 | Q4
+  string label = 2;
+  string reason = 3;
+  string source = 4; // llm | heuristic
+}
+
+message GenerateReplyDraftRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string instruction = 2; // 可选语气或回复要点
+}
+
+message GenerateReplyDraftResponse {
+  string subject = 1;
+  string to = 2;
+  string body = 3;
+  string source = 4; // llm | template
 }
 
 // OfficeTask 个人任务（负责人是调用者本人；邮件转任务与手工新建同表）。
@@ -718,6 +745,20 @@ service OfficeMailService {
     option (aranea.auth.v1.requirement) = {permission: "office.mail"};
     option (google.api.http) = {
       post: "/v1/office/mail/digest:trigger"
+      body: "*"
+    };
+  }
+  rpc ClassifyMessage(ClassifyMessageRequest) returns (ClassifyMessageResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "office.mail"};
+    option (google.api.http) = {
+      post: "/v1/office/mail/messages/{id}:classify"
+      body: "*"
+    };
+  }
+  rpc GenerateReplyDraft(GenerateReplyDraftRequest) returns (GenerateReplyDraftResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "office.mail"};
+    option (google.api.http) = {
+      post: "/v1/office/mail/messages/{id}:draftReply"
       body: "*"
     };
   }

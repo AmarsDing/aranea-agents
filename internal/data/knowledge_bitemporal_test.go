@@ -33,7 +33,7 @@ func assertKnowledgeLinksBitemporalShape(t *testing.T, db interface {
 		var n int
 		if err := db.QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM information_schema.columns
-			 WHERE table_name='knowledge_links' AND column_name=$1`, col).Scan(&n); err != nil {
+			 WHERE table_schema = current_schema() AND table_name='knowledge_links' AND column_name=$1`, col).Scan(&n); err != nil {
 			t.Fatalf("check column %s: %v", col, err)
 		}
 		if n != 1 {
@@ -43,7 +43,7 @@ func assertKnowledgeLinksBitemporalShape(t *testing.T, db interface {
 	// 唯一索引含 relation（COALESCE 表达式键）。
 	var def string
 	if err := db.QueryRowContext(ctx,
-		`SELECT indexdef FROM pg_indexes WHERE indexname='knowledge_links_unique'`).Scan(&def); err != nil {
+		`SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname='knowledge_links_unique'`).Scan(&def); err != nil {
 		t.Fatalf("knowledge_links_unique indexdef: %v", err)
 	}
 	if !strings.Contains(def, "relation") {

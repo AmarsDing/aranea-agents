@@ -8,7 +8,15 @@
 -->
 <template>
   <div class="plan-board-card" :data-plan-board-id="planBoard.ID">
-    <div class="plan-header" @click="toggleCollapse">
+    <div
+      class="plan-header"
+      role="button"
+      tabindex="0"
+      :aria-expanded="!collapsed"
+      @click="toggleCollapse"
+      @keydown.enter.prevent="toggleCollapse"
+      @keydown.space.prevent="toggleCollapse"
+    >
       <div class="plan-header__left">
         <q-icon :name="collapsed ? 'expand_more' : 'expand_less'" size="20px" class="plan-header__icon" />
         <span class="plan-header__title">{{ t('chat.v2.planBoardTitle') }}</span>
@@ -193,13 +201,13 @@ function assigneeTooltip(step: PlanStep): string {
   &__left
     display: flex
     align-items: center
-    gap: 6px
+    gap: var(--nt-space-2)
 
   &__icon
     color: var(--color-icon-muted)
 
   &__title
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     font-weight: 600
     color: var(--color-text-primary)
 
@@ -207,7 +215,7 @@ function assigneeTooltip(step: PlanStep): string {
     margin-left: var(--nt-space-1)
 
   &__summary
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
 
 .plan-summary-text
@@ -220,7 +228,7 @@ function assigneeTooltip(step: PlanStep): string {
   display: flex
   align-items: flex-start
   gap: var(--nt-space-2)
-  padding: 8px 10px
+  padding: var(--nt-space-2) var(--nt-space-3)
   margin-bottom: var(--nt-space-2)
   border: 1px solid color-mix(in srgb, var(--color-warning) 40%, var(--glass-border))
   border-left-width: 3px
@@ -229,14 +237,14 @@ function assigneeTooltip(step: PlanStep): string {
 
   &__icon
     color: var(--color-warning)
-    margin-top: 1px
+    margin-top: calc(var(--nt-space-1) / 2)
 
   &__main
     flex: 1
     min-width: 0
 
   &__title
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     font-weight: 600
     color: var(--color-warning)
     line-height: 1.4
@@ -244,7 +252,7 @@ function assigneeTooltip(step: PlanStep): string {
   &__list
     margin: var(--nt-space-1) 0 0
     padding-left: var(--nt-space-4)
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
     line-height: 1.5
 
@@ -267,9 +275,9 @@ function assigneeTooltip(step: PlanStep): string {
 .plan-step-item
   display: flex
   align-items: flex-start
-  gap: 10px
-  padding: 6px 8px
-  border-radius: 4px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-1) var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
   transition: background 0.15s
 
   &:hover
@@ -285,7 +293,7 @@ function assigneeTooltip(step: PlanStep): string {
     display: flex
     align-items: center
     justify-content: center
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     font-weight: 600
     color: var(--color-text-secondary)
     font-variant-numeric: tabular-nums
@@ -295,22 +303,22 @@ function assigneeTooltip(step: PlanStep): string {
     min-width: 0
 
   &__label
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     color: var(--color-text-primary)
     line-height: 1.4
     word-break: break-word
 
   &__desc
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
     line-height: 1.4
-    margin-top: 2px
+    margin-top: calc(var(--nt-space-1) / 2)
 
   &__assignee
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--color-text-secondary)
     line-height: 1.4
-    margin-top: 2px
+    margin-top: calc(var(--nt-space-1) / 2)
     opacity: 0.85
 
   &__status
@@ -320,7 +328,7 @@ function assigneeTooltip(step: PlanStep): string {
     gap: var(--nt-space-1)
 
   &__icon
-    font-size: 14px
+    font-size: var(--nt-fs-body)
     line-height: 1
 
     &--pending
@@ -338,7 +346,7 @@ function assigneeTooltip(step: PlanStep): string {
       color: var(--color-warning)
 
   &__status-text
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--color-text-secondary)
 
   // 已完成的步骤加删除线
@@ -349,7 +357,7 @@ function assigneeTooltip(step: PlanStep): string {
   // 失败的步骤加红色左边框
   &--failed
     border-left: 2px solid var(--color-danger)
-    padding-left: 6px
+    padding-left: var(--nt-space-2)
 
 @keyframes plan-step-pulse
   0%, 100%
@@ -358,7 +366,7 @@ function assigneeTooltip(step: PlanStep): string {
     opacity: 0.6
 
 .plan-empty
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   color: var(--color-text-secondary)
   text-align: center
   padding: var(--nt-space-3)

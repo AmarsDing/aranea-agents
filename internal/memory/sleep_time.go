@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"aranea-agents/internal/biz"
 	"aranea-agents/internal/memory/memx"
 	"aranea-agents/pkg/loggateway"
 
@@ -120,9 +121,20 @@ type SleepTimeService struct {
 	llm                 trpcmodel.Model
 	llmResolver         LLMResolver // P1-1: per-target ModelCatalog resolution (takes precedence over llm)
 	queue               ConsolidationQueue
-	episodeConsolidator *EpisodeConsolidator  // Phase 6A-06: optional L2→L3 fact extraction
-	profileDistiller    *ProfileCardDistiller // FR-12.7: optional resident profile card distillation
+	episodeConsolidator *EpisodeConsolidator     // Phase 6A-06: optional L2→L3 fact extraction
+	profileDistiller    *ProfileCardDistiller    // FR-12.7: optional resident profile card distillation
+	sceneStore          biz.MemorySceneStore     // V2 Wave A2: EverMemOS MemScene incremental persistence
+	sceneFactLister     biz.MemoryPreferenceLister
 	lg                  loggateway.Logger
+}
+
+// SetSceneStore binds persistent MemScene curation onto SleepTimeService.
+func (s *SleepTimeService) SetSceneStore(store biz.MemorySceneStore, factLister biz.MemoryPreferenceLister) {
+	if s == nil {
+		return
+	}
+	s.sceneStore = store
+	s.sceneFactLister = factLister
 }
 
 // NewSleepTimeService creates a SleepTimeService.
@@ -244,6 +256,10 @@ func (s *SleepTimeService) Consolidate(ctx context.Context, uk trpcmemory.UserKe
 	// Best-effort: never returns an error. Runs after Phase 2 so cards are
 	// distilled from the freshest fact set.
 	s.distillProfileCard(ctx, uk)
+
+	// Phase 3b (V2 Wave A2): non-destructive MemScene incremental curation
+	// (EverMemOS + ACE + NeurIPS 2026 anti-generational-corruption).
+	s.curateMemoryScenes(ctx, uk)
 
 	return nil
 }
@@ -408,11 +424,25 @@ func (s *SleepTimeService) llmConsolidate(ctx context.Context, memories []*memx.
 			return nil, fmt.Errorf("LLM API error: %s", resp.Error.Message)
 		}
 		for _, choice := range resp.Choices {
-			content += choice.Message.Content
+			if choice.Delta.Content != "" {
+				content += choice.Delta.Content
+			}
+			if choice.Message.Content != "" {
+				content += choice.Message.Content
+			}
 		}
 	}
 
 	content = strings.TrimSpace(content)
+	if strings.HasPrefix(content, "```") {
+		if idx := strings.Index(content, "\n"); idx != -1 {
+			content = content[idx+1:]
+		}
+		if idx := strings.LastIndex(content, "```"); idx != -1 {
+			content = content[:idx]
+		}
+		content = strings.TrimSpace(content)
+	}
 	if content == "" {
 		return &ConsolidationResult{}, nil
 	}
@@ -500,6 +530,161 @@ func (s *SleepTimeService) executeUpdateCore(ctx context.Context, uk trpcmemory.
 		}
 	}
 	return nil
+}
+
+// curateMemoryScenes incrementally curates active facts into domain-partitioned
+// MemoryScenes (EverMemOS + ACE) without overwriting raw L2/L3 evidence.
+func (s *SleepTimeService) curateMemoryScenes(ctx context.Context, uk trpcmemory.UserKey) {
+	if s == nil || s.sceneStore == nil || s.sceneFactLister == nil {
+		return
+	}
+	userID := strings.TrimSpace(uk.UserID)
+	agentID := strings.TrimSpace(uk.AppName)
+	if userID == "" {
+		return
+	}
+	kinds := []string{
+		"user_identity", "profile", "preference", "goal", "constraint", "decision", "relationship", "note",
+		biz.FactKindCodeFix, biz.FactKindCodeFeature, biz.FactKindCodePitfall, biz.FactKindCodeArchitecture,
+		biz.FactKindVisualObs, biz.FactKindVisualEntity, biz.FactKindMediaTranscript,
+	}
+	const sceneFactFetchLimit = 80
+	rows, err := s.sceneFactLister.ListActivePreferenceFacts(ctx, agentID, userID, kinds, sceneFactFetchLimit)
+	if err != nil {
+		return
+	}
+	// Only prune missing SourceFactIDs when the fetched active set is complete
+	// (len(rows) < sceneFactFetchLimit); otherwise facts beyond row 80 would be
+	// falsely superseded in existing scenes.
+	canPrune := len(rows) < sceneFactFetchLimit
+	grouped := map[string][]biz.SceneBullet{}
+	domains := map[string]biz.MemoryDomain{}
+	activeIDs := map[string]struct{}{}
+	for _, raw := range rows {
+		var row struct {
+			ID         string  `json:"id"`
+			FactKind   string  `json:"fact_kind"`
+			Statement  string  `json:"statement"`
+			Confidence float64 `json:"confidence"`
+			UpdatedAt  string  `json:"updated_at"`
+		}
+		if json.Unmarshal(raw, &row) != nil || strings.TrimSpace(row.Statement) == "" {
+			continue
+		}
+		if strings.TrimSpace(row.ID) != "" {
+			activeIDs[strings.TrimSpace(row.ID)] = struct{}{}
+		}
+		topic := sceneTopicForFactKind(row.FactKind)
+		domains[topic] = biz.MemoryDomainForFactKind(row.FactKind)
+		ts, _ := time.Parse(time.RFC3339Nano, row.UpdatedAt)
+		grouped[topic] = append(grouped[topic], biz.SceneBullet{
+			Text:         row.Statement,
+			SourceFactID: row.ID,
+			Confidence:   row.Confidence,
+			RecordedAt:   ts,
+		})
+	}
+	// When we hold the complete active fact set, also prune any previously
+	// curated scenes whose facts were all deleted/invalidated.
+	if canPrune {
+		if existingScenes, lerr := s.sceneStore.ListScenes(ctx, "user", userID, 32); lerr == nil {
+			for _, sc := range existingScenes {
+				if _, hasIncoming := grouped[sc.Topic]; hasIncoming {
+					continue
+				}
+				if biz.PruneSceneByActiveFacts(&sc, activeIDs) > 0 {
+					if uerr := s.sceneStore.UpsertScene(ctx, "user", userID, userID, agentID, sc); uerr != nil {
+						s.lg.Warn("sleep-time: stale scene prune upsert failed", loggateway.Str("topic", sc.Topic), loggateway.Err(uerr))
+					}
+				}
+			}
+		}
+	}
+	if len(rows) == 0 {
+		return
+	}
+	for topic, bullets := range grouped {
+		scene, found, _ := s.sceneStore.GetSceneByTopic(ctx, "user", userID, topic)
+		if !found {
+			scene = biz.MemoryScene{Topic: topic, Domain: domains[topic]}
+		}
+		if canPrune {
+			biz.PruneSceneByActiveFacts(&scene, activeIDs)
+		}
+		biz.CurateSceneIncremental(&scene, bullets, 16)
+		if err := s.sceneStore.UpsertScene(ctx, "user", userID, userID, agentID, scene); err != nil {
+			s.lg.Warn("sleep-time: scene upsert failed", loggateway.Str("topic", topic), loggateway.Err(err))
+		}
+	}
+	// Wave E2 (SkillRL / Code2Skill): distill recurring verified coding fixes &
+	// pitfalls into a dedicated `coding_skills` MemoryScene during sleep-time.
+	var codingHits []biz.CodingMemoryHit
+	for _, raw := range rows {
+		var row struct {
+			ID           string `json:"id"`
+			FactKind     string `json:"fact_kind"`
+			Statement    string `json:"statement"`
+			MetadataJSON string `json:"metadata_json"`
+		}
+		if json.Unmarshal(raw, &row) != nil {
+			continue
+		}
+		if biz.MemoryDomainForFactKind(row.FactKind) != biz.MemoryDomainCode {
+			continue
+		}
+		env := biz.ParseFactMetadataEnvelope(row.MetadataJSON)
+		if env.Code == nil || env.Lifecycle == biz.CodeMemoryLifecycleBranchLocal || (env.Code.VerificationStatus != "passed" && row.FactKind != biz.FactKindCodePitfall) {
+			continue
+		}
+		codingHits = append(codingHits, biz.CodingMemoryHit{
+			ID:           row.ID,
+			FactKind:     row.FactKind,
+			Statement:    row.Statement,
+			MetadataJSON: row.MetadataJSON,
+		})
+	}
+	if proposals := biz.DistillCodingSkillProposals(codingHits, 2); len(proposals) > 0 {
+		skillScene, found, _ := s.sceneStore.GetSceneByTopic(ctx, "user", userID, "coding_skills")
+		if !found {
+			skillScene = biz.MemoryScene{Topic: "coding_skills", Domain: biz.MemoryDomainCode}
+		}
+		var skillBullets []biz.SceneBullet
+		for _, p := range proposals {
+			srcID := ""
+			if len(p.SourceFactIDs) > 0 {
+				srcID = p.SourceFactIDs[0]
+			}
+			skillBullets = append(skillBullets, biz.SceneBullet{
+				Text:         p.Title + " — " + p.Summary,
+				SlotKey:      "skill:" + p.Repo + ":" + p.Anchor,
+				SourceFactID: srcID,
+				Confidence:   0.85,
+				RecordedAt:   time.Now().UTC(),
+			})
+		}
+		biz.CurateSceneIncremental(&skillScene, skillBullets, 16)
+		_ = s.sceneStore.UpsertScene(ctx, "user", userID, userID, agentID, skillScene)
+	}
+}
+
+func sceneTopicForFactKind(kind string) string {
+	switch biz.MemoryDomainForFactKind(kind) {
+	case biz.MemoryDomainCode:
+		return "engineering_experience"
+	case biz.MemoryDomainMultimodal:
+		return "visual_observations"
+	default:
+		switch strings.TrimSpace(kind) {
+		case "preference":
+			return "user_preferences"
+		case "goal", "decision":
+			return "goals_and_decisions"
+		case "constraint":
+			return "constraints_and_rules"
+		default:
+			return "user_profile_and_relations"
+		}
+	}
 }
 
 // buildConsolidationPrompt constructs the user prompt containing the memories

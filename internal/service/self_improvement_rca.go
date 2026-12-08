@@ -115,6 +115,22 @@ func siFailureReportFromSuggestion(run *biz.SelfImprovementRun, sug *biz.Unified
 		report.Job = firstNonEmpty(metaString(meta, "step_id"), metaString(meta, "scope"), "perf")
 		report.ErrorCode = firstNonEmpty(metaString(meta, "signal"), "PERF")
 		report.Message = sugReason(sug)
+	case biz.TriggerSourceOrchestrationTrace:
+		report.Type = heal.FailureTypeRuntime
+		report.Job = firstNonEmpty(metaString(meta, "mast_category"), "orchestration")
+		report.ErrorCode = firstNonEmpty(metaString(meta, "mast_mode"), "ORCHESTRATION_TRACE")
+		report.Message = firstNonEmpty(metaString(meta, "mast_mode_title"), sugReason(sug))
+		if mode := metaString(meta, "mast_mode"); mode != "" {
+			report.Metadata["mast_mode"] = mode
+		}
+		if cat := metaString(meta, "mast_category"); cat != "" {
+			report.Metadata["mast_category"] = cat
+		}
+	case biz.TriggerSourceFlowError, biz.TriggerSourceManualTrace:
+		report.Type = heal.FailureTypeRuntime
+		report.Job = firstNonEmpty(metaString(meta, "domain"), metaString(meta, "step_id"), "flow")
+		report.ErrorCode = firstNonEmpty(metaString(meta, "error_code"), metaString(meta, "step_id"), "FLOW_ERROR")
+		report.Message = firstNonEmpty(metaString(meta, "sample_message"), sugReason(sug))
 	default:
 		if sug == nil && len(meta) == 0 {
 			return nil

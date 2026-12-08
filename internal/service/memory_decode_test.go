@@ -290,6 +290,8 @@ func TestPbMemoryFact(t *testing.T) {
 				"version": 3,
 				"status": "active",
 				"pii_flag": true,
+				"metadata_json": "{\"domain\":\"code\",\"code\":{\"repo\":\"aranea-agents\"}}",
+				"embedder_epoch": "spark:bge-m3:1024:v1",
 				"created_at": "2025-01-01T00:00:00Z",
 				"updated_at": "2025-01-02T00:00:00Z"
 			}`,
@@ -323,6 +325,12 @@ func TestPbMemoryFact(t *testing.T) {
 				}
 				if got.SourceKind != "episode" {
 					t.Errorf("SourceKind=%q want episode", got.SourceKind)
+				}
+				if got.MetadataJson != `{"domain":"code","code":{"repo":"aranea-agents"}}` {
+					t.Errorf("MetadataJson=%q want code metadata", got.MetadataJson)
+				}
+				if got.EmbedderEpoch != "spark:bge-m3:1024:v1" {
+					t.Errorf("EmbedderEpoch=%q want spark:bge-m3:1024:v1", got.EmbedderEpoch)
 				}
 			},
 		},

@@ -311,15 +311,22 @@ func (f *ProjectorFactory) RestoreTurnSeqIfNeeded(spiritSessionID string, maxTur
 // to the existing Task ID without creating a new Task or emitting task events.
 // The existing Task's state machine is owned by the original user-input turn.
 func (p *ActivityProjector) OnTurnStart(ctx context.Context, meta ProjectMeta) {
-	// Store meta + reset per-turn ProcessEvent state regardless of seq,
-	// so that a projector with a nil sequencer (compile-check) still accepts
-	// the configuration without panicking on a nil-map write below.
-	p.meta = meta
+	// System-push continuation: point TaskID at the inherited parent so
+	// subsequent step/turn emission correctly parents child steps under the
+	// existing Task. Resolve before publishing p.meta under p.mu so concurrent
+	// readers never observe a half-initialized meta.
+	if meta.ParentTaskID != "" {
+		meta.TaskID = meta.ParentTaskID
+	}
+	// Store meta + reset per-turn ProcessEvent state under p.mu regardless of
+	// seq, so that a projector with a nil sequencer still accepts configuration
+	// without panicking and concurrent readers never race with map resets.
+	p.mu.Lock()
 	p.thinkingStepIDs = make(map[string]string)
 	p.replyStepIDs = make(map[string]string)
 	p.toolCallSteps = make(map[string]string)
 	p.memberToolCalls = make(map[string]int)
-	p.mu.Lock()
+	p.meta = meta
 	p.turnStarted = true
 	p.turnEnded = false
 	p.errorProjected = false
@@ -331,12 +338,9 @@ func (p *ActivityProjector) OnTurnStart(ctx context.Context, meta ProjectMeta) {
 	}
 	// System-push continuation: attach the Turn to the existing Task without
 	// creating a new Task or emitting task.created. The new Turn will be
-	// parented under meta.ParentTaskID (resolved below).
+	// parented under meta.ParentTaskID (resolved above).
 	if meta.ParentTaskID != "" {
-		// Point TaskID at the inherited parent so subsequent step/turn
-		// emission correctly parents child steps under the existing Task.
-		p.meta.TaskID = meta.ParentTaskID
-		meta.TaskID = meta.ParentTaskID
+		// ParentTaskID already assigned to meta.TaskID above.
 	} else if meta.TeamStageID == "" {
 		task := meta.newTask(meta.TaskID, biz.TaskStatusRunning, meta.TaskContent)
 		if p.seqAsg != nil {
@@ -393,7 +397,16 @@ func (p *ActivityProjector) captureRuntimeInvocationID(id string) {
 // OnTurnStart (called later by the stream consumer) will emit task.created and
 // turn.started events and reset per-turn streaming state.
 func (p *ActivityProjector) Configure(meta ProjectMeta) {
+	p.mu.Lock()
 	p.meta = meta
+	p.mu.Unlock()
+}
+
+// snapshotMeta returns a race-free copy of p.meta under p.mu.
+func (p *ActivityProjector) snapshotMeta() ProjectMeta {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.meta
 }
 
 // === ActivityEmitter interface (biz.ActivityEmitter) ===
@@ -405,7 +418,11 @@ func (p *ActivityProjector) Configure(meta ProjectMeta) {
 // EmitNotice creates a notice step and immediately completes it. The step
 // carries NoticeType metadata for frontend rendering. Implements biz.ActivityEmitter.
 func (p *ActivityProjector) EmitNotice(ctx context.Context, content, noticeType string) error {
-	if p == nil || p.seq == nil || p.meta.TaskID == "" {
+	if p == nil || p.seq == nil {
+		return nil
+	}
+	meta := p.snapshotMeta()
+	if meta.TaskID == "" {
 		return nil
 	}
 	// Inline step creation (instead of BeginStep) so NoticeType is set before
@@ -413,12 +430,12 @@ func (p *ActivityProjector) EmitNotice(ctx context.Context, content, noticeType 
 	// Seq is allocated immediately from SeqAssigner to ensure notice steps get
 	// a monotonic Seq (consistent with BeginStep) for correct frontend ordering.
 	n := p.stepCounter.Add(1)
-	stepID := p.meta.TurnID + "-s" + strconv.Itoa(int(n))
+	stepID := meta.TurnID + "-s" + strconv.Itoa(int(n))
 	var seq int64
 	if p.seqAsg != nil {
-		seq = p.seqAsg.NextSeq(p.meta.SpiritSessionID)
+		seq = p.seqAsg.NextSeq(meta.SpiritSessionID)
 	}
-	step := p.meta.newStep(stepID, biz.StepKindNotice, seq)
+	step := meta.newStep(stepID, biz.StepKindNotice, seq)
 	step.NoticeType = noticeType
 	step.Content = content
 	p.mu.Lock()
@@ -434,12 +451,17 @@ func (p *ActivityProjector) EmitNotice(ctx context.Context, content, noticeType 
 // The step stays in tool_blocked until the user responds. Implements
 // biz.ActivityEmitter.
 func (p *ActivityProjector) EmitConfirmRequest(ctx context.Context, params biz.ActivityConfirmParams) (string, error) {
-	if p == nil || p.seq == nil || p.meta.TaskID == "" {
+	if p == nil || p.seq == nil {
 		return "", nil
 	}
-	stepID := p.BeginStep(ctx, p.meta, biz.StepKindConfirm)
+	meta := p.snapshotMeta()
+	if meta.TaskID == "" {
+		return "", nil
+	}
+	stepID := p.BeginStep(ctx, meta, biz.StepKindConfirm)
 	p.mu.Lock()
 	step, ok := p.activeStep[stepID]
+	var stepCopy biz.Step
 	if ok {
 		step.ToolName = params.ToolName
 		step.ToolArgs = sanitizeRawJSON([]byte(params.ToolArguments))
@@ -458,10 +480,11 @@ func (p *ActivityProjector) EmitConfirmRequest(ctx context.Context, params biz.A
 			step.AuthorAgentKey = k
 		}
 		step.Version++
+		stepCopy = *step
 	}
 	p.mu.Unlock()
 	if ok {
-		p.seq.Publish(ctx, biz.NewStepUpdatedEvent(*step))
+		p.seq.Publish(ctx, biz.NewStepUpdatedEvent(stepCopy))
 	}
 	return stepID, nil
 }
@@ -580,19 +603,23 @@ func isToolLimitTerminalEvent(ev *trpcevent.Event) bool {
 // providing the frontend with error details without requiring schema changes
 // to the Task entity (v2 architecture: everything is a Step).
 func (p *ActivityProjector) OnError(ctx context.Context, errMsg, errType, errCode string) {
-	if p == nil || p.seq == nil || p.meta.TaskID == "" {
+	if p == nil || p.seq == nil {
+		return
+	}
+	meta := p.snapshotMeta()
+	if meta.TaskID == "" {
 		return
 	}
 	now := time.Now()
 	p.mu.Lock()
 	p.errorProjected = true
-	task, ok := p.activeTask[p.meta.TaskID]
+	task, ok := p.activeTask[meta.TaskID]
 	if ok {
 		task.Status = biz.TaskStatusFailed
 		task.CompletedAt = &now
 		task.UpdatedAt = now
 		task.Version++
-		delete(p.activeTask, p.meta.TaskID)
+		delete(p.activeTask, meta.TaskID)
 		// FR-12（89 批次3）：root task 已在此终态化并即将发布 task.failed，
 		// 置 turnFailed 阻止 OnTurnEnd 的 cancel fallback 补发第二个终态
 		// task 事件（duplicate_terminal 违例）；后续 OnTurnEnd 的 turn 终态
@@ -603,14 +630,14 @@ func (p *ActivityProjector) OnError(ctx context.Context, errMsg, errType, errCod
 	// System-push continuation: skip task.failed emission (preserve original
 	// Task's state machine). Still emit the error Step below so the frontend
 	// surfaces the synthesis failure.
-	if p.meta.ParentTaskID != "" {
+	if meta.ParentTaskID != "" {
 		p.lg.Info("projector_v2: OnError in system-push turn, skipping task.failed",
-			loggateway.Str("parent_task_id", p.meta.ParentTaskID),
+			loggateway.Str("parent_task_id", meta.ParentTaskID),
 			loggateway.Str("err_msg", errMsg),
 			loggateway.Str("err_type", errType))
 	} else if !ok {
 		p.lg.Warn("projector_v2: OnError with no active task",
-			loggateway.Str("task_id", p.meta.TaskID),
+			loggateway.Str("task_id", meta.TaskID),
 			loggateway.Str("err_msg", errMsg),
 			loggateway.Str("err_type", errType))
 	}
@@ -618,12 +645,12 @@ func (p *ActivityProjector) OnError(ctx context.Context, errMsg, errType, errCod
 	// Seq is allocated immediately from SeqAssigner so error steps sort after
 	// prior steps (thinking/action/reply) in the frontend's Seq ASC ordering.
 	n := p.stepCounter.Add(1)
-	errStepID := p.meta.TurnID + "-s" + strconv.Itoa(int(n))
+	errStepID := meta.TurnID + "-s" + strconv.Itoa(int(n))
 	var errSeq int64
 	if p.seqAsg != nil {
-		errSeq = p.seqAsg.NextSeq(p.meta.SpiritSessionID)
+		errSeq = p.seqAsg.NextSeq(meta.SpiritSessionID)
 	}
-	errStep := p.meta.newStep(errStepID, biz.StepKindError, errSeq)
+	errStep := meta.newStep(errStepID, biz.StepKindError, errSeq)
 	errStep.Content = errMsg
 	errStep.ToolErrorCode = errType
 	if errCode != "" && errType == "" {
@@ -632,9 +659,9 @@ func (p *ActivityProjector) OnError(ctx context.Context, errMsg, errType, errCod
 	errStep.Status = biz.StepStatusCompleted
 	errStep.CompletedAt = &now
 	errStep.Version++
-	p.mu.Lock()
-	p.activeStep[errStepID] = &errStep
-	p.mu.Unlock()
+	// Already terminal — do NOT insert into p.activeStep, otherwise
+	// OnTurnEndEnhanced would emit a duplicate StepCompletedEvent and overwrite
+	// Status on cancellation.
 	p.seq.Publish(ctx, biz.NewStepCreatedEvent(errStep))
 	p.seq.Publish(ctx, biz.NewStepCompletedEvent(errStep))
 	// Safety-limit hard stop (framework MaxLLMCalls StopError killed the turn
@@ -647,7 +674,7 @@ func (p *ActivityProjector) OnError(ctx context.Context, errMsg, errType, errCod
 	// Emit TaskFailedEvent (carries the Task with status=failed).
 	// Skipped for system-push continuation turns (ParentTaskID set) — the
 	// original Task's state machine is owned by the original user-input turn.
-	if p.meta.ParentTaskID == "" && task != nil {
+	if meta.ParentTaskID == "" && task != nil {
 		p.seq.Publish(ctx, biz.NewTaskFailedEvent(*task))
 	}
 }
@@ -677,7 +704,11 @@ func (p *ActivityProjector) OnError(ctx context.Context, errMsg, errType, errCod
 //     OnError — OnTurnEnd's task branch no-ops because OnError already
 //     removed the task from activeTask.
 func (p *ActivityProjector) ProjectTurnFailure(ctx context.Context, errMsg, errType, errCode string) {
-	if p == nil || p.seq == nil || p.meta.TaskID == "" {
+	if p == nil || p.seq == nil {
+		return
+	}
+	meta := p.snapshotMeta()
+	if meta.TaskID == "" {
 		return
 	}
 	p.mu.Lock()
@@ -690,13 +721,13 @@ func (p *ActivityProjector) ProjectTurnFailure(ctx context.Context, errMsg, errT
 	}
 	p.mu.Unlock()
 	if !started {
-		p.OnTurnStart(ctx, p.meta)
+		p.OnTurnStart(ctx, meta)
 	}
 	if !projected {
 		p.OnError(ctx, errMsg, errType, errCode)
 	}
 	if !ended {
-		p.OnTurnEnd(ctx, p.meta, false)
+		p.OnTurnEnd(ctx, meta, false)
 	}
 }
 
@@ -722,30 +753,30 @@ func isSafetyLimitHardStop(errType, errMsg string) bool {
 // graceful closing message. The step sorts after the error step via a fresh
 // Seq from the SeqAssigner.
 func (p *ActivityProjector) emitSafetyLimitFallbackReply(ctx context.Context, now time.Time) {
+	meta := p.snapshotMeta()
 	n := p.stepCounter.Add(1)
-	stepID := p.meta.TurnID + "-s" + strconv.Itoa(int(n))
+	stepID := meta.TurnID + "-s" + strconv.Itoa(int(n))
 	var seq int64
 	if p.seqAsg != nil {
-		seq = p.seqAsg.NextSeq(p.meta.SpiritSessionID)
+		seq = p.seqAsg.NextSeq(meta.SpiritSessionID)
 	}
-	step := p.meta.newStep(stepID, biz.StepKindReply, seq)
+	step := meta.newStep(stepID, biz.StepKindReply, seq)
 	step.Content = safetyLimitFallbackContent
 	step.IsFinal = true
 	step.Status = biz.StepStatusCompleted
 	step.CompletedAt = &now
 	step.Version++
-	p.mu.Lock()
-	p.activeStep[stepID] = &step
-	p.mu.Unlock()
+	// Already terminal — do NOT register in p.activeStep (avoids duplicate
+	// terminal events and status overwrite in OnTurnEndEnhanced).
 	p.lg.Warn("safety limit hard stop, fallback final reply emitted",
 		loggateway.StepID("agent.v2.projector.safety_limit_fallback"),
-		loggateway.Str("task_id", p.meta.TaskID),
+		loggateway.Str("task_id", meta.TaskID),
 		loggateway.Str("step_id", stepID))
 	// K3 降级：流程日志（ctx 无 TraceEmitter 时静默跳过，同 llm_caller 约定）。
 	if em := event.TraceEmitterFromContext(ctx); em != nil {
 		em.LogWarn("chat.turn.safety_limit_stop", "触发安全调用上限，降级收尾",
 			"本轮回复达到 LLM 调用次数安全上限，已生成兜底收尾消息",
-			event.P("task_id", p.meta.TaskID),
+			event.P("task_id", meta.TaskID),
 			event.P("fallback_step_id", stepID))
 	}
 	p.seq.Publish(ctx, biz.NewStepCreatedEvent(step))
@@ -848,7 +879,11 @@ func (p *ActivityProjector) processToolLimitHardStop(ctx context.Context, messag
 // derived from meta["type"] or the content itself. The kind parameter is
 // accepted for v1 compatibility but v2 always uses StepKindNotice.
 func (p *ActivityProjector) EmitSystemEvent(ctx context.Context, kind biz.ActivityKind, content string, meta map[string]any) {
-	if p == nil || p.seq == nil || p.meta.TaskID == "" {
+	if p == nil || p.seq == nil {
+		return
+	}
+	pm := p.snapshotMeta()
+	if pm.TaskID == "" {
 		return
 	}
 	noticeType := content
@@ -865,7 +900,7 @@ func (p *ActivityProjector) EmitSystemEvent(ctx context.Context, kind biz.Activi
 	// Fan out a meta-preserving system.notice alongside the notice Step: the
 	// Step carries only plain-text content, while WS consumers (chat UI
 	// context_usage budget breakdown, token metrics) need the structured meta.
-	p.seq.Publish(ctx, biz.NewSystemNoticeEvent(p.meta.SpiritSessionID, noticeType, contentText, meta))
+	p.seq.Publish(ctx, biz.NewSystemNoticeEvent(pm.SpiritSessionID, noticeType, contentText, meta))
 }
 
 // MemberToolCalls returns per-member tool call counts observed during the
@@ -1101,31 +1136,70 @@ func (p *ActivityProjector) OnTextDone(ctx context.Context, stepID, finalContent
 	p.completeStep(ctx, stepID, finalContent, nil)
 }
 
-// OnToolCall ensures an action step exists for the turn (creating one via
-// BeginStep if needed), records the tool name/args, transitions it to
-// ToolRunning, and emits step.updated.
-func (p *ActivityProjector) OnToolCall(ctx context.Context, meta ProjectMeta, toolName string, args json.RawMessage) string {
+// OnToolCallForID creates or updates the action step dedicated to toolCallID.
+// When toolCallID is non-empty, each distinct tool_call_id receives its own
+// StepKindAction so parallel tool calls from the same agent never collapse
+// onto a single Step or drop sibling tool results.
+func (p *ActivityProjector) OnToolCallForID(ctx context.Context, meta ProjectMeta, toolCallID, toolName string, args json.RawMessage) string {
 	if p.seq == nil {
 		return ""
 	}
-	stepID := p.findOrCreateActionStep(ctx, meta)
+	var stepID string
+	var isNewStep bool
+	if toolCallID != "" {
+		p.mu.Lock()
+		existingID, ok := p.toolCallSteps[toolCallID]
+		p.mu.Unlock()
+		if ok && existingID != "" {
+			stepID = existingID
+		} else {
+			stepID = p.BeginStep(ctx, meta, biz.StepKindAction)
+			if stepID != "" {
+				isNewStep = true
+				p.mu.Lock()
+				p.toolCallSteps[toolCallID] = stepID
+				p.mu.Unlock()
+			}
+		}
+	} else {
+		stepID, isNewStep = p.findOrCreateActionStep(ctx, meta)
+	}
 	p.mu.Lock()
 	step, ok := p.activeStep[stepID]
+	var stepCopy biz.Step
 	if ok {
-		step.ToolName = toolName
-		step.ToolArgs = sanitizeRawJSON(args)
+		if strings.TrimSpace(toolName) != "" {
+			step.ToolName = toolName
+		}
+		if toolCallID != "" {
+			step.ToolCallID = toolCallID
+		}
+		if len(args) > 0 {
+			step.ToolArgs = sanitizeRawJSON(args)
+		}
 		step.Status = biz.StepStatusToolRunning
 		step.Version++
+		stepCopy = *step
 	}
-	// Track per-member tool calls for team run step persistence.
-	if meta.TeamStageID != "" && meta.AgentKey != "" {
+	// Track per-member tool calls once per distinct tool call (not on repeated
+	// streaming/final chunks for the same toolCallID). Legacy callers that omit
+	// toolCallID (OnToolCall) still count each named invocation.
+	countCall := isNewStep || (toolCallID == "" && strings.TrimSpace(toolName) != "")
+	if countCall && meta.TeamStageID != "" && meta.AgentKey != "" {
 		p.memberToolCalls[meta.AgentKey]++
 	}
 	p.mu.Unlock()
 	if ok {
-		p.seq.Publish(ctx, biz.NewStepUpdatedEvent(*step))
+		p.seq.Publish(ctx, biz.NewStepUpdatedEvent(stepCopy))
 	}
 	return stepID
+}
+
+// OnToolCall ensures an action step exists for the turn (creating one via
+// BeginStep if needed), records the tool name/args, transitions it to
+// ToolRunning, and emits step.updated.
+func (p *ActivityProjector) OnToolCall(ctx context.Context, meta ProjectMeta, toolName string, args json.RawMessage) string {
+	return p.OnToolCallForID(ctx, meta, "", toolName, args)
 }
 
 // findOrCreateActionStep returns the ID of an existing action step for the
@@ -1135,16 +1209,17 @@ func (p *ActivityProjector) OnToolCall(ctx context.Context, meta ProjectMeta, to
 // turn，原逻辑只按 TurnID + Kind 查找会导致后续 member 复用首个 member 的
 // action step。增加 AuthorAgentKey 维度让每个 member agent 拥有独立的
 // action step。
-func (p *ActivityProjector) findOrCreateActionStep(ctx context.Context, meta ProjectMeta) string {
+func (p *ActivityProjector) findOrCreateActionStep(ctx context.Context, meta ProjectMeta) (string, bool) {
 	p.mu.Lock()
 	for id, s := range p.activeStep {
 		if s.TurnID == meta.TurnID && s.Kind == biz.StepKindAction && s.AuthorAgentKey == meta.AgentKey {
 			p.mu.Unlock()
-			return id
+			return id, false
 		}
 	}
 	p.mu.Unlock()
-	return p.BeginStep(ctx, meta, biz.StepKindAction)
+	id := p.BeginStep(ctx, meta, biz.StepKindAction)
+	return id, id != ""
 }
 
 // OnToolResult completes (success) or fails (error) the action step.
@@ -1411,7 +1486,7 @@ func (p *ActivityProjector) failStep(ctx context.Context, stepID string, err err
 // dispatch subtree use this instead of p.meta so member steps attribute to the
 // correct agent without mutating shared state.
 func (p *ActivityProjector) eventMeta() ProjectMeta {
-	meta := p.meta
+	meta := p.snapshotMeta()
 	if p.eventAgentKey != "" {
 		meta.AgentKey = p.eventAgentKey
 	}
@@ -1423,7 +1498,7 @@ func (p *ActivityProjector) currentAgentKey() string {
 	if p.eventAgentKey != "" {
 		return p.eventAgentKey
 	}
-	return p.meta.AgentKey
+	return p.snapshotMeta().AgentKey
 }
 
 // ProcessEvent dispatches a trpc runtime event to the appropriate v2 callbacks.
@@ -1439,7 +1514,11 @@ func (p *ActivityProjector) currentAgentKey() string {
 // errors are routed through OnToolResult's err path so the action step is
 // marked failed.
 func (p *ActivityProjector) ProcessEvent(ctx context.Context, ev *trpcevent.Event) {
-	if ev == nil || p.seq == nil || p.meta.TaskID == "" {
+	if ev == nil || p.seq == nil {
+		return
+	}
+	pm := p.snapshotMeta()
+	if pm.TaskID == "" {
 		return
 	}
 	// trpc 出库（2026-11-03）：框架 invocation id 不再等于应用 turn id
@@ -1474,21 +1553,21 @@ func (p *ActivityProjector) ProcessEvent(ctx context.Context, ev *trpcevent.Even
 	if author := strings.TrimSpace(ev.Author); author != "" {
 		var resolvedKey string
 		// Case 1: author 是 node ID，查 NodeIDToAgentKey
-		if p.meta.NodeIDToAgentKey != nil {
-			if k, ok := p.meta.NodeIDToAgentKey[author]; ok && k != "" {
+		if pm.NodeIDToAgentKey != nil {
+			if k, ok := pm.NodeIDToAgentKey[author]; ok && k != "" {
 				resolvedKey = k
 			}
 		}
 		// Case 2: author 本身就是 agent key，检查是否在 MemberAgentKeys 集合中
-		if resolvedKey == "" && len(p.meta.MemberAgentKeys) > 0 {
-			if _, ok := p.meta.MemberAgentKeys[author]; ok {
+		if resolvedKey == "" && len(pm.MemberAgentKeys) > 0 {
+			if _, ok := pm.MemberAgentKeys[author]; ok {
 				resolvedKey = author
 			}
 		}
 		// 记录本事件的归属 member，让 BeginStep 创建的 Step.AuthorAgentKey 归属到
 		// 正确的 member agent。写专用字段而非改 p.meta（M5：消除与
 		// ActivityEmitter 读者的数据竞争），ProcessEvent 退出时复位。
-		if resolvedKey != "" && resolvedKey != p.meta.AgentKey {
+		if resolvedKey != "" && resolvedKey != pm.AgentKey {
 			p.eventAgentKey = resolvedKey
 			defer func() { p.eventAgentKey = "" }()
 		}
@@ -1527,9 +1606,12 @@ func (p *ActivityProjector) ProcessEvent(ctx context.Context, ev *trpcevent.Even
 // Partial chunks emit deltas; non-partial (final) chunks finalize the step.
 func (p *ActivityProjector) processChatChunk(ctx context.Context, ev *trpcevent.Event) {
 	for _, choice := range ev.Response.Choices {
-		// Tool calls (from both Message and Delta)
-		allToolCalls := append(choice.Message.ToolCalls, choice.Delta.ToolCalls...)
-		for _, tc := range allToolCalls {
+		// Tool calls (iterate Message and Delta separately to avoid mutating
+		// choice.Message.ToolCalls's backing array via append).
+		for _, tc := range choice.Message.ToolCalls {
+			p.handleToolCall(ctx, tc.ID, tc.Function.Name, json.RawMessage(tc.Function.Arguments))
+		}
+		for _, tc := range choice.Delta.ToolCalls {
 			p.handleToolCall(ctx, tc.ID, tc.Function.Name, json.RawMessage(tc.Function.Arguments))
 		}
 

@@ -55,7 +55,7 @@ func (f *fileToolSet) patchFile(
 	req *patchFileRequest,
 ) (*patchFileResponse, error) {
 	rsp := &patchFileResponse{
-		BaseDirectory: f.baseDir,
+		BaseDirectory: f.effectiveBaseDir(ctx),
 		FileName:      req.FileName,
 	}
 	hunks, err := f.validatePatchFileRequest(req)

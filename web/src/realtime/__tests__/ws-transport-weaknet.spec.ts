@@ -157,3 +157,61 @@ describe('ws-transport reconnectNow + online event (P3.2)', () => {
     expect(sockets.length).toBe(1);
   });
 });
+
+// C10（2026-12-08）：server_shutdown 是后端优雅重启，不能让 transport 永久停摆。
+describe('ws-transport after server_shutdown (C10)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('keeps reconnecting with backoff after the server announces shutdown', () => {
+    const onServerShutdown = vi.fn();
+    const sockets: MockWS[] = [];
+    const transport = createWsTransport({
+      sessionId: 's1',
+      url: 'ws://localhost',
+      socketFactory: () => {
+        const s = new MockWS();
+        sockets.push(s);
+        return s as unknown as WebSocket;
+      },
+      onServerShutdown,
+    });
+    transport.connect();
+    const ws = openConnection(sockets);
+    ws.onmessage?.({
+      data: JSON.stringify({ direction: 'server_to_client', channel: 'system', type: 'server_shutdown', payload: {} }),
+    });
+    expect(onServerShutdown).toHaveBeenCalledWith('server_shutting_down');
+    simulateDrop(ws);
+
+    // 首轮跳过 1s 档（给后端留出重启时间），2s 后重连。
+    vi.advanceTimersByTime(1_000);
+    expect(sockets.length).toBe(1);
+    vi.advanceTimersByTime(1_000);
+    expect(sockets.length).toBe(2);
+
+    // 重连成功后恢复正常：再次掉线按 1s 基础档重连。
+    const ws2 = openConnection(sockets);
+    simulateDrop(ws2);
+    vi.advanceTimersByTime(1_000);
+    expect(sockets.length).toBe(3);
+    transport.disconnect();
+  });
+
+  it('reconnectNow still works after a server_shutdown', () => {
+    const { sockets, transport } = setup();
+    transport.connect();
+    const ws = openConnection(sockets);
+    ws.onmessage?.({
+      data: JSON.stringify({ direction: 'server_to_client', channel: 'system', type: 'server_shutdown' }),
+    });
+    simulateDrop(ws);
+    transport.reconnectNow();
+    expect(sockets.length).toBe(2);
+    transport.disconnect();
+  });
+});

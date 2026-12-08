@@ -141,14 +141,16 @@ var (
 // classifyWaiting 判断「等你」的画面是登录、目录信任，还是普通确认框（返回空串）。
 func classifyWaiting(screen string) string {
 	s := strings.ToLower(strings.Join(strings.Fields(screen), " "))
-	for _, p := range loginPatterns {
-		if strings.Contains(s, p) {
-			return ReadyNeedLogin
-		}
-	}
+	// 先看目录信任：信任框的说明文字里常带着 login、authenticate 这类字（Qoder 的信任框，2026-11-22 实测被当成了要登录）；
+	// 真要登录的话，信任过后它会再停在登录页上
 	for _, p := range trustPatterns {
 		if strings.Contains(s, p) {
 			return ReadyNeedTrust
+		}
+	}
+	for _, p := range loginPatterns {
+		if strings.Contains(s, p) {
+			return ReadyNeedLogin
 		}
 	}
 	return ""

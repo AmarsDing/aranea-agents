@@ -81,6 +81,7 @@ var (
 		{Name: "workspace_id", Type: field.TypeString, Default: ""},
 		{Name: "mission_statement", Type: field.TypeString, Size: 2147483647, Default: ""},
 		{Name: "domain_path", Type: field.TypeString, Size: 256, Default: ""},
+		{Name: "metadata_json", Type: field.TypeString, Size: 2147483647, Default: "{}"},
 	}
 	// AgentsTable holds the schema information for the "agents" table.
 	AgentsTable = &schema.Table{
@@ -274,6 +275,7 @@ var (
 		{Name: "token_tailoring_strategy", Type: field.TypeString, Default: ""},
 		{Name: "token_tailoring_safety_margin", Type: field.TypeFloat64, Default: 0},
 		{Name: "compression_buffer_ratio", Type: field.TypeFloat64, Default: 0.15},
+		{Name: "l0_compress_max_trigger_tokens", Type: field.TypeInt, Default: 0},
 		{Name: "compression_buffer_adaptive", Type: field.TypeBool, Default: true},
 		{Name: "soft_trigger_ratio", Type: field.TypeFloat64, Default: 0.7},
 		{Name: "hard_trigger_ratio", Type: field.TypeFloat64, Default: 0.9},
@@ -3875,6 +3877,7 @@ var (
 		{Name: "status", Type: field.TypeString, Default: "pending"},
 		{Name: "created_at", Type: field.TypeString, Default: ""},
 		{Name: "resolved_at", Type: field.TypeString, Default: ""},
+		{Name: "workspace_id", Type: field.TypeString, Size: 256, Default: ""},
 	}
 	// TaskDeadLettersTable holds the schema information for the "task_dead_letters" table.
 	TaskDeadLettersTable = &schema.Table{
@@ -3891,6 +3894,11 @@ var (
 				Name:    "taskdeadletter_team_run_id",
 				Unique:  false,
 				Columns: []*schema.Column{TaskDeadLettersColumns[4]},
+			},
+			{
+				Name:    "idx_task_dead_letters_workspace",
+				Unique:  false,
+				Columns: []*schema.Column{TaskDeadLettersColumns[12], TaskDeadLettersColumns[9], TaskDeadLettersColumns[10]},
 			},
 		},
 	}
@@ -4049,6 +4057,7 @@ var (
 		{Name: "definition_snapshot_json", Type: field.TypeString, Size: 2147483647, Default: ""},
 		{Name: "trace_id", Type: field.TypeString, Size: 128, Default: ""},
 		{Name: "team_run_v2_id", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "workspace_id", Type: field.TypeString, Size: 256, Default: ""},
 	}
 	// TeamRunsTable holds the schema information for the "team_runs" table.
 	TeamRunsTable = &schema.Table{
@@ -4070,6 +4079,11 @@ var (
 				Name:    "idx_team_runs_trace",
 				Unique:  false,
 				Columns: []*schema.Column{TeamRunsColumns[20], TeamRunsColumns[16]},
+			},
+			{
+				Name:    "idx_team_runs_workspace_created",
+				Unique:  false,
+				Columns: []*schema.Column{TeamRunsColumns[22], TeamRunsColumns[16]},
 			},
 		},
 	}

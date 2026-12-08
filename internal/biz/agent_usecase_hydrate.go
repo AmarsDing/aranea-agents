@@ -29,7 +29,7 @@ func (u *AgentUsecase) assembleHydrated(agent Agent, settings AgentRuntimeSettin
 		return Agent{}, err
 	}
 	computed = EmbedAgentKindInConfigJSON(computed, agent.AgentKind, agent.A2AProxy, u.lg)
-	agent.ConfigJSON = mergeConfigJSONKeys(computed, agent.ConfigJSON, u.lg, "evaluation", "knowledge")
+	agent.ConfigJSON = mergeConfigJSONKeys(computed, agent.ConfigJSON, u.lg, "evaluation", "knowledge", "parallel_config", "memoryL3")
 	return agent, nil
 }
 
@@ -258,7 +258,7 @@ func mergeEvaluationFromLegacy(computed, legacy string, lg loggateway.Logger) st
 // persistedConfigJSON 是 agents.config_json 落库的内容：只留 evaluation / knowledge 叠加层；
 // a2a_proxy 类型没有独立列，agent_kind 与 a2a_proxy 也得写在这里，否则保存一次就被降级成 llm。
 func persistedConfigJSON(raw string, a Agent, lg loggateway.Logger) string {
-	overlay := extractConfigJSONKeys(raw, "evaluation", "knowledge")
+	overlay := extractConfigJSONKeys(raw, "evaluation", "knowledge", "parallel_config", "memoryL3")
 	if NormalizeAgentKind(a.AgentKind) == AgentKindA2AProxy {
 		return EmbedAgentKindInConfigJSON(overlay, AgentKindA2AProxy, a.A2AProxy, lg)
 	}

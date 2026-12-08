@@ -3,6 +3,7 @@
 import { createAgentBridgeService, createFleetService } from '../../services';
 
 const api = createFleetService();
+const fleetActions = createFleetService({ skipErrorNotify: true });
 
 const s = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v));
 const n = (v: unknown): number => (v == null || v === '' ? 0 : Number(v));
@@ -185,6 +186,7 @@ export interface DiffResult {
   files: DiffFile[];
   additions: number;
   deletions: number;
+  evidenceId: string;
 }
 
 export interface Note {
@@ -198,6 +200,17 @@ export interface Note {
   sentAt: string;
   createdAt: string;
   lineText: string;
+  evidenceId: string;
+  retainedForReview: boolean;
+}
+
+export interface ReviewProgress {
+  handoffId: string;
+  stage: string;
+  openNotes: number;
+  agent: string;
+  terminalId: string;
+  requestedAt: string;
 }
 
 export interface GitFile {
@@ -269,6 +282,11 @@ export interface Task {
   outcome: string;
   summary: string;
   filesModified: string[];
+  dispatchId: string;
+  baseSha: string;
+  resultSha: string;
+  runnerId?: string;
+  runnerLog?: string;
   updatedAt: string;
 }
 export interface Message {
@@ -279,14 +297,18 @@ export interface Message {
   subject: string;
   body: string;
   taskId: string;
+  dispatchId: string;
   read: boolean;
   answer: string;
   options: string[];
+  humanOnly: boolean;
   createdAt: string;
 }
 export interface RunDetail {
   run: Run;
   tasks: Task[];
+  attempts: Task[];
+  runnerConnections: { id: string; state: string; agents: string[] }[];
   messages: Message[];
 }
 
@@ -364,6 +386,8 @@ function toNote(r: Raw): Note {
     sentAt: s(r.sentAt),
     createdAt: s(r.createdAt),
     lineText: s(r.lineText),
+    evidenceId: s(r.evidenceId),
+    retainedForReview: b(r.retainedForReview),
   };
 }
 
@@ -570,29 +594,7 @@ export async function getToolLogin(id: string): Promise<ToolLoginState> {
   return loginOf(raw(await api.GetToolLogin({ id })));
 }
 
-/** 工具的官方图标（public/coding-tools/tool-<id>.*）；没有的返回空串，页面用首字母占位。 */
-const TOOL_ICON_EXT: Record<string, string> = {
-  claude: 'svg',
-  codex: 'svg',
-  gemini: 'svg',
-  cursor: 'svg',
-  copilot: 'svg',
-  qwen: 'svg',
-  codebuddy: 'svg',
-  qoder: 'svg',
-  grok: 'png',
-  trae: 'png',
-  doubao: 'png',
-  deepseek: 'svg',
-  amp: 'png',
-  opencode: 'png',
-  kimi: 'ico',
-  droid: 'ico',
-};
-export function toolIcon(id: string): string {
-  const ext = TOOL_ICON_EXT[id];
-  return ext ? `coding-tools/tool-${id}.${ext}` : '';
-}
+export { toolIcon } from './toolIcons';
 
 /** 检查更新：查安装来源上的最新版本，与本机对比。 */
 export async function checkToolUpdate(id: string): Promise<AgentPreset> {
@@ -646,6 +648,7 @@ export interface CreateWorkspaceInput {
   fullAccess?: boolean;
   parentId?: string;
   fetch?: boolean;
+  linkedIssue?: string;
 }
 
 export async function createWorkspace(i: CreateWorkspaceInput): Promise<Workspace> {
@@ -659,6 +662,7 @@ export async function createWorkspace(i: CreateWorkspaceInput): Promise<Workspac
     fullAccess: i.fullAccess ?? false,
     parentId: i.parentId ?? '',
     fetch: i.fetch ?? false,
+    linkedIssue: i.linkedIssue ?? '',
   });
   return toWorkspace(raw(res));
 }
@@ -714,13 +718,15 @@ export async function sendInput(id: string, text: string, submit = true, raw = f
   await api.SendInput({ id, text, submit, raw });
 }
 
-export async function getDiff(workspaceId: string, baseRef = ''): Promise<DiffResult> {
-  const res = await api.GetDiff({ workspaceId, baseRef });
+export async function getDiff(workspaceId: string, baseRef = '', opts: { silent?: boolean } = {}): Promise<DiffResult> {
+  const client = opts.silent ? fleetActions : api;
+  const res = await client.GetDiff({ workspaceId, baseRef });
   return {
     baseRef: s(res.baseRef),
     mergeBase: s(res.mergeBase),
     additions: n(res.additions),
     deletions: n(res.deletions),
+    evidenceId: s(res.evidenceId),
     files: raws(res.files).map((f) => ({
       path: s(f.path),
       oldPath: s(f.oldPath),
@@ -742,15 +748,42 @@ export async function getDiff(workspaceId: string, baseRef = ''): Promise<DiffRe
   };
 }
 
-export async function listNotes(workspaceId: string): Promise<Note[]> {
-  const res = await api.ListNotes({ workspaceId });
-  return raws(res.items).map(toNote);
+export async function listWorkspaceFiles(workspaceId: string, query: string) {
+  return fleetActions.ListWorkspaceFiles({ workspaceId, query });
+}
+
+export async function readWorkspaceFile(workspaceId: string, path: string) {
+  return fleetActions.ReadWorkspaceFile({ workspaceId, path });
+}
+
+export async function writeWorkspaceFile(workspaceId: string, path: string, content: string, revision: string) {
+  return fleetActions.WriteWorkspaceFile({ workspaceId, path, content, revision });
+}
+
+export async function listNotes(workspaceId: string): Promise<{ items: Note[]; progress?: ReviewProgress }> {
+  const res = await fleetActions.ListNotes({ workspaceId });
+  const row = res.progress;
+  return {
+    items: raws(res.items).map(toNote),
+    progress: row
+      ? {
+          handoffId: s(row.handoffId),
+          stage: s(row.stage),
+          openNotes: n(row.openNotes),
+          agent: s(row.agent),
+          terminalId: s(row.terminalId),
+          requestedAt: s(row.requestedAt),
+        }
+      : undefined,
+  };
 }
 
 export async function upsertNote(
   note: Partial<Note> & { workspaceId: string; path: string; line: number; body: string },
+  reanchor = false,
 ): Promise<Note> {
-  const res = await api.UpsertNote({
+  const res = await fleetActions.UpsertNote({
+    reanchor,
     note: {
       id: note.id ?? '',
       workspaceId: note.workspaceId,
@@ -762,13 +795,15 @@ export async function upsertNote(
       sentAt: '',
       createdAt: '',
       lineText: note.lineText ?? '',
+      evidenceId: note.evidenceId ?? '',
+      retainedForReview: undefined,
     },
   });
   return toNote(raw(res));
 }
 
 export async function deleteNote(id: string): Promise<void> {
-  await api.DeleteNote({ id });
+  await fleetActions.DeleteNote({ id });
 }
 
 export async function sendNotes(
@@ -776,8 +811,9 @@ export async function sendNotes(
   terminalId: string,
   agent = '',
   fullAccess = false,
+  retryHandoffId = '',
 ): Promise<{ terminalId: string; sent: number }> {
-  const res = await api.SendNotes({ workspaceId, terminalId, agent, fullAccess });
+  const res = await fleetActions.SendNotes({ workspaceId, terminalId, agent, fullAccess, retryHandoffId });
   return { terminalId: s(res.terminalId), sent: n(res.sent) };
 }
 
@@ -911,6 +947,8 @@ export async function createRun(i: {
   objective: string;
   agent: string;
   fullAccess: boolean;
+  requestId?: string;
+  officeTaskId?: string;
 }): Promise<Run> {
   return toRun(
     raw(
@@ -920,6 +958,8 @@ export async function createRun(i: {
         objective: i.objective,
         agent: i.agent,
         fullAccess: i.fullAccess,
+        requestId: i.requestId,
+        officeTaskId: i.officeTaskId,
       }),
     ),
   );
@@ -927,24 +967,39 @@ export async function createRun(i: {
 export async function listRuns(): Promise<Run[]> {
   return raws((await api.ListRuns({})).items).map(toRun);
 }
+function runTask(t: Raw): Task {
+  return {
+    id: s(t.id),
+    title: s(t.title),
+    spec: s(t.spec),
+    status: s(t.status),
+    deps: arr(t.deps as string[] | undefined),
+    workerTerminalId: s(t.workerTerminalId),
+    workerWorkspaceId: s(t.workerWorkspaceId),
+    workerAgent: s(t.workerAgent),
+    dispatchId: s(t.dispatchId),
+    baseSha: s(t.baseSha),
+    resultSha: s(t.resultSha),
+    runnerId: s(t.runnerId),
+    runnerLog: s(t.runnerLog),
+    outcome: s(t.outcome),
+    summary: s(t.summary),
+    filesModified: arr(t.filesModified as string[] | undefined),
+    updatedAt: s(t.updatedAt),
+  };
+}
+
 export async function getRun(id: string): Promise<RunDetail> {
   const res = await api.GetRun({ id });
   return {
     run: toRun(raw(res.run ?? {})),
-    tasks: raws(res.tasks).map((t) => ({
-      id: s(t.id),
-      title: s(t.title),
-      spec: s(t.spec),
-      status: s(t.status),
-      deps: arr(t.deps as string[] | undefined),
-      workerTerminalId: s(t.workerTerminalId),
-      workerWorkspaceId: s(t.workerWorkspaceId),
-      workerAgent: s(t.workerAgent),
-      outcome: s(t.outcome),
-      summary: s(t.summary),
-      filesModified: arr(t.filesModified as string[] | undefined),
-      updatedAt: s(t.updatedAt),
+    runnerConnections: (res.runnerConnections ?? []).map((runner) => ({
+      id: runner.id ?? '',
+      state: runner.state ?? 'unavailable',
+      agents: runner.agents ?? [],
     })),
+    tasks: raws(res.tasks).map(runTask),
+    attempts: raws(res.attempts).map(runTask),
     messages: raws(res.messages).map((m) => ({
       id: s(m.id),
       from: s(m.from),
@@ -953,7 +1008,9 @@ export async function getRun(id: string): Promise<RunDetail> {
       subject: s(m.subject),
       body: s(m.body),
       taskId: s(m.taskId),
+      dispatchId: s(m.dispatchId),
       read: b(m.read),
+      humanOnly: b(m.humanOnly),
       answer: s(m.answer),
       options: arr(m.options as string[] | undefined),
       createdAt: s(m.createdAt),
@@ -962,6 +1019,9 @@ export async function getRun(id: string): Promise<RunDetail> {
 }
 export async function stopRun(id: string): Promise<void> {
   await api.StopRun({ id });
+}
+export async function resumeRun(id: string): Promise<Run> {
+  return toRun(raw(await fleetActions.ResumeRun({ id })));
 }
 export async function answerQuestion(messageId: string, answer: string): Promise<void> {
   await api.AnswerQuestion({ messageId, answer });

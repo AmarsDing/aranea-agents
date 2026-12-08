@@ -32,6 +32,9 @@ func newAgentBridgeApprovalTestStore(t *testing.T) (agentbridge.ApprovalRepo, *s
 	if _, err := db.ExecContext(ctx, `CREATE TABLE coding_tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL)`); err != nil {
 		t.Fatalf("create coding_tasks: %v", err)
 	}
+	if _, err := db.ExecContext(ctx, `CREATE TABLE steps_v2 (id TEXT PRIMARY KEY, status TEXT NOT NULL)`); err != nil {
+		t.Fatalf("create steps_v2: %v", err)
+	}
 	return NewAgentBridgeApprovalRepoFromData(d), db
 }
 
@@ -65,6 +68,32 @@ func approvalFixture(id string) agentbridge.Approval {
 	}
 }
 
+func TestAgentBridgeApprovalCreateReadbackFailureRollsBackInsert(t *testing.T) {
+	ctx := context.Background()
+	store, db := newAgentBridgeApprovalTestStore(t)
+	a := approvalFixture("readback-failure")
+	if _, err := db.ExecContext(ctx, `
+		ALTER TABLE agent_bridge_approval ENABLE ROW LEVEL SECURITY;
+		ALTER TABLE agent_bridge_approval FORCE ROW LEVEL SECURITY;
+		CREATE POLICY approval_create_insert_only ON agent_bridge_approval FOR INSERT WITH CHECK (true);
+	`); err != nil {
+		t.Fatalf("restrict approval reads: %v", err)
+	}
+	if _, err := store.Create(ctx, a); !errors.Is(err, agentbridge.ErrApprovalNotFound) {
+		t.Fatalf("create with unreadable row = %v, want not found", err)
+	}
+	if _, err := db.ExecContext(ctx, `ALTER TABLE agent_bridge_approval DISABLE ROW LEVEL SECURITY`); err != nil {
+		t.Fatalf("disable row security: %v", err)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_bridge_approval WHERE id=$1`, a.ID).Scan(&count); err != nil {
+		t.Fatalf("count approval: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("failed readback left %d orphan approval rows", count)
+	}
+}
+
 func TestAgentBridgeApprovalAllowsOnlyOnePendingPerTask(t *testing.T) {
 	ctx := context.Background()
 	store, db := newAgentBridgeApprovalTestStore(t)
@@ -86,6 +115,52 @@ func TestAgentBridgeApprovalAllowsOnlyOnePendingPerTask(t *testing.T) {
 	pending, err := store.ListPendingByTask(ctx, first.TaskID)
 	if err != nil || len(pending) != 1 || pending[0].ID != second.ID {
 		t.Fatalf("pending approvals = %+v, err=%v", pending, err)
+	}
+}
+
+func TestAgentBridgeApprovalPendingByTaskExcludesExpired(t *testing.T) {
+	ctx := context.Background()
+	store, db := newAgentBridgeApprovalTestStore(t)
+	a := approvalFixture("pending-expired")
+	createApprovalForTest(t, ctx, store, db, a)
+	if _, err := db.ExecContext(ctx, `UPDATE agent_bridge_approval SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`, a.ID); err != nil {
+		t.Fatalf("expire approval: %v", err)
+	}
+	pending, err := store.ListPendingByTask(ctx, a.TaskID)
+	if err != nil {
+		t.Fatalf("list pending: %v", err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("expired pending approvals returned: %+v", pending)
+	}
+}
+
+func TestAgentBridgeApprovalListsOnlyTerminalWithBlockedSteps(t *testing.T) {
+	ctx := context.Background()
+	store, db := newAgentBridgeApprovalTestStore(t)
+	approved := approvalFixture("terminal-blocked")
+	createApprovalForTest(t, ctx, store, db, approved)
+	if _, _, err := store.Decide(ctx, approved.ID, agentbridge.ApprovalDecision{
+		Status: agentbridge.ApprovalStatusApproved, ActorKey: "42", DecidedBy: "user:42", DecidedAt: approved.RequestedAt,
+	}); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	pending := approvalFixture("pending-blocked")
+	createApprovalForTest(t, ctx, store, db, pending)
+	if _, err := db.ExecContext(ctx, `INSERT INTO steps_v2 (id, status) VALUES ($1, 'tool_blocked'), ($2, 'tool_blocked')`,
+		approved.StepID, pending.StepID); err != nil {
+		t.Fatalf("create blocked steps: %v", err)
+	}
+	rows, err := store.ListTerminalWithBlockedSteps(ctx, 10)
+	if err != nil || len(rows) != 1 || rows[0].ID != approved.ID {
+		t.Fatalf("terminal blocked approvals = %+v, err=%v", rows, err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE steps_v2 SET status='completed' WHERE id=$1`, approved.StepID); err != nil {
+		t.Fatalf("complete step: %v", err)
+	}
+	rows, err = store.ListTerminalWithBlockedSteps(ctx, 10)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("completed-step approvals = %+v, err=%v", rows, err)
 	}
 }
 

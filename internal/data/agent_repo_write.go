@@ -55,6 +55,7 @@ func (r *agentRepo) CreateAgent(ctx context.Context, a biz.Agent) (biz.Agent, er
 		SetContextWindow(a.ContextWindow).
 		SetBudgetMonthlyCents(a.BudgetMonthlyCents).
 		SetConfigJSON(a.ConfigJSON).
+		SetMetadataJSON(normalizeJSONObj(a.MetadataJSON)).
 		SetRolesJSON(mustMarshalString(a.Roles)).
 		SetCreatedBy(a.CreatedBy).
 		SetReadonly(a.Readonly).
@@ -90,14 +91,17 @@ func (r *agentRepo) UpdateAgent(ctx context.Context, a biz.Agent) (biz.Agent, er
 	if a.DisplayName == "" {
 		a.DisplayName = current.DisplayName
 	}
-	if a.Provider == "" {
-		a.Provider = current.Provider
-	}
-	if a.Model == "" {
-		a.Model = current.Model
-	}
 	if a.Status == "" {
 		a.Status = current.Status
+	}
+	if a.IsDefault == nil {
+		a.IsDefault = current.IsDefault
+	}
+	if a.IsFavorite == nil {
+		a.IsFavorite = current.IsFavorite
+	}
+	if strings.TrimSpace(a.MetadataJSON) == "" {
+		a.MetadataJSON = current.MetadataJSON
 	}
 	a.CreatedAt = current.CreatedAt
 	a.UpdatedAt = nowRFC3339()
@@ -118,6 +122,7 @@ func (r *agentRepo) UpdateAgent(ctx context.Context, a biz.Agent) (biz.Agent, er
 		SetContextWindow(a.ContextWindow).
 		SetBudgetMonthlyCents(a.BudgetMonthlyCents).
 		SetConfigJSON(a.ConfigJSON).
+		SetMetadataJSON(normalizeJSONObj(a.MetadataJSON)).
 		SetRolesJSON(mustMarshalString(a.Roles)).
 		SetReadonly(a.Readonly).
 		SetKind(agent.Kind(a.Kind)).

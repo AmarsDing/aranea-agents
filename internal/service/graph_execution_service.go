@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	graphv1 "aranea-agents/api/kratos/graph/v1"
@@ -11,6 +12,7 @@ import (
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 
+	kratoshttp "github.com/go-kratos/kratos/v2/transport/http"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -282,39 +284,54 @@ func (s *GraphService) ResumeGraph(ctx context.Context, req *graphv1.ResumeGraph
 }
 
 func (s *GraphService) TimeTravelGraph(ctx context.Context, req *graphv1.TimeTravelGraphRequest) (*graphv1.TimeTravelGraphResponse, error) {
-	// Use step_index to locate the execution step directly. The biz-layer
-	// TimeTravelGetState signature accepts checkpointID/namespace (not stepIndex),
-	// so we resolve the step from the execution and use its OutputState.
-	// ISSUE-G3: step_index is no longer proto REQUIRED (proto3 zero-value trap
-	// rejected legal step 0); validate here instead — negative is a client
-	// error (400), out-of-range is a missing resource (404).
-	exec, err := s.assertExecutionAccess(ctx, req.ExecutionId)
+	if _, err := s.assertExecutionAccess(ctx, req.ExecutionId); err != nil {
+		return nil, err
+	}
+	in := biz.GraphForkInput{
+		SourceExecutionID: req.ExecutionId,
+		StepIndex:         int(req.StepIndex),
+	}
+	if httpReq, ok := kratoshttp.RequestFromServerContext(ctx); ok && httpReq != nil {
+		q := httpReq.URL.Query()
+		in.CheckpointID = strings.TrimSpace(q.Get("checkpoint_id"))
+		in.Namespace = strings.TrimSpace(q.Get("namespace"))
+		in.Replay = strings.EqualFold(strings.TrimSpace(q.Get("replay")), "true") || q.Get("replay") == "1"
+		if rawEdit := strings.TrimSpace(q.Get("edit_state")); rawEdit != "" {
+			var patch map[string]any
+			if err := json.Unmarshal([]byte(rawEdit), &patch); err != nil {
+				return nil, apierror.BadRequest("GRAPH", "invalid edit_state JSON")
+			}
+			in.EditState = patch
+		}
+	}
+	if in.CheckpointID == "" && in.StepIndex < 0 {
+		return nil, apierror.BadRequest("GRAPH", "step index must be >= 0")
+	}
+
+	res, err := s.uc.ForkFromCheckpoint(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	idx := int(req.StepIndex)
-	if idx < 0 {
-		return nil, apierror.BadRequest("GRAPH", "step index must be >= 0")
-	}
-	// 终审-3：Steps 由 runtime 消费者持续追加/写终态，len+下标读取必须作用于
-	// 锁内快照，否则下标与长度可来自不同时间点。
-	snap := exec.Snapshot()
-	if idx >= len(snap.Steps) {
-		return nil, apierror.NotFound("GRAPH", "step index out of range")
-	}
-	step := snap.Steps[idx]
 	resp := &graphv1.TimeTravelGraphResponse{
-		ExecutionId: snap.ID,
-		StepIndex:   int32(idx),
-		NodeId:      step.NodeID,
+		ExecutionId: res.ExecutionID,
+		StepIndex:   int32(res.StepIndex),
+		NodeId:      res.NodeID,
 	}
-	if step.OutputState != nil {
-		st, stErr := structpb.NewStruct(step.OutputState)
-		if stErr == nil {
+	if res.StateSnapshot != nil {
+		if st, stErr := structpb.NewStruct(res.StateSnapshot); stErr == nil {
 			resp.StateSnapshot = st
 		}
 	}
 	return resp, nil
+}
+
+// ForkFromCheckpoint enforces execution workspace access and performs real checkpoint
+// loading, optional state editing via TimeTravelEditState, and optional forked replay.
+func (s *GraphService) ForkFromCheckpoint(ctx context.Context, in biz.GraphForkInput) (*biz.GraphForkResult, error) {
+	if _, err := s.assertExecutionAccess(ctx, in.SourceExecutionID); err != nil {
+		return nil, err
+	}
+	return s.uc.ForkFromCheckpoint(ctx, in)
 }
 
 func (s *GraphService) ListCheckpoints(ctx context.Context, req *graphv1.ListCheckpointsRequest) (*graphv1.ListCheckpointsResponse, error) {

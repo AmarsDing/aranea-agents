@@ -6,7 +6,14 @@ import {
   createOfficeScheduleService,
   createSkillEvolutionSuggestionService,
 } from '../../services';
-import type { ApprovalItemRow, ApprovalKindKey, DecideAction, RiskLevelKey, RiskMatrixRowModel } from './types';
+import type {
+  ApprovalItemDetail,
+  ApprovalItemRow,
+  ApprovalKindKey,
+  DecideAction,
+  RiskLevelKey,
+  RiskMatrixRowModel,
+} from './types';
 
 // ---------- proto 枚举 ↔ 页面键 ----------
 
@@ -132,7 +139,7 @@ export async function decideApproval({ item, action, note, actor }: DecideInput)
   switch (item.kind) {
     case 'task_review': {
       // ReviewTask 契约：approve/reject/archive；reject 时 comment 必填（服务端 400）。
-      await createAgentBridgeService().ReviewTask({ id: item.id, action, comment: note });
+      await createAgentBridgeService().ReviewTask({ id: item.id, action, comment: note, evidenceId: undefined });
       return;
     }
     case 'evolution_suggestion': {
@@ -176,6 +183,117 @@ export async function decideApproval({ item, action, note, actor }: DecideInput)
 /** 决议冲突（并发决议恰一个成功，其余 409）判定——用于「已被处理」提示语义。 */
 export function isConflictError(e: unknown): boolean {
   return e instanceof AxiosError && e.response?.status === 409;
+}
+
+function asStr(v: unknown): string {
+  return typeof v === 'string' ? v.trim() : '';
+}
+
+function asRecordObj(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+function extractScheduleItems(raw: unknown): ApprovalItemDetail['scheduleItems'] {
+  if (!Array.isArray(raw)) return undefined;
+  const out: NonNullable<ApprovalItemDetail['scheduleItems']> = [];
+  for (const entry of raw) {
+    const rec = asRecordObj(entry);
+    if (!rec) continue;
+    const title = asStr(rec.title ?? rec.Title ?? rec.summary ?? rec.Summary);
+    if (!title) continue;
+    out.push({
+      title,
+      start: asStr(rec.start ?? rec.Start ?? rec.start_at ?? rec.startAt),
+      end: asStr(rec.end ?? rec.End ?? rec.end_at ?? rec.endAt),
+      note: asStr(rec.description ?? rec.Description ?? rec.note ?? rec.Note ?? rec.location ?? rec.Location),
+    });
+  }
+  return out.length ? out : undefined;
+}
+
+/**
+ * 按需拉取选中审批条目的领域业务详情（问题诊断、变更预览、目标名称与沙箱结果）。
+ * 优先复用 context 中服务端已带回的字段，缺失时透明回源拉取领域详情接口，
+ * 失败静默降级不阻断裁决。
+ */
+export async function fetchApprovalItemDetail(item: ApprovalItemRow): Promise<ApprovalItemDetail> {
+  const ctx = item.context ?? {};
+  const base: ApprovalItemDetail = {
+    diagnosis: asStr(ctx.diagnosis) || asStr(ctx.evolution_reason) || asStr(ctx.pattern_desc),
+    prompt: asStr(ctx.prompt) || undefined,
+    errorText: asStr(ctx.error) || undefined,
+    diffPreview: asStr(ctx.diff_preview) || undefined,
+    suggestionType: asStr(ctx.suggestion_type) || undefined,
+    applicable: typeof ctx.applicable === 'boolean' ? ctx.applicable : undefined,
+    sandboxResult: asRecordObj(ctx.sandbox_result),
+    scheduleItems: extractScheduleItems(ctx.items),
+  };
+
+  try {
+    if (item.kind === 'evolution_suggestion') {
+      const agentId = asStr(ctx.target_id) || item.agent_key;
+      if (agentId) {
+        base.targetRoute = `/agents/${encodeURIComponent(agentId)}/settings`;
+        const svc = createAgentService();
+        const [sugRes, agentRes] = await Promise.allSettled([
+          !base.diagnosis || base.applicable === undefined
+            ? svc.GetAgentEvolutionSuggestions({ agentId, status: 'pending' })
+            : Promise.resolve(null),
+          svc.GetAgent({ id: agentId }),
+        ]);
+        if (sugRes.status === 'fulfilled' && sugRes.value) {
+          const hit = (sugRes.value.items ?? []).find((entry) => entry.id === item.id);
+          if (hit) {
+            if (asStr(hit.content)) base.diagnosis = asStr(hit.content);
+            if (asStr(hit.diffPreview)) base.diffPreview = asStr(hit.diffPreview);
+            if (asStr(hit.type)) base.suggestionType = asStr(hit.type);
+            if (typeof hit.applicable === 'boolean') base.applicable = hit.applicable;
+          }
+        }
+        if (agentRes.status === 'fulfilled' && agentRes.value) {
+          const agent = agentRes.value as unknown as Record<string, unknown>;
+          const name = asStr(agent.name) || asStr(agent.displayName);
+          const desc = asStr(agent.description) || asStr(agent.model);
+          if (name) base.targetName = name;
+          if (desc) base.targetSub = desc;
+        }
+      }
+      return base;
+    }
+
+    if (item.kind === 'skill_approval') {
+      const skillId = asStr(ctx.target_id);
+      if (skillId) base.targetRoute = `/skills/${encodeURIComponent(skillId)}`;
+      const res = await createSkillEvolutionSuggestionService().GetSkillEvolutionSuggestion({ id: item.id });
+      const sug = res.suggestion;
+      if (sug) {
+        base.diagnosis = asStr(sug.evolutionReason) || asStr(sug.triggerReason) || base.diagnosis;
+        if (asStr(sug.draftSkillBody)) base.diffPreview = asStr(sug.draftSkillBody);
+        if (asStr(sug.type)) base.suggestionType = asStr(sug.type);
+        if (asStr(sug.draftName)) base.targetName = asStr(sug.draftName);
+        if (asRecordObj(sug.sandboxResult)) base.sandboxResult = asRecordObj(sug.sandboxResult);
+        base.applicable = true;
+      }
+      return base;
+    }
+
+    if (item.kind === 'task_review') {
+      base.targetRoute = '/tasks';
+      const task = await createAgentBridgeService().GetTask({ id: item.id });
+      if (task) {
+        if (asStr(task.prompt)) base.prompt = asStr(task.prompt);
+        if (asStr(task.summary)) base.diagnosis = asStr(task.summary);
+        if (asStr(task.error)) base.errorText = asStr(task.error);
+        if (asStr(task.projectName)) base.targetName = asStr(task.projectName);
+        if (asStr(task.worktreeBranch)) base.targetSub = asStr(task.worktreeBranch);
+        if (!base.diagnosis && asStr(task.lastExcerpt)) base.diagnosis = asStr(task.lastExcerpt);
+      }
+      return base;
+    }
+  } catch {
+    // 领域详情拉取失败不阻断列表与裁决，保留已有上下文。
+  }
+  return base;
 }
 
 // ---------- 风险矩阵（A-4；写路径 approval.policy 硬判） ----------

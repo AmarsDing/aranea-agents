@@ -507,7 +507,7 @@ func TestFlatToolNames(t *testing.T) {
 }
 
 func TestFaceMetaFromPlan_NilSafe(t *testing.T) {
-	m := faceMetaFromPlan(buildKeyFP{AgentID: "x"}, nil, nil)
+	m := faceMetaFromPlan(buildKeyFP{AgentID: "x"}, nil, nil, nil)
 	require.NotNil(t, m)
 	require.Nil(t, m.shards)
 	require.Nil(t, m.deferredMgr)

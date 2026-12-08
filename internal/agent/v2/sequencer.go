@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -273,12 +274,22 @@ func (s *Sequencer) Publish(ctx context.Context, e biz.Event) {
 // shouldPersist returns false for streaming chunks and ephemeral system events
 // (only bus-published; no entity Upsert).
 func (s *Sequencer) shouldPersist(e biz.Event) bool {
+	if e == nil || strings.HasPrefix(e.TaskID(), "ws-err-") {
+		return false
+	}
 	switch e.(type) {
 	case *biz.StepStreamingEvent, *biz.SystemNoticeEvent, *biz.HeartbeatEvent, *biz.RunStatusEvent:
 		return false
 	default:
 		return true
 	}
+}
+
+func isPrePersistedEvent(e biz.Event) bool {
+	if pp, ok := e.(interface{ IsPrePersisted() bool }); ok {
+		return pp.IsPrePersisted()
+	}
+	return false
 }
 
 // Flush blocks until all queued events are processed (publish + persist).
@@ -481,7 +492,7 @@ func (s *Sequencer) processTask(task publishTask) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if task.persist {
+	if task.persist && !isPrePersistedEvent(task.event) {
 		if biz.IsCriticalDeliveryEvent(task.event) {
 			// P1-04: WBPF for critical/terminal events — try synchronous persist first.
 			//

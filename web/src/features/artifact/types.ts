@@ -9,6 +9,8 @@ export type ArtifactMeta = {
   storage_uri: string;
   version: number;
   created_at: string;
+  /** C5：user_upload（用户上传）| tool_output（智能体 / 工具写入）；旧数据为空，调用方回落启发式判断 */
+  origin?: string;
 };
 
 export type ArtifactData = {

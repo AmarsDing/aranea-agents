@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { useEvaluationStore } from '../../stores/evaluation';
@@ -21,14 +21,20 @@ export function useEvaluationGate() {
     mode: 'advisory',
   });
 
-  async function openGate() {
-    gateOpen.value = true;
+  let loadSeq = 0;
+  let lastLoadedAgentId: string | null = null;
+
+  async function fetchGateForAgent(agentId: string) {
+    const seq = ++loadSeq;
     gateLoading.value = true;
     try {
-      const cfg = await evaluationStore.loadGateConfig();
+      const cfg = await evaluationStore.loadGateConfig(agentId);
+      if (seq !== loadSeq) return;
+      const resolvedAgentId = cfg.agent_id || agentId;
+      lastLoadedAgentId = resolvedAgentId;
       gateForm.value = {
         enabled: cfg.enabled,
-        agent_id: cfg.agent_id,
+        agent_id: resolvedAgentId,
         dataset_id: cfg.dataset_id,
         metric: cfg.metric || 'exact_match',
         min_score: cfg.min_score,
@@ -36,11 +42,27 @@ export function useEvaluationGate() {
         mode: cfg.mode || 'advisory',
       };
     } catch (e) {
-      console.warn('[evaluation] load gate config failed:', e);
+      if (seq === loadSeq) {
+        console.warn('[evaluation] load gate config failed:', e);
+      }
     } finally {
-      gateLoading.value = false;
+      if (seq === loadSeq) gateLoading.value = false;
     }
   }
+
+  async function openGate() {
+    lastLoadedAgentId = null;
+    gateOpen.value = true;
+    await fetchGateForAgent('');
+  }
+
+  watch(
+    () => gateForm.value.agent_id,
+    (nextAgentId) => {
+      if (!gateOpen.value || nextAgentId === lastLoadedAgentId) return;
+      void fetchGateForAgent(nextAgentId || '');
+    },
+  );
 
   async function saveGate() {
     if (gateForm.value.enabled && (!gateForm.value.agent_id || !gateForm.value.dataset_id)) {

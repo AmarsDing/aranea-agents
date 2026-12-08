@@ -5,11 +5,13 @@ import { storeToRefs } from 'pinia';
 import { useQuasar } from 'quasar';
 import { confirm } from '../../composables/useAppConfirm';
 
-import { parseCronConfig, parseCronMetadata } from './api';
+import type { Agent } from '../agents/types';
+import { getCronAgent, parseCronConfig, parseCronMetadata } from './api';
 import type { PlatformResourceInput } from '../platform/types';
 import type { CronTaskConfig, CronTaskMetadata, CronTaskRow } from './types';
 import { CRON_RUN_TABLE_COLUMNS } from './cronTableUi';
 import { useCronStore } from '../../stores/cron';
+import { usePlatformStore } from '../../stores/platform';
 import { formatCronDate, formatCronShort } from '../../components/cron/cronTaskUtils';
 import { isForbiddenApiError } from '../../utils/kratosError';
 import { cronItem, fleetItem, sortScheduleItems, type ScheduleItem, type ScheduleState } from './scheduleItems';
@@ -21,6 +23,7 @@ export function useCronTasksPage() {
   const { t } = useI18n();
   const router = useRouter();
   const cronStore = useCronStore();
+  const platformStore = usePlatformStore();
   const {
     tasks: rows,
     agents,
@@ -44,6 +47,22 @@ export function useCronTasksPage() {
   const busyKey = ref('');
   const formSubmitting = ref(false);
   const formServerError = ref('');
+  const agentDialogOpen = ref(false);
+  const editingAgent = ref<Agent | null>(null);
+  const agentDetailLoading = ref(false);
+  const agentSaving = ref(false);
+  const agentServerError = ref('');
+  const providerModels = computed(() => platformStore.providerModels);
+  const providerOptions = computed(() => {
+    const seen = new Set<string>();
+    const opts: Array<{ label: string; value: string }> = [];
+    for (const row of platformStore.providerModels) {
+      if (!row.enabled || !row.provider || seen.has(row.provider)) continue;
+      seen.add(row.provider);
+      opts.push({ label: row.provider, value: row.provider });
+    }
+    return opts;
+  });
 
   // ---------- 统一列表 ----------
 
@@ -258,6 +277,52 @@ export function useCronTasksPage() {
     void router.push({ name: 'fleet', query: workspaceId ? { ws: workspaceId } : { view: 'automations' } });
   }
 
+  // ---------- 执行者 Agent 简要设置 ----------
+
+  function openAgentDialog(agent: Agent) {
+    editingAgent.value = agent;
+    agentServerError.value = '';
+    agentDialogOpen.value = true;
+    if (platformStore.providerModels.length === 0) {
+      void platformStore.loadProviderModels().catch(() => undefined);
+    }
+    agentDetailLoading.value = true;
+    const targetId = agent.id;
+    void getCronAgent(targetId)
+      .then((full) => {
+        if (editingAgent.value?.id === targetId) {
+          editingAgent.value = full;
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (editingAgent.value?.id === targetId) {
+          agentDetailLoading.value = false;
+        }
+      });
+  }
+
+  async function saveAgentQuick(payload: { id: string; patch: Partial<Agent> }) {
+    agentServerError.value = '';
+    agentSaving.value = true;
+    try {
+      const updated = await cronStore.saveAgent(payload.id, payload.patch);
+      editingAgent.value = updated;
+      agentDialogOpen.value = false;
+      $q.notify({ type: 'positive', message: t('scheduling.agentCard.saved') });
+    } catch (err) {
+      agentServerError.value = err instanceof Error ? err.message : t('scheduling.agentCard.saveFailed');
+      $q.notify({ type: 'negative', message: agentServerError.value });
+    } finally {
+      agentSaving.value = false;
+    }
+  }
+
+  function openAgentSettings(agentId: string) {
+    agentDialogOpen.value = false;
+    void router.push({ name: 'agent-settings', params: { id: agentId } });
+  }
+
   // ---------- 全部执行记录（弹窗，服务端分页） ----------
 
   const runsOpen = ref(false);
@@ -365,6 +430,16 @@ export function useCronTasksPage() {
     busyKey,
     formSubmitting,
     formServerError,
+    agentDialogOpen,
+    editingAgent,
+    agentDetailLoading,
+    agentSaving,
+    agentServerError,
+    providerOptions,
+    providerModels,
+    openAgentDialog,
+    saveAgentQuick,
+    openAgentSettings,
     loadAll,
     onFormSubmit,
     openCreate,

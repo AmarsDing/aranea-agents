@@ -12,6 +12,7 @@ import (
 	"aranea-agents/internal/service"
 	"aranea-agents/internal/skill/storage"
 	"aranea-agents/internal/workspace"
+	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 )
@@ -289,5 +290,49 @@ func TestSkillService_DuplicateSkill(t *testing.T) {
 	}
 	if copy.GetId() == "sk1" {
 		t.Error("duplicate should have a new ID")
+	}
+}
+
+func TestSkillService_SharedSkillMutateGuard(t *testing.T) {
+	svc, repo, _ := newSkillService(t)
+	repo.items["shared-sk"] = biz.Skill{ID: "shared-sk", Name: "Builtin", Slug: "builtin", Enabled: true, Status: "published", WorkspaceID: ""}
+
+	// Non-admin tenant caller cannot mutate shared skill (fail-closed -> NotFound).
+	tenantUserCtx := auth.NewContext(workspace.WithContext(context.Background(), "ws-tenant"), &auth.Auth{UserID: 2, Access: "user"})
+	if _, err := svc.UpdateSkill(tenantUserCtx, &v1.UpdateSkillRequest{Id: "shared-sk"}); !apierror.IsCode(err, apierror.CodeNotFound) {
+		t.Fatalf("non-admin tenant mutating shared skill: got %v, want NotFound", err)
+	}
+
+	// Admin caller can mutate shared skill.
+	name := "Builtin Updated"
+	if _, err := svc.UpdateSkill(adminCtx(), &v1.UpdateSkillRequest{Id: "shared-sk", Name: &name}); err != nil {
+		t.Fatalf("admin mutating shared skill must succeed, got %v", err)
+	}
+}
+
+func TestSkillService_GetSkillFile_UnsafePathReturnsBadRequest(t *testing.T) {
+	svc, repo, root := newSkillService(t)
+	dir := filepath.Join(root, "sk1")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo.dirs = map[string]string{"sk1": dir}
+	_, err := svc.GetSkillFile(adminCtx(), &v1.GetSkillFileRequest{Id: "sk1", Path: "../secret.txt"})
+	if !apierror.IsCode(err, apierror.CodeBadRequest) {
+		t.Fatalf("unsafe path must return BadRequest, got %v", err)
+	}
+}
+
+func TestSkillService_SkillTagMutationsRequireAdmin(t *testing.T) {
+	svc, _, _ := newSkillService(t)
+	tenantUserCtx := auth.NewContext(workspace.WithContext(context.Background(), "ws-tenant"), &auth.Auth{UserID: 2, Access: "user"})
+	if _, err := svc.CreateSkillTag(tenantUserCtx, &v1.CreateSkillTagRequest{Name: "custom"}); err != auth.ErrForbidden {
+		t.Fatalf("CreateSkillTag non-admin: got %v, want ErrForbidden", err)
+	}
+	if _, err := svc.RenameSkillTag(tenantUserCtx, &v1.RenameSkillTagRequest{OldName: "a", NewName: "b"}); err != auth.ErrForbidden {
+		t.Fatalf("RenameSkillTag non-admin: got %v, want ErrForbidden", err)
+	}
+	if _, err := svc.DeleteSkillTag(tenantUserCtx, &v1.DeleteSkillTagRequest{Name: "a"}); err != auth.ErrForbidden {
+		t.Fatalf("DeleteSkillTag non-admin: got %v, want ErrForbidden", err)
 	}
 }

@@ -88,12 +88,25 @@ import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { buildNavDomains } from '../../config/navDomains';
-import { flatNavLeaves } from '../../config/navView';
+import { flatNavLeaves, navLeafVisible } from '../../config/navView';
+import { useProMode } from '../../features/prefs/proMode';
 import { planPaletteActions, type PaletteAction } from '../../features/today/command';
 import { runCommand } from '../../features/today/useCommandRunner';
 import { useRecipients } from '../../features/today/useDelegation';
 
-const props = defineProps<{ modelValue: boolean; seed?: string }>();
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean;
+    seed?: string;
+    isPathVisible?: (path: string) => boolean;
+    proMode?: boolean;
+  }>(),
+  {
+    seed: '',
+    isPathVisible: () => true,
+    proMode: undefined,
+  },
+);
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>();
 
 const { t } = useI18n();
@@ -109,7 +122,6 @@ const recipients = useRecipients();
 
 const RECENT_KEY = 'nav:recent';
 const MAX_RECENT = 5;
-const MAX_PAGES = 40;
 
 const open = computed({
   get: () => props.modelValue,
@@ -140,10 +152,30 @@ type ActionEntry = {
 };
 type Entry = NavEntry | ActionEntry;
 
+const { pro: sharedProMode } = useProMode();
+const effectiveProMode = computed(() => (props.proMode !== undefined ? props.proMode : sharedProMode.value));
+
 // 说明文字用新的一级去处名（与侧栏一致）；子页带上父页面名，例如「能力 · Tools 管理」
+const visibleDomainSet = computed(() => {
+  const out = new Set<string>();
+  for (const domain of buildNavDomains(props.isPathVisible, { proMode: effectiveProMode.value })) {
+    for (const primary of domain.primaries) {
+      out.add(primary.to);
+      for (const child of primary.children) out.add(child.to);
+    }
+  }
+  return out;
+});
+
 const domainCaption = computed(() => {
   const out = new Map<string, string>();
-  for (const domain of buildNavDomains(() => true)) {
+  for (const domain of buildNavDomains(props.isPathVisible, { proMode: true })) {
+    for (const primary of domain.primaries) {
+      out.set(primary.to, t(domain.labelKey));
+      for (const child of primary.children) out.set(child.to, `${t(domain.labelKey)} · ${t(primary.tabLabelKey)}`);
+    }
+  }
+  for (const domain of buildNavDomains(props.isPathVisible, { proMode: effectiveProMode.value })) {
     for (const primary of domain.primaries) {
       out.set(primary.to, t(domain.labelKey));
       for (const child of primary.children) out.set(child.to, `${t(domain.labelKey)} · ${t(primary.tabLabelKey)}`);
@@ -153,17 +185,19 @@ const domainCaption = computed(() => {
 });
 
 const pages = computed<NavEntry[]>(() =>
-  flatNavLeaves().map((leaf) => ({
-    kind: 'nav',
-    key: `nav:${leaf.to}`,
-    to: leaf.to,
-    icon: leaf.icon,
-    label: t(leaf.labelKey),
-    caption: domainCaption.value.get(leaf.to) ?? '',
-    path: leaf.to,
-    badge: '',
-    heading: '',
-  })),
+  flatNavLeaves()
+    .filter((leaf) => navLeafVisible(leaf, props.isPathVisible))
+    .map((leaf) => ({
+      kind: 'nav',
+      key: `nav:${leaf.to}`,
+      to: leaf.to,
+      icon: leaf.icon,
+      label: t(leaf.labelKey),
+      caption: domainCaption.value.get(leaf.to) ?? '',
+      path: leaf.to,
+      badge: !effectiveProMode.value && !visibleDomainSet.value.has(leaf.to) ? t('shell.command.proBadge') : '',
+      heading: '',
+    })),
 );
 
 function loadRecent(): string[] {
@@ -213,17 +247,20 @@ function withHeading<T extends Entry>(list: T[], heading: string): T[] {
 const results = computed<Entry[]>(() => {
   const keyword = query.value.trim().toLowerCase();
   if (!keyword) {
+    const basePages = effectiveProMode.value
+      ? pages.value
+      : pages.value.filter((entry) => visibleDomainSet.value.has(entry.to));
     const recents = loadRecent();
     const recentEntries = recents
-      .map((path) => pages.value.find((entry) => entry.to === path))
+      .map((path) => basePages.find((entry) => entry.to === path))
       .filter((entry): entry is NavEntry => Boolean(entry))
       .map((entry) => ({ ...entry, badge: t('shell.command.recent') }));
-    const rest = pages.value.filter((entry) => !recents.includes(entry.to));
-    return [...recentEntries, ...rest].slice(0, MAX_PAGES);
+    const rest = basePages.filter((entry) => !recents.includes(entry.to));
+    return [...recentEntries, ...rest];
   }
-  const navHits = pages.value
-    .filter((entry) => [entry.label, entry.caption, entry.to].some((field) => field.toLowerCase().includes(keyword)))
-    .slice(0, MAX_PAGES);
+  const navHits = pages.value.filter((entry) =>
+    [entry.label, entry.caption, entry.to].some((field) => field.toLowerCase().includes(keyword)),
+  );
   const plan = planPaletteActions(query.value, recipients.recipients.value);
   const actions = withHeading(plan.actions.map(actionEntry), t('shell.command.sectionDo'));
   const navs = withHeading(navHits, t('shell.command.sectionGo'));

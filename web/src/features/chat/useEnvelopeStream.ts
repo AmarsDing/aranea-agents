@@ -17,6 +17,7 @@ export type {
 import { createV2EventStream } from '../../realtime/useV2EventStream';
 import type { WsSessionStream } from '../../realtime/createWsSessionStream';
 import type { WsUpstream } from '../../realtime/ws-transport';
+import type { ReplayCompletePayload } from '../../realtime/ws-transport';
 import type { V2WsEnvelope } from './v2Types';
 
 export type ChatStreamFactoryOpts = {
@@ -28,6 +29,7 @@ export type ChatStreamFactoryOpts = {
   onServerShutdown?: (reason: string) => void;
   /** v2 chat events: called when a v2_event WS envelope arrives. */
   onV2Event?: (envelope: V2WsEnvelope) => void;
+  onReplayComplete?: (payload: ReplayCompletePayload) => void;
   /** 业务消息发送队列满被丢弃时触发（F1：此前未接线，user_message 静默丢失）。 */
   onDrop?: (upstream: WsUpstream) => void;
 };
@@ -44,6 +46,7 @@ export function createChatStream(sessionId: string, streamOpts?: ChatStreamFacto
     onDisconnected: () => streamOpts?.onDisconnected?.(),
     onServerShutdown: streamOpts?.onServerShutdown,
     onV2Event: streamOpts?.onV2Event ?? (() => undefined),
+    onReplayComplete: streamOpts?.onReplayComplete,
     onDrop: streamOpts?.onDrop,
   });
 }
@@ -58,6 +61,7 @@ export function createTeamStream(
     onDisconnected?: () => void;
     onServerShutdown?: (reason: string) => void;
     onV2Event?: (envelope: V2WsEnvelope) => void;
+  onReplayComplete?: (payload: ReplayCompletePayload) => void;
     onDrop?: (upstream: WsUpstream) => void;
   },
 ): WsSessionStream {
@@ -71,6 +75,7 @@ export function createTeamStream(
     onDisconnected: () => streamOpts?.onDisconnected?.(),
     onServerShutdown: streamOpts?.onServerShutdown,
     onV2Event: streamOpts?.onV2Event ?? (() => undefined),
+    onReplayComplete: streamOpts?.onReplayComplete,
     onDrop: streamOpts?.onDrop,
   });
 }

@@ -86,3 +86,13 @@ func TestNewMemoryReranker_IgnoresUnrelatedEnv(t *testing.T) {
 		t.Fatal("NewMemoryReranker returned nil")
 	}
 }
+
+func TestNewMemoryReranker_DirectInfinityBaseURL(t *testing.T) {
+	t.Setenv("KRATOS_MEMORY_RERANKER", "infinity")
+	t.Setenv("KRATOS_MEMORY_RERANKER_BASE_URL", "http://192.168.1.79:8101")
+	t.Setenv("KRATOS_KNOWLEDGE_RERANKER", "")
+	r := NewMemoryReranker(loggateway.NewNoop())
+	if _, ok := r.(*KnowledgeRerankerAdapter); !ok {
+		t.Fatalf("expected *KnowledgeRerankerAdapter for direct infinity base URL, got %T", r)
+	}
+}

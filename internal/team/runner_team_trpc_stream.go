@@ -61,6 +61,16 @@ type teamStreamAttemptInput struct {
 	rollbackRunnerSession func()
 }
 
+// Non-transient guard abort sentinels (P1-5): must NOT wrap
+// agent.ErrFirstByteTimeout so upstream retry/classification logic treats
+// budget / no-progress trips as terminal guard aborts rather than transient
+// transport timeouts, and must NOT be bare context.Canceled so they are not
+// misclassified as user cancellation.
+var (
+	ErrTeamTokenBudgetExceeded = errors.New("team run aborted: token budget exceeded")
+	ErrTeamNoProgressAborted   = errors.New("team run aborted: no progress detected")
+)
+
 // executeTeamStreamAttempts 执行团队流式消费（含 invalid-retry 包装）并完成
 // 终态判定。返回 (result, nil) 表示流自然收官、调用方继续成功路径；
 // 返回 (result, err) 表示 run 已按失败终态化（finishRunErr 已调用），
@@ -72,8 +82,10 @@ func (r *Runner) executeTeamStreamAttempts(in teamStreamAttemptInput) (agent.Eve
 	// run 恒被误判 stream aborted 落 failed）。终态判定只认此快照。
 	var lastRunErr error
 	invokeFailed := false
+	budgetTripped := false
 	attemptFn := func(attemptCtx context.Context, attemptNo int) (agent.EventStreamResult, error) {
 		lastRunErr = nil
+		budgetTripped = false
 		// invalid-retry stall 共账（P0-4 §12.2③）：第 1 次尝试保持全量
 		// stall 重连池（equals 接线前行为，OFF 直通时逐字节一致）；后续
 		// 每次重试递减重连预算，经 provider.WithStallBudget 同一 ctx key
@@ -100,6 +112,7 @@ func (r *Runner) executeTeamStreamAttempts(in teamStreamAttemptInput) (agent.Eve
 
 		streamOpts.OnPromptTokensAccumulated = func(delta int) {
 			if r.accumulateRunTokenBudgetFromStream(attemptRunCtx, *in.run, in.teamRow.ID, delta) {
+				budgetTripped = true
 				abortRun()
 			}
 		}
@@ -142,6 +155,14 @@ func (r *Runner) executeTeamStreamAttempts(in teamStreamAttemptInput) (agent.Eve
 	retryOpts := agent.InvalidRetryOptionsFromEnv()
 	retryOpts.Emitter = in.teamEmitter
 	result, streamErr := agent.RunTurnWithInvalidRetry(in.runCtx, attemptFn, retryOpts, r.lg)
+	// PauseTeamRun / PauseSession transitions the run/session to paused BEFORE
+	// cancelling the runner. Check cancelReason ahead of streamErr/terminal-error
+	// branches so a pause cancellation never falls into finishRunErr or emits
+	// an LLM failure notice (overwriting paused -> failed).
+	if reason := r.cancelReason(in.sess.ID); (reason == "team_pause" || reason == "session_pause") &&
+		(errors.Is(lastRunErr, context.Canceled) || errors.Is(streamErr, context.Canceled) || errors.Is(in.runCtx.Err(), context.Canceled)) {
+		return result, biz.ErrTeamRunPaused
+	}
 	if streamErr != nil && invokeFailed {
 		// LLM 调用发起失败（RunTRPCUserTurnMsg err）：保留原错误路径。
 		logTeamRunError(in.teamEmitter, "team.run.execute", streamErr.Error(), in.mode)
@@ -187,7 +208,23 @@ func (r *Runner) executeTeamStreamAttempts(in teamStreamAttemptInput) (agent.Eve
 				hint = fmt.Sprintf(" hint=definition_timeout_hit effective=%s", dur)
 			}
 		case errors.Is(lastRunErr, context.Canceled):
-			if reason := r.cancelReason(in.sess.ID); reason != "" {
+			reason := r.cancelReason(in.sess.ID)
+			switch {
+			case budgetTripped || reason == RunCancelReasonTokenBudget:
+				errMsg = ErrTeamTokenBudgetExceeded.Error()
+				hint = " hint=cancel_reason:" + RunCancelReasonTokenBudget
+				outErr = fmt.Errorf("%w: %s", ErrTeamTokenBudgetExceeded, lastRunErr.Error())
+			case reason == RunCancelReasonNoProgress:
+				errMsg = ErrTeamNoProgressAborted.Error()
+				hint = " hint=cancel_reason:" + RunCancelReasonNoProgress
+				outErr = fmt.Errorf("%w: %s", ErrTeamNoProgressAborted, lastRunErr.Error())
+			case reason == "team_pause" || reason == "session_pause":
+				// PauseTeamRun / PauseSession already transitioned the run/session
+				// to paused before cancelling the runner. Return ErrTeamRunPaused
+				// (not context.Canceled) so callers keep paused state without
+				// overwriting paused->failed or cascading TeamStatusCancelled.
+				return result, biz.ErrTeamRunPaused
+			case reason != "":
 				hint = " hint=cancel_reason:" + reason
 				errMsg += " (cancel_reason=" + reason + ")"
 				// Only user_cancel (and aliases) keep bare Canceled so
@@ -200,7 +237,7 @@ func (r *Runner) executeTeamStreamAttempts(in teamStreamAttemptInput) (agent.Eve
 					hint = " hint=infra_liveness_abort"
 					outErr = fmt.Errorf("%w: %s", agent.ErrFirstByteTimeout, errMsg)
 				}
-			} else {
+			default:
 				errMsg = "stream aborted before first byte or mid-stream liveness"
 				hint = " hint=infra_liveness_abort"
 				outErr = fmt.Errorf("%w: %s", agent.ErrFirstByteTimeout, errMsg)

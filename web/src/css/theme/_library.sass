@@ -2,7 +2,6 @@
 // 版式照样稿：docs/aranea-agents/design/assets/2026-11-19-workbench-pages/index.html#page=docs
 // 三栏：空间与目录 220 · 文件列表 320 · 预览（其余全部）；一屏，各栏自己滚。
 // 2026-11-20：主角是看文件内容——列表收窄，预览拿剩下的全部宽度，还能全屏。
-@import "./_nt-tokens.css"
 
 .lb-page
   display: grid
@@ -55,7 +54,7 @@
 .lb-sect
   display: flex
   align-items: center
-  gap: 4px
+  gap: var(--nt-space-1)
   min-height: 24px
   margin: var(--nt-space-3) 0 4px
   color: var(--nt-text-3)
@@ -66,7 +65,7 @@
   display: inline-flex
   align-items: center
   height: 20px
-  padding: 0 7px
+  padding: 0 var(--nt-space-2)
   background: var(--nt-tile-hover)
   border-radius: var(--nt-radius-pill)
   color: var(--nt-text-2)
@@ -92,7 +91,7 @@
 .lb-fi--sm
   width: 20px
   height: 24px
-  font-size: 7px
+  font-size: var(--nt-fs-micro)
 
 .lb-fi--doc
   background: color-mix(in srgb, var(--nt-line-2) 55%, var(--nt-bg-1))
@@ -122,8 +121,8 @@
 .lb-spaces
   display: grid
   grid-template-columns: 1fr 1fr
-  gap: 2px
-  padding: 2px
+  gap: calc(var(--nt-space-1) / 2)
+  padding: calc(var(--nt-space-1) / 2)
   background: var(--nt-tile-bg)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-m)
@@ -132,10 +131,10 @@
   display: flex
   align-items: center
   justify-content: center
-  gap: 5px
+  gap: var(--nt-space-1)
   min-width: 0
   min-height: 30px
-  padding: 0 6px
+  padding: 0 var(--nt-space-2)
   background: none
   border: 1px solid transparent
   border-radius: var(--nt-radius-s)
@@ -171,10 +170,10 @@
 .lb-tree
   display: flex
   flex-direction: column
-  gap: 1px
+  gap: calc(var(--nt-space-1) / 2)
 
 .lb-tree__empty
-  padding: 4px 8px
+  padding: var(--nt-space-1) var(--nt-space-2)
 
 .lb-tn
   position: relative
@@ -213,10 +212,10 @@
   display: flex
   flex: 1
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   min-width: 0
   min-height: 30px
-  padding: 0 30px 0 2px
+  padding: 0 var(--nt-space-8) 0 calc(var(--nt-space-1) / 2)
   background: none
   border: 0
   color: var(--nt-text-1)
@@ -246,7 +245,7 @@
 .lb-nav__kb
   display: inline-flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   margin-top: auto
   padding: var(--nt-space-3) 6px 2px
   color: var(--nt-text-3)
@@ -273,14 +272,14 @@
 .lb-bc
   display: flex
   align-items: center
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   min-width: 0
   overflow: hidden
   color: var(--nt-text-2)
   white-space: nowrap
 
 .lb-bc__seg
-  padding: 2px 4px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
   background: none
   border: 0
   border-radius: var(--nt-radius-s)
@@ -300,7 +299,7 @@
   display: flex
   flex: none
   align-items: center
-  gap: 4px
+  gap: var(--nt-space-1)
   padding: var(--nt-space-2) var(--nt-space-3)
 
 .lb-fl__search
@@ -326,9 +325,9 @@
 .lb-tr
   display: grid
   grid-template-columns: minmax(0, 1fr) 64px 52px
-  gap: 6px
+  gap: var(--nt-space-2)
   align-items: center
-  padding: 0 8px
+  padding: 0 var(--nt-space-2)
 
 .lb-th
   position: sticky
@@ -342,7 +341,7 @@
 .lb-th__btn
   display: inline-flex
   align-items: center
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   min-width: 0
   padding: 0
   background: none
@@ -368,7 +367,7 @@
   cursor: pointer
 
   & + .lb-tr
-    margin-top: 1px
+    margin-top: calc(var(--nt-space-1) / 2)
 
   &:hover
     background: var(--nt-tile-hover)
@@ -380,7 +379,7 @@
 .lb-tr__nm
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
   min-width: 0
   color: var(--nt-text-0)
 
@@ -415,10 +414,10 @@
 .lb-res
   display: flex
   flex-direction: column
-  gap: 4px
+  gap: var(--nt-space-1)
   width: 100%
-  margin-bottom: 6px
-  padding: 10px 12px
+  margin-bottom: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
   background: var(--nt-tile-bg)
   border: 1px solid transparent
   border-radius: var(--nt-radius-m)
@@ -438,7 +437,7 @@
 .lb-res__t
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
   color: var(--nt-text-0)
   font-size: var(--nt-fs-panel)
   font-weight: 600
@@ -478,7 +477,7 @@
   display: flex
   flex: none
   align-items: center
-  gap: 10px
+  gap: var(--nt-space-3)
   min-height: 52px
   padding: 6px 8px 6px var(--nt-space-4)
   border-bottom: 1px solid var(--nt-border-1)
@@ -511,7 +510,7 @@
   gap: 0
 
 .lb-pv__dirty
-  margin-right: 6px
+  margin-right: var(--nt-space-2)
   color: var(--nt-warn)
   font-size: var(--nt-fs-micro)
   white-space: nowrap
@@ -524,6 +523,10 @@
   padding: var(--nt-space-4) var(--nt-space-5)
   overflow-y: auto
 
+// 编辑态：外层不滚，由左侧编辑器和右侧实时预览各自独立滚动并同步
+.lb-pv__body--edit
+  overflow: hidden
+
 // PDF / 图片 / 音视频：铺满，不留边
 .lb-pv__body--fill
   align-items: center
@@ -532,11 +535,12 @@
   overflow: hidden
   background: var(--nt-data-inset)
 
-// 文字类内容的阅读列（AGENTS.md §6-10：正文限 72ch），居中
+// 文档内容列：随右侧预览容器宽度自适应铺开，不留过大左右空隙
 .lb-pv__doc
   width: 100%
-  max-width: 72ch
-  margin: 0 auto
+  min-width: 0
+  max-width: none
+  margin: 0
 
 .lb-pv__msg
   margin: var(--nt-space-4) auto
@@ -548,7 +552,8 @@
   min-height: 0
   border: 0
 
-.lb-pv__img
+.lb-pv__img,
+.lb-pv__video
   display: block
   max-width: 100%
   max-height: 100%
@@ -562,15 +567,27 @@
   white-space: pre-wrap
   word-break: break-word
 
-// 压过 NotePreview 作用域样式里的 flex: 1（类 + data-v 属性），否则内容下面空一大块
+// 压过 NotePreview 作用域样式里的固定 860px 居中与内边距，让正文紧随目录并随 UI 宽度自适应伸缩
 .lb-pv .lb-pv__body .lb-pv__md
-  flex: none
+  flex: 1 1 0%
+  min-width: 0
+  width: auto
   overflow: visible
   padding: 0
 
+  .kb-note-preview__content
+    max-width: none
+    margin: 0
+
 .lb-pv__editor
   flex: 1
-  min-height: 360px
+  min-width: 0
+  min-height: 0
+  height: 100%
+  overflow: hidden
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-data-inset)
 
 // 全屏：盖住整个窗口，连底部指令窗把手（2000）一起盖住；低于 Quasar 的菜单 / 弹窗 / 提示（6000+）
 .lb-pv--full
@@ -594,7 +611,7 @@
 
 .lb-pv__ai
   margin: 0
-  padding: 10px 12px
+  padding: var(--nt-space-2) var(--nt-space-3)
   background: var(--nt-tile-bg)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-m)
@@ -604,8 +621,8 @@
 .lb-kv
   display: grid
   grid-template-columns: 64px minmax(0, 1fr)
-  gap: 7px 10px
-  margin: 4px 0 0
+  gap: var(--nt-space-2) var(--nt-space-3)
+  margin: var(--nt-space-1) 0 0
 
   dt
     color: var(--nt-text-3)
@@ -617,7 +634,7 @@
 .lb-tags
   display: flex
   flex-wrap: wrap
-  gap: 4px
+  gap: var(--nt-space-1)
 
 // ——— 文件夹浏览（建库向导、移动） ———
 .lb-fb
@@ -641,16 +658,16 @@
 
 .lb-fb__list
   height: 240px
-  padding: 4px
+  padding: var(--nt-space-1)
   overflow-y: auto
 
 .lb-fb__item
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
   width: 100%
   min-height: 32px
-  padding: 0 8px
+  padding: 0 var(--nt-space-2)
   background: none
   border: 0
   border-radius: var(--nt-radius-s)
@@ -690,9 +707,9 @@
 .lb-wz__card
   display: grid
   grid-template-columns: 24px minmax(0, 1fr)
-  gap: 2px 10px
+  gap: calc(var(--nt-space-1) / 2) var(--nt-space-3)
   align-items: center
-  padding: 12px
+  padding: var(--nt-space-3)
   background: var(--nt-tile-bg)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-m)
@@ -732,7 +749,7 @@
 .lb-wz__chosen
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   margin: 0
   color: var(--nt-success)
   font-size: var(--nt-fs-caption)
@@ -806,7 +823,7 @@
 
 .lb-pick__list
   height: 300px
-  padding: 4px
+  padding: var(--nt-space-1)
   overflow-y: auto
   background: var(--nt-data-inset)
   border: 1px solid var(--nt-border-1)
@@ -815,9 +832,9 @@
 .lb-pick__item
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
   min-height: 34px
-  padding: 0 6px
+  padding: 0 var(--nt-space-2)
   border-radius: var(--nt-radius-s)
   cursor: pointer
 
@@ -836,12 +853,12 @@
 .lb-quick
   display: flex
   flex-direction: column
-  gap: 1px
+  gap: calc(var(--nt-space-1) / 2)
   margin-top: var(--nt-space-2)
 
 .lb-quick__btn
   min-height: 30px
-  padding: 0 8px
+  padding: 0 var(--nt-space-2)
   border-radius: var(--nt-radius-s)
 
   &:hover
@@ -862,7 +879,7 @@
   align-items: center
   gap: 0
   margin: 0 var(--nt-space-3) var(--nt-space-2)
-  padding: 2px 4px 2px 10px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-1) calc(var(--nt-space-1) / 2) var(--nt-space-3)
   background: var(--nt-accent-soft)
   border-radius: var(--nt-radius-m)
 
@@ -889,6 +906,8 @@
   display: flex
   gap: var(--nt-space-4)
   align-items: flex-start
+  width: 100%
+  min-width: 0
 
 .lb-pv__toc
   position: sticky
@@ -898,12 +917,15 @@
   flex-direction: column
   width: 200px
   max-height: calc(100vh - 220px)
-  padding: 4px
+  padding: var(--nt-space-1)
   overflow-y: auto
   border-right: 1px solid var(--nt-border-1)
 
+.lb-pv--full .lb-pv__toc
+  max-height: calc(100vh - 88px)
+
 .lb-pv__toc-it
-  padding: 4px 8px
+  padding: var(--nt-space-1) var(--nt-space-2)
   overflow: hidden
   background: none
   border: 0
@@ -955,7 +977,7 @@
     font-size: var(--nt-fs-caption)
 
     td, th
-      padding: 4px 8px
+      padding: var(--nt-space-1) var(--nt-space-2)
       border: 1px solid var(--nt-border-1)
       vertical-align: top
 
@@ -1007,7 +1029,7 @@
 .lb-trash__list,
 .lb-trash__pv
   min-height: 0
-  padding: 4px
+  padding: var(--nt-space-1)
   overflow-y: auto
   background: var(--nt-data-inset)
   border: 1px solid var(--nt-border-1)
@@ -1019,10 +1041,10 @@
 .lb-trash__it
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
   width: 100%
   min-height: 40px
-  padding: 4px 8px
+  padding: var(--nt-space-1) var(--nt-space-2)
   background: none
   border: 0
   border-radius: var(--nt-radius-s)
@@ -1071,3 +1093,162 @@
 
   .lb-pv__toc
     display: none
+
+  .lb-ed__panes--split
+    grid-template-columns: minmax(0, 1fr)
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr)
+
+// ——— 可视化编辑工具栏 + 分屏实时预览 + Excel 工作表 + 右键菜单 ———
+.lb-ed
+  display: flex
+  flex: 1
+  flex-direction: column
+  min-width: 0
+  min-height: 0
+  gap: var(--nt-space-2)
+
+.lb-ed__bar
+  display: flex
+  flex: none
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+
+.lb-ed__grp
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: 2px
+
+.lb-ed__btn
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  min-width: 28px
+  height: 28px
+  padding: 0 var(--nt-space-1)
+  background: none
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  cursor: pointer
+  transition: background var(--nt-transition), color var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.lb-ed__txt
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-micro)
+  font-weight: 700
+
+.lb-ed__stat
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  white-space: nowrap
+
+.lb-ed__mode
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  height: 26px
+  padding: 0 var(--nt-space-2)
+  background: none
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.lb-ed__mode--on,
+.lb-ed__mode--on:hover
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+  color: var(--nt-text-0)
+
+.lb-ed__panes
+  display: grid
+  flex: 1
+  grid-template-columns: minmax(0, 1fr)
+  grid-template-rows: minmax(0, 1fr)
+  gap: var(--nt-space-3)
+  min-width: 0
+  min-height: 0
+  overflow: hidden
+
+.lb-ed__panes--split
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)
+
+.lb-ed__preview
+  min-width: 0
+  min-height: 0
+  padding: var(--nt-space-3) var(--nt-space-4)
+  overflow-y: auto
+  background: var(--nt-data-inset)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+
+.lb-pv__robar
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+  margin-bottom: var(--nt-space-3)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+
+.lb-xlsx__bar
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+  margin-bottom: var(--nt-space-2)
+
+.lb-xlsx__tabs
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-1)
+
+.lb-xlsx__tab
+  height: 28px
+  padding: 0 var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.lb-xlsx__tab--on,
+.lb-xlsx__tab--on:hover
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+  color: var(--nt-text-0)
+
+.lb-xlsx__search
+  width: 220px
+  max-width: 100%
+
+.lb-xlsx__scroll
+  overflow-x: auto
+
+.lb-ctx
+  min-width: 210px

@@ -3,12 +3,17 @@ package service_test
 import (
 	"context"
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 
 	adminv1 "aranea-agents/api/kratos/admin/v1"
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/service"
+	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
+	"github.com/go-kratos/kratos/v2/transport"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
@@ -155,5 +160,118 @@ func TestUpdateAdmin_ClearForceResetDoesNotRevoke(t *testing.T) {
 	}
 	if revoker.calls != 0 {
 		t.Fatalf("清除不吊销(旧 fr=true 会话随重新登录自然失效),吊销 %d 次", revoker.calls)
+	}
+}
+
+func TestUpdateAdmin_PreservesSecurityFieldsOnProfileMask(t *testing.T) {
+	store := &fakeAdminRW{byID: map[int64]*biz.Admin{
+		7: {
+			ID:        7,
+			Name:      "u",
+			Access:    "user",
+			Roles:     []string{"user", "auditor"},
+			Clearance: 3,
+			Dept:      "ops",
+			Status:    biz.AdminStatusActive,
+		},
+	}}
+	revoker := &fakeRevoker{}
+	svc := newAdminSvcForForceReset(store, revoker)
+
+	_, err := svc.UpdateAdmin(adminCtx(), &adminv1.UpdateAdminRequest{
+		Admin:      &adminv1.Admin{Id: 7, Name: "u-new"},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"name"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.updated == nil {
+		t.Fatal("expected updated admin")
+	}
+	if !reflect.DeepEqual(store.updated.Roles, []string{"user", "auditor"}) ||
+		store.updated.Clearance != 3 ||
+		store.updated.Dept != "ops" ||
+		store.updated.Status != biz.AdminStatusActive {
+		t.Fatalf("security fields not preserved: %+v", store.updated)
+	}
+	if revoker.calls != 0 {
+		t.Fatalf("profile-only edit should not revoke, got %d calls", revoker.calls)
+	}
+}
+
+type logoutTestHeader map[string][]string
+
+func (h logoutTestHeader) Get(k string) string {
+	if vals := h[k]; len(vals) > 0 {
+		return vals[0]
+	}
+	return ""
+}
+func (h logoutTestHeader) Set(k, v string)          { h[k] = []string{v} }
+func (h logoutTestHeader) Add(k, v string)          { h[k] = append(h[k], v) }
+func (h logoutTestHeader) Keys() []string           { return nil }
+func (h logoutTestHeader) Values(k string) []string { return h[k] }
+
+type logoutTestTransport struct {
+	reply logoutTestHeader
+}
+
+func (logoutTestTransport) Kind() transport.Kind            { return transport.KindHTTP }
+func (logoutTestTransport) Endpoint() string                { return "http://test" }
+func (logoutTestTransport) Operation() string               { return "/kratos.admin.v1.AdminService/Logout" }
+func (logoutTestTransport) RequestHeader() transport.Header { return logoutTestHeader{} }
+func (t logoutTestTransport) ReplyHeader() transport.Header { return t.reply }
+
+func logoutCtx(userID int64) (context.Context, logoutTestHeader) {
+	hdr := logoutTestHeader{}
+	ctx := transport.NewServerContext(context.Background(), logoutTestTransport{reply: hdr})
+	ctx = auth.NewContext(ctx, &auth.Auth{UserID: userID, Access: "admin", Roles: []string{"superadmin"}})
+	return ctx, hdr
+}
+
+func TestLogout_RevokesSessionsAndClearsCookie(t *testing.T) {
+	store := &fakeAdminRW{byID: map[int64]*biz.Admin{
+		7: {ID: 7, Name: "alice", Access: "admin", Status: biz.AdminStatusActive},
+	}}
+	revoker := &fakeRevoker{}
+	svc := newAdminSvcForForceReset(store, revoker)
+
+	ctx, replyHdr := logoutCtx(7)
+	if _, err := svc.Logout(ctx, &emptypb.Empty{}); err != nil {
+		t.Fatalf("Logout: %v", err)
+	}
+	if revoker.calls != 1 || revoker.userID != 7 {
+		t.Fatalf("expected RevokeSessions(7) called once, got calls=%d userID=%d", revoker.calls, revoker.userID)
+	}
+	if !strings.Contains(replyHdr.Get("Set-Cookie"), "Max-Age=0") && !strings.Contains(replyHdr.Get("Set-Cookie"), "Max-Age=-1") {
+		t.Fatalf("expected cleared Set-Cookie header, got %q", replyHdr.Get("Set-Cookie"))
+	}
+}
+
+func TestLogout_RevokerFailureReturnsError(t *testing.T) {
+	store := &fakeAdminRW{byID: map[int64]*biz.Admin{
+		7: {ID: 7, Name: "alice", Access: "admin", Status: biz.AdminStatusActive},
+	}}
+	revoker := &fakeRevoker{err: errors.New("redis+db down")}
+	svc := newAdminSvcForForceReset(store, revoker)
+
+	ctx, _ := logoutCtx(7)
+	if _, err := svc.Logout(ctx, &emptypb.Empty{}); err == nil {
+		t.Fatal("expected logout to surface revoker failure")
+	}
+}
+
+func TestLogout_BestEffortWhenRevokerUnwired(t *testing.T) {
+	store := &fakeAdminRW{byID: map[int64]*biz.Admin{
+		7: {ID: 7, Name: "alice", Access: "admin", Status: biz.AdminStatusActive},
+	}}
+	svc := newAdminSvcForForceReset(store, nil) // unit-test setup without revoker
+
+	ctx, replyHdr := logoutCtx(7)
+	if _, err := svc.Logout(ctx, &emptypb.Empty{}); err != nil {
+		t.Fatalf("Logout with nil revoker should degrade gracefully: %v", err)
+	}
+	if replyHdr.Get("Set-Cookie") == "" {
+		t.Fatal("expected cookie to still be cleared")
 	}
 }

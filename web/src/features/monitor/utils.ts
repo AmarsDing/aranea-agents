@@ -66,12 +66,17 @@ export function formatMetricValue(unit: string, value?: number): string {
 
 export type AlertRuleState = 'ok' | 'firing' | 'disabled' | 'unknown';
 
-/** Live status of a rule against the metric directory's current value. */
+/** Live status of a rule: prefers server-computed firing_state when present, falling back to metric directory comparison. */
 export function alertRuleStateOf(
-  rule: Pick<MonitorAlertRule, 'enabled' | 'threshold' | 'metric_key'>,
+  rule: Pick<MonitorAlertRule, 'enabled' | 'threshold' | 'metric_key' | 'firing_state'>,
   metric?: AlertMetricInfo,
 ): AlertRuleState {
   if (!rule.enabled) return 'disabled';
+  const serverState = String(rule.firing_state ?? '')
+    .trim()
+    .toLowerCase();
+  if (serverState === 'firing') return 'firing';
+  if (serverState === 'ok' || serverState === 'normal' || serverState === 'resolved') return 'ok';
   if (!metric) return 'unknown';
   return metric.current_value >= rule.threshold ? 'firing' : 'ok';
 }

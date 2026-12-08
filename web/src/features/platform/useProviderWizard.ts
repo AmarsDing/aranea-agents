@@ -210,17 +210,17 @@ export function useProviderWizard(deps: {
 
   const dialogTitle = computed(() => {
     if (!deps.isProviderResource.value) return deps.editingId.value ? '编辑资源' : '新增资源';
-    return deps.editingId.value ? '编辑 Provider' : '添加 Provider';
+    return deps.editingId.value ? '编辑模型' : '添加模型';
   });
 
   const dialogSubtitle = computed(() => {
     if (!deps.isProviderResource.value) return 'Key 和 Name 为必填，其他字段按模块需要填写。';
     if (!deps.editingId.value) {
       return providerAddMode.value === 'catalog'
-        ? '从 models.dev 目录选择 Provider 与模型，规格与定价自动回填；远程 Provider 建议检查连通性。'
-        : '配置 LLM Provider 连接。自定义模式需先点击「检查」并通过验证后再创建。';
+        ? '选供应商、选模型、填密钥即可完成接入，规格与定价自动带出。'
+        : '配置自定义或兼容接口模型，填写地址、模型与密钥后测试连通性。';
     }
-    return '配置 LLM Provider 连接';
+    return '调整模型连接信息、规格定价或高可用策略。';
   });
 
   const showPricingWarning = computed(
@@ -246,6 +246,7 @@ export function useProviderWizard(deps: {
   function setProviderAddMode(mode: 'catalog' | 'custom') {
     providerAddMode.value = mode;
     providerCreateInspectFingerprint.value = '';
+    inspect.resetInspectStatus();
     if (mode === 'custom') {
       catalog.catalogProviderId.value = '';
       catalog.catalogModels.value = [];
@@ -385,13 +386,12 @@ export function useProviderWizard(deps: {
       rate_limit_rpm: 0,
     });
     Object.assign(providerHAForm, { haMode: '', haCandidates: [], haHedgeDelayMs: 100 });
-    credentials.showApiKey.value = false;
-    credentials.showSecretKey.value = false;
-    credentials.credentialsLoadedFromServer.value = false;
+    credentials.clearRevealedCredentialsFromForm();
     credentials.revealingCredentials.value = false;
     presets.providerPresetKey.value = '';
     providerCreateInspectFingerprint.value = '';
     providerEditIdentityAtOpen.value = '';
+    inspect.resetInspectStatus();
     providerStep.value = 1;
     providerAddMode.value = 'catalog';
     catalog.catalogProviderId.value = '';
@@ -462,6 +462,7 @@ export function useProviderWizard(deps: {
       haHedgeDelayMs: toNumber(config.ha_hedge_delay_ms, 100),
     });
     providerCreateInspectFingerprint.value = '';
+    inspect.resetInspectStatus();
     if (row.provider && row.model) {
       providerEditIdentityAtOpen.value = `${row.provider}\0${row.model}`;
     } else {
@@ -491,6 +492,9 @@ export function useProviderWizard(deps: {
     providerCreateInspectFingerprint,
     providerEditIdentityAtOpen,
     checkingModel: inspect.checkingModel,
+    inspectStatus: inspect.inspectStatus,
+    inspectMessage: inspect.inspectMessage,
+    resetInspectStatus: inspect.resetInspectStatus,
     showApiKey: credentials.showApiKey,
     showSecretKey: credentials.showSecretKey,
     revealingCredentials: credentials.revealingCredentials,
@@ -529,6 +533,7 @@ export function useProviderWizard(deps: {
     ensureCatalogLoaded: catalog.ensureCatalogLoaded,
     reloadCatalogProviders: catalog.reloadCatalogProviders,
     loadCatalogModels: catalog.loadCatalogModels,
+    filterCatalogProvidersLocal: catalog.filterCatalogProvidersLocal,
     filterCatalogModelsLocal: catalog.filterCatalogModelsLocal,
     applyCatalogProvider: catalog.applyCatalogProvider,
     applyCatalogModel: catalog.applyCatalogModel,

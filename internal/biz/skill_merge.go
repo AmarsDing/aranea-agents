@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	"aranea-agents/internal/biz/skill"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
+	authpkg "aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -46,6 +48,7 @@ type SkillMergeSource struct {
 	Body        string // 完整 SKILL.md
 	Tags        []string
 	Status      string
+	WorkspaceID string
 }
 
 // FusedContent 融合结果
@@ -96,6 +99,9 @@ func NewSkillMergeUsecase(
 	gate SkillGateVerifier,
 	lg loggateway.Logger,
 ) *SkillMergeUsecase {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &SkillMergeUsecase{
 		reader: reader,
 		writer: writer,
@@ -130,6 +136,22 @@ func (uc *SkillMergeUsecase) Merge(ctx context.Context, req SkillMergeRequest) (
 	target, err := uc.reader.GetFullSkillForMerge(ctx, req.TargetID)
 	if err != nil {
 		return nil, err
+	}
+
+	// Workspace mutate isolation: prevent cross-tenant skill merge/archive.
+	callerWS := workspace.IDFromContext(ctx)
+	for _, sk := range []*SkillMergeSource{source, target} {
+		if wsErr := workspace.AssertWorkspaceMutate(callerWS, sk.WorkspaceID); wsErr != nil {
+			allowSharedAdmin := false
+			if sk.WorkspaceID == "" {
+				if claims, ok := authpkg.FromContext(ctx); ok && claims.HasAdminAccess() {
+					allowSharedAdmin = true
+				}
+			}
+			if !allowSharedAdmin {
+				return nil, apierror.NotFound(apierror.DomainSkill, "skill not found")
+			}
+		}
 	}
 
 	// Validate skill states

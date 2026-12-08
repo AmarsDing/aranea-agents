@@ -64,6 +64,7 @@ func eventToProto(ev *office.Event) *v1.OfficeEvent {
 		Rrule:           ev.RRule,
 		Exdates:         ev.ExDates,
 		RecurrenceDay:   ev.RecurrenceDay,
+		SeriesId:        ev.SeriesID,
 	}
 }
 
@@ -110,16 +111,20 @@ func (s *OfficeScheduleService) UpdateEvent(ctx context.Context, req *v1.UpdateE
 	if err != nil {
 		return nil, apierror.ToKratos(err)
 	}
-	ev, err := s.schedule.UpdateEvent(ctx, userID, &office.Event{
-		ID:              req.GetId(),
-		Title:           req.GetTitle(),
-		Note:            req.GetNote(),
-		StartAt:         tsAsTime(req.GetStartAt()),
-		EndAt:           tsAsTime(req.GetEndAt()),
-		Timezone:        req.GetTimezone(),
-		ReminderMinutes: int(req.GetReminderMinutes()),
-	}, office.EventPatch{Note: req.Note, Kind: req.Kind, Status: req.Status, AllDay: req.AllDay, Outcome: req.Outcome,
-		Location: req.Location, URL: req.Url, Color: req.Color, RRule: req.Rrule, ExDates: req.Exdates})
+	patch := &office.Event{ID: req.GetId(), Title: req.GetTitle(), Note: req.GetNote(),
+		StartAt: tsAsTime(req.GetStartAt()), EndAt: tsAsTime(req.GetEndAt()), Timezone: req.GetTimezone()}
+	extra := office.EventPatch{Note: req.Note, Kind: req.Kind, Status: req.Status, AllDay: req.AllDay, Outcome: req.Outcome,
+		Location: req.Location, URL: req.Url, Color: req.Color, RRule: req.Rrule, ExDates: req.Exdates}
+	if req.ReminderMinutes != nil {
+		minutes := int(req.GetReminderMinutes())
+		extra.ReminderMinutes = &minutes
+	}
+	var ev *office.Event
+	if req.GetRecurrenceDay() != "" {
+		ev, err = s.schedule.UpdateOccurrence(ctx, userID, req.GetId(), req.GetRecurrenceDay(), patch, extra)
+	} else {
+		ev, err = s.schedule.UpdateEvent(ctx, userID, patch, extra)
+	}
 	if err != nil {
 		return nil, apierror.ToKratos(err)
 	}
@@ -147,7 +152,12 @@ func (s *OfficeScheduleService) DeleteEvent(ctx context.Context, req *v1.DeleteE
 	if err != nil {
 		return nil, apierror.ToKratos(err)
 	}
-	if err := s.schedule.DeleteEvent(ctx, req.GetId(), userID); err != nil {
+	if req.GetRecurrenceDay() != "" {
+		err = s.schedule.DeleteOccurrence(ctx, userID, req.GetId(), req.GetRecurrenceDay())
+	} else {
+		err = s.schedule.DeleteEvent(ctx, req.GetId(), userID)
+	}
+	if err != nil {
 		return nil, apierror.ToKratos(err)
 	}
 	return &emptypb.Empty{}, nil
@@ -234,22 +244,22 @@ func (s *OfficeScheduleService) SubmitScheduleDraft(ctx context.Context, req *v1
 }
 
 func (s *OfficeScheduleService) ApproveScheduleDraft(ctx context.Context, req *v1.ApproveScheduleDraftRequest) (*emptypb.Empty, error) {
-	userID, _, err := officeSubject(ctx)
+	userID, ws, err := officeSubject(ctx)
 	if err != nil {
 		return nil, apierror.ToKratos(err)
 	}
-	if err := s.drafts.ApproveDraft(ctx, req.GetId(), userID); err != nil {
+	if err := s.drafts.ApproveDraft(ctx, ws, req.GetId(), userID); err != nil {
 		return nil, apierror.ToKratos(err)
 	}
 	return &emptypb.Empty{}, nil
 }
 
 func (s *OfficeScheduleService) RejectScheduleDraft(ctx context.Context, req *v1.RejectScheduleDraftRequest) (*emptypb.Empty, error) {
-	userID, _, err := officeSubject(ctx)
+	userID, ws, err := officeSubject(ctx)
 	if err != nil {
 		return nil, apierror.ToKratos(err)
 	}
-	if err := s.drafts.RejectDraft(ctx, req.GetId(), userID, req.GetReason()); err != nil {
+	if err := s.drafts.RejectDraft(ctx, ws, req.GetId(), userID, req.GetReason()); err != nil {
 		return nil, apierror.ToKratos(err)
 	}
 	return &emptypb.Empty{}, nil

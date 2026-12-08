@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	knowledgetool "aranea-agents/internal/tools/knowledge"
 	serviceawaitreply "aranea-agents/internal/tools/serviceawaitreply"
 	"aranea-agents/internal/tools/skillruntime"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/safego"
 
@@ -215,6 +217,10 @@ func (o *ChatOrchestrator) persistTurnUserMessage(
 ) (biz.ChatMessage, bool, error) {
 	sessionID := strings.TrimSpace(input.SessionID)
 	content := strings.TrimSpace(input.Content)
+	displayContent := strings.TrimSpace(input.DisplayContent)
+	if displayContent == "" {
+		displayContent = content
+	}
 	durableCtx := admit.durableCtx
 
 	now := chatagent.RFC3339Now()
@@ -235,7 +241,7 @@ func (o *ChatOrchestrator) persistTurnUserMessage(
 			ID:               msgID,
 			SessionID:        sessionID,
 			Role:             "user",
-			ContentMarkdown:  content,
+			ContentMarkdown:  displayContent,
 			Status:           "pending",
 			OptionsJSON:      userOpts,
 			CreatedAt:        now,
@@ -278,6 +284,10 @@ func (o *ChatOrchestrator) invokeTurnLLMAndStream(
 ) (turnExecuteResult, error) {
 	sessionID := strings.TrimSpace(input.SessionID)
 	content := strings.TrimSpace(input.Content)
+	displayContent := strings.TrimSpace(input.DisplayContent)
+	if displayContent == "" {
+		displayContent = content
+	}
 	durableCtx := admit.durableCtx
 
 	// Session run lifecycle
@@ -302,6 +312,7 @@ func (o *ChatOrchestrator) invokeTurnLLMAndStream(
 		firstByteBudget = custom
 	}
 	runCtx := o.prepareRunContext(ctx, input, ag, deps)
+	runCtx = o.injectSessionWorkspaceContext(runCtx, sess)
 	// P6-N3：首字节静默重试预算向模型调用链注入——每次 GenerateContent 在
 	// budget 内零产出即取消该发并重连（S09 t32 deepseek 首字节 stall
 	// 直接 503 整轮的修复）。消费端守卫总时限必须按全部重连尝试放宽，
@@ -345,21 +356,8 @@ func (o *ChatOrchestrator) invokeTurnLLMAndStream(
 		// attempt 间无共享状态；序号恢复幂等）。
 		turnProjector = nil
 		if o.infraDeps.V2ProjectorFactory != nil {
-			// B-06/H2/FR-9: restart 后共享计数器恢复折入 steps+tasks+outbox
-			// 三位持久水位（详见 restoredSharedSeqMax），避免复用已下发/已
-			// 持久 seq 撞 UNIQUE(session_id, seq)。attempt 间幂等。
-			if maxSeq, ok := o.restoredSharedSeqMax(ctx, sessionID); ok {
-				o.infraDeps.V2ProjectorFactory.RestoreSeqIfNeeded(sessionID, maxSeq)
-			}
-			// R4-Q3: restore the dedicated per-session TURN counter from
-			// turns_v2 MAX(seq) so new turns continue the session's 1,2,3…
-			// numbering instead of restarting at 1 (which would collide with
-			// persisted turns in the session's seq ordering).
-			if tr := o.turnReader(); tr != nil {
-				if maxTurnSeq, err := tr.MaxSeqBySession(ctx, sessionID); err == nil {
-					o.infraDeps.V2ProjectorFactory.RestoreTurnSeqIfNeeded(sessionID, maxTurnSeq)
-				}
-			}
+			// B-06/H2/FR-9/R4-Q3: 幂等恢复共享计数器与 turn 计数器至持久层水位之上。
+			o.restoreV2SeqIfNeeded(ctx, sessionID)
 			earlyMeta := chatagent.ProjectMeta{
 				SessionID:        sessionID,
 				RequestID:        userMsg.ID,
@@ -370,7 +368,7 @@ func (o *ChatOrchestrator) invokeTurnLLMAndStream(
 				AgentDisplayName: ag.DisplayName,
 				ContextWindow:    o.resolveContextWindowTokens(attemptRunCtx, sess, ag, admit.provider, admit.model),
 				Source:           event.EnvelopeSourceFromContext(attemptRunCtx),
-				TaskContent:      content,
+				TaskContent:      displayContent,
 				ParentTaskID:     input.ParentTaskID,
 			}
 			v2Meta := chatagent.V2ProjectMetaFromV1(earlyMeta)
@@ -388,7 +386,7 @@ func (o *ChatOrchestrator) invokeTurnLLMAndStream(
 		invokeFailed = false
 
 		// Stream consumption
-		streamResult, consumeErr := o.consumeTurnStream(attemptRunCtx, abortRun, sess, ag, admit, emitter, traceBridge, events, firstByteTimeout, turnProjector, time.Now(), content, input.ParentTaskID, input.Synthesis)
+		streamResult, consumeErr := o.consumeTurnStream(attemptRunCtx, abortRun, sess, ag, admit, emitter, traceBridge, events, firstByteTimeout, turnProjector, time.Now(), displayContent, input.ParentTaskID, input.Synthesis)
 		// 在 defer abortRun() 触发【前】快照真实取消态——闭包返回后清理性
 		// cancel 会无条件污染 ctx.Err()，收尾判定只认此快照（用户取消 /
 		// 显式 abort 均为运行期间事实，会被如实捕获）。
@@ -410,12 +408,16 @@ func (o *ChatOrchestrator) invokeTurnLLMAndStream(
 	if streamErr != nil {
 		res := o.handleStreamError(ctx, ag, admit, emitter, userMsg, streamErr, lastFirstByteTimeout, turnStart, turnProjector)
 		res.sessionRunID = sessionRunID
+		res.result = result
 		return res, wrapLLMFailure(streamErr, lastFirstByteTimeout)
 	}
 
 	execResult, err := o.assembleTurnResult(ctx, sessionID, admit, result, userMsg, userMsgPersisted, sessionRunID, emitter, ag, turnStart, turnProjector)
 	if err != nil {
 		return execResult, err
+	}
+	if collector := artifactbiz.CollectorFromContext(runCtx); collector != nil {
+		execResult.turnArtCollector = collector
 	}
 	// Propagate stream-consumer cancellation: the consumer sets c.canceled=true
 	// when runCtx.Err()!=nil, marking turns_v2.status=cancelled. The outer ctx
@@ -463,8 +465,7 @@ func (o *ChatOrchestrator) assembleTurnResult(
 		return turnExecuteResult{userMsg: userMsg, sessionRunID: sessionRunID}, TurnError(TurnErrTurnTimeout, o.turnTimeout().String())
 	}
 
-	var turnArtCollector *artifactbiz.TurnCollector
-	ctx, turnArtCollector = artifactbiz.WithTurnCollector(ctx)
+	turnArtCollector := artifactbiz.CollectorFromContext(ctx)
 	return turnExecuteResult{
 		userMsg: userMsg, userMsgPersisted: userMsgPersisted, result: result,
 		resultPromptTok: result.PromptTok, resultCompletionTok: result.CompletionTok,
@@ -568,9 +569,12 @@ func (o *ChatOrchestrator) invokeLLMCall(
 		// Cancel 排除：用户取消期间 LLM 调用以 ctx.Canceled 返回时不得落
 		// error step（cancelled wins，C-10）。
 		if !o.runWasCancelled(ctx, sessionID, err) {
-			turnProjector.ProjectTurnFailure(ctx, err.Error(), string(fail.Kind), "")
+			if turnProjector != nil {
+				turnProjector.ProjectTurnFailure(ctx, err.Error(), string(fail.Kind), "")
+			} else {
+				o.publishTurnFailure(sessionID, runID, "chat-service", te, "")
+			}
 		}
-		o.publishTurnFailure(sessionID, runID, "chat-service", te, "")
 		return nil, te
 	}
 	emitter.LogDone("chat.llm.invoke", "模型已返回，开始处理输出流")
@@ -585,7 +589,8 @@ func (o *ChatOrchestrator) prepareRunContext(
 	ag biz.Agent,
 	deps chatagent.TRPCBuilderDeps,
 ) context.Context {
-	runCtx := serviceawaitreply.WithReplyFunc(ctx, deps.AwaitHook)
+	runCtx := rt.WithSessionID(serviceawaitreply.WithReplyFunc(ctx, deps.AwaitHook), input.SessionID)
+	runCtx, _ = artifactbiz.WithTurnCollector(runCtx)
 	// Voice Fast-Path（2026-08-09）：语音轮次打标 → BeforeModel 回调 per-request
 	// 关 thinking（见 internal/agent/voice_fastpath.go）。
 	if input.Voice != nil {
@@ -617,6 +622,75 @@ func (o *ChatOrchestrator) prepareRunContext(
 		}
 	}
 	return runCtx
+}
+
+type sessionWorkspaceMetadata struct {
+	LibID string `json:"cc_workspace_lib_id"`
+	Dir   string `json:"cc_workspace_dir"`
+	Name  string `json:"cc_workspace_name"`
+}
+
+// injectSessionWorkspaceContext resolves the user-selected local library
+// directory stored in sessions.metadata_json (cc_workspace_lib_id /
+// cc_workspace_dir) and attaches it to runCtx so file tools and workspace
+// sandbox operate directly inside that bound directory.
+func (o *ChatOrchestrator) injectSessionWorkspaceContext(ctx context.Context, sess biz.Session) context.Context {
+	rawMeta := strings.TrimSpace(sess.MetadataJSON)
+	if rawMeta == "" || o.rt().Knowledge.Usecase == nil {
+		return ctx
+	}
+	var meta sessionWorkspaceMetadata
+	if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
+		return ctx
+	}
+	libID := strings.TrimSpace(meta.LibID)
+	if libID == "" {
+		return ctx
+	}
+	col, err := o.rt().Knowledge.Usecase.GetCollection(ctx, libID)
+	if err != nil {
+		o.lg().Warn("会话绑定工作目录解析失败，沿用默认工作区",
+			loggateway.StepID("chat.session_workspace"),
+			loggateway.SessionID(sess.ID),
+			loggateway.Str("lib_id", libID),
+			loggateway.Err(err))
+		return ctx
+	}
+	if strings.TrimSpace(col.RootPath) == "" {
+		return ctx
+	}
+	resolvedDir, err := workspace.ResolveSessionSubdir(col.RootPath, meta.Dir)
+	if err != nil && strings.TrimSpace(meta.Dir) != "" {
+		// 子路径解析失败（越界 / 不存在）时退回资料库根目录再试一次。
+		o.lg().Warn("会话绑定工作目录的子路径不可用，改用资料库根目录",
+			loggateway.StepID("chat.session_workspace"),
+			loggateway.SessionID(sess.ID),
+			loggateway.Str("lib_id", libID),
+			loggateway.Str("subdir", meta.Dir),
+			loggateway.Err(err))
+		resolvedDir, err = workspace.ResolveSessionSubdir(col.RootPath, "")
+	}
+	if err != nil {
+		// B4：资料库根目录本身不可达（如后端跑在容器里、没挂载本机目录）。
+		// 此前这里静默退回默认隔离工作区，智能体实际不在用户以为的目录里读写。
+		// 前端依据资料库列表的 root_path_unavailable 在绑定行标出「目录不可用」。
+		o.lg().Warn("会话绑定的资料库根目录不可达，本轮使用默认工作区",
+			loggateway.StepID("chat.session_workspace.unavailable"),
+			loggateway.SessionID(sess.ID),
+			loggateway.Str("lib_id", libID),
+			loggateway.Str("root_path", col.RootPath),
+			loggateway.Err(err))
+		return ctx
+	}
+	name := strings.TrimSpace(col.Name)
+	if name == "" {
+		name = strings.TrimSpace(meta.Name)
+	}
+	return workspace.WithSessionWorkspace(ctx, workspace.SessionWorkspace{
+		LibraryID: libID,
+		Name:      name,
+		RootDir:   resolvedDir,
+	})
 }
 
 // buildTurnRunOptions assembles the trpc-agent RunOption slice for the LLM call.
@@ -707,7 +781,15 @@ func (o *ChatOrchestrator) buildTurnRunOptions(
 	// When the agent has a model, inject only if the request model differs.
 	if prov != "" && mod != "" && (agentModelEmpty || prov != agentDefaultProv || mod != agentDefaultMod) {
 		if m, err := chatagent.ResolveModelForRunOption(ctx, deps, prov, mod, o.lg()); err == nil && m != nil {
-			runOpts = append(runOpts, trpcagent.WithModel(m))
+			runOpts = append(runOpts,
+				trpcagent.WithModel(m),
+				// trpc-agent-go skips the agent-level ModelSelector whenever
+				// RunOptions.Model != nil (AllowAgentSelector=false). Attach
+				// the run-level selector chain so L3+ classification routing,
+				// plugin model router/cost guard, and settings.ModelSelector
+				// stay enforced on per-request model overrides and Spirit turns.
+				trpcagent.WithModelSelector(chatagent.BuildRunModelSelector(ag, deps, prov, mod, o.lg())),
+			)
 			o.lg().Debug("请求级 Model RunOption 已注入",
 				loggateway.StepID("chat.run_option_model"),
 				loggateway.Str("agent_id", ag.ID),
@@ -878,8 +960,11 @@ func (o *ChatOrchestrator) handleStreamError(
 	// consumer already routed an in-stream Response.Error through OnError,
 	// ProjectTurnFailure skips the duplicate; the consumer's finalize already
 	// closed the turn, so only the missing pieces are emitted.
-	turnProjector.ProjectTurnFailure(ctx, streamErr.Error(), string(fail.Kind), "")
-	o.publishTurnFailure(sessionID, runID, "chat-service", streamErr, "")
+	if turnProjector != nil {
+		turnProjector.ProjectTurnFailure(ctx, streamErr.Error(), string(fail.Kind), "")
+	} else {
+		o.publishTurnFailure(sessionID, runID, "chat-service", streamErr, "")
+	}
 	return turnExecuteResult{userMsg: userMsg}
 }
 
@@ -940,9 +1025,12 @@ func (o *ChatOrchestrator) handleEmptyReply(
 	// 会走到本路径；此时 turn/task 已被消费者以 cancelled 终结，不得再落
 	// error step（cancelled wins，C-10）。
 	if !o.runWasCancelled(ctx, sessionID, nil) {
-		turnProjector.ProjectTurnFailure(ctx, detail, string(fail.Kind), "")
+		if turnProjector != nil {
+			turnProjector.ProjectTurnFailure(ctx, detail, string(fail.Kind), "")
+		} else {
+			o.publishTurnFailure(sessionID, runID, "chat-service", te, "")
+		}
 	}
-	o.publishTurnFailure(sessionID, runID, "chat-service", te, "")
 	return te
 }
 

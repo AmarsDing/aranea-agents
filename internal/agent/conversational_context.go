@@ -16,8 +16,11 @@ const (
 	conversationalAssemblyHardTokens    = 60000
 	specialistAssemblySoftTokens        = 65536
 	specialistAssemblyHardTokens        = 98304
-	conversationalCompressWindowTokens  = 64000
-	conversationalCompressSoftTopTokens = 32768
+	// Keep Priority-9 emergency truncation threshold (64K, target 57.6K) above
+	// Priority-8 assembly_budget (40K soft / 60K hard) so graceful assembly
+	// trimming runs before emergency history eviction.
+	conversationalCompressWindowTokens  = 80000
+	conversationalCompressSoftTopTokens = 64000
 )
 
 // usesConversationalContextBudget reports whether this agent is a

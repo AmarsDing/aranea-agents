@@ -1,12 +1,11 @@
 // Harness › 编制 › Agent 管理（/agents）。类名 ar- 前缀，取值只走 --nt-* 令牌。
 // 两栏：编制树（共用 OrgTreeRail）· 花名册；选中 Agent 时右侧多一栏检视。一屏，各栏自己滚。
-@import "./_nt-tokens.css"
 
 // 骨架（编制树 | 花名册）用三页共用的 .bz-page（_org-team.sass）；选中 Agent 时才多出第三栏检视
 // .bz-page 在后面导入、同权重，这里写成 .bz-page.ar-page--inspecting 才盖得过
 @media (min-width: 1200px)
   html body .bz-page.ar-page--inspecting
-    grid-template-columns: 216px minmax(0, 1fr) 340px
+    grid-template-columns: 244px minmax(0, 1fr) 360px
 
 .ar-full
   grid-column: 1 / -1
@@ -51,7 +50,7 @@
     text-decoration: underline
 
 .ar-sep
-  margin: 0 4px
+  margin: 0 var(--nt-space-1)
   color: var(--nt-text-3)
 
 .ar-panel
@@ -71,7 +70,7 @@
   display: inline-flex
   align-items: center
   height: 20px
-  padding: 0 8px
+  padding: 0 var(--nt-space-2)
   background: var(--nt-tile-hover)
   border-radius: var(--nt-radius-pill)
   color: var(--nt-text-2)
@@ -84,7 +83,7 @@
   align-items: center
   justify-self: start
   height: 20px
-  padding: 0 8px
+  padding: 0 var(--nt-space-2)
   border: 1px solid transparent
   border-radius: var(--nt-radius-pill)
   font-size: var(--nt-fs-micro)
@@ -115,7 +114,7 @@
 .ar-st
   display: inline-flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   color: var(--nt-text-2)
   font-size: var(--nt-fs-caption)
   white-space: nowrap
@@ -147,7 +146,7 @@ $ar-cols: 28px minmax(190px, 1.6fr) minmax(110px, 1fr) 76px minmax(110px, 0.9fr)
 .ar-list__title
   display: flex
   align-items: baseline
-  gap: 8px
+  gap: var(--nt-space-2)
   min-width: 0
 
 .ar-list__name
@@ -211,7 +210,7 @@ $ar-cols: 28px minmax(190px, 1.6fr) minmax(110px, 1fr) 76px minmax(110px, 0.9fr)
   z-index: 1
   display: flex
   align-items: baseline
-  gap: 8px
+  gap: var(--nt-space-2)
   padding: 10px var(--nt-space-3) 6px
   background: var(--nt-bg-1)
   border-bottom: 1px solid var(--nt-border-1)
@@ -259,32 +258,181 @@ $ar-cols: 28px minmax(190px, 1.6fr) minmax(110px, 1fr) 76px minmax(110px, 0.9fr)
 
 .ar-row__who
   display: flex
-  align-items: center
-  gap: 10px
+  align-items: flex-start
+  gap: var(--nt-space-3)
   min-width: 0
+
+.ar-row__who--single
+  align-items: center
 
 .ar-row__names
   display: flex
   flex-direction: column
+  gap: 2px
   min-width: 0
 
-.ar-row__name
+.ar-row__name-line
   display: flex
   align-items: center
-  gap: 4px
+  gap: var(--nt-space-1)
+  min-width: 0
+
+.ar-row__name-btn
+  padding: 0
   overflow: hidden
+  background: transparent
+  border: 0
   color: var(--nt-text-0)
+  font: inherit
+  font-weight: 500
+  text-align: left
   text-overflow: ellipsis
   white-space: nowrap
+  cursor: pointer
+  transition: color var(--nt-transition)
+
+  &:hover
+    color: var(--nt-accent)
+    text-decoration: underline
+    text-underline-offset: 3px
 
 .ar-row__lock
+  flex: none
   color: var(--nt-text-3)
 
-.ar-row__key
+.ar-row__desc
   overflow: hidden
   color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.35
   text-overflow: ellipsis
   white-space: nowrap
+
+.ar-model-pill
+  display: inline-block
+  max-width: 100%
+  padding: 2px 8px
+  overflow: hidden
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ar-view-seg button
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  min-width: 30px
+  padding: 0 6px
+
+// ——— 中：卡片网格视图 ———
+.ar-card-grid
+  display: grid
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 256px), 1fr))
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3)
+
+.ar-card
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), box-shadow var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    border-color: var(--nt-border-2)
+
+.ar-card--on,
+.ar-card--on:hover
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+  box-shadow: var(--nt-glow-soft)
+
+.ar-card--off
+  opacity: 0.65
+
+.ar-card__head
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-2)
+
+.ar-card__title-wrap
+  display: flex
+  flex: 1
+  flex-direction: column
+  gap: 4px
+  min-width: 0
+
+.ar-card__name-row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+
+.ar-card__name
+  font-size: var(--nt-fs-body)
+  font-weight: 600
+
+.ar-card__meta
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+
+.ar-card__check
+  flex: none
+  margin: -4px -4px 0 0
+
+.ar-card__desc
+  display: -webkit-box
+  min-height: 36px
+  margin: 0
+  overflow: hidden
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.5
+  -webkit-box-orient: vertical
+  -webkit-line-clamp: 2
+
+.ar-card__desc--empty
+  color: var(--nt-text-3)
+
+.ar-card__foot
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  margin-top: auto
+  padding-top: var(--nt-space-2)
+  border-top: 1px solid var(--nt-border-0)
+
+.ar-card__cfg
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: 4px
+  height: 24px
+  padding: 0 8px
+  background: transparent
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-micro)
+  cursor: pointer
+  transition: color var(--nt-transition), border-color var(--nt-transition), background var(--nt-transition)
+
+  &:hover
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
 
 .ar-row__pos,
 .ar-row__model,
@@ -317,23 +465,35 @@ $ar-cols: 28px minmax(190px, 1.6fr) minmax(110px, 1fr) 76px minmax(110px, 0.9fr)
   flex: none
   margin: 0 var(--nt-space-3) var(--nt-space-3)
 
-// ——— 右：检视 ———
+// ——— 右：检视（固定顶栏 + 滚动正文 + 实时能力菜单） ———
 .ar-insp
-  overflow-y: auto
+  overflow: hidden
 
-.ar-insp__body
+.ar-insp__wrap
   display: flex
   flex-direction: column
+  height: 100%
+  min-height: 0
+
+.ar-insp__top
+  display: flex
+  flex: none
+  flex-direction: column
   gap: var(--nt-space-3)
-  padding: var(--nt-space-4)
+  padding: var(--nt-space-4) var(--nt-space-4) var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-1)
+  background: color-mix(in srgb, var(--nt-bg-2) 45%, transparent)
 
 .ar-insp__head
   display: flex
-  align-items: center
+  align-items: flex-start
   gap: var(--nt-space-3)
 
 .ar-insp__title
+  display: flex
   flex: 1
+  flex-direction: column
+  gap: 6px
   min-width: 0
 
 .ar-insp__name
@@ -341,19 +501,124 @@ $ar-cols: 28px minmax(190px, 1.6fr) minmax(110px, 1fr) 76px minmax(110px, 0.9fr)
   color: var(--nt-text-0)
   font-size: var(--nt-fs-title)
   font-weight: 600
+  line-height: 1.25
   text-overflow: ellipsis
   white-space: nowrap
+
+.ar-insp__tags
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+
+.ar-insp__toolbar
+  display: flex
+  align-items: center
+  justify-content: flex-end
+  gap: var(--nt-space-1)
+  padding-top: var(--nt-space-1)
+
+.ar-insp__tool-sep
+  flex: none
+  width: 1px
+  height: 16px
+  margin: 0 var(--nt-space-1)
+  background: var(--nt-border-1)
+
+.ar-insp__tool
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 32px
+  height: 32px
+  padding: 0
+  background: transparent
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  text-decoration: none
+  cursor: pointer
+  transition: color var(--nt-transition), transform var(--nt-transition)
+
+  &:hover
+    color: var(--nt-text-0)
+
+  &:active
+    transform: scale(0.94)
+
+.ar-insp__tool--primary
+  color: var(--nt-accent)
+
+  &:hover
+    color: var(--nt-text-0)
+
+.ar-insp__tool--star
+  color: var(--nt-warn)
+
+  &:hover
+    color: var(--nt-warn)
+
+.ar-insp__tool--enable:hover
+  color: var(--nt-success)
+
+.ar-insp__tool--disable:hover
+  color: var(--nt-warn)
+
+.ar-insp__tool--danger
+  color: var(--nt-text-3)
+
+  &:hover
+    color: var(--nt-danger)
+
+@media (max-width: 799px)
+  .ar-insp__tool
+    width: 44px
+    height: 44px
+
+.ar-insp__scroll
+  display: flex
+  flex: 1
+  flex-direction: column
+  gap: var(--nt-space-3)
+  min-height: 0
+  padding: var(--nt-space-3) var(--nt-space-4) var(--nt-space-4)
+  overflow-y: auto
+
+.ar-insp__desc-card
+  display: flex
+  flex-direction: column
+  gap: 6px
+  padding: var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+
+.ar-insp__desc
+  display: -webkit-box
+  margin: 0
+  overflow: hidden
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.55
+  text-wrap: pretty
+  -webkit-box-orient: vertical
+  -webkit-line-clamp: 4
+
+.ar-insp__desc-edit
+  align-self: flex-start
+  font-size: var(--nt-fs-micro)
 
 .ar-insp__key
   display: inline-flex
   align-items: center
-  gap: 4px
+  gap: var(--nt-space-1)
   max-width: 100%
   padding: 0
   overflow: hidden
   background: none
   border: 0
-  color: var(--nt-text-3)
+  color: var(--nt-text-2)
   text-overflow: ellipsis
   white-space: nowrap
   cursor: pointer
@@ -361,48 +626,242 @@ $ar-cols: 28px minmax(190px, 1.6fr) minmax(110px, 1fr) 76px minmax(110px, 0.9fr)
   &:hover
     color: var(--nt-accent)
 
-.ar-insp__tags
-  display: flex
-  flex-wrap: wrap
-  align-items: center
-  gap: 8px
-
-.ar-insp__desc
-  display: -webkit-box
-  margin: 0
-  overflow: hidden
-  color: var(--nt-text-1)
-  line-height: 1.6
-  -webkit-box-orient: vertical
-  -webkit-line-clamp: 4
-
-.ar-insp__actions
-  display: flex
-  align-items: center
-  gap: 4px
-
-  .q-btn--unelevated
-    margin-right: auto
-
 .ar-sec
   padding-top: var(--nt-space-3)
-  border-top: 1px solid var(--nt-border-1)
+  border-top: 1px solid var(--nt-border-0)
+
+.ar-sec__head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  margin-bottom: var(--nt-space-2)
+
+  .ar-sec__t
+    margin: 0
 
 .ar-sec__t
   margin: 0 0 var(--nt-space-2)
   color: var(--nt-text-3)
   font-size: var(--nt-fs-micro)
-  font-weight: 400
+  font-weight: 500
   letter-spacing: 0.04em
+
+.ar-sec__act
+  font-size: var(--nt-fs-micro)
+
+.ar-kpi-grid
+  display: grid
+  grid-template-columns: 1fr 1fr
+  gap: var(--nt-space-2)
+
+.ar-kpi
+  display: flex
+  flex-direction: column
+  gap: 2px
+  min-width: 0
+  padding: 8px 10px
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+
+.ar-kpi--wide
+  grid-column: 1 / -1
+  flex-direction: row
+  align-items: center
+  justify-content: space-between
+
+.ar-kpi__k
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.ar-kpi__v
+  overflow: hidden
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ar-kpi__sub
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ar-cap-menu
+  display: flex
+  flex-direction: column
+  gap: 4px
+
+.ar-cap-item
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-height: 36px
+  padding: 4px 8px
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  text-decoration: none
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-text-0)
+
+    .ar-cap-item__chev
+      color: var(--nt-accent)
+      transform: translateX(2px)
+
+.ar-cap-item__ic
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 24px
+  height: 24px
+  background: var(--nt-tile-hover)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+
+.ar-cap-item__ic--accent
+  background: var(--nt-accent-soft)
+  color: var(--nt-accent)
+
+.ar-cap-item__ic--ai
+  background: color-mix(in srgb, var(--nt-ai) 16%, transparent)
+  color: var(--nt-ai)
+
+.ar-cap-item__ic--warn
+  background: color-mix(in srgb, var(--nt-warn) 18%, transparent)
+  color: var(--nt-warn)
+
+.ar-cap-item__label
+  flex: 1
+  min-width: 0
+  overflow: hidden
+  font-weight: 500
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ar-cap-item__badge
+  flex: none
+  padding: 1px 7px
+  background: var(--nt-tile-hover)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+
+.ar-cap-item__badge--on
+  background: color-mix(in srgb, var(--nt-success) 16%, transparent)
+  color: var(--nt-success)
+
+.ar-cap-item__badge--off
+  color: var(--nt-text-3)
+
+.ar-cap-item__badge--warn
+  background: color-mix(in srgb, var(--nt-warn) 18%, transparent)
+  color: var(--nt-warn)
+
+.ar-cap-item__chev
+  flex: none
+  color: var(--nt-text-3)
+  transition: color var(--nt-transition), transform var(--nt-transition)
+
+.ar-org-box
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  padding: 10px 12px
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+
+.ar-org-row
+  display: grid
+  grid-template-columns: 56px minmax(0, 1fr)
+  align-items: center
+  gap: var(--nt-space-2)
+  font-size: var(--nt-fs-caption)
+
+.ar-org-row__k
+  color: var(--nt-text-3)
+
+.ar-org-row__v
+  color: var(--nt-text-1)
+  line-height: 1.45
+
+.ar-boss-chip
+  display: inline-flex
+  align-items: center
+  gap: 6px
+  justify-self: start
+  padding: 2px 8px 2px 4px
+  background: var(--nt-tile-hover)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-0)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  cursor: pointer
+  transition: border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
+
+.ar-fold__sum
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  font-weight: 500
+  letter-spacing: 0.04em
+  list-style: none
+  cursor: pointer
+
+  &::-webkit-details-marker
+    display: none
+
+.ar-fold__meta
+  margin-left: auto
+  color: var(--nt-text-2)
+  font-weight: 400
+
+.ar-fold__ic
+  color: var(--nt-text-3)
+  transition: transform var(--nt-transition)
+
+.ar-fold[open] .ar-fold__ic
+  transform: rotate(180deg)
+
+.ar-fold__body
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  margin-top: var(--nt-space-2)
+  padding: 10px 12px
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+
+.ar-fold__note
+  padding-bottom: var(--nt-space-2)
+  border-bottom: 1px solid var(--nt-border-0)
 
 .ar-facts
   display: grid
-  gap: 6px
+  gap: var(--nt-space-2)
   margin: 0
 
   > div
     display: grid
-    grid-template-columns: 76px minmax(0, 1fr)
+    grid-template-columns: 64px minmax(0, 1fr)
     gap: var(--nt-space-2)
 
   dt
@@ -415,27 +874,325 @@ $ar-cols: 28px minmax(190px, 1.6fr) minmax(110px, 1fr) 76px minmax(110px, 0.9fr)
     color: var(--nt-text-1)
     font-size: var(--nt-fs-caption)
 
-.ar-jump
-  display: grid
-  grid-template-columns: 1fr 1fr
-  gap: 6px
-
-.ar-jump__a
+// ——— 弹框：Agent 详情与快捷配置 ———
+.ar-qcfg
   display: flex
+  flex-direction: column
+  width: min(740px, 94vw)
+  max-width: 740px
+  max-height: 86vh
+  overflow: hidden
+  background: var(--nt-bg-1)
+  border: 1px solid var(--nt-glass-border)
+  border-radius: var(--nt-radius-l)
+  box-shadow: var(--nt-shadow-depth)
+
+.ar-qcfg__head
+  display: flex
+  flex: none
+  align-items: center
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-4)
+  border-bottom: 1px solid var(--nt-border-1)
+  background: color-mix(in srgb, var(--nt-bg-2) 55%, transparent)
+
+.ar-qcfg__title-wrap
+  display: flex
+  flex: 1
+  flex-direction: column
+  gap: 4px
+  min-width: 0
+
+.ar-qcfg__name-row
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+
+.ar-qcfg__name
+  margin: 0
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-title)
+  font-weight: 600
+  line-height: 1.25
+
+.ar-qcfg__sub
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ar-qcfg__head-acts
+  display: flex
+  flex: none
+  align-items: center
+  gap: var(--nt-space-1)
+
+.ar-qcfg__tabs
+  display: flex
+  flex: none
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-2) var(--nt-space-4)
+  border-bottom: 1px solid var(--nt-border-1)
+  background: var(--nt-bg-1)
+
+.ar-qcfg__tab
+  display: inline-flex
   align-items: center
   gap: 6px
-  min-height: 32px
+  height: 32px
+  padding: 0 12px
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.ar-qcfg__tab--on,
+.ar-qcfg__tab--on:hover
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+  color: var(--nt-accent)
+
+.ar-qcfg__body
+  flex: 1
+  min-height: 260px
+  padding: var(--nt-space-4)
+  overflow-y: auto
+
+.ar-qcfg__loading
+  display: flex
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-2)
+  min-height: 200px
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.ar-qcfg__err
+  background: color-mix(in srgb, var(--nt-danger) 14%, transparent)
+  border: 1px solid color-mix(in srgb, var(--nt-danger) 40%, transparent)
+  color: var(--nt-text-0)
+
+.ar-qcfg__pane
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-4)
+
+.ar-qcfg__field
+  display: flex
+  flex-direction: column
+  gap: 6px
+
+.ar-qcfg__label
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+
+.ar-qcfg__row-2
+  display: grid
+  grid-template-columns: 1fr 1fr
+  gap: var(--nt-space-3)
+
+.ar-qcfg__section
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+
+.ar-qcfg__section-head
+  display: flex
+  align-items: center
+  justify-content: space-between
+
+.ar-qcfg__section-title
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+
+.ar-qcfg__more
+  font-size: var(--nt-fs-micro)
+
+.ar-qcfg__file-list
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-2)
+
+.ar-qcfg__file-chip
+  display: inline-flex
+  align-items: center
+  gap: 5px
+  height: 28px
   padding: 0 10px
+  background: var(--nt-bg-2)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-micro)
+  text-decoration: none
+  transition: border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
+
+.ar-qcfg__cap-grid
+  display: grid
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr))
+  gap: var(--nt-space-3)
+
+.ar-cap-box
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  transition: border-color var(--nt-transition), background var(--nt-transition)
+
+.ar-cap-box--on
+  border-color: var(--nt-border-1)
+
+.ar-cap-box__head
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-2)
+
+.ar-cap-box__ic
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 32px
+  height: 32px
+  background: var(--nt-tile-hover)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-accent)
+
+.ar-cap-box__meta
+  flex: 1
+  min-width: 0
+
+.ar-cap-box__title
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+
+.ar-cap-box__hint
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.4
+
+.ar-cap-box__extra
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  padding-top: var(--nt-space-2)
+  border-top: 1px solid var(--nt-border-0)
+
+.ar-qcfg__pills
+  display: flex
+  flex-wrap: wrap
+  gap: 6px
+
+.ar-qcfg__mode-grid
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: var(--nt-space-2)
+
+.ar-mode-card
+  display: flex
+  flex-direction: column
+  gap: 4px
+  padding: 10px 12px
+  background: var(--nt-tile-bg)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-m)
   color: var(--nt-text-1)
-  font-size: var(--nt-fs-caption)
-  text-decoration: none
+  font: inherit
+  text-align: left
+  cursor: pointer
   transition: background var(--nt-transition), border-color var(--nt-transition)
 
   &:hover
     background: var(--nt-tile-hover)
-    border-color: var(--nt-accent-border)
+
+.ar-mode-card--on,
+.ar-mode-card--on:hover
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+
+.ar-mode-card__top
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+
+.ar-mode-card__name
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+
+.ar-mode-card__tok
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.ar-mode-card__cap
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.4
+
+.ar-qcfg__presets
+  display: flex
+  flex-wrap: wrap
+  gap: 6px
+
+.ar-preset-btn
+  height: 24px
+  padding: 0 8px
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.ar-preset-btn--on
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+  color: var(--nt-accent)
+
+.ar-qcfg__foot
+  display: flex
+  flex: none
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3) var(--nt-space-4)
+  border-top: 1px solid var(--nt-border-1)
+  background: color-mix(in srgb, var(--nt-bg-2) 45%, transparent)
+
+@media (max-width: 640px)
+  .ar-qcfg__row-2,
+  .ar-qcfg__mode-grid
+    grid-template-columns: 1fr
 
 // ——— 花名册按自身宽度收列 ———
 @container ar-list (max-width: 820px)
@@ -488,149 +1245,412 @@ $ar-cols: 28px minmax(190px, 1.6fr) minmax(110px, 1fr) 76px minmax(110px, 0.9fr)
     flex-wrap: wrap
 
 // ================================================================
-// Agent 设置页（/agents/:id/settings）：左侧分组导航 + 概览装配图。类名 as- 前缀。
+// Agent 设置页（/agents/:id/settings）：吸顶左侧遥测导航 + 蓝图装配总览。类名 as- 前缀。
 // ================================================================
 .as-layout
   display: grid
-  grid-template-columns: 188px minmax(0, 1fr)
+  grid-template-columns: 212px minmax(0, 1fr)
+  align-items: start
   min-height: 0
 
 .settings-shell--fill .as-layout
   flex: 1 1 auto
+  align-items: stretch
+
+  .as-nav
+    position: relative
+    top: 0
+    max-height: none
+    height: 100%
 
 .as-nav
+  position: sticky
+  top: 126px
   display: flex
   flex-direction: column
-  gap: 2px
-  padding: var(--nt-space-3) 10px
+  gap: calc(var(--nt-space-1) / 2)
+  max-height: calc(100dvh - 142px)
+  padding: var(--nt-space-3)
+  overflow-y: auto
+  background: color-mix(in srgb, var(--nt-shell) 72%, var(--nt-bg-1))
   border-right: 1px solid var(--nt-border-1)
 
+body:not(.body--dark) .as-nav
+  background: var(--nt-bg-2)
+
+.as-nav__divider
+  height: 1px
+  margin: var(--nt-space-2) var(--nt-space-1)
+  background: var(--nt-border-0)
+
 .as-nav__g
-  margin: var(--nt-space-3) 10px 4px
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  margin: var(--nt-space-3) var(--nt-space-2) var(--nt-space-1)
   color: var(--nt-text-3)
+  font-family: var(--nt-font-mono)
   font-size: var(--nt-fs-micro)
-  letter-spacing: 0.04em
+  font-weight: 600
+  letter-spacing: 0.08em
+
+  &:first-of-type
+    margin-top: var(--nt-space-1)
+
+  &::after
+    content: ''
+    flex: 1
+    height: 1px
+    background: linear-gradient(90deg, var(--nt-border-1), transparent)
 
 .as-nav__b
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
   width: 100%
-  min-height: 34px
-  padding: 4px 10px
-  background: none
+  min-height: 36px
+  padding: var(--nt-space-1) var(--nt-space-3)
+  background: transparent
   border: 1px solid transparent
   border-radius: var(--nt-radius-m)
-  color: var(--nt-text-1)
+  color: var(--nt-text-2)
   font: inherit
   font-size: var(--nt-fs-body)
+  font-weight: 500
   text-align: left
   cursor: pointer
-  transition: background var(--nt-transition), border-color var(--nt-transition)
+  transition: background var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition)
 
   &:hover
     background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+    .as-nav__ic
+      color: var(--nt-text-1)
+
+.as-nav__ic
+  flex: none
+  color: var(--nt-text-3)
+  transition: color var(--nt-transition)
+
+.as-nav__label
+  flex: 1
+  min-width: 0
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
 
 .as-nav__b--on,
 .as-nav__b--on:hover
-  background: var(--nt-accent-soft)
-  border-color: var(--nt-accent-border)
+  background: linear-gradient(90deg, var(--nt-accent-hover), var(--nt-accent-soft) 85%)
+  border-color: transparent
+  box-shadow: inset 3px 0 0 var(--nt-accent)
   color: var(--nt-text-0)
+  font-weight: 600
+
+  .as-nav__ic
+    color: var(--nt-accent)
+
+.as-nav__badge
+  flex: none
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  min-width: 20px
+  height: 18px
+  padding: 0 var(--nt-space-1)
+  border-radius: var(--nt-radius-s)
+  background: var(--nt-tile-hover)
+  color: var(--nt-text-2)
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  font-variant-numeric: tabular-nums
+
+.as-nav__badge--warn
+  background: color-mix(in srgb, var(--nt-warn) 20%, transparent)
+  color: var(--nt-warn)
+
+.as-nav__badge--accent
+  background: var(--nt-accent-soft)
+  color: var(--nt-accent)
+
+.as-nav__dot
+  flex: none
+  width: 7px
+  height: 7px
+  border-radius: var(--nt-radius-pill)
+
+.as-nav__dot--on
+  background: var(--nt-success)
+
+.as-nav__dot--off
+  background: transparent
+  box-shadow: inset 0 0 0 1.5px var(--nt-text-3)
 
 .as-panels
   min-width: 0
 
-.as-ov
-  display: grid
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr))
-  gap: var(--nt-space-3)
-
-.as-blk
+// ——— 蓝图装配总览（概览 Tab） ———
+.as-ov-wrap
   display: flex
   flex-direction: column
-  gap: 6px
-  padding: var(--nt-space-3) var(--nt-space-4)
-  background: var(--nt-data-bg)
+  gap: var(--nt-space-4)
+
+.as-ov-bar
+  display: flex
+  align-items: center
+  justify-content: space-between
+  flex-wrap: wrap
+  gap: var(--nt-space-3)
+
+.as-ov-bar__lead
+  display: flex
+  flex-direction: column
+  gap: calc(var(--nt-space-1) / 2)
+
+.as-ov-bar__title
+  font-size: var(--nt-fs-title)
+  font-weight: 600
+  color: var(--nt-text-0)
+
+.as-ov-bar__sub
+  font-size: var(--nt-fs-caption)
+  color: var(--nt-text-3)
+
+.as-ov-filter
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-1)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-field-bg)
+
+.as-ov-filter__btn
+  min-height: 28px
+  padding: var(--nt-space-1) var(--nt-space-3)
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  background: transparent
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  cursor: pointer
+  transition: background var(--nt-transition), color var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.as-ov-filter__btn--on
+  border-color: var(--nt-accent-border)
+  background: var(--nt-accent-soft)
+  color: var(--nt-accent)
+  font-weight: 600
+
+// 12 列蓝图层次：身份横幅（12）→ 核心引擎（大脑4 / 能做什么4 / 记忆4）→ 连接6 / 成长6 → 护栏底框（12）
+.as-ov
+  display: grid
+  grid-template-columns: repeat(12, minmax(0, 1fr))
+  gap: var(--nt-space-4)
+
+.as-blk
+  grid-column: span 4
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  min-width: 0
+  padding: var(--nt-space-4)
+  background: color-mix(in srgb, var(--nt-bg-2) 60%, var(--nt-bg-1))
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-l)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
   color: var(--nt-text-1)
   font: inherit
   text-align: left
   cursor: pointer
-  transition: border-color var(--nt-transition), background var(--nt-transition)
+  transition: border-color var(--nt-transition), background var(--nt-transition), opacity var(--nt-transition)
 
   &:hover
     border-color: var(--nt-accent-border)
+    background: color-mix(in srgb, var(--nt-bg-2) 85%, var(--nt-bg-1))
 
   &:hover .as-blk__edit
-    opacity: 1
+    color: var(--nt-accent)
+
+.as-blk--identity,
+.as-blk--guard
+  grid-column: 1 / -1
+
+.as-blk--reach,
+.as-blk--growth
+  grid-column: span 6
+
+.as-blk--dimmed
+  opacity: 0.34
 
 // 护栏用琥珀虚线框，表示「边界」（04 文档 §6）
 .as-blk--guard
   border-style: dashed
-  border-color: color-mix(in srgb, var(--nt-warn) 55%, transparent)
+  border-color: color-mix(in srgb, var(--nt-warn) 50%, var(--nt-border-1))
+  background: color-mix(in srgb, var(--nt-warn) 5%, var(--nt-bg-1))
+
+  &:hover
+    border-color: var(--nt-warn)
 
 .as-blk__head
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
   color: var(--nt-text-0)
 
-.as-blk__t
-  font-size: var(--nt-fs-panel)
-  font-weight: 600
-
-.as-blk__edit
+.as-blk__icon
+  flex: none
   display: inline-flex
   align-items: center
-  gap: 2px
-  margin-left: auto
+  justify-content: center
+  width: 32px
+  height: 32px
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-accent-soft)
   color: var(--nt-accent)
-  font-size: var(--nt-fs-caption)
-  opacity: 0
-  transition: opacity var(--nt-transition)
+
+.as-blk--guard .as-blk__icon
+  background: color-mix(in srgb, var(--nt-warn) 14%, transparent)
+  color: var(--nt-warn)
+
+.as-blk--growth .as-blk__icon
+  background: color-mix(in srgb, var(--nt-ai) 14%, transparent)
+  color: var(--nt-ai)
+
+.as-blk--memory .as-blk__icon
+  background: color-mix(in srgb, var(--nt-run) 14%, transparent)
+  color: var(--nt-run)
+
+.as-blk__t
+  flex: 1
+  min-width: 0
+  font-size: var(--nt-fs-panel)
+  font-weight: 600
+  line-height: 1.3
+  color: var(--nt-text-0)
 
 .as-blk__hint
   color: var(--nt-text-3)
   font-size: var(--nt-fs-caption)
+  line-height: 1.45
+
+.as-blk__edit
+  flex: none
+  display: inline-flex
+  align-items: center
+  gap: calc(var(--nt-space-1) / 2)
+  margin-left: auto
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  white-space: nowrap
+  transition: color var(--nt-transition)
 
 .as-blk__facts
   display: grid
-  gap: 4px
-  margin: 4px 0 0
+  gap: var(--nt-space-2)
+  margin: var(--nt-space-1) 0 0
+  padding-top: var(--nt-space-3)
+  border-top: 1px solid var(--nt-border-0)
 
   > div
     display: grid
-    grid-template-columns: 84px minmax(0, 1fr)
+    grid-template-columns: 64px minmax(0, 1fr)
+    align-items: baseline
     gap: var(--nt-space-2)
 
   dt
     color: var(--nt-text-3)
     font-size: var(--nt-fs-caption)
+    white-space: nowrap
 
   dd
     margin: 0
     overflow: hidden
     color: var(--nt-text-1)
     font-size: var(--nt-fs-caption)
+    font-weight: 500
     text-overflow: ellipsis
     white-space: nowrap
 
+  dd.as-layer-dots
+    display: flex
+    flex-wrap: wrap
+    overflow: visible
+    white-space: normal
+
+// 身份横幅与护栏底框：横向平铺事实列，充分释放宽屏可读性
+.as-blk--identity .as-blk__facts,
+.as-blk--guard .as-blk__facts
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr))
+  gap: var(--nt-space-3) var(--nt-space-5)
+
+  > div
+    display: flex
+    flex-direction: column
+    gap: calc(var(--nt-space-1) / 2)
+
 .as-blk__facts dd.as-mono
   font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+
+.as-blk__facts dd.as-ok
+  color: var(--nt-success)
 
 .as-blk__facts dd.as-bad
   color: var(--nt-danger)
 
+.as-blk__facts dd.as-warn
+  color: var(--nt-warn)
+
 .as-blk__facts dd.as-dim
   color: var(--nt-text-3)
+  font-weight: 400
+
+// 记忆层可视化迷你胶囊（概览卡内）
+.as-layer-dots
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+
+.as-layer-pill
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  height: 18px
+  padding: 0 var(--nt-space-1)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-3)
+
+.as-layer-pill--on
+  border-color: color-mix(in srgb, var(--nt-run) 44%, transparent)
+  background: color-mix(in srgb, var(--nt-run) 14%, transparent)
+  color: var(--nt-run)
+  font-weight: 600
 
 .settings-dirty
   display: inline-flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
+  height: 28px
+  padding: 0 var(--nt-space-3)
+  border: 1px solid color-mix(in srgb, var(--nt-warn) 38%, transparent)
+  border-radius: var(--nt-radius-pill)
+  background: color-mix(in srgb, var(--nt-warn) 12%, transparent)
   color: var(--nt-warn)
   font-size: var(--nt-fs-caption)
+  font-weight: 600
 
 .settings-dirty__dot
   width: 7px
@@ -638,20 +1658,112 @@ $ar-cols: 28px minmax(190px, 1.6fr) minmax(110px, 1fr) 76px minmax(110px, 0.9fr)
   background: var(--nt-warn)
   border-radius: var(--nt-radius-pill)
 
-@media (max-width: 799px)
+// 配额 KPI 顶栏与进度条
+.quota-kpi-grid
+  display: grid
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr))
+  gap: var(--nt-space-3)
+
+.quota-kpi-tile
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-3) var(--nt-space-4)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-tile-bg)
+
+.quota-kpi-tile__label
+  font-size: var(--nt-fs-caption)
+  color: var(--nt-text-3)
+
+.quota-kpi-tile__value
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-num-lg)
+  font-weight: 600
+  font-variant-numeric: tabular-nums
+  color: var(--nt-text-0)
+
+.quota-progress
+  margin-top: var(--nt-space-3)
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+
+.quota-progress__meta
+  display: flex
+  justify-content: space-between
+  align-items: center
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-micro)
+  font-variant-numeric: tabular-nums
+  color: var(--nt-text-2)
+
+@media (max-width: 1120px)
+  .as-blk
+    grid-column: span 6
+
+  .as-blk--identity,
+  .as-blk--guard
+    grid-column: 1 / -1
+
+@media (max-width: 959px)
   .as-layout
     grid-template-columns: minmax(0, 1fr)
 
   .as-nav
+    position: sticky
+    top: 120px
+    z-index: 8
     flex-direction: row
     flex-wrap: nowrap
+    gap: var(--nt-space-1)
+    max-height: none
+    padding: var(--nt-space-2) var(--nt-space-3)
     overflow-x: auto
     border-right: 0
     border-bottom: 1px solid var(--nt-border-1)
 
-  .as-nav__g
+  .as-nav__g,
+  .as-nav__divider
     display: none
 
   .as-nav__b
     flex: none
     width: auto
+    min-height: 36px
+    padding: var(--nt-space-1) var(--nt-space-3)
+
+  .as-nav__b--on,
+  .as-nav__b--on:hover
+    box-shadow: inset 0 -2px 0 var(--nt-accent)
+
+@media (max-width: 679px)
+  .as-blk,
+  .as-blk--reach,
+  .as-blk--growth
+    grid-column: 1 / -1
+
+  .agent-settings-header,
+  .settings-header
+    position: relative
+    top: 0
+    padding: var(--nt-space-3) var(--nt-space-4)
+
+  .settings-header__actions
+    width: 100%
+
+    .settings-action
+      padding: 0 var(--nt-space-2)
+
+    .settings-save
+      margin-left: auto
+      padding: 0 var(--nt-space-3)
+
+  .as-nav
+    top: 52px
+
+  .skills-tab-nav
+    position: relative
+    top: 0
+    width: 100%

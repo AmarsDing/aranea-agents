@@ -188,13 +188,17 @@ export function createComputerUseService() {
   return createComputerUseServiceClient(requestHandler);
 }
 
-export function createAgentBridgeService() {
-  return createAgentBridgeServiceClient(requestHandler);
+export function createAgentBridgeService({ skipErrorNotify }: { skipErrorNotify?: boolean } = {}) {
+  return createAgentBridgeServiceClient(
+    skipErrorNotify ? (request, meta) => requestHandler(request, { ...meta, skipErrorNotify }) : requestHandler,
+  );
 }
 
 // Harness 多任务运行台（复刻 Orca）。
-export function createFleetService() {
-  return createFleetServiceClient(requestHandler);
+export function createFleetService({ skipErrorNotify }: { skipErrorNotify?: boolean } = {}) {
+  return createFleetServiceClient(
+    skipErrorNotify ? (request, meta) => requestHandler(request, { ...meta, skipErrorNotify }) : requestHandler,
+  );
 }
 
 export function createCeoboardService() {

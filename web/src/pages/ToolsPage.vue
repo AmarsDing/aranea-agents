@@ -1,28 +1,5 @@
 <template>
   <q-page class="app-standard-page cap-page tools-page">
-    <!-- 操作放在页签行右边（工具 | 工具运行 | 调用审计 那一行），不再单独占一行页头 -->
-    <Teleport defer to="#app-tab-actions">
-      <q-btn
-        flat
-        dense
-        round
-        icon="refresh"
-        :title="t('cap.common.refresh')"
-        :aria-label="t('cap.common.refresh')"
-        :loading="loading"
-        @click="loadRows"
-      />
-      <q-btn
-        unelevated
-        dense
-        no-caps
-        color="primary"
-        icon="add"
-        :label="t('cap.tools.create')"
-        @click="editorStore.openCreate()"
-      />
-    </Teleport>
-
     <CapStats :stats="stats" :label="t('cap.common.statsLabel')" :active="activeStat" @pick="onPickStat" />
 
     <div class="cap-bar" role="search">
@@ -41,12 +18,13 @@
       <div class="cap-seg" role="group" :aria-label="t('cap.common.statusFilter')">
         <button
           v-for="opt in statusSegments"
-          :key="String(opt.value)"
+          :key="opt.value"
           type="button"
-          :aria-pressed="enabled === opt.value"
-          @click="enabled = opt.value"
+          :aria-pressed="statusSegment === opt.value"
+          @click="statusSegment = opt.value"
         >
           {{ opt.label }}
+          <q-tooltip v-if="opt.hint">{{ opt.hint }}</q-tooltip>
         </button>
       </div>
       <q-select
@@ -82,17 +60,42 @@
         :label="t('cap.tools.risk')"
         :options="riskOptions"
       />
-      <q-toggle v-model="abnormal" dense :label="t('cap.tools.abnormalOnly')" />
-      <span class="cap-bar__spacer" />
       <q-btn
         v-if="filtersActive"
         flat
         dense
-        no-caps
+        round
         icon="filter_alt_off"
-        :label="t('cap.common.reset')"
+        :aria-label="t('cap.common.reset')"
         @click="resetFilters"
-      />
+      >
+        <q-tooltip>{{ t('cap.common.reset') }}</q-tooltip>
+      </q-btn>
+      <span class="cap-bar__spacer" />
+      <div class="cap-bar__actions">
+        <q-btn
+          flat
+          dense
+          round
+          icon="refresh"
+          :aria-label="t('cap.common.refresh')"
+          :loading="loading"
+          @click="loadRows"
+        >
+          <q-tooltip>{{ t('cap.common.refresh') }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          unelevated
+          dense
+          round
+          color="primary"
+          icon="add"
+          :aria-label="t('cap.tools.create')"
+          @click="editorStore.openCreate()"
+        >
+          <q-tooltip>{{ t('cap.tools.create') }}</q-tooltip>
+        </q-btn>
+      </div>
     </div>
 
     <AppStatePanel v-if="pageState === 'loading'" variant="loading" :rows="5" />
@@ -214,7 +217,7 @@
       @update:config-json="detailStore.configJson = $event"
       @save-config="onSaveConfig"
       @update:config-schema-json="onSaveConfigSchema($event)"
-      @edit-override="detailStore.openOverrideEditor($event)"
+      @edit-override="(row, agentId) => detailStore.openOverrideEditor(row, agentId)"
       @delete-override="onRemoveOverride($event)"
       @update:override-editor-open="detailStore.overrideEditorOpen = $event"
       @update:override-form="detailStore.overrideForm = $event"
@@ -302,11 +305,32 @@ const {
   onRemoveOverride,
 } = useToolsPage();
 
-const statusSegments = computed(() => [
-  { value: null, label: t('cap.common.all') },
-  { value: true, label: t('cap.common.enabled') },
-  { value: false, label: t('cap.common.disabled') },
+type StatusSegmentValue = 'all' | 'enabled' | 'disabled' | 'failed';
+
+const statusSegments = computed<Array<{ value: StatusSegmentValue; label: string; hint?: string }>>(() => [
+  { value: 'all', label: t('cap.common.all') },
+  { value: 'enabled', label: t('cap.common.enabled') },
+  { value: 'disabled', label: t('cap.common.disabled') },
+  { value: 'failed', label: t('cap.common.failed'), hint: t('cap.tools.failedHint') },
 ]);
+
+const statusSegment = computed<StatusSegmentValue>({
+  get() {
+    if (abnormal.value) return 'failed';
+    if (enabled.value === true) return 'enabled';
+    if (enabled.value === false) return 'disabled';
+    return 'all';
+  },
+  set(next) {
+    if (next === 'failed') {
+      enabled.value = null;
+      abnormal.value = true;
+      return;
+    }
+    abnormal.value = false;
+    enabled.value = next === 'enabled' ? true : next === 'disabled' ? false : null;
+  },
+});
 
 const filtersActive = computed(
   () =>
@@ -346,11 +370,17 @@ const stats = computed(() => {
       label: t('cap.tools.stats.failure'),
       value: s.calls_24h === 0 ? '—' : formatRate(s.failure_rate_24h),
       tone: failure,
+      clickable: true,
+      hint: t('cap.tools.failedHint'),
     },
   ];
 });
 
-const activeStat = computed(() => (enabled.value === true ? 'enabled' : ''));
+const activeStat = computed(() => {
+  if (statusSegment.value === 'enabled') return 'enabled';
+  if (statusSegment.value === 'failed') return 'failure';
+  return '';
+});
 
 // 「看哪些 Agent 能用」：打开检视抽屉并直接切到 Agent 页签
 function openAgents(tool: Tool) {
@@ -359,7 +389,13 @@ function openAgents(tool: Tool) {
 }
 
 function onPickStat(key: string) {
-  if (key === 'enabled') enabled.value = enabled.value === true ? null : true;
+  if (key === 'enabled') {
+    statusSegment.value = statusSegment.value === 'enabled' ? 'all' : 'enabled';
+    return;
+  }
+  if (key === 'failure') {
+    statusSegment.value = statusSegment.value === 'failed' ? 'all' : 'failed';
+  }
 }
 
 const pageState = computed(() =>

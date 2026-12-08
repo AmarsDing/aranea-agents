@@ -157,18 +157,39 @@ describe('U-1a 终态帧发送态复位隔离', () => {
 });
 
 describe('U-1b send_failed 发送态复位隔离', () => {
-  it('异会话 send_failed 不得复位本会话 sending', () => {
+  it('异会话 send_failed 不得复位本会话 sending 或触发前景 UI 副作用', () => {
     const { deps, handleV2Event } = makeDeps();
     handleV2Event(sendFailedNotice(OTHER));
     expect(deps.sender.markSendingDone).not.toHaveBeenCalled();
-    // 负向 toast 仍提示（全局面），只是不复位发送态
-    expect(notifyCreate).toHaveBeenCalled();
+    expect(deps.contextualLoading.clearMessage).not.toHaveBeenCalled();
+    expect(notifyCreate).not.toHaveBeenCalled();
+    expect(spiritStoreMock.handleSystemNotice).not.toHaveBeenCalled();
+    expect(deps.contextualLoading.onSpiritNoticeType).not.toHaveBeenCalled();
   });
 
-  it('同会话 send_failed 复位 sending', () => {
+  it('同会话 send_failed 复位 sending 并提示负向 toast', () => {
     const { deps, handleV2Event } = makeDeps();
     handleV2Event(sendFailedNotice(SELF));
     expect(deps.sender.markSendingDone).toHaveBeenCalledTimes(1);
+    expect(notifyCreate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('P1-5 跨会话 UI 副作用隔离（step.streaming / system.heartbeat / system.notice）', () => {
+  it('异会话 step.streaming 不得清除当前会话首字节提示', () => {
+    const { deps, handleV2Event } = makeDeps();
+    handleV2Event(env('step.streaming', OTHER, { StepID: 's1', DeltaField: 'text', DeltaChunk: 'x', DeltaSeq: 1 }));
+    expect(deps.sender.onFirstByteArrived).not.toHaveBeenCalled();
+    handleV2Event(env('step.streaming', SELF, { StepID: 's1', DeltaField: 'text', DeltaChunk: 'x', DeltaSeq: 2 }));
+    expect(deps.sender.onFirstByteArrived).toHaveBeenCalledTimes(1);
+  });
+
+  it('异会话 system.heartbeat 不得覆盖当前会话 contextualLoading', () => {
+    const { deps, handleV2Event } = makeDeps();
+    handleV2Event(env('system.heartbeat', OTHER, { Phase: 'thinking' }));
+    expect(deps.contextualLoading.onRunHeartbeat).not.toHaveBeenCalled();
+    handleV2Event(env('system.heartbeat', SELF, { Phase: 'thinking' }));
+    expect(deps.contextualLoading.onRunHeartbeat).toHaveBeenCalledTimes(1);
   });
 });
 

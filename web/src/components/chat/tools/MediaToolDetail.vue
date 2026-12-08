@@ -11,7 +11,11 @@
           v-for="art in artifacts"
           :key="art.artifact_id || art.url"
           class="media-tool-detail__item"
+          role="button"
+          tabindex="0"
           @click="onPreview(art)"
+          @keydown.enter.prevent="onPreview(art)"
+          @keydown.space.prevent="onPreview(art)"
         >
           <video
             v-if="art.mime_type.startsWith('video/')"

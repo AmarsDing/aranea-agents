@@ -44,7 +44,7 @@ func (s *ChatService) ResumeInterruptedTask(ctx context.Context, sessionID, task
 		return err
 	}
 	s.emitInterruptedResumeDecision(ctx, task)
-	s.startInterruptedResume(task, content)
+	s.startInterruptedResume(ctx, task, content)
 	return nil
 }
 
@@ -97,6 +97,9 @@ func (s *ChatService) prepareInterruptedResume(ctx context.Context, sessionID, t
 	if sessionID == "" || taskID == "" {
 		return biz.Task{}, "", apierror.BadRequest(apierror.DomainChat, "session_id and task_id are required")
 	}
+	if err := s.assertSessionAccess(ctx, sessionID); err != nil {
+		return biz.Task{}, "", err
+	}
 	if s.taskV2 == nil || s.stepReader == nil {
 		return biz.Task{}, "", apierror.Internal(apierror.DomainChat, "task v2 repo unavailable for resume")
 	}
@@ -107,7 +110,7 @@ func (s *ChatService) prepareInterruptedResume(ctx context.Context, sessionID, t
 		return biz.Task{}, "", err
 	}
 	if task.SessionID != sessionID {
-		return biz.Task{}, "", apierror.BadRequest(apierror.DomainChat, "task %s does not belong to session %s", taskID, sessionID)
+		return biz.Task{}, "", apierror.NotFound(apierror.DomainChat, "task not found")
 	}
 	if task.Status != biz.TaskStatusInterrupted {
 		return biz.Task{}, "", apierror.Conflict(apierror.DomainChat, "task %s is %s, not interrupted", taskID, task.Status)
@@ -150,18 +153,22 @@ func (s *ChatService) prepareInterruptedResume(ctx context.Context, sessionID, t
 // startInterruptedResume publishes the running state and reruns the task
 // asynchronously with the resume content. On turn failure the task is
 // terminalized to failed via the sequencer (persist + WS).
-func (s *ChatService) startInterruptedResume(task biz.Task, content string) {
+func (s *ChatService) startInterruptedResume(ctx context.Context, task biz.Task, content string) {
 	if s.orch == nil {
 		s.lg.Warn("interrupted resume: orchestrator unavailable, task left running",
 			loggateway.StepID("chat.interrupted_resume.no_orch"),
 			loggateway.Str("task_id", task.ID))
 		return
 	}
+	baseCtx := context.Background()
+	if ctx != nil {
+		baseCtx = context.WithoutCancel(ctx)
+	}
 	if s.orch.v2Seq != nil {
-		s.orch.v2Seq.Publish(context.Background(), biz.NewTaskUpdatedEvent(task))
+		s.orch.v2Seq.Publish(baseCtx, biz.NewTaskUpdatedEvent(task))
 	}
 	if s.sessions != nil {
-		if err := s.sessions.TransitionStatus(context.Background(), task.SessionID, sessstatus.SessionStatusRunning, ""); err != nil {
+		if err := s.sessions.TransitionStatus(baseCtx, task.SessionID, sessstatus.SessionStatusRunning, ""); err != nil {
 			s.lg.Warn("interrupted resume: session transition to running failed",
 				loggateway.StepID("chat.interrupted_resume.session"),
 				loggateway.Str("session_id", task.SessionID),
@@ -170,7 +177,7 @@ func (s *ChatService) startInterruptedResume(task biz.Task, content string) {
 	}
 
 	deadline := time.Duration(biz.DefaultDurableDeadlineSec()) * time.Second
-	runCtx, cancel := context.WithTimeout(context.Background(), deadline)
+	runCtx, cancel := context.WithTimeout(baseCtx, deadline)
 	safego.Go(runCtx, "interrupted-task-resume", func() {
 		defer cancel()
 		req := biz.TurnInput{

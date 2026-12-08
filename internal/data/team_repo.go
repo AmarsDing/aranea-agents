@@ -13,6 +13,7 @@ import (
 	"aranea-agents/internal/data/ent/team"
 	"aranea-agents/internal/data/ent/teamrun"
 	"aranea-agents/internal/data/ent/teamrunstep"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 
@@ -106,6 +107,7 @@ func entTeamRunToBiz(e *ent.TeamRun) biz.TeamRunRecord {
 		// 恒空，心跳 pinger 接线条件（runner_team_trpc.go）永不成立，
 		// team_runs_v2.heartbeat_at 恒 NULL，idle 探测退化为 steps-only。
 		TeamRunV2ID: e.TeamRunV2ID,
+		WorkspaceID: e.WorkspaceID,
 	}
 }
 
@@ -467,6 +469,9 @@ func (r *TeamRepo) ListTeamRuns(ctx context.Context, teamID string, limit int) (
 	if teamID != "" {
 		q = q.Where(teamrun.TeamIDEQ(teamID))
 	}
+	if !workspace.IsSystem(ctx) {
+		q = q.Where(teamrun.WorkspaceIDIn("", workspace.IDFromContext(ctx)))
+	}
 	rows, err := q.Limit(limit).All(ctx)
 	if err != nil {
 		return nil, entErrToBizErr(err, "TEAM")
@@ -520,6 +525,9 @@ func (r *TeamRepo) ListTeamRunsForStatsExport(ctx context.Context, from, to time
 	if teamIDs != nil {
 		q = q.Where(teamrun.TeamIDIn(teamIDs...))
 	}
+	if !workspace.IsSystem(ctx) {
+		q = q.Where(teamrun.WorkspaceIDIn("", workspace.IDFromContext(ctx)))
+	}
 	rows, err := q.Limit(limit).All(ctx)
 	if err != nil {
 		return nil, entErrToBizErr(err, "TEAM")
@@ -535,15 +543,55 @@ func (r *TeamRepo) ListTeamRunsByTeamIDs(ctx context.Context, teamIDs []string, 
 	if len(teamIDs) == 0 {
 		return nil, nil
 	}
+	if limit <= 0 {
+		limit = 1
+	}
+	// Use a per-team ROW_NUMBER() window so a busy team with many runs cannot
+	// starve quieter teams out of the result set (previously a global LIMIT
+	// limit*len(teamIDs) dropped quieter teams completely).
+	placeholders := make([]string, len(teamIDs))
+	args := make([]any, 0, len(teamIDs)+2)
+	for i, id := range teamIDs {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	wsClause := ""
+	if !workspace.IsSystem(ctx) {
+		wsClause = " AND workspace_id IN ('', ?)"
+		args = append(args, workspace.IDFromContext(ctx))
+	}
+	args = append(args, limit)
+	rawSQL := r.data.Dialect().RenumberPlaceholders(
+		`SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY team_id ORDER BY created_at DESC, id DESC) AS rn FROM team_runs WHERE team_id IN (` +
+			strings.Join(placeholders, ",") + `)` + wsClause + `) ranked WHERE rn <= ?`,
+	)
+	sqlRows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx, rawSQL, args...)
+	if err != nil {
+		return nil, entErrToBizErr(err, "TEAM")
+	}
+	defer sqlRows.Close()
+	var runIDs []string
+	for sqlRows.Next() {
+		var id string
+		if scanErr := sqlRows.Scan(&id); scanErr != nil {
+			return nil, entErrToBizErr(scanErr, "TEAM")
+		}
+		runIDs = append(runIDs, id)
+	}
+	if err := sqlRows.Err(); err != nil {
+		return nil, entErrToBizErr(err, "TEAM")
+	}
+	result := make(map[string][]biz.TeamRunRecord, len(teamIDs))
+	if len(runIDs) == 0 {
+		return result, nil
+	}
 	rows, err := r.data.RW().Read(ctx).TeamRun.Query().
-		Where(teamrun.TeamIDIn(teamIDs...)).
-		Order(teamrun.ByCreatedAt(entsql.OrderDesc())).
-		Limit(limit * len(teamIDs)).
+		Where(teamrun.IDIn(runIDs...)).
+		Order(teamrun.ByCreatedAt(entsql.OrderDesc()), teamrun.ByID(entsql.OrderDesc())).
 		All(ctx)
 	if err != nil {
 		return nil, entErrToBizErr(err, "TEAM")
 	}
-	result := make(map[string][]biz.TeamRunRecord, len(teamIDs))
 	for _, row := range rows {
 		bizRun := entTeamRunToBiz(row)
 		result[bizRun.TeamID] = append(result[bizRun.TeamID], bizRun)
@@ -554,11 +602,11 @@ func (r *TeamRepo) ListTeamRunsByTeamIDs(ctx context.Context, teamIDs []string, 
 func (r *TeamRepo) HasActiveTeamRun(ctx context.Context, teamID string) (bool, error) {
 	// Active statuses must match the DB partial unique index (migration 20260724):
 	//   WHERE status NOT IN ('success', 'failed', 'cancelled')
-	// i.e., active = pending, running, waiting_human.
+	// i.e., active = pending, running, waiting_human, paused.
 	count, err := r.data.RW().Read(ctx).TeamRun.Query().
 		Where(
 			teamrun.TeamIDEQ(teamID),
-			teamrun.StatusIn(biz.TeamRunStatusRunning, biz.TeamRunStatusPending, biz.TeamRunStatusWaitingHuman),
+			teamrun.StatusIn(biz.TeamRunStatusRunning, biz.TeamRunStatusPending, biz.TeamRunStatusWaitingHuman, biz.TeamRunStatusPaused),
 		).
 		Limit(1).
 		Count(ctx)
@@ -579,7 +627,7 @@ func (r *TeamRepo) ListActiveRunTeamIDs(ctx context.Context, teamIDs []string) (
 	err := r.data.RW().Read(ctx).TeamRun.Query().
 		Where(
 			teamrun.TeamIDIn(teamIDs...),
-			teamrun.StatusIn(biz.TeamRunStatusRunning, biz.TeamRunStatusPending, biz.TeamRunStatusWaitingHuman),
+			teamrun.StatusIn(biz.TeamRunStatusRunning, biz.TeamRunStatusPending, biz.TeamRunStatusWaitingHuman, biz.TeamRunStatusPaused),
 		).
 		GroupBy(teamrun.FieldTeamID).
 		Scan(ctx, &ids)
@@ -638,6 +686,10 @@ func (r *TeamRepo) CreateTeamRun(ctx context.Context, run biz.TeamRunRecord) (bi
 	if run.TopologyJSON == "" {
 		run.TopologyJSON = "{}"
 	}
+	wsID := strings.TrimSpace(run.WorkspaceID)
+	if wsID == "" && !workspace.IsSystem(ctx) {
+		wsID = workspace.IDFromContext(ctx)
+	}
 	_, err := r.data.RW().Write(ctx).TeamRun.Create().
 		SetID(run.ID).
 		SetTeamID(run.TeamID).
@@ -657,6 +709,7 @@ func (r *TeamRepo) CreateTeamRun(ctx context.Context, run biz.TeamRunRecord) (bi
 		SetDefinitionSnapshotJSON(run.DefinitionSnapshotJSON).
 		SetTraceID(run.TraceID).
 		SetTeamRunV2ID(run.TeamRunV2ID).
+		SetWorkspaceID(wsID).
 		SetStartedAt(run.StartedAt).
 		SetFinishedAt(run.FinishedAt).
 		SetCreatedAt(run.CreatedAt).
@@ -877,6 +930,10 @@ func (r *TeamRepo) CreateTaskDeadLetter(ctx context.Context, dl biz.TaskDeadLett
 	if payload == "" {
 		payload = "{}"
 	}
+	wsID := strings.TrimSpace(dl.WorkspaceID)
+	if wsID == "" && !workspace.IsSystem(ctx) {
+		wsID = workspace.IDFromContext(ctx)
+	}
 	_, err := r.data.RW().Write(ctx).TaskDeadLetter.Create().
 		SetID(dl.ID).
 		SetSourceType(strings.TrimSpace(dl.SourceType)).
@@ -884,6 +941,7 @@ func (r *TeamRepo) CreateTaskDeadLetter(ctx context.Context, dl biz.TaskDeadLett
 		SetTeamID(strings.TrimSpace(dl.TeamID)).
 		SetTeamRunID(strings.TrimSpace(dl.TeamRunID)).
 		SetSessionID(strings.TrimSpace(dl.SessionID)).
+		SetWorkspaceID(wsID).
 		SetGraphExecutionID(strings.TrimSpace(dl.GraphExecutionID)).
 		SetErrorMessage(strings.TrimSpace(dl.ErrorMessage)).
 		SetPayloadJSON(payload).
@@ -907,6 +965,9 @@ func (r *TeamRepo) ListTaskDeadLetters(ctx context.Context, filter biz.TaskDeadL
 	}
 	if st := strings.TrimSpace(filter.Status); st != "" {
 		q = q.Where(taskdeadletter.StatusEQ(st))
+	}
+	if !workspace.IsSystem(ctx) {
+		q = q.Where(taskdeadletter.WorkspaceIDIn("", workspace.IDFromContext(ctx)))
 	}
 	limit := filter.Limit
 	if limit <= 0 {

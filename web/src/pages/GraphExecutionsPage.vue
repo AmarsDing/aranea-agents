@@ -1,10 +1,9 @@
 <template>
   <q-page :class="['app-standard-page graph-executions-page', { 'is-dark': isDark }]">
-    <AppPageHero kicker="执行历史" :title="graphName" subtitle="查看此 Graph 的所有执行记录。">
-      <template #actions>
-        <q-btn flat rounded icon="arrow_back" label="返回列表" @click="goBack" />
-      </template>
-    </AppPageHero>
+    <Teleport defer to="#app-tab-actions">
+      <span v-if="graphName" class="text-caption app-text-secondary">{{ graphName }}</span>
+      <q-btn flat dense no-caps icon="arrow_back" :label="$t('taskWorkspace.backToList')" @click="goBack" />
+    </Teleport>
 
     <div
       v-if="executionHistory.length > 0 || statusFilter || timeRangeFilter"
@@ -29,7 +28,9 @@
         class="graph-executions-page__filter-toggle"
       />
       <q-space />
-      <div class="text-caption text-grey-7">{{ filteredHistory.length }} 条记录</div>
+      <div class="text-caption text-grey-7">
+        {{ filteredHistory.length }} {{ $t('credentialsPage.paginationLabel') }}
+      </div>
     </div>
 
     <!-- 五态：已有记录但刷新失败 → 局部失败横幅，列表照常渲染 -->
@@ -56,7 +57,12 @@
       @action="reload"
     />
 
-    <AppStatePanel v-if="loading && executionHistory.length === 0 && !error" variant="loading" :rows="4" class="q-mt-md" />
+    <AppStatePanel
+      v-if="loading && executionHistory.length === 0 && !error"
+      variant="loading"
+      :rows="4"
+      class="q-mt-md"
+    />
 
     <section v-else-if="filteredHistory.length > 0" class="graph-executions-page__list q-mt-sm">
       <q-card
@@ -92,7 +98,7 @@
     <AppStatePanel
       v-else-if="!loading && !error && executionHistory.length === 0"
       variant="empty"
-      title="暂无执行记录"
+      :title="$t('graphs.detailRunsEmpty')"
       icon="history"
       class="q-mt-md"
     />
@@ -100,19 +106,18 @@
     <AppStatePanel
       v-else-if="!loading && !error && filteredHistory.length === 0"
       variant="empty"
-      title="当前筛选条件下无记录"
+      :title="$t('runObservatory.graph.noFiltered')"
       icon="filter_list_off"
       class="q-mt-md"
     />
 
     <div v-if="hasNextPage" class="row justify-center q-py-lg">
-      <q-btn flat rounded label="加载更多" :loading="loading" @click="loadMore" />
+      <q-btn flat rounded :label="$t('chat.loadMoreSessions')" :loading="loading" @click="loadMore" />
     </div>
   </q-page>
 </template>
 
 <script setup lang="ts">
-import AppPageHero from '../components/layout/AppPageHero.vue';
 import AppStatusChip from '../components/common/AppStatusChip.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 import { useGraphExecutionsPage } from '../features/graph/useGraphExecutionsPage';

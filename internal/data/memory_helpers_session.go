@@ -118,28 +118,40 @@ func sessionMemoryEnsureMonitorSchemaPatches(ctx context.Context, client execer,
 	return nil
 }
 
-// memColumnExists reports whether table.column exists, via Postgres
-// information_schema.columns.
+// memColumnExists reports whether table.column is visible through the current search_path.
 func memColumnExists(ctx context.Context, client execer, d Dialect, table, column string) (bool, error) {
-	query := `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2 LIMIT 1`
-	args := []any{table, column}
-	rows, err := client.QueryContext(ctx, query, args...)
+	query := `SELECT EXISTS (
+		SELECT 1 FROM pg_attribute
+		WHERE attrelid = to_regclass($1) AND attname = $2 AND attnum > 0 AND NOT attisdropped
+	)`
+	rows, err := client.QueryContext(ctx, query, table, column)
 	if err != nil {
 		return false, err
 	}
 	defer rows.Close()
-	return rows.Next(), nil
+	if !rows.Next() {
+		return false, fmt.Errorf("sessionmemory column existence check returned no rows")
+	}
+	var exists bool
+	if err := rows.Scan(&exists); err != nil {
+		return false, err
+	}
+	return exists, rows.Err()
 }
 
-// memTableExists reports whether table exists, via Postgres
-// information_schema.tables.
+// memTableExists reports whether table is visible through the current search_path.
 func memTableExists(ctx context.Context, client execer, d Dialect, table string) (bool, error) {
-	query := `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1 LIMIT 1`
-	args := []any{table}
-	rows, err := client.QueryContext(ctx, query, args...)
+	rows, err := client.QueryContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, table)
 	if err != nil {
 		return false, err
 	}
 	defer rows.Close()
-	return rows.Next(), nil
+	if !rows.Next() {
+		return false, fmt.Errorf("sessionmemory table existence check returned no rows")
+	}
+	var exists bool
+	if err := rows.Scan(&exists); err != nil {
+		return false, err
+	}
+	return exists, rows.Err()
 }

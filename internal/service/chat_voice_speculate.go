@@ -11,7 +11,6 @@ import (
 	"aranea-agents/internal/biz"
 	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/safego"
-	"aranea-agents/pkg/strutil"
 )
 
 const (
@@ -243,8 +242,7 @@ func (s *VoiceIntentSpeculator) slotCount() int {
 // defaultRunIntent 是真实意图识别：provider/model 与历史的解析与 Turn 侧
 // runIntentPass 同源（含 ARANEA_INTENT_PASS_MODEL 轻量模型覆盖）。
 func (s *VoiceIntentSpeculator) defaultRunIntent(ctx context.Context, ag biz.Agent, sess biz.Session, sessionID, text string) *intent.Artifact {
-	prov := strutil.FirstNonEmpty("", sess.DefaultProvider, ag.Provider)
-	mod := strutil.FirstNonEmpty("", sess.DefaultModel, ag.Model)
+	prov, mod := resolveAgentTurnProviderModel("", "", ag, sess)
 	prov, mod = s.orch.resolveProviderModelFallback(ctx, prov, mod)
 	prov, mod = resolveIntentPassProviderModel(ctx, s.orch.td().ReadDeps.LLM, prov, mod, s.lg)
 	res := intent.RunForAgent(ctx, ag, s.orch.td().ReadDeps.LLM, s.orch.td().LLMHTTP,

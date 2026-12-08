@@ -344,3 +344,58 @@ func TestExecuteTeamStreamAttempts_InvokeFailureRollsBack(t *testing.T) {
 		t.Fatalf("run 必须落 failed 一次, got %v", bed.spy.statuses)
 	}
 }
+
+// P1-5: token-budget abort must return non-transient ErrTeamTokenBudgetExceeded,
+// NOT agent.ErrFirstByteTimeout and NOT bare context.Canceled.
+func TestExecuteTeamStreamAttempts_TokenBudgetAbort_NotFirstByteTimeout(t *testing.T) {
+	t.Setenv("ARANEA_INVALID_RETRY_ENABLED", "false")
+	bed := newTeamStreamTestBed()
+	run := newRunningTeamRun()
+	turnStatus := biz.TeamMemberStepStatusOK
+	bed.reg.SetStatus("sess-1", run.ID, biz.SessionRunPhaseCancelled, RunCancelReasonTokenBudget)
+	stub := streamStubRunner{runFn: func(context.Context) (<-chan *trpcevent.Event, error) {
+		return cleanTeamStream(), nil
+	}}
+	runCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := bed.runner.executeTeamStreamAttempts(bed.streamAttemptInputFor(runCtx, run, stub, &turnStatus))
+	if err == nil {
+		t.Fatal("token budget abort must return error")
+	}
+	if !errors.Is(err, ErrTeamTokenBudgetExceeded) {
+		t.Fatalf("err = %v, want ErrTeamTokenBudgetExceeded", err)
+	}
+	if errors.Is(err, agent.ErrFirstByteTimeout) {
+		t.Fatalf("token budget abort must NOT wrap ErrFirstByteTimeout: %v", err)
+	}
+	if errors.Is(err, context.Canceled) {
+		t.Fatalf("token budget abort must NOT be bare context.Canceled: %v", err)
+	}
+}
+
+// P1-5: no_progress abort must return non-transient ErrTeamNoProgressAborted,
+// NOT agent.ErrFirstByteTimeout.
+func TestExecuteTeamStreamAttempts_NoProgressAbort_NotFirstByteTimeout(t *testing.T) {
+	t.Setenv("ARANEA_INVALID_RETRY_ENABLED", "false")
+	bed := newTeamStreamTestBed()
+	run := newRunningTeamRun()
+	turnStatus := biz.TeamMemberStepStatusOK
+	bed.reg.SetStatus("sess-1", run.ID, biz.SessionRunPhaseCancelled, RunCancelReasonNoProgress)
+	stub := streamStubRunner{runFn: func(context.Context) (<-chan *trpcevent.Event, error) {
+		return cleanTeamStream(), nil
+	}}
+	runCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := bed.runner.executeTeamStreamAttempts(bed.streamAttemptInputFor(runCtx, run, stub, &turnStatus))
+	if err == nil {
+		t.Fatal("no_progress abort must return error")
+	}
+	if !errors.Is(err, ErrTeamNoProgressAborted) {
+		t.Fatalf("err = %v, want ErrTeamNoProgressAborted", err)
+	}
+	if errors.Is(err, agent.ErrFirstByteTimeout) {
+		t.Fatalf("no_progress abort must NOT wrap ErrFirstByteTimeout: %v", err)
+	}
+}

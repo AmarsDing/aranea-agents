@@ -81,6 +81,7 @@ func (r *Runner) publishTeamStepActivity(ctx context.Context, run biz.TeamRunRec
 		ID:              string(agent.NewMemberSessionActivityID(teamRunV2ID, agentKey)),
 		TeamRunID:       teamRunV2ID,
 		TeamStageID:     teamStageID,
+		TeamID:          teamID,
 		TaskID:          string(agent.RootTaskActivityIDFromCtx(ctx)),
 		SessionID:       childSessionID,
 		SpiritSessionID: run.SpiritSessionID,
@@ -187,7 +188,16 @@ func (r *Runner) cancelReason(sessionID string) string {
 		return ""
 	}
 	entry, ok := r.cfg.Runs.GetStatus(sessionID)
-	if !ok || entry.Status != biz.SessionRunPhaseCancelled {
+	if !ok {
+		return ""
+	}
+	if entry.Status == biz.TeamRunStatusPaused {
+		if msg := strings.TrimSpace(entry.ErrMsg); msg != "" {
+			return msg
+		}
+		return "session_pause"
+	}
+	if entry.Status != biz.SessionRunPhaseCancelled {
 		return ""
 	}
 	return strings.TrimSpace(entry.ErrMsg)
@@ -244,10 +254,10 @@ func (r *Runner) finishRunErr(ctx context.Context, run *biz.TeamRunRecord, t0 ti
 		}
 	}
 	if r.hasPublisher() {
-		r.publishTeamRunFailedActivity(ctx, *run, msg)
+		r.publishTeamRunFailedActivity(persistCtx, *run, msg)
 	}
-	r.publishTeamRunSummary(ctx, *run)
-	r.recordRunCompletion(ctx, *run, msg, t0)
+	r.publishTeamRunSummary(persistCtx, *run)
+	r.recordRunCompletion(persistCtx, *run, msg, t0)
 	// S1（K2 流程日志覆盖）：失败终态必须发射 LogError 流程日志，让业务用户
 	// 在 Monitor Logs「流程日志」Tab 看到团队任务的失败原因。
 	if em := event.TraceEmitterFromContext(ctx); em != nil {

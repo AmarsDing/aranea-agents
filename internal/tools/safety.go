@@ -96,21 +96,50 @@ func IsCacheable(name string) bool {
 }
 
 // CatalogResultCacheAllowed reports whether Before/AfterTool ResultCache
-// may store this tool. The decorator already caches IsCacheable network
-// tools (invocation-scoped TTL 60s); catalog cache_enabled must not
-// duplicate that. Writes and workspace files are never catalog-cached.
+// may store this tool when its catalog row explicitly sets cache_enabled=true.
+// Built-in IsCacheable network tools are already cached by ToolDecorator
+// (invocation-scoped TTL 60s), so callback ResultCache skips them to avoid
+// double-storing. Workspace files, diagnostics, built-in Exclusive tools,
+// unknown unprefixed tools, and mutating MCP/OpenAPI verbs are never cached;
+// read-only external catalog tools (mcp_* / openapi_*) are eligible.
 func CatalogResultCacheAllowed(name string) bool {
 	if IsCacheable(name) {
 		return false
 	}
-	if ClassifyTool(name) != SafetyConcurrentSafe {
+	canonical := strings.ToLower(strings.TrimSpace(canonicalRuntimeName(name)))
+	if canonical == "" {
 		return false
 	}
-	reg := registryNameFor(name)
+	reg := registryNameFor(canonical)
 	if reg == "file" || reg == "read_lints" {
 		return false
 	}
-	return true
+	if !strings.HasPrefix(canonical, "mcp_") && !strings.HasPrefix(canonical, "openapi_") {
+		return false
+	}
+	return !hasMutatingToolVerb(canonical)
+}
+
+var mutatingToolVerbs = map[string]struct{}{
+	"create": {}, "update": {}, "delete": {}, "remove": {},
+	"write": {}, "save": {}, "edit": {}, "patch": {},
+	"post": {}, "put": {}, "send": {}, "exec": {},
+	"execute": {}, "run": {}, "kill": {}, "drop": {}, "insert": {},
+}
+
+func hasMutatingToolVerb(lowerName string) bool {
+	parts := strings.FieldsFunc(lowerName, func(r rune) bool {
+		return r == '_' || r == '-' || r == '.' || r == ':' || r == '/'
+	})
+	for i, part := range parts {
+		if i == 0 && (part == "mcp" || part == "openapi") {
+			continue
+		}
+		if _, bad := mutatingToolVerbs[part]; bad {
+			return true
+		}
+	}
+	return false
 }
 
 // ExclusiveMutexKey returns the process-wide mutex family for a tool, or

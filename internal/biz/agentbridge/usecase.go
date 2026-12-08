@@ -2,12 +2,15 @@ package agentbridge
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
 
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/safego"
@@ -20,6 +23,13 @@ const MaxConcurrentPerAgent = 2
 // Stability:internal
 type SessionFactory interface {
 	Spawn(ctx context.Context, agent *CodingAgent) (ACPSession, error)
+}
+
+// CheckoutRuntime is the optional host-side isolated checkout capability.
+type CheckoutRuntime interface {
+	PrepareCheckout(context.Context, *CodingTask, *CodingProject) (string, error)
+	ResumeCheckout(context.Context, *CodingTask, *CodingProject) (string, error)
+	FinishCheckout(context.Context, string) error
 }
 
 // UsecaseDeps 是 AgentBridgeUsecase 的构造依赖。
@@ -57,9 +67,10 @@ type AgentBridgeUsecase struct {
 	hints       LivenessListener
 	lg          loggateway.Logger
 
-	mu      sync.Mutex
-	running map[string]ACPSession          // taskID → 活跃会话（取消用）
-	sups    map[string]*livenessSupervisor // taskID → 活跃性监管器（M4）
+	mu       sync.Mutex
+	running  map[string]ACPSession          // taskID → 活跃会话（取消用）
+	resuming map[string]bool                // taskID → 显式 resume 正在进行
+	sups     map[string]*livenessSupervisor // taskID → 活跃性监管器（M4）
 }
 
 // NewAgentBridgeUsecase 构造用例。
@@ -80,17 +91,23 @@ func NewAgentBridgeUsecase(deps UsecaseDeps) *AgentBridgeUsecase {
 		hints:       deps.Hints,
 		lg:          lg.With(loggateway.Domain("agentbridge")),
 		running:     map[string]ACPSession{},
+		resuming:    map[string]bool{},
 		sups:        map[string]*livenessSupervisor{},
 	}
 }
 
 // DispatchInput 是派发入参。
 type DispatchInput struct {
-	SessionID    string // 精灵会话 ID（审批卡片路由目标）
-	Workspace    string // 缺省 default
-	AgentKey     string
-	ProjectQuery string // 项目名（语音解析键）
-	Prompt       string
+	SessionID      string // 精灵会话 ID（审批卡片路由目标）
+	Workspace      string // 缺省 default
+	AgentKey       string
+	AutoRouteAgent func(context.Context, string) (string, error)
+	ProjectQuery   string // 项目名（语音解析键）
+	Prompt         string
+	RequestID      string
+	RequestActor   string
+	RawPrompt      string
+	OfficeTaskID   string
 	// Origin 03 P0：发起来源（chat=会话内 LLM 派发 / workbench=看板表单直发）；空=chat。
 	Origin  string
 	Handler EventHandler // 进度/审批回调（service 注入）；nil 时丢弃
@@ -100,6 +117,7 @@ type DispatchInput struct {
 type DispatchResult struct {
 	Task       *CodingTask
 	Candidates []ProjectCandidate
+	Replayed   bool
 }
 
 // Dispatch 解析项目 → 校验并发 → 落任务 → spawn ACP 会话 → 异步执行 Prompt。
@@ -114,14 +132,47 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 	if in.Origin == "" {
 		in.Origin = "chat"
 	}
+	var request DispatchIdentity
+	var taskID string
+	if in.RequestID != "" {
+		if in.RequestActor == "" || len(in.RequestID) > 128 {
+			return nil, apierror.BadRequest(apierror.DomainAgentBridge, "invalid coding request identity")
+		}
+		key := sha256.Sum256([]byte(in.Workspace + "\x00" + in.RequestActor + "\x00" + in.RequestID))
+		taskID = fmt.Sprintf("codingtask_%x", key[:16])
+		raw := in.RawPrompt
+		if raw == "" {
+			raw = in.Prompt
+		}
+		payload, _ := json.Marshal([]string{in.SessionID, in.ProjectQuery, in.AgentKey, raw, in.Origin, in.OfficeTaskID})
+		request = DispatchIdentity{Fingerprint: fmt.Sprintf("%x", sha256.Sum256(payload)), Actor: in.RequestActor, OfficeTaskID: in.OfficeTaskID}
+	}
+	var repository DispatchRepo
+	if request.Fingerprint != "" {
+		var ok bool
+		repository, ok = u.tasks.(DispatchRepo)
+		if !ok {
+			return nil, apierror.Internal(apierror.DomainAgentBridge, "coding dispatch repository unavailable")
+		}
+		prior, err := repository.FindDispatch(ctx, taskID, request.Fingerprint)
+		if err != nil || prior != nil {
+			if err != nil {
+				return nil, err
+			}
+			return &DispatchResult{Task: prior, Replayed: true}, nil
+		}
+	}
+	if in.AgentKey == "" && in.AutoRouteAgent != nil {
+		key, err := in.AutoRouteAgent(ctx, in.Workspace)
+		if err != nil {
+			return nil, err
+		}
+		in.AgentKey = key
+	}
 	agent, project, candidates, err := u.resolveTarget(ctx, in)
 	if err != nil || candidates != nil {
 		return &DispatchResult{Candidates: candidates}, err
 	}
-	if err := u.checkConcurrency(ctx, agent.ID); err != nil {
-		return nil, err
-	}
-
 	task := &CodingTask{
 		Workspace: in.Workspace,
 		SessionID: in.SessionID,
@@ -131,8 +182,55 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 		Status:    StatusDispatched,
 		Origin:    in.Origin,
 	}
-	if err := u.tasks.Create(ctx, task); err != nil {
-		return nil, err
+	task.ID = taskID
+	var replay bool
+	if repository != nil {
+		if err := u.checkConcurrency(ctx, agent.ID); err != nil {
+			if prior, lookupErr := repository.FindDispatch(ctx, task.ID, request.Fingerprint); lookupErr != nil {
+				return nil, lookupErr
+			} else if prior != nil {
+				return &DispatchResult{Task: prior, Replayed: true}, nil
+			}
+			return nil, err
+		}
+		replay, err = repository.CreateDispatch(ctx, task, request)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		if err := u.checkConcurrency(ctx, agent.ID); err != nil {
+			return nil, err
+		}
+		if err := u.tasks.Create(ctx, task); err != nil {
+			return nil, err
+		}
+	}
+	if replay {
+		return &DispatchResult{Task: task, Replayed: true}, nil
+	}
+	cwd := project.Path
+	prepareCtx, cancelPrepare := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancelPrepare()
+	if checkout, ok := u.sessions.(CheckoutRuntime); ok {
+		cwd, err = checkout.PrepareCheckout(prepareCtx, task, project)
+		if err != nil {
+			u.failTaskFrom(StatusDispatched, task.ID, fmt.Sprintf("workspace preparation failed: %v", err))
+			u.finishCheckout(task.ID)
+			u.notifyTerminal(task.ID)
+			return u.dispatchFailure(prepareCtx, task.ID, err, repository != nil)
+		}
+	}
+
+	current, getErr := u.tasks.Get(prepareCtx, task.ID)
+	if getErr != nil {
+		u.failTaskFrom(StatusDispatched, task.ID, "unable to verify coding task state before launch")
+		u.finishCheckout(task.ID)
+		u.notifyTerminal(task.ID)
+		return nil, getErr
+	}
+	if current.Status != StatusDispatched {
+		u.finishCheckout(task.ID)
+		return &DispatchResult{Task: current, Replayed: true}, nil
 	}
 
 	// 子进程活到任务结束（Close / Kill 收尾），不能挂在调用方 ctx 上：ACP 会话用 exec.CommandContext 起进程，
@@ -140,15 +238,17 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 	sess, err := u.sessions.Spawn(context.WithoutCancel(ctx), agent)
 	if err != nil {
 		u.failTaskFrom(StatusDispatched, task.ID, fmt.Sprintf("spawn failed: %v", err))
+		u.finishCheckout(task.ID)
 		u.notifyTerminal(task.ID)
-		return nil, apierror.BadRequest(apierror.DomainAgentBridge,
-			"start agent %s failed: %v（可在编程工具设置页对该工具执行「探测」获取分级诊断）", agent.AgentKey, err)
+		return u.dispatchFailure(prepareCtx, task.ID, apierror.BadRequest(apierror.DomainAgentBridge,
+			"start agent %s failed: %v（可在编程工具设置页对该工具执行「探测」获取分级诊断）", agent.AgentKey, err), repository != nil)
 	}
-	acpSessID := task.ID // M1：ACP session id 由会话实现持有；此处先用任务 ID 占位关联
-	// M4 P0-2b（S4）：任务行持久化子进程 PID（Windows 为进程组根），重启收割用
+	// M4 P0-2b（S4）：任务行持久化子进程 PID（Windows 为进程组根），重启收割用。
+	// 真实 ACP session ID 由 run 在 session/new 后、prompt 前通过同状态 CAS 持久化。
 	pid := sess.ProcessPID()
-	if err := u.transition(task.ID, StatusDispatched, StatusRunning, TaskPatch{ACPSessionID: &acpSessID, ChildPID: &pid}); err != nil {
+	if err := u.transition(task.ID, StatusDispatched, StatusRunning, TaskPatch{ChildPID: &pid}); err != nil {
 		_ = sess.Close()
+		u.finishCheckout(task.ID)
 		return nil, err
 	}
 	task.Status = StatusRunning
@@ -163,8 +263,19 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 	sup := u.trackSuper(newLivenessSupervisor(u, task, sess,
 		ResolveLivenessConfig(u.livenessCfg, agent.LivenessOverride)))
 	safego.GoBackground("agentbridge.liveness.watch", sup.run)
-	safego.GoBackground("agentbridge.task.run", func() { u.run(task, sess, sup, project.Path, in.Handler) })
+	safego.GoBackground("agentbridge.task.run", func() { u.run(task, sess, sup, cwd, in.Prompt, in.Handler) })
 	return &DispatchResult{Task: task}, nil
+}
+
+// A durable request can return its recorded failure. A caller can inspect it
+// before using a new request ID for a deliberate retry.
+func (u *AgentBridgeUsecase) dispatchFailure(ctx context.Context, id string, cause error, durable bool) (*DispatchResult, error) {
+	if durable {
+		if task, err := u.tasks.Get(ctx, id); err == nil && task.Status.IsTerminal() {
+			return &DispatchResult{Task: task}, nil
+		}
+	}
+	return nil, cause
 }
 
 // resolveTarget 解析 agent + 项目（消歧三分支）。
@@ -228,8 +339,8 @@ func (u *AgentBridgeUsecase) checkConcurrency(ctx context.Context, agentID strin
 // 调用方 ctx 随工具调用返回即取消，任务必须脱离之运行。M4 P3-6（ADR-88）：
 // 单任务硬超时已废除——长任务合法性由活跃性阶梯保障（liveness.go，
 // 静默→探测→失联处置），ctx 仅随 cancel/kill 经 ACP 会话作用于 Prompt。
-func (u *AgentBridgeUsecase) run(task *CodingTask, sess ACPSession, sup *livenessSupervisor, cwd string, h EventHandler) {
-	// defer 执行逆序：recover（最先）→ notifyTerminal → Close → untrack → exit 日志。
+func (u *AgentBridgeUsecase) run(task *CodingTask, sess ACPSession, sup *livenessSupervisor, cwd, prompt string, h EventHandler) {
+	// 退出时先关闭会话并释放工作树，再发布终态通知。
 	// recover 必须先于 notifyTerminal：panic 路径在此推进 failed，listener 才能收到终态。
 	defer func() {
 		u.lg.Info("agentbridge process exited", loggateway.Str("task_id", task.ID))
@@ -237,8 +348,9 @@ func (u *AgentBridgeUsecase) run(task *CodingTask, sess ACPSession, sup *livenes
 	defer u.untrackSuper(task.ID)
 	defer sup.stop()
 	defer u.untrack(task.ID)
-	defer sess.Close()
 	defer u.notifyTerminal(task.ID)
+	defer u.finishCheckout(task.ID)
+	defer sess.Close()
 	defer func() {
 		if r := recover(); r != nil {
 			u.lg.Error("agentbridge run goroutine panic recovered",
@@ -251,10 +363,47 @@ func (u *AgentBridgeUsecase) run(task *CodingTask, sess ACPSession, sup *livenes
 		}
 	}()
 
-	ctx := context.Background()
+	ctx := workspace.WithContext(context.Background(), task.Workspace)
+	if current, err := u.tasks.Get(ctx, task.ID); err == nil && current.Status == StatusCancelling {
+		u.finishCancelledPreparation(task.ID, sess)
+		return
+	}
 
 	counter := &countingHandler{inner: h, onActivity: sup.noteActivity}
-	summary, err := sess.Prompt(ctx, cwd, task.Prompt, counter)
+	if !validACPSessionID(task.ID, task.ACPSessionID) {
+		if preparer, ok := sess.(ACPSessionPreparer); ok {
+			sessionID, err := preparer.Prepare(ctx, cwd, counter)
+			if err != nil {
+				if errors.Is(err, ErrProviderSessionUnsupported) {
+					goto prompt
+				}
+				if current, getErr := u.tasks.Get(ctx, task.ID); getErr == nil && current.Status == StatusCancelling {
+					u.finishCancelledPreparation(task.ID, sess)
+				} else {
+					u.failTaskFrom(StatusRunning, task.ID, fmt.Sprintf("acp session preparation failed: %v", err))
+				}
+				return
+			}
+			if !validACPSessionID(task.ID, sessionID) {
+				u.failTaskFrom(StatusRunning, task.ID, "acp session preparation returned invalid session ID")
+				return
+			}
+			if err := u.transition(task.ID, StatusRunning, StatusRunning, TaskPatch{ACPSessionID: &sessionID}); err != nil {
+				u.lg.Warn("agentbridge persist acp session failed", loggateway.Str("task_id", task.ID), loggateway.Err(err))
+				current, getErr := u.tasks.Get(context.Background(), task.ID)
+				if getErr == nil && current.Status == StatusCancelling {
+					u.finishCancelledPreparation(task.ID, sess)
+					return
+				}
+				if getErr == nil && !current.Status.IsTerminal() {
+					u.failTaskFrom(current.Status, task.ID, fmt.Sprintf("persist acp session failed: %v", err))
+				}
+				return
+			}
+		}
+	}
+prompt:
+	summary, err := sess.Prompt(ctx, cwd, prompt, counter)
 	now := nowRFC3339()
 	progress := counter.count
 
@@ -280,6 +429,23 @@ func (u *AgentBridgeUsecase) run(task *CodingTask, sess ACPSession, sup *livenes
 		Summary: &summary, CompletedAt: &now, ProgressCount: &progress,
 	}); uerr != nil {
 		u.lg.Warn("agentbridge done transition failed", loggateway.Str("task_id", task.ID), loggateway.Err(uerr))
+	}
+}
+
+func (u *AgentBridgeUsecase) finishCancelledPreparation(taskID string, sess ACPSession) {
+	grace := u.cancelGraceOf(taskID)
+	if grace > 0 {
+		timer := time.NewTimer(grace)
+		<-timer.C
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := sess.Kill(ctx); err != nil {
+		u.lg.Warn("agentbridge cancel kill failed", loggateway.Str("task_id", taskID), loggateway.Err(err))
+	}
+	now := nowRFC3339()
+	if err := u.transition(taskID, StatusCancelling, StatusCancelled, TaskPatch{CompletedAt: &now}); err != nil {
+		u.lg.Warn("agentbridge cancel finalize failed", loggateway.Str("task_id", taskID), loggateway.Err(err))
 	}
 }
 
@@ -398,10 +564,17 @@ func (u *AgentBridgeUsecase) Cancel(ctx context.Context, taskID string) error {
 		return err
 	}
 	if sess := u.sessionOf(taskID); sess != nil {
-		if err := sess.Cancel(ctx); err != nil {
-			u.lg.Warn("agentbridge acp cancel failed", loggateway.Str("task_id", taskID), loggateway.Err(err))
-		}
 		u.escalateCancel(taskID, sess, u.cancelGraceOf(taskID))
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		cancelCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		safego.GoBackground("agentbridge.cancel.request", func() {
+			defer cancel()
+			if err := sess.Cancel(cancelCtx); err != nil {
+				u.lg.Warn("agentbridge acp cancel failed", loggateway.Str("task_id", taskID), loggateway.Err(err))
+			}
+		})
 		return nil // run goroutine 或升级链收尾到 cancelled
 	}
 	// 无活跃会话（如 awaiting_approval 但会话已丢）：直接收尾。
@@ -432,6 +605,10 @@ func (u *AgentBridgeUsecase) ListRecentTasks(ctx context.Context, limit int, age
 // ReviewTask 03 P0：验收三动作（approve/reject/archive）。仅终态任务可验收；
 // reject 必须附意见（重做由前端以原 prompt+意见重新派发，不在这里分叉）。
 func (u *AgentBridgeUsecase) ReviewTask(ctx context.Context, id, action, comment string) (*CodingTask, error) {
+	return u.ReviewTaskWithEvidence(ctx, id, action, comment, "")
+}
+
+func (u *AgentBridgeUsecase) ReviewTaskWithEvidence(ctx context.Context, id, action, comment, evidence string) (*CodingTask, error) {
 	task, err := u.tasks.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -455,16 +632,25 @@ func (u *AgentBridgeUsecase) ReviewTask(ctx context.Context, id, action, comment
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge,
 			"action must be approve/reject/archive")
 	}
-	if err := u.tasks.UpdateReview(ctx, id, status, strings.TrimSpace(comment), nowRFC3339()); err != nil {
+	comment, reviewedAt := strings.TrimSpace(comment), nowRFC3339()
+	if evidence != "" {
+		repo, ok := u.tasks.(interface {
+			UpdateReviewWithEvidence(context.Context, string, string, string, string, string) error
+		})
+		if !ok {
+			return nil, apierror.FailedPrecondition(apierror.DomainAgentBridge, "review evidence store unavailable")
+		}
+		if err := repo.UpdateReviewWithEvidence(ctx, id, status, comment, reviewedAt, evidence); err != nil {
+			return nil, err
+		}
+	} else if err := u.tasks.UpdateReview(ctx, id, status, comment, reviewedAt); err != nil {
 		return nil, err
 	}
 	return u.tasks.Get(ctx, id)
 }
 
-// RecoverActiveTasks 服务重启恢复：所有非终态任务标记 failed（设计 §10）。
-// M4 P0-4（S4）：标记失败前先按 child_pid（进程组根）收割孤儿子进程树——
-// 宿主重启不会带走已 spawn 的 agent 进程，不收割则钥匙持有方继续跑（AC 语义
-// 之外的地带）。收割失败容错（记日志，不阻断恢复）。
+// RecoverActiveTasks 服务重启恢复：先收割孤儿子进程，再按持久 ProviderSession
+// 与当前 ACP 能力分流。可恢复的 running 任务保留原状态，但不自动 load 或重放 prompt。
 func (u *AgentBridgeUsecase) RecoverActiveTasks(ctx context.Context) error {
 	active, err := u.tasks.ListActive(ctx)
 	if err != nil {
@@ -472,7 +658,7 @@ func (u *AgentBridgeUsecase) RecoverActiveTasks(ctx context.Context) error {
 	}
 	now := nowRFC3339()
 	var recoveryErr error
-	recovered := 0
+	failed, resumable := 0, 0
 	for _, t := range active {
 		if t.ChildPID > 0 && u.reaper != nil {
 			if rerr := u.reaper(t.ChildPID); rerr != nil {
@@ -482,22 +668,248 @@ func (u *AgentBridgeUsecase) RecoverActiveTasks(ctx context.Context) error {
 					loggateway.Err(rerr))
 			}
 		}
-		reason := "service_restart: process lost while task active"
-		if err := u.tasks.UpdateStatus(ctx, t.ID, t.Status, StatusFailed, TaskPatch{
-			Error: &reason, CompletedAt: &now,
-		}); err != nil {
-			recoveryErr = errors.Join(recoveryErr,
-				fmt.Errorf("recover task %s: %w", t.ID, err))
-			u.lg.Warn("agentbridge recover task failed", loggateway.Str("task_id", t.ID), loggateway.Err(err))
+		if t.Status != StatusRunning {
+			if err := u.failRecoveredTask(ctx, t, now, "service_restart: task requires a new execution"); err != nil {
+				recoveryErr = errors.Join(recoveryErr, err)
+			} else {
+				failed++
+			}
 			continue
 		}
-		recovered++
+		if !validACPSessionID(t.ID, t.ACPSessionID) {
+			if err := u.failRecoveredTask(ctx, t, now, "service_restart: provider session unavailable"); err != nil {
+				recoveryErr = errors.Join(recoveryErr, err)
+			} else {
+				failed++
+			}
+			continue
+		}
+		agent, project, err := u.taskTarget(ctx, t)
+		if err != nil {
+			if apierror.IsCode(err, apierror.CodeNotFound) {
+				if uerr := u.failRecoveredTask(ctx, t, now, "service_restart: provider target unavailable"); uerr != nil {
+					recoveryErr = errors.Join(recoveryErr, uerr)
+				} else {
+					failed++
+				}
+				continue
+			}
+			recoveryErr = errors.Join(recoveryErr, fmt.Errorf("resolve recovery target for task %s: %w", t.ID, err))
+			continue
+		}
+		sess, spawnErr := u.sessions.Spawn(ctx, agent)
+		if spawnErr != nil {
+			u.lg.Warn("agentbridge recovery capability probe failed",
+				loggateway.Str("task_id", t.ID), loggateway.Err(spawnErr))
+			if err := u.failRecoveredTask(ctx, t, now, "service_restart: provider unavailable"); err != nil {
+				recoveryErr = errors.Join(recoveryErr, err)
+			} else {
+				failed++
+			}
+			continue
+		}
+		caps, ok := sess.(ACPSessionCapabilities)
+		supported := ok && caps.Capabilities().LoadSession
+		_ = sess.Close()
+		if !supported || strings.TrimSpace(project.Path) == "" {
+			if err := u.failRecoveredTask(ctx, t, now, "service_restart: provider session is non-resumable"); err != nil {
+				recoveryErr = errors.Join(recoveryErr, err)
+			} else {
+				failed++
+			}
+			continue
+		}
+		zero := 0
+		if err := u.tasks.UpdateStatus(ctx, t.ID, StatusRunning, StatusRunning, TaskPatch{
+			ChildPID:      &zero,
+			LivenessState: stringPtr("lost"),
+		}); err != nil {
+			recoveryErr = errors.Join(recoveryErr, fmt.Errorf("preserve resumable task %s: %w", t.ID, err))
+			continue
+		}
+		resumable++
 	}
-	if recovered > 0 {
-		u.lg.Info("agentbridge recovered active tasks as failed", loggateway.Int("count", recovered))
+	if failed > 0 || resumable > 0 {
+		u.lg.Info("agentbridge recovered active tasks",
+			loggateway.Int("failed", failed), loggateway.Int("resumable", resumable))
 	}
 	return recoveryErr
 }
+
+func validACPSessionID(taskID, sessionID string) bool {
+	sessionID = strings.TrimSpace(sessionID)
+	return sessionID != "" && sessionID != taskID
+}
+
+// SessionCanResume identifies tasks left waiting for an explicit post-restart continuation.
+func SessionCanResume(task *CodingTask) bool {
+	return task != nil && task.Status == StatusRunning && task.LivenessState == "lost" && task.ChildPID == 0 &&
+		validACPSessionID(task.ID, task.ACPSessionID)
+}
+
+func (u *AgentBridgeUsecase) taskTarget(ctx context.Context, task *CodingTask) (*CodingAgent, *CodingProject, error) {
+	agents, err := u.agents.List(ctx, task.Workspace)
+	if err != nil {
+		return nil, nil, err
+	}
+	var agent *CodingAgent
+	for _, candidate := range agents {
+		if candidate.ID == task.AgentID {
+			agent = candidate
+			break
+		}
+	}
+	if agent == nil || !agent.Enabled {
+		return nil, nil, apierror.NotFound(apierror.DomainAgentBridge, "coding agent unavailable")
+	}
+	projects, err := u.projects.List(ctx, task.Workspace)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, project := range projects {
+		if project.ID == task.ProjectID {
+			return agent, project, nil
+		}
+	}
+	return nil, nil, apierror.NotFound(apierror.DomainAgentBridge, "coding project unavailable")
+}
+
+func (u *AgentBridgeUsecase) failRecoveredTask(ctx context.Context, task *CodingTask, now, reason string) error {
+	zero := 0
+	if err := u.tasks.UpdateStatus(ctx, task.ID, task.Status, StatusFailed, TaskPatch{
+		Error:       &reason,
+		CompletedAt: &now,
+		ChildPID:    &zero,
+	}); err != nil {
+		return fmt.Errorf("recover task %s: %w", task.ID, err)
+	}
+	u.finishCheckout(task.ID)
+	return nil
+}
+
+// ResumeTask 是内部显式恢复入口：协商 load 能力、加载持久 ProviderSession，并只发送
+// 调用方提供的新 continuation prompt。它不创建新任务，也不自动重放原 prompt。
+func (u *AgentBridgeUsecase) ResumeTask(ctx context.Context, taskID, continuation string, handler EventHandler) error {
+	continuation = strings.TrimSpace(continuation)
+	if continuation == "" {
+		return apierror.BadRequest(apierror.DomainAgentBridge, "resume continuation is required")
+	}
+	task, err := u.tasks.Get(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if task.Status != StatusRunning || !validACPSessionID(task.ID, task.ACPSessionID) {
+		return apierror.Conflict(apierror.DomainAgentBridge, "task %s is not resumable", taskID)
+	}
+	u.mu.Lock()
+	if u.running[taskID] != nil || u.resuming[taskID] {
+		u.mu.Unlock()
+		return apierror.Conflict(apierror.DomainAgentBridge, "task %s is already active", taskID)
+	}
+	u.resuming[taskID] = true
+	u.mu.Unlock()
+	defer func() {
+		u.mu.Lock()
+		delete(u.resuming, taskID)
+		u.mu.Unlock()
+	}()
+
+	agent, project, err := u.taskTarget(ctx, task)
+	if err != nil {
+		return err
+	}
+	cwd := project.Path
+	if checkout, ok := u.sessions.(CheckoutRuntime); ok {
+		cwd, err = checkout.ResumeCheckout(ctx, task, project)
+		if err != nil {
+			return err
+		}
+	}
+	taskResumeCtx, cancelResume := context.WithTimeout(ctx, 30*time.Second)
+	defer cancelResume()
+	sess, err := u.sessions.Spawn(taskResumeCtx, agent)
+	if err != nil {
+		u.failTaskFrom(StatusRunning, taskID, "acp resume provider unavailable")
+		u.notifyTerminal(taskID)
+		return apierror.FailedPrecondition(apierror.DomainAgentBridge, "provider is unavailable for resume")
+	}
+	u.track(taskID, sess)
+	prepared := false
+	defer func() {
+		if prepared {
+			return
+		}
+		killCtx, killCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		_ = sess.Kill(killCtx)
+		killCancel()
+		_ = sess.Close()
+		u.untrack(taskID)
+		current, getErr := u.tasks.Get(context.Background(), taskID)
+		if getErr == nil && current.Status == StatusCancelling {
+			now := nowRFC3339()
+			_ = u.transition(taskID, StatusCancelling, StatusCancelled, TaskPatch{CompletedAt: &now})
+			u.notifyTerminal(taskID)
+		}
+	}()
+	if current, getErr := u.tasks.Get(taskResumeCtx, taskID); getErr == nil && current.Status == StatusCancelling {
+		return apierror.Conflict(apierror.DomainAgentBridge, "task %s was cancelled during resume", taskID)
+	}
+	caps, ok := sess.(ACPSessionCapabilities)
+	if !ok || !caps.Capabilities().LoadSession {
+		_ = sess.Close()
+		u.failTaskFrom(StatusRunning, taskID, "acp resume unsupported by provider")
+		u.notifyTerminal(taskID)
+		return apierror.FailedPrecondition(apierror.DomainAgentBridge, "provider does not support session/load")
+	}
+	loader, ok := sess.(ACPSessionLoader)
+	if !ok {
+		_ = sess.Close()
+		u.failTaskFrom(StatusRunning, taskID, "acp resume loader unavailable")
+		u.notifyTerminal(taskID)
+		return apierror.FailedPrecondition(apierror.DomainAgentBridge, "provider session/load is unavailable")
+	}
+	if err := loader.Load(taskResumeCtx, cwd, task.ACPSessionID); err != nil {
+		_ = sess.Close()
+		u.failTaskFrom(StatusRunning, taskID, "acp resume failed: provider session is stale or unavailable")
+		u.notifyTerminal(taskID)
+		return apierror.FailedPrecondition(apierror.DomainAgentBridge, "provider session could not be loaded")
+	}
+	if identity, ok := sess.(ACPSessionIdentifier); ok && identity.SessionID() != task.ACPSessionID {
+		_ = sess.Close()
+		u.failTaskFrom(StatusRunning, taskID, "acp resume returned a different provider session")
+		u.notifyTerminal(taskID)
+		return apierror.FailedPrecondition(apierror.DomainAgentBridge, "provider session identity mismatch")
+	}
+	pid := sess.ProcessPID()
+	if err := u.transition(taskID, StatusRunning, StatusRunning, TaskPatch{
+		ChildPID:      &pid,
+		LivenessState: stringPtr("healthy"),
+	}); err != nil {
+		_ = sess.Close()
+		return err
+	}
+	prepared = true
+	if handler == nil {
+		handler = discardEvents{}
+	}
+	sup := u.trackSuper(newLivenessSupervisor(u, task, sess,
+		ResolveLivenessConfig(u.livenessCfg, agent.LivenessOverride)))
+	safego.GoBackground("agentbridge.liveness.watch", sup.run)
+	safego.GoBackground("agentbridge.task.run", func() { u.run(task, sess, sup, cwd, continuation, handler) })
+	return nil
+}
+
+func (u *AgentBridgeUsecase) finishCheckout(taskID string) {
+	if checkout, ok := u.sessions.(CheckoutRuntime); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := checkout.FinishCheckout(ctx, taskID); err != nil {
+			u.lg.Warn("release coding checkout", loggateway.Str("task_id", taskID), loggateway.Err(err))
+		}
+	}
+}
+
+func stringPtr(value string) *string { return &value }
 
 // transition 先校验状态机再 CAS 落库。
 func (u *AgentBridgeUsecase) transition(id string, from, to TaskStatus, patch TaskPatch) error {

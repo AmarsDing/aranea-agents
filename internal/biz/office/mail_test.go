@@ -1133,6 +1133,11 @@ type mailFakeNotify struct {
 func (f *mailFakeNotify) CreateNotification(_ context.Context, n *Notification) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	for _, existing := range f.items {
+		if existing.ID == n.ID {
+			return nil
+		}
+	}
 	c := *n
 	f.items = append(f.items, &c)
 	return nil
@@ -1322,5 +1327,21 @@ func TestMailDigestWorker_TickDedup(t *testing.T) {
 	worker.tick(ctx) // hour=9 ≠ 8，且窗口外无新邮件
 	if len(notify.items) != 1 {
 		t.Fatalf("off-hour tick notifications=%d, want 1", len(notify.items))
+	}
+
+	// 模拟进程在 08:18 重启：新 worker 的内存 lastFiredDay 为空；
+	// 已读状态与单条幂等均应保持，不重复生成通知也不重置已读。
+	if err := notify.DismissNotification(ctx, notify.items[0].ID, "u-1"); err != nil {
+		t.Fatalf("dismiss: %v", err)
+	}
+	restarted := NewMailDigestWorker(repo, digest, nil)
+	restarted.now = func() time.Time { return time.Date(2026, 11, 2, 8, 18, 0, 0, time.Local) }
+	digest.now = restarted.now
+	restarted.tick(ctx)
+	if len(notify.items) != 1 {
+		t.Fatalf("after restart notifications=%d, want 1", len(notify.items))
+	}
+	if !notify.items[0].Read {
+		t.Fatalf("restarted worker must not reset read state of existing daily digest")
 	}
 }

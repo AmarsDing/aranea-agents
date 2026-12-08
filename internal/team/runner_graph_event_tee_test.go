@@ -255,3 +255,56 @@ func TestTeeGraphStageNotices_PassthroughWhenNilBusOrEmptyExec(t *testing.T) {
 		t.Error("empty execID: expected passthrough (same channel)")
 	}
 }
+
+// P1-6: fatal Pregel errors (max steps / panic) must be forwarded to the bus
+// instead of dropped by the high-frequency Pregel filter.
+func TestTeeGraphStageNotices_PregelError_Forwarded(t *testing.T) {
+	bus := &teeRecordingBus{}
+	in := make(chan *trpcevent.Event, 4)
+	out := teeGraphStageNotices(context.Background(), in, bus, "sess-1", "spirit-1", "graph-1", "exec-1", nil, loggateway.NewNoop())
+
+	errEv := trpcgraph.NewPregelErrorEvent(
+		trpcgraph.WithPregelEventInvocationID("inv-1"),
+		trpcgraph.WithPregelEventStepNumber(-1),
+		trpcgraph.WithPregelEventError("graph execution exceeded max steps"),
+	)
+	forwarded := drainTee(t, in, out, func(feedIn chan<- *trpcevent.Event) {
+		feedIn <- errEv
+		close(in)
+	})
+	if len(forwarded) != 1 {
+		t.Fatalf("forwarded %d events, want 1", len(forwarded))
+	}
+	notices := waitForNotices(t, bus, 1)
+	if len(notices) != 1 {
+		t.Fatalf("published %d notices for pregel error, want 1", len(notices))
+	}
+}
+
+// P1-6: if the downstream consumer stops reading out and cancels ctx, the tee
+// goroutine must exit cleanly and close out instead of deadlocking on `out <- ev`.
+func TestTeeGraphStageNotices_ConsumerAbandon_NoDeadlock(t *testing.T) {
+	bus := &teeRecordingBus{}
+	ctx, cancel := context.WithCancel(context.Background())
+	in := make(chan *trpcevent.Event, 128)
+	out := teeGraphStageNotices(ctx, in, bus, "sess-1", "spirit-1", "graph-1", "exec-1", nil, loggateway.NewNoop())
+
+	// Overflow out's 64-item buffer without reading out.
+	for i := 0; i < 80; i++ {
+		in <- teeNodeEvent(t, trpcgraph.ObjectTypeGraphNodeStart, "n1")
+	}
+	cancel()
+
+	// Drain out until closed; if tee goroutine deadlocked, this will time out.
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case _, ok := <-out:
+			if !ok {
+				return
+			}
+		case <-deadline:
+			t.Fatal("tee goroutine deadlocked after consumer abandon and ctx cancel")
+		}
+	}
+}

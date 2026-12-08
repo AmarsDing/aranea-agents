@@ -61,8 +61,71 @@ func TestParseEvalNumericAtoms(t *testing.T) {
 		{"拉丁标签中文连接遮蔽", "user: 我的id是9527", nil},
 		{"拉丁标签为字遮蔽", "user: 我的uid为3688", nil},
 		{"中文标签is连接遮蔽", "user: 工号is9527", nil},
+		// AMC P3 评审 round-4 G5：全角连接符（＃）、破折号（–—）与全角空格
+		// （\x{3000}）同属标识符连接语法。
+		{"工号破折号遮蔽", "user: 我的工号—9527，同事工号–8899", nil},
+		{"编号全角井号遮蔽", "user: 编号＃9527", nil},
+		{"工号全角空格遮蔽", "user: 工号　9527", nil},
+		// round-4 G6：EN 复数标签 + are 动词——"the ids are 3688" 原样
+		// 裸落会把尾号吸进序列。
+		{"复数id-are遮蔽", "user: the ids are 3688", nil},
+		{"复数code-are遮蔽", "user: recovery codes are 4043", nil},
+		{"复数ssn遮蔽", "user: our ssns were 1234", nil},
+		// AMC P3 评审 round-5 F1：动词+标点叠连（是：/是-/是＃）同属标识
+		// 符连接语法——连接组放宽零到多，口语叠连不再把尾号吸进序列。
+		{"工号是冒号叠连遮蔽", "user: 我的工号是：9527", nil},
+		{"尾号是破折叠连遮蔽", "user: 银行卡尾号是-3688", nil},
+		{"编号是井号叠连遮蔽", "user: 编号是＃1234", nil},
+		// round-5 F2：分隔符扩 NBSP/窄空格族——网页/Office 粘贴的
+		// U+00A0/U+202F 不再是掩码缝隙（工号<U+00A0>9527 / 订单号<U+202F>3688）。
+		{"工号NBSP遮蔽", "user: 我的工号 9527", nil},
+		{"订单号NNBSP遮蔽", "user: 订单号 3688", nil},
+		// round-5 F2（同类）：拉丁月份分隔也吃非 ASCII 空白。
+		{"拉丁月NBSP不进序列", "user: my birthday is May 1", nil},
 		// 遮罩不得误伤度量："were" 不误掩非标签词的步数。
 		{"步数were不误掩", "user: my steps were 4500 steps", []EvalNumericAtom{{Topic: "steps", Value: 4500, Unit: ""}}},
+		// AMC P3 评审 round-6（wf_4a116bcd-373 NUMDIGEST-DATEMASK-GREED）：
+		// 月份枚举锚定——marathons/junior/mayonnaise 这类月份前缀词不再把
+		// 真实计数抹成日期（归一化把冠词 "a" 当主题前缀填充剥除，"i ate"
+		// 的主题余体归一到 "te"——主题语法优先于空，记录在案）。
+		{"拉丁月前缀marathons不弃计数", "user: i ran 3 marathons this year", []EvalNumericAtom{{Topic: "ran", Value: 3, Unit: ""}}},
+		{"拉丁月前缀junior不弃计数", "user: junior devs did 5 code reviews", []EvalNumericAtom{{Topic: "did", Value: 5, Unit: ""}}},
+		{"拉丁月前缀mayonnaise不弃计数", "user: i ate 2 jars of mayonnaise", []EvalNumericAtom{{Topic: "te", Value: 2, Unit: ""}}},
+		// 对照：真实拉丁月（含缩写与点号）照常遮蔽，计数不得进序列。
+		{"缩写月倒装不进序列", "user: the trip was on 5 jun", nil},
+		{"缩写月点号不进序列", "user: we met on jun. 5th", nil},
+		// round-6 NUMDIGEST-EN-ATTACHED-LEAK：EN 标签与数字间本无词边界——
+		// 「id3688」「code3688」同属标识符语法；去掉标签尾部 \b 后靠标签
+		// 前的 \b 防 'decoded' 类误掩（护卫负例）。
+		{"EN粘连id遮蔽", "user: order id3688", nil},
+		{"EN粘连uid遮蔽", "user: my uid3688 please", nil},
+		{"EN粘连code遮蔽", "user: the code3688 now", nil},
+		{"decoded不误掩", "user: the decoded message was 180 words", []EvalNumericAtom{{Topic: "message", Value: 180, Unit: ""}}},
+		// AMC P3 评审 round-7（wf_ff08a315-e85 R6-DIM-3）：主语省略句首
+		// Will 的反事实头整剔——幻影序列不得播种。
+		{"主语省略will反事实不进序列", "user: Will run 10000 steps tomorrow, if my knee heals.", nil},
+		// AMC P3 评审 round-9（wf_8826035b-de6 R9-WOULD-CONTRACTION-D）：'d
+		// 缩约反事实与 will 同权整剔——幻影序列不得播种。
+		{"缩约d反事实不进序列", "user: I'd run 10000 steps tomorrow, if my knee heals", nil},
+		// AMC P3 评审 round-10 R10-B（wf_a37fb23c-68f R9-D-HAD-COLLISION/
+		// R9-DIM-NUMDIGEST-2，3/3S）：完美副词强解 had 义——事实过去完成
+		// 体的数值观察不再被 'd 门禁整剔，照播序列。
+		{"过去完成already步数保留", "user: if it rains. i'd already walked 8000 steps by noon.", []EvalNumericAtom{{Topic: "walked", Value: 8000, Unit: ""}}},
+		{"过去完成said-if步数保留", "user: I'd already run 5 miles when she said if I wanted to go further", []EvalNumericAtom{{Topic: "run", Value: 5, Unit: ""}}},
+		// AMC P3 评审 round-11（wf_131bb935-690 R10-B-NEVER-EVER-HAD，
+		// 3/3S）：never 非 had 强解副词——'d never 回归反事实整剔，幻影
+		// 序列不得播种（round-10 曾误当事实保留）。
+		{"缩约d-never反事实不进序列", "user: if it rained, i'd never run 8000 steps", nil},
+		{"缩约d-never混合句整剔", "user: if it rains, i will stay home. i'd never walk 8000 steps in the rain.", nil},
+		// AMC P3 评审 round-12（wf_5b9a6f48-cfc R11-NUMDIGEST-RESCUE-
+		// HEAD-WINDOW，3/3S）：'d 判定改位置限界+全句形状——round-11 头
+		// 窗截断体 "i'd already " 在双腿 had 制下误读 would，把事实过去
+		// 完成观察重新逐出序列；round-12 复原 round-10 存留语义。
+		{"过去完成多从句步数复原", "user: if it rains. i will stay home. i'd already walked 8000 steps by noon.", []EvalNumericAtom{{Topic: "walked", Value: 8000, Unit: ""}}},
+		// round-12 R12-B 黏着否定模态合并不对称（R11-B-UNCONTRACTED-
+		// MODAL-PERFECT，SRS）：「wouldn't」结果原子胶上 if 原子整剔——
+		// 幻影 {walk,8000} 不再播种序列。
+		{"黏着否定模态幻影序列整剔", "user: if you had paid me. i wouldn't have walked 8000 steps.", nil},
 		// AMC P3 评审 round-3 F6：混合句只收事实从句——真实观测进序列，
 		// 反事实尾句剔除；条件后的结果从句（含 就/would）同样剔除。
 		{"混合句收事实弃假设", "user: 我今天走了8000步，如果状态好明天就走10000步", []EvalNumericAtom{{Topic: "走", Value: 8000, Unit: "步"}}},

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 )
@@ -44,12 +46,24 @@ const (
 	siWatchP95FloorMS     = 2000.0
 )
 
+// SIFingerprintRecurrenceReader checks whether the original fault fingerprint
+// recurred after the patch entered observing (Phase 2: true verification).
+// Stability:evolving
+type SIFingerprintRecurrenceReader interface {
+	CountFingerprintSince(ctx context.Context, fingerprint string, since time.Time) (int, error)
+}
+
 // SelfImprovementWatchdogDeps carries the watchdog usecase's injected deps.
 type SelfImprovementWatchdogDeps struct {
 	RunReader SelfImprovementRunReader
 	RunWriter SelfImprovementRunWriter
 	Metrics   SIMetricsReader
 	Applier   SIApplier
+	// Recurrence is optional; when set, expiry also verifies the originating
+	// fault fingerprint did not recur during the observing window.
+	Recurrence SIFingerprintRecurrenceReader
+	// Reloader is optional; when set, called after hot-reload snapshot rollback.
+	Reloader SIRuntimeReloader
 	// Notifier nil → 回滚通知降级为仅日志。
 	Notifier SINotifier
 	// ErrorRateFactor ≤0 → defaultSIObserveErrFactor。
@@ -63,15 +77,17 @@ type SelfImprovementWatchdogDeps struct {
 
 // SelfImprovementWatchdogUsecase evaluates observing runs at window expiry.
 type SelfImprovementWatchdogUsecase struct {
-	runReader SelfImprovementRunReader
-	runWriter SelfImprovementRunWriter
-	metrics   SIMetricsReader
-	applier   SIApplier
-	notifier  SINotifier
-	errFactor float64
-	p95Factor float64
-	window    time.Duration
-	lg        loggateway.Logger
+	runReader  SelfImprovementRunReader
+	runWriter  SelfImprovementRunWriter
+	metrics    SIMetricsReader
+	applier    SIApplier
+	recurrence SIFingerprintRecurrenceReader
+	reloader   SIRuntimeReloader
+	notifier   SINotifier
+	errFactor  float64
+	p95Factor  float64
+	window     time.Duration
+	lg         loggateway.Logger
 }
 
 // NewSelfImprovementWatchdogUsecase wires the watchdog usecase.
@@ -101,7 +117,9 @@ func NewSelfImprovementWatchdogUsecase(deps SelfImprovementWatchdogDeps) (*SelfI
 	}
 	return &SelfImprovementWatchdogUsecase{
 		runReader: deps.RunReader, runWriter: deps.RunWriter,
-		metrics: deps.Metrics, applier: deps.Applier, notifier: deps.Notifier,
+		metrics: deps.Metrics, applier: deps.Applier,
+		recurrence: deps.Recurrence, reloader: deps.Reloader,
+		notifier:  deps.Notifier,
 		errFactor: errFactor, p95Factor: p95Factor, window: window,
 		lg: lg.With(loggateway.Domain("self_improve_watchdog")),
 	}, nil
@@ -110,6 +128,9 @@ func NewSelfImprovementWatchdogUsecase(deps SelfImprovementWatchdogDeps) (*SelfI
 // ScanOnce executes one watchdog tick over all observing runs. Per-run
 // failures are absorbed; only the list failure is returned.
 func (uc *SelfImprovementWatchdogUsecase) ScanOnce(ctx context.Context) error {
+	if _, hasWS := workspace.FromContext(ctx); !hasWS {
+		ctx = workspace.WithSystemWorkspace(ctx)
+	}
 	runs, err := uc.runReader.List(ctx, RunFilter{Status: RunStatusObserving})
 	if err != nil {
 		return err
@@ -131,7 +152,8 @@ func (uc *SelfImprovementWatchdogUsecase) scanRun(ctx context.Context, run *Self
 	if run.ObserveUntil == nil || run.ObserveUntil.After(now) {
 		return // 观察窗未到期。
 	}
-	after, err := uc.metrics.Snapshot(ctx, uc.window)
+	metricsCtx := siWatchMetricsContext(ctx, run)
+	after, err := uc.metrics.Snapshot(metricsCtx, uc.window)
 	if err != nil {
 		uc.lg.Warn("self-improve watchdog: after-snapshot failed, run stays observing",
 			loggateway.StepID("si_watchdog.snapshot"),
@@ -143,13 +165,31 @@ func (uc *SelfImprovementWatchdogUsecase) scanRun(ctx context.Context, run *Self
 		uc.rollbackRun(ctx, run, reason)
 		return
 	}
-	uc.closeRun(ctx, run)
+	// Phase 2: verify original fault fingerprint did not recur during observation.
+	if uc.recurrence != nil {
+		if fp := siWatchFingerprintFromMeta(run.Metadata); fp != "" {
+			since := run.ObserveUntil.Add(-defaultSIObserveWindow)
+			if run.UpdatedAt.After(since) && run.UpdatedAt.Before(*run.ObserveUntil) {
+				since = run.UpdatedAt
+			}
+			if cnt, rerr := uc.recurrence.CountFingerprintSince(metricsCtx, fp, since); rerr != nil {
+				uc.lg.Warn("self-improve watchdog: fingerprint recurrence check degraded",
+					loggateway.StepID("si_watchdog.recurrence"),
+					loggateway.Str("run_id", run.ID), loggateway.Err(rerr))
+			} else if cnt > 0 {
+				uc.closeRunWithReason(ctx, run, fmt.Sprintf("%s: fingerprint %s recurred %d times", siClosedReasonIneffectivePrefix, fp, cnt))
+				return
+			}
+		}
+	}
+	uc.closeRunWithReason(ctx, run, "observe window passed")
 }
 
 // captureBaseline stores the current 1h window as the pre-apply baseline and
 // leaves the run observing (evaluation starts once a baseline exists).
 func (uc *SelfImprovementWatchdogUsecase) captureBaseline(ctx context.Context, run *SelfImprovementRun) {
-	snap, err := uc.metrics.Snapshot(ctx, uc.window)
+	metricsCtx := siWatchMetricsContext(ctx, run)
+	snap, err := uc.metrics.Snapshot(metricsCtx, uc.window)
 	if err != nil {
 		uc.lg.Warn("self-improve watchdog: baseline snapshot failed",
 			loggateway.StepID("si_watchdog.baseline"),
@@ -183,22 +223,20 @@ func (uc *SelfImprovementWatchdogUsecase) storeAfterSnapshot(ctx context.Context
 }
 
 // rollbackRun auto-reverts a regressed run (D7) and notifies operators.
+// Claim rolled_back via CAS before touching the applier so a concurrent manual
+// Close/Rollback cannot leave DB and working tree/branch out of sync; if the
+// applier fails, compensate back to the prior status for next-tick retry.
 func (uc *SelfImprovementWatchdogUsecase) rollbackRun(ctx context.Context, run *SelfImprovementRun, reason string) {
-	if err := uc.applier.Rollback(ctx, run, reason); err != nil {
-		uc.lg.Error("self-improve watchdog: auto rollback failed, retry next tick",
-			loggateway.StepID("si_watchdog.rollback"),
-			loggateway.Str("run_id", run.ID), loggateway.Err(err))
-		return
-	}
-	run.ClosedReason = siTruncateClosedReason("auto rollback: " + reason)
-	to, err := NewSelfImprovementRunStateMachine().Transition(run.Status, RunEventRollback)
+	from := run.Status
+	prevClosedReason := run.ClosedReason
+	to, err := NewSelfImprovementRunStateMachine().Transition(from, RunEventRollback)
 	if err != nil {
 		uc.lg.Error("self-improve watchdog: illegal rollback transition",
 			loggateway.StepID("si_watchdog.rollback"),
 			loggateway.Str("run_id", run.ID), loggateway.Err(err))
 		return
 	}
-	from := run.Status
+	run.ClosedReason = siTruncateClosedReason("auto rollback: " + reason)
 	run.Status = to
 	run.UpdatedAt = time.Now().UTC()
 	if err := uc.runWriter.Update(ctx, run, from); err != nil {
@@ -206,6 +244,27 @@ func (uc *SelfImprovementWatchdogUsecase) rollbackRun(ctx context.Context, run *
 			loggateway.StepID("si_watchdog.rollback"),
 			loggateway.Str("run_id", run.ID), loggateway.Err(err))
 		return
+	}
+	if err := uc.applier.Rollback(ctx, run, reason); err != nil {
+		run.Status = from
+		run.ClosedReason = prevClosedReason
+		run.UpdatedAt = time.Now().UTC()
+		if cerr := uc.runWriter.Update(ctx, run, RunStatusRolledBack); cerr != nil {
+			uc.lg.Error("self-improve watchdog: failed to restore run status after applier error",
+				loggateway.StepID("si_watchdog.rollback"),
+				loggateway.Str("run_id", run.ID), loggateway.Err(cerr))
+		}
+		uc.lg.Error("self-improve watchdog: auto rollback failed, retry next tick",
+			loggateway.StepID("si_watchdog.rollback"),
+			loggateway.Str("run_id", run.ID), loggateway.Err(err))
+		return
+	}
+	if uc.reloader != nil && strings.HasPrefix(run.RollbackPointer, "snapshot/") {
+		if rerr := uc.reloader.ReloadAfterWorkingTreeApply(ctx, run); rerr != nil {
+			uc.lg.Warn("self-improve watchdog: post-rollback runtime reload degraded",
+				loggateway.StepID("si_watchdog.reload"),
+				loggateway.Str("run_id", run.ID), loggateway.Err(rerr))
+		}
 	}
 	uc.lg.Info("self-improve run auto-rolled-back",
 		loggateway.StepID("si_watchdog.rollback"),
@@ -221,9 +280,9 @@ func (uc *SelfImprovementWatchdogUsecase) rollbackRun(ctx context.Context, run *
 	}
 }
 
-// closeRun terminates a due run as closed (观察期满无退化，确认有效).
-func (uc *SelfImprovementWatchdogUsecase) closeRun(ctx context.Context, run *SelfImprovementRun) {
-	run.ClosedReason = "observe window passed"
+// closeRunWithReason terminates a due run as closed with the given reason.
+func (uc *SelfImprovementWatchdogUsecase) closeRunWithReason(ctx context.Context, run *SelfImprovementRun, reason string) {
+	run.ClosedReason = siTruncateClosedReason(reason)
 	to, err := NewSelfImprovementRunStateMachine().Transition(run.Status, RunEventClose)
 	if err != nil {
 		uc.lg.Error("self-improve watchdog: illegal close transition",
@@ -242,7 +301,22 @@ func (uc *SelfImprovementWatchdogUsecase) closeRun(ctx context.Context, run *Sel
 	}
 	uc.lg.Info("self-improve run closed after observe window",
 		loggateway.StepID("si_watchdog.close"),
-		loggateway.Str("run_id", run.ID))
+		loggateway.Str("run_id", run.ID),
+		loggateway.Str("reason", reason))
+}
+
+func siWatchFingerprintFromMeta(raw json.RawMessage) string {
+	eb := siExtractRawMetaKey(raw, SIMetaEvidenceBundle)
+	if len(eb) == 0 {
+		return ""
+	}
+	var b struct {
+		Fingerprint string `json:"fingerprint"`
+	}
+	if err := json.Unmarshal(eb, &b); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(b.Fingerprint)
 }
 
 // siWatchRegression compares after vs before with the configured factors and
@@ -263,6 +337,42 @@ func siWatchRegression(before, after *MetricsSnapshot, errFactor, p95Factor floa
 		return fmt.Sprintf("p95 %.0fms > baseline %.0fms", after.P95MS, before.P95MS), true
 	}
 	return "", false
+}
+
+// siWatchMetricsContext resolves the workspace context for metrics sampling:
+// if the run carries a non-empty workspace_id in its metadata, sample that
+// tenant workspace; otherwise use the caller's workspace or elevate to system
+// workspace so global/cross-tenant scans never silently fall back to "default".
+func siWatchMetricsContext(ctx context.Context, run *SelfImprovementRun) context.Context {
+	if run != nil {
+		if wsID := siWatchWorkspaceFromMeta(run.Metadata); wsID != "" {
+			return workspace.WithContext(ctx, wsID)
+		}
+	}
+	if _, hasWS := workspace.FromContext(ctx); !hasWS {
+		return workspace.WithSystemWorkspace(ctx)
+	}
+	return ctx
+}
+
+// siWatchWorkspaceFromMeta extracts an optional workspace_id string from run.Metadata.
+func siWatchWorkspaceFromMeta(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var meta map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return ""
+	}
+	sub, ok := meta["workspace_id"]
+	if !ok {
+		return ""
+	}
+	var wsID string
+	if err := json.Unmarshal(sub, &wsID); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(wsID)
 }
 
 // siWatchBaselineFromMeta extracts the baseline snapshot from run.Metadata.

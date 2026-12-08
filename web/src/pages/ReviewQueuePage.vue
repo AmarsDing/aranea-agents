@@ -1,17 +1,18 @@
 <template>
   <q-page class="app-standard-page app-registry-page">
-    <AppPageHero :title="t('uiSystem.operations.reviewTitle')" :subtitle="t('uiSystem.operations.reviewSubtitle')">
-      <template #actions
-        ><q-btn
-          outline
-          color="primary"
-          icon="refresh"
-          :label="t('uiSystem.operations.refresh')"
-          :loading="loading"
-          :disable="saving"
-          @click="store.load"
-      /></template>
-    </AppPageHero>
+    <Teleport defer to="#app-tab-actions">
+      <q-btn
+        outline
+        dense
+        no-caps
+        color="primary"
+        icon="refresh"
+        :label="t('uiSystem.operations.refresh')"
+        :loading="loading"
+        :disable="saving"
+        @click="store.load"
+      />
+    </Teleport>
     <!-- 五态：已有待审数据但刷新失败 → 局部失败横幅，队列照常渲染 -->
     <AppStatePanel
       v-if="(error || forbidden) && rows.length > 0"
@@ -129,7 +130,6 @@ import { confirm } from '../composables/useAppConfirm';
 import { useReviewQueueStore } from '../stores/mvp';
 import { packageFileURL } from '../features/mvp/links';
 import { reviewShortcut } from '../features/mvp/reviewShortcuts';
-import AppPageHero from '../components/layout/AppPageHero.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 const { t } = useI18n();
 const store = useReviewQueueStore();

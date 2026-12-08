@@ -224,7 +224,7 @@ function selectTurn(value: unknown) {
   overflow: auto
   min-height: 0
   h2
-    font-size: 14px
+    font-size: var(--nt-fs-body)
     font-weight: 600
     line-height: 1.5
     margin: var(--nt-space-3) var(--nt-space-2)

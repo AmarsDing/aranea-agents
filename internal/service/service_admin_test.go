@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -8,7 +9,9 @@ import (
 	adminv1 "aranea-agents/api/kratos/admin/v1"
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/service"
+	"aranea-agents/pkg/apierror"
 	"golang.org/x/crypto/bcrypt"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
 func TestEncodePassword(t *testing.T) {
@@ -23,7 +26,10 @@ func TestEncodePassword(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := service.EncodePassword(tt.input)
+			got, err := service.EncodePassword(tt.input)
+			if err != nil {
+				t.Fatalf("EncodePassword(%q) unexpected error: %v", tt.input, err)
+			}
 			if tt.input == "" {
 				if got != "" {
 					t.Fatalf("empty input should produce empty hash, got %q", got)
@@ -41,28 +47,103 @@ func TestEncodePassword(t *testing.T) {
 	}
 }
 
+func TestEncodePassword_TooLongReturnsBadRequestNoPanic(t *testing.T) {
+	tooLong := strings.Repeat("a", 73)
+	got, err := service.EncodePassword(tooLong)
+	if err == nil || got != "" {
+		t.Fatalf("expected BadRequest error for >72-byte password, got hash=%q err=%v", got, err)
+	}
+	ae, ok := apierror.From(err)
+	if !ok || ae.Code != apierror.CodeBadRequest {
+		t.Fatalf("expected apierror BadRequest, got %v", err)
+	}
+}
+
 func TestEncodePassword_NotDeterministic(t *testing.T) {
 	// bcrypt is salted: same input must produce different hashes.
-	first := service.EncodePassword("test123")
-	second := service.EncodePassword("test123")
+	first, err := service.EncodePassword("test123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.EncodePassword("test123")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if first == second {
 		t.Fatalf("bcrypt should be non-deterministic: first=%q second=%q", first, second)
 	}
 }
 
 func TestEncodePassword_DifferentInputs(t *testing.T) {
-	a := service.EncodePassword("alpha")
-	b := service.EncodePassword("beta")
+	a, err := service.EncodePassword("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := service.EncodePassword("beta")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if a == b {
 		t.Fatal("different inputs should produce different hashes")
 	}
 }
 
 func TestEncodePassword_VerifiableWithBcrypt(t *testing.T) {
-	got := service.EncodePassword("hello")
+	got, err := service.EncodePassword("hello")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := bcrypt.CompareHashAndPassword([]byte(got), []byte("hello")); err != nil {
 		t.Fatalf("bcrypt.CompareHashAndPassword failed: %v", err)
 	}
+}
+
+func TestCreateAndUpdateAdmin_PasswordBoundsAndNoPanic(t *testing.T) {
+	store := &fakeAdminRW{byID: map[int64]*biz.Admin{
+		7: {ID: 7, Name: "u", Access: "user"},
+	}}
+	revoker := &fakeRevoker{}
+	svc := newAdminSvcForForceReset(store, revoker)
+
+	// Empty password on CreateAdmin rejected (prevents empty-password account creation).
+	if _, err := svc.CreateAdmin(adminCtx(), &adminv1.CreateAdminRequest{
+		Admin: &adminv1.Admin{Name: "newuser", Email: "n@example.com", Password: ""},
+	}); err == nil {
+		t.Fatal("CreateAdmin with empty password must be rejected")
+	}
+	// >72-byte password on CreateAdmin returns 400 without panicking.
+	if _, err := svc.CreateAdmin(adminCtx(), &adminv1.CreateAdminRequest{
+		Admin: &adminv1.Admin{Name: "newuser", Email: "n@example.com", Password: strings.Repeat("x", 73)},
+	}); err == nil {
+		t.Fatal("CreateAdmin with >72-byte password must return 400")
+	} else if ae, ok := apierror.From(err); !ok || ae.Code != apierror.CodeBadRequest {
+		t.Fatalf("expected BadRequest, got %v", err)
+	}
+
+	// >72-byte password on UpdateAdmin returns 400 without panicking.
+	if _, err := svc.UpdateAdmin(adminCtx(), &adminv1.UpdateAdminRequest{
+		Admin:      &adminv1.Admin{Id: 7, Password: strings.Repeat("y", 80)},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"password"}},
+	}); err == nil {
+		t.Fatal("UpdateAdmin with >72-byte password must return 400")
+	} else if ae, ok := apierror.From(err); !ok || ae.Code != apierror.CodeBadRequest {
+		t.Fatalf("expected BadRequest, got %v", err)
+	}
+
+	// Valid password change in UpdateAdmin succeeds and revokes sessions (H8).
+	if _, err := svc.UpdateAdmin(adminCtx(), &adminv1.UpdateAdminRequest{
+		Admin:      &adminv1.Admin{Id: 7, Password: "NewStrongPassword!2026"},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"password"}},
+	}); err != nil {
+		t.Fatalf("UpdateAdmin valid password failed: %v", err)
+	}
+	if revoker.calls != 1 || revoker.userID != 7 {
+		t.Fatalf("expected password change to revoke sessions, calls=%d userID=%d", revoker.calls, revoker.userID)
+	}
+	if store.updated == nil || !strings.HasPrefix(store.updated.Password, "$2") {
+		t.Fatalf("expected bcrypt hash persisted, got %+v", store.updated)
+	}
+	_ = context.Background()
 }
 
 func TestConvertAdmin(t *testing.T) {

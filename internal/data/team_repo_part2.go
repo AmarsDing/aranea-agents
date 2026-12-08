@@ -61,6 +61,7 @@ func entTaskDeadLetterToBiz(e *ent.TaskDeadLetter) biz.TaskDeadLetter {
 		TeamID:           e.TeamID,
 		TeamRunID:        e.TeamRunID,
 		SessionID:        e.SessionID,
+		WorkspaceID:      e.WorkspaceID,
 		GraphExecutionID: e.GraphExecutionID,
 		ErrorMessage:     e.ErrorMessage,
 		PayloadJSON:      e.PayloadJSON,

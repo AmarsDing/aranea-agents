@@ -159,8 +159,8 @@ onBeforeUnmount(() => {
   &__footer
     display: flex
     align-items: center
-    gap: 6px
-    padding: 4px 4px 0
+    gap: var(--nt-space-2)
+    padding: var(--nt-space-1) var(--nt-space-1) 0
     flex: none
 
   &__slider

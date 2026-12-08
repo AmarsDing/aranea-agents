@@ -32,3 +32,22 @@ func TestStripFactMarks_UnclosedTag_Preserved(t *testing.T) {
 		t.Fatalf("expected unclosed tag preserved, got %q", got)
 	}
 }
+
+func TestParseFactMarks_FlexibleAttributeOrderAndQuotes(t *testing.T) {
+	in := "Done!\n" +
+		`<fact confidence="high" type="identity">Name is Alice</fact>` + "\n" +
+		`<fact type='preference'>Prefers Go</fact>`
+	clean, facts := ParseFactMarks(in)
+	if clean != "Done!" {
+		t.Fatalf("clean = %q, want %q", clean, "Done!")
+	}
+	if len(facts) != 2 {
+		t.Fatalf("len(facts) = %d, want 2 (%+v)", len(facts), facts)
+	}
+	if facts[0].Type != "identity" || facts[0].Confidence != "high" || facts[0].Content != "Name is Alice" {
+		t.Fatalf("facts[0] = %+v", facts[0])
+	}
+	if facts[1].Type != "preference" || facts[1].Confidence != "medium" || facts[1].Content != "Prefers Go" {
+		t.Fatalf("facts[1] = %+v", facts[1])
+	}
+}

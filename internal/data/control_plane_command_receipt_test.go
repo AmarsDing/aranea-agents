@@ -51,13 +51,19 @@ func requireCommandTestPostgres(t *testing.T) {
 	}
 	defer db.Close()
 	var database string
+	var role string
 	var superuser bool
-	if err := db.QueryRowContext(context.Background(), `SELECT current_database(), rolsuper FROM pg_roles WHERE rolname=current_user`).Scan(&database, &superuser); err != nil {
+	if err := db.QueryRowContext(context.Background(), `SELECT current_database(), current_user, rolsuper FROM pg_roles WHERE rolname=current_user`).Scan(&database, &role, &superuser); err != nil {
 		t.Fatalf("verify command test postgres: %v", err)
 	}
 	host, port, ok := commandTestPostgresEndpoint(testhelper.TestPGDSN())
-	if !ok || (host != "127.0.0.1" && host != "localhost" && host != "::1") || (port != "55433" && port != "55434") {
-		t.Fatalf("command receipt tests require an explicit loopback DSN on isolated port 55433 or 55434")
+	if !ok || (host != "127.0.0.1" && host != "localhost" && host != "::1") {
+		t.Fatal("command receipt tests require an explicit loopback DSN")
+	}
+	sharedTest := port == "5436" && role == "aranea_test_app"
+	standaloneTest := port == "55433" || port == "55434"
+	if !sharedTest && !standaloneTest {
+		t.Fatal("command receipt tests require the dedicated shared test role or an isolated test server")
 	}
 	if database != "aranea_test" || superuser {
 		t.Fatalf("command receipt tests require the isolated aranea_test database with a non-superuser role")

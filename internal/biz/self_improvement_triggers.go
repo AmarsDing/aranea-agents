@@ -114,6 +114,13 @@ type TestRunReader interface {
 	ListRecentFailures(ctx context.Context, minConsecutiveRounds int) ([]TestFailure, error)
 }
 
+// FlowErrorClusterReader reads sanitized error clusters from flow_log_events
+// (and heal_records) as structured SIEvidenceBundles (Phase 1).
+// Stability:evolving
+type FlowErrorClusterReader interface {
+	ListFlowErrorClusters(ctx context.Context, since time.Time, minCount int) ([]SIEvidenceBundle, error)
+}
+
 // ── shared suggestion builder ────────────────────────────────────────────────
 
 // siSignature returns a deterministic short hash over the identity parts.
@@ -461,4 +468,101 @@ func (t *TestFailureTrigger) Check(ctx context.Context, _ string) ([]UnifiedEvol
 		))
 	}
 	return suggestions, nil
+}
+
+// ── FlowErrorClusterTrigger (Phase 1: sanitized flow_log_events bundles) ─────
+
+const (
+	SIDefaultFlowErrorWindowHours = 24
+	SIDefaultFlowErrorMinCount    = 3
+	SIDefaultFlowErrorMaxPerTick  = 5
+)
+
+// FlowErrorClusterTrigger scans flow_log_events error clusters and emits one
+// suggestion per fault fingerprint carrying a redacted SIEvidenceBundle.
+type FlowErrorClusterTrigger struct {
+	reader      FlowErrorClusterReader
+	windowHours int
+	minCount    int
+	maxPerTick  int
+	lg          loggateway.Logger
+}
+
+// NewFlowErrorClusterTrigger creates the trigger; <=0 values use defaults (24h / 3 / 5).
+func NewFlowErrorClusterTrigger(reader FlowErrorClusterReader, windowHours, minCount, maxPerTick int, lg loggateway.Logger) *FlowErrorClusterTrigger {
+	if windowHours <= 0 {
+		windowHours = SIDefaultFlowErrorWindowHours
+	}
+	if minCount <= 0 {
+		minCount = SIDefaultFlowErrorMinCount
+	}
+	if maxPerTick <= 0 {
+		maxPerTick = SIDefaultFlowErrorMaxPerTick
+	}
+	return &FlowErrorClusterTrigger{
+		reader:      reader,
+		windowHours: windowHours,
+		minCount:    minCount,
+		maxPerTick:  maxPerTick,
+		lg:          lg,
+	}
+}
+
+func (t *FlowErrorClusterTrigger) TargetType() EvolutionTargetType { return EvolutionTargetPlatform }
+func (t *FlowErrorClusterTrigger) ActionType() EvolutionActionType { return EvolutionActionPatchCode }
+func (t *FlowErrorClusterTrigger) TriggerSource() string           { return TriggerSourceFlowError }
+
+func (t *FlowErrorClusterTrigger) Check(ctx context.Context, _ string) ([]UnifiedEvolutionSuggestion, error) {
+	if t == nil || t.reader == nil {
+		return nil, nil
+	}
+	since := time.Now().UTC().Add(-time.Duration(t.windowHours) * time.Hour)
+	bundles, err := t.reader.ListFlowErrorClusters(ctx, since, t.minCount)
+	if err != nil {
+		return nil, err
+	}
+	if len(bundles) == 0 {
+		return nil, nil
+	}
+	sort.Slice(bundles, func(i, j int) bool {
+		if bundles[i].Occurrences != bundles[j].Occurrences {
+			return bundles[i].Occurrences > bundles[j].Occurrences
+		}
+		return bundles[i].Fingerprint < bundles[j].Fingerprint
+	})
+	if len(bundles) > t.maxPerTick {
+		bundles = bundles[:t.maxPerTick]
+	}
+	out := make([]UnifiedEvolutionSuggestion, 0, len(bundles))
+	for _, b := range bundles {
+		fp := b.Fingerprint
+		if fp == "" {
+			fp = siSignature(TriggerSourceFlowError, b.Domain, b.StepID, b.ErrorCode, b.TopFrame)
+			b.Fingerprint = fp
+		}
+		priority := 1
+		if b.Occurrences >= 2*t.minCount {
+			priority = 2
+		}
+		reason := fmt.Sprintf("运行日志错误聚类 %s/%s 在 %dh 内出现 %d 次（指纹 %s）",
+			b.Domain, b.StepID, t.windowHours, b.Occurrences, fp)
+		sampleMsg := ""
+		if len(b.SampleTraces) > 0 {
+			sampleMsg = b.SampleTraces[0].ErrorMessage
+		}
+		out = append(out, buildPlatformSuggestion(
+			TriggerSourceFlowError, EvolutionActionPatchCode, fp, reason, priority,
+			map[string]any{
+				"fingerprint":        fp,
+				"domain":             b.Domain,
+				"step_id":            b.StepID,
+				"error_code":         b.ErrorCode,
+				"file":               b.TopFrame,
+				"sample_message":     sampleMsg,
+				"occurrences":        b.Occurrences,
+				SIMetaEvidenceBundle: b,
+			},
+		))
+	}
+	return out, nil
 }

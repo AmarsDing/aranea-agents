@@ -174,6 +174,7 @@ export type CreateWorkspaceRequest = {
   fullAccess: boolean | undefined;
   parentId: string | undefined;
   fetch: boolean | undefined;
+  linkedIssue: string | undefined;
 };
 
 export type UpdateWorkspaceRequest = {
@@ -274,6 +275,34 @@ export type DiffResponse = {
   files: DiffFile[] | undefined;
   additions: number | undefined;
   deletions: number | undefined;
+  evidenceId: string | undefined;
+};
+
+export type ListWorkspaceFilesRequest = {
+  workspaceId: string | undefined;
+  query: string | undefined;
+};
+
+export type ListWorkspaceFilesResponse = {
+  paths: string[] | undefined;
+  truncated: boolean | undefined;
+};
+
+export type ReadWorkspaceFileRequest = {
+  workspaceId: string | undefined;
+  path: string | undefined;
+};
+
+export type WriteWorkspaceFileRequest = {
+  workspaceId: string | undefined;
+  path: string | undefined;
+  content: string | undefined;
+  revision: string | undefined;
+};
+
+export type WorkspaceFile = {
+  content: string | undefined;
+  revision: string | undefined;
 };
 
 export type Note = {
@@ -287,6 +316,8 @@ export type Note = {
   sentAt: string | undefined;
   createdAt: string | undefined;
   lineText: string | undefined;
+  evidenceId: string | undefined;
+  retainedForReview: boolean | undefined;
 };
 
 export type ListNotesRequest = {
@@ -295,10 +326,21 @@ export type ListNotesRequest = {
 
 export type ListNotesResponse = {
   items: Note[] | undefined;
+  progress: ReviewProgress | undefined;
+};
+
+export type ReviewProgress = {
+  handoffId: string | undefined;
+  stage: string | undefined;
+  openNotes: number | undefined;
+  agent: string | undefined;
+  terminalId: string | undefined;
+  requestedAt: string | undefined;
 };
 
 export type UpsertNoteRequest = {
   note: Note | undefined;
+  reanchor: boolean | undefined;
 };
 
 export type NoteIdRequest = {
@@ -310,6 +352,7 @@ export type SendNotesRequest = {
   terminalId: string | undefined;
   agent: string | undefined;
   fullAccess: boolean | undefined;
+  retryHandoffId: string | undefined;
 };
 
 export type SendNotesResponse = {
@@ -466,6 +509,10 @@ export type Task = {
   createdAt: string | undefined;
   updatedAt: string | undefined;
   filesModified: string[] | undefined;
+  baseSha: string | undefined;
+  resultSha: string | undefined;
+  runnerId: string | undefined;
+  runnerLog: string | undefined;
 };
 
 export type Message = {
@@ -482,6 +529,7 @@ export type Message = {
   answer: string | undefined;
   createdAt: string | undefined;
   options: string[] | undefined;
+  humanOnly: boolean | undefined;
 };
 
 export type CreateRunRequest = {
@@ -490,6 +538,8 @@ export type CreateRunRequest = {
   objective: string | undefined;
   agent: string | undefined;
   fullAccess: boolean | undefined;
+  requestId: string | undefined;
+  officeTaskId: string | undefined;
 };
 
 export type ListRunsResponse = {
@@ -504,6 +554,14 @@ export type GetRunResponse = {
   run: Run | undefined;
   tasks: Task[] | undefined;
   messages: Message[] | undefined;
+  attempts: Task[] | undefined;
+  runnerConnections: RunnerConnection[] | undefined;
+};
+
+export type RunnerConnection = {
+  id: string | undefined;
+  state: string | undefined;
+  agents: string[] | undefined;
 };
 
 export type AnswerRequest = {
@@ -572,6 +630,9 @@ export interface FleetService {
   CloseTerminal(request: TerminalIdRequest): Promise<wellKnownEmpty>;
   SendInput(request: SendInputRequest): Promise<wellKnownEmpty>;
   GetDiff(request: DiffRequest): Promise<DiffResponse>;
+  ListWorkspaceFiles(request: ListWorkspaceFilesRequest): Promise<ListWorkspaceFilesResponse>;
+  ReadWorkspaceFile(request: ReadWorkspaceFileRequest): Promise<WorkspaceFile>;
+  WriteWorkspaceFile(request: WriteWorkspaceFileRequest): Promise<WorkspaceFile>;
   ListNotes(request: ListNotesRequest): Promise<ListNotesResponse>;
   UpsertNote(request: UpsertNoteRequest): Promise<Note>;
   DeleteNote(request: NoteIdRequest): Promise<wellKnownEmpty>;
@@ -590,6 +651,7 @@ export interface FleetService {
   ListRuns(request: wellKnownEmpty): Promise<ListRunsResponse>;
   GetRun(request: RunIdRequest): Promise<GetRunResponse>;
   StopRun(request: RunIdRequest): Promise<Run>;
+  ResumeRun(request: RunIdRequest): Promise<Run>;
   AnswerQuestion(request: AnswerRequest): Promise<Message>;
   ListAutomations(request: wellKnownEmpty): Promise<ListAutomationsResponse>;
   UpsertAutomation(request: UpsertAutomationRequest): Promise<Automation>;
@@ -1080,6 +1142,72 @@ export function createFleetServiceClient(
         method: "GetDiff",
       }) as Promise<DiffResponse>;
     },
+    ListWorkspaceFiles(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.workspaceId) {
+        throw new Error("missing required field request.workspace_id");
+      }
+      const path = `v1/fleet/workspaces/${request.workspaceId}/files`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.query) {
+        queryParams.push(`query=${encodeURIComponent(request.query.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "FleetService",
+        method: "ListWorkspaceFiles",
+      }) as Promise<ListWorkspaceFilesResponse>;
+    },
+    ReadWorkspaceFile(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.workspaceId) {
+        throw new Error("missing required field request.workspace_id");
+      }
+      const path = `v1/fleet/workspaces/${request.workspaceId}/file`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.path) {
+        queryParams.push(`path=${encodeURIComponent(request.path.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "FleetService",
+        method: "ReadWorkspaceFile",
+      }) as Promise<WorkspaceFile>;
+    },
+    WriteWorkspaceFile(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.workspaceId) {
+        throw new Error("missing required field request.workspace_id");
+      }
+      const path = `v1/fleet/workspaces/${request.workspaceId}/file`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "PUT",
+        body,
+      }, {
+        service: "FleetService",
+        method: "WriteWorkspaceFile",
+      }) as Promise<WorkspaceFile>;
+    },
     ListNotes(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.workspaceId) {
         throw new Error("missing required field request.workspace_id");
@@ -1423,6 +1551,26 @@ export function createFleetServiceClient(
       }, {
         service: "FleetService",
         method: "StopRun",
+      }) as Promise<Run>;
+    },
+    ResumeRun(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/fleet/runs/${request.id}/resume`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "FleetService",
+        method: "ResumeRun",
       }) as Promise<Run>;
     },
     AnswerQuestion(request) { // eslint-disable-line @typescript-eslint/no-unused-vars

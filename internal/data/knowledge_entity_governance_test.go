@@ -214,7 +214,7 @@ func TestDDLKnowledgeEntityGovernance_FreshDBSkips(t *testing.T) {
 	}
 	var regclass *string
 	if err := db.QueryRowContext(context.Background(),
-		`SELECT to_regclass('knowledge_entities')::text`).Scan(&regclass); err != nil {
+		`SELECT to_regclass(current_schema() || '.knowledge_entities')::text`).Scan(&regclass); err != nil {
 		t.Fatal(err)
 	}
 	if regclass != nil && *regclass != "" {

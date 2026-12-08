@@ -101,7 +101,7 @@ defineEmits<{
   flex-shrink: 0
 
 .spirit-entry__emoji
-  font-size: 18px
+  font-size: var(--nt-fs-num-lg)
   line-height: 1
 
 .spirit-entry__name

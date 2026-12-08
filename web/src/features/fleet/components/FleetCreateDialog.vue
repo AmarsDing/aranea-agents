@@ -2,7 +2,7 @@
   <!-- 重置表单必须在 before-show：@show 在开场动画之后才触发，会清掉用户已经打的字。 -->
   <q-dialog v-model="state.createOpen" @before-show="onShow">
     <q-card class="fleet-create">
-      <q-card-section class="fleet-create__title">新建 worktree</q-card-section>
+      <q-card-section class="fleet-create__title">{{ $t('fleet.workspace.create') }}</q-card-section>
       <q-card-section class="fleet-create__body">
         <div class="fleet-create__row">
           <q-select
@@ -12,7 +12,7 @@
             outlined
             emit-value
             map-options
-            label="项目"
+            :label="$t('cc.compose.project')"
             :options="projectOptions"
           />
           <q-select
@@ -24,7 +24,7 @@
             fill-input
             hide-selected
             input-debounce="0"
-            label="起点"
+            :label="$t('fleet.workspace.base')"
             :options="refOptions"
             @filter="filterRefs"
             @input-value="(v: string) => (startFrom = v)"
@@ -35,17 +35,17 @@
           dense
           outlined
           autofocus
-          label="任务名"
-          placeholder="例如 fix-login-race（留空自动命名）"
+          :label="$t('fleet.workspace.taskName')"
+          :placeholder="$t('fleet.workspace.taskExample')"
           @keydown.enter.prevent="submit"
         />
         <q-select v-model="agent" dense outlined emit-value map-options label="Agent" :options="agentOptions">
           <template #after>
-            <q-toggle v-model="fullAccess" dense size="sm" label="完全放权" :disable="!agentSupportsFull" />
+            <q-toggle v-model="fullAccess" dense size="sm" :label="$t('cap.coding.modes.full')" :disable="!agentSupportsFull" />
           </template>
         </q-select>
         <div v-if="fullAccess" class="fleet-create__warn" role="note">
-          完全放权会让 agent 不经逐项批准就执行命令（{{ fullFlag }}）。worktree 只隔离文件，不隔离网络与本机其他目录。
+           {{ $t('fleet.workspace.fullAccessHint', { option: fullFlag }) }}
         </div>
         <q-input
           v-if="agent"
@@ -54,31 +54,32 @@
           outlined
           autogrow
           type="textarea"
-          label="第一句话（可选）"
-          placeholder="agent 启动后自动发给它；留空就只打开 agent"
+          :label="$t('fleet.workspace.initialPrompt')"
+          :placeholder="$t('fleet.workspace.initialPromptHint')"
         />
-        <q-expansion-item dense dense-toggle label="高级" class="fleet-create__adv">
+        <q-expansion-item dense dense-toggle :label="$t('toolsPage.editor.advancedTitle')" class="fleet-create__adv">
           <div class="fleet-create__advbody">
+            <q-input v-model="linkedIssue" dense outlined :maxlength="512" :label="$t('fleet.workspace.sourceAddress')" />
             <q-input
               v-model="branch"
               dense
               outlined
-              label="分支名（留空由任务名推导）"
+              :label="$t('fleet.workspace.branchName')"
               placeholder="feature/my-branch"
             />
-            <q-toggle v-model="fetch" dense label="创建前先 git fetch" />
+            <q-toggle v-model="fetch" dense :label="$t('fleet.workspace.fetchFirst')" />
           </div>
         </q-expansion-item>
       </q-card-section>
       <q-card-actions class="fleet-create__actions">
-        <q-toggle v-model="more" dense size="sm" label="继续创建" />
+        <q-toggle v-model="more" dense size="sm" :label="$t('fleet.workspace.proceed')" />
         <q-space />
-        <q-btn v-close-popup flat no-caps label="取消" />
+        <q-btn v-close-popup flat no-caps :label="$t('common.cancel')" />
         <q-btn
           unelevated
           no-caps
           color="primary"
-          label="创建（Enter）"
+          :label="$t('fleet.workspace.createEnter')"
           :loading="busy"
           :disable="!projectId"
           @click="submit"
@@ -89,6 +90,7 @@
 </template>
 
 <script setup lang="ts">
+import { i18n as workflowI18n } from '../../../i18n';
 import { computed, ref, watch } from 'vue';
 import { Notify } from 'quasar';
 import * as api from '../api';
@@ -103,6 +105,7 @@ const agent = ref('');
 const prompt = ref('');
 const fullAccess = ref(false);
 const branch = ref('');
+const linkedIssue = ref('');
 const fetch = ref(false);
 const more = ref(false);
 const busy = ref(false);
@@ -115,18 +118,19 @@ const projectOptions = computed(() =>
   state.projects.filter((p) => p.isGit).map((p) => ({ label: p.name, value: p.id })),
 );
 const agentOptions = computed(() => [
-  { label: '不启动 agent（空 worktree）', value: '' },
+  { label: workflowI18n.global.t('fleet.workspace.noAgent'), value: '' },
   ...availableAgents.value.map((a) => ({ label: a.label, value: a.id })),
 ]);
 const preset = computed(() => state.presets.find((p) => p.id === agent.value));
 const agentSupportsFull = computed(() => !!preset.value?.supportsFullAccess);
-const fullFlag = computed(() => (preset.value?.supportsFullAccess ? `${preset.value.command} 的免批准参数` : ''));
+const fullFlag = computed(() => (preset.value?.supportsFullAccess ? workflowI18n.global.t('fleet.workspace.toolFullAccessArgument', { tool: preset.value.command }) : ''));
 
 function onShow() {
   projectId.value = state.createProjectId || projectId.value || state.projects[0]?.id || '';
   name.value = '';
   prompt.value = '';
   branch.value = '';
+  linkedIssue.value = '';
   try {
     agent.value = localStorage.getItem(AGENT_KEY) ?? availableAgents.value[0]?.id ?? '';
   } catch {
@@ -177,14 +181,16 @@ async function submit() {
       prompt: prompt.value.trim(),
       fullAccess: fullAccess.value,
       fetch: fetch.value,
+      linkedIssue: linkedIssue.value.trim(),
     });
-    Notify.create({ type: 'info', message: `正在创建 worktree「${w.name}」（分支 ${w.branch}）` });
+    Notify.create({ type: 'info', message: workflowI18n.global.t('fleet.workspace.creatingNamed', { name: w.name, branch: w.branch }) });
     await refreshWorkspaces();
     selectWorkspace(w.id);
     if (more.value) {
       name.value = '';
       prompt.value = '';
       branch.value = '';
+      linkedIssue.value = '';
     } else {
       state.createOpen = false;
     }

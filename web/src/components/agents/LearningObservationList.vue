@@ -21,7 +21,11 @@
               <span
                 v-if="item.session_id"
                 class="observation-session-link"
+                role="button"
+                tabindex="0"
                 @click="copySessionId(item.session_id)"
+                @keydown.enter.prevent="copySessionId(item.session_id)"
+                @keydown.space.prevent="copySessionId(item.session_id)"
               >
                 Session: {{ item.session_id.slice(0, 12) }}...
                 <q-tooltip>{{ item.session_id }}（点击复制）</q-tooltip>
@@ -137,6 +141,7 @@ function observationKindLabel(kind: string): string {
 .observation-session-link {
   cursor: pointer;
 }
+
 .observation-session-link:hover {
   text-decoration: underline;
 }

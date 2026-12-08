@@ -440,7 +440,7 @@ function onListDrop(ev: DragEvent) {
 .kb-sidebar
   display: flex
   flex-direction: column
-  gap: 10px
+  gap: var(--nt-space-3)
   min-height: 0
 
   &__tree
@@ -454,25 +454,25 @@ function onListDrop(ev: DragEvent) {
   &__file-list
     display: flex
     flex-direction: column
-    padding: 4px
+    padding: var(--nt-space-1)
     border-radius: 0 0 var(--kb-radius-glass) var(--kb-radius-glass)
     transition: box-shadow 0.15s ease
 
     // SP2-8：drop 到列表 = 移到当前目录（合法目标发光，与树节点同语言）
     &--drop
-      box-shadow: inset 0 0 0 1px var(--kb-accent-cyan), inset 0 0 18px rgba(var(--hud-sky-rgb), 0.12)
+      box-shadow: inset 0 0 0 1px var(--kb-accent-cyan), var(--nt-glow-soft)
 
   &__file
     display: flex
     align-items: center
-    gap: 8px
+    gap: var(--nt-space-2)
     width: 100%
-    padding: 6px 10px
+    padding: var(--nt-space-2) var(--nt-space-3)
     border: 0
-    border-radius: 8px
+    border-radius: var(--nt-radius-m)
     background: transparent
     color: var(--kb-text-primary)
-    font-size: 13px
+    font-size: var(--nt-fs-body)
     text-align: left
     cursor: pointer
     transition: background 0.15s ease, color 0.15s ease
@@ -534,17 +534,17 @@ function onListDrop(ev: DragEvent) {
   // U0-5：chunk_count 角标 / 相对时间（次级信息，弱化层级；缺字段时模板侧隐藏）
   &__chunks
     flex: none
-    padding: 0 5px
+    padding: 0 var(--nt-space-1)
     border-radius: 6px
     background: var(--kb-glass-highlight)
     color: var(--kb-text-dim)
-    font-size: 10px
+    font-size: var(--nt-fs-micro)
     line-height: 16px
 
   &__mtime
     flex: none
     color: var(--kb-text-dim)
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     white-space: nowrap
 
   &__file-name
@@ -572,7 +572,7 @@ function onListDrop(ev: DragEvent) {
     color: var(--kb-danger)
 
   &__files-empty
-    padding: 14px
+    padding: var(--nt-space-4)
     color: var(--kb-text-dim)
 
   &__new

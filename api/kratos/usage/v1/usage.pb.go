@@ -184,13 +184,19 @@ type UsageSummary struct {
 	SuccessCount       int32                  `protobuf:"varint,3,opt,name=success_count,json=successCount,proto3" json:"success_count,omitempty"`
 	FailedCount        int32                  `protobuf:"varint,4,opt,name=failed_count,json=failedCount,proto3" json:"failed_count,omitempty"`
 	CancelledCount     int32                  `protobuf:"varint,5,opt,name=cancelled_count,json=cancelledCount,proto3" json:"cancelled_count,omitempty"`
-	InputTokens        int32                  `protobuf:"varint,6,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
-	OutputTokens       int32                  `protobuf:"varint,7,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
-	TotalTokens        int32                  `protobuf:"varint,8,opt,name=total_tokens,json=totalTokens,proto3" json:"total_tokens,omitempty"`
+	InputTokens        int64                  `protobuf:"varint,6,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens       int64                  `protobuf:"varint,7,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	TotalTokens        int64                  `protobuf:"varint,8,opt,name=total_tokens,json=totalTokens,proto3" json:"total_tokens,omitempty"`
 	TotalCostMicroUsd  int64                  `protobuf:"varint,9,opt,name=total_cost_micro_usd,json=totalCostMicroUsd,proto3" json:"total_cost_micro_usd,omitempty"`
 	AvgLatencyMs       float64                `protobuf:"fixed64,10,opt,name=avg_latency_ms,json=avgLatencyMs,proto3" json:"avg_latency_ms,omitempty"`
 	AvgTokensPerSecond float64                `protobuf:"fixed64,11,opt,name=avg_tokens_per_second,json=avgTokensPerSecond,proto3" json:"avg_tokens_per_second,omitempty"`
 	SuccessRate        float64                `protobuf:"fixed64,12,opt,name=success_rate,json=successRate,proto3" json:"success_rate,omitempty"`
+	CachedInputTokens  int64                  `protobuf:"varint,13,opt,name=cached_input_tokens,json=cachedInputTokens,proto3" json:"cached_input_tokens,omitempty"`
+	CacheWriteTokens   int64                  `protobuf:"varint,14,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3" json:"cache_write_tokens,omitempty"`
+	ReasoningTokens    int64                  `protobuf:"varint,15,opt,name=reasoning_tokens,json=reasoningTokens,proto3" json:"reasoning_tokens,omitempty"`
+	EmbeddingTokens    int64                  `protobuf:"varint,16,opt,name=embedding_tokens,json=embeddingTokens,proto3" json:"embedding_tokens,omitempty"`
+	AvgTtftMs          float64                `protobuf:"fixed64,17,opt,name=avg_ttft_ms,json=avgTtftMs,proto3" json:"avg_ttft_ms,omitempty"`
+	CacheHitRate       float64                `protobuf:"fixed64,18,opt,name=cache_hit_rate,json=cacheHitRate,proto3" json:"cache_hit_rate,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -260,21 +266,21 @@ func (x *UsageSummary) GetCancelledCount() int32 {
 	return 0
 }
 
-func (x *UsageSummary) GetInputTokens() int32 {
+func (x *UsageSummary) GetInputTokens() int64 {
 	if x != nil {
 		return x.InputTokens
 	}
 	return 0
 }
 
-func (x *UsageSummary) GetOutputTokens() int32 {
+func (x *UsageSummary) GetOutputTokens() int64 {
 	if x != nil {
 		return x.OutputTokens
 	}
 	return 0
 }
 
-func (x *UsageSummary) GetTotalTokens() int32 {
+func (x *UsageSummary) GetTotalTokens() int64 {
 	if x != nil {
 		return x.TotalTokens
 	}
@@ -309,19 +315,65 @@ func (x *UsageSummary) GetSuccessRate() float64 {
 	return 0
 }
 
+func (x *UsageSummary) GetCachedInputTokens() int64 {
+	if x != nil {
+		return x.CachedInputTokens
+	}
+	return 0
+}
+
+func (x *UsageSummary) GetCacheWriteTokens() int64 {
+	if x != nil {
+		return x.CacheWriteTokens
+	}
+	return 0
+}
+
+func (x *UsageSummary) GetReasoningTokens() int64 {
+	if x != nil {
+		return x.ReasoningTokens
+	}
+	return 0
+}
+
+func (x *UsageSummary) GetEmbeddingTokens() int64 {
+	if x != nil {
+		return x.EmbeddingTokens
+	}
+	return 0
+}
+
+func (x *UsageSummary) GetAvgTtftMs() float64 {
+	if x != nil {
+		return x.AvgTtftMs
+	}
+	return 0
+}
+
+func (x *UsageSummary) GetCacheHitRate() float64 {
+	if x != nil {
+		return x.CacheHitRate
+	}
+	return 0
+}
+
 type UsageTrendPoint struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	DateKey            string                 `protobuf:"bytes,1,opt,name=date_key,json=dateKey,proto3" json:"date_key,omitempty"`
 	CallCount          int32                  `protobuf:"varint,2,opt,name=call_count,json=callCount,proto3" json:"call_count,omitempty"`
-	InputTokens        int32                  `protobuf:"varint,3,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
-	OutputTokens       int32                  `protobuf:"varint,4,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
-	TotalTokens        int32                  `protobuf:"varint,5,opt,name=total_tokens,json=totalTokens,proto3" json:"total_tokens,omitempty"`
+	InputTokens        int64                  `protobuf:"varint,3,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens       int64                  `protobuf:"varint,4,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	TotalTokens        int64                  `protobuf:"varint,5,opt,name=total_tokens,json=totalTokens,proto3" json:"total_tokens,omitempty"`
 	TotalCostMicroUsd  int64                  `protobuf:"varint,6,opt,name=total_cost_micro_usd,json=totalCostMicroUsd,proto3" json:"total_cost_micro_usd,omitempty"`
 	SuccessCount       int32                  `protobuf:"varint,7,opt,name=success_count,json=successCount,proto3" json:"success_count,omitempty"`
 	FailedCount        int32                  `protobuf:"varint,8,opt,name=failed_count,json=failedCount,proto3" json:"failed_count,omitempty"`
 	CancelledCount     int32                  `protobuf:"varint,9,opt,name=cancelled_count,json=cancelledCount,proto3" json:"cancelled_count,omitempty"`
 	AvgLatencyMs       float64                `protobuf:"fixed64,10,opt,name=avg_latency_ms,json=avgLatencyMs,proto3" json:"avg_latency_ms,omitempty"`
 	AvgTokensPerSecond float64                `protobuf:"fixed64,11,opt,name=avg_tokens_per_second,json=avgTokensPerSecond,proto3" json:"avg_tokens_per_second,omitempty"`
+	CachedInputTokens  int64                  `protobuf:"varint,12,opt,name=cached_input_tokens,json=cachedInputTokens,proto3" json:"cached_input_tokens,omitempty"`
+	CacheWriteTokens   int64                  `protobuf:"varint,13,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3" json:"cache_write_tokens,omitempty"`
+	CacheHitRate       float64                `protobuf:"fixed64,14,opt,name=cache_hit_rate,json=cacheHitRate,proto3" json:"cache_hit_rate,omitempty"`
+	AvgTtftMs          float64                `protobuf:"fixed64,15,opt,name=avg_ttft_ms,json=avgTtftMs,proto3" json:"avg_ttft_ms,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -370,21 +422,21 @@ func (x *UsageTrendPoint) GetCallCount() int32 {
 	return 0
 }
 
-func (x *UsageTrendPoint) GetInputTokens() int32 {
+func (x *UsageTrendPoint) GetInputTokens() int64 {
 	if x != nil {
 		return x.InputTokens
 	}
 	return 0
 }
 
-func (x *UsageTrendPoint) GetOutputTokens() int32 {
+func (x *UsageTrendPoint) GetOutputTokens() int64 {
 	if x != nil {
 		return x.OutputTokens
 	}
 	return 0
 }
 
-func (x *UsageTrendPoint) GetTotalTokens() int32 {
+func (x *UsageTrendPoint) GetTotalTokens() int64 {
 	if x != nil {
 		return x.TotalTokens
 	}
@@ -433,6 +485,34 @@ func (x *UsageTrendPoint) GetAvgTokensPerSecond() float64 {
 	return 0
 }
 
+func (x *UsageTrendPoint) GetCachedInputTokens() int64 {
+	if x != nil {
+		return x.CachedInputTokens
+	}
+	return 0
+}
+
+func (x *UsageTrendPoint) GetCacheWriteTokens() int64 {
+	if x != nil {
+		return x.CacheWriteTokens
+	}
+	return 0
+}
+
+func (x *UsageTrendPoint) GetCacheHitRate() float64 {
+	if x != nil {
+		return x.CacheHitRate
+	}
+	return 0
+}
+
+func (x *UsageTrendPoint) GetAvgTtftMs() float64 {
+	if x != nil {
+		return x.AvgTtftMs
+	}
+	return 0
+}
+
 type UsageBreakdownRow struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	ProviderCode       string                 `protobuf:"bytes,1,opt,name=provider_code,json=providerCode,proto3" json:"provider_code,omitempty"`
@@ -441,13 +521,18 @@ type UsageBreakdownRow struct {
 	AgentId            string                 `protobuf:"bytes,4,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	AgentKey           string                 `protobuf:"bytes,5,opt,name=agent_key,json=agentKey,proto3" json:"agent_key,omitempty"`
 	CallCount          int32                  `protobuf:"varint,6,opt,name=call_count,json=callCount,proto3" json:"call_count,omitempty"`
-	InputTokens        int32                  `protobuf:"varint,7,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
-	OutputTokens       int32                  `protobuf:"varint,8,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
-	TotalTokens        int32                  `protobuf:"varint,9,opt,name=total_tokens,json=totalTokens,proto3" json:"total_tokens,omitempty"`
+	InputTokens        int64                  `protobuf:"varint,7,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens       int64                  `protobuf:"varint,8,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	TotalTokens        int64                  `protobuf:"varint,9,opt,name=total_tokens,json=totalTokens,proto3" json:"total_tokens,omitempty"`
 	TotalCostMicroUsd  int64                  `protobuf:"varint,10,opt,name=total_cost_micro_usd,json=totalCostMicroUsd,proto3" json:"total_cost_micro_usd,omitempty"`
 	AvgLatencyMs       float64                `protobuf:"fixed64,11,opt,name=avg_latency_ms,json=avgLatencyMs,proto3" json:"avg_latency_ms,omitempty"`
 	AvgTokensPerSecond float64                `protobuf:"fixed64,12,opt,name=avg_tokens_per_second,json=avgTokensPerSecond,proto3" json:"avg_tokens_per_second,omitempty"`
 	SuccessRate        float64                `protobuf:"fixed64,13,opt,name=success_rate,json=successRate,proto3" json:"success_rate,omitempty"`
+	CachedInputTokens  int64                  `protobuf:"varint,14,opt,name=cached_input_tokens,json=cachedInputTokens,proto3" json:"cached_input_tokens,omitempty"`
+	CacheWriteTokens   int64                  `protobuf:"varint,15,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3" json:"cache_write_tokens,omitempty"`
+	CacheHitRate       float64                `protobuf:"fixed64,16,opt,name=cache_hit_rate,json=cacheHitRate,proto3" json:"cache_hit_rate,omitempty"`
+	AvgTtftMs          float64                `protobuf:"fixed64,17,opt,name=avg_ttft_ms,json=avgTtftMs,proto3" json:"avg_ttft_ms,omitempty"`
+	FailedCount        int32                  `protobuf:"varint,18,opt,name=failed_count,json=failedCount,proto3" json:"failed_count,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -524,21 +609,21 @@ func (x *UsageBreakdownRow) GetCallCount() int32 {
 	return 0
 }
 
-func (x *UsageBreakdownRow) GetInputTokens() int32 {
+func (x *UsageBreakdownRow) GetInputTokens() int64 {
 	if x != nil {
 		return x.InputTokens
 	}
 	return 0
 }
 
-func (x *UsageBreakdownRow) GetOutputTokens() int32 {
+func (x *UsageBreakdownRow) GetOutputTokens() int64 {
 	if x != nil {
 		return x.OutputTokens
 	}
 	return 0
 }
 
-func (x *UsageBreakdownRow) GetTotalTokens() int32 {
+func (x *UsageBreakdownRow) GetTotalTokens() int64 {
 	if x != nil {
 		return x.TotalTokens
 	}
@@ -573,6 +658,41 @@ func (x *UsageBreakdownRow) GetSuccessRate() float64 {
 	return 0
 }
 
+func (x *UsageBreakdownRow) GetCachedInputTokens() int64 {
+	if x != nil {
+		return x.CachedInputTokens
+	}
+	return 0
+}
+
+func (x *UsageBreakdownRow) GetCacheWriteTokens() int64 {
+	if x != nil {
+		return x.CacheWriteTokens
+	}
+	return 0
+}
+
+func (x *UsageBreakdownRow) GetCacheHitRate() float64 {
+	if x != nil {
+		return x.CacheHitRate
+	}
+	return 0
+}
+
+func (x *UsageBreakdownRow) GetAvgTtftMs() float64 {
+	if x != nil {
+		return x.AvgTtftMs
+	}
+	return 0
+}
+
+func (x *UsageBreakdownRow) GetFailedCount() int32 {
+	if x != nil {
+		return x.FailedCount
+	}
+	return 0
+}
+
 // UsageModelInsight marks models with high cost and poor efficiency (low TPS / failures).
 type UsageModelInsight struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
@@ -580,7 +700,7 @@ type UsageModelInsight struct {
 	ModelApiId         string                 `protobuf:"bytes,2,opt,name=model_api_id,json=modelApiId,proto3" json:"model_api_id,omitempty"`
 	ModelDisplayName   string                 `protobuf:"bytes,3,opt,name=model_display_name,json=modelDisplayName,proto3" json:"model_display_name,omitempty"`
 	CallCount          int32                  `protobuf:"varint,4,opt,name=call_count,json=callCount,proto3" json:"call_count,omitempty"`
-	TotalTokens        int32                  `protobuf:"varint,5,opt,name=total_tokens,json=totalTokens,proto3" json:"total_tokens,omitempty"`
+	TotalTokens        int64                  `protobuf:"varint,5,opt,name=total_tokens,json=totalTokens,proto3" json:"total_tokens,omitempty"`
 	TotalCostMicroUsd  int64                  `protobuf:"varint,6,opt,name=total_cost_micro_usd,json=totalCostMicroUsd,proto3" json:"total_cost_micro_usd,omitempty"`
 	AvgLatencyMs       float64                `protobuf:"fixed64,7,opt,name=avg_latency_ms,json=avgLatencyMs,proto3" json:"avg_latency_ms,omitempty"`
 	AvgTokensPerSecond float64                `protobuf:"fixed64,8,opt,name=avg_tokens_per_second,json=avgTokensPerSecond,proto3" json:"avg_tokens_per_second,omitempty"`
@@ -648,7 +768,7 @@ func (x *UsageModelInsight) GetCallCount() int32 {
 	return 0
 }
 
-func (x *UsageModelInsight) GetTotalTokens() int32 {
+func (x *UsageModelInsight) GetTotalTokens() int64 {
 	if x != nil {
 		return x.TotalTokens
 	}
@@ -744,11 +864,13 @@ type TokenUsageEvent struct {
 	CreatedAt                      string                 `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// Resolved display names (list queries only; empty when the referenced
 	// entity was deleted). agent_name falls back to the session's agent.
-	AgentName     string `protobuf:"bytes,51,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
-	SessionTitle  string `protobuf:"bytes,52,opt,name=session_title,json=sessionTitle,proto3" json:"session_title,omitempty"`
-	TeamName      string `protobuf:"bytes,53,opt,name=team_name,json=teamName,proto3" json:"team_name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	AgentName              string `protobuf:"bytes,51,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
+	SessionTitle           string `protobuf:"bytes,52,opt,name=session_title,json=sessionTitle,proto3" json:"session_title,omitempty"`
+	TeamName               string `protobuf:"bytes,53,opt,name=team_name,json=teamName,proto3" json:"team_name,omitempty"`
+	CacheWriteTokens       int32  `protobuf:"varint,54,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3" json:"cache_write_tokens,omitempty"`
+	CacheWriteCostMicroUsd int64  `protobuf:"varint,55,opt,name=cache_write_cost_micro_usd,json=cacheWriteCostMicroUsd,proto3" json:"cache_write_cost_micro_usd,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *TokenUsageEvent) Reset() {
@@ -1150,6 +1272,20 @@ func (x *TokenUsageEvent) GetTeamName() string {
 		return x.TeamName
 	}
 	return ""
+}
+
+func (x *TokenUsageEvent) GetCacheWriteTokens() int32 {
+	if x != nil {
+		return x.CacheWriteTokens
+	}
+	return 0
+}
+
+func (x *TokenUsageEvent) GetCacheWriteCostMicroUsd() int64 {
+	if x != nil {
+		return x.CacheWriteCostMicroUsd
+	}
+	return 0
 }
 
 type UsageQuotaDashboard struct {
@@ -2951,7 +3087,7 @@ const file_kratos_usage_v1_usage_proto_rawDesc = "" +
 	"\x06offset\x18\f \x01(\x05R\x06offset\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\r \x01(\tR\tsessionId\x12\x16\n" +
-	"\x06effort\x18\x0e \x01(\tR\x06effort\"\xdb\x03\n" +
+	"\x06effort\x18\x0e \x01(\tR\x06effort\"\xd5\x05\n" +
 	"\fUsageSummary\x12\x1d\n" +
 	"\n" +
 	"call_count\x18\x01 \x01(\x05R\tcallCount\x12#\n" +
@@ -2959,28 +3095,38 @@ const file_kratos_usage_v1_usage_proto_rawDesc = "" +
 	"\rsuccess_count\x18\x03 \x01(\x05R\fsuccessCount\x12!\n" +
 	"\ffailed_count\x18\x04 \x01(\x05R\vfailedCount\x12'\n" +
 	"\x0fcancelled_count\x18\x05 \x01(\x05R\x0ecancelledCount\x12!\n" +
-	"\finput_tokens\x18\x06 \x01(\x05R\vinputTokens\x12#\n" +
-	"\routput_tokens\x18\a \x01(\x05R\foutputTokens\x12!\n" +
-	"\ftotal_tokens\x18\b \x01(\x05R\vtotalTokens\x12/\n" +
+	"\finput_tokens\x18\x06 \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\a \x01(\x03R\foutputTokens\x12!\n" +
+	"\ftotal_tokens\x18\b \x01(\x03R\vtotalTokens\x12/\n" +
 	"\x14total_cost_micro_usd\x18\t \x01(\x03R\x11totalCostMicroUsd\x12$\n" +
 	"\x0eavg_latency_ms\x18\n" +
 	" \x01(\x01R\favgLatencyMs\x121\n" +
 	"\x15avg_tokens_per_second\x18\v \x01(\x01R\x12avgTokensPerSecond\x12!\n" +
-	"\fsuccess_rate\x18\f \x01(\x01R\vsuccessRate\"\xb1\x03\n" +
+	"\fsuccess_rate\x18\f \x01(\x01R\vsuccessRate\x12.\n" +
+	"\x13cached_input_tokens\x18\r \x01(\x03R\x11cachedInputTokens\x12,\n" +
+	"\x12cache_write_tokens\x18\x0e \x01(\x03R\x10cacheWriteTokens\x12)\n" +
+	"\x10reasoning_tokens\x18\x0f \x01(\x03R\x0freasoningTokens\x12)\n" +
+	"\x10embedding_tokens\x18\x10 \x01(\x03R\x0fembeddingTokens\x12\x1e\n" +
+	"\vavg_ttft_ms\x18\x11 \x01(\x01R\tavgTtftMs\x12$\n" +
+	"\x0ecache_hit_rate\x18\x12 \x01(\x01R\fcacheHitRate\"\xd5\x04\n" +
 	"\x0fUsageTrendPoint\x12\x19\n" +
 	"\bdate_key\x18\x01 \x01(\tR\adateKey\x12\x1d\n" +
 	"\n" +
 	"call_count\x18\x02 \x01(\x05R\tcallCount\x12!\n" +
-	"\finput_tokens\x18\x03 \x01(\x05R\vinputTokens\x12#\n" +
-	"\routput_tokens\x18\x04 \x01(\x05R\foutputTokens\x12!\n" +
-	"\ftotal_tokens\x18\x05 \x01(\x05R\vtotalTokens\x12/\n" +
+	"\finput_tokens\x18\x03 \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\x04 \x01(\x03R\foutputTokens\x12!\n" +
+	"\ftotal_tokens\x18\x05 \x01(\x03R\vtotalTokens\x12/\n" +
 	"\x14total_cost_micro_usd\x18\x06 \x01(\x03R\x11totalCostMicroUsd\x12#\n" +
 	"\rsuccess_count\x18\a \x01(\x05R\fsuccessCount\x12!\n" +
 	"\ffailed_count\x18\b \x01(\x05R\vfailedCount\x12'\n" +
 	"\x0fcancelled_count\x18\t \x01(\x05R\x0ecancelledCount\x12$\n" +
 	"\x0eavg_latency_ms\x18\n" +
 	" \x01(\x01R\favgLatencyMs\x121\n" +
-	"\x15avg_tokens_per_second\x18\v \x01(\x01R\x12avgTokensPerSecond\"\xf7\x03\n" +
+	"\x15avg_tokens_per_second\x18\v \x01(\x01R\x12avgTokensPerSecond\x12.\n" +
+	"\x13cached_input_tokens\x18\f \x01(\x03R\x11cachedInputTokens\x12,\n" +
+	"\x12cache_write_tokens\x18\r \x01(\x03R\x10cacheWriteTokens\x12$\n" +
+	"\x0ecache_hit_rate\x18\x0e \x01(\x01R\fcacheHitRate\x12\x1e\n" +
+	"\vavg_ttft_ms\x18\x0f \x01(\x01R\tavgTtftMs\"\xbe\x05\n" +
 	"\x11UsageBreakdownRow\x12#\n" +
 	"\rprovider_code\x18\x01 \x01(\tR\fproviderCode\x12 \n" +
 	"\fmodel_api_id\x18\x02 \x01(\tR\n" +
@@ -2990,14 +3136,19 @@ const file_kratos_usage_v1_usage_proto_rawDesc = "" +
 	"\tagent_key\x18\x05 \x01(\tR\bagentKey\x12\x1d\n" +
 	"\n" +
 	"call_count\x18\x06 \x01(\x05R\tcallCount\x12!\n" +
-	"\finput_tokens\x18\a \x01(\x05R\vinputTokens\x12#\n" +
-	"\routput_tokens\x18\b \x01(\x05R\foutputTokens\x12!\n" +
-	"\ftotal_tokens\x18\t \x01(\x05R\vtotalTokens\x12/\n" +
+	"\finput_tokens\x18\a \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\b \x01(\x03R\foutputTokens\x12!\n" +
+	"\ftotal_tokens\x18\t \x01(\x03R\vtotalTokens\x12/\n" +
 	"\x14total_cost_micro_usd\x18\n" +
 	" \x01(\x03R\x11totalCostMicroUsd\x12$\n" +
 	"\x0eavg_latency_ms\x18\v \x01(\x01R\favgLatencyMs\x121\n" +
 	"\x15avg_tokens_per_second\x18\f \x01(\x01R\x12avgTokensPerSecond\x12!\n" +
-	"\fsuccess_rate\x18\r \x01(\x01R\vsuccessRate\"\x8d\x03\n" +
+	"\fsuccess_rate\x18\r \x01(\x01R\vsuccessRate\x12.\n" +
+	"\x13cached_input_tokens\x18\x0e \x01(\x03R\x11cachedInputTokens\x12,\n" +
+	"\x12cache_write_tokens\x18\x0f \x01(\x03R\x10cacheWriteTokens\x12$\n" +
+	"\x0ecache_hit_rate\x18\x10 \x01(\x01R\fcacheHitRate\x12\x1e\n" +
+	"\vavg_ttft_ms\x18\x11 \x01(\x01R\tavgTtftMs\x12!\n" +
+	"\ffailed_count\x18\x12 \x01(\x05R\vfailedCount\"\x8d\x03\n" +
 	"\x11UsageModelInsight\x12#\n" +
 	"\rprovider_code\x18\x01 \x01(\tR\fproviderCode\x12 \n" +
 	"\fmodel_api_id\x18\x02 \x01(\tR\n" +
@@ -3005,13 +3156,13 @@ const file_kratos_usage_v1_usage_proto_rawDesc = "" +
 	"\x12model_display_name\x18\x03 \x01(\tR\x10modelDisplayName\x12\x1d\n" +
 	"\n" +
 	"call_count\x18\x04 \x01(\x05R\tcallCount\x12!\n" +
-	"\ftotal_tokens\x18\x05 \x01(\x05R\vtotalTokens\x12/\n" +
+	"\ftotal_tokens\x18\x05 \x01(\x03R\vtotalTokens\x12/\n" +
 	"\x14total_cost_micro_usd\x18\x06 \x01(\x03R\x11totalCostMicroUsd\x12$\n" +
 	"\x0eavg_latency_ms\x18\a \x01(\x01R\favgLatencyMs\x121\n" +
 	"\x15avg_tokens_per_second\x18\b \x01(\x01R\x12avgTokensPerSecond\x12!\n" +
 	"\fsuccess_rate\x18\t \x01(\x01R\vsuccessRate\x12\x14\n" +
 	"\x05flags\x18\n" +
-	" \x03(\tR\x05flags\"\xed\x10\n" +
+	" \x03(\tR\x05flags\"\xd7\x11\n" +
 	"\x0fTokenUsageEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\voccurred_at\x18\x02 \x01(\tR\n" +
@@ -3079,7 +3230,9 @@ const file_kratos_usage_v1_usage_proto_rawDesc = "" +
 	"\n" +
 	"agent_name\x183 \x01(\tR\tagentName\x12#\n" +
 	"\rsession_title\x184 \x01(\tR\fsessionTitle\x12\x1b\n" +
-	"\tteam_name\x185 \x01(\tR\bteamName\"\xd6\x01\n" +
+	"\tteam_name\x185 \x01(\tR\bteamName\x12,\n" +
+	"\x12cache_write_tokens\x186 \x01(\x05R\x10cacheWriteTokens\x12:\n" +
+	"\x1acache_write_cost_micro_usd\x187 \x01(\x03R\x16cacheWriteCostMicroUsd\"\xd6\x01\n" +
 	"\x13UsageQuotaDashboard\x12)\n" +
 	"\x10configured_count\x18\x01 \x01(\x05R\x0fconfiguredCount\x12-\n" +
 	"\x13total_cap_micro_usd\x18\x02 \x01(\x03R\x10totalCapMicroUsd\x121\n" +

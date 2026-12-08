@@ -77,7 +77,7 @@ func (f *fileToolSet) diffEdit(
 	req *diffEditRequest,
 ) (*diffEditResponse, error) {
 	rsp := &diffEditResponse{
-		BaseDirectory: f.baseDir,
+		BaseDirectory: f.effectiveBaseDir(ctx),
 		FileName:      req.FileName,
 	}
 	if err := f.validateDiffEditRequest(req); err != nil {

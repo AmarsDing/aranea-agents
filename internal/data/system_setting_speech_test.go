@@ -161,3 +161,37 @@ func TestSystemSettingRepo_GetSpeechNotFound(t *testing.T) {
 		t.Fatal("expected error for missing singleton row")
 	}
 }
+
+func TestSystemSettingRepo_UpdatePreservesSpeechOverlay(t *testing.T) {
+	r := setupSpeechSettingRepo(t)
+	ctx := context.Background()
+
+	on := true
+	_, err := r.UpdateSpeech(ctx, biz.SpeechSetting{
+		ASR: biz.ASRProviderConfig{
+			Driver: "volcengine", Endpoint: "wss://asr", APIKey: "api-1", Language: "zh-CN",
+		},
+		TTS: biz.TTSProviderConfig{
+			Driver: "volcengine", Endpoint: "wss://tts", APIKey: "api-2", Voice: "zh_female_x", SpeedRatio: 1.25,
+		},
+		ArchiveUserAudio: &on,
+	}, true, true)
+	if err != nil {
+		t.Fatalf("UpdateSpeech: %v", err)
+	}
+
+	// Updating core general fields must NOT return a zeroed-out Speech section.
+	updated, err := r.Update(ctx, "/root", "/work", 5_000_000, "https://a2a.example.com", true)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if !biz.SpeechASRConfigured(updated.Speech) || !biz.SpeechTTSConfigured(updated.Speech) {
+		t.Fatalf("Update must preserve Speech configured state, got %#v", updated.Speech)
+	}
+	if updated.Speech.ASR.Endpoint != "wss://asr" || updated.Speech.TTS.Voice != "zh_female_x" {
+		t.Fatalf("Update must preserve Speech fields, got %#v", updated.Speech)
+	}
+	if updated.Speech.ArchiveUserAudio == nil || !*updated.Speech.ArchiveUserAudio {
+		t.Fatalf("Update must preserve ArchiveUserAudio, got %#v", updated.Speech.ArchiveUserAudio)
+	}
+}

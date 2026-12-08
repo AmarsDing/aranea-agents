@@ -99,10 +99,10 @@ function onScopeSelect(key: string | null) {
 
 <style lang="scss" scoped>
 .knowledge-scope-picker {
-  margin-right: 4px;
-  padding: 0 8px;
+  margin-right: var(--nt-space-1);
+  padding: 0 var(--nt-space-2);
   color: var(--color-text-secondary);
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
 
   &:hover {
     color: var(--color-accent);
@@ -125,12 +125,12 @@ function onScopeSelect(key: string | null) {
     max-width: 320px;
     max-height: 320px;
     overflow-y: auto;
-    padding: 8px;
+    padding: var(--nt-space-2);
   }
 
   &__title {
-    padding: 2px 8px 6px;
-    font-size: 11px;
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2) var(--nt-space-2);
+    font-size: var(--nt-fs-micro);
     font-weight: 600;
     letter-spacing: 0.04em;
     color: var(--color-text-secondary);

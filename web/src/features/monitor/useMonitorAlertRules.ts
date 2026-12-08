@@ -15,7 +15,11 @@ export function useMonitorAlertRules() {
 
   async function load() {
     try {
-      await Promise.all([monitorStore.loadAlertRules(), monitorStore.loadAlertMetrics(), monitorStore.loadAlertChannelOptions()]);
+      await Promise.all([
+        monitorStore.loadAlertRules(),
+        monitorStore.loadAlertMetrics(),
+        monitorStore.loadAlertChannelOptions(),
+      ]);
     } catch (e) {
       $q.notify({ type: 'negative', message: e instanceof Error ? e.message : t('monitorPage.alerts.loadFailed') });
     }
@@ -41,6 +45,25 @@ export function useMonitorAlertRules() {
     });
   }
 
+  /** 刷新覆盖未保存修改前的确认。 */
+  function confirmDiscardChanges(): Promise<boolean> {
+    return confirm({
+      title: t('ops.health.rulesTitle'),
+      message: t('ops.health.rulesUnsavedConfirm'),
+      cancelLabel: t('common.cancel'),
+      confirmLabel: t('ops.common.refresh'),
+      tone: 'danger',
+    });
+  }
+
+  async function reloadMetrics() {
+    try {
+      await monitorStore.loadAlertMetrics();
+    } catch {
+      /* background metric refresh is best-effort; avoid toast spam */
+    }
+  }
+
   onMounted(() => {
     void load();
   });
@@ -53,7 +76,9 @@ export function useMonitorAlertRules() {
     metrics: alertMetrics,
     metricsLoading: alertMetricsLoading,
     load,
+    reloadMetrics,
     save,
     confirmRemoveRule,
+    confirmDiscardChanges,
   };
 }

@@ -404,6 +404,105 @@ func TestUsecase_Update(t *testing.T) {
 			wantErr: true,
 			reason:  "HOOK",
 		},
+		{
+			name: "preserves existing webhook_secret when incoming is masked",
+			id:   "h1",
+			current: Hook{
+				ID:         "h1",
+				Key:        "notify_hook",
+				Name:       "Notify Hook",
+				Status:     "active",
+				ConfigJSON: `{"callback_point":"before_tool","action":{"type":"notify","webhook_url":"https://example.com/a","webhook_secret":"top-secret"}}`,
+			},
+			patch: HookPatch{
+				ConfigJSON: StrPtr(`{"callback_point":"before_tool","action":{"type":"notify","webhook_url":"https://example.com/b","webhook_secret":"******"}}`),
+			},
+			wantErr: false,
+			assertFn: func(t *testing.T, merged Hook) {
+				act := merged.ActionFromConfig()
+				if act.WebhookSecret != "top-secret" {
+					t.Fatalf("WebhookSecret = %q, want preserved %q", act.WebhookSecret, "top-secret")
+				}
+				if act.WebhookURL != "https://example.com/b" {
+					t.Fatalf("WebhookURL = %q, want updated URL", act.WebhookURL)
+				}
+			},
+		},
+		{
+			name: "preserves existing webhook_secret when incoming is empty for notify",
+			id:   "h1",
+			current: Hook{
+				ID:         "h1",
+				Key:        "notify_hook",
+				Name:       "Notify Hook",
+				Status:     "active",
+				ConfigJSON: `{"callback_point":"before_tool","action":{"type":"notify","webhook_url":"https://example.com/a","webhook_secret":"top-secret"}}`,
+			},
+			patch: HookPatch{
+				ConfigJSON: StrPtr(`{"callback_point":"before_tool","action":{"type":"notify","webhook_url":"https://example.com/a","webhook_secret":""}}`),
+			},
+			wantErr: false,
+			assertFn: func(t *testing.T, merged Hook) {
+				if got := merged.ActionFromConfig().WebhookSecret; got != "top-secret" {
+					t.Fatalf("WebhookSecret = %q, want preserved %q", got, "top-secret")
+				}
+			},
+		},
+		{
+			name: "replaces webhook_secret when new secret provided",
+			id:   "h1",
+			current: Hook{
+				ID:         "h1",
+				Key:        "notify_hook",
+				Name:       "Notify Hook",
+				Status:     "active",
+				ConfigJSON: `{"callback_point":"before_tool","action":{"type":"notify","webhook_url":"https://example.com/a","webhook_secret":"old-secret"}}`,
+			},
+			patch: HookPatch{
+				ConfigJSON: StrPtr(`{"callback_point":"before_tool","action":{"type":"notify","webhook_url":"https://example.com/a","webhook_secret":"new-secret"}}`),
+			},
+			wantErr: false,
+			assertFn: func(t *testing.T, merged Hook) {
+				if got := merged.ActionFromConfig().WebhookSecret; got != "new-secret" {
+					t.Fatalf("WebhookSecret = %q, want %q", got, "new-secret")
+				}
+			},
+		},
+		{
+			name: "clears secret when action type changes away from notify",
+			id:   "h1",
+			current: Hook{
+				ID:         "h1",
+				Key:        "notify_hook",
+				Name:       "Notify Hook",
+				Status:     "active",
+				ConfigJSON: `{"callback_point":"before_tool","action":{"type":"notify","webhook_url":"https://example.com/a","webhook_secret":"old-secret"}}`,
+			},
+			patch: HookPatch{
+				ConfigJSON: StrPtr(`{"callback_point":"before_tool","action":{"type":"log","message":"ok"}}`),
+			},
+			wantErr: false,
+			assertFn: func(t *testing.T, merged Hook) {
+				if got := merged.ActionFromConfig().WebhookSecret; got != "" {
+					t.Fatalf("WebhookSecret = %q, want empty after switching action type", got)
+				}
+			},
+		},
+		{
+			name:    "compacts pretty-printed config_json on save",
+			id:      "h1",
+			current: existingHook,
+			patch: HookPatch{
+				ConfigJSON: StrPtr("{\n  \"callback_point\": \"before_tool\",\n  \"action\": {\"type\": \"log\"}\n}"),
+			},
+			wantErr: false,
+			assertFn: func(t *testing.T, merged Hook) {
+				want := `{"callback_point":"before_tool","action":{"type":"log"}}`
+				if merged.ConfigJSON != want {
+					t.Fatalf("ConfigJSON = %q, want compacted %q", merged.ConfigJSON, want)
+				}
+			},
+		},
 	}
 
 	for _, tt := range tests {

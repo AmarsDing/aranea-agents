@@ -71,8 +71,12 @@ func (r *hookRepo) hookListQuery(ctx context.Context, q bizhook.ListQuery) *ent.
 			platformhook.DescriptionContainsFold(s),
 		))
 	}
-	if cp := strings.TrimSpace(q.CallbackPoint); cp != "" {
-		pq = pq.Where(platformhook.ConfigJSONContainsFold(`"callback_point":"` + cp + `"`))
+	if cp := bizhook.NormalizeCallbackPoint(q.CallbackPoint); cp != "" {
+		pq = pq.Where(platformhook.Or(
+			platformhook.ConfigJSONContainsFold(`"callback_point":"`+cp+`"`),
+			platformhook.ConfigJSONContainsFold(`"callback_point": "`+cp+`"`),
+			platformhook.ConfigJSONContainsFold(`"callback_point" : "`+cp+`"`),
+		))
 	}
 	return pq
 }

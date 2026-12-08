@@ -715,3 +715,23 @@ func TestRetryTransport_RetryAfterCappedAtMaxDelay(t *testing.T) {
 		t.Errorf("delay = %v, want 10ms (capped at maxDelay)", delays[0])
 	}
 }
+
+func TestBackoffDelay_NoInt64Overflow(t *testing.T) {
+	base := time.Second
+	maxD := 30 * time.Second
+	for _, attempt := range []int{1, 2, 3, 5, 10, 62, 63, 64, 65, 128, 1000} {
+		got := backoffDelay(base, maxD, attempt)
+		if got <= 0 || got > maxD {
+			t.Fatalf("attempt=%d: backoffDelay=%v out of (0, %v]", attempt, got, maxD)
+		}
+	}
+	if got := backoffDelay(base, maxD, 1); got != time.Second {
+		t.Fatalf("attempt=1: got %v, want 1s", got)
+	}
+	if got := backoffDelay(base, maxD, 2); got != 2*time.Second {
+		t.Fatalf("attempt=2: got %v, want 2s", got)
+	}
+	if got := backoffDelay(base, maxD, 64); got != maxD {
+		t.Fatalf("attempt=64: got %v, want %v", got, maxD)
+	}
+}

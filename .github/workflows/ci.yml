@@ -33,14 +33,14 @@ jobs:
         run: go run ./cmd/araneactl/lint --root .
 
       - name: go vet
-        run: go vet ./...
+        run: go vet -tags pgvector ./...
 
       # EP-ENG-05: golangci-lint — minimum set (govet, ineffassign, staticcheck, errcheck, unused, gocritic)
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6
+        uses: golangci/golangci-lint-action@v7
         with:
-          version: v1.64.0
-          args: --timeout=5m
+          version: v2.1
+          args: --build-tags=pgvector --timeout=5m
 
   lint-web:
     name: Frontend Lint
@@ -166,7 +166,7 @@ jobs:
 
       - name: Check for dirty proto diff
         run: |
-          git diff --exit-code api/ web/src/services/ || \
+          git diff --exit-code api/ web/src/services/ internal/server/middleware/permission_registry_gen.go || \
             (echo "Proto generated files are out of date. Run 'make api' locally and commit." && exit 1)
 
       - name: Check OpenAPI spec exists
@@ -183,6 +183,33 @@ jobs:
     name: Go Tests
     runs-on: ubuntu-latest
     needs: lint
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: aranea_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d aranea_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    env:
+      ARANEA_TEST_PG_DSN: postgres://postgres:ci_test_password@127.0.0.1:5432/aranea_test?sslmode=disable
+      TEAMWORK_TEST_PG_DSN: postgres://postgres:ci_test_password@127.0.0.1:5432/aranea_test?sslmode=disable
+      ARANEA_TEST_REDIS_ADDR: 127.0.0.1:6379
     steps:
       - uses: actions/checkout@v4
 
@@ -193,9 +220,10 @@ jobs:
 
       - name: Run tests with coverage
         run: |
+          set -o pipefail
           # EP-ENG-01: run full ./... to get real coverage numbers.
           # Run with -race to detect data races; do NOT swallow race detector output.
-          go test -race -cover -coverprofile=coverage.out ./... 2>&1 | tee test_output.txt
+          go test -tags pgvector -race -cover -coverprofile=coverage.out ./... 2>&1 | tee test_output.txt
           # Fail if there are actual test failures or race detector reports.
           if grep -E "^--- FAIL|^FAIL\s|^WARNING: DATA RACE" test_output.txt; then
             echo "Test failures or data races detected" && exit 1
@@ -217,7 +245,7 @@ jobs:
       - name: Knowledge gold recall gate
         run: |
           mkdir -p ./bin
-          go build -o ./bin/goldeval ./internal/knowledge/eval/cmd/goldeval
+          go build -tags pgvector -o ./bin/goldeval ./internal/knowledge/eval/cmd/goldeval
           set +e
           ./bin/goldeval -markdown gold-report.md
           code=$?
@@ -261,6 +289,33 @@ jobs:
     name: Go Integration Tests
     runs-on: ubuntu-latest
     needs: lint
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: aranea_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d aranea_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    env:
+      ARANEA_TEST_PG_DSN: postgres://postgres:ci_test_password@127.0.0.1:5432/aranea_test?sslmode=disable
+      TEAMWORK_TEST_PG_DSN: postgres://postgres:ci_test_password@127.0.0.1:5432/aranea_test?sslmode=disable
+      ARANEA_TEST_REDIS_ADDR: 127.0.0.1:6379
     steps:
       - uses: actions/checkout@v4
 
@@ -270,7 +325,7 @@ jobs:
           cache: true
 
       - name: Run integration tests
-        run: go test -race -tags=integration ./internal/service/... -run TestIntegration -count=1 -timeout 10m
+        run: go test -race -tags=integration,pgvector ./internal/service/... -run TestIntegration -count=1 -timeout 10m
 
   # ── Stage 3: Smoke + Coverage Gate (depends on tests) ─────────
 
@@ -287,7 +342,7 @@ jobs:
           cache: true
 
       - name: Build admin binary
-        run: go build -o bin/admin-smoke ./cmd/admin
+        run: go build -tags pgvector -o bin/admin-smoke ./cmd/admin
 
       - name: Smoke build check
         run: |
@@ -328,7 +383,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Trivy filesystem scan
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@0.30.0
         with:
           scan-type: 'fs'
           scan-ref: '.'

@@ -7,6 +7,7 @@ package knowledge
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -117,9 +118,11 @@ func (u *Usecase) GetVaultTrashContent(ctx context.Context, collectionID, path s
 		return "", apierror.NotFound("knowledge", "trash item not found")
 	}
 	defer f.Close()
-	buf := make([]byte, vaultTrashMaxContent)
-	n, _ := f.Read(buf)
-	return string(buf[:n]), nil
+	buf, err := io.ReadAll(io.LimitReader(f, vaultTrashMaxContent))
+	if err != nil {
+		return "", apierror.Internal("knowledge", "vault: read trash item").WithCause(err)
+	}
+	return string(buf), nil
 }
 
 // RestoreVaultTrash 放回原位置；原位置已有同名文件时改名成「name (2).ext」。返回放回的相对路径。

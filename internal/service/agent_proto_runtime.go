@@ -27,10 +27,12 @@ func fromProtoRuntime(pb *v1.AgentRuntimeSettings) *biz.AgentRuntimeSettings {
 	s.ApplyIdentity(fromProtoIdentity(pb))
 	s.ApplyReasoning(fromProtoReasoning(pb))
 	s.ApplyMemory(fromProtoMemory(pb))
+	s.L3InjectProvenanceSet = pb.L3InjectProvenance != nil
 	s.ApplyTools(fromProtoTools(pb))
 	s.ApplySkills(fromProtoSkills(pb))
 	s.ApplyEvolution(fromProtoEvolution(pb))
 	s.ApplyContext(fromProtoContext(pb))
+	biz.ApplyAPIUncoveredDefaults(s)
 	return s
 }
 
@@ -113,6 +115,8 @@ func fromProtoMemory(pb *v1.AgentRuntimeSettings) biz.MemoryCfg {
 		L4GraphMaxHops:           int(pb.GetL4GraphMaxHops()),
 		L4IdentityInject:         pb.GetL4IdentityInject(),
 		L4StrategyInject:         pb.GetL4StrategyInject(),
+		L4DecayIntervalHours:     int(pb.GetL4DecayIntervalHours()),
+		L4DecayOverridesJSON:     pb.GetL4DecayOverridesJson(),
 	}
 }
 
@@ -155,7 +159,7 @@ func fromProtoSkills(pb *v1.AgentRuntimeSettings) biz.SkillsCfg {
 
 func fromProtoEvolution(pb *v1.AgentRuntimeSettings) biz.EvolutionCfg {
 	return biz.EvolutionCfg{
-		SelfEvolve:                        pb.GetSelfEvolve(),
+		SelfEvolve:                        pb.GetSelfEvolve() || pb.GetEvolutionSelfEvolve(),
 		SubagentsEnabled:                  pb.GetSubagentsEnabled(),
 		SubagentsMaxConcurrency:           int(pb.GetSubagentsMaxConcurrency()),
 		SubagentsMaxGenerationDepth:       int(pb.GetSubagentsMaxGenerationDepth()),
@@ -292,6 +296,8 @@ func toProtoRuntime(b *biz.AgentRuntimeSettings) *v1.AgentRuntimeSettings {
 		L4GraphMaxHops:                    int32(mem.L4GraphMaxHops),
 		L4IdentityInject:                  mem.L4IdentityInject,
 		L4StrategyInject:                  mem.L4StrategyInject,
+		L4DecayIntervalHours:              int32(mem.L4DecayIntervalHours),
+		L4DecayOverridesJson:              mem.L4DecayOverridesJSON,
 		EvoEnabled:                        evo.EvoEnabled,
 		EvoAutoApply:                      evo.EvoAutoApply,
 		EvoMinEpisodes:                    int32(evo.EvoMinEpisodes),

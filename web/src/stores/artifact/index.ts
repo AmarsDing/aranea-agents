@@ -24,6 +24,8 @@ import type {
   SessionArtifactList,
 } from '../../features/artifact/types';
 
+const SESSION_ARTIFACT_PAGE_SIZE = 20;
+
 export const useArtifactStore = defineStore('artifact', () => {
   const artifacts = ref<ArtifactMeta[]>([]);
   const total = ref(0);
@@ -39,6 +41,21 @@ export const useArtifactStore = defineStore('artifact', () => {
   const previewVersionsLoading = ref(false);
   const previewVersionsError = ref('');
   let hostSequence = 0;
+  // C3（2026-12-08）：同一会话的首页产物列表在途时复用同一个 promise（打开对话时
+  // 会话切换 watcher、重连对齐、运行态变化会并发各拉一次）。写操作后的重拉走 fresh。
+  const inFlightFirstPage = new Map<string, Promise<ListArtifactsResult>>();
+
+  function fetchSessionFirstPage(sessionId: string, fresh: boolean): Promise<ListArtifactsResult> {
+    const pending = fresh ? undefined : inFlightFirstPage.get(sessionId);
+    if (pending) return pending;
+    const request = listArtifacts({ session_id: sessionId, limit: SESSION_ARTIFACT_PAGE_SIZE, offset: 0 }).finally(
+      () => {
+        if (inFlightFirstPage.get(sessionId) === request) inFlightFirstPage.delete(sessionId);
+      },
+    );
+    inFlightFirstPage.set(sessionId, request);
+    return request;
+  }
   const dialogPreviewTarget = computed(() => (previewTarget.value?.surface === 'panel' ? null : previewTarget.value));
 
   /** The task page owns one preview surface; old pages keep their dialog. */
@@ -91,7 +108,11 @@ export const useArtifactStore = defineStore('artifact', () => {
   }
 
   /** Independent from the artifact manager's filters and pagination. */
-  async function loadSessionArtifacts(sessionId: string, append = false): Promise<void> {
+  async function loadSessionArtifacts(
+    sessionId: string,
+    append = false,
+    opts: { fresh?: boolean } = {},
+  ): Promise<void> {
     if (!sessionId) return;
     sessionLists.value[sessionId] ??= {
       items: [],
@@ -111,7 +132,9 @@ export const useArtifactStore = defineStore('artifact', () => {
     state.loading = !append;
     state.loadingMore = append;
     try {
-      const result = await listArtifacts({ session_id: sessionId, limit: 20, offset });
+      const result = append
+        ? await listArtifacts({ session_id: sessionId, limit: SESSION_ARTIFACT_PAGE_SIZE, offset })
+        : await fetchSessionFirstPage(sessionId, opts.fresh ?? false);
       if (sessionLists.value[sessionId] !== state || state.generation !== generation) return;
       const rows = append ? [...state.items, ...result.items] : result.items;
       state.items = [...new Map(rows.map((item) => [`${item.id}:${item.version}`, item])).values()];
@@ -132,13 +155,14 @@ export const useArtifactStore = defineStore('artifact', () => {
 
   function releaseSessionArtifacts(sessionId: string): void {
     delete sessionLists.value[sessionId];
+    inFlightFirstPage.delete(sessionId);
   }
 
   function removeSessionArtifact(sessionId: string, id: string): void {
     const state = sessionLists.value[sessionId];
     if (!state) return;
     state.items = state.items.filter((item) => item.id !== id);
-    void loadSessionArtifacts(sessionId);
+    void loadSessionArtifacts(sessionId, false, { fresh: true });
   }
 
   async function loadArtifacts(params: ListArtifactsParams = {}): Promise<ListArtifactsResult> {
@@ -159,7 +183,7 @@ export const useArtifactStore = defineStore('artifact', () => {
     // active filters (session/mime/query) that the new item does not match.
     // The caller (useArtifactsPage) will refresh the list after upload.
     total.value += 1;
-    if (sessionLists.value[input.session_id]) void loadSessionArtifacts(input.session_id);
+    if (sessionLists.value[input.session_id]) void loadSessionArtifacts(input.session_id, false, { fresh: true });
     return meta;
   }
 

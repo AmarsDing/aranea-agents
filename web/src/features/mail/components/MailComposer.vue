@@ -21,7 +21,7 @@
     </q-banner>
     <q-banner v-if="error" rounded class="app-page-error-banner q-ma-sm" role="alert">{{ error }}</q-banner>
 
-    <div class="ml-cmp__rows">
+    <div class="ml-cmp__rows" :inert="undoLeft > 0">
       <label class="ml-cmp__row">
         <span class="ml-cmp__lab">{{ t('mailPage.from') }}</span>
         <q-select
@@ -78,9 +78,18 @@
     />
 
     <div v-if="carried.length || files.length" class="ml-cmp__atts">
-      <span v-for="a in carried" :key="a.id" class="ml-chip" :title="t('mailPage.carriedHint')">
+      <span v-for="(a, i) in carried" :key="a.id" class="ml-chip" :title="t('mailPage.carriedHint')">
         <q-icon name="attach_file" size="14px" aria-hidden="true" />{{ a.filename }}
         <span class="ml-num">{{ fileSize(a.size) }}</span>
+        <q-btn
+          flat
+          dense
+          round
+          size="xs"
+          icon="close"
+          :aria-label="t('mailPage.removeFile', { name: a.filename })"
+          @click="removeCarried(i)"
+        />
       </span>
       <span v-for="(f, i) in files" :key="`${f.name}-${i}`" class="ml-chip">
         <q-icon name="attach_file" size="14px" aria-hidden="true" />{{ f.name }}
@@ -150,6 +159,17 @@
         </q-list>
       </q-btn-dropdown>
       <q-btn flat no-caps :label="t('mailPage.saveDraft')" :loading="saving" :disable="!accountId" @click="saveDraft" />
+      <q-btn
+        v-if="msg && (kind === 'reply' || kind === 'replyAll')"
+        flat
+        dense
+        no-caps
+        icon="auto_fix_high"
+        :label="t('mailPage.aiDraftReply')"
+        :loading="aiDrafting"
+        :disable="aiDrafting || undoLeft > 0"
+        @click="aiRewriteReply"
+      />
       <q-btn flat dense round icon="attach_file" :aria-label="t('mailPage.attach')" @click="filePicker?.click()">
         <q-tooltip>{{ t('mailPage.attach') }}</q-tooltip>
       </q-btn>
@@ -184,11 +204,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { confirm } from '../../../composables/useAppConfirm';
-import { saveMailDraft, sendMail } from '../../office/api';
+import { generateMailReplyDraft, saveMailDraft, sendMail } from '../../office/api';
+import { prompt } from '../../../composables/useAppPrompt';
 import LibraryFilePicker from '../../library/components/LibraryFilePicker.vue';
 import MailAddressInput from './MailAddressInput.vue';
 import type { MailAccountRow, MailAttachmentRow } from '../../office/types';
@@ -239,10 +260,12 @@ const cc = ref('');
 const subject = ref('');
 const body = ref('');
 const files = ref<File[]>([]);
-const carried = ref<MailAttachmentRow[]>(props.seed.carried ?? []);
+const carried = ref<MailAttachmentRow[]>([...(props.seed.carried ?? [])]);
+const excludedCarriedIds = ref<string[]>([]);
 const draftId = ref(kind === 'draft' && msg ? msg.id : '');
 const sending = ref(false);
 const saving = ref(false);
+const aiDrafting = ref(false);
 const error = ref('');
 const savedAt = ref('');
 const showCc = ref(false);
@@ -272,9 +295,30 @@ if (msg && kind === 'draft') {
 showCc.value = !!cc.value;
 if (kind !== 'draft') {
   const sig = props.accounts.find((a) => a.id === accountId.value)?.signature?.trim();
+  const draftPrefix = props.seed.draftBody?.trim() ?? '';
   // 新写的放最后；回复 / 转发放在引用原文前面
-  if (sig) body.value = msg ? `\n\n-- \n${sig}${body.value}` : `${body.value}\n\n-- \n${sig}`;
+  if (sig) body.value = msg ? `${draftPrefix}\n\n-- \n${sig}${body.value}` : `${draftPrefix}\n\n-- \n${sig}`;
+  else if (draftPrefix) body.value = msg ? `${draftPrefix}${body.value}` : draftPrefix;
 }
+// 切换发件账户时同步替换签名块
+watch(accountId, (nextId, prevId) => {
+  if (kind === 'draft' || nextId === prevId) return;
+  const oldSig = props.accounts.find((a) => a.id === prevId)?.signature?.trim() ?? '';
+  const newSig = props.accounts.find((a) => a.id === nextId)?.signature?.trim() ?? '';
+  if (oldSig === newSig) return;
+  const oldBlock = oldSig ? `\n\n-- \n${oldSig}` : '';
+  const newBlock = newSig ? `\n\n-- \n${newSig}` : '';
+  if (rich.value) {
+    const oldHtml = oldSig ? textToHtml(oldBlock) : '';
+    const newHtml = newSig ? textToHtml(newBlock) : '';
+    if (oldHtml && html.value.includes(oldHtml)) html.value = html.value.replace(oldHtml, newHtml);
+    else if (newHtml) html.value = `${html.value}${newHtml}`;
+  } else if (oldBlock && body.value.includes(oldBlock)) {
+    body.value = body.value.replace(oldBlock, newBlock);
+  } else if (newBlock) {
+    body.value = `${body.value}${newBlock}`;
+  }
+});
 // 草稿是带格式的：用格式编辑器接着写
 if (kind === 'draft' && props.seed.bodyHtml) {
   rich.value = true;
@@ -282,7 +326,16 @@ if (kind === 'draft' && props.seed.bodyHtml) {
 }
 
 const snapshot = () =>
-  JSON.stringify([accountId.value, to.value, cc.value, subject.value, body.value, html.value, files.value.length]);
+  JSON.stringify([
+    accountId.value,
+    to.value,
+    cc.value,
+    subject.value,
+    body.value,
+    html.value,
+    files.value.length,
+    excludedCarriedIds.value.length,
+  ]);
 savedSnapshot = snapshot();
 
 const heading = computed(
@@ -309,9 +362,10 @@ const filePicker = ref<HTMLInputElement | null>(null);
 onMounted(() => {
   void nextTick(() => {
     if (!to.value) toInput.value?.focus();
-    else {
-      bodyInput.value?.focus();
-      bodyInput.value?.setSelectionRange(0, 0);
+    else if (bodyInput.value) {
+      bodyInput.value.focus();
+      bodyInput.value.setSelectionRange(0, 0);
+      bodyInput.value.scrollTop = 0;
     }
   });
 });
@@ -321,6 +375,11 @@ function onFiles(ev: Event) {
   const picked = Array.from(input.files ?? []);
   input.value = '';
   addFiles(picked);
+}
+
+function removeCarried(index: number) {
+  const [removed] = carried.value.splice(index, 1);
+  if (removed && !removed.id.startsWith('new-')) excludedCarriedIds.value.push(removed.id);
 }
 
 function addFiles(picked: File[]) {
@@ -368,6 +427,7 @@ function input(sendAt = '') {
     forward_of_id: msg && kind === 'forward' && !draftId.value ? msg.id : '',
     draft_id: draftId.value,
     files: files.value,
+    exclude_attachment_ids: excludedCarriedIds.value,
   };
 }
 
@@ -377,13 +437,18 @@ function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-async function send() {
-  if (!canSend.value) return;
+function validateRecipients(): boolean {
   const bad = recipients.value.find((r) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(parseAddr(r).address));
   if (bad) {
     error.value = t('mailPage.badRecipient', { addr: bad });
-    return;
+    return false;
   }
+  return true;
+}
+
+async function send() {
+  if (!canSend.value) return;
+  if (!validateRecipients()) return;
   sending.value = true;
   error.value = '';
   undoLeft.value = UNDO_SECONDS;
@@ -456,7 +521,44 @@ function openSchedule() {
 
 async function sendScheduled() {
   if (!scheduleValid.value || !canSend.value) return;
+  if (!validateRecipients()) return;
+  error.value = '';
   await reallySend(new Date(scheduleAt.value).toISOString());
+}
+
+async function aiRewriteReply() {
+  if (!msg || aiDrafting.value) return;
+  const instruction = await prompt({
+    title: t('mailPage.aiDraftReply'),
+    placeholder: t('mailPage.bodyPlaceholder'),
+    confirmLabel: t('mailPage.aiDraftReply'),
+  });
+  if (instruction === null) return;
+  aiDrafting.value = true;
+  error.value = '';
+  try {
+    const draft = await generateMailReplyDraft(msg.id, instruction.trim());
+    const text = draft.body.trim();
+    if (!text) return;
+    const quote = quotedOriginal(msg, props.seed.body ?? '', {
+      header: t('mailPage.quoteHeader'),
+      from: t('mailPage.from'),
+      to: t('mailPage.to'),
+      time: t('mailPage.quoteTime'),
+      subject: t('mailPage.subject'),
+    });
+    const sig = props.accounts.find((a) => a.id === accountId.value)?.signature?.trim();
+    const nextBody = sig ? `${text}\n\n-- \n${sig}${quote}` : `${text}${quote}`;
+    if (rich.value) {
+      html.value = textToHtml(nextBody);
+    } else {
+      body.value = nextBody;
+    }
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    aiDrafting.value = false;
+  }
 }
 
 async function saveDraft() {
@@ -477,6 +579,7 @@ async function saveDraft() {
       })),
     ];
     files.value = [];
+    excludedCarriedIds.value = [];
     savedSnapshot = snapshot();
     const d = new Date();
     savedAt.value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -489,7 +592,13 @@ async function saveDraft() {
 }
 
 async function close() {
-  if (snapshot() !== savedSnapshot && (body.value.trim() || to.value.trim() || subject.value.trim())) {
+  if (undoLeft.value > 0) {
+    cancelSend();
+    return;
+  }
+  const hasContent =
+    (rich.value ? htmlToText(html.value).trim() : body.value.trim()) || to.value.trim() || subject.value.trim();
+  if (snapshot() !== savedSnapshot && hasContent) {
     const ok = await confirm({
       title: t('mailPage.discardTitle'),
       message: t('mailPage.discardBody'),

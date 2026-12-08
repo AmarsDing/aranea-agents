@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/safego"
 )
@@ -54,8 +55,9 @@ func (w *SelfImproveWatchdogWorker) Start(ctx context.Context) {
 }
 
 func (w *SelfImproveWatchdogWorker) runOnce(ctx context.Context) {
-	safego.Go(ctx, "self_improve.watchdog", func() {
-		if err := w.watchdog.ScanOnce(ctx); err != nil {
+	sysCtx := workspace.WithSystemWorkspace(ctx)
+	safego.Go(sysCtx, "self_improve.watchdog", func() {
+		if err := w.watchdog.ScanOnce(sysCtx); err != nil {
 			w.lg.Warn("self-improve watchdog worker: scan failed",
 				loggateway.StepID("si_watchdog_worker.scan"),
 				loggateway.Err(err))

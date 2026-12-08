@@ -100,7 +100,7 @@ func promptEstTokensGated(msgs []trpcmodel.Message, lg loggateway.Logger) int {
 //     差 ≤N-1（保守方向偏差，记档 87 design）。
 func messageEstTokensGated(m trpcmodel.Message) int {
 	if currentEstMode(nil) == estModeSegmented {
-		return estimateTokensSegmentedCounts(runeClassCountsMessage(m), sharedEstCal.Config())
+		return estimateTokensSegmentedCounts(runeClassCountsMessage(m), sharedEstCal.Config()) + messageImagePartCount(m)*imagePartEstTokensFloor
 	}
 	return messageEstTokens(m)
 }

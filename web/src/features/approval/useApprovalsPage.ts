@@ -6,6 +6,7 @@ import { useNavStore } from '../../stores/nav';
 import { isForbiddenApiError } from '../../utils/kratosError';
 import {
   decideApproval,
+  fetchApprovalItemDetail,
   getApprovalSummary,
   getRiskMatrix,
   isConflictError,
@@ -16,6 +17,7 @@ import {
   approvalItemKey,
   canDecideApproval,
   emptyMatrixRow,
+  type ApprovalItemDetail,
   type ApprovalItemRow,
   type ApprovalKindKey,
   type DecideAction,
@@ -93,6 +95,10 @@ export function useApprovalsPage() {
   const summaryTotal = ref(0);
 
   const selected = ref<ApprovalItemRow | null>(null);
+  const selectedDetail = ref<ApprovalItemDetail | null>(null);
+  const detailLoading = ref(false);
+  const detailCache = new Map<string, ApprovalItemDetail>();
+  let detailSeq = 0;
   const note = ref('');
   const deciding = ref(false);
 
@@ -161,6 +167,7 @@ export function useApprovalsPage() {
       // 选中项消失（被他人决议/翻页出窗）时清空详情，防对旧条目重复决议。
       if (selected.value && !res.items.some((it) => it.kind === selected.value!.kind && it.id === selected.value!.id)) {
         selected.value = null;
+        selectedDetail.value = null;
       }
       // 勾选只作用于当前可见页：翻页/筛选后丢弃不可见的键，避免批量误伤。
       const visibleKeys = new Set(res.items.map(approvalItemKey));
@@ -189,20 +196,53 @@ export function useApprovalsPage() {
     void loadList();
   });
 
+  async function hydrateSelectedDetail(item: ApprovalItemRow | null) {
+    const seq = ++detailSeq;
+    if (!item || typeof fetchApprovalItemDetail !== 'function') {
+      selectedDetail.value = null;
+      detailLoading.value = false;
+      return;
+    }
+    const key = approvalItemKey(item);
+    const cached = detailCache.get(key);
+    if (cached) {
+      selectedDetail.value = cached;
+      detailLoading.value = false;
+      return;
+    }
+    selectedDetail.value = null;
+    detailLoading.value = true;
+    try {
+      const detail = await fetchApprovalItemDetail(item);
+      if (seq !== detailSeq) return;
+      detailCache.set(key, detail);
+      selectedDetail.value = detail;
+    } catch {
+      if (seq === detailSeq) selectedDetail.value = null;
+    } finally {
+      if (seq === detailSeq) detailLoading.value = false;
+    }
+  }
+
   function select(item: ApprovalItemRow) {
     selected.value = item;
     note.value = '';
+    void hydrateSelectedDetail(item);
   }
 
   function selectNext() {
     if (!items.value.length) return;
-    const index = selected.value ? items.value.findIndex((item) => item.id === selected.value!.id && item.kind === selected.value!.kind) : -1;
+    const index = selected.value
+      ? items.value.findIndex((item) => item.id === selected.value!.id && item.kind === selected.value!.kind)
+      : -1;
     select(items.value[Math.min(index + 1, items.value.length - 1)]);
   }
 
   function selectPrevious() {
     if (!items.value.length) return;
-    const index = selected.value ? items.value.findIndex((item) => item.id === selected.value!.id && item.kind === selected.value!.kind) : 0;
+    const index = selected.value
+      ? items.value.findIndex((item) => item.id === selected.value!.id && item.kind === selected.value!.kind)
+      : 0;
     select(items.value[Math.max(index - 1, 0)]);
   }
 
@@ -236,7 +276,9 @@ export function useApprovalsPage() {
   async function decide(action: DecideAction) {
     const item = selected.value;
     if (!item || deciding.value) return;
-    const selectedIndex = items.value.findIndex((candidate) => candidate.id === item.id && candidate.kind === item.kind);
+    const selectedIndex = items.value.findIndex(
+      (candidate) => candidate.id === item.id && candidate.kind === item.kind,
+    );
     if (action === 'reject' && !note.value.trim()) {
       $q.notify({ type: 'warning', message: t('approvalsPage.noteRequired') });
       return;
@@ -425,6 +467,8 @@ export function useApprovalsPage() {
     summaryCounts,
     summaryTotal,
     selected,
+    selectedDetail,
+    detailLoading,
     note,
     deciding,
     selectedKeys,

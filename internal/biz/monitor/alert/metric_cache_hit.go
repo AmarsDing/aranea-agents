@@ -70,11 +70,15 @@ func (m *CacheHitRatioLowMetric) Description() string {
 	return "Number of (provider, model) groups with low prompt-cache hit ratio"
 }
 func (m *CacheHitRatioLowMetric) Catalog() AlertMetricInfo {
+	threshold := DefaultCacheHitRatioLowThreshold
+	if m != nil && m.threshold > 0 && m.threshold < 1 {
+		threshold = m.threshold
+	}
 	return AlertMetricInfo{
 		Key:  m.Key(),
 		Name: "LLM cache hit ratio low",
 		Description: fmt.Sprintf("Number of (provider, model) groups whose median (P50) per-turn prompt-cache hit ratio fell below %.2f within the window (at least %d samples each). Fires when at least one group breaches.",
-			DefaultCacheHitRatioLowThreshold, cacheHitRatioLowMinSamples),
+			threshold, cacheHitRatioLowMinSamples),
 		Unit:                 "count",
 		DefaultWindowMinutes: 60,
 		SuggestedThreshold:   1,

@@ -23,8 +23,8 @@ const (
 	asyncCronPollInterval = 5 * time.Second
 )
 
-func asyncWatchPersistCtx(ctx context.Context) context.Context {
-	return context.WithoutCancel(ctx)
+func asyncWatchPersistCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 }
 
 func (h *ChannelIngress) dispatchAsyncInbound(
@@ -52,6 +52,9 @@ func (h *ChannelIngress) dispatchAsyncInbound(
 		return err
 	}
 	ctx = withChannelTurnJobID(ctx, jobID)
+	// Transition accepted → running before dispatching so both failure paths
+	// (running → failed) and success (running → async_queued) obey AS-FSM-01.
+	h.markTurnJobByEvent(ctx, biz.JobEventStart, "", "", "")
 
 	if peerErr != nil {
 		h.markTurnJobByEvent(ctx, biz.JobEventFail, peerErr.Error(), "", "")
@@ -145,11 +148,15 @@ func (h *ChannelIngress) watchAsyncGraphCompletion(ctx context.Context, chRow bi
 		for {
 			select {
 			case <-watchCtx.Done():
-				h.finishAsyncTargetWatch(asyncWatchPersistCtx(ctx), chCopy, evCopy, platform, jobID, execID, "graph", watchCtx.Err())
+				pCtx, pCancel := asyncWatchPersistCtx(ctx)
+				h.finishAsyncTargetWatch(pCtx, chCopy, evCopy, platform, jobID, execID, "graph", watchCtx.Err())
+				pCancel()
 				return
 			case e, ok := <-ch:
 				if !ok {
-					h.failAsyncTargetWatch(asyncWatchPersistCtx(ctx), chCopy, evCopy, platform, jobID, execID, "graph", errors.New("event bus subscription closed"))
+					pCtx, pCancel := asyncWatchPersistCtx(ctx)
+					h.failAsyncTargetWatch(pCtx, chCopy, evCopy, platform, jobID, execID, "graph", errors.New("event bus subscription closed"))
+					pCancel()
 					return
 				}
 				notice, ok := e.(*biz.SystemNoticeEvent)
@@ -172,7 +179,9 @@ func (h *ChannelIngress) watchAsyncGraphCompletion(ctx context.Context, chRow bi
 				switch notice.NoticeType {
 				case "node_error":
 					if eventType == string(biz.ActivityEventFailed) || eventType == "" {
-						h.failAsyncTargetWatch(asyncWatchPersistCtx(ctx), chCopy, evCopy, platform, jobID, execID, "graph", graphNodeErrorMessageFromNotice(notice))
+						pCtx, pCancel := asyncWatchPersistCtx(ctx)
+						h.failAsyncTargetWatch(pCtx, chCopy, evCopy, platform, jobID, execID, "graph", graphNodeErrorMessageFromNotice(notice))
+						pCancel()
 						return
 					}
 				case "execution_done":
@@ -180,14 +189,18 @@ func (h *ChannelIngress) watchAsyncGraphCompletion(ctx context.Context, chRow bi
 						continue
 					}
 					if failed, errMsg := graphExecutionSummaryFailedFromNotice(notice, h.lg); failed {
-						h.failAsyncTargetWatch(asyncWatchPersistCtx(ctx), chCopy, evCopy, platform, jobID, execID, "graph", errors.New(errMsg))
+						pCtx, pCancel := asyncWatchPersistCtx(ctx)
+						h.failAsyncTargetWatch(pCtx, chCopy, evCopy, platform, jobID, execID, "graph", errors.New(errMsg))
+						pCancel()
 						return
 					}
 					summary := channelAsyncGraphDoneSummary
 					if content := strings.TrimSpace(notice.Message); content != "" {
 						summary = content
 					}
-					h.completeAsyncTargetWatch(asyncWatchPersistCtx(ctx), chCopy, evCopy, platform, jobID, summary)
+					pCtx, pCancel := asyncWatchPersistCtx(ctx)
+					h.completeAsyncTargetWatch(pCtx, chCopy, evCopy, platform, jobID, summary)
+					pCancel()
 					return
 				}
 			}
@@ -210,10 +223,12 @@ func (h *ChannelIngress) watchAsyncCronCompletion(ctx context.Context, chRow biz
 		for {
 			select {
 			case <-watchCtx.Done():
-				h.finishAsyncTargetWatch(asyncWatchPersistCtx(ctx), chCopy, evCopy, platform, jobID, runID, "cron", watchCtx.Err())
+				pCtx, pCancel := asyncWatchPersistCtx(ctx)
+				h.finishAsyncTargetWatch(pCtx, chCopy, evCopy, platform, jobID, runID, "cron", watchCtx.Err())
+				pCancel()
 				return
 			case <-ticker.C:
-				run, err := h.cron.GetTaskRun(asyncWatchPersistCtx(ctx), runID)
+				run, err := h.cron.GetTaskRun(watchCtx, runID)
 				if err != nil {
 					h.lg.Warn("Cron 任务状态查询失败",
 						loggateway.StepID("channel.async.cron_get_failed"),
@@ -225,17 +240,23 @@ func (h *ChannelIngress) watchAsyncCronCompletion(ctx context.Context, chRow biz
 				switch strings.ToLower(strings.TrimSpace(run.Status)) {
 				case "success":
 					summary := biz.RenderChannelTemplate(defaultAsyncCronDoneTemplate, map[string]string{"target_id": runID})
-					h.completeAsyncTargetWatch(asyncWatchPersistCtx(ctx), chCopy, evCopy, platform, jobID, summary)
+					pCtx, pCancel := asyncWatchPersistCtx(ctx)
+					h.completeAsyncTargetWatch(pCtx, chCopy, evCopy, platform, jobID, summary)
+					pCancel()
 					return
 				case "failure", "failed":
 					watchErr := errors.New(strings.TrimSpace(run.ErrorMessage))
 					if watchErr.Error() == "" {
 						watchErr = errors.New("cron task failed")
 					}
-					h.failAsyncTargetWatch(asyncWatchPersistCtx(ctx), chCopy, evCopy, platform, jobID, runID, "cron", watchErr)
+					pCtx, pCancel := asyncWatchPersistCtx(ctx)
+					h.failAsyncTargetWatch(pCtx, chCopy, evCopy, platform, jobID, runID, "cron", watchErr)
+					pCancel()
 					return
 				case "skipped":
-					h.completeAsyncTargetWatch(asyncWatchPersistCtx(ctx), chCopy, evCopy, platform, jobID, channelAsyncCronSkippedSummary)
+					pCtx, pCancel := asyncWatchPersistCtx(ctx)
+					h.completeAsyncTargetWatch(pCtx, chCopy, evCopy, platform, jobID, channelAsyncCronSkippedSummary)
+					pCancel()
 					return
 				}
 			}

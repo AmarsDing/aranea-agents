@@ -15,6 +15,7 @@ import type {
   ModelUsageQuery,
   ModelUsageTrendPoint,
 } from '../../features/usage/types';
+import { isForbiddenApiError } from '../../utils/kratosError';
 
 export const useUsageStore = defineStore('usage', () => {
   const overview = ref<ModelUsageOverview | null>(null);
@@ -27,21 +28,29 @@ export const useUsageStore = defineStore('usage', () => {
   const eventsError = ref('');
   const exporting = ref(false);
 
+  let overviewSeq = 0;
+  let eventsSeq = 0;
+
   async function loadOverview(query: ModelUsageQuery = {}, trendGranularity: 'day' | 'hour' = 'day') {
+    const seq = ++overviewSeq;
     loading.value = true;
     error.value = '';
     try {
       const o = await getModelUsageOverview(query);
+      if (seq !== overviewSeq) return o;
       if (trendGranularity === 'hour') {
         o.trends = await listModelUsageTrends({ ...query, granularity: 'hour' });
+        if (seq !== overviewSeq) return o;
       }
       overview.value = o;
       return o;
     } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e);
+      if (seq === overviewSeq) {
+        error.value = e instanceof Error ? e.message : String(e);
+      }
       throw e;
     } finally {
-      loading.value = false;
+      if (seq === overviewSeq) loading.value = false;
     }
   }
 
@@ -49,25 +58,35 @@ export const useUsageStore = defineStore('usage', () => {
     return getModelUsageOverview(query);
   }
 
+  async function fetchEvents(query: ModelUsageQuery = {}) {
+    return listModelUsageEvents(query);
+  }
+
   async function loadTrends(query?: ModelUsageQuery) {
     trends.value = await listModelUsageTrends(query);
   }
 
   async function loadEvents(query: ModelUsageQuery = {}) {
+    const seq = ++eventsSeq;
     eventsLoading.value = true;
     eventsError.value = '';
     try {
       const result = await listModelUsageEvents(query);
+      if (seq !== eventsSeq) return result;
       events.value = result.items;
       eventsTotal.value = result.total;
       return result;
     } catch (e) {
-      eventsError.value = e instanceof Error ? e.message : String(e);
-      events.value = [];
-      eventsTotal.value = 0;
+      if (seq === eventsSeq) {
+        eventsError.value = e instanceof Error ? e.message : String(e);
+        if (isForbiddenApiError(e)) {
+          events.value = [];
+          eventsTotal.value = 0;
+        }
+      }
       throw e;
     } finally {
-      eventsLoading.value = false;
+      if (seq === eventsSeq) eventsLoading.value = false;
     }
   }
 
@@ -122,6 +141,7 @@ export const useUsageStore = defineStore('usage', () => {
     cacheHitDenied,
     loadOverview,
     fetchOverview,
+    fetchEvents,
     loadTrends,
     loadEvents,
     exportEventsCsv,

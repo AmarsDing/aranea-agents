@@ -1,37 +1,41 @@
 <template>
-  <q-card flat bordered class="settings-section q-mt-md">
-    <q-card-section>
-      <div class="text-subtitle2">{{ t('agentSettings.channelRefsTitle') }}</div>
-      <div class="text-caption text-grey-7 q-mb-sm">{{ t('agentSettings.channelRefsHint') }}</div>
-
-      <div v-if="loading" class="text-center q-pa-md">
-        <q-spinner-dots size="28px" color="primary" />
+  <section class="settings-section">
+    <div class="section-heading">
+      <div class="section-heading__main">
+        <div class="section-title">
+          <span class="section-title__text">{{ t('agentSettings.channelRefsTitle') }}</span>
+        </div>
+        <p class="settings-section__hint">{{ t('agentSettings.channelRefsHint') }}</p>
       </div>
+    </div>
 
-      <q-banner v-else-if="loadError" rounded class="bg-negative text-white">
-        {{ loadError }}
-        <template #action>
-          <q-btn flat color="white" :label="t('agentSettings.retry')" @click="reload" />
-        </template>
-      </q-banner>
+    <div v-if="loading" class="text-center q-pa-md">
+      <q-spinner-dots size="28px" color="primary" />
+    </div>
 
-      <div v-else-if="refs.length === 0" class="text-grey-7 q-pa-sm">
-        {{ t('agentSettings.noChannelRefs') }}
-      </div>
+    <q-banner v-else-if="loadError" rounded role="alert" class="bg-negative text-white">
+      {{ loadError }}
+      <template #action>
+        <q-btn flat color="white" :label="t('agentSettings.retry')" @click="reload" />
+      </template>
+    </q-banner>
 
-      <q-list v-else dense separator>
-        <q-item v-for="ch in refs" :key="ch.id" clickable @click="openChannels">
-          <q-item-section>
-            <q-item-label>{{ ch.name || ch.key }}</q-item-label>
-            <q-item-label caption>{{ channelTypeLabel(ch) }} · {{ ch.key }}</q-item-label>
-          </q-item-section>
-          <q-item-section side>
-            <q-icon name="chevron_right" />
-          </q-item-section>
-        </q-item>
-      </q-list>
-    </q-card-section>
-  </q-card>
+    <div v-else-if="refs.length === 0" class="settings-placeholder-banner q-pa-md">
+      {{ t('agentSettings.noChannelRefs') }}
+    </div>
+
+    <q-list v-else dense separator class="app-glass-list">
+      <q-item v-for="ch in refs" :key="ch.id" clickable @click="openChannels">
+        <q-item-section>
+          <q-item-label>{{ ch.name || ch.key }}</q-item-label>
+          <q-item-label caption>{{ channelTypeLabel(ch) }} · {{ ch.key }}</q-item-label>
+        </q-item-section>
+        <q-item-section side>
+          <q-icon name="chevron_right" />
+        </q-item-section>
+      </q-item>
+    </q-list>
+  </section>
 </template>
 
 <script setup lang="ts">

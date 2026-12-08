@@ -33,8 +33,44 @@ type RealTeamOrchestrator struct {
 }
 
 type pendingTeamCompletion struct {
-	ch     chan biz.TeamCompleteEvent
+	mu     sync.Mutex
 	stepID string
+	subs   []chan biz.TeamCompleteEvent
+	done   bool
+	ev     biz.TeamCompleteEvent
+}
+
+func (p *pendingTeamCompletion) subscribe() chan biz.TeamCompleteEvent {
+	ch := make(chan biz.TeamCompleteEvent, 1)
+	p.mu.Lock()
+	if p.done {
+		ev := p.ev
+		p.mu.Unlock()
+		ch <- ev
+		close(ch)
+		return ch
+	}
+	p.subs = append(p.subs, ch)
+	p.mu.Unlock()
+	return ch
+}
+
+func (p *pendingTeamCompletion) complete(ev biz.TeamCompleteEvent) bool {
+	p.mu.Lock()
+	if p.done {
+		p.mu.Unlock()
+		return false
+	}
+	p.done = true
+	p.ev = ev
+	subs := p.subs
+	p.subs = nil
+	p.mu.Unlock()
+	for _, ch := range subs {
+		ch <- ev
+		close(ch)
+	}
+	return true
 }
 
 // NewRealTeamOrchestrator constructs a RealTeamOrchestrator.
@@ -135,14 +171,15 @@ func (o *RealTeamOrchestrator) Orchestrate(ctx context.Context, step biz.PlanSte
 		return nil, err
 	}
 	alreadyRunning := team.Status == biz.TeamStatusRunning
-	// 创建 channel 并存入 pending map（必须在 StartTeamTurn 之前）。
-	ch := make(chan biz.TeamCompleteEvent, 1)
-	if existing, loaded := o.pending.LoadOrStore(team.ID, pendingTeamCompletion{ch: ch, stepID: step.ID}); loaded {
+	// 创建/复用广播 latch 并存入 pending map（必须在 StartTeamTurn 之前）。
+	// 每个调用方通过 subscribe() 获得独立 channel，避免多等待者争抢同一 cap=1 channel 收到零值失败事件。
+	entry := &pendingTeamCompletion{stepID: step.ID}
+	actual, loaded := o.pending.LoadOrStore(team.ID, entry)
+	pc := actual.(*pendingTeamCompletion)
+	ch := pc.subscribe()
+	if loaded {
 		// 同 team 已有等待者（重复 Orchestrate / 复用 running 团队）：
-		// 不要覆盖原 channel，否则先派发的 dispatchStep 会永久阻塞。
-		if pc, ok := existing.(pendingTeamCompletion); ok && pc.ch != nil {
-			ch = pc.ch
-		}
+		// 共享 latch 广播，不覆盖原 entry，也不重复启动。
 		o.lg.Info("team_run 已在等待完成，跳过重复启动",
 			loggateway.Str("team_id", team.ID),
 			loggateway.Str("step_id", step.ID),
@@ -151,6 +188,15 @@ func (o *RealTeamOrchestrator) Orchestrate(ctx context.Context, step biz.PlanSte
 		o.lg.Info("复用已在执行的团队，跳过 StartTeamTurn",
 			loggateway.Str("team_id", team.ID),
 			loggateway.Str("step_id", step.ID))
+		// TOCTOU 防护：若 team 在 AssembleTeam 返回与 LoadOrStore 之间已到达终态，
+		// NotifyTeamCompletion 可能已在空 map 上提前返回；此处复查持久化状态并立即唤醒等待者。
+		if o.assembler != nil && o.assembler.spiritUC != nil {
+			if latest, gErr := o.assembler.spiritUC.GetTeam(ctx, team.ID); gErr == nil &&
+				latest.Status != biz.TeamStatusRunning && latest.Status != biz.TeamStatusPending {
+				ok := latest.Status == biz.TeamStatusCompleted || latest.Status == biz.TeamStatusPartialFailure
+				o.NotifyTeamCompletion(team.ID, "", ok, latest.InterruptReason)
+			}
+		}
 	} else {
 		o.lg.Info("team_run 已创建，等待完成",
 			loggateway.Str("team_id", team.ID),
@@ -200,8 +246,8 @@ func (o *RealTeamOrchestrator) NotifyTeamCompletion(teamID, teamRunID string, su
 	if !ok {
 		return // 没有 pending 的 channel，可能是 v1 路径的 team_run
 	}
-	pc, ok := v.(pendingTeamCompletion)
-	if !ok {
+	pc, ok := v.(*pendingTeamCompletion)
+	if !ok || pc == nil {
 		return
 	}
 	ev := biz.TeamCompleteEvent{
@@ -210,12 +256,9 @@ func (o *RealTeamOrchestrator) NotifyTeamCompletion(teamID, teamRunID string, su
 		Success:   success,
 		ErrorMsg:  errMsg,
 	}
-	select {
-	case pc.ch <- ev:
-	default:
-		// channel 已满（buffer=1）， shouldn't happen
+	if !pc.complete(ev) {
+		return
 	}
-	close(pc.ch)
 	o.lg.Info("team_run 完成通知已发送",
 		loggateway.Str("team_id", teamID),
 		loggateway.Str("team_run_id", teamRunID),

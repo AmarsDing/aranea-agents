@@ -115,6 +115,9 @@ var _ AutoMemoryQueue = (*MemoryJobQueue)(nil)
 // size is ignored (kept for API compatibility); use the named-priority capacities instead.
 // // WIRE: needs *conf.Runtime
 func NewMemoryJobQueue(runtimeConf *conf.Runtime, size int, debounce time.Duration, lg loggateway.Logger) *MemoryJobQueue {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	memConf := runtimeConf.MemoryQueueConfig()
 	if debounce <= 0 {
 		debounce = memConf.Debounce
@@ -171,7 +174,9 @@ func (q *MemoryJobQueue) SetDeadLetterSink(sink MemoryDeadLetterSink) {
 	if q == nil {
 		return
 	}
+	q.mu.Lock()
 	q.deadLetter = sink
+	q.mu.Unlock()
 }
 
 func (q *MemoryJobQueue) tenantID(r AutoMemoryJobRequest) string {
@@ -194,8 +199,11 @@ func (q *MemoryJobQueue) writeDeadLetter(r AutoMemoryJobRequest, reason MemoryDe
 			loggateway.Str("session_id", r.SessionID),
 			loggateway.Any("priority", r.Priority))
 	}
-	if q.deadLetter != nil {
-		q.deadLetter.WriteMemoryDeadLetter(biz.MemoryDeadLetterRequest{
+	q.mu.Lock()
+	dl := q.deadLetter
+	q.mu.Unlock()
+	if dl != nil {
+		dl.WriteMemoryDeadLetter(biz.MemoryDeadLetterRequest{
 			SessionID:         r.SessionID,
 			AppName:           r.AppName,
 			UserID:            r.UserID,

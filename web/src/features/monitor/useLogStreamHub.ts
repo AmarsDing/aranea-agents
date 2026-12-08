@@ -30,6 +30,7 @@ export type MonitorLogHub = {
   setProcessEnabled: (enabled: boolean) => void;
   clearFlow: () => void;
   clearProcess: () => void;
+  mergeFlowHistory: (lines: MonitorLogLine[]) => void;
 };
 
 function processLineFromEvent(ev: MonitorEvent): MonitorLogLine {
@@ -65,6 +66,7 @@ export function createMonitorLogHub(paused: MonitorLogHubPausedRefs): MonitorLog
   let hasProcessLine = false;
   let wsConnected = false;
   let errorProbed = false;
+  let intentionalDisconnect = false;
 
   // 浏览器 WS API 拿不到握手失败的 HTTP 状态码；进入 error 时对 /v1/ws 做一次
   // 普通 GET 探测（不会建立 WS 连接），从状态码还原精确原因（429 连接数已满 /
@@ -110,6 +112,15 @@ export function createMonitorLogHub(paused: MonitorLogHubPausedRefs): MonitorLog
     processState.value = hasProcessLine ? 'live' : 'connected';
   }
 
+  function shouldDeliverProcessLogs(): boolean {
+    return processEnabled.value && !paused.processPaused.value;
+  }
+
+  function syncProcessLogDelivery(): void {
+    if (!wsConnected) return;
+    stream.enableLog(shouldDeliverProcessLogs());
+  }
+
   const stream = createMonitorStream({
     sessionId: GLOBAL_WS_SESSION_ID,
     channels: ['monitor', 'system'],
@@ -121,15 +132,14 @@ export function createMonitorLogHub(paused: MonitorLogHubPausedRefs): MonitorLog
       errorHint.value = '';
       refreshFlowState();
       refreshProcessState();
-      // Re-apply enableLog after connection — setProcessEnabled() may have been
-      // called before the stream connected, in which case enableLog(true) was a
-      // no-op. Re-sending here ensures the server actually enables log delivery.
-      if (processEnabled.value) {
+      // Only enable server-side process log streaming when configured AND actively unpaused.
+      if (shouldDeliverProcessLogs()) {
         stream.enableLog(true);
       }
     },
     onDisconnected: () => {
       wsConnected = false;
+      if (intentionalDisconnect) return;
       if (!paused.flowPaused.value) flowState.value = 'error';
       if (processEnabled.value && !paused.processPaused.value) processState.value = 'error';
       if (!errorProbed) {
@@ -145,6 +155,9 @@ export function createMonitorLogHub(paused: MonitorLogHubPausedRefs): MonitorLog
           if (!line) return;
           hasFlowLine = true;
           flowState.value = 'live';
+          if (line.id && flowLines.value.some((existing) => existing.id === line.id)) {
+            return;
+          }
           flowLines.value = [...flowLines.value, line].slice(-MAX_LINES);
           return;
         }
@@ -166,11 +179,15 @@ export function createMonitorLogHub(paused: MonitorLogHubPausedRefs): MonitorLog
       const dropped =
         Number(payload.dropped_high ?? 0) + Number(payload.dropped_normal ?? 0) + Number(payload.dropped_low ?? 0);
       const windowSecs = Number(payload.window_seconds ?? 10);
-      backpressureMessage.value = `监控流过载，最近 ${windowSecs}s 丢弃 ${dropped} 条非关键事件，可能影响实时性。`;
+      backpressureMessage.value = i18n.global.t('monitorPage.logs.backpressureWarning', {
+        seconds: windowSecs,
+        dropped,
+      });
     },
   });
 
   function connect(): void {
+    intentionalDisconnect = false;
     wsConnected = false;
     refreshFlowState();
     refreshProcessState();
@@ -178,6 +195,7 @@ export function createMonitorLogHub(paused: MonitorLogHubPausedRefs): MonitorLog
   }
 
   function disconnect(): void {
+    intentionalDisconnect = true;
     stream.disconnect();
     wsConnected = false;
     flowState.value = 'paused';
@@ -205,11 +223,12 @@ export function createMonitorLogHub(paused: MonitorLogHubPausedRefs): MonitorLog
     },
     setProcessPaused: (p: boolean) => {
       paused.setProcessPaused(p);
+      syncProcessLogDelivery();
       refreshProcessState();
     },
     setProcessEnabled: (enabled: boolean) => {
       processEnabled.value = enabled;
-      stream.enableLog(enabled);
+      syncProcessLogDelivery();
       refreshProcessState();
     },
     clearFlow: () => {
@@ -221,6 +240,22 @@ export function createMonitorLogHub(paused: MonitorLogHubPausedRefs): MonitorLog
       processLines.value = [];
       hasProcessLine = false;
       refreshProcessState();
+    },
+    mergeFlowHistory: (lines: MonitorLogLine[]) => {
+      if (!lines.length) return;
+      const byId = new Map<string, MonitorLogLine>();
+      for (const item of lines) {
+        const key = item.id || `${item.created_at}:${item.message}`;
+        byId.set(key, item);
+      }
+      for (const item of flowLines.value) {
+        const key = item.id || `${item.created_at}:${item.message}`;
+        byId.set(key, item);
+      }
+      const merged = Array.from(byId.values()).sort((a, b) =>
+        String(a.created_at || a.time || '').localeCompare(String(b.created_at || b.time || '')),
+      );
+      flowLines.value = merged.slice(-MAX_LINES);
     },
   };
 }

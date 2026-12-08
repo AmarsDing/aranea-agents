@@ -72,23 +72,40 @@ export function useFailureReasons() {
   const total = ref(0);
   const error = ref('');
   const loading = ref(false);
+  let reqSeq = 0;
 
-  async function load(query: Omit<ModelUsageQuery, 'status' | 'limit' | 'offset'>) {
+  function clear() {
+    reqSeq += 1;
+    reasons.value = [];
+    total.value = 0;
+    error.value = '';
+    loading.value = false;
+  }
+
+  async function load(query: Omit<ModelUsageQuery, 'limit' | 'offset'>) {
+    const seq = ++reqSeq;
+    const requestedStatus = query.status?.trim();
+    const statuses: readonly string[] =
+      requestedStatus && (FAILED_STATUSES as readonly string[]).includes(requestedStatus)
+        ? [requestedStatus]
+        : FAILED_STATUSES;
     loading.value = true;
     try {
       const results = await Promise.all(
-        FAILED_STATUSES.map((status) => listModelUsageEvents({ ...query, status, limit: 200 })),
+        statuses.map((status) => listModelUsageEvents({ ...query, status, limit: 200 })),
       );
+      if (seq !== reqSeq) return;
       total.value = results.reduce((sum, r) => sum + r.total, 0);
       const unique = new Map(results.flatMap((r) => r.items).map((e) => [e.id, e]));
       reasons.value = groupFailures([...unique.values()]);
       error.value = '';
     } catch (err) {
+      if (seq !== reqSeq) return;
       error.value = err instanceof Error ? err.message : String(err);
     } finally {
-      loading.value = false;
+      if (seq === reqSeq) loading.value = false;
     }
   }
 
-  return { reasons, total, error, loading, load };
+  return { reasons, total, error, loading, load, clear };
 }

@@ -58,6 +58,44 @@ func TestBigramTextExtraction_PG(t *testing.T) {
 	}
 }
 
+func TestEnsureSessionMemorySchemaIdempotentWithSearchPath(t *testing.T) {
+	ctx := context.Background()
+	client, db := testhelper.SetupTestPG(t)
+	var schema string
+	if err := db.QueryRowContext(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
+		t.Fatalf("read current schema: %v", err)
+	}
+	if schema == "public" {
+		t.Fatal("test requires an isolated search_path schema")
+	}
+	for round := 0; round < 2; round++ {
+		if err := EnsureSessionMemorySchema(ctx, client, DialectPostgres, loggateway.NewNoop()); err != nil {
+			t.Fatalf("round %d ensure session memory schema: %v", round, err)
+		}
+		if err := sessionMemoryEnsurePatches(ctx, client, DialectPostgres); err != nil {
+			t.Fatalf("round %d ensure session memory patches: %v", round, err)
+		}
+		if err := sessionMemoryEnsureMonitorSchemaPatches(ctx, client, DialectPostgres); err != nil {
+			t.Fatalf("round %d ensure monitor schema patches: %v", round, err)
+		}
+	}
+	for _, table := range []string{"tool_invocation_params", "audit_logs", "monitor_events", "monitor_traces"} {
+		if exists, err := memTableExists(ctx, client, DialectPostgres, table); err != nil || !exists {
+			t.Fatalf("table %s visible through search_path: exists=%v err=%v", table, exists, err)
+		}
+	}
+	for _, patch := range []struct{ table, column string }{
+		{"tool_invocation_params", "param_name"},
+		{"tool_invocation_params", "redaction_reason"},
+		{"audit_logs", "actor"},
+		{"audit_logs", "metadata_json"},
+	} {
+		if exists, err := memColumnExists(ctx, client, DialectPostgres, patch.table, patch.column); err != nil || !exists {
+			t.Fatalf("column %s.%s visible through search_path: exists=%v err=%v", patch.table, patch.column, exists, err)
+		}
+	}
+}
+
 // setupL3CJKFTSTestRepo builds the isolated PG repo (memory_facts via
 // EnsureSessionMemorySchema) and applies the 20261292 migration twice
 // (idempotency proof), enabling the bigram_text() functional GIN index

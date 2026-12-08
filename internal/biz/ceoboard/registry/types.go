@@ -84,9 +84,10 @@ type Branch struct {
 
 // Source 是数据源绑定;Skipped/SkipReason 由加载器填充(含 [待补] 标记时)。
 type Source struct {
-	Adapter  string `yaml:"adapter"`
-	Endpoint string `yaml:"endpoint"`
-	Stream   string `yaml:"stream"`
+	Adapter       string `yaml:"adapter"`
+	Endpoint      string `yaml:"endpoint"`
+	WebhookSource string `yaml:"webhook_source"`
+	Stream        string `yaml:"stream"`
 	// StreamOptional:true 表示该流在源平台是"条件创建"(如 HCF MM_PUB 仅 MAP worker 启用时建流,
 	// 见 HotCraftFlow smoke.sh:52-63);探测缺失时标灰"未启用"而非标红"声明漂移"。
 	StreamOptional bool              `yaml:"stream_optional"`

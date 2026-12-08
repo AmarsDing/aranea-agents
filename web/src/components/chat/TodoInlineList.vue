@@ -93,7 +93,6 @@ const errorText = computed(() => {
   border-radius: 12px
   border: 1px solid color-mix(in srgb, var(--glass-border) 65%, transparent)
   background: color-mix(in srgb, var(--glass-surface) 55%, transparent)
-  backdrop-filter: blur(var(--glass-blur-default))
   overflow: hidden
   transition: border-color 0.25s ease, box-shadow 0.25s ease
 
@@ -111,7 +110,7 @@ const errorText = computed(() => {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-success) 6%, transparent)
 
 .todo-inline-list__header
-  padding: 10px 14px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-bottom: 1px solid color-mix(in srgb, var(--glass-border) 40%, transparent)
 
 .todo-inline-list__meta
@@ -126,10 +125,10 @@ const errorText = computed(() => {
   animation: todo-pulse 1.4s ease-in-out infinite
 
 .todo-inline-list__cards
-  padding: 8px 10px 10px
+  padding: var(--nt-space-2) var(--nt-space-3) var(--nt-space-3)
 
 .todo-inline-list__error
-  padding: 6px 14px 10px
+  padding: var(--nt-space-2) var(--nt-space-4) var(--nt-space-3)
 
 @keyframes todo-pulse
   0%, 100%

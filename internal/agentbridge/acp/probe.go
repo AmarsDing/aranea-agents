@@ -19,6 +19,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"aranea-agents/internal/tools/preview"
 )
 
 // ProbeLevel 探测分级（语义见文件头 L1–L5）。
@@ -67,7 +69,7 @@ func Probe(ctx context.Context, opt SpawnOptions, warmTimeout time.Duration) (Pr
 	// L2（spawn 失败）
 	proc, err := Spawn(hsCtx, opt)
 	if err != nil {
-		return ProbeSpawnFailed, fmt.Sprintf("启动失败：%v", err)
+		return ProbeSpawnFailed, fmt.Sprintf("启动失败：%v", preview.RedactAndTruncate(err.Error(), 2000))
 	}
 	defer proc.Kill()
 
@@ -97,18 +99,18 @@ func Probe(ctx context.Context, opt SpawnOptions, warmTimeout time.Duration) (Pr
 		select {
 		case <-proc.Done():
 			// L2：进程在握手完成前自行退出（含缺依赖/参数错等首屏即死场景）。
-			if tail := strings.TrimSpace(proc.StderrTail()); tail != "" {
+			if tail := preview.RedactAndTruncate(strings.TrimSpace(proc.StderrTail()), 2000); tail != "" {
 				return ProbeSpawnFailed, fmt.Sprintf("启动失败（进程在 initialize 前退出）：%s", tail)
 			}
-			return ProbeSpawnFailed, fmt.Sprintf("启动失败（进程在 initialize 前退出）：%v", err)
+			return ProbeSpawnFailed, fmt.Sprintf("启动失败（进程在 initialize 前退出）：%v", preview.RedactAndTruncate(err.Error(), 2000))
 		default:
 		}
 		// L3：进程存活但 initialize 回了 JSON-RPC 错误或连接异常断开。
-		return ProbeHandshakeFailed, fmt.Sprintf("ACP 握手失败：%v", err)
+		return ProbeHandshakeFailed, fmt.Sprintf("ACP 握手失败：%v", preview.RedactAndTruncate(err.Error(), 2000))
 	}
 	var ir InitializeResult
 	if uerr := json.Unmarshal(res, &ir); uerr != nil {
-		return ProbeHandshakeFailed, fmt.Sprintf("ACP 握手失败：initialize 响应无法解析（%v）", uerr)
+		return ProbeHandshakeFailed, fmt.Sprintf("ACP 握手失败：initialize 响应无法解析（%v）", preview.RedactAndTruncate(uerr.Error(), 2000))
 	}
 	// L4
 	if ir.ProtocolVersion != ProtocolVersion {

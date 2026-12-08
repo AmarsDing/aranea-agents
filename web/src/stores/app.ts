@@ -41,11 +41,22 @@ export const useAppStore = defineStore('app', {
         this.selectedAgent = { ...this.selectedAgent, ...agent };
       }
     },
+    removeAgent(agentId: string) {
+      this.agents = this.agents.filter((item) => item.id !== agentId);
+      if (this.selectedAgent?.id === agentId) {
+        this.selectedAgent = this.agents.find((a) => a.agent_key === SPIRIT_AGENT_KEY) || this.agents[0] || null;
+      }
+    },
     async loadAgents() {
       // High limit so system builtins (精灵助手 etc.) are not pushed off the first page
       // after agency-pack / large catalogs are seeded.
       this.agents = await listAgents({ limit: 500 });
-      if (!this.selectedAgent && this.agents.length > 0) {
+      if (this.selectedAgent) {
+        const refreshed = this.agents.find((a) => a.id === this.selectedAgent?.id);
+        if (refreshed) {
+          this.selectedAgent = { ...this.selectedAgent, ...refreshed };
+        }
+      } else if (this.agents.length > 0) {
         this.selectedAgent = this.agents.find((a) => a.agent_key === SPIRIT_AGENT_KEY) || this.agents[0];
       }
     },
@@ -61,5 +72,7 @@ export const useAppStore = defineStore('app', {
 onSessionMutation((mutation) => {
   if (mutation.type === 'agent_updated') {
     useAppStore().upsertAgent(mutation.agent);
+  } else if (mutation.type === 'agent_removed') {
+    useAppStore().removeAgent(mutation.agentId);
   }
 });

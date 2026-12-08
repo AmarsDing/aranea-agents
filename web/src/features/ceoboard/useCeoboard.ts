@@ -16,11 +16,17 @@ import type { CompanySnapshot, NodeDetail, Overview } from './types';
 
 export const CEOBOARD_POLL_INTERVAL_MS = 15_000;
 
+export interface UseCeoboardOptions {
+  /** 是否同时轮询 /v1/ceoboard/company 经营快照；值班/流程健康页仅需总览，传 false 避免无谓轮询。 */
+  includeCompany?: boolean;
+}
+
 function errMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-export function useCeoboard() {
+export function useCeoboard(options: UseCeoboardOptions = {}) {
+  const includeCompany = options.includeCompany ?? true;
   const svc = createCeoboardService();
   const ov = ref<Overview | null>(null);
   const snap = ref<CompanySnapshot | null>(null);
@@ -28,33 +34,59 @@ export function useCeoboard() {
   /** 后端没有启用流程看板（配置里 ceoboard 一节未打开，路由不存在 → 404）：页面显示接入引导，不当成故障。 */
   const notConfigured = ref(false);
   const snapErr = ref('');
+  const loading = ref(false);
   const drawer = ref<NodeDetail | null>(null);
+  const nodeLoading = ref(false);
   let timer: number | undefined;
+  let nodeReqSeq = 0;
 
   async function refresh() {
-    // 两个数据源互不阻塞：流程总览失败不影响经营快照展示，反之亦然。
-    const [ovRes, snapRes] = await Promise.allSettled([svc.GetOverview({}), fetchCompanySnapshot()]);
-    if (ovRes.status === 'fulfilled') {
-      ov.value = normalizeOverview(ovRes.value);
-      err.value = '';
-      notConfigured.value = false;
-    } else {
-      notConfigured.value = parseKratosApiError(ovRes.reason).status === 404;
-      err.value = i18n.global.t('ceoboard.page.backendUnreachable', { msg: errMessage(ovRes.reason) });
-    }
-    if (snapRes.status === 'fulfilled') {
-      snap.value = snapRes.value;
-      snapErr.value = '';
-    } else {
-      // 保留上一次快照；仅提示经营数据暂不可用。
-      snapErr.value = i18n.global.t('ceoboard.ops.unavailable', { msg: errMessage(snapRes.reason) });
+    loading.value = true;
+    try {
+      if (!includeCompany) {
+        try {
+          ov.value = normalizeOverview(await svc.GetOverview({}));
+          err.value = '';
+          notConfigured.value = false;
+        } catch (e: unknown) {
+          notConfigured.value = parseKratosApiError(e).status === 404;
+          err.value = i18n.global.t('ceoboard.page.backendUnreachable', { msg: errMessage(e) });
+        }
+        return;
+      }
+
+      // 两个数据源互不阻塞：流程总览失败不影响经营快照展示，反之亦然。
+      const [ovRes, snapRes] = await Promise.allSettled([svc.GetOverview({}), fetchCompanySnapshot()]);
+      if (ovRes.status === 'fulfilled') {
+        ov.value = normalizeOverview(ovRes.value);
+        err.value = '';
+        notConfigured.value = false;
+      } else {
+        notConfigured.value = parseKratosApiError(ovRes.reason).status === 404;
+        err.value = i18n.global.t('ceoboard.page.backendUnreachable', { msg: errMessage(ovRes.reason) });
+      }
+      if (snapRes.status === 'fulfilled') {
+        snap.value = snapRes.value;
+        snapErr.value = '';
+      } else {
+        // 保留上一次快照；仅提示经营数据暂不可用。
+        snapErr.value = i18n.global.t('ceoboard.ops.unavailable', { msg: errMessage(snapRes.reason) });
+      }
+    } finally {
+      loading.value = false;
     }
   }
 
   async function openNode(wfId: string, nodeId: string) {
+    if (!wfId || !nodeId) return;
+    const seq = ++nodeReqSeq;
+    nodeLoading.value = true;
     try {
-      drawer.value = normalizeNodeDetail(await svc.GetNode({ workflowId: wfId, nodeId }));
+      const detail = normalizeNodeDetail(await svc.GetNode({ workflowId: wfId, nodeId }));
+      if (seq !== nodeReqSeq) return;
+      drawer.value = detail;
     } catch (e: unknown) {
+      if (seq !== nodeReqSeq) return;
       // 下钻回源失败降级：用总览快照开抽屉，明示「明细不可用」。
       const wf = ov.value?.lanes.flatMap((l) => l.workflows).find((w) => w.id === wfId);
       const nv = wf?.nodes.find((nd) => nd.id === nodeId);
@@ -71,20 +103,28 @@ export function useCeoboard() {
       } else {
         err.value = i18n.global.t('ceoboard.drawer.openFailed', { msg: errMessage(e) });
       }
+    } finally {
+      if (seq === nodeReqSeq) nodeLoading.value = false;
     }
   }
 
   function closeDrawer() {
+    nodeReqSeq += 1;
+    nodeLoading.value = false;
     drawer.value = null;
   }
 
   onMounted(() => {
     void refresh();
-    timer = window.setInterval(() => void refresh(), CEOBOARD_POLL_INTERVAL_MS);
+    timer = window.setInterval(() => {
+      if (notConfigured.value) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void refresh();
+    }, CEOBOARD_POLL_INTERVAL_MS);
   });
   onUnmounted(() => {
     if (timer !== undefined) window.clearInterval(timer);
   });
 
-  return { ov, snap, err, snapErr, notConfigured, drawer, refresh, openNode, closeDrawer };
+  return { ov, snap, err, snapErr, notConfigured, loading, drawer, nodeLoading, refresh, openNode, closeDrawer };
 }

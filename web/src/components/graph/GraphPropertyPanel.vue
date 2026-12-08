@@ -10,8 +10,8 @@
     ]"
   >
     <!-- 折叠态：仅显示展开按钮 -->
-    <div v-if="collapsed" class="graph-property-panel__collapsed-bar" @click="collapsed = false">
-      <q-btn flat dense round icon="chevron_left" size="sm">
+    <div v-if="collapsed" class="graph-property-panel__collapsed-bar">
+      <q-btn flat dense round icon="chevron_left" size="sm" @click="collapsed = false">
         <q-tooltip>{{ t('graphs.propertyExpand') }}</q-tooltip>
       </q-btn>
     </div>
@@ -69,19 +69,34 @@
           <GraphVariablePicker
             :model-value="selectedNode.instruction"
             :label="t('graphs.fieldInstruction')"
-            :nodes="allNodes ?? []"
+            :nodes="upstreamNodes"
             :state-fields="stateFields ?? []"
             @update:model-value="(v: string) => updateNodeField('instruction', v)"
           />
-          <q-input
-            v-if="selectedNode.type === 'function' || selectedNode.type === 'router'"
-            :model-value="selectedNode.funcRef"
-            dense
-            outlined
-            :label="t('graphs.fieldFuncRefFull')"
-            :hint="selectedNode.type === 'function' ? t('graphs.fieldFuncRefHint') : undefined"
-            @update:model-value="(v: string | number | null) => updateNodeField('funcRef', String(v ?? ''))"
-          />
+          <template v-if="selectedNode.type === 'function' || selectedNode.type === 'router'">
+            <q-input
+              :model-value="selectedNode.funcRef"
+              dense
+              outlined
+              :label="t('graphs.fieldFuncRefFull')"
+              :hint="selectedNode.type === 'function' ? t('graphs.fieldFuncRefHint') : undefined"
+              @update:model-value="(v: string | number | null) => updateNodeField('funcRef', String(v ?? ''))"
+            />
+            <div class="graph-preset-bar">
+              <span class="graph-preset-bar__label">{{ t('domains.graphEditor.presetsLabel') }}</span>
+              <button
+                v-for="preset in FUNC_REF_PRESETS"
+                :key="preset"
+                type="button"
+                class="graph-preset-chip"
+                :class="{ 'graph-preset-chip--active': selectedNode.funcRef === preset }"
+                data-test="func-ref-preset"
+                @click="updateNodeField('funcRef', preset)"
+              >
+                {{ preset }}
+              </button>
+            </div>
+          </template>
         </div>
       </q-expansion-item>
 
@@ -108,6 +123,20 @@
                 :hint="t('graphs.fieldCondFuncRefHint')"
                 @update:model-value="(v: string | number | null) => updateCondFuncRef(ceIdx, String(v ?? ''))"
               />
+              <div class="graph-preset-bar">
+                <span class="graph-preset-bar__label">{{ t('domains.graphEditor.presetsLabel') }}</span>
+                <button
+                  v-for="preset in condFuncPresets"
+                  :key="preset"
+                  type="button"
+                  class="graph-preset-chip"
+                  :class="{ 'graph-preset-chip--active': ce.condFuncRef === preset }"
+                  data-test="cond-func-preset"
+                  @click="updateCondFuncRef(ceIdx, preset)"
+                >
+                  {{ preset }}
+                </button>
+              </div>
               <div v-for="(target, label) in ce.pathMap" :key="label" class="row q-col-gutter-xs items-center q-mb-xs">
                 <q-input
                   :model-value="label"
@@ -172,21 +201,41 @@
         header-class="graph-property-panel__group-header"
       >
         <div class="graph-property-panel__group-body q-gutter-sm">
-          <q-input
+          <q-select
             v-if="selectedNode.type === 'llm' || selectedNode.type === 'agent'"
-            :model-value="selectedNode.modelName"
+            :model-value="selectedNode.modelName || null"
             dense
             outlined
+            clearable
+            use-input
+            emit-value
+            map-options
+            new-value-mode="add-unique"
+            input-debounce="0"
             :label="t('graphs.fieldModelName')"
-            @update:model-value="(v: string | number | null) => updateNodeField('modelName', String(v ?? ''))"
+            :placeholder="t('domains.graphEditor.modelPlaceholder')"
+            :options="filteredModelOptions"
+            @filter="onFilterModels"
+            @new-value="onNewModelValue"
+            @update:model-value="(v: string | null) => updateNodeField('modelName', String(v ?? ''))"
           />
-          <q-input
+          <q-select
             v-if="selectedNode.type === 'agent'"
-            :model-value="selectedNode.agentName"
+            :model-value="selectedNode.agentName || null"
             dense
             outlined
+            clearable
+            use-input
+            emit-value
+            map-options
+            new-value-mode="add-unique"
+            input-debounce="0"
             :label="t('graphs.fieldAgentName')"
-            @update:model-value="(v: string | number | null) => updateNodeField('agentName', String(v ?? ''))"
+            :placeholder="t('domains.graphEditor.agentPlaceholder')"
+            :options="filteredAgentOptionsFor(selectedNode.agentName)"
+            @filter="onFilterAgents"
+            @new-value="onNewAgentValue"
+            @update:model-value="(v: string | null) => updateNodeField('agentName', String(v ?? ''))"
           />
           <q-select
             v-if="selectedNode.type === 'tool' || selectedNode.type === 'agent'"
@@ -253,12 +302,22 @@
                 (v: string | number | null) => updateNodeField('assignmentStrategy', String(v ?? ''))
               "
             />
-            <q-input
-              :model-value="selectedNode.reviewerAgent"
+            <q-select
+              :model-value="selectedNode.reviewerAgent || null"
               dense
               outlined
+              clearable
+              use-input
+              emit-value
+              map-options
+              new-value-mode="add-unique"
+              input-debounce="0"
               :label="t('graphs.fieldReviewerAgent')"
-              @update:model-value="(v: string | number | null) => updateNodeField('reviewerAgent', String(v ?? ''))"
+              :placeholder="t('domains.graphEditor.agentPlaceholder')"
+              :options="filteredAgentOptionsFor(selectedNode.reviewerAgent)"
+              @filter="onFilterAgents"
+              @new-value="onNewAgentValue"
+              @update:model-value="(v: string | null) => updateNodeField('reviewerAgent', String(v ?? ''))"
             />
             <q-input
               :model-value="selectedNode.reviewRules"
@@ -335,12 +394,22 @@
               :options="failureActionOptions"
               @update:model-value="(v: string) => updateNodeField('failureAction', v)"
             />
-            <q-input
-              :model-value="selectedNode.fallbackAgent"
+            <q-select
+              :model-value="selectedNode.fallbackAgent || null"
               dense
               outlined
+              clearable
+              use-input
+              emit-value
+              map-options
+              new-value-mode="add-unique"
+              input-debounce="0"
               :label="t('graphs.fieldFallbackAgent')"
-              @update:model-value="(v: string | number | null) => updateNodeField('fallbackAgent', String(v ?? ''))"
+              :placeholder="t('domains.graphEditor.agentPlaceholder')"
+              :options="filteredAgentOptionsFor(selectedNode.fallbackAgent)"
+              @filter="onFilterAgents"
+              @new-value="onNewAgentValue"
+              @update:model-value="(v: string | null) => updateNodeField('fallbackAgent', String(v ?? ''))"
             />
           </div>
 
@@ -593,6 +662,8 @@
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type {
+  ConditionalEdgeDef,
+  EdgeDef,
   NodeDef,
   GraphDefinition,
   ReducerType,
@@ -608,10 +679,50 @@ import {
   normalizeStateFieldType,
 } from '../../features/graph/types';
 import type { useGraphUndoRedo } from '../../features/graph/useGraphUndoRedo';
+import type { GraphSelectOption } from '../../features/graph/useGraphEditorPage';
 import { useConditionalRoutes } from '../../features/graph/useConditionalRoutes';
 import GraphVariablePicker from './GraphVariablePicker.vue';
 
+function resolveUpstreamPredecessors(
+  nodes: readonly NodeDef[],
+  edges: readonly EdgeDef[],
+  conditionalEdges: readonly ConditionalEdgeDef[],
+  targetNodeId: string,
+): NodeDef[] {
+  if (!targetNodeId) return [];
+  const incoming = new Map<string, Set<string>>();
+  const addLink = (from: string, to: string) => {
+    if (!from || !to) return;
+    let set = incoming.get(to);
+    if (!set) {
+      set = new Set<string>();
+      incoming.set(to, set);
+    }
+    set.add(from);
+  };
+  for (const edge of edges) addLink(edge.from, edge.to);
+  for (const ce of conditionalEdges) {
+    for (const target of Object.values(ce.pathMap ?? {})) addLink(ce.from, target);
+  }
+  const upstreamIds = new Set<string>();
+  const visited = new Set<string>([targetNodeId]);
+  const queue: string[] = [...(incoming.get(targetNodeId) ?? [])];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (visited.has(cur)) continue;
+    visited.add(cur);
+    upstreamIds.add(cur);
+    for (const prev of incoming.get(cur) ?? []) {
+      if (!visited.has(prev)) queue.push(prev);
+    }
+  }
+  return nodes.filter((n) => n.id !== targetNodeId && upstreamIds.has(n.id));
+}
+
 const { t } = useI18n();
+
+const FUNC_REF_PRESETS = ['orchestration.skip', 'state.passthrough', 'state.merge'] as const;
+const BASE_COND_FUNC_PRESETS = ['state.route:verdict', 'state.route:category', 'state.route:review_result'] as const;
 
 /** P0-1：属性面板折叠状态（折叠为窄条，释放画布空间） */
 const collapsed = ref(false);
@@ -619,13 +730,97 @@ const collapsed = ref(false);
 const selectedNode = defineModel<NodeDef | null>('selectedNode', { required: true });
 const graphDef = defineModel<GraphDefinition | null>('graphDef', { required: true });
 
-const props = defineProps<{
-  availableTools: string[];
-  isDark: boolean;
-  undoRedo?: ReturnType<typeof useGraphUndoRedo>;
-  allNodes?: NodeDef[];
-  stateFields?: StateFieldDef[];
-}>();
+const props = withDefaults(
+  defineProps<{
+    availableTools: string[];
+    availableModels?: GraphSelectOption[];
+    availableAgents?: GraphSelectOption[];
+    isDark: boolean;
+    undoRedo?: ReturnType<typeof useGraphUndoRedo>;
+    allNodes?: NodeDef[];
+    stateFields?: StateFieldDef[];
+  }>(),
+  {
+    availableModels: () => [],
+    availableAgents: () => [],
+    undoRedo: undefined,
+    allNodes: undefined,
+    stateFields: undefined,
+  },
+);
+
+const upstreamNodes = computed<NodeDef[]>(() => {
+  const current = selectedNode.value;
+  const def = graphDef.value;
+  if (!current) return [];
+  const nodes = props.allNodes ?? def?.nodes ?? [];
+  return resolveUpstreamPredecessors(nodes, def?.edges ?? [], def?.conditionalEdges ?? [], current.id);
+});
+
+const condFuncPresets = computed<string[]>(() => {
+  const dynamic = (props.stateFields ?? [])
+    .map((f) => f.name.trim())
+    .filter(Boolean)
+    .map((name) => `state.route:${name}`);
+  return [...new Set([...BASE_COND_FUNC_PRESETS, ...dynamic])].slice(0, 6);
+});
+
+const modelFilterKw = ref('');
+const customModels = ref<GraphSelectOption[]>([]);
+const agentFilterKw = ref('');
+const customAgents = ref<GraphSelectOption[]>([]);
+
+const filteredModelOptions = computed<GraphSelectOption[]>(() => {
+  const merged = [...props.availableModels, ...customModels.value];
+  const currentVal = selectedNode.value?.modelName?.trim() ?? '';
+  if (currentVal && !merged.some((o) => o.value === currentVal)) {
+    merged.unshift({ label: currentVal, value: currentVal });
+  }
+  const kw = modelFilterKw.value.trim().toLowerCase();
+  if (!kw) return merged;
+  return merged.filter((o) => o.label.toLowerCase().includes(kw) || o.value.toLowerCase().includes(kw));
+});
+
+function filteredAgentOptionsFor(currentValue?: string): GraphSelectOption[] {
+  const merged = [...props.availableAgents, ...customAgents.value];
+  const currentVal = (currentValue ?? '').trim();
+  if (currentVal && !merged.some((o) => o.value === currentVal)) {
+    merged.unshift({ label: currentVal, value: currentVal });
+  }
+  const kw = agentFilterKw.value.trim().toLowerCase();
+  if (!kw) return merged;
+  return merged.filter((o) => o.label.toLowerCase().includes(kw) || o.value.toLowerCase().includes(kw));
+}
+
+function onFilterModels(val: string, update: (fn: () => void) => void) {
+  update(() => {
+    modelFilterKw.value = val;
+  });
+}
+
+function onFilterAgents(val: string, update: (fn: () => void) => void) {
+  update(() => {
+    agentFilterKw.value = val;
+  });
+}
+
+function onNewModelValue(val: string, done: (item?: unknown, mode?: 'add' | 'add-unique' | 'toggle') => void) {
+  const trimmed = val.trim();
+  if (!trimmed) return;
+  if (!customModels.value.some((o) => o.value === trimmed) && !props.availableModels.some((o) => o.value === trimmed)) {
+    customModels.value.push({ label: trimmed, value: trimmed });
+  }
+  done(trimmed, 'add-unique');
+}
+
+function onNewAgentValue(val: string, done: (item?: unknown, mode?: 'add' | 'add-unique' | 'toggle') => void) {
+  const trimmed = val.trim();
+  if (!trimmed) return;
+  if (!customAgents.value.some((o) => o.value === trimmed) && !props.availableAgents.some((o) => o.value === trimmed)) {
+    customAgents.value.push({ label: trimmed, value: trimmed });
+  }
+  done(trimmed, 'add-unique');
+}
 
 const emit = defineEmits<{
   deselect: [];
@@ -757,3 +952,38 @@ function removeStateField(index: number) {
   }
 }
 </script>
+
+<style scoped lang="sass">
+.graph-preset-bar
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-1)
+  margin-top: var(--nt-space-1)
+
+.graph-preset-bar__label
+  font-size: var(--nt-fs-micro)
+  color: var(--nt-text-2)
+
+.graph-preset-chip
+  padding: 2px var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-data-bg)
+  color: var(--nt-text-1)
+  font-family: var(--nt-font-mono, monospace)
+  font-size: var(--nt-fs-micro)
+  cursor: pointer
+  transition: border-color var(--nt-transition), background-color var(--nt-transition)
+  &:hover
+    background: var(--nt-bg-2)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+  &--active
+    background: var(--nt-bg-2)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
+</style>

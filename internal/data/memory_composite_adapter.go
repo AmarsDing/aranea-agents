@@ -27,11 +27,14 @@ func (a *MemoryCompositeRecallAdapter) CompositeSearchMemories(ctx context.Conte
 	if a == nil || a.data == nil {
 		return nil, nil
 	}
+	if limit <= 0 {
+		limit = 10
+	}
 	var all []biz.CompositeRecallStoreRow
 
 	// L2 episodes
 	l2 := newL2EpisodeRepo(a.data, nil)
-	episodes, err := l2.RecallL2Episodes(ctx, agentID, sessionID, query, nil, limit)
+	episodes, err := l2.RecallL2Episodes(ctx, agentID, sessionID, userID, query, nil, limit)
 	if err == nil {
 		for _, raw := range episodes {
 			var row map[string]any
@@ -40,10 +43,7 @@ func (a *MemoryCompositeRecallAdapter) CompositeSearchMemories(ctx context.Conte
 			}
 			title, _ := row["title"].(string)
 			summary, _ := row["outcome_summary"].(string)
-			var score float64
-			if v, ok := row["importance"].(float64); ok {
-				score = v
-			}
+			score := compositeRowScore(row)
 			all = append(all, biz.CompositeRecallStoreRow{
 				Layer:   "L2",
 				Title:   title,
@@ -63,13 +63,12 @@ func (a *MemoryCompositeRecallAdapter) CompositeSearchMemories(ctx context.Conte
 				continue
 			}
 			stmt, _ := row["statement"].(string)
-			var score float64
-			if v, ok := row["importance"].(float64); ok {
-				score = v
-			}
+			score := compositeRowScore(row)
 			// P2-04: extract provenance metadata from the raw fact row.
 			factID, _ := row["id"].(string)
 			srcSess, _ := row["source_session_id"].(string)
+			factKind, _ := row["fact_kind"].(string)
+			metaJSON, _ := row["metadata_json"].(string)
 			var confidence float64
 			if v, ok := row["confidence"].(float64); ok {
 				confidence = v
@@ -86,6 +85,8 @@ func (a *MemoryCompositeRecallAdapter) CompositeSearchMemories(ctx context.Conte
 				SourceSession: srcSess,
 				Confidence:    confidence,
 				Version:       version,
+				FactKind:      factKind,
+				MetadataJSON:  metaJSON,
 			})
 		}
 	}
@@ -118,6 +119,20 @@ func (a *MemoryCompositeRecallAdapter) CompositeSearchMemories(ctx context.Conte
 // mmrLambda controls the relevance-vs-diversity trade-off in composite MMR
 // rerank. 0.7 = 70% relevance weight + 30% diversity penalty.
 const mmrLambda = 0.7
+
+// compositeRowScore prefers the annotated query-relevance scores.total over
+// static importance so L2/L3 composite ranking preserves recall relevance.
+func compositeRowScore(row map[string]any) float64 {
+	if sc, ok := row["scores"].(map[string]any); ok {
+		if total, ok := sc["total"].(float64); ok && total > 0 {
+			return total
+		}
+	}
+	if imp, ok := row["importance"].(float64); ok {
+		return imp
+	}
+	return 0
+}
 
 // compositeMMRText builds the text used for MMR similarity comparison.
 func compositeMMRText(row biz.CompositeRecallStoreRow) string {

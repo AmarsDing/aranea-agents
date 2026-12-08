@@ -84,6 +84,13 @@ func resolveAgentFilesystemDir(ctx context.Context, ag biz.Agent, deps TRPCBuild
 		}
 		return root, nil
 	}
+	if sw, ok := workspace.SessionWorkspaceFromContext(ctx); ok && sw.RootDir != "" {
+		root := filepath.Clean(sw.RootDir)
+		if err := ensureFilesystemWorkspaceDir(root); err != nil {
+			return "", err
+		}
+		return root, nil
+	}
 	if strings.TrimSpace(wsID) == "" {
 		wsID = workspace.DefaultWorkspaceID
 	}

@@ -21,7 +21,8 @@ describe('三个模块与领域', () => {
     const seen = new Map<string, number>();
     for (const domain of NAV_DOMAIN_DEFS) {
       for (const p of domain.primaries) {
-        for (const path of [p.path, ...(p.children ?? [])]) seen.set(path, (seen.get(path) ?? 0) + 1);
+        const childPaths = (p.children ?? []).map((c) => (typeof c === 'string' ? c : c.path));
+        for (const path of [p.path, ...childPaths]) seen.set(path, (seen.get(path) ?? 0) + 1);
       }
     }
     expect([...seen].filter(([, n]) => n > 1)).toEqual([]);
@@ -51,7 +52,7 @@ describe('三个模块与领域', () => {
     expect(children).toBeGreaterThan(0);
   });
 
-  it('工作台是设计稿的 6 个页签，合并前的旧页面挂在子页签里', () => {
+  it('工作台是设计稿的 6 个页签，退休的冗余入口已移除且保留核心子页签', () => {
     const workbench = buildNavDomains(all).find((d) => d.key === 'workbench');
     expect(workbench?.primaries.map((p) => p.to)).toEqual([
       '/workbench',
@@ -62,13 +63,71 @@ describe('三个模块与领域', () => {
       '/knowledge',
     ]);
     expect(workbench?.primaries[0].children.map((c) => c.to)).toEqual(['/approvals']);
-    // 编码任务 2026-11-21 起在任务的列表视图里看，原页面挪到 Harness › 编排 › 运行台 下面
     expect(workbench?.primaries[1].children).toEqual([]);
     const fleet = buildNavDomains(all)
       .find((d) => d.key === 'orchestrate')
       ?.primaries.find((p) => p.to === '/fleet');
-    expect(fleet?.children.map((c) => c.to)).toEqual(['/coding-tasks']);
-    expect(workbench?.primaries[2].children.map((c) => c.to)).toEqual(['/task-workspace', '/sessions', '/companion']);
+    expect(fleet?.children).toEqual([]);
+    expect(workbench?.primaries[2].children.map((c) => c.to)).toEqual(['/companion']);
+  });
+
+  it('标准模式面向独立开发者保留核心高频集（含用量成本），专业模式展示完整工程控制台', () => {
+    const standard = buildNavDomains(all, { proMode: false });
+    const standardWorkbench = standard.find((d) => d.key === 'workbench');
+    expect(standardWorkbench?.primaries.map((p) => p.to)).toEqual([
+      '/workbench',
+      '/tasks',
+      '/chat',
+      '/schedule',
+      '/mail',
+      '/knowledge',
+    ]);
+    // 标准模式下隐藏 /companion 子页签避免误点跳出主壳
+    expect(standardWorkbench?.primaries.find((p) => p.to === '/chat')?.children).toEqual([]);
+
+    const standardHarness = standard.filter((d) => d.module === 'harness');
+    expect(standardHarness.map((d) => d.key)).toEqual([
+      'home',
+      'agents',
+      'orchestrate',
+      'capability',
+      'connect',
+      'ops',
+    ]);
+    expect(standardHarness.find((d) => d.key === 'agents')?.primaries.map((p) => p.to)).toEqual([
+      '/agents',
+      '/settings/organization',
+      '/team',
+    ]);
+    expect(standardHarness.find((d) => d.key === 'orchestrate')?.primaries.map((p) => p.to)).toEqual(['/fleet']);
+    expect(standardHarness.find((d) => d.key === 'capability')?.primaries.map((p) => p.to)).toEqual([
+      '/settings/coding-tools',
+      '/skills',
+      '/mcp-servers',
+    ]);
+    expect(
+      standardHarness.find((d) => d.key === 'capability')?.primaries.find((p) => p.to === '/skills')?.children,
+    ).toEqual([]);
+    expect(standardHarness.find((d) => d.key === 'connect')?.primaries.map((p) => p.to)).toEqual([
+      '/models',
+      '/channels',
+    ]);
+    // 标准模式下运行与治理仅保留「用量成本」直观查账单
+    expect(standardHarness.find((d) => d.key === 'ops')?.primaries.map((p) => p.to)).toEqual(['/usage/events']);
+    const board = standard.find((d) => d.key === 'business');
+    expect(board?.primaries.map((p) => p.to)).toEqual(['/ceo/company']);
+
+    // 专业模式下完整展示
+    const pro = buildNavDomains(all, { proMode: true });
+    expect(pro.find((d) => d.key === 'ops')?.primaries.length).toBe(8);
+    expect(
+      pro
+        .find((d) => d.key === 'capability')
+        ?.primaries.find((p) => p.to === '/tools')
+        ?.children.map((c) => c.to),
+    ).toEqual(['/tools/runs', '/tools/audits']);
+    const proEcommerce = pro.find((d) => d.key === 'business')?.primaries.find((p) => p.to === '/ecommerce-loop');
+    expect(proEcommerce?.badgeKey).toBe('shell.nav.tab.sampleBadge');
   });
 
   it('任务页不在后端菜单目录里，可见性跟随今日页', () => {
@@ -116,9 +175,9 @@ describe('三个模块与领域', () => {
       domain: { key: 'workbench', module: 'workbench' },
       child: null,
     });
-    expect(findDomainTrail('/sessions', domains)).toMatchObject({
+    expect(findDomainTrail('/sessions/s-1', domains)).toMatchObject({
       primary: { to: '/chat' },
-      child: { to: '/sessions' },
+      child: null,
     });
     const runs = findDomainTrail('/tools/runs', domains);
     expect(runs?.domain.key).toBe('capability');

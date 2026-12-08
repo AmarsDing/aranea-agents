@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"time"
 
 	v1 "aranea-agents/api/kratos/monitor/v1"
@@ -34,7 +36,25 @@ type MonitorService struct {
 	codeExecSvc *CodeExecutorService
 }
 
+type monitorUsecaseAlertSink struct{ uc *biz.MonitorUsecase }
+
+func (s monitorUsecaseAlertSink) RecordAlertEvent(ctx context.Context, key, name, description, status, metadataJSON string) error {
+	return s.uc.RecordMonitorEvent(ctx, biz.MonitorEventWrite{
+		EventKey:     key,
+		Name:         name,
+		Description:  description,
+		Status:       status,
+		MetadataJSON: metadataJSON,
+	})
+}
+
 func NewMonitorService(uc *biz.MonitorUsecase, processLogEnabled ProcessLogEnabledProvider, flowLogSvc *FlowLogService, codeExecSvc *CodeExecutorService, diag *biz.DiagBundleGenerator, selfHealObserver *biz.SelfHealObserver, selfCheckScheduler *monitor.SelfCheckScheduler, selfCheckRepo monitor.SelfCheckReportRepo, lg loggateway.Logger) *MonitorService {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
+	if selfHealObserver != nil && uc != nil {
+		selfHealObserver.SetEventSink(monitorUsecaseAlertSink{uc: uc})
+	}
 	return &MonitorService{uc: uc, processLogEnabled: processLogEnabled, flowLogSvc: flowLogSvc, codeExecSvc: codeExecSvc, diag: diag, selfHealObserver: selfHealObserver, selfCheckScheduler: selfCheckScheduler, selfCheckRepo: selfCheckRepo, lg: lg}
 }
 
@@ -139,6 +159,7 @@ func (s *MonitorService) ListMonitorEvents(ctx context.Context, in *v1.ListMonit
 		EventTypes:            in.GetEventTypes(),
 		ExcludeEventTypes:     in.GetExcludeEventTypes(),
 		HideLinkedCompletions: in.GetHideLinkedCompletions(),
+		Keyword:               in.GetKeyword(),
 	})
 	if err != nil {
 		return nil, err
@@ -205,20 +226,48 @@ func traceSpansForWire(spans []biz.MonitorTraceSpan, lg loggateway.Logger) []any
 		if sp.EndedAt > sp.StartedAt {
 			durationMs = sp.EndedAt - sp.StartedAt
 		}
+		startMs := sp.StartedAt - minStart
+		if startMs < 0 {
+			startMs = 0
+		}
 		entry := map[string]any{
 			"id":          sp.SpanID,
 			"parent_id":   sp.ParentSpanID,
 			"kind":        sp.Kind,
 			"name":        sp.Name,
 			"status":      sp.Status,
-			"start_ms":    sp.StartedAt - minStart,
+			"start_ms":    startMs,
 			"duration_ms": durationMs,
 		}
-		if attrs := monitor.ParseJSONMap(sp.AttributesJSON, lg); len(attrs) > 0 {
-			entry["attributes"] = attrs
+		if rawAttrs := strings.TrimSpace(sp.AttributesJSON); rawAttrs != "" {
+			sanitizedAttrs := monitor.SanitizeJSONString(rawAttrs, lg)
+			if attrs := monitor.ParseJSONMap(sanitizedAttrs, lg); len(attrs) > 0 {
+				entry["attributes"] = attrs
+			}
 		}
-		if errObj := monitor.ParseJSONMap(sp.ErrorJSON, lg); len(errObj) > 0 {
-			entry["error"] = errObj["message"]
+		if rawErr := strings.TrimSpace(sp.ErrorJSON); rawErr != "" {
+			sanitizedErr := monitor.SanitizeJSONString(rawErr, lg)
+			var errVal any
+			if uErr := json.Unmarshal([]byte(sanitizedErr), &errVal); uErr == nil {
+				switch v := errVal.(type) {
+				case map[string]any:
+					if msg, ok := v["message"]; ok && msg != nil && strings.TrimSpace(fmt.Sprint(msg)) != "" {
+						entry["error"] = msg
+					} else if len(v) > 0 {
+						entry["error"] = sanitizedErr
+					}
+				case string:
+					if strings.TrimSpace(v) != "" {
+						entry["error"] = v
+					}
+				default:
+					if v != nil {
+						entry["error"] = sanitizedErr
+					}
+				}
+			} else {
+				entry["error"] = sanitizedErr
+			}
 		}
 		out = append(out, entry)
 	}
@@ -226,6 +275,13 @@ func traceSpansForWire(spans []biz.MonitorTraceSpan, lg loggateway.Logger) []any
 }
 
 func toProtoAlertRule(r biz.MonitorAlertRule) *v1.MonitorAlertRule {
+	var lastFiredAt, recoveredAt string
+	if r.LastFiredAt != nil {
+		lastFiredAt = r.LastFiredAt.UTC().Format(time.RFC3339)
+	}
+	if r.RecoveredAt != nil {
+		recoveredAt = r.RecoveredAt.UTC().Format(time.RFC3339)
+	}
 	return &v1.MonitorAlertRule{
 		Id:               r.ID,
 		Name:             r.Name,
@@ -237,6 +293,11 @@ func toProtoAlertRule(r biz.MonitorAlertRule) *v1.MonitorAlertRule {
 		NotifyWebhookUrl: r.NotifyWebhookURL,
 		NotifyChannelId:  r.NotifyChannelID,
 		CooldownMinutes:  int32(r.CooldownMinutes),
+		FiringState:      string(r.FiringState),
+		LastFiredAt:      lastFiredAt,
+		LastFiredValue:   r.LastFiredValue,
+		RecoveredAt:      recoveredAt,
+		ReminderMinutes:  int32(r.ReminderMinutes),
 	}
 }
 
@@ -255,6 +316,7 @@ func fromProtoAlertRule(r *v1.MonitorAlertRule) biz.MonitorAlertRule {
 		NotifyWebhookURL: r.GetNotifyWebhookUrl(),
 		NotifyChannelID:  r.GetNotifyChannelId(),
 		CooldownMinutes:  int(r.GetCooldownMinutes()),
+		ReminderMinutes:  int(r.GetReminderMinutes()),
 	}
 }
 
@@ -427,7 +489,7 @@ func (s *MonitorService) TriggerSelfCheck(ctx context.Context, _ *v1.TriggerSelf
 	}
 	report := s.selfCheckScheduler.RunOnce(ctx)
 	if report == nil {
-		return nil, apierror.Internal(apierror.DomainMonitor, "self-check returned no report")
+		return nil, apierror.Conflict(apierror.DomainMonitor, "self-check already in progress")
 	}
 	return &v1.TriggerSelfCheckResponse{
 		Report: bizSelfCheckReportToProto(report),

@@ -65,13 +65,13 @@ const { t } = useI18n();
 .skill-ecosystem-publish__skill
   display: flex
   align-items: center
-  gap: 12px
+  gap: var(--nt-space-3)
 
 .skill-ecosystem-publish__skill-meta
   min-width: 0
 
 .skill-ecosystem-publish__skill-name
-  font-size: 15px
+  font-size: var(--nt-fs-title)
   font-weight: 700
   color: var(--color-text-heading)
   overflow: hidden
@@ -79,19 +79,19 @@ const { t } = useI18n();
   white-space: nowrap
 
 .skill-ecosystem-publish__skill-slug
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   color: var(--color-text-tertiary)
   overflow: hidden
   text-overflow: ellipsis
   white-space: nowrap
 
 .skill-ecosystem-publish__desc
-  margin-top: 10px
-  padding: 10px 12px
+  margin-top: var(--nt-space-3)
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 1px solid var(--glass-border)
   border-radius: 8px
   background: color-mix(in srgb, var(--glass-elevated) 72%, transparent)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   line-height: 1.6
   color: var(--color-text-secondary)
   display: -webkit-box
@@ -102,13 +102,13 @@ const { t } = useI18n();
 .skill-ecosystem-publish__note
   display: flex
   align-items: flex-start
-  gap: 6px
-  margin-top: 12px
-  font-size: 12px
+  gap: var(--nt-space-2)
+  margin-top: var(--nt-space-3)
+  font-size: var(--nt-fs-caption)
   line-height: 1.6
   color: var(--color-text-secondary)
 
   .q-icon
-    margin-top: 2px
+    margin-top: calc(var(--nt-space-1) / 2)
     color: var(--color-accent)
 </style>

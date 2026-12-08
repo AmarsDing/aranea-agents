@@ -13,7 +13,9 @@ import (
 	"aranea-agents/internal/metrics"
 	"aranea-agents/internal/tools/deferred"
 
+	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
 	trpcmodel "trpc.group/trpc-go/trpc-agent-go/model"
+	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
 // newToolCatalogCueBeforeHook 创建目录 cue 的 BeforeModel hook。
@@ -38,6 +40,10 @@ import (
 // 内容会话内稳定——推荐区按当前 query 每轮可变。落区恒为 tail（appendDynamicCue），
 // 不触碰 head/conv，与 Cache-First 装配契约（C1/C2）无冲突；行为不变，仅澄清语义。
 func newToolCatalogCueBeforeHook(deps TRPCBuilderDeps) callbacks.Callback {
+	return newToolCatalogCueBeforeHookWithFilter(deps, nil)
+}
+
+func newToolCatalogCueBeforeHookWithFilter(deps TRPCBuilderDeps, toolFilter trpctool.FilterFunc) callbacks.Callback {
 	dm := deps.DeferredManager
 	if dm == nil {
 		return nil
@@ -49,6 +55,47 @@ func newToolCatalogCueBeforeHook(deps TRPCBuilderDeps) callbacks.Callback {
 	return callbacks.NewBeforeModelHook(4, callbacks.LayerSemiStatic, func(ctx context.Context, args *trpcmodel.BeforeModelArgs) (*trpcmodel.BeforeModelResult, error) {
 		if args == nil || args.Request == nil {
 			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
+		}
+		// Bridge parallel tool_load activations across cloned worker invocation views:
+		// if a parallel worker called tool_load, clear the parent invocation's stale
+		// tool snapshot and immediately expose newly activated tools (with real
+		// prefixes and ToolDecorator wrappers from inv.Agent.Tools()) on this request,
+		// enforcing both agent-level deny filters and RunOptions.ToolFilter.
+		if inv, ok := trpcagent.InvocationFromContext(ctx); ok && inv != nil && deferred.ConsumePendingSnapshotInvalidation(inv.InvocationID) {
+			deferred.ClearSnapshotOnInvocation(inv)
+			if inv.Agent != nil {
+				if args.Request.Tools == nil {
+					args.Request.Tools = make(map[string]trpctool.Tool)
+				}
+				var candidateTools []trpctool.Tool
+				if ft, ok := inv.Agent.(interface{ FilterTools(context.Context) []trpctool.Tool }); ok {
+					// FilterTools(ctx) propagates the live request ctx (auth,
+					// tenant, deadline) to RefreshToolSetsOnRun instead of
+					// inv.Agent.Tools() which uses context.Background().
+					candidateTools = ft.FilterTools(ctx)
+				} else {
+					candidateTools = inv.Agent.Tools()
+				}
+				for _, t := range candidateTools {
+					if t == nil || t.Declaration() == nil {
+						continue
+					}
+					name := t.Declaration().Name
+					if _, exists := args.Request.Tools[name]; exists {
+						continue
+					}
+					if !dm.IsInCatalog(name) || !dm.IsActivated(ctx, name) {
+						continue
+					}
+					if toolFilter != nil && !toolFilter(ctx, t) {
+						continue
+					}
+					if inv.RunOptions.ToolFilter != nil && !inv.RunOptions.ToolFilter(ctx, t) {
+						continue
+					}
+					args.Request.Tools[name] = t
+				}
+			}
 		}
 		catalog, staticCue := dm.CatalogSnapshot()
 		if staticCue == "" {
@@ -70,6 +117,17 @@ func newToolCatalogCueBeforeHook(deps TRPCBuilderDeps) callbacks.Callback {
 		recordContextBudgetOnce(ctx, ContextBudgetCategoryToolCatalogCue, utf8.RuneCountInString(cue))
 		args.Request.Messages = replaceDynamicCue(args.Request.Messages, toolCatalogCueMarker, toolCatalogCueMarker+cue)
 		return &trpcmodel.BeforeModelResult{Context: ctx}, nil
+	})
+}
+
+// newToolCatalogCueAfterAgentCleanupHook removes any lingering parallel
+// snapshot-invalidation marker when an invocation ends.
+func newToolCatalogCueAfterAgentCleanupHook() callbacks.Callback {
+	return callbacks.NewAfterAgentHook(99, func(ctx context.Context, _ *trpcagent.AfterAgentArgs) (*trpcagent.AfterAgentResult, error) {
+		if inv, ok := trpcagent.InvocationFromContext(ctx); ok && inv != nil && inv.InvocationID != "" {
+			deferred.ClearPendingSnapshotInvalidation(inv.InvocationID)
+		}
+		return &trpcagent.AfterAgentResult{Context: ctx}, nil
 	})
 }
 

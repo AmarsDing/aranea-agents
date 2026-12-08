@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"aranea-agents/internal/biz"
+	artifactbiz "aranea-agents/internal/biz/artifact"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 )
@@ -68,6 +69,7 @@ type artifactMeta struct {
 	StorageURI  string `json:"storage_uri"`
 	Version     int    `json:"version"`
 	CreatedAt   string `json:"created_at"`
+	Origin      string `json:"origin,omitempty"`
 }
 
 func (m artifactMeta) toBiz() biz.Artifact {
@@ -82,6 +84,7 @@ func (m artifactMeta) toBiz() biz.Artifact {
 		StorageURI:  m.StorageURI,
 		Version:     m.Version,
 		CreatedAt:   m.CreatedAt,
+		Origin:      m.Origin,
 	}
 }
 
@@ -120,7 +123,7 @@ func (r *FSArtifactRepo) sessionDir(sessionID string) string {
 }
 
 // Save stores artifact bytes and returns the saved Artifact.
-func (r *FSArtifactRepo) Save(_ context.Context, sessionID, name, mimeType string, data []byte) (biz.Artifact, error) {
+func (r *FSArtifactRepo) Save(ctx context.Context, sessionID, name, mimeType string, data []byte) (biz.Artifact, error) {
 	// OUT-05 / ART-01: reject any sessionID that could traverse out of the
 	// configured artifact root before we touch the filesystem.
 	if err := validateSessionID(sessionID); err != nil {
@@ -167,6 +170,7 @@ func (r *FSArtifactRepo) Save(_ context.Context, sessionID, name, mimeType strin
 		StorageURI:  relURI,
 		Version:     version,
 		CreatedAt:   now,
+		Origin:      artifactbiz.OriginFromContext(ctx),
 	}
 	metaBytes, err := json.Marshal(meta)
 	if err != nil {

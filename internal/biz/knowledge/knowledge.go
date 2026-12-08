@@ -29,9 +29,13 @@ type Collection struct {
 	Workspace      string
 	// RootPath 是 vault 根目录（规范化绝对路径，唯一）；空表示历史 Collection（未迁移）或 team 库。
 	RootPath string
-	// SyncState 同步状态：active / paused / error / migrating。
+	// SyncState 同步状态：active / paused / error / migrating / unreachable / disabled。
 	SyncState  string
+	// SyncError 最近一次同步失败或不可达的可读原因（A1）。
+	SyncError  string
 	LastSyncAt string
+	// IngestConfig 库级收录与三档索引配置 JSON（A2/B1）。
+	IngestConfig string
 	// VaultBackend 存储后端维度（SP1-F）：VaultBackendLocal / VaultBackendTeam。
 	// local：文件系统即真相源，RootPath 必填；team：PG 即真相源，RootPath 必须为空。
 	VaultBackend string
@@ -128,6 +132,10 @@ type Document struct {
 	// secops classification_labels。embedding 密级闸据此判定通道
 	//（L3+ 拒绝 cloud embedding，验收 #7）；首个写入方为 office 附件 sink。
 	Classification int
+	// IndexTier 是文档所属索引档位（B1）：alpha / beta / gamma。
+	IndexTier string
+	// FileMtime 是本地文件同步快照记录的修改时间（B4：重启免重算哈希）。
+	FileMtime time.Time
 }
 
 // Chunk is one indexed text chunk with its embedding.
@@ -386,6 +394,8 @@ type Usecase struct {
 	writeBackFields
 	curateFields
 	temporalFields
+	vaultGov    VaultGovernanceRepo
+	compilation CompilationRepo
 	// lg 为域日志器（SP1-H 起：回填等 best-effort 副作用的失败 Warn 出口）；
 	// 构造默认 Noop，生产经 SetLogger 接线。
 	lg loggateway.Logger
@@ -402,11 +412,18 @@ func NewUsecase(collections CollectionRepo, documents DocumentRepo, chunks Chunk
 
 // NewUsecaseFromRepo constructs a KnowledgeUsecase from the combined Repo interface.
 func NewUsecaseFromRepo(repo Repo) *Usecase {
-	return &Usecase{
+	uc := &Usecase{
 		vaultFields:     vaultFields{collections: repo, documents: repo, chunks: repo},
 		writeBackFields: writeBackFields{writeBackDeleteAutoInvalidateOff: writeBackDeleteAutoInvalidateDisabled()},
 		lg:              loggateway.NewNoop(),
 	}
+	if gov, ok := repo.(VaultGovernanceRepo); ok {
+		uc.vaultGov = gov
+	}
+	if comp, ok := repo.(CompilationRepo); ok {
+		uc.compilation = comp
+	}
+	return uc
 }
 
 // SetLogger 接线域日志器（生产装配调用；nil 保持 Noop）。
@@ -734,7 +751,7 @@ func (u *Usecase) UpdateDocumentStatus(ctx context.Context, id, status, errMsg s
 	}
 	from := NormalizeDocumentState(doc.Status)
 	to := DocumentState(strings.TrimSpace(status))
-	if to != DocumentStatePending && to != DocumentStateIndexing && to != DocumentStateIndexed && to != DocumentStateError {
+	if to != DocumentStatePending && to != DocumentStateIndexing && to != DocumentStateIndexed && to != DocumentStateError && to != DocumentStatePendingVision && to != DocumentStateEmpty {
 		return ErrInvalidDocumentStatus
 	}
 	if from != to {

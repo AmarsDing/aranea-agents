@@ -300,7 +300,8 @@ func (m *chatTurnMetrics) recordRunnerCompletion(ctx context.Context, p TurnUsag
 		Timestamp:  time.Now().UTC(),
 		RunKind:    "chat",
 	}
-	if p.Status == "error" {
+	switch strings.ToLower(strings.TrimSpace(p.Status)) {
+	case "error", "failed", "timeout":
 		de.Error = &biz.DomainError{Message: p.ErrMsg}
 	}
 	recCtx, cancel := appctx.Detach(ctx)

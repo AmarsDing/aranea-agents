@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { failureKey, groupFailures } from '../useFailureReasons';
+import { describe, expect, it, vi } from 'vitest';
+import { failureKey, groupFailures, useFailureReasons } from '../useFailureReasons';
 import type { ModelTokenUsageEvent } from '../types';
+import * as usageApi from '../api';
 
 function ev(p: Partial<ModelTokenUsageEvent>): ModelTokenUsageEvent {
   return {
@@ -49,5 +50,36 @@ describe('groupFailures', () => {
   it('认不出的错误原样显示，不给修复去处', () => {
     const [row] = groupFailures([ev({ error_message: 'something odd' })]);
     expect(row).toMatchObject({ cause: '', fix: '', message: 'something odd' });
+  });
+});
+
+describe('useFailureReasons concurrency guard', () => {
+  it('ignores stale out-of-order responses when load is called rapidly', async () => {
+    let resolveSlow!: (v: { items: ModelTokenUsageEvent[]; total: number }) => void;
+    const slowPromise = new Promise<{ items: ModelTokenUsageEvent[]; total: number }>((r) => {
+      resolveSlow = r;
+    });
+    const spy = vi.spyOn(usageApi, 'listModelUsageEvents').mockImplementation((q) => {
+      if (q?.range === '30d') return slowPromise;
+      return Promise.resolve({
+        items: q?.status === 'failed' ? [ev({ id: 'fast', error_message: 'fast err' })] : [],
+        total: q?.status === 'failed' ? 1 : 0,
+      });
+    });
+
+    const state = useFailureReasons();
+    const pSlow = state.load({ range: '30d' });
+    const pFast = state.load({ range: 'today' });
+    await pFast;
+    expect(state.total.value).toBe(1);
+    expect(state.reasons.value[0]?.message).toBe('fast err');
+
+    resolveSlow({ items: [ev({ id: 'slow', error_message: 'stale err' })], total: 99 });
+    await pSlow;
+
+    // Stale 30d response must not overwrite the newer today response.
+    expect(state.total.value).toBe(1);
+    expect(state.reasons.value[0]?.message).toBe('fast err');
+    spy.mockRestore();
   });
 });

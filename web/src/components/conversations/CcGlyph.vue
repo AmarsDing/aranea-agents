@@ -17,7 +17,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { KNOWN_TOOLS, executorGroup } from '../../features/conversations/model';
-import { toolIcon } from '../../features/fleet/api';
+import { toolIcon } from '../../features/fleet/toolIcons';
 
 const props = defineProps<{ executor: string; name: string; size?: 'xs' | 'sm' | 'lg' }>();
 

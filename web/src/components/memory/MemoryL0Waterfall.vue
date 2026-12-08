@@ -71,12 +71,12 @@ function formatPercent(value: number): string {
 .l0-waterfall__legend
   display: flex
   flex-wrap: wrap
-  gap: 8px 14px
+  gap: var(--nt-space-2) var(--nt-space-4)
 
 .l0-waterfall__legend-item
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   min-width: 0
   font-size: var(--text-sm)
   color: var(--color-text-secondary)

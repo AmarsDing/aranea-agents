@@ -80,6 +80,24 @@ service SelfImprovementService {
     option (aranea.auth.v1.requirement) = {permission: "system.self_improve"};
     option (google.api.http) = { put: "/v1/self-improvement/risk-rules" body: "*" };
   }
+  // ConfirmDeployed transitions a branch_ready code/test run to observing
+  // after the operator confirms the branch has been merged & deployed live.
+  rpc ConfirmDeployed (ConfirmDeployedRequest) returns (ConfirmDeployedResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "system.self_improve"};
+    option (google.api.http) = { post: "/v1/self-improvement/runs/{id}/confirm-deployed" body: "*" };
+  }
+  // ProceedToPatch promotes a diagnose_only run (awaiting_patch) to patching,
+  // reusing the already-computed Diagnosis.
+  rpc ProceedToPatch (ProceedToPatchRequest) returns (ProceedToPatchResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "system.self_improve"};
+    option (google.api.http) = { post: "/v1/self-improvement/runs/{id}/proceed-patch" body: "*" };
+  }
+  // TriggerFromTrace starts a self-improvement run directly from an operator-
+  // selected trace_id (building a redacted EvidenceBundle from flow_log_events).
+  rpc TriggerFromTrace (TriggerFromTraceRequest) returns (TriggerFromTraceResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "system.self_improve"};
+    option (google.api.http) = { post: "/v1/self-improvement/runs/from-trace" body: "*" };
+  }
 }
 
 // ── Runs ────────────────────────────────────────────────────────────────────
@@ -142,6 +160,29 @@ message ControlRunRequest {
 }
 
 message ControlRunResponse {}
+
+message ConfirmDeployedRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string reason = 2;
+}
+
+message ConfirmDeployedResponse {}
+
+message ProceedToPatchRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message ProceedToPatchResponse {}
+
+message TriggerFromTraceRequest {
+  string trace_id = 1 [(google.api.field_behavior) = REQUIRED];
+  string step_id = 2;
+  bool diagnose_only = 3;
+}
+
+message TriggerFromTraceResponse {
+  SelfImprovementRunMsg run = 1;
+}
 
 // ── Outcome stats (D8 Learn) ────────────────────────────────────────────────
 
@@ -239,6 +280,8 @@ message SelfImprovementRunMsg {
   repeated SandboxGateResultMsg verification_report = 19;
   CriticReportMsg critic_report = 20;
   GovernanceDecisionMsg governance = 21;
+  string evidence_json = 22; // redacted SIEvidenceBundle JSON (detail-only)
+  bool diagnose_only = 23;
 }
 
 message DiffStatsMsg {
@@ -247,13 +290,17 @@ message DiffStatsMsg {
   int32 deletions = 3;
 }
 
-// DiagnosisMsg is the Analyst Agent structured output (D5).
+// DiagnosisMsg is the Analyst Agent structured output (D5 + Phase 1 Triage).
 message DiagnosisMsg {
   string root_cause = 1;
   repeated string affected_files = 2;
   string impact_scope = 3;
   string fix_strategy = 4;
   double confidence = 5;
+  string root_cause_category = 6;
+  repeated string problem_points = 7;
+  repeated string solution_steps = 8;
+  string recommended_action = 9;
 }
 
 // SandboxGateResultMsg is one verification gate outcome (G1-G3/G5).
@@ -262,6 +309,7 @@ message SandboxGateResultMsg {
   bool passed = 2;
   string output = 3; // truncated to 64KB at capture time
   int64 duration_ms = 4;
+  bool skipped = 5;
 }
 
 // CriticReportMsg is the Critic Agent structured review (G4).

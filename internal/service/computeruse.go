@@ -85,6 +85,41 @@ func NewComputerUseService(uc *bizcu.ComputerUseUsecase) *ComputerUseService {
 	return &ComputerUseService{uc: uc}
 }
 
+// ListComputerUseSessions 返回活跃内存态与持久化审计合并的桌面会话摘要列表。
+func (s *ComputerUseService) ListComputerUseSessions(ctx context.Context, req *computerusev1.ListComputerUseSessionsRequest) (*computerusev1.ListComputerUseSessionsResponse, error) {
+	items, err := s.uc.ListSessions(ctx, int(req.GetLimit()))
+	if err != nil {
+		return nil, computerUseErr(err)
+	}
+	resp := &computerusev1.ListComputerUseSessionsResponse{
+		Items: make([]*computerusev1.ComputerUseSessionSummary, 0, len(items)),
+	}
+	for _, it := range items {
+		var createdAt, updatedAt string
+		if !it.CreatedAt.IsZero() {
+			createdAt = it.CreatedAt.UTC().Format(time.RFC3339)
+		}
+		if !it.UpdatedAt.IsZero() {
+			updatedAt = it.UpdatedAt.UTC().Format(time.RFC3339)
+		}
+		resp.Items = append(resp.Items, &computerusev1.ComputerUseSessionSummary{
+			SessionId:   it.SessionID,
+			AgentKey:    it.AgentKey,
+			Status:      it.Status,
+			Goal:        it.Goal,
+			StepCount:   int32(it.StepCount),
+			FailedCount: int32(it.FailedCount),
+			DangerCount: int32(it.DangerCount),
+			LastTarget:  it.LastTarget,
+			LastResult:  it.LastResult,
+			CreatedAt:   createdAt,
+			UpdatedAt:   updatedAt,
+			Active:      it.Active,
+		})
+	}
+	return resp, nil
+}
+
 // KillComputerUseSession 急停会话。
 func (s *ComputerUseService) KillComputerUseSession(ctx context.Context, req *computerusev1.KillComputerUseSessionRequest) (*computerusev1.KillComputerUseSessionResponse, error) {
 	if req.GetId() == "" {

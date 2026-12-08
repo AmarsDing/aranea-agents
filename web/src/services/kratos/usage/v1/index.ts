@@ -38,6 +38,12 @@ export type UsageSummary = {
   avgLatencyMs: number | undefined;
   avgTokensPerSecond: number | undefined;
   successRate: number | undefined;
+  cachedInputTokens: number | undefined;
+  cacheWriteTokens: number | undefined;
+  reasoningTokens: number | undefined;
+  embeddingTokens: number | undefined;
+  avgTtftMs: number | undefined;
+  cacheHitRate: number | undefined;
 };
 
 export type UsageTrendPoint = {
@@ -52,6 +58,10 @@ export type UsageTrendPoint = {
   cancelledCount: number | undefined;
   avgLatencyMs: number | undefined;
   avgTokensPerSecond: number | undefined;
+  cachedInputTokens: number | undefined;
+  cacheWriteTokens: number | undefined;
+  cacheHitRate: number | undefined;
+  avgTtftMs: number | undefined;
 };
 
 export type UsageBreakdownRow = {
@@ -68,6 +78,11 @@ export type UsageBreakdownRow = {
   avgLatencyMs: number | undefined;
   avgTokensPerSecond: number | undefined;
   successRate: number | undefined;
+  cachedInputTokens: number | undefined;
+  cacheWriteTokens: number | undefined;
+  cacheHitRate: number | undefined;
+  avgTtftMs: number | undefined;
+  failedCount: number | undefined;
 };
 
 // UsageModelInsight marks models with high cost and poor efficiency (low TPS / failures).
@@ -140,6 +155,8 @@ export type TokenUsageEvent = {
   agentName: string | undefined;
   sessionTitle: string | undefined;
   teamName: string | undefined;
+  cacheWriteTokens: number | undefined;
+  cacheWriteCostMicroUsd: number | undefined;
 };
 
 export type UsageQuotaDashboard = {

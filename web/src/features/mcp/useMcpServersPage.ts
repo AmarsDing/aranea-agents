@@ -15,9 +15,11 @@ export function useMcpServersPage() {
   const mcpStore = useMcpStore();
   const auth = useAuthStore();
   const { user } = storeToRefs(auth);
-  const { servers, total, loading: storeLoading, usageSummary } = storeToRefs(mcpStore);
+  const { servers, total, loading: storeLoading, usageSummary, runtimes } = storeToRefs(mcpStore);
 
   const search = ref('');
+  const transportFilter = ref('');
+  const statusFilter = ref<'all' | 'enabled' | 'error' | 'disabled'>('all');
   const page = ref(1);
   const pageSize = ref(20);
   const loading = storeLoading;
@@ -30,6 +32,9 @@ export function useMcpServersPage() {
   const editingRow = ref<McpServerRow | null>(null);
   const credDialogOpen = ref(false);
   const credServer = ref<McpServerRow | null>(null);
+  const detailOpen = ref(false);
+  const detailServer = ref<McpServerRow | null>(null);
+  const detailTab = ref<'overview' | 'tools' | 'agents' | 'credentials'>('overview');
 
   const credUserId = computed(() => {
     const id = user.value?.id;
@@ -43,8 +48,19 @@ export function useMcpServersPage() {
   });
 
   const rows = computed(() => servers.value);
-  const enabledCount = computed(() => rows.value.filter((row) => row.enabled).length);
+  const enabledCount = computed(() =>
+    usageSummary.value?.enabled_server_count != null
+      ? usageSummary.value.enabled_server_count
+      : rows.value.filter((row) => row.enabled).length,
+  );
+  const totalServerCount = computed(() =>
+    usageSummary.value?.total_server_count != null ? usageSummary.value.total_server_count : total.value,
+  );
   const filteredRows = computed(() => rows.value);
+  const filtersActive = computed(
+    () => Boolean(search.value.trim()) || Boolean(transportFilter.value) || statusFilter.value !== 'all',
+  );
+  const existingKeys = computed(() => rows.value.map((r) => r.key));
 
   // MCP 采纳汇总（使用方数量）：后端 best-effort，可能为 null。
   const usageEnabledAgents = computed(() => usageSummary.value?.enabled_agent_count ?? null);
@@ -58,20 +74,35 @@ export function useMcpServersPage() {
   const pageMax = computed(() => Math.max(1, Math.ceil(Math.max(0, total.value) / pageSize.value)));
   const pagedRows = computed(() => rows.value);
 
+  let loadSeq = 0;
+
   async function loadRows(manual = false) {
+    const seq = ++loadSeq;
     error.value = '';
     forbidden.value = false;
     try {
+      const enabledParam =
+        statusFilter.value === 'enabled' ? 'true' : statusFilter.value === 'disabled' ? 'false' : undefined;
+      const healthParam = statusFilter.value === 'error' ? 'error' : undefined;
       await mcpStore.loadServers({
         page: page.value,
         page_size: pageSize.value,
         search: search.value,
+        transport: transportFilter.value || undefined,
+        enabled: enabledParam,
+        health_status: healthParam,
       });
+      if (seq !== loadSeq) return;
       if (page.value > pageMax.value) page.value = pageMax.value;
+      if (detailServer.value) {
+        const refreshed = rows.value.find((r) => r.id === detailServer.value?.id);
+        if (refreshed) detailServer.value = refreshed;
+      }
       if (manual) {
         $q.notify({ type: 'positive', message: refreshFeedback(), timeout: 2500 });
       }
     } catch (err) {
+      if (seq !== loadSeq) return;
       forbidden.value = isForbiddenApiError(err);
       error.value = err instanceof Error ? err.message : t('shell.mcp.loadFailed');
     }
@@ -91,7 +122,7 @@ export function useMcpServersPage() {
   }
 
   let skipNextPageWatch = false;
-  watch(search, () => {
+  watch([search, transportFilter, statusFilter], () => {
     if (page.value !== 1) {
       skipNextPageWatch = true;
       page.value = 1;
@@ -106,7 +137,26 @@ export function useMcpServersPage() {
     void loadRows();
   });
 
-  onMounted(loadRows);
+  onMounted(() => {
+    void loadRows();
+    void mcpStore.loadRuntimes();
+  });
+
+  function resetFilters() {
+    search.value = '';
+    transportFilter.value = '';
+    statusFilter.value = 'all';
+  }
+
+  function openDetail(row: McpServerRow, tab: 'overview' | 'tools' | 'agents' | 'credentials' = 'overview') {
+    detailServer.value = row;
+    detailTab.value = tab;
+    detailOpen.value = true;
+  }
+
+  function closeDetail() {
+    detailOpen.value = false;
+  }
 
   function openCreate() {
     editingRow.value = null;
@@ -179,7 +229,7 @@ export function useMcpServersPage() {
     const metadata = parseJSON<McpServerMetadata>(row.metadata_json, {});
     if (metadata.health_status === 'ok') return 'ok';
     if (metadata.health_status === 'error') return 'error';
-    if (metadata.health_status === 'degraded') return 'degraded';
+    if (metadata.health_status === 'degraded' || metadata.health_status === 'auth_required') return 'degraded';
     if (metadata.last_error_message) return 'error';
     return 'unknown';
   }
@@ -210,11 +260,19 @@ export function useMcpServersPage() {
   return {
     rows,
     search,
+    transportFilter,
+    statusFilter,
+    filtersActive,
+    resetFilters,
     page,
     pageSize,
     pageMax,
     pagedRows,
     total,
+    totalServerCount,
+    usageSummary,
+    runtimes,
+    existingKeys,
     loading,
     error,
     forbidden,
@@ -222,6 +280,9 @@ export function useMcpServersPage() {
     togglingId,
     editorOpen,
     editingRow,
+    detailOpen,
+    detailServer,
+    detailTab,
     credDialogOpen,
     credServer,
     credUserId,
@@ -235,6 +296,8 @@ export function useMcpServersPage() {
     loadRows,
     openCreate,
     openEdit,
+    openDetail,
+    closeDetail,
     openCredentials,
     onSaved,
     testRow,

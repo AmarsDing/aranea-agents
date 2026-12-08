@@ -226,20 +226,20 @@ function onKeydown(e: KeyboardEvent) {
 .kb-search__cites
   display: flex
   flex-wrap: wrap
-  gap: 6px
-  padding: 4px 10px 8px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-1) var(--nt-space-3) var(--nt-space-2)
   align-items: center
 
   &-title
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--kb-text-dim)
     text-transform: uppercase
     letter-spacing: 0.06em
-    margin-right: 4px
+    margin-right: var(--nt-space-1)
 
   &-item
-    font-size: 11.5px
-    padding: 1px 8px
+    font-size: var(--nt-fs-caption)
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
     border-radius: 999px
     border: 1px solid var(--kb-glass-border)
     color: var(--kb-text-primary)
@@ -248,9 +248,9 @@ function onKeydown(e: KeyboardEvent) {
 .kb-search__item
   display: flex
   flex-direction: column
-  gap: 3px
+  gap: var(--nt-space-1)
   width: 100%
-  padding: 8px 10px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 0
   border-radius: 8px
   background: transparent
@@ -264,7 +264,7 @@ function onKeydown(e: KeyboardEvent) {
   &-head
     display: flex
     align-items: center
-    gap: 8px
+    gap: var(--nt-space-2)
     min-width: 0
 
   &-icon
@@ -274,24 +274,24 @@ function onKeydown(e: KeyboardEvent) {
   &-name
     flex: 1
     min-width: 0
-    font-size: 13.5px
+    font-size: var(--nt-fs-panel)
     font-weight: 600
 
   &-score
     flex: none
-    font-size: 10.5px
-    padding: 1px 8px
+    font-size: var(--nt-fs-micro)
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
     border-radius: 999px
     color: var(--kb-text-dim)
     border: 1px solid var(--kb-glass-border)
     font-variant-numeric: tabular-nums
 
   &-path
-    font-size: 11.5px
+    font-size: var(--nt-fs-caption)
     color: var(--kb-text-dim)
 
   &-snippet
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     line-height: 1.5
     color: var(--kb-text-dim)
     display: -webkit-box
@@ -303,26 +303,26 @@ function onKeydown(e: KeyboardEvent) {
   mark
     background: color-mix(in srgb, var(--kb-accent-cyan) 35%, transparent)
     color: var(--kb-text-primary)
-    border-radius: 3px
-    padding: 0 1px
+    border-radius: var(--nt-radius-s)
+    padding: 0 calc(var(--nt-space-1) / 2)
 
 .kb-search__empty
-  padding: 24px
+  padding: var(--nt-space-6)
   text-align: center
   color: var(--kb-text-dim)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
 
   &--guide
     display: flex
     flex-direction: column
     align-items: center
-    gap: 10px
+    gap: var(--nt-space-3)
 
 // U1-6 空态引导块
 .kb-search__empty-title
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   font-weight: 600
   color: var(--kb-text-primary)
 
@@ -332,11 +332,11 @@ function onKeydown(e: KeyboardEvent) {
 .kb-search__empty-tips
   display: flex
   flex-direction: column
-  gap: 4px
+  gap: var(--nt-space-1)
   margin: 0
   padding: 0
   list-style: none
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   text-align: left
 
 .kb-search__empty-tip
@@ -349,8 +349,8 @@ function onKeydown(e: KeyboardEvent) {
 
 // U1-6 相关度提示条：amber 轻提示，不阻断结果操作
 .kb-search__relhint
-  margin: 2px 4px 6px
-  padding: 8px 10px
+  margin: calc(var(--nt-space-1) / 2) var(--nt-space-1) var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 8px
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent)
   background: color-mix(in srgb, var(--color-warning) 10%, transparent)
@@ -358,8 +358,8 @@ function onKeydown(e: KeyboardEvent) {
   &-head
     display: flex
     align-items: center
-    gap: 6px
-    font-size: 12.5px
+    gap: var(--nt-space-2)
+    font-size: var(--nt-fs-body)
     font-weight: 600
     color: var(--kb-text-primary)
 
@@ -370,12 +370,12 @@ function onKeydown(e: KeyboardEvent) {
   &-tips
     display: flex
     flex-wrap: wrap
-    gap: 4px
-    margin-top: 6px
+    gap: var(--nt-space-1)
+    margin-top: var(--nt-space-2)
 
   &-tip
-    font-size: 11.5px
-    padding: 1px 8px
+    font-size: var(--nt-fs-caption)
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
     border-radius: 999px
     border: 1px solid var(--kb-glass-border)
     color: var(--kb-text-dim)

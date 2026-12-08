@@ -5,12 +5,17 @@ import type { Agent } from '../../features/agents/types';
 import type { PlatformResourceInput } from '../../features/platform/types';
 import type { CronTaskConfig, CronTaskFormValue, CronTaskRow } from '../../features/cron/types';
 import type { Team } from '../../features/teams/types';
+import { i18n } from '../../i18n';
 
-export const cronScheduleToggleOptions = [
-  { label: '每隔', value: 'interval' as const },
-  { label: 'Cron', value: 'cron' as const },
-  { label: '一次', value: 'once' as const },
-];
+const t = i18n.global.t;
+
+export function cronScheduleToggleOptions() {
+  return [
+    { label: t('scheduling.format.interval'), value: 'interval' as const },
+    { label: 'Cron', value: 'cron' as const },
+    { label: t('scheduling.format.once'), value: 'once' as const },
+  ];
+}
 
 export const cronTargetToggleOptions = [
   { label: 'Agent', value: 'agent' as const },
@@ -136,28 +141,28 @@ export function canSaveCronForm(form: CronTaskFormValue, isEdit = false): boolea
 }
 
 export function cronSlugRule(value: string): true | string {
-  return cronSlugPattern.test(value) || '仅支持小写字母、数字、连字符，且不能以连字符开头或结尾';
+  return cronSlugPattern.test(value) || t('scheduling.validation.slug');
 }
 
 export function cronPositiveMinutesRule(value: number): true | string {
-  return Number(value) > 0 || '请输入大于 0 的分钟数';
+  return Number(value) > 0 || t('scheduling.validation.interval');
 }
 
 export function cronExpressionRule(value: string): true | string {
-  return value.trim().split(/\s+/).length === 5 || '请输入标准 5 字段 cron 表达式';
+  return value.trim().split(/\s+/).length === 5 || t('scheduling.validation.expression');
 }
 
 export function cronMessageRule(value: string): true | string {
-  return Boolean(value.trim()) || '请填写 Agent 要执行的消息';
+  return Boolean(value.trim()) || t('scheduling.validation.message');
 }
 
 export function cronTeamRule(value: string): true | string {
-  return Boolean(value) || '请选择要调动的 Team';
+  return Boolean(value) || t('scheduling.validation.team');
 }
 
 export function cronAgentSelectOptions(agents: Agent[]): Array<{ label: string; value: string }> {
   return [
-    { label: '默认', value: '' },
+    { label: t('scheduling.form.defaultTarget'), value: '' },
     ...agents.map((agent) => ({
       label: agent.display_name || agent.agent_key || agent.id,
       value: agent.id,
@@ -200,28 +205,33 @@ export function cronTargetKind(cfg: CronTaskConfig): string {
 }
 
 /** 系统内置目标（没有 Agent / Team 可选，表单里只读）。 */
-export const CRON_SYSTEM_TARGETS: Record<string, string> = {
-  model_registry_sync: '模型目录同步',
-  mvp_rss_ingest: 'RSS 内容采集',
-  gm_patrol: '总经理巡视',
-  gm_report: '总经理汇报',
+const CRON_SYSTEM_TARGETS: Record<string, string> = {
+  model_registry_sync: 'scheduling.system.modelCatalog',
+  mvp_rss_ingest: 'scheduling.system.rss',
+  gm_patrol: 'scheduling.system.patrol',
+  gm_report: 'scheduling.system.report',
 };
 
 export function isCronSystemTarget(kind: string): boolean {
-  return kind in CRON_SYSTEM_TARGETS;
+  return Object.prototype.hasOwnProperty.call(CRON_SYSTEM_TARGETS, kind);
 }
 
-const WEEKDAY_CN = ['日', '一', '二', '三', '四', '五', '六', '日'];
+export function cronSystemTargetLabel(kind: string): string {
+  return isCronSystemTarget(kind) ? t(CRON_SYSTEM_TARGETS[kind] ?? '') : '';
+}
+
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 
 function describeWeekdays(field: string): string {
-  if (field === '1-5') return '工作日';
-  if (field === '0,6' || field === '6,0' || field === '6,7') return '周末';
-  if (/^[0-7]$/.test(field)) return `每周${WEEKDAY_CN[Number(field)]}`;
-  if (/^[0-7](,[0-7])+$/.test(field))
-    return `每周${field
+  if (field === '1-5') return t('scheduling.format.weekdays');
+  if (field === '0,6' || field === '6,0' || field === '6,7') return t('scheduling.format.weekend');
+  if (/^[0-7](,[0-7])*$/.test(field)) {
+    const days = field
       .split(',')
-      .map((d) => WEEKDAY_CN[Number(d)])
-      .join('、')}`;
+      .map((d) => t(`scheduling.days.${WEEKDAYS[Number(d) % WEEKDAYS.length]}`))
+      .join(t('scheduling.format.daySeparator'));
+    return t('scheduling.format.weeklyDays', { days });
+  }
   return '';
 }
 
@@ -234,28 +244,35 @@ export function describeCronExpression(expr: string): string {
   if (mon !== '*') return '';
   if (num(min) && num(hour)) {
     const at = `${pad2(Number(hour))}:${pad2(Number(min))}`;
-    if (dom === '*' && dow === '*') return `每天 ${at}`;
+    if (dom === '*' && dow === '*') return t('scheduling.format.dailyAt', { at });
     if (dom === '*') {
       const days = describeWeekdays(dow);
       return days ? `${days} ${at}` : '';
     }
-    if (num(dom) && dow === '*') return `每月 ${Number(dom)} 日 ${at}`;
+    if (num(dom) && dow === '*') return t('scheduling.format.monthlyAt', { day: Number(dom), at });
     return '';
   }
   if (dom !== '*' || dow !== '*') return '';
-  if (num(min) && hour === '*') return Number(min) === 0 ? '每小时整点' : `每小时第 ${Number(min)} 分`;
+  if (num(min) && hour === '*') {
+    return Number(min) === 0
+      ? t('scheduling.format.hourlyOnHour')
+      : t('scheduling.format.hourlyMinute', { n: Number(min) });
+  }
   const step = /^\*\/(\d+)$/.exec(min);
-  if (step && hour === '*') return `每 ${Number(step[1])} 分钟`;
-  if (min === '0' && /^\*\/(\d+)$/.test(hour)) return `每 ${Number(hour.slice(2))} 小时整点`;
+  if (step && hour === '*') return t('scheduling.format.everyMinutes', { n: Number(step[1]) });
+  if (min === '0' && /^\*\/(\d+)$/.test(hour))
+    return t('scheduling.format.everyHoursOnHour', { n: Number(hour.slice(2)) });
   return '';
 }
 
 /** 间隔秒数的人话：每 15 分钟 / 每 2 小时 / 每天 / 每 3 天。 */
 export function describeInterval(seconds?: number): string {
   const s = Number(seconds) > 0 ? Number(seconds) : 900; // 与后端缺省一致
-  if (s % 86400 === 0) return s === 86400 ? '每天' : `每 ${s / 86400} 天`;
-  if (s % 3600 === 0) return s === 3600 ? '每小时' : `每 ${s / 3600} 小时`;
-  return `每 ${Math.max(1, Math.round(s / 60))} 分钟`;
+  if (s % 86400 === 0)
+    return s === 86400 ? t('scheduling.format.daily') : t('scheduling.format.everyDays', { n: s / 86400 });
+  if (s % 3600 === 0)
+    return s === 3600 ? t('scheduling.format.hourly') : t('scheduling.format.everyHours', { n: s / 3600 });
+  return t('scheduling.format.everyMinutes', { n: Math.max(1, Math.round(s / 60)) });
 }
 
 /** 定时任务计划的一句话描述。 */
@@ -265,30 +282,24 @@ export function describeCronSchedule(cfg: CronTaskConfig): string {
     const expr = cfg.cron_expression || '';
     return describeCronExpression(expr) || `cron ${expr || '—'}`;
   }
-  if (type === 'once') return `一次 · ${formatCronShort(cfg.run_at?.replace(' ', 'T'))}`;
+  if (type === 'once') return t('scheduling.format.onceAt', { at: formatCronShort(cfg.run_at?.replace(' ', 'T')) });
   return describeInterval(cfg.interval_seconds);
 }
-
-const FLEET_WEEKDAY: Record<string, string> = {
-  sun: '日',
-  mon: '一',
-  tue: '二',
-  wed: '三',
-  thu: '四',
-  fri: '五',
-  sat: '六',
-};
 
 /** 运行台自动化的计划（every 6h / daily 02:00 / weekdays 09:30 / weekly mon 09:00）翻成一句话。 */
 export function describeFleetSchedule(raw: string): string {
   const f = raw.trim().toLowerCase().split(/\s+/);
-  if (f[0] === 'hourly') return '每小时';
+  if (f[0] === 'hourly') return t('scheduling.format.hourly');
   if (f[0] === 'every' && f[1]) {
     const m = /^(\d+)(m|h)$/.exec(f[1]);
-    if (m) return m[2] === 'h' ? `每 ${m[1]} 小时` : `每 ${m[1]} 分钟`;
+    if (m) return t(m[2] === 'h' ? 'scheduling.format.everyHours' : 'scheduling.format.everyMinutes', { n: m[1] });
   }
-  if (f[0] === 'daily' && f[1]) return `每天 ${f[1]}`;
-  if (f[0] === 'weekdays' && f[1]) return `工作日 ${f[1]}`;
-  if (f[0] === 'weekly' && f[1] && f[2]) return `每周${FLEET_WEEKDAY[f[1]] ?? f[1]} ${f[2]}`;
+  if (f[0] === 'daily' && f[1]) return t('scheduling.format.dailyAt', { at: f[1] });
+  if (f[0] === 'weekdays' && f[1]) return t('scheduling.format.weekdaysAt', { at: f[1] });
+  if (f[0] === 'weekly' && f[1] && f[2]) {
+    const weekday = WEEKDAYS.find((day) => day === f[1]);
+    const days = weekday ? t(`scheduling.days.${weekday}`) : f[1];
+    return t('scheduling.format.weeklyAt', { days, at: f[2] });
+  }
   return raw;
 }

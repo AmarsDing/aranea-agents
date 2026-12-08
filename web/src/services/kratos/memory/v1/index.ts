@@ -198,6 +198,10 @@ export type MemoryFact = {
   recalledCount: number | undefined;
   injectedCount: number | undefined;
   citedCount: number | undefined;
+  // Unified memory structured metadata envelope (coding repo/verify/files,
+  // multimodal artifact/mime/sha256/caption_model) and active embedder epoch.
+  metadataJson: string | undefined;
+  embedderEpoch: string | undefined;
 };
 
 export type MemoryAgentFootprint = {

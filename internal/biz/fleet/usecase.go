@@ -11,9 +11,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"aranea-agents/pkg/apierror"
+	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/safego"
 
@@ -29,7 +31,9 @@ type Options struct {
 	// ServerURL 是 agent 终端里 fleetctl 回连的地址，如 http://127.0.0.1:8810。
 	ServerURL string
 	// CLIDir 是 fleetctl 可执行文件所在目录，会前置进终端 PATH；空 = 本进程所在目录。
-	CLIDir string
+	CLIDir          string
+	GitHubPRTargets []GitHubPRTarget
+	RemoteRunners   []RemoteRunnerConfig
 }
 
 // Usecase 是运行台的全部业务。
@@ -39,19 +43,29 @@ type Usecase struct {
 	opts     Options
 	lg       loggateway.Logger
 
-	mu       sync.Mutex
-	sessions map[string]*Session
-	order    []string
-	byToken  map[string]*Session
-	wake     map[string]bool // 等待唤醒的协调者终端
-	evMu     sync.Mutex
+	mu              sync.Mutex
+	sessions        map[string]*Session
+	order           []string
+	byToken         map[string]*Session
+	wake            map[string]bool // 等待唤醒的协调者终端
+	evMu            sync.Mutex
+	orchestrationMu sync.Mutex
+	workspaceMu     sync.Mutex // serializes terminal startup and checkout removal
+	reviewLocks     [64]sync.Mutex
 
 	usageMu    sync.Mutex
 	usageCache []AgentUsage
 	usageAt    time.Time
 
-	ctx    context.Context
-	cancel context.CancelFunc
+	ctx          context.Context
+	cancel       context.CancelFunc
+	toolLoopDone chan struct{}
+
+	// checkpointHook observes worktree checkpoints entering completed
+	// (coding memory sedimentation). Set via SetCheckpointCompletedHook.
+	checkpointHook atomic.Pointer[CheckpointCompletedHook]
+	// memoryLookup serves `fleetctl memory` (SetCodingMemoryLookup).
+	memoryLookup atomic.Pointer[CodingMemoryLookup]
 }
 
 // NewUsecase 装配运行台，并启动状态判定与自动化两个后台循环。
@@ -73,27 +87,37 @@ func NewUsecase(store Store, projects ProjectSource, opts Options, lg loggateway
 	u := &Usecase{
 		store: store, projects: projects, opts: opts, lg: lg.With(loggateway.Str("module", "fleet")),
 		sessions: map[string]*Session{}, byToken: map[string]*Session{}, wake: map[string]bool{},
-		ctx: ctx, cancel: cancel,
+		ctx: ctx, cancel: cancel, toolLoopDone: make(chan struct{}),
 	}
 	u.loadReadiness()
+	u.recoverLocalRuns()
+	if u.HasRemoteRunners() {
+		safego.Go(ctx, "fleet-remote-runner-watchdog", u.remoteRunnerWatchdog)
+	}
 	safego.Go(ctx, "fleet-status-loop", u.statusLoop)
 	safego.Go(ctx, "fleet-automation-loop", u.automationLoop)
-	safego.Go(ctx, "fleet-autoupdate-loop", u.autoUpdateLoop)
+	safego.Go(ctx, "fleet-autoupdate-loop", func() {
+		defer close(u.toolLoopDone)
+		u.autoUpdateLoop()
+	})
 	return u
 }
 
 // Close 停后台循环并结束全部终端。
 func (u *Usecase) Close() {
 	u.cancel()
+	u.workspaceMu.Lock()
 	u.mu.Lock()
 	all := make([]*Session, 0, len(u.sessions))
 	for _, s := range u.sessions {
 		all = append(all, s)
 	}
 	u.mu.Unlock()
+	u.workspaceMu.Unlock()
 	for _, s := range all {
 		s.Kill()
 	}
+	<-u.toolLoopDone
 }
 
 func (u *Usecase) statusLoop() {
@@ -227,7 +251,7 @@ func (u *Usecase) ListWorkspaces(ctx context.Context, projectID string, includeA
 		out = append(out, pw)
 	}
 	for _, w := range stored {
-		if w.Kind == KindPrimary || !known[w.ProjectID] || (projectID != "" && w.ProjectID != projectID) {
+		if w.Kind == KindPrimary || w.Status == WorkspaceRemoved || !known[w.ProjectID] || (projectID != "" && w.ProjectID != projectID) {
 			continue
 		}
 		if w.Archived && !includeArchived {
@@ -280,25 +304,46 @@ func (u *Usecase) workspace(ctx context.Context, id string) (Workspace, error) {
 	if !ok {
 		return Workspace{}, apierror.NotFound(domain, "workspace not found: "+id)
 	}
+	if caller, _ := auth.FromContext(ctx); caller != nil {
+		if _, err := u.project(ctx, w.ProjectID); err != nil {
+			return Workspace{}, apierror.NotFound(domain, "workspace not found: "+id)
+		}
+	}
 	return w, nil
+}
+
+// TerminalAccess restricts the transport-facing terminal ID to its project.
+func (u *Usecase) TerminalAccess(ctx context.Context, id string) error {
+	s, ok := u.Session(id)
+	if !ok {
+		return apierror.NotFound(domain, "terminal not found")
+	}
+	info := s.Info()
+	if info.WorkspaceID == "" {
+		return nil // projectless login/probe terminal
+	}
+	_, err := u.workspace(ctx, info.WorkspaceID)
+	return err
 }
 
 // CreateWorkspaceInput 是建 worktree 的参数。
 type CreateWorkspaceInput struct {
-	ProjectID  string
-	Name       string
-	Branch     string
-	StartFrom  string
-	Agent      string
-	Prompt     string
-	FullAccess bool
-	ParentID   string
-	Fetch      bool
-	Origin     string
+	ProjectID   string
+	Name        string
+	Branch      string
+	StartFrom   string
+	Agent       string
+	Prompt      string
+	FullAccess  bool
+	ParentID    string
+	Fetch       bool
+	Origin      string
+	LinkedIssue string
 	// 编排用：worker 终端的身份。
-	RunID, TaskID, Role string
+	RunID, TaskID, Role, DispatchID string
 	// onReady 在 worktree 就绪且终端已起后回调（编排记 worker 终端 id）。
-	onReady func(Workspace, TerminalInfo)
+	onReady  func(Workspace, TerminalInfo)
+	onFailed func(Workspace, error)
 }
 
 // CreateWorkspace 立即返回 creating 状态的记录，git 操作在后台完成，
@@ -311,7 +356,24 @@ func (u *Usecase) CreateWorkspace(ctx context.Context, in CreateWorkspaceInput) 
 	if !p.IsGit {
 		return Workspace{}, apierror.BadRequest(domain, "项目不是 git 仓库")
 	}
+	if u.opts.WorktreeRoot == "" {
+		return Workspace{}, apierror.FailedPrecondition(domain, "工作树托管目录不可用")
+	}
+	root, err := filepath.Abs(u.opts.WorktreeRoot)
+	if err != nil {
+		return Workspace{}, err
+	}
+	if err := checkoutTargetOutsidePrimary(ctx, p.Path, root); err != nil {
+		return Workspace{}, err
+	}
 	name := strings.TrimSpace(in.Name)
+	linkedIssue, sourceName, err := workspaceTaskSource(in.LinkedIssue)
+	if err != nil {
+		return Workspace{}, err
+	}
+	if name == "" {
+		name = sourceName
+	}
 	if name == "" {
 		name = "task-" + time.Now().Format("0102-150405")
 	}
@@ -325,16 +387,21 @@ func (u *Usecase) CreateWorkspace(ctx context.Context, in CreateWorkspaceInput) 
 	if start == "" {
 		start = p.DefaultBranch
 	}
-	path := u.uniquePath(filepath.Join(u.opts.WorktreeRoot, slugify(p.Name), strings.ReplaceAll(slugify(branch), "/", "-")))
+	path := u.uniquePath(filepath.Join(root, slugify(p.Name), strings.ReplaceAll(slugify(branch), "/", "-")))
 	now := nowString()
 	origin := in.Origin
 	if origin == "" {
 		origin = "ui"
 	}
+	id := uuid.NewString()
+	if in.DispatchID != "" {
+		id = "worker-" + in.DispatchID
+	}
 	w := Workspace{
-		ID: uuid.NewString(), ProjectID: p.ID, Name: name, Branch: branch, BaseRef: start, Path: path,
+		ID: id, ProjectID: p.ID, Name: name, Branch: branch, BaseRef: start, Path: path,
 		Kind: KindWorktree, Status: WorkspaceCreating, ParentID: in.ParentID, Origin: origin,
-		CreatedAt: now, UpdatedAt: now,
+		LinkedIssue: linkedIssue,
+		CreatedAt:   now, UpdatedAt: now,
 	}
 	if err := putDoc(ctx, u.store, kindWorkspace, w.ID, w); err != nil {
 		return Workspace{}, err
@@ -381,9 +448,16 @@ func (u *Usecase) finishCreate(p Project, w Workspace, in CreateWorkspaceInput) 
 		_ = putDoc(ctx, u.store, kindWorkspace, w.ID, w)
 		u.addEvent(Event{Kind: EventWorktreeFailed, Title: "worktree 创建失败：" + w.Name, Body: err.Error(), WorkspaceID: w.ID})
 		u.lg.Warn("fleet worktree create failed", loggateway.Str("workspace", w.ID), loggateway.Err(err))
+		if in.onFailed != nil {
+			in.onFailed(w, err)
+		}
 		return
 	}
-	copied := copyWorktreeIncludes(ctx, p.Path, w.Path)
+	var copied []string
+	if in.Role != "worker" {
+		copied = copyWorktreeIncludes(ctx, p.Path, w.Path)
+	}
+	u.applyWorkspaceRecipeSetup(ctx, p, w)
 	w.Status = WorkspaceReady
 	_ = putDoc(ctx, u.store, kindWorkspace, w.ID, w)
 	body := w.Branch + " ← " + w.BaseRef
@@ -394,12 +468,21 @@ func (u *Usecase) finishCreate(p Project, w Workspace, in CreateWorkspaceInput) 
 	if in.Agent == "" {
 		return
 	}
+	if in.Role == "worker" {
+		task, err := u.runTask(ctx, in.RunID, in.TaskID)
+		if err != nil || task.Status != TaskDispatched || task.DispatchID != in.DispatchID {
+			return
+		}
+	}
 	info, err := u.startTerminal(w, sessionSpec{
 		WorkspaceID: w.ID, Agent: in.Agent, Prompt: in.Prompt, FullAccess: in.FullAccess,
-		RunID: in.RunID, TaskID: in.TaskID, Role: in.Role,
+		RunID: in.RunID, TaskID: in.TaskID, Role: in.Role, DispatchID: in.DispatchID,
 	})
 	if err != nil {
 		u.addEvent(Event{Kind: EventExited, Title: "agent 启动失败：" + w.Name, Body: err.Error(), WorkspaceID: w.ID})
+		if in.onFailed != nil {
+			in.onFailed(w, err)
+		}
 		return
 	}
 	if in.onReady != nil {
@@ -437,9 +520,11 @@ func (u *Usecase) UpdateWorkspace(ctx context.Context, id string, patch Workspac
 	return w, putDoc(ctx, u.store, kindWorkspace, w.ID, w)
 }
 
-// DeleteWorkspace 关掉其中的终端、删 worktree 目录和分支。分支有未合并提交时
+// DeleteWorkspace removes a clean, inactive checkout. 分支有未合并提交时
 // （git branch -d 拒绝）保留分支并如实告知，除非 forceBranch。
 func (u *Usecase) DeleteWorkspace(ctx context.Context, id string, forceBranch bool) (bool, string, error) {
+	u.workspaceMu.Lock()
+	defer u.workspaceMu.Unlock()
 	w, err := u.workspace(ctx, id)
 	if err != nil {
 		return false, "", err
@@ -447,24 +532,84 @@ func (u *Usecase) DeleteWorkspace(ctx context.Context, id string, forceBranch bo
 	if w.Kind == KindPrimary {
 		return false, "", apierror.BadRequest(domain, "项目主检出不能删除")
 	}
-	for _, t := range u.ListTerminals(w.ID) {
-		_ = u.CloseTerminal(t.ID)
+	if w.Status == WorkspaceRemoved {
+		return true, "工作树已移除", nil
+	}
+	if w.Status == WorkspaceCreating || w.CodingActive {
+		return false, "", apierror.FailedPrecondition(domain, "工作树正在准备或执行编码任务，请等待结束后再移除")
+	}
+	terminals := u.ListTerminals(w.ID)
+	for _, t := range terminals {
+		if t.Status != StatusExited && t.Status != StatusFailed {
+			return false, "", apierror.FailedPrecondition(domain, "工作树仍有活动终端，请停止终端或归档")
+		}
 	}
 	p, perr := u.project(ctx, w.ProjectID)
 	kept, msg := false, "已删除 worktree 与分支 "+w.Branch
 	if perr == nil && w.Status != WorkspaceFailed {
-		if err := removeWorktree(ctx, p.Path, w.Path); err != nil {
-			return false, "", apierror.FailedPrecondition(domain, "删除 worktree 失败："+err.Error())
+		_, statErr := os.Lstat(w.Path)
+		if w.Status == WorkspaceDeleting && os.IsNotExist(statErr) {
+			registered, err := registeredWorktree(ctx, p.Path, w.Path)
+			if err != nil || registered {
+				return false, "", apierror.FailedPrecondition(domain, "无法确认工作树已移除，请检查 Git 登记")
+			}
+		} else {
+			if err := checkManagedWorktree(u.opts.WorktreeRoot, p.Path, w.Path); err != nil {
+				return false, "", apierror.FailedPrecondition(domain, err.Error())
+			}
+			if currentBranch(ctx, w.Path) != w.Branch {
+				return false, "", apierror.FailedPrecondition(domain, "工作树分支已变化，请先核对并恢复原分支")
+			}
+			if dirty, err := worktreeDirty(ctx, w.Path); err != nil || dirty {
+				if err != nil {
+					return false, "", apierror.FailedPrecondition(domain, "无法检查工作树状态："+err.Error())
+				}
+				return false, "", apierror.FailedPrecondition(domain, "工作树包含未提交或未跟踪的改动，请提交或归档")
+			}
+			w.Status, w.UpdatedAt = WorkspaceDeleting, nowString()
+			if err := putDoc(ctx, u.store, kindWorkspace, w.ID, w); err != nil {
+				return false, "", err
+			}
+			if err := removeWorktree(ctx, p.Path, w.Path); err != nil {
+				if _, exists := os.Lstat(w.Path); exists == nil {
+					w.Status, w.UpdatedAt = WorkspaceReady, nowString()
+					_ = putDoc(context.WithoutCancel(ctx), u.store, kindWorkspace, w.ID, w)
+				}
+				return false, "", apierror.FailedPrecondition(domain, "删除 worktree 失败："+err.Error())
+			}
 		}
-		if err := deleteBranch(ctx, p.Path, w.Branch, forceBranch); err != nil {
-			kept = true
-			msg = "worktree 已删除；分支 " + w.Branch + " 有未合并的提交，已保留（" + err.Error() + "）"
+		if branchExists(ctx, p.Path, w.Branch) {
+			if err := deleteBranch(ctx, p.Path, w.Branch, forceBranch); err != nil {
+				kept = true
+				msg = "worktree 已删除；分支 " + w.Branch + " 有未合并的提交，已保留（" + err.Error() + "）"
+			}
 		}
 	} else if perr != nil {
-		msg = "项目已不存在，只清理了运行台记录"
+		return false, "", apierror.FailedPrecondition(domain, "项目不可用，保留工作树记录")
+	} else {
+		registered, err := registeredWorktree(ctx, p.Path, w.Path)
+		_, statErr := os.Lstat(w.Path)
+		if err != nil || registered || !os.IsNotExist(statErr) {
+			return false, "", apierror.FailedPrecondition(domain, "创建失败后仍有工作树文件或 Git 登记，请保留并检查")
+		}
+		kept = branchExists(ctx, p.Path, w.Branch)
+		msg = "已移除创建失败的记录"
+		if kept {
+			msg += "，保留分支 " + w.Branch
+		}
 	}
-	if err := u.store.Delete(ctx, kindWorkspace, w.ID); err != nil {
+	if w.CodingTaskID != "" {
+		// Keep the task binding as a tombstone so a removed checkout cannot be
+		// mistaken for a legacy task when somebody tries to review it.
+		w.Status, w.Archived, w.UpdatedAt = WorkspaceRemoved, true, nowString()
+		if err := putDoc(ctx, u.store, kindWorkspace, w.ID, w); err != nil {
+			return kept, msg, err
+		}
+	} else if err := u.store.Delete(ctx, kindWorkspace, w.ID); err != nil {
 		return kept, msg, err
+	}
+	for _, t := range terminals {
+		_ = u.CloseTerminal(t.ID)
 	}
 	return kept, msg, nil
 }
@@ -493,6 +638,21 @@ func (u *Usecase) CreateTerminal(ctx context.Context, in CreateTerminalInput) (T
 }
 
 func (u *Usecase) startTerminal(w Workspace, spec sessionSpec) (TerminalInfo, error) {
+	u.workspaceMu.Lock()
+	defer u.workspaceMu.Unlock()
+	if u.ctx.Err() != nil {
+		return TerminalInfo{}, apierror.Unavailable(domain, "运行台正在停止")
+	}
+	if w.Kind == KindWorktree {
+		current, err := u.workspace(u.ctx, w.ID)
+		if err != nil || current.Status != WorkspaceReady || current.Archived {
+			return TerminalInfo{}, apierror.FailedPrecondition(domain, "工作树不可启动终端")
+		}
+		w = current
+		if w.CodingActive && (spec.Role != "coding" || spec.TaskID != w.CodingTaskID) {
+			return TerminalInfo{}, apierror.FailedPrecondition(domain, "编码任务仍在运行，暂不能启动其他终端")
+		}
+	}
 	if spec.Agent == "" {
 		spec.Agent = "shell"
 	}
@@ -517,9 +677,16 @@ func (u *Usecase) startTerminal(w Workspace, spec sessionSpec) (TerminalInfo, er
 			spec.TrustKey = preset.TrustKey
 		}
 	}
-	id := uuid.NewString()
+	id := spec.ReservedID
+	spec.ReservedID = ""
+	if id == "" {
+		id = uuid.NewString()
+	}
 	token := randomToken()
 	spec.Env = append(u.terminalEnv(id, token), u.toolKeyEnv(preset)...)
+	if spec.Agent != "shell" && (spec.RunID != "" || spec.TaskID != "" || spec.Role != "") && len(spec.Argv) == 0 {
+		spec.Args, spec.Env = NativeMemoryIsolation(spec.Agent, spec.Args, spec.Env)
+	}
 	argv := spec.Argv
 	if len(argv) == 0 {
 		argv = launchArgv(preset, spec.Mode, spec.Args)
@@ -572,12 +739,23 @@ func isBackendEnv(k string) bool {
 	return false
 }
 
+// Codex launched as a Fleet tool needs its own process and sandbox identity.
+// Installer preferences and provider credentials still belong to the local user.
+func isInheritedCodexSessionEnv(key string) bool {
+	switch key {
+	case "CODEX_TOOL_CALL_ID", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
+		"CODEX_PERMISSION_PROFILE", "CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY", "CODEX_TECTONIC_PATH":
+		return true
+	}
+	return strings.HasPrefix(key, "CODEX_APP_") || strings.HasPrefix(key, "CODEX_WINDOWS_")
+}
+
 func (u *Usecase) terminalEnv(id, token string) []string {
 	env := make([]string, 0, len(os.Environ())+6)
 	sep := string(os.PathListSeparator)
 	for _, kv := range os.Environ() {
 		k := strings.ToUpper(strings.SplitN(kv, "=", 2)[0])
-		if k == "TERM" || k == "COLORTERM" || isBackendEnv(k) {
+		if k == "TERM" || k == "COLORTERM" || isBackendEnv(k) || isInheritedCodexSessionEnv(k) {
 			continue
 		}
 		if k == "PATH" {
@@ -666,6 +844,9 @@ func (u *Usecase) RestartTerminal(id string) (TerminalInfo, error) {
 	if !ok {
 		return TerminalInfo{}, apierror.NotFound(domain, "terminal not found")
 	}
+	if s.spec.RunID != "" {
+		return TerminalInfo{}, apierror.FailedPrecondition(domain, "请在编排中继续运行或重新派发，不可重启旧终端")
+	}
 	s.Kill()
 	preset, ok := findPreset(s.spec.Agent)
 	if !ok || !preset.Available {
@@ -720,6 +901,7 @@ func (u *Usecase) SendInput(id, text string, submit, raw bool) error {
 // onStatus 是所有终端的状态变化回调：发通知、唤醒协调者。
 func (u *Usecase) onStatus(s *Session, old, next string) {
 	info := s.Info()
+	u.observeReviewTerminal(s, info)
 	label := agentLabel(info.Agent)
 	ws := info.WorkspaceID
 	wsName := u.workspaceName(ws)
@@ -783,11 +965,19 @@ func (u *Usecase) Diff(ctx context.Context, workspaceID, base string) (DiffResul
 	if w.Kind == KindPrimary && base == w.Branch {
 		base = "HEAD"
 	}
-	return gitDiff(ctx, w.Path, base)
+	if w.CodingTaskID == "" {
+		return gitDiff(ctx, w.Path, base)
+	}
+	return u.codingReviewDiff(ctx, w, base)
 }
 
 // ListNotes 返回 worktree 上的批注。
 func (u *Usecase) ListNotes(ctx context.Context, workspaceID string) ([]Note, error) {
+	if caller, _ := auth.FromContext(ctx); caller != nil {
+		if _, err := u.workspace(ctx, workspaceID); err != nil {
+			return nil, err
+		}
+	}
 	all, err := listDocs[Note](ctx, u.store, kindNote)
 	if err != nil {
 		return nil, err
@@ -809,30 +999,105 @@ func (u *Usecase) ListNotes(ctx context.Context, workspaceID string) ([]Note, er
 
 // UpsertNote 新建或修改批注。
 func (u *Usecase) UpsertNote(ctx context.Context, n Note) (Note, error) {
+	return u.upsertReviewNote(ctx, n, false)
+}
+
+func (u *Usecase) ReanchorNote(ctx context.Context, n Note) (Note, error) {
+	return u.upsertReviewNote(ctx, n, true)
+}
+
+func (u *Usecase) upsertReviewNote(ctx context.Context, n Note, reanchor bool) (Note, error) {
 	if strings.TrimSpace(n.WorkspaceID) == "" || strings.TrimSpace(n.Path) == "" || n.Line <= 0 {
 		return Note{}, apierror.BadRequest(domain, "workspace_id, path and line are required")
 	}
-	if n.ID == "" {
-		n.ID, n.CreatedAt = uuid.NewString(), nowString()
-	} else if old, ok, _ := getDoc[Note](ctx, u.store, kindNote, n.ID); ok {
-		n.CreatedAt = old.CreatedAt
-		if n.Body != old.Body {
-			n.SentAt = ""
-		}
+	if !filepath.IsLocal(filepath.FromSlash(n.Path)) {
+		return Note{}, apierror.BadRequest(domain, "invalid review path")
 	}
+	unlock := u.lockReview(n.WorkspaceID)
+	defer unlock()
+	w, workspaceErr := u.workspace(ctx, n.WorkspaceID)
+	if caller, _ := auth.FromContext(ctx); workspaceErr != nil && (caller != nil || reanchor || n.EvidenceID != "") {
+		return Note{}, workspaceErr
+	}
+	expected := n.EvidenceID
+	n.EvidenceID = ""
 	if n.Side == "" {
 		n.Side = "new"
+	}
+	if n.Side != "new" && n.Side != "old" {
+		return Note{}, apierror.BadRequest(domain, "invalid review side")
+	}
+	if n.ID == "" {
+		if reanchor {
+			return Note{}, apierror.BadRequest(domain, "existing note is required")
+		}
+		n.ID, n.CreatedAt = uuid.NewString(), nowString()
+	} else {
+		old, ok, err := getDoc[Note](ctx, u.store, kindNote, n.ID)
+		if err != nil {
+			return Note{}, err
+		}
+		if !ok || n.WorkspaceID != old.WorkspaceID {
+			return Note{}, apierror.NotFound(domain, "note not found")
+		}
+		if reanchor {
+			return u.reanchorReviewNote(ctx, w, old, expected)
+		}
+		n.Path, n.Line, n.Side, n.LineText = old.Path, old.Line, old.Side, old.LineText
+		n.CreatedAt = old.CreatedAt
+		n.EvidenceID = old.EvidenceID
+		n.UsedInReview = old.UsedInReview || (w.CodingTaskID != "" && old.SentAt != "")
+		if n.Body == old.Body {
+			n.SentAt = old.SentAt
+		}
+		return n, putDoc(ctx, u.store, kindNote, n.ID, n)
+	}
+	if w.CodingTaskID != "" {
+		var err error
+		n.EvidenceID, err = u.codingEvidence(ctx, w.CodingTaskID, w.ProjectID, false)
+		if err != nil {
+			return Note{}, err
+		}
+		if expected != "" && expected != n.EvidenceID {
+			return Note{}, apierror.Conflict(domain, "工作树已变化，请刷新 Diff 后再添加批注")
+		}
 	}
 	return n, putDoc(ctx, u.store, kindNote, n.ID, n)
 }
 
 // DeleteNote 删除批注。
 func (u *Usecase) DeleteNote(ctx context.Context, id string) error {
+	note, ok, err := getDoc[Note](ctx, u.store, kindNote, id)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return apierror.NotFound(domain, "note not found")
+	}
+	w, workspaceErr := u.workspace(ctx, note.WorkspaceID)
+	if caller, _ := auth.FromContext(ctx); workspaceErr != nil && caller != nil {
+		return workspaceErr
+	}
+	unlock := u.lockReview(note.WorkspaceID)
+	defer unlock()
+	note, ok, err = getDoc[Note](ctx, u.store, kindNote, id)
+	if err != nil || !ok {
+		return err
+	}
+	if w.CodingTaskID != "" && (note.UsedInReview || note.SentAt != "") {
+		return apierror.FailedPrecondition(domain, "已送修的批注需保留复审记录，可标记已解决")
+	}
 	return u.store.Delete(ctx, kindNote, id)
 }
 
 // SendNotes 把未解决的批注拼成一段提示，整批发给指定 agent 终端（或新起一个）。
 func (u *Usecase) SendNotes(ctx context.Context, workspaceID, terminalID, agent string, fullAccess bool) (string, int, error) {
+	return u.DispatchReviewNotes(ctx, workspaceID, terminalID, agent, fullAccess, "")
+}
+
+func (u *Usecase) DispatchReviewNotes(ctx context.Context, workspaceID, terminalID, agent string, fullAccess bool, retryID string) (string, int, error) {
+	unlock := u.lockReview(workspaceID)
+	defer unlock()
 	notes, err := u.ListNotes(ctx, workspaceID)
 	if err != nil {
 		return "", 0, err
@@ -846,12 +1111,24 @@ func (u *Usecase) SendNotes(ctx context.Context, workspaceID, terminalID, agent 
 	if len(pending) == 0 {
 		return "", 0, apierror.BadRequest(domain, "没有待发送的批注")
 	}
-	prompt := composeReviewPrompt(pending)
-	if terminalID == "" {
-		w, err := u.workspace(ctx, workspaceID)
+	w, err := u.workspace(ctx, workspaceID)
+	if err != nil {
+		return "", 0, err
+	}
+	if w.CodingTaskID != "" {
+		current, err := u.codingEvidence(ctx, w.CodingTaskID, w.ProjectID, false)
 		if err != nil {
 			return "", 0, err
 		}
+		for _, note := range pending {
+			if note.EvidenceID != current {
+				return "", 0, apierror.Conflict(domain, "批注关联的证据已变化，请在当前 Diff 重新标注")
+			}
+		}
+		return u.dispatchCodingReview(ctx, w, pending, current, terminalID, agent, retryID)
+	}
+	prompt := composeReviewPrompt(pending)
+	if terminalID == "" {
 		if agent == "" {
 			agent = "claude"
 		}
@@ -860,8 +1137,14 @@ func (u *Usecase) SendNotes(ctx context.Context, workspaceID, terminalID, agent 
 			return "", 0, err
 		}
 		terminalID = info.ID
-	} else if err := u.SendInput(terminalID, prompt, true, false); err != nil {
-		return "", 0, err
+	} else {
+		session, ok := u.Session(terminalID)
+		if !ok || session.Info().WorkspaceID != workspaceID {
+			return "", 0, apierror.NotFound(domain, "终端不在此工作树")
+		}
+		if err := u.SendInput(terminalID, prompt, true, false); err != nil {
+			return "", 0, err
+		}
 	}
 	now := nowString()
 	for _, n := range pending {
@@ -979,11 +1262,58 @@ func (u *Usecase) Commit(ctx context.Context, workspaceID, message string, amend
 
 // Push 推送当前分支到 origin（首次设上游）；从不强推。
 func (u *Usecase) Push(ctx context.Context, workspaceID string) (string, error) {
+	unlock := u.lockReview(workspaceID)
+	defer unlock()
+	u.workspaceMu.Lock()
+	defer u.workspaceMu.Unlock()
 	w, err := u.workspace(ctx, workspaceID)
 	if err != nil {
 		return "", err
 	}
-	return runGitCombined(ctx, w.Path, "push", "-u", "origin", "HEAD")
+	if w.CodingTaskID == "" {
+		return runGitCombined(ctx, w.Path, "push", "-u", "origin", "HEAD")
+	}
+	if err := u.checkReviewNotesResolved(ctx, w.ID); err != nil {
+		return "", err
+	}
+	store, ok := u.store.(interface {
+		ApprovedCodingEvidence(context.Context, string, string) (string, error)
+	})
+	if !ok {
+		return "", apierror.FailedPrecondition(domain, "交付验收存储不可用")
+	}
+	approved, err := store.ApprovedCodingEvidence(ctx, w.CodingTaskID, w.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	if approved == "" {
+		return "", apierror.FailedPrecondition(domain, "请先验收编码任务的提交")
+	}
+	if status, err := runGit(ctx, w.Path, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"); err != nil || status != "" {
+		return "", apierror.FailedPrecondition(domain, "工作树还有未提交改动")
+	}
+	head, err := runGit(ctx, w.Path, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	head = strings.TrimSpace(head)
+	remote, err := runGit(ctx, w.Path, "remote", "get-url", "--push", "--all", "origin")
+	remote = strings.TrimSpace(remote)
+	if err != nil || remote == "" || strings.ContainsAny(remote, "\r\n") {
+		return "", apierror.FailedPrecondition(domain, "需要唯一的 origin 推送目标")
+	}
+	current, err := u.CodingEvidence(ctx, w.CodingTaskID, w.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	check, err := codingWorkspaceEvidence(ctx, w, remote)
+	if err != nil || current != approved || check != approved {
+		return "", apierror.Conflict(domain, "提交、改动或推送目标与已验收内容不一致")
+	}
+	if now, err := runGit(ctx, w.Path, "rev-parse", "--verify", "HEAD"); err != nil || strings.TrimSpace(now) != head {
+		return "", apierror.Conflict(domain, "工作树在交付期间发生变化")
+	}
+	return runGitCombined(ctx, w.Path, "push", "--", remote, head+":refs/heads/"+w.Branch)
 }
 
 // ---------- 动态与通知 ----------

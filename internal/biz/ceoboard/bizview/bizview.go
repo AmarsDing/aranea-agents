@@ -28,6 +28,7 @@ import (
 	"aranea-agents/internal/data/ent/suppliercandidate"
 	"aranea-agents/internal/data/ent/team"
 	"aranea-agents/internal/data/ent/teamrun"
+	"aranea-agents/internal/workspace"
 )
 
 // 业务日按中国时区（UTC+8）切分，与经营习惯一致。
@@ -143,10 +144,16 @@ type Builder struct {
 	now    func() time.Time
 	ttl    time.Duration
 
-	mu       sync.Mutex
-	cached   *Snapshot
-	cachedAt time.Time
+	mu    sync.Mutex
+	cache map[snapshotScope]cachedSnapshot
 }
+
+type cachedSnapshot struct {
+	snapshot  *Snapshot
+	expiresAt time.Time
+}
+
+const maxCachedWorkspaces = 128
 
 // NewBuilder 创建聚合器。client 为空时 Build 返回错误。
 func NewBuilder(client *ent.Client) *Builder {
@@ -154,6 +161,7 @@ func NewBuilder(client *ent.Client) *Builder {
 		client: client,
 		now:    func() time.Time { return time.Now().UTC() },
 		ttl:    10 * time.Second,
+		cache:  make(map[snapshotScope]cachedSnapshot),
 	}
 }
 
@@ -165,16 +173,26 @@ func (b *Builder) Build(ctx context.Context) (*Snapshot, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	now := b.now()
-	if b.cached != nil && now.Sub(b.cachedAt) < b.ttl {
-		return b.cached, nil
+	scope := snapshotScope(workspace.IDFromContext(ctx))
+	if workspace.IsSystem(ctx) {
+		scope = workspace.DefaultWorkspaceID
 	}
-	snap, err := b.build(ctx, now)
+	now := b.now()
+	if hit, ok := b.cache[scope]; ok && now.Before(hit.expiresAt) {
+		return hit.snapshot, nil
+	}
+	snap, err := b.build(ctx, scope, now)
 	if err != nil {
 		return nil, err
 	}
-	b.cached = snap
-	b.cachedAt = now
+	for key, hit := range b.cache {
+		if !now.Before(hit.expiresAt) {
+			delete(b.cache, key)
+		}
+	}
+	if len(b.cache) < maxCachedWorkspaces {
+		b.cache[scope] = cachedSnapshot{snapshot: snap, expiresAt: now.Add(b.ttl)}
+	}
 	return snap, nil
 }
 
@@ -183,7 +201,7 @@ type statusCount struct {
 	Count  int    `json:"count"`
 }
 
-func (b *Builder) build(ctx context.Context, now time.Time) (*Snapshot, error) {
+func (b *Builder) build(ctx context.Context, scope snapshotScope, now time.Time) (*Snapshot, error) {
 	client := b.client
 	todayStart := bizDayStart(now)
 	since24h := now.Add(-24 * time.Hour)
@@ -196,7 +214,7 @@ func (b *Builder) build(ctx context.Context, now time.Time) (*Snapshot, error) {
 	// 内容池
 	content := map[string]int{}
 	var contentRows []statusCount
-	if err := client.ContentItem.Query().
+	if err := client.ContentItem.Query().Where(scope.whereOwned).
 		GroupBy(contentitem.FieldStatus).
 		Aggregate(ent.Count()).
 		Scan(ctx, &contentRows); err != nil {
@@ -209,16 +227,16 @@ func (b *Builder) build(ctx context.Context, now time.Time) (*Snapshot, error) {
 	for _, n := range content {
 		contentTotal += n
 	}
-	contentToday, err := client.ContentItem.Query().Where(contentitem.CreatedAtGTE(today)).Count(ctx)
+	contentToday, err := client.ContentItem.Query().Where(scope.whereOwned, contentitem.CreatedAtGTE(today)).Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("content today: %w", err)
 	}
-	content24h, err := client.ContentItem.Query().Where(contentitem.CreatedAtGTE(cut24h)).Count(ctx)
+	content24h, err := client.ContentItem.Query().Where(scope.whereOwned, contentitem.CreatedAtGTE(cut24h)).Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("content 24h: %w", err)
 	}
 	sourceTypes, err := client.ContentItem.Query().
-		Where(contentitem.SourceTypeNEQ("")).
+		Where(scope.whereOwned, contentitem.SourceTypeNEQ("")).
 		GroupBy(contentitem.FieldSourceType).
 		Strings(ctx)
 	if err != nil {
@@ -228,7 +246,7 @@ func (b *Builder) build(ctx context.Context, now time.Time) (*Snapshot, error) {
 	// 评审队列
 	review := map[string]int{}
 	var reviewRows []statusCount
-	if err := client.ReviewTask.Query().
+	if err := scope.reviews(client).
 		GroupBy(reviewtask.FieldStatus).
 		Aggregate(ent.Count()).
 		Scan(ctx, &reviewRows); err != nil {
@@ -237,13 +255,13 @@ func (b *Builder) build(ctx context.Context, now time.Time) (*Snapshot, error) {
 	for _, r := range reviewRows {
 		review[r.Status] = r.Count
 	}
-	reviewApprovedToday, err := client.ReviewTask.Query().
+	reviewApprovedToday, err := scope.reviews(client).
 		Where(reviewtask.StatusEQ("approved"), reviewtask.DecidedAtGTE(today)).
 		Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("review approved today: %w", err)
 	}
-	reviewRejectedToday, err := client.ReviewTask.Query().
+	reviewRejectedToday, err := scope.reviews(client).
 		Where(reviewtask.StatusEQ("rejected"), reviewtask.DecidedAtGTE(today)).
 		Count(ctx)
 	if err != nil {
@@ -252,7 +270,7 @@ func (b *Builder) build(ctx context.Context, now time.Time) (*Snapshot, error) {
 	oldestPendingAt := ""
 	var oldestHours int
 	if review["pending"] > 0 {
-		oldest, err := client.ReviewTask.Query().
+		oldest, err := scope.reviews(client).
 			Where(reviewtask.StatusEQ("pending")).
 			Order(ent.Asc(reviewtask.FieldCreatedAt)).
 			First(ctx)
@@ -272,7 +290,7 @@ func (b *Builder) build(ctx context.Context, now time.Time) (*Snapshot, error) {
 	// 发布队列
 	publish := map[string]int{}
 	var publishRows []statusCount
-	if err := client.PublishJob.Query().
+	if err := scope.publishJobs(client).
 		GroupBy(publishjob.FieldStatus).
 		Aggregate(ent.Count()).
 		Scan(ctx, &publishRows); err != nil {
@@ -281,19 +299,19 @@ func (b *Builder) build(ctx context.Context, now time.Time) (*Snapshot, error) {
 	for _, r := range publishRows {
 		publish[r.Status] = r.Count
 	}
-	publishDoneToday, err := client.PublishJob.Query().
+	publishDoneToday, err := scope.publishJobs(client).
 		Where(publishjob.StatusEQ("packaged"), publishjob.UpdatedAtGTE(today)).
 		Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("publish done today: %w", err)
 	}
-	publishFailed24h, err := client.PublishJob.Query().
+	publishFailed24h, err := scope.publishJobs(client).
 		Where(publishjob.StatusIn("failed", "dead_letter"), publishjob.UpdatedAtGTE(cut24h)).
 		Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("publish failed 24h: %w", err)
 	}
-	publishStuck, err := client.PublishJob.Query().
+	publishStuck, err := scope.publishJobs(client).
 		Where(
 			publishjob.StatusEQ("packaging"),
 			publishjob.UpdatedAtNEQ(""),
@@ -307,7 +325,7 @@ func (b *Builder) build(ctx context.Context, now time.Time) (*Snapshot, error) {
 	// 商机与供应商
 	opps := map[string]int{}
 	var oppRows []statusCount
-	if err := client.Opportunity.Query().
+	if err := client.Opportunity.Query().Where(scope.whereLegacyCommerce).
 		GroupBy(opportunity.FieldStatus).
 		Aggregate(ent.Count()).
 		Scan(ctx, &oppRows); err != nil {
@@ -317,14 +335,14 @@ func (b *Builder) build(ctx context.Context, now time.Time) (*Snapshot, error) {
 		opps[r.Status] = r.Count
 	}
 	oppStale, err := client.Opportunity.Query().
-		Where(opportunity.StatusEQ("open"), opportunity.UpdatedAtLT(cut72h)).
+		Where(scope.whereLegacyCommerce, opportunity.StatusEQ("open"), opportunity.UpdatedAtLT(cut72h)).
 		Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("opportunity stale: %w", err)
 	}
 	suppliers := map[string]int{}
 	var supplierRows []statusCount
-	if err := client.SupplierCandidate.Query().
+	if err := client.SupplierCandidate.Query().Where(scope.whereLegacyCommerce).
 		GroupBy(suppliercandidate.FieldStatus).
 		Aggregate(ent.Count()).
 		Scan(ctx, &supplierRows); err != nil {
@@ -334,7 +352,7 @@ func (b *Builder) build(ctx context.Context, now time.Time) (*Snapshot, error) {
 		suppliers[r.Status] = r.Count
 	}
 	openAck := opps["open"] + opps["acknowledged"]
-	covered, err := b.supplierCoverage(ctx)
+	covered, err := b.supplierCoverage(ctx, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -349,54 +367,54 @@ func (b *Builder) build(ctx context.Context, now time.Time) (*Snapshot, error) {
 
 	// 组织、团队、会话
 	deptCount, err := client.Organization.Query().
-		Where(organization.LevelEQ("department"), organization.DeletedAtEQ("")).
+		Where(scope.whereOwned, organization.LevelEQ("department"), organization.DeletedAtEQ("")).
 		Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("org departments: %w", err)
 	}
 	posCount, err := client.Organization.Query().
-		Where(organization.LevelEQ("position"), organization.DeletedAtEQ("")).
+		Where(scope.whereOwned, organization.LevelEQ("position"), organization.DeletedAtEQ("")).
 		Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("org positions: %w", err)
 	}
-	agentCount, err := client.Agent.Query().Where(agent.StatusEQ("active")).Count(ctx)
+	agentCount, err := client.Agent.Query().Where(scope.whereOwned, agent.StatusEQ("active"), agent.DeletedAtEQ("")).Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("agents: %w", err)
 	}
-	teamCount, err := client.Team.Query().Where(team.DeletedAtEQ("")).Count(ctx)
+	teamCount, err := client.Team.Query().Where(scope.whereOwned, team.DeletedAtEQ("")).Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("teams: %w", err)
 	}
-	runningRuns, err := client.TeamRun.Query().Where(teamrun.StatusEQ("running")).Count(ctx)
+	runningRuns, err := scope.teamRuns(client).Where(teamrun.StatusEQ("running")).Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("team runs running: %w", err)
 	}
-	runFailed24h, err := client.TeamRun.Query().
+	runFailed24h, err := scope.teamRuns(client).
 		Where(teamrun.StatusEQ("failed"), teamrun.CreatedAtGTE(cut24h)).
 		Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("team runs failed: %w", err)
 	}
 	activeSessions, err := client.Session.Query().
-		Where(session.LastMessageAtGTE(cut24h), session.AgentIDNEQ("")).
+		Where(scope.whereOwned, session.DeletedAtEQ(""), session.LastMessageAtGTE(cut24h), session.AgentIDNEQ("")).
 		Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("active sessions: %w", err)
 	}
 	decision24h, err := client.DecisionRecord.Query().
-		Where(decisionrecord.CreatedAtGTE(cut24h)).
+		Where(scope.whereOwned, decisionrecord.CreatedAtGTE(cut24h)).
 		Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("decisions: %w", err)
 	}
 
 	// 成本与用量
-	todayCost, todayTokens, err := b.usageSum(ctx, fmtHour(todayStart), "")
+	todayCost, todayTokens, err := b.usageSum(ctx, scope, fmtHour(todayStart), "")
 	if err != nil {
 		return nil, err
 	}
-	weekCost, _, err := b.usageSum(ctx, fmtHour(todayStart.Add(-7*24*time.Hour)), fmtHour(todayStart))
+	weekCost, _, err := b.usageSum(ctx, scope, fmtHour(todayStart.Add(-7*24*time.Hour)), fmtHour(todayStart))
 	if err != nil {
 		return nil, err
 	}
@@ -635,13 +653,16 @@ func (b *Builder) build(ctx context.Context, now time.Time) (*Snapshot, error) {
 		Coverage:  defaultCoverage(),
 		Notice:    "数据来自 Aranea OLTP 业务表，10 秒缓存；packaged 表示已打包，不等于外部平台已发布。",
 	}
+	if !scope.isDefault() {
+		applyWorkspaceDrills(snap)
+	}
 	return snap, nil
 }
 
 // supplierCoverage 返回“待跟进商机中至少有一个候选供应商”的数量。
-func (b *Builder) supplierCoverage(ctx context.Context) (int, error) {
+func (b *Builder) supplierCoverage(ctx context.Context, scope snapshotScope) (int, error) {
 	oppIDs, err := b.client.Opportunity.Query().
-		Where(opportunity.StatusIn("open", "acknowledged")).
+		Where(scope.whereLegacyCommerce, opportunity.StatusIn("open", "acknowledged")).
 		Select(opportunity.FieldID).
 		Strings(ctx)
 	if err != nil {
@@ -651,7 +672,7 @@ func (b *Builder) supplierCoverage(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	coveredIDs, err := b.client.SupplierCandidate.Query().
-		Where(suppliercandidate.OpportunityIDIn(oppIDs...)).
+		Where(scope.whereLegacyCommerce, suppliercandidate.OpportunityIDIn(oppIDs...)).
 		GroupBy(suppliercandidate.FieldOpportunityID).
 		Strings(ctx)
 	if err != nil {
@@ -671,8 +692,8 @@ func (b *Builder) supplierCoverage(ctx context.Context) (int, error) {
 }
 
 // usageSum 汇总 [from, to) 的 token 与成本；to 为空表示到当前。
-func (b *Builder) usageSum(ctx context.Context, from, to string) (int64, int64, error) {
-	q := b.client.ModelTokenUsageHourly.Query().Where(modeltokenusagehourly.HourKeyGTE(from))
+func (b *Builder) usageSum(ctx context.Context, scope snapshotScope, from, to string) (int64, int64, error) {
+	q := b.client.ModelTokenUsageHourly.Query().Where(scope.whereOwned, modeltokenusagehourly.HourKeyGTE(from))
 	if to != "" {
 		q = q.Where(modeltokenusagehourly.HourKeyLT(to))
 	}

@@ -215,14 +215,21 @@ func (uc *SelfImprovementOutcomeUsecase) adaptTrigger(ctx context.Context, run *
 }
 
 // SIVerdictForStatus maps a terminal run status to its D8 verdict.
-// closed 需区分关闭原因：record_only（低置信度仅记录、从未应用补丁）没有可
-// 归因的效果，记 neutral；只有真正走完应用+观察窗口的关闭才算 effective
-//（2026-08-19：record_only 记 effective 导致有效率指标虚高）。
+// closed 需区分关闭原因：record_only / external_transient / delegated_agent_evolution /
+// ineffective 均不代表「代码补丁生效」，记 neutral；只有真正走完应用+观察窗口且无复发
+// 的关闭才算 effective。
 func SIVerdictForStatus(status SelfImprovementRunStatus, closedReason string) SelfImprovementVerdict {
 	switch status {
 	case RunStatusClosed:
-		if strings.HasPrefix(closedReason, siClosedReasonRecordOnlyPrefix) {
-			return VerdictNeutral
+		for _, prefix := range []string{
+			siClosedReasonRecordOnlyPrefix,
+			siClosedReasonExternalPrefix,
+			siClosedReasonDelegatedAgentPrefix,
+			siClosedReasonIneffectivePrefix,
+		} {
+			if strings.HasPrefix(closedReason, prefix) {
+				return VerdictNeutral
+			}
 		}
 		return VerdictEffective
 	case RunStatusRolledBack:

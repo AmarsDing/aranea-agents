@@ -114,3 +114,21 @@ func TestTraceProjector_NonRunnerEventClosedWhenIdle(t *testing.T) {
 		t.Fatalf("status=%q count=%d, want closed as error", got.Status, p.TraceCount())
 	}
 }
+
+// 长耗时外部任务（> 10 分钟）在 openTaskActiveTTL 内不得被 evictStaleTraces 驱逐，
+// 否则 *.task.done 到达时 duration_ms 和 span_count 会丢失。
+func TestTraceProjector_OpenTaskSurvivesStandardEvictionTTL(t *testing.T) {
+	p := newTestTraceProjector(&mockTraceWriter{})
+	ctx := context.Background()
+	p.HandleExposed(ctx, flowEvent("t-long-ab", "agentbridge", "agentbridge.task.dispatch", "done"))
+	p.AgeTraceForTest("t-long-ab", 15*time.Minute)
+	p.EvictStaleTracesExposed()
+	if p.TraceCount() != 1 {
+		t.Fatalf("open task aged 15m was evicted prematurely: count=%d", p.TraceCount())
+	}
+	p.AgeTraceForTest("t-long-ab", 3*time.Hour)
+	p.EvictStaleTracesExposed()
+	if p.TraceCount() != 0 {
+		t.Fatalf("open task past 2h ceiling should be evicted: count=%d", p.TraceCount())
+	}
+}

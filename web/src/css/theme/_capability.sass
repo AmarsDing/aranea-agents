@@ -1,7 +1,6 @@
 // Harness › 能力 六个目录页（工具 / 技能 / 插件 / MCP / 编码工具 / 记忆）：类名 cap- 前缀，取值只走 --nt-* 令牌。
 // 版面：页签行右边放操作（#app-tab-actions）→ 一条关键数 → 一条筛选 → 构件卡网格（或表格）→ 右侧检视抽屉。
 // 设计：docs/aranea-agents/design/2026-11-17-三大模块重设计/04-Harness系统.md 第 5、8 节；01 第 5、7 节。
-@import "./_nt-tokens.css"
 
 // ——— 页面骨架 ———
 html body .cap-page
@@ -83,7 +82,7 @@ html body .cap-page
   display: flex
   flex: 1 1 140px
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   min-width: 0
   margin: 0
   padding: var(--nt-space-3) var(--nt-space-4)
@@ -127,7 +126,25 @@ html body .cap-page
   text-overflow: ellipsis
   white-space: nowrap
 
-// ——— 筛选条：搜索 + 下拉 + 快捷开关，一行；窄屏换行 ———
+.cap-stats__meta
+  display: flex
+  align-items: baseline
+  gap: var(--nt-space-2)
+  min-width: 0
+
+  .cap-stats__label
+    flex: none
+
+.cap-stats__sub
+  flex: 1
+  min-width: 0
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+// ——— 筛选条：搜索 + 下拉 + 快捷开关 + 页面操作按钮，尽量一行；窄屏换行 ———
 .cap-bar
   display: flex
   flex-wrap: wrap
@@ -135,31 +152,81 @@ html body .cap-page
   gap: var(--nt-space-2)
 
   .q-field
-    flex: 0 1 160px
-    min-width: 128px
+    flex: 0 1 150px
+    min-width: 120px
 
   .cap-bar__search
-    flex: 1 1 240px
-    max-width: 360px
+    flex: 1 1 200px
+    max-width: 300px
 
   .q-field--dense .q-field__control
     min-height: 34px
 
+  .q-btn
+    flex-shrink: 0
+    white-space: nowrap
+
 .cap-bar__spacer
-  flex: 1
+  flex: 1 1 0
+  min-width: var(--nt-space-1)
+
+.cap-bar__actions
+  display: inline-flex
+  flex: 0 0 auto
+  flex-wrap: nowrap
+  align-items: center
+  gap: var(--nt-space-2)
+  margin-left: auto
+
+  .q-btn
+    flex: 0 0 auto
+    min-height: 34px
+    white-space: nowrap
+
+  .q-btn--round
+    width: 34px
+    min-width: 34px
+    height: 34px
+    min-height: 34px
+    border-radius: var(--nt-radius-m)
+    background: var(--button-secondary-bg, transparent)
+    border: 1px solid var(--nt-border-0, transparent)
 
 .cap-bar__meta
   color: var(--nt-text-2)
   font-size: var(--nt-fs-caption)
   white-space: nowrap
 
+// 工具栏紧凑语义告警按钮（收口大段横幅，点击弹出问题清单）
+.cap-bar__issue-btn
+  padding: 0 var(--nt-space-3)
+  border-radius: var(--nt-radius-m)
+  background: color-mix(in srgb, var(--nt-warn) 12%, transparent)
+  border: 1px solid color-mix(in srgb, var(--nt-warn) 38%, transparent)
+  color: var(--nt-warn)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+
+  &:hover
+    background: color-mix(in srgb, var(--nt-warn) 20%, transparent)
+    border-color: color-mix(in srgb, var(--nt-warn) 58%, transparent)
+
+.cap-bar__issue-btn--danger
+  background: color-mix(in srgb, var(--nt-danger) 12%, transparent)
+  border-color: color-mix(in srgb, var(--nt-danger) 42%, transparent)
+  color: var(--nt-danger)
+
+  &:hover
+    background: color-mix(in srgb, var(--nt-danger) 20%, transparent)
+    border-color: color-mix(in srgb, var(--nt-danger) 64%, transparent)
+
 // 一组互斥的快捷筛选（全部 / 已启用 / 停用 …）
 .cap-seg
   display: inline-flex
-  gap: 2px
-  padding: 2px
-  background: var(--nt-data-inset)
-  border: 1px solid var(--nt-border-1)
+  gap: calc(var(--nt-space-1) / 2)
+  padding: calc(var(--nt-space-1) / 2)
+  background: var(--nt-tab-track-bg, var(--nt-tile-bg))
+  border: 1px solid var(--nt-tab-track-border, var(--nt-border-1))
   border-radius: var(--nt-radius-pill)
 
   button
@@ -212,8 +279,10 @@ html body .cap-page
     transform: translateY(-1px)
 
   &:focus-visible
-    border-color: var(--nt-accent-border)
-    box-shadow: 0 0 0 2px var(--nt-focus-ring)
+    outline: var(--focus-ring)
+    outline-offset: 2px
+    border-color: var(--nt-warn)
+    box-shadow: none
 
 .cap-card--selected
   background: linear-gradient(180deg, var(--nt-accent-soft), transparent 70%), var(--nt-glass-panel, var(--nt-bg-1))
@@ -230,7 +299,7 @@ html body .cap-page
   align-items: center
   gap: var(--nt-space-2)
   min-width: 0
-  min-height: 28px
+  min-height: 32px
 
 .cap-card__check
   margin-left: calc(var(--nt-space-2) * -1)
@@ -240,8 +309,8 @@ html body .cap-page
   flex: none
   align-items: center
   justify-content: center
-  width: 28px
-  height: 28px
+  width: 32px
+  height: 32px
   overflow: hidden
   background: var(--nt-accent-soft)
   border: 1px solid var(--nt-accent-border)
@@ -255,7 +324,7 @@ html body .cap-page
 
 // emoji 图标（Agent 自带的 icon）：系统 emoji 字体，不染色
 .cap-card__glyph
-  font-size: 16px
+  font-size: var(--nt-fs-title)
   line-height: 1
 
 .cap-card__code
@@ -272,7 +341,7 @@ html body .cap-page
   display: inline-flex
   flex: none
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   color: var(--nt-text-1)
   font-size: var(--nt-fs-caption)
   white-space: nowrap
@@ -281,6 +350,21 @@ html body .cap-page
   display: inline-flex
   flex: none
   margin-right: calc(var(--nt-space-2) * -1)
+
+.cap-card__title-row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+
+  .cap-card__title
+    flex: 0 1 auto
+    min-width: 0
+
+.cap-card__title-after
+  display: inline-flex
+  flex: none
+  align-items: center
 
 .cap-card__title
   margin: 0
@@ -339,7 +423,7 @@ html body .cap-page
 .cap-card__tags
   display: flex
   flex-wrap: wrap
-  gap: 4px
+  gap: var(--nt-space-1)
   margin: 0
   padding: 0
   list-style: none
@@ -401,7 +485,7 @@ html body .cap-page
   display: inline-flex
   flex: none
   align-items: center
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
 
 // 卡片「更多」菜单里的小标题
 .cap-menu__header
@@ -439,8 +523,8 @@ html body .cap-page
 .cap-section
   display: flex
   flex-direction: column
-  gap: var(--nt-space-3)
-  padding: var(--nt-space-4)
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3) var(--nt-space-4)
   background: var(--nt-glass-panel, var(--nt-bg-1))
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-l)
@@ -454,8 +538,10 @@ html body .cap-page
 .cap-section__title
   margin: 0
   color: var(--nt-text-0)
-  font-size: var(--nt-fs-title)
+  font-size: var(--nt-fs-panel)
   font-weight: 600
+  line-height: 1.35
+  letter-spacing: 0
 
 .cap-section__hint
   flex: 1
@@ -542,12 +628,20 @@ html body .cap-page
 
   .q-icon
     flex: none
-    margin-top: 1px
+    margin-top: calc(var(--nt-space-1) / 2)
     color: var(--nt-warn)
 
   .cap-note__body
     flex: 1
     min-width: 0
+
+  .cap-note__link
+    margin-left: var(--nt-space-1)
+    color: var(--nt-accent)
+    text-decoration: none
+
+    &:hover
+      text-decoration: underline
 
 // 说明条里的逐条列项
 .cap-note__item
@@ -576,6 +670,576 @@ html body .cap-page
     overflow-wrap: anywhere
     -webkit-box-orient: vertical
     -webkit-line-clamp: 3
+
+// 技能目录单行状态/批量发布条：高 36px，左文右操作，不折行撑高首屏
+.skill-fs-note
+  align-items: center
+  flex-wrap: wrap
+  min-height: 36px
+  padding: var(--nt-space-1) var(--nt-space-3)
+
+  .q-icon
+    margin-top: 0
+
+.skill-fs-note__actions
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: var(--nt-space-2)
+  margin-left: auto
+
+// ——— 技能详情页（SkillDetailPage）：一屏固定不滚动，左侧属性/文件/版本轨 + 右侧 SKILL.md 独立滚动 ———
+@media (width > 1024px)
+  .app-layout-root:has(.skill-detail-page)
+    height: 100vh
+    max-height: 100dvh
+    overflow: hidden
+
+  .app-page-container:has(.skill-detail-page)
+    display: flex
+    flex-direction: column
+    flex: 1 1 auto
+    min-height: 0
+    height: 100%
+    max-height: 100%
+    overflow: hidden
+    box-sizing: border-box
+
+    .skill-detail-page
+      flex: 1 1 0
+      min-height: 0 !important
+      height: 100%
+      overflow: hidden
+
+html body .skill-detail-page
+  padding-bottom: max(var(--nt-space-3), var(--app-dock-space, 0px))
+
+  > .cap-stats
+    flex: 0 0 auto
+
+.skill-detail__head
+  display: flex
+  flex: 0 0 auto
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-3) var(--nt-space-4)
+
+.skill-detail__head-left
+  display: flex
+  flex: 0 1 auto
+  align-items: flex-start
+  gap: var(--nt-space-3)
+  min-width: 0
+
+.skill-detail__head-summary
+  display: flex
+  flex: 1 1 320px
+  flex-direction: column
+  gap: var(--nt-space-1)
+  min-width: 0
+  padding-left: var(--nt-space-4)
+  border-left: 1px solid var(--nt-border-1)
+
+.skill-detail__head-desc
+  margin: 0
+  overflow: hidden
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.45
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.skill-detail__head-pills
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+
+.skill-detail__head-sep
+  width: 1px
+  height: 12px
+  margin: 0 var(--nt-space-1)
+  background: var(--nt-border-1)
+
+.skill-detail__identity
+  display: flex
+  flex: 0 1 auto
+  flex-direction: column
+  gap: var(--nt-space-1)
+  min-width: 0
+
+.skill-detail__title-row
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+
+.skill-detail__title
+  margin: 0
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-num-lg)
+  font-weight: 600
+  line-height: 1.25
+  word-break: break-word
+
+.skill-detail__enabled-pill
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+
+.skill-detail__sub
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.skill-detail__slug
+  padding: 0
+  border: 0
+  background: transparent
+  color: var(--nt-text-2)
+  font-size: inherit
+  cursor: pointer
+  transition: color var(--nt-transition)
+
+  &:hover
+    color: var(--nt-accent)
+
+.skill-detail__actions
+  display: inline-flex
+  flex: 0 0 auto
+  flex-wrap: nowrap
+  align-items: center
+  gap: var(--nt-space-2)
+  margin-left: auto
+
+  .q-btn
+    flex: 0 0 auto
+    white-space: nowrap
+
+  .q-btn--round
+    width: 34px
+    min-width: 34px
+    height: 34px
+    min-height: 34px
+    border-radius: var(--nt-radius-m)
+    background: var(--button-secondary-bg, transparent)
+    border: 1px solid var(--nt-border-0, transparent)
+
+.skill-detail__grid
+  display: grid
+  grid-template-columns: 320px minmax(0, 1fr)
+  gap: var(--nt-space-3)
+  flex: 1 1 0
+  min-height: 0
+  overflow: hidden
+  align-items: stretch
+
+.skill-detail__rail
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+  min-width: 0
+  min-height: 0
+  height: 100%
+  overflow-x: hidden
+  overflow-y: auto
+  overscroll-behavior: contain
+  padding-right: 2px
+  scrollbar-width: thin
+  scrollbar-color: var(--nt-border-2, var(--nt-border-1)) transparent
+
+  > .cap-section
+    flex: 0 0 auto
+
+.skill-detail__main
+  display: flex
+  flex-direction: column
+  min-width: 0
+  min-height: 0
+  height: 100%
+  overflow: hidden
+
+.skill-detail__doc
+  display: flex
+  flex: 1 1 0
+  flex-direction: column
+  gap: var(--nt-space-2)
+  min-height: 0
+  height: 100%
+  overflow: hidden
+
+.skill-detail__doc-head
+  display: flex
+  flex: 0 0 auto
+  flex-wrap: wrap
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  min-height: 28px
+  padding-bottom: var(--nt-space-2)
+  border-bottom: 1px solid var(--nt-border-1)
+
+.skill-detail__doc-title-group
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+
+.skill-detail__doc-icon
+  color: var(--nt-accent)
+
+.skill-detail__doc-meta
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.skill-detail__doc-actions
+  display: inline-flex
+  flex: 0 0 auto
+  flex-wrap: nowrap
+  align-items: center
+  gap: var(--nt-space-2)
+  margin-left: auto
+
+  .q-btn
+    flex: 0 0 auto
+    white-space: nowrap
+
+.skill-detail__doc-empty
+  display: flex
+  flex: 1 1 0
+  align-items: center
+  justify-content: center
+  padding: var(--nt-space-6) var(--nt-space-4)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  text-align: center
+
+.skill-detail__doc-surface
+  flex: 1 1 0
+  min-height: 0
+  padding: var(--nt-space-4) var(--nt-space-5) var(--nt-space-6)
+  background: var(--nt-data-bg, var(--nt-data-inset))
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  overflow: auto
+  overscroll-behavior: contain
+  scrollbar-width: thin
+  scrollbar-color: var(--nt-border-2, var(--nt-border-1)) transparent
+
+  &::-webkit-scrollbar
+    width: 6px
+    height: 6px
+
+  &::-webkit-scrollbar-thumb
+    background: var(--nt-border-2, var(--nt-border-1))
+    border-radius: var(--nt-radius-s)
+
+.skill-detail__raw
+  margin: 0
+  white-space: pre-wrap
+  word-break: break-word
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.65
+  color: var(--nt-text-1)
+
+.skill-detail__markdown
+  width: 100%
+  max-width: none
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-body)
+  line-height: 1.65
+
+  > :first-child
+    margin-top: 0
+
+  > :last-child
+    margin-bottom: 0
+
+  h1, h2, h3, h4
+    margin: var(--nt-space-4) 0 var(--nt-space-2)
+    color: var(--nt-text-0)
+    font-weight: 600
+    line-height: 1.35
+
+  h1
+    font-size: var(--nt-fs-num-lg)
+
+  h2
+    padding-bottom: var(--nt-space-1)
+    border-bottom: 1px solid var(--nt-border-1)
+    font-size: var(--nt-fs-title)
+
+  h3
+    font-size: var(--nt-fs-body)
+
+  p
+    margin: 0 0 var(--nt-space-3)
+
+  ul, ol
+    margin: 0 0 var(--nt-space-3)
+    padding-left: var(--nt-space-5)
+
+  li + li
+    margin-top: var(--nt-space-1)
+
+  code
+    padding: 1px var(--nt-space-1)
+    background: var(--nt-data-inset)
+    border: 1px solid var(--nt-border-1)
+    border-radius: var(--nt-radius-s)
+    font-family: var(--nt-font-mono)
+    font-size: var(--nt-fs-caption)
+    color: var(--nt-accent)
+
+  pre
+    margin: var(--nt-space-3) 0
+    padding: var(--nt-space-3)
+    background: var(--nt-data-inset)
+    border: 1px solid var(--nt-border-1)
+    border-radius: var(--nt-radius-s)
+    overflow-x: auto
+
+    code
+      padding: 0
+      border: 0
+      background: transparent
+      color: var(--nt-text-1)
+
+  blockquote
+    margin: var(--nt-space-3) 0
+    padding: var(--nt-space-2) var(--nt-space-3)
+    border-left: 2px solid var(--nt-accent-border)
+    background: var(--nt-accent-soft)
+    border-radius: var(--nt-radius-s)
+    color: var(--nt-text-2)
+
+  table
+    width: 100%
+    margin: var(--nt-space-3) 0
+    border-collapse: collapse
+    font-size: var(--nt-fs-caption)
+
+  th, td
+    padding: var(--nt-space-2) var(--nt-space-3)
+    border: 1px solid var(--nt-border-1)
+    text-align: left
+
+  th
+    background: var(--nt-bg-2)
+    color: var(--nt-text-0)
+    font-weight: 600
+
+.skill-detail__meta-card
+  > .cap-section__title
+    display: flex
+    align-items: center
+    min-height: 28px
+    padding-bottom: var(--nt-space-2)
+    border-bottom: 1px solid var(--nt-border-1)
+
+.skill-detail__kv
+  display: flex
+  flex-direction: column
+  gap: 0
+  margin: 0
+
+.skill-detail__kv-row
+  display: flex
+  align-items: baseline
+  justify-content: space-between
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-2) 0
+  border-bottom: 1px solid var(--nt-border-1)
+
+  &:last-child
+    padding-bottom: 0
+    border-bottom: 0
+
+  dt
+    flex: 0 0 auto
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-caption)
+
+  dd
+    margin: 0
+    min-width: 0
+    overflow: hidden
+    color: var(--nt-text-1)
+    font-size: var(--nt-fs-caption)
+    text-align: right
+    text-overflow: ellipsis
+    white-space: nowrap
+
+.skill-detail__file-list
+  display: flex
+  flex-direction: column
+  gap: 2px
+  margin: 0
+  padding: 0
+  max-height: 260px
+  overflow-y: auto
+  overscroll-behavior: contain
+  list-style: none
+  scrollbar-width: thin
+  scrollbar-color: var(--nt-border-2, var(--nt-border-1)) transparent
+
+.skill-detail__file-btn
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-2)
+  width: 100%
+  padding: var(--nt-space-2)
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  background: transparent
+  color: var(--nt-text-1)
+  font: inherit
+  text-align: left
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover, var(--nt-accent-soft))
+    border-color: var(--nt-accent-border)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-focus-ring)
+    outline-offset: -2px
+
+.skill-detail__file-icon
+  flex: 0 0 auto
+  margin-top: 2px
+  color: var(--nt-accent)
+
+.skill-detail__file-text
+  display: flex
+  flex: 1 1 0
+  flex-direction: column
+  gap: 2px
+  min-width: 0
+
+.skill-detail__file-name
+  overflow: hidden
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.skill-detail__file-path
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.skill-detail__file-size
+  flex: 0 0 auto
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  white-space: nowrap
+
+.skill-versions-panel__head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  min-height: 28px
+  padding-bottom: var(--nt-space-2)
+  border-bottom: 1px solid var(--nt-border-1)
+
+.skill-versions-panel__title-row
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
+
+.skill-versions-panel__count
+  min-width: 20px
+  padding: 0 var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-data-inset)
+  border: 1px solid var(--nt-border-1)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  line-height: 20px
+  text-align: center
+
+.skill-versions-panel__empty
+  padding: var(--nt-space-3) 0
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.skill-versions-panel__list
+  display: flex
+  flex-direction: column
+  gap: 0
+  margin: 0
+  padding: 0
+  list-style: none
+
+.skill-versions-panel__item
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) 0
+  border-bottom: 1px solid var(--nt-border-1)
+
+  &:last-child
+    padding-bottom: 0
+    border-bottom: 0
+
+.skill-versions-panel__main
+  display: flex
+  flex: 1 1 0
+  flex-direction: column
+  gap: 2px
+  min-width: 0
+
+.skill-versions-panel__top
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+
+.skill-versions-panel__ver
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+
+.skill-versions-panel__time
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+@media (width <= 1024px)
+  html body .skill-detail-page
+    height: auto
+    overflow: visible
+
+  .skill-detail__head-summary
+    padding-left: 0
+    border-left: 0
+
+  .skill-detail__grid
+    grid-template-columns: 1fr
+    overflow: visible
+
+  .skill-detail__rail,
+  .skill-detail__main,
+  .skill-detail__doc
+    height: auto
+    overflow: visible
+
+  .skill-detail__doc-surface
+    max-height: 70vh
 
 // ——— 行列表：编码工具的项目目录等「一行一个」的小清单 ———
 .cap-rows
@@ -640,7 +1304,7 @@ html body .mem-agent-pick
   top: var(--nt-space-3)
   display: flex
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   padding: var(--nt-space-2)
   background: var(--nt-glass-panel, var(--nt-bg-1))
   border: 1px solid var(--nt-border-1)
@@ -663,7 +1327,7 @@ html body .mem-agent-pick
 
   > .q-icon
     flex: none
-    margin-top: 2px
+    margin-top: calc(var(--nt-space-1) / 2)
 
   &:hover
     background: var(--nt-tile-hover, var(--nt-accent-soft))
@@ -700,7 +1364,7 @@ html body .mem-agent-pick
 .mem-seg-count
   flex: none
   min-width: 20px
-  padding: 0 6px
+  padding: 0 var(--nt-space-2)
   background: color-mix(in srgb, var(--nt-warn) 18%, transparent)
   border-radius: var(--nt-radius-pill)
   color: var(--nt-warn)
@@ -711,7 +1375,7 @@ html body .mem-agent-pick
   text-align: center
 
 .mem-seg-count
-  margin-left: 6px
+  margin-left: var(--nt-space-2)
   display: inline-block
 
 // 小块清单：运行台终端可用性等
@@ -771,14 +1435,14 @@ html body .mem-agent-pick
 .cap-policy__verdict
   display: inline-flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   color: var(--nt-text-0)
   font-size: var(--nt-fs-caption)
 
 .mem-foot
   display: flex
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   margin-top: var(--nt-space-2)
   padding: var(--nt-space-2) var(--nt-space-2) 0
   border-top: 1px solid var(--nt-border-1)

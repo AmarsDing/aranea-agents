@@ -43,28 +43,33 @@
             v-if="card.row.status === 'draft'"
             flat
             dense
-            no-caps
+            round
             size="sm"
             color="primary"
             icon="rocket_launch"
-            :label="t('cap.skills.publish')"
+            :aria-label="t('cap.skills.publish')"
             :disable="!card.row.permissions.can_edit"
             :loading="publishingId === card.row.id"
             @click="emit('publish', card.row)"
-          />
+          >
+            <q-tooltip>{{ t('cap.skills.publish') }}</q-tooltip>
+          </q-btn>
           <q-btn
             v-else
             flat
             dense
-            no-caps
+            round
             size="sm"
             color="primary"
             icon="folder_open"
-            :label="t('cap.skills.editFiles')"
+            :aria-label="t('cap.skills.editFiles')"
             :disable="!card.row.permissions.can_edit"
             @click="emit('edit-files', card.row)"
-          />
+          >
+            <q-tooltip>{{ t('cap.skills.editFiles') }}</q-tooltip>
+          </q-btn>
           <q-btn flat dense round size="sm" icon="more_horiz" :aria-label="t('cap.common.more')">
+            <q-tooltip>{{ t('cap.common.more') }}</q-tooltip>
             <q-menu anchor="bottom right" self="top right">
               <q-list dense class="cap-menu">
                 <q-item

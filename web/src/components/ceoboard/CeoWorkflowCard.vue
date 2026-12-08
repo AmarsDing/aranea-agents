@@ -11,6 +11,7 @@ const { t } = useI18n();
 function fmtTime(at?: string): string {
   if (!at) return '';
   const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return '';
   if (d.getFullYear() < 2000) return t('ceoboard.common.neverOk');
   return d.toLocaleTimeString();
 }
@@ -56,6 +57,7 @@ function originLabel(origin: string): string {
           v-for="n in wf.nodes"
           :key="n.id"
           class="ceo-node-row"
+          role="button"
           tabindex="0"
           :title="nodeTitle(n)"
           @click="emit('openNode', n.id)"

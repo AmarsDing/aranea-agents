@@ -1,29 +1,40 @@
 <template>
+  <!--
+    输入区：蓝图分层毛玻璃圆角对话舱——上方已选技能 / 附件，中间自适应输入区，
+    底部单行工具栏：[文件 · 技能 · 模型(含按需思考强度)]  ⇄  [Powertools 遥测 + 观测图标]  [语音 · 停止 · 发送]。
+    Enter 发送，Shift+Enter 换行。
+  -->
   <q-card-section class="chat-composer">
-    <q-banner v-if="contextPressureLevel === 'critical'" rounded class="q-mb-sm app-banner-warning" dense>
-      <template #avatar>
-        <q-icon name="warning" color="negative" />
-      </template>
-      <div class="text-body2">{{ t('chat.contextPressureCritical', '上下文窗口接近满载，回复可能被截断') }}</div>
-      <template #action>
+    <div class="chat-composer-inner">
+      <div
+        v-if="contextPressureLevel"
+        class="composer-pressure-pill"
+        :class="`composer-pressure-pill--${contextPressureLevel}`"
+        role="status"
+      >
+        <q-icon
+          :name="contextPressureLevel === 'critical' ? 'warning_amber' : 'info_outline'"
+          size="15px"
+          aria-hidden="true"
+        />
+        <span class="composer-pressure-pill__text">
+          {{
+            contextPressureLevel === 'critical'
+              ? t('chat.contextPressureCritical', '上下文窗口接近满载，回复可能被截断')
+              : t('chat.contextPressureWarning', '上下文窗口使用率较高，建议开启新会话以获得更好效果')
+          }}
+        </span>
         <q-btn
+          v-if="contextPressureLevel === 'critical'"
           flat
           dense
           no-caps
-          color="accent"
+          class="composer-pressure-pill__act"
           :label="t('chat.contextPressureNewSession', '新会话')"
           @click="$emit('new-session')"
         />
-      </template>
-    </q-banner>
-    <q-banner v-else-if="contextPressureLevel === 'warning'" rounded class="q-mb-sm app-banner-warning" dense>
-      <template #avatar>
-        <q-icon name="info" color="warning" />
-      </template>
-      {{ t('chat.contextPressureWarning', '上下文窗口使用率较高，建议开启新会话以获得更好效果') }}
-    </q-banner>
+      </div>
 
-    <div class="chat-composer-inner">
       <ChatEnqueueMessage
         v-if="showEnqueue && !workspaceMode"
         :is-dark="isDark"
@@ -31,130 +42,94 @@
         @enqueue="(text) => $emit('enqueue-message', text)"
       />
 
-      <!-- 统一圆角卡片：附件 + 选择器 + 输入框 + 底部工具条 -->
-      <div class="composer-card" :class="{ 'composer-card--dark': isDark, 'composer-card--compact': compactMode }">
-        <!-- 精简模式切换按钮（右上角） -->
-        <q-btn
-          flat
-          dense
-          round
-          size="sm"
-          :icon="compactMode ? 'unfold_more' : 'unfold_less'"
-          :aria-label="compactToggleLabel"
-          class="composer-compact-toggle"
-          @click="compactMode = !compactMode"
-        >
-          <q-tooltip>{{ compactToggleLabel }}</q-tooltip>
-        </q-btn>
-
-        <div class="composer-context-row" :class="{ 'row items-center q-gutter-xs': compactMode }">
-          <!-- 已选 skill 标签（输入框上方，仅 ✕ 可删，防误删） -->
-          <div v-if="selectedSkillEntries.length" class="chat-skill-chips row q-gutter-xs">
-            <q-chip
-              v-for="skill in selectedSkillEntries"
-              :key="skill.slug"
-              removable
-              dense
-              square
-              class="chat-skill-chip"
-              icon="auto_awesome"
-              @remove="$emit('toggle-skill', skill.slug)"
+      <div class="composer-card" :class="{ 'composer-card--running': sending || isRunnerActive }">
+        <div v-if="selectedSkillEntries.length || attachments.length" class="composer-context-row">
+          <q-chip
+            v-for="skill in selectedSkillEntries"
+            :key="skill.slug"
+            removable
+            dense
+            square
+            class="chat-skill-chip"
+            icon="auto_awesome"
+            @remove="$emit('toggle-skill', skill.slug)"
+          >
+            {{ skill.name || skill.slug }}
+            <q-tooltip>{{ skill.description || skill.slug }}</q-tooltip>
+          </q-chip>
+          <div
+            v-for="file in attachments"
+            :key="file.id"
+            class="chat-file-tile row items-center no-wrap"
+            :class="{ 'chat-file-tile--image': isImageFileRef(file) }"
+          >
+            <button
+              v-if="isImageFileRef(file)"
+              type="button"
+              class="chat-file-tile__preview-btn"
+              :aria-label="t('chat.imageAnnotate.openHint', '点击放大并标注')"
+              @click="openImageAnnotator(file)"
             >
-              {{ skill.name || skill.slug }}
-              <q-tooltip>{{ skill.description || skill.slug }}</q-tooltip>
-            </q-chip>
-          </div>
-
-          <!-- 已选附件始终可见，精简模式只收起配置。 -->
-          <div v-if="attachments.length" class="chat-attachments row q-gutter-xs">
-            <div v-for="file in attachments" :key="file.id" class="chat-file-tile row items-center">
               <q-circular-progress
                 v-if="file.progress < 1"
                 :value="file.progress * 100"
-                size="28px"
-                :thickness="0.2"
-                color="accent"
-                class="q-mr-xs"
+                size="16px"
+                :thickness="0.22"
+                color="primary"
               />
-              <q-icon v-else name="insert_drive_file" size="20px" class="q-mr-xs" color="accent" />
-              <span class="ellipsis text-caption">{{ file.name }}</span>
+              <img v-else-if="file.previewUrl" :src="file.previewUrl" :alt="file.name" class="chat-file-tile__thumb" />
+              <q-icon v-else name="image" size="15px" class="chat-file-tile__ico" />
+              <span class="ellipsis">{{ file.name }}</span>
+              <q-tooltip>{{ file.name }} · {{ t('chat.imageAnnotate.openHint', '点击放大并标注') }}</q-tooltip>
+            </button>
+            <template v-else>
+              <q-circular-progress
+                v-if="file.progress < 1"
+                :value="file.progress * 100"
+                size="16px"
+                :thickness="0.22"
+                color="primary"
+              />
+              <q-icon v-else name="insert_drive_file" size="15px" class="chat-file-tile__ico" />
+              <span class="ellipsis">{{ file.name }}</span>
               <q-tooltip>{{ file.name }}</q-tooltip>
-              <q-btn
-                icon="close"
-                class="chat-file-tile__close"
-                size="sm"
-                round
-                dense
-                flat
-                :aria-label="t('taskWorkspace.removeAttachment', { name: file.name })"
-                @click="$emit('remove-attachment', file.id)"
-              />
-            </div>
+            </template>
+            <q-btn
+              icon="close"
+              size="xs"
+              round
+              dense
+              flat
+              class="chat-file-tile__del"
+              :aria-label="t('taskWorkspace.removeAttachment', { name: file.name })"
+              @click.stop="$emit('remove-attachment', file.id)"
+            />
           </div>
         </div>
 
-        <!-- 顶部：模式 / 模型 / 知识库（精简模式隐藏） -->
-        <div v-show="!compactMode" class="composer-top-bar row no-wrap items-center q-gutter-x-sm">
-          <q-select
-            :model-value="dialogMode"
-            dense
-            options-dense
-            outlined
-            :options="modeOptions"
-            emit-value
-            map-options
-            :label="t('chat.dialogMode')"
-            class="composer-field composer-field--mode"
-            :dark="isDark"
-            @update:model-value="$emit('update:dialogMode', String($event ?? ''))"
-          />
-          <q-select
-            :model-value="modelProvider"
-            dense
-            options-dense
-            outlined
-            :options="providerOptions"
-            emit-value
-            map-options
-            :label="t('chat.modelProvider')"
-            class="composer-field composer-field--model"
-            :dark="isDark"
-            @update:model-value="$emit('update:modelProvider', String($event ?? ''))"
-          >
-            <template #option="scope">
-              <q-item v-bind="scope.itemProps">
-                <q-item-section>
-                  <q-item-label>{{ scope.opt.label }}</q-item-label>
-                  <q-item-label v-if="scope.opt.caption" caption>{{ scope.opt.caption }}</q-item-label>
-                </q-item-section>
-              </q-item>
-            </template>
-          </q-select>
-        </div>
-
-        <!-- 听写状态条：录音中显示实时识别文本（M74 dictation） -->
-        <div v-if="dictating" class="dictation-bar row items-center no-wrap">
+        <div v-if="dictating" class="dictation-bar row items-center no-wrap" role="status">
           <span class="dictation-bar__dot" />
-          <span class="dictation-bar__text ellipsis">{{ dictationPartial || t('chat.voiceDictationListening') }}</span>
+          <span class="ellipsis col">{{ dictationPartial || t('chat.voiceDictationListening') }}</span>
+          <button
+            type="button"
+            class="dictation-bar__stop"
+            :aria-label="t('chat.voiceDictationStop')"
+            @click="$emit('voice')"
+          >
+            <q-icon name="stop_circle" size="14px" aria-hidden="true" />
+            <span>{{ t('chat.stop') }}</span>
+          </button>
         </div>
 
-        <!-- 输入框 -->
         <q-input
           :model-value="modelValue"
-          filled
+          borderless
           class="composer-input"
-          :label="compactMode ? '' : t('chat.inputLabel')"
           :aria-label="t('taskWorkspace.inputName')"
           :placeholder="t(isRunnerActive ? 'taskWorkspace.followUpPlaceholder' : 'taskWorkspace.inputPlaceholder')"
-          :dense="compactMode"
-          :hide-bottom-space="compactMode"
           type="textarea"
-          :autogrow="workspaceMode || !compactMode"
-          :input-style="
-            compactMode && !workspaceMode
-              ? { minHeight: '32px', maxHeight: '32px', overflow: 'hidden', resize: 'none', padding: '0' }
-              : { minHeight: workspaceMode ? '36px' : '56px', maxHeight: '200px' }
-          "
+          autogrow
+          :input-style="{ maxHeight: '200px' }"
           :dark="isDark"
           :disable="isRunnerActive ? false : (inputDisabled ?? sending)"
           @keydown="onInputKeydown"
@@ -162,25 +137,39 @@
           @update:model-value="$emit('update:modelValue', String($event ?? ''))"
         />
 
-        <!-- 底部工具条：右侧操作按钮（精简模式隐藏，通过回车发送） -->
-        <div v-if="queueFileBlocked || uploading" class="text-caption text-warning q-px-sm" role="status">
-          {{ t(uploading ? 'taskWorkspace.uploadPending' : 'taskWorkspace.attachmentsWhileRunning') }}
-        </div>
-        <div v-if="draftSaveFailed" class="text-caption text-warning" role="status">
-          {{ t('taskWorkspace.draftSaveFailed') }}
-        </div>
-        <div class="composer-bottom-bar row items-center justify-between no-wrap">
-          <div v-if="compactMode" class="composer-model-summary text-caption text-cream-muted ellipsis">
-            <div class="ellipsis">
-              {{ providerOptions.find((option) => option.value === modelProvider)?.label || modelProvider }} ·
-              {{ modeOptions.find((option) => option.value === dialogMode)?.label || dialogMode }}
-            </div>
-            <div class="composer-key-hint">
-              {{ t(isRunnerActive ? 'taskWorkspace.followUpKeyboardHint' : 'taskWorkspace.keyboardHint') }}
-            </div>
-          </div>
-          <!-- 右侧操作按钮 -->
-          <div class="composer-actions row items-center no-wrap q-gutter-x-sm">
+        <p v-if="queueFileBlocked || uploading || draftSaveFailed" class="composer-warn" role="status">
+          <q-icon name="error_outline" size="14px" aria-hidden="true" />
+          <span>{{
+            t(
+              uploading
+                ? 'taskWorkspace.uploadPending'
+                : queueFileBlocked
+                  ? 'taskWorkspace.attachmentsWhileRunning'
+                  : 'taskWorkspace.draftSaveFailed',
+            )
+          }}</span>
+        </p>
+
+        <div class="composer-toolbar">
+          <div class="composer-toolbar__left">
+            <q-btn
+              flat
+              round
+              dense
+              class="composer-tool"
+              :disable="fileSupported === false"
+              :aria-label="t('chat.fileImport')"
+              @click="$emit('pick-file')"
+            >
+              <q-icon name="add" size="15px" aria-hidden="true" />
+              <q-tooltip>{{
+                fileSupported === false
+                  ? t('chat.fileNotSupported')
+                  : fileAccept
+                    ? t('chat.limitedFileTypes')
+                    : artifactMaxSizeHint()
+              }}</q-tooltip>
+            </q-btn>
             <ChatSkillPicker
               v-if="skillCatalog?.length"
               :skills="skillCatalog"
@@ -188,69 +177,232 @@
               @toggle="(slug: string) => $emit('toggle-skill', slug)"
               @clear="$emit('clear-skills')"
             />
-            <span class="composer-btn-wrapper">
-              <q-btn
-                unelevated
-                outline
-                color="accent"
-                :disable="fileSupported === false"
-                :aria-label="t('chat.fileImport')"
-                class="composer-btn composer-btn--outline"
-                @click="$emit('pick-file')"
+
+            <!-- 模型选择：平时无底色无边框仅显名称，悬停浮现两头圆形底色；点开时若模型支持思考则顶部提供思考强度 -->
+            <button
+              v-if="providerOptions.length"
+              type="button"
+              class="composer-model-btn"
+              :class="{ 'composer-model-btn--open': modelMenuOpen }"
+              :aria-label="t('chat.modelProvider')"
+              :aria-expanded="modelMenuOpen"
+            >
+              <span class="composer-model-btn__name">{{ activeModelLabel }}</span>
+              <span v-if="activeEffortBadge" class="composer-model-btn__effort">· {{ activeEffortBadge }}</span>
+              <q-icon name="expand_more" size="14px" class="composer-model-btn__arrow" aria-hidden="true" />
+              <q-tooltip v-if="!modelMenuOpen && activeModelLabel" :delay="350">{{ activeModelLabel }}</q-tooltip>
+
+              <q-menu
+                v-model="modelMenuOpen"
+                anchor="top left"
+                self="bottom left"
+                :offset="[0, 8]"
+                class="composer-model-menu"
+                @click.stop
               >
-                <q-icon name="attach_file" size="22px" />
-              </q-btn>
-              <q-tooltip anchor="top middle" self="bottom middle">{{
-                fileSupported === false
-                  ? t('chat.fileNotSupported')
-                  : fileAccept
-                    ? t('chat.limitedFileTypes')
-                    : artifactMaxSizeHint()
-              }}</q-tooltip>
-            </span>
+                <div class="composer-model-popover">
+                  <!-- 仅当当前模型从拉取的资料中具备思考能力时显示思考强度选择 -->
+                  <div v-if="showThinkingSection" class="composer-effort-box">
+                    <div class="composer-effort-box__head">
+                      <q-icon name="psychology" size="14px" aria-hidden="true" />
+                      <span>{{ t('chat.thinkingEffort', '思考强度') }}</span>
+                    </div>
+                    <div
+                      class="composer-effort-pills"
+                      role="radiogroup"
+                      :aria-label="t('chat.thinkingEffort', '思考强度')"
+                    >
+                      <button
+                        v-for="opt in activeEffortOptions"
+                        :key="opt.value || 'auto'"
+                        type="button"
+                        role="radio"
+                        class="composer-effort-pill"
+                        :class="{ 'composer-effort-pill--on': (thinkingEffort ?? '') === opt.value }"
+                        :aria-checked="(thinkingEffort ?? '') === opt.value"
+                        @click="$emit('update:thinkingEffort', opt.value)"
+                      >
+                        {{ opt.label }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <q-list dense class="composer-model-list">
+                    <q-item
+                      v-for="o in providerOptions"
+                      :key="o.value"
+                      clickable
+                      :active="o.value === modelProvider"
+                      class="composer-model-item"
+                      @click="onSelectModelOption(o)"
+                    >
+                      <q-item-section>
+                        <q-item-label class="composer-model-item__name">
+                          <span class="ellipsis">{{ o.label }}</span>
+                          <q-icon
+                            v-if="o.supportsThinking"
+                            name="psychology"
+                            size="13px"
+                            class="composer-model-item__think"
+                            :title="t('chat.thinkingSupported', '支持思考强度')"
+                          />
+                        </q-item-label>
+                        <q-item-label v-if="o.caption" caption class="composer-model-item__cap ellipsis">
+                          {{ o.caption }}
+                        </q-item-label>
+                      </q-item-section>
+                      <q-item-section v-if="o.value === modelProvider" side>
+                        <q-icon name="check" size="14px" class="composer-model-item__check" />
+                      </q-item-section>
+                    </q-item>
+                  </q-list>
+                </div>
+              </q-menu>
+            </button>
+
+            <!-- 对话执行权限选择（对齐图二：逐项确认 / 默认 / 智能 / 全自动） -->
+            <button
+              v-if="permissionMode"
+              type="button"
+              class="composer-model-btn composer-perm-btn"
+              :class="[{ 'composer-model-btn--open': permMenuOpen }, `composer-perm-btn--${permissionMode}`]"
+              :aria-label="t('chat.permission.label', '执行权限')"
+              :aria-expanded="permMenuOpen"
+            >
+              <q-icon :name="activePermOption.icon" size="14px" class="composer-perm-btn__ico" aria-hidden="true" />
+              <span class="composer-model-btn__name">{{ activePermOption.shortLabel }}</span>
+              <q-icon name="expand_more" size="14px" class="composer-model-btn__arrow" aria-hidden="true" />
+              <q-tooltip v-if="!permMenuOpen" :delay="350">
+                {{ activePermOption.title }} · {{ activePermOption.desc }}
+              </q-tooltip>
+
+              <q-menu
+                v-model="permMenuOpen"
+                anchor="top left"
+                self="bottom left"
+                :offset="[0, 8]"
+                class="composer-model-menu"
+                @click.stop
+              >
+                <div class="composer-perm-popover">
+                  <header class="composer-perm-popover__head">
+                    <span>{{ t('chat.permission.thisConversation', '当前对话') }}</span>
+                    <button
+                      type="button"
+                      class="app-hint-btn"
+                      :aria-label="t('chat.permission.scopeHint', '控制当前对话中执行命令与工具调用的审批策略')"
+                    >
+                      <q-icon name="info_outline" size="14px" aria-hidden="true" />
+                      <q-tooltip>{{
+                        t('chat.permission.scopeHint', '控制当前对话中执行命令与工具调用的审批策略')
+                      }}</q-tooltip>
+                    </button>
+                  </header>
+                  <div
+                    class="composer-perm-list"
+                    role="radiogroup"
+                    :aria-label="t('chat.permission.label', '执行权限')"
+                  >
+                    <button
+                      v-for="item in permissionOptions"
+                      :key="item.value"
+                      type="button"
+                      role="radio"
+                      class="composer-perm-row"
+                      :class="{ 'composer-perm-row--on': permissionMode === item.value }"
+                      :aria-checked="permissionMode === item.value"
+                      @click="onSelectPermission(item.value)"
+                    >
+                      <q-icon :name="item.icon" size="17px" class="composer-perm-row__ico" aria-hidden="true" />
+                      <span class="composer-perm-row__body">
+                        <span class="composer-perm-row__top">
+                          <strong class="composer-perm-row__title">{{ item.title }}</strong>
+                          <span v-if="item.badge" class="composer-perm-row__badge">
+                            {{ item.badge }}
+                            <q-icon name="info_outline" size="11px" aria-hidden="true" />
+                          </span>
+                        </span>
+                        <span class="composer-perm-row__desc">{{ item.desc }}</span>
+                      </span>
+                      <q-icon
+                        v-if="permissionMode === item.value"
+                        name="check"
+                        size="15px"
+                        class="composer-perm-row__check"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+                </div>
+              </q-menu>
+            </button>
+          </div>
+
+          <span class="composer-toolbar__gap" />
+
+          <!-- 中右部：Powertools 用量统计 + 仅图标的观测视图按钮 -->
+          <div v-if="$slots['toolbar-telemetry']" class="composer-toolbar__telemetry">
+            <slot name="toolbar-telemetry" />
+          </div>
+
+          <!-- 最右部：语音、停止、发送图标与观测眼睛统一 15px / 26×26px -->
+          <div class="composer-toolbar__actions">
             <q-btn
-              unelevated
-              :outline="!dictating"
-              :color="dictating ? 'negative' : 'accent'"
+              flat
+              round
+              dense
+              class="composer-tool"
+              :class="{ 'composer-tool--recording': dictating }"
               :aria-label="dictating ? t('chat.voiceDictationStop') : t('chat.voiceInput')"
-              class="composer-btn"
-              :class="dictating ? 'composer-btn--filled composer-btn--recording' : 'composer-btn--outline'"
               @click="$emit('voice')"
             >
-              <q-icon :name="dictating ? 'stop' : 'mic'" size="22px" />
-              <q-tooltip v-if="dictating">{{ t('chat.voiceDictationStop') }}</q-tooltip>
+              <q-icon :name="dictating ? 'stop_circle' : 'mic_none'" size="15px" aria-hidden="true" />
+              <q-tooltip>{{ dictating ? t('chat.voiceDictationStop') : t('chat.voiceInput') }}</q-tooltip>
             </q-btn>
             <q-btn
               v-if="sending || isRunnerActive"
-              unelevated
-              color="negative"
+              round
+              flat
+              dense
+              class="composer-stop"
               :aria-label="t('chat.stop')"
-              class="composer-btn composer-btn--filled"
               @click="$emit('stop')"
             >
-              <q-icon name="stop" size="22px" />
+              <q-icon name="stop" size="15px" aria-hidden="true" />
+              <q-tooltip>{{ t('chat.stop') }}</q-tooltip>
             </q-btn>
             <q-btn
-              unelevated
-              color="accent"
+              round
+              flat
+              dense
+              class="composer-send"
+              :class="{ 'composer-send--ready': !submitDisabled }"
               :disable="submitDisabled"
               :loading="submitPending"
               :aria-label="t(isRunnerActive ? 'taskWorkspace.followUp' : 'chat.send')"
-              :label="workspaceMode ? t(isRunnerActive ? 'taskWorkspace.followUp' : 'chat.send') : undefined"
-              class="composer-btn composer-btn--filled"
               @click="$emit('send')"
             >
-              <q-icon
-                :name="isRunnerActive ? 'playlist_add' : 'send'"
-                size="22px"
-                :class="{ 'q-ml-xs': workspaceMode }"
-              />
-              <q-tooltip>{{ t(isRunnerActive ? 'taskWorkspace.followUp' : 'chat.send') }}</q-tooltip>
+              <q-icon :name="isRunnerActive ? 'playlist_add' : 'arrow_upward'" size="15px" aria-hidden="true" />
+              <q-tooltip>{{
+                t(isRunnerActive ? 'taskWorkspace.followUpKeyboardHint' : 'taskWorkspace.keyboardHint')
+              }}</q-tooltip>
             </q-btn>
           </div>
         </div>
       </div>
+
+      <slot name="telemetry" />
     </div>
+
+    <ChatImageAnnotatorDialog
+      :open="Boolean(annotatingFile)"
+      :src="annotatingFile?.previewUrl || ''"
+      :artifact-id="annotatingFile && !annotatingFile.id.startsWith('pending-') ? annotatingFile.id : ''"
+      :title="annotatingFile?.name || 'image.png'"
+      editable
+      @update:open="(v: boolean) => !v && (annotatingFile = null)"
+      @save="onSaveAnnotatedImage"
+    />
   </q-card-section>
 </template>
 
@@ -259,8 +411,12 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ChatEnqueueMessage from './ChatEnqueueMessage.vue';
 import ChatSkillPicker from './ChatSkillPicker.vue';
+import ChatImageAnnotatorDialog from './ChatImageAnnotatorDialog.vue';
 import type { ChatAttachment } from './types';
 import type { SkillCatalogEntry } from '../../features/skills/types';
+import type { ChatProviderOption } from '../../features/chat/composables/useChatProviderOptions';
+import type { ConversationPermissionMode } from '../../features/chat/composables/useSessionApprovalPosture';
+import { isImageFileRef } from '../../features/chat/imageAnnotator';
 import { artifactMaxSizeHint } from '../../features/artifact/limits';
 
 type Option = { label: string; value: string; caption?: string };
@@ -268,10 +424,12 @@ type Option = { label: string; value: string; caption?: string };
 const props = defineProps<{
   modelValue: string;
   attachments: ChatAttachment[];
-  dialogMode: string;
+  dialogMode?: string;
   modelProvider: string;
-  modeOptions: Option[];
-  providerOptions: Option[];
+  modeOptions?: Option[];
+  providerOptions: ChatProviderOption[];
+  thinkingEffort?: string;
+  permissionMode?: ConversationPermissionMode;
   contextRatio: number;
   contextStatus?: string;
   isDark: boolean;
@@ -299,7 +457,10 @@ const emit = defineEmits<{
   'update:modelValue': [value: string];
   'update:dialogMode': [value: string];
   'update:modelProvider': [value: string];
+  'update:thinkingEffort': [value: string];
+  'update:permissionMode': [value: ConversationPermissionMode];
   'remove-attachment': [id: string];
+  'replace-attachment': [payload: { id: string; file: File }];
   'pick-file': [];
   voice: [];
   send: [];
@@ -313,6 +474,92 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const modelMenuOpen = ref(false);
+const permMenuOpen = ref(false);
+const annotatingFile = ref<ChatAttachment | null>(null);
+
+function openImageAnnotator(file: ChatAttachment) {
+  annotatingFile.value = file;
+}
+
+function onSaveAnnotatedImage(file: File) {
+  const target = annotatingFile.value;
+  annotatingFile.value = null;
+  if (target) {
+    emit('replace-attachment', { id: target.id, file });
+  }
+}
+
+const permissionOptions = computed<
+  Array<{
+    value: ConversationPermissionMode;
+    icon: string;
+    title: string;
+    shortLabel: string;
+    desc: string;
+    badge?: string;
+  }>
+>(() => [
+  {
+    value: 'ask',
+    icon: 'visibility',
+    title: t('chat.permission.askTitle', '逐项确认'),
+    shortLabel: t('chat.permission.askShort', '逐项确认'),
+    desc: t('chat.permission.askDesc', '每次执行命令与工具调用前均需审批。'),
+  },
+  {
+    value: 'default',
+    icon: 'lock_outline',
+    title: t('chat.permission.defaultTitle', '默认'),
+    shortLabel: t('chat.permission.defaultShort', '默认'),
+    desc: t('chat.permission.defaultDesc', '敏感操作前询问确认。'),
+    badge: t('chat.permission.fromSettings', '继承设置'),
+  },
+  {
+    value: 'auto',
+    icon: 'shield',
+    title: t('chat.permission.autoTitle', '智能决策'),
+    shortLabel: t('chat.permission.autoShort', '智能'),
+    desc: t('chat.permission.autoDesc', '自动判断命令风险并决定是否运行。'),
+  },
+  {
+    value: 'trusted',
+    icon: 'gpp_maybe',
+    title: t('chat.permission.trustedTitle', '全自动'),
+    shortLabel: t('chat.permission.trustedShort', '全自动'),
+    desc: t('chat.permission.trustedDesc', '无限制自动执行所有命令。'),
+  },
+]);
+const activePermOption = computed(
+  () => permissionOptions.value.find((o) => o.value === props.permissionMode) ?? permissionOptions.value[1]!,
+);
+function onSelectPermission(value: ConversationPermissionMode) {
+  emit('update:permissionMode', value);
+  permMenuOpen.value = false;
+}
+
+const activeProviderOption = computed(() => props.providerOptions.find((o) => o.value === props.modelProvider));
+const activeModelLabel = computed(
+  () => activeProviderOption.value?.label || props.modelProvider || t('chat.modelProvider'),
+);
+const activeEffortOptions = computed(() => activeProviderOption.value?.effortOptions ?? []);
+const showThinkingSection = computed(() =>
+  Boolean(activeProviderOption.value?.supportsThinking && activeEffortOptions.value.length > 0),
+);
+const activeEffortBadge = computed(() => {
+  if (!showThinkingSection.value) return '';
+  const val = (props.thinkingEffort ?? '').trim();
+  if (!val) return '';
+  return activeEffortOptions.value.find((o) => o.value === val)?.label ?? val;
+});
+
+function onSelectModelOption(option: ChatProviderOption) {
+  emit('update:modelProvider', option.value);
+  // 若目标模型支持思考强度，保持弹层打开以便紧接着选择思考强度；否则直接收起
+  if (!option.supportsThinking) {
+    modelMenuOpen.value = false;
+  }
+}
 
 /** 选中 slug → catalog entry（chips 显示名称/简介；目录未到时回退 slug） */
 const selectedSkillEntries = computed<SkillCatalogEntry[]>(() => {
@@ -321,8 +568,6 @@ const selectedSkillEntries = computed<SkillCatalogEntry[]>(() => {
   return slugs.map((slug) => catalog.find((s) => s.slug === slug) ?? { slug, name: '', description: '', tags: [] });
 });
 
-/** Compact settings only; selected context and primary actions remain visible. */
-const compactMode = ref(Boolean(props.workspaceMode));
 const uploading = computed(() => props.attachments.some((file) => file.progress < 1));
 const queueFileBlocked = computed(() => Boolean(props.isRunnerActive && props.attachments.length));
 const submitDisabled = computed(
@@ -332,11 +577,6 @@ const submitDisabled = computed(
     uploading.value ||
     queueFileBlocked.value ||
     (!props.isRunnerActive && Boolean(props.inputDisabled ?? props.sending)),
-);
-
-/** 切换按钮的可访问性标签与提示文案（统一来源，避免模板中重复） */
-const compactToggleLabel = computed(() =>
-  compactMode.value ? t('chat.expandInput', '展开输入') : t('chat.compactInput', '精简输入'),
 );
 
 const contextPressureLevel = computed<'warning' | 'critical' | null>(() => {
@@ -377,27 +617,150 @@ function onInputKeydown(event: KeyboardEvent) {
 </script>
 
 <style scoped lang="sass">
-/* 听写状态条（M74 dictation）：录音态红点 + 实时识别文本 */
+.chat-composer
+  padding: 0 var(--nt-space-3) 2px
+
+.composer-pressure-pill
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  margin-bottom: var(--nt-space-2)
+  padding: 5px var(--nt-space-3)
+  border-radius: var(--nt-radius-m)
+  border: 1px solid color-mix(in srgb, var(--nt-warn) 36%, transparent)
+  background: color-mix(in srgb, var(--nt-warn) 10%, var(--nt-bg-2))
+  color: var(--nt-warn)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.4
+
+  &--critical
+    border-color: color-mix(in srgb, var(--nt-danger) 42%, transparent)
+    background: color-mix(in srgb, var(--nt-danger) 10%, var(--nt-bg-2))
+    color: var(--nt-danger)
+
+.composer-pressure-pill__text
+  flex: 1
+  min-width: 0
+
+.composer-pressure-pill__act
+  color: inherit
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+
+.composer-card
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  padding: 6px var(--nt-space-3) 4px
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-l)
+  background: var(--nt-glass-panel), var(--nt-bg-2)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), 0 4px 16px color-mix(in srgb, var(--nt-shell) 45%, transparent)
+  transition: border-color var(--nt-transition), box-shadow var(--nt-transition), background-color var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-border-2)
+
+  &:focus-within
+    border-color: var(--nt-accent-border)
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-glow-soft), 0 6px 20px color-mix(in srgb, var(--nt-shell) 50%, transparent)
+
+  &--running
+    border-color: color-mix(in srgb, var(--nt-run) 42%, var(--nt-border-1))
+
+.composer-context-row
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-1)
+  max-height: 72px
+  overflow-y: auto
+
+.chat-file-tile
+  gap: 6px
+  max-width: 240px
+  height: 28px
+  padding: 0 var(--nt-space-1) 0 var(--nt-space-2)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-tile-bg)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  transition: border-color var(--nt-transition), background-color var(--nt-transition)
+
+  &--image
+    padding-left: 4px
+
+    &:hover
+      border-color: var(--nt-accent-border)
+      background: var(--nt-tile-hover)
+
+.chat-file-tile__preview-btn
+  display: inline-flex
+  align-items: center
+  gap: 6px
+  min-width: 0
+  flex: 1
+  height: 100%
+  padding: 0
+  border: 0
+  background: transparent
+  color: inherit
+  font: inherit
+  cursor: pointer
+  text-align: left
+
+.chat-file-tile__thumb
+  width: 20px
+  height: 20px
+  border-radius: 4px
+  object-fit: cover
+  flex: none
+  border: 1px solid var(--nt-border-0)
+
+.chat-file-tile__ico
+  color: var(--nt-accent)
+  flex: none
+
+.chat-file-tile__del
+  color: var(--nt-text-3)
+
+  &:hover
+    color: var(--nt-text-0)
+
 .dictation-bar
-  padding: 4px 10px
-  border-radius: 8px
-  border: 1px solid var(--glass-border)
-  background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-subtle))
-  font-size: 12px
-  color: var(--color-text-secondary)
+  gap: var(--nt-space-2)
+  padding: 4px var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
+  background: color-mix(in srgb, var(--nt-danger) 10%, transparent)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
 
 .dictation-bar__dot
   flex: none
   width: 8px
   height: 8px
-  border-radius: 50%
-  margin-right: var(--nt-space-2)
-  background: var(--color-danger)
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-danger)
   animation: dictation-pulse 1.2s ease-in-out infinite
 
-.dictation-bar__text
-  min-width: 0
+.dictation-bar__stop
+  display: inline-flex
+  align-items: center
+  gap: 3px
+  flex: none
+  margin-left: auto
+  padding: 2px 8px
+  border: 1px solid color-mix(in srgb, var(--nt-danger) 42%, transparent)
+  border-radius: var(--nt-radius-pill)
+  background: color-mix(in srgb, var(--nt-danger) 14%, transparent)
+  color: var(--nt-danger)
+  font-size: var(--nt-fs-micro)
+  font-weight: 500
+  cursor: pointer
+  transition: background-color var(--nt-transition)
+
+  &:hover
+    background: color-mix(in srgb, var(--nt-danger) 24%, transparent)
 
 @keyframes dictation-pulse
   0%, 100%
@@ -405,180 +768,399 @@ function onInputKeydown(event: KeyboardEvent) {
   50%
     opacity: 0.3
 
-/* 统一圆角卡片 */
-.composer-card
-  position: relative
-  border: 1px solid var(--glass-border)
-  border-radius: 18px
-  background: var(--glass-surface)
-  backdrop-filter: blur(var(--glass-blur-default))
-  padding: 12px 14px 10px
+@media (prefers-reduced-motion: reduce)
+  .dictation-bar__dot
+    animation: none
+
+:global(html[data-motion='reduced']) .dictation-bar__dot,
+:global(html[data-visual-quality='eco']) .dictation-bar__dot
+  animation: none
+
+// 输入框本身不要任何底色 / 下划线：边界由外面的圆角框给
+.composer-input :deep(.q-field__control)
+  min-height: 0
+  padding: 0
+  background: none
+
+.composer-input :deep(.q-field__control::before),
+.composer-input :deep(.q-field__control::after)
+  display: none
+
+.composer-input :deep(.q-field__native)
+  min-height: 28px
+  padding: 2px 2px
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-body)
+  line-height: 1.6
+  overflow-y: auto !important
+  scrollbar-width: thin
+
+  &::placeholder
+    color: var(--nt-text-3)
+
+.composer-warn
+  display: inline-flex
+  align-items: center
+  gap: 5px
+  margin: 0
+  color: var(--nt-warn)
+  font-size: var(--nt-fs-caption)
+
+.composer-toolbar
   display: flex
-  flex-direction: column
-  gap: 10px
-  transition: box-shadow 0.2s ease
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+  padding-top: 0
 
-  &:focus-within
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 35%, transparent)
+.composer-toolbar__left,
+.composer-toolbar__telemetry,
+.composer-toolbar__actions
+  display: inline-flex
+  align-items: center
+  gap: 4px
+  min-width: 0
 
-  &--dark
-    background: var(--glass-surface)
+.composer-toolbar__left
+  flex: 0 1 auto
 
-  /* 展开模式：切换按钮浮动到右上角（仅非 compact 模式生效，避免 HMR 残留导致 compact 模式下覆盖输入框） */
-  .composer-compact-toggle
-    position: absolute
-    top: 6px
-    right: 6px
-    z-index: 1
-
-  &--compact
-    padding: 8px 10px
-    gap: 6px
-    flex-direction: column
-    align-items: stretch
-    .composer-context-row
-      padding-right: var(--nt-space-8)
-      max-height: 72px
-      overflow-y: auto
-    .chat-skill-chips, .chat-attachments
-      margin: 0
-    .chat-file-tile
-      max-width: 180px
-
-/* 精简模式切换按钮基础样式（默认静态，定位由 .composer-card 嵌套控制） */
-.composer-compact-toggle
-  flex-shrink: 0
-  color: var(--color-text-secondary)
-
-  &:hover
-    color: var(--color-accent)
-
-/* 顶部选择器行 */
-.composer-top-bar
-  flex-wrap: nowrap
+.composer-toolbar__telemetry
+  flex: 0 1 auto
   overflow: hidden
 
-.composer-field
-  flex: 1 1 auto
-  min-width: 0
+.composer-toolbar__actions
+  flex: none
 
-  &--mode
-    flex: 0 1 130px
-
-  &--model
-    flex: 0 1 180px
-
-/* 输入框：保持 hover/focus 状态下背景色与默认一致，不变化 */
-.composer-card :deep(.composer-input .q-field__control)
-  background: transparent !important
-  border-radius: 12px
-  box-shadow: none !important
-
-/* 覆盖所有 Quasar filled 状态（默认/hover/focus/highlighted 及组合）的 ::before/::after 伪元素 */
-.composer-card :deep(.composer-input .q-field__control::before),
-.composer-card :deep(.composer-input .q-field__control::after),
-.composer-card :deep(.composer-input:hover .q-field__control::before),
-.composer-card :deep(.composer-input:hover .q-field__control::after),
-.composer-card :deep(.composer-input.q-field--filled .q-field__control::before),
-.composer-card :deep(.composer-input.q-field--filled .q-field__control::after),
-.composer-card :deep(.composer-input.q-field--filled:hover .q-field__control::before),
-.composer-card :deep(.composer-input.q-field--filled:hover .q-field__control::after),
-.composer-card :deep(.composer-input.q-field--focused .q-field__control::before),
-.composer-card :deep(.composer-input.q-field--focused .q-field__control::after),
-.composer-card :deep(.composer-input.q-field--highlighted .q-field__control::before),
-.composer-card :deep(.composer-input.q-field--highlighted .q-field__control::after),
-.composer-card :deep(.composer-input.q-field--filled.q-field--focused .q-field__control::before),
-.composer-card :deep(.composer-input.q-field--filled.q-field--focused .q-field__control::after),
-.composer-card :deep(.composer-input.q-field--filled.q-field--highlighted .q-field__control::before),
-.composer-card :deep(.composer-input.q-field--filled.q-field--highlighted .q-field__control::after)
-  background: transparent !important
-  display: none !important
-
-/* textarea 原生元素本身也保持透明、无边框；超出 maxHeight 时显示主题滚动条 */
-.composer-card :deep(.composer-input .q-field__native),
-.composer-card :deep(.composer-input .q-field__native:hover),
-.composer-card :deep(.composer-input .q-field__native:focus),
-.composer-card :deep(.composer-input .q-field__native:focus-visible)
-  background: transparent !important
-  border: none !important
-  outline: none !important
-  box-shadow: none !important
-  /* autogrow 会将 overflow-y 设为 hidden，这里覆盖以在超出 maxHeight 时显示滚动条 */
-  overflow-y: auto !important
-  /* Firefox */
-  scrollbar-width: thin
-  scrollbar-color: var(--chat-scrollbar-thumb) transparent
-
-/* WebKit 滚动条：日间 */
-.composer-card :deep(.composer-input .q-field__native)::-webkit-scrollbar
-  width: 8px
-
-.composer-card :deep(.composer-input .q-field__native)::-webkit-scrollbar-track
-  background: transparent
-
-.composer-card :deep(.composer-input .q-field__native)::-webkit-scrollbar-thumb
-  border-radius: 6px
-  border: 2px solid transparent
-  background-clip: content-box
-  background-color: var(--chat-scrollbar-thumb)
-
-.composer-card :deep(.composer-input .q-field__native)::-webkit-scrollbar-thumb:hover
-  background-color: var(--chat-scrollbar-thumb-hover)
-
-/* WebKit 滚动条：夜间 */
-body.body--dark .composer-card :deep(.composer-input .q-field__native)
-  scrollbar-color: var(--chat-scrollbar-thumb-dark) transparent
-
-body.body--dark .composer-card :deep(.composer-input .q-field__native)::-webkit-scrollbar-thumb
-  background-color: var(--chat-scrollbar-thumb-dark)
-
-body.body--dark .composer-card :deep(.composer-input .q-field__native)::-webkit-scrollbar-thumb:hover
-  background-color: var(--chat-scrollbar-thumb-hover-dark)
-
-/* 底部工具条 */
-.composer-bottom-bar
-  gap: var(--nt-space-2)
-.composer-model-summary
-  min-width: 0
+.composer-toolbar__gap
   flex: 1
-.composer-key-hint
-  font-size: 11px
-.composer-context-row:empty
-  display: none
-.composer-btn--filled.bg-accent
-  color: var(--button-primary-text) !important
+  min-width: var(--nt-space-2)
 
-/* 右侧按钮 */
-.composer-btn-wrapper
+.composer-tool,
+.composer-toolbar :deep(.skill-picker__btn)
+  width: 26px
+  min-width: 26px
+  height: 26px
+  min-height: 26px
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-2)
+  transition: background-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.composer-tool--recording
+  background: color-mix(in srgb, var(--nt-danger) 14%, transparent)
+  color: var(--nt-danger)
+
+.composer-perm-btn__ico
+  flex: none
+  color: var(--nt-text-2)
+
+.composer-perm-btn--ask .composer-perm-btn__ico
+  color: var(--nt-info)
+
+.composer-perm-btn--auto .composer-perm-btn__ico
+  color: var(--nt-accent)
+
+.composer-perm-btn--trusted .composer-perm-btn__ico
+  color: var(--nt-warn)
+
+// 模型选择按钮：默认无底色无边框仅显名称，悬停/展开浮现两头圆形柔和背景
+.composer-model-btn
   display: inline-flex
+  align-items: center
+  gap: 4px
+  min-width: 0
+  max-width: 220px
+  height: 28px
+  padding: 0 var(--nt-space-2)
+  border: none
+  border-radius: var(--nt-radius-pill)
+  background: transparent
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  line-height: 1
+  cursor: pointer
+  transition: background-color var(--nt-transition), color var(--nt-transition)
 
-.composer-btn
-  border-radius: 12px
-  min-height: 40px
-  min-width: 40px
-  padding: 8px 10px
+  &:hover,
+  &:focus-visible,
+  &--open
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+    outline: none
 
-  &--outline
-    border-width: 1.5px
+  &:focus-visible
+    box-shadow: 0 0 0 2px var(--nt-focus-ring)
 
-  &--filled
-    box-shadow: 0 2px 6px color-mix(in srgb, var(--color-accent) 28%, transparent)
+.composer-model-btn__name
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
 
-    &:not(:disabled):hover
-      box-shadow: 0 4px 10px color-mix(in srgb, var(--color-accent) 38%, transparent)
+.composer-model-btn__effort
+  flex: none
+  color: var(--nt-ai)
+  font-size: var(--nt-fs-micro)
+  white-space: nowrap
 
-@media (max-width: 899px)
-  .composer-top-bar
-    flex-wrap: wrap
+.composer-model-btn__arrow
+  flex: none
+  color: var(--nt-text-3)
+  transition: transform var(--nt-transition), color var(--nt-transition)
 
-  .composer-field
-    flex: 1 1 100%
+.composer-model-btn--open .composer-model-btn__arrow
+  transform: rotate(180deg)
+  color: var(--nt-text-1)
 
-  .composer-bottom-bar
-    flex-wrap: wrap
-    gap: 6px
+// 同心收尾发送圆钮（视觉 26×26px 与观测/语音图标等大，透明外扩热区 ≥44px）
+.composer-send
+  position: relative
+  width: 26px
+  min-width: 26px
+  height: 26px
+  min-height: 26px
+  border-radius: var(--nt-radius-pill) !important
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-tile-bg)
+  color: var(--nt-text-3)
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
 
-  .composer-actions
-    flex: 1 1 100%
-    justify-content: flex-end
+  &::after
+    content: ''
+    position: absolute
+    inset: -9px -1px
+
+  &--ready
+    border-color: var(--nt-accent)
+    background: var(--nt-accent)
+    color: var(--nt-on-accent)
+
+    &:hover
+      box-shadow: var(--nt-glow-accent)
+      transform: translateY(-1px)
+
+    &:active
+      transform: translateY(0)
+
+.composer-stop
+  position: relative
+  width: 26px
+  min-width: 26px
+  height: 26px
+  min-height: 26px
+  border-radius: var(--nt-radius-pill) !important
+  border: 1px solid color-mix(in srgb, var(--nt-danger) 55%, transparent)
+  background: color-mix(in srgb, var(--nt-danger) 14%, transparent)
+  color: var(--nt-danger)
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition)
+
+  &::after
+    content: ''
+    position: absolute
+    inset: -9px -1px
+
+  &:hover
+    border-color: var(--nt-danger)
+    background: var(--nt-danger)
+    color: var(--nt-on-accent)
+    box-shadow: var(--nt-glow-danger)
+
+@media (max-width: 720px)
+  .composer-model-btn
+    max-width: 130px
+</style>
+
+<style lang="sass">
+.composer-model-menu
+  background: transparent !important
+  box-shadow: none !important
+
+.composer-model-popover
+  width: min(calc(100vw - 24px), 300px)
+  max-height: 340px
+  display: flex
+  flex-direction: column
+  overflow: hidden
+  background: var(--nt-glass-bg)
+  backdrop-filter: var(--nt-glass-filter)
+  border: 1px solid var(--nt-glass-border)
+  border-radius: var(--nt-radius-l)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
+
+.composer-effort-box
+  flex: none
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-0)
+  background: var(--nt-tile-bg)
+
+.composer-effort-box__head
+  display: flex
+  align-items: center
+  gap: 5px
+  margin-bottom: 6px
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+
+  .q-icon
+    color: var(--nt-ai)
+
+.composer-effort-pills
+  display: flex
+  align-items: center
+  gap: 4px
+  padding: 2px
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-tab-track-bg)
+  border: 1px solid var(--nt-tab-track-border)
+
+.composer-effort-pill
+  flex: 1
+  height: 24px
+  padding: 0 6px
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-pill)
+  background: transparent
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  font-weight: 500
+  white-space: nowrap
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    color: var(--nt-text-0)
+
+  &--on
+    background: var(--nt-tab-active-bg)
+    border-color: var(--nt-tab-active-border)
+    color: var(--nt-text-0)
+
+.composer-model-list
+  flex: 1
+  overflow-y: auto
+  padding: var(--nt-space-1)
+
+.composer-model-item
+  min-height: 36px
+  border-radius: var(--nt-radius-m)
+  padding: 4px var(--nt-space-2)
+
+  &.q-item--active
+    background: var(--nt-accent-soft)
+    color: var(--nt-text-0)
+
+.composer-model-item__name
+  display: flex
+  align-items: center
+  gap: 5px
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+
+.composer-model-item__think
+  color: var(--nt-ai)
+  flex: none
+
+.composer-model-item__cap
+  color: var(--nt-text-3) !important
+  font-size: var(--nt-fs-micro)
+  font-family: var(--nt-font-mono)
+
+.composer-model-item__check
+  color: var(--nt-accent)
+
+.composer-perm-popover
+  width: min(calc(100vw - 24px), 312px)
+  padding: var(--nt-space-2)
+  background: var(--nt-glass-bg)
+  backdrop-filter: var(--nt-glass-filter)
+  border: 1px solid var(--nt-glass-border)
+  border-radius: var(--nt-radius-l)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
+
+.composer-perm-popover__head
+  display: flex
+  align-items: center
+  gap: 5px
+  padding: 2px var(--nt-space-2) var(--nt-space-2)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+
+.composer-perm-list
+  display: flex
+  flex-direction: column
+  gap: 2px
+
+.composer-perm-row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-3)
+  width: 100%
+  padding: 8px var(--nt-space-2)
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-m)
+  background: transparent
+  color: var(--nt-text-1)
+  text-align: left
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+
+  &--on
+    background: var(--nt-accent-soft)
+    border-color: color-mix(in srgb, var(--nt-accent-border) 50%, transparent)
+
+.composer-perm-row__ico
+  flex: none
+  color: var(--nt-text-2)
+
+.composer-perm-row--on .composer-perm-row__ico
+  color: var(--nt-text-0)
+
+.composer-perm-row__body
+  display: flex
+  flex-direction: column
+  gap: 2px
+  flex: 1
+  min-width: 0
+
+.composer-perm-row__top
+  display: flex
+  align-items: center
+  gap: 6px
+
+.composer-perm-row__title
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  line-height: 1.35
+
+.composer-perm-row__badge
+  display: inline-flex
+  align-items: center
+  gap: 3px
+  padding: 1px 6px
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-tile-hover)
+  border: 1px solid var(--nt-border-0)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  font-weight: 400
+  line-height: 1.3
+
+.composer-perm-row__desc
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.4
+
+.composer-perm-row__check
+  flex: none
+  color: var(--nt-accent)
 </style>

@@ -24,10 +24,12 @@
 .hs-bar__note
   font-size: var(--nt-fs-caption)
   color: var(--nt-text-3)
+  text-wrap: pretty
 
 .hs-bar__updated
   margin-left: auto
   font-size: var(--nt-fs-caption)
+  font-variant-numeric: tabular-nums
   color: var(--nt-text-3)
 
 .hs-error
@@ -50,6 +52,7 @@
 
 .hs-kpi .ov-tile__value
   font-size: calc(var(--nt-fs-hero) * 1.25)
+  font-variant-numeric: tabular-nums
 
 .hs-kpi .ov-tile__caption
   font-size: var(--nt-fs-caption)
@@ -113,8 +116,8 @@
 .hs-head__icon
   display: grid
   place-items: center
-  width: 28px
-  height: 28px
+  width: 32px
+  height: 32px
   flex-shrink: 0
   border-radius: var(--nt-radius-m)
   border: 1px solid color-mix(in srgb, var(--nt-accent) 34%, transparent)
@@ -128,6 +131,7 @@
   line-height: 1.3
   color: var(--nt-text-1)
   white-space: nowrap
+  text-wrap: balance
 
 .hs-head__cap
   min-width: 0
@@ -237,7 +241,7 @@
   grid-template-areas: "dot name pct cost" ". bar bar meta"
   align-items: center
   column-gap: var(--nt-space-2)
-  row-gap: 3px
+  row-gap: var(--nt-space-1)
 
 .hs-dot
   grid-area: dot
@@ -428,7 +432,7 @@
   gap: var(--nt-space-2)
   min-width: 0
   // 间距只放在有条的行上：空的第二行不该占高度
-  margin-top: 3px
+  margin-top: var(--nt-space-1)
 
 .hs-credit__bar
   flex: 1
@@ -523,7 +527,7 @@
 .hs-task__stat
   display: flex
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   min-width: 0
   padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: var(--nt-radius-m)
@@ -568,7 +572,7 @@
 
 .hs-task__stack
   display: flex
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   height: 12px
   border-radius: var(--nt-radius-pill)
   overflow: hidden
@@ -675,7 +679,7 @@
 
   // 积分行只留名称、数值和已用条；套餐与备注悬停在名称上能看到（title）
   .hs-credit__row
-    padding: 2px 0
+    padding: calc(var(--nt-space-1) / 2) 0
 
   .hs-credit__sub
     display: none

@@ -33,7 +33,11 @@ func (b *A2AEndpointBuilder) BuildHandler(ctx context.Context, agentID, publicUR
 	if err != nil {
 		return nil, nil, err
 	}
-	return handler, func() { closer.Close() }, nil
+	return handler, func() {
+		if closer != nil {
+			_ = closer.Close()
+		}
+	}, nil
 }
 
 var _ a2atrpc.EndpointBuilder = (*A2AEndpointBuilder)(nil)

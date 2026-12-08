@@ -40,7 +40,12 @@
         <div
           class="span-tree__row row items-center no-wrap"
           :class="{ 'span-tree__row--selected': node.id === selectedId, 'span-tree__row--error': node.hasError }"
+          role="button"
+          tabindex="0"
+          :aria-expanded="detailId === node.id"
           @click="onRowClick(node)"
+          @keydown.enter.prevent="onRowClick(node)"
+          @keydown.space.prevent="onRowClick(node)"
         >
           <span class="span-tree__indent" :style="{ width: `${node.depth * indentPx}px` }">
             <span v-for="g in node.depth" :key="g" class="span-tree__guide" />
@@ -86,6 +91,9 @@
               <span class="span-tree__detail-label text-mono">{{ entry.key }}</span>
               <span class="span-tree__detail-value text-mono">{{ entry.value }}</span>
             </div>
+            <div v-if="extraAttrCount(node) > 0" class="span-tree__detail-row">
+              <span class="span-tree__detail-more">{{ t('ops.traces.moreAttrs', { n: extraAttrCount(node) }) }}</span>
+            </div>
           </template>
           <div v-else-if="!node.error" class="span-tree__detail-row">
             <span class="span-tree__detail-label">{{ t('monitorPage.traces.spanNoAttributes') }}</span>
@@ -97,8 +105,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { copyToClipboard } from 'quasar';
+import { computed, ref, watch } from 'vue';
+import { copyToClipboard, useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import {
   countSpanNodes,
@@ -112,8 +120,10 @@ import {
 } from '../../features/monitor/spans';
 
 const { t } = useI18n();
+const $q = useQuasar();
 
 const indentPx = 18;
+const MAX_VISIBLE_ATTRS = 24;
 
 const props = defineProps<{
   spans: unknown[];
@@ -133,6 +143,35 @@ const tree = computed(() => normalizeTraceSpans(props.spans));
 const filteredTree = computed(() => filterSpanTree(tree.value, keyword.value));
 const totalCount = computed(() => countSpanNodes(tree.value));
 const maxEnd = computed(() => spanTimelineMaxEnd(tree.value));
+
+function findAncestorIds(nodes: TraceSpanNode[], targetId: string, path: string[] = []): string[] | null {
+  for (const n of nodes) {
+    if (n.id === targetId) return path;
+    if (n.children.length) {
+      const hit = findAncestorIds(n.children, targetId, [...path, n.id]);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+watch(
+  () => props.selectedId,
+  (id) => {
+    if (!id) return;
+    detailId.value = id;
+    const ancestors = findAncestorIds(tree.value, id);
+    if (ancestors?.length) {
+      const next = new Set(collapsed.value);
+      let changed = false;
+      for (const aid of ancestors) {
+        if (next.delete(aid)) changed = true;
+      }
+      if (changed) collapsed.value = next;
+    }
+  },
+  { immediate: true },
+);
 /** 过滤时忽略折叠态，保证命中链完整可见 */
 const visibleRows = computed(() =>
   flattenSpanTree(filteredTree.value, keyword.value.trim() ? new Set<string>() : collapsed.value),
@@ -195,15 +234,20 @@ function durationLabel(node: TraceSpanNode): string {
 
 function attrEntries(node: TraceSpanNode): { key: string; value: string }[] {
   return Object.entries(node.attributes)
-    .slice(0, 24)
+    .slice(0, MAX_VISIBLE_ATTRS)
     .map(([key, v]) => ({
       key,
       value: typeof v === 'string' ? v : JSON.stringify(v),
     }));
 }
 
+function extraAttrCount(node: TraceSpanNode): number {
+  return Math.max(0, Object.keys(node.attributes).length - MAX_VISIBLE_ATTRS);
+}
+
 async function copyId(id: string) {
   await copyToClipboard(id);
+  $q.notify({ type: 'positive', message: t('ops.common.copied'), position: 'top' });
 }
 </script>
 
@@ -219,38 +263,43 @@ async function copyId(id: string) {
 }
 
 .span-tree__count {
-  color: var(--color-text-secondary);
+  color: var(--nt-text-2);
 }
 
 .span-tree__empty {
-  color: var(--color-text-secondary);
+  color: var(--nt-text-2);
 }
 
 .span-tree__rows {
-  border: 1px solid var(--glass-border);
-  border-radius: 12px;
+  border: 1px solid var(--nt-border-1);
+  border-radius: var(--nt-radius-l);
   padding: var(--nt-space-2);
   max-height: 52vh;
   overflow-y: auto;
-  background: color-mix(in srgb, var(--canvas-base) 30%, transparent);
+  background: var(--nt-data-inset);
 }
 
 .span-tree__row {
   min-height: 30px;
   padding: var(--nt-space-1) var(--nt-space-2) var(--nt-space-1) 0;
-  border-radius: 8px;
+  border-radius: var(--nt-radius-m);
   cursor: pointer;
   gap: var(--nt-space-2);
 }
 
 .span-tree__row:hover {
-  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  background: color-mix(in srgb, var(--nt-accent) 8%, transparent);
+}
+
+.span-tree__row:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .span-tree__row--selected,
 .span-tree__row--selected:hover {
-  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
-  box-shadow: inset 2px 0 0 var(--color-accent);
+  background: color-mix(in srgb, var(--nt-accent) 16%, transparent);
+  box-shadow: inset 2px 0 0 var(--nt-accent);
 }
 
 .span-tree__indent {
@@ -261,7 +310,7 @@ async function copyId(id: string) {
 
 .span-tree__guide {
   width: 18px;
-  border-left: 1px solid var(--color-border-soft);
+  border-left: 1px solid var(--nt-border-0);
 }
 
 .span-tree__guide:first-child {
@@ -271,8 +320,8 @@ async function copyId(id: string) {
 .span-tree__arrow {
   flex-shrink: 0;
   width: 16px;
-  color: var(--color-text-secondary);
-  transition: transform 0.15s ease;
+  color: var(--nt-text-2);
+  transition: transform var(--nt-transition);
   cursor: pointer;
 }
 
@@ -292,26 +341,26 @@ async function copyId(id: string) {
 }
 
 .span-tree__status--ok {
-  color: var(--color-success);
+  color: var(--nt-success);
 }
 
 .span-tree__status--error {
-  color: var(--color-danger);
+  color: var(--nt-danger);
 }
 
 .span-tree__status--warn {
-  color: var(--color-warning);
+  color: var(--nt-warn);
 }
 
 .span-tree__status--idle {
-  color: var(--color-text-icon-muted);
+  color: var(--nt-text-3);
 }
 
 .span-tree__pulse {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
-  background: var(--color-accent);
+  border-radius: var(--nt-radius-pill);
+  background: var(--nt-accent);
   animation: span-pulse 1.4s ease-in-out infinite;
 }
 
@@ -319,23 +368,23 @@ async function copyId(id: string) {
   0%,
   100% {
     opacity: 100%;
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 45%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--nt-accent) 45%, transparent);
   }
 
   50% {
     opacity: 60%;
-    box-shadow: 0 0 0 4px transparent;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--nt-accent) 0%, transparent);
   }
 }
 
 .span-tree__kind {
   flex-shrink: 0;
-  font-size: 10px;
+  font-size: var(--nt-fs-micro);
   line-height: 1;
   padding: var(--nt-space-1) var(--nt-space-2);
-  border-radius: 6px;
-  color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  border-radius: var(--nt-radius-s);
+  color: var(--nt-accent);
+  background: color-mix(in srgb, var(--nt-accent) 12%, transparent);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -343,48 +392,48 @@ async function copyId(id: string) {
 .span-tree__name {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--nt-fs-panel);
 }
 
 .span-tree__row--error > .span-tree__name {
-  color: var(--color-danger);
+  color: var(--nt-danger);
 }
 
 .span-tree__bar-track {
   flex-shrink: 0;
   width: 88px;
   height: 5px;
-  border-radius: 3px;
-  background: var(--color-border-soft);
+  border-radius: var(--nt-radius-s);
+  background: var(--nt-border-0);
   overflow: hidden;
 }
 
 .span-tree__bar {
   display: block;
   height: 100%;
-  border-radius: 3px;
-  background: var(--color-info);
+  border-radius: var(--nt-radius-s);
+  background: var(--nt-info);
 }
 
 .span-tree__bar--ok {
-  background: var(--color-success);
+  background: var(--nt-success);
 }
 
 .span-tree__bar--error {
-  background: var(--color-danger);
+  background: var(--nt-danger);
 }
 
 .span-tree__bar--warn {
-  background: var(--color-warning);
+  background: var(--nt-warn);
 }
 
 .span-tree__bar--running {
   background: repeating-linear-gradient(
     45deg,
-    var(--color-accent),
-    var(--color-accent) 6px,
-    color-mix(in srgb, var(--color-accent) 45%, transparent) 6px,
-    color-mix(in srgb, var(--color-accent) 45%, transparent) 12px
+    var(--nt-accent),
+    var(--nt-accent) 6px,
+    color-mix(in srgb, var(--nt-accent) 45%, transparent) 6px,
+    color-mix(in srgb, var(--nt-accent) 45%, transparent) 12px
   );
   animation: span-bar-slide 1.2s linear infinite;
 }
@@ -399,24 +448,25 @@ async function copyId(id: string) {
   flex-shrink: 0;
   width: 64px;
   text-align: right;
-  font-size: 11px;
-  color: var(--color-text-secondary);
+  font-size: var(--nt-fs-micro);
+  font-variant-numeric: tabular-nums;
+  color: var(--nt-text-2);
 }
 
 .text-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--nt-font-mono);
 }
 
 .span-tree__detail {
   margin: var(--nt-space-1) var(--nt-space-2) var(--nt-space-2) var(--nt-space-6);
   padding: var(--nt-space-2) var(--nt-space-3);
-  border-radius: 8px;
-  border: 1px solid var(--glass-border);
-  background: color-mix(in srgb, var(--color-accent) 5%, transparent);
+  border-radius: var(--nt-radius-m);
+  border: 1px solid var(--nt-border-1);
+  background: color-mix(in srgb, var(--nt-accent) 5%, transparent);
   display: flex;
   flex-direction: column;
   gap: var(--nt-space-1);
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
 }
 
 .span-tree__detail-row {
@@ -429,15 +479,20 @@ async function copyId(id: string) {
 .span-tree__detail-label {
   flex-shrink: 0;
   min-width: 120px;
-  color: var(--color-text-secondary);
+  color: var(--nt-text-2);
 }
 
 .span-tree__detail-value {
   word-break: break-all;
 }
 
+.span-tree__detail-more {
+  color: var(--nt-text-3);
+  font-size: var(--nt-fs-micro);
+}
+
 .span-tree__detail-error {
-  color: var(--color-danger);
+  color: var(--nt-danger);
   display: flex;
   align-items: center;
   word-break: break-all;

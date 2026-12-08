@@ -46,7 +46,7 @@ const sqlFactSelect = `SELECT id, scope_type, scope_id, workspace_id, user_id, t
  ttl_days, decay_factor, next_decay_at, last_used_at, expires_at,
  metadata_json, quality_score, pii_types, created_at, updated_at, archived_at, deleted_at,
  valid_from, valid_until, links, keywords, tags,
- decay_score, context_note, index_attempts, content_enc
+ decay_score, context_note, index_attempts, content_enc, embedder_epoch
  FROM memory_facts`
 
 // sqlFactSelectSQL returns the fact row projection. Lexical recall paths omit

@@ -3,11 +3,13 @@ package agent
 import (
 	"context"
 	"sort"
+	"sync/atomic"
 	"time"
 
 	"aranea-agents/internal/biz"
-	arametrics "aranea-agents/internal/metrics"
 	"aranea-agents/internal/event"
+	arametrics "aranea-agents/internal/metrics"
+	"aranea-agents/internal/tools"
 	"aranea-agents/internal/tools/deferred"
 	"aranea-agents/pkg/loggateway"
 
@@ -53,15 +55,19 @@ type faceShardMeta struct {
 
 // faceMeta 是 entry 持久化的热替换元数据。
 type faceMeta struct {
-	fp          buildKeyFP                   // 构建时的 key 指纹（MCPHash 为构建期旧值）
-	shards      []faceShardMeta              // 与 plan.specs 同序
-	deferredMgr *deferred.DeferredToolManager // 延迟工具稳定句柄（无延迟目录时 nil）
-	flatNames   []string                     // 合并后 flat 工具名集（排序，去重）
+	fp              buildKeyFP                                  // 构建时的 key 指纹（MCPHash 为构建期旧值）
+	shards          []faceShardMeta                             // 与 plan.specs 同序
+	deferredMgr     *deferred.DeferredToolManager               // 延迟工具稳定句柄（无延迟目录时 nil）
+	flatNames       []string                                    // 合并后 flat 工具名集（排序，去重）
+	mcpInvalidators *atomic.Pointer[[]tools.MCPCacheInvalidator] // MCP tools/list 失效器句柄（与 AfterTool hook 共享）
 }
 
 // faceMetaFromPlan 从分片计划与合并产物提取面元数据。
-func faceMetaFromPlan(fp buildKeyFP, sp *shardPlan, ts *tooltrpc.AssembledToolsets) *faceMeta {
-	m := &faceMeta{fp: fp}
+func faceMetaFromPlan(fp buildKeyFP, sp *shardPlan, ts *tooltrpc.AssembledToolsets, mcpInvsRef *atomic.Pointer[[]tools.MCPCacheInvalidator]) *faceMeta {
+	m := &faceMeta{
+		fp:              fp,
+		mcpInvalidators: mcpInvsRef,
+	}
 	if sp != nil {
 		m.shards = make([]faceShardMeta, len(sp.specs))
 		for i, spec := range sp.specs {
@@ -117,16 +123,25 @@ func equalStringSlices(a, b []string) bool {
 func (c *BuildCache) tryHotSwap(ctx context.Context, newKey string, ag biz.Agent, deps TRPCBuilderDeps, lg loggateway.Logger) trpcagent.Agent {
 	newFP := computeBuildKeyFP(ag, deps, deps.ToolVersionHash, deps.SkillVersionHash, deps.MCPVersionHash)
 
-	// 选兄弟：同 agentID 前缀、有面元数据、未脏、指纹仅 MCPHash 异。
+	// 选兄弟：同 agentID 前缀、有面元数据、未脏、未在换面中、指纹仅 MCPHash 异。
+	// 在锁内快照 oldFace / oldAgent / oldHandle 并独占 swapping 标记，消除并发读取
+	// 数据竞争及双 MCP 变更同时热替换同一 sibling 的活体破坏。
 	c.mu.Lock()
 	var sibling *buildCacheEntry
 	var siblingKey string
+	var oldFace *faceMeta
+	var oldAgent trpcagent.Agent
+	var oldHandle *agentHandle
 	for k, e := range c.items {
-		if e.face == nil || e.dirty {
+		if e.face == nil || e.dirty || e.swapping {
 			continue
 		}
 		if e.face.fp.mcpOnlyDelta(newFP) {
 			sibling, siblingKey = e, k
+			oldFace = e.face
+			oldAgent = e.agent
+			oldHandle = e.handle
+			e.swapping = true
 			c.lruList.MoveToFront(e.elem)
 			break
 		}
@@ -136,7 +151,11 @@ func (c *BuildCache) tryHotSwap(ctx context.Context, newKey string, ag biz.Agent
 		arametrics.AgentHotSwapTotal.WithLabelValues("no_sibling").Inc()
 		return nil
 	}
-	oldFace := sibling.face
+	defer func() {
+		c.mu.Lock()
+		sibling.swapping = false
+		c.mu.Unlock()
+	}()
 
 	// 构建新面（锁外；与整实例构建共用同一装配函数，语义天然一致）。
 	plan, perr := loadToolBuildPlanForSwap(ctx, ag, deps)
@@ -183,53 +202,80 @@ func (c *BuildCache) tryHotSwap(ctx context.Context, newKey string, ag biz.Agent
 		return nil
 	}
 
-	// 换面 + 提交。次序（fail-closed）：先 SwapView 切 deferred 目录（新
-	// 延迟工具尚未安装即已被 filter 隐藏，杜绝「已安装未隐藏」泄露窗口），
-	// 再 SetToolSets（锁外）：此后的 Run 立即见新工具；
-	// 最后锁内校验 entry 仍为同一代际（未被 put 换代/驱逐/标脏/缓存关闭）。
-	// sibling.agent 是 runScopedAgent 包装产物，其 SetToolSets 转发到内层
-	// *llmagent.LLMAgent（cache_refcount.go）；接口断言兜底非包装路径。
+	// 若旧面无直接 MCP 工具失效器（未启用 WithRefreshToolSetsOnRun 与刷新 hook），
+	// 而新面新增了直接 MCP 工具失效器，回退全量构建以开启按轮刷新与目录失效能力。
+	newMCPInvs := tools.CollectMCPCacheInvalidators(ts.ToolSets)
+	if oldFace.mcpInvalidators == nil && len(newMCPInvs) > 0 {
+		releaseHolds(holds)
+		arametrics.AgentHotSwapTotal.WithLabelValues("mcp_refresh_changed").Inc()
+		return nil
+	}
+
+	// 换面 + 提交。先验 setter 可用性，并在改动活体前锁内复验 entry 未被驱逐/换代/标脏；
+	// 因 swapping==true 独占该 sibling，锁外 SwapView / SetToolSets / Store 期间
+	// 不会有第二个热替换并发介入。
+	setter, ok := oldAgent.(interface{ SetToolSets([]trpctool.ToolSet) })
+	if !ok {
+		releaseHolds(holds)
+		arametrics.AgentHotSwapTotal.WithLabelValues("no_setter").Inc()
+		return nil
+	}
+
+	c.mu.Lock()
+	if c.closed || c.items[siblingKey] != sibling || sibling.dirty || sibling.handle != oldHandle || sibling.agent == nil {
+		c.mu.Unlock()
+		releaseHolds(holds)
+		arametrics.AgentHotSwapTotal.WithLabelValues("commit_conflict").Inc()
+		return nil
+	}
+	c.mu.Unlock()
+
 	swapStart := time.Now()
 	viewSwapped := false
 	if oldFace.deferredMgr != nil && ts.DeferredManager != nil {
 		oldFace.deferredMgr.SwapView(ts.DeferredManager)
 		viewSwapped = true
 	}
-	setter, ok := sibling.agent.(interface{ SetToolSets([]trpctool.ToolSet) })
-	if !ok {
-		releaseHolds(holds)
-		arametrics.AgentHotSwapTotal.WithLabelValues("no_setter").Inc()
-		return nil
-	}
 	setter.SetToolSets(ts.ToolSets)
+	if oldFace.mcpInvalidators != nil {
+		oldFace.mcpInvalidators.Store(&newMCPInvs)
+	}
 
 	c.mu.Lock()
-	if c.closed || c.items[siblingKey] != sibling || sibling.agent == nil {
+	if c.closed || c.items[siblingKey] != sibling || sibling.handle != oldHandle || sibling.agent == nil {
+		// SetToolSets already installed ts.ToolSets onto oldAgent (owned by
+		// oldHandle). Retire holds under oldHandle instead of closing them
+		// immediately so any in-flight run on oldAgent (oldHandle.refs > 0)
+		// cannot hit closed MCP ToolSets; retireToolSets closes immediately
+		// when c.closed == true.
+		c.retireToolSets(holds, siblingKey, oldHandle)
 		c.mu.Unlock()
-		// entry 已被置换/驱逐：SwapView/SetToolSets 作用于孤儿 agent（无
-		// 害，无人再服务）；新面引用关闭释放，回退全量构建。
-		releaseHolds(holds)
 		arametrics.AgentHotSwapTotal.WithLabelValues("commit_conflict").Inc()
 		return nil
 	}
 	oldHolds := sibling.toolSets
 	sibling.toolSets = holds
 	sibling.face = &faceMeta{
-		fp:          newFP,
-		shards:      shardMetasOf(sp),
-		deferredMgr: oldFace.deferredMgr, // 稳定句柄存活：视图已切，四件套持续生效
-		flatNames:   newFlat,
+		fp:              newFP,
+		shards:          shardMetasOf(sp),
+		deferredMgr:     oldFace.deferredMgr, // 稳定句柄存活：视图已切，四件套持续生效
+		flatNames:       newFlat,
+		mcpInvalidators: oldFace.mcpInvalidators,
 	}
 	delete(c.items, siblingKey)
+	// Evict any pre-existing entry at newKey (e.g. a dirty entry populated while
+	// this miss waited to enter singleflight) before re-keying sibling onto
+	// newKey so its toolSets are retired and its LRU element is never orphaned.
+	if existing, exists := c.items[newKey]; exists && existing != sibling {
+		c.evict(newKey)
+	}
 	sibling.key = newKey
-	sibling.dirty = false
+	// 若 SetToolSets 期间收到非 MCP Invalidate 将 dirty 置 true，保留该 dirty 标记
+	// 让下一请求触发后台重建，避免静默丢失失效。
 	c.items[newKey] = sibling
 	handle := sibling.handle
-	c.mu.Unlock()
-
-	// 旧 hold 组以存活 handle 进 graveyard：refs==0（在途排空）次周期关，
-	// 或 10min 兜底（FR-2.6）。
-	c.mu.Lock()
+	retAgent := sibling.agent
+	// 旧 hold 组在同一锁段内以存活 handle 进 graveyard，消除锁拆分窗口。
 	c.retireToolSets(oldHolds, newKey, handle)
 	c.mu.Unlock()
 
@@ -244,7 +290,7 @@ func (c *BuildCache) tryHotSwap(ctx context.Context, newKey string, ag biz.Agent
 		loggateway.Bool("deferred_view_swapped", viewSwapped))
 	c.emitCacheFlow(ctx, lg, "system.agent.hot_swap", "Agent 在线热替换完成（免整实例重建）",
 		event.P("agent_id", ag.ID), event.P("agent_key", ag.AgentKey), event.P("swap_ms", swapMs), event.P("deferred_view_swapped", viewSwapped))
-	return sibling.agent
+	return retAgent
 }
 
 // shardMetasOf 提取 plan 的分片面元数据。

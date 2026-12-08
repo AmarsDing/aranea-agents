@@ -1,6 +1,5 @@
 // 登记页列表的视图条与卡片视图（AppRegistryTable）：类名 app-registry-bar / -card，取值只走 --nt-* 令牌。
 // 卡片九态里用得上的：default / hover / focus-visible / selected（见 docs/NovaTrader/design/05 §4）。
-@import "./_nt-tokens.css"
 
 // ——— 视图条：即时筛选 + 计数 + 视图切换 ———
 .app-registry-bar
@@ -27,7 +26,7 @@
 
   &:focus-within
     border-color: var(--nt-accent-border)
-    box-shadow: 0 0 0 3px var(--nt-focus-ring)
+    box-shadow: 0 0 0 2px var(--nt-accent-soft)
     color: var(--nt-accent)
 
 .app-registry-quick__input
@@ -58,7 +57,7 @@
 .app-registry-viewswitch
   display: flex
   flex: none
-  padding: 2px
+  padding: calc(var(--nt-space-1) / 2)
   background: var(--nt-data-inset)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-m)
@@ -85,7 +84,7 @@
       color: var(--nt-accent)
 
     &:focus-visible
-      outline: 2px solid var(--nt-accent)
+      outline: var(--focus-ring)
       outline-offset: 2px
 
 // ——— 卡片网格 ———
@@ -185,7 +184,7 @@
   min-width: 0
 
   dt
-    margin-bottom: 2px
+    margin-bottom: calc(var(--nt-space-1) / 2)
     color: var(--nt-text-3)
     font-family: var(--nt-font-mono)
     font-size: var(--nt-fs-micro)
@@ -296,7 +295,7 @@
 .app-registry-card__metric
   display: flex
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   padding: var(--nt-space-2) var(--nt-space-3)
   background: var(--nt-data-inset)
   border: 1px solid var(--nt-border-1)

@@ -1,6 +1,7 @@
 package trpc
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -53,4 +54,19 @@ func TestA2AProxyClientAuthOptions(t *testing.T) {
 			t.Fatalf("expected mtls config error, got %v", err)
 		}
 	})
+}
+
+func TestBuildTRPCA2AAgent_BlocksSSRF(t *testing.T) {
+	t.Parallel()
+	ag := biz.Agent{AgentKey: "remote-proxy"}
+	for _, u := range []string{
+		"http://127.0.0.1:8080",
+		"http://169.254.169.254/latest/meta-data",
+		"http://100.100.100.200/latest/meta-data",
+	} {
+		_, err := BuildTRPCA2AAgent(context.Background(), ag, biz.A2AProxyConfig{RemoteURL: u})
+		if err == nil || !strings.Contains(err.Error(), "SSRF") {
+			t.Fatalf("BuildTRPCA2AAgent(%q) err = %v, want SSRF rejection", u, err)
+		}
+	}
 }

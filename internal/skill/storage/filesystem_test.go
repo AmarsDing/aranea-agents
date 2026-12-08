@@ -668,3 +668,34 @@ func TestResolveRoot(t *testing.T) {
 		t.Fatalf("ResolveRoot() = %q, want %q", got, expected)
 	}
 }
+
+func TestCreateSkillDir_RejectsDotSlug(t *testing.T) {
+	root := t.TempDir()
+	fs := newTestFS(root)
+	if _, err := fs.CreateSkillDir(".", "# evil"); err == nil {
+		t.Fatal("CreateSkillDir('.') must be rejected")
+	}
+}
+
+func TestSafeFilePath_RejectsDriveRelativePath(t *testing.T) {
+	dir := t.TempDir()
+	fs := newTestFS(dir)
+	if _, _, err := fs.SafeFilePath(dir, "C:secret.txt"); err == nil {
+		t.Fatal("SafeFilePath must reject drive-relative path")
+	}
+}
+
+func TestWriteFile_CreatesMissingParentDirAtomically(t *testing.T) {
+	dir := t.TempDir()
+	fs := newTestFS(dir)
+	if err := fs.WriteFile(dir, "references/nested/guide.md", "hello"); err != nil {
+		t.Fatalf("WriteFile nested new dir: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "references", "nested", "guide.md"))
+	if err != nil {
+		t.Fatalf("read written file: %v", err)
+	}
+	if string(got) != "hello" {
+		t.Fatalf("got %q, want %q", string(got), "hello")
+	}
+}

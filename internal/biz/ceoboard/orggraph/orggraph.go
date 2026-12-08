@@ -69,6 +69,7 @@ type InboxItem struct {
 	AgentKey  string `json:"agent_key"`
 	DueAt     string `json:"due_at"`
 	RiskLevel string `json:"risk_level"`
+	Kind      string `json:"kind,omitempty"`
 	Link      string `json:"link,omitempty"`
 }
 

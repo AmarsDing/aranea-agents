@@ -196,66 +196,82 @@ func (w *MemoryEbbinghausDecayWorker) scanPerAgent(ctx context.Context, now time
 	return nil
 }
 
-// scanFactsForAgent scans one batch of active facts for a single agent and
-// computes Ebbinghaus decay scores.
-//
-// H3 fix: filters by the originating agent_id column across ALL scopes
-// (scope_type/scope_id left empty) — not scope_type='agent' — because
-// immediate facts live in session scope and consolidated facts in user scope
-// (same caliber as F1). The old scope='agent' query silently scanned 0 rows
-// for agents whose facts are all in user/session scopes, so no decay scores
-// were ever written back for them.
-func (w *MemoryEbbinghausDecayWorker) scanFactsForAgent(ctx context.Context, agentID string, now time.Time) (totalFacts, decayedFacts int, sumDecay float64, scores map[string]float64, err error) {
-	rows, _, _, _, err := w.reader.ListFactRows(ctx, "", "", "", "active", "", agentID,
-		int32(memoryEbbinghausDecayBatchSize), 0)
-	if err != nil {
-		return 0, 0, 0, nil, err
-	}
+const memoryEbbinghausMaxPages = 20
 
+// scanFactsForAgent paginates across active facts for a single agent and
+// computes Ebbinghaus decay scores (eliminating the old 500-row ceiling).
+func (w *MemoryEbbinghausDecayWorker) scanFactsForAgent(ctx context.Context, agentID string, now time.Time) (totalFacts, decayedFacts int, sumDecay float64, scores map[string]float64, err error) {
 	scores = make(map[string]float64)
-	for _, row := range rows {
-		factID, decay, parseErr := w.computeDecayForRow(row, now)
-		if parseErr != nil {
-			continue
+	for page := 0; page < memoryEbbinghausMaxPages; page++ {
+		offset := int32(page * memoryEbbinghausDecayBatchSize)
+		rows, _, _, _, listErr := w.reader.ListFactRows(ctx, "", "", "", "active", "", agentID,
+			int32(memoryEbbinghausDecayBatchSize), offset)
+		if listErr != nil {
+			if page == 0 {
+				return 0, 0, 0, nil, listErr
+			}
+			break
 		}
-		totalFacts++
-		sumDecay += decay
-		if decay < memoryEbbinghausDecayThreshold {
-			decayedFacts++
+		if len(rows) == 0 {
+			break
 		}
-		if factID != "" {
-			scores[factID] = decay
+		for _, row := range rows {
+			factID, decay, parseErr := w.computeDecayForRow(row, now)
+			if parseErr != nil {
+				continue
+			}
+			totalFacts++
+			sumDecay += decay
+			if decay < memoryEbbinghausDecayThreshold {
+				decayedFacts++
+			}
+			if factID != "" {
+				scores[factID] = decay
+			}
+		}
+		if len(rows) < memoryEbbinghausDecayBatchSize {
+			break
 		}
 	}
 	return totalFacts, decayedFacts, sumDecay, scores, nil
 }
 
-// scanGlobal scans all active memories in a single batch (fallback when
-// agents is not wired).
+// scanGlobal paginates across active memories when agent listing is not wired.
 func (w *MemoryEbbinghausDecayWorker) scanGlobal(ctx context.Context, now time.Time) error {
-	rows, _, _, _, err := w.reader.ListFactRows(ctx, "", "", "", "active", "", "",
-		int32(memoryEbbinghausDecayBatchSize), 0)
-	if err != nil {
-		w.lg.Warn("ebbinghaus decay: global list facts failed", loggateway.Err(err))
-		return err
-	}
-
 	var totalFacts, decayedFacts int
 	var sumDecay float64
 	scores := make(map[string]float64)
 
-	for _, row := range rows {
-		factID, decay, parseErr := w.computeDecayForRow(row, now)
-		if parseErr != nil {
-			continue
+	for page := 0; page < memoryEbbinghausMaxPages; page++ {
+		offset := int32(page * memoryEbbinghausDecayBatchSize)
+		rows, _, _, _, err := w.reader.ListFactRows(ctx, "", "", "", "active", "", "",
+			int32(memoryEbbinghausDecayBatchSize), offset)
+		if err != nil {
+			if page == 0 {
+				w.lg.Warn("ebbinghaus decay: global list facts failed", loggateway.Err(err))
+				return err
+			}
+			break
 		}
-		totalFacts++
-		sumDecay += decay
-		if decay < memoryEbbinghausDecayThreshold {
-			decayedFacts++
+		if len(rows) == 0 {
+			break
 		}
-		if factID != "" {
-			scores[factID] = decay
+		for _, row := range rows {
+			factID, decay, parseErr := w.computeDecayForRow(row, now)
+			if parseErr != nil {
+				continue
+			}
+			totalFacts++
+			sumDecay += decay
+			if decay < memoryEbbinghausDecayThreshold {
+				decayedFacts++
+			}
+			if factID != "" {
+				scores[factID] = decay
+			}
+		}
+		if len(rows) < memoryEbbinghausDecayBatchSize {
+			break
 		}
 	}
 
@@ -265,22 +281,18 @@ func (w *MemoryEbbinghausDecayWorker) scanGlobal(ctx context.Context, now time.T
 }
 
 // computeDecayForRow parses a fact row JSON and computes the Ebbinghaus decay.
-//
-// The fact row JSON is produced by scanFactRowJSON in internal/data/memory_helpers.go
-// and includes: id, created_at, updated_at, last_used_at, use_count.
-//
-// DecayInput uses last_used_at (falls back to updated_at, then created_at)
-// as LastUsedAt, and use_count as AccessCount.
-//
-// Returns (factID, R_t, error). factID may be empty if the row JSON does not
-// contain an "id" field; the caller should skip writeback for empty IDs.
+// Uses the three-stage reinforcement counters (cited*3 + injected + recalled)
+// with fallback to legacy use_count so active citations strengthen stability.
 func (w *MemoryEbbinghausDecayWorker) computeDecayForRow(row []byte, now time.Time) (string, float64, error) {
 	var fact struct {
-		ID         string `json:"id"`
-		CreatedAt  string `json:"created_at"`
-		UpdatedAt  string `json:"updated_at"`
-		LastUsedAt string `json:"last_used_at"`
-		UseCount   int32  `json:"use_count"`
+		ID            string `json:"id"`
+		CreatedAt     string `json:"created_at"`
+		UpdatedAt     string `json:"updated_at"`
+		LastUsedAt    string `json:"last_used_at"`
+		UseCount      int32  `json:"use_count"`
+		RecalledCount int32  `json:"recalled_count"`
+		InjectedCount int32  `json:"injected_count"`
+		CitedCount    int32  `json:"cited_count"`
 	}
 	if err := json.Unmarshal(row, &fact); err != nil {
 		return "", 0, err
@@ -293,10 +305,15 @@ func (w *MemoryEbbinghausDecayWorker) computeDecayForRow(row []byte, now time.Ti
 		lastUsedAt, _ = time.Parse(time.RFC3339, fact.UpdatedAt)
 	}
 
+	effectiveAccess := int(fact.CitedCount*3 + fact.InjectedCount + fact.RecalledCount)
+	if effectiveAccess == 0 && fact.UseCount > 0 {
+		effectiveAccess = int(fact.UseCount)
+	}
+
 	decay := w.calculator.ComputeDecay(memory.DecayInput{
 		LastUsedAt:  lastUsedAt,
 		CreatedAt:   createdAt,
-		AccessCount: int(fact.UseCount),
+		AccessCount: effectiveAccess,
 		Now:         now,
 	})
 	return fact.ID, decay, nil

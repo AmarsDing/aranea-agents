@@ -42,12 +42,12 @@ export default configure(() => {
       }
     },
     devServer: {
-      // 勿与 configs/config.yaml 中 server.grpc.addr (:9900) 共用端口；前端开发固定 9301（TwinMonitor Web 占用 9001）。
+      // 统一号段 9310-9350：容器 Web 9310 / 本地开发 9311 / 后端 HTTP 9320。
       // 隔离测试环境可用环境变量覆盖：QUASAR_DEV_PORT / QUASAR_BACKEND_URL。
-      port: Number(process.env.QUASAR_DEV_PORT || 9301),
+      port: Number(process.env.QUASAR_DEV_PORT || 9311),
       open: false,
       proxy: (() => {
-        const backend = process.env.QUASAR_BACKEND_URL || "http://127.0.0.1:8800";
+        const backend = process.env.QUASAR_BACKEND_URL || "http://127.0.0.1:9320";
         return {
           "/v1": {
             target: backend,
@@ -70,7 +70,7 @@ export default configure(() => {
       })()
     },
     framework: {
-      config: { dark: false },
+      config: { dark: false, notify: { position: "top-right" } },
       plugins: ["Dialog", "Notify"]
     },
     animations: []

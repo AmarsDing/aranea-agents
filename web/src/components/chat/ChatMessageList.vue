@@ -10,23 +10,9 @@
       @click="$emit('messages-click', $event)"
     >
       <div class="chat-empty-state column items-center justify-center">
-        <div class="chat-empty-state__halo">
-          <q-icon name="auto_awesome" size="36px" color="accent" />
-        </div>
-        <div class="chat-empty-state__title q-mt-md">{{ t('chat.emptyMessages') }}</div>
-        <div class="chat-empty-state__hint text-caption q-mt-xs">{{ t('chat.inputLabel') }}</div>
-        <div class="chat-empty-state__suggestions q-mt-lg row q-gutter-sm justify-center">
-          <q-chip
-            v-for="(s, i) in quickStartHints"
-            :key="i"
-            clickable
-            outline
-            color="accent"
-            class="chat-empty-state__chip"
-            :icon="s.icon"
-            :label="s.text"
-          />
-        </div>
+        <q-icon name="forum" size="28px" class="chat-empty-state__icon" aria-hidden="true" />
+        <div class="chat-empty-state__title">{{ t('chat.emptyMessages') }}</div>
+        <div class="chat-empty-state__hint">{{ t('taskWorkspace.keyboardHint') }}</div>
       </div>
     </div>
     <div
@@ -53,6 +39,10 @@
         @submit-clarification="(p) => $emit('submit-clarification', p)"
         @error-retry="(s) => $emit('error-retry', s)"
         @error-switch-model="(s) => $emit('error-switch-model', s)"
+        @error-rephrase="(s) => $emit('error-rephrase', s)"
+        @error-check-config="(s) => $emit('error-check-config', s)"
+        @error-remove-attachment="(s) => $emit('error-remove-attachment', s)"
+        @error-relogin="(s) => $emit('error-relogin', s)"
       />
     </div>
     <ChatPendingQueue
@@ -66,7 +56,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, provide } from 'vue';
+import { ref, computed, watch, nextTick, onBeforeUnmount, provide } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ChatPendingQueue from './ChatPendingQueue.vue';
 import SessionPanelV2 from './v2/SessionPanel.vue';
@@ -150,12 +140,6 @@ const hasV2Activities = computed(() =>
   props.sessionId ? activityStore.getSessionTasks(props.sessionId).length > 0 : false,
 );
 
-const quickStartHints = [
-  { icon: 'edit_note', text: t('chat.hintWrite', '帮我写一段代码') },
-  { icon: 'psychology', text: t('chat.hintAnalyze', '分析这个问题') },
-  { icon: 'translate', text: t('chat.hintTranslate', '翻译一段文字') },
-];
-
 const emptyScrollEl = ref<HTMLElement | null>(null);
 const scrollViewportEl = ref<HTMLElement | null>(null);
 
@@ -167,6 +151,8 @@ const { locateCommand } = useScrollToActivity();
 const autoExpandFor = ref<{ agentKey: string; teamId: string } | null>(null);
 provide('chat:autoExpandFor', autoExpandFor);
 let autoExpandTimer: ReturnType<typeof setTimeout> | null = null;
+let locateHighlightTimer: ReturnType<typeof setTimeout> | null = null;
+let highlightedEl: HTMLElement | null = null;
 
 watch(locateCommand, async (cmd) => {
   if (!cmd || !scrollViewportEl.value) return;
@@ -174,6 +160,7 @@ watch(locateCommand, async (cmd) => {
   if (autoExpandTimer) clearTimeout(autoExpandTimer);
   autoExpandTimer = setTimeout(() => {
     autoExpandFor.value = null;
+    autoExpandTimer = null;
   }, AUTO_EXPAND_HOLD_MS);
   await nextTick();
   let el: HTMLElement | null = null;
@@ -189,9 +176,37 @@ watch(locateCommand, async (cmd) => {
     el = scrollViewportEl.value.querySelector(`[data-team-id="${cssEscape(cmd.teamId)}"]`) as HTMLElement | null;
   }
   if (!el) return;
+  if (locateHighlightTimer) {
+    clearTimeout(locateHighlightTimer);
+    locateHighlightTimer = null;
+  }
+  if (highlightedEl) {
+    highlightedEl.classList.remove('activity-locate-highlight');
+    highlightedEl = null;
+  }
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   el.classList.add('activity-locate-highlight');
-  window.setTimeout(() => el.classList.remove('activity-locate-highlight'), 3000);
+  highlightedEl = el;
+  locateHighlightTimer = setTimeout(() => {
+    el.classList.remove('activity-locate-highlight');
+    if (highlightedEl === el) highlightedEl = null;
+    locateHighlightTimer = null;
+  }, 3000);
+});
+
+onBeforeUnmount(() => {
+  if (autoExpandTimer) {
+    clearTimeout(autoExpandTimer);
+    autoExpandTimer = null;
+  }
+  if (locateHighlightTimer) {
+    clearTimeout(locateHighlightTimer);
+    locateHighlightTimer = null;
+  }
+  if (highlightedEl) {
+    highlightedEl.classList.remove('activity-locate-highlight');
+    highlightedEl = null;
+  }
 });
 
 /** 转义 agentKey 中可能的 CSS 选择器特殊字符（如点、冒号），避免 querySelector 解析失败。 */
@@ -234,7 +249,7 @@ defineExpose({
    scoped 样式无法穿透。按 B.9.3 设计使用黄色闪烁 3 次后由 JS 移除。 */
 @keyframes activity-locate-flash
   0%, 100%
-    box-shadow: 0 0 0 0 transparent
+    box-shadow: none
   50%
     box-shadow: 0 0 0 3px var(--color-accent-border)
 

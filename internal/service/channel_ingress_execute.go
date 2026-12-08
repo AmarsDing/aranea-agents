@@ -238,10 +238,14 @@ func (h *ChannelIngress) processInboundUnaryWithOutcome(ctx context.Context, chR
 			// transcript no longer subscribes to EventBus (Blocker F Stage 1);
 			// it only holds the initial ACK, so don't let it override the LLM reply.
 			if previewID := strings.TrimSpace(previewCoord.PreviewMessageID()); previewID != "" {
-				if err := previewCoord.FlushFinalText(ctx, reply); err != nil {
-					h.lg.Warn("preview flush final text failed", loggateway.StepID("channel.turn.preview_flush"), loggateway.Err(err))
-				}
 				preview := truncateForLog(reply, 200)
+				if err := previewCoord.FlushFinalText(ctx, reply); err != nil {
+					h.lg.Warn("preview flush final text failed, falling back to outbound delivery",
+						loggateway.StepID("channel.turn.preview_flush"),
+						loggateway.Err(err),
+					)
+					return preview, previewID, false, h.deliverStreamFlushFallback(ctx, chRow, ev, platform, reply)
+				}
 				h.recordDelivery(ctx, chRow.ID, "streamed", map[string]any{
 					"peer_id":    ev.PeerID,
 					"platform":   platform,

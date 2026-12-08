@@ -59,9 +59,9 @@ defineProps<{
     display: flex
     align-items: center
     justify-content: center
-    width: 36px
-    height: 36px
-    border-radius: 11px
+    width: 32px
+    height: 32px
+    border-radius: var(--nt-radius-m)
     flex-shrink: 0
     background: color-mix(in srgb, var(--color-accent) 14%, transparent)
     color: var(--color-accent)
@@ -92,7 +92,7 @@ defineProps<{
     color: var(--color-text-primary)
 
   &__caption
-    margin-top: 2px
+    margin-top: calc(var(--nt-space-1) / 2)
     font-size: var(--text-sm)
     line-height: 1.45
     color: var(--color-text-secondary)
@@ -143,7 +143,7 @@ defineProps<{
     border-top: 1px solid var(--glass-border)
     display: flex
     flex-direction: column
-    gap: 6px
+    gap: var(--nt-space-2)
 
   &__item
     display: flex

@@ -7,7 +7,6 @@
 
 // --nt-* 令牌自包含引入（2026-11-09 BLOCKER 修复）：本文件是当前唯一引用
 // --nt-* 的已提交样式，令牌必须随本文件进包，不依赖 _css-vars-*.sass 的引入。
-@import "./_nt-tokens.css"
 
 // ========== CEO 面板视觉层令牌（2026-11-10 视觉重做） ==========
 // 命名规范：--ceo-<类目>-<语义>；类目 = surface / line / text / shadow / space / domain / motion。
@@ -46,7 +45,7 @@
   --ceo-domain-2: var(--nt-ai)
   --ceo-domain-3: var(--nt-info)
   --ceo-domain-4: var(--nt-accent-2)
-  --ceo-domain-5: var(--nt-success)
+  --ceo-domain-5: var(--nt-line-5)
   --ceo-domain-6: var(--ceo-text-soft)
 
 // 浅色档：弱化发光、提升最小文字层级、加深警告文本
@@ -62,7 +61,7 @@ body:not(.body--dark) .ceo-page,
 
 // ---------- 页面骨架 ----------
 .ceo-page
-  padding-bottom: 24px
+  padding-bottom: var(--nt-space-6)
   font-variant-numeric: tabular-nums
 
 // 仅供读屏：未接入域的原因说明（视觉上用 chips + title 承载）
@@ -80,9 +79,9 @@ body:not(.body--dark) .ceo-page,
 .ceo-page-bar
   display: flex
   align-items: center
-  gap: 16px
+  gap: var(--nt-space-4)
   flex-wrap: wrap
-  margin: 16px 24px 0
+  margin: var(--nt-space-4) var(--nt-space-6) 0
 
 .ceo-mono
   font-family: var(--nt-font-mono)
@@ -108,7 +107,7 @@ body:not(.body--dark) .ceo-page,
   font-weight: 700
 
 .ceo-freshness
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-family: var(--nt-font-mono)
   font-variant-numeric: tabular-nums
 
@@ -118,7 +117,7 @@ body:not(.body--dark) .ceo-page,
   background: var(--nt-bg-1)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-m)
-  padding: 2px
+  padding: calc(var(--nt-space-1) / 2)
 
 .ceo-viewswitch button
   // 触屏目标 ≥44px(AGENTS.md §6.10):原高约 25px,撑高并居中,视觉样式不变
@@ -130,8 +129,8 @@ body:not(.body--dark) .ceo-page,
   border: none
   color: var(--nt-text-3)
   border-radius: var(--nt-radius-s)
-  padding: 4px 14px
-  font-size: 13px
+  padding: var(--nt-space-1) var(--nt-space-4)
+  font-size: var(--nt-fs-panel)
   cursor: pointer
 
 .ceo-viewswitch button.on
@@ -141,19 +140,19 @@ body:not(.body--dark) .ceo-page,
 // ---------- 平台灯 ----------
 .ceo-chips
   display: flex
-  gap: 8px
+  gap: var(--nt-space-2)
   flex-wrap: wrap
 
 .ceo-plat-chip
   display: flex
   align-items: center
-  gap: 6px
-  font-size: 12px
+  gap: var(--nt-space-2)
+  font-size: var(--nt-fs-caption)
   color: var(--nt-text-3)
   background: var(--nt-bg-1)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-pill)
-  padding: 3px 12px
+  padding: var(--nt-space-1) var(--nt-space-3)
   cursor: default
 
 .ceo-plat-chip.down
@@ -169,7 +168,7 @@ body:not(.body--dark) .ceo-page,
   flex: none
 
 .ceo-dot--inline
-  margin-top: 7px
+  margin-top: var(--nt-space-2)
 
 .ceo-dot.red
   background: var(--nt-danger)
@@ -193,7 +192,7 @@ body:not(.body--dark) .ceo-page,
   align-items: center
   gap: var(--ceo-space-6)
   margin: var(--ceo-space-5) var(--ceo-space-5) 0
-  padding: 26px 28px
+  padding: var(--nt-space-6) var(--nt-space-6)
   overflow: hidden
   background: radial-gradient(120% 190% at 4% -30%, color-mix(in srgb, var(--nt-accent) 13%, transparent) 0%, transparent 58%), linear-gradient(142deg, var(--nt-bg-2) 0%, var(--nt-bg-1) 56%, var(--nt-bg-0) 100%)
   border: 1px solid var(--ceo-line)
@@ -216,12 +215,12 @@ body:not(.body--dark) .ceo-page,
 .ceo-hero-status
   display: flex
   align-items: center
-  gap: 12px
+  gap: var(--nt-space-3)
   font-size: clamp(26px, 2.1vw, 32px)
   font-weight: 700
   line-height: 1.15
   letter-spacing: 0.01em
-  margin: 6px 0 6px
+  margin: var(--nt-space-2) 0
   color: var(--ceo-text-strong)
 
 // 状态信号条：主结论的视觉锚点
@@ -232,7 +231,7 @@ body:not(.body--dark) .ceo-page,
   height: 0.92em
   border-radius: var(--nt-radius-pill)
   background: currentColor
-  box-shadow: 0 0 12px currentColor
+  box-shadow: var(--nt-glow-soft)
 
 .ceo-hero-status.green
   color: var(--nt-success)
@@ -262,8 +261,8 @@ body:not(.body--dark) .ceo-page,
   display: flex
   flex-direction: column
   justify-content: center
-  gap: 6px
-  padding: 2px 22px
+  gap: var(--nt-space-2)
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-6)
   border-left: 1px solid var(--ceo-line)
 
 .ceo-tile:first-child
@@ -314,7 +313,7 @@ body:not(.body--dark) .ceo-page,
   background: var(--ceo-surface-panel)
   border: 1px solid var(--ceo-line)
   border-radius: var(--nt-radius-l)
-  padding: 16px 20px 14px
+  padding: var(--nt-space-4) var(--nt-space-5) var(--nt-space-4)
 
 .ceo-decide-col.attention
   border-color: color-mix(in srgb, var(--nt-danger) 30%, var(--ceo-line))
@@ -323,8 +322,8 @@ body:not(.body--dark) .ceo-page,
 .ceo-decide-head
   display: flex
   align-items: center
-  gap: 10px
-  margin-bottom: 6px
+  gap: var(--nt-space-3)
+  margin-bottom: var(--nt-space-2)
 
 .ceo-decide-head h2
   font-size: var(--nt-fs-title)
@@ -339,7 +338,7 @@ body:not(.body--dark) .ceo-page,
   font-size: var(--nt-fs-caption)
   font-weight: 700
   border-radius: var(--nt-radius-pill)
-  padding: 1px 10px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-3)
   background: color-mix(in srgb, var(--nt-danger) 14%, transparent)
   color: var(--nt-danger)
 
@@ -353,9 +352,9 @@ body:not(.body--dark) .ceo-page,
 
 .ceo-decide-item
   display: flex
-  gap: 12px
+  gap: var(--nt-space-3)
   align-items: flex-start
-  padding: 9px 0
+  padding: var(--nt-space-2) 0
   border-top: 1px dashed var(--ceo-line)
 
 .ceo-decide-item:first-of-type
@@ -374,7 +373,7 @@ body:not(.body--dark) .ceo-page,
 .ceo-decide-item .d
   font-size: var(--nt-fs-caption)
   color: var(--ceo-text-muted)
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
   line-height: 1.5
 
 .ceo-decide-item .when
@@ -387,10 +386,10 @@ body:not(.body--dark) .ceo-page,
 .ceo-decide-ok
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
   color: var(--nt-success)
   font-size: var(--nt-fs-panel)
-  padding: 8px 0
+  padding: var(--nt-space-2) 0
 
 .ceo-decide-ok.idle
   color: var(--ceo-text-muted)
@@ -399,8 +398,8 @@ body:not(.body--dark) .ceo-page,
 .ceo-biz-grid
   display: grid
   grid-template-columns: repeat(auto-fill, minmax(560px, 1fr))
-  gap: 16px
-  margin: 20px 24px 0
+  gap: var(--nt-space-4)
+  margin: var(--nt-space-5) var(--nt-space-6) 0
 
 @media (max-width: 640px)
   .ceo-biz-grid
@@ -421,20 +420,20 @@ body:not(.body--dark) .ceo-page,
 .ceo-biz-head
   display: flex
   align-items: center
-  gap: 12px
-  padding: 16px 22px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-4) var(--nt-space-6)
   border-bottom: 1px solid var(--nt-border-1)
   background: var(--nt-bg-2)
 
 .ceo-biz-name
-  font-size: 16px
+  font-size: var(--nt-fs-title)
   font-weight: 700
 
 .ceo-biz-pill
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 600
   border-radius: var(--nt-radius-pill)
-  padding: 2px 12px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-3)
 
 .ceo-biz-pill.red
   background: color-mix(in srgb, var(--nt-danger) 15%, transparent)
@@ -453,13 +452,13 @@ body:not(.body--dark) .ceo-page,
   color: var(--nt-text-3)
 
 .ceo-biz-headline
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   color: var(--nt-text-3)
   margin-left: auto
   text-align: right
 
 .ceo-biz-empty
-  padding: 14px 22px
+  padding: var(--nt-space-4) var(--nt-space-6)
 
 .ceo-biz-wf
   border-top: 1px solid var(--nt-border-1)
@@ -470,8 +469,8 @@ body:not(.body--dark) .ceo-page,
 .ceo-biz-wf-row
   display: flex
   align-items: center
-  gap: 12px
-  padding: 13px 22px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-6)
   cursor: pointer
   transition: background var(--nt-transition)
 
@@ -479,12 +478,12 @@ body:not(.body--dark) .ceo-page,
   background: color-mix(in srgb, var(--nt-accent) 5%, transparent)
 
 .ceo-biz-wf-name
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   font-weight: 600
   white-space: nowrap
 
 .ceo-biz-wf-status
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   color: var(--nt-text-3)
   flex: 1
   min-width: 0
@@ -499,7 +498,7 @@ body:not(.body--dark) .ceo-page,
   color: var(--nt-warn)
 
 .ceo-biz-wf-meta
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   color: var(--nt-text-3)
   white-space: nowrap
   font-family: var(--nt-font-mono)
@@ -507,7 +506,7 @@ body:not(.body--dark) .ceo-page,
 
 .ceo-biz-chevron
   color: var(--nt-text-3)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   transition: transform var(--nt-transition)
 
 .ceo-biz-chevron.open
@@ -516,16 +515,16 @@ body:not(.body--dark) .ceo-page,
 .ceo-biz-nodes
   border-top: 1px dashed var(--nt-border-1)
   background: color-mix(in srgb, var(--nt-ink) 18%, transparent)
-  padding: 4px 0
+  padding: var(--nt-space-1) 0
 
 .ceo-biz-node
   display: flex
   align-items: center
-  gap: 10px
+  gap: var(--nt-space-3)
   flex-wrap: wrap
-  padding: 8px 22px 8px 40px
+  padding: var(--nt-space-2) var(--nt-space-6) var(--nt-space-2) var(--nt-space-10)
   cursor: pointer
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
 
 .ceo-biz-node:hover
   background: color-mix(in srgb, var(--nt-accent) 6%, transparent)
@@ -548,17 +547,17 @@ body:not(.body--dark) .ceo-page,
 .ceo-mchip
   font-family: var(--nt-font-mono)
   font-variant-numeric: tabular-nums
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   background: color-mix(in srgb, var(--nt-ink-inverse) 4%, transparent)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-s)
-  padding: 1px 8px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   white-space: nowrap
 
 .ceo-mchip .mk
   color: var(--nt-text-3)
   font-family: inherit
-  margin-right: 4px
+  margin-right: var(--nt-space-1)
 
 .ceo-mchip.pending
   border-color: color-mix(in srgb, var(--nt-warn) 50%, transparent)
@@ -566,17 +565,17 @@ body:not(.body--dark) .ceo-page,
 
 // ---------- 告警条（值班视图保留；红色恒顶 sticky） ----------
 .ceo-alerts
-  padding: 14px 24px 0
+  padding: var(--nt-space-4) var(--nt-space-6) 0
 
 .ceo-alert
-  padding: 8px 12px
-  margin-bottom: 6px
+  padding: var(--nt-space-2) var(--nt-space-3)
+  margin-bottom: var(--nt-space-2)
   border-radius: var(--nt-radius-m)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   border: 1px solid var(--nt-border-1)
   background: var(--nt-bg-1)
   display: flex
-  gap: 10px
+  gap: var(--nt-space-3)
   align-items: center
 
 .ceo-alert.red
@@ -601,61 +600,61 @@ body:not(.body--dark) .ceo-page,
 
 // ---------- 待拍板（值班视图保留） ----------
 .ceo-approvals
-  margin: 14px 24px 0
-  padding: 12px 16px
+  margin: var(--nt-space-4) var(--nt-space-6) 0
+  padding: var(--nt-space-3) var(--nt-space-4)
   background: var(--nt-bg-1)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-l)
 
 .ceo-approvals h2,
 .ceo-lane h2
-  font-size: 14px
-  margin: 0 0 8px
+  font-size: var(--nt-fs-body)
+  margin: 0 0 var(--nt-space-2)
 
 .ceo-approvals-asof
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-family: var(--nt-font-mono)
   font-variant-numeric: tabular-nums
 
 .ceo-approval-item
   display: flex
-  gap: 10px
-  padding: 5px 0
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-1) 0
   border-top: 1px dashed var(--nt-border-1)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
 
 .ceo-tag
-  padding: 0 8px
+  padding: 0 var(--nt-space-2)
   border-radius: var(--nt-radius-m)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   background: var(--nt-bg-2)
   border: 1px solid var(--nt-border-1)
 
 // ---------- 值班视图：泳道 + 节点表 ----------
 .ceo-lane
-  margin: 18px 24px 0
+  margin: var(--nt-space-4) var(--nt-space-6) 0
 
 .ceo-lane-head
   display: flex
   align-items: center
-  gap: 10px
+  gap: var(--nt-space-3)
   cursor: default
   user-select: none
 
 .ceo-lane-head .ceo-fold
   cursor: pointer
   color: var(--nt-text-3)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
 .ceo-lane-name
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   font-weight: 700
 
 .ceo-lane-counts
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
 .ceo-wf
-  margin: 10px 0 14px
+  margin: var(--nt-space-3) 0 var(--nt-space-4)
   background: var(--nt-bg-1)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-l)
@@ -670,8 +669,8 @@ body:not(.body--dark) .ceo-page,
 .ceo-wf-head
   display: flex
   align-items: center
-  gap: 10px
-  padding: 10px 16px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
   border-bottom: 1px solid var(--nt-border-1)
   flex-wrap: wrap
 
@@ -680,7 +679,7 @@ body:not(.body--dark) .ceo-page,
 
 .ceo-wf-head .meta
   color: var(--nt-text-3)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
 .ceo-wf-head-right
   margin-left: auto
@@ -688,11 +687,11 @@ body:not(.body--dark) .ceo-page,
 table.ceo-nodes
   width: 100%
   border-collapse: collapse
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
 
 table.ceo-nodes td,
 table.ceo-nodes th
-  padding: 6px 14px
+  padding: var(--nt-space-2) var(--nt-space-4)
   text-align: left
   border-top: 1px solid var(--nt-border-1)
   vertical-align: top
@@ -701,7 +700,7 @@ table.ceo-nodes th
   border-top: none
   color: var(--nt-text-3)
   font-weight: 400
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
 .ceo-th-dot
   width: 36px
@@ -717,7 +716,7 @@ table.ceo-nodes th
 
 .ceo-metric
   display: inline-block
-  margin-right: 14px
+  margin-right: var(--nt-space-4)
 
 .ceo-metric .v
   font-family: var(--nt-font-mono)
@@ -728,7 +727,7 @@ table.ceo-nodes th
 
 .ceo-reason
   color: var(--nt-text-3)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
 .ceo-reason.red
   color: var(--nt-danger)
@@ -740,32 +739,32 @@ table.ceo-nodes th
   color: var(--nt-warn)
   border: 1px solid var(--nt-warn)
   border-radius: var(--nt-radius-s)
-  padding: 0 4px
-  font-size: 11px
-  margin-left: 6px
+  padding: 0 var(--nt-space-1)
+  font-size: var(--nt-fs-micro)
+  margin-left: var(--nt-space-2)
 
 .ceo-badge-origin
-  margin-left: 6px
-  font-size: 10px
+  margin-left: var(--nt-space-2)
+  font-size: var(--nt-fs-micro)
   border: 1px solid var(--nt-border-1)
   color: var(--nt-text-3)
   border-radius: var(--nt-radius-s)
-  padding: 0 4px
+  padding: 0 var(--nt-space-1)
 
 .ceo-subline
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-family: var(--nt-font-mono)
   font-variant-numeric: tabular-nums
 
 .ceo-src-cell
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
 
 .ceo-calm-row
   display: flex
-  gap: 12px
+  gap: var(--nt-space-3)
   align-items: center
-  padding: 8px 14px
-  font-size: 13px
+  padding: var(--nt-space-2) var(--nt-space-4)
+  font-size: var(--nt-fs-panel)
   flex-wrap: wrap
 
 .ceo-calm-item
@@ -790,33 +789,55 @@ table.ceo-nodes th
   z-index: 3001
   background: var(--nt-bg-1)
   border-left: 1px solid var(--nt-border-1)
-  padding: 18px 22px
+  box-shadow: var(--nt-shadow-depth)
+  padding: var(--nt-space-4) var(--nt-space-6)
   overflow-y: auto
 
+.ceo-drawer-head
+  display: flex
+  align-items: flex-start
+  justify-content: space-between
+  gap: var(--nt-space-3)
+
+.ceo-drawer-head__titles
+  min-width: 0
+  flex: 1
+
+.ceo-drawer-sec-head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  margin-bottom: var(--nt-space-2)
+
+  h3
+    margin: 0
+
 .ceo-drawer h2
-  font-size: 15px
-  margin: 0 0 4px
+  font-size: var(--nt-fs-title)
+  line-height: 1.35
+  margin: 0 0 var(--nt-space-1)
 
 .ceo-drawer section
-  margin-top: 18px
+  margin-top: var(--nt-space-4)
 
 .ceo-drawer h3
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   color: var(--nt-text-3)
-  margin: 0 0 6px
+  margin: 0 0 var(--nt-space-2)
   font-weight: 600
 
 .ceo-drawer-id
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
 .ceo-drawer-degraded
-  margin: 8px 0
+  margin: var(--nt-space-2) 0
 
 .ceo-kv
   display: grid
   grid-template-columns: 110px 1fr
-  gap: 4px 10px
-  font-size: 13px
+  gap: var(--nt-space-1) var(--nt-space-3)
+  font-size: var(--nt-fs-panel)
 
 .ceo-kv .k
   color: var(--nt-text-3)
@@ -825,15 +846,15 @@ pre.ceo-snip
   background: var(--nt-bg-0)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-m)
-  padding: 8px
-  font-size: 12px
+  padding: var(--nt-space-2)
+  font-size: var(--nt-fs-caption)
   overflow-x: auto
   white-space: pre-wrap
   word-break: break-all
 
 .ceo-close-btn
   // 触屏目标 ≥44px(AGENTS.md §6.10):原高约 24px,撑高撑宽并居中,视觉样式不变
-  float: right
+  flex: none
   display: inline-flex
   align-items: center
   justify-content: center
@@ -843,23 +864,24 @@ pre.ceo-snip
   border: 1px solid var(--nt-border-1)
   color: var(--nt-text-1)
   border-radius: var(--nt-radius-s)
-  padding: 2px 10px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-3)
+  white-space: nowrap
   cursor: pointer
 
 .ceo-drill-item
   display: block
 
 .ceo-drill-path
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
 .ceo-drill-note
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
 // ---------- 页脚 ----------
 .ceo-footer
-  margin: 24px
+  margin: var(--nt-space-6)
   color: var(--nt-text-3)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-family: var(--nt-font-mono)
   font-variant-numeric: tabular-nums
 
@@ -871,16 +893,16 @@ pre.ceo-snip
 .ceo-node-row:focus-visible,
 .ceo-calm-item:focus-visible,
 .ceo-fold:focus-visible
-  outline: 2px solid var(--nt-accent)
+  outline: var(--focus-ring)
   outline-offset: 4px
 
 // ---------- 公司运转图（2026-11-10 方案）：全部 var(--nt-*)，圆角四档 ----------
 // 验证口径：stylelint/audit-ui 不覆盖 .sass（方案 §4.7），本段经 grep 无裸色值 + 人工核对。
 .ceo-graph
-  margin: 20px 24px 0
+  margin: var(--nt-space-5) var(--nt-space-6) 0
 
 .ceo-graph-empty
-  padding: 14px 22px
+  padding: var(--nt-space-4) var(--nt-space-6)
 
 .ceo-graph-scroll
   overflow-x: auto
@@ -936,26 +958,26 @@ pre.ceo-snip
   transform: translateX(-50%)
   display: flex
   align-items: center
-  gap: 10px
-  padding: 10px 18px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
   min-height: 64px
 
 .ceo-graph-owner-avatar
-  width: 36px
-  height: 36px
+  width: 40px
+  height: 40px
   border-radius: var(--nt-radius-pill)
   display: grid
   place-items: center
   flex: none
   font-weight: 700
-  font-size: 15px
+  font-size: var(--nt-fs-title)
   color: var(--nt-warn)
   background: color-mix(in srgb, var(--nt-warn) 12%, transparent)
   border: 1px solid color-mix(in srgb, var(--nt-warn) 40%, transparent)
 
 .ceo-graph-owner-body b
   display: block
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   color: var(--nt-text-0)
 
 .ceo-graph-owner-body small
@@ -967,7 +989,7 @@ pre.ceo-snip
   position: absolute
   top: 74px
   font-size: var(--nt-fs-caption)
-  padding: 2px 8px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: var(--nt-radius-m)
   background: var(--nt-bg-1)
   white-space: nowrap
@@ -989,8 +1011,8 @@ pre.ceo-snip
   transform: translateX(-50%)
   display: flex
   align-items: center
-  gap: 12px
-  padding: 12px 20px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-5)
   min-height: 108px
   cursor: pointer
   text-align: left
@@ -1020,12 +1042,12 @@ pre.ceo-snip
   display: block
   font-size: var(--nt-fs-caption)
   color: var(--nt-accent)
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
 
 .ceo-graph-ceo-stats
   display: flex
   flex-wrap: wrap
-  gap: 2px 10px
+  gap: calc(var(--nt-space-1) / 2) var(--nt-space-3)
   max-width: 190px
   font-size: var(--nt-fs-caption)
   color: var(--nt-text-2)
@@ -1035,7 +1057,7 @@ pre.ceo-snip
 .ceo-graph-ceo-stats > span
   display: inline-flex
   align-items: center
-  gap: 5px
+  gap: var(--nt-space-1)
 
 .ceo-graph-pending
   color: var(--nt-warn)
@@ -1051,8 +1073,8 @@ pre.ceo-snip
 .ceo-graph-legend p
   display: flex
   align-items: center
-  gap: 8px
-  margin: 0 0 6px
+  gap: var(--nt-space-2)
+  margin: 0 0 var(--nt-space-2)
 
 .ceo-graph-legend-line
   width: 22px
@@ -1080,7 +1102,7 @@ pre.ceo-snip
   gap: 0
 
 .ceo-graph-lane
-  padding: 0 10px
+  padding: 0 var(--nt-space-3)
   min-width: 0
   transition: opacity var(--nt-transition)
 
@@ -1092,7 +1114,7 @@ pre.ceo-snip
   text-align: center
   font-size: var(--nt-fs-micro)
   color: var(--nt-warn)
-  margin-bottom: 4px
+  margin-bottom: var(--nt-space-1)
   min-height: 16px
 
 .ceo-graph-lane-card
@@ -1113,10 +1135,10 @@ pre.ceo-snip
 .ceo-graph-lane-head
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
 
 .ceo-graph-lane-head b
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   color: var(--nt-text-0)
 
 .ceo-graph-lane-head .ceo-biz-pill
@@ -1124,7 +1146,7 @@ pre.ceo-snip
 
 .ceo-graph-lane-meta
   display: block
-  margin-top: 6px
+  margin-top: var(--nt-space-2)
   font-size: var(--nt-fs-caption)
   color: var(--nt-text-3)
   font-family: var(--nt-font-mono)
@@ -1132,9 +1154,9 @@ pre.ceo-snip
 
 .ceo-graph-wfs
   position: relative
-  margin-left: 12px
-  padding-left: 12px
-  margin-top: 10px
+  margin-left: var(--nt-space-3)
+  padding-left: var(--nt-space-3)
+  margin-top: var(--nt-space-3)
 
 .ceo-graph-wfs::before
   content: ''
@@ -1146,7 +1168,7 @@ pre.ceo-snip
 
 .ceo-graph-wf
   position: relative
-  margin-bottom: 10px
+  margin-bottom: var(--nt-space-3)
 
 .ceo-graph-wf::before
   content: ''
@@ -1160,7 +1182,7 @@ pre.ceo-snip
   display: block
   width: 100%
   text-align: left
-  padding: 10px 12px
+  padding: var(--nt-space-3) var(--nt-space-3)
   cursor: pointer
   min-height: 44px
   transition: border-color var(--nt-transition)
@@ -1171,7 +1193,7 @@ pre.ceo-snip
 .ceo-graph-wf-head
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
 
 .ceo-graph-wf-name
   font-size: var(--nt-fs-panel)
@@ -1182,7 +1204,7 @@ pre.ceo-snip
   display: block
   font-size: var(--nt-fs-caption)
   color: var(--nt-text-3)
-  margin-top: 4px
+  margin-top: var(--nt-space-1)
 
 .ceo-graph-wf-status.red
   color: var(--nt-danger)
@@ -1194,19 +1216,19 @@ pre.ceo-snip
   display: block
   font-size: var(--nt-fs-micro)
   color: var(--nt-text-3)
-  margin-top: 4px
+  margin-top: var(--nt-space-1)
 
 .ceo-graph-nodes
-  margin-top: 6px
+  margin-top: var(--nt-space-2)
   display: grid
-  gap: 6px
+  gap: var(--nt-space-2)
 
 .ceo-graph-node
   position: relative
   display: flex
   align-items: center
-  gap: 8px
-  padding: 6px 10px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
   min-height: 44px
   background: var(--nt-bg-2)
   border: 1px solid var(--nt-border-1)
@@ -1245,7 +1267,7 @@ pre.ceo-snip
   position: absolute
   inset: -1px
   border-radius: inherit
-  padding: 1.5px
+  padding: calc(var(--nt-space-1) / 2)
   background: conic-gradient(from var(--ceo-graph-angle), transparent 0 72%, var(--nt-accent) 88%, transparent 100%)
   -webkit-mask: linear-gradient(var(--nt-ink-inverse) 0 0) content-box, linear-gradient(var(--nt-ink-inverse) 0 0)
   -webkit-mask-composite: xor
@@ -1276,7 +1298,7 @@ pre.ceo-snip
 .ceo-graph-lane-card:focus-visible,
 .ceo-graph-wf-card:focus-visible,
 .ceo-graph-node:focus-visible
-  outline: 2px solid var(--nt-accent)
+  outline: var(--focus-ring)
   outline-offset: 4px
 
 // ========== 2026-11-10 经营脉冲 + 公司运转图（视觉重做 v2） ==========
@@ -1300,8 +1322,8 @@ pre.ceo-snip
   position: relative
   display: flex
   flex-direction: column
-  gap: 4px
-  padding: 14px 20px 15px
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-4) var(--nt-space-5)
   text-align: left
   background: none
   border: none
@@ -1337,7 +1359,7 @@ pre.ceo-snip
 .ceo-pulse__num
   font-family: var(--nt-font-mono)
   font-variant-numeric: tabular-nums
-  font-size: 26px
+  font-size: var(--nt-fs-hero)
   font-weight: 700
   line-height: 1.15
   color: var(--ceo-text-strong)
@@ -1351,7 +1373,7 @@ pre.ceo-snip
   position: relative
   display: block
   height: 3px
-  margin-top: 4px
+  margin-top: var(--nt-space-1)
   border-radius: var(--nt-radius-pill)
   background: color-mix(in srgb, var(--nt-border-2) 42%, transparent)
   overflow: hidden
@@ -1375,8 +1397,8 @@ pre.ceo-snip
   display: flex
   flex-wrap: wrap
   align-items: center
-  gap: 6px 18px
-  padding: 9px 20px
+  gap: var(--nt-space-2) var(--nt-space-4)
+  padding: var(--nt-space-2) var(--nt-space-5)
   border-top: 1px solid var(--ceo-line)
   background: var(--ceo-surface-ghost)
   font-size: var(--nt-fs-micro)
@@ -1387,20 +1409,20 @@ pre.ceo-snip
 
 .ceo-pulse__coverage
   margin-left: auto
-  padding: 1px 9px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border: 1px dashed var(--ceo-line-strong)
   border-radius: var(--nt-radius-pill)
   color: var(--ceo-text-muted)
 
 .ceo-pulse__item:focus-visible
-  outline: 2px solid var(--nt-accent)
+  outline: var(--focus-ring)
   outline-offset: -2px
 
 // ---------- 公司运转图 ----------
 .ceo-ops
   position: relative
   margin: var(--ceo-space-4) var(--ceo-space-5) 0
-  padding: 20px 20px 16px
+  padding: var(--nt-space-5) var(--nt-space-5) var(--nt-space-4)
   background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 5%, var(--nt-bg-1)) 0%, var(--nt-bg-1) 220px)
   border: 1px solid var(--ceo-line)
   border-radius: var(--nt-radius-l)
@@ -1412,7 +1434,7 @@ pre.ceo-snip
   justify-content: space-between
   gap: var(--ceo-space-4)
   flex-wrap: wrap
-  padding-bottom: 14px
+  padding-bottom: var(--nt-space-4)
   border-bottom: 1px solid var(--ceo-line)
 
 .ceo-ops__kicker
@@ -1424,8 +1446,8 @@ pre.ceo-snip
   color: var(--nt-accent)
 
 .ceo-ops__title h2
-  margin: 4px 0 3px
-  font-size: 18px
+  margin: var(--nt-space-1) 0
+  font-size: var(--nt-fs-num-lg)
   font-weight: 700
   letter-spacing: 0.01em
   color: var(--ceo-text-strong)
@@ -1439,15 +1461,15 @@ pre.ceo-snip
   display: flex
   align-items: center
   flex-wrap: wrap
-  gap: 6px 14px
-  padding-top: 2px
+  gap: var(--nt-space-2) var(--nt-space-4)
+  padding-top: calc(var(--nt-space-1) / 2)
   font-size: var(--nt-fs-micro)
   color: var(--ceo-text-muted)
 
 .ceo-ops__legend span
   display: inline-flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
 
 .ceo-ops__legend .flow-active::before,
 .ceo-ops__legend .flow-stalled::before,
@@ -1494,8 +1516,8 @@ pre.ceo-snip
   display: flex
   flex-direction: column
   justify-content: center
-  gap: 3px
-  padding: 10px 14px
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-3) var(--nt-space-4)
   border-radius: var(--nt-radius-m)
 
 .ceo-ops__owner-card
@@ -1518,14 +1540,14 @@ pre.ceo-snip
 .ceo-ops__ceo
   flex-direction: row
   align-items: center
-  gap: 12px
-  padding: 12px 22px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-6)
   border: 1px solid var(--nt-accent-border)
   background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 11%, var(--nt-bg-2)) 0%, color-mix(in srgb, var(--nt-accent) 4%, var(--nt-bg-1)) 100%)
   box-shadow: var(--ceo-shadow-glow), inset 0 0 0 1px color-mix(in srgb, var(--nt-accent) 16%, transparent)
 
 .ceo-ops__ceo .name
-  font-size: 17px
+  font-size: var(--nt-fs-num-lg)
   font-weight: 700
   letter-spacing: 0.01em
   color: var(--ceo-text-strong)
@@ -1564,7 +1586,7 @@ pre.ceo-snip
 .ceo-ops__bus .down,
 .ceo-ops__bus .up
   position: relative
-  padding: 0 10px
+  padding: 0 var(--nt-space-3)
   background: var(--nt-bg-1)
 
 .ceo-ops__bus .down
@@ -1578,8 +1600,8 @@ pre.ceo-snip
   position: relative
   display: grid
   grid-template-columns: repeat(6, minmax(136px, 1fr))
-  gap: 10px
-  padding-top: 22px
+  gap: var(--nt-space-3)
+  padding-top: var(--nt-space-6)
   scrollbar-width: thin
 
 // 派活母线：只横一条，不穿越卡片
@@ -1679,9 +1701,9 @@ pre.ceo-snip
   position: relative
   display: flex
   flex-direction: column
-  gap: 4px
+  gap: var(--nt-space-1)
   width: 100%
-  padding: 11px 12px
+  padding: var(--nt-space-3)
   text-align: left
   background: linear-gradient(180deg, color-mix(in srgb, var(--ceo-domain) 12%, var(--nt-bg-1)) 0%, var(--ceo-surface-card) 46%)
   border: 1px solid var(--ceo-line)
@@ -1708,7 +1730,7 @@ pre.ceo-snip
 .ceo-ops__module-top
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   min-width: 0
 
 .ceo-ops__module-top .name
@@ -1723,7 +1745,7 @@ pre.ceo-snip
   margin-left: auto
   display: inline-flex
   align-items: center
-  gap: 4px
+  gap: var(--nt-space-1)
   flex: none
   font-size: var(--nt-fs-micro)
   color: var(--nt-success)
@@ -1739,7 +1761,7 @@ pre.ceo-snip
   animation: ceo-live-pulse 2.4s ease-in-out infinite
 
 .ceo-ops__module .job
-  padding-left: 7px
+  padding-left: var(--nt-space-2)
   border-left: 2px solid color-mix(in srgb, var(--ceo-domain) 72%, transparent)
   font-size: var(--nt-fs-caption)
   line-height: 1.45
@@ -1757,9 +1779,9 @@ pre.ceo-snip
 
 .ceo-ops__module .metrics
   display: flex
-  gap: 14px
-  margin-top: 5px
-  padding-top: 7px
+  gap: var(--nt-space-4)
+  margin-top: var(--nt-space-1)
+  padding-top: var(--nt-space-2)
   border-top: 1px dashed var(--ceo-line)
 
 .ceo-ops__module .metric
@@ -1770,7 +1792,7 @@ pre.ceo-snip
 .ceo-ops__module .metric b
   font-family: var(--nt-font-mono)
   font-variant-numeric: tabular-nums
-  font-size: 17px
+  font-size: var(--nt-fs-num-lg)
   line-height: 1.2
   color: var(--ceo-text-strong)
 
@@ -1787,9 +1809,9 @@ pre.ceo-snip
   position: relative
   display: flex
   flex-direction: column
-  gap: 6px
-  margin-top: 10px
-  padding-left: 10px
+  gap: var(--nt-space-2)
+  margin-top: var(--nt-space-3)
+  padding-left: var(--nt-space-3)
 
 .ceo-ops__entities::before
   content: ''
@@ -1804,8 +1826,8 @@ pre.ceo-snip
   display: grid
   grid-template-columns: auto minmax(0, 1fr) auto
   align-items: center
-  gap: 6px
-  padding: 6px 8px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-2)
   text-align: left
   background: var(--ceo-surface-inset)
   border: 1px solid var(--ceo-line)
@@ -1871,7 +1893,7 @@ pre.ceo-snip
 .ceo-ops__coverage-label
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
   margin: 0
   font-size: var(--nt-fs-caption)
   font-weight: 600
@@ -1891,21 +1913,21 @@ pre.ceo-snip
 
 .ceo-ops__coverage-label .hint::before
   content: '·'
-  margin-right: 6px
+  margin-right: var(--nt-space-2)
 
 .ceo-ops__coverage-chips
   display: flex
   flex-wrap: wrap
-  gap: 6px
-  margin: 9px 0 0
+  gap: var(--nt-space-2)
+  margin: var(--nt-space-2) 0 0
   padding: 0
   list-style: none
 
 .ceo-ops__ghost
   display: inline-flex
   align-items: center
-  gap: 6px
-  padding: 3px 10px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-1) var(--nt-space-3)
   font-size: var(--nt-fs-micro)
   color: var(--ceo-text-muted)
   border: 1px dashed var(--ceo-line-strong)
@@ -1918,14 +1940,14 @@ pre.ceo-snip
   color: var(--ceo-text-soft)
 
 .ceo-ops__notice
-  margin: 10px 0 0
+  margin: var(--nt-space-3) 0 0
   font-size: var(--nt-fs-micro)
   line-height: 1.65
   color: var(--ceo-text-muted)
 
 .ceo-ops-empty
   margin: var(--ceo-space-4) var(--ceo-space-5) 0
-  padding: 24px
+  padding: var(--nt-space-6)
   border: 1px dashed var(--ceo-line-strong)
   border-radius: var(--nt-radius-l)
   text-align: center
@@ -1934,7 +1956,7 @@ pre.ceo-snip
 .ceo-ops__module:focus-visible,
 .ceo-ops__entity:focus-visible,
 button.ceo-decide-item:focus-visible
-  outline: 2px solid var(--nt-accent)
+  outline: var(--focus-ring)
   outline-offset: 4px
 
 // 决策区可点击项：清除 button 默认外观，保持卡片视觉
@@ -1995,7 +2017,7 @@ button.ceo-decide-item
     border-top: 1px solid var(--ceo-line)
 
   .ceo-tile
-    padding: 0 16px
+    padding: 0 var(--nt-space-4)
 
   .ceo-tile:first-child
     padding-left: 0
@@ -2023,14 +2045,14 @@ button.ceo-decide-item
 
 @media (max-width: 799px)
   .ceo-ops
-    padding: 16px 14px 14px
+    padding: var(--nt-space-4) var(--nt-space-4) var(--nt-space-4)
 
   .ceo-ops__grid
     grid-template-columns: repeat(2, minmax(0, 1fr))
 
 @media (max-width: 559px)
   .ceo-hero
-    padding: 20px 18px
+    padding: var(--nt-space-5) var(--nt-space-4)
     margin-top: var(--ceo-space-4)
 
   .ceo-hero-tiles
@@ -2038,20 +2060,20 @@ button.ceo-decide-item
     gap: var(--ceo-space-4) 0
 
   .ceo-tile
-    padding: 0 12px
+    padding: 0 var(--nt-space-3)
 
   .ceo-tile:nth-child(3)
     padding-left: 0
     border-left: none
 
   .ceo-tile-num
-    font-size: 26px
+    font-size: var(--nt-fs-hero)
 
   .ceo-ops__grid
     grid-template-columns: 1fr
 
   .ceo-ops__coverage-chips
-    gap: 5px
+    gap: var(--nt-space-1)
 
 @media (prefers-reduced-motion: reduce)
   .ceo-ops__col::before,

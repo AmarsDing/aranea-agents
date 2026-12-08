@@ -188,7 +188,17 @@ func (l *chatSessionRunLifecycle) EscalateToDurableByUser(ctx context.Context, s
 
 // EscalateToDurableOnShutdown escalates an interactive session run to durable mode
 // during server shutdown, so the durable worker auto-resumes it after restart.
+// Sessions parked in awaiting_user (clarification/HITL) have no active runner
+// to resume: finalize the held run instead of creating a zombie durable row
+// that would block subsequent turns with SESSION_RUN/CONFLICT.
 func (l *chatSessionRunLifecycle) EscalateToDurableOnShutdown(ctx context.Context, sessionID, sessionRunID string) bool {
+	if l != nil && l.runs != nil && strings.TrimSpace(sessionID) != "" {
+		if entry, ok := l.runs.GetStatus(strings.TrimSpace(sessionID)); ok &&
+			strings.EqualFold(strings.TrimSpace(entry.Status), string(biz.RunStateAwaitingUser)) {
+			l.CompleteHeldSessionRun(ctx, sessionID)
+			return false
+		}
+	}
 	return l.escalateToDurable(ctx, sessionID, sessionRunID, sessstatus.StatusReasonServerShutdown)
 }
 

@@ -129,7 +129,7 @@ func TestVaultSyncRunner_SyncOnce_Restart_DetectsDeletedFromDB(t *testing.T) {
 	}
 }
 
-// ── SyncOnce：Scan 失败 → sync_state=error，不刷新 lastSyncAt ──────────────
+// ── SyncOnce：根目录不可达 → sync_state=unreachable 且退避，不刷新 lastSyncAt（A1）──
 
 func TestVaultSyncRunner_SyncOnce_ScanFailure_MarksError(t *testing.T) {
 	repo := newVaultSyncMemRepo()
@@ -137,16 +137,15 @@ func TestVaultSyncRunner_SyncOnce_ScanFailure_MarksError(t *testing.T) {
 	repo.collections[vault.ID] = vault
 
 	r := newTestRunner(repo, nil)
-	err := r.SyncOnce(context.Background(), vault)
-	if err == nil {
-		t.Fatal("expected scan error for missing root")
+	if err := r.SyncOnce(context.Background(), vault); err != nil {
+		t.Fatalf("unreachable root should degrade gracefully without error loop, got %v", err)
 	}
 	col := repo.collections[vault.ID]
-	if col.SyncState != "error" {
-		t.Errorf("SyncState = %q, want error", col.SyncState)
+	if col.SyncState != "unreachable" {
+		t.Errorf("SyncState = %q, want unreachable", col.SyncState)
 	}
 	if col.LastSyncAt != "" {
-		t.Errorf("LastSyncAt must not be refreshed on failure, got %q", col.LastSyncAt)
+		t.Errorf("LastSyncAt must not be refreshed on unreachable, got %q", col.LastSyncAt)
 	}
 }
 

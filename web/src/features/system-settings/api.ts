@@ -84,10 +84,10 @@ export async function updateSystemSettings(input: UpdateSystemSettingsInput): Pr
     speechTtsSpeedRatio: speech?.ttsSpeedRatio,
     speechTtsAppKey: speech?.ttsAppKey,
     speechTtsAccessKey: speech?.ttsAccessKey,
-    // X-Api-Key 鉴权模式（M74）：kratos 契约为必填键，feature 层尚未接线——
-    // 显式 undefined（JSON 序列化时键被省略）保持线上行为不变。
-    speechAsrApiKey: undefined,
-    speechTtsApiKey: undefined,
+    // X-Api-Key 鉴权模式（火山控制台新 API Key，M74 真机校准）：write-only，
+    // 非空即替换并存值；undefined 时 JSON 序列化省略键，保留存值。
+    speechAsrApiKey: speech?.asrApiKey,
+    speechTtsApiKey: speech?.ttsApiKey,
     // Tri-state: undefined → key omitted from JSON → proto3 optional unset →
     // backend keeps stored value (env fallback preserved).
     speechArchiveUserAudio: speech?.archiveUserAudio,

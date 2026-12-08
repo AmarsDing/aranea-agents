@@ -11,7 +11,7 @@ const stubs = {
     props: ['label', 'disable', 'loading', 'icon', 'ariaLabel'],
     emits: ['click'],
     template:
-      '<button type="button" :disabled="disable" :aria-label="ariaLabel" v-bind="$attrs" @click="$emit(\'click\')">{{ label || icon }}</button>',
+      '<button type="button" :disabled="disable" :aria-label="ariaLabel" :aria-busy="loading ? \'true\' : undefined" v-bind="$attrs" @click="$emit(\'click\')">{{ label || icon }}</button>',
   },
   'q-tooltip': { template: '<span class="q-tooltip-stub"><slot /></span>' },
   'q-separator': { template: '<hr />' },
@@ -116,8 +116,8 @@ describe('BulkActionBar', () => {
 
     expect(wrapper.get('[data-test="bulk-bar"]').attributes('aria-busy')).toBe('true');
     expect(wrapper.get('[data-test="bulk-action-enable"]').attributes('disabled')).toBeDefined();
-    expect(wrapper.getComponent('[data-test="bulk-action-enable"]').props('loading')).toBe(true);
-    expect(wrapper.getComponent('[data-test="bulk-action-delete"]').props('loading')).toBe(false);
+    expect(wrapper.get('[data-test="bulk-action-enable"]').attributes('aria-busy')).toBe('true');
+    expect(wrapper.get('[data-test="bulk-action-delete"]').attributes('aria-busy')).toBeUndefined();
   });
 
   it('error 以 role=alert 就地展示并可重试上一次动作', async () => {

@@ -31,6 +31,9 @@ export type ListMCPServersRequest = {
   page: number | undefined;
   pageSize: number | undefined;
   search: string | undefined;
+  transport: string | undefined;
+  enabled: string | undefined;
+  healthStatus: string | undefined;
 };
 
 export type ListMCPServersResponse = {
@@ -42,10 +45,15 @@ export type ListMCPServersResponse = {
   summary: MCPUsageSummary | undefined;
 };
 
-// MCPUsageSummary 是 MCP 采纳汇总：多少 Agent 的有效工具策略开启了 MCP 门禁。
+// MCPUsageSummary 是 MCP 采纳与全量目录汇总统计，避免前端按单页计算漏数。
 export type MCPUsageSummary = {
   enabledAgentCount: number | undefined;
   totalAgentCount: number | undefined;
+  totalServerCount: number | undefined;
+  enabledServerCount: number | undefined;
+  healthyServerCount: number | undefined;
+  errorServerCount: number | undefined;
+  totalToolCount: number | undefined;
 };
 
 export type CreateMCPServerRequest = {
@@ -98,6 +106,9 @@ export type MCPServerTestResponse = {
 export type ValidateMCPServerRequest = {
   enabled: boolean | undefined;
   configJson: string | undefined;
+  // Optional existing server ID: when validating an edited server whose secrets
+  // were returned redacted ("******"), merge stored encrypted secrets before probing.
+  serverId: string | undefined;
 };
 
 export type ValidateMCPServerResponse = {
@@ -156,14 +167,92 @@ export type DeleteMCPServerUserCredentialRequest = {
   credentialKey: string | undefined;
 };
 
+export type MCPRuntimeStatus = {
+  name: string | undefined;
+  available: boolean | undefined;
+  path: string | undefined;
+  version: string | undefined;
+};
+
+export type CheckMCPRuntimesResponse = {
+  runtimes: MCPRuntimeStatus[] | undefined;
+};
+
+export type MCPServerToolInfo = {
+  name: string | undefined;
+  description: string | undefined;
+  inputSchemaJson: string | undefined;
+  disabled: boolean | undefined;
+};
+
+export type MCPServerResourceInfo = {
+  name: string | undefined;
+  uri: string | undefined;
+  description: string | undefined;
+  mimeType: string | undefined;
+};
+
+export type InspectMCPServerToolsRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+};
+
+export type InspectMCPServerToolsResponse = {
+  ok: boolean | undefined;
+  message: string | undefined;
+  durationMs: number | undefined;
+  tools: MCPServerToolInfo[] | undefined;
+  resources: MCPServerResourceInfo[] | undefined;
+};
+
+export type CallMCPServerToolRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+  //
+  // Behaviors: REQUIRED
+  toolName: string | undefined;
+  argumentsJson: string | undefined;
+};
+
+export type CallMCPServerToolResponse = {
+  ok: boolean | undefined;
+  resultJson: string | undefined;
+  errorMessage: string | undefined;
+  durationMs: number | undefined;
+};
+
+export type MCPServerAgentRef = {
+  agentId: string | undefined;
+  agentKey: string | undefined;
+  displayName: string | undefined;
+  mode: string | undefined;
+};
+
+export type ListMCPServerAgentsRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+};
+
+export type ListMCPServerAgentsResponse = {
+  items: MCPServerAgentRef[] | undefined;
+  total: number | undefined;
+};
+
 export interface MCPServerService {
   ListMCPServers(request: ListMCPServersRequest): Promise<ListMCPServersResponse>;
   CreateMCPServer(request: CreateMCPServerRequest): Promise<MCPServer>;
+  CheckMCPRuntimes(request: wellKnownEmpty): Promise<CheckMCPRuntimesResponse>;
   GetMCPServer(request: GetMCPServerRequest): Promise<MCPServer>;
   UpdateMCPServer(request: UpdateMCPServerRequest): Promise<MCPServer>;
   DeleteMCPServer(request: DeleteMCPServerRequest): Promise<wellKnownEmpty>;
   TestMCPServer(request: TestMCPServerRequest): Promise<MCPServerTestResponse>;
   ValidateMCPServer(request: ValidateMCPServerRequest): Promise<ValidateMCPServerResponse>;
+  InspectMCPServerTools(request: InspectMCPServerToolsRequest): Promise<InspectMCPServerToolsResponse>;
+  CallMCPServerTool(request: CallMCPServerToolRequest): Promise<CallMCPServerToolResponse>;
+  ListMCPServerAgents(request: ListMCPServerAgentsRequest): Promise<ListMCPServerAgentsResponse>;
   ListMCPServerUserCredentials(request: ListMCPServerUserCredentialsRequest): Promise<ListMCPServerUserCredentialsResponse>;
   UpsertMCPServerUserCredential(request: UpsertMCPServerUserCredentialRequest): Promise<MCPServerUserCredential>;
   DeleteMCPServerUserCredential(request: DeleteMCPServerUserCredentialRequest): Promise<wellKnownEmpty>;
@@ -194,6 +283,15 @@ export function createMCPServerServiceClient(
       if (request.search) {
         queryParams.push(`search=${encodeURIComponent(request.search.toString())}`)
       }
+      if (request.transport) {
+        queryParams.push(`transport=${encodeURIComponent(request.transport.toString())}`)
+      }
+      if (request.enabled) {
+        queryParams.push(`enabled=${encodeURIComponent(request.enabled.toString())}`)
+      }
+      if (request.healthStatus) {
+        queryParams.push(`healthStatus=${encodeURIComponent(request.healthStatus.toString())}`)
+      }
       let uri = path;
       if (queryParams.length > 0) {
         uri += `?${queryParams.join("&")}`
@@ -223,6 +321,23 @@ export function createMCPServerServiceClient(
         service: "MCPServerService",
         method: "CreateMCPServer",
       }) as Promise<MCPServer>;
+    },
+    CheckMCPRuntimes(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/mcp-servers/runtimes`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "MCPServerService",
+        method: "CheckMCPRuntimes",
+      }) as Promise<CheckMCPRuntimesResponse>;
     },
     GetMCPServer(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.id) {
@@ -320,6 +435,66 @@ export function createMCPServerServiceClient(
         service: "MCPServerService",
         method: "ValidateMCPServer",
       }) as Promise<ValidateMCPServerResponse>;
+    },
+    InspectMCPServerTools(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/mcp-servers/${request.id}/inspect`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "MCPServerService",
+        method: "InspectMCPServerTools",
+      }) as Promise<InspectMCPServerToolsResponse>;
+    },
+    CallMCPServerTool(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/mcp-servers/${request.id}/call-tool`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "MCPServerService",
+        method: "CallMCPServerTool",
+      }) as Promise<CallMCPServerToolResponse>;
+    },
+    ListMCPServerAgents(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/mcp-servers/${request.id}/agents`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "MCPServerService",
+        method: "ListMCPServerAgents",
+      }) as Promise<ListMCPServerAgentsResponse>;
     },
     ListMCPServerUserCredentials(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.mcpServerId) {

@@ -206,7 +206,26 @@ func (s *KnowledgeService) RepairPendingKnowledgeIndexes(ctx context.Context, li
 			if repaired+failed >= limit {
 				break
 			}
+			// B5：正文为空白时直接标为 empty 终态，不再每 5 分钟空转修复且不计入 repaired。
+			if strings.TrimSpace(doc.ContentText) == "" {
+				if err := s.uc.MarkDocumentEmpty(ctx, doc.ID, doc.ContentHash); err != nil {
+					s.lg.Warn("索引修复标记空文档终态失败",
+						loggateway.StepID("knowledge.index_repair"),
+						loggateway.Str("doc_id", doc.ID),
+						loggateway.Err(err))
+					failed++
+				}
+				continue
+			}
 			if s.reembedOneDocument(ctx, s.uc, embedder, col, doc, 0, 0, "", flow) {
+				if err := s.uc.RebuildCurrentBlockIndex(ctx, doc.ID); err != nil {
+					s.lg.Warn("索引修复完成，链接索引等待修复", loggateway.StepID("knowledge.index_repair"), loggateway.Str("doc_id", doc.ID), loggateway.Err(err))
+				}
+				// B5：仅在修复后确实产生分块（发生实质变化）时才计入 repaired。
+				if updated, gerr := s.uc.GetDocument(ctx, doc.ID); gerr == nil && updated.ChunkCount == 0 {
+					_ = s.uc.MarkDocumentEmpty(ctx, doc.ID, updated.ContentHash)
+					continue
+				}
 				repaired++
 			} else {
 				failed++
@@ -351,9 +370,6 @@ func (s *KnowledgeService) reembedOneDocument(ctx context.Context, uc *biz.Knowl
 	// G-32 T5 决策9：diff 帧先于终态 indexed 帧。
 	s.publishKnowledgeChunksDiff(col.ID, doc.ID, commitStats, "reembed")
 	s.publishKnowledgeIngest(col.ID, doc.ID, "indexed", "", childCount)
-	if err := uc.RebuildCurrentBlockIndex(ctx, doc.ID); err != nil {
-		s.lg.Warn("重嵌入完成，链接索引等待修复", loggateway.StepID("knowledge.reembed.doc_done"), loggateway.Err(err))
-	}
 	s.lg.Info("knowledge reembed document done", // K7 每文档 done
 		loggateway.StepID("knowledge.reembed.doc_done"),
 		loggateway.Str("doc_id", doc.ID),

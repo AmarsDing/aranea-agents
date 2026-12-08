@@ -164,10 +164,7 @@ func mergeMCPJSONValue(cur, pat any) any {
 	curMap, curOK := cur.(map[string]any)
 	patMap, patOK := pat.(map[string]any)
 	if curOK && patOK {
-		out := make(map[string]any, len(curMap)+len(patMap))
-		for k, v := range curMap {
-			out[k] = v
-		}
+		out := make(map[string]any, len(patMap))
 		for k, pv := range patMap {
 			cv, has := curMap[k]
 			if s, ok := pv.(string); ok && isMCPSensitiveConfigKey(k) && shouldPreserveMCPSecret(s) && has {

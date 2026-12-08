@@ -16,10 +16,50 @@ import (
 	araneasession "aranea-agents/internal/session"
 	"aranea-agents/pkg/loggateway"
 
+	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
 	trpcartifact "trpc.group/trpc-go/trpc-agent-go/artifact"
 	trpcevolution "trpc.group/trpc-go/trpc-agent-go/evolution"
 	trpcsession "trpc.group/trpc-go/trpc-agent-go/session"
 )
+
+type roundTripSessionKey struct{}
+
+// WithSessionID binds the active chat/team session ID onto ctx so cached
+// Agents built for an earlier session (or startup prewarm) route provider
+// retry notices and abnormal-finish observations to the current live session.
+func WithSessionID(ctx context.Context, sessionID string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, roundTripSessionKey{}, sid)
+}
+
+// SessionIDFromContext extracts a session ID previously attached via WithSessionID.
+func SessionIDFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	sid, _ := ctx.Value(roundTripSessionKey{}).(string)
+	return strings.TrimSpace(sid)
+}
+
+func resolveRoundTripSessionID(ctx context.Context, fallback string) string {
+	if sid := SessionIDFromContext(ctx); sid != "" {
+		return sid
+	}
+	if ctx != nil {
+		if inv, ok := trpcagent.InvocationFromContext(ctx); ok && inv != nil && inv.Session != nil {
+			if sid := strings.TrimSpace(inv.Session.ID); sid != "" {
+				return sid
+			}
+		}
+	}
+	return fallback
+}
 
 // TurnReadDeps provides read-only access to biz repositories and use-cases
 // needed during each chat turn (agent lookup, tool registry, model catalog, …).
@@ -137,7 +177,7 @@ func (d TurnDeps) RoundTripForSession(sessionID string) *provider.RoundTrip {
 	if h := rt.OnAbnormalFinish; h != nil {
 		base := h
 		rt.OnAbnormalFinish = func(ctx context.Context, obs provider.FinishObservation) {
-			obs.SessionID = sessionID
+			obs.SessionID = resolveRoundTripSessionID(ctx, sessionID)
 			base(ctx, obs)
 		}
 	}
@@ -161,15 +201,19 @@ func (d TurnDeps) RoundTripForSession(sessionID string) *provider.RoundTrip {
 			"message":     msg,
 			"agent_key":   "provider",
 		}
-		ctx := req.Context()
+		var ctx context.Context
+		if req != nil {
+			ctx = req.Context()
+		}
 		if ctx == nil {
 			ctx = context.Background()
 		}
-		bus.Publish(ctx, biz.NewSystemNoticeEvent(sessionID, "llm_retry", msg, meta))
+		targetSessionID := resolveRoundTripSessionID(ctx, sessionID)
+		bus.Publish(ctx, biz.NewSystemNoticeEvent(targetSessionID, "llm_retry", msg, meta))
 		if lg != nil {
 			lg.Warn("LLM 重试事件已发布",
 				loggateway.StepID("provider.llm_retry"),
-				loggateway.SessionID(sessionID),
+				loggateway.SessionID(targetSessionID),
 				loggateway.Int("attempt", attempt),
 				loggateway.Int("max_retries", maxRetries),
 				loggateway.Int64("delay_ms", delay.Milliseconds()))

@@ -304,6 +304,15 @@ export interface CompactSessionResult {
 
 export type CompressStatus = 'normal' | 'optimizing' | 'optimized' | 'compressing';
 
+export interface SessionSummaryItem {
+  id: string;
+  from_turn: number;
+  to_turn: number;
+  token_estimate: number;
+  summary_markdown: string;
+  created_at: string;
+}
+
 export type MessageSearchResult = {
   id: string;
   session_id: string;

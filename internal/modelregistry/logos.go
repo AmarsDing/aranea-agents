@@ -44,7 +44,9 @@ func SyncProviderLogos(ctx context.Context, store *Store, cat Directory, logosBa
 	}
 
 	ids := make([]string, 0, len(cat))
-	want := map[string]struct{}{}
+	want := map[string]struct{}{
+		defaultLogoID: {},
+	}
 	for id := range cat {
 		safe := safeProviderLogoID(id)
 		if safe == "" {

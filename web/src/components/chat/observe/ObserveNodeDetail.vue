@@ -181,7 +181,7 @@ function memberStatusLabel(status: string): string {
   display: flex
   align-items: center
   justify-content: center
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   font-weight: 600
   flex-shrink: 0
 
@@ -189,7 +189,7 @@ function memberStatusLabel(status: string): string {
   flex: 1
 
 .observe-node-detail__name
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   font-weight: 600
   margin: 0 0 var(--nt-space-1)
 
@@ -197,7 +197,7 @@ function memberStatusLabel(status: string): string {
   margin-bottom: var(--nt-space-4)
 
 .observe-node-detail__section-title
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 600
   color: var(--color-text-secondary)
   margin: 0 0 var(--nt-space-2)
@@ -205,16 +205,16 @@ function memberStatusLabel(status: string): string {
 .observe-node-detail__error
   display: flex
   align-items: flex-start
-  gap: 6px
+  gap: var(--nt-space-2)
   padding: var(--nt-space-2)
   border-radius: 6px
   background: color-mix(in srgb, var(--color-danger) 8%, transparent)
   color: var(--color-danger)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   word-break: break-word
 
 .observe-node-detail__description
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   color: var(--color-text-secondary)
   margin: 0
   line-height: 1.5
@@ -222,12 +222,12 @@ function memberStatusLabel(status: string): string {
 .observe-node-detail__text-output
   display: flex
   align-items: flex-start
-  gap: 6px
+  gap: var(--nt-space-2)
   padding: var(--nt-space-2)
   border-radius: 6px
   background: color-mix(in srgb, var(--color-success) 8%, transparent)
   color: var(--color-text-secondary)
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   word-break: break-word
 
 .observe-node-detail__member-list
@@ -250,7 +250,7 @@ function memberStatusLabel(status: string): string {
   display: flex
   align-items: center
   justify-content: center
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 600
   flex-shrink: 0
 
@@ -293,21 +293,21 @@ function memberStatusLabel(status: string): string {
   flex-direction: column
 
 .observe-node-detail__member-name
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 500
   overflow: hidden
   text-overflow: ellipsis
   white-space: nowrap
 
 .observe-node-detail__member-action
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
   overflow: hidden
   text-overflow: ellipsis
   white-space: nowrap
 
 .observe-node-detail__member-status
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   flex-shrink: 0
 
   &--completed
@@ -330,7 +330,7 @@ function memberStatusLabel(status: string): string {
 .observe-node-detail__media-grid
   display: grid
   grid-template-columns: repeat(2, 1fr)
-  gap: 6px
+  gap: var(--nt-space-2)
 
 .observe-node-detail__media-item
   aspect-ratio: 1
@@ -348,11 +348,11 @@ function memberStatusLabel(status: string): string {
   object-fit: cover
 
 .observe-node-detail__meta
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
 
 .observe-node-detail__meta-row
   display: flex
-  gap: 6px
+  gap: var(--nt-space-2)
   margin-bottom: var(--nt-space-1)
 
 .observe-node-detail__meta-label

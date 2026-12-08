@@ -250,8 +250,18 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
       s = mergeStepLiveText(s);
     }
     // For same version (streaming updates), merge content fields instead of replacing
+    // and avoid letting empty metadata-only fields erase already-streamed live text
+    // or letting a stale non-terminal frame regress a terminal step.
     if (ex && s.Version === ex.Version) {
-      steps.value.set(s.ID, { ...ex, ...s });
+      if (isTerminalStepStatus(ex.Status) && !isTerminalStepStatus(s.Status)) {
+        return;
+      }
+      const merged: Step = { ...ex, ...s };
+      if (!isTerminalStepStatus(s.Status)) {
+        if (!s.Content && ex.Content) merged.Content = ex.Content;
+        if (!s.Reasoning && ex.Reasoning) merged.Reasoning = ex.Reasoning;
+      }
+      steps.value.set(s.ID, merged);
     } else {
       steps.value.set(s.ID, { ...s });
     }
@@ -335,14 +345,15 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
     const sid = String(chatSessionId || '').trim();
     if (!sid) return false;
     if (status !== 'paused' && status !== 'running') return false;
+    let patched = false;
     for (const ms of memberSessions.value.values()) {
       if (ms.SessionID !== sid) continue;
-      if (ms.Status === status) return false;
-      if (TERMINAL_MEMBER_SESSION_STATUSES.has(ms.Status)) return false;
+      if (ms.Status === status) continue;
+      if (TERMINAL_MEMBER_SESSION_STATUSES.has(ms.Status)) continue;
       ms.Status = status; // 仅覆写 Status；Version/资料字段保持不动
-      return true;
+      patched = true;
     }
-    return false;
+    return patched;
   }
 
   function upsertPlanBoard(pb: PlanBoard) {
@@ -467,6 +478,10 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
   function appendStepDelta(stepId: string, field: string, chunk: string, deltaSeq?: number, generation?: string) {
     const s = steps.value.get(stepId);
     if (!s) return;
+    // Guard against WS priority inversion (step.completed on high lane overtaking
+    // trailing step.streaming chunks on normal lane): never append deltas onto a
+    // step that has already reached a terminal status.
+    if (isTerminalStepStatus(s.Status)) return;
     if (!chunk) return;
     if (!shouldApplyDelta(stepId, field, deltaSeq)) return;
     // W-1: 代际变化 = 后端活性重连重发——先重置累积值再 append 本 chunk
@@ -765,8 +780,10 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
 
   function clearSession(spiritSessionId: string) {
     sessionGenerations.set(spiritSessionId, (sessionGenerations.get(spiritSessionId) ?? 0) + 1);
+    const deletedTaskIds = new Set<string>();
     for (const [id, t] of tasks.value) {
       if (t.SessionID === spiritSessionId) {
+        deletedTaskIds.add(id);
         tasks.value.delete(id);
         hydrationRequests.delete(id);
         hydratedTaskIds.value.delete(id);
@@ -798,7 +815,13 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
       if (tr.SpiritSessionID === spiritSessionId) teamRuns.value.delete(id);
     }
     for (const [id, ms] of memberSessions.value) {
-      if (ms.SpiritSessionID === spiritSessionId) memberSessions.value.delete(id);
+      if (ms.SpiritSessionID === spiritSessionId) {
+        if (ms.SessionID) {
+          loadedMemberStepSessions.value.delete(ms.SessionID);
+          sessionGenerations.set(ms.SessionID, (sessionGenerations.get(ms.SessionID) ?? 0) + 1);
+        }
+        memberSessions.value.delete(id);
+      }
     }
     for (const [id, pb] of planBoards.value) {
       if (pb.SessionID === spiritSessionId) planBoards.value.delete(id);
@@ -807,13 +830,17 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
       if (m.sessionId === spiritSessionId) contractMismatchesByBoard.value.delete(id);
     }
     for (const [id, ps] of planSteps.value) {
-      if (ps.TaskID && tasks.value.has(ps.TaskID) === false) planSteps.value.delete(id);
+      if (ps.TaskID && deletedTaskIds.has(ps.TaskID)) planSteps.value.delete(id);
     }
+    const deletedGraphStageIds = new Set<string>();
     for (const [id, gs] of graphStages.value) {
-      if (gs.SessionID === spiritSessionId) graphStages.value.delete(id);
+      if (gs.SessionID === spiritSessionId || (gs.TaskID && deletedTaskIds.has(gs.TaskID))) {
+        deletedGraphStageIds.add(id);
+        graphStages.value.delete(id);
+      }
     }
     for (const [id, gn] of graphNodes.value) {
-      if (gn.GraphStageID && graphStages.value.has(gn.GraphStageID) === false) graphNodes.value.delete(id);
+      if (gn.GraphStageID && deletedGraphStageIds.has(gn.GraphStageID)) graphNodes.value.delete(id);
     }
   }
 
@@ -921,6 +948,12 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
   }
 
   async function loadTask(taskId: string, refresh: boolean): Promise<void> {
+    if (taskId.startsWith('ws-err-')) {
+      // Synthetic WS error tasks are ephemeral and never persisted on the backend.
+      hydratedTaskIds.value.add(taskId);
+      taskHydration.value.delete(taskId);
+      return;
+    }
     const task = tasks.value.get(taskId);
     if (!task) return;
     if (hydratedTaskIds.value.has(taskId) && !refresh && taskHydration.value.get(taskId) !== 'error') return;
@@ -995,16 +1028,22 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
   async function ensureMemberStepsLoaded(sessionIds: string[]): Promise<void> {
     const pending = sessionIds.filter((id) => id && !loadedMemberStepSessions.value.has(id));
     if (pending.length === 0) return;
+    const capturedGeneration = generation;
     await Promise.all(
       pending.map(async (sid) => {
+        const capturedSessionGen = sessionGenerations.get(sid) ?? 0;
+        const isCurrent = () =>
+          capturedGeneration === generation && capturedSessionGen === (sessionGenerations.get(sid) ?? 0);
         try {
           // steps + tasks 并行加载（2026-07-27：tasks 提供成员任务指令 UserMessage，
           // 供 MemberSessionPanel「任务指令」区块展示成员收到的输入内容）
           const [stepsList, tasksList] = await Promise.all([listStepsV2(sid), listTasksV2(sid)]);
+          if (!isCurrent()) return;
           for (const t of tasksList) upsertTask(t);
           for (const s of stepsList) upsertStep(s);
           loadedMemberStepSessions.value.add(sid);
         } catch (e) {
+          if (!isCurrent()) return;
           hydrationErrors.value.push({
             scope: 'member_steps',
             parentId: sid,

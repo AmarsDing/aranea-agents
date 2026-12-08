@@ -4,8 +4,8 @@
  * 数据来源（除平台积分外都是已有接口）：
  * - 费用、Token、模型调用、按模型 / 按 Agent、趋势：usage 服务 GetUsageOverview（窗口跟随页头切换）
  * - 工具消耗：工具列表自带的调用统计（后端固定近 90 天窗口，另给近 24 小时调用数）
- * - 积分与额度：预算额度（quota_dashboard）+ 各平台积分（/v1/fleet/credits：DeepSeek 官方余额接口、Codex 本机日志，
- *   其余平台没有可合规调用的接口，由用户在这里手填）+ 编码终端日志里的额度窗口（/v1/fleet/usage）
+ * - 积分与额度：预算额度（quota_dashboard）+ 各平台积分（/v1/fleet/credits：DeepSeek 官方余额接口、Codex app-server/本机日志、
+ *   Claude CLI get_usage，其余平台没有可合规调用的接口，由用户在这里手填）+ 编码终端额度窗口（/v1/fleet/usage）
  * - 执行任务量：Runner 近 24 小时指标 + 各状态任务数（任务态势接口 limit=1 只取 total）
  * 没有权限的不发请求；拿不到的数写「—」，不显示成 0。
  */
@@ -258,6 +258,7 @@ export function creditRows(
       .map((w) => ({ label: windowLabel(w.label, t), pct: w.percent, tone: usedTone(w.percent) }));
     const unset = c.source === 'manual' && !c.updatedAt;
     const known = c.remaining >= 0;
+    const maxWinPct = windows.length ? Math.max(...windows.map((w) => w.pct)) : null;
     const used = c.total > 0 && known ? Math.min(Math.max((c.total - c.remaining) / c.total, 0), 1) : null;
     const consumed = consumedIn(c.history ?? [], 7, now);
     const stale =
@@ -281,13 +282,15 @@ export function creditRows(
           ? t('harnessScreen.credits.unlimited')
           : known
             ? amount(c.remaining, c.unit, t)
-            : '—',
+            : maxWinPct !== null
+              ? `${Math.round(maxWinPct)}%`
+              : '—',
       used,
-      tone: used !== null ? usedTone(used * 100) : 'neutral',
+      tone: used !== null ? usedTone(used * 100) : maxWinPct !== null && !known && !c.unlimited ? usedTone(maxWinPct) : 'neutral',
       windows,
       editable: c.source === 'manual',
       platform: c.platform,
-      missing: unset || (!known && !c.unlimited),
+      missing: unset || (!known && !c.unlimited && windows.length === 0),
       spark: (c.history ?? []).length >= 2 ? c.history.map((p) => p.remaining) : [],
       stale,
     });

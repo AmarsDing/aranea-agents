@@ -72,14 +72,15 @@ export function sessionNavigationQuery(
 export function chatBreakpointTarget(path: string, query: LocationQuery, narrow: boolean) {
   const mobile = path === '/mobile' || path.startsWith('/mobile/');
   if (narrow && !mobile) {
-    if (path === '/chat') return { path: '/mobile/chat', query };
+    // Only redirect root or legacy mobile task-workspace entry; never trap
+    // narrow-screen users out of responsive desktop Workbench pages.
+    if (path === '/') return { path: '/mobile/sessions' };
     if (path === '/task-workspace') return { path: '/mobile/task-workspace', query };
-    return { path: '/mobile/sessions' };
+    return null;
   }
   if (!narrow && mobile) {
-    if (path === '/mobile/chat') return { path: '/chat', query };
-    if (path === '/mobile/task-workspace') return { path: '/task-workspace', query };
-    return { path: '/overview' };
+    if (path === '/mobile/chat' || path === '/mobile/task-workspace') return { path: '/chat', query };
+    return { path: '/workbench' };
   }
   return null;
 }

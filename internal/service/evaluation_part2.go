@@ -3,12 +3,15 @@ package service
 import (
 	v1 "aranea-agents/api/kratos/evaluation/v1"
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/evaluation"
 	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"context"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func (s *EvaluationService) ListDatasetVersions(ctx context.Context, req *v1.ListDatasetVersionsRequest) (*v1.ListDatasetVersionsResponse, error) {
@@ -43,19 +46,27 @@ func (s *EvaluationService) RunExperiment(ctx context.Context, req *v1.RunExperi
 	if len(req.GetVariants()) < 2 {
 		return nil, apierror.BadRequest("EVAL", "at least two variants are required")
 	}
-	cases, err := s.uc.ListCases(ctx, req.GetDatasetId())
-	if err != nil {
+	if err := s.ensureRunHasCases(ctx, req.GetDatasetId(), req.GetDatasetVersionId()); err != nil {
 		return nil, err
 	}
-	if len(cases) == 0 {
-		return nil, apierror.BadRequest("EVAL", "dataset has no cases")
-	}
 	numRuns := int(req.GetNumRuns())
-	if numRuns <= 0 {
+	if numRuns < 0 || numRuns > biz.EvalMaxNumRuns {
+		return nil, apierror.BadRequest("EVAL", fmt.Sprintf("num_runs must be between 0 (default) and %d", biz.EvalMaxNumRuns))
+	}
+	if err := evaluation.ValidateMetricNames(req.GetMetrics()); err != nil {
+		return nil, apierror.BadRequest("EVAL", err.Error())
+	}
+	if numRuns == 0 {
 		numRuns = 1
 	}
-	expID := "exp-" + time.Now().UTC().Format("20060102150405")
-	items := make([]*v1.EvalRun, 0, len(req.GetVariants()))
+	type resolvedCell struct {
+		agentID string
+		model   string
+		prompt  string
+		tools   string
+		label   string
+	}
+	cells := make([]resolvedCell, 0, len(req.GetVariants()))
 	for _, v := range req.GetVariants() {
 		agentID := strings.TrimSpace(v.GetAgentId())
 		if agentID == "" {
@@ -68,21 +79,51 @@ func (s *EvaluationService) RunExperiment(ctx context.Context, req *v1.RunExperi
 		if label == "" {
 			label = biz.DefaultEvalVariantLabel(agentID, model, prompt, tools)
 		}
-		if existing, ok, err := s.uc.FindInFlightExperimentCell(ctx, req.GetDatasetId(), agentID, label); err != nil {
+		cells = append(cells, resolvedCell{
+			agentID: agentID,
+			model:   model,
+			prompt:  prompt,
+			tools:   tools,
+			label:   label,
+		})
+	}
+	if len(cells) < 2 {
+		return nil, apierror.BadRequest("EVAL", "at least two valid experiment variants are required")
+	}
+	if avail, max := s.runner.AvailableSlots(), s.runner.MaxInFlight(); len(cells) > avail {
+		return nil, apierror.Conflict("EVAL",
+			fmt.Sprintf("insufficient evaluation concurrency slots for %d variants (available %d/%d)", len(cells), avail, max))
+	}
+	// Pre-flight check all cells before starting any run so a conflict on a later
+	// cell never leaves earlier cells running as orphans.
+	for _, c := range cells {
+		if existing, ok, err := s.uc.FindInFlightExperimentCell(ctx, req.GetDatasetId(), c.agentID, c.label); err != nil {
 			return nil, err
 		} else if ok {
 			return nil, apierror.Conflict("EVAL",
 				fmt.Sprintf("an evaluation run is already in flight for this experiment cell (run_id=%s)", existing.ID))
 		}
+	}
+
+	expID := "exp-" + time.Now().UTC().Format("20060102150405") + "-" + uuid.NewString()[:8]
+	items := make([]*v1.EvalRun, 0, len(cells))
+	startedIDs := make([]string, 0, len(cells))
+	rollbackStarted := func() {
+		for _, runID := range startedIDs {
+			s.runner.Cancel(runID)
+			_ = s.uc.DeleteRun(ctx, runID)
+		}
+	}
+	for _, c := range cells {
 		in := biz.EvalRun{
 			DatasetID:        req.GetDatasetId(),
-			AgentID:          agentID,
+			AgentID:          c.agentID,
 			NumRuns:          numRuns,
 			ExperimentID:     expID,
-			VariantLabel:     label,
-			Model:            model,
-			Prompt:           prompt,
-			Tools:            tools,
+			VariantLabel:     c.label,
+			Model:            c.model,
+			Prompt:           c.prompt,
+			Tools:            c.tools,
 			DatasetVersionID: strings.TrimSpace(req.GetDatasetVersionId()),
 		}
 		if !workspace.IsSystem(ctx) {
@@ -90,16 +131,16 @@ func (s *EvaluationService) RunExperiment(ctx context.Context, req *v1.RunExperi
 		}
 		run, err := s.uc.CreateRun(ctx, in)
 		if err != nil {
+			rollbackStarted()
 			return nil, err
 		}
 		if err := s.runner.Start(ctx, run, req.GetMetrics(), numRuns, req.GetUseUserSimulation()); err != nil {
 			_ = s.uc.DeleteRun(ctx, run.ID)
+			rollbackStarted()
 			return nil, err
 		}
+		startedIDs = append(startedIDs, run.ID)
 		items = append(items, toProtoRun(run))
-	}
-	if len(items) == 0 {
-		return nil, apierror.BadRequest("EVAL", "no valid experiment variants")
 	}
 	return &v1.RunExperimentResponse{ExperimentId: expID, Items: items}, nil
 }

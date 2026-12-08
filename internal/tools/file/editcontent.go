@@ -60,7 +60,7 @@ func (f *fileToolSet) loadEditSnapshot(
 	fileName string,
 	expectedMtimeMs *int64,
 ) (*editSnapshot, error) {
-	filePath, err := f.resolvePath(fileName)
+	filePath, err := f.resolvePathCtx(ctx, fileName)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func (f *fileToolSet) loadEditSnapshot(
 		return nil, fmt.Errorf(
 			"accessing file '%s' under base directory '%s': %w",
 			fileName,
-			f.baseDir,
+			f.effectiveBaseDir(ctx),
 			err,
 		)
 	}

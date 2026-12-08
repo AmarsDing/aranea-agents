@@ -3,8 +3,8 @@
 // 样稿：docs/aranea-agents/design/assets/2026-11-18-blueprint/index.html
 // 设计说明：docs/aranea-agents/design/2026-11-17-三大模块重设计/01-视觉与交互基线.md §2
 //
-// 做法同深空皮肤：不动从共享源同步来的 _nt-tokens.css，也不动存量 _css-vars-*.sass，
-// 只在这一层覆盖取值。回退 = 在 app-theme.sass 里把这一行换回 skin-deepspace。
+// 做法：不动从共享源同步来的 _nt-tokens.css，也不动存量 _css-vars-*.sass，
+// 只在这一层覆盖取值。
 // 取值：起初取 intro 的实测值（画布 #0b3a6f、壳层 #0a3260）；2026-11-19 用户反馈「整体太蓝、耀眼」，
 //   画布压暗并降饱和到深海蓝灰（#0d2541），描边整体减弱，业务面板改半透明毛玻璃（--nt-glass-panel）。
 //   - 面板比画布略亮（intro 的卡片是「画布 + 3.5% 白」），所以三、四级文字比样稿略提亮，
@@ -26,7 +26,7 @@ html:root
   --nt-text-0: #eaf2fa
   --nt-text-1: #c9d8e8
   --nt-text-2: #a6bdd4
-  --nt-text-3: #92aac4
+  --nt-text-3: #98b0ca
   --nt-accent: #75e4ff
   --nt-accent-2: #7c9cff
   --nt-on-accent: #082d51
@@ -51,15 +51,22 @@ html:root
   // 面板里的小块（列表行、时间条、字段格）：比面板再亮一点，给内容分出边界
   --nt-tile-bg: rgba(170, 205, 245, 0.045)
   --nt-tile-hover: rgba(170, 205, 245, 0.08)
-  // 输入框：比面板暗一级的凹槽，描边只留一圈很淡的线
-  --nt-field-bg: rgba(3, 12, 26, 0.34)
-  --nt-field-border: rgba(180, 210, 240, 0.12)
+  // 页签与分段切换轨道：比面板略亮一层柔和微蓝半透明，避免深黑凹洞
+  --nt-tab-track-bg: rgba(165, 205, 245, 0.08)
+  --nt-tab-track-border: rgba(180, 210, 240, 0.16)
+  --nt-tab-active-bg: rgba(117, 228, 255, 0.16)
+  --nt-tab-active-border: rgba(117, 228, 255, 0.46)
+  // 输入框：柔和蓝灰浅凹槽，不发黑沉闷
+  --nt-field-bg: rgba(11, 28, 48, 0.36)
+  --nt-field-border: rgba(180, 210, 240, 0.14)
   // 指挥舱页底下的环境光：毛玻璃要有东西可透
   --nt-ambient-a: rgba(117, 228, 255, 0.07)
   --nt-ambient-b: rgba(150, 125, 255, 0.07)
-  --nt-data-bg: #0b2139
-  --nt-data-raised: #102a46
-  --nt-data-inset: #091c32
+  // 数据区与内嵌容器（指标条、表格、抽屉子卡、空态框）：从过深的 #091c32/#0b2139 整体提亮到柔和蓝图阶梯，
+  // 与画布 #0d2541 / 面板 #122c4a / 浮层 #173454 保持柔和层次且全级文字对比度 ≥ 4.5:1
+  --nt-data-bg: #163353
+  --nt-data-raised: #1c3d61
+  --nt-data-inset: #132d4b
   --nt-scrim: rgba(2, 10, 22, 0.62)
   --nt-scrim-light: rgba(2, 10, 22, 0.46)
   --nt-shadow-depth: 0 10px 30px rgba(2, 10, 22, 0.38)
@@ -109,9 +116,19 @@ html body.body--dark
   --color-text-tertiary: var(--nt-text-3)
   --gradient-page: radial-gradient(ellipse 900px 320px at 50% 0%, var(--nt-accent-soft), transparent 70%), var(--nt-bg-0)
   --gradient-card: linear-gradient(var(--nt-bg-1), var(--nt-bg-1))
-  --button-primary-bg: var(--nt-accent)
-  --button-primary-hover: color-mix(in srgb, var(--nt-accent) 88%, var(--nt-ink-inverse))
-  --button-primary-text: var(--nt-on-accent)
+  // 主/次按钮：浅色半透明蓝图质感（告别刺眼实心荧光块）
+  --button-primary-bg: color-mix(in srgb, var(--nt-accent) 14%, transparent)
+  --button-primary-hover: color-mix(in srgb, var(--nt-accent) 24%, transparent)
+  --button-primary-active: color-mix(in srgb, var(--nt-accent) 30%, transparent)
+  --button-primary-border: color-mix(in srgb, var(--nt-accent) 46%, transparent)
+  --button-primary-border-hover: color-mix(in srgb, var(--nt-accent) 76%, transparent)
+  --button-primary-text: var(--nt-accent)
+  --button-secondary-bg: color-mix(in srgb, var(--nt-text-0) 6%, transparent)
+  --button-secondary-hover: color-mix(in srgb, var(--nt-text-0) 12%, transparent)
+  --button-secondary-active: color-mix(in srgb, var(--nt-text-0) 16%, transparent)
+  --button-secondary-border: var(--nt-border-1)
+  --button-secondary-border-hover: var(--nt-border-2)
+  --button-secondary-text: var(--nt-text-1)
   --shadow-panel: none
   --shadow-floating: var(--nt-shadow-depth)
   --shadow-glow: var(--nt-glow-soft)
@@ -125,77 +142,104 @@ html body.body--dark
 html:root body.body--dark
   --sidebar-bg: color-mix(in srgb, var(--nt-shell) 90%, transparent)
 
-// ——— 浅色（暂沿用深空皮肤的浅色取值） ———
+// ——— 浅色：「蓝图纸（Blueprint Paper）」工程浅色主题 ———
+// 浅冰蓝工程纸画布 + 纯白/微蓝层叠卡片 + 深海蓝墨文字（全层级 ≥ 4.5:1） + 工程蓝主操作色 + 琥珀色焦点环
 html body:not(.body--dark)
-  --nt-bg-0: #f3f5f9
+  --nt-bg-0: #f2f6fb
   --nt-bg-1: #ffffff
-  --nt-bg-2: #f1f4f9
-  --nt-bg-3: #e6ebf3
-  --nt-shell: #ffffff
-  --nt-border-0: #e9edf3
-  --nt-border-1: #dde3ec
-  --nt-border-2: #c3ccda
-  --nt-text-0: #0b1422
-  --nt-text-1: #263247
-  --nt-text-2: #4d5b72
-  --nt-text-3: #64728a
-  --nt-accent: #0786a3
-  --nt-accent-2: #2f62d6
+  --nt-bg-2: #eaf1f8
+  --nt-bg-3: #dfe9f4
+  --nt-shell: #edf3fa
+  --nt-border-0: #e1ebf5
+  --nt-border-1: #d0deec
+  --nt-border-2: #b4c8de
+  --nt-text-0: #0c2340
+  --nt-text-1: #233e60
+  --nt-text-2: #3d5878
+  --nt-text-3: #4f6a8a
+  --nt-accent: #0969a6
+  --nt-accent-2: #1d56c9
   --nt-on-accent: #ffffff
-  --nt-accent-soft: rgba(7, 134, 163, 0.09)
-  --nt-accent-hover: rgba(7, 134, 163, 0.16)
-  --nt-accent-border: rgba(7, 134, 163, 0.45)
-  --nt-focus-ring: rgba(7, 134, 163, 0.3)
-  --nt-warn: #a86600
-  --nt-danger: #c93535
-  --nt-success: #12855a
-  --nt-info: #1f6fd0
-  --nt-ai: #6d4fd6
-  --nt-run: #0b7f86
-  --nt-up: #cf2f4a
-  --nt-down: #1f7f63
-  --nt-glass-bg: rgba(255, 255, 255, 0.94)
-  --nt-glass-border: #dde3ec
-  --nt-glass-highlight: rgba(255, 255, 255, 0.6)
-  --nt-glass-panel: linear-gradient(rgba(255, 255, 255, 0.86), rgba(255, 255, 255, 0.78))
-  --nt-tile-bg: #f5f7fb
-  --nt-tile-hover: #edf1f7
-  --nt-field-bg: #f5f7fb
-  --nt-field-border: #d5dce7
-  --nt-ambient-a: rgba(7, 134, 163, 0.06)
-  --nt-ambient-b: rgba(109, 79, 214, 0.05)
+  --nt-accent-soft: rgba(9, 105, 166, 0.09)
+  --nt-accent-hover: rgba(9, 105, 166, 0.16)
+  --nt-accent-border: rgba(9, 105, 166, 0.44)
+  --nt-focus-ring: rgba(180, 83, 9, 0.36)
+  --nt-warn: #b45309
+  --nt-danger: #c62839
+  --nt-success: #0f7b52
+  --nt-info: #175cd3
+  --nt-ai: #6443cf
+  --nt-run: #0a7580
+  --nt-up: #c62839
+  --nt-down: #0f7b52
+  --nt-glass-bg: rgba(248, 251, 255, 0.92)
+  --nt-glass-border: #d0deec
+  --nt-glass-highlight: rgba(255, 255, 255, 0.78)
+  --nt-glass-panel: linear-gradient(160deg, rgba(255, 255, 255, 0.92), rgba(240, 246, 252, 0.84))
+  --nt-tile-bg: #eef4fa
+  --nt-tile-hover: #e3ecf6
+  --nt-tab-track-bg: #e8f0f8
+  --nt-tab-track-border: #d0deec
+  --nt-tab-active-bg: #ffffff
+  --nt-tab-active-border: rgba(9, 105, 166, 0.36)
+  --nt-field-bg: #f4f8fc
+  --nt-field-border: #cbd9e8
+  --nt-ambient-a: rgba(9, 105, 166, 0.065)
+  --nt-ambient-b: rgba(100, 67, 207, 0.045)
+  --scifi-grid: rgba(9, 105, 166, 0.06)
   --nt-data-bg: #ffffff
-  --nt-data-raised: #f1f4f9
-  --nt-data-inset: #f3f5f9
-  --nt-scrim: rgba(11, 20, 34, 0.42)
-  --nt-scrim-light: rgba(11, 20, 34, 0.28)
-  --nt-shadow-depth: 0 8px 24px rgba(20, 34, 58, 0.12)
+  --nt-data-raised: #eaf1f8
+  --nt-data-inset: #f2f6fb
+  --nt-scrim: rgba(12, 35, 64, 0.42)
+  --nt-scrim-light: rgba(12, 35, 64, 0.26)
+  --nt-shadow-depth: 0 8px 24px rgba(12, 35, 64, 0.1)
   --nt-glow-soft: 0 0 0 rgba(0, 0, 0, 0)
-  --nt-glow-accent: 0 0 0 2px rgba(7, 134, 163, 0.18)
-  --nt-glow-danger: 0 0 0 2px rgba(201, 53, 53, 0.18)
-  --nt-glow-warn: 0 0 0 2px rgba(168, 102, 0, 0.18)
-  --nt-line-1: #c8521f
-  --nt-line-2: #1f6fd0
-  --nt-line-3: #946a00
-  --nt-line-4: #c02f85
-  --nt-line-5: #12855a
-  --nt-line-6: #6d4fd6
+  --nt-glow-accent: 0 0 0 2px rgba(9, 105, 166, 0.18)
+  --nt-glow-danger: 0 0 0 2px rgba(198, 40, 57, 0.18)
+  --nt-glow-warn: 0 0 0 2px rgba(180, 83, 9, 0.2)
+  --nt-line-1: #c24d18
+  --nt-line-2: #175cd3
+  --nt-line-3: #8f6200
+  --nt-line-4: #b82b7d
+  --nt-line-5: #0f7b52
+  --nt-line-6: #6443cf
   // 存量别名
   --glass-surface: var(--nt-bg-1)
-  --glass-surface-hover: var(--nt-bg-1)
+  --glass-surface-hover: var(--nt-bg-2)
   --glass-border: var(--nt-border-1)
+  --glass-blur-default: 0px
+  --glass-blur-hover: 0px
+  --glass-blur-subtle: 0px
+  --glass-blur-soft: 0px
+  --glass-blur-medium: 6px
+  --glass-blur-heavy: 12px
+  --glass-blur-elevated: 10px
   --surface-base: var(--nt-bg-1)
   --surface-raised: var(--nt-bg-1)
   --surface-muted: var(--nt-bg-2)
   --color-text-tertiary: var(--nt-text-3)
-  --gradient-page: linear-gradient(var(--nt-bg-0), var(--nt-bg-0))
+  --gradient-page: radial-gradient(ellipse 900px 320px at 50% 0%, var(--nt-accent-soft), transparent 70%), var(--nt-bg-0)
   --gradient-card: linear-gradient(var(--nt-bg-1), var(--nt-bg-1))
-  --button-primary-bg: var(--nt-accent)
-  --button-primary-hover: color-mix(in srgb, var(--nt-accent) 88%, var(--nt-ink))
-  --button-primary-text: var(--nt-on-accent)
-  --shadow-panel: 0 1px 2px rgba(20, 34, 58, 0.06)
+  // 主/次按钮：蓝图纸浅色半透明质感
+  --button-primary-bg: color-mix(in srgb, var(--nt-accent) 10%, transparent)
+  --button-primary-hover: color-mix(in srgb, var(--nt-accent) 18%, transparent)
+  --button-primary-active: color-mix(in srgb, var(--nt-accent) 24%, transparent)
+  --button-primary-border: color-mix(in srgb, var(--nt-accent) 40%, transparent)
+  --button-primary-border-hover: color-mix(in srgb, var(--nt-accent) 68%, transparent)
+  --button-primary-text: var(--nt-accent)
+  --button-secondary-bg: color-mix(in srgb, var(--nt-text-0) 4%, transparent)
+  --button-secondary-hover: color-mix(in srgb, var(--nt-text-0) 9%, transparent)
+  --button-secondary-active: color-mix(in srgb, var(--nt-text-0) 13%, transparent)
+  --button-secondary-border: var(--nt-border-1)
+  --button-secondary-border-hover: var(--nt-border-2)
+  --button-secondary-text: var(--nt-text-1)
+  --shadow-panel: 0 1px 2px rgba(12, 35, 64, 0.06)
   --shadow-floating: var(--nt-shadow-depth)
   --shadow-glow: none
   --overlay-backdrop: var(--nt-scrim)
   --font-body: var(--nt-font-sans)
   --font-mono: var(--nt-font-mono)
+  --focus-ring: 2px solid var(--nt-warn)
+
+html:root body:not(.body--dark)
+  --sidebar-bg: var(--nt-shell)

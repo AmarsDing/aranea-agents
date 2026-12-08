@@ -37,6 +37,8 @@
             class="ml-nav__fetch"
             :label="t('mailPage.fetch')"
             :loading="fetching"
+            :disable="fetching"
+            :aria-busy="fetching"
             @click="fetchNow()"
           >
             <q-tooltip>{{ t('mailPage.fetchHint') }}</q-tooltip>
@@ -54,10 +56,38 @@
           <q-icon :name="VIEW_ICON[v]" size="18px" aria-hidden="true" />
           <span>{{ t(`mailPage.view.${v}`) }}</span>
           <span v-if="viewCount(v)" class="ml-nv__n ml-num">{{ viewCount(v) }}</span>
+          <q-menu touch-position context-menu @contextmenu.stop>
+            <q-list dense class="ml-ctx">
+              <q-item v-close-popup clickable @click="setView(v)">
+                <q-item-section avatar><q-icon :name="VIEW_ICON[v]" size="18px" /></q-item-section>
+                <q-item-section>{{ t(`mailPage.view.${v}`) }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="fetchNow()">
+                <q-item-section avatar><q-icon name="sync" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.fetch') }}</q-item-section>
+              </q-item>
+              <q-item
+                v-if="v !== 'sent' && v !== 'drafts' && v !== 'trash'"
+                v-close-popup
+                clickable
+                @click="markViewReadFor(v, '', '')"
+              >
+                <q-item-section avatar><q-icon name="done_all" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.markAllRead') }}</q-item-section>
+              </q-item>
+              <template v-if="v === 'trash' || v === 'spam'">
+                <q-separator />
+                <q-item v-close-popup clickable class="text-negative" @click="emptySpecificView(v)">
+                  <q-item-section avatar><q-icon name="delete_forever" size="18px" /></q-item-section>
+                  <q-item-section>{{ t(v === 'trash' ? 'mailPage.emptyTrash' : 'mailPage.emptySpam') }}</q-item-section>
+                </q-item>
+              </template>
+            </q-list>
+          </q-menu>
         </button>
 
         <div class="ml-sect">{{ t('mailPage.accounts') }}</div>
-        <div v-for="a in accounts" :key="a.id" class="ml-acct">
+        <div v-for="a in accounts" :key="a.id" class="ml-acct" @contextmenu.stop>
           <button
             type="button"
             class="ml-nv"
@@ -72,6 +102,40 @@
             </span>
             <span v-else-if="summary?.accounts[a.id]" class="ml-nv__n ml-num">{{ summary?.accounts[a.id] }}</span>
           </button>
+          <q-menu touch-position context-menu>
+            <q-list dense class="ml-ctx">
+              <q-item v-close-popup clickable @click="fetchNow([a])">
+                <q-item-section avatar><q-icon name="sync" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.syncNow') }}</q-item-section>
+              </q-item>
+              <q-item v-if="a.smtp_host" v-close-popup clickable @click="composeWithAccount(a)">
+                <q-item-section avatar><q-icon name="edit" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.composeWithAccount') }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="markViewReadFor('inbox', a.id, '')">
+                <q-item-section avatar><q-icon name="done_all" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.markAllRead') }}</q-item-section>
+              </q-item>
+              <q-separator />
+              <q-item v-close-popup clickable @click="openSettings(a.id)">
+                <q-item-section avatar><q-icon name="tune" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.settings.accountEntry') }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="testAccount(a)">
+                <q-item-section avatar><q-icon name="network_check" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.testConn') }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="editAccount(a)">
+                <q-item-section avatar><q-icon name="edit_note" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.editAccount') }}</q-item-section>
+              </q-item>
+              <q-separator />
+              <q-item v-close-popup clickable class="text-negative" @click="removeAccount(a)">
+                <q-item-section avatar><q-icon name="delete_outline" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.deleteAccount') }}</q-item-section>
+              </q-item>
+            </q-list>
+          </q-menu>
           <q-btn
             flat
             dense
@@ -121,6 +185,18 @@
             <q-icon name="label_outline" size="18px" aria-hidden="true" />
             <span class="ml-nv__name">{{ l.name }}</span>
             <span class="ml-nv__n ml-num">{{ l.count }}</span>
+            <q-menu touch-position context-menu @contextmenu.stop>
+              <q-list dense class="ml-ctx">
+                <q-item v-close-popup clickable @click="setLabel(l.name)">
+                  <q-item-section avatar><q-icon name="label_outline" size="18px" /></q-item-section>
+                  <q-item-section>{{ label === l.name ? t('mailPage.clearLabel') : l.name }}</q-item-section>
+                </q-item>
+                <q-item v-close-popup clickable @click="markViewReadFor('inbox', '', l.name)">
+                  <q-item-section avatar><q-icon name="done_all" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('mailPage.markAllRead') }}</q-item-section>
+                </q-item>
+              </q-list>
+            </q-menu>
           </button>
         </template>
 
@@ -145,6 +221,31 @@
           @click="emlPicker?.click()"
         />
         <input ref="emlPicker" type="file" accept=".eml,message/rfc822" multiple class="ml-sr" @change="onEmlPicked" />
+        <q-menu touch-position context-menu>
+          <q-list dense class="ml-ctx">
+            <q-item v-close-popup clickable @click="startCompose('new')">
+              <q-item-section avatar><q-icon name="edit" size="18px" /></q-item-section>
+              <q-item-section>{{ t('mailPage.compose') }}</q-item-section>
+            </q-item>
+            <q-item v-close-popup clickable @click="fetchNow()">
+              <q-item-section avatar><q-icon name="sync" size="18px" /></q-item-section>
+              <q-item-section>{{ t('mailPage.fetch') }}</q-item-section>
+            </q-item>
+            <q-separator />
+            <q-item v-close-popup clickable @click="addAccount">
+              <q-item-section avatar><q-icon name="add" size="18px" /></q-item-section>
+              <q-item-section>{{ t('mailPage.addAccount') }}</q-item-section>
+            </q-item>
+            <q-item v-close-popup clickable @click="openSettings('')">
+              <q-item-section avatar><q-icon name="tune" size="18px" /></q-item-section>
+              <q-item-section>{{ t('mailPage.settings.title') }}</q-item-section>
+            </q-item>
+            <q-item v-close-popup clickable @click="emlPicker?.click()">
+              <q-item-section avatar><q-icon name="upload_file" size="18px" /></q-item-section>
+              <q-item-section>{{ t('mailPage.importEml') }}</q-item-section>
+            </q-item>
+          </q-list>
+        </q-menu>
       </nav>
 
       <!-- ============ 中：搜索 + 列表 ============ -->
@@ -178,6 +279,31 @@
               :aria-label="t('mailPage.compose')"
               @click="startCompose('new')"
             />
+            <q-btn flat dense round icon="more_vert" class="ml-list__navmenu" :aria-label="t('mailPage.navMore')">
+              <q-menu anchor="bottom right" self="top right">
+                <q-list dense>
+                  <q-item v-close-popup clickable @click="addAccount">
+                    <q-item-section avatar><q-icon name="add" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('mailPage.addAccount') }}</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable @click="openSettings('')">
+                    <q-item-section avatar><q-icon name="tune" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('mailPage.settings.title') }}</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable @click="emlPicker?.click()">
+                    <q-item-section avatar><q-icon name="upload_file" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('mailPage.importEml') }}</q-item-section>
+                  </q-item>
+                  <template v-if="summary?.labels.length">
+                    <q-separator />
+                    <q-item v-for="l in summary.labels" :key="l.name" v-close-popup clickable @click="setLabel(l.name)">
+                      <q-item-section avatar><q-icon name="label_outline" size="18px" /></q-item-section>
+                      <q-item-section>{{ l.name }} ({{ l.count }})</q-item-section>
+                    </q-item>
+                  </template>
+                </q-list>
+              </q-menu>
+            </q-btn>
           </div>
           <div class="ml-list__bar" :class="{ 'ml-list__bar--bulk': selected.size }">
             <q-checkbox
@@ -364,7 +490,135 @@
                 'ml-msg--on': m.id === selectedId,
                 'ml-msg--sel': selected.has(m.id),
               }"
+              @contextmenu.stop
             >
+              <q-menu touch-position context-menu>
+                <q-list dense class="ml-ctx">
+                  <template v-if="selected.size > 1 && selected.has(m.id)">
+                    <q-item-label header class="ml-hint">{{
+                      t('mailPage.bulkContext', { n: selected.size })
+                    }}</q-item-label>
+                    <q-item
+                      v-for="b in bulkButtons"
+                      :key="b.key"
+                      v-close-popup
+                      clickable
+                      :class="{ 'text-negative': b.danger }"
+                      @click="bulk(b.key)"
+                    >
+                      <q-item-section avatar><q-icon :name="b.icon" size="18px" /></q-item-section>
+                      <q-item-section>{{ b.label }}</q-item-section>
+                    </q-item>
+                    <q-separator />
+                    <q-item v-if="view !== 'trash'" v-close-popup clickable @click="newLabel([...selected])">
+                      <q-item-section avatar><q-icon name="new_label" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.addLabel') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable @click="clearSel">
+                      <q-item-section avatar><q-icon name="close" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.clearSel') }}</q-item-section>
+                    </q-item>
+                  </template>
+                  <template v-else-if="m.trashed">
+                    <q-item v-close-popup clickable @click="openMessage(m)">
+                      <q-item-section avatar><q-icon name="open_in_new" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.openMessage') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable @click="rowAction(m, 'restore')">
+                      <q-item-section avatar><q-icon name="restore_from_trash" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.restore') }}</q-item-section>
+                    </q-item>
+                    <q-separator />
+                    <q-item v-close-popup clickable class="text-negative" @click="rowAction(m, 'purge')">
+                      <q-item-section avatar><q-icon name="delete_forever" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.purge') }}</q-item-section>
+                    </q-item>
+                  </template>
+                  <template v-else-if="m.folder === 'drafts'">
+                    <q-item v-close-popup clickable @click="openDraft(m)">
+                      <q-item-section avatar><q-icon name="edit" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.editDraft') }}</q-item-section>
+                    </q-item>
+                    <q-separator />
+                    <q-item v-close-popup clickable class="text-negative" @click="rowAction(m, 'trash')">
+                      <q-item-section avatar><q-icon name="delete_outline" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.delete') }}</q-item-section>
+                    </q-item>
+                  </template>
+                  <template v-else>
+                    <q-item v-close-popup clickable @click="openMessage(m)">
+                      <q-item-section avatar><q-icon name="open_in_new" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.openMessage') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable @click="composeForMessage(m, 'reply')">
+                      <q-item-section avatar><q-icon name="reply" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.reply') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable @click="composeForMessage(m, 'replyAll')">
+                      <q-item-section avatar><q-icon name="reply_all" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.replyAll') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable @click="composeForMessage(m, 'forward')">
+                      <q-item-section avatar><q-icon name="forward" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.forward') }}</q-item-section>
+                    </q-item>
+                    <q-separator />
+                    <q-item v-close-popup clickable @click="rowAction(m, m.seen ? 'unread' : 'read')">
+                      <q-item-section avatar>
+                        <q-icon :name="m.seen ? 'mark_email_unread' : 'drafts'" size="18px" />
+                      </q-item-section>
+                      <q-item-section>{{ m.seen ? t('mailPage.markUnread') : t('mailPage.markRead') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable @click="toggleMessageFlag(m)">
+                      <q-item-section avatar>
+                        <q-icon :name="m.flagged ? 'star' : 'star_border'" size="18px" />
+                      </q-item-section>
+                      <q-item-section>{{ m.flagged ? t('mailPage.unflag') : t('mailPage.flag') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable @click="toggleMessageArchive(m)">
+                      <q-item-section avatar>
+                        <q-icon :name="m.archived ? 'unarchive' : 'archive'" size="18px" />
+                      </q-item-section>
+                      <q-item-section>{{
+                        m.archived ? t('mailPage.unarchive') : t('mailPage.archive')
+                      }}</q-item-section>
+                    </q-item>
+                    <q-item v-if="!m.task_ref" v-close-popup clickable @click="toTaskFor(m)">
+                      <q-item-section avatar><q-icon name="task_alt" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.toTask') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable @click="newLabel([m.id])">
+                      <q-item-section avatar><q-icon name="label_outline" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.addLabel') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable @click="exportMessageEml(m)">
+                      <q-item-section avatar><q-icon name="download" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.exportEml') }}</q-item-section>
+                    </q-item>
+                    <q-separator />
+                    <q-item v-if="m.folder !== 'sent'" v-close-popup clickable @click="toggleMessageSpam(m)">
+                      <q-item-section avatar>
+                        <q-icon :name="m.spam ? 'report_off' : 'report'" size="18px" />
+                      </q-item-section>
+                      <q-item-section>{{ m.spam ? t('mailPage.notSpam') : t('mailPage.markSpam') }}</q-item-section>
+                    </q-item>
+                    <q-item
+                      v-if="m.folder !== 'sent'"
+                      v-close-popup
+                      clickable
+                      class="text-negative"
+                      @click="blockMessageSender(m)"
+                    >
+                      <q-item-section avatar><q-icon name="block" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.blockSender') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable class="text-negative" @click="rowAction(m, 'trash')">
+                      <q-item-section avatar><q-icon name="delete_outline" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.delete') }}</q-item-section>
+                    </q-item>
+                  </template>
+                </q-list>
+              </q-menu>
               <span class="ml-av" :class="`ml-av--${avatarTone(counterpart(m))}`" aria-hidden="true">{{
                 initial(counterpart(m))
               }}</span>
@@ -412,9 +666,22 @@
                   <span class="ml-msg__subj">{{ m.subject || t('mailPage.noSubject') }}</span>
                   <span class="ml-msg__snip">{{ m.snippet }}</span>
                   <span
-                    v-if="m.has_attachments || m.task_ref || accounts.length > 1 || m.labels.length || m.send_at"
+                    v-if="
+                      m.has_attachments ||
+                      m.task_ref ||
+                      accounts.length > 1 ||
+                      m.labels.length ||
+                      m.send_at ||
+                      isActionQuadrant(m.quadrant)
+                    "
                     class="ml-msg__chips"
                   >
+                    <span
+                      v-if="isActionQuadrant(m.quadrant)"
+                      class="ml-chip"
+                      :class="`ml-chip--${m.quadrant?.toLowerCase()}`"
+                      >{{ t(`mailPage.quadrant.${m.quadrant}`) }}</span
+                    >
                     <span v-if="m.send_at" class="ml-chip ml-chip--on"
                       ><q-icon name="schedule_send" size="13px" aria-hidden="true" />{{
                         t('mailPage.scheduledChip', { at: fullTime(m.send_at) })
@@ -438,11 +705,140 @@
             </div>
           </template>
           <div v-if="loadingMore" class="ml-hint ml-list__more">{{ t('mailPage.loading') }}</div>
+          <q-menu touch-position context-menu>
+            <q-list dense class="ml-ctx">
+              <q-item v-close-popup clickable @click="startCompose('new')">
+                <q-item-section avatar><q-icon name="edit" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.compose') }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="fetchNow()">
+                <q-item-section avatar><q-icon name="sync" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.fetch') }}</q-item-section>
+              </q-item>
+              <q-item
+                v-if="view !== 'sent' && view !== 'drafts' && view !== 'trash'"
+                v-close-popup
+                clickable
+                @click="markAllRead"
+              >
+                <q-item-section avatar><q-icon name="done_all" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.markAllRead') }}</q-item-section>
+              </q-item>
+              <q-item v-if="rows.length" v-close-popup clickable @click="toggleAll">
+                <q-item-section avatar><q-icon name="select_all" size="18px" /></q-item-section>
+                <q-item-section>{{ selected.size ? t('mailPage.clearSel') : t('mailPage.selectAll') }}</q-item-section>
+              </q-item>
+              <q-separator />
+              <q-item v-close-popup clickable @click="emlPicker?.click()">
+                <q-item-section avatar><q-icon name="upload_file" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.importEml') }}</q-item-section>
+              </q-item>
+            </q-list>
+          </q-menu>
         </div>
       </section>
 
       <!-- ============ 右：阅读 ============ -->
       <section class="ml-panel ml-read" :aria-label="t('mailPage.readAria')">
+        <q-menu touch-position context-menu>
+          <q-list dense class="ml-ctx">
+            <template v-if="detail && !detail.message.trashed">
+              <template v-if="detail.message.folder !== 'drafts'">
+                <q-item v-close-popup clickable @click="startCompose('reply')">
+                  <q-item-section avatar><q-icon name="reply" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('mailPage.reply') }}</q-item-section>
+                </q-item>
+                <q-item v-close-popup clickable @click="startCompose('replyAll')">
+                  <q-item-section avatar><q-icon name="reply_all" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('mailPage.replyAll') }}</q-item-section>
+                </q-item>
+                <q-item v-close-popup clickable @click="startCompose('forward')">
+                  <q-item-section avatar><q-icon name="forward" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('mailPage.forward') }}</q-item-section>
+                </q-item>
+                <q-item v-close-popup clickable @click="aiDraftReply">
+                  <q-item-section avatar><q-icon name="auto_fix_high" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('mailPage.aiDraftReply') }}</q-item-section>
+                </q-item>
+                <q-separator />
+              </template>
+              <q-item v-if="!detail.message.task_ref" v-close-popup clickable @click="toTask">
+                <q-item-section avatar><q-icon name="task_alt" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.toTask') }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="toSchedule">
+                <q-item-section avatar><q-icon name="event" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.aiAddSchedule') }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="markUnread">
+                <q-item-section avatar><q-icon name="mark_email_unread" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.markUnread') }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="toggleFlag">
+                <q-item-section avatar>
+                  <q-icon :name="detail.message.flagged ? 'star' : 'star_border'" size="18px" />
+                </q-item-section>
+                <q-item-section>{{
+                  detail.message.flagged ? t('mailPage.unflag') : t('mailPage.flag')
+                }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="toggleArchive">
+                <q-item-section avatar>
+                  <q-icon :name="detail.message.archived ? 'unarchive' : 'archive'" size="18px" />
+                </q-item-section>
+                <q-item-section>{{
+                  detail.message.archived ? t('mailPage.unarchive') : t('mailPage.archive')
+                }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="newLabel([detail.message.id])">
+                <q-item-section avatar><q-icon name="label_outline" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.addLabel') }}</q-item-section>
+              </q-item>
+              <q-separator />
+              <q-item v-close-popup clickable @click="copyText(parseAddr(detail.message.sender).address)">
+                <q-item-section avatar><q-icon name="content_copy" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.copySender') }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="copyText(detail.message.subject)">
+                <q-item-section avatar><q-icon name="title" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.copySubject') }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="exportEml">
+                <q-item-section avatar><q-icon name="download" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.exportEml') }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="printMessage">
+                <q-item-section avatar><q-icon name="print" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.print') }}</q-item-section>
+              </q-item>
+              <q-separator />
+              <q-item v-close-popup clickable class="text-negative" @click="removeMessage">
+                <q-item-section avatar><q-icon name="delete_outline" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.delete') }}</q-item-section>
+              </q-item>
+            </template>
+            <template v-else-if="detail && detail.message.trashed">
+              <q-item v-close-popup clickable @click="restoreMessage">
+                <q-item-section avatar><q-icon name="restore_from_trash" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.restore') }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable class="text-negative" @click="removeMessage">
+                <q-item-section avatar><q-icon name="delete_forever" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.purge') }}</q-item-section>
+              </q-item>
+            </template>
+            <template v-else>
+              <q-item v-close-popup clickable @click="startCompose('new')">
+                <q-item-section avatar><q-icon name="edit" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.compose') }}</q-item-section>
+              </q-item>
+              <q-item v-close-popup clickable @click="fetchNow()">
+                <q-item-section avatar><q-icon name="sync" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.fetch') }}</q-item-section>
+              </q-item>
+            </template>
+          </q-list>
+        </q-menu>
         <div v-if="!detail" class="ml-empty ml-empty--read">
           <q-icon name="mark_email_read" size="36px" aria-hidden="true" />
           <p class="ml-hint">{{ detailLoading ? t('mailPage.loading') : t('mailPage.pickMessage') }}</p>
@@ -490,6 +886,36 @@
                 />
               </span>
             </div>
+            <!-- AI 分拣与快捷动作（09-邮件.md §3.3） -->
+            <div v-if="detail.message.folder !== 'drafts' && !detail.message.trashed" class="ml-ai">
+              <q-icon name="auto_awesome" size="16px" class="ml-ai__ic" aria-hidden="true" />
+              <span v-if="activeQuadrant" class="ml-chip" :class="`ml-chip--${activeQuadrant.toLowerCase()}`">{{
+                t(`mailPage.quadrant.${activeQuadrant}`)
+              }}</span>
+              <span v-if="triage?.reason" class="ml-ai__reason">{{ triage.reason }}</span>
+              <span class="ml-sp" />
+              <q-btn
+                flat
+                dense
+                no-caps
+                size="sm"
+                icon="auto_fix_high"
+                :label="t('mailPage.aiDraftReply')"
+                :loading="aiDrafting"
+                :disable="acting || aiDrafting"
+                @click="aiDraftReply"
+              />
+              <q-btn
+                flat
+                dense
+                no-caps
+                size="sm"
+                icon="event"
+                :label="t('mailPage.aiAddSchedule')"
+                :disable="acting"
+                @click="toSchedule"
+              />
+            </div>
             <!-- 同一会话的往来（主题去掉 Re: / 回复: 后相同） -->
             <div v-if="thread.length > 1" class="ml-thread">
               <div class="ml-sect">{{ t('mailPage.threadN', { n: thread.length }) }}</div>
@@ -511,11 +937,32 @@
 
           <div class="ml-read__body">
             <div class="ml-read__in">
-              <MailHtmlView v-if="detail.body_html" :html="detail.body_html" :title="detail.message.subject" />
+              <MailHtmlView
+                v-if="detail.body_html"
+                :html="detail.body_html"
+                :title="detail.message.subject"
+                @update:show-images="readerShowImages = $event"
+              />
               <div v-else class="ml-letter">{{ detail.body || t('mailPage.emptyBody') }}</div>
 
               <div v-if="attachments.length" class="ml-atts">
-                <div v-for="a in attachments" :key="a.id" class="ml-att">
+                <div v-for="a in attachments" :key="a.id" class="ml-att" @contextmenu.stop>
+                  <q-menu touch-position context-menu>
+                    <q-list dense class="ml-ctx">
+                      <q-item v-close-popup clickable @click="openPreview(a)">
+                        <q-item-section avatar><q-icon name="visibility" size="18px" /></q-item-section>
+                        <q-item-section>{{ t('mailPage.previewAtt') }}</q-item-section>
+                      </q-item>
+                      <q-item v-close-popup clickable @click="downloadAtt(a)">
+                        <q-item-section avatar><q-icon name="download" size="18px" /></q-item-section>
+                        <q-item-section>{{ t('mailPage.download') }}</q-item-section>
+                      </q-item>
+                      <q-item v-if="!a.knowledge_doc_id" v-close-popup clickable @click="askClassification(a)">
+                        <q-item-section avatar><q-icon name="library_add" size="18px" /></q-item-section>
+                        <q-item-section>{{ t('mailPage.toKnowledgeName', { name: a.filename }) }}</q-item-section>
+                      </q-item>
+                    </q-list>
+                  </q-menu>
                   <span
                     class="ml-att__ic ml-num"
                     :class="`ml-att__ic--${fileBadge(a.filename, a.content_type).toLowerCase()}`"
@@ -758,10 +1205,14 @@ import { confirm } from '../composables/useAppConfirm';
 import { isForbiddenApiError } from '../utils/kratosError';
 import {
   attachmentToKnowledge,
+  blockSender,
+  classifyMailMessage,
+  createEvent,
   deleteMailAccount,
   downloadMailAttachment,
   exportMailEml,
   fetchMailAttachment,
+  generateMailReplyDraft,
   getMailboxSummary,
   getMailMessage,
   importMailEml,
@@ -770,7 +1221,6 @@ import {
   listMailMessages,
   listMailThread,
   markAllMailRead,
-  blockSender,
   mailToTask,
   markMailMessages,
   purgeMailMessages,
@@ -782,6 +1232,7 @@ import type {
   MailAttachmentRow,
   MailboxSummaryRow,
   MailMessageRow,
+  MailTriageResult,
   MailView,
 } from '../features/office/types';
 import MailAccountWizard from '../features/mail/components/MailAccountWizard.vue';
@@ -806,15 +1257,28 @@ import {
   type ComposeKind,
   type ComposeSeed,
 } from '../features/mail/model';
+import { setQuickMailSummary } from '../features/office/useQuickMail';
 
 const { t } = useI18n();
 const $q = useQuasar();
 const route = useRoute();
 
-const VIEWS: MailView[] = ['inbox', 'flagged', 'task', 'attachments', 'sent', 'drafts', 'archived', 'spam', 'trash'];
+const VIEWS: MailView[] = [
+  'inbox',
+  'action',
+  'flagged',
+  'task',
+  'attachments',
+  'sent',
+  'drafts',
+  'archived',
+  'spam',
+  'trash',
+];
 const VIEW_ICON: Record<MailView, string> = {
   inbox: 'inbox',
   unread: 'mark_email_unread',
+  action: 'bolt',
   flagged: 'star_border',
   task: 'task_alt',
   attachments: 'attach_file',
@@ -850,6 +1314,7 @@ async function loadAccounts() {
 async function loadSummary() {
   try {
     summary.value = await getMailboxSummary();
+    setQuickMailSummary(summary.value);
   } catch {
     summary.value = null;
   }
@@ -919,16 +1384,31 @@ watch(keyword, () => {
 let pollTimer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
   void refreshAll();
-  // ?message=<id>：从任务「来自邮件」跳过来，直接打开那封信
+  // ?message=<id>：从侧栏快捷邮件 / 任务「来自邮件」跳过来，直接打开那封信
   const linked = route.query.message;
   if (typeof linked === 'string' && linked)
     void openMessage({ id: linked, folder: 'inbox', has_attachments: true } as MailMessageRow);
+  if (route.query.compose === '1') startCompose('new');
   pollTimer = setInterval(() => {
     if (document.visibilityState !== 'visible' || keyword.value || page.value > 1 || selected.value.size) return;
     void loadSummary();
     void loadList(true);
   }, 60_000);
 });
+watch(
+  () => route.query.message,
+  (linked) => {
+    if (typeof linked === 'string' && linked && linked !== selectedId.value) {
+      void openMessage({ id: linked, folder: 'inbox', has_attachments: true } as MailMessageRow);
+    }
+  },
+);
+watch(
+  () => route.query.compose,
+  (flag) => {
+    if (flag === '1') startCompose('new');
+  },
+);
 onBeforeUnmount(() => {
   clearInterval(pollTimer);
   clearTimeout(searchTimer);
@@ -1002,16 +1482,148 @@ async function removeLabel(m: MailMessageRow, name: string) {
 // ---------- 全部已读 / 拒收 / 打印 / 设置 ----------
 
 async function markAllRead() {
+  await markViewReadFor(view.value, accountFilter.value, label.value);
+}
+
+async function markViewReadFor(v: MailView, acctId: string, lbl: string) {
   acting.value = true;
   try {
-    const n = await markAllMailRead(view.value, accountFilter.value);
-    for (const r of rows.value) r.seen = true;
+    const n = await markAllMailRead(v, acctId, lbl);
+    if (v === view.value && acctId === accountFilter.value && lbl === label.value) {
+      for (const r of rows.value) r.seen = true;
+    }
     $q.notify({ message: t('mailPage.markedAllRead', { n }) });
     void loadSummary();
   } catch (e) {
     fail(e);
   } finally {
     acting.value = false;
+  }
+}
+
+async function emptySpecificView(v: 'trash' | 'spam') {
+  if (view.value !== v) setView(v);
+  const ok = await confirm({
+    title: t('mailPage.emptyViewTitle', { view: t(`mailPage.view.${v}`) }),
+    message: t('mailPage.emptyViewBody', { view: t(`mailPage.view.${v}`), n: viewCount(v) || total.value }),
+    tone: 'danger',
+    confirmLabel: t(v === 'trash' ? 'mailPage.emptyTrash' : 'mailPage.emptySpam'),
+  });
+  if (!ok) return;
+  acting.value = true;
+  try {
+    const n = await purgeMailMessages(v);
+    $q.notify({ message: t('mailPage.purged', { n }) });
+    closeReader();
+    await Promise.all([loadSummary(), loadList(true)]);
+  } catch (e) {
+    fail(e);
+  } finally {
+    acting.value = false;
+  }
+}
+
+function composeWithAccount(a: MailAccountRow) {
+  accountFilter.value = a.id;
+  startCompose('new');
+}
+
+async function composeForMessage(m: MailMessageRow, kind: Exclude<ComposeKind, 'new' | 'draft'>) {
+  try {
+    const [d, atts] = await Promise.all([
+      getMailMessage(m.id),
+      kind === 'forward' && m.has_attachments ? listMailAttachments(m.id) : Promise.resolve([]),
+    ]);
+    composeKey.value += 1;
+    compose.value = { kind, message: d.message, body: d.body, carried: atts };
+  } catch (e) {
+    fail(e);
+  }
+}
+
+async function toggleMessageFlag(m: MailMessageRow) {
+  const flagged = !m.flagged;
+  patchRow(m.id, { flagged });
+  try {
+    await markMailMessages([m.id], { flagged });
+    void loadSummary();
+  } catch (e) {
+    patchRow(m.id, { flagged: !flagged });
+    fail(e);
+  }
+}
+
+async function toggleMessageArchive(m: MailMessageRow) {
+  const archived = !m.archived;
+  try {
+    await markMailMessages([m.id], { archived });
+    $q.notify({ message: archived ? t('mailPage.archived') : t('mailPage.unarchived') });
+    nextAfterRemove(m.id);
+    void loadSummary();
+  } catch (e) {
+    fail(e);
+  }
+}
+
+async function toggleMessageSpam(m: MailMessageRow) {
+  const spam = !m.spam;
+  try {
+    await markMailMessages([m.id], { spam });
+    $q.notify({ message: spam ? t('mailPage.markedSpam') : t('mailPage.markedNotSpam') });
+    nextAfterRemove(m.id);
+    void loadSummary();
+  } catch (e) {
+    fail(e);
+  }
+}
+
+async function blockMessageSender(m: MailMessageRow) {
+  const addr = parseAddr(m.sender).address;
+  const ok = await confirm({
+    title: t('mailPage.blockTitle'),
+    message: t('mailPage.blockBody', { addr }),
+    tone: 'danger',
+    confirmLabel: t('mailPage.blockSender'),
+  });
+  if (!ok) return;
+  try {
+    const n = await blockSender(addr);
+    $q.notify({ message: t('mailPage.blocked', { addr, n }) });
+    await refreshAll();
+  } catch (e) {
+    fail(e);
+  }
+}
+
+async function toTaskFor(m: MailMessageRow) {
+  acting.value = true;
+  try {
+    const taskRef = await mailToTask(m.id, '');
+    patchRow(m.id, { task_ref: taskRef });
+    $q.notify({ type: 'positive', message: t('mailPage.toTaskDone') });
+    void loadSummary();
+  } catch (e) {
+    fail(e);
+  } finally {
+    acting.value = false;
+  }
+}
+
+async function exportMessageEml(m: MailMessageRow) {
+  try {
+    await exportMailEml(m);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+async function copyText(val: string) {
+  if (!val) return;
+  try {
+    await navigator.clipboard.writeText(val);
+    $q.notify({ message: t('mailPage.copied') });
+  } catch (e) {
+    fail(e);
   }
 }
 
@@ -1035,7 +1647,7 @@ async function blockCurrent() {
   }
 }
 
-/** 打印：新开一个只有这封信的页面（纯文本或清洗过的 HTML）交给浏览器打印。 */
+/** 打印：新开一个只有这封信的页面（加 CSP，纯文本或清洗过的 HTML）交给浏览器打印。 */
 function printMessage() {
   const d = detail.value;
   if (!d) return;
@@ -1043,14 +1655,17 @@ function printMessage() {
   if (!w) return;
   const esc = (x: string) =>
     x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  const imgCsp = readerShowImages.value ? 'img-src data: https: http:' : 'img-src data:';
+  const csp = `default-src 'none'; style-src 'unsafe-inline'; ${imgCsp}; font-src data:`;
   const head = [
     `<h2>${esc(d.message.subject || t('mailPage.noSubject'))}</h2>`,
     `<p>${esc(d.message.sender)}<br>${esc(fullTime(d.message.received_at))}</p>`,
     d.message.to ? `<p>${esc(t('mailPage.sentTo', { to: d.message.to }))}</p>` : '',
   ].join('');
-  const body = d.body_html || `<pre style="white-space:pre-wrap;font:inherit">${esc(d.body)}</pre>`;
+  const rawHtml = readerShowImages.value ? d.body_html.replace(/data-mail-src=/g, 'src=') : d.body_html;
+  const body = rawHtml || `<pre style="white-space:pre-wrap;font:inherit">${esc(d.body)}</pre>`;
   w.document.write(
-    `<!doctype html><meta charset="utf-8"><title>${esc(d.message.subject)}</title><body>${head}<hr>${body}</body>`,
+    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>${esc(d.message.subject)}</title><body>${head}<hr>${body}</body>`,
   );
   w.document.close();
   w.focus();
@@ -1080,6 +1695,7 @@ function viewCount(v: MailView): number {
   return {
     inbox: s.inbox_unread,
     unread: s.inbox_unread,
+    action: s.action_needed,
     flagged: s.flagged,
     task: s.task,
     attachments: s.attachments,
@@ -1089,6 +1705,10 @@ function viewCount(v: MailView): number {
     spam: s.spam_unread,
     trash: 0,
   }[v];
+}
+
+function isActionQuadrant(q?: string): boolean {
+  return q === 'Q1' || q === 'Q2' || q === 'Q3';
 }
 
 const segOptions = computed(() => [
@@ -1144,6 +1764,14 @@ const detail = ref<{ message: MailMessageRow; body: string; body_html: string } 
 const detailLoading = ref(false);
 const attachments = ref<MailAttachmentRow[]>([]);
 const acting = ref(false);
+const readerShowImages = ref(false);
+const triage = ref<MailTriageResult | null>(null);
+const aiDrafting = ref(false);
+
+const activeQuadrant = computed(() => {
+  const q = triage.value?.quadrant || detail.value?.message.quadrant || '';
+  return ['Q1', 'Q2', 'Q3', 'Q4'].includes(q) ? q : '';
+});
 
 function patchRow(id: string, patch: Partial<MailMessageRow>) {
   const r = rows.value.find((x) => x.id === id);
@@ -1168,20 +1796,36 @@ async function openMessage(m: MailMessageRow) {
     if (selectedId.value !== m.id) return;
     detail.value = d;
     attachments.value = atts;
+    readerShowImages.value = false;
+    triage.value = null;
     thread.value = [];
     void listMailThread(m.id)
       .then((list) => {
         if (selectedId.value === m.id) thread.value = list;
       })
       .catch(() => undefined);
+    if (d.message.folder !== 'drafts' && !d.message.trashed) {
+      void classifyMailMessage(m.id)
+        .then((res) => {
+          if (selectedId.value === m.id) triage.value = res;
+        })
+        .catch(() => undefined);
+    }
     if (!d.message.seen) {
       patchRow(m.id, { seen: true });
-      if (summary.value && d.message.folder === 'inbox' && !d.message.archived) {
-        summary.value.inbox_unread = Math.max(0, summary.value.inbox_unread - 1);
-        const acc = summary.value.accounts[d.message.account_id];
-        if (acc) summary.value.accounts[d.message.account_id] = acc - 1;
+      if (summary.value) {
+        if (d.message.spam) {
+          summary.value.spam_unread = Math.max(0, summary.value.spam_unread - 1);
+        } else if (d.message.folder === 'inbox' && !d.message.archived) {
+          summary.value.inbox_unread = Math.max(0, summary.value.inbox_unread - 1);
+          const acc = summary.value.accounts[d.message.account_id];
+          if (acc) summary.value.accounts[d.message.account_id] = acc - 1;
+        }
       }
-      void markMailMessages([m.id], { seen: true }).catch(() => undefined);
+      void markMailMessages([m.id], { seen: true }).catch(() => {
+        patchRow(m.id, { seen: false });
+        void loadSummary();
+      });
     }
   } catch (e) {
     $q.notify({ type: 'negative', message: e instanceof Error ? e.message : String(e) });
@@ -1226,10 +1870,14 @@ async function toggleArchive() {
 async function markUnread() {
   const m = detail.value?.message;
   if (!m) return;
-  await markMailMessages([m.id], { seen: false });
-  patchRow(m.id, { seen: false });
-  closeReader();
-  void loadSummary();
+  try {
+    await markMailMessages([m.id], { seen: false });
+    patchRow(m.id, { seen: false });
+    closeReader();
+    void loadSummary();
+  } catch (e) {
+    fail(e);
+  }
 }
 
 /** 归档 / 删除后从列表拿掉；拿掉的正是在读的那封时，顺手打开下一封（批量时只关掉阅读）。 */
@@ -1493,6 +2141,58 @@ async function toTask() {
     void loadSummary();
   } catch (e) {
     $q.notify({ type: 'negative', message: e instanceof Error ? e.message : String(e) });
+  } finally {
+    acting.value = false;
+  }
+}
+
+async function aiDraftReply() {
+  const d = detail.value;
+  if (!d || aiDrafting.value) return;
+  const targetId = d.message.id;
+  aiDrafting.value = true;
+  try {
+    const draft = await generateMailReplyDraft(targetId);
+    if (selectedId.value !== targetId) return;
+    composeKey.value += 1;
+    compose.value = {
+      kind: 'reply',
+      message: d.message,
+      body: d.body,
+      carried: [],
+      draftBody: draft.body,
+    };
+  } catch (e) {
+    fail(e);
+    if (selectedId.value === targetId && !compose.value) {
+      startCompose('reply');
+    }
+  } finally {
+    aiDrafting.value = false;
+  }
+}
+
+async function toSchedule() {
+  const d = detail.value;
+  if (!d) return;
+  acting.value = true;
+  try {
+    const start = new Date(Date.now() + 3_600_000);
+    start.setMinutes(0, 0, 0);
+    const end = new Date(start.getTime() + 1_800_000);
+    await createEvent({
+      title: d.message.subject || t('mailPage.noSubject'),
+      note: `${d.message.sender}\n\n${d.message.snippet}`,
+      start_at: start.toISOString(),
+      end_at: end.toISOString(),
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai',
+      reminder_minutes: 15,
+      kind: 'plan',
+      status: 'todo',
+    });
+    $q.notify({ type: 'positive', message: t('mailPage.aiScheduledDone') });
+  } catch (e) {
+    fail(e);
   } finally {
     acting.value = false;
   }

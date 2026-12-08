@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"aranea-agents/internal/conf"
+	"aranea-agents/internal/workspace"
 )
 
 // wsConn represents a single WebSocket connection.
@@ -14,6 +17,7 @@ type wsConn struct {
 	conn        *websocket.Conn
 	sessionID   string
 	userID      string
+	workspaceID string
 	channels    map[string]bool
 	filterKey   string
 	unsubscribe func()
@@ -51,6 +55,31 @@ type wsConn struct {
 	// revokeOnce ensures the revocation close frame is sent at most once, even
 	// when the pub/sub push and the periodic safety-net sweep race (P1-4).
 	revokeOnce sync.Once
+}
+
+type replayFrame struct {
+	priority wsPriority
+	payload  []byte
+}
+
+func (wc *wsConn) beginReplay() {
+	wc.queues.replayMu.Lock()
+	wc.queues.replaying = true
+	wc.queues.replayMu.Unlock()
+}
+
+func (wc *wsConn) enqueueReplayAware(cfg conf.RuntimeWSConfig, priority wsPriority, payload []byte) bool {
+	return wc.queues.enqueueReplayAware(cfg, priority, payload)
+}
+
+// finishReplay closes the live-frame barrier. Already staged frames remain in
+// the FIFO for the writer; new frames use their normal priority lanes only
+// after that FIFO has been drained.
+func (wc *wsConn) finishReplay() {
+	wc.queues.replayMu.Lock()
+	wc.queues.replaying = false
+	wc.queues.replayMu.Unlock()
+	wc.wakeWriter()
 }
 
 // close performs all connection cleanup: cancel context, unsubscribe from event bus,
@@ -98,6 +127,15 @@ func (wc *wsConn) contextOrBackground() context.Context {
 		return wc.connCtx
 	}
 	return context.Background()
+}
+
+// effectiveWorkspaceID returns the connection's bound workspace ID, falling back
+// to workspace.DefaultWorkspaceID when unset (e.g. unit tests constructing wsConn directly).
+func (wc *wsConn) effectiveWorkspaceID() string {
+	if wc != nil && wc.workspaceID != "" {
+		return wc.workspaceID
+	}
+	return workspace.DefaultWorkspaceID
 }
 
 // sendSystemRaw enqueues raw bytes as a normal-priority system message.
@@ -396,19 +434,35 @@ func (cs *connStore) forEachConnForSession(sessionID string, fn func(wc *wsConn)
 // forEachConnForSessionSplit is like forEachConnForSession but hands session
 // connections to fnSession and global monitor (session_id=*) connections to
 // fnGlobal separately, so callers can degrade the payload for the global
-// audience (S-7).
+// audience (S-7). Snapshots connection slices and releases cs.mu BEFORE invoking
+// callbacks so blocking HighBlockTimeout sends never stall WS handshakes or
+// disconnects server-wide.
 func (cs *connStore) forEachConnForSessionSplit(sessionID string, fnSession, fnGlobal func(wc *wsConn)) {
 	cs.mu.RLock()
-	defer cs.mu.RUnlock()
-	for _, wc := range cs.conns[sessionID] {
+	var sessionTargets []*wsConn
+	if m := cs.conns[sessionID]; len(m) > 0 {
+		sessionTargets = make([]*wsConn, 0, len(m))
+		for _, wc := range m {
+			sessionTargets = append(sessionTargets, wc)
+		}
+	}
+	var globalTargets []*wsConn
+	if sessionID != "*" {
+		if gm := cs.conns["*"]; len(gm) > 0 {
+			globalTargets = make([]*wsConn, 0, len(gm))
+			for _, wc := range gm {
+				if wc != nil && !wc.probeMode {
+					globalTargets = append(globalTargets, wc)
+				}
+			}
+		}
+	}
+	cs.mu.RUnlock()
+
+	for _, wc := range sessionTargets {
 		fnSession(wc)
 	}
-	if sessionID == "*" {
-		return
-	}
-	for _, wc := range cs.conns["*"] {
-		if wc != nil && !wc.probeMode {
-			fnGlobal(wc)
-		}
+	for _, wc := range globalTargets {
+		fnGlobal(wc)
 	}
 }

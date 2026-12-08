@@ -138,68 +138,7 @@ export function useContextualLoadingMessage(isReplaying: Ref<boolean>) {
     // stage=orchestration_progress) and routes them here. meta.phase selects
     // the rendering template; placeholders are filled from meta fields.
     if (envType === 'orchestration_progress') {
-      const meta = ev.activity.meta ?? {};
-      const phase = typeof meta.phase === 'string' ? meta.phase : '';
-      const config = ORCHESTRATION_PROGRESS_MAP[phase];
-      if (!config) return; // unknown phase → leave loading unchanged
-
-      // Build named params for vue-i18n. Meta uses snake_case; i18n templates
-      // use camelCase. Missing values default to 0 / '' so vue-i18n does not
-      // strip the placeholder.
-      const subTaskCount = typeof meta.sub_task_count === 'number' ? meta.sub_task_count : 0;
-      const index = typeof meta.index === 'number' ? meta.index : 0;
-      const total = typeof meta.total === 'number' ? meta.total : 0;
-      const subTask = typeof meta.sub_task === 'string' ? meta.sub_task : '';
-      const agentName = typeof meta.agent_name === 'string' ? meta.agent_name : '';
-      const specialty = typeof meta.specialty === 'string' ? meta.specialty : '';
-      const matchLayer = typeof meta.match_layer === 'string' ? meta.match_layer : '';
-      const sketch = typeof meta.sketch === 'string' ? meta.sketch : '';
-      // P3（2026-08-08）：decompose_retry 携带的即将开始的尝试序号。
-      const attempt = typeof meta.attempt === 'number' ? meta.attempt : 0;
-      // 2026-08-21 P0：team_count_mismatch 参数（task_planner_impl.go 截断/放行通知）。
-      const requestedTeamCount = typeof meta.requested_team_count === 'number' ? meta.requested_team_count : 0;
-      const decomposedSubtaskCount =
-        typeof meta.decomposed_subtask_count === 'number' ? meta.decomposed_subtask_count : 0;
-      const droppedRaw: unknown = meta.dropped_subtask_names;
-      const droppedSubtaskNames = Array.isArray(droppedRaw)
-        ? droppedRaw.filter((n): n is string => typeof n === 'string').join('、')
-        : '';
-      const elapsed = typeof meta.elapsed_seconds === 'number' ? meta.elapsed_seconds : 0;
-      const teamCount = typeof meta.team_count === 'number' ? meta.team_count : 0;
-      const summary = typeof meta.summary === 'string' ? meta.summary : '';
-      let messageKey = config.messageKey;
-      if (phase === 'team_count_mismatch' && meta.action === 'proceed') {
-        messageKey = 'chat.orchestrationProgress.teamCountMismatchProceed';
-      }
-      if (phase === 'decomposing' && elapsed > 0) {
-        messageKey = 'chat.orchestrationProgress.decomposingElapsed';
-      }
-      if (phase === 'allocating' && (agentName || specialty)) {
-        messageKey = 'chat.orchestrationProgress.allocatingBound';
-      }
-      const text = t(messageKey, {
-        subTaskCount,
-        index,
-        total,
-        subTask,
-        agentName,
-        specialty,
-        matchLayer,
-        sketch,
-        attempt,
-        requestedTeamCount,
-        decomposedSubtaskCount,
-        droppedSubtaskNames,
-        elapsed,
-        teamCount,
-        summary,
-      }) as string;
-
-      loadingMessage.value = {
-        text,
-        icon: config.icon,
-        color: config.color,
-      };
+      applyOrchestrationProgress(ev.activity.meta ?? {});
       return;
     }
 
@@ -220,15 +159,82 @@ export function useContextualLoadingMessage(isReplaying: Ref<boolean>) {
     }
   }
 
+  function applyOrchestrationProgress(meta: Record<string, unknown>): void {
+    const phase = typeof meta.phase === 'string' ? meta.phase : '';
+    const config = ORCHESTRATION_PROGRESS_MAP[phase];
+    if (!config) return; // unknown phase → leave loading unchanged
+
+    const subTaskCount = typeof meta.sub_task_count === 'number' ? meta.sub_task_count : 0;
+    const index = typeof meta.index === 'number' ? meta.index : 0;
+    const total = typeof meta.total === 'number' ? meta.total : 0;
+    const subTask = typeof meta.sub_task === 'string' ? meta.sub_task : '';
+    const agentName = typeof meta.agent_name === 'string' ? meta.agent_name : '';
+    const specialty = typeof meta.specialty === 'string' ? meta.specialty : '';
+    const matchLayer = typeof meta.match_layer === 'string' ? meta.match_layer : '';
+    const sketch = typeof meta.sketch === 'string' ? meta.sketch : '';
+    const attempt = typeof meta.attempt === 'number' ? meta.attempt : 0;
+    const requestedTeamCount = typeof meta.requested_team_count === 'number' ? meta.requested_team_count : 0;
+    const decomposedSubtaskCount =
+      typeof meta.decomposed_subtask_count === 'number' ? meta.decomposed_subtask_count : 0;
+    const droppedRaw: unknown = meta.dropped_subtask_names;
+    const droppedSubtaskNames = Array.isArray(droppedRaw)
+      ? droppedRaw.filter((n): n is string => typeof n === 'string').join('、')
+      : '';
+    const elapsed = typeof meta.elapsed_seconds === 'number' ? meta.elapsed_seconds : 0;
+    const teamCount = typeof meta.team_count === 'number' ? meta.team_count : 0;
+    const summary = typeof meta.summary === 'string' ? meta.summary : '';
+    let messageKey = config.messageKey;
+    if (phase === 'team_count_mismatch' && meta.action === 'proceed') {
+      messageKey = 'chat.orchestrationProgress.teamCountMismatchProceed';
+    }
+    if (phase === 'decomposing' && elapsed > 0) {
+      messageKey = 'chat.orchestrationProgress.decomposingElapsed';
+    }
+    if (phase === 'allocating' && (agentName || specialty)) {
+      messageKey = 'chat.orchestrationProgress.allocatingBound';
+    }
+    const text = t(messageKey, {
+      subTaskCount,
+      index,
+      total,
+      subTask,
+      agentName,
+      specialty,
+      matchLayer,
+      sketch,
+      attempt,
+      requestedTeamCount,
+      decomposedSubtaskCount,
+      droppedSubtaskNames,
+      elapsed,
+      teamCount,
+      summary,
+    }) as string;
+
+    loadingMessage.value = {
+      text,
+      icon: config.icon,
+      color: config.color,
+    };
+  }
+
   /** Apply contextual loading from a v2 system.notice NoticeType. */
   function onSpiritNoticeType(noticeType: string, meta?: Record<string, unknown>): void {
     if (isReplaying.value) return;
+    if (noticeType === 'orchestration_progress') {
+      applyOrchestrationProgress(meta ?? {});
+      return;
+    }
     if (noticeType === 'hitl_wait') {
       loadingMessage.value = {
         text: t('chat.hitlWaitNotice'),
         icon: 'hourglass_top',
         color: 'orange',
       };
+      return;
+    }
+    if (noticeType === 'tool_confirm_approved' || noticeType === 'tool_confirm_rejected') {
+      loadingMessage.value = null;
       return;
     }
     // 编程桥接（M5）：派发后进度事件 5s 节流到达，期间在输入区显示

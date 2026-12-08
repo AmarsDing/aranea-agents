@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { ref } from 'vue';
+import { reactive, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import zh from '../../i18n/locales/zh-CN';
@@ -36,10 +36,14 @@ const run = (id: string, state: DelegatedRow['state'], officeTaskId = ''): Deleg
 });
 
 const api = vi.hoisted(() => ({ listOfficeTasks: vi.fn(), setOfficeTaskStatus: vi.fn() }));
+const routerState = vi.hoisted(() => ({
+  query: {} as Record<string, string | undefined>,
+  replace: vi.fn(),
+}));
 vi.mock('../../features/office/api', () => api);
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: {} }),
-  useRouter: () => ({ replace: vi.fn() }),
+  useRoute: () => routerState,
+  useRouter: () => ({ replace: routerState.replace }),
 }));
 
 const side = {
@@ -74,6 +78,12 @@ const mountPage = async () => {
         draggable: draggableStub,
         TaskComposer: true,
         TaskDetailDrawer: true,
+        CodingTaskDetailDrawer: {
+          name: 'CodingTaskDetailDrawer',
+          props: ['open', 'taskId', 'run', 'reviewMode'],
+          emits: ['close'],
+          template: '<div class="coding-drawer-stub" :data-open="String(open)" :data-id="taskId" :data-review="String(reviewMode)" />',
+        },
         TaskRecipientMenu: true,
         'router-link': { props: ['to'], template: '<a :href="to"><slot /></a>' },
       },
@@ -92,6 +102,7 @@ const titles = (wrapper: Awaited<ReturnType<typeof mountPage>>, key: string) =>
 describe('工作台 · 任务页（生命周期四栏）', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    routerState.query = reactive({});
     side.tasks.value = [task('写周报'), task('改合同', { status: 'doing' })];
     side.aiTasks.value = [
       task('竞品分析', { assignee_kind: 'agent', assignee_id: 'ag', session_id: 's1' }),
@@ -149,6 +160,25 @@ describe('工作台 · 任务页（生命周期四栏）', () => {
     api.listOfficeTasks.mockRejectedValue(new Error('boom'));
     const wrapper = await mountPage();
     expect(column(wrapper, 'done').get('[role="alert"]').text()).toBe('已完成的任务读取失败。');
+  });
+
+  it('supports ?focus=<codingId>&review=1 deep link to open standalone coding task detail drawer', async () => {
+    routerState.query = reactive({ focus: '卡住的编码', review: '1' });
+    const wrapper = await mountPage();
+
+    const drawer = wrapper.findComponent({ name: 'CodingTaskDetailDrawer' });
+    expect(drawer.exists()).toBe(true);
+    expect(drawer.props('open')).toBe(true);
+    expect(drawer.props('taskId')).toBe('卡住的编码');
+    expect(drawer.props('reviewMode')).toBe(true);
+    expect(drawer.props('run')).toMatchObject({ id: '卡住的编码', state: 'stuck' });
+
+    await drawer.vm.$emit('close');
+    await flushPromises();
+    expect(drawer.props('open')).toBe(false);
+    expect(routerState.replace).toHaveBeenCalledWith({
+      query: { focus: undefined, review: undefined },
+    });
   });
 });
 

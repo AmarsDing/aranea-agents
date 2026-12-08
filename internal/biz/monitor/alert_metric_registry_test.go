@@ -177,14 +177,66 @@ func TestRunnerErrorRateMetric_Evaluate_RingBuffer(t *testing.T) {
 	rb.RecordCompletion("success", 100)
 	rb.RecordCompletion("error", 200)
 	rb.RecordCompletion("success", 150)
+	rb.RecordCompletion("success", 120)
+	rb.RecordCompletion("failed", 180)
+	rb.RecordCompletion("success", 140)
 
 	m := monitor.NewRunnerErrorRateMetric(nil, rb)
 	val, err := m.Evaluate(context.Background(), 60*time.Minute)
 	if err != nil {
 		t.Fatalf("Evaluate() error: %v", err)
 	}
-	if val != 1.0/3.0 {
-		t.Errorf("Evaluate() = %.4f, want %.4f", val, 1.0/3.0)
+	if val != 2.0/6.0 {
+		t.Errorf("Evaluate() = %.4f, want %.4f", val, 2.0/6.0)
+	}
+}
+
+func TestRunnerErrorRateMetric_Evaluate_MinSampleGuard(t *testing.T) {
+	rb := monitor.NewMetricRingBuffer()
+	rb.RecordCompletion("error", 100)
+	rb.RecordCompletion("timeout", 200)
+
+	m := monitor.NewRunnerErrorRateMetric(nil, rb)
+	val, err := m.Evaluate(context.Background(), 60*time.Minute)
+	if err != nil {
+		t.Fatalf("Evaluate() error: %v", err)
+	}
+	if val != 0 {
+		t.Errorf("Evaluate() = %.4f, want 0 below min sample threshold", val)
+	}
+}
+
+func TestRunnerErrorRateMetric_Evaluate_WindowExceedsRingCapacityFallsBackToDB(t *testing.T) {
+	rb := monitor.NewMetricRingBuffer()
+	// Ring buffer has 100% error rate, but window is 120m (> 60m capacity) so DB must be queried.
+	for i := 0; i < 6; i++ {
+		rb.RecordCompletion("error", 100)
+	}
+	dbCalled := false
+	var gotErrorStatus string
+	repo := &mockRepo{
+		countMonitorEventsSinceFn: func(_ context.Context, _, status, _, _ string) (int32, error) {
+			dbCalled = true
+			if status == "" {
+				return 20, nil
+			}
+			gotErrorStatus = status
+			return 4, nil
+		},
+	}
+	m := monitor.NewRunnerErrorRateMetric(repo, rb)
+	val, err := m.Evaluate(context.Background(), 120*time.Minute)
+	if err != nil {
+		t.Fatalf("Evaluate() error: %v", err)
+	}
+	if !dbCalled {
+		t.Fatal("expected DB fallback when window exceeds ring buffer capacity")
+	}
+	if gotErrorStatus != "error,failed,timeout" {
+		t.Errorf("error status filter = %q, want %q", gotErrorStatus, "error,failed,timeout")
+	}
+	if val != 0.2 {
+		t.Errorf("Evaluate() = %.4f, want 0.2000", val)
 	}
 }
 

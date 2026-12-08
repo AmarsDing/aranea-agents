@@ -84,6 +84,7 @@ export function useChatMessageScroll(opts: ChatMessageScrollOpts) {
   // 会话切换 / 初始加载导致的 task 变化不锚定——由 alignMessageScroll 滚底负责，
   // 否则 scrollIntoView(block:'start') 会覆盖滚底（2026-07-22 运行时验证发现的会话切换 bug）。
   let lastSeenTaskId = opts.lastTaskId.value;
+  let pendingSendScroll = false;
 
   // 会话切换：滚底 + FOLLOWING。
   // lastSeenTaskId 同步重置：会话切换后首次 lastTaskId 变化视为「初始加载」而非「新 Task」。
@@ -91,32 +92,39 @@ export function useChatMessageScroll(opts: ChatMessageScrollOpts) {
     () => opts.sessionKey.value,
     () => {
       lastSeenTaskId = '';
+      pendingSendScroll = false;
       hasNewContent.value = false;
       void alignMessageScroll();
     },
   );
 
-  // G5 新 Task 锚点：同会话新增 Task → 锚定到 TaskCard（UserMessage）顶部 + FOLLOWING。
+  // G5 新 Task 锚点：同会话新增 Task → 丝滑顶置到视口顶部（留出下方新对话空间）+ FOLLOWING。
   watch(
     () => opts.lastTaskId.value,
     async (id, prev) => {
       if (!id || id === prev) return;
-      if (!lastSeenTaskId) {
+      const fromUserSend = pendingSendScroll;
+      pendingSendScroll = false;
+      if (!lastSeenTaskId && !fromUserSend) {
         lastSeenTaskId = id; // 初始加载：只记录，不锚定
         return;
       }
       lastSeenTaskId = id;
-      if (!follow.following.value) {
+      if (!fromUserSend && !follow.following.value) {
         hasNewContent.value = true;
         return;
       }
       const sessionKey = opts.sessionKey.value;
       await nextTick();
-      if (!follow.following.value || sessionKey !== opts.sessionKey.value) return;
+      if (fromUserSend && typeof requestAnimationFrame === 'function') {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      }
+      if ((!fromUserSend && !follow.following.value) || sessionKey !== opts.sessionKey.value) return;
       const el = opts.messagesScrollEl.value;
       if (!el) return;
       const target = el.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(id)}"]`);
-      if (target) follow.jumpToLatest(target);
+      if (target) follow.jumpToLatest(target, { smooth: fromUserSend });
+      else if (fromUserSend) follow.jumpToLatest(undefined, { smooth: true });
     },
   );
 
@@ -153,6 +161,11 @@ export function useChatMessageScroll(opts: ChatMessageScrollOpts) {
       alignmentGeneration++;
       hasNewContent.value = false;
       follow.jumpToLatest();
+    },
+    prepareSendScroll: () => {
+      alignmentGeneration++;
+      hasNewContent.value = false;
+      pendingSendScroll = true;
     },
     highlightedTurnId,
     onMessagesScroll: (event?: Event) => {

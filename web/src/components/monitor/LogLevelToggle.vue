@@ -1,5 +1,5 @@
 <template>
-  <div class="monitor-log-level-toggle" role="group" aria-label="最低日志级别">
+  <div class="monitor-log-level-toggle" role="group" :aria-label="t('ops.traces.flowLog.minLevelAria')">
     <button
       v-for="opt in options"
       :key="opt.value"
@@ -18,7 +18,11 @@
 </template>
 
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+
 export type LogLevel = 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
+
+const { t } = useI18n();
 
 defineProps<{
   modelValue: LogLevel;

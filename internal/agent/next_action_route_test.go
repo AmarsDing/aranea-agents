@@ -292,3 +292,33 @@ func TestSanitizeAwaitOrchestrationSpeech(t *testing.T) {
 		t.Fatalf("custom user speech preserved, got %q", got)
 	}
 }
+
+func TestToolCalledInRequest_IgnoresPriorTurns(t *testing.T) {
+	msgs := []trpcmodel.Message{
+		trpcmodel.NewUserMessage("Turn 1 request"),
+		{
+			Role: trpcmodel.RoleAssistant,
+			ToolCalls: []trpcmodel.ToolCall{{
+				Type:     "function",
+				Function: trpcmodel.FunctionDefinitionParam{Name: "plan_and_execute"},
+			}},
+		},
+		{Role: trpcmodel.RoleTool, ToolName: "plan_and_execute", Content: `{"ok":true}`},
+		trpcmodel.NewAssistantMessage("Turn 1 done"),
+		trpcmodel.NewUserMessage("Turn 2 new request"),
+		asDynamicCue("<!-- aranea:memory_inject -->\nrecalled"),
+	}
+	if toolCalledInRequest(msgs, "plan_and_execute") {
+		t.Fatal("tool called in Turn 1 must not satisfy Turn 2 toolCalledInRequest check")
+	}
+	msgs = append(msgs, trpcmodel.Message{
+		Role: trpcmodel.RoleAssistant,
+		ToolCalls: []trpcmodel.ToolCall{{
+			Type:     "function",
+			Function: trpcmodel.FunctionDefinitionParam{Name: "plan_and_execute"},
+		}},
+	})
+	if !toolCalledInRequest(msgs, "plan_and_execute") {
+		t.Fatal("tool called in Turn 2 must satisfy toolCalledInRequest check")
+	}
+}

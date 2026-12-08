@@ -126,6 +126,41 @@
               />
               <span>{{ row.label }}</span>
             </button>
+            <q-menu context-menu>
+              <q-list dense class="lb-ctx">
+                <q-item v-close-popup clickable @click="openTreeRow(row)">
+                  <q-item-section avatar><q-icon name="folder_open" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('library.list.open') }}</q-item-section>
+                </q-item>
+                <template v-if="isLocalId(row.libId)">
+                  <q-item v-close-popup clickable @click="createInDir(row.libId, row.path, 'folder')">
+                    <q-item-section avatar><q-icon name="create_new_folder" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.ctx.newFolderHere') }}</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable @click="createInDir(row.libId, row.path, 'md')">
+                    <q-item-section avatar><q-icon name="note_add" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.ctx.newMdHere') }}</q-item-section>
+                  </q-item>
+                </template>
+                <template v-if="row.depth === 0">
+                  <q-separator />
+                  <q-item v-if="isLocalId(row.libId)" v-close-popup clickable @click="reindexLibrary(row.libId)">
+                    <q-item-section avatar><q-icon name="sync" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.ctx.reindexLib') }}</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable @click="moveLibrary(row.libId)">
+                    <q-item-section avatar><q-icon name="drive_file_move" size="18px" /></q-item-section>
+                    <q-item-section>{{
+                      t('library.nav.moveTo', { space: t(`library.space.${otherSpace}`) })
+                    }}</q-item-section>
+                  </q-item>
+                  <q-item v-if="isLocalId(row.libId)" v-close-popup clickable @click="openTrash(row.libId)">
+                    <q-item-section avatar><q-icon name="delete_sweep" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.trash.title') }}</q-item-section>
+                  </q-item>
+                </template>
+              </q-list>
+            </q-menu>
             <q-btn
               v-if="row.depth === 0"
               flat
@@ -194,6 +229,7 @@
         <div class="lb-fl__tools">
           <!-- clearable 清空时发 null，这里统一成空串 -->
           <q-input
+            ref="searchInputRef"
             :model-value="q"
             dense
             outlined
@@ -484,6 +520,113 @@
             </span>
             <span class="lb-tr__c lb-mono" role="cell">{{ n.updated_at ? listTime(n.updated_at, now) : '—' }}</span>
             <span class="lb-tr__c lb-mono" role="cell">{{ n.kind === 'dir' ? '' : fileSize(n.size_bytes) }}</span>
+            <q-menu context-menu>
+              <q-list dense class="lb-ctx">
+                <template v-if="n.kind === 'dir'">
+                  <q-item v-close-popup clickable @click="goDir(n.path)">
+                    <q-item-section avatar><q-icon name="folder_open" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.list.open') }}</q-item-section>
+                  </q-item>
+                  <template v-if="localLib && currentLib">
+                    <q-item v-close-popup clickable @click="createInDir(currentLib.id, n.path, 'folder')">
+                      <q-item-section avatar><q-icon name="create_new_folder" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('library.ctx.newFolderHere') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable @click="createInDir(currentLib.id, n.path, 'md')">
+                      <q-item-section avatar><q-icon name="note_add" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('library.ctx.newMdHere') }}</q-item-section>
+                    </q-item>
+                  </template>
+                  <q-separator />
+                  <q-item v-close-popup clickable @click="copyNodePath(n)">
+                    <q-item-section avatar><q-icon name="content_copy" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.preview.copyPath') }}</q-item-section>
+                  </q-item>
+                </template>
+                <template v-else>
+                  <q-item v-close-popup clickable @click="openNode(n)">
+                    <q-item-section avatar><q-icon name="visibility" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.list.open') }}</q-item-section>
+                  </q-item>
+                  <q-item v-if="isEditableKind(n.name)" v-close-popup clickable @click="editNode(n)">
+                    <q-item-section avatar><q-icon name="edit" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.preview.editHere') }}</q-item-section>
+                  </q-item>
+                  <q-item v-if="localLib && localEnabled" v-close-popup clickable @click="openNodeLocally(n)">
+                    <q-item-section avatar><q-icon name="open_in_new" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.preview.openLocal') }}</q-item-section>
+                  </q-item>
+                  <q-separator />
+                  <q-item v-close-popup clickable @click="askAiOnNode(n, 'summarize')">
+                    <q-item-section avatar><q-icon name="auto_awesome" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.ctx.aiSummarize') }}</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable @click="askAiOnNode(n, 'assign')">
+                    <q-item-section avatar><q-icon name="smart_toy" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.ctx.aiAssign') }}</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable @click="openInGraph(n)">
+                    <q-item-section avatar><q-icon name="hub" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.ctx.openGraph') }}</q-item-section>
+                  </q-item>
+                  <q-item
+                    v-if="localLib && !isEditableKind(n.name)"
+                    v-close-popup
+                    clickable
+                    @click="convertNodeToMarkdown(n)"
+                  >
+                    <q-item-section avatar><q-icon name="edit_note" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.preview.convertMd') }}</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable @click="reembedNode(n)">
+                    <q-item-section avatar><q-icon name="refresh" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.ctx.reembed') }}</q-item-section>
+                  </q-item>
+                  <q-separator />
+                  <q-item v-close-popup clickable @click="toggleNodeFavorite(n)">
+                    <q-item-section avatar>
+                      <q-icon :name="isNodeFav(n.doc_id) ? 'star' : 'star_border'" size="18px" />
+                    </q-item-section>
+                    <q-item-section>{{
+                      isNodeFav(n.doc_id) ? t('library.preview.unfavorite') : t('library.preview.favorite')
+                    }}</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable @click="downloadNode(n)">
+                    <q-item-section avatar><q-icon name="download" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.preview.download') }}</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable @click="copyNodePath(n)">
+                    <q-item-section avatar><q-icon name="content_copy" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.preview.copyPath') }}</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable @click="copyNodeLink(n)">
+                    <q-item-section avatar><q-icon name="link" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.preview.copyLink') }}</q-item-section>
+                  </q-item>
+                  <q-separator />
+                  <q-item v-if="localLib" v-close-popup clickable @click="ctxRunOnNode(n, renameSelected)">
+                    <q-item-section avatar><q-icon name="drive_file_rename_outline" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.preview.rename') }}</q-item-section>
+                  </q-item>
+                  <q-item v-if="localLib" v-close-popup clickable @click="ctxRunOnNode(n, () => openMove(false))">
+                    <q-item-section avatar><q-icon name="drive_file_move" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.preview.move') }}</q-item-section>
+                  </q-item>
+                  <q-item v-if="localLib" v-close-popup clickable @click="ctxRunOnNode(n, openHistory)">
+                    <q-item-section avatar><q-icon name="history" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.preview.history') }}</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable @click="ctxRunOnNode(n, setVisibility)">
+                    <q-item-section avatar><q-icon name="lock_open" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.preview.visibility') }}</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable class="lb-danger" @click="ctxRunOnNode(n, removeSelected)">
+                    <q-item-section avatar><q-icon name="delete_outline" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('library.preview.remove') }}</q-item-section>
+                  </q-item>
+                </template>
+              </q-list>
+            </q-menu>
           </button>
           <AppStatePanel
             v-if="!listLoading && !sortedNodes.length"
@@ -519,10 +662,12 @@
 
       <!-- ============ 右：预览 ============ -->
       <LibraryPreview
+        ref="previewRef"
         :node="selectedNode"
         :library="currentLib"
         :local-enabled="localEnabled"
         :favorite="isFav"
+        :converting="convertingMd"
         @move="openMove(false)"
         @remove="removeSelected"
         @saved="loadNodes"
@@ -532,6 +677,7 @@
         @history="openHistory"
         @visibility="setVisibility"
         @copy-link="copyLink"
+        @convert-md="selectedNode && convertNodeToMarkdown(selectedNode)"
       />
     </template>
 
@@ -633,10 +779,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { useQuasar } from 'quasar';
+import { copyToClipboard, useQuasar, type QInput } from 'quasar';
 import AppDialog from '../components/common/AppDialog.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 import FolderBrowser from '../components/library/FolderBrowser.vue';
@@ -648,14 +794,20 @@ import {
   createVaultDocument,
   deleteDocument,
   getDocument,
+  getDocumentContent,
   ingestDocument,
   listCollections,
   listDocuments,
   listVaultTree,
   moveDocumentToDir,
+  openDocumentLocally,
+  reembedDocuments,
+  reindexVault,
   searchKnowledge,
   updateCollectionSpace,
+  updateDocumentContent,
 } from '../features/knowledge/api';
+import { openAssign } from '../features/conversations/assign';
 import { inferUploadMime, readFileAsBase64 } from '../features/knowledge/knowledgeUploadCodec';
 import type { KnowledgeCollection, KnowledgeDocument, VaultTreeNode } from '../features/knowledge/types';
 import LibraryPreview from '../features/library/components/LibraryPreview.vue';
@@ -665,11 +817,13 @@ import { renameDocument, updateDocumentVisibility, fetchDocumentAsset } from '..
 import LibraryWizard from '../features/library/components/LibraryWizard.vue';
 import { fileSize, listTime } from '../features/mail/model';
 import {
+  baseName,
   crumbsOf,
   dirOf,
   fileKind,
   isLocalLibrary,
   KIND_LABEL,
+  localPathOf,
   mergeSearchHits,
   nameMatches,
   sortNodes,
@@ -714,6 +868,8 @@ const treeKids = reactive<Record<string, VaultTreeNode[]>>({});
 const expanded = reactive<Record<string, boolean>>({});
 const wizardOpen = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
+const searchInputRef = ref<QInput | null>(null);
+const previewRef = ref<InstanceType<typeof LibraryPreview> | null>(null);
 const dragDepth = ref(0);
 const now = ref(new Date());
 
@@ -918,6 +1074,8 @@ async function loadNodes(quiet = false) {
 async function selectLibrary(id: string, dir = '', fileId = '') {
   if (!fileId) quick.value = '';
   if (!(await guardLeave())) return;
+  selectMode.value = false;
+  picked.value = new Set();
   const lib = collections.value.find((c) => c.id === id);
   if (lib) space.value = spaceOf(lib);
   libId.value = id;
@@ -962,18 +1120,24 @@ async function openNode(n: VaultTreeNode) {
   syncQuery();
 }
 
-function switchSpace(s: LibrarySpace) {
+async function switchSpace(s: LibrarySpace) {
   if (s === space.value) return;
-  space.value = s;
   const first = collections.value.find((c) => spaceOf(c) === s);
-  if (first) void selectLibrary(first.id);
-  else {
-    libId.value = '';
-    prefix.value = '';
-    selectedDocId.value = '';
-    nodes.value = [];
-    syncQuery();
+  if (first) {
+    space.value = s;
+    await selectLibrary(first.id);
+    return;
   }
+  if (!(await guardLeave())) return;
+  space.value = s;
+  quick.value = '';
+  selectMode.value = false;
+  picked.value = new Set();
+  libId.value = '';
+  prefix.value = '';
+  selectedDocId.value = '';
+  nodes.value = [];
+  syncQuery();
 }
 
 async function moveLibrary(id: string) {
@@ -1080,7 +1244,8 @@ function openNameDialog(kind: 'folder' | 'md') {
 }
 
 async function submitName() {
-  const name = nameDlg.name.trim().replace(/\.md$/i, '');
+  const raw = nameDlg.name.trim();
+  const name = nameDlg.kind === 'md' ? raw.replace(/\.md$/i, '') : raw;
   if (!validFileName(name)) {
     nameDlg.error = t('library.dialog.invalidName');
     return;
@@ -1343,17 +1508,25 @@ async function bulkRemove() {
   if (!ok) return;
   bulkBusy.value = true;
   let done = 0;
+  const removedIds = new Set<string>();
   for (const n of list) {
     try {
       await deleteDocument(n.doc_id);
       done += 1;
+      removedIds.add(n.doc_id);
     } catch {
       $q.notify({ type: 'negative', message: t('library.dialog.removeFailedName', { name: n.name }) });
     }
   }
   bulkBusy.value = false;
-  $q.notify({ type: 'positive', message: t('library.dialog.removedN', { n: done }) });
-  if (picked.value.has(selectedDocId.value)) selectedDocId.value = '';
+  if (done > 0) {
+    $q.notify({ type: 'positive', message: t('library.dialog.removedN', { n: done }) });
+    pruneQuickItems(removedIds);
+  }
+  if (removedIds.has(selectedDocId.value)) {
+    previewDirty.value = false;
+    selectedDocId.value = '';
+  }
   picked.value = new Set();
   docCache.delete(currentLib.value.id);
   syncQuery();
@@ -1376,14 +1549,36 @@ async function bulkMove(policy: '' | 'overwrite' | 'rename') {
   }
   moveDlg.busy = false;
   moveDlg.open = false;
-  $q.notify({
-    type: 'positive',
-    message: t('library.dialog.movedN', { n: done, dir: moveDlg.path || t('library.dialog.root') }),
-  });
+  if (done > 0) {
+    $q.notify({
+      type: 'positive',
+      message: t('library.dialog.movedN', {
+        n: done,
+        dir: moveDlg.path.replace(/\/$/, '') || t('library.dialog.root'),
+      }),
+    });
+  }
   if (conflict) $q.notify({ type: 'warning', message: t('library.dialog.moveConflict') });
   picked.value = new Set();
   docCache.delete(currentLib.value.id);
   await loadNodes();
+}
+
+function pruneQuickItems(ids: ReadonlySet<string>) {
+  if (!ids.size) return;
+  recent.value = recent.value.filter((x) => !ids.has(x.doc));
+  favs.value = favs.value.filter((x) => !ids.has(x.doc));
+  writeList(RECENT_KEY, recent.value);
+  writeList(FAV_KEY, favs.value);
+}
+
+function syncQuickItemMeta(docId: string, nextName: string, nextPath: string) {
+  const patch = (list: QuickItem[]) =>
+    list.map((x) => (x.doc === docId ? { ...x, name: nextName, path: nextPath } : x));
+  recent.value = patch(recent.value);
+  favs.value = patch(favs.value);
+  writeList(RECENT_KEY, recent.value);
+  writeList(FAV_KEY, favs.value);
 }
 
 // ——— 改名 / 可见范围 / 复制链接 / 回收站与历史版本 ———
@@ -1405,9 +1600,12 @@ async function renameSelected() {
   }
   try {
     const doc = await renameDocument(node.doc_id, v);
+    const nextId = doc.id || node.doc_id;
+    const nextPath = doc.rel_path || `${prefix.value}${v}`;
+    syncQuickItemMeta(node.doc_id, v, nextPath);
     $q.notify({ type: 'positive', message: t('library.dialog.renamed', { name: v }) });
     docCache.delete(currentLib.value.id);
-    await selectLibrary(currentLib.value.id, prefix.value, doc.id || node.doc_id);
+    await selectLibrary(currentLib.value.id, prefix.value, nextId);
   } catch (e) {
     const err = parseKratosApiError(e);
     $q.notify({ type: 'negative', message: err.status === 409 ? t('library.dialog.exists') : err.message });
@@ -1417,10 +1615,18 @@ async function renameSelected() {
 async function setVisibility() {
   const node = selectedNode.value;
   if (!node) return;
+  let currentVis: 'collection' | 'private' = 'collection';
+  try {
+    const doc = await getDocument(node.doc_id);
+    if (doc.visibility === 'private') currentVis = 'private';
+  } catch {
+    // 读取失败时回退默认项
+  }
   const v = await prompt({
     title: t('library.preview.visibility'),
     message: t('library.visibility.hint'),
     type: 'radio',
+    defaultValue: currentVis,
     items: [
       { label: t('library.visibility.collection'), value: 'collection' },
       { label: t('library.visibility.private'), value: 'private' },
@@ -1437,10 +1643,14 @@ async function setVisibility() {
 }
 
 async function copyLink() {
-  const href = router.resolve({ path: '/knowledge', query: route.query }).href;
+  const query: Record<string, string> = { space: space.value };
+  if (libId.value) query.lib = libId.value;
+  if (prefix.value) query.dir = prefix.value;
+  if (selectedDocId.value) query.file = selectedDocId.value;
+  const href = router.resolve({ path: '/knowledge', query }).href;
   const url = new URL(href, window.location.href).toString();
   try {
-    await navigator.clipboard.writeText(url);
+    await copyToClipboard(url);
     $q.notify({ type: 'positive', message: t('library.preview.linkCopied') });
   } catch {
     $q.notify({ type: 'negative', message: t('library.preview.copyFailed') });
@@ -1475,6 +1685,188 @@ function openHistory() {
 async function afterTrashChange() {
   docCache.clear();
   await loadNodes();
+  if (selectedDocId.value) void previewRef.value?.reload();
+}
+
+// ——— 右键菜单与 Aranea 特色联动（AI 交办、知识图谱、转可编辑 Markdown、重索引） ———
+function isEditableKind(name: string): boolean {
+  const k = fileKind(name);
+  return k === 'md' || k === 'txt' || /\.(csv|tsv)$/i.test(name);
+}
+
+function isNodeFav(docId: string): boolean {
+  return favs.value.some((x) => x.doc === docId);
+}
+
+function toggleNodeFavorite(n: VaultTreeNode) {
+  const it = quickItemOf(n);
+  if (!it) return;
+  favs.value = toggleFav(favs.value, it);
+  writeList(FAV_KEY, favs.value);
+}
+
+async function createInDir(id: string, dir: string, kind: 'folder' | 'md') {
+  await selectLibrary(id, dir);
+  openNameDialog(kind);
+}
+
+async function editNode(n: VaultTreeNode) {
+  await openNode(n);
+  await nextTick();
+  previewRef.value?.startEdit();
+}
+
+async function ctxRunOnNode(n: VaultTreeNode, fn: () => void | Promise<void>) {
+  if (n.doc_id !== selectedDocId.value) {
+    if (!(await guardLeave())) return;
+    selectedDocId.value = n.doc_id;
+    syncQuery();
+    await nextTick();
+  }
+  await fn();
+}
+
+async function copyNodePath(n: VaultTreeNode) {
+  if (!currentLib.value) return;
+  const text = isLocalLibrary(currentLib.value)
+    ? localPathOf(currentLib.value.root_path, n.path)
+    : [currentLib.value.name, n.path.replace(/^\/+/, '')].filter(Boolean).join(' / ');
+  try {
+    await copyToClipboard(text);
+    $q.notify({ type: 'positive', message: t('library.preview.copied') });
+  } catch {
+    $q.notify({ type: 'negative', message: t('library.preview.copyFailed') });
+  }
+}
+
+async function copyNodeLink(n: VaultTreeNode) {
+  const query: Record<string, string> = { space: space.value };
+  if (libId.value) query.lib = libId.value;
+  if (prefix.value) query.dir = prefix.value;
+  if (n.doc_id) query.file = n.doc_id;
+  const href = router.resolve({ path: '/knowledge', query }).href;
+  const url = new URL(href, window.location.href).toString();
+  try {
+    await copyToClipboard(url);
+    $q.notify({ type: 'positive', message: t('library.preview.linkCopied') });
+  } catch {
+    $q.notify({ type: 'negative', message: t('library.preview.copyFailed') });
+  }
+}
+
+async function downloadNode(n: VaultTreeNode) {
+  try {
+    const { blob, filename } = await fetchDocumentAsset(n.doc_id);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || n.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  } catch {
+    $q.notify({ type: 'negative', message: t('library.preview.loadFailed') });
+  }
+}
+
+async function openNodeLocally(n: VaultTreeNode) {
+  try {
+    await openDocumentLocally(n.doc_id);
+    $q.notify({ type: 'positive', message: t('library.preview.openedLocal') });
+  } catch (e) {
+    const { status } = parseKratosApiError(e);
+    if (status === 400 || status === 412 || status === 501 || status === 404) {
+      $q.notify({
+        type: 'info',
+        message: status === 400 ? t('library.preview.blockedType') : t('library.preview.fallbackDownload'),
+      });
+      await downloadNode(n);
+    } else {
+      $q.notify({ type: 'negative', message: parseKratosApiError(e).message });
+    }
+  }
+}
+
+async function askAiOnNode(n: VaultTreeNode, mode: 'summarize' | 'assign') {
+  const promptText =
+    mode === 'summarize'
+      ? t('library.ctx.aiSummarizePrompt', { name: n.name })
+      : t('library.ctx.aiAssignPrompt', { name: n.name });
+  let files: File[] = [];
+  try {
+    const { blob, filename } = await fetchDocumentAsset(n.doc_id);
+    files = [new File([blob], filename || n.name, { type: blob.type })];
+  } catch {
+    // 没原文件时仅带文档名提示
+  }
+  openAssign({ text: promptText, files });
+}
+
+function openInGraph(n: VaultTreeNode) {
+  void router.push({ path: '/knowledge/notes', query: { doc: n.doc_id } });
+}
+
+async function reembedNode(n: VaultTreeNode) {
+  if (!currentLib.value) return;
+  try {
+    await reembedDocuments(currentLib.value.id, [n.doc_id]);
+    $q.notify({ type: 'positive', message: t('library.ctx.reembedDone', { name: n.name }) });
+    await loadNodes(true);
+  } catch (e) {
+    $q.notify({ type: 'negative', message: parseKratosApiError(e).message });
+  }
+}
+
+async function reindexLibrary(id: string) {
+  try {
+    await reindexVault(id);
+    $q.notify({ type: 'positive', message: t('library.ctx.reindexLibDone') });
+  } catch (e) {
+    $q.notify({ type: 'negative', message: parseKratosApiError(e).message });
+  }
+}
+
+const convertingMd = ref(false);
+
+async function convertNodeToMarkdown(n: VaultTreeNode) {
+  if (!currentLib.value || !isLocalLibrary(currentLib.value) || convertingMd.value) return;
+  convertingMd.value = true;
+  try {
+    const c = await getDocumentContent(n.doc_id);
+    const body = (c.content_text || c.raw_content || '').trim();
+    if (!body) {
+      $q.notify({ type: 'warning', message: t('library.preview.noText') });
+      return;
+    }
+    const stem = n.name.replace(/\.[^.]+$/, '');
+    const dir = dirOf(n.path);
+    const mdBody = `# ${stem}\n\n> ${t('library.ctx.convertedFrom', { name: n.name })}\n\n${body}\n`;
+    let doc: KnowledgeDocument | null = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const suffix = attempt === 0 ? '' : `-${attempt + 1}`;
+      const relPath = `${dir}${stem}${suffix}.md`;
+      try {
+        doc = await createVaultDocument(currentLib.value.id, relPath);
+        break;
+      } catch (e) {
+        if (parseKratosApiError(e).status !== 409) throw e;
+      }
+    }
+    if (!doc) {
+      $q.notify({ type: 'warning', message: t('library.dialog.exists') });
+      return;
+    }
+    const created = await getDocumentContent(doc.id);
+    await updateDocumentContent(doc.id, mdBody, created.base_hash);
+    docCache.delete(currentLib.value.id);
+    await selectLibrary(currentLib.value.id, dir, doc.id);
+    await nextTick();
+    previewRef.value?.startEdit();
+    $q.notify({ type: 'positive', message: t('library.ctx.convertedDone', { name: baseName(doc.rel_path || `${stem}.md`) }) });
+  } catch (e) {
+    $q.notify({ type: 'negative', message: parseKratosApiError(e).message });
+  } finally {
+    convertingMd.value = false;
+  }
 }
 
 // ——— 列表宽度：拖动右边那条（记在本机） ———
@@ -1536,6 +1928,7 @@ async function removeSelected() {
   try {
     await deleteDocument(node.doc_id);
     $q.notify({ type: 'positive', message: t('library.dialog.removed', { name: node.name }) });
+    pruneQuickItems(new Set([node.doc_id]));
     previewDirty.value = false;
     selectedDocId.value = '';
     docCache.delete(currentLib.value.id);
@@ -1580,7 +1973,25 @@ async function applyRoute() {
   else space.value = wanted;
 }
 
+function onGlobalKey(e: KeyboardEvent) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const el = e.target as HTMLElement | null;
+  if (
+    el &&
+    (el.isContentEditable ||
+      ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) ||
+      Boolean(el.closest('[contenteditable="true"], .xterm')))
+  )
+    return;
+  if (document.querySelector('.q-dialog, .q-menu')) return;
+  if (e.key === '/') {
+    e.preventDefault();
+    searchInputRef.value?.focus();
+  }
+}
+
 onMounted(async () => {
+  window.addEventListener('keydown', onGlobalKey);
   void fetchLocalRevealEnabled().then((v) => (localEnabled.value = v));
   try {
     await loadCollections();
@@ -1592,6 +2003,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKey);
   clearTimeout(searchTimer);
   clearTimeout(pollTimer);
 });

@@ -29,6 +29,33 @@ const (
 	TriggerSourcePerfBottleneck = "perf_bottleneck"
 	TriggerSourceEvalRegression = "eval_regression"
 	TriggerSourceTestFailure    = "test_failure"
+	// TriggerSourceFlowError fires from sanitized flow_log_events / heal_records clusters.
+	TriggerSourceFlowError = "flow_error_cluster"
+	// TriggerSourceManualTrace fires when an operator submits a trace/log directly for AI diagnosis.
+	TriggerSourceManualTrace = "manual_trace"
+)
+
+// Root-cause triage categories (Phase 1: 4-way triage before patching).
+const (
+	SIRootCauseExternalTransient = "external_transient" // 上游模型 429/502、网络/外部依赖故障（禁改源码）
+	SIRootCauseAgentOrSkill      = "agent_or_skill"     // 单个 Agent 提示词/技能/参数问题（转 Agent 进化）
+	SIRootCausePlatformConfig    = "platform_config"    // 平台热配置/模板/规则调优（快轨热重载）
+	SIRootCausePlatformCode      = "platform_code"      // 平台自身 Go/Vue 源码缺陷（慢轨 Worktree + 分支）
+)
+
+// Recommended next action produced by Analyst triage.
+const (
+	SIActionAlertOps        = "alert_ops"
+	SIActionEvolveAgent     = "evolve_agent"
+	SIActionHotReloadConfig = "hot_reload_config"
+	SIActionPatchRepoCode   = "patch_repo_code"
+	SIActionRecordOnly      = "record_only"
+)
+
+// Shared run.Metadata keys for evidence & modes.
+const (
+	SIMetaEvidenceBundle = "evidence_bundle"
+	SIMetaDiagnoseOnly   = "diagnose_only"
 )
 
 // EvoMetaTriggerSignature is the metadata key holding the dedup signature hash
@@ -77,13 +104,54 @@ type DiffStats struct {
 	Deletions int `json:"deletions"`
 }
 
-// Diagnosis is the Analyst Agent structured output (D5).
+// Diagnosis is the Analyst Agent structured output (D5 + Phase 1 Triage).
 type Diagnosis struct {
-	RootCause     string   `json:"root_cause"`
-	AffectedFiles []string `json:"affected_files"`
-	ImpactScope   string   `json:"impact_scope"` // local / module / global
-	FixStrategy   string   `json:"fix_strategy"`
-	Confidence    float64  `json:"confidence"` // 0-1；<0.5 降级为仅记录
+	RootCause         string   `json:"root_cause"`
+	AffectedFiles     []string `json:"affected_files"`
+	ImpactScope       string   `json:"impact_scope"` // local / module / global
+	FixStrategy       string   `json:"fix_strategy"`
+	Confidence        float64  `json:"confidence"` // 0-1；<0.5 降级为仅记录
+	RootCauseCategory string   `json:"root_cause_category,omitempty"`
+	ProblemPoints     []string `json:"problem_points,omitempty"`
+	SolutionSteps     []string `json:"solution_steps,omitempty"`
+	RecommendedAction string   `json:"recommended_action,omitempty"`
+}
+
+// SIEvidenceStepExcerpt is one sanitized step inside a sample trace.
+type SIEvidenceStepExcerpt struct {
+	StepID     string `json:"step_id"`
+	Phase      string `json:"phase,omitempty"`
+	Severity   string `json:"severity,omitempty"`
+	Message    string `json:"message,omitempty"`
+	OccurredAt string `json:"occurred_at,omitempty"`
+}
+
+// SIEvidenceTraceSample is one redacted representative failure trace.
+type SIEvidenceTraceSample struct {
+	TraceID          string                  `json:"trace_id"`
+	SessionID        string                  `json:"session_id,omitempty"`
+	AgentKey         string                  `json:"agent_key,omitempty"`
+	OccurredAt       string                  `json:"occurred_at,omitempty"`
+	PrecedingSteps   []SIEvidenceStepExcerpt `json:"preceding_steps,omitempty"`
+	ErrorMessage     string                  `json:"error_message"`
+	SanitizedPayload string                  `json:"sanitized_payload,omitempty"`
+	StackExcerpt     string                  `json:"stack_excerpt,omitempty"`
+}
+
+// SIEvidenceBundle is the sanitized, bounded (<=12KB) incident evidence snapshot
+// attached to a suggestion/run for both AI Analyst triage and human inspection.
+type SIEvidenceBundle struct {
+	Fingerprint    string                  `json:"fingerprint"`
+	Source         string                  `json:"source"`
+	Window         string                  `json:"window,omitempty"`
+	Occurrences    int                     `json:"occurrences"`
+	Domain         string                  `json:"domain,omitempty"`
+	StepID         string                  `json:"step_id,omitempty"`
+	ErrorCode      string                  `json:"error_code,omitempty"`
+	TopFrame       string                  `json:"top_frame,omitempty"`
+	AffectedAgents []string                `json:"affected_agents,omitempty"`
+	SampleTraces   []SIEvidenceTraceSample `json:"sample_traces,omitempty"`
+	RecentCommits  []string                `json:"recent_commits,omitempty"`
 }
 
 // SandboxGateKind identifies one sandbox verification gate.

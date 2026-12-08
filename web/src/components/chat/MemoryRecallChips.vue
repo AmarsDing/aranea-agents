@@ -7,13 +7,18 @@
 -->
 <template>
   <div v-if="hits.length > 0" class="memory-recall-chips">
-    <div class="memory-recall-chips__header" role="button" tabindex="0" @click="onToggle" @keydown.enter="onToggle">
+    <button
+      type="button"
+      class="memory-recall-chips__header"
+      :aria-expanded="!collapsed"
+      @click="onToggle"
+    >
       <q-icon name="psychology" size="14px" class="memory-recall-chips__icon" />
       <span class="memory-recall-chips__title">
         {{ t('chat.memoryRecall.title', { n: hits.length }) }}
       </span>
       <span class="memory-recall-chips__toggle" aria-hidden="true">{{ collapsed ? '▶' : '▼' }}</span>
-    </div>
+    </button>
     <div v-if="!collapsed" class="memory-recall-chips__list">
       <button
         v-for="(hit, i) in hits"
@@ -121,8 +126,8 @@ function onOpen(hit: MemoryRecallHit) {
 
 <style lang="sass" scoped>
 .memory-recall-chips
-  margin: 2px 0 6px
-  padding: 6px 10px
+  margin: calc(var(--nt-space-1) / 2) 0 var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 8px
   background: var(--glass-surface)
   border: 1px solid var(--glass-border)
@@ -130,31 +135,42 @@ function onOpen(hit: MemoryRecallHit) {
   &__header
     display: flex
     align-items: center
-    gap: 6px
+    gap: var(--nt-space-2)
     margin-bottom: var(--nt-space-1)
+    padding: 0
+    border: 0
+    background: transparent
+    font: inherit
+    color: inherit
+    cursor: pointer
+
+    &:focus-visible
+      outline: var(--focus-ring)
+      outline-offset: 2px
+      border-radius: var(--nt-radius-s)
 
   &__icon
     color: var(--color-accent)
 
   &__title
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
 
   &__list
     display: flex
     flex-wrap: wrap
-    gap: 6px
+    gap: var(--nt-space-2)
 
   &__chip
     display: inline-flex
     align-items: center
-    gap: 6px
+    gap: var(--nt-space-2)
     max-width: 100%
     appearance: none
     font: inherit
-    padding: 2px 8px
-    border-radius: 999px
-    font-size: 12px
+    padding: var(--nt-space-1) var(--nt-space-2)
+    border-radius: var(--nt-radius-pill)
+    font-size: var(--nt-fs-caption)
     line-height: 1.6
     background: color-mix(in srgb, var(--color-accent) 6%, transparent)
     border: 1px solid color-mix(in srgb, var(--color-accent) 18%, transparent)
@@ -167,11 +183,11 @@ function onOpen(hit: MemoryRecallHit) {
 
   &__layer
     flex-shrink: 0
-    font-size: 10px
+    font-size: var(--nt-fs-micro)
     font-weight: 700
     letter-spacing: 0.4px
     padding: 0 var(--nt-space-1)
-    border-radius: 4px
+    border-radius: var(--nt-radius-s)
 
     &--l1
       color: var(--color-info)
@@ -202,16 +218,17 @@ function onOpen(hit: MemoryRecallHit) {
 
   &__score
     flex-shrink: 0
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
+    font-variant-numeric: tabular-nums
     opacity: 0.75
 
   &__tip-layer
     font-weight: 600
-    margin-bottom: 2px
+    margin-bottom: var(--nt-space-1)
 
   &__tip-meta
     margin-top: var(--nt-space-1)
     display: flex
-    gap: 10px
+    gap: var(--nt-space-2)
     opacity: 0.8
 </style>

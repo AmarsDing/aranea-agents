@@ -1,6 +1,6 @@
 // Package acp 实现 ACP（Agent Client Protocol）客户端子集。
 // 协议：JSON-RPC 2.0 over stdio NDJSON。仅实现本模块所需方法：
-// initialize / session/new / session/prompt / session/cancel（出站），
+// initialize / session/new / session/load / session/prompt / session/cancel（出站），
 // session/update / session/request_permission（入站）。
 // 参考：agentclientprotocol.com（protocol version 1）。
 package acp
@@ -14,6 +14,7 @@ const ProtocolVersion = 1
 const (
 	MethodInitialize        = "initialize"
 	MethodSessionNew        = "session/new"
+	MethodSessionLoad       = "session/load"
 	MethodSessionPrompt     = "session/prompt"
 	MethodSessionCancel     = "session/cancel"
 	MethodSessionUpdate     = "session/update"
@@ -49,7 +50,7 @@ type FileSystemCapabilities struct {
 
 // InitializeParams 是 initialize 请求参数。
 type InitializeParams struct {
-	ProtocolVersion   int                `json:"protocolVersion"`
+	ProtocolVersion    int                `json:"protocolVersion"`
 	ClientCapabilities ClientCapabilities `json:"clientCapabilities"`
 }
 
@@ -59,10 +60,15 @@ type InitializeResult struct {
 	AgentCapabilities AgentCapabilities `json:"agentCapabilities"`
 }
 
-// AgentCapabilities 只保留关心的字段。
+// AgentCapabilities 只保留关心的字段。未知能力保持 false。
 type AgentCapabilities struct {
-	LoadSession       bool `json:"loadSession,omitempty"`
-	EmbeddedContext   bool `json:"-"` // 占位：暂不使用 promptCapabilities
+	LoadSession      bool `json:"loadSession,omitempty"`
+	ForkSession      bool `json:"forkSession,omitempty"`
+	ModelSwitch      bool `json:"modelSwitch,omitempty"`
+	NativeResume     bool `json:"nativeResume,omitempty"`
+	ProviderRollback bool `json:"providerRollback,omitempty"`
+	ActiveSteering   bool `json:"activeSteering,omitempty"`
+	EmbeddedContext  bool `json:"-"` // 占位：暂不使用 promptCapabilities
 }
 
 // NewSessionParams 是 session/new 请求参数。
@@ -74,6 +80,13 @@ type NewSessionParams struct {
 // NewSessionResult 是 session/new 响应。
 type NewSessionResult struct {
 	SessionID string `json:"sessionId"`
+}
+
+// LoadSessionParams 是 session/load 请求参数。
+type LoadSessionParams struct {
+	SessionID  string `json:"sessionId"`
+	CWD        string `json:"cwd"`
+	MCPServers []any  `json:"mcpServers"`
 }
 
 // ContentBlock 是 ACP 内容块（只用 text）。
@@ -100,18 +113,18 @@ type CancelNotificationParams struct {
 
 // SessionNotification 是 session/update 通知参数。
 type SessionNotification struct {
-	SessionID string          `json:"sessionId"`
-	Update    SessionUpdate   `json:"update"`
+	SessionID string        `json:"sessionId"`
+	Update    SessionUpdate `json:"update"`
 	// Meta 厂商扩展透传（M4 设计 §F：codebuddy 等在通知根携带 _meta）。
 	Meta json.RawMessage `json:"_meta,omitempty"`
 }
 
 // SessionUpdate 是流式更新载荷（只保留关心字段，未知字段忽略）。
 type SessionUpdate struct {
-	Kind    string        `json:"sessionUpdate"`     // agent_message_chunk / tool_call / plan / ...
-	Content *ContentBlock `json:"content,omitempty"` // agent_message_chunk 的文本
-	Title   string        `json:"title,omitempty"`   // tool_call 标题
-	ToolCallID string      `json:"toolCallId,omitempty"`
+	Kind       string        `json:"sessionUpdate"`     // agent_message_chunk / tool_call / plan / ...
+	Content    *ContentBlock `json:"content,omitempty"` // agent_message_chunk 的文本
+	Title      string        `json:"title,omitempty"`   // tool_call 标题
+	ToolCallID string        `json:"toolCallId,omitempty"`
 	// Meta 厂商扩展透传（M4 设计 §F：update 内 _meta 保留原文，供活跃性/
 	// 降级诊断消费；不认识的 key 不得丢弃）。
 	Meta json.RawMessage `json:"_meta,omitempty"`

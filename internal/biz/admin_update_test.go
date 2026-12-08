@@ -157,3 +157,120 @@ func TestUpdateAdminRevokerUnwiredHonestFailure(t *testing.T) {
 		t.Fatalf("stored access mutated to %q, want user", store.byID[7].Access)
 	}
 }
+
+// TestUpdateAdminClearanceChangeRevokesFirst 密级变更必须先吊销会话再落库；
+// 入参 Clearance=0（未传）或与原值相同时不得误吊销。
+func TestUpdateAdminClearanceChangeRevokesFirst(t *testing.T) {
+	var seq []string
+	store := &fakeAdminStore{byID: map[int64]*Admin{
+		7: {ID: 7, Name: "u", Access: "user", Roles: []string{"user"}, Clearance: 2, Status: AdminStatusActive},
+	}}
+	wrapped := &orderRecordingWriter{AdminWriter: store, seq: &seq}
+	uc := NewAdminUsecase(store, wrapped, loggateway.NewNoop())
+	uc.SetSessionRevoker(&updateOrderRevoker{seq: &seq})
+
+	// Unchanged clearance does not revoke.
+	if _, err := uc.UpdateAdmin(context.Background(), &Admin{ID: 7, Name: "u", Access: "user", Clearance: 2}); err != nil {
+		t.Fatalf("unchanged clearance: %v", err)
+	}
+	if len(seq) != 1 || seq[0] != "write:7" {
+		t.Fatalf("unchanged clearance call order = %v, want [write:7]", seq)
+	}
+
+	// Changed clearance revokes BEFORE write.
+	seq = nil
+	if _, err := uc.UpdateAdmin(context.Background(), &Admin{ID: 7, Name: "u", Access: "user", Clearance: 4}); err != nil {
+		t.Fatalf("changed clearance: %v", err)
+	}
+	if len(seq) != 2 || seq[0] != "revoke:7" || seq[1] != "write:7" {
+		t.Fatalf("changed clearance call order = %v, want [revoke:7 write:7]", seq)
+	}
+}
+
+// TestUpdateAdminStatusChangeRevokesFirst 禁用/冻结/离职等状态变更必须先吊销
+// 全部会话再落库；状态未传（空串）或未变化时不得误吊销。
+func TestUpdateAdminStatusChangeRevokesFirst(t *testing.T) {
+	cases := []struct {
+		name    string
+		old     string
+		in      string
+		revoked bool
+	}{
+		{name: "freeze_account", old: AdminStatusActive, in: AdminStatusFrozen, revoked: true},
+		{name: "offboard_account", old: AdminStatusActive, in: AdminStatusOffboarded, revoked: true},
+		{name: "reactivate_account", old: AdminStatusFrozen, in: AdminStatusActive, revoked: true},
+		{name: "same_active", old: AdminStatusActive, in: AdminStatusActive, revoked: false},
+		{name: "empty_omitted", old: AdminStatusActive, in: "", revoked: false},
+		{name: "legacy_empty_to_active", old: "", in: AdminStatusActive, revoked: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var seq []string
+			store := &fakeAdminStore{byID: map[int64]*Admin{
+				7: {ID: 7, Name: "u", Access: "user", Roles: []string{"user"}, Status: tc.old},
+			}}
+			wrapped := &orderRecordingWriter{AdminWriter: store, seq: &seq}
+			uc := NewAdminUsecase(store, wrapped, loggateway.NewNoop())
+			uc.SetSessionRevoker(&updateOrderRevoker{seq: &seq})
+
+			if _, err := uc.UpdateAdmin(context.Background(), &Admin{ID: 7, Name: "u", Access: "user", Status: tc.in}); err != nil {
+				t.Fatalf("UpdateAdmin: %v", err)
+			}
+			if tc.revoked {
+				if len(seq) != 2 || seq[0] != "revoke:7" || seq[1] != "write:7" {
+					t.Fatalf("call order = %v, want [revoke:7 write:7]", seq)
+				}
+			} else {
+				if len(seq) != 1 || seq[0] != "write:7" {
+					t.Fatalf("call order = %v, want [write:7]", seq)
+				}
+			}
+		})
+	}
+}
+
+func TestUpdateAdminPasswordChangeRevokesFirstAndFailsClosed(t *testing.T) {
+	t.Run("revokes before write on password reset", func(t *testing.T) {
+		var seq []string
+		store := &fakeAdminStore{byID: map[int64]*Admin{
+			7: {ID: 7, Name: "u", Access: "user", Roles: []string{"user"}, Status: AdminStatusActive},
+		}}
+		wrapped := &orderRecordingWriter{AdminWriter: store, seq: &seq}
+		uc := NewAdminUsecase(store, wrapped, loggateway.NewNoop())
+		uc.SetSessionRevoker(&updateOrderRevoker{seq: &seq})
+
+		in := &Admin{ID: 7, Name: "u", Access: "user", Password: "$2a$10$hashedpasswordplaceholder"}
+		if _, err := uc.UpdateAdmin(context.Background(), in); err != nil {
+			t.Fatalf("UpdateAdmin: %v", err)
+		}
+		if len(seq) != 2 || seq[0] != "revoke:7" || seq[1] != "write:7" {
+			t.Fatalf("call order = %v, want [revoke:7 write:7]", seq)
+		}
+	})
+
+	t.Run("fails closed when revoker unavailable", func(t *testing.T) {
+		store := &fakeAdminStore{byID: map[int64]*Admin{
+			7: {ID: 7, Name: "u", Access: "user", Status: AdminStatusActive},
+		}}
+		uc := newAdminUCForTest(store)
+		if _, err := uc.UpdateAdmin(context.Background(), &Admin{ID: 7, Name: "u", Access: "user", Password: "$2a$10$hash"}); err == nil {
+			t.Fatal("password update without revoker must fail closed")
+		}
+		if store.updateNo != 0 {
+			t.Fatalf("writer must not be called when revoke fails, got %d", store.updateNo)
+		}
+	})
+}
+
+func TestVerifyPasswordRejectsEmptyAndNilAdminInactive(t *testing.T) {
+	if verifyPassword("", "") {
+		t.Fatal("verifyPassword(\"\", \"\") must return false")
+	}
+	if verifyPassword("", "anything") {
+		t.Fatal("verifyPassword(\"\", \"anything\") must return false")
+	}
+	var nilAdmin *Admin
+	if nilAdmin.IsActive() {
+		t.Fatal("(*Admin)(nil).IsActive() must return false")
+	}
+}

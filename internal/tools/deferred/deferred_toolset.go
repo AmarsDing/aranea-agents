@@ -32,6 +32,8 @@ func (s *DeferredToolSet) Name() string {
 	return s.inner.Name()
 }
 
+func (s *DeferredToolSet) Unwrap() trpctool.ToolSet { return s.inner }
+
 func (s *DeferredToolSet) Tools(ctx context.Context) []trpctool.Tool {
 	tools := s.inner.Tools(ctx)
 	out := make([]trpctool.Tool, len(tools))

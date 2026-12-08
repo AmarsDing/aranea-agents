@@ -55,9 +55,31 @@ func (s *TeamService) ResumeTeamRunExecution(ctx context.Context, req *v1.Resume
 	// 段的闸事件恒漏计（team 图谱成员 invocation.Session 不保证 chat 归属）。
 	ctx = decision.WithGateSessionID(ctx, run.SessionID)
 	ctx = sandbox.WithRunID(ctx, run.ID)
+	type preArmResumeWatcher interface {
+		PrepareTeamRunGraphResumeWatch(ctx context.Context, execID string) context.CancelFunc
+		ConfirmTeamRunGraphResumed(ctx context.Context, execID string)
+	}
+	var cancelPreArmedWatch context.CancelFunc
+	var preArm preArmResumeWatcher
+	if p, ok := s.teamGraphResume.(preArmResumeWatcher); ok {
+		preArm = p
+		cancelPreArmedWatch = p.PrepareTeamRunGraphResumeWatch(ctx, execID)
+	}
+
 	exec, err := s.graphUC.ResumeExecution(ctx, execID, resume)
 	if err != nil {
+		if cancelPreArmedWatch != nil {
+			cancelPreArmedWatch()
+		}
 		return nil, mapTeamErr(err)
+	}
+
+	// Transition team_runs from waiting_human/paused -> running and ensure the
+	// completion watch is armed so the resumed graph run finalizes cleanly.
+	if preArm != nil {
+		preArm.ConfirmTeamRunGraphResumed(ctx, execID)
+	} else if s.teamGraphResume != nil {
+		s.teamGraphResume.OnTeamRunGraphResumed(ctx, execID)
 	}
 
 	// P1-④（2026-08-30）：HITL 恢复执行强制写 hitl_approval 决策记录 +

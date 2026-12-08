@@ -70,6 +70,12 @@ type AuditStore interface {
 	ListSteps(ctx context.Context, sessionID string) ([]AuditEntry, error)
 }
 
+// SessionLister 可选持久化会话聚合接口（由 AuditStore 实现类按需提供，避免破坏既有窄接口与测试桩）。
+// Stability:evolving
+type SessionLister interface {
+	ListSessions(ctx context.Context, limit int) ([]SessionSummary, error)
+}
+
 // StepEventPublisher computeruse.step 实时事件发布端口（service 层装配 MonitorBus 适配器）。
 // Stability:evolving
 type StepEventPublisher interface {

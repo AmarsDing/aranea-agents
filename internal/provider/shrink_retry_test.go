@@ -104,7 +104,7 @@ func TestWrapModelWithShrinkRetry_DisabledPassThrough(t *testing.T) {
 		t.Fatal("nil Rebuild must pass inner through unchanged")
 	}
 	if got := WrapModelWithShrinkRetry(inner, ShrinkRetryOptions{
-		Rebuild: func(int) (trpcmodel.Model, error) { return inner, nil },
+		Rebuild: func(context.Context, int) (trpcmodel.Model, error) { return inner, nil },
 	}); got != trpcmodel.Model(inner) {
 		t.Fatal("Baseline<=0 must pass inner through unchanged")
 	}
@@ -122,7 +122,7 @@ func TestShrinkRetry_ExactlyThreeShrinksThenOriginalError(t *testing.T) {
 	i := 0
 	wrapped := WrapModelWithShrinkRetry(inner, ShrinkRetryOptions{
 		BaselineInputTokens: 1000,
-		Rebuild: func(budget int) (trpcmodel.Model, error) {
+		Rebuild: func(_ context.Context, budget int) (trpcmodel.Model, error) {
 			budgets = append(budgets, budget)
 			m := steps[i]
 			i++
@@ -156,7 +156,7 @@ func TestShrinkRetry_SucceedsAfterSecondShrink(t *testing.T) {
 	i := 0
 	wrapped := WrapModelWithShrinkRetry(inner, ShrinkRetryOptions{
 		BaselineInputTokens: 1000,
-		Rebuild: func(budget int) (trpcmodel.Model, error) {
+		Rebuild: func(_ context.Context, budget int) (trpcmodel.Model, error) {
 			budgets = append(budgets, budget)
 			m := []trpcmodel.Model{step1, step2}[i]
 			i++
@@ -191,7 +191,7 @@ func TestShrinkRetry_StreamedOverflowRetried(t *testing.T) {
 	calls := 0
 	wrapped := WrapModelWithShrinkRetry(inner, ShrinkRetryOptions{
 		BaselineInputTokens: 1000,
-		Rebuild: func(budget int) (trpcmodel.Model, error) {
+		Rebuild: func(_ context.Context, budget int) (trpcmodel.Model, error) {
 			budgets = append(budgets, budget)
 			calls++
 			return step1, nil
@@ -224,7 +224,7 @@ func TestShrinkRetry_StreamedExhaustionReplaysOriginalError(t *testing.T) {
 	i := 0
 	wrapped := WrapModelWithShrinkRetry(inner, ShrinkRetryOptions{
 		BaselineInputTokens: 1000,
-		Rebuild:             func(int) (trpcmodel.Model, error) { m := steps[i]; i++; return m, nil },
+		Rebuild:             func(context.Context, int) (trpcmodel.Model, error) { m := steps[i]; i++; return m, nil },
 	})
 	ch, err := wrapped.GenerateContent(context.Background(), &trpcmodel.Request{})
 	if err != nil {
@@ -257,7 +257,7 @@ func TestShrinkRetry_NonOverflowNeverTriggers(t *testing.T) {
 			rebuilt := 0
 			wrapped := WrapModelWithShrinkRetry(inner, ShrinkRetryOptions{
 				BaselineInputTokens: 1000,
-				Rebuild:             func(int) (trpcmodel.Model, error) { rebuilt++; return inner, nil },
+				Rebuild:             func(context.Context, int) (trpcmodel.Model, error) { rebuilt++; return inner, nil },
 			})
 			_, err := wrapped.GenerateContent(context.Background(), &trpcmodel.Request{})
 			if !errors.Is(err, cause) {
@@ -277,7 +277,7 @@ func TestShrinkRetry_StreamedNonOverflowPassesThrough(t *testing.T) {
 	rebuilt := 0
 	wrapped := WrapModelWithShrinkRetry(inner, ShrinkRetryOptions{
 		BaselineInputTokens: 1000,
-		Rebuild:             func(int) (trpcmodel.Model, error) { rebuilt++; return inner, nil },
+		Rebuild:             func(context.Context, int) (trpcmodel.Model, error) { rebuilt++; return inner, nil },
 	})
 	ch, err := wrapped.GenerateContent(context.Background(), &trpcmodel.Request{})
 	if err != nil {
@@ -300,7 +300,7 @@ func TestShrinkRetry_CancelledCtxNeverRetries(t *testing.T) {
 	rebuilt := 0
 	wrapped := WrapModelWithShrinkRetry(inner, ShrinkRetryOptions{
 		BaselineInputTokens: 1000,
-		Rebuild:             func(int) (trpcmodel.Model, error) { rebuilt++; return inner, nil },
+		Rebuild:             func(context.Context, int) (trpcmodel.Model, error) { rebuilt++; return inner, nil },
 	})
 	_, err := wrapped.GenerateContent(ctx, &trpcmodel.Request{})
 	if !errors.Is(err, shrinkOverflowErr) {
@@ -317,7 +317,7 @@ func TestShrinkRetry_RebuildFailureReturnsOriginal(t *testing.T) {
 	rebuildErr := errors.New("rebuild is not wired")
 	wrapped := WrapModelWithShrinkRetry(inner, ShrinkRetryOptions{
 		BaselineInputTokens: 1000,
-		Rebuild:             func(int) (trpcmodel.Model, error) { return nil, rebuildErr },
+		Rebuild:             func(context.Context, int) (trpcmodel.Model, error) { return nil, rebuildErr },
 	})
 	_, err := wrapped.GenerateContent(context.Background(), &trpcmodel.Request{})
 	if !errors.Is(err, shrinkOverflowErr) {
@@ -338,7 +338,7 @@ func TestShrinkRetry_RequestFrozenAcrossAttempts(t *testing.T) {
 	req := &trpcmodel.Request{Messages: msgs}
 	wrapped := WrapModelWithShrinkRetry(inner, ShrinkRetryOptions{
 		BaselineInputTokens: 1000,
-		Rebuild:             func(int) (trpcmodel.Model, error) { return step1, nil },
+		Rebuild:             func(context.Context, int) (trpcmodel.Model, error) { return step1, nil },
 	})
 	ch, err := wrapped.GenerateContent(context.Background(), req)
 	if err != nil {
@@ -362,7 +362,7 @@ func TestShrinkRetry_WarnOncePerStep(t *testing.T) {
 	lg := &captureWarnLogger{}
 	wrapped := WrapModelWithShrinkRetry(inner, ShrinkRetryOptions{
 		BaselineInputTokens: 1000,
-		Rebuild:             func(int) (trpcmodel.Model, error) { return newOverflowStub("next"), nil },
+		Rebuild:             func(context.Context, int) (trpcmodel.Model, error) { return newOverflowStub("next"), nil },
 		Logger:              lg,
 	})
 	_, _ = wrapped.GenerateContent(context.Background(), &trpcmodel.Request{})
@@ -416,5 +416,51 @@ func TestIsContextOverflow_MarkerPin(t *testing.T) {
 	// 接管），429/5xx 仍是 RetryWithBackoff（transport 独占）——两侧互不重叠。
 	if d := ClassifyRetry(nil, shrinkOverflowErr); d.Type != RetryFatal {
 		t.Errorf("transport must keep overflow as RetryFatal (shrink owns retry), got %v", d)
+	}
+}
+
+type blockingFirstFrameModel struct{}
+
+func (blockingFirstFrameModel) Info() trpcmodel.Info { return trpcmodel.Info{Name: "blocking"} }
+func (blockingFirstFrameModel) GenerateContent(_ context.Context, _ *trpcmodel.Request) (<-chan *trpcmodel.Response, error) {
+	// Never sends a frame and never closes.
+	return make(chan *trpcmodel.Response), nil
+}
+
+func TestShrinkRetry_FirstFramePeekHonorsCtxCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	wrapped := WrapModelWithShrinkRetry(blockingFirstFrameModel{}, ShrinkRetryOptions{
+		BaselineInputTokens: 1000,
+		Rebuild:             func(context.Context, int) (trpcmodel.Model, error) { return blockingFirstFrameModel{}, nil },
+	})
+	go func() {
+		cancel()
+	}()
+	_, err := wrapped.GenerateContent(ctx, &trpcmodel.Request{})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled during first-frame peek, got %v", err)
+	}
+}
+
+func TestShrinkRetry_RebuildReceivesCallCtx(t *testing.T) {
+	type ctxKey struct{}
+	callCtx := context.WithValue(context.Background(), ctxKey{}, "call-scope")
+	inner := newOverflowStub("base")
+	step1 := &shrinkStubModel{name: "s0.7", frames: []*trpcmodel.Response{contentFrame("ok"), {Done: true}}}
+	var gotVal any
+	wrapped := WrapModelWithShrinkRetry(inner, ShrinkRetryOptions{
+		BaselineInputTokens: 1000,
+		Rebuild: func(ctx context.Context, _ int) (trpcmodel.Model, error) {
+			gotVal = ctx.Value(ctxKey{})
+			return step1, nil
+		},
+	})
+	ch, err := wrapped.GenerateContent(callCtx, &trpcmodel.Request{})
+	if err != nil {
+		t.Fatalf("GenerateContent: %v", err)
+	}
+	drainResponses(ch)
+	if gotVal != "call-scope" {
+		t.Fatalf("Rebuild did not receive call-time ctx, got %v", gotVal)
 	}
 }

@@ -198,9 +198,9 @@ function decisionColor(decision: GovernanceDecision): string {
 <style lang="sass" scoped>
 .kb-gov-review
   &__banner
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
-    margin-bottom: 12px
+    margin-bottom: var(--nt-space-3)
 
   &__list
     max-height: 420px
@@ -209,34 +209,34 @@ function decisionColor(decision: GovernanceDecision): string {
 
   &__item
     align-items: flex-start
-    padding-top: 10px
-    padding-bottom: 10px
+    padding-top: var(--nt-space-3)
+    padding-bottom: var(--nt-space-3)
 
   &__kind
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     letter-spacing: 0.04em
     color: var(--color-text-secondary)
-    margin-bottom: 2px
+    margin-bottom: calc(var(--nt-space-1) / 2)
 
   &__btns
     display: flex
     flex-wrap: wrap
-    gap: 6px
+    gap: var(--nt-space-2)
     justify-content: flex-end
     max-width: 280px
 
   &__footer
     display: flex
     align-items: center
-    gap: 8px
+    gap: var(--nt-space-2)
 
   &__page
     display: flex
     align-items: center
-    gap: 8px
+    gap: var(--nt-space-2)
     margin-right: auto
 
   &__total
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
 </style>

@@ -622,8 +622,10 @@ type ListMonitorEventsRequest struct {
 	// Events history deduplicated server-side so pagination total matches what
 	// the table actually renders.
 	HideLinkedCompletions bool `protobuf:"varint,8,opt,name=hide_linked_completions,json=hideLinkedCompletions,proto3" json:"hide_linked_completions,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Case-insensitive substring filter across event_key, name, description.
+	Keyword       string `protobuf:"bytes,9,opt,name=keyword,proto3" json:"keyword,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListMonitorEventsRequest) Reset() {
@@ -710,6 +712,13 @@ func (x *ListMonitorEventsRequest) GetHideLinkedCompletions() bool {
 		return x.HideLinkedCompletions
 	}
 	return false
+}
+
+func (x *ListMonitorEventsRequest) GetKeyword() string {
+	if x != nil {
+		return x.Keyword
+	}
+	return ""
 }
 
 type ListMonitorEventsResponse struct {
@@ -1607,8 +1616,14 @@ type MonitorAlertRule struct {
 	NotifyWebhookUrl string                 `protobuf:"bytes,8,opt,name=notify_webhook_url,json=notifyWebhookUrl,proto3" json:"notify_webhook_url,omitempty"`
 	NotifyChannelId  string                 `protobuf:"bytes,9,opt,name=notify_channel_id,json=notifyChannelId,proto3" json:"notify_channel_id,omitempty"`
 	CooldownMinutes  int32                  `protobuf:"varint,10,opt,name=cooldown_minutes,json=cooldownMinutes,proto3" json:"cooldown_minutes,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// 运行时评估状态（由后端告警引擎持久化，供健康页/规则卡统一展示）。
+	FiringState     string  `protobuf:"bytes,11,opt,name=firing_state,json=firingState,proto3" json:"firing_state,omitempty"`
+	LastFiredAt     string  `protobuf:"bytes,12,opt,name=last_fired_at,json=lastFiredAt,proto3" json:"last_fired_at,omitempty"`
+	LastFiredValue  float64 `protobuf:"fixed64,13,opt,name=last_fired_value,json=lastFiredValue,proto3" json:"last_fired_value,omitempty"`
+	RecoveredAt     string  `protobuf:"bytes,14,opt,name=recovered_at,json=recoveredAt,proto3" json:"recovered_at,omitempty"`
+	ReminderMinutes int32   `protobuf:"varint,15,opt,name=reminder_minutes,json=reminderMinutes,proto3" json:"reminder_minutes,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *MonitorAlertRule) Reset() {
@@ -1707,6 +1722,41 @@ func (x *MonitorAlertRule) GetNotifyChannelId() string {
 func (x *MonitorAlertRule) GetCooldownMinutes() int32 {
 	if x != nil {
 		return x.CooldownMinutes
+	}
+	return 0
+}
+
+func (x *MonitorAlertRule) GetFiringState() string {
+	if x != nil {
+		return x.FiringState
+	}
+	return ""
+}
+
+func (x *MonitorAlertRule) GetLastFiredAt() string {
+	if x != nil {
+		return x.LastFiredAt
+	}
+	return ""
+}
+
+func (x *MonitorAlertRule) GetLastFiredValue() float64 {
+	if x != nil {
+		return x.LastFiredValue
+	}
+	return 0
+}
+
+func (x *MonitorAlertRule) GetRecoveredAt() string {
+	if x != nil {
+		return x.RecoveredAt
+	}
+	return ""
+}
+
+func (x *MonitorAlertRule) GetReminderMinutes() int32 {
+	if x != nil {
+		return x.ReminderMinutes
 	}
 	return 0
 }
@@ -3811,7 +3861,7 @@ const file_kratos_monitor_v1_monitor_proto_rawDesc = "" +
 	"\tteam_name\x18\x14 \x01(\tR\bteamName\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x15 \x01(\tR\tsessionId\x12\x15\n" +
-	"\x06run_id\x18\x16 \x01(\tR\x05runId\"\xa3\x02\n" +
+	"\x06run_id\x18\x16 \x01(\tR\x05runId\"\xbd\x02\n" +
 	"\x18ListMonitorEventsRequest\x12\x14\n" +
 	"\x05limit\x18\x01 \x01(\x05R\x05limit\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x05R\x06offset\x12\x1d\n" +
@@ -3822,7 +3872,8 @@ const file_kratos_monitor_v1_monitor_proto_rawDesc = "" +
 	"\vevent_types\x18\x06 \x03(\tR\n" +
 	"eventTypes\x12.\n" +
 	"\x13exclude_event_types\x18\a \x03(\tR\x11excludeEventTypes\x126\n" +
-	"\x17hide_linked_completions\x18\b \x01(\bR\x15hideLinkedCompletions\"n\n" +
+	"\x17hide_linked_completions\x18\b \x01(\bR\x15hideLinkedCompletions\x12\x18\n" +
+	"\akeyword\x18\t \x01(\tR\akeyword\"n\n" +
 	"\x19ListMonitorEventsResponse\x12;\n" +
 	"\x05items\x18\x01 \x03(\v2%.kratos.monitor.v1.MonitorPlatformRowR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x05R\x05total\"(\n" +
@@ -3903,7 +3954,7 @@ const file_kratos_monitor_v1_monitor_proto_rawDesc = "" +
 	"\x05until\x18\t \x01(\tR\x05until\"c\n" +
 	"\x14ListFlowLogsResponse\x125\n" +
 	"\x05items\x18\x01 \x03(\v2\x1f.kratos.monitor.v1.FlowLogEntryR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x05R\x05total\"\xd5\x02\n" +
+	"\x05total\x18\x02 \x01(\x05R\x05total\"\x94\x04\n" +
 	"\x10MonitorAlertRule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -3916,7 +3967,12 @@ const file_kratos_monitor_v1_monitor_proto_rawDesc = "" +
 	"\x12notify_webhook_url\x18\b \x01(\tR\x10notifyWebhookUrl\x12*\n" +
 	"\x11notify_channel_id\x18\t \x01(\tR\x0fnotifyChannelId\x12)\n" +
 	"\x10cooldown_minutes\x18\n" +
-	" \x01(\x05R\x0fcooldownMinutes\"Z\n" +
+	" \x01(\x05R\x0fcooldownMinutes\x12!\n" +
+	"\ffiring_state\x18\v \x01(\tR\vfiringState\x12\"\n" +
+	"\rlast_fired_at\x18\f \x01(\tR\vlastFiredAt\x12(\n" +
+	"\x10last_fired_value\x18\r \x01(\x01R\x0elastFiredValue\x12!\n" +
+	"\frecovered_at\x18\x0e \x01(\tR\vrecoveredAt\x12)\n" +
+	"\x10reminder_minutes\x18\x0f \x01(\x05R\x0freminderMinutes\"Z\n" +
 	"\x1dListMonitorAlertRulesResponse\x129\n" +
 	"\x05items\x18\x01 \x03(\v2#.kratos.monitor.v1.MonitorAlertRuleR\x05items\"\x9c\x02\n" +
 	"\x0fAlertMetricInfo\x12\x10\n" +
@@ -4094,7 +4150,7 @@ const file_kratos_monitor_v1_monitor_proto_rawDesc = "" +
 	"\n" +
 	"audit.read\x82\xd3\xe4\x93\x02\x13\x12\x11/v1/monitor/audit\x12\x9c\x01\n" +
 	"\x0fDeleteAuditLogs\x12).kratos.monitor.v1.DeleteAuditLogsRequest\x1a*.kratos.monitor.v1.DeleteAuditLogsResponse\"2\xca\xf3\x18\x10\n" +
-	"\x0esystem.monitor\x82\xd3\xe4\x93\x02\x18*\x16/v1/monitor/audit-logs\x12\x9e\x01\n" +
+	"\x0esystem.setting\x82\xd3\xe4\x93\x02\x18*\x16/v1/monitor/audit-logs\x12\x9e\x01\n" +
 	"\x11ListMonitorEvents\x12+.kratos.monitor.v1.ListMonitorEventsRequest\x1a,.kratos.monitor.v1.ListMonitorEventsResponse\".\xca\xf3\x18\x10\n" +
 	"\x0esystem.monitor\x82\xd3\xe4\x93\x02\x14\x12\x12/v1/monitor/events\x12\x98\x01\n" +
 	"\x0fGetMonitorEvent\x12).kratos.monitor.v1.GetMonitorEventRequest\x1a%.kratos.monitor.v1.MonitorPlatformRow\"3\xca\xf3\x18\x10\n" +

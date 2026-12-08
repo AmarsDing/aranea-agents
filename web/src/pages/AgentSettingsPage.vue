@@ -9,14 +9,14 @@
         :dirty="dirty"
         @back="goBack"
         @change-avatar="avatarPickerOpen = true"
+        @copy-key="copyKey"
         @open-prompt="promptDialog = true"
         @open-advanced="advancedDialog = true"
         @toggle-favorite="toggleFavorite"
         @save="saveAgent"
       />
-      <q-separator />
 
-      <q-banner v-if="loadError" rounded class="bg-negative text-white q-ma-md">
+      <q-banner v-if="loadError" rounded role="alert" class="bg-negative text-white q-ma-md">
         <template #avatar>
           <q-icon name="error" />
         </template>
@@ -32,13 +32,15 @@
           <nav class="as-nav" :aria-label="t('agentAssembly.navAria')">
             <button
               type="button"
-              class="as-nav__b"
+              class="as-nav__b as-nav__b--overview"
               :class="{ 'as-nav__b--on': tab === 'overview' }"
               :aria-current="tab === 'overview' ? 'page' : undefined"
               @click="tab = 'overview'"
             >
-              <q-icon name="dashboard" size="18px" aria-hidden="true" />{{ t('agentAssembly.overview') }}
+              <q-icon name="dashboard" size="18px" class="as-nav__ic" aria-hidden="true" />
+              <span class="as-nav__label">{{ t('agentAssembly.overview') }}</span>
             </button>
+            <div class="as-nav__divider" aria-hidden="true" />
             <template v-for="g in NAV_GROUPS" :key="g.key">
               <div class="as-nav__g">{{ t(`agentAssembly.group.${g.key}`) }}</div>
               <button
@@ -50,12 +52,30 @@
                 :aria-current="tab === item.tab ? 'page' : undefined"
                 @click="tab = item.tab"
               >
-                <q-icon :name="item.icon" size="18px" aria-hidden="true" />{{ t(`agentSettings.tabs.${item.tab}`) }}
+                <q-icon :name="item.icon" size="18px" class="as-nav__ic" aria-hidden="true" />
+                <span class="as-nav__label">{{ t(`agentSettings.tabs.${item.tab}`) }}</span>
+                <span v-if="navMeta[item.tab]?.badge" class="as-nav__badge" :class="navMeta[item.tab]?.badgeClass">
+                  {{ navMeta[item.tab]?.badge }}
+                </span>
+                <span
+                  v-else-if="navMeta[item.tab]?.dot"
+                  class="as-nav__dot"
+                  :class="navMeta[item.tab]?.dotClass"
+                  aria-hidden="true"
+                />
               </button>
             </template>
           </nav>
 
-          <q-tab-panels v-model="tab" animated class="settings-panels as-panels">
+          <q-tab-panels
+            v-model="tab"
+            animated
+            keep-alive
+            transition-prev="fade"
+            transition-next="fade"
+            :transition-duration="140"
+            class="settings-panels as-panels"
+          >
             <q-tab-panel name="overview">
               <agent-settings-overview
                 :form="form"
@@ -100,16 +120,6 @@
               />
             </q-tab-panel>
 
-            <q-tab-panel name="memory">
-              <agent-settings-memory-tab
-                v-model:config="config"
-                :truncate-strategy-options="truncateStrategyOptions"
-                :snapshot-mode-options="snapshotModeOptions"
-                :memory-scope-options="memoryScopeOptions"
-                :pii-policy-options="piiPolicyOptions"
-                @open-evolution-tab="tab = 'evolution'"
-              />
-            </q-tab-panel>
             <q-tab-panel name="files" class="settings-tab-panel-fill">
               <agent-files-panel
                 v-model:active-file="activeFile"
@@ -130,15 +140,6 @@
               />
             </q-tab-panel>
 
-            <q-tab-panel name="permissions">
-              <div class="settings-grid settings-grid--wide">
-                <agent-usage-quota-panel v-if="form.id" :agent-id="form.id" />
-                <q-banner v-else rounded class="settings-placeholder-banner">{{
-                  t('agentSettings.quotaNeedAgent')
-                }}</q-banner>
-              </div>
-            </q-tab-panel>
-
             <q-tab-panel name="skills">
               <agent-settings-skills-tab
                 v-model:config="config"
@@ -156,21 +157,25 @@
                 @reset-skill-defaults="confirmResetSkillDefaults"
               />
             </q-tab-panel>
-            <q-tab-panel name="evolution">
-              <agent-evolution-panel
-                v-model:evolution="config.evolution"
-                v-model:evolution-settings="config.evolutionSettings"
-                v-model:guardrails="config.evolution_guardrails"
-                v-model:eval-auto="config.evaluation"
-                :agent-id="agentId"
-                :eval-dataset-options="evalDatasetOptions"
-                :loading-eval-datasets="loadingEvalDatasets"
-                @load-eval-datasets="loadEvalDatasetOptions"
+
+            <q-tab-panel name="memory">
+              <agent-settings-memory-tab
+                v-model:config="config"
+                :truncate-strategy-options="truncateStrategyOptions"
+                :snapshot-mode-options="snapshotModeOptions"
+                :memory-scope-options="memoryScopeOptions"
+                :pii-policy-options="piiPolicyOptions"
+                @open-evolution-tab="tab = 'evolution'"
               />
             </q-tab-panel>
 
-            <q-tab-panel name="learning">
-              <agent-learning-loop-panel :agent-id="agentId" />
+            <q-tab-panel name="permissions">
+              <div class="settings-grid settings-grid--wide">
+                <agent-usage-quota-panel v-if="form.id" :agent-id="form.id" />
+                <q-banner v-else rounded class="settings-placeholder-banner">{{
+                  t('agentSettings.quotaNeedAgent')
+                }}</q-banner>
+              </div>
             </q-tab-panel>
 
             <q-tab-panel name="hooks">
@@ -194,6 +199,24 @@
                 @saved="reloadAgent"
               />
               <agent-settings-a2-a-endpoint-tab v-else :agent-id="agentId" />
+            </q-tab-panel>
+
+            <q-tab-panel name="evolution">
+              <agent-evolution-panel
+                v-model:evolution="config.evolution"
+                v-model:evolution-settings="config.evolutionSettings"
+                v-model:guardrails="config.evolution_guardrails"
+                v-model:eval-auto="config.evaluation"
+                :agent-id="agentId"
+                :eval-dataset-options="evalDatasetOptions"
+                :loading-eval-datasets="loadingEvalDatasets"
+                @load-eval-datasets="loadEvalDatasetOptions"
+                @files-changed="reloadAgent"
+              />
+            </q-tab-panel>
+
+            <q-tab-panel name="learning">
+              <agent-learning-loop-panel :agent-id="agentId" />
             </q-tab-panel>
           </q-tab-panels>
         </div>
@@ -230,7 +253,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, toValue } from 'vue';
+import { computed, toValue, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AgentAvatarPicker from '../components/avatar/AgentAvatarPicker.vue';
 import AgentEvolutionPanel from '../components/agents/AgentEvolutionPanel.vue';
@@ -361,6 +384,37 @@ const NAV_GROUPS = [
   },
 ] as const;
 
+type NavItemMeta = {
+  badge?: string;
+  badgeClass?: string;
+  dot?: boolean;
+  dotClass?: string;
+};
+
+const navMeta = computed<Record<string, NavItemMeta>>(() => {
+  const pending = form.pending_evolution_count ?? 0;
+  const meta: Record<string, NavItemMeta> = {
+    skills: {
+      dot: true,
+      dotClass: config.tools.enabled ? 'as-nav__dot--on' : 'as-nav__dot--off',
+    },
+    memory: {
+      dot: true,
+      dotClass: config.memory.enabled ? 'as-nav__dot--on' : 'as-nav__dot--off',
+    },
+  };
+  if (files.length > 0) {
+    meta.files = { badge: String(files.length) };
+  }
+  if (form.agent_kind === 'a2a_proxy') {
+    meta.a2a = { badge: t('agentAssembly.navProxyBadge'), badgeClass: 'as-nav__badge--accent' };
+  }
+  if (pending > 0) {
+    meta.evolution = { badge: String(pending), badgeClass: 'as-nav__badge--warn' };
+  }
+  return meta;
+});
+
 /** Return to the previous page (e.g. chat); fall back to agents list. */
 function goBack() {
   if (window.history.length > 1) {
@@ -369,6 +423,13 @@ function goBack() {
     router.push({ name: 'agents' });
   }
 }
+
+// 切换左侧分区时，若当前页面已向下滚动过深，回到顶部避免落在新分区中部。
+watch(tab, () => {
+  if (typeof window !== 'undefined' && window.scrollY > 120) {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+});
 
 const promptInstructionText = computed(() => {
   const p = toValue(promptPreview);

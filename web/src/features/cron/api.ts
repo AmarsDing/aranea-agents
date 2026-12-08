@@ -1,5 +1,5 @@
 import { createCronService } from '../../services';
-import { listAgents } from '../agents/api';
+import { getAgent, listAgents, updateAgent } from '../agents/api';
 import { listTeams } from '../teams/api';
 import type { Agent } from '../agents/types';
 import type { Team } from '../teams/types';
@@ -153,6 +153,14 @@ export async function runFleetAutomationNow(id: string): Promise<Automation> {
 
 export async function listCronAgents(): Promise<Agent[]> {
   return listAgents({ limit: 200 });
+}
+
+export async function getCronAgent(id: string): Promise<Agent> {
+  return getAgent(id);
+}
+
+export async function updateCronAgent(id: string, payload: Partial<Agent>): Promise<Agent> {
+  return updateAgent(id, payload);
 }
 
 export async function listCronTeams(): Promise<Team[]> {

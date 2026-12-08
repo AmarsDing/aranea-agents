@@ -23,6 +23,9 @@ var (
 )
 
 func NewSkillDedupRepo(data *Data, lg loggateway.Logger) *SkillDedupRepo {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &SkillDedupRepo{data: data, lg: lg}
 }
 
@@ -68,10 +71,7 @@ func (r *SkillDedupRepo) ListAllSkillSummaries(ctx context.Context) ([]biz.Skill
 
 	result := make([]biz.SkillSummary, 0, len(skills))
 	for _, s := range skills {
-		preview := bodyMap[s.ID]
-		if len(preview) > bodyPreviewLen {
-			preview = preview[:bodyPreviewLen]
-		}
+		preview := truncateUTF8(bodyMap[s.ID], bodyPreviewLen)
 		// Extract tags from metadata_json.
 		tagNames := extractTagNames(parseSkillTags(s.MetadataJSON))
 		result = append(result, biz.SkillSummary{

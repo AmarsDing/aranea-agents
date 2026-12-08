@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  fileAcceptForModel,
   isLikelyImageAttachmentName,
+  modelSupportsFileInput,
   modelSupportsImageInput,
   shouldBlockImageAttachmentsForModel,
 } from '../modelCapabilities';
@@ -38,5 +40,29 @@ describe('chat model capabilities', () => {
   it('uses attachment mime type when filename has no image extension', () => {
     const attachments = [{ id: 'a1', name: 'upload', mime_type: 'image/png', progress: 1 }];
     expect(shouldBlockImageAttachmentsForModel({ provider: 'deepseek', model: 'v4' }, attachments)).toBe(true);
+  });
+
+  it('allows document file uploads for DeepSeek and Qwen even when default file flag is false or text_only is true', () => {
+    const deepseek = {
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+      capabilities: { text: true, vision: false, file: false, text_only: true },
+    };
+    const qwen = {
+      provider: 'qwen',
+      model: 'qwen3.5-35b-a3b',
+      capabilities: { text: true, vision: false, file: false, text_only: false },
+    };
+    expect(modelSupportsFileInput(deepseek)).toBe(true);
+    expect(modelSupportsFileInput(qwen)).toBe(true);
+    expect(fileAcceptForModel(deepseek)).toContain('.pdf');
+    expect(fileAcceptForModel(qwen)).toContain('.md');
+    expect(
+      modelSupportsFileInput({
+        provider: 'custom',
+        model: 'embed-only',
+        capabilities: { text: false, vision: false, file: false },
+      }),
+    ).toBe(false);
   });
 });

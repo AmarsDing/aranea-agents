@@ -28,6 +28,7 @@ describe('ws-transport v2_event', () => {
     const v2Msg = JSON.stringify({
       type: 'v2_event',
       kind: 'task.created',
+      event_id: 'v2:s1:1:task.created:t1',
       payload: { Task: { ID: 't1' } },
     });
     mock.onmessage!({ data: v2Msg });
@@ -56,6 +57,7 @@ describe('ws-transport v2_event', () => {
       type: 'v2_event',
       kind: 'system.notice',
       session_id: 's1',
+      event_id: 'v2:s1:2:system.notice:n1',
       payload: {
         NoticeType: 'node_start',
         Message: '',

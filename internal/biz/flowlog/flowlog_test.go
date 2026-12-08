@@ -176,6 +176,16 @@ func TestUsecase_List(t *testing.T) {
 			setupRepo: func() *mockRepo { return &mockRepo{} },
 			wantEmpty: true,
 		},
+		{
+			name:  "global recent feed allowed when Since is provided",
+			query: Query{Since: time.Now().Add(-time.Hour), Limit: 50},
+			setupRepo: func() *mockRepo {
+				return &mockRepo{list: func(_ context.Context, q Query) (ListResult, error) {
+					return ListResult{Items: []Record{{ID: "f1"}}, Total: 1}, nil
+				}}
+			},
+			wantEmpty: false,
+		},
 	}
 
 	for _, tt := range tests {

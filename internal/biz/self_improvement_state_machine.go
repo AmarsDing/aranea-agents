@@ -45,11 +45,13 @@ type SelfImprovementRunStatus string
 const (
 	RunStatusDetected           SelfImprovementRunStatus = "detected"
 	RunStatusDiagnosing         SelfImprovementRunStatus = "diagnosing"
+	RunStatusAwaitingPatch      SelfImprovementRunStatus = "awaiting_patch"
 	RunStatusPatching           SelfImprovementRunStatus = "patching"
 	RunStatusVerifying          SelfImprovementRunStatus = "verifying"
 	RunStatusAwaitingGovernance SelfImprovementRunStatus = "awaiting_governance"
 	RunStatusApplying           SelfImprovementRunStatus = "applying"
 	RunStatusApplied            SelfImprovementRunStatus = "applied"
+	RunStatusBranchReady        SelfImprovementRunStatus = "branch_ready"
 	RunStatusObserving          SelfImprovementRunStatus = "observing"
 	RunStatusClosed             SelfImprovementRunStatus = "closed"
 	RunStatusVerifyFailed       SelfImprovementRunStatus = "verify_failed"
@@ -64,6 +66,7 @@ type SelfImprovementRunEvent string
 
 const (
 	RunEventDiagnose        SelfImprovementRunEvent = "diagnose"
+	RunEventDiagnoseDone    SelfImprovementRunEvent = "diagnose_done"
 	RunEventPatch           SelfImprovementRunEvent = "patch"
 	RunEventRecordOnly      SelfImprovementRunEvent = "record_only"
 	RunEventVerify          SelfImprovementRunEvent = "verify"
@@ -73,6 +76,12 @@ const (
 	RunEventApply           SelfImprovementRunEvent = "apply"
 	RunEventReject          SelfImprovementRunEvent = "reject"
 	RunEventApplyDone       SelfImprovementRunEvent = "apply_done"
+	// RunEventBranchReady transitions code/test patches from applying to branch_ready
+	// (waiting for human merge & deployment before starting the 24h observing clock).
+	RunEventBranchReady SelfImprovementRunEvent = "branch_ready"
+	// RunEventDeployConfirm transitions a branch_ready run to observing once its
+	// applied_commit is confirmed live in the running version.
+	RunEventDeployConfirm SelfImprovementRunEvent = "deploy_confirm"
 	// RunEventApplyEscalate returns an applying run to awaiting_governance
 	// when the merge conflicts (design D7: 冲突则转人工).
 	RunEventApplyEscalate SelfImprovementRunEvent = "apply_escalate"
@@ -92,8 +101,12 @@ const (
 
 var selfImprovementRunTransitionRules = []shared.TransitionRule[SelfImprovementRunStatus, SelfImprovementRunEvent]{
 	{From: RunStatusDetected, Event: RunEventDiagnose, To: RunStatusDiagnosing},
+	{From: RunStatusDiagnosing, Event: RunEventDiagnoseDone, To: RunStatusAwaitingPatch},
 	{From: RunStatusDiagnosing, Event: RunEventPatch, To: RunStatusPatching},
 	{From: RunStatusDiagnosing, Event: RunEventRecordOnly, To: RunStatusClosed},
+	{From: RunStatusAwaitingPatch, Event: RunEventRecover, To: RunStatusDetected},
+	{From: RunStatusAwaitingPatch, Event: RunEventPatch, To: RunStatusPatching},
+	{From: RunStatusAwaitingPatch, Event: RunEventReject, To: RunStatusRejected},
 	{From: RunStatusPatching, Event: RunEventVerify, To: RunStatusVerifying},
 	{From: RunStatusVerifying, Event: RunEventVerifyPass, To: RunStatusAwaitingGovernance},
 	{From: RunStatusVerifying, Event: RunEventVerifyFail, To: RunStatusPatching},
@@ -104,10 +117,14 @@ var selfImprovementRunTransitionRules = []shared.TransitionRule[SelfImprovementR
 	{From: RunStatusPatching, Event: RunEventReject, To: RunStatusRejected},
 	{From: RunStatusVerifying, Event: RunEventReject, To: RunStatusRejected},
 	{From: RunStatusApplying, Event: RunEventApplyDone, To: RunStatusApplied},
+	{From: RunStatusApplying, Event: RunEventBranchReady, To: RunStatusBranchReady},
 	// 合并冲突转人工：applying → awaiting_governance（channel 改写为 approval，D7）。
 	{From: RunStatusApplying, Event: RunEventApplyEscalate, To: RunStatusAwaitingGovernance},
 	{From: RunStatusApplied, Event: RunEventObserve, To: RunStatusObserving},
 	{From: RunStatusApplied, Event: RunEventRollback, To: RunStatusRolledBack},
+	{From: RunStatusBranchReady, Event: RunEventDeployConfirm, To: RunStatusObserving},
+	{From: RunStatusBranchReady, Event: RunEventRollback, To: RunStatusRolledBack},
+	{From: RunStatusBranchReady, Event: RunEventClose, To: RunStatusClosed},
 	{From: RunStatusObserving, Event: RunEventClose, To: RunStatusClosed},
 	{From: RunStatusObserving, Event: RunEventRollback, To: RunStatusRolledBack},
 	{From: RunStatusDetected, Event: RunEventError, To: RunStatusFailed},

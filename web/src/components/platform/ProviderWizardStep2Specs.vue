@@ -1,32 +1,46 @@
 <template>
-  <div class="provider-wizard-panel">
-    <h3 class="provider-step-heading">模型规格</h3>
-    <p class="provider-step-hint">能力分类、上下文窗口、评级与价格快照。</p>
-    <div class="app-form-field-grid app-form-field-grid--2col">
-      <div class="section-label app-grid-span-full">模型分类（能力说明）</div>
+  <div class="provider-wizard-panel pm-specs">
+    <!-- 第一行：模型类型 + 模型评级，左右对称铺满 -->
+    <div class="pm-specs__row-2">
       <q-select
         v-model="providerForm.model_category"
-        class="app-grid-span-full"
         dense
         outlined
         multiple
         use-chips
-        label="模型类型"
+        options-dense
+        :label="t('resourceManager.specs.modelCategory')"
         :options="categoryOptions"
         option-label="label"
         option-value="value"
       >
         <template #option="scope">
-          <q-item v-bind="scope.itemProps">
+          <q-item v-bind="scope.itemProps" dense>
             <q-item-section>
               <q-item-label>{{ scope.opt.label }}</q-item-label>
               <q-item-label caption>{{ scope.opt.tooltip }}</q-item-label>
             </q-item-section>
           </q-item>
         </template>
+        <q-tooltip>{{ t('resourceManager.specs.modelCategoryTip') }}</q-tooltip>
       </q-select>
 
-      <q-input v-model="providerForm.model_size_label" dense outlined label="模型大小" placeholder="7B / 70B" />
+      <div class="pm-specs__rating">
+        <div class="pm-specs__rating-head">
+          <span class="pm-specs__rating-label">{{ t('resourceManager.specs.rating') }}</span>
+          <strong class="pm-specs__rating-val cx-num">{{ providerForm.model_rating ?? 0 }}</strong>
+        </div>
+        <q-slider v-model="providerForm.model_rating" dense class="provider-rating-slider" :min="1" :max="100" />
+        <q-tooltip>{{ t('resourceManager.specs.ratingTip') }}</q-tooltip>
+      </div>
+    </div>
+
+    <!-- 第二行：4 格核心数值规格，一行铺满 -->
+    <div class="pm-specs__row-4">
+      <q-input v-model="providerForm.model_size_label" dense outlined :label="t('resourceManager.specs.modelSize')">
+        <q-tooltip>{{ t('resourceManager.specs.modelSizeTip') }}</q-tooltip>
+      </q-input>
+
       <q-input
         v-model.number="providerForm.context_window_k"
         dense
@@ -34,131 +48,282 @@
         type="number"
         min="0"
         suffix="K"
-        label="上下文大小"
-        hint="单位 K，例如 128 表示 128K"
-      />
+        :label="t('resourceManager.specs.contextWindow')"
+      >
+        <q-tooltip>{{ t('resourceManager.specs.contextWindowTip') }}</q-tooltip>
+      </q-input>
+
       <q-input
         v-model.number="providerForm.max_output_tokens"
         dense
         outlined
         type="number"
         min="1"
-        label="最大输出 Token"
-        hint="长回复输出上限，默认 4096"
-      />
-      <div class="app-grid-span-full">
-        <div class="row items-center justify-between">
-          <span class="text-caption text-grey-7">模型评级（1-100，越高表示认为模型越强）</span>
-          <span class="text-caption text-weight-medium">{{ providerForm.model_rating ?? 0 }}</span>
-        </div>
-        <q-slider v-model="providerForm.model_rating" class="provider-rating-slider" :min="1" :max="100" />
-      </div>
-      <div class="section-label app-grid-span-full">目录能力标签</div>
-      <div v-if="providerForm.capability_chips.length" class="app-grid-span-full q-gutter-xs">
-        <q-chip
-          v-for="chip in providerForm.capability_chips"
-          :key="chip.key"
-          dense
-          square
-          color="blue-grey-1"
-          text-color="blue-grey-9"
-        >
+        :label="t('resourceManager.specs.maxOutput')"
+      >
+        <q-tooltip>{{ t('resourceManager.specs.maxOutputTip') }}</q-tooltip>
+      </q-input>
+
+      <q-input
+        v-model.number="providerForm.sort_order"
+        dense
+        outlined
+        type="number"
+        :label="t('resourceManager.fieldSortOrder')"
+      >
+        <q-tooltip>{{ t('resourceManager.specs.sortOrderTip') }}</q-tooltip>
+      </q-input>
+    </div>
+
+    <!-- 目录能力标签：仅在存在标签时紧凑呈现 -->
+    <div v-if="providerForm.capability_chips?.length" class="pm-specs__caps">
+      <span class="pm-specs__section-label">{{ t('resourceManager.specs.catalogCapabilities') }}</span>
+      <div class="pm-specs__chips">
+        <span v-for="chip in providerForm.capability_chips" :key="chip.key" class="provider-tag provider-tag--type">
           {{ chip.label }}
-        </q-chip>
+        </span>
       </div>
-      <div v-else class="text-caption text-grey-7 app-grid-span-full q-mb-sm">
-        从目录选择模型后自动填充；自定义模型可留空。
+      <q-tooltip>{{ t('resourceManager.specs.catalogCapabilitiesTip') }}</q-tooltip>
+    </div>
+
+    <!-- 价格快照：标题 + 紧凑告警胶囊（详情悬浮）+ 3×2 满宽网格 -->
+    <section class="pm-specs__pricing">
+      <div class="pm-specs__section-head">
+        <span class="pm-specs__section-label">{{ t('resourceManager.specs.pricingTitle') }}</span>
+        <span v-if="pricingAlertTooltip" class="pm-specs__warn-pill" role="status">
+          <q-icon name="info_outline" size="14px" />
+          <span>{{ t('resourceManager.connect.specPricingMissing') }}</span>
+          <q-tooltip>{{ pricingAlertTooltip }}</q-tooltip>
+        </span>
       </div>
 
-      <div class="section-label app-grid-span-full">价格快照（USD / 1M tokens）</div>
-      <q-banner
-        v-if="providerAddMode === 'catalog' && catalogPricingMissing"
-        dense
-        rounded
-        class="app-banner-warning app-grid-span-full q-mb-sm"
-      >
-        目录中该模型未提供定价（或尚未同步 models.dev）。请前往「系统设置 → 模型目录」执行同步，或在此手动填写价格。
-      </q-banner>
-      <q-banner v-else-if="showPricingWarning" dense rounded class="app-banner-warning app-grid-span-full q-mb-sm">
-        {{ pricingWarningMessage() }}
-      </q-banner>
-      <q-input
-        v-model.number="providerForm.input_price_usd_per_1m"
-        dense
-        outlined
-        type="number"
-        min="0"
-        step="0.0001"
-        label="输入价格"
-      />
-      <q-input
-        v-model.number="providerForm.output_price_usd_per_1m"
-        dense
-        outlined
-        type="number"
-        min="0"
-        step="0.0001"
-        label="输出价格"
-      />
-      <q-input
-        v-model.number="providerForm.cache_read_usd_per_1m"
-        dense
-        outlined
-        type="number"
-        min="0"
-        step="0.0001"
-        label="缓存读取价格"
-      />
-      <q-input
-        v-model.number="providerForm.cache_write_usd_per_1m"
-        dense
-        outlined
-        type="number"
-        min="0"
-        step="0.0001"
-        label="缓存写入价格"
-      />
-      <q-input
-        v-model.number="providerForm.reasoning_price_usd_per_1m"
-        dense
-        outlined
-        type="number"
-        min="0"
-        step="0.0001"
-        label="推理 Token 价格"
-      />
-      <q-input
-        v-model.number="providerForm.embedding_price_usd_per_1m"
-        dense
-        outlined
-        type="number"
-        min="0"
-        step="0.0001"
-        label="Embedding 价格"
-      />
-      <q-input v-model.number="providerForm.sort_order" dense outlined type="number" label="排序" />
-      <q-input
-        v-model="providerForm.description"
-        class="app-grid-span-full"
-        dense
-        outlined
-        autogrow
-        type="textarea"
-        label="描述"
-      />
-    </div>
+      <div class="pm-specs__row-3">
+        <q-input
+          v-model.number="providerForm.input_price_usd_per_1m"
+          dense
+          outlined
+          type="number"
+          min="0"
+          step="0.0001"
+          :label="t('resourceManager.specs.inputPrice')"
+        >
+          <q-tooltip>{{ t('resourceManager.specs.inputPriceTip') }}</q-tooltip>
+        </q-input>
+        <q-input
+          v-model.number="providerForm.output_price_usd_per_1m"
+          dense
+          outlined
+          type="number"
+          min="0"
+          step="0.0001"
+          :label="t('resourceManager.specs.outputPrice')"
+        >
+          <q-tooltip>{{ t('resourceManager.specs.outputPriceTip') }}</q-tooltip>
+        </q-input>
+        <q-input
+          v-model.number="providerForm.cache_read_usd_per_1m"
+          dense
+          outlined
+          type="number"
+          min="0"
+          step="0.0001"
+          :label="t('resourceManager.specs.cacheReadPrice')"
+        >
+          <q-tooltip>{{ t('resourceManager.specs.cacheReadPriceTip') }}</q-tooltip>
+        </q-input>
+        <q-input
+          v-model.number="providerForm.cache_write_usd_per_1m"
+          dense
+          outlined
+          type="number"
+          min="0"
+          step="0.0001"
+          :label="t('resourceManager.specs.cacheWritePrice')"
+        >
+          <q-tooltip>{{ t('resourceManager.specs.cacheWritePriceTip') }}</q-tooltip>
+        </q-input>
+        <q-input
+          v-model.number="providerForm.reasoning_price_usd_per_1m"
+          dense
+          outlined
+          type="number"
+          min="0"
+          step="0.0001"
+          :label="t('resourceManager.specs.reasoningPrice')"
+        >
+          <q-tooltip>{{ t('resourceManager.specs.reasoningPriceTip') }}</q-tooltip>
+        </q-input>
+        <q-input
+          v-model.number="providerForm.embedding_price_usd_per_1m"
+          dense
+          outlined
+          type="number"
+          min="0"
+          step="0.0001"
+          :label="t('resourceManager.specs.embeddingPrice')"
+        >
+          <q-tooltip>{{ t('resourceManager.specs.embeddingPriceTip') }}</q-tooltip>
+        </q-input>
+      </div>
+    </section>
+
+    <!-- 备注描述 -->
+    <q-input
+      v-model="providerForm.description"
+      dense
+      outlined
+      autogrow
+      type="textarea"
+      :rows="1"
+      :label="t('resourceManager.fieldDescription')"
+    >
+      <q-tooltip>{{ t('resourceManager.specs.descriptionTip') }}</q-tooltip>
+    </q-input>
   </div>
 </template>
 
 <script setup lang="ts">
-const providerForm = defineModel<ProviderForm>('providerForm', { required: true });
+import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type { ProviderForm, ModelCategory } from '../../features/platform/types';
 
-defineProps<{
+const { t } = useI18n();
+const providerForm = defineModel<ProviderForm>('providerForm', { required: true });
+
+const props = defineProps<{
   providerAddMode: 'catalog' | 'custom';
   categoryOptions: ModelCategory[];
   catalogPricingMissing: boolean;
   showPricingWarning: boolean;
   pricingWarningMessage: () => string;
 }>();
+
+const pricingAlertTooltip = computed(() => {
+  if (props.providerAddMode === 'catalog' && props.catalogPricingMissing) {
+    return t('resourceManager.specs.catalogPricingMissingTip');
+  }
+  if (props.showPricingWarning) {
+    return props.pricingWarningMessage();
+  }
+  return '';
+});
 </script>
+
+<style scoped>
+.pm-specs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nt-space-3);
+}
+
+.pm-specs__row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--nt-space-3);
+  align-items: stretch;
+}
+
+.pm-specs__row-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--nt-space-3);
+}
+
+.pm-specs__row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--nt-space-3);
+}
+
+.pm-specs__rating {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(var(--nt-space-1) / 2);
+  padding: var(--nt-space-1) var(--nt-space-3);
+  border-radius: var(--nt-radius-m);
+  background: var(--nt-tile-bg);
+  border: 1px solid var(--nt-border-0);
+}
+
+.pm-specs__rating-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nt-space-2);
+}
+
+.pm-specs__rating-label {
+  color: var(--nt-text-2);
+  font-size: var(--nt-fs-caption);
+  font-weight: 500;
+}
+
+.pm-specs__rating-val {
+  color: var(--nt-accent);
+  font-size: var(--nt-fs-caption);
+  font-weight: 600;
+}
+
+.pm-specs__caps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nt-space-2);
+}
+
+.pm-specs__chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--nt-space-1);
+}
+
+.pm-specs__pricing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nt-space-2);
+}
+
+.pm-specs__section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--nt-space-2);
+}
+
+.pm-specs__section-label {
+  color: var(--nt-text-1);
+  font-size: var(--nt-fs-caption);
+  font-weight: 600;
+}
+
+.pm-specs__warn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nt-space-1);
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2);
+  border-radius: var(--nt-radius-pill);
+  background: color-mix(in srgb, var(--nt-warn) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--nt-warn) 36%, transparent);
+  color: var(--nt-warn);
+  font-size: var(--nt-fs-micro);
+  font-weight: 500;
+}
+
+@media (width <= 768px) {
+  .pm-specs__row-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pm-specs__row-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (width <= 540px) {
+  .pm-specs__row-2,
+  .pm-specs__row-4,
+  .pm-specs__row-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

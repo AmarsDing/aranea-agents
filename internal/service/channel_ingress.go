@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/biz/channellockdown"
 	"aranea-agents/internal/channel/lark"
 	"aranea-agents/internal/event/contract"
 	"aranea-agents/pkg/loggateway"
@@ -37,8 +39,10 @@ type ChannelIngress struct {
 	concurrentGate biz.ConcurrencyGate
 	admission      *biz.TurnAdmissionUsecase
 	teamCompiler   biz.TeamCompiler
-	gateCards      *ChannelGateCards // 交互门卡片（确认/澄清）管理器，SetGateCards 注入
-	lg             loggateway.Logger
+	gateCards        *ChannelGateCards // 交互门卡片（确认/澄清）管理器，SetGateCards 注入
+	lockdownMu       sync.Mutex
+	lockdownEnforcer *channellockdown.LockdownEnforcer // 可选零信任入站/出站锁定钩子（默认关闭）
+	lg               loggateway.Logger
 }
 
 // NewChannelIngress wires channel runtime ingress.

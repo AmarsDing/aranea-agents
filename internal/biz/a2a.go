@@ -19,6 +19,7 @@ type (
 	A2AAuditEntry               = a2a.AuditEntry
 	A2ARemoteAgent              = a2a.RemoteAgent
 	A2ARegisterRemoteAgentInput = a2a.RegisterRemoteAgentInput
+	A2AUpdateRemoteAgentInput   = a2a.UpdateRemoteAgentInput
 	A2ARemoteCardDiscoverInput  = a2a.RemoteCardDiscoverInput
 	A2AGatewayEntry             = a2a.GatewayEntry
 	A2AGatewayDiscoverInput     = a2a.GatewayDiscoverInput
@@ -37,6 +38,7 @@ type (
 type (
 	RemoteCardDiscoverInput  = a2a.RemoteCardDiscoverInput
 	RegisterRemoteAgentInput = a2a.RegisterRemoteAgentInput
+	UpdateRemoteAgentInput   = a2a.UpdateRemoteAgentInput
 	GatewayDiscoverInput     = a2a.GatewayDiscoverInput
 )
 

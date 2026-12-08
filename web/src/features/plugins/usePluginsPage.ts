@@ -5,7 +5,8 @@ import { useI18n } from 'vue-i18n';
 import { usePluginsStore } from '../../stores/plugins';
 import { useAgentsCatalogStore } from '../../stores/agents/catalog';
 import { useListPage } from '../../composables/useListPage';
-import type { Plugin } from './types';
+import { listPluginRuns } from './api';
+import type { Plugin, PluginRun } from './types';
 import { PLUGIN_CATEGORY_OPTIONS, pluginEnabledOptions, prettyJSON } from '../../components/plugins/pluginUi';
 import { useCallbackPointOptions } from '../callback/constants';
 import { isForbiddenApiError } from '../../utils/kratosError';
@@ -33,6 +34,13 @@ export function usePluginsPage() {
   const scopeAgentId = ref('');
   const savingScope = ref(false);
   const bumpingSort = ref(false);
+
+  const recentRuns = ref<PluginRun[]>([]);
+  const runsLoading = ref(false);
+  const runsError = ref('');
+  let runsRequestSeq = 0;
+
+  const enablingSecurityBatch = ref(false);
 
   const configOpen = ref(false);
   const configTarget = ref<Plugin | null>(null);
@@ -101,10 +109,36 @@ export function usePluginsPage() {
     // filter watch 会自动触发 loadRows
   }
 
+  function syncDetailTarget(id: string) {
+    const updated = rows.value.find((r) => r.id === id);
+    if (updated && detailTarget.value?.id === updated.id) {
+      detailTarget.value = updated;
+    }
+  }
+
+  async function loadRecentRuns(pluginKey: string) {
+    const seq = ++runsRequestSeq;
+    runsLoading.value = true;
+    runsError.value = '';
+    try {
+      const res = await listPluginRuns({ plugin_key: pluginKey, page: 1, page_size: 10 });
+      if (seq !== runsRequestSeq) return;
+      recentRuns.value = res.items;
+    } catch (err) {
+      if (seq !== runsRequestSeq) return;
+      runsError.value = err instanceof Error ? err.message : t('pluginsPage.runs.loadFailed');
+    } finally {
+      if (seq === runsRequestSeq) runsLoading.value = false;
+    }
+  }
+
   async function toggleEnabled(plugin: Plugin, next: boolean) {
     togglingId.value = plugin.id;
     try {
-      await pluginsStore.toggle(plugin.id, next);
+      const updated = await pluginsStore.toggle(plugin.id, next);
+      if (detailTarget.value?.id === plugin.id) {
+        detailTarget.value = updated;
+      }
       // 带 enabled 筛选时就地更新会让行状态与筛选条件矛盾，改为重载列表
       if (enabled.value !== null) await loadRows();
       $q.notify({
@@ -121,11 +155,44 @@ export function usePluginsPage() {
     }
   }
 
+  async function enableSecurityBatch(targets: Plugin[]) {
+    const actionable = targets.filter((p) => !p.enabled && p.permissions?.can_toggle);
+    if (!actionable.length) return;
+    enablingSecurityBatch.value = true;
+    let okCount = 0;
+    let failCount = 0;
+    try {
+      for (const plugin of actionable) {
+        try {
+          const updated = await pluginsStore.toggle(plugin.id, true);
+          if (detailTarget.value?.id === plugin.id) detailTarget.value = updated;
+          okCount += 1;
+        } catch {
+          failCount += 1;
+        }
+      }
+      if (enabled.value !== null) await loadRows();
+      if (failCount === 0) {
+        $q.notify({ type: 'positive', message: t('cap.plugins.securityAlert.enableAllDone', { count: okCount }) });
+      } else {
+        $q.notify({
+          type: 'warning',
+          message: t('cap.plugins.securityAlert.enableAllPartial', { ok: okCount, fail: failCount }),
+        });
+      }
+    } finally {
+      enablingSecurityBatch.value = false;
+    }
+  }
+
   function openDetail(plugin: Plugin) {
     detailTarget.value = plugin;
-    const isGlobal = !plugin.scope || plugin.scope === 'global';
+    const isGlobal = !plugin.scope || plugin.scope.toLowerCase() === 'global';
     scopeMode.value = isGlobal ? 'global' : 'agent';
     scopeAgentId.value = isGlobal ? '' : plugin.scope;
+    recentRuns.value = [];
+    runsError.value = '';
+    runsRequestSeq += 1;
     detailOpen.value = true;
   }
 
@@ -140,7 +207,8 @@ export function usePluginsPage() {
     if (!configTarget.value || configError.value) return;
     savingConfig.value = true;
     try {
-      await pluginsStore.setConfig(configTarget.value.id, JSON.stringify(JSON.parse(configText.value)));
+      const updated = await pluginsStore.setConfig(configTarget.value.id, JSON.stringify(JSON.parse(configText.value)));
+      if (detailTarget.value?.id === updated.id) detailTarget.value = updated;
       configOpen.value = false;
       $q.notify({ type: 'positive', message: t('pluginsPage.notifyConfigSaved') });
     } catch (err) {
@@ -156,9 +224,7 @@ export function usePluginsPage() {
       await pluginsStore.bumpSort(plugin.id, Math.max(0, plugin.sort_order + delta));
       // 排序后重载列表以获取正确的相对位置
       await loadRows();
-      // 更新 detailTarget 为排序后最新数据
-      const updated = rows.value.find((r) => r.id === plugin.id);
-      if (updated && detailTarget.value?.id === updated.id) detailTarget.value = updated;
+      syncDetailTarget(plugin.id);
       $q.notify({ type: 'positive', message: t('pluginsPage.notifySortUpdated') });
     } catch (err) {
       $q.notify({
@@ -220,6 +286,10 @@ export function usePluginsPage() {
     scopeAgentId,
     savingScope,
     bumpingSort,
+    recentRuns,
+    runsLoading,
+    runsError,
+    enablingSecurityBatch,
     configOpen,
     configTarget,
     configText,
@@ -231,8 +301,10 @@ export function usePluginsPage() {
     enabledOptions: computed(() => pluginEnabledOptions(t)),
     callbackPointOptions: useCallbackPointOptions(),
     loadRows,
+    loadRecentRuns,
     resetFilters,
     toggleEnabled,
+    enableSecurityBatch,
     openDetail,
     openConfig,
     saveConfig,

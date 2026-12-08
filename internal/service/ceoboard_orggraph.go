@@ -24,14 +24,17 @@ import (
 	"time"
 
 	agentv1 "aranea-agents/api/kratos/agent/v1"
+	fleetv1 "aranea-agents/api/kratos/fleet/v1"
 	officev1 "aranea-agents/api/kratos/office/v1"
 	organizationv1 "aranea-agents/api/kratos/organization/v1"
 	sessionv1 "aranea-agents/api/kratos/session/v1"
 	usagev1 "aranea-agents/api/kratos/usage/v1"
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/biz/agentbridge"
 	"aranea-agents/internal/biz/ceoboard/bizview"
 	"aranea-agents/internal/biz/ceoboard/orggraph"
 	"aranea-agents/internal/biz/inbox"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/auth"
 	loggateway "aranea-agents/pkg/loggateway"
 
@@ -77,9 +80,11 @@ type BoardDeps struct {
 
 // BoardService 承载看板总览的只读聚合接口。
 type BoardService struct {
-	deps BoardDeps
-	lg   loggateway.Logger
-	now  func() time.Time
+	deps   BoardDeps
+	coding *AgentBridgeService
+	fleet  *FleetService
+	lg     loggateway.Logger
+	now    func() time.Time
 
 	mu    sync.Mutex
 	cache map[string]orgGraphCached
@@ -100,6 +105,16 @@ type OrgGraph struct {
 // NewBoardService 装配看板服务。
 func NewBoardService(deps BoardDeps, lg loggateway.Logger) *BoardService {
 	return &BoardService{deps: deps, lg: lg, now: time.Now, cache: map[string]orgGraphCached{}}
+}
+
+func (s *BoardService) BindExecutionSources(api *AgentBridgeAPI, fleet *FleetService) {
+	if s == nil {
+		return
+	}
+	if api != nil {
+		s.coding = api.svc
+	}
+	s.fleet = fleet
 }
 
 // boardViewAllowed：有主体必须持 ceoboard.view；无主体仅 dev/test 放行（同 GetEventByUIDHTTP）。
@@ -161,6 +176,9 @@ func (s *BoardService) CompanyViewHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), companySnapshotTimeout)
 	defer cancel()
+	if principal, ok := auth.FromContext(ctx); ok && principal != nil {
+		ctx = workspace.WithContext(ctx, principal.EffectiveWorkspaceID())
+	}
 	snap, err := s.deps.Biz.Build(ctx)
 	if err != nil {
 		s.lg.Error("ceoboard company snapshot failed", loggateway.Err(err), loggateway.Domain(ceoboardDomain))
@@ -187,17 +205,17 @@ func (s *BoardService) Load(ctx context.Context) (OrgGraph, error) {
 	in := orggraph.Input{Orgs: orgNodesFromProto(tree.GetItems()), Agents: agents, Now: now}
 	partial := []string{}
 
-	if items, total, ok := s.loadInbox(ctx); ok {
-		in.Inbox, in.InboxTotal = items, total
-	} else {
+	items, total, inboxOK := s.loadInbox(ctx)
+	in.Inbox, in.InboxTotal = items, total
+	if !inboxOK {
 		partial = append(partial, partialInbox)
 	}
-	if work, err := s.loadWork(ctx); err == nil {
-		in.Work = work
-	} else {
+	in.Work, err = s.loadWork(ctx)
+	if err != nil {
 		s.lg.Warn("org graph: delegated tasks unavailable", loggateway.Err(err))
 		partial = append(partial, partialDelegated)
 	}
+	in.Inbox, in.InboxTotal = reconcileCodingReviewInbox(in.Inbox, in.InboxTotal, in.Work)
 	tasks, cronOK := s.loadCronTasks(ctx)
 	if cronOK {
 		in.Cron = cronNextRuns(tasks)
@@ -215,6 +233,25 @@ func (s *BoardService) Load(ctx context.Context) (OrgGraph, error) {
 		s.attachGM(ctx, &board, tasks)
 	}
 	return OrgGraph{GeneratedAt: now.Format(time.RFC3339), Partial: partial, Board: board}, nil
+}
+
+// A delegated coding task retains its Office identity as it moves between review lanes.
+func reconcileCodingReviewInbox(items []orggraph.InboxItem, total int, work []orggraph.WorkItem) ([]orggraph.InboxItem, int) {
+	linked := make(map[string]bool)
+	for _, item := range work {
+		if item.State != "" && strings.HasPrefix(item.To, "/coding-tasks?focus=") {
+			linked[item.To] = true
+		}
+	}
+	visible := items[:0]
+	for _, item := range items {
+		if item.Kind == string(inbox.KindReview) && linked[item.Link] {
+			total--
+			continue
+		}
+		visible = append(visible, item)
+	}
+	return visible, max(total, len(visible))
 }
 
 func (s *BoardService) loadAgents(ctx context.Context) ([]orggraph.Agent, error) {
@@ -260,10 +297,10 @@ func (s *BoardService) loadInbox(ctx context.Context) ([]orggraph.InboxItem, int
 		if !it.DueAt.IsZero() {
 			due = it.DueAt.Format(time.RFC3339)
 		}
-		items = append(items, orggraph.InboxItem{ID: it.ID, Title: it.Title, AgentKey: it.AgentKey, DueAt: due, RiskLevel: it.Risk, Link: it.Link})
+		items = append(items, orggraph.InboxItem{ID: it.ID, Title: it.Title, AgentKey: it.AgentKey, DueAt: due, RiskLevel: it.Risk, Link: it.Link, Kind: string(it.Kind)})
 	}
 	total := int(res.Total - res.Counts[inboxSourceGMReport])
-	return items, total, len(res.Degraded) == 0
+	return items, total, len(res.Degraded) == 0 && total <= len(items)
 }
 
 // loadWork 读交办登记并按承载会话的执行态归成三态（同 today/logic 的 classifyOfficeDelegated）。
@@ -294,7 +331,110 @@ func (s *BoardService) loadWork(ctx context.Context) ([]orggraph.WorkItem, error
 			}
 		}
 	}
-	return classifyDelegated(tasks, latest), nil
+	work := classifyDelegated(tasks, latest)
+	var sourceErr error
+	if len(tasks) >= orgGraphFetch {
+		sourceErr = errors.New("delegated task limit reached")
+	}
+	// The board shares the read permission of the coding task detail API.
+	caller, _ := auth.FromContext(ctx)
+	if s.coding == nil || caller == nil {
+		return work, sourceErr
+	}
+	executions, err := s.deps.Office.ListOfficeTaskExecutions(ctx, &officev1.ListOfficeTaskExecutionsRequest{Limit: 500})
+	if err != nil {
+		return work, errors.Join(sourceErr, err)
+	}
+	if len(executions.GetItems()) == 500 {
+		sourceErr = errors.Join(sourceErr, errors.New("delegated execution limit reached"))
+	}
+	latestExecution := make(map[string]*officev1.OfficeTaskExecution)
+	for _, execution := range executions.GetItems() {
+		if execution.GetRefId() != "" {
+			latestExecution[execution.GetTaskId()] = execution
+		}
+	}
+	for i := range work {
+		execution := latestExecution[strings.TrimPrefix(work[i].ID, "office:")]
+		if execution == nil {
+			continue
+		}
+		ref := execution.GetRefId()
+		if execution.GetKind() == "fleet_run" && s.fleet != nil && caller.HasPermission("coding.manage") {
+			run, err := s.fleet.GetRun(ctx, &fleetv1.RunIdRequest{Id: ref})
+			if err != nil {
+				sourceErr = errors.Join(sourceErr, err)
+				continue
+			}
+			work[i].To = "/fleet?view=runs&run=" + url.QueryEscape(ref)
+			work[i].At = run.GetRun().GetUpdatedAt()
+			switch run.GetRun().GetStatus() {
+			case "done":
+				work[i].State = orggraph.WorkReview
+			case "stopped":
+				work[i].State = orggraph.WorkStuck
+			default:
+				work[i].State = orggraph.WorkRunning
+				for _, task := range run.GetTasks() {
+					if task.GetStatus() == "blocked" {
+						work[i].State = orggraph.WorkStuck
+						break
+					}
+				}
+			}
+			continue
+		}
+		if execution.GetKind() != "coding_task" {
+			continue
+		}
+		task, err := s.coding.GetTask(ctx, ref)
+		if err != nil {
+			sourceErr = errors.Join(sourceErr, err)
+			continue
+		}
+		if task.ReviewStatus != "" && task.ReviewStatus != "rework" {
+			work[i].State = ""
+			continue
+		}
+		work[i].To = "/coding-tasks?focus=" + url.QueryEscape(ref)
+		if task.ReviewStatus == "rework" {
+			if fl := fleetBridge.Load(); fl != nil {
+				progress, err := fl.CodingReviewProgress(ctx, task.ID, task.ProjectID)
+				if err != nil {
+					sourceErr = errors.Join(sourceErr, err)
+				} else {
+					switch progress.Stage {
+					case "starting", "repairing":
+						work[i].State = orggraph.WorkRunning
+						continue
+					case "interrupted", "waiting":
+						work[i].State = orggraph.WorkStuck
+						continue
+					}
+				}
+			}
+		}
+		switch task.Status {
+		case agentbridge.StatusDone:
+			work[i].State = orggraph.WorkReview
+		case agentbridge.StatusFailed, agentbridge.StatusCancelled, agentbridge.StatusAwaitingApproval:
+			work[i].State = orggraph.WorkStuck
+		default:
+			work[i].State = orggraph.WorkRunning
+		}
+		if task.CompletedAt != "" {
+			work[i].At = task.CompletedAt
+		} else if task.LastActiveAt != "" {
+			work[i].At = task.LastActiveAt
+		}
+	}
+	filtered := work[:0]
+	for _, item := range work {
+		if item.State != "" {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered, sourceErr
 }
 
 func classifyDelegated(tasks []*officev1.OfficeTask, latest map[string]*sessionv1.TaskSituationV2) []orggraph.WorkItem {

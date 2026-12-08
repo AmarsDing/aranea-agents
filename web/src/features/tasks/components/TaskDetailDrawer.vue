@@ -1,15 +1,12 @@
 <template>
   <!--
-    任务详情（右侧抽屉，今日页与任务页共用；2026-11-20 第二版版面）：
-      顶部   标题（直接改）+ 一行状态（阶段、执行者、到期、附件、更新时间）+ 生命周期条
-      执行卡 最先看到「现在怎么样、我能做什么」：
-               我的   开始 / 退回待办、派给 AI（可先补一句）、完成
-               AI 的  状态与原因、当前步骤；打开会话、停止 / 重试、验收、改派、收回自己做、不再跟进；追加指令 / 退回意见
-               已完成 重开
-      详情   说明、到期
-      附件   列表 + 添加；整块抽屉都能拖文件进来、粘贴截图；派给 AI 后新加的附件同时转给执行者
-      关联   来源邮件、排过的日程、排进日程
-    底部只放「删除任务」（关闭用右上角 ×，不和右下角的浮窗头像挤在一起）。改动后通知父级重读列表。
+    任务详情（右侧抽屉，今日页与任务页共用；2026-12-06 蓝图美学重设计）：
+      1. 任务档案头   大标题（就地编辑）+ 2×2 精密属性网格（状态 / 负责人 / 截止时间 / 来源）+ 阶段进度轨
+      2. 行动指挥卡   全页唯一视觉重心卡片：32px 域色图标座 + 结论与指引 + 主次分明操作 + 追问/返工闭环
+      3. 任务说明     去框化文档式多行写作区（失焦自动保存）
+      4. 附件资料     单入口拖放带（空态）或紧凑文件列表
+      5. 日程安排     扁平化排期区（未排期极简提示 / 已排期时间块 / 展开双列表单）
+    底栏左侧「删除任务」，右侧蓝图风格 Esc 键盘微标。
   -->
   <AppDialog
     :model-value="open"
@@ -17,7 +14,7 @@
     size="md"
     icon="task_alt"
     :title="t('taskBoard.detail.title')"
-    :subtitle="t(`taskBoard.state.${state}`)"
+    :subtitle="updatedAt ? t('taskBoard.detail.updatedAt', { time: updatedAt }) : ''"
     @update:model-value="!$event && emit('close')"
   >
     <div
@@ -30,64 +27,149 @@
       @drop.prevent="onDrop"
       @paste="onPaste"
     >
-      <!-- 顶部：标题 + 一行状态 + 生命周期 -->
-      <section class="tk-detail__hero">
-        <label class="tk-sr" for="tk-detail-title">{{ t('taskBoard.detail.titleLabel') }}</label>
-        <input
-          id="tk-detail-title"
-          v-model="form.title"
-          class="tk-detail__title"
-          maxlength="200"
-          @blur="saveField('title')"
-          @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
-        />
-        <div class="tk-detail__meta">
-          <span class="today-state" :class="`today-state--${badge}`">
-            <span v-if="state === 'running'" class="tk-live" aria-hidden="true" />
-            {{ t(`taskBoard.state.${state}`) }}
-          </span>
-          <span v-if="assigned" class="tk-detail__who">
-            <q-icon :name="assigneeIcon(task.assignee_kind)" size="14px" aria-hidden="true" />
-            {{ task.assignee_name || task.assignee_id }}
-          </span>
-          <span v-if="due" class="tk-due today-mono" :class="`tk-due--${due}`">
-            <q-icon name="event" size="12px" aria-hidden="true" />{{ dueLabel }}
-          </span>
-          <span v-if="files.length" class="tk-detail__count today-mono">
-            <q-icon name="attach_file" size="12px" aria-hidden="true" />{{ files.length }}
-          </span>
-          <span v-if="updatedAt" class="tk-detail__updated today-mono">
-            {{ t('taskBoard.detail.updatedAt', { time: updatedAt }) }}
-          </span>
+      <!-- 1. 任务档案头：标题 + 2×2 精密属性网格 + 极简阶段进度轨 -->
+      <section class="tk-brief">
+        <div class="tk-detail__title-wrap">
+          <label class="tk-sr" for="tk-detail-title">{{ t('taskBoard.detail.titleLabel') }}</label>
+          <input
+            id="tk-detail-title"
+            v-model="form.title"
+            class="tk-detail__title"
+            maxlength="200"
+            :title="t('taskBoard.detail.editTitleHint')"
+            @blur="saveField('title')"
+            @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
+          />
+          <q-icon name="edit" size="16px" class="tk-detail__title-edit" aria-hidden="true" />
         </div>
-        <ol class="tk-steps" :aria-label="t('taskBoard.detail.lifecycle')">
+
+        <dl class="tk-facts">
+          <div class="tk-facts__cell">
+            <dt class="tk-facts__label">{{ t('taskBoard.detail.propStatus') }}</dt>
+            <dd class="tk-facts__val">
+              <span class="today-state" :class="`today-state--${badge}`">
+                <span v-if="state === 'running'" class="tk-live" aria-hidden="true" />
+                {{ t(`taskBoard.state.${state}`) }}
+              </span>
+            </dd>
+          </div>
+
+          <div class="tk-facts__cell">
+            <dt class="tk-facts__label">{{ t('taskBoard.detail.propOwner') }}</dt>
+            <dd class="tk-facts__val tk-facts__val--row">
+              <q-icon
+                :name="assigned ? assigneeIcon(task.assignee_kind) : 'person_outline'"
+                size="16px"
+                class="tk-facts__icon"
+                aria-hidden="true"
+              />
+              <span class="tk-facts__text">
+                {{ assigned ? task.assignee_name || task.assignee_id : t('taskBoard.detail.ownerMe') }}
+              </span>
+            </dd>
+          </div>
+
+          <div class="tk-facts__cell">
+            <dt class="tk-facts__label">
+              <label for="tk-detail-due">{{ t('taskBoard.detail.propDue') }}</label>
+            </dt>
+            <dd class="tk-facts__val tk-facts__val--due" :class="due ? `tk-due--${due}` : ''">
+              <input
+                id="tk-detail-due"
+                v-model="form.due"
+                class="tk-facts__date today-mono"
+                type="datetime-local"
+                @change="saveDue"
+              />
+              <q-btn
+                v-if="form.due"
+                flat
+                dense
+                round
+                size="xs"
+                icon="close"
+                :aria-label="t('taskBoard.detail.clearDue')"
+                @click="clearDue"
+              />
+            </dd>
+          </div>
+
+          <div class="tk-facts__cell">
+            <dt class="tk-facts__label">{{ t('taskBoard.detail.propSource') }}</dt>
+            <dd class="tk-facts__val tk-facts__val--row">
+              <template v-if="task.source === 'mail' && task.source_ref">
+                <q-icon name="mail_outline" size="16px" class="tk-facts__icon" aria-hidden="true" />
+                <router-link class="today-link" :to="{ path: '/mail', query: { message: task.source_ref } }">
+                  {{ t('taskBoard.detail.openMail') }}
+                </router-link>
+              </template>
+              <template v-else>
+                <q-icon
+                  :name="assigned ? 'smart_toy' : 'edit_note'"
+                  size="16px"
+                  class="tk-facts__icon"
+                  aria-hidden="true"
+                />
+                <span class="tk-facts__text">{{ sourceLabel }}</span>
+              </template>
+            </dd>
+          </div>
+        </dl>
+
+        <ol
+          class="tk-steps"
+          :class="{ 'tk-steps--three': lifecycleColumns.length === 3 }"
+          :aria-label="t('taskBoard.detail.lifecycle')"
+        >
           <li
-            v-for="(col, index) in BOARD_COLUMNS"
+            v-for="(col, index) in lifecycleColumns"
             :key="col"
             class="tk-steps__item"
-            :class="{ 'tk-steps__item--done': index < stepIndex, 'tk-steps__item--on': index === stepIndex }"
+            :class="{
+              'tk-steps__item--done': index < stepIndex,
+              'tk-steps__item--on': index === stepIndex,
+            }"
             :aria-current="index === stepIndex ? 'step' : undefined"
           >
-            {{ t(`taskBoard.col.${col}`) }}
+            <span class="tk-steps__node" aria-hidden="true">
+              <q-icon v-if="index < stepIndex" name="check" size="12px" />
+              <span v-else class="today-mono">{{ index + 1 }}</span>
+            </span>
+            <span class="tk-steps__label">{{ t(`taskBoard.col.${col}`) }}</span>
           </li>
         </ol>
       </section>
 
-      <!-- 执行卡 -->
+      <!-- 2. 核心行动指挥卡（全页唯一卡片焦点） -->
       <section class="tk-exec" :class="`tk-exec--${badge}`" aria-labelledby="tk-detail-exec">
-        <h3 id="tk-detail-exec" class="tk-detail__h">
-          <q-icon name="play_circle" size="16px" aria-hidden="true" />{{ t('taskBoard.detail.exec') }}
-        </h3>
+        <div class="tk-exec__head">
+          <span class="tk-exec__icon" :class="`tk-exec__icon--${badge}`" aria-hidden="true">
+            <q-icon :name="execIcon" size="16px" />
+          </span>
+          <div class="tk-exec__copy">
+            <h3 id="tk-detail-exec" class="tk-exec__title">
+              {{ t(`taskBoard.detail.execHeading.${state}`) }}
+              <span v-if="reason" class="tk-exec__reason">· {{ reason }}</span>
+            </h3>
+            <p class="tk-exec__desc">{{ execDescription }}</p>
+          </div>
+        </div>
 
-        <!-- 已完成 -->
+        <!-- AI 当前步骤播报 -->
+        <blockquote v-if="assigned && state !== 'done' && run?.detail" class="tk-exec__step" aria-live="polite">
+          <span class="tk-exec__step-label">{{ t('taskBoard.detail.step') }}</span>
+          <span class="tk-exec__step-text">{{ run.detail }}</span>
+        </blockquote>
+
+        <!-- 已完成操作 -->
         <template v-if="state === 'done'">
-          <p class="tk-exec__line">{{ t('taskBoard.detail.doneLine', { time: updatedAt }) }}</p>
           <div class="tk-exec__acts">
             <q-btn
               outline
               dense
               no-caps
               icon="replay"
+              class="tk-btn-action"
               :label="t('tasksPage.reopen')"
               :loading="busy === 'status'"
               @click="setStatus('open')"
@@ -95,19 +177,41 @@
           </div>
         </template>
 
-        <!-- 我的：待办 / 我在做 -->
+        <!-- 我的任务：待办 / 我在做 -->
         <template v-else-if="!assigned">
-          <p class="tk-exec__line">
-            {{ t(state === 'doing' ? 'taskBoard.detail.mineDoing' : 'taskBoard.detail.notAssigned') }}
-          </p>
           <div class="tk-exec__acts">
             <q-btn
+              v-if="state === 'todo'"
               unelevated
               dense
               no-caps
               color="primary"
               text-color="dark"
+              icon="play_arrow"
+              class="tk-btn-action tk-btn-action--primary"
+              :label="t('taskBoard.actions.start')"
+              :loading="busy === 'status'"
+              @click="setStatus('doing')"
+            />
+            <q-btn
+              v-else
+              unelevated
+              dense
+              no-caps
+              color="primary"
+              text-color="dark"
+              icon="check"
+              class="tk-btn-action tk-btn-action--primary"
+              :label="t('taskBoard.actions.complete')"
+              :loading="busy === 'status'"
+              @click="setStatus('done')"
+            />
+            <q-btn
+              outline
+              dense
+              no-caps
               icon="smart_toy"
+              class="tk-btn-action tk-btn-action--secondary tk-btn-action--ai"
               :label="t('taskBoard.actions.dispatch')"
               :loading="busy === 'dispatch'"
             >
@@ -115,13 +219,14 @@
             </q-btn>
             <q-btn
               v-if="state === 'todo'"
-              outline
+              flat
               dense
               no-caps
-              icon="play_arrow"
-              :label="t('taskBoard.actions.start')"
+              icon="check"
+              class="tk-btn-action tk-btn-action--ghost tk-btn-action--end"
+              :label="t('taskBoard.actions.complete')"
               :loading="busy === 'status'"
-              @click="setStatus('doing')"
+              @click="setStatus('done')"
             />
             <q-btn
               v-else
@@ -129,41 +234,41 @@
               dense
               no-caps
               icon="undo"
+              class="tk-btn-action tk-btn-action--ghost tk-btn-action--end"
               :label="t('taskBoard.actions.toTodo')"
               :loading="busy === 'status'"
               @click="setStatus('open')"
             />
-            <q-btn
-              outline
-              dense
-              no-caps
-              icon="check"
-              :label="t('taskBoard.actions.complete')"
-              :loading="busy === 'status'"
-              @click="setStatus('done')"
-            />
           </div>
-          <q-input
-            v-model="note"
-            dense
-            outlined
-            autogrow
-            type="textarea"
-            class="tk-exec__note"
-            :label="t('taskBoard.detail.note')"
-          />
+
+          <div class="tk-exec__note-box">
+            <button
+              type="button"
+              class="tk-exec__note-toggle"
+              :aria-expanded="noteOpen || Boolean(note.trim())"
+              @click="noteOpen = !noteOpen"
+            >
+              <q-icon :name="noteOpen || note.trim() ? 'expand_more' : 'add'" size="16px" aria-hidden="true" />
+              <span>{{ t('taskBoard.detail.noteToggle') }}</span>
+            </button>
+            <div v-if="noteOpen || note.trim()" class="tk-exec__note-panel">
+              <p class="tk-exec__note-hint">{{ t('taskBoard.detail.noteHint') }}</p>
+              <q-input
+                v-model="note"
+                dense
+                outlined
+                autogrow
+                type="textarea"
+                class="tk-exec__note tk-textarea"
+                :placeholder="t('taskBoard.detail.notePlaceholder')"
+                :aria-label="t('taskBoard.detail.note')"
+              />
+            </div>
+          </div>
         </template>
 
-        <!-- AI 的：在做 / 卡住 / 等你回复 / 待验收 -->
+        <!-- AI 任务：执行中 / 等待回复 / 受阻 / 待验收 -->
         <template v-else>
-          <p class="tk-exec__line">
-            <strong>{{ t(`taskBoard.state.${state}`) }}</strong>
-            <span v-if="reason"> · {{ reason }}</span>
-          </p>
-          <blockquote v-if="run?.detail" class="tk-exec__step" aria-live="polite">
-            <span class="tk-exec__step-label">{{ t('taskBoard.detail.step') }}</span>
-            {{ run.detail }}
-          </blockquote>
           <div class="tk-exec__acts">
             <q-btn
               v-if="state === 'review'"
@@ -173,18 +278,38 @@
               color="primary"
               text-color="dark"
               icon="verified"
+              class="tk-btn-action tk-btn-action--primary"
               :label="t('today.delegated.accept')"
               :loading="busy === 'status'"
               @click="setStatus('done')"
             />
             <q-btn
-              :unelevated="state !== 'review'"
-              :outline="state === 'review'"
+              v-if="canRetry && talks && state === 'stuck'"
+              unelevated
               dense
               no-caps
-              :color="state === 'review' ? undefined : 'primary'"
-              :text-color="state === 'review' ? undefined : 'dark'"
+              color="primary"
+              text-color="dark"
+              icon="refresh"
+              class="tk-btn-action tk-btn-action--primary"
+              :label="t('taskBoard.detail.retry')"
+              :loading="busy === 'retry'"
+              @click="retry"
+            />
+            <q-btn
+              :unelevated="state !== 'review' && !(canRetry && talks && state === 'stuck')"
+              :outline="state === 'review' || (canRetry && talks && state === 'stuck')"
+              dense
+              no-caps
+              :color="state !== 'review' && !(canRetry && talks && state === 'stuck') ? 'primary' : undefined"
+              :text-color="state !== 'review' && !(canRetry && talks && state === 'stuck') ? 'dark' : undefined"
               icon="forum"
+              class="tk-btn-action"
+              :class="
+                state !== 'review' && !(canRetry && talks && state === 'stuck')
+                  ? 'tk-btn-action--primary'
+                  : 'tk-btn-action--secondary'
+              "
               :label="t('taskBoard.detail.openSession')"
               :to="sessionTo"
             />
@@ -194,111 +319,111 @@
               dense
               no-caps
               icon="stop_circle"
+              class="tk-btn-action tk-btn-action--secondary"
               :label="t('taskBoard.detail.stop')"
               :loading="busy === 'stop'"
               @click="stop"
             />
             <q-btn
-              v-if="canRetry && talks"
-              outline
+              flat
               dense
               no-caps
-              icon="refresh"
-              :label="t('taskBoard.detail.retry')"
-              :loading="busy === 'retry'"
-              @click="retry"
-            />
-            <q-btn flat dense no-caps icon="more_horiz" :label="t('taskBoard.detail.more')">
+              icon="more_horiz"
+              class="tk-btn-action tk-btn-action--ghost tk-btn-action--end"
+              :label="t('taskBoard.detail.more')"
+            >
               <q-menu anchor="bottom right" self="top right">
                 <q-list dense class="tk-moves">
                   <q-item clickable :disable="busy !== ''">
-                    <q-item-section avatar><q-icon name="swap_horiz" size="18px" /></q-item-section>
+                    <q-item-section avatar><q-icon name="swap_horiz" size="16px" /></q-item-section>
                     <q-item-section>{{ t('taskBoard.detail.reassign') }}</q-item-section>
                     <TaskRecipientMenu @pick="onReassign" />
                   </q-item>
                   <q-item v-close-popup clickable :disable="busy !== ''" @click="takeBack">
-                    <q-item-section avatar><q-icon name="person" size="18px" /></q-item-section>
+                    <q-item-section avatar><q-icon name="person_outline" size="16px" /></q-item-section>
                     <q-item-section>{{ t('taskBoard.detail.takeBack') }}</q-item-section>
                   </q-item>
                   <q-item v-if="state !== 'review'" v-close-popup clickable :disable="busy !== ''" @click="drop">
-                    <q-item-section avatar><q-icon name="task_alt" size="18px" /></q-item-section>
+                    <q-item-section avatar><q-icon name="task_alt" size="16px" /></q-item-section>
                     <q-item-section>{{ t('taskBoard.detail.drop') }}</q-item-section>
                   </q-item>
                 </q-list>
               </q-menu>
             </q-btn>
           </div>
-          <!-- 流程 / 编码工具 / 编排的任务没有可以对话的会话：停下、换人、退回都在「打开过程」里做 -->
-          <p v-if="!talks" class="tk-detail__muted">{{ t('taskBoard.detail.noSession') }}</p>
-          <form v-else class="tk-exec__follow" @submit.prevent="sendFollow">
+
+          <p v-if="!talks" class="tk-detail__muted tk-exec__divider">{{ t('taskBoard.detail.noSession') }}</p>
+          <form v-else class="tk-exec__follow tk-exec__divider" @submit.prevent="sendFollow">
+            <label class="tk-field__label" for="tk-detail-follow">
+              {{ t(state === 'review' ? 'taskBoard.detail.rework' : 'taskBoard.detail.followUp') }}
+            </label>
             <q-input
+              id="tk-detail-follow"
               v-model="follow"
               dense
               outlined
               autogrow
               type="textarea"
-              :label="t(state === 'review' ? 'taskBoard.detail.rework' : 'taskBoard.detail.followUp')"
+              class="tk-textarea"
               :placeholder="
                 t(state === 'review' ? 'taskBoard.detail.reworkPlaceholder' : 'taskBoard.detail.followUpPlaceholder')
               "
               @keydown.enter.ctrl.prevent="sendFollow"
-            >
-              <template #append>
-                <!-- 在 q-input 的 append 里原生 submit 不会触发表单提交，直接接 click -->
-                <q-btn
-                  flat
-                  dense
-                  round
-                  size="sm"
-                  icon="send"
-                  :aria-label="t(state === 'review' ? 'taskBoard.detail.reworkSend' : 'taskBoard.detail.send')"
-                  :loading="busy === 'follow'"
-                  :disable="!follow.trim()"
-                  @click="sendFollow"
-                />
-              </template>
-            </q-input>
+            />
+            <div class="tk-exec__follow-bar">
+              <span class="tk-detail__muted">{{ t('taskBoard.detail.sendHint') }}</span>
+              <q-btn
+                unelevated
+                dense
+                no-caps
+                size="sm"
+                color="primary"
+                text-color="dark"
+                icon="send"
+                :label="t(state === 'review' ? 'taskBoard.detail.reworkSend' : 'taskBoard.detail.send')"
+                :loading="busy === 'follow'"
+                :disable="!follow.trim()"
+                @click="sendFollow"
+              />
+            </div>
           </form>
         </template>
       </section>
 
-      <!-- 详情：说明、到期 -->
+      <!-- 3. 任务说明（文档式去框化正文区） -->
       <section class="tk-detail__block" aria-labelledby="tk-detail-basic">
-        <h3 id="tk-detail-basic" class="tk-detail__h">
-          <q-icon name="notes" size="16px" aria-hidden="true" />{{ t('taskBoard.detail.basic') }}
-        </h3>
+        <div class="tk-detail__block-head">
+          <h3 id="tk-detail-basic" class="tk-detail__h">
+            <q-icon name="notes" size="16px" aria-hidden="true" />
+            <label for="tk-detail-body">{{ t('taskBoard.detail.body') }}</label>
+          </h3>
+          <span class="tk-detail__head-hint">{{ t('taskBoard.detail.autoSaveHint') }}</span>
+        </div>
+
         <q-input
+          id="tk-detail-body"
           v-model="form.body"
           dense
           outlined
           autogrow
           type="textarea"
+          class="tk-textarea tk-textarea--doc"
+          :input-style="{ minHeight: '88px' }"
           maxlength="8000"
-          :label="t('taskBoard.detail.body')"
           :placeholder="t('taskBoard.detail.bodyPlaceholder')"
           @blur="saveField('body')"
         />
-        <div class="tk-detail__row">
-          <label class="tk-detail__label" for="tk-detail-due">{{ t('taskBoard.detail.due') }}</label>
-          <input id="tk-detail-due" v-model="form.due" class="tk-input" type="datetime-local" @change="saveDue" />
-          <q-btn
-            v-if="form.due"
-            flat
-            dense
-            no-caps
-            size="sm"
-            :label="t('taskBoard.detail.clearDue')"
-            @click="clearDue"
-          />
-        </div>
       </section>
 
-      <!-- 附件 -->
+      <!-- 4. 附件资料 -->
       <section class="tk-detail__block" aria-labelledby="tk-detail-files">
-        <h3 id="tk-detail-files" class="tk-detail__h">
-          <q-icon name="attach_file" size="16px" aria-hidden="true" />{{ t('taskBoard.detail.files') }}
-          <span class="today-panel__count">{{ files.length }}</span>
+        <div class="tk-detail__block-head">
+          <h3 id="tk-detail-files" class="tk-detail__h">
+            <q-icon name="attach_file" size="16px" aria-hidden="true" />{{ t('taskBoard.detail.files') }}
+            <span v-if="files.length" class="tk-detail__badge today-mono">{{ files.length }}</span>
+          </h3>
           <q-btn
+            v-if="files.length > 0 || uploads.length > 0"
             flat
             dense
             no-caps
@@ -308,7 +433,8 @@
             :label="t('taskBoard.detail.upload')"
             @click="fileEl?.click()"
           />
-        </h3>
+        </div>
+
         <button
           v-if="files.length === 0 && uploads.length === 0"
           type="button"
@@ -316,19 +442,21 @@
           :class="{ 'tk-drop--on': dragging }"
           @click="fileEl?.click()"
         >
-          <q-icon name="cloud_upload" size="18px" aria-hidden="true" />
-          <span>{{ t('taskBoard.detail.filesHint') }}</span>
+          <span class="tk-drop__icon" aria-hidden="true">
+            <q-icon name="cloud_upload" size="16px" />
+          </span>
+          <span class="tk-drop__copy">
+            <span class="tk-drop__title">{{ t('taskBoard.detail.filesHint') }}</span>
+            <span class="tk-drop__sub">{{ t('taskBoard.detail.filesSubHint') }}</span>
+          </span>
         </button>
+
         <ul v-else class="tk-files">
           <li v-for="f in files" :key="f.id" class="tk-file">
             <img v-if="thumbs[f.id]" class="tk-file__thumb" :src="thumbs[f.id]" alt="" />
-            <q-icon
-              v-else
-              :name="fileIcon(f.filename, f.content_type)"
-              size="22px"
-              class="tk-file__icon"
-              aria-hidden="true"
-            />
+            <span v-else class="tk-file__seat" aria-hidden="true">
+              <q-icon :name="fileIcon(f.filename, f.content_type)" size="16px" />
+            </span>
             <span class="tk-file__name" :title="f.filename">{{ f.filename }}</span>
             <span class="tk-file__meta today-mono">{{ fileSize(f.size) }}</span>
             <q-btn
@@ -351,13 +479,16 @@
             />
           </li>
           <li v-for="u in uploads" :key="u.key" class="tk-file tk-file--pending">
-            <q-icon name="upload" size="22px" class="tk-file__icon" aria-hidden="true" />
+            <span class="tk-file__seat" aria-hidden="true">
+              <q-icon name="upload" size="16px" />
+            </span>
             <span class="tk-file__name">{{ u.name }}</span>
             <span class="tk-file__meta today-mono" aria-live="polite">
               {{ t('taskBoard.detail.uploading', { pct: u.pct }) }}
             </span>
           </li>
         </ul>
+
         <p v-if="assigned && state !== 'done'" class="tk-detail__muted">{{ t('taskBoard.detail.filesForward') }}</p>
         <input
           ref="fileEl"
@@ -371,22 +502,13 @@
         <p v-if="fileError" class="today-note today-note--danger" role="alert">{{ fileError }}</p>
       </section>
 
-      <!-- 关联 -->
-      <section class="tk-detail__block" aria-labelledby="tk-detail-links">
-        <h3 id="tk-detail-links" class="tk-detail__h">
-          <q-icon name="link" size="16px" aria-hidden="true" />{{ t('taskBoard.detail.links') }}
-        </h3>
-        <p v-if="task.source === 'mail' && task.source_ref" class="tk-detail__row">
-          <q-icon name="mail" size="16px" aria-hidden="true" />
-          {{ t('taskBoard.detail.fromMail') }}
-          <router-link class="today-link" :to="{ path: '/mail', query: { message: task.source_ref } }">
-            {{ t('taskBoard.detail.openMail') }}
-          </router-link>
-        </p>
-        <div class="tk-detail__row tk-detail__row--between">
-          <span class="tk-detail__sub">
+      <!-- 5. 日程安排（扁平化排期区） -->
+      <section class="tk-detail__block" aria-labelledby="tk-detail-schedule">
+        <div class="tk-detail__block-head">
+          <h3 id="tk-detail-schedule" class="tk-detail__h">
             <q-icon name="event_note" size="16px" aria-hidden="true" />{{ t('taskBoard.detail.schedule') }}
-          </span>
+            <span v-if="events.length" class="tk-detail__badge today-mono">{{ events.length }}</span>
+          </h3>
           <q-btn
             v-if="!schedOpen"
             flat
@@ -394,38 +516,50 @@
             no-caps
             size="sm"
             icon="event_available"
+            class="tk-detail__h-act"
             :label="t('taskBoard.detail.scheduleAdd')"
             @click="schedOpen = true"
           />
         </div>
+
         <p v-if="eventsFailed" class="today-note">{{ t('taskBoard.detail.scheduleFailed') }}</p>
         <p v-else-if="events.length === 0 && !schedOpen" class="tk-detail__muted">
           {{ t('taskBoard.detail.scheduleNone') }}
         </p>
+
         <ul v-if="events.length" class="tk-events">
-          <li v-for="ev in events" :key="ev.id" class="today-mono">
-            {{ dayOrClock(ev.start_at, now) }} – {{ clock(ev.end_at) }}
+          <li v-for="ev in events" :key="ev.id" class="tk-events__item">
+            <q-icon name="schedule" size="16px" class="tk-events__icon" aria-hidden="true" />
+            <span class="tk-events__time today-mono">{{ dayOrClock(ev.start_at, now) }} – {{ clock(ev.end_at) }}</span>
             <span class="tk-events__title">{{ ev.title }}</span>
           </li>
         </ul>
-        <form v-if="schedOpen" class="tk-detail__row tk-detail__row--wrap" @submit.prevent="addSchedule">
-          <label class="tk-sr" for="tk-sched-start">{{ t('taskBoard.detail.scheduleStart') }}</label>
-          <input id="tk-sched-start" v-model="sched.start" class="tk-input" type="datetime-local" required />
-          <span aria-hidden="true">–</span>
-          <label class="tk-sr" for="tk-sched-end">{{ t('taskBoard.detail.scheduleEnd') }}</label>
-          <input id="tk-sched-end" v-model="sched.end" class="tk-input" type="datetime-local" required />
-          <q-btn
-            type="submit"
-            unelevated
-            dense
-            no-caps
-            size="sm"
-            color="primary"
-            text-color="dark"
-            :label="t('taskBoard.detail.scheduleOk')"
-            :loading="busy === 'schedule'"
-          />
-          <q-btn flat dense no-caps size="sm" :label="t('taskBoard.detail.cancel')" @click="schedOpen = false" />
+
+        <form v-if="schedOpen" class="tk-sched-form" @submit.prevent="addSchedule">
+          <div class="tk-sched-form__grid">
+            <div class="tk-field">
+              <label class="tk-field__label" for="tk-sched-start">{{ t('taskBoard.detail.scheduleStart') }}</label>
+              <input id="tk-sched-start" v-model="sched.start" class="tk-input" type="datetime-local" required />
+            </div>
+            <div class="tk-field">
+              <label class="tk-field__label" for="tk-sched-end">{{ t('taskBoard.detail.scheduleEnd') }}</label>
+              <input id="tk-sched-end" v-model="sched.end" class="tk-input" type="datetime-local" required />
+            </div>
+          </div>
+          <div class="tk-sched-form__acts">
+            <q-btn
+              type="submit"
+              unelevated
+              dense
+              no-caps
+              size="sm"
+              color="primary"
+              text-color="dark"
+              :label="t('taskBoard.detail.scheduleOk')"
+              :loading="busy === 'schedule'"
+            />
+            <q-btn flat dense no-caps size="sm" :label="t('taskBoard.detail.cancel')" @click="schedOpen = false" />
+          </div>
         </form>
       </section>
 
@@ -443,6 +577,10 @@
         :loading="busy === 'delete'"
         @click="remove"
       />
+      <span class="tk-detail__esc">
+        <kbd class="tk-kbd">Esc</kbd>
+        <span>{{ t('taskBoard.detail.escHint') }}</span>
+      </span>
     </template>
   </AppDialog>
 </template>
@@ -506,6 +644,7 @@ const fileError = ref('');
 const events = ref<OfficeEventRow[]>([]);
 const eventsFailed = ref(false);
 const note = ref('');
+const noteOpen = ref(false);
 const follow = ref('');
 const busy = ref<Busy>('');
 const dragging = ref(false);
@@ -537,15 +676,71 @@ const badge = computed(() => {
       return 'stuck';
     case 'review':
       return 'review';
-    case 'todo':
     case 'done':
+      return 'done';
+    case 'todo':
       return 'idle';
     default:
       return 'running';
   }
 });
 
-const stepIndex = computed(() => ({ todo: 0, review: 2, done: 3 })[state.value as 'todo'] ?? 1);
+const lifecycleColumns = computed(() => (assigned.value ? BOARD_COLUMNS : (['todo', 'doing', 'done'] as const)));
+
+const stepIndex = computed(() => {
+  if (state.value === 'todo') return 0;
+  if (state.value === 'done') return lifecycleColumns.value.length - 1;
+  if (state.value === 'review') return 2;
+  return 1;
+});
+
+const execIcon = computed(() => {
+  switch (state.value) {
+    case 'todo':
+      return 'play_circle_outline';
+    case 'doing':
+      return 'bolt';
+    case 'running':
+      return 'smart_toy';
+    case 'waiting':
+      return 'help_outline';
+    case 'stuck':
+      return 'error_outline';
+    case 'review':
+      return 'fact_check';
+    case 'done':
+      return 'check_circle_outline';
+    default:
+      return 'play_circle_outline';
+  }
+});
+
+const execDescription = computed(() => {
+  switch (state.value) {
+    case 'done':
+      return t('taskBoard.detail.doneLine', { time: updatedAt.value || '—' });
+    case 'todo':
+      return t('taskBoard.detail.notAssigned');
+    case 'doing':
+      return t('taskBoard.detail.mineDoing');
+    case 'review':
+      return t('taskBoard.detail.aiReviewHint');
+    case 'waiting':
+      return t('taskBoard.detail.aiWaitingHint');
+    case 'stuck':
+      return t('taskBoard.detail.aiStuckHint');
+    default:
+      return t('taskBoard.detail.aiRunningHint');
+  }
+});
+
+const sourceLabel = computed(() => {
+  const task = props.task;
+  if (!task) return '';
+  if (task.source === 'mail') return t('taskBoard.detail.sourceMail');
+  if (task.source === 'delegate' || assigned.value) return t('taskBoard.detail.sourceDelegate');
+  return t('taskBoard.detail.sourceManual');
+});
 
 // 卡住的原因：失败 / 被取消 / 等你回复；刚派出去还没有态势的写「刚派出」
 const reason = computed(() => {
@@ -562,12 +757,6 @@ const canRetry = computed(
 );
 
 const due = computed(() => (props.task && state.value !== 'done' ? dueState(props.task.due_at, props.now) : ''));
-const dueLabel = computed(() => {
-  const iso = props.task?.due_at ?? '';
-  if (due.value === 'today') return t('taskBoard.dueToday', { time: clock(iso) });
-  if (due.value === 'overdue') return t('taskBoard.overdue', { when: dayOrClock(iso, props.now) });
-  return dayOrClock(iso, props.now);
-});
 
 const updatedAt = computed(() => dayOrClock(props.run?.at || props.task?.updated_at || '', props.now));
 
@@ -653,6 +842,7 @@ watch(
       files.value = [];
       events.value = [];
       note.value = '';
+      noteOpen.value = false;
       follow.value = '';
       fileError.value = '';
       schedOpen.value = false;
@@ -863,6 +1053,7 @@ async function onDispatch(recipient: Recipient) {
   busy.value = '';
   if (outcome.ok) {
     note.value = '';
+    noteOpen.value = false;
     emit(
       'say',
       outcome.task ? t('taskBoard.dispatch.ok', { name: recipient.name }) : t('taskBoard.dispatch.notRecorded'),

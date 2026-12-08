@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 )
@@ -59,15 +60,22 @@ func (u *ToolUsecase) TestTool(ctx context.Context, toolID, argumentsJSON string
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	inputPreview := RedactToolPreview(argumentsJSON, 2000)
+	outputPreview := RedactToolPreview(res.ResultPreview, 2000)
+	errMsg := RedactToolPreview(res.ErrorMessage, 2000)
+	wsID := ""
+	if !workspace.IsSystem(ctx) {
+		wsID = workspace.IDFromContext(ctx)
+	}
 	write := ToolInvocationWrite{
 		ToolKey:       tool.Key,
+		WorkspaceID:   wsID,
 		Status:        res.Status,
 		DurationMS:    res.DurationMS,
 		StartedAt:     now,
 		EndedAt:       now,
 		InputPreview:  inputPreview,
-		OutputPreview: res.ResultPreview,
-		ErrorMessage:  res.ErrorMessage,
+		OutputPreview: outputPreview,
+		ErrorMessage:  errMsg,
 		Source:        "tool_test",
 	}
 	recordCtx, cancel := context.WithTimeout(ctx, 5*time.Second)

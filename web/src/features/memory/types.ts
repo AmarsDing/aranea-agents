@@ -131,6 +131,8 @@ export type MemoryFact = {
   pii_flag: boolean;
   pii_types: string[];
   quality_score: number;
+  metadata_json?: string;
+  embedder_epoch?: string;
   created_at: string;
   updated_at: string;
 };

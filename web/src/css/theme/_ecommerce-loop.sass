@@ -19,7 +19,7 @@
 .ec-page
   height: calc(100dvh - 64px)
   min-height: 0 !important
-  padding: 12px 16px
+  padding: var(--nt-space-3) var(--nt-space-4)
   overflow: hidden
   container-type: inline-size
 
@@ -41,16 +41,16 @@
   display: flex
   align-items: center
   justify-content: space-between
-  gap: 12px
+  gap: var(--nt-space-3)
   flex: 0 0 auto
   color: var(--color-text-primary)
-  padding: 12px 16px
+  padding: var(--nt-space-3) var(--nt-space-4)
   background: var(--glass-surface)
 
 .ec-toolbar-title
   display: flex
   align-items: center
-  gap: 10px
+  gap: var(--nt-space-3)
   white-space: nowrap
   > .q-icon
     color: var(--color-accent)
@@ -61,19 +61,19 @@
 
 .ec-scene-tabs
   display: flex
-  gap: 4px
+  gap: var(--nt-space-1)
   button
     border: 1px solid transparent
     background: transparent
     color: var(--color-text-secondary)
-    padding: 8px 10px
-    border-radius: 7px
+    padding: var(--nt-space-2) var(--nt-space-3)
+    border-radius: var(--nt-radius-m)
     cursor: pointer
     font: inherit
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     white-space: nowrap
     small
-      margin-right: 7px
+      margin-right: var(--nt-space-2)
       opacity: .6
     &.is-active
       color: var(--color-accent)
@@ -83,7 +83,7 @@
 .ec-toolbar-actions, .ec-controls-center, .ec-controls-actions
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   white-space: nowrap
 
 .ec-viewport
@@ -186,7 +186,7 @@
   height: 53px
   display: flex
   align-items: center
-  padding: 0 50px
+  padding: 0 var(--nt-space-12)
   border-bottom: 1px solid color-mix(in srgb, var(--ec-stroke) 45%, transparent)
   z-index: 20
   background: color-mix(in srgb, var(--ec-bg) 94%, transparent)
@@ -204,7 +204,7 @@
 .ec-brand
   display: flex
   align-items: center
-  gap: 25px
+  gap: var(--nt-space-6)
   letter-spacing: 3px
   > span:last-child
     letter-spacing: .5px
@@ -234,12 +234,12 @@
 .ec-legend
   margin-left: auto
   display: flex
-  gap: 22px
+  gap: var(--nt-space-6)
   color: var(--ec-secondary)
   span
     display: flex
     align-items: center
-    gap: 8px
+    gap: var(--nt-space-2)
   i
     height: 8px
     width: 8px
@@ -254,7 +254,7 @@
   b
     color: var(--ec-owner)
 .ec-legend + .ec-page-counter
-  margin-left: 45px
+  margin-left: var(--nt-space-12)
 
 .ec-camera
   position: absolute
@@ -268,18 +268,18 @@
   left: 44px
   display: flex
   align-items: center
-  gap: 22px
+  gap: var(--nt-space-6)
   white-space: nowrap
 .ec-scene-subtitle
   color: var(--ec-secondary)
   font-size: 24px
-  margin-left: 8px
+  margin-left: var(--nt-space-2)
 .ec-outline-tag
   display: inline-block
-  padding: 7px 16px
+  padding: var(--nt-space-2) var(--nt-space-4)
   color: var(--ec-ceo)
   border: 1px solid color-mix(in srgb, var(--ec-ceo) 42%, var(--ec-stroke))
-  border-radius: 9px
+  border-radius: var(--nt-radius-m)
   background: color-mix(in srgb, var(--ec-ceo) 5%, transparent)
   font-size: 30px
 .ec-example-notice
@@ -288,7 +288,7 @@
   right: 48px
   border: 1px dashed color-mix(in srgb, var(--ec-working) 45%, transparent)
   border-radius: 8px
-  padding: 7px 13px
+  padding: var(--nt-space-2) var(--nt-space-3)
   font-size: 17px
   color: var(--ec-working)
   background: color-mix(in srgb, var(--ec-working) 4%, transparent)
@@ -320,16 +320,16 @@
   position: absolute
   transform: translate(-50%, -50%)
   z-index: 3
-  padding: 5px 12px
+  padding: var(--nt-space-1) var(--nt-space-3)
   white-space: nowrap
   font-size: 19px
   background: var(--ec-bg)
   border: 1px solid color-mix(in srgb, var(--ec-tone) 38%, var(--ec-stroke))
-  border-radius: 7px
+  border-radius: var(--nt-radius-m)
 
 .ec-step
   position: absolute
-  padding: 22px
+  padding: var(--nt-space-6)
   z-index: 2
   display: flex
   flex-direction: column
@@ -338,7 +338,7 @@
 .ec-step-title
   display: flex
   align-items: center
-  gap: 12px
+  gap: var(--nt-space-3)
   white-space: nowrap
   small
     font-size: 18px
@@ -369,7 +369,7 @@
 .ec-step-body
   font-size: 24px
   line-height: 1.45
-  margin-top: 19px
+  margin-top: var(--nt-space-5)
 .ec-step-body--gold
   color: var(--ec-working)
 .ec-suggestion-lead
@@ -385,9 +385,9 @@
 .ec-principle
   display: flex
   align-items: flex-start
-  gap: 10px
+  gap: var(--nt-space-3)
   margin-top: auto
-  padding: 9px 12px
+  padding: var(--nt-space-2) var(--nt-space-3)
   font-size: 20px
   line-height: 1.4
   color: var(--ec-text)
@@ -396,8 +396,8 @@
   border-radius: 8px
   b
     flex: 0 0 auto
-    border-radius: 5px
-    padding: 2px 7px
+    border-radius: var(--nt-radius-s)
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
     color: var(--ec-bg)
     background: var(--ec-working)
     font-size: 17px
@@ -407,9 +407,9 @@
   align-items: center
   justify-content: center
   border: 1px solid color-mix(in srgb, var(--ec-tone) 45%, transparent)
-  border-radius: 5px
-  padding: 2px 7px
-  margin-right: 12px
+  border-radius: var(--nt-radius-s)
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  margin-right: var(--nt-space-3)
   color: var(--ec-tone)
   font-size: 18px
 .ec-flow-scene--launch
@@ -445,10 +445,10 @@
   left: 726px
   width: 492px
   height: 410px
-  padding: 17px 23px
+  padding: var(--nt-space-4) var(--nt-space-6)
   display: flex
   flex-direction: column
-  gap: 12px
+  gap: var(--nt-space-3)
   z-index: 2
   background: linear-gradient(150deg, color-mix(in srgb, var(--ec-ceo) 10%, var(--ec-panel-top)), var(--ec-panel-bottom))
   border-color: color-mix(in srgb, var(--ec-ceo) 48%, var(--ec-stroke))
@@ -461,11 +461,11 @@
     left: 725px
     width: 487px
     height: 85px
-    padding: 14px 20px
+    padding: var(--nt-space-3) var(--nt-space-5)
 .ec-flow-ceo-title
   display: flex
   align-items: center
-  gap: 12px
+  gap: var(--nt-space-3)
   h2
     font-size: 31px
   small
@@ -474,10 +474,10 @@
 .ec-ceo-duty
   display: flex
   align-items: center
-  padding: 10px 13px
-  gap: 15px
+  padding: var(--nt-space-2) var(--nt-space-3)
+  gap: var(--nt-space-4)
   border: 1px solid color-mix(in srgb, var(--ec-ceo) 17%, var(--ec-stroke))
-  border-radius: 11px
+  border-radius: var(--nt-radius-l)
   background: color-mix(in srgb, var(--ec-ceo) 3%, transparent)
   font-size: 22.5px
 .ec-duty-dim
@@ -491,22 +491,22 @@
 .ec-ceo-chip, .ec-ceo-duty b
   background: var(--ec-ceo)
   color: var(--ec-bg)
-  border-radius: 7px
-  padding: 4px 9px
+  border-radius: var(--nt-radius-m)
+  padding: var(--nt-space-1) var(--nt-space-2)
   font-size: 20px
   font-weight: 500
   white-space: nowrap
   box-shadow: 0 0 14px color-mix(in srgb, var(--ec-ceo) 20%, transparent)
 .ec-flow-ceo--compact
   .ec-flow-ceo-title
-    gap: 8px
+    gap: var(--nt-space-2)
   h2
     margin-right: auto
   .ec-radar
     width: 52px
   .ec-ceo-chip
     font-size: 17px
-    padding: 5px 8px
+    padding: var(--nt-space-1) var(--nt-space-2)
 
 .ec-launch-products
   position: absolute
@@ -514,19 +514,19 @@
   top: 609px
   width: 813px
   height: 304px
-  padding: 40px 22px 22px
+  padding: var(--nt-space-10) var(--nt-space-6) var(--nt-space-6)
   z-index: 2
   border-color: color-mix(in srgb, var(--ec-working) 40%, var(--ec-stroke))
 .ec-product-pair
   display: flex
-  gap: 16px
+  gap: var(--nt-space-4)
 .ec-product-mini
   flex: 1
   display: flex
   align-items: center
-  gap: 20px
+  gap: var(--nt-space-5)
   min-width: 0
-  padding: 15px 20px
+  padding: var(--nt-space-4) var(--nt-space-5)
   border: 1px solid color-mix(in srgb, var(--ec-tone) 38%, var(--ec-stroke))
   background: color-mix(in srgb, var(--ec-tone) 6%, transparent)
   border-radius: 12px
@@ -552,12 +552,12 @@
 .ec-progress-chips
   display: flex
   align-items: center
-  gap: 8px
-  margin-top: 17px
+  gap: var(--nt-space-2)
+  margin-top: var(--nt-space-4)
   span
     border: 1px solid color-mix(in srgb, var(--ec-ai) 40%, var(--ec-stroke))
-    border-radius: 100px
-    padding: 5px 8px
+    border-radius: var(--nt-radius-pill)
+    padding: var(--nt-space-1) var(--nt-space-2)
     font-size: 17px
     color: var(--ec-muted)
     white-space: nowrap
@@ -565,10 +565,10 @@
       background: color-mix(in srgb, var(--ec-ceo) 6%, transparent)
       color: var(--ec-text)
 .ec-stage .ec-launch-week
-  padding: 10px 12px
-  margin-top: 12px
+  padding: var(--nt-space-2) var(--nt-space-3)
+  margin-top: var(--nt-space-3)
   border: 1px solid var(--ec-stroke)
-  border-radius: 9px
+  border-radius: var(--nt-radius-m)
   font-size: 19px
 .ec-muted
   opacity: .35
@@ -579,13 +579,13 @@
   top: 95px
   .ec-outline-tag
     font-size: 23px
-    padding: 6px 13px
+    padding: var(--nt-space-2) var(--nt-space-3)
   h1
     font-size: 60px
-    margin-top: 12px
+    margin-top: var(--nt-space-3)
   p
     font-size: 28px
-    margin-top: 12px
+    margin-top: var(--nt-space-3)
     color: var(--ec-secondary)
   strong
     color: var(--ec-owner)
@@ -595,10 +595,10 @@
   top: 91px
   width: 345px
   height: 84px
-  padding: 14px 18px
+  padding: var(--nt-space-3) var(--nt-space-4)
   display: flex
   align-items: center
-  gap: 16px
+  gap: var(--nt-space-4)
   font-size: 21px
   small
     display: block
@@ -620,8 +620,8 @@
   height: 99px
   display: flex
   align-items: center
-  padding: 18px 20px
-  gap: 18px
+  padding: var(--nt-space-4) var(--nt-space-5)
+  gap: var(--nt-space-4)
   font-size: 21px
   small, b
     display: block
@@ -637,11 +637,11 @@
   justify-content: space-between
   font-size: 14px
   span
-    padding: 3px 6px
+    padding: var(--nt-space-1) var(--nt-space-2)
     color: var(--ec-owner)
     background: var(--ec-bg)
     border: 1px solid var(--ec-stroke)
-    border-radius: 7px
+    border-radius: var(--nt-radius-m)
     &:last-child
       color: var(--ec-ceo)
   small
@@ -655,8 +655,8 @@
   p
     display: flex
     align-items: center
-    gap: 12px
-    margin-bottom: 15px
+    gap: var(--nt-space-3)
+    margin-bottom: var(--nt-space-4)
   i
     width: 34px
     height: 2px
@@ -669,7 +669,7 @@
 .ec-company-module
   width: 225px
   height: 116px
-  padding: 13px 15px
+  padding: var(--nt-space-3) var(--nt-space-4)
   display: block
   small
     display: block
@@ -681,7 +681,7 @@
 .ec-module-title
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
   font-size: 18px
   .q-icon
     color: var(--ec-tone)
@@ -695,7 +695,7 @@
 .ec-module-job
   display: flex
   align-items: baseline
-  gap: 9px
+  gap: var(--nt-space-2)
   b
     font-size: 28px
   span
@@ -707,8 +707,8 @@
   left: 260px
   transform: translateX(-50%)
   border: 1px solid var(--ec-stroke)
-  border-radius: 7px
-  padding: 3px 7px
+  border-radius: var(--nt-radius-m)
+  padding: var(--nt-space-1) var(--nt-space-2)
   font-size: 14px
   background: var(--ec-bg)
   color: var(--ec-ceo)
@@ -718,18 +718,18 @@
     color: var(--ec-tone)
 .ec-company-resources
   margin-top: 67px
-  margin-left: 25px
+  margin-left: var(--nt-space-6)
   display: flex
   flex-direction: column
-  gap: 13px
+  gap: var(--nt-space-3)
 .ec-resource
   display: flex
   align-items: center
-  gap: 12px
+  gap: var(--nt-space-3)
   width: 223px
   height: 52px
-  padding: 6px 13px
-  border-radius: 13px
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-radius: var(--nt-radius-l)
   font-size: 18px
   i
     width: 7px
@@ -746,7 +746,7 @@
   position: absolute
   left: 70px
   top: 500px
-  padding: 10px 18px
+  padding: var(--nt-space-3) var(--nt-space-4)
   color: var(--ec-bg) !important
   background: var(--ec-owner)
   border: 0
@@ -762,11 +762,11 @@
     font-size: 16px
 .ec-funnel, .ec-breakdown, .ec-report
   position: absolute
-  padding: 24px 26px
+  padding: var(--nt-space-6)
   h2
     display: flex
     align-items: center
-    gap: 12px
+    gap: var(--nt-space-3)
     font-size: 29px
     small
       font-size: 18px
@@ -784,13 +784,13 @@
   top: 165px
   width: 903px
   height: 510px
-  padding-inline: 24px
+  padding-inline: var(--nt-space-6)
 .ec-funnel-bars
   display: flex
   flex-direction: column
   align-items: center
   margin-top: 77px
-  gap: 4.8px
+  gap: var(--nt-space-1)
   p
     font-size: 21px
 .ec-funnel-bar
@@ -798,7 +798,7 @@
   height: 67px
   border: 1px solid color-mix(in srgb, var(--ec-tone) 65%, var(--ec-stroke))
   border-radius: 12px
-  padding: 8px 26px
+  padding: var(--nt-space-2) var(--nt-space-6)
   display: flex
   align-items: center
   background: linear-gradient(110deg, color-mix(in srgb, var(--ec-tone) 27%, var(--ec-panel-bottom)), color-mix(in srgb, var(--ec-tone) 6%, var(--ec-panel-bottom)))
@@ -807,7 +807,7 @@
   small
     color: var(--ec-ai)
     margin-left: auto
-    margin-right: 20px
+    margin-right: var(--nt-space-5)
     font-size: 22px
   b
     font-size: 40px
@@ -827,7 +827,7 @@
 .ec-page .ec-stage .ec-product-table.q-markup-table
   background: transparent !important
   color: var(--ec-text)
-  margin-top: 16px
+  margin-top: var(--nt-space-4)
   box-shadow: none
   table
     table-layout: auto
@@ -845,7 +845,7 @@
     font-variant-numeric: tabular-nums
     small
       font-size: 16px
-      margin-left: 10px
+      margin-left: var(--nt-space-3)
   button
     background: transparent
     border: none
@@ -866,13 +866,13 @@
 .ec-report-rows
   display: flex
   flex-direction: column
-  gap: 17px
-  margin-top: 10px
+  gap: var(--nt-space-4)
+  margin-top: var(--nt-space-3)
 .ec-report-row
   display: flex
   align-items: flex-start
-  gap: 17px
-  padding: 16px 20px
+  gap: var(--nt-space-4)
+  padding: var(--nt-space-4) var(--nt-space-5)
   border: 1px solid color-mix(in srgb, var(--ec-tone, var(--ec-stroke)) 17%, var(--ec-stroke))
   background: color-mix(in srgb, var(--ec-tone, var(--ec-stroke)) 4%, transparent)
   border-radius: 12px
@@ -881,9 +881,9 @@
   b
     flex: 0 0 92px
     text-align: center
-    padding: 3px 10px
+    padding: var(--nt-space-1) var(--nt-space-3)
     border: 1px solid color-mix(in srgb, var(--ec-tone, var(--ec-muted)) 35%, transparent)
-    border-radius: 7px
+    border-radius: var(--nt-radius-m)
     color: var(--ec-tone, var(--ec-muted))
     font-size: 19px
   &.ec-tone-working, &.ec-tone-danger
@@ -901,8 +901,8 @@
   right: 25px
   display: flex
   align-items: center
-  gap: 11px
-  padding: 12px 15px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
   border: 1px dashed color-mix(in srgb, var(--ec-owner) 40%, transparent)
   border-radius: 12px
   background: color-mix(in srgb, var(--ec-owner) 4%, transparent)
@@ -915,8 +915,8 @@
   button
     flex: 0 0 auto
     border: 1px solid var(--ec-stroke)
-    border-radius: 50px
-    padding: 4px 12px
+    border-radius: var(--nt-radius-pill)
+    padding: var(--nt-space-1) var(--nt-space-3)
     background: transparent
     font-size: 19px
 
@@ -931,14 +931,14 @@
     position: relative
     top: -4px
     left: 2px
-    margin-bottom: 23.25px
+    margin-bottom: var(--nt-space-6)
 .ec-summary-row
   height: 146px
   display: flex
   align-items: center
-  gap: 64px
-  padding: 24px 34px
-  margin-bottom: 28px
+  gap: var(--nt-space-16)
+  padding: var(--nt-space-6) var(--nt-space-8)
+  margin-bottom: var(--nt-space-8)
   > b
     font-size: 64px
     color: var(--ec-tone)
@@ -959,11 +959,11 @@
   p
     font-size: 25px
     color: var(--ec-secondary)
-    margin-top: 7px
+    margin-top: var(--nt-space-2)
 .ec-stage .ec-summary-note
   color: var(--ec-muted)
   text-align: center
-  margin-top: 30px
+  margin-top: var(--nt-space-8)
   font-size: 20px
 
 .ec-focus-markers
@@ -974,7 +974,7 @@
   display: flex
   flex-direction: column
   align-items: center
-  gap: 14px
+  gap: var(--nt-space-4)
   button
     width: 12px
     height: 12px
@@ -986,7 +986,7 @@
       height: 30px
       border-color: var(--ec-owner)
       background: var(--ec-owner)
-      border-radius: 9px
+      border-radius: var(--nt-radius-m)
       box-shadow: 0 0 18px color-mix(in srgb, var(--ec-owner) 65%, transparent)
 .ec-overview-button
   position: absolute
@@ -995,10 +995,10 @@
   z-index: 30
   display: flex
   align-items: center
-  gap: 8px
+  gap: var(--nt-space-2)
   border: 1px solid var(--ec-stroke)
   border-radius: 8px
-  padding: 6px 12px
+  padding: var(--nt-space-2) var(--nt-space-3)
   background: var(--ec-panel-top)
   font-size: 18px !important
 .ec-running-border
@@ -1011,23 +1011,21 @@
   small
     display: block
     color: var(--color-text-secondary)
-    margin-top: 2px
+    margin-top: calc(var(--nt-space-1) / 2)
 .ec-demo-dot
   width: 6px
   height: 6px
   display: inline-block
   border-radius: 50%
-  margin-right: 7px
+  margin-right: var(--nt-space-2)
   background: var(--ec-owner)
 .ec-controls-center
   font-family: monospace
   color: var(--color-text-secondary)
 .ec-controls-actions select
-  border: 1px solid var(--glass-border)
-  background: var(--glass-surface)
-  color: var(--color-text-primary)
-  border-radius: 7px
-  padding: 5px 8px
+  height: 32px
+  padding: 0 30px 0 var(--nt-space-2)
+  font-size: var(--nt-fs-caption)
 .ec-workflow-drawer
   width: min(560px, 94vw) !important
   max-width: 94vw !important
@@ -1043,33 +1041,33 @@
   h3
     font-size: 16px
     font-weight: 600
-    margin-top: 24px
+    margin-top: var(--nt-space-6)
 .ec-workflow-body
   flex: 1
   overflow-y: auto
-  padding: 24px
+  padding: var(--nt-space-6)
 .ec-workflow-notice
   color: var(--color-text-secondary)
   font-size: 12px
 .ec-workflow-status
   display: flex
   align-items: center
-  gap: 15px
-  margin: 24px 0
+  gap: var(--nt-space-4)
+  margin: var(--nt-space-6) 0
   > .q-icon
     font-size: 28px
     color: var(--color-accent)
 .ec-draft-preview
   display: flex
-  gap: 14px
+  gap: var(--nt-space-4)
   align-items: center
-  padding: 16px 0
+  padding: var(--nt-space-4) 0
   border-bottom: 1px solid var(--glass-border)
   p, small
-    margin: 4px 0
+    margin: var(--nt-space-1) 0
     color: var(--color-text-secondary)
 .ec-workflow-history
-  padding-left: 20px
+  padding-left: var(--nt-space-5)
   line-height: 2
   color: var(--color-text-secondary)
 .ec-workflow-actions
@@ -1093,7 +1091,7 @@
   border-radius: var(--radius-control)
   background: var(--surface-muted)
   button
-    padding: 8px 14px
+    padding: var(--nt-space-2) var(--nt-space-4)
     min-height: var(--control-height)
     font: inherit
     font-size: var(--text-sm)
@@ -1118,7 +1116,7 @@
   display: flex
   gap: var(--space-2)
   flex-wrap: wrap
-  padding: 8px 16px
+  padding: var(--nt-space-2) var(--nt-space-4)
   border-bottom: 1px solid var(--glass-border)
   button
     background: var(--surface-muted)
@@ -1126,7 +1124,7 @@
     border-radius: var(--radius-control)
     color: var(--color-text-secondary)
     min-height: var(--control-height)
-    padding: 8px 12px
+    padding: var(--nt-space-2) var(--nt-space-3)
     font: inherit
     font-size: var(--text-sm)
     cursor: pointer
@@ -1187,7 +1185,7 @@
   display: inline-flex
   align-items: center
   gap: var(--space-2)
-  padding: 5px 10px
+  padding: var(--nt-space-1) var(--nt-space-3)
   border-radius: var(--radius-pill)
   background: var(--color-warning-soft)
   color: var(--color-warning)
@@ -1246,7 +1244,7 @@
     align-items: center
     gap: var(--space-3)
     min-width: 0
-    padding: 14px 16px
+    padding: var(--nt-space-3) var(--nt-space-4)
     border: 1px solid var(--glass-border)
     border-radius: var(--radius-control)
     background: var(--surface-muted)
@@ -1301,7 +1299,7 @@
     display: flex
     align-items: center
     justify-content: space-between
-    padding: 10px 16px
+    padding: var(--nt-space-3) var(--nt-space-4)
     background: var(--color-accent-soft)
     border: 1px solid var(--glass-border)
     border-radius: var(--radius-control)
@@ -1315,7 +1313,7 @@
     text-align: center
     font-size: var(--text-xs)
     color: var(--color-text-secondary)
-    margin: 8px 0
+    margin: var(--nt-space-2) 0
 .ec-readable-table
   overflow: auto
   font-variant-numeric: tabular-nums
@@ -1324,7 +1322,7 @@
   align-items: center
   gap: var(--space-2)
   min-height: var(--control-height)
-  padding: 4px 8px
+  padding: var(--nt-space-1) var(--nt-space-2)
   background: transparent
   border: 1px solid transparent
   border-radius: var(--radius-control)
@@ -1497,7 +1495,7 @@
   font-size: var(--text-sm)
   margin-block: var(--space-4)
   .q-icon
-    margin-top: 3px
+    margin-top: var(--nt-space-1)
     color: var(--color-accent)
 .ec-workbench-footnote
   color: var(--color-text-secondary)
@@ -1575,7 +1573,7 @@
   .ec-toolbar-title > span
     display: none
   .ec-scene-tabs button
-    padding: 7px
+    padding: var(--nt-space-2)
     small
       display: none
   .ec-controls-caption small

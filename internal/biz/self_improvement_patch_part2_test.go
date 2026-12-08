@@ -42,8 +42,8 @@ func TestPlanSIVerification_KindAwareGates(t *testing.T) {
 	}
 
 	cfgWithGo := PlanSIVerification(PatchKindConfig, goChange)
-	if !cfgWithGo.ShouldRun(SandboxGateBuild) || cfgWithGo.ShouldRun(SandboxGateTest) || !cfgWithGo.ShouldRun(SandboxGateLint) {
-		t.Fatalf("config+go runs G1/G3 but not G2, plan=%+v", cfgWithGo)
+	if !cfgWithGo.ShouldRun(SandboxGateBuild) || !cfgWithGo.ShouldRun(SandboxGateTest) || !cfgWithGo.ShouldRun(SandboxGateLint) {
+		t.Fatalf("config+go must still run G1/G2/G3 whenever Go files are touched, plan=%+v", cfgWithGo)
 	}
 
 	web := PlanSIVerification(PatchKindCode, webChange)

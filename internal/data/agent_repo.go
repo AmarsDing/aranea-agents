@@ -21,11 +21,12 @@ func NewAgentRepo(d *Data) biz.AgentRepository {
 }
 
 func normalizeJSONList(value string, lg loggateway.Logger) string {
-	if strings.TrimSpace(value) == "" {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || trimmed == "null" {
 		return "[]"
 	}
-	if json.Valid([]byte(value)) {
-		return value
+	if json.Valid([]byte(trimmed)) {
+		return trimmed
 	}
 	b, err := json.Marshal([]string{value})
 	if err != nil {

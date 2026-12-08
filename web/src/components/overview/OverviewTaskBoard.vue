@@ -239,7 +239,7 @@ function formatTime(value: string | undefined) {
 <style scoped>
 .task-board {
   min-width: 0;
-  padding: 14px 16px 16px;
+  padding: var(--nt-space-4);
   border: 1px solid var(--ov-shell-border, var(--nt-border-1));
   border-radius: var(--nt-radius-l);
   background: var(--ov-shell, var(--nt-bg-1));
@@ -252,7 +252,7 @@ function formatTime(value: string | undefined) {
 .task-board__error {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--nt-space-3);
   flex-wrap: wrap;
 }
 
@@ -264,7 +264,7 @@ function formatTime(value: string | undefined) {
 .task-board__heading {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--nt-space-3);
   min-width: 0;
 }
 
@@ -294,7 +294,7 @@ function formatTime(value: string | undefined) {
 }
 
 .task-board__head p {
-  margin: 2px 0 0;
+  margin: calc(var(--nt-space-1) / 2) 0 0;
   color: var(--nt-text-3);
   font-size: var(--nt-fs-caption);
   line-height: 1.5;
@@ -325,12 +325,6 @@ function formatTime(value: string | undefined) {
   color: var(--nt-text-2);
 }
 
-.task-board__filters label:focus-within {
-  outline: 2px solid var(--nt-accent);
-  outline-offset: 2px;
-  border-radius: var(--nt-radius-m);
-}
-
 .task-board__filters .task-board__keyword {
   flex: 1 1 200px;
   min-width: 160px;
@@ -339,24 +333,29 @@ function formatTime(value: string | undefined) {
 .task-board__filters input,
 .task-board__filters select {
   min-height: 36px;
-  padding: 6px 10px;
-  border: 1px solid var(--ov-hairline, var(--nt-border-1));
+  padding: var(--nt-space-2) var(--nt-space-3);
+  border: 1px solid var(--nt-field-border);
   border-radius: var(--nt-radius-m);
-  background: var(--ov-inset, var(--nt-data-inset));
-  color: var(--nt-text-1);
+  background-color: var(--nt-field-bg);
+  color: var(--nt-text-0);
   font: inherit;
   font-size: var(--nt-fs-body);
   line-height: 1.4;
 }
 
-.task-board__filters input:focus,
-.task-board__filters select:focus {
+.task-board__filters select {
+  padding-right: 30px;
+}
+
+.task-board__filters input:focus {
+  border-color: color-mix(in srgb, var(--nt-accent) 75%, transparent);
+  box-shadow: 0 0 0 2px var(--nt-accent-soft);
   outline: none;
 }
 
 .task-board button {
   min-height: 36px;
-  padding: 6px 14px;
+  padding: var(--nt-space-2) var(--nt-space-4);
   border: 1px solid transparent;
   border-radius: var(--nt-radius-m);
   background: var(--nt-accent);
@@ -387,7 +386,7 @@ function formatTime(value: string | undefined) {
 
 .task-board__open {
   white-space: nowrap;
-  padding: 6px 10px;
+  padding: var(--nt-space-2) var(--nt-space-3);
   color: var(--nt-text-3);
   border-color: transparent;
 }
@@ -397,7 +396,7 @@ function formatTime(value: string | undefined) {
 }
 
 .task-board button:focus-visible {
-  outline: 2px solid var(--nt-accent);
+  outline: var(--focus-ring);
   outline-offset: 4px;
 }
 
@@ -416,7 +415,7 @@ function formatTime(value: string | undefined) {
 
 .task-board__error {
   justify-content: space-between;
-  margin-bottom: 10px;
+  margin-bottom: var(--nt-space-3);
   padding: var(--nt-space-2) var(--nt-space-3);
   border: 1px solid color-mix(in srgb, var(--nt-danger) 50%, transparent);
   border-radius: var(--nt-radius-m);
@@ -427,7 +426,7 @@ function formatTime(value: string | undefined) {
 }
 
 .task-board__state {
-  padding: 28px 12px;
+  padding: var(--nt-space-8) var(--nt-space-3);
   text-align: center;
   font-size: var(--nt-fs-body);
   line-height: 1.6;
@@ -441,7 +440,7 @@ function formatTime(value: string | undefined) {
 }
 
 .task-board__empty p {
-  margin: 5px 0 12px;
+  margin: var(--nt-space-1) 0 var(--nt-space-3);
   color: var(--nt-text-3);
 }
 
@@ -455,7 +454,7 @@ function formatTime(value: string | undefined) {
   gap: var(--nt-space-3);
   align-items: center;
   min-width: 0;
-  padding: 8px 6px;
+  padding: var(--nt-space-2);
   border-top: 1px solid var(--ov-hairline, var(--nt-border-1));
   box-shadow: inset 3px 0 0 var(--nt-text-3);
   font-size: var(--nt-fs-body);
@@ -498,7 +497,7 @@ function formatTime(value: string | undefined) {
   grid-template-columns: minmax(120px, 0.3fr) minmax(0, 1fr);
   gap: var(--nt-space-1) var(--nt-space-3);
   margin: var(--nt-space-1) 0 var(--nt-space-2);
-  padding: 10px 12px;
+  padding: var(--nt-space-2) var(--nt-space-3);
   border-radius: var(--nt-radius-m);
   background: var(--ov-inset, var(--nt-data-inset));
 }
@@ -517,7 +516,7 @@ function formatTime(value: string | undefined) {
 }
 
 .task-board__row--head {
-  padding-block: 5px;
+  padding-block: var(--nt-space-1);
   border-top: 0;
   box-shadow: none;
   color: var(--nt-text-3);
@@ -582,8 +581,8 @@ function formatTime(value: string | undefined) {
 .task-board__badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 10px;
+  gap: var(--nt-space-2);
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-3);
   border-radius: var(--nt-radius-pill);
   border: 1px solid var(--ov-hairline, var(--nt-border-1));
   background: var(--ov-inset, var(--nt-data-inset));
@@ -636,7 +635,7 @@ function formatTime(value: string | undefined) {
 
 .task-board :deep(.app-registry-pagination) {
   flex-wrap: wrap;
-  margin-top: 10px;
+  margin-top: var(--nt-space-3);
 }
 
 @media (width <= 1100px) {
@@ -646,7 +645,7 @@ function formatTime(value: string | undefined) {
 
   .task-board__row {
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
-    gap: 6px 12px;
+    gap: var(--nt-space-2) var(--nt-space-3);
   }
 
   .task-board__task {
@@ -704,7 +703,7 @@ function formatTime(value: string | undefined) {
 
   .task-board__row {
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
-    gap: 6px 12px;
+    gap: var(--nt-space-2) var(--nt-space-3);
   }
 
   .task-board__task {

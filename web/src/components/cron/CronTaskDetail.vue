@@ -6,10 +6,12 @@
     <header class="cron-detail__head">
       <div class="cron-detail__title">
         <h2>{{ item.name }}</h2>
-        <span class="cron-detail__sub mono">{{ item.kind === 'fleet' ? `运行台 · ${item.sub}` : item.sub }}</span>
+        <span v-if="item.kind === 'fleet' || item.sub" class="cron-detail__sub mono">
+          {{ item.kind === 'fleet' ? $t('scheduling.detail.fleetSubtitle', { name: item.sub }) : item.sub }}
+        </span>
       </div>
-      <span class="cron-state" :class="`is-${item.state}`">{{ STATE_LABEL[item.state] }}</span>
-      <q-btn flat dense round size="sm" icon="close" aria-label="关闭详情" @click="emit('close')" />
+      <span class="cron-state" :class="`is-${item.state}`">{{ scheduleStateLabel(item.state) }}</span>
+      <q-btn flat dense round size="sm" icon="close" :aria-label="$t('company.close')" @click="emit('close')" />
     </header>
 
     <div class="cron-detail__actions">
@@ -19,12 +21,12 @@
         no-caps
         color="primary"
         icon="play_arrow"
-        :label="item.kind === 'fleet' ? '立即运行' : '立即执行'"
+        :label="item.kind === 'fleet' ? $t('fleet.automations.runNow') : $t('scheduling.detail.executeNow')"
         :loading="busy"
         @click="emit('run')"
       />
-      <q-btn v-if="item.kind === 'cron'" flat dense no-caps icon="edit" label="编辑" @click="emit('edit')" />
-      <q-btn v-else flat dense no-caps icon="open_in_new" label="在运行台编辑" @click="emit('open-fleet', '')" />
+      <q-btn v-if="item.kind === 'cron'" flat dense no-caps icon="edit" :label="$t('common.edit')" @click="emit('edit')" />
+      <q-btn v-else flat dense no-caps icon="open_in_new" :label="$t('scheduling.detail.editFleet')" @click="emit('open-fleet', '')" />
       <q-btn
         v-if="item.state === 'dead'"
         flat
@@ -32,18 +34,21 @@
         no-caps
         icon="restart_alt"
         color="warning"
-        label="清零并恢复"
+        :label="$t('scheduling.detail.resetFailureState')"
         :disable="busy"
         @click="emit('reset')"
       />
       <q-space />
-      <q-toggle
-        :model-value="item.enabled"
-        dense
-        :disable="busy || item.state === 'dead'"
-        :label="item.enabled ? '启用中' : '已停用'"
-        @update:model-value="(v: boolean) => emit('toggle', v)"
-      />
+      <span class="cron-detail__toggle-wrap">
+        <q-toggle
+          :model-value="item.enabled"
+          dense
+          :disable="busy || item.state === 'dead'"
+          :label="item.enabled ? $t('scheduling.detail.currentlyEnabled') : $t('scheduling.detail.disabled')"
+          @update:model-value="(v: boolean) => emit('toggle', v)"
+        />
+        <q-tooltip v-if="item.state === 'dead'">{{ $t('scheduling.detail.deadToggleHint') }}</q-tooltip>
+      </span>
       <q-btn
         v-if="item.kind === 'cron'"
         flat
@@ -52,28 +57,51 @@
         size="sm"
         icon="delete"
         color="negative"
-        aria-label="删除"
+        :aria-label="$t('common.delete')"
         @click="emit('delete')"
       />
     </div>
 
     <p v-if="item.state === 'dead'" class="cron-detail__alert" role="alert">
-      连续失败 {{ item.failureCount }} 次，已自动停用。修好原因后点「清零并恢复」。
+      {{
+        item.failureCount > 0
+          ? $t('scheduling.detail.autoPaused', { count: item.failureCount })
+          : $t('scheduling.detail.autoPausedNoCount')
+      }}
     </p>
 
     <dl class="cron-detail__facts">
-      <dt>计划</dt>
+      <dt>{{ $t('scheduling.form.schedule') }}</dt>
       <dd>
         {{ item.schedule }}
         <span v-if="rawSchedule" class="cron-detail__muted mono">{{ rawSchedule }}</span>
       </dd>
-      <dt>交给</dt>
-      <dd>{{ item.target }}</dd>
-      <dt>下次</dt>
-      <dd class="mono">
-        {{ item.nextRunAt ? formatCronShort(item.nextRunAt) : item.state === 'active' ? '计算中…' : '—' }}
+      <dt>{{ $t('scheduling.form.assignee') }}</dt>
+      <dd>
+        <button
+          v-if="item.agent"
+          type="button"
+          class="cron-detail__target is-agent"
+          @click="emit('open-agent', item.agent)"
+        >
+          {{ item.target }}
+          <q-tooltip
+            anchor="top middle"
+            self="bottom middle"
+            :offset="[0, 8]"
+            :delay="180"
+            class="cron-agent-tooltip"
+          >
+            <CronAgentHoverCard :agent="item.agent" />
+          </q-tooltip>
+        </button>
+        <span v-else class="cron-detail__target">{{ item.target }}</span>
       </dd>
-      <dt>上次</dt>
+      <dt>{{ $t('cron.nextRun') }}</dt>
+      <dd class="mono">
+        {{ item.nextRunAt ? formatCronShort(item.nextRunAt) : item.state === 'active' ? $t('scheduling.detail.calculatingEllipsis') : '—' }}
+      </dd>
+      <dt>{{ $t('cron.lastRun') }}</dt>
       <dd>
         <span class="mono">{{ formatCronShort(item.lastRunAt) }}</span>
         <span v-if="item.lastOutcome" class="cron-outcome" :class="`is-${item.lastOutcome}`">
@@ -81,36 +109,36 @@
         </span>
       </dd>
       <template v-if="item.lastError">
-        <dt>上次原因</dt>
+        <dt>{{ $t('scheduling.detail.lastReason') }}</dt>
         <dd class="cron-detail__error">{{ item.lastError }}</dd>
       </template>
-      <dt>{{ item.kind === 'fleet' ? '提示' : '消息' }}</dt>
+      <dt>{{ item.kind === 'fleet' ? $t('scheduling.detail.prompt') : $t('codingWorkflow.events.message') }}</dt>
       <dd class="cron-detail__message">{{ message || '—' }}</dd>
     </dl>
 
     <template v-if="item.kind === 'cron' && meta">
-      <div class="cron-detail__stats" aria-label="累计执行">
+      <div class="cron-detail__stats" :aria-label="$t('scheduling.detail.totalRuns')">
         <div>
           <b class="mono">{{ meta.run_count || 0 }}</b
-          ><span>累计</span>
+          ><span>{{ $t('scheduling.detail.total') }}</span>
         </div>
         <div>
           <b class="mono is-ok">{{ meta.success_count || 0 }}</b
-          ><span>成功</span>
+          ><span>{{ $t('common.status.success') }}</span>
         </div>
         <div>
           <b class="mono" :class="{ 'is-fail': (meta.failure_count || 0) > 0 }">{{ meta.failure_count || 0 }}</b
-          ><span>连续失败</span>
+          ><span>{{ $t('scheduling.detail.consecutiveFailures') }}</span>
         </div>
         <div>
           <b class="mono">{{ Number(meta.skip_count || 0) }}</b
-          ><span>跳过</span>
+          ><span>{{ $t('cc.flow.step.skipped') }}</span>
         </div>
       </div>
 
       <section class="cron-detail__runs">
         <header>
-          <h3>最近执行</h3>
+          <h3>{{ $t('connect.credentials.recentTitle') }}</h3>
           <q-space />
           <q-btn
             flat
@@ -118,11 +146,11 @@
             round
             size="sm"
             icon="refresh"
-            aria-label="刷新最近执行"
+            :aria-label="$t('scheduling.detail.refreshRecentRuns')"
             :loading="runsLoading"
             @click="emit('reload-runs')"
           />
-          <q-btn flat dense no-caps size="sm" label="全部记录" @click="emit('history')" />
+          <q-btn flat dense no-caps size="sm" :label="$t('scheduling.detail.allHistory')" @click="emit('history')" />
         </header>
         <ol v-if="runs.length" class="cron-runs">
           <li v-for="r in runs" :key="r.id" class="cron-run">
@@ -130,25 +158,25 @@
               RUN_LABEL[r.status] ?? r.status
             }}</span>
             <span class="mono">{{ formatCronShort(r.started_at || r.created_at) }}</span>
-            <span class="cron-detail__muted">{{ r.trigger === 'manual' ? '手动' : '定时' }}</span>
+            <span class="cron-detail__muted">{{ r.trigger === 'manual' ? $t('scheduling.detail.manual') : $t('scheduling.detail.scheduled') }}</span>
             <span class="cron-detail__muted mono">{{ duration(r) }}</span>
             <router-link
               v-if="r.run_id"
               class="cron-run__link"
               :to="{ name: 'session-detail', params: { sessionId: r.run_id } }"
-              >会话</router-link
+              >{{ $t('chat.sessionStage.label') }}</router-link
             >
-            <span v-if="r.resolved_at" class="cron-run__tag" title="在工作台告警里忽略过">已忽略</span>
+            <span v-if="r.resolved_at" class="cron-run__tag" :title="$t('scheduling.detail.ignoredInWorkspace')">{{ $t('common.status.dismissed') }}</span>
             <div v-if="r.error_message" class="cron-run__err" :title="r.error_message">{{ r.error_message }}</div>
           </li>
         </ol>
-        <p v-else class="cron-detail__muted">{{ runsLoading ? '加载中…' : '还没有执行过。' }}</p>
+        <p v-else class="cron-detail__muted">{{ runsLoading ? $t('scheduling.detail.loading') : $t('scheduling.detail.neverRun') }}</p>
       </section>
     </template>
 
     <section v-else-if="item.kind === 'fleet'" class="cron-detail__runs">
       <p class="cron-detail__muted">
-        自动化到点会在运行台里起一个 agent 终端；agent 干得怎么样，在运行台对应的 worktree 里看。
+        {{ $t('scheduling.detail.automationResult') }}
       </p>
       <q-btn
         v-if="automation?.lastWorkspaceId"
@@ -156,7 +184,7 @@
         dense
         no-caps
         icon="terminal"
-        label="打开上次运行的 worktree"
+        :label="$t('scheduling.detail.openLastWorktree')"
         @click="emit('open-fleet', automation.lastWorkspaceId)"
       />
     </section>
@@ -164,11 +192,14 @@
 </template>
 
 <script setup lang="ts">
+import { i18n as workflowI18n } from '../../i18n';
 import { computed } from 'vue';
+import type { Agent } from '../../features/agents/types';
 import type { CronTaskConfig, CronTaskMetadata, CronTaskRow, CronTaskRun } from '../../features/cron/types';
 import type { FleetAutomation } from '../../features/cron/types';
-import { STATE_LABEL, type ScheduleItem, type ScheduleOutcome } from '../../features/cron/scheduleItems';
+import { scheduleStateLabel, type ScheduleItem, type ScheduleOutcome } from '../../features/cron/scheduleItems';
 import { formatCronShort, parseCronJSON } from './cronTaskUtils';
+import CronAgentHoverCard from './CronAgentHoverCard.vue';
 
 const props = defineProps<{
   item: ScheduleItem;
@@ -189,20 +220,21 @@ const emit = defineEmits<{
   history: [];
   'reload-runs': [];
   'open-fleet': [workspaceId: string];
+  'open-agent': [agent: Agent];
 }>();
 
 const OUTCOME_LABEL: Record<Exclude<ScheduleOutcome, ''>, string> = {
-  success: '成功',
-  failure: '失败',
-  skipped: '跳过',
-  running: '执行中',
+  success: workflowI18n.global.t('common.status.success'),
+  failure: workflowI18n.global.t('common.status.failed'),
+  skipped: workflowI18n.global.t('cc.flow.step.skipped'),
+  running: workflowI18n.global.t('scheduling.detail.running'),
 };
 const RUN_LABEL: Record<string, string> = {
-  success: '成功',
-  failure: '失败',
-  skipped: '跳过',
-  skipped_missed: '错过',
-  pending: '执行中',
+  success: workflowI18n.global.t('common.status.success'),
+  failure: workflowI18n.global.t('common.status.failed'),
+  skipped: workflowI18n.global.t('cc.flow.step.skipped'),
+  skipped_missed: workflowI18n.global.t('scheduling.detail.missed'),
+  pending: workflowI18n.global.t('scheduling.detail.running'),
 };
 
 const cfg = computed(() => parseCronJSON<CronTaskConfig>(props.row?.config_json, {}));
@@ -271,6 +303,9 @@ function duration(r: CronTaskRun): string {
   flex-wrap: wrap
   align-items: center
   gap: var(--nt-space-2)
+.cron-detail__toggle-wrap
+  display: inline-flex
+  align-items: center
 .cron-detail__alert
   margin: 0
   padding: var(--nt-space-2) var(--nt-space-3)
@@ -306,6 +341,24 @@ function duration(r: CronTaskRun): string {
   margin: 0
   color: var(--nt-text-3)
   font-size: var(--nt-fs-caption)
+.cron-detail__target
+  padding: 0
+  border: 0
+  background: transparent
+  color: inherit
+  font: inherit
+  text-align: left
+  &.is-agent
+    text-decoration: underline dotted var(--nt-border-2)
+    text-underline-offset: 3px
+    cursor: pointer
+    &:hover
+      color: var(--nt-accent)
+      text-decoration-color: var(--nt-accent)
+    &:focus-visible
+      outline: var(--focus-ring)
+      outline-offset: 2px
+      border-radius: var(--nt-radius-s)
 .cron-detail__stats
   display: grid
   grid-template-columns: repeat(4, 1fr)
@@ -315,7 +368,7 @@ function duration(r: CronTaskRun): string {
     display: flex
     flex-direction: column
     align-items: center
-    gap: 2px
+    gap: calc(var(--nt-space-1) / 2)
     padding: var(--nt-space-2) 0
     & + div
       border-left: 1px solid var(--nt-border-1)
@@ -357,7 +410,7 @@ function duration(r: CronTaskRun): string {
 .cron-run__link
   color: var(--nt-accent)
   &:focus-visible
-    outline: 2px solid var(--nt-accent)
+    outline: var(--focus-ring)
     outline-offset: 2px
 .cron-run__tag
   padding: 0 var(--nt-space-1)

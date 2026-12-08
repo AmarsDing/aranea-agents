@@ -429,6 +429,73 @@ func TestConfirmToolGateForCard_PlaybookCompletedCannotFlip(t *testing.T) {
 	}
 }
 
+func TestConfirmActivity_ExternalCodingStepUpdateFailureKeepsWaiterUntilRetry(t *testing.T) {
+	step := toolBlockedConfirmStep()
+	step.ID = "bridge-confirm-retry"
+	step.TurnID = step.ID
+	step.TaskID = "task-bridge-retry"
+	step.ToolName = agentbridge.ToolExternalCoding
+	step.ToolArgs = json.RawMessage(`{"source":"external_coding","task_id":"task-bridge-retry","agent_key":"codex","approval_id":"approval-retry"}`)
+	svc, _, writer := newConfirmActivityTestSvc(stubAwaitCoord{}, step)
+	repo := newABFakeApprovals()
+	now := time.Now().UTC()
+	approval := agentbridge.Approval{
+		ID: "approval-retry", WorkspaceID: "default", TaskID: step.TaskID,
+		SessionID: step.SessionID, StepID: step.ID, AgentKey: "codex", Title: "run",
+		OptionsJSON: json.RawMessage(`[{"OptionID":"allow","Kind":"allow_once"},{"OptionID":"deny","Kind":"reject_once"}]`),
+		Status:      agentbridge.ApprovalStatusPending, DecisionKey: "decision-retry", RequestedBy: "user-1",
+		RequestedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute),
+	}
+	if _, err := repo.Create(context.Background(), approval); err != nil {
+		t.Fatalf("seed approval: %v", err)
+	}
+	bridge := NewAgentBridgeService(AgentBridgeServiceDeps{Logger: loggateway.NewNoop(), Approvals: repo})
+	bindAwaitingBridgeTask(t, bridge, approval)
+	pending := &pendingApproval{
+		approvalID: approval.ID, taskID: approval.TaskID, sessionID: approval.SessionID,
+		stepID: approval.StepID, agentKey: approval.AgentKey, decisionKey: approval.DecisionKey,
+		done: make(chan approvalDecision, 1),
+	}
+	bridge.storePending(pending)
+	svc.BindAgentBridge(bridge)
+	ctx := ctxuser.WithUserID(context.Background(), "user-1")
+	approved := true
+	writer.err = errors.New("step store unavailable")
+	if _, err := svc.ConfirmActivity(ctx, &chatv1.ConfirmActivityRequest{
+		SessionId: step.SessionID, ActivityId: step.ID, Approved: &approved,
+	}); err == nil {
+		t.Fatal("Step update failure must be returned")
+	}
+	if got := requireApproval(t, repo, approval.ID).Status; got != agentbridge.ApprovalStatusApproved {
+		t.Fatalf("durable decision before failed Step update = %q", got)
+	}
+	select {
+	case <-pending.done:
+		t.Fatal("waiter must remain blocked until the confirm Step is persisted")
+	default:
+	}
+	writer.err = nil
+	writer.updated = nil
+	resp, err := svc.ConfirmActivity(ctx, &chatv1.ConfirmActivityRequest{
+		SessionId: step.SessionID, ActivityId: step.ID, Approved: &approved,
+	})
+	if err != nil || resp == nil || !resp.GetAccepted() {
+		t.Fatalf("retry resp=%v err=%v", resp, err)
+	}
+	if len(writer.updated) != 1 || writer.updated[0].Status != biz.StepStatusCompleted {
+		t.Fatalf("retry Step updates = %+v", writer.updated)
+	}
+	if got := len(repo.records); got != 1 {
+		t.Fatalf("retry wrote %d decision audits", got)
+	}
+	select {
+	case <-pending.done:
+	default:
+		t.Fatal("waiter was not released after the retry persisted the confirm Step")
+	}
+	bridge.clearPending(approval.ID)
+}
+
 func TestConfirmActivity_ExternalCodingSkipsChatAwait(t *testing.T) {
 	step := toolBlockedConfirmStep()
 	step.ToolName = agentbridge.ToolExternalCoding
@@ -448,14 +515,28 @@ func TestConfirmActivity_ExternalCodingSkipsChatAwait(t *testing.T) {
 		resumed = true
 		return nil
 	}
-	bridge := NewAgentBridgeService(AgentBridgeServiceDeps{Logger: loggateway.NewNoop()})
+	approvals := newABFakeApprovals()
+	now := time.Now().UTC()
+	approval := agentbridge.Approval{
+		ID: "approval-test-1", WorkspaceID: "default", TaskID: "task-bridge-1",
+		SessionID: "sess-1", StepID: step.ID, AgentKey: "codex", Title: "run",
+		OptionsJSON: json.RawMessage(`[{"OptionID":"allow","Kind":"allow_once"},{"OptionID":"deny","Kind":"reject_once"}]`),
+		Status:      agentbridge.ApprovalStatusPending, DecisionKey: "decision-test-1", RequestedBy: "user-1",
+		RequestedAt: now, ExpiresAt: now.Add(time.Minute),
+	}
+	if _, err := approvals.Create(context.Background(), approval); err != nil {
+		t.Fatalf("seed approval: %v", err)
+	}
+	bridge := NewAgentBridgeService(AgentBridgeServiceDeps{Logger: loggateway.NewNoop(), Approvals: approvals})
+	bindAwaitingBridgeTask(t, bridge, approval)
 	pending := &pendingApproval{
-		taskID: "task-bridge-1",
-		options: []agentbridge.PermissionOption{
-			{OptionID: "allow", Kind: "allow_once"},
-			{OptionID: "deny", Kind: "reject_once"},
-		},
-		done: make(chan approvalDecision, 1),
+		approvalID:  "approval-test-1",
+		taskID:      "task-bridge-1",
+		sessionID:   "sess-1",
+		stepID:      step.ID,
+		agentKey:    "codex",
+		decisionKey: "decision-test-1",
+		done:        make(chan approvalDecision, 1),
 	}
 	bridge.storePending(pending)
 	svc.BindAgentBridge(bridge)

@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	bridge "aranea-agents/internal/biz/agentbridge"
 	dataent "aranea-agents/internal/data/ent"
@@ -10,6 +11,9 @@ import (
 	"aranea-agents/internal/data/ent/codingtask"
 	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
+	"aranea-agents/pkg/auth"
+
+	entsql "entgo.io/ent/dialect/sql"
 
 	"github.com/google/uuid"
 )
@@ -94,17 +98,111 @@ func (r *codingTaskRepo) Create(ctx context.Context, t *bridge.CodingTask) error
 	return nil
 }
 
+func (r *codingTaskRepo) FindDispatch(ctx context.Context, id, fingerprint string) (*bridge.CodingTask, error) {
+	db := r.data.RWDB().WriteDB(ctx)
+	if db == nil {
+		return nil, apierror.Internal(apierror.DomainAgentBridge, "coding dispatch store unavailable")
+	}
+	var stored string
+	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(
+		`SELECT fingerprint FROM coding_dispatch_receipts WHERE task_id=?`), id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, rows.Err()
+	}
+	if err := rows.Scan(&stored); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if stored != fingerprint {
+		return nil, apierror.Conflict(apierror.DomainAgentBridge, "coding request already used with different input")
+	}
+	return r.get(ctx, id, r.data.RW().Write(ctx), db)
+}
+
+func (r *codingTaskRepo) CreateDispatch(ctx context.Context, t *bridge.CodingTask, in bridge.DispatchIdentity) (bool, error) {
+	err := r.data.ExecInTx(ctx, func(txCtx context.Context) error {
+		if err := r.Create(txCtx, t); err != nil {
+			return err
+		}
+		exec := r.data.RWDB().WriteDB(txCtx)
+		dialect := r.data.Dialect()
+		if _, err := exec.ExecContext(txCtx, dialect.RenumberPlaceholders(
+			`INSERT INTO coding_dispatch_receipts (task_id,fingerprint,actor) VALUES (?,?,?)`), t.ID, in.Fingerprint, in.Actor); err != nil {
+			return err
+		}
+		if in.OfficeTaskID == "" {
+			return nil
+		}
+		result, err := exec.ExecContext(txCtx, dialect.RenumberPlaceholders(`
+			INSERT INTO office_task_executions (id, task_id, user_id, kind, ref_id, executor, executor_name, hand)
+			SELECT ?, office_tasks.id, user_id, 'coding_task', ?, ca.agent_key, ca.display_name, ?
+			FROM office_tasks JOIN coding_agents ca ON ca.id=?
+			WHERE office_tasks.id=? AND office_tasks.user_id=? AND office_tasks.workspace_id=?
+		`), uuid.NewString(), t.ID, t.Prompt, t.AgentID, in.OfficeTaskID, in.Actor, t.Workspace)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil {
+			return err
+		} else if n != 1 {
+			return apierror.NotFound(apierror.DomainAgentBridge, "office task not found")
+		}
+		return nil
+	})
+	if err == nil {
+		return false, nil
+	}
+	prior, lookupErr := r.FindDispatch(ctx, t.ID, in.Fingerprint)
+	if lookupErr != nil {
+		return false, lookupErr
+	}
+	if prior != nil {
+		*t = *prior
+		return true, nil
+	}
+	return false, err
+}
+
+func codingViewer(ctx context.Context) string {
+	if caller, ok := auth.FromContext(ctx); ok && caller != nil && !caller.HasPermission("coding.manage") {
+		return strconv.FormatInt(caller.UserID, 10)
+	}
+	return ""
+}
+
+func visibleCodingTasks(ctx context.Context, q *dataent.CodingTaskQuery) *dataent.CodingTaskQuery {
+	if actor := codingViewer(ctx); actor != "" {
+		q.Where(func(s *entsql.Selector) {
+			receipts := entsql.Table("coding_dispatch_receipts")
+			other := entsql.Select(receipts.C("task_id")).From(receipts).Where(entsql.NEQ(receipts.C("actor"), actor))
+			s.Where(entsql.NotIn(s.C(codingtask.FieldID), other))
+		})
+	}
+	return q
+}
+
 func (r *codingTaskRepo) Get(ctx context.Context, id string) (*bridge.CodingTask, error) {
-	q := r.data.RW().Read(ctx).CodingTask.Query().Where(codingtask.ID(id))
+	// Targeted state reads must observe the latest cancel, dispatch and review writes.
+	return r.get(ctx, id, r.data.RW().Write(ctx), r.data.RWDB().WriteDB(ctx))
+}
+
+func (r *codingTaskRepo) get(ctx context.Context, id string, client *dataent.Client, db execer) (*bridge.CodingTask, error) {
+	q := client.CodingTask.Query().Where(codingtask.ID(id))
 	if workspaceID, ok := workspace.FromContext(ctx); ok && workspaceID != workspace.SystemWorkspaceID {
 		q = q.Where(codingtask.WorkspaceEQ(workspaceID))
 	}
-	row, err := q.Only(ctx)
+	row, err := visibleCodingTasks(ctx, q).Only(ctx)
 	if err != nil {
 		return nil, entErrToBizErr(err, apierror.DomainAgentBridge)
 	}
 	t := entCodingTaskToBiz(row)
-	if _, err := r.mergeTaskExtras(ctx, []*bridge.CodingTask{t}); err != nil {
+	if _, err := r.mergeTaskExtrasFrom(ctx, db, []*bridge.CodingTask{t}); err != nil {
 		return nil, err
 	}
 	return t, nil
@@ -173,7 +271,7 @@ func (r *codingTaskRepo) ListBySession(ctx context.Context, sessionID string, li
 	if limit > 0 {
 		q = q.Limit(limit)
 	}
-	rows, err := q.All(ctx)
+	rows, err := visibleCodingTasks(ctx, q).All(ctx)
 	if err != nil {
 		return nil, entErrToBizErr(err, apierror.DomainAgentBridge)
 	}
@@ -213,7 +311,7 @@ func (r *codingTaskRepo) ListRecent(ctx context.Context, limit int, agentKey str
 	if limit > 0 {
 		q = q.Limit(limit)
 	}
-	rows, err := q.All(ctx)
+	rows, err := visibleCodingTasks(ctx, q).All(ctx)
 	if err != nil {
 		return nil, entErrToBizErr(err, apierror.DomainAgentBridge)
 	}
@@ -226,6 +324,10 @@ func (r *codingTaskRepo) ListRecent(ctx context.Context, limit int, agentKey str
 
 // mergeTaskExtras 回填 raw SQL 列（origin/review_*），ent 模型不含这些列。
 func (r *codingTaskRepo) mergeTaskExtras(ctx context.Context, tasks []*bridge.CodingTask) ([]*bridge.CodingTask, error) {
+	return r.mergeTaskExtrasFrom(ctx, r.data.RWDB().ReadDB(ctx), tasks)
+}
+
+func (r *codingTaskRepo) mergeTaskExtrasFrom(ctx context.Context, db execer, tasks []*bridge.CodingTask) ([]*bridge.CodingTask, error) {
 	if len(tasks) == 0 {
 		return tasks, nil
 	}
@@ -237,11 +339,10 @@ func (r *codingTaskRepo) mergeTaskExtras(ctx context.Context, tasks []*bridge.Co
 		ids = append(ids, t.ID)
 		args = append(args, t.ID)
 	}
-	db := r.data.RWDB().ReadDB(ctx)
 	if db == nil {
 		return nil, apierror.Internal(apierror.DomainAgentBridge, "repository unavailable")
 	}
-	q := fmt.Sprintf(`SELECT id, origin, review_status, review_comment, reviewed_at FROM coding_tasks WHERE id IN (%s)`,
+	q := fmt.Sprintf(`SELECT id, origin, review_status, review_comment, reviewed_at, review_evidence_id FROM coding_tasks WHERE id IN (%s)`,
 		r.data.Dialect().Placeholders(len(ids)))
 	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(q), args...)
 	if err != nil {
@@ -249,12 +350,12 @@ func (r *codingTaskRepo) mergeTaskExtras(ctx context.Context, tasks []*bridge.Co
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, origin, status, comment, at string
-		if err := rows.Scan(&id, &origin, &status, &comment, &at); err != nil {
+		var id, origin, status, comment, at, evidence string
+		if err := rows.Scan(&id, &origin, &status, &comment, &at, &evidence); err != nil {
 			return nil, err
 		}
 		if t := idx[id]; t != nil {
-			t.Origin, t.ReviewStatus, t.ReviewComment, t.ReviewedAt = origin, status, comment, at
+			t.Origin, t.ReviewStatus, t.ReviewComment, t.ReviewedAt, t.ReviewedEvidenceID = origin, status, comment, at, evidence
 		}
 	}
 	return tasks, rows.Err()
@@ -274,11 +375,15 @@ func (r *codingTaskRepo) ListPendingReview(ctx context.Context, workspaceID stri
 	if db == nil {
 		return nil, 0, apierror.Internal(apierror.DomainAgentBridge, "repository unavailable")
 	}
-	where := `review_status='' AND status IN ('done','failed','cancelled')`
+	where := `review_status IN ('','rework') AND status IN ('done','failed','cancelled')`
 	args := make([]any, 0, 2)
 	if workspaceID != "" {
 		where += ` AND workspace=?`
 		args = append(args, workspaceID)
+	}
+	if actor := codingViewer(ctx); actor != "" {
+		where += ` AND id NOT IN (SELECT task_id FROM coding_dispatch_receipts WHERE actor<>?)`
+		args = append(args, actor)
 	}
 	var total int
 	// execer 面只有 QueryContext（无 QueryRowContext）——行存否由 rows.Next() 判。
@@ -342,16 +447,21 @@ func (r *codingTaskRepo) ListPendingReview(ctx context.Context, workspaceID stri
 }
 
 // UpdateReview 验收三动作落库（status: approved/rejected/archived）。
-// W1b CAS 防线：WHERE review_status='' ——并发/重复决议 0 行命中时区分
-// NotFound（任务不存在）与 Conflict（已被决议）。
+// Compare-and-set accepts one decision for a pending or explicitly reopened review.
 func (r *codingTaskRepo) UpdateReview(ctx context.Context, id, status, comment, reviewedAt string) error {
+	return r.UpdateReviewWithEvidence(ctx, id, status, comment, reviewedAt, "")
+}
+
+func (r *codingTaskRepo) UpdateReviewWithEvidence(ctx context.Context, id, status, comment, reviewedAt, evidence string) error {
 	db := r.data.RWDB().WriteDB(ctx)
 	if db == nil {
 		return apierror.Internal(apierror.DomainAgentBridge, "repository unavailable")
 	}
 	res, err := db.ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(
-		`UPDATE coding_tasks SET review_status=?, review_comment=?, reviewed_at=?, updated_at=? WHERE id=? AND review_status=''`),
-		status, comment, reviewedAt, nowRFC3339(), id)
+		`UPDATE coding_tasks SET review_status=?, review_comment=?, reviewed_at=?, updated_at=?, review_evidence_id=?
+		WHERE id=? AND (review_status IN ('','rework') OR
+			(review_status='approved' AND ?='approved' AND ?<>'' AND review_evidence_id<>'' AND review_evidence_id<>?))`),
+		status, comment, reviewedAt, nowRFC3339(), evidence, id, status, evidence, evidence)
 	if err != nil {
 		return err
 	}

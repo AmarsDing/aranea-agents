@@ -79,6 +79,7 @@ func TestWebhookCrossSourceSameIdempotencyHeader(t *testing.T) {
 func TestWebhookCrossSourceHandlerAccepted(t *testing.T) {
 	st := openTestStore(t)
 	r := NewWebhookReceiver(st, "")
+	r.SetAllowEmptyKey(true)
 	rec1 := postWebhook(r, "aranea", `{"event_id":"hs-1","event":"x.y"}`)
 	rec2 := postWebhook(r, "hcf", `{"event_id":"hs-1","event":"x.y"}`)
 	if rec1.Code != http.StatusAccepted || rec2.Code != http.StatusAccepted {

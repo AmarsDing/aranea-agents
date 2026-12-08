@@ -71,8 +71,12 @@ func isToolPipeEligible(t trpctool.Tool) bool {
 	}
 
 	switch name {
-	case "read_file", "execute_command", "web_fetch", "list_directory",
-		"search_files", "search_code":
+	case "read_file", "file_read_file",
+		"execute_command", "hostexec_exec_command",
+		"web_fetch",
+		"list_directory", "file_list_file",
+		"search_files", "file_search_file",
+		"search_code", "file_search_content":
 		return true
 	}
 	return false

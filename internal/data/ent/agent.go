@@ -71,7 +71,9 @@ type Agent struct {
 	// agent 长期使命陈述（使命驱动匹配）
 	MissionStatement string `json:"mission_statement,omitempty"`
 	// 归一化领域路径（如 创作/文学）
-	DomainPath   string `json:"domain_path,omitempty"`
+	DomainPath string `json:"domain_path,omitempty"`
+	// JSON metadata overlay (e.g. skip_category_responsibility)
+	MetadataJSON string `json:"metadata_json,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -84,7 +86,7 @@ func (*Agent) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case agent.FieldContextWindow, agent.FieldBudgetMonthlyCents:
 			values[i] = new(sql.NullInt64)
-		case agent.FieldID, agent.FieldAgentKey, agent.FieldDisplayName, agent.FieldProvider, agent.FieldModel, agent.FieldStatus, agent.FieldIcon, agent.FieldAgentDescription, agent.FieldSystemPromptMode, agent.FieldConfigJSON, agent.FieldRolesJSON, agent.FieldCreatedBy, agent.FieldCreatedAt, agent.FieldUpdatedAt, agent.FieldDeletedAt, agent.FieldKind, agent.FieldSource, agent.FieldPositionKey, agent.FieldPositionID, agent.FieldAgentVariant, agent.FieldVariantDescription, agent.FieldWorkspaceID, agent.FieldMissionStatement, agent.FieldDomainPath:
+		case agent.FieldID, agent.FieldAgentKey, agent.FieldDisplayName, agent.FieldProvider, agent.FieldModel, agent.FieldStatus, agent.FieldIcon, agent.FieldAgentDescription, agent.FieldSystemPromptMode, agent.FieldConfigJSON, agent.FieldRolesJSON, agent.FieldCreatedBy, agent.FieldCreatedAt, agent.FieldUpdatedAt, agent.FieldDeletedAt, agent.FieldKind, agent.FieldSource, agent.FieldPositionKey, agent.FieldPositionID, agent.FieldAgentVariant, agent.FieldVariantDescription, agent.FieldWorkspaceID, agent.FieldMissionStatement, agent.FieldDomainPath, agent.FieldMetadataJSON:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -275,6 +277,12 @@ func (_m *Agent) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.DomainPath = value.String
 			}
+		case agent.FieldMetadataJSON:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field metadata_json", values[i])
+			} else if value.Valid {
+				_m.MetadataJSON = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -394,6 +402,9 @@ func (_m *Agent) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("domain_path=")
 	builder.WriteString(_m.DomainPath)
+	builder.WriteString(", ")
+	builder.WriteString("metadata_json=")
+	builder.WriteString(_m.MetadataJSON)
 	builder.WriteByte(')')
 	return builder.String()
 }

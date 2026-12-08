@@ -31,6 +31,7 @@ func (r *monitorRepo) ensureMonitorAlertFiringStateCols(ctx context.Context) {
 			{"last_fired_window_start", `ALTER TABLE monitor_alert_rules ADD COLUMN last_fired_window_start BIGINT`},
 			{"firing_state", `ALTER TABLE monitor_alert_rules ADD COLUMN firing_state TEXT NOT NULL DEFAULT 'idle'`},
 			{"recovered_at", `ALTER TABLE monitor_alert_rules ADD COLUMN recovered_at BIGINT`},
+			{"reminder_minutes", `ALTER TABLE monitor_alert_rules ADD COLUMN reminder_minutes INTEGER NOT NULL DEFAULT 0`},
 		}
 		for _, a := range alters {
 			has, err := columnExistsWithDialect(ctx, db, "monitor_alert_rules", a.col, d)
@@ -56,6 +57,7 @@ func (r *monitorRepo) ListAlertRules(ctx context.Context) ([]biz.MonitorAlertRul
 	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx, `
 SELECT id, name, metric_key, threshold, window_minutes, enabled, severity,
        COALESCE(notify_webhook_url,''), COALESCE(notify_channel_id,''), COALESCE(cooldown_minutes,60),
+       COALESCE(reminder_minutes,0),
        created_at, updated_at,
        COALESCE(firing_state,'idle'), last_fired_at, COALESCE(last_fired_value,0),
        last_fired_window_start, recovered_at
@@ -72,7 +74,8 @@ FROM monitor_alert_rules ORDER BY created_at ASC`)
 		var lastFiredAtMs, lastFiredWindowStartMs, recoveredAtMs sql.NullInt64
 		if err := rows.Scan(
 			&rule.ID, &rule.Name, &rule.MetricKey, &rule.Threshold, &rule.WindowMinutes, &enabled, &rule.Severity,
-			&rule.NotifyWebhookURL, &rule.NotifyChannelID, &rule.CooldownMinutes, &rule.CreatedAt, &rule.UpdatedAt,
+			&rule.NotifyWebhookURL, &rule.NotifyChannelID, &rule.CooldownMinutes, &rule.ReminderMinutes,
+			&rule.CreatedAt, &rule.UpdatedAt,
 			&firingState, &lastFiredAtMs, &rule.LastFiredValue,
 			&lastFiredWindowStartMs, &recoveredAtMs,
 		); err != nil {
@@ -103,17 +106,28 @@ func (r *monitorRepo) ReplaceAlertRules(ctx context.Context, rules []biz.Monitor
 	return r.data.ExecInTx(ctx, func(txCtx context.Context) error {
 		e := TxExecerFromCtx(txCtx, r.data.RWDB().WriteHandle())
 
-		existingRows, err := e.QueryContext(txCtx, `SELECT id FROM monitor_alert_rules`)
+		existingRows, err := e.QueryContext(txCtx, `SELECT id, metric_key, threshold, window_minutes, enabled FROM monitor_alert_rules`)
 		if err != nil {
 			return entErrToBizErr(err, "MONITOR_ALERT")
 		}
-		existingIDs := map[string]struct{}{}
+		type existingAlertState struct {
+			metricKey     string
+			threshold     float64
+			windowMinutes int
+			enabled       bool
+		}
+		existingMap := map[string]existingAlertState{}
 		for existingRows.Next() {
-			var id string
-			if err := existingRows.Scan(&id); err != nil {
+			var (
+				id        string
+				st        existingAlertState
+				enabledIn int
+			)
+			if err := existingRows.Scan(&id, &st.metricKey, &st.threshold, &st.windowMinutes, &enabledIn); err != nil {
 				continue
 			}
-			existingIDs[id] = struct{}{}
+			st.enabled = enabledIn != 0
+			existingMap[id] = st
 		}
 		existingRows.Close()
 
@@ -129,15 +143,32 @@ func (r *monitorRepo) ReplaceAlertRules(ctx context.Context, rules []biz.Monitor
 			if rule.Enabled {
 				enabled = 1
 			}
-			if _, exists := existingIDs[id]; exists {
-				_, err := e.ExecContext(txCtx, d.RenumberPlaceholders(`
+			if prev, exists := existingMap[id]; exists {
+				resetState := !rule.Enabled ||
+					prev.metricKey != rule.MetricKey ||
+					prev.threshold != rule.Threshold ||
+					prev.windowMinutes != rule.WindowMinutes
+				if resetState {
+					_, err = e.ExecContext(txCtx, d.RenumberPlaceholders(`
 UPDATE monitor_alert_rules
 SET name = ?, metric_key = ?, threshold = ?, window_minutes = ?, enabled = ?, severity = ?,
-    notify_webhook_url = ?, notify_channel_id = ?, cooldown_minutes = ?, updated_at = ?
+    notify_webhook_url = ?, notify_channel_id = ?, cooldown_minutes = ?, reminder_minutes = ?, updated_at = ?,
+    firing_state = 'idle', last_fired_at = NULL, last_fired_value = 0,
+    last_fired_window_start = NULL, recovered_at = NULL
 WHERE id = ?`),
-					rule.Name, rule.MetricKey, rule.Threshold, rule.WindowMinutes, enabled, rule.Severity,
-					rule.NotifyWebhookURL, rule.NotifyChannelID, rule.CooldownMinutes, now, id,
-				)
+						rule.Name, rule.MetricKey, rule.Threshold, rule.WindowMinutes, enabled, rule.Severity,
+						rule.NotifyWebhookURL, rule.NotifyChannelID, rule.CooldownMinutes, rule.ReminderMinutes, now, id,
+					)
+				} else {
+					_, err = e.ExecContext(txCtx, d.RenumberPlaceholders(`
+UPDATE monitor_alert_rules
+SET name = ?, metric_key = ?, threshold = ?, window_minutes = ?, enabled = ?, severity = ?,
+    notify_webhook_url = ?, notify_channel_id = ?, cooldown_minutes = ?, reminder_minutes = ?, updated_at = ?
+WHERE id = ?`),
+						rule.Name, rule.MetricKey, rule.Threshold, rule.WindowMinutes, enabled, rule.Severity,
+						rule.NotifyWebhookURL, rule.NotifyChannelID, rule.CooldownMinutes, rule.ReminderMinutes, now, id,
+					)
+				}
 				if err != nil {
 					return entErrToBizErr(err, "MONITOR_ALERT")
 				}
@@ -145,11 +176,11 @@ WHERE id = ?`),
 				_, err := e.ExecContext(txCtx, d.RenumberPlaceholders(`
 INSERT INTO monitor_alert_rules
   (id, name, metric_key, threshold, window_minutes, enabled, severity,
-   notify_webhook_url, notify_channel_id, cooldown_minutes, created_at, updated_at,
+   notify_webhook_url, notify_channel_id, cooldown_minutes, reminder_minutes, created_at, updated_at,
    firing_state)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'idle')`),
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'idle')`),
 					id, rule.Name, rule.MetricKey, rule.Threshold, rule.WindowMinutes, enabled, rule.Severity,
-					rule.NotifyWebhookURL, rule.NotifyChannelID, rule.CooldownMinutes, now, now,
+					rule.NotifyWebhookURL, rule.NotifyChannelID, rule.CooldownMinutes, rule.ReminderMinutes, now, now,
 				)
 				if err != nil {
 					return entErrToBizErr(err, "MONITOR_ALERT")
@@ -157,7 +188,7 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'idle')`),
 			}
 		}
 
-		for id := range existingIDs {
+		for id := range existingMap {
 			if _, exists := newIDs[id]; !exists {
 				if _, err := e.ExecContext(txCtx, d.RenumberPlaceholders(`DELETE FROM monitor_alert_rules WHERE id = ?`), id); err != nil {
 					return entErrToBizErr(err, "MONITOR_ALERT")
@@ -238,9 +269,29 @@ func (r *monitorRepo) CountMonitorEventsSince(ctx context.Context, eventKey, sta
 		q += ` AND created_at < ?`
 		args = append(args, untilRFC3339)
 	}
-	if strings.TrimSpace(status) != "" {
-		q += ` AND status = ?`
-		args = append(args, status)
+	if st := strings.TrimSpace(status); st != "" {
+		if strings.Contains(st, ",") {
+			var statuses []string
+			for _, part := range strings.Split(st, ",") {
+				if s := strings.TrimSpace(part); s != "" {
+					statuses = append(statuses, s)
+				}
+			}
+			if len(statuses) == 1 {
+				q += ` AND status = ?`
+				args = append(args, statuses[0])
+			} else if len(statuses) > 1 {
+				placeholders := make([]string, len(statuses))
+				for i, s := range statuses {
+					placeholders[i] = "?"
+					args = append(args, s)
+				}
+				q += ` AND status IN (` + strings.Join(placeholders, ",") + `)`
+			}
+		} else {
+			q += ` AND status = ?`
+			args = append(args, st)
+		}
 	}
 	q = r.data.Dialect().RenumberPlaceholders(q)
 	var n int32

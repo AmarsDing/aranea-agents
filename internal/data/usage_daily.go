@@ -13,7 +13,9 @@ func (r *usageRepo) GetModelUsageSummaryFromDaily(ctx context.Context, query biz
 	q := `SELECT
 		 COALESCE(SUM(call_count), 0), COALESCE(SUM(request_count), 0),
 		 COALESCE(SUM(success_count), 0), COALESCE(SUM(failed_count), 0), COALESCE(SUM(cancelled_count), 0),
-		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(total_tokens), 0),
+		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+		 COALESCE(SUM(cached_input_tokens), 0), COALESCE(SUM(reasoning_tokens), 0), COALESCE(SUM(embedding_tokens), 0),
+		 COALESCE(SUM(total_tokens), 0),
 		 COALESCE(SUM(total_cost_micro_usd), 0),
 		 COALESCE(SUM(avg_latency_ms * request_count) / NULLIF(SUM(request_count), 0), 0),
 		 COALESCE(SUM(avg_tokens_per_second * request_count) / NULLIF(SUM(request_count), 0), 0)
@@ -22,13 +24,15 @@ func (r *usageRepo) GetModelUsageSummaryFromDaily(ctx context.Context, query biz
 	var v biz.UsageSummary
 	err := queryRowScan(ctx, r.data.RWDB().ReadDB(ctx), q, args,
 		&v.CallCount, &v.RequestCount, &v.SuccessCount, &v.FailedCount, &v.CancelledCount,
-		&v.InputTokens, &v.OutputTokens, &v.TotalTokens, &v.TotalCostMicroUSD, &v.AvgLatencyMS, &v.AvgTokensPerSecond)
+		&v.InputTokens, &v.OutputTokens, &v.CachedInputTokens, &v.ReasoningTokens, &v.EmbeddingTokens,
+		&v.TotalTokens, &v.TotalCostMicroUSD, &v.AvgLatencyMS, &v.AvgTokensPerSecond)
 	if err != nil {
 		return biz.UsageSummary{}, entErrToBizErr(err, apierror.DomainData)
 	}
 	if v.RequestCount > 0 {
 		v.SuccessRate = float64(v.SuccessCount) / float64(v.RequestCount)
 	}
+	v.CacheHitRate = computeCacheHitRate(v.CachedInputTokens, v.InputTokens)
 	return v, nil
 }
 
@@ -36,7 +40,9 @@ func (r *usageRepo) ListModelUsageDailyTrends(ctx context.Context, query biz.Usa
 	where, args := usageDailyWhere(query)
 	q := r.data.Dialect().RenumberPlaceholders(`SELECT date_key,
 		 COALESCE(SUM(call_count), 0),
-		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(total_tokens), 0),
+		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+		 COALESCE(SUM(cached_input_tokens), 0),
+		 COALESCE(SUM(total_tokens), 0),
 		 COALESCE(SUM(total_cost_micro_usd), 0),
 		 COALESCE(SUM(success_count), 0),
 		 COALESCE(SUM(failed_count), 0),
@@ -52,9 +58,10 @@ func (r *usageRepo) ListModelUsageDailyTrends(ctx context.Context, query biz.Usa
 	var result []biz.UsageTrendPoint
 	for rows.Next() {
 		var point biz.UsageTrendPoint
-		if err = rows.Scan(&point.DateKey, &point.CallCount, &point.InputTokens, &point.OutputTokens, &point.TotalTokens, &point.TotalCostMicroUSD, &point.SuccessCount, &point.FailedCount, &point.CancelledCount, &point.AvgLatencyMS, &point.AvgTokensPerSecond); err != nil {
+		if err = rows.Scan(&point.DateKey, &point.CallCount, &point.InputTokens, &point.OutputTokens, &point.CachedInputTokens, &point.TotalTokens, &point.TotalCostMicroUSD, &point.SuccessCount, &point.FailedCount, &point.CancelledCount, &point.AvgLatencyMS, &point.AvgTokensPerSecond); err != nil {
 			return nil, entErrToBizErr(err, apierror.DomainData)
 		}
+		point.CacheHitRate = computeCacheHitRate(point.CachedInputTokens, point.InputTokens)
 		result = append(result, point)
 	}
 	return result, entErrToBizErr(rows.Err(), apierror.DomainData)
@@ -64,7 +71,9 @@ func (r *usageRepo) ListTopModelUsageFromDaily(ctx context.Context, query biz.Us
 	where, args := usageDailyWhere(query)
 	args = append(args, usageLimit(query.Limit))
 	q := r.data.Dialect().RenumberPlaceholders(`SELECT provider_code, model_api_id,
-		 COALESCE(SUM(call_count), 0), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(total_tokens), 0),
+		 COALESCE(SUM(call_count), 0), COALESCE(SUM(failed_count), 0),
+		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+		 COALESCE(SUM(cached_input_tokens), 0), COALESCE(SUM(total_tokens), 0),
 		 COALESCE(SUM(total_cost_micro_usd), 0),
 		 COALESCE(SUM(avg_latency_ms * request_count) / NULLIF(SUM(request_count), 0), 0),
 		 COALESCE(SUM(avg_tokens_per_second * request_count) / NULLIF(SUM(request_count), 0), 0),
@@ -79,10 +88,11 @@ func (r *usageRepo) ListTopModelUsageFromDaily(ctx context.Context, query biz.Us
 	var result []biz.UsageBreakdownRow
 	for rows.Next() {
 		var item biz.UsageBreakdownRow
-		if err = rows.Scan(&item.ProviderCode, &item.ModelAPIID, &item.CallCount, &item.InputTokens, &item.OutputTokens, &item.TotalTokens, &item.TotalCostMicroUSD, &item.AvgLatencyMS, &item.AvgTokensPerSecond, &item.SuccessRate, &item.LastActiveDate); err != nil {
+		if err = rows.Scan(&item.ProviderCode, &item.ModelAPIID, &item.CallCount, &item.FailedCount, &item.InputTokens, &item.OutputTokens, &item.CachedInputTokens, &item.TotalTokens, &item.TotalCostMicroUSD, &item.AvgLatencyMS, &item.AvgTokensPerSecond, &item.SuccessRate, &item.LastActiveDate); err != nil {
 			return nil, entErrToBizErr(err, apierror.DomainData)
 		}
 		item.ModelDisplayName = item.ModelAPIID
+		item.CacheHitRate = computeCacheHitRate(item.CachedInputTokens, item.InputTokens)
 		result = append(result, item)
 	}
 	return mergeUsageBreakdownByAlias(result), entErrToBizErr(rows.Err(), apierror.DomainData)
@@ -92,7 +102,9 @@ func (r *usageRepo) ListTopAgentUsageFromDaily(ctx context.Context, query biz.Us
 	where, args := usageDailyWhere(query)
 	args = append(args, usageLimit(query.Limit))
 	q := r.data.Dialect().RenumberPlaceholders(`SELECT agent_id, agent_key,
-		 COALESCE(SUM(call_count), 0), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(total_tokens), 0),
+		 COALESCE(SUM(call_count), 0), COALESCE(SUM(failed_count), 0),
+		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+		 COALESCE(SUM(cached_input_tokens), 0), COALESCE(SUM(total_tokens), 0),
 		 COALESCE(SUM(total_cost_micro_usd), 0),
 		 COALESCE(SUM(avg_latency_ms * request_count) / NULLIF(SUM(request_count), 0), 0),
 		 COALESCE(SUM(avg_tokens_per_second * request_count) / NULLIF(SUM(request_count), 0), 0),
@@ -106,16 +118,20 @@ func (r *usageRepo) ListTopAgentUsageFromDaily(ctx context.Context, query biz.Us
 	var result []biz.UsageBreakdownRow
 	for rows.Next() {
 		var item biz.UsageBreakdownRow
-		if err = rows.Scan(&item.AgentID, &item.AgentKey, &item.CallCount, &item.InputTokens, &item.OutputTokens, &item.TotalTokens, &item.TotalCostMicroUSD, &item.AvgLatencyMS, &item.AvgTokensPerSecond, &item.SuccessRate); err != nil {
+		if err = rows.Scan(&item.AgentID, &item.AgentKey, &item.CallCount, &item.FailedCount, &item.InputTokens, &item.OutputTokens, &item.CachedInputTokens, &item.TotalTokens, &item.TotalCostMicroUSD, &item.AvgLatencyMS, &item.AvgTokensPerSecond, &item.SuccessRate); err != nil {
 			return nil, entErrToBizErr(err, apierror.DomainData)
 		}
+		item.CacheHitRate = computeCacheHitRate(item.CachedInputTokens, item.InputTokens)
 		result = append(result, item)
 	}
 	return result, entErrToBizErr(rows.Err(), apierror.DomainData)
 }
 
 func usageDailyWhere(query biz.UsageQuery) (string, []any) {
-	parts := []string{sqlUsageBillableKind}
+	parts := []string{}
+	if query.UsageKind != biz.UsageKindTeamTurn {
+		parts = append(parts, sqlUsageBillableKind)
+	}
 	args := []any{}
 	if query.StartDate != "" {
 		parts = append(parts, "date_key >= ?")

@@ -134,6 +134,9 @@ export function federationOrgColumns(t: ComposerTranslation): RegistryTableColum
       'left',
       REGISTRY_COL_W.metric,
     ),
+    registryCol<FederationOrg>('policy', t('connect.a2a.policyBtn'), 'id', 'left', REGISTRY_COL_W.name, {
+      cardRole: 'meta',
+    }),
     registryCol<FederationOrg>(
       'auth_type',
       t('a2a.federation.orgColAuth'),
@@ -150,7 +153,7 @@ export function federationOrgColumns(t: ComposerTranslation): RegistryTableColum
       t('a2a.federation.orgColJoinedAt'),
       'joined_at',
       'left',
-      REGISTRY_COL_W.nameWide,
+      REGISTRY_COL_W.time,
       { cardRole: 'meta' },
     ),
     registryColActions<FederationOrg>(REGISTRY_COL_W.actionsWide, ''),
@@ -190,6 +193,7 @@ export function federationDirectoryColumns(t: ComposerTranslation): RegistryTabl
       'left',
       REGISTRY_COL_W.content,
     ),
+    registryColActions<FederationAgentEntry>(REGISTRY_COL_W.actions, ''),
   ];
 }
 

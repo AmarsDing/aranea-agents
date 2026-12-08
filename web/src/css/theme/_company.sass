@@ -1,7 +1,6 @@
 // 看板 › 总览（/ceo/company）：一张图管全部公司。类名 kb- 前缀，取值只走 --nt-* 令牌。
 // 版面：画布占满整页（没有结论行、没有底部详情条）；我 → 各公司横排（总经理在公司卡里）→ 部门竖排 → Agent 竖排。
 // 点节点时右侧出检视栏，画布让出位置；宽度不够时画布自己横向滚动，页面不出横向滚动条。
-@import "./_nt-tokens.css"
 
 .kb-page
   display: flex
@@ -124,9 +123,13 @@
 
 .kb-row
   display: flex
-  align-items: center
+  align-items: flex-start
   gap: var(--nt-space-2)
   min-width: 0
+
+  > .q-icon,
+  > .kb-av
+    margin-top: calc(var(--nt-space-1) / 2)
 
 .kb-row--figure
   align-items: baseline
@@ -162,11 +165,12 @@
   gap: var(--nt-space-4)
   width: min(820px, 100%)
   margin-top: var(--nt-space-2)
-  border-color: color-mix(in srgb, var(--nt-warn) 55%, transparent)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 11%, transparent), color-mix(in srgb, var(--nt-warn) 3%, transparent)), var(--nt-glass-panel)
-
+  border-color: var(--nt-border-2)
+  background: var(--nt-glass-panel)
   &:hover
-    border-color: var(--nt-warn)
+    border-color: var(--nt-accent-border)
+  &:has(.kb-preview-identity[aria-pressed='true'])
+    border-color: var(--nt-accent)
 
   .kb-loop
     flex: none
@@ -178,11 +182,11 @@
   place-items: center
   width: 40px
   height: 40px
-  border-radius: var(--nt-radius-pill)
-  background: var(--nt-warn)
-  color: var(--nt-on-accent)
+  border-radius: var(--nt-radius-m)
+  background: color-mix(in srgb, var(--nt-warn) 12%, var(--nt-data-bg))
+  border: 1px solid color-mix(in srgb, var(--nt-warn) 42%, var(--nt-border-1))
+  color: var(--nt-warn)
   font-weight: 700
-  box-shadow: var(--nt-glow-warn)
 
 .kb-me__cost
   display: grid
@@ -202,7 +206,7 @@
 .kb-loop
   display: grid
   grid-template-columns: repeat(4, minmax(0, 1fr))
-  gap: 1px
+  gap: calc(var(--nt-space-1) / 2)
   margin: 0
   overflow: hidden
   background: var(--nt-border-0)
@@ -232,6 +236,10 @@
 
 .kb-loop--sm .kb-loop__cell dd
   font-size: var(--nt-fs-panel)
+
+.kb-co__body .kb-loop__cell dt
+  overflow-wrap: anywhere
+  white-space: normal
 
 .kb-loop__cell--waiting dd
   color: var(--nt-warn)
@@ -287,21 +295,29 @@
 
 .kb-co__body
   width: 100%
-  border-top: 2px solid var(--kb-c)
+  background: linear-gradient(145deg, color-mix(in srgb, var(--kb-c) 10%, transparent), transparent 38%), var(--nt-glass-panel)
+  border-top-color: color-mix(in srgb, var(--kb-c) 50%, var(--nt-border-1))
 
   > .kb-row:first-child
+    min-height: calc(var(--nt-fs-title) * 2.8)
     padding-right: var(--nt-space-8)
 
+  .kb-node__name
+    display: -webkit-box
+    white-space: normal
+    -webkit-line-clamp: 2
+    -webkit-box-orient: vertical
+    overflow-wrap: anywhere
+
   &:hover
-    border-color: color-mix(in srgb, var(--kb-c) 70%, transparent)
-    border-top-color: var(--kb-c)
+    border-color: color-mix(in srgb, var(--kb-c) 65%, var(--nt-border-1))
 
   &[aria-pressed='true']
     border-color: var(--kb-c)
-    box-shadow: 0 0 0 1px var(--kb-c), 0 0 28px color-mix(in srgb, var(--kb-c) 28%, transparent)
+    box-shadow: var(--nt-glow-accent)
 
 .kb-co--attention .kb-co__body:not([aria-pressed='true'])
-  box-shadow: var(--nt-shadow-depth), 0 0 0 1px color-mix(in srgb, var(--nt-warn) 35%, transparent)
+  border-bottom-color: color-mix(in srgb, var(--nt-warn) 35%, var(--nt-border-1))
 
 .kb-co__mark
   flex: none
@@ -309,13 +325,35 @@
   height: 10px
   border-radius: var(--nt-radius-pill)
   background: var(--kb-c)
-  box-shadow: 0 0 10px var(--kb-c)
+
+.kb-co__body .kb-row--figure
+  align-items: start
+  justify-content: space-between
+  padding-block: var(--nt-space-2)
+  border-top: 1px solid var(--nt-border-1)
+
+.kb-co__metric
+  display: grid
+  align-content: start
+  gap: var(--nt-space-1)
+  min-width: 0
 
 .kb-co__cost
-  margin-left: auto
+  justify-items: end
+  text-align: right
+
+.kb-co__spend
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-num-lg)
+  font-weight: 600
+  line-height: 1.35
+  overflow-wrap: anywhere
+
+.kb-co__metric-label
   color: var(--nt-text-2)
-  font-size: var(--nt-fs-caption)
-  white-space: nowrap
+  font-size: var(--nt-fs-micro)
+  line-height: 1.3
+  overflow-wrap: anywhere
 
 .kb-figure
   color: var(--nt-text-0)
@@ -328,23 +366,36 @@
     font-size: var(--nt-fs-panel)
     font-weight: 400
 
-// 总经理：一行，雷达图标今天跑过才转
+// 总经理姓名与近期巡视或汇报共用同一条组织信息带
 .kb-ceo
+  display: grid
+  grid-template-columns: auto minmax(0, 1fr)
+  row-gap: 0
   padding: var(--nt-space-1) var(--nt-space-2)
-  background: color-mix(in srgb, var(--nt-accent) 7%, transparent)
-  border: 1px solid color-mix(in srgb, var(--nt-accent) 28%, transparent)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-m)
+  .kb-radar
+    grid-column: 1
+    grid-row: 1 / 3
 
 .kb-ceo--unset
+  display: flex
+  min-height: var(--nt-space-10)
   border-style: dashed
   background: none
 
 .kb-ceo__name
-  flex: 1
+  grid-column: 2
   min-width: 0
+  color: var(--nt-text-1)
+  line-height: 1.3
 
 .kb-ceo__time
-  flex: none
+  grid-column: 2
+  min-width: 0
+  font-size: var(--nt-fs-micro)
+  line-height: 1.3
 
 .kb-radar
   position: relative
@@ -475,18 +526,18 @@
   display: flex
   align-items: center
   min-height: 40px
-  background: var(--nt-data-raised)
-  border: 1px solid var(--nt-border-0)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-m)
   transition: border-color var(--nt-transition), background-color var(--nt-transition)
 
   &:hover
-    border-color: color-mix(in srgb, var(--kb-c) 60%, transparent)
+    background: var(--nt-data-raised)
+    border-color: color-mix(in srgb, var(--kb-c) 55%, var(--nt-border-1))
 
   &:has(> .kb-dept__body[aria-pressed='true'])
     border-color: var(--kb-c)
     background: var(--nt-bg-2)
-    box-shadow: 0 0 0 1px var(--kb-c)
 
 .kb-dept--attention
   border-color: color-mix(in srgb, var(--nt-warn) 55%, transparent)
@@ -499,13 +550,19 @@
     color: var(--nt-text-2)
 
 .kb-dept__body
-  display: flex
+  display: grid
   flex: 1
+  grid-template-columns: auto minmax(0, 1fr) auto
+  align-content: center
   align-items: center
-  gap: var(--nt-space-2)
+  column-gap: var(--nt-space-2)
   min-width: 0
   min-height: 38px
-  padding: 0 var(--nt-space-2) 0 var(--nt-space-3)
+  padding: var(--nt-space-1) var(--nt-space-2) var(--nt-space-1) var(--nt-space-3)
+  .kb-dept__name
+    grid-area: 1 / 2
+  .kb-dept__fig
+    grid-area: 1 / 3
   background: none
   border: 0
   border-radius: var(--nt-radius-m)
@@ -530,6 +587,15 @@
   color: var(--nt-text-2)
   font-size: var(--nt-fs-caption)
   text-align: right
+
+.kb-dept__badges
+  display: flex
+  grid-column: 2 / 4
+  flex-wrap: wrap
+  gap: var(--nt-space-1)
+  margin-top: var(--nt-space-1)
+  &:empty
+    display: none
 
 // Agent 行
 .kb-agent
@@ -702,6 +768,7 @@
   min-height: 0
   padding: var(--nt-space-4)
   overflow-y: auto
+  overscroll-behavior: contain
 
 .kb-insp__now
   max-width: 72ch
@@ -765,7 +832,7 @@
 
 .kb-insp__list
   display: grid
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   margin: 0
   padding: 0
   list-style: none

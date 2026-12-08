@@ -2,6 +2,7 @@ package a2a
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -108,6 +109,28 @@ func (u *FederationUsecase) RegisterOrg(ctx context.Context, org FederationOrg) 
 	if strings.TrimSpace(org.Name) == "" || strings.TrimSpace(org.Domain) == "" {
 		return FederationOrg{}, apierror.BadRequest(apierror.DomainA2AFed, "name and domain are required")
 	}
+	if tl := strings.TrimSpace(org.TrustLevel); tl != "" {
+		switch tl {
+		case TrustLevelTrusted, TrustLevelNeutral, TrustLevelUntrusted:
+			org.TrustLevel = tl
+		default:
+			return FederationOrg{}, apierror.BadRequest(apierror.DomainA2AFed, "invalid trust_level: %s", tl)
+		}
+	}
+	if at := strings.TrimSpace(org.AuthType); at != "" {
+		if !validAuthTypes[at] {
+			return FederationOrg{}, apierror.BadRequest(apierror.DomainA2AFed, "invalid auth_type: %s", at)
+		}
+		org.AuthType = at
+	} else {
+		org.AuthType = AuthTypeNone
+	}
+	if cfg := strings.TrimSpace(org.AuthConfigJSON); cfg != "" {
+		var parsed map[string]any
+		if err := json.Unmarshal([]byte(cfg), &parsed); err != nil || parsed == nil {
+			return FederationOrg{}, apierror.BadRequest(apierror.DomainA2AFed, "auth_config_json must be a valid JSON object")
+		}
+	}
 	return u.orgs.UpsertOrg(ctx, org)
 }
 
@@ -149,6 +172,9 @@ func (u *FederationUsecase) SetTrustLevel(ctx context.Context, id, trustLevel st
 func (u *FederationUsecase) UpsertPolicy(ctx context.Context, p FederationPolicy) (FederationPolicy, error) {
 	if strings.TrimSpace(p.CallerOrgID) == "" || strings.TrimSpace(p.CalleeOrgID) == "" {
 		return FederationPolicy{}, apierror.BadRequest(apierror.DomainA2AFed, "caller_org_id and callee_org_id are required")
+	}
+	if strings.TrimSpace(p.Action) == "" {
+		p.Action = PolicyActionAllow
 	}
 	switch p.Action {
 	case PolicyActionAllow, PolicyActionDeny, PolicyActionApproval:
@@ -277,6 +303,9 @@ func (u *FederationUsecase) InvokeFederated(ctx context.Context, in FederatedInv
 	result.AuditID = allowed.ID
 	remote, err := u.resolveFederatedTarget(ctx, in.Workspace, org.ID, in.AgentID)
 	if err != nil {
+		auditCtx, auditCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		u.gov.Audit.RecordResult(auditCtx, allowed.ID, FederationCallStatusError, 0, err.Error())
+		auditCancel()
 		u.flowError(ctx, "a2a.invoke.remote", "A2A 远端目标解析失败",
 			FlowLogPair{Key: "org_id", Value: org.ID},
 			FlowLogPair{Key: "agent_id", Value: in.AgentID},
@@ -286,13 +315,15 @@ func (u *FederationUsecase) InvokeFederated(ctx context.Context, in FederatedInv
 	start := time.Now()
 	out, invokeErr := u.executor.InvokeRemote(ctx, remote, in.Capability, in.PayloadJSON, in.TimeoutSec)
 	result.LatencyMs = time.Since(start).Milliseconds()
+	auditCtx, auditCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer auditCancel()
 	if invokeErr != nil {
 		result.Status = FederationCallStatusError
 		if errors.Is(invokeErr, context.DeadlineExceeded) {
 			result.Status = FederationCallStatusTimeout
 		}
 		result.ErrorMessage = invokeErr.Error()
-		u.gov.Audit.RecordResult(ctx, allowed.ID, result.Status, result.LatencyMs, invokeErr.Error())
+		u.gov.Audit.RecordResult(auditCtx, allowed.ID, result.Status, result.LatencyMs, invokeErr.Error())
 		u.flowError(ctx, "a2a.invoke.remote", "A2A 远端调用失败",
 			FlowLogPair{Key: "org_id", Value: org.ID},
 			FlowLogPair{Key: "agent_id", Value: remote.ID},
@@ -308,7 +339,7 @@ func (u *FederationUsecase) InvokeFederated(ctx context.Context, in FederatedInv
 	}
 	result.Status = FederationCallStatusSuccess
 	result.ResultJSON = out
-	u.gov.Audit.RecordResult(ctx, allowed.ID, result.Status, result.LatencyMs, "")
+	u.gov.Audit.RecordResult(auditCtx, allowed.ID, result.Status, result.LatencyMs, "")
 	u.flowDone(ctx, "a2a.invoke.remote", "A2A 远端调用完成",
 		FlowLogPair{Key: "org_id", Value: org.ID},
 		FlowLogPair{Key: "agent_id", Value: remote.ID},

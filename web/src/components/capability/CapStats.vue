@@ -13,7 +13,13 @@
       @click="stat.clickable && emit('pick', stat.key)"
     >
       <span class="cap-stats__value">{{ stat.value }}</span>
-      <span class="cap-stats__label">{{ stat.label }}</span>
+      <span v-if="stat.sub" class="cap-stats__meta">
+        <span class="cap-stats__label">{{ stat.label }}</span>
+        <span class="cap-stats__sub" :class="{ 'cap-mono': stat.subMono }" :title="stat.hint || stat.sub">
+          {{ stat.sub }}
+        </span>
+      </span>
+      <span v-else class="cap-stats__label">{{ stat.label }}</span>
     </component>
   </div>
 </template>

@@ -24,10 +24,17 @@ type DecayInput struct {
 	Now         time.Time // reference time (usually time.Now())
 }
 
+const (
+	// ebbinghausBaseStabilityHours sets the baseline memory stability S_0 (7 days).
+	// Decoupled from n_t so unaccessed memories decay monotonically with elapsed
+	// time instead of collapsing to the constant exp(-1/1.001) ≈ 0.368.
+	ebbinghausBaseStabilityHours = 168.0
+)
+
 // ComputeDecay returns R_t = exp(-n_t / S_t) where:
 //
 //	n_t = hours since last access
-//	S_t = stability = creationAgeHours + accessCount*24 + 0.001*creationAgeHours
+//	S_t = S_0 + accessCount*24 + 0.15*ln(1+creationAgeHours)*24
 //
 // Returns 1.0 when no decay applies (just created, just accessed, or missing timestamps).
 // Returns a value in [0, 1] — higher means more reachable (less forgotten).
@@ -57,13 +64,15 @@ func (c *EbbinghausDecayCalculator) ComputeDecay(in DecayInput) float64 {
 		}
 	}
 
-	// S_t = U_t + F_t + ε·T
-	//   U_t = creation age (stability grows with age)
-	//   F_t = access frequency factor (each access adds 24h of stability)
-	//   ε·T = small epsilon to prevent division by zero
-	sT := creationAgeHours + float64(in.AccessCount)*24 + 0.001*creationAgeHours
+	access := in.AccessCount
+	if access < 0 {
+		access = 0
+	}
+	// Stability S_t grows with baseline S_0 (168h), reinforcement frequency
+	// (+24h per effective access), and sub-linear logarithmic age maturation.
+	sT := ebbinghausBaseStabilityHours + float64(access)*24.0 + 0.15*math.Log1p(creationAgeHours)*24.0
 	if sT <= 0 {
-		sT = 1.0 // safety guard against division by zero
+		sT = ebbinghausBaseStabilityHours
 	}
 
 	return math.Exp(-nT / sT)

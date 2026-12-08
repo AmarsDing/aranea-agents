@@ -13,7 +13,15 @@ import { findNavTrail, navLeafVisible } from './navView';
  */
 
 /** 与菜单权限无关、必须可直达的页面（避免把用户锁死在 403）。 */
-const ALWAYS_ALLOWED = new Set(['/', '/workbench', '/overview', '/403', '/login', '/force-reset-password', '/mobile/server-setup']);
+const ALWAYS_ALLOWED = new Set([
+  '/',
+  '/workbench',
+  '/overview',
+  '/403',
+  '/login',
+  '/force-reset-password',
+  '/mobile/server-setup',
+]);
 
 export type RouteAccessInput = {
   path: string;

@@ -70,6 +70,21 @@ func (s *AgentService) assertAgentMutateAccess(ctx context.Context, agentID stri
 	return s.checkAgentAccess(ctx, agentID, true)
 }
 
+// canMutateSharedResource reports whether an HTTP caller is authorized to
+// mutate shared/legacy catalog rows (workspace_id == ""). Superadmins are
+// always allowed; default-workspace admins/sysadmins are allowed; tenant
+// callers remain strictly fail-closed.
+func canMutateSharedResource(ctx context.Context, callerWS string) bool {
+	claims, ok := auth.FromContext(ctx)
+	if !ok || claims == nil {
+		return false
+	}
+	if claims.HasRole("superadmin") {
+		return true
+	}
+	return callerWS == workspace.DefaultWorkspaceID && (claims.HasAdminAccess() || claims.HasRole("sysadmin"))
+}
+
 func (s *AgentService) checkAgentAccess(ctx context.Context, agentID string, mutate bool) error {
 	if agentID == "" {
 		return nil
@@ -86,14 +101,8 @@ func (s *AgentService) checkAgentAccess(ctx context.Context, agentID string, mut
 	callerWS := workspace.IDFromContext(ctx)
 	if mutate {
 		err = workspace.AssertWorkspaceMutate(callerWS, agentWS)
-		// 内置 agent（__spirit__ 等 system_builtin）是共享行（workspace_id=""），
-		// P2-B fail-closed 会让 default 工作区的管理员保存设置/收藏/工具策略时
-		// 莫名 404。管理端设置页本就开放内置 agent 编辑，此处对 admin 明确放行；
-		// 租户（非 admin access）调用方仍保持 fail-closed。
-		if err != nil && agentWS == "" {
-			if claims, ok := auth.FromContext(ctx); ok && claims.HasAdminAccess() {
-				err = nil
-			}
+		if err != nil && agentWS == "" && canMutateSharedResource(ctx, callerWS) {
+			err = nil
 		}
 	} else {
 		err = workspace.AssertWorkspaceOrShared(callerWS, agentWS)
@@ -191,6 +200,9 @@ func (s *AgentService) ListAgents(ctx context.Context, req *v1.ListAgentsRequest
 // CreateAgent implements POST /v1/agents.
 func (s *AgentService) CreateAgent(ctx context.Context, req *v1.CreateAgentRequest) (*v1.Agent, error) {
 	a := fromProtoCreate(req)
+	if err := assertAgentPrivilegedInput(ctx, a); err != nil {
+		return nil, err
+	}
 	// P2-B: 租户 caller 创建的 agent 绑定到 caller workspace；系统 caller 创建共享 agent（workspace_id=""）。
 	if !workspace.IsSystem(ctx) {
 		a.WorkspaceID = workspace.IDFromContext(ctx)
@@ -237,6 +249,9 @@ func (s *AgentService) UpdateAgent(ctx context.Context, req *v1.UpdateAgentReque
 		return nil, err
 	}
 	patch := fromProtoAgent(req.GetAgent())
+	if err := assertAgentPrivilegedInput(ctx, patch); err != nil {
+		return nil, err
+	}
 	patch.WorkspaceID = "" // P2-B: workspace_id immutable on update
 	s.lg.Info("更新 Agent", loggateway.StepID("agent.crud.update"), loggateway.Str("agent_id", req.GetId()), loggateway.Str("agent_key", patch.AgentKey))
 	a, err := s.uc.Update(ctx, req.GetId(), patch)
@@ -281,7 +296,7 @@ func (s *AgentService) DeleteAgent(ctx context.Context, req *v1.DeleteAgentReque
 	}
 	s.logAgentFlow(ctx, "agent.crud.delete", "Agent 已删除", nil,
 		event.P("agent_id", req.GetId()), event.P("agent_key", agentKey))
-	invalidateAgentBuildCache(req.GetId())
+	evictAgentBuildCache(req.GetId())
 	recordAudit(ctx, s.mon, biz.AdminAuditEntry{
 		Action:     biz.AuditAction(biz.AuditVerbDelete, "agent"),
 		Resource:   "agent",

@@ -59,7 +59,8 @@ func TestAgentBridgeDecision_Approve(t *testing.T) {
 	e.svc.SetDecisionCollector(cc)
 
 	taskID := dispatchPermissionTask(t, e, bridgePermOpts)
-	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, agentbridge.DecisionApprove); err != nil {
+	approvalID := requirePendingApprovalID(t, e, taskID)
+	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, approvalID, agentbridge.DecisionApprove); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
 	if len(cc.recs) != 1 {
@@ -101,7 +102,8 @@ func TestAgentBridgeDecision_Deny(t *testing.T) {
 	e.svc.SetDecisionCollector(cc)
 
 	taskID := dispatchPermissionTask(t, e, bridgePermOpts)
-	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, agentbridge.DecisionDeny); err != nil {
+	approvalID := requirePendingApprovalID(t, e, taskID)
+	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, approvalID, agentbridge.DecisionDeny); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
 	if len(cc.recs) != 1 {
@@ -122,7 +124,8 @@ func TestAgentBridgeDecision_AlwaysGrantScope(t *testing.T) {
 	e.svc.SetDecisionCollector(cc)
 
 	taskID := dispatchPermissionTask(t, e, bridgePermOpts)
-	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, agentbridge.DecisionAlways); err != nil {
+	approvalID := requirePendingApprovalID(t, e, taskID)
+	if err := e.svc.ConfirmBridgePermission(context.Background(), taskID, approvalID, agentbridge.DecisionAlways); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
 	if len(cc.recs) != 1 {

@@ -69,7 +69,15 @@
       </div>
 
       <div v-else-if="preview.preview_kind === 'image'" class="artifact-preview__image">
-        <img :src="imageSrc" :alt="preview.meta.name" class="artifact-preview__img" />
+        <button
+          type="button"
+          class="artifact-preview__img-btn"
+          :aria-label="t('chat.imageAnnotate.openHint', '点击放大并标注')"
+          @click="annotatorOpen = true"
+        >
+          <img :src="imageSrc" :alt="preview.meta.name" class="artifact-preview__img" />
+          <q-tooltip>{{ t('chat.imageAnnotate.openHint', '点击放大并标注') }}</q-tooltip>
+        </button>
       </div>
 
       <div v-else-if="preview.preview_kind === 'pdf'" class="artifact-preview__pdf">
@@ -102,6 +110,14 @@
       {{ error }}
       <q-btn flat dense :label="t('taskWorkspace.retry')" @click="loadPreview" />
     </div>
+
+    <ChatImageAnnotatorDialog
+      v-if="preview?.preview_kind === 'image'"
+      :open="annotatorOpen"
+      :src="imageSrc"
+      :title="preview.meta.name"
+      @update:open="(v: boolean) => (annotatorOpen = v)"
+    />
   </div>
 </template>
 
@@ -111,6 +127,7 @@ import { useI18n } from 'vue-i18n';
 import { computed, nextTick, ref, watch } from 'vue';
 import { renderChatMarkdown } from '../chat/chatMessageMarkdown';
 import { useChatCodeCopy } from '../chat/composables/useChatMessageScroll';
+import ChatImageAnnotatorDialog from '../../components/chat/ChatImageAnnotatorDialog.vue';
 import { useArtifactPreview } from './useArtifactPreview';
 import type { ArtifactMeta, ArtifactTextQuote } from './types';
 
@@ -138,6 +155,7 @@ const { preview, loading, error, mediaError, kindIcon, imageSrc, pdfSrc, inlineM
   );
 const textElement = ref<HTMLElement | null>(null);
 const selectedText = ref('');
+const annotatorOpen = ref(false);
 const showSource = ref(false);
 const isMarkdown = computed(
   () => preview.value?.meta.mime_type === 'text/markdown' || /\.md(?:own)?$/i.test(preview.value?.meta.name ?? ''),
@@ -175,9 +193,9 @@ function onQuote() {
 <style scoped lang="sass">
 .artifact-preview__name
   flex: 1 1 100%
-  font-size: 15px
+  font-size: var(--nt-fs-title)
 .artifact-preview__reading
-  font-size: 15px
+  font-size: var(--nt-fs-title)
   line-height: 1.65
   overflow-wrap: anywhere
   color: var(--color-text-primary)
@@ -197,7 +215,7 @@ function onQuote() {
     overflow-x: auto
     border-collapse: collapse
   :deep(th), :deep(td)
-    padding: 6px 8px
+    padding: var(--nt-space-1) var(--nt-space-2)
     border: 1px solid var(--glass-border)
   :deep(a)
     color: var(--color-accent-text)
@@ -210,6 +228,13 @@ function onQuote() {
     color: var(--color-text-primary)
 .artifact-preview__audio-el
   width: 100%
+
+.artifact-preview__img-btn
+  display: inline-block
+  padding: 0
+  border: 0
+  background: transparent
+  cursor: zoom-in
 
 .artifact-preview__video-el
   max-width: 100%

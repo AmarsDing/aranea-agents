@@ -75,6 +75,7 @@ func fromProtoTokenUsageEvent(p *v1.TokenUsageEvent) biz.TokenUsageEvent {
 		InputTokens:                   int(p.GetInputTokens()),
 		OutputTokens:                  int(p.GetOutputTokens()),
 		CachedInputTokens:             int(p.GetCachedInputTokens()),
+		CacheWriteTokens:              int(p.GetCacheWriteTokens()),
 		ReasoningTokens:               int(p.GetReasoningTokens()),
 		EmbeddingTokens:               int(p.GetEmbeddingTokens()),
 		TotalTokens:                   int(p.GetTotalTokens()),
@@ -86,6 +87,7 @@ func fromProtoTokenUsageEvent(p *v1.TokenUsageEvent) biz.TokenUsageEvent {
 		InputCostMicroUSD:             p.GetInputCostMicroUsd(),
 		OutputCostMicroUSD:            p.GetOutputCostMicroUsd(),
 		CachedInputCostMicroUSD:       p.GetCachedInputCostMicroUsd(),
+		CacheWriteCostMicroUSD:        p.GetCacheWriteCostMicroUsd(),
 		ReasoningCostMicroUSD:         p.GetReasoningCostMicroUsd(),
 		EmbeddingCostMicroUSD:         p.GetEmbeddingCostMicroUsd(),
 		TotalCostMicroUSD:             p.GetTotalCostMicroUsd(),
@@ -196,13 +198,19 @@ func toProtoUsageSummary(s biz.UsageSummary) *v1.UsageSummary {
 		SuccessCount:       int32(s.SuccessCount),
 		FailedCount:        int32(s.FailedCount),
 		CancelledCount:     int32(s.CancelledCount),
-		InputTokens:        int32(s.InputTokens),
-		OutputTokens:       int32(s.OutputTokens),
-		TotalTokens:        int32(s.TotalTokens),
+		InputTokens:        int64(s.InputTokens),
+		OutputTokens:       int64(s.OutputTokens),
+		CachedInputTokens:  int64(s.CachedInputTokens),
+		CacheWriteTokens:   int64(s.CacheWriteTokens),
+		ReasoningTokens:    int64(s.ReasoningTokens),
+		EmbeddingTokens:    int64(s.EmbeddingTokens),
+		TotalTokens:        int64(s.TotalTokens),
 		TotalCostMicroUsd:  s.TotalCostMicroUSD,
 		AvgLatencyMs:       s.AvgLatencyMS,
+		AvgTtftMs:          s.AvgTTFTMS,
 		AvgTokensPerSecond: s.AvgTokensPerSecond,
 		SuccessRate:        s.SuccessRate,
+		CacheHitRate:       s.CacheHitRate,
 	}
 }
 
@@ -210,15 +218,19 @@ func toProtoUsageTrendPoint(p biz.UsageTrendPoint) *v1.UsageTrendPoint {
 	return &v1.UsageTrendPoint{
 		DateKey:            p.DateKey,
 		CallCount:          int32(p.CallCount),
-		InputTokens:        int32(p.InputTokens),
-		OutputTokens:       int32(p.OutputTokens),
-		TotalTokens:        int32(p.TotalTokens),
+		InputTokens:        int64(p.InputTokens),
+		OutputTokens:       int64(p.OutputTokens),
+		CachedInputTokens:  int64(p.CachedInputTokens),
+		CacheWriteTokens:   int64(p.CacheWriteTokens),
+		TotalTokens:        int64(p.TotalTokens),
 		TotalCostMicroUsd:  p.TotalCostMicroUSD,
 		SuccessCount:       int32(p.SuccessCount),
 		FailedCount:        int32(p.FailedCount),
 		CancelledCount:     int32(p.CancelledCount),
 		AvgLatencyMs:       p.AvgLatencyMS,
+		AvgTtftMs:          p.AvgTTFTMS,
 		AvgTokensPerSecond: p.AvgTokensPerSecond,
+		CacheHitRate:       p.CacheHitRate,
 	}
 }
 
@@ -230,13 +242,18 @@ func toProtoUsageBreakdownRow(r biz.UsageBreakdownRow) *v1.UsageBreakdownRow {
 		AgentId:            r.AgentID,
 		AgentKey:           r.AgentKey,
 		CallCount:          int32(r.CallCount),
-		InputTokens:        int32(r.InputTokens),
-		OutputTokens:       int32(r.OutputTokens),
-		TotalTokens:        int32(r.TotalTokens),
+		FailedCount:        int32(r.FailedCount),
+		InputTokens:        int64(r.InputTokens),
+		OutputTokens:       int64(r.OutputTokens),
+		CachedInputTokens:  int64(r.CachedInputTokens),
+		CacheWriteTokens:   int64(r.CacheWriteTokens),
+		TotalTokens:        int64(r.TotalTokens),
 		TotalCostMicroUsd:  r.TotalCostMicroUSD,
 		AvgLatencyMs:       r.AvgLatencyMS,
+		AvgTtftMs:          r.AvgTTFTMS,
 		AvgTokensPerSecond: r.AvgTokensPerSecond,
 		SuccessRate:        r.SuccessRate,
+		CacheHitRate:       r.CacheHitRate,
 	}
 }
 
@@ -295,6 +312,8 @@ func toProtoTokenUsageEvent(e biz.TokenUsageEvent) *v1.TokenUsageEvent {
 		AgentName:                      e.AgentName,
 		SessionTitle:                   e.SessionTitle,
 		TeamName:                       e.TeamName,
+		CacheWriteTokens:               int32(e.CacheWriteTokens),
+		CacheWriteCostMicroUsd:         e.CacheWriteCostMicroUSD,
 	}
 }
 
@@ -315,7 +334,7 @@ func toProtoUsageModelInsights(items []biz.UsageModelInsight) []*v1.UsageModelIn
 			ModelApiId:         m.ModelAPIID,
 			ModelDisplayName:   m.ModelDisplayName,
 			CallCount:          int32(m.CallCount),
-			TotalTokens:        int32(m.TotalTokens),
+			TotalTokens:        int64(m.TotalTokens),
 			TotalCostMicroUsd:  m.TotalCostMicroUSD,
 			AvgLatencyMs:       m.AvgLatencyMS,
 			AvgTokensPerSecond: m.AvgTokensPerSecond,

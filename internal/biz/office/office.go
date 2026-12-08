@@ -73,6 +73,20 @@ const (
 	DraftStatusRejected = "rejected"
 )
 
+// 应用启动器类型（office_apps.kind）。
+const (
+	AppKindWeb     = "web"
+	AppKindDesktop = "desktop"
+)
+
+// 网页应用登录携带模式（office_apps.auth_mode）。
+const (
+	AppAuthModeNone   = "none"
+	AppAuthModeForm   = "form"
+	AppAuthModeCookie = "cookie"
+	AppAuthModeHeader = "header"
+)
+
 // 领域哨兵错误（service 层经 apierror.IsCode 之外的谓词映射 HTTP 状态：
 // 冲突 409 / 未找到 404 / 非法入参 400 / 前置状态 409）。
 var (
@@ -102,6 +116,26 @@ var (
 	ErrICalTokenNotFound = apierror.NotFound(DomainOffice, "ical token not found")
 	// ErrAppNotFound 应用不存在。
 	ErrAppNotFound = apierror.NotFound(DomainOffice, "app not found")
+	// ErrAppInvalidKind 应用类型不在 web/desktop 白名单内。
+	ErrAppInvalidKind = apierror.BadRequest(DomainOffice, "invalid app kind")
+	// ErrAppTargetRequired 本机应用缺少可执行文件/快捷方式路径。
+	ErrAppTargetRequired = apierror.BadRequest(DomainOffice, "desktop app target path is required")
+	// ErrAppInvalidIconData 图标数据不是合法的 image data URI 或体积超限。
+	ErrAppInvalidIconData = apierror.BadRequest(DomainOffice, "invalid icon data")
+	// ErrAppShortcutParse 拖入的快捷方式无法解析。
+	ErrAppShortcutParse = apierror.BadRequest(DomainOffice, "unable to parse application shortcut")
+	// ErrAppLaunchFailed 拉起本机应用窗口失败。
+	ErrAppLaunchFailed = apierror.Internal(DomainOffice, "failed to launch desktop application")
+	// ErrAppLaunchUnsupported 当前运行环境不支持拉起本机应用（非宿主机/非桌面系统）。
+	ErrAppLaunchUnsupported = apierror.BadRequest(DomainOffice, "desktop app launch is only supported on host desktop")
+	// ErrAppInvalidAuthMode 网页应用登录模式不在 none/form/cookie/header 白名单内。
+	ErrAppInvalidAuthMode = apierror.BadRequest(DomainOffice, "invalid app auth mode")
+	// ErrAppInvalidCookies Cookie 文本或 JSON 格式非法。
+	ErrAppInvalidCookies = apierror.BadRequest(DomainOffice, "invalid cookie format")
+	// ErrAppCryptoUnavailable 凭据加密服务未配置。
+	ErrAppCryptoUnavailable = apierror.Internal(DomainOffice, "app credential encryption unavailable")
+	// ErrAppBrowserNotFound 宿主机未找到 Chrome 或 Microsoft Edge。
+	ErrAppBrowserNotFound = apierror.BadRequest(DomainOffice, "Chrome or Microsoft Edge not found on host")
 	// ErrRejectNoteRequired 驳回必填理由（与 review.v1 同约）。
 	ErrRejectNoteRequired = apierror.BadRequest(DomainOffice, "reject note is required")
 )
@@ -139,26 +173,27 @@ type Event struct {
 	Color           string // 分类色键：'' | work | meeting | personal | focus | travel
 	RRule           string // 重复规则（见 recur.go），空 = 不重复
 	ExDates         string // 跳过的日期 YYYY-MM-DD，逗号分隔
-	// RecurrenceDay 只在按范围展开时填：这一项是系列在哪天的那一次（ID 仍是系列的）。
-	RecurrenceDay string
-	RemindedAt    *time.Time
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	SeriesID        string
+	RecurrenceDay   string
+	RemindedAt      *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // EventPatch 更新时有「是否给了值」之分的字段（nil = 不改），
 // 让清空完成情况、取消全天这类操作可以表达。
 type EventPatch struct {
-	Note     *string // 给了就改（可清空）；nil 时沿用旧口径：patch.Note 非空才改
-	Kind     *string
-	Status   *string
-	AllDay   *bool
-	Outcome  *string
-	Location *string
-	URL      *string
-	Color    *string
-	RRule    *string
-	ExDates  *string
+	ReminderMinutes *int
+	Note            *string // 给了就改（可清空）；nil 时沿用旧口径：patch.Note 非空才改
+	Kind            *string
+	Status          *string
+	AllDay          *bool
+	Outcome         *string
+	Location        *string
+	URL             *string
+	Color           *string
+	RRule           *string
+	ExDates         *string
 }
 
 // DraftItem 草案单条排期项（与 proto ScheduleDraftItem 对应）。
@@ -210,14 +245,48 @@ type ICalToken struct {
 
 // App 应用启动器条目。
 type App struct {
-	ID          string
-	WorkspaceID string
-	Name        string
-	URL         string
-	Icon        string
-	GroupName   string
-	SortOrder   int
-	CreatedAt   time.Time
+	ID                 string
+	WorkspaceID        string
+	Name               string
+	URL                string
+	Icon               string
+	GroupName          string
+	SortOrder          int
+	Kind               string // "web"（默认）| "desktop"
+	TargetPath         string // 本机桌面应用路径
+	LaunchArgs         string // 本机桌面应用启动参数
+	WorkingDir         string // 本机桌面应用工作目录
+	IconData           string // 网页 favicon 或本机应用图标（data:image/...;base64,...）
+	AuthMode           string // "none" | "form" | "cookie" | "header"
+	AuthUsername       string
+	AuthSecretEnc      string // AES-GCM 信封密文（永不输出到 API 响应）
+	PersistSession     bool
+	AuthLoginURL       string
+	AuthUserSelector   string
+	AuthPassSelector   string
+	AuthSubmitSelector string
+	AuthHeaderName     string
+	AuthAutoSubmit     bool
+	CreatedAt          time.Time
+}
+
+// HasAuthSecret 指示是否已落库加密登录凭据。
+func (a *App) HasAuthSecret() bool { return a != nil && a.AuthSecretEnc != "" }
+
+// UsesManagedBrowser 指示点击卡片时是否走宿主机托管 Chrome/Edge 独立会话窗口。
+func (a *App) UsesManagedBrowser() bool {
+	if a == nil || a.Kind != AppKindWeb {
+		return false
+	}
+	return a.PersistSession || (a.AuthMode != "" && a.AuthMode != AppAuthModeNone)
+}
+
+// LocalShortcut 宿主机桌面/开始菜单扫描到的快捷方式候选。
+type LocalShortcut struct {
+	Name         string
+	ShortcutPath string
+	TargetPath   string
+	Source       string // "desktop" | "start_menu"
 }
 
 // ============================================================================
@@ -227,6 +296,9 @@ type App struct {
 // EventRepo 日程事件仓储。
 // Stability:evolving
 type EventRepo interface {
+	WithCalendarTx(ctx context.Context, userID string, fn func(context.Context) error) error
+	ListCalendarEvents(ctx context.Context, userID string) ([]*Event, error)
+	GetOccurrence(ctx context.Context, userID, seriesID, day string) (*Event, error)
 	CreateEvent(ctx context.Context, ev *Event) error
 	// UpdateEvent 按 id+user_id 限定更新（属主隔离在 SQL 内完成）。
 	UpdateEvent(ctx context.Context, ev *Event) error
@@ -245,7 +317,7 @@ type EventRepo interface {
 	// 停机错过的窗口在恢复后首个 tick 补发），按 start_at 升序限量。
 	ListDueReminders(ctx context.Context, now time.Time, limit int) ([]*Event, error)
 	// ListRecurringReminders 带提醒的重复计划系列（未完成、未取消），提醒 worker 自己算下一次。
-	ListRecurringReminders(ctx context.Context, limit int) ([]*Event, error)
+	ListRecurringReminders(ctx context.Context, afterID string, limit int) ([]*Event, error)
 	// SearchEvents 本人日程关键字检索（标题 / 说明 / 完成情况 / 地点），按开始时间倒序限量。
 	SearchEvents(ctx context.Context, userID, keyword string, limit int) ([]*Event, error)
 	// MarkReminded 置提醒已投递标记（与通知落表同事务由调用方组合；
@@ -283,6 +355,7 @@ type ICalTokenRepo interface {
 // Stability:evolving
 type AppRepo interface {
 	UpsertApp(ctx context.Context, a *App) error
+	GetApp(ctx context.Context, id, workspaceID string) (*App, error)
 	DeleteApp(ctx context.Context, id, workspaceID string) error
 	ListApps(ctx context.Context, workspaceID string) ([]*App, error)
 }
@@ -291,7 +364,7 @@ type AppRepo interface {
 // Stability:evolving
 type DraftRepo interface {
 	CreateDraft(ctx context.Context, d *ScheduleDraft) error
-	GetDraft(ctx context.Context, id string) (*ScheduleDraft, error)
+	GetDraft(ctx context.Context, workspaceID, id string) (*ScheduleDraft, error)
 	// ListPendingDrafts 审批中心 schedule_draft 源读口（workspace 维度，
 	// 按 created_at 倒序）。
 	ListPendingDrafts(ctx context.Context, workspaceID string, limit int) ([]*ScheduleDraft, error)
@@ -299,7 +372,7 @@ type DraftRepo interface {
 	// ApproveDraftTx 单事务批准：逐项复检与属主已有事件重叠（任一冲突即
 	// ErrEventConflict 整体回滚）、插入 events、CAS pending→approved
 	// （0 行受影响即 ErrDraftNotPending）。
-	ApproveDraftTx(ctx context.Context, draftID, decidedBy string, events []*Event) error
+	ApproveDraftTx(ctx context.Context, workspaceID, draftID, decidedBy string, events []*Event) error
 	// RejectDraft CAS pending→rejected（0 行受影响即 ErrDraftNotPending）。
-	RejectDraft(ctx context.Context, draftID, decidedBy, note string) error
+	RejectDraft(ctx context.Context, workspaceID, draftID, decidedBy, note string) error
 }

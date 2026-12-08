@@ -4,20 +4,6 @@
     页签：运行追踪 / 事件 / 日志 / 审计 / 桌面；原 Usage、Alerts 页签挪到「健康与告警」(/monitor/health)。
   -->
   <q-page :class="['app-standard-page', 'op-page', 'monitor-page', { 'monitor-page--logs-fill': tab === 'logs' }]">
-    <AppPageHero :title="t('ops.traces.title')" :subtitle="t('ops.traces.hint')">
-      <template #actions>
-        <q-btn
-          flat
-          round
-          dense
-          icon="refresh"
-          :aria-label="t('ops.common.refresh')"
-          :loading="loading"
-          @click="loadAll"
-        />
-      </template>
-    </AppPageHero>
-
     <MonitorErrorBanner v-if="error" :message="error" @retry="loadAll" />
     <MonitorErrorBanner
       v-if="backpressureMessage"
@@ -26,9 +12,30 @@
       @retry="clearBackpressure"
     />
 
-    <q-tabs v-model="tab" class="op-tabs" align="left" no-caps dense inline-label outside-arrows mobile-arrows>
-      <q-tab v-for="item in tabItems" :key="item.name" :name="item.name" :icon="item.icon" :label="item.label" />
-    </q-tabs>
+    <div class="op-tabs-bar">
+      <q-tabs v-model="tab" class="op-tabs" align="left" no-caps dense inline-label outside-arrows mobile-arrows>
+        <q-tab v-for="item in tabItems" :key="item.name" :name="item.name" :icon="item.icon" :label="item.label" />
+      </q-tabs>
+      <div class="op-tabs-bar__actions">
+        <button type="button" class="app-hint-btn" :aria-label="t('ops.traces.hint')">
+          <q-icon name="error_outline" size="15px" aria-hidden="true" />
+          <q-tooltip anchor="bottom middle" self="top middle" :offset="[0, 6]" max-width="380px">
+            {{ t('ops.traces.hint') }}
+          </q-tooltip>
+        </button>
+        <q-btn
+          flat
+          round
+          dense
+          icon="refresh"
+          :aria-label="t('ops.common.refresh')"
+          :loading="loading"
+          @click="loadAll"
+        >
+          <q-tooltip>{{ t('ops.common.refresh') }}</q-tooltip>
+        </q-btn>
+      </div>
+    </div>
 
     <q-tab-panels
       v-model="tab"
@@ -58,6 +65,7 @@
           :page-size="eventsPageSize"
           :type-filter="typeFilter"
           :severity-filter="severityFilter"
+          :keyword-filter="keywordFilter"
           :show-system-events="showSystemEvents"
           @toggle-stream="toggleStream"
           @clear-pulse="confirmClearEvents"
@@ -65,7 +73,9 @@
           @update:page-size="eventsPageSize = $event"
           @update:type-filter="typeFilter = $event"
           @update:severity-filter="severityFilter = $event"
+          @update:keyword-filter="keywordFilter = $event"
           @update:show-system-events="showSystemEvents = $event"
+          @reset-filters="resetHistoryFilters"
           @refresh-history="refreshHistory"
           @open-session="(evt) => openChatSession(evt.completionSessionId || evt.sessionId || '')"
           @open-in-runs="openLinkedRun"
@@ -94,6 +104,7 @@
           v-model:open="traceDetailOpen"
           :detail="traceDetail"
           :detail-spans="detailSpans"
+          :loading="traceDetailLoading"
           :flow-lines="flowLines"
           :active-correlation="activeCorrelation"
           @open-chat-session="openChatSession"
@@ -101,7 +112,13 @@
         />
       </q-tab-panel>
       <q-tab-panel name="logs" class="monitor-logs-panel">
-        <LogStreamPanel :sub-tab="subTab" @update:sub-tab="subTab = $event" @clear-flow="confirmClearFlow" />
+        <LogStreamPanel
+          :sub-tab="subTab"
+          @update:sub-tab="subTab = $event"
+          @clear-flow="confirmClearFlow"
+          @open-trace="openTraceById"
+          @notify="notify"
+        />
       </q-tab-panel>
       <q-tab-panel name="desktop">
         <MonitorDesktopPanel />
@@ -113,7 +130,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import AppPageHero from '../components/layout/AppPageHero.vue';
 import MonitorErrorBanner from '../components/monitor/MonitorErrorBanner.vue';
 import AuditTable from '../components/monitor/AuditTable.vue';
 import LogStreamPanel from '../components/monitor/LogStreamPanel.vue';
@@ -159,6 +175,7 @@ const {
   loadTraces,
   resetTraceFilters,
   openChatSession,
+  openTraceById,
   // Realtime events (pulse 条 + 历史表)
   pulseEvents,
   state: eventsStreamState,
@@ -171,12 +188,15 @@ const {
   pageSize: eventsPageSize,
   typeFilter,
   severityFilter,
+  keywordFilter,
   showSystemEvents,
   refreshHistory,
+  resetHistoryFilters,
   openLinkedRun,
   // Trace flow
   flowLines,
   detailSpans,
+  traceDetailLoading,
   activeCorrelation,
   openTraceDetail,
   traceDetail,

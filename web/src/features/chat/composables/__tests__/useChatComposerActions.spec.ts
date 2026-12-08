@@ -130,7 +130,7 @@ describe('useChatComposerActions', () => {
       expect(deps.sender.sendAgentUserContent).not.toHaveBeenCalled();
     });
 
-    it('cancels an active stream before regenerating', () => {
+    it('cancels an active stream before regenerating', async () => {
       const messages: Message[] = [makeMessage({ id: 'u1', role: 'user', content_markdown: 'hello' })];
       const deps = makeDeps({
         runStatus: ref('running') as Ref<string>,
@@ -141,11 +141,11 @@ describe('useChatComposerActions', () => {
       });
       const { regenerateMessage } = useChatComposerActions(deps);
 
-      regenerateMessage({ id: 'u1', role: 'user', content_markdown: 'hello' });
+      await regenerateMessage({ id: 'u1', role: 'user', content_markdown: 'hello' });
 
-      expect(deps.streamManager.cancelActiveStream).toHaveBeenCalled();
+      expect(deps.streamManager.cancelActiveStream).not.toHaveBeenCalled();
       expect(deps.sender.stopStreaming).toHaveBeenCalledWith('sid-1');
-      expect(deps.sender.sendAgentUserContent).toHaveBeenCalledWith('hello');
+      expect(deps.sender.sendAgentUserContent).toHaveBeenCalledWith('hello', undefined, { forceNewTurn: true });
     });
   });
 

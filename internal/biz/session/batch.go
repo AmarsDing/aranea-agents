@@ -15,6 +15,7 @@ const (
 
 // SessionBatchScope filters sessions for batch archive/delete (same fields as search).
 type SessionBatchScope struct {
+	WorkspaceID   string
 	OwnerType     string
 	AgentID       string
 	TeamID        string
@@ -116,6 +117,7 @@ func scopeToSearchQuery(scope SessionBatchScope, limit, offset int) SessionSearc
 		offset = 0
 	}
 	return SessionSearchQuery{
+		WorkspaceID:   scope.WorkspaceID,
 		OwnerType:     scope.OwnerType,
 		AgentID:       scope.AgentID,
 		TeamID:        scope.TeamID,
@@ -126,6 +128,21 @@ func scopeToSearchQuery(scope SessionBatchScope, limit, offset int) SessionSearc
 		Limit:         limit,
 		Offset:        offset,
 	}
+}
+
+// defaultSessionWorkspaceID mirrors workspace.DefaultWorkspaceID: an empty
+// session workspace_id is treated as the default workspace (same rule as
+// workspace.AssertWorkspace), so batch scoping and access checks agree.
+const defaultSessionWorkspaceID = "default"
+
+func sameSessionWorkspace(sessionWS, scopeWS string) bool {
+	if sessionWS == "" {
+		sessionWS = defaultSessionWorkspaceID
+	}
+	if scopeWS == "" {
+		scopeWS = defaultSessionWorkspaceID
+	}
+	return sessionWS == scopeWS
 }
 
 func validateBatchParams(idCount int, olderThanDays int) error {
@@ -157,8 +174,18 @@ func (uc *SessionUsecase) loadBatchCandidates(ctx context.Context, ids []string,
 		if err != nil {
 			return batchLoadResult{}, err
 		}
+		// Enforce tenant/owner scope even on explicit ID lists so callers
+		// cannot batch-mutate sessions outside their workspace or ownership.
+		allowed := make([]Session, 0, len(out))
 		found := make(map[string]struct{}, len(out))
 		for _, s := range out {
+			if scope.WorkspaceID != "" && !sameSessionWorkspace(s.WorkspaceID, scope.WorkspaceID) {
+				continue
+			}
+			if scope.UserID != "" && s.UserID != "" && s.UserID != scope.UserID {
+				continue
+			}
+			allowed = append(allowed, s)
 			found[s.ID] = struct{}{}
 		}
 		var notFound []string
@@ -167,7 +194,7 @@ func (uc *SessionUsecase) loadBatchCandidates(ctx context.Context, ids []string,
 				notFound = append(notFound, id)
 			}
 		}
-		return batchLoadResult{sessions: out, notFoundIDs: notFound}, nil
+		return batchLoadResult{sessions: allowed, notFoundIDs: notFound}, nil
 	}
 	sessions, truncated, err := uc.loadBatchCandidatesByScope(ctx, scope)
 	if err != nil {

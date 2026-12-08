@@ -47,6 +47,8 @@ const toolsStoreMock = vi.hoisted(() => ({ loadTools: vi.fn(async () => ({ items
 vi.mock('../../../stores/tools', () => ({ useToolsStore: () => toolsStoreMock }));
 const teamsStoreMock = vi.hoisted(() => ({ fetchTeam: vi.fn() }));
 vi.mock('../../../stores/teams', () => ({ useTeamsStore: () => teamsStoreMock }));
+vi.mock('../../agents/api', () => ({ listAgents: vi.fn(async () => []) }));
+vi.mock('../../platform/api', () => ({ listPlatformResources: vi.fn(async () => []) }));
 
 // 子 composable 保持最小化（不相关于保存确认流）
 vi.mock('../useGraphExecute', () => ({

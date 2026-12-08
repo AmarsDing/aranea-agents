@@ -1,33 +1,42 @@
 <template>
-  <q-card flat class="app-entity-glass-panel evaluation-dataset-list">
-    <q-card-section class="text-subtitle1 text-weight-bold">数据集</q-card-section>
-    <q-separator />
-    <q-list separator>
-      <q-item
-        v-for="ds in datasets"
-        :key="ds.id"
-        clickable
-        :active="selectedId === ds.id"
-        active-class="bg-primary text-white"
-        @click="$emit('select', ds.id)"
-      >
-        <q-item-section>
-          <q-item-label>{{ ds.name }}</q-item-label>
-          <q-item-label caption :class="selectedId === ds.id ? 'text-white' : ''"
-            >{{ ds.case_count }} 用例</q-item-label
-          >
-        </q-item-section>
-      </q-item>
-    </q-list>
-    <q-card-section v-if="error" class="evaluation-dataset-list__error text-caption" role="alert">
+  <section class="op-panel evaluation-dataset-list" :aria-label="t('ops.evaluation.datasetListTitle')">
+    <header class="op-panel__head">
+      <h2 class="op-panel__title">
+        {{ t('ops.evaluation.datasetListTitle') }}
+        <span class="op-panel__count op-num">{{ datasets.length }}</span>
+      </h2>
+    </header>
+
+    <div v-if="error" class="op-note op-note--danger" role="alert">
       {{ error }}
-    </q-card-section>
-    <q-card-section v-else-if="!loading && !datasets.length" class="text-grey-7 text-center">暂无数据集</q-card-section>
-  </q-card>
+    </div>
+    <p v-else-if="!loading && !datasets.length" class="op-empty">
+      {{ t('ops.evaluation.noDatasets') }}
+    </p>
+    <ul v-else-if="datasets.length" class="op-list">
+      <li v-for="ds in datasets" :key="ds.id">
+        <button
+          type="button"
+          class="op-row eval-ds-item"
+          :class="{ 'eval-ds-item--active': selectedId === ds.id }"
+          :aria-pressed="selectedId === ds.id"
+          @click="$emit('select', ds.id)"
+        >
+          <span class="op-row__main">
+            <span class="op-row__title" :title="ds.name">{{ ds.name }}</span>
+            <span class="op-row__sub op-num">{{ ds.case_count }} {{ t('ops.evaluation.caseCountUnit') }}</span>
+          </span>
+        </button>
+      </li>
+    </ul>
+  </section>
 </template>
 
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import type { EvalDataset } from '../../features/evaluation/types';
+
+const { t } = useI18n();
 
 defineProps<{
   datasets: EvalDataset[];
@@ -41,3 +50,13 @@ defineEmits<{
   select: [id: string];
 }>();
 </script>
+
+<style scoped lang="sass">
+.eval-ds-item--active
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+
+  .op-row__title
+    color: var(--nt-text-0)
+    font-weight: 600
+</style>

@@ -113,7 +113,7 @@ async function copyPath() {
 .artifact-detail-path {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--nt-space-1);
 }
 
 /* 长路径换行时保持「路径：」标签完整（否则被挤压成逐字换行） */

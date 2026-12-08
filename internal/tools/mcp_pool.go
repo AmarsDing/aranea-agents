@@ -116,11 +116,13 @@ func mcpPoolKey(cfg MCPServerConfig) (string, bool) {
 	}
 	conn := cfg.ToConnectionConfig()
 	keyMaterial := struct {
-		Name      string      `json:"name"`
-		Conn      interface{} `json:"conn"`
-		Prefix    string      `json:"prefix"`
-		Reconnect int         `json:"reconnect"`
-	}{cfg.Name, conn, cfg.ToolPrefix, cfg.SessionReconnectMax}
+		Name          string      `json:"name"`
+		Conn          interface{} `json:"conn"`
+		Prefix        string      `json:"prefix"`
+		DisabledTools []string    `json:"disabled_tools,omitempty"`
+		Reconnect     int         `json:"reconnect"`
+		PlatformAuth  string      `json:"platform_auth,omitempty"`
+	}{cfg.Name, conn, cfg.ToolPrefix, cfg.DisabledTools, cfg.SessionReconnectMax, cfg.PlatformAuthFingerprint}
 	raw, err := json.Marshal(keyMaterial)
 	if err != nil {
 		return "", false
@@ -345,6 +347,10 @@ type pooledMCPToolSet struct {
 var _ ToolSet = (*pooledMCPToolSet)(nil)
 
 func (w *pooledMCPToolSet) Name() string { return w.inner.Name() }
+
+// Unwrap exposes the underlying ToolSet so CollectMCPCacheInvalidators can
+// reach MCPCacheInvalidator through the pool wrapper.
+func (w *pooledMCPToolSet) Unwrap() trpctool.ToolSet { return w.inner }
 
 func (w *pooledMCPToolSet) Tools(ctx context.Context) []trpctool.Tool {
 	return w.inner.Tools(ctx)

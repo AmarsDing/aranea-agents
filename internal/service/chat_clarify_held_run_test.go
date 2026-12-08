@@ -183,9 +183,15 @@ func TestResolveClarificationFreeText_FinalizesHeldRun(t *testing.T) {
 	orch.pendingClarifications.Store("sess-1", pc)
 
 	got, _ := orch.resolveClarificationFreeText(context.Background(),
-		biz.TurnInput{SessionID: "sess-1", Content: "做成 Web 端即可"})
-	if got.ParentTaskID != pc.TaskID {
-		t.Fatalf("resume input must attach ParentTaskID=%s, got %q", pc.TaskID, got.ParentTaskID)
+		biz.TurnInput{SessionID: "sess-1", Content: "做成 Web 端即可", RequestID: "pending-user-1"})
+	if got.ParentTaskID != "" {
+		t.Fatalf("free-text reply must create standalone task (empty ParentTaskID), got %q", got.ParentTaskID)
+	}
+	if !got.SkipClarification {
+		t.Fatalf("free-text reply must set SkipClarification=true")
+	}
+	if got.RequestID != "pending-user-1" {
+		t.Fatalf("free-text reply must preserve RequestID, got %q", got.RequestID)
 	}
 	if repo.run.Phase != biz.SessionRunPhaseCompleted {
 		t.Fatalf("held run must be completed on clarify resolve, got phase=%s", repo.run.Phase)

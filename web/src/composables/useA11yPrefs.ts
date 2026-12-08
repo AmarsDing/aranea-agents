@@ -10,17 +10,20 @@ import { reactive } from 'vue';
 export type A11yDensity = 'comfortable' | 'compact';
 export type A11yColorVision = 'default' | 'safe';
 export type A11yMotion = 'full' | 'reduced';
+export type A11yVisualQuality = 'standard' | 'eco';
 
 const STORAGE_KEYS = {
   density: 'a11y:density',
   colorvision: 'a11y:colorvision',
   motion: 'a11y:motion',
+  visualQuality: 'a11y:visualQuality',
 } as const;
 
 const state = reactive({
   density: 'comfortable' as A11yDensity,
   colorvision: 'default' as A11yColorVision,
   motion: 'full' as A11yMotion,
+  visualQuality: 'standard' as A11yVisualQuality,
 });
 
 let initialized = false;
@@ -50,6 +53,7 @@ function apply() {
   root.dataset.density = state.density;
   root.dataset.colorvision = state.colorvision;
   root.dataset.motion = state.motion;
+  root.dataset.visualQuality = state.visualQuality;
 }
 
 export function useA11yPrefs() {
@@ -59,6 +63,7 @@ export function useA11yPrefs() {
     setDensity,
     setColorvision,
     setMotion,
+    setVisualQuality,
   };
 }
 
@@ -68,6 +73,7 @@ export function init() {
 
   state.density = read(STORAGE_KEYS.density, ['comfortable', 'compact'] as const, 'comfortable');
   state.colorvision = read(STORAGE_KEYS.colorvision, ['default', 'safe'] as const, 'default');
+  state.visualQuality = read(STORAGE_KEYS.visualQuality, ['standard', 'eco'] as const, 'standard');
 
   const storedMotion = readStored(STORAGE_KEYS.motion);
   motionExplicit = storedMotion === 'full' || storedMotion === 'reduced';
@@ -109,5 +115,11 @@ export function setMotion(value: A11yMotion) {
   state.motion = value;
   motionExplicit = true;
   write(STORAGE_KEYS.motion, value);
+  apply();
+}
+
+export function setVisualQuality(value: A11yVisualQuality) {
+  state.visualQuality = value;
+  write(STORAGE_KEYS.visualQuality, value);
   apply();
 }

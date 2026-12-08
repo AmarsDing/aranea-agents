@@ -122,8 +122,8 @@ func TestResumeInterruptedTask_WrongSession(t *testing.T) {
 		task: biz.Task{ID: "t-1", SessionID: "s-other", Status: biz.TaskStatusInterrupted},
 	}
 	svc := newResumeTestService(repo, &stubStepV2ReaderForResume{})
-	if err := svc.ResumeInterruptedTask(context.Background(), "s-1", "t-1"); !apierror.IsCode(err, apierror.CodeBadRequest) {
-		t.Fatalf("want BadRequest, got %v", err)
+	if err := svc.ResumeInterruptedTask(context.Background(), "s-1", "t-1"); !apierror.IsCode(err, apierror.CodeNotFound) {
+		t.Fatalf("want NotFound (non-enumeration on cross-session task), got %v", err)
 	}
 	if repo.resumeN != 0 {
 		t.Fatalf("CAS must not run on session mismatch, got %d calls", repo.resumeN)

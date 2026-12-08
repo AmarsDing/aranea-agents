@@ -11,11 +11,12 @@ import { setAuthToken } from '../../services/authToken';
 function mockRuntimeConfig(config: { backendUrl?: string; wsOrigin?: string }) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () =>
-      new Response(JSON.stringify(config), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify(config), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
     ),
   );
 }
@@ -75,5 +76,19 @@ describe('buildWsUrl token fallback', () => {
     const url = buildWsUrl({ sessionId: 's1' });
     expect(url).not.toContain('token=');
     expect(url).toContain('session_id=s1');
+  });
+
+  it('treats explicit same-origin URL (production build window.location.origin) as same-origin and omits token', async () => {
+    const pageOrigin = window.location.origin;
+    mockRuntimeConfig({ backendUrl: pageOrigin, wsOrigin: pageOrigin });
+    const { buildWsUrl, buildVoiceWsUrl, buildFleetTerminalWsUrl, isWsSameOriginAsPage, isBackendSameOriginAsPage } =
+      await loadFreshRuntime();
+    expect(isWsSameOriginAsPage()).toBe(true);
+    expect(isBackendSameOriginAsPage()).toBe(true);
+
+    setAuthToken('jwt.stored.token');
+    expect(buildWsUrl({ sessionId: 's1' })).not.toContain('token=');
+    expect(buildVoiceWsUrl({ sessionId: 's1' })).not.toContain('token=');
+    expect(buildFleetTerminalWsUrl('term-1')).not.toContain('token=');
   });
 });

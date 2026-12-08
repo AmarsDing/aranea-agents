@@ -32,6 +32,7 @@ func entAgentToBiz(a *ent.Agent, lg loggateway.Logger) biz.Agent {
 		ContextWindow:      a.ContextWindow,
 		BudgetMonthlyCents: a.BudgetMonthlyCents,
 		ConfigJSON:         a.ConfigJSON,
+		MetadataJSON:       a.MetadataJSON,
 		CreatedBy:          a.CreatedBy,
 		Readonly:           a.Readonly,
 		Kind:               string(a.Kind),
@@ -74,6 +75,7 @@ func entRuntimeToBiz(e *ent.AgentRuntimeSetting) biz.AgentRuntimeSettings {
 	s.LoopGuardWallSoftSec = e.LoopGuardWallSoftSec
 	s.LoopGuardWallHardSec = e.LoopGuardWallHardSec
 	s.CompressionBufferAdaptive = e.CompressionBufferAdaptive
+	s.L0CompressMaxTriggerTokens = e.L0CompressMaxTriggerTokens
 	s.EnableTokenTailoring = e.EnableTokenTailoring
 	s.TokenTailoringStrategy = e.TokenTailoringStrategy
 	s.TokenTailoringSafetyMargin = e.TokenTailoringSafetyMargin
@@ -383,6 +385,7 @@ func applyBizRuntimeToCreate(b *ent.AgentRuntimeSettingCreate, v biz.AgentRuntim
 		SetCompressLlmCacheEnabled(v.CompressLLMCacheEnabled).
 		SetCompressLlmCacheMaxEntries(v.CompressLLMCacheMaxEntries).
 		SetCompressLlmCacheTTLSec(v.CompressLLMCacheTTLSec).
+		SetL0CompressMaxTriggerTokens(v.L0CompressMaxTriggerTokens).
 		SetCompressionBufferRatio(v.CompressionBufferRatio).
 		SetCompressionBufferAdaptive(v.CompressionBufferAdaptive).
 		SetSoftTriggerRatio(v.SoftTriggerRatio).

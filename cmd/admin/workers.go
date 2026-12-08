@@ -2,9 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	a2ahealth "aranea-agents/internal/a2a/health"
@@ -15,11 +12,11 @@ import (
 	"aranea-agents/internal/biz/office"
 	"aranea-agents/internal/cronrunner"
 	"aranea-agents/internal/cronrunner/jobs"
+	"aranea-agents/internal/data"
 	"aranea-agents/internal/event/contract"
 	mcphealth "aranea-agents/internal/mcp/health"
 	"aranea-agents/internal/mvp"
 	loggateway "aranea-agents/pkg/loggateway"
-	"aranea-agents/pkg/safego"
 
 	"github.com/go-kratos/kratos/v2/log"
 )
@@ -94,6 +91,10 @@ type backgroundWorkersConfig struct {
 	// OfficeMailDigestWorker 每日摘要触发（E-4）。同为具体指针判空。
 	OfficeMailIdleSupervisor *office.MailIdleSupervisor
 	OfficeMailDigestWorker   *office.MailDigestWorker
+	Phase3Runtime            *phase3Runtime
+	// SessionTrashPurger 回收站过期会话硬删（A1）。由 out.Data 直接构造，
+	// 不走 wire；Data 缺席或杀闸 SESSION_TRASH_PURGE_DISABLED 时保持 nil。
+	SessionTrashPurger jobs.SessionTrashPurger
 }
 
 // backgroundWorkersConfigFromOutput maps the wire output onto the worker
@@ -159,6 +160,7 @@ func backgroundWorkersConfigFromOutput(watchCtx context.Context, out *wireOut) *
 		OfficeReminderWorker:        out.OfficeReminderWorker,
 		OfficeMailIdleSupervisor:    out.OfficeMailIdleSupervisor,
 		OfficeMailDigestWorker:      out.OfficeMailDigestWorker,
+		Phase3Runtime:               out.Phase3Runtime,
 	}
 	// D2-f-7（对抗评审确认）：ToolSpillGC 在 wireOut 中是具体指针
 	// （*jobs.ToolSpillGC，杀闸 TOOLSPILL_GC_DISABLED 时 provider 返回 nil）。
@@ -177,6 +179,11 @@ func backgroundWorkersConfigFromOutput(watchCtx context.Context, out *wireOut) *
 	// 启动块整块跳过（杀闸=零注册）。
 	if out.SourceSyncWorker != nil {
 		cfg.SourceSyncWorker = out.SourceSyncWorker
+	}
+	if out.Data != nil && !jobs.SessionTrashPurgeDisabled() {
+		if p, ok := data.NewSessionRepo(out.Data, nil, nil).(jobs.SessionTrashPurger); ok {
+			cfg.SessionTrashPurger = p
+		}
 	}
 	return cfg
 }
@@ -206,10 +213,17 @@ func startBackgroundWorkers(
 	logger log.Logger,
 	lg loggateway.Logger,
 	waitDataReady func(),
+	workers *workerGroup,
 ) {
+	if workers == nil {
+		workers = newWorkerGroup()
+	}
 	goAfterReady := func(name string, fn func()) {
-		safego.Go(ctx, "worker."+name, func() {
+		workers.Go(ctx, "worker."+name, func() {
 			waitDataReady()
+			if ctx.Err() != nil {
+				return
+			}
 			fn()
 		})
 	}
@@ -331,6 +345,12 @@ func startBackgroundWorkers(
 	if cfg.FlowLogCleanup != nil {
 		goAfterReady("flow_log_cleanup", func() { cfg.FlowLogCleanup.Start(ctx) })
 		logger.Log(log.LevelInfo, "msg", "flow log cleanup scheduled", "interval", "1h")
+	}
+
+	if cfg.SessionTrashPurger != nil {
+		trashPurge := jobs.NewSessionTrashPurge(time.Hour, 0, cfg.SessionTrashPurger, lg)
+		goAfterReady("session_trash_purge", func() { trashPurge.Start(ctx) })
+		logger.Log(log.LevelInfo, "msg", "session trash purge scheduled", "interval", "1h", "retention_days", jobs.SessionTrashRetentionDays())
 	}
 
 	if cfg.ToolSpillGC != nil {
@@ -474,7 +494,7 @@ func startBackgroundWorkers(
 
 	if cfg.MemoryFactIndexReconciler != nil {
 		goAfterReady("memory_fact_index", func() { cfg.MemoryFactIndexReconciler.Start(ctx) })
-		logger.Log(log.LevelInfo, "msg", "memory fact index reconciler scheduled", "interval", "6h")
+		logger.Log(log.LevelInfo, "msg", "memory fact index reconciler scheduled", "default_interval", "5m")
 	}
 
 	if cfg.MemoryDeadLetterReplayer != nil {
@@ -483,7 +503,7 @@ func startBackgroundWorkers(
 	}
 
 	if cfg.ModelRegistrySyncAgent != nil {
-		safego.Go(ctx, "modelregistry.cron_seed", func() {
+		workers.Go(ctx, "modelregistry.cron_seed", func() {
 			if err := biz.SeedModelRegistryCronTask(ctx, cfg.CronRepo); err != nil {
 				lg.Warn("Failed to seed model registry cron task", loggateway.StepID("modelregistry.cron_seed"), loggateway.Err(err))
 			}
@@ -493,7 +513,7 @@ func startBackgroundWorkers(
 
 	// MVP RSS → Content Inbox cron (enabled when ARANEA_MVP_RSS_FEEDS is set).
 	if cfg.CronRepo != nil {
-		safego.Go(ctx, "mvp.rss_cron_seed", func() {
+		workers.Go(ctx, "mvp.rss_cron_seed", func() {
 			if err := mvp.SeedRSSIngestCronTask(ctx, cfg.CronRepo); err != nil {
 				lg.Warn("Failed to seed MVP RSS ingest cron task", loggateway.StepID("mvp.rss_cron_seed"), loggateway.Err(err))
 			}
@@ -534,38 +554,9 @@ func startBackgroundWorkers(
 		goAfterReady("office_mail_digest", func() { cfg.OfficeMailDigestWorker.Start(ctx) })
 		logger.Log(log.LevelInfo, "msg", "office mail digest worker scheduled", "interval", "1m tick")
 	}
-}
 
-// installSignalHandler sets up OS signal handling for graceful shutdown.
-func installSignalHandler(
-	stopBackgroundWorkers func(),
-	app interface{ Stop() error },
-	logger log.Logger,
-) {
-	const shutdownForceExit = 10 * time.Second
-	go func() {
-		ch := make(chan os.Signal, 2)
-		signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
-		defer signal.Stop(ch)
-
-		sig := <-ch
-		stopBackgroundWorkers()
-		logger.Log(log.LevelInfo, "msg", "shutdown signal received", "signal", sig.String())
-		if err := app.Stop(); err != nil {
-			logger.Log(log.LevelWarn, "msg", "app stop error", "error", err.Error())
-		}
-
-		forceTimer := time.NewTimer(shutdownForceExit)
-		defer forceTimer.Stop()
-		for {
-			select {
-			case sig := <-ch:
-				logger.Log(log.LevelWarn, "msg", "interrupt — forcing exit", "signal", sig.String())
-				os.Exit(130)
-			case <-forceTimer.C:
-				logger.Log(log.LevelWarn, "msg", "graceful shutdown timeout — forcing exit", "timeout", shutdownForceExit.String())
-				os.Exit(130)
-			}
-		}
-	}()
+	if cfg.Phase3Runtime != nil {
+		goAfterReady("phase3_runtime", func() { cfg.Phase3Runtime.Start(ctx) })
+		logger.Log(log.LevelInfo, "msg", "phase3 runtime bridges and maintenance sweeps scheduled")
+	}
 }

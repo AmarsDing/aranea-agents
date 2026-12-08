@@ -24,12 +24,14 @@ export function useCodingTasksBulk(rows: Ref<CodingTask[]>, reload: () => Promis
   /** 「本页全选」语义：只看当前列表 rows，不跨筛选累积。 */
   const pageAllSelected = computed(
     () =>
-      rows.value.length > 0 &&
-      rows.value.every((row) => Boolean(row.id) && selectedIds.value.has(row.id as string)),
+      rows.value.length > 0 && rows.value.every((row) => Boolean(row.id) && selectedIds.value.has(row.id as string)),
   );
 
   const activeTasks = computed(() => selectedRows.value.filter((row) => isActiveStatus(row.status)));
   const terminalTasks = computed(() => selectedRows.value.filter((row) => isTerminalStatus(row.status)));
+  const canBulkApprove = computed(
+    () => terminalTasks.value.length > 0 && !selectedRows.value.some((row) => row.worktreeId),
+  );
 
   /** 批量条动作合同：中止会杀掉工具进程，属破坏性动作，需二次确认。 */
   const actions = computed<BulkAction[]>(() => [
@@ -48,8 +50,14 @@ export function useCodingTasksBulk(rows: Ref<CodingTask[]>, reload: () => Promis
       label: t('shell.bulkBar.approve'),
       icon: 'check_circle',
       tone: 'primary',
-      disabled: terminalTasks.value.length === 0,
-      hint: terminalTasks.value.length === 0 ? t('shell.bulkBar.codingReviewHint') : undefined,
+      disabled: !canBulkApprove.value,
+      hint: !canBulkApprove.value
+        ? t(
+            selectedRows.value.some((row) => row.worktreeId)
+              ? 'company.attention.reviewOne'
+              : 'shell.bulkBar.codingReviewHint',
+          )
+        : undefined,
     },
     {
       key: 'archive',
@@ -96,7 +104,7 @@ export function useCodingTasksBulk(rows: Ref<CodingTask[]>, reload: () => Promis
 
   async function run(key: string) {
     const invoke = runners[key];
-    if (!invoke || busy.value) return;
+    if (!invoke || busy.value || (key === 'approve' && !canBulkApprove.value)) return;
     const ids = [...selectedIds.value].filter(Boolean);
     if (ids.length === 0) return;
     busy.value = key;

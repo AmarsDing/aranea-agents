@@ -124,5 +124,5 @@ function formatJson(obj: Record<string, unknown>): string {
 .evolution-detail-section
   border: 1px solid var(--glass-border)
   border-radius: 8px
-  margin-bottom: 8px
+  margin-bottom: var(--nt-space-2)
 </style>

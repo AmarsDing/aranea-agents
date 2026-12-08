@@ -9,7 +9,7 @@
  *   - createChatStream / createTeamStream (chat send path)
  */
 import { ref, shallowRef, type Ref } from 'vue';
-import { createWsTransport, type MonitorBackpressurePayload, type WsTransport, type WsUpstream } from './ws-transport';
+import { createWsTransport, type MonitorBackpressurePayload, type ReplayCompletePayload, type WsTransport, type WsUpstream } from './ws-transport';
 import type { MonitorEvent } from './monitorEvent';
 import type { V2WsEnvelope } from '../features/chat/v2Types';
 import {
@@ -42,6 +42,7 @@ export type WsSessionStreamOptions = {
   onMonitorEvent?: (event: MonitorEvent) => void;
   onBackpressure?: (payload: MonitorBackpressurePayload) => void;
   onV2Event?: (envelope: V2WsEnvelope) => void;
+  onReplayComplete?: (payload: ReplayCompletePayload) => void;
   /**
    * 业务消息（user_message/cancel 等）因发送队列满被拒绝入队时触发。
    * 调用方应提示用户并重试（2026-08-21 全链路审查 F1：此前全链路无人
@@ -116,6 +117,7 @@ export function createWsSessionStream(opts: WsSessionStreamOptions): WsSessionSt
       onMonitorEvent: opts.onMonitorEvent ? (event) => opts.onMonitorEvent!(event) : undefined,
       onBackpressure: opts.onBackpressure ? (payload) => opts.onBackpressure!(payload) : undefined,
       onV2Event: opts.onV2Event ? (env) => opts.onV2Event!(env) : undefined,
+      onReplayComplete: opts.onReplayComplete ? (payload) => opts.onReplayComplete!(payload) : undefined,
       onClientToolInvoke: (msg) => {
         const executor = createTauriClientToolExecutor();
         if (!executor) return;

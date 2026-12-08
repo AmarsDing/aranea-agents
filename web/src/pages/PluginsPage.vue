@@ -1,30 +1,6 @@
 <template>
   <q-page class="app-standard-page cap-page plugins-page">
-    <!-- 运行记录在子页签里；插件是平台内置的一组，不能新建，这里只留刷新 -->
-    <Teleport defer to="#app-tab-actions">
-      <q-btn
-        flat
-        dense
-        round
-        icon="refresh"
-        :title="t('cap.common.refresh')"
-        :aria-label="t('cap.common.refresh')"
-        :loading="loading"
-        @click="() => loadRows()"
-      />
-    </Teleport>
-
     <CapStats :stats="stats" :label="t('cap.common.statsLabel')" :active="activeStat" @pick="onPickStat" />
-
-    <!-- 安全类插件没开时如实提醒：只有启用的插件才会挂到 Agent 的运行链路上 -->
-    <p v-if="securityOff.length" class="cap-note" role="note">
-      <q-icon name="shield" size="16px" aria-hidden="true" />
-      <span class="cap-note__body">
-        {{ t('cap.plugins.securityOffLead') }}
-        <span v-for="gap in securityOff" :key="gap" class="cap-note__item">{{ gap }}</span>
-        {{ t('cap.plugins.securityOffBase') }}
-      </span>
-    </p>
 
     <div class="cap-bar" role="search">
       <q-input
@@ -59,7 +35,7 @@
         map-options
         options-dense
         :label="t('cap.plugins.category')"
-        :options="categoryOptions"
+        :options="localizedCategoryOptions"
       />
       <q-select
         v-model="callbackPoint"
@@ -72,16 +48,44 @@
         :label="t('cap.plugins.hookPoint')"
         :options="callbackPointOptions"
       />
-      <span class="cap-bar__spacer" />
       <q-btn
         v-if="filtersActive"
         flat
         dense
-        no-caps
+        round
         icon="filter_alt_off"
-        :label="t('cap.common.reset')"
+        :aria-label="t('cap.common.reset')"
         @click="resetFilters"
-      />
+      >
+        <q-tooltip>{{ t('cap.common.reset') }}</q-tooltip>
+      </q-btn>
+      <span class="cap-bar__spacer" />
+      <div class="cap-bar__actions">
+        <q-btn
+          v-if="securityOffPlugins.length"
+          flat
+          dense
+          no-caps
+          class="cap-bar__issue-btn"
+          icon="gpp_maybe"
+          :label="t('cap.plugins.securityAlert.btnLabel', { count: securityOffPlugins.length })"
+          :aria-label="t('cap.plugins.securityAlert.btnTooltip', { count: securityOffPlugins.length })"
+          @click="securityAlertOpen = true"
+        >
+          <q-tooltip>{{ t('cap.plugins.securityAlert.btnTooltip', { count: securityOffPlugins.length }) }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          flat
+          dense
+          round
+          icon="refresh"
+          :aria-label="t('cap.common.refresh')"
+          :loading="loading"
+          @click="() => loadRows()"
+        >
+          <q-tooltip>{{ t('cap.common.refresh') }}</q-tooltip>
+        </q-btn>
+      </div>
     </div>
 
     <AppStatePanel v-if="pageState === 'loading'" variant="loading" :rows="5" />
@@ -119,6 +123,7 @@
         :rows="rows"
         :loading="loading"
         :toggling-id="togglingId"
+        :active-id="detailOpen ? detailTarget?.id : ''"
         :agent-options="agentOptions"
         @toggle-enabled="toggleEnabled"
         @view-detail="openDetail"
@@ -135,16 +140,98 @@
       />
     </template>
 
+    <!-- 安全类插件未启用告警弹框（收敛原首屏大段横幅，支持逐项/一键开启） -->
+    <AppDialog
+      v-model="securityAlertOpen"
+      position="standard"
+      size="md"
+      icon="gpp_maybe"
+      :title="t('cap.plugins.securityAlert.dialogTitle')"
+      :subtitle="t('cap.plugins.securityAlert.dialogSubtitle', { count: securityOffPlugins.length })"
+    >
+      <div class="plugin-alert-dialog">
+        <ul v-if="securityOffPlugins.length" class="plugin-alert-list" role="list">
+          <li v-for="item in securityOffPlugins" :key="item.id" class="plugin-alert-list__item">
+            <span class="plugin-alert-list__icon" :class="`cap-tone--${riskTone(item.risk_level)}`" aria-hidden="true">
+              <q-icon name="shield" size="18px" />
+            </span>
+            <div class="plugin-alert-list__body">
+              <div class="plugin-alert-list__head">
+                <span class="plugin-alert-list__name">{{ item.name }}</span>
+                <span class="plugin-alert-list__key cap-mono">{{ item.key }}</span>
+                <span class="cap-tag" :class="`cap-tag--${riskTone(item.risk_level)}`">
+                  {{ t('cap.common.risk') }} · {{ riskText(item.risk_level) }}
+                </span>
+              </div>
+              <p class="plugin-alert-list__gap">{{ securityGapText(item) }}</p>
+            </div>
+            <div class="plugin-alert-list__actions">
+              <q-btn
+                flat
+                dense
+                round
+                size="sm"
+                icon="open_in_new"
+                :aria-label="t('plugins.actionViewDetail')"
+                :disable="!item.permissions?.can_view"
+                @click="inspectFromAlert(item)"
+              >
+                <q-tooltip>{{ t('plugins.actionViewDetail') }}</q-tooltip>
+              </q-btn>
+              <q-btn
+                unelevated
+                dense
+                no-caps
+                size="sm"
+                color="primary"
+                icon="power_settings_new"
+                :label="t('cap.plugins.securityAlert.enableOne')"
+                :loading="togglingId === item.id"
+                :disable="!item.permissions?.can_toggle || enablingSecurityBatch"
+                @click="toggleEnabled(item, true)"
+              />
+            </div>
+          </li>
+        </ul>
+
+        <p class="cap-note cap-note--info" role="note">
+          <q-icon name="info_outline" size="16px" aria-hidden="true" />
+          <span class="cap-note__body">{{ t('cap.plugins.securityOffBase') }}</span>
+        </p>
+      </div>
+
+      <template #actions>
+        <q-btn flat no-caps :label="t('shell.common.close')" @click="securityAlertOpen = false" />
+        <q-btn
+          v-if="toggleableSecurityOff.length > 1"
+          unelevated
+          no-caps
+          color="primary"
+          icon="verified_user"
+          :label="t('cap.plugins.securityAlert.enableAll', { count: toggleableSecurityOff.length })"
+          :loading="enablingSecurityBatch"
+          @click="enableSecurityBatch(toggleableSecurityOff)"
+        />
+      </template>
+    </AppDialog>
+
     <PluginDetailDialog
       v-model:open="detailOpen"
       v-model:scope-mode="scopeMode"
       v-model:scope-agent-id="scopeAgentId"
       :target="detailTarget"
       :agent-options="agentOptions"
+      :toggling="Boolean(detailTarget && togglingId === detailTarget.id)"
       :saving-scope="savingScope"
       :bumping-sort="bumpingSort"
+      :recent-runs="recentRuns"
+      :runs-loading="runsLoading"
+      :runs-error="runsError"
+      @toggle-enabled="(next) => detailTarget && toggleEnabled(detailTarget, next)"
+      @edit-config="() => detailTarget && openConfig(detailTarget)"
       @bump-sort="(delta) => detailTarget && bumpSort(detailTarget, delta)"
       @save-scope="saveScope"
+      @load-runs="() => detailTarget && loadRecentRuns(detailTarget.key)"
     />
 
     <PluginConfigDialog
@@ -161,17 +248,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import AppDialog from '../components/common/AppDialog.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 import CapStats from '../components/capability/CapStats.vue';
-import { formatCount, type CapTone } from '../components/capability/capTypes';
+import { formatCount, riskTone, type CapTone } from '../components/capability/capTypes';
 import PluginConfigDialog from '../components/plugins/PluginConfigDialog.vue';
 import PluginDetailDialog from '../components/plugins/PluginDetailDialog.vue';
 import PluginsTable from '../components/plugins/PluginsTable.vue';
-import { SECURITY_CATEGORY } from '../components/plugins/pluginCapCard';
+import { SECURITY_CATEGORY, pluginCategoryLabel, pluginSecurityGapKey } from '../components/plugins/pluginCapCard';
 import AppRegistryPagination from '../components/layout/AppRegistryPagination.vue';
 import { usePluginsPage } from '../features/plugins/usePluginsPage';
+import type { Plugin } from '../features/plugins/types';
 import { resolvePageState } from './pageState';
 
 const { t } = useI18n();
@@ -197,6 +286,10 @@ const {
   agentOptions,
   savingScope,
   bumpingSort,
+  recentRuns,
+  runsLoading,
+  runsError,
+  enablingSecurityBatch,
   configOpen,
   configTarget,
   configText,
@@ -206,8 +299,10 @@ const {
   categoryOptions,
   callbackPointOptions,
   loadRows,
+  loadRecentRuns,
   resetFilters,
   toggleEnabled,
+  enableSecurityBatch,
   openDetail,
   openConfig,
   saveConfig,
@@ -216,11 +311,20 @@ const {
   onSchemaValidationError,
 } = usePluginsPage();
 
+const securityAlertOpen = ref(false);
+
 const statusSegments = computed(() => [
   { value: null, label: t('cap.common.all') },
   { value: true, label: t('cap.common.enabled') },
   { value: false, label: t('cap.common.disabled') },
 ]);
+
+const localizedCategoryOptions = computed(() =>
+  categoryOptions.map((opt) => ({
+    value: opt.value,
+    label: pluginCategoryLabel(opt.value, t),
+  })),
+);
 
 const filtersActive = computed(
   () => Boolean(search.value || category.value || callbackPoint.value) || enabled.value !== null,
@@ -247,6 +351,7 @@ const stats = computed(() => {
       label: t('cap.plugins.stats.security'),
       value: `${securityOn} / ${security.length}`,
       tone: (security.length && securityOn < security.length ? 'watch' : 'ok') as CapTone,
+      clickable: true,
     },
     { key: 'runs', label: t('cap.plugins.stats.runs'), value: formatCount(runs) },
     {
@@ -258,23 +363,48 @@ const stats = computed(() => {
   ];
 });
 
-// 没开的安全插件各自少了哪层保护。工具上的「需人工确认」和各 Agent 的工具权限不靠插件，照常生效，这里不算缺口
-const SECURITY_GAP: Record<string, string> = {
-  sensitive_data_mask: 'cap.plugins.gap.mask',
-  output_policy: 'cap.plugins.gap.output',
-  confirmation_guard: 'cap.plugins.gap.confirm',
-  permission_guard: 'cap.plugins.gap.permission',
-};
-const securityOff = computed(() =>
-  rows.value
-    .filter((p) => p.category === SECURITY_CATEGORY && !p.enabled)
-    .map((p) => (SECURITY_GAP[p.key] ? t(SECURITY_GAP[p.key]) : p.name)),
+const securityOffPlugins = computed(() => rows.value.filter((p) => p.category === SECURITY_CATEGORY && !p.enabled));
+
+const toggleableSecurityOff = computed(() => securityOffPlugins.value.filter((p) => p.permissions?.can_toggle));
+
+watch(
+  () => securityOffPlugins.value.length,
+  (count) => {
+    if (count === 0 && securityAlertOpen.value) {
+      securityAlertOpen.value = false;
+    }
+  },
 );
 
-const activeStat = computed(() => (enabled.value === true ? 'enabled' : ''));
+function securityGapText(plugin: Plugin): string {
+  const gapKey = pluginSecurityGapKey(plugin.key);
+  return gapKey ? t(gapKey) : plugin.description || plugin.name;
+}
+
+function riskText(level?: string): string {
+  const normalized = (level || 'low').toLowerCase();
+  return t(`cap.common.risk${normalized.charAt(0).toUpperCase()}${normalized.slice(1)}`);
+}
+
+function inspectFromAlert(plugin: Plugin) {
+  securityAlertOpen.value = false;
+  openDetail(plugin);
+}
+
+const activeStat = computed(() => {
+  if (enabled.value === true) return 'enabled';
+  if (category.value === SECURITY_CATEGORY) return 'security';
+  return '';
+});
 
 function onPickStat(key: string) {
-  if (key === 'enabled') enabled.value = enabled.value === true ? null : true;
+  if (key === 'enabled') {
+    enabled.value = enabled.value === true ? null : true;
+    return;
+  }
+  if (key === 'security') {
+    category.value = category.value === SECURITY_CATEGORY ? '' : SECURITY_CATEGORY;
+  }
 }
 
 const pageState = computed(() =>

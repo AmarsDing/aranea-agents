@@ -28,38 +28,38 @@ const hasCard = computed(() => Boolean(props.summary || props.docType || tags.va
 .kb-summary-card
   display: flex
   flex-direction: column
-  gap: 6px
-  padding: 8px 10px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 8px
   border: 1px solid var(--glass-border)
   background: color-mix(in srgb, var(--color-accent) 6%, transparent)
 
   &__type
-    font-size: 10.5px
+    font-size: var(--nt-fs-micro)
     letter-spacing: 0.06em
     text-transform: uppercase
     color: var(--color-accent)
 
   &__text
     margin: 0
-    font-size: 12.5px
+    font-size: var(--nt-fs-body)
     line-height: 1.45
     color: var(--color-text-primary)
 
   &__empty
     margin: 0
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
 
   &__tags
     display: flex
     flex-wrap: wrap
-    gap: 4px
+    gap: var(--nt-space-1)
 
   &__tag
-    padding: 0 7px
+    padding: 0 var(--nt-space-2)
     border-radius: 999px
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--color-accent)
     background: rgba(var(--hud-sky-rgb), 0.1)
 </style>

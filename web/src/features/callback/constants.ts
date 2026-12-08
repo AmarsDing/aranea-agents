@@ -67,17 +67,52 @@ export const HOOK_EVENT_TYPE_VALUES: string[] = [
   'event',
 ];
 
+const PLUGIN_RUN_STATUS_I18N_KEYS = {
+  success: 'pluginsPage.runs.statusSuccess',
+  blocked: 'pluginsPage.runs.statusBlocked',
+  error: 'pluginsPage.runs.statusError',
+} as const;
+
+export const PLUGIN_RUN_STATUS_VALUES = ['success', 'blocked', 'error'] as const;
+export type PluginRunStatus = (typeof PLUGIN_RUN_STATUS_VALUES)[number];
+
+/** Localized plugin-run status options. */
+export function usePluginRunStatusOptions() {
+  const { t } = useI18n();
+  return computed(() =>
+    PLUGIN_RUN_STATUS_VALUES.map((value) => ({
+      label: t(PLUGIN_RUN_STATUS_I18N_KEYS[value]),
+      value,
+    })),
+  );
+}
+
+/** Static status descriptors carrying i18n keys (backward-compatible with `.value` consumers). */
 export const PLUGIN_RUN_STATUS_OPTIONS = [
-  { label: 'Success', value: 'success' },
-  { label: 'Blocked', value: 'blocked' },
-  { label: 'Error', value: 'error' },
+  { labelKey: PLUGIN_RUN_STATUS_I18N_KEYS.success, value: 'success' },
+  { labelKey: PLUGIN_RUN_STATUS_I18N_KEYS.blocked, value: 'blocked' },
+  { labelKey: PLUGIN_RUN_STATUS_I18N_KEYS.error, value: 'error' },
 ] as const;
+
+export function createPluginRunKeyPresets(t: (key: string) => string) {
+  return [
+    { label: 'audit_log', value: 'audit_log' },
+    { label: 'permission_guard', value: 'permission_guard' },
+    { label: 'cost_guard', value: 'cost_guard' },
+    { label: `${t('ops.nav.hooks')} (hook:*)`, value: 'hook:' },
+  ] as const;
+}
+
+export function usePluginRunKeyPresets() {
+  const { t } = useI18n();
+  return computed(() => createPluginRunKeyPresets(t));
+}
 
 export const PLUGIN_RUN_KEY_PRESETS = [
   { label: 'audit_log', value: 'audit_log' },
   { label: 'permission_guard', value: 'permission_guard' },
   { label: 'cost_guard', value: 'cost_guard' },
-  { label: 'Hook 规则 (hook:*)', value: 'hook:' },
+  { labelKey: 'ops.nav.hooks', value: 'hook:' },
 ] as const;
 
 export function pluginRunsQueryFromRoute(query: Record<string, unknown>) {

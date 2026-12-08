@@ -1318,8 +1318,8 @@ defineExpose({ zoomToFit, clearFocus: clearFocusLock, setLens });
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    font-size: 13px;
+    gap: var(--nt-space-2);
+    font-size: var(--nt-fs-panel);
     color: var(--color-text-secondary);
   }
 
@@ -1327,9 +1327,9 @@ defineExpose({ zoomToFit, clearFocus: clearFocusLock, setLens });
     position: absolute;
     left: 10px;
     bottom: 8px;
-    padding: 2px 8px;
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2);
     border-radius: 6px;
-    font-size: 10px;
+    font-size: var(--nt-fs-micro);
     font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
     letter-spacing: 0.08em;
     color: var(--color-text-secondary);

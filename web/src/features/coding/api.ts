@@ -1,3 +1,5 @@
+import { i18n as workflowI18n } from '../../i18n';
+import { computed } from 'vue';
 import { createAgentBridgeService } from '../../services';
 import type {
   CodingAgent,
@@ -63,8 +65,8 @@ export async function listCodingTasks(limit = 100, agentKey = ''): Promise<Codin
   return res.items ?? [];
 }
 
-export async function getCodingTask(id: string): Promise<CodingTask> {
-  return bridge.GetTask({ id });
+export async function getCodingTask(id: string, options?: { skipErrorNotify?: boolean }): Promise<CodingTask> {
+  return (options?.skipErrorNotify ? createAgentBridgeService(options) : bridge).GetTask({ id });
 }
 
 export async function cancelCodingTask(id: string): Promise<CodingTask> {
@@ -78,6 +80,8 @@ export async function dispatchCodingTask(req: {
   projectQuery: string;
   prompt: string;
   origin?: string;
+  requestId?: string;
+  officeTaskId?: string;
 }): Promise<DispatchTaskResponse> {
   return bridge.DispatchTask({
     sessionId: req.sessionId || undefined,
@@ -85,6 +89,8 @@ export async function dispatchCodingTask(req: {
     projectQuery: req.projectQuery,
     prompt: req.prompt,
     origin: req.origin || 'workbench',
+    requestId: req.requestId,
+    officeTaskId: req.officeTaskId,
   });
 }
 
@@ -93,15 +99,36 @@ export async function listCodingTaskEvents(taskId: string, afterSeq = 0, limit =
   return res.items ?? [];
 }
 
-export async function reviewCodingTask(id: string, action: string, comment = ''): Promise<CodingTask> {
-  return bridge.ReviewTask({ id, action, comment });
+export async function reviewCodingTask(
+  id: string,
+  action: string,
+  comment = '',
+  evidenceId?: string,
+): Promise<CodingTask> {
+  return bridge.ReviewTask({ id, action, comment, evidenceId });
+}
+
+export async function createCodingDraftPullRequest(id: string, evidenceId: string, title: string, body: string) {
+  return createAgentBridgeService({ skipErrorNotify: true }).CreateDraftPullRequest({ id, evidenceId, title, body });
+}
+
+export async function getCodingDraftPullRequestStatus(id: string) {
+  return createAgentBridgeService({ skipErrorNotify: true }).GetDraftPullRequestStatus({ id });
+}
+
+export async function resumeCodingSession(id: string, continuation: string): Promise<CodingTask> {
+  return createAgentBridgeService({ skipErrorNotify: true }).ResumeCodingSession({ id, continuation });
 }
 
 /** 编码工具请求确认时，在对话里回答：approve 允许这一次 / always 这个任务里都允许 / deny 拒绝 */
 export type PermissionDecision = 'approve' | 'always' | 'deny';
 
-export async function confirmCodingPermission(id: string, decision: PermissionDecision): Promise<CodingTask> {
-  return bridge.ConfirmTaskPermission({ id, decision });
+export async function confirmCodingPermission(
+  id: string,
+  approvalId: string,
+  decision: PermissionDecision,
+): Promise<CodingTask> {
+  return bridge.ConfirmTaskPermission({ id, approvalId, decision });
 }
 
 // —— 展示辅助（纯函数，页面/卡片共用） ——
@@ -119,20 +146,20 @@ export function isActiveStatus(status: string | undefined): boolean {
 export function statusLabel(status: string | undefined): string {
   switch (status) {
     case 'dispatched':
-      return '排队中';
+      return workflowI18n.global.t('codingWorkflow.status.queued');
     case 'running':
-      return '运行中';
+      return workflowI18n.global.t('codingWorkflow.status.running');
     case 'awaiting_approval':
-      return '待审批';
+      return workflowI18n.global.t('codingWorkflow.status.approval');
     case 'done':
-      return '已完成';
+      return workflowI18n.global.t('fleet.runs.completed');
     case 'failed':
-      return '失败';
+      return workflowI18n.global.t('common.status.failed');
     case 'cancelling':
     case 'cancelled':
-      return '已中止';
+      return workflowI18n.global.t('codingWorkflow.status.aborted');
     default:
-      return status || '未知';
+      return status || workflowI18n.global.t('codingWorkflow.status.unknown');
   }
 }
 
@@ -175,17 +202,17 @@ export function eventKindColor(kind: string | undefined): string {
 export function eventKindLabel(kind: string | undefined): string {
   switch (kind) {
     case 'agent_message_chunk':
-      return '消息';
+      return workflowI18n.global.t('codingWorkflow.events.message');
     case 'tool_call':
-      return '工具调用';
+      return workflowI18n.global.t('sessionDetail.timelineItem.tool_call');
     case 'plan':
-      return '计划';
+      return workflowI18n.global.t('codingWorkflow.events.plan');
     case 'permission':
-      return '权限';
+      return workflowI18n.global.t('ceoboard.page.bannerPermission');
     case 'error':
-      return '错误';
+      return workflowI18n.global.t('chat.toolError');
     default:
-      return kind || '事件';
+      return kind || workflowI18n.global.t('codingWorkflow.events.event');
   }
 }
 
@@ -207,11 +234,11 @@ export function formatDuration(task: CodingTask, now = Date.now()): string {
   if (!start) return '-';
   const end = parseTime(task.completedAt) || now;
   const sec = Math.max(0, Math.floor((end - start) / 1000));
-  if (sec < 60) return `${sec} 秒`;
+  if (sec < 60) return workflowI18n.global.t('codingWorkflow.duration.seconds', { seconds: sec });
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min} 分 ${sec % 60} 秒`;
+  if (min < 60) return workflowI18n.global.t('codingWorkflow.duration.minutes', { minutes: min, seconds: sec % 60 });
   const hr = Math.floor(min / 60);
-  return `${hr} 小时 ${min % 60} 分`;
+  return workflowI18n.global.t('codingWorkflow.duration.hours', { hours: hr, minutes: min % 60 });
 }
 
 /** 运行中任务最后输出距今的分钟数（0 表示 1 分钟内）。 */
@@ -226,19 +253,19 @@ export function agentInitial(agent: CodingAgent | undefined | null): string {
   return name.trim().charAt(0).toUpperCase() || '?';
 }
 
-export const CAPABILITY_OPTIONS = [
-  { value: 'read_workspace', label: '读取工作区' },
-  { value: 'write_workspace', label: '写入工作区' },
-  { value: 'exec_command', label: '执行命令' },
-];
+export const CAPABILITY_OPTIONS = computed(() => [
+  { value: 'read_workspace', label: workflowI18n.global.t('codingWorkflow.autonomy.readWorkspace') },
+  { value: 'write_workspace', label: workflowI18n.global.t('codingWorkflow.autonomy.writeWorkspace') },
+  { value: 'exec_command', label: workflowI18n.global.t('codingWorkflow.autonomy.executeCommand') },
+]);
 
-export const AUTONOMY_OPTIONS = [
-  { value: 'readonly', label: '只读（readonly）— 仅浏览与读取，不修改文件' },
-  { value: 'workspace', label: '工作区（workspace）— 可修改项目文件' },
-  { value: 'full', label: '完全（full）— 可执行任意命令' },
-];
+export const AUTONOMY_OPTIONS = computed(() => [
+  { value: 'readonly', label: workflowI18n.global.t('codingWorkflow.autonomy.readonlyDescription') },
+  { value: 'workspace', label: workflowI18n.global.t('codingWorkflow.autonomy.workspaceDescription') },
+  { value: 'full', label: workflowI18n.global.t('codingWorkflow.autonomy.fullDescription') },
+]);
 
 export function autonomyLabel(value: string | undefined): string {
-  const hit = AUTONOMY_OPTIONS.find((o) => o.value === value);
-  return hit ? hit.label : value || '未设置';
+  const hit = AUTONOMY_OPTIONS.value.find((o) => o.value === value);
+  return hit ? hit.label : value || workflowI18n.global.t('codingWorkflow.autonomy.unset');
 }

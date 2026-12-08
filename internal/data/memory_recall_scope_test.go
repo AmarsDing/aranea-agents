@@ -156,7 +156,7 @@ func TestL2Recall_FactVectorSessionLeg(t *testing.T) {
 	fvs := &fakeFilteredVectorStore{filtered: []vector.VectorHit{{ID: fact, Score: 0.82}}}
 	r.vectorStore = fvs
 
-	rows, err := r.RecallL2Episodes(ctx, agent, "", "qqzzxv wvbn", []float32{1, 0, 0}, 10)
+	rows, err := r.RecallL2Episodes(ctx, agent, "", "", "qqzzxv wvbn", []float32{1, 0, 0}, 10)
 	if err != nil {
 		t.Fatalf("RecallL2Episodes: %v", err)
 	}
@@ -237,7 +237,7 @@ func TestL2Recall_UnmappedVectorHitsKeepKeywordRecall(t *testing.T) {
 	insertL2Episode(t, r, "sess-1", "t1", "Falcon project review", "Reviewed Falcon milestones", 0.5)
 	r.vectorStore = &fakeVectorStore{hits: foreignHits(40)}
 
-	rows, err := r.RecallL2Episodes(context.Background(), "agent-xsess", "", "Falcon", []float32{1, 0, 0}, 10)
+	rows, err := r.RecallL2Episodes(context.Background(), "agent-xsess", "", "", "Falcon", []float32{1, 0, 0}, 10)
 	if err != nil {
 		t.Fatalf("RecallL2Episodes: %v", err)
 	}

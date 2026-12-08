@@ -7,6 +7,7 @@
 package v1
 
 import (
+	_ "aranea-agents/api/aranea/auth/v1"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -113,12 +114,11 @@ type AgentRuntimeSettings struct {
 	ToolResultGateEnabled             bool                   `protobuf:"varint,123,opt,name=tool_result_gate_enabled,json=toolResultGateEnabled,proto3" json:"tool_result_gate_enabled,omitempty"`
 	SessionSummaryEnabled             bool                   `protobuf:"varint,83,opt,name=session_summary_enabled,json=sessionSummaryEnabled,proto3" json:"session_summary_enabled,omitempty"`
 	// skill_load_mode controls how skill content is loaded:
-	//
-	//	"once"      - load for one model request, then offload
-	//	"turn"      - load for the current invocation, offload on next (default)
-	//	"session"   - keep loaded across invocations (legacy)
-	//	"progressive" - 3-phase progressive loading: L0 manifest only in prompt,
-	//	                L1 body via skill_load tool, L2 refs via skill_select_docs
+	//   "once"      - load for one model request, then offload
+	//   "turn"      - load for the current invocation, offload on next (default)
+	//   "session"   - keep loaded across invocations (legacy)
+	//   "progressive" - 3-phase progressive loading: L0 manifest only in prompt,
+	//                   L1 body via skill_load tool, L2 refs via skill_select_docs
 	SkillLoadMode               string  `protobuf:"bytes,84,opt,name=skill_load_mode,json=skillLoadMode,proto3" json:"skill_load_mode,omitempty"`
 	OutputSchemaJson            string  `protobuf:"bytes,85,opt,name=output_schema_json,json=outputSchemaJson,proto3" json:"output_schema_json,omitempty"`
 	ModelSelector               string  `protobuf:"bytes,86,opt,name=model_selector,json=modelSelector,proto3" json:"model_selector,omitempty"`
@@ -193,8 +193,12 @@ type AgentRuntimeSettings struct {
 	// metadata ([id:…, src:…, conf:…, v…]) in the prompt. Absent → default true
 	// (matches DefaultAgentRuntimeSettings and Ent schema default).
 	L3InjectProvenance *bool `protobuf:"varint,134,opt,name=l3_inject_provenance,json=l3InjectProvenance,proto3,oneof" json:"l3_inject_provenance,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// L4DecayIntervalHours controls L4 semantic graph decay cadence (hours; 0 = default).
+	L4DecayIntervalHours int32 `protobuf:"varint,135,opt,name=l4_decay_interval_hours,json=l4DecayIntervalHours,proto3" json:"l4_decay_interval_hours,omitempty"`
+	// L4DecayOverridesJSON stores per-entity/type decay overrides as JSON.
+	L4DecayOverridesJson string `protobuf:"bytes,136,opt,name=l4_decay_overrides_json,json=l4DecayOverridesJson,proto3" json:"l4_decay_overrides_json,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *AgentRuntimeSettings) Reset() {
@@ -1158,6 +1162,20 @@ func (x *AgentRuntimeSettings) GetL3InjectProvenance() bool {
 	return false
 }
 
+func (x *AgentRuntimeSettings) GetL4DecayIntervalHours() int32 {
+	if x != nil {
+		return x.L4DecayIntervalHours
+	}
+	return 0
+}
+
+func (x *AgentRuntimeSettings) GetL4DecayOverridesJson() string {
+	if x != nil {
+		return x.L4DecayOverridesJson
+	}
+	return ""
+}
+
 type AgentPromptFile struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1343,8 +1361,8 @@ type Agent struct {
 	Provider           string                 `protobuf:"bytes,4,opt,name=provider,proto3" json:"provider,omitempty"`
 	Model              string                 `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
 	Status             string                 `protobuf:"bytes,6,opt,name=status,proto3" json:"status,omitempty"`
-	IsDefault          bool                   `protobuf:"varint,7,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
-	IsFavorite         bool                   `protobuf:"varint,8,opt,name=is_favorite,json=isFavorite,proto3" json:"is_favorite,omitempty"`
+	IsDefault          *bool                  `protobuf:"varint,7,opt,name=is_default,json=isDefault,proto3,oneof" json:"is_default,omitempty"`
+	IsFavorite         *bool                  `protobuf:"varint,8,opt,name=is_favorite,json=isFavorite,proto3,oneof" json:"is_favorite,omitempty"`
 	Icon               string                 `protobuf:"bytes,9,opt,name=icon,proto3" json:"icon,omitempty"`
 	AgentDescription   string                 `protobuf:"bytes,10,opt,name=agent_description,json=agentDescription,proto3" json:"agent_description,omitempty"`
 	PositionId         string                 `protobuf:"bytes,11,opt,name=position_id,json=positionId,proto3" json:"position_id,omitempty"`
@@ -1454,15 +1472,15 @@ func (x *Agent) GetStatus() string {
 }
 
 func (x *Agent) GetIsDefault() bool {
-	if x != nil {
-		return x.IsDefault
+	if x != nil && x.IsDefault != nil {
+		return *x.IsDefault
 	}
 	return false
 }
 
 func (x *Agent) GetIsFavorite() bool {
-	if x != nil {
-		return x.IsFavorite
+	if x != nil && x.IsFavorite != nil {
+		return *x.IsFavorite
 	}
 	return false
 }
@@ -4213,7 +4231,7 @@ var File_kratos_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_kratos_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x1bkratos/agent/v1/agent.proto\x12\x0fkratos.agent.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xa65\n" +
+	"\x1bkratos/agent/v1/agent.proto\x12\x0fkratos.agent.v1\x1a aranea/auth/v1/requirement.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\"\x966\n" +
 	"\x14AgentRuntimeSettings\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1f\n" +
 	"\vself_evolve\x18\x02 \x01(\bR\n" +
@@ -4359,7 +4377,9 @@ const file_kratos_agent_v1_agent_proto_rawDesc = "" +
 	"\x12l1_history_enabled\x18\x83\x01 \x01(\bR\x10l1HistoryEnabled\x126\n" +
 	"\x17l3_recall_budget_tokens\x18\x84\x01 \x01(\x05R\x14l3RecallBudgetTokens\x126\n" +
 	"\x17l2_recall_budget_tokens\x18\x85\x01 \x01(\x05R\x14l2RecallBudgetTokens\x126\n" +
-	"\x14l3_inject_provenance\x18\x86\x01 \x01(\bH\x01R\x12l3InjectProvenance\x88\x01\x01B\x16\n" +
+	"\x14l3_inject_provenance\x18\x86\x01 \x01(\bH\x01R\x12l3InjectProvenance\x88\x01\x01\x126\n" +
+	"\x17l4_decay_interval_hours\x18\x87\x01 \x01(\x05R\x14l4DecayIntervalHours\x126\n" +
+	"\x17l4_decay_overrides_json\x18\x88\x01 \x01(\tR\x14l4DecayOverridesJsonB\x16\n" +
 	"\x14_intent_pass_enabledB\x17\n" +
 	"\x15_l3_inject_provenanceJ\x04\by\x10z\"\xc1\x01\n" +
 	"\x0fAgentPromptFile\x12\x0e\n" +
@@ -4380,18 +4400,18 @@ const file_kratos_agent_v1_agent_proto_rawDesc = "" +
 	"\x10enable_streaming\x18\x03 \x01(\bR\x0fenableStreaming\x12\x1b\n" +
 	"\tauth_type\x18\x04 \x01(\tR\bauthType\x12(\n" +
 	"\x10auth_config_json\x18\x05 \x01(\tR\x0eauthConfigJson\x12'\n" +
-	"\x0ftimeout_seconds\x18\x06 \x01(\x05R\x0etimeoutSeconds\"\xbf\t\n" +
+	"\x0ftimeout_seconds\x18\x06 \x01(\x05R\x0etimeoutSeconds\"\xe8\t\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tagent_key\x18\x02 \x01(\tR\bagentKey\x12!\n" +
 	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12\x1a\n" +
 	"\bprovider\x18\x04 \x01(\tR\bprovider\x12\x14\n" +
 	"\x05model\x18\x05 \x01(\tR\x05model\x12\x16\n" +
-	"\x06status\x18\x06 \x01(\tR\x06status\x12\x1d\n" +
+	"\x06status\x18\x06 \x01(\tR\x06status\x12\"\n" +
 	"\n" +
-	"is_default\x18\a \x01(\bR\tisDefault\x12\x1f\n" +
-	"\vis_favorite\x18\b \x01(\bR\n" +
-	"isFavorite\x12\x12\n" +
+	"is_default\x18\a \x01(\bH\x00R\tisDefault\x88\x01\x01\x12$\n" +
+	"\vis_favorite\x18\b \x01(\bH\x01R\n" +
+	"isFavorite\x88\x01\x01\x12\x12\n" +
 	"\x04icon\x18\t \x01(\tR\x04icon\x12+\n" +
 	"\x11agent_description\x18\n" +
 	" \x01(\tR\x10agentDescription\x12\x1f\n" +
@@ -4424,7 +4444,9 @@ const file_kratos_agent_v1_agent_proto_rawDesc = "" +
 	"\ragent_variant\x18\x1e \x01(\tR\fagentVariant\x12/\n" +
 	"\x13variant_description\x18\x1f \x01(\tR\x12variantDescription\x12\x16\n" +
 	"\x06source\x18  \x01(\tR\x06source\x12\x12\n" +
-	"\x04kind\x18! \x01(\tR\x04kind\"\xce\x01\n" +
+	"\x04kind\x18! \x01(\tR\x04kindB\r\n" +
+	"\v_is_defaultB\x0e\n" +
+	"\f_is_favorite\"\xce\x01\n" +
 	"\x11ListAgentsRequest\x12\x18\n" +
 	"\akeyword\x18\x01 \x01(\tR\akeyword\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x1a\n" +
@@ -4620,35 +4642,49 @@ const file_kratos_agent_v1_agent_proto_rawDesc = "" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x16\n" +
 	"\x06delete\x18\x03 \x01(\bR\x06delete\"7\n" +
 	"\x19BatchUpdateAgentsResponse\x12\x1a\n" +
-	"\baffected\x18\x01 \x01(\x05R\baffected2\xa0\x1b\n" +
-	"\fAgentService\x12i\n" +
+	"\baffected\x18\x01 \x01(\x05R\baffected2\xdb\x1d\n" +
+	"\fAgentService\x12o\n" +
 	"\n" +
-	"ListAgents\x12\".kratos.agent.v1.ListAgentsRequest\x1a#.kratos.agent.v1.ListAgentsResponse\"\x12\x82\xd3\xe4\x93\x02\f\x12\n" +
-	"/v1/agents\x12a\n" +
-	"\vCreateAgent\x12#.kratos.agent.v1.CreateAgentRequest\x1a\x16.kratos.agent.v1.Agent\"\x15\x82\xd3\xe4\x93\x02\x0f:\x01*\"\n" +
-	"/v1/agents\x12t\n" +
-	"\x11ListAgentCreators\x12\x16.google.protobuf.Empty\x1a*.kratos.agent.v1.ListAgentCreatorsResponse\"\x1b\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/agents/creators\x12]\n" +
-	"\bGetAgent\x12 .kratos.agent.v1.GetAgentRequest\x1a\x16.kratos.agent.v1.Agent\"\x17\x82\xd3\xe4\x93\x02\x11\x12\x0f/v1/agents/{id}\x12j\n" +
-	"\vUpdateAgent\x12#.kratos.agent.v1.UpdateAgentRequest\x1a\x16.kratos.agent.v1.Agent\"\x1e\x82\xd3\xe4\x93\x02\x18:\x05agent2\x0f/v1/agents/{id}\x12c\n" +
-	"\vDeleteAgent\x12#.kratos.agent.v1.DeleteAgentRequest\x1a\x16.google.protobuf.Empty\"\x17\x82\xd3\xe4\x93\x02\x11*\x0f/v1/agents/{id}\x12u\n" +
-	"\x0eToggleFavorite\x12&.kratos.agent.v1.ToggleFavoriteRequest\x1a\x16.kratos.agent.v1.Agent\"#\x82\xd3\xe4\x93\x02\x1d:\x01*2\x18/v1/agents/{id}/favorite\x12\xa5\x01\n" +
-	"\x15GetAgentPromptPreview\x12-.kratos.agent.v1.GetAgentPromptPreviewRequest\x1a..kratos.agent.v1.GetAgentPromptPreviewResponse\"-\x82\xd3\xe4\x93\x02'\x12%/v1/agents/{id}/system-prompt/preview\x12\xa1\x01\n" +
-	"\x16GetAgentEffectiveTools\x12..kratos.agent.v1.GetAgentEffectiveToolsRequest\x1a(.kratos.agent.v1.AgentEffectiveToolsView\"-\x82\xd3\xe4\x93\x02'\x12%/v1/agents/{agent_id}/tools/effective\x12\x9f\x01\n" +
-	"\x15UpdateAgentToolPolicy\x12-.kratos.agent.v1.UpdateAgentToolPolicyRequest\x1a(.kratos.agent.v1.AgentEffectiveToolsView\"-\x82\xd3\xe4\x93\x02':\x01*\x1a\"/v1/agents/{agent_id}/tools/policy\x12\x90\x01\n" +
-	"\x15CreateAgentPromptFile\x12-.kratos.agent.v1.CreateAgentPromptFileRequest\x1a .kratos.agent.v1.AgentPromptFile\"&\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/agents/{agent_id}/files\x12\x95\x01\n" +
-	"\x15UpdateAgentPromptFile\x12-.kratos.agent.v1.UpdateAgentPromptFileRequest\x1a .kratos.agent.v1.AgentPromptFile\"+\x82\xd3\xe4\x93\x02%:\x01*2 /v1/agents/{agent_id}/files/{id}\x12\x88\x01\n" +
-	"\x15DeleteAgentPromptFile\x12-.kratos.agent.v1.DeleteAgentPromptFileRequest\x1a\x16.google.protobuf.Empty\"(\x82\xd3\xe4\x93\x02\"* /v1/agents/{agent_id}/files/{id}\x12\x99\x01\n" +
-	"\x0eEstimateTokens\x12&.kratos.agent.v1.EstimateTokensRequest\x1a'.kratos.agent.v1.EstimateTokensResponse\"6\x82\xd3\xe4\x93\x020:\x01*\"+/v1/agents/{agent_id}/files/estimate-tokens\x12\xa7\x01\n" +
-	"\x12EditPromptFileByAI\x12*.kratos.agent.v1.EditPromptFileByAIRequest\x1a+.kratos.agent.v1.EditPromptFileByAIResponse\"8\x82\xd3\xe4\x93\x022:\x01*\"-/v1/agents/{agent_id}/files/{file_id}/ai-edit\x12v\n" +
-	"\x12ListAgentTemplates\x12\x16.google.protobuf.Empty\x1a+.kratos.agent.v1.ListAgentTemplatesResponse\"\x1b\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/agent-templates\x12v\n" +
-	"\x0eDuplicateAgent\x12&.kratos.agent.v1.DuplicateAgentRequest\x1a\x16.kratos.agent.v1.Agent\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/v1/agents/{id}/duplicate\x12\x8d\x01\n" +
-	"\x11BatchUpdateAgents\x12).kratos.agent.v1.BatchUpdateAgentsRequest\x1a*.kratos.agent.v1.BatchUpdateAgentsResponse\"!\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/v1/agents:batchUpdate\x12|\n" +
-	"\rCheckAgentKey\x12%.kratos.agent.v1.CheckAgentKeyRequest\x1a&.kratos.agent.v1.CheckAgentKeyResponse\"\x1c\x82\xd3\xe4\x93\x02\x16\x12\x14/v1/agent-keys/check\x12\xa8\x01\n" +
-	"\x18GetAgentEvolutionMetrics\x120.kratos.agent.v1.GetAgentEvolutionMetricsRequest\x1a).kratos.agent.v1.EvolutionMetricsResponse\"/\x82\xd3\xe4\x93\x02)\x12'/v1/agents/{agent_id}/evolution/metrics\x12\xbc\x01\n" +
-	"\x1cGetAgentEvolutionSuggestions\x124.kratos.agent.v1.GetAgentEvolutionSuggestionsRequest\x1a1.kratos.agent.v1.ListEvolutionSuggestionsResponse\"3\x82\xd3\xe4\x93\x02-\x12+/v1/agents/{agent_id}/evolution/suggestions\x12\xc0\x01\n" +
-	"\x18ApplyEvolutionSuggestion\x120.kratos.agent.v1.ApplyEvolutionSuggestionRequest\x1a$.kratos.agent.v1.EvolutionSuggestion\"L\x82\xd3\xe4\x93\x02F:\x01*\"A/v1/agents/{agent_id}/evolution/suggestions/{suggestion_id}/apply\x12\xc3\x01\n" +
-	"\x19RejectEvolutionSuggestion\x121.kratos.agent.v1.RejectEvolutionSuggestionRequest\x1a$.kratos.agent.v1.EvolutionSuggestion\"M\x82\xd3\xe4\x93\x02G:\x01*\"B/v1/agents/{agent_id}/evolution/suggestions/{suggestion_id}/reject\x12\xc9\x01\n" +
-	"\x1bRollbackEvolutionSuggestion\x123.kratos.agent.v1.RollbackEvolutionSuggestionRequest\x1a$.kratos.agent.v1.EvolutionSuggestion\"O\x82\xd3\xe4\x93\x02I:\x01*\"D/v1/agents/{agent_id}/evolution/suggestions/{suggestion_id}/rollbackB=\n" +
+	"ListAgents\x12\".kratos.agent.v1.ListAgentsRequest\x1a#.kratos.agent.v1.ListAgentsResponse\"\x18\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\f\x12\n" +
+	"/v1/agents\x12s\n" +
+	"\vCreateAgent\x12#.kratos.agent.v1.CreateAgentRequest\x1a\x16.kratos.agent.v1.Agent\"'\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x02\x0f:\x01*\"\n" +
+	"/v1/agents\x12z\n" +
+	"\x11ListAgentCreators\x12\x16.google.protobuf.Empty\x1a*.kratos.agent.v1.ListAgentCreatorsResponse\"!\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/agents/creators\x12c\n" +
+	"\bGetAgent\x12 .kratos.agent.v1.GetAgentRequest\x1a\x16.kratos.agent.v1.Agent\"\x1d\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x11\x12\x0f/v1/agents/{id}\x12|\n" +
+	"\vUpdateAgent\x12#.kratos.agent.v1.UpdateAgentRequest\x1a\x16.kratos.agent.v1.Agent\"0\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x02\x18:\x05agent2\x0f/v1/agents/{id}\x12u\n" +
+	"\vDeleteAgent\x12#.kratos.agent.v1.DeleteAgentRequest\x1a\x16.google.protobuf.Empty\")\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x02\x11*\x0f/v1/agents/{id}\x12\x87\x01\n" +
+	"\x0eToggleFavorite\x12&.kratos.agent.v1.ToggleFavoriteRequest\x1a\x16.kratos.agent.v1.Agent\"5\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x02\x1d:\x01*2\x18/v1/agents/{id}/favorite\x12\xab\x01\n" +
+	"\x15GetAgentPromptPreview\x12-.kratos.agent.v1.GetAgentPromptPreviewRequest\x1a..kratos.agent.v1.GetAgentPromptPreviewResponse\"3\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02'\x12%/v1/agents/{id}/system-prompt/preview\x12\xa7\x01\n" +
+	"\x16GetAgentEffectiveTools\x12..kratos.agent.v1.GetAgentEffectiveToolsRequest\x1a(.kratos.agent.v1.AgentEffectiveToolsView\"3\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02'\x12%/v1/agents/{agent_id}/tools/effective\x12\xb1\x01\n" +
+	"\x15UpdateAgentToolPolicy\x12-.kratos.agent.v1.UpdateAgentToolPolicyRequest\x1a(.kratos.agent.v1.AgentEffectiveToolsView\"?\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x02':\x01*\x1a\"/v1/agents/{agent_id}/tools/policy\x12\xa2\x01\n" +
+	"\x15CreateAgentPromptFile\x12-.kratos.agent.v1.CreateAgentPromptFileRequest\x1a .kratos.agent.v1.AgentPromptFile\"8\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/agents/{agent_id}/files\x12\xa7\x01\n" +
+	"\x15UpdateAgentPromptFile\x12-.kratos.agent.v1.UpdateAgentPromptFileRequest\x1a .kratos.agent.v1.AgentPromptFile\"=\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x02%:\x01*2 /v1/agents/{agent_id}/files/{id}\x12\x9a\x01\n" +
+	"\x15DeleteAgentPromptFile\x12-.kratos.agent.v1.DeleteAgentPromptFileRequest\x1a\x16.google.protobuf.Empty\":\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x02\"* /v1/agents/{agent_id}/files/{id}\x12\x9f\x01\n" +
+	"\x0eEstimateTokens\x12&.kratos.agent.v1.EstimateTokensRequest\x1a'.kratos.agent.v1.EstimateTokensResponse\"<\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x020:\x01*\"+/v1/agents/{agent_id}/files/estimate-tokens\x12\xb9\x01\n" +
+	"\x12EditPromptFileByAI\x12*.kratos.agent.v1.EditPromptFileByAIRequest\x1a+.kratos.agent.v1.EditPromptFileByAIResponse\"J\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x022:\x01*\"-/v1/agents/{agent_id}/files/{file_id}/ai-edit\x12|\n" +
+	"\x12ListAgentTemplates\x12\x16.google.protobuf.Empty\x1a+.kratos.agent.v1.ListAgentTemplatesResponse\"!\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/agent-templates\x12\x88\x01\n" +
+	"\x0eDuplicateAgent\x12&.kratos.agent.v1.DuplicateAgentRequest\x1a\x16.kratos.agent.v1.Agent\"6\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/v1/agents/{id}/duplicate\x12\x9f\x01\n" +
+	"\x11BatchUpdateAgents\x12).kratos.agent.v1.BatchUpdateAgentsRequest\x1a*.kratos.agent.v1.BatchUpdateAgentsResponse\"3\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/v1/agents:batchUpdate\x12\x82\x01\n" +
+	"\rCheckAgentKey\x12%.kratos.agent.v1.CheckAgentKeyRequest\x1a&.kratos.agent.v1.CheckAgentKeyResponse\"\"\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x16\x12\x14/v1/agent-keys/check\x12\xae\x01\n" +
+	"\x18GetAgentEvolutionMetrics\x120.kratos.agent.v1.GetAgentEvolutionMetricsRequest\x1a).kratos.agent.v1.EvolutionMetricsResponse\"5\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02)\x12'/v1/agents/{agent_id}/evolution/metrics\x12\xc2\x01\n" +
+	"\x1cGetAgentEvolutionSuggestions\x124.kratos.agent.v1.GetAgentEvolutionSuggestionsRequest\x1a1.kratos.agent.v1.ListEvolutionSuggestionsResponse\"9\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02-\x12+/v1/agents/{agent_id}/evolution/suggestions\x12\xd2\x01\n" +
+	"\x18ApplyEvolutionSuggestion\x120.kratos.agent.v1.ApplyEvolutionSuggestionRequest\x1a$.kratos.agent.v1.EvolutionSuggestion\"^\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x02F:\x01*\"A/v1/agents/{agent_id}/evolution/suggestions/{suggestion_id}/apply\x12\xd5\x01\n" +
+	"\x19RejectEvolutionSuggestion\x121.kratos.agent.v1.RejectEvolutionSuggestionRequest\x1a$.kratos.agent.v1.EvolutionSuggestion\"_\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x02G:\x01*\"B/v1/agents/{agent_id}/evolution/suggestions/{suggestion_id}/reject\x12\xdb\x01\n" +
+	"\x1bRollbackEvolutionSuggestion\x123.kratos.agent.v1.RollbackEvolutionSuggestionRequest\x1a$.kratos.agent.v1.EvolutionSuggestion\"a\xca\xf3\x18\x0e\n" +
+	"\fagent.manage\x82\xd3\xe4\x93\x02I:\x01*\"D/v1/agents/{agent_id}/evolution/suggestions/{suggestion_id}/rollbackB=\n" +
 	"\x13api.kratos.agent.v1P\x01Z$aranea-agents/api/kratos/agent/v1;v1b\x06proto3"
 
 var (
@@ -4790,6 +4826,7 @@ func file_kratos_agent_v1_agent_proto_init() {
 		return
 	}
 	file_kratos_agent_v1_agent_proto_msgTypes[0].OneofWrappers = []any{}
+	file_kratos_agent_v1_agent_proto_msgTypes[3].OneofWrappers = []any{}
 	file_kratos_agent_v1_agent_proto_msgTypes[19].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

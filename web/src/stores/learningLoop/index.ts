@@ -13,22 +13,44 @@ import {
 import type { LearningObservation, LearningPattern, LearningProposal } from '../../features/agents/learning.types';
 
 export const useLearningLoopStore = defineStore('learningLoop', () => {
+  const activeAgentId = ref('');
   const observations = ref<LearningObservation[]>([]);
   const patterns = ref<LearningPattern[]>([]);
   const proposals = ref<LearningProposal[]>([]);
   const pendingCount = ref(0);
   const loading = computed(() => pendingCount.value > 0);
   const error = ref<string | null>(null);
+  let obsSeq = 0;
+  let patSeq = 0;
+  let propSeq = 0;
+
+  function resetForAgent(agentId: string) {
+    if (activeAgentId.value === agentId) return;
+    activeAgentId.value = agentId;
+    obsSeq++;
+    patSeq++;
+    propSeq++;
+    observations.value = [];
+    patterns.value = [];
+    proposals.value = [];
+    error.value = null;
+  }
 
   async function fetchObservations(agentId: string, since?: string): Promise<LearningObservation[]> {
+    resetForAgent(agentId);
+    const seq = ++obsSeq;
     pendingCount.value++;
     error.value = null;
     try {
       const result = await listLearningObservations(agentId, since);
-      observations.value = result;
+      if (seq === obsSeq && activeAgentId.value === agentId) {
+        observations.value = result;
+      }
       return result;
     } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e);
+      if (seq === obsSeq && activeAgentId.value === agentId) {
+        error.value = e instanceof Error ? e.message : String(e);
+      }
       throw e;
     } finally {
       pendingCount.value--;
@@ -36,14 +58,20 @@ export const useLearningLoopStore = defineStore('learningLoop', () => {
   }
 
   async function fetchPatterns(agentId: string, status?: string): Promise<LearningPattern[]> {
+    resetForAgent(agentId);
+    const seq = ++patSeq;
     pendingCount.value++;
     error.value = null;
     try {
       const result = await listLearningPatterns(agentId, status);
-      patterns.value = result;
+      if (seq === patSeq && activeAgentId.value === agentId) {
+        patterns.value = result;
+      }
       return result;
     } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e);
+      if (seq === patSeq && activeAgentId.value === agentId) {
+        error.value = e instanceof Error ? e.message : String(e);
+      }
       throw e;
     } finally {
       pendingCount.value--;
@@ -51,14 +79,20 @@ export const useLearningLoopStore = defineStore('learningLoop', () => {
   }
 
   async function fetchProposals(agentId: string, status?: string): Promise<LearningProposal[]> {
+    resetForAgent(agentId);
+    const seq = ++propSeq;
     pendingCount.value++;
     error.value = null;
     try {
       const result = await listLearningProposals(agentId, status);
-      proposals.value = result;
+      if (seq === propSeq && activeAgentId.value === agentId) {
+        proposals.value = result;
+      }
       return result;
     } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e);
+      if (seq === propSeq && activeAgentId.value === agentId) {
+        error.value = e instanceof Error ? e.message : String(e);
+      }
       throw e;
     } finally {
       pendingCount.value--;
@@ -137,6 +171,7 @@ export const useLearningLoopStore = defineStore('learningLoop', () => {
     proposals,
     loading,
     error,
+    resetForAgent,
     fetchObservations,
     fetchPatterns,
     fetchProposals,

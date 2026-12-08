@@ -41,10 +41,10 @@ const statusIconColor = computed(() => {
   display: flex
   align-items: center
   gap: var(--nt-space-2)
-  padding: 5px 10px
+  padding: var(--nt-space-1) var(--nt-space-3)
   border-radius: 6px
   background: transparent
-  margin-bottom: 2px
+  margin-bottom: calc(var(--nt-space-1) / 2)
   transition: background 0.15s ease
 
   &:hover
@@ -63,7 +63,7 @@ const statusIconColor = computed(() => {
   flex-shrink: 0
 
 .todo-card__content
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   line-height: 1.45
   color: var(--color-text-primary)
   word-break: break-word

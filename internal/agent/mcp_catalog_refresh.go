@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 
 	"aranea-agents/internal/agent/callbacks"
 	"aranea-agents/internal/tools"
@@ -17,7 +18,11 @@ import (
 const mcpCatalogRefreshAfterHookPriority = 3
 
 func newMCPCatalogRefreshAfterHook(invs []tools.MCPCacheInvalidator, lg loggateway.Logger) callbacks.Callback {
-	if len(invs) == 0 {
+	return newMCPCatalogRefreshAfterHookDynamic(nil, invs, lg)
+}
+
+func newMCPCatalogRefreshAfterHookDynamic(ref *atomic.Pointer[[]tools.MCPCacheInvalidator], static []tools.MCPCacheInvalidator, lg loggateway.Logger) callbacks.Callback {
+	if ref == nil && len(static) == 0 {
 		return nil
 	}
 	if lg == nil {
@@ -25,6 +30,17 @@ func newMCPCatalogRefreshAfterHook(invs []tools.MCPCacheInvalidator, lg loggatew
 	}
 	return callbacks.NewAfterToolHook(mcpCatalogRefreshAfterHookPriority, func(ctx context.Context, args *trpctool.AfterToolArgs) (*trpctool.AfterToolResult, error) {
 		if args == nil || !shouldRefreshMCPCatalog(args) {
+			return &trpctool.AfterToolResult{}, nil
+		}
+		var invs []tools.MCPCacheInvalidator
+		if ref != nil {
+			if p := ref.Load(); p != nil {
+				invs = *p
+			}
+		} else {
+			invs = static
+		}
+		if len(invs) == 0 {
 			return &trpctool.AfterToolResult{}, nil
 		}
 		for _, inv := range invs {

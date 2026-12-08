@@ -11,12 +11,12 @@ import (
 
 // ---------- fake 仓储补齐（第二轮新口） ----------
 
-func (f *mailFakeRepos) ListThread(_ context.Context, userID, subjectKey string, limit int) ([]*MailMessage, error) {
+func (f *mailFakeRepos) ListThread(_ context.Context, userID, accountID, subjectKey string, limit int) ([]*MailMessage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []*MailMessage
 	for _, m := range f.messages {
-		if m.UserID == userID && m.TrashedAt == nil && !mailFolderIs(m, MailFolderDrafts) && threadKey(m.Subject) == subjectKey {
+		if m.UserID == userID && m.AccountID == accountID && m.TrashedAt == nil && !mailFolderIs(m, MailFolderDrafts) && threadKey(m.Subject) == subjectKey {
 			out = append(out, cloneMessage(m))
 		}
 	}
@@ -43,8 +43,8 @@ func (f *mailFakeRepos) ListRecentAddressFields(_ context.Context, userID string
 	return out, nil
 }
 
-func (f *mailFakeRepos) MarkViewSeen(ctx context.Context, userID, view, accountID string) ([]string, error) {
-	rows, _, _ := f.QueryMailMessages(ctx, userID, MailQuery{View: view, AccountID: accountID})
+func (f *mailFakeRepos) MarkViewSeen(ctx context.Context, userID, view, accountID, label string) ([]string, error) {
+	rows, _, _ := f.QueryMailMessages(ctx, userID, MailQuery{View: view, AccountID: accountID, Label: label})
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var ids []string
@@ -68,6 +68,22 @@ func (f *mailFakeRepos) PurgeTrashedBefore(_ context.Context, before time.Time) 
 		}
 	}
 	return n, nil
+}
+
+func (f *mailFakeRepos) ClaimDueScheduledDrafts(_ context.Context, now time.Time, limit int) ([]*MailMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []*MailMessage
+	for _, m := range f.messages {
+		if mailFolderIs(m, MailFolderDrafts) && m.SendAt != nil && !m.SendAt.After(now) && m.TrashedAt == nil {
+			out = append(out, cloneMessage(m))
+			m.SendAt = nil
+			if limit > 0 && len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
 }
 
 func (f *mailFakeRepos) ListDueScheduledDrafts(_ context.Context, now time.Time, _ int) ([]*MailMessage, error) {
@@ -97,21 +113,21 @@ func (f *mailFakeRepos) ListBlockedSenders(_ context.Context, userID string) ([]
 	return append([]string(nil), f.blocked[userID]...), nil
 }
 
-func (f *mailFakeRepos) BlockSender(_ context.Context, userID, address string) (int64, error) {
+func (f *mailFakeRepos) BlockSender(_ context.Context, userID, address string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.blocked == nil {
 		f.blocked = map[string][]string{}
 	}
 	f.blocked[userID] = append(f.blocked[userID], address)
-	var n int64
+	var ids []string
 	for _, m := range f.messages {
-		if m.UserID == userID && !m.Spam && strings.Contains(strings.ToLower(m.Sender), address) {
+		if m.UserID == userID && !m.Spam && senderAddr(m.Sender) == address {
 			m.Spam = true
-			n++
+			ids = append(ids, m.ID)
 		}
 	}
-	return n, nil
+	return ids, nil
 }
 
 func (f *mailFakeRepos) UnblockSender(_ context.Context, userID, address string) error {
@@ -127,12 +143,16 @@ func (f *mailFakeRepos) UnblockSender(_ context.Context, userID, address string)
 	return nil
 }
 
-func (f *fakeEventRepo) ListRecurringReminders(_ context.Context, _ int) ([]*Event, error) {
+func (f *fakeEventRepo) ListRecurringReminders(_ context.Context, afterID string, limit int) ([]*Event, error) {
 	var out []*Event
 	for _, ev := range f.byID {
-		if ev.RRule != "" && ev.ReminderMinutes > 0 {
+		if ev.ID > afterID && ev.RRule != "" && ev.ReminderMinutes > 0 && ev.Kind != KindLog && ev.Status != StatusDone && ev.Status != StatusCancelled {
 			out = append(out, ev)
 		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	if len(out) > limit {
+		out = out[:limit]
 	}
 	return out, nil
 }
@@ -196,9 +216,10 @@ func TestMailLabelsAndBlock(t *testing.T) {
 		t.Fatalf("bad address: %v", err)
 	}
 	repo.messages["m1"] = &MailMessage{ID: "m1", UserID: "u", Sender: "Ad <Ad@Spam.cn>", Folder: MailFolderInbox}
-	n, err := uc.Block(ctx, "u", "AD@spam.cn")
-	if err != nil || n != 1 || !repo.messages["m1"].Spam {
-		t.Fatalf("block: n=%d err=%v", n, err)
+	repo.messages["m2"] = &MailMessage{ID: "m2", UserID: "u", Sender: "Other <not-ad@Spam.cn>", Folder: MailFolderInbox}
+	ids, err := uc.Block(ctx, "u", "AD@spam.cn")
+	if err != nil || len(ids) != 1 || !repo.messages["m1"].Spam || repo.messages["m2"].Spam {
+		t.Fatalf("block: ids=%v err=%v m2.Spam=%v", ids, err, repo.messages["m2"].Spam)
 	}
 	if list, _ := uc.ListBlocked(ctx, "u"); len(list) != 1 || list[0] != "ad@spam.cn" {
 		t.Fatalf("blocked list: %v", list)
@@ -291,5 +312,23 @@ func TestBuildOutgoingMailHTML(t *testing.T) {
 	m := ParseMailRaw([]byte(raw))
 	if !strings.Contains(m.HTML, "bold") || strings.TrimSpace(m.Body) != "plain" {
 		t.Fatalf("round trip: body=%q html=%q", m.Body, m.HTML)
+	}
+}
+
+func TestBuildEmlPreservesHeadersHTMLAndFilenames(t *testing.T) {
+	now := time.Now()
+	msg := &MailMessage{
+		ID: "omm_1", Subject: "合同确认", Sender: "a@x.cn", To: "b@x.cn", Cc: "c@x.cn",
+		Body: "纯文本", BodyHTML: "<p>HTML正文</p>", MessageIDHdr: "<mid@x.cn>", ReferencesHdr: "<ref@x.cn>",
+		ReceivedAt: &now, CreatedAt: now,
+	}
+	raw := string(buildEml(msg, []*MailAttachment{{Filename: `报价"单.pdf`, ContentType: "application/pdf", Content: []byte("pdf")}}))
+	for _, want := range []string{"To: b@x.cn", "Cc: c@x.cn", "Message-ID: <mid@x.cn>", "References: <ref@x.cn>", "multipart/mixed", "multipart/alternative", "text/html"} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("buildEml missing %q:\n%s", want, raw)
+		}
+	}
+	if strings.Contains(raw, `filename="报价"单.pdf"`) {
+		t.Fatalf("buildEml did not sanitize/encode attachment filename:\n%s", raw)
 	}
 }

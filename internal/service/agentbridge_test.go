@@ -359,6 +359,137 @@ func (s *abFakeSession) Ping(context.Context) error   { return nil }
 func (s *abFakeSession) ProcessPID() int              { return 4242 }
 func (s *abFakeSession) Close() error                 { return nil }
 
+type abFakeTaskEvents struct {
+	mu   sync.Mutex
+	rows []*agentbridge.CodingTaskEvent
+}
+
+func (f *abFakeTaskEvents) Append(_ context.Context, ev *agentbridge.CodingTaskEvent) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cp := *ev
+	if cp.ID == "" {
+		cp.ID = fmt.Sprintf("event-%d", len(f.rows)+1)
+	}
+	f.rows = append(f.rows, &cp)
+	return nil
+}
+
+func (f *abFakeTaskEvents) List(_ context.Context, taskID string, afterSeq int64, limit int) ([]*agentbridge.CodingTaskEvent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]*agentbridge.CodingTaskEvent, 0)
+	for _, ev := range f.rows {
+		if ev.TaskID == taskID && ev.Seq > afterSeq {
+			cp := *ev
+			out = append(out, &cp)
+		}
+	}
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+type abRedactionHandler struct {
+	updates    []string
+	permission string
+	options    []agentbridge.PermissionOption
+}
+
+func (h *abRedactionHandler) OnUpdate(_, text string) {
+	h.updates = append(h.updates, text)
+}
+
+func (h *abRedactionHandler) OnPermission(_ context.Context, title string, opts []agentbridge.PermissionOption) (string, error) {
+	h.permission = title
+	h.options = append([]agentbridge.PermissionOption(nil), opts...)
+	return "allow", nil
+}
+
+func TestSanitizedBridgeSessionRedactsProviderOutput(t *testing.T) {
+	const canary = "canary-secret-123456789"
+	cause := errors.New("provider token=" + canary)
+	inner := &abFakeSession{promptFn: func(_ context.Context, _, _ string, h agentbridge.EventHandler) (string, error) {
+		h.OnUpdate("tool_call", "curl Authorization: Bearer "+canary)
+		h.OnUpdate("agent_message_chunk", "summary password="+canary)
+		if _, err := h.OnPermission(context.Background(), "token="+canary, []agentbridge.PermissionOption{
+			{OptionID: "allow", Name: canary, Kind: "allow_once"},
+		}); err != nil {
+			return "", err
+		}
+		return "result secret=" + canary, cause
+	}}
+	handler := &abRedactionHandler{}
+	summary, err := (sanitizedBridgeSession{ACPSession: inner}).Prompt(context.Background(), ".", "task", handler)
+	if !errors.Is(err, cause) {
+		t.Fatalf("sanitized error lost its cause: %v", err)
+	}
+	for name, payload := range map[string]string{
+		"summary": summary, "error": err.Error(), "permission": handler.permission,
+		"update": strings.Join(handler.updates, "\n"),
+		"option": fmt.Sprintf("%+v", handler.options),
+	} {
+		if strings.Contains(payload, canary) {
+			t.Fatalf("%s retained provider secret: %q", name, payload)
+		}
+	}
+	if !strings.Contains(summary, "[secret redacted]") || !strings.Contains(handler.updates[0], "[secret redacted]") {
+		t.Fatalf("provider output was not redacted: summary=%q updates=%q", summary, handler.updates)
+	}
+	for _, opt := range handler.options {
+		if opt.Name != "" {
+			t.Fatalf("permission option retained display name: %+v", opt)
+		}
+	}
+}
+
+type abFakeProviderSession struct {
+	*abFakeSession
+	caps      agentbridge.SessionCapabilities
+	sessionID string
+	loaded    [2]string
+}
+
+func (s *abFakeProviderSession) Prepare(context.Context, string, agentbridge.EventHandler) (string, error) {
+	return "provider-session", nil
+}
+func (s *abFakeProviderSession) Load(_ context.Context, cwd, sessionID string) error {
+	s.loaded = [2]string{cwd, sessionID}
+	s.sessionID = sessionID
+	return nil
+}
+func (s *abFakeProviderSession) Capabilities() agentbridge.SessionCapabilities { return s.caps }
+func (s *abFakeProviderSession) SessionID() string                             { return s.sessionID }
+
+func TestSanitizedBridgeSessionForwardsProviderSessionContract(t *testing.T) {
+	inner := &abFakeProviderSession{
+		abFakeSession: &abFakeSession{},
+		caps:          agentbridge.SessionCapabilities{LoadSession: true},
+	}
+	wrapped := sanitizedBridgeSession{ACPSession: inner}
+	id, err := wrapped.Prepare(context.Background(), ".", nil)
+	if err != nil || id != "provider-session" {
+		t.Fatalf("Prepare = %q, %v", id, err)
+	}
+	if err := wrapped.Load(context.Background(), `F:\proj`, id); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if inner.loaded != [2]string{`F:\proj`, "provider-session"} || wrapped.SessionID() != id {
+		t.Fatalf("provider identity forwarding failed: loaded=%v id=%q", inner.loaded, wrapped.SessionID())
+	}
+	if !wrapped.Capabilities().LoadSession {
+		t.Fatal("capability forwarding lost loadSession")
+	}
+	unsupported := sanitizedBridgeSession{ACPSession: &abFakeSession{}}
+	if unsupported.Capabilities() != (agentbridge.SessionCapabilities{}) {
+		t.Fatal("unsupported session must expose zero capabilities")
+	}
+	if _, err := unsupported.Prepare(context.Background(), ".", nil); !errors.Is(err, agentbridge.ErrProviderSessionUnsupported) {
+		t.Fatalf("unsupported Prepare error = %v", err)
+	}
+}
+
 type abFakeBus struct {
 	mu     sync.Mutex
 	events []biz.Event
@@ -420,6 +551,7 @@ type abSvcEnv struct {
 	clock     *abFakeClock
 	approvals *abFakeApprovals
 	steps     *abFakeConfirmSink
+	events    *abFakeTaskEvents
 	svc       *AgentBridgeService
 	api       *AgentBridgeAPI
 }
@@ -453,12 +585,14 @@ func newABSvcEnvWithInfra(infra *event.Infra) *abSvcEnv {
 		clock:     &abFakeClock{now: time.Now()},
 		approvals: newABFakeApprovals(),
 		steps:     newABFakeConfirmSink(),
+		events:    &abFakeTaskEvents{},
 	}
 	e.approvals.now = e.clock.Now
 	e.svc = NewAgentBridgeService(AgentBridgeServiceDeps{
 		Agents:    e.agents,
 		Projects:  e.projects,
 		Approvals: e.approvals,
+		Events:    e.events,
 		Bus:       e.bus,
 		Infra:     infra,
 		Clock:     e.clock.Now,

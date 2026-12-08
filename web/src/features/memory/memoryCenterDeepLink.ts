@@ -1,8 +1,16 @@
-import { resolveMemoryCenterTab } from './memoryCenterTabs';
+import {
+  legacyLibraryPreset,
+  resolveMemoryCenterTab,
+  type MemoryCenterTab,
+  type MemoryLibraryDisplay,
+} from './memoryCenterTabs';
 
 export type MemoryCenterDeepLink = {
-  tab: string;
-  layer: '' | 'L0' | 'L1' | 'L2' | 'L3' | 'L4';
+  tab: MemoryCenterTab;
+  /** 记忆库的显示方式（只在跳到记忆库时有意义） */
+  display: MemoryLibraryDisplay | '';
+  /** 记忆库的类型筛选预设（旧「笔记」页签 → note） */
+  kind: string;
   agentId: string | null;
   agentKey: string | null;
   sessionId: string | null;
@@ -16,21 +24,36 @@ function queryString(query: Record<string, unknown>, key: string): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** Parse `/memory` query into selection + tab. factId / q win over tab. */
+/**
+ * 解析 `/memory` 的地址参数。旧链接的层级参数照旧可用：
+ * L0/L1（本轮上下文、任务记忆）→ 回想；L2 → 记忆库时间线；L3 → 记忆库列表；L4 → 记忆库图谱。
+ * factId / q 优先于页签，直接进记忆库。
+ */
 export function parseMemoryCenterDeepLink(
   query: Record<string, unknown>,
   isPlatformAdmin: boolean,
 ): MemoryCenterDeepLink {
   const tabQ = queryString(query, 'tab');
-  let tab = tabQ ? resolveMemoryCenterTab(tabQ, isPlatformAdmin) : 'panorama';
+  let tab: MemoryCenterTab = tabQ ? resolveMemoryCenterTab(tabQ, isPlatformAdmin) : 'overview';
+  const preset = legacyLibraryPreset(tabQ);
+  let display: MemoryCenterDeepLink['display'] = preset.display ?? '';
+  const kind = preset.kind ?? '';
+
+  const viewQ = queryString(query, 'view');
+  if (viewQ === 'list' || viewQ === 'timeline' || viewQ === 'graph') display = viewQ;
+
   const layerQ = queryString(query, 'layer').toUpperCase();
-  let layer: MemoryCenterDeepLink['layer'] = '';
-  if (layerQ === 'L4') {
-    tab = 'graph';
-    layer = 'L4';
-  } else if (layerQ === 'L0' || layerQ === 'L1' || layerQ === 'L2' || layerQ === 'L3') {
-    tab = tabQ ? resolveMemoryCenterTab(tabQ, isPlatformAdmin) : 'browse';
-    layer = layerQ;
+  if (layerQ === 'L0' || layerQ === 'L1') {
+    tab = 'recall';
+  } else if (layerQ === 'L2') {
+    tab = 'library';
+    display = 'timeline';
+  } else if (layerQ === 'L3') {
+    tab = 'library';
+    display = display || 'list';
+  } else if (layerQ === 'L4') {
+    tab = 'library';
+    display = 'graph';
   }
 
   const factId = queryString(query, 'factId');
@@ -40,15 +63,18 @@ export function parseMemoryCenterDeepLink(
   if (factId) {
     keyword = factId;
     clearFactStatus = true;
-    tab = 'browse';
+    tab = 'library';
+    display = 'list';
   } else if (keywordQ) {
     keyword = keywordQ;
-    tab = 'browse';
+    tab = 'library';
+    display = 'list';
   }
 
   return {
     tab,
-    layer,
+    display,
+    kind,
     agentId: queryString(query, 'agentId') || null,
     agentKey: queryString(query, 'agentKey') || null,
     sessionId: queryString(query, 'sessionId') || null,

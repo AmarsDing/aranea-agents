@@ -320,6 +320,7 @@ func (r *Runner) runTeamTRPCFromInput(ctx context.Context, sess biz.Session, inp
 	streamLastRoundPromptTok = result.LastRoundPromptTok
 	streamLastRoundCompletionTok = result.LastRoundCompletionTok
 	if streamErr != nil {
+		r.recordFailedTeamRunUsage(ctx, run, teamRow, ar, ti, result, graphExecID, streamErr)
 		return userMsg, biz.ChatMessage{}, streamErr
 	}
 
@@ -331,6 +332,7 @@ func (r *Runner) runTeamTRPCFromInput(ctx context.Context, sess biz.Session, inp
 	if err != nil {
 		turnStatus = biz.TeamMemberStepStatusError
 		r.finishRunErr(ctx, &run, t0, err.Error())
+		r.recordFailedTeamRunUsage(ctx, run, teamRow, ar, ti, result, graphExecID, err)
 		return userMsg, biz.ChatMessage{}, err
 	}
 	assistantMsg = abResult.msg
@@ -338,30 +340,64 @@ func (r *Runner) runTeamTRPCFromInput(ctx context.Context, sess biz.Session, inp
 	completionTok := abResult.completionTok
 	usageSource := abResult.usageSource
 
+	// Check HITL defer BEFORE validateAssistantOutput: when a Team Graph pauses
+	// at an early human/review/InterruptBefore node before any LLM node emits
+	// display markdown, validateAssistantOutput would otherwise fail the run.
+	if graphExecID != "" && r.mediator != nil {
+		if deferred, derr := r.mediator.DeferTeamRunSuccessIfHITL(ctx, graphExecID, &run); derr != nil {
+			r.lg.Warn("HITL defer 失败", loggateway.StepID("team.graph_runtime.hitl"), loggateway.Err(derr))
+		} else if deferred {
+			if strings.TrimSpace(assistantMsg.ContentMarkdown) != "" || (turnArtCollector != nil && len(turnArtCollector.Refs()) > 0) {
+				if err := r.td.Sessions.AppendChatMessage(ctx, sess.ID, assistantMsg, true); err != nil {
+					r.lg.Warn("HITL 暂停前追加部分回复失败", loggateway.StepID("team.graph_runtime.hitl"), loggateway.Err(err))
+				} else {
+					event.BumpSessionRevision(ctx, r.td.Sessions, sess.ID, r.lg)
+				}
+			}
+			hitlFinishIn := TeamRunFinishInput{
+				Run:            run,
+				TeamID:         teamRow.ID,
+				DefinitionJSON: teamRow.DefinitionJSON,
+				Content:        ti.content,
+				AssistantMsg:   assistantMsg,
+				Result:         result,
+				PromptTok:      promptTok,
+				CompletionTok:  completionTok,
+				UsageSource:    usageSource,
+				Prov:           ar.prov,
+				Mod:            ar.mod,
+				DialogMode:     ti.dialogMode,
+				GraphExecID:    graphExecID,
+				AnchorMem:      ar.member,
+				AnchorAg:       ar.agent,
+			}
+			r.recordGraphMemberUsageFromResult(ctx, hitlFinishIn)
+			r.recordTeamRunUsage(ctx, run, teamRow.ID, ar.agent, promptTok, completionTok, result.CachedTok, result.CacheWriteTok, result.ReasoningTok, ar.prov, ar.mod, ti.dialogMode, usageSource)
+			if teamEmitter != nil {
+				teamEmitter.LogDone("team.run.finish", "团队任务等待人工", event.P("status", run.Status))
+			}
+			// Propagate waiting_human to callers (e.g. executeTeamTurnViaHooks)
+			// after AppendChatMessage has already persisted any partial row so
+			// session/run/root-task transition to awaiting-human instead of completed.
+			assistantMsg.Status = biz.TeamRunStatusWaitingHuman
+			return userMsg, assistantMsg, nil
+		}
+	}
+
 	if verr := validateAssistantOutput(result); verr != nil {
 		turnStatus = biz.TeamMemberStepStatusError
 		r.finishRunErr(ctx, &run, t0, verr.Error())
+		r.recordFailedTeamRunUsage(ctx, run, teamRow, ar, ti, result, graphExecID, verr)
 		return userMsg, biz.ChatMessage{}, verr
 	}
 
 	if err := r.td.Sessions.AppendChatMessage(ctx, sess.ID, assistantMsg, true); err != nil {
 		turnStatus = biz.TeamMemberStepStatusError
 		r.finishRunErr(ctx, &run, t0, err.Error())
+		r.recordFailedTeamRunUsage(ctx, run, teamRow, ar, ti, result, graphExecID, err)
 		return userMsg, biz.ChatMessage{}, err
 	}
 	event.BumpSessionRevision(ctx, r.td.Sessions, sess.ID, r.lg)
-
-	if graphExecID != "" && r.mediator != nil {
-		if deferred, derr := r.mediator.DeferTeamRunSuccessIfHITL(ctx, graphExecID, &run); derr != nil {
-			r.lg.Warn("HITL defer 失败", loggateway.StepID("team.graph_runtime.hitl"), loggateway.Err(derr))
-		} else if deferred {
-			r.recordTeamRunUsage(ctx, run, teamRow.ID, ar.agent, promptTok, completionTok, result.CachedTok, result.CacheWriteTok, result.ReasoningTok, ar.prov, ar.mod, ti.dialogMode, usageSource)
-			if teamEmitter != nil {
-				teamEmitter.LogDone("team.run.finish", "团队任务等待人工", event.P("status", run.Status))
-			}
-			return userMsg, assistantMsg, nil
-		}
-	}
 
 	finishIn := TeamRunFinishInput{
 		Run:            run,

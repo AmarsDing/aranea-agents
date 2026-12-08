@@ -1,17 +1,21 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"aranea-agents/internal/biz/fleet"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
+	"aranea-agents/pkg/safego"
 
 	kratoshttp "github.com/go-kratos/kratos/v2/transport/http"
 	"github.com/gorilla/websocket"
@@ -29,11 +33,47 @@ import (
 //        且只接受本机回环来源——agent 与服务同机运行。
 // ============================================================================
 
+// FleetRevocationRegistrar 是运行台终端 WS 接入 WSServer 会话吊销的窄口
+// （与 VoiceRevocationRegistrar 同构）：握手成功的 /v1/fleet/terminal-ws 连接
+// 经它纳入「pub/sub bump 即时 4401 关闭 + 周期 tv/删号兜底扫描」。
+type FleetRevocationRegistrar interface {
+	RegisterRevocableConn(c RevocableConn)
+	UnregisterRevocableConn(c RevocableConn)
+}
+
+type fleetTerminalSession interface {
+	ID() string
+	Subscribe() ([]byte, <-chan fleet.Frame, func())
+	Write(p []byte) error
+	Resize(cols, rows int)
+}
+
+type fleetSessionLookup func(ctx context.Context, id string) (fleetTerminalSession, bool)
+
+type realFleetTerminalSession struct{ s *fleet.Session }
+
+func (r realFleetTerminalSession) ID() string { return r.s.Info().ID }
+func (r realFleetTerminalSession) Subscribe() ([]byte, <-chan fleet.Frame, func()) {
+	return r.s.Subscribe()
+}
+func (r realFleetTerminalSession) Write(p []byte) error  { return r.s.Write(p) }
+func (r realFleetTerminalSession) Resize(cols, rows int) { r.s.Resize(cols, rows) }
+
 // FleetEndpoints 挂运行台的终端流与 fleetctl 入口。
 type FleetEndpoints struct {
-	uc       *fleet.Usecase
-	lg       loggateway.Logger
-	upgrader websocket.Upgrader
+	uc            *fleet.Usecase
+	lg            loggateway.Logger
+	upgrader      websocket.Upgrader
+	revocation    FleetRevocationRegistrar
+	sessionLookup fleetSessionLookup
+}
+
+// SetRevocationRegistrar 注入会话吊销登记端口（组合根由 NewHTTPServer 传入 *WSServer）。
+func (f *FleetEndpoints) SetRevocationRegistrar(r FleetRevocationRegistrar) {
+	if f == nil {
+		return
+	}
+	f.revocation = r
 }
 
 // NewFleetEndpoints 装配；uc 为空时不注册任何路由。
@@ -64,6 +104,10 @@ func (f *FleetEndpoints) RegisterOnKratos(srv *kratoshttp.Server) {
 	auth.RegisterNoAuthPath("/v1/fleet/cli")
 	srv.HandleFunc("/v1/fleet/terminal-ws", f.handleTerminal)
 	srv.HandleFunc("/v1/fleet/cli", f.handleCLI)
+	if f.uc.HasRemoteRunners() {
+		auth.RegisterNoAuthPath("/v1/fleet/runner")
+		srv.HandleFunc("/v1/fleet/runner", f.handleRemoteRunner)
+	}
 }
 
 type fleetClientMsg struct {
@@ -87,8 +131,18 @@ func (f *FleetEndpoints) handleTerminal(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "coding.manage permission required", http.StatusForbidden)
 		return
 	}
-	sess, ok := f.uc.Session(strings.TrimSpace(r.URL.Query().Get("id")))
-	if !ok {
+	var sess fleetTerminalSession
+	var ok bool
+	termQueryID := strings.TrimSpace(r.URL.Query().Get("id"))
+	authCtx := auth.NewContext(r.Context(), claims)
+	if f.sessionLookup != nil {
+		sess, ok = f.sessionLookup(authCtx, termQueryID)
+	} else if f.uc != nil {
+		if rawSess, found := f.uc.Session(termQueryID); found && f.uc.TerminalAccess(authCtx, rawSess.Info().ID) == nil {
+			sess, ok = realFleetTerminalSession{s: rawSess}, true
+		}
+	}
+	if !ok || sess == nil {
 		http.Error(w, "terminal not found", http.StatusNotFound)
 		return
 	}
@@ -98,12 +152,23 @@ func (f *FleetEndpoints) handleTerminal(w http.ResponseWriter, r *http.Request) 
 	}
 	defer conn.Close()
 
+	if f.revocation != nil {
+		revEntry := &fleetRevocableConn{
+			userID:       strconv.FormatInt(claims.UserID, 10),
+			sessionID:    "fleet:" + sess.ID(),
+			tokenVersion: claims.TokenVersion,
+			conn:         conn,
+		}
+		f.revocation.RegisterRevocableConn(revEntry)
+		defer f.revocation.UnregisterRevocableConn(revEntry)
+	}
+
 	snapshot, frames, cancel := sess.Subscribe()
 	defer cancel()
 	done := make(chan struct{})
 
 	// 读：键盘输入与尺寸变化。
-	go func() {
+	safego.Go(r.Context(), "fleet.ws.read", func() {
 		defer close(done)
 		conn.SetReadLimit(1 << 20)
 		for {
@@ -122,7 +187,7 @@ func (f *FleetEndpoints) handleTerminal(w http.ResponseWriter, r *http.Request) 
 				sess.Resize(m.Cols, m.Rows)
 			}
 		}
-	}()
+	})
 
 	write := func(kind int, data []byte) error {
 		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
@@ -227,4 +292,77 @@ func isLoopback(remote string) bool {
 	}
 	ip := net.ParseIP(strings.Trim(host, "[]"))
 	return ip != nil && ip.IsLoopback()
+}
+
+func (f *FleetEndpoints) handleRemoteRunner(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(code int, message string) {
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(fleetCLIResponse{Error: message})
+	}
+	if r.Method != http.MethodPost {
+		fail(http.StatusMethodNotAllowed, "POST only")
+		return
+	}
+	if r.TLS == nil && !isLoopback(r.RemoteAddr) {
+		fail(http.StatusForbidden, "runner connection requires TLS")
+		return
+	}
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || len(token) == 0 || len(token) > 512 {
+		fail(http.StatusUnauthorized, "runner authentication failed")
+		return
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, f.uc.RemoteRunnerBodyLimit(token)))
+	decoder.DisallowUnknownFields()
+	var call fleet.RemoteRunnerCall
+	if err := decoder.Decode(&call); err != nil || decoder.Decode(new(any)) != io.EOF {
+		fail(http.StatusBadRequest, "invalid runner request")
+		return
+	}
+	reply, err := f.uc.HandleRemoteRunner(r.Context(), token, call)
+	if err == nil {
+		_ = json.NewEncoder(w).Encode(reply)
+		return
+	}
+	if ae, ok := apierror.From(err); ok {
+		switch ae.Code {
+		case apierror.CodeUnauthorized:
+			fail(http.StatusUnauthorized, ae.Message)
+			return
+		case apierror.CodeBadRequest:
+			fail(http.StatusBadRequest, ae.Message)
+			return
+		case apierror.CodeConflict, apierror.CodeNotFound, apierror.CodeFailedPrecondition:
+			fail(http.StatusConflict, ae.Message)
+			return
+		}
+	}
+	fail(http.StatusServiceUnavailable, "runner operation could not be recorded")
+}
+
+// fleetRevocableConn 把一条运行台终端 WS 连接适配进 WSServer 的会话吊销机制
+// （实现 server.RevocableConn，与 voiceRevocableConn 同构）。
+type fleetRevocableConn struct {
+	userID       string
+	sessionID    string
+	tokenVersion int64
+	conn         *websocket.Conn
+	closeOnce    sync.Once
+}
+
+func (c *fleetRevocableConn) RevokeUserID() string      { return c.userID }
+func (c *fleetRevocableConn) RevokeTokenVersion() int64 { return c.tokenVersion }
+func (c *fleetRevocableConn) RevokeSessionID() string   { return c.sessionID }
+
+func (c *fleetRevocableConn) RevokeClose(code int, reason string) {
+	c.closeOnce.Do(func() {
+		_ = c.conn.WriteControl(
+			websocket.CloseMessage,
+			websocket.FormatCloseMessage(code, reason),
+			time.Now().Add(time.Second),
+		)
+		_ = c.conn.Close()
+	})
 }

@@ -308,10 +308,14 @@ type A2ARemoteAgent struct {
 	CreatedAt      string        `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt      string        `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	// Health fields populated by the gateway health probe runner.
-	Healthy       bool   `protobuf:"varint,11,opt,name=healthy,proto3" json:"healthy,omitempty"`
-	LastHealthAt  string `protobuf:"bytes,12,opt,name=last_health_at,json=lastHealthAt,proto3" json:"last_health_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Healthy      bool   `protobuf:"varint,11,opt,name=healthy,proto3" json:"healthy,omitempty"`
+	LastHealthAt string `protobuf:"bytes,12,opt,name=last_health_at,json=lastHealthAt,proto3" json:"last_health_at,omitempty"`
+	// org_id links this remote agent to a registered FederationOrg (optional).
+	OrgId string `protobuf:"bytes,13,opt,name=org_id,json=orgId,proto3" json:"org_id,omitempty"`
+	// last_health_error holds the error string from the latest failed probe.
+	LastHealthError string `protobuf:"bytes,14,opt,name=last_health_error,json=lastHealthError,proto3" json:"last_health_error,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *A2ARemoteAgent) Reset() {
@@ -428,6 +432,20 @@ func (x *A2ARemoteAgent) GetLastHealthAt() string {
 	return ""
 }
 
+func (x *A2ARemoteAgent) GetOrgId() string {
+	if x != nil {
+		return x.OrgId
+	}
+	return ""
+}
+
+func (x *A2ARemoteAgent) GetLastHealthError() string {
+	if x != nil {
+		return x.LastHealthError
+	}
+	return ""
+}
+
 type RegisterRemoteAgentRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Workspace      string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
@@ -437,8 +455,10 @@ type RegisterRemoteAgentRequest struct {
 	AuthType       string                 `protobuf:"bytes,5,opt,name=auth_type,json=authType,proto3" json:"auth_type,omitempty"`
 	AuthConfigJson string                 `protobuf:"bytes,6,opt,name=auth_config_json,json=authConfigJson,proto3" json:"auth_config_json,omitempty"`
 	Enabled        *bool                  `protobuf:"varint,7,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// org_id optionally associates this remote agent with a federation org.
+	OrgId         string `protobuf:"bytes,8,opt,name=org_id,json=orgId,proto3" json:"org_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RegisterRemoteAgentRequest) Reset() {
@@ -520,6 +540,133 @@ func (x *RegisterRemoteAgentRequest) GetEnabled() bool {
 	return false
 }
 
+func (x *RegisterRemoteAgentRequest) GetOrgId() string {
+	if x != nil {
+		return x.OrgId
+	}
+	return ""
+}
+
+type UpdateRemoteAgentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	DisplayName   *string                `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3,oneof" json:"display_name,omitempty"`
+	Workspace     *string                `protobuf:"bytes,3,opt,name=workspace,proto3,oneof" json:"workspace,omitempty"`
+	Enabled       *bool                  `protobuf:"varint,4,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
+	OrgId         *string                `protobuf:"bytes,5,opt,name=org_id,json=orgId,proto3,oneof" json:"org_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateRemoteAgentRequest) Reset() {
+	*x = UpdateRemoteAgentRequest{}
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateRemoteAgentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateRemoteAgentRequest) ProtoMessage() {}
+
+func (x *UpdateRemoteAgentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateRemoteAgentRequest.ProtoReflect.Descriptor instead.
+func (*UpdateRemoteAgentRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *UpdateRemoteAgentRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UpdateRemoteAgentRequest) GetDisplayName() string {
+	if x != nil && x.DisplayName != nil {
+		return *x.DisplayName
+	}
+	return ""
+}
+
+func (x *UpdateRemoteAgentRequest) GetWorkspace() string {
+	if x != nil && x.Workspace != nil {
+		return *x.Workspace
+	}
+	return ""
+}
+
+func (x *UpdateRemoteAgentRequest) GetEnabled() bool {
+	if x != nil && x.Enabled != nil {
+		return *x.Enabled
+	}
+	return false
+}
+
+func (x *UpdateRemoteAgentRequest) GetOrgId() string {
+	if x != nil && x.OrgId != nil {
+		return *x.OrgId
+	}
+	return ""
+}
+
+type ProbeRemoteAgentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeRemoteAgentRequest) Reset() {
+	*x = ProbeRemoteAgentRequest{}
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeRemoteAgentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeRemoteAgentRequest) ProtoMessage() {}
+
+func (x *ProbeRemoteAgentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeRemoteAgentRequest.ProtoReflect.Descriptor instead.
+func (*ProbeRemoteAgentRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ProbeRemoteAgentRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
 type ListRemoteAgentsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
@@ -529,7 +676,7 @@ type ListRemoteAgentsRequest struct {
 
 func (x *ListRemoteAgentsRequest) Reset() {
 	*x = ListRemoteAgentsRequest{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[5]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -541,7 +688,7 @@ func (x *ListRemoteAgentsRequest) String() string {
 func (*ListRemoteAgentsRequest) ProtoMessage() {}
 
 func (x *ListRemoteAgentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[5]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -554,7 +701,7 @@ func (x *ListRemoteAgentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRemoteAgentsRequest.ProtoReflect.Descriptor instead.
 func (*ListRemoteAgentsRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{5}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ListRemoteAgentsRequest) GetWorkspace() string {
@@ -573,7 +720,7 @@ type ListRemoteAgentsResponse struct {
 
 func (x *ListRemoteAgentsResponse) Reset() {
 	*x = ListRemoteAgentsResponse{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[6]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -585,7 +732,7 @@ func (x *ListRemoteAgentsResponse) String() string {
 func (*ListRemoteAgentsResponse) ProtoMessage() {}
 
 func (x *ListRemoteAgentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[6]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -598,7 +745,7 @@ func (x *ListRemoteAgentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRemoteAgentsResponse.ProtoReflect.Descriptor instead.
 func (*ListRemoteAgentsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{6}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListRemoteAgentsResponse) GetItems() []*A2ARemoteAgent {
@@ -617,7 +764,7 @@ type DeleteRemoteAgentRequest struct {
 
 func (x *DeleteRemoteAgentRequest) Reset() {
 	*x = DeleteRemoteAgentRequest{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[7]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -629,7 +776,7 @@ func (x *DeleteRemoteAgentRequest) String() string {
 func (*DeleteRemoteAgentRequest) ProtoMessage() {}
 
 func (x *DeleteRemoteAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[7]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -642,7 +789,7 @@ func (x *DeleteRemoteAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRemoteAgentRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRemoteAgentRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{7}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DeleteRemoteAgentRequest) GetId() string {
@@ -663,7 +810,7 @@ type DiscoverRemoteAgentRequest struct {
 
 func (x *DiscoverRemoteAgentRequest) Reset() {
 	*x = DiscoverRemoteAgentRequest{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[8]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -675,7 +822,7 @@ func (x *DiscoverRemoteAgentRequest) String() string {
 func (*DiscoverRemoteAgentRequest) ProtoMessage() {}
 
 func (x *DiscoverRemoteAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[8]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -688,7 +835,7 @@ func (x *DiscoverRemoteAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoverRemoteAgentRequest.ProtoReflect.Descriptor instead.
 func (*DiscoverRemoteAgentRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{8}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DiscoverRemoteAgentRequest) GetRemoteUrl() string {
@@ -726,7 +873,7 @@ type A2AInvokeResponse struct {
 
 func (x *A2AInvokeResponse) Reset() {
 	*x = A2AInvokeResponse{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[9]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -738,7 +885,7 @@ func (x *A2AInvokeResponse) String() string {
 func (*A2AInvokeResponse) ProtoMessage() {}
 
 func (x *A2AInvokeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[9]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -751,7 +898,7 @@ func (x *A2AInvokeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use A2AInvokeResponse.ProtoReflect.Descriptor instead.
 func (*A2AInvokeResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{9}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *A2AInvokeResponse) GetInvokeId() string {
@@ -807,7 +954,7 @@ type A2AAuditEntry struct {
 
 func (x *A2AAuditEntry) Reset() {
 	*x = A2AAuditEntry{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[10]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -819,7 +966,7 @@ func (x *A2AAuditEntry) String() string {
 func (*A2AAuditEntry) ProtoMessage() {}
 
 func (x *A2AAuditEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[10]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -832,7 +979,7 @@ func (x *A2AAuditEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use A2AAuditEntry.ProtoReflect.Descriptor instead.
 func (*A2AAuditEntry) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{10}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *A2AAuditEntry) GetId() string {
@@ -909,7 +1056,7 @@ type UpdateAgentCardRequest struct {
 
 func (x *UpdateAgentCardRequest) Reset() {
 	*x = UpdateAgentCardRequest{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[11]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -921,7 +1068,7 @@ func (x *UpdateAgentCardRequest) String() string {
 func (*UpdateAgentCardRequest) ProtoMessage() {}
 
 func (x *UpdateAgentCardRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[11]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -934,7 +1081,7 @@ func (x *UpdateAgentCardRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAgentCardRequest.ProtoReflect.Descriptor instead.
 func (*UpdateAgentCardRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{11}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *UpdateAgentCardRequest) GetAgentId() string {
@@ -967,7 +1114,7 @@ type GetAgentCardRequest struct {
 
 func (x *GetAgentCardRequest) Reset() {
 	*x = GetAgentCardRequest{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[12]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -979,7 +1126,7 @@ func (x *GetAgentCardRequest) String() string {
 func (*GetAgentCardRequest) ProtoMessage() {}
 
 func (x *GetAgentCardRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[12]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -992,7 +1139,7 @@ func (x *GetAgentCardRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAgentCardRequest.ProtoReflect.Descriptor instead.
 func (*GetAgentCardRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{12}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetAgentCardRequest) GetAgentId() string {
@@ -1012,7 +1159,7 @@ type DiscoverRequest struct {
 
 func (x *DiscoverRequest) Reset() {
 	*x = DiscoverRequest{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[13]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1024,7 +1171,7 @@ func (x *DiscoverRequest) String() string {
 func (*DiscoverRequest) ProtoMessage() {}
 
 func (x *DiscoverRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[13]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1037,7 +1184,7 @@ func (x *DiscoverRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoverRequest.ProtoReflect.Descriptor instead.
 func (*DiscoverRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{13}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *DiscoverRequest) GetWorkspace() string {
@@ -1063,7 +1210,7 @@ type DiscoverResponse struct {
 
 func (x *DiscoverResponse) Reset() {
 	*x = DiscoverResponse{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[14]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1075,7 +1222,7 @@ func (x *DiscoverResponse) String() string {
 func (*DiscoverResponse) ProtoMessage() {}
 
 func (x *DiscoverResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[14]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1088,7 +1235,7 @@ func (x *DiscoverResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoverResponse.ProtoReflect.Descriptor instead.
 func (*DiscoverResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{14}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DiscoverResponse) GetAgents() []*A2AAgentCard {
@@ -1113,7 +1260,7 @@ type A2AGatewayEntry struct {
 
 func (x *A2AGatewayEntry) Reset() {
 	*x = A2AGatewayEntry{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[15]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1125,7 +1272,7 @@ func (x *A2AGatewayEntry) String() string {
 func (*A2AGatewayEntry) ProtoMessage() {}
 
 func (x *A2AGatewayEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[15]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1138,7 +1285,7 @@ func (x *A2AGatewayEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use A2AGatewayEntry.ProtoReflect.Descriptor instead.
 func (*A2AGatewayEntry) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{15}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *A2AGatewayEntry) GetCard() *A2AAgentCard {
@@ -1195,7 +1342,7 @@ type GatewayDiscoverRequest struct {
 
 func (x *GatewayDiscoverRequest) Reset() {
 	*x = GatewayDiscoverRequest{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[16]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1207,7 +1354,7 @@ func (x *GatewayDiscoverRequest) String() string {
 func (*GatewayDiscoverRequest) ProtoMessage() {}
 
 func (x *GatewayDiscoverRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[16]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1220,7 +1367,7 @@ func (x *GatewayDiscoverRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayDiscoverRequest.ProtoReflect.Descriptor instead.
 func (*GatewayDiscoverRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{16}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GatewayDiscoverRequest) GetWorkspace() string {
@@ -1253,7 +1400,7 @@ type GatewayDiscoverResponse struct {
 
 func (x *GatewayDiscoverResponse) Reset() {
 	*x = GatewayDiscoverResponse{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[17]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1265,7 +1412,7 @@ func (x *GatewayDiscoverResponse) String() string {
 func (*GatewayDiscoverResponse) ProtoMessage() {}
 
 func (x *GatewayDiscoverResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[17]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1278,7 +1425,7 @@ func (x *GatewayDiscoverResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayDiscoverResponse.ProtoReflect.Descriptor instead.
 func (*GatewayDiscoverResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{17}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GatewayDiscoverResponse) GetItems() []*A2AGatewayEntry {
@@ -1300,7 +1447,7 @@ type A2ARuntimeConfig struct {
 
 func (x *A2ARuntimeConfig) Reset() {
 	*x = A2ARuntimeConfig{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[18]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1312,7 +1459,7 @@ func (x *A2ARuntimeConfig) String() string {
 func (*A2ARuntimeConfig) ProtoMessage() {}
 
 func (x *A2ARuntimeConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[18]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1325,7 +1472,7 @@ func (x *A2ARuntimeConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use A2ARuntimeConfig.ProtoReflect.Descriptor instead.
 func (*A2ARuntimeConfig) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{18}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *A2ARuntimeConfig) GetPublicBaseUrl() string {
@@ -1354,7 +1501,7 @@ type ListAuditRequest struct {
 
 func (x *ListAuditRequest) Reset() {
 	*x = ListAuditRequest{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[19]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1366,7 +1513,7 @@ func (x *ListAuditRequest) String() string {
 func (*ListAuditRequest) ProtoMessage() {}
 
 func (x *ListAuditRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[19]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1379,7 +1526,7 @@ func (x *ListAuditRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAuditRequest.ProtoReflect.Descriptor instead.
 func (*ListAuditRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{19}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListAuditRequest) GetCallerAgentId() string {
@@ -1420,7 +1567,7 @@ type ListAuditResponse struct {
 
 func (x *ListAuditResponse) Reset() {
 	*x = ListAuditResponse{}
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[20]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1432,7 +1579,7 @@ func (x *ListAuditResponse) String() string {
 func (*ListAuditResponse) ProtoMessage() {}
 
 func (x *ListAuditResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[20]
+	mi := &file_kratos_a2a_v1_a2a_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1445,7 +1592,7 @@ func (x *ListAuditResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAuditResponse.ProtoReflect.Descriptor instead.
 func (*ListAuditResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{20}
+	return file_kratos_a2a_v1_a2a_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListAuditResponse) GetItems() []*A2AAuditEntry {
@@ -1492,7 +1639,7 @@ const file_kratos_a2a_v1_a2a_proto_rawDesc = "" +
 	"\fpayload_json\x18\x03 \x01(\tB\x04\xe2A\x01\x02R\vpayloadJson\x12*\n" +
 	"\x11caller_session_id\x18\x04 \x01(\tR\x0fcallerSessionId\x12'\n" +
 	"\x0ftimeout_seconds\x18\x05 \x01(\x05R\x0etimeoutSeconds\x12\x1c\n" +
-	"\tworkspace\x18\x06 \x01(\tR\tworkspace\"\xa1\x03\n" +
+	"\tworkspace\x18\x06 \x01(\tR\tworkspace\"\xe4\x03\n" +
 	"\x0eA2ARemoteAgent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12!\n" +
@@ -1509,7 +1656,9 @@ const file_kratos_a2a_v1_a2a_proto_rawDesc = "" +
 	"updated_at\x18\n" +
 	" \x01(\tR\tupdatedAt\x12\x18\n" +
 	"\ahealthy\x18\v \x01(\bR\ahealthy\x12$\n" +
-	"\x0elast_health_at\x18\f \x01(\tR\flastHealthAt\"\x9a\x02\n" +
+	"\x0elast_health_at\x18\f \x01(\tR\flastHealthAt\x12\x15\n" +
+	"\x06org_id\x18\r \x01(\tR\x05orgId\x12*\n" +
+	"\x11last_health_error\x18\x0e \x01(\tR\x0flastHealthError\"\xb1\x02\n" +
 	"\x1aRegisterRemoteAgentRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12#\n" +
 	"\n" +
@@ -1518,9 +1667,24 @@ const file_kratos_a2a_v1_a2a_proto_rawDesc = "" +
 	"\fdisplay_name\x18\x04 \x01(\tR\vdisplayName\x12\x1b\n" +
 	"\tauth_type\x18\x05 \x01(\tR\bauthType\x12(\n" +
 	"\x10auth_config_json\x18\x06 \x01(\tR\x0eauthConfigJson\x12\x1d\n" +
-	"\aenabled\x18\a \x01(\bH\x00R\aenabled\x88\x01\x01B\n" +
+	"\aenabled\x18\a \x01(\bH\x00R\aenabled\x88\x01\x01\x12\x15\n" +
+	"\x06org_id\x18\b \x01(\tR\x05orgIdB\n" +
 	"\n" +
-	"\b_enabled\"7\n" +
+	"\b_enabled\"\xec\x01\n" +
+	"\x18UpdateRemoteAgentRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12&\n" +
+	"\fdisplay_name\x18\x02 \x01(\tH\x00R\vdisplayName\x88\x01\x01\x12!\n" +
+	"\tworkspace\x18\x03 \x01(\tH\x01R\tworkspace\x88\x01\x01\x12\x1d\n" +
+	"\aenabled\x18\x04 \x01(\bH\x02R\aenabled\x88\x01\x01\x12\x1a\n" +
+	"\x06org_id\x18\x05 \x01(\tH\x03R\x05orgId\x88\x01\x01B\x0f\n" +
+	"\r_display_nameB\f\n" +
+	"\n" +
+	"_workspaceB\n" +
+	"\n" +
+	"\b_enabledB\t\n" +
+	"\a_org_id\"/\n" +
+	"\x17ProbeRemoteAgentRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"7\n" +
 	"\x17ListRemoteAgentsRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\"O\n" +
 	"\x18ListRemoteAgentsResponse\x123\n" +
@@ -1594,7 +1758,7 @@ const file_kratos_a2a_v1_a2a_proto_rawDesc = "" +
 	"\x06offset\x18\x04 \x01(\x05R\x06offset\"]\n" +
 	"\x11ListAuditResponse\x122\n" +
 	"\x05items\x18\x01 \x03(\v2\x1c.kratos.a2a.v1.A2AAuditEntryR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x05R\x05total2\xbe\v\n" +
+	"\x05total\x18\x02 \x01(\x05R\x05total2\xe9\r\n" +
 	"\n" +
 	"A2AService\x12k\n" +
 	"\bDiscover\x12\x1e.kratos.a2a.v1.DiscoverRequest\x1a\x1f.kratos.a2a.v1.DiscoverResponse\"\x1e\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/a2a/discover\x12v\n" +
@@ -1616,7 +1780,13 @@ const file_kratos_a2a_v1_a2a_proto_rawDesc = "" +
 	"a2a.manage\x82\xd3\xe4\x93\x02\x17\x12\x15/v1/a2a/remote-agents\x12\x88\x01\n" +
 	"\x11DeleteRemoteAgent\x12'.kratos.a2a.v1.DeleteRemoteAgentRequest\x1a\x16.google.protobuf.Empty\"2\xca\xf3\x18\f\n" +
 	"\n" +
-	"a2a.manage\x82\xd3\xe4\x93\x02\x1c*\x1a/v1/a2a/remote-agents/{id}\x12\x91\x01\n" +
+	"a2a.manage\x82\xd3\xe4\x93\x02\x1c*\x1a/v1/a2a/remote-agents/{id}\x12\x92\x01\n" +
+	"\x11UpdateRemoteAgent\x12'.kratos.a2a.v1.UpdateRemoteAgentRequest\x1a\x1d.kratos.a2a.v1.A2ARemoteAgent\"5\xca\xf3\x18\f\n" +
+	"\n" +
+	"a2a.manage\x82\xd3\xe4\x93\x02\x1f:\x01*\x1a\x1a/v1/a2a/remote-agents/{id}\x12\x93\x01\n" +
+	"\x10ProbeRemoteAgent\x12&.kratos.a2a.v1.ProbeRemoteAgentRequest\x1a\x1d.kratos.a2a.v1.A2ARemoteAgent\"8\xca\xf3\x18\f\n" +
+	"\n" +
+	"a2a.manage\x82\xd3\xe4\x93\x02\"\" /v1/a2a/remote-agents/{id}/probe\x12\x91\x01\n" +
 	"\x13DiscoverRemoteAgent\x12).kratos.a2a.v1.DiscoverRemoteAgentRequest\x1a\x1b.kratos.a2a.v1.A2AAgentCard\"2\xca\xf3\x18\f\n" +
 	"\n" +
 	"a2a.manage\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/v1/a2a/remote-discover\x12\x92\x01\n" +
@@ -1638,30 +1808,32 @@ func file_kratos_a2a_v1_a2a_proto_rawDescGZIP() []byte {
 	return file_kratos_a2a_v1_a2a_proto_rawDescData
 }
 
-var file_kratos_a2a_v1_a2a_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_kratos_a2a_v1_a2a_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_kratos_a2a_v1_a2a_proto_goTypes = []any{
 	(*A2ACapability)(nil),              // 0: kratos.a2a.v1.A2ACapability
 	(*A2AAgentCard)(nil),               // 1: kratos.a2a.v1.A2AAgentCard
 	(*A2AInvokeRequest)(nil),           // 2: kratos.a2a.v1.A2AInvokeRequest
 	(*A2ARemoteAgent)(nil),             // 3: kratos.a2a.v1.A2ARemoteAgent
 	(*RegisterRemoteAgentRequest)(nil), // 4: kratos.a2a.v1.RegisterRemoteAgentRequest
-	(*ListRemoteAgentsRequest)(nil),    // 5: kratos.a2a.v1.ListRemoteAgentsRequest
-	(*ListRemoteAgentsResponse)(nil),   // 6: kratos.a2a.v1.ListRemoteAgentsResponse
-	(*DeleteRemoteAgentRequest)(nil),   // 7: kratos.a2a.v1.DeleteRemoteAgentRequest
-	(*DiscoverRemoteAgentRequest)(nil), // 8: kratos.a2a.v1.DiscoverRemoteAgentRequest
-	(*A2AInvokeResponse)(nil),          // 9: kratos.a2a.v1.A2AInvokeResponse
-	(*A2AAuditEntry)(nil),              // 10: kratos.a2a.v1.A2AAuditEntry
-	(*UpdateAgentCardRequest)(nil),     // 11: kratos.a2a.v1.UpdateAgentCardRequest
-	(*GetAgentCardRequest)(nil),        // 12: kratos.a2a.v1.GetAgentCardRequest
-	(*DiscoverRequest)(nil),            // 13: kratos.a2a.v1.DiscoverRequest
-	(*DiscoverResponse)(nil),           // 14: kratos.a2a.v1.DiscoverResponse
-	(*A2AGatewayEntry)(nil),            // 15: kratos.a2a.v1.A2AGatewayEntry
-	(*GatewayDiscoverRequest)(nil),     // 16: kratos.a2a.v1.GatewayDiscoverRequest
-	(*GatewayDiscoverResponse)(nil),    // 17: kratos.a2a.v1.GatewayDiscoverResponse
-	(*A2ARuntimeConfig)(nil),           // 18: kratos.a2a.v1.A2ARuntimeConfig
-	(*ListAuditRequest)(nil),           // 19: kratos.a2a.v1.ListAuditRequest
-	(*ListAuditResponse)(nil),          // 20: kratos.a2a.v1.ListAuditResponse
-	(*emptypb.Empty)(nil),              // 21: google.protobuf.Empty
+	(*UpdateRemoteAgentRequest)(nil),   // 5: kratos.a2a.v1.UpdateRemoteAgentRequest
+	(*ProbeRemoteAgentRequest)(nil),    // 6: kratos.a2a.v1.ProbeRemoteAgentRequest
+	(*ListRemoteAgentsRequest)(nil),    // 7: kratos.a2a.v1.ListRemoteAgentsRequest
+	(*ListRemoteAgentsResponse)(nil),   // 8: kratos.a2a.v1.ListRemoteAgentsResponse
+	(*DeleteRemoteAgentRequest)(nil),   // 9: kratos.a2a.v1.DeleteRemoteAgentRequest
+	(*DiscoverRemoteAgentRequest)(nil), // 10: kratos.a2a.v1.DiscoverRemoteAgentRequest
+	(*A2AInvokeResponse)(nil),          // 11: kratos.a2a.v1.A2AInvokeResponse
+	(*A2AAuditEntry)(nil),              // 12: kratos.a2a.v1.A2AAuditEntry
+	(*UpdateAgentCardRequest)(nil),     // 13: kratos.a2a.v1.UpdateAgentCardRequest
+	(*GetAgentCardRequest)(nil),        // 14: kratos.a2a.v1.GetAgentCardRequest
+	(*DiscoverRequest)(nil),            // 15: kratos.a2a.v1.DiscoverRequest
+	(*DiscoverResponse)(nil),           // 16: kratos.a2a.v1.DiscoverResponse
+	(*A2AGatewayEntry)(nil),            // 17: kratos.a2a.v1.A2AGatewayEntry
+	(*GatewayDiscoverRequest)(nil),     // 18: kratos.a2a.v1.GatewayDiscoverRequest
+	(*GatewayDiscoverResponse)(nil),    // 19: kratos.a2a.v1.GatewayDiscoverResponse
+	(*A2ARuntimeConfig)(nil),           // 20: kratos.a2a.v1.A2ARuntimeConfig
+	(*ListAuditRequest)(nil),           // 21: kratos.a2a.v1.ListAuditRequest
+	(*ListAuditResponse)(nil),          // 22: kratos.a2a.v1.ListAuditResponse
+	(*emptypb.Empty)(nil),              // 23: google.protobuf.Empty
 }
 var file_kratos_a2a_v1_a2a_proto_depIdxs = []int32{
 	0,  // 0: kratos.a2a.v1.A2AAgentCard.capabilities:type_name -> kratos.a2a.v1.A2ACapability
@@ -1670,32 +1842,36 @@ var file_kratos_a2a_v1_a2a_proto_depIdxs = []int32{
 	0,  // 3: kratos.a2a.v1.UpdateAgentCardRequest.capabilities:type_name -> kratos.a2a.v1.A2ACapability
 	1,  // 4: kratos.a2a.v1.DiscoverResponse.agents:type_name -> kratos.a2a.v1.A2AAgentCard
 	1,  // 5: kratos.a2a.v1.A2AGatewayEntry.card:type_name -> kratos.a2a.v1.A2AAgentCard
-	15, // 6: kratos.a2a.v1.GatewayDiscoverResponse.items:type_name -> kratos.a2a.v1.A2AGatewayEntry
-	10, // 7: kratos.a2a.v1.ListAuditResponse.items:type_name -> kratos.a2a.v1.A2AAuditEntry
-	13, // 8: kratos.a2a.v1.A2AService.Discover:input_type -> kratos.a2a.v1.DiscoverRequest
+	17, // 6: kratos.a2a.v1.GatewayDiscoverResponse.items:type_name -> kratos.a2a.v1.A2AGatewayEntry
+	12, // 7: kratos.a2a.v1.ListAuditResponse.items:type_name -> kratos.a2a.v1.A2AAuditEntry
+	15, // 8: kratos.a2a.v1.A2AService.Discover:input_type -> kratos.a2a.v1.DiscoverRequest
 	2,  // 9: kratos.a2a.v1.A2AService.Invoke:input_type -> kratos.a2a.v1.A2AInvokeRequest
-	11, // 10: kratos.a2a.v1.A2AService.UpdateAgentCard:input_type -> kratos.a2a.v1.UpdateAgentCardRequest
-	12, // 11: kratos.a2a.v1.A2AService.GetAgentCard:input_type -> kratos.a2a.v1.GetAgentCardRequest
-	19, // 12: kratos.a2a.v1.A2AService.ListAudit:input_type -> kratos.a2a.v1.ListAuditRequest
+	13, // 10: kratos.a2a.v1.A2AService.UpdateAgentCard:input_type -> kratos.a2a.v1.UpdateAgentCardRequest
+	14, // 11: kratos.a2a.v1.A2AService.GetAgentCard:input_type -> kratos.a2a.v1.GetAgentCardRequest
+	21, // 12: kratos.a2a.v1.A2AService.ListAudit:input_type -> kratos.a2a.v1.ListAuditRequest
 	4,  // 13: kratos.a2a.v1.A2AService.RegisterRemoteAgent:input_type -> kratos.a2a.v1.RegisterRemoteAgentRequest
-	5,  // 14: kratos.a2a.v1.A2AService.ListRemoteAgents:input_type -> kratos.a2a.v1.ListRemoteAgentsRequest
-	7,  // 15: kratos.a2a.v1.A2AService.DeleteRemoteAgent:input_type -> kratos.a2a.v1.DeleteRemoteAgentRequest
-	8,  // 16: kratos.a2a.v1.A2AService.DiscoverRemoteAgent:input_type -> kratos.a2a.v1.DiscoverRemoteAgentRequest
-	16, // 17: kratos.a2a.v1.A2AService.GatewayDiscover:input_type -> kratos.a2a.v1.GatewayDiscoverRequest
-	21, // 18: kratos.a2a.v1.A2AService.GetA2AConfig:input_type -> google.protobuf.Empty
-	14, // 19: kratos.a2a.v1.A2AService.Discover:output_type -> kratos.a2a.v1.DiscoverResponse
-	9,  // 20: kratos.a2a.v1.A2AService.Invoke:output_type -> kratos.a2a.v1.A2AInvokeResponse
-	1,  // 21: kratos.a2a.v1.A2AService.UpdateAgentCard:output_type -> kratos.a2a.v1.A2AAgentCard
-	1,  // 22: kratos.a2a.v1.A2AService.GetAgentCard:output_type -> kratos.a2a.v1.A2AAgentCard
-	20, // 23: kratos.a2a.v1.A2AService.ListAudit:output_type -> kratos.a2a.v1.ListAuditResponse
-	3,  // 24: kratos.a2a.v1.A2AService.RegisterRemoteAgent:output_type -> kratos.a2a.v1.A2ARemoteAgent
-	6,  // 25: kratos.a2a.v1.A2AService.ListRemoteAgents:output_type -> kratos.a2a.v1.ListRemoteAgentsResponse
-	21, // 26: kratos.a2a.v1.A2AService.DeleteRemoteAgent:output_type -> google.protobuf.Empty
-	1,  // 27: kratos.a2a.v1.A2AService.DiscoverRemoteAgent:output_type -> kratos.a2a.v1.A2AAgentCard
-	17, // 28: kratos.a2a.v1.A2AService.GatewayDiscover:output_type -> kratos.a2a.v1.GatewayDiscoverResponse
-	18, // 29: kratos.a2a.v1.A2AService.GetA2AConfig:output_type -> kratos.a2a.v1.A2ARuntimeConfig
-	19, // [19:30] is the sub-list for method output_type
-	8,  // [8:19] is the sub-list for method input_type
+	7,  // 14: kratos.a2a.v1.A2AService.ListRemoteAgents:input_type -> kratos.a2a.v1.ListRemoteAgentsRequest
+	9,  // 15: kratos.a2a.v1.A2AService.DeleteRemoteAgent:input_type -> kratos.a2a.v1.DeleteRemoteAgentRequest
+	5,  // 16: kratos.a2a.v1.A2AService.UpdateRemoteAgent:input_type -> kratos.a2a.v1.UpdateRemoteAgentRequest
+	6,  // 17: kratos.a2a.v1.A2AService.ProbeRemoteAgent:input_type -> kratos.a2a.v1.ProbeRemoteAgentRequest
+	10, // 18: kratos.a2a.v1.A2AService.DiscoverRemoteAgent:input_type -> kratos.a2a.v1.DiscoverRemoteAgentRequest
+	18, // 19: kratos.a2a.v1.A2AService.GatewayDiscover:input_type -> kratos.a2a.v1.GatewayDiscoverRequest
+	23, // 20: kratos.a2a.v1.A2AService.GetA2AConfig:input_type -> google.protobuf.Empty
+	16, // 21: kratos.a2a.v1.A2AService.Discover:output_type -> kratos.a2a.v1.DiscoverResponse
+	11, // 22: kratos.a2a.v1.A2AService.Invoke:output_type -> kratos.a2a.v1.A2AInvokeResponse
+	1,  // 23: kratos.a2a.v1.A2AService.UpdateAgentCard:output_type -> kratos.a2a.v1.A2AAgentCard
+	1,  // 24: kratos.a2a.v1.A2AService.GetAgentCard:output_type -> kratos.a2a.v1.A2AAgentCard
+	22, // 25: kratos.a2a.v1.A2AService.ListAudit:output_type -> kratos.a2a.v1.ListAuditResponse
+	3,  // 26: kratos.a2a.v1.A2AService.RegisterRemoteAgent:output_type -> kratos.a2a.v1.A2ARemoteAgent
+	8,  // 27: kratos.a2a.v1.A2AService.ListRemoteAgents:output_type -> kratos.a2a.v1.ListRemoteAgentsResponse
+	23, // 28: kratos.a2a.v1.A2AService.DeleteRemoteAgent:output_type -> google.protobuf.Empty
+	3,  // 29: kratos.a2a.v1.A2AService.UpdateRemoteAgent:output_type -> kratos.a2a.v1.A2ARemoteAgent
+	3,  // 30: kratos.a2a.v1.A2AService.ProbeRemoteAgent:output_type -> kratos.a2a.v1.A2ARemoteAgent
+	1,  // 31: kratos.a2a.v1.A2AService.DiscoverRemoteAgent:output_type -> kratos.a2a.v1.A2AAgentCard
+	19, // 32: kratos.a2a.v1.A2AService.GatewayDiscover:output_type -> kratos.a2a.v1.GatewayDiscoverResponse
+	20, // 33: kratos.a2a.v1.A2AService.GetA2AConfig:output_type -> kratos.a2a.v1.A2ARuntimeConfig
+	21, // [21:34] is the sub-list for method output_type
+	8,  // [8:21] is the sub-list for method input_type
 	8,  // [8:8] is the sub-list for extension type_name
 	8,  // [8:8] is the sub-list for extension extendee
 	0,  // [0:8] is the sub-list for field type_name
@@ -1707,13 +1883,14 @@ func file_kratos_a2a_v1_a2a_proto_init() {
 		return
 	}
 	file_kratos_a2a_v1_a2a_proto_msgTypes[4].OneofWrappers = []any{}
+	file_kratos_a2a_v1_a2a_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kratos_a2a_v1_a2a_proto_rawDesc), len(file_kratos_a2a_v1_a2a_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

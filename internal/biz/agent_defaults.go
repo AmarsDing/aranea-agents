@@ -148,6 +148,7 @@ func DefaultAgentRuntimeSettings() AgentRuntimeSettings {
 		ReplyReminderEnabled:      false,
 		VerificationTruncateChars: 2000,
 		CompressionBufferRatio:    DefaultCompressionBufferRatio,
+		CompressionBufferAdaptive: true,
 		SoftTriggerRatio:          DefaultSoftTriggerRatio,
 		HardTriggerRatio:          DefaultHardTriggerRatio,
 		// N2 (2026-08-13 链路审查): 压缩级联默认开。默认关导致框架摘要消费侧

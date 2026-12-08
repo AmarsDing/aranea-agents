@@ -84,4 +84,59 @@ describe('useAddToEvalDataset', () => {
     expect(notify).toHaveBeenCalledWith({ type: 'warning', message: 'evaluationPage.addCaseTeamBlocked' });
     expect(evaluationStoreMock.loadDatasets).not.toHaveBeenCalled();
   });
+
+  it('handles badcase from trace: clears expectedOutput, prefills rubric and Badcases dataset name, and records trace badcase metadata', async () => {
+    evaluationStoreMock.loadDatasets.mockResolvedValueOnce({
+      items: [{ id: 'ds-general', name: 'Golden QA', case_count: 5 }],
+      total: 1,
+    });
+    const c = useAddToEvalDataset();
+    await c.openWith({
+      input: 'broken prompt',
+      expected_output: 'hallucinated error output',
+      source_trace_id: 'tr-901',
+      badcase: true,
+      default_rubric: 'Must not timeout on tool invocation',
+    });
+
+    expect(c.expectedOutput.value).toBe('');
+    expect(c.rubric.value).toBe('Must not timeout on tool invocation');
+    expect(c.mode.value).toBe('new');
+    expect(c.newDatasetName.value).toBe('Badcases');
+
+    expect(await c.submit()).toBe(true);
+    expect(evaluationStoreMock.addDataset).toHaveBeenCalledWith({ name: 'Badcases' });
+
+    const caseObj = lastImportedCase();
+    expect(caseObj.input).toBe('broken prompt');
+    expect(caseObj.expected_output).toBe('');
+    const meta = JSON.parse(caseObj.metadata_json ?? '{}') as Record<string, unknown>;
+    expect(meta).toEqual({
+      source: 'trace',
+      trace_id: 'tr-901',
+      badcase: true,
+      rubric: 'Must not timeout on tool invocation',
+    });
+  });
+
+  it('auto-selects existing Badcases dataset when badcase is true and Badcases dataset already exists', async () => {
+    evaluationStoreMock.loadDatasets.mockResolvedValueOnce({
+      items: [
+        { id: 'ds-1', name: 'General', case_count: 3 },
+        { id: 'ds-bad', name: 'Online Badcases', case_count: 8 },
+      ],
+      total: 2,
+    });
+    const c = useAddToEvalDataset();
+    await c.openWith({
+      input: 'query',
+      expected_output: 'bad answer',
+      source_trace_id: 'tr-902',
+      badcase: true,
+    });
+
+    expect(c.mode.value).toBe('existing');
+    expect(c.datasetId.value).toBe('ds-bad');
+    expect(c.expectedOutput.value).toBe('');
+  });
 });

@@ -1,4 +1,4 @@
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import type { A2AAgentCard } from '../a2a/types';
@@ -38,13 +38,19 @@ export function useAgentA2AEndpointTab(agentId: () => string) {
     },
   });
 
+  let loadSeq = 0;
+
   async function loadCard() {
     const id = agentId().trim();
     if (!id) return;
+    const seq = ++loadSeq;
     loading.value = true;
     try {
-      card.value = await a2aStore.refreshCard(id);
+      const fetched = await a2aStore.refreshCard(id);
+      if (seq !== loadSeq) return;
+      card.value = fetched;
     } catch {
+      if (seq !== loadSeq) return;
       card.value = {
         agent_id: id,
         display_name: '',
@@ -54,7 +60,9 @@ export function useAgentA2AEndpointTab(agentId: () => string) {
         updated_at: '',
       };
     } finally {
-      loading.value = false;
+      if (seq === loadSeq) {
+        loading.value = false;
+      }
     }
   }
 
@@ -99,6 +107,12 @@ export function useAgentA2AEndpointTab(agentId: () => string) {
     }
   }
 
+  watch(
+    () => agentId().trim(),
+    (next, prev) => {
+      if (next && next !== prev) void loadCard();
+    },
+  );
   onMounted(loadCard);
 
   return {

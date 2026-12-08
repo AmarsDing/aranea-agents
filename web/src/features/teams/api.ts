@@ -187,6 +187,12 @@ export async function countTeams(): Promise<number> {
   return typeof res.total === 'number' ? res.total : 0;
 }
 
+export async function getTeam(id: string): Promise<Team> {
+  const svc = createTeamService();
+  const data = await svc.GetTeam({ id });
+  return wireTeam(data);
+}
+
 export async function createTeam(payload: Partial<Team>): Promise<Team> {
   const svc = createTeamService();
   const data = await svc.CreateTeam({
@@ -305,8 +311,17 @@ export function subscribeTeamRunEventsWs(sessionId: string, teamID: string, onEv
     channels: ['team', 'monitor', 'system'],
     autoConnect: false,
     onV2Event: (envelope) => {
-      const mapped = teamRunEventFromV2Event(envelope, teamID);
-      if (mapped) onEvent(mapped);
+      const targetTeam = teamID.trim();
+      const isGlobal = effectiveSession === GLOBAL_WS_SESSION_ID;
+      // On global '*' subscriptions, never stamp targetTeam onto events lacking
+      // a wire TeamID; require strict team match to prevent cross-team pollution.
+      const mapped = teamRunEventFromV2Event(envelope, isGlobal ? '' : targetTeam);
+      if (!mapped) return;
+      const eventTeam = String(mapped.team_id ?? '').trim();
+      if (targetTeam && (isGlobal ? eventTeam !== targetTeam : Boolean(eventTeam) && eventTeam !== targetTeam)) {
+        return;
+      }
+      onEvent(mapped);
     },
   });
 

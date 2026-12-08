@@ -41,6 +41,7 @@ describe('createV2EventStream', () => {
         type: 'v2_event',
         kind: 'system.notice',
         session_id: 'sess-graph-1',
+        event_id: 'v2:sess-graph-1:1:system.notice:n1',
         payload: { NoticeType: 'node_start', Meta: { node_id: 'n1' } },
       }),
     });

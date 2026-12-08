@@ -160,10 +160,10 @@ watch(
 <style scoped>
 .pending-body {
   white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 13px;
+  overflow-wrap: anywhere;
+  font-size: var(--nt-fs-panel);
   line-height: 1.5;
-  padding: 8px 10px;
+  padding: var(--nt-space-2) var(--nt-space-3);
   border-radius: 6px;
 }
 

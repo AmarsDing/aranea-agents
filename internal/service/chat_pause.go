@@ -45,11 +45,10 @@ func (s *ChatService) PauseSession(ctx context.Context, req *chatv1.PauseSession
 		return nil, apierror.Conflict(apierror.DomainChat, "session %s run status is %s; pause requires running or streaming", sessionID, status)
 	}
 
-	// Cancel the active runner. We intentionally do NOT call
-	// chatactivity.CancelRunningActivityMessages here (unlike CancelRun) so
-	// that the in-flight activity cards remain visible to the user — they
-	// represent work that can be conceptually resumed.
-	stopped := s.orch.CancelRun(ctx, sessionID)
+	// Cancel the active runner without marking in-flight activity cards
+	// cancelled or emitting a contradictory cancelled run_status frame ahead of
+	// paused.
+	stopped := s.orch.CancelRunForPause(ctx, sessionID)
 	if !stopped {
 		s.lg.Warn("pause session: no active runner cancelled",
 			loggateway.StepID("chat.pause"),

@@ -94,6 +94,8 @@ message ListMonitorEventsRequest {
   // Events history deduplicated server-side so pagination total matches what
   // the table actually renders.
   bool hide_linked_completions = 8;
+  // Case-insensitive substring filter across event_key, name, description.
+  string keyword = 9;
 }
 
 message ListMonitorEventsResponse {
@@ -208,6 +210,12 @@ message MonitorAlertRule {
   string notify_webhook_url = 8;
   string notify_channel_id = 9;
   int32 cooldown_minutes = 10;
+  // 运行时评估状态（由后端告警引擎持久化，供健康页/规则卡统一展示）。
+  string firing_state = 11;
+  string last_fired_at = 12;
+  double last_fired_value = 13;
+  string recovered_at = 14;
+  int32 reminder_minutes = 15;
 }
 
 message ListMonitorAlertRulesResponse {
@@ -426,7 +434,7 @@ service MonitorService {
     option (google.api.http) = {get: "/v1/monitor/audit"};
   }
   rpc DeleteAuditLogs(DeleteAuditLogsRequest) returns (DeleteAuditLogsResponse) {
-    option (aranea.auth.v1.requirement) = {permission: "system.monitor"};
+    option (aranea.auth.v1.requirement) = {permission: "system.setting"};
     option (google.api.http) = {delete: "/v1/monitor/audit-logs"};
   }
   rpc ListMonitorEvents(ListMonitorEventsRequest) returns (ListMonitorEventsResponse) {

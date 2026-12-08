@@ -34,6 +34,7 @@ export function useFollowScroll(opts: FollowScrollOpts) {
   const following = ref(true);
   /** Only consume an event at the expected programmatic position; a no-op scroll must not swallow user input. */
   let programmaticScrollTop: number | null = null;
+  let smoothUntil = 0;
 
   // 50ms leading + trailing 节流状态
   let rafId = 0;
@@ -156,6 +157,16 @@ export function useFollowScroll(opts: FollowScrollOpts) {
   function onScroll(event?: Event) {
     const el = (event?.target as HTMLElement | undefined) ?? opts.scrollEl.value;
     if (!el) return;
+    if (smoothUntil > 0) {
+      if (Date.now() < smoothUntil) {
+        if (programmaticScrollTop !== null && Math.abs(el.scrollTop - programmaticScrollTop) <= 4) {
+          smoothUntil = 0;
+          programmaticScrollTop = null;
+        }
+        return;
+      }
+      smoothUntil = 0;
+    }
     if (programmaticScrollTop !== null) {
       const expectedTop = programmaticScrollTop;
       programmaticScrollTop = null;
@@ -168,12 +179,28 @@ export function useFollowScroll(opts: FollowScrollOpts) {
 
   /**
    * 显式跳到最新（如「用户发新消息」场景）并恢复 FOLLOWING。
-   * 传 anchorEl 时滚动到该元素顶部（block:'start'），否则滚底。
+   * 传 anchorEl 时滚动到该元素顶部（block:'start'），否则滚底；smooth=true 时平滑滑动。
    */
-  function jumpToLatest(anchorEl?: HTMLElement) {
+  function jumpToLatest(anchorEl?: HTMLElement, options?: { smooth?: boolean }) {
     const el = opts.scrollEl.value;
     if (!el) return;
     following.value = true;
+    if (options?.smooth && typeof el.scrollTo === 'function') {
+      let targetTop = maxScrollTop(el);
+      if (
+        anchorEl &&
+        typeof anchorEl.getBoundingClientRect === 'function' &&
+        typeof el.getBoundingClientRect === 'function'
+      ) {
+        const rawTop = el.scrollTop + anchorEl.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
+        targetTop = Math.max(0, Math.min(maxScrollTop(el), Math.round(rawTop)));
+      }
+      programmaticScrollTop = targetTop;
+      smoothUntil = Date.now() + 550;
+      el.scrollTo({ top: targetTop, behavior: 'smooth' });
+      return;
+    }
+    smoothUntil = 0;
     if (anchorEl) {
       if (typeof anchorEl.scrollIntoView === 'function') {
         withInstantScroll(el, () => anchorEl.scrollIntoView({ block: 'start' }));
@@ -193,6 +220,7 @@ export function useFollowScroll(opts: FollowScrollOpts) {
     /** 只读跟随状态。 */
     following: readonly(following),
     pause: () => {
+      smoothUntil = 0;
       programmaticScrollTop = null;
       following.value = false;
     },

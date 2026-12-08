@@ -7,7 +7,7 @@
  *  - 近 1 小时完成 / 失败：GET /v1/monitor/runner-metrics?windowMinutes=60
  * 每块独立读，失败只记在那一块；运行开始 / 结束的 WS 事件到达时刷新运行列表，另外每 15 秒兜底一次。
  */
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useNavStore } from '../../stores/nav';
 import { listMonitorTraces, getRunnerMetrics } from './api';
 import { useMonitorRunsLive } from './useMonitorRunsLive';
@@ -36,34 +36,50 @@ export function useLiveOps() {
   const inbox = ref<{ total: number; highRisk: number } | null>(null);
   const hour = ref<RunnerMetricsSummary | null>(null);
   const loaded = ref(false);
+  const loading = ref(true);
+  const refreshing = ref(false);
+
+  let runsSeq = 0;
+  let terminalsSeq = 0;
+  let sideSeq = 0;
+  let activeRefreshes = 0;
 
   async function loadRuns() {
+    const seq = ++runsSeq;
     try {
       const [run, last] = await Promise.all([
-        listMonitorTraces({ status: 'running', exclude_internal: true, limit: 20 }),
-        listMonitorTraces({ exclude_internal: true, limit: 10 }),
+        listMonitorTraces({ status: 'running', exclude_internal: true, limit: 50 }),
+        listMonitorTraces({ exclude_internal: true, limit: 80 }),
       ]);
+      if (seq !== runsSeq) return;
       running.value = run.items;
       runningTotal.value = run.total;
-      recent.value = last.items.filter((r) => r.status !== 'running');
+      recent.value = last.items.filter((r) => r.status !== 'running').slice(0, 60);
       runsError.value = '';
     } catch (err) {
+      if (seq !== runsSeq) return;
       runsError.value = message(err);
     }
   }
 
   async function loadTerminals() {
     if (!canFleet.value) return;
+    const seq = ++terminalsSeq;
     try {
-      terminals.value = await listTerminals();
+      const list = await listTerminals();
+      if (seq !== terminalsSeq) return;
+      terminals.value = list;
       terminalsError.value = '';
     } catch (err) {
+      if (seq !== terminalsSeq) return;
       terminalsError.value = message(err);
     }
   }
 
   async function loadSide() {
+    const seq = ++sideSeq;
     const [summary, metrics] = await Promise.allSettled([getInboxSummary(), getRunnerMetrics(60)]);
+    if (seq !== sideSeq) return;
     if (summary.status === 'fulfilled') inbox.value = { total: summary.value.total, highRisk: summary.value.highRisk };
     if (metrics.status === 'fulfilled') hour.value = metrics.value;
   }
@@ -71,9 +87,25 @@ export function useLiveOps() {
   let lastAt = 0;
   async function refresh() {
     lastAt = Date.now();
-    await Promise.all([loadRuns(), loadTerminals(), loadSide()]);
-    loaded.value = true;
+    activeRefreshes += 1;
+    refreshing.value = true;
+    try {
+      await Promise.all([loadRuns(), loadTerminals(), loadSide()]);
+      loaded.value = true;
+    } finally {
+      activeRefreshes -= 1;
+      if (activeRefreshes <= 0) {
+        activeRefreshes = 0;
+        refreshing.value = false;
+        loading.value = false;
+      }
+    }
   }
+
+  // 冷刷新时权限可能晚于 onMounted 到达，权限就绪后立即补拉编码终端
+  watch(canFleet, (ok) => {
+    if (ok) void loadTerminals();
+  });
 
   const busyTerminals = computed(() =>
     terminals.value
@@ -112,6 +144,8 @@ export function useLiveOps() {
     inbox,
     hour,
     loaded,
+    loading,
+    refreshing,
     liveState: live.state,
     refresh,
   };

@@ -58,6 +58,11 @@ export type InboxInput = {
   due_at: string;
   risk_level: string;
   link?: string;
+  kind?: string;
+  source?: string;
+  summary?: string;
+  reject_requires_note?: boolean;
+  actions?: string[];
 };
 /** 一条交办：已按承载会话的执行态归成三态（见 today/logic 的 classifyOfficeDelegated） */
 export type WorkInput = {
@@ -437,4 +442,111 @@ export function shortTime(iso: string, now: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   return sameDay(iso, now) ? hm : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`;
+}
+
+export type SignalLike = {
+  id: string;
+  code?: string;
+  level: string;
+  module?: string;
+  text: string;
+  params?: Record<string, number | string>;
+  drill?: { path?: string };
+};
+
+/** 避免跳回 /ceo/overview 造成重定向死循环，默认落到 /ceo/oncall。 */
+export function normalizeBoardSignalPath(path?: string): string {
+  const trimmed = (path ?? '').trim();
+  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed === '/ceo/overview') {
+    return '/ceo/oncall';
+  }
+  return trimmed;
+}
+
+function extractNameStem(name: string): string {
+  const clean = name.trim().toLowerCase();
+  if (clean.length <= 2) return clean;
+  // 非 ASCII 部门名（如「内容部」「研发组」）去掉末尾泛词单字后做词干匹配
+  if (clean.charCodeAt(clean.length - 1) > 127) {
+    return clean.slice(0, -1);
+  }
+  return clean;
+}
+
+export function matchDeptSignal(
+  signal: SignalLike,
+  co: CompanyNode,
+  dept: DeptNode,
+  moduleKeywordsCsv = '',
+  renderedText = '',
+): boolean {
+  const params = signal.params ?? {};
+  const paramCoId = String(params.company_id ?? params.org_id ?? '').trim();
+  if (paramCoId && paramCoId !== co.id) return false;
+
+  const paramDeptId = String(params.dept_id ?? params.department_id ?? '').trim();
+  if (paramDeptId) return paramDeptId === dept.id;
+
+  const paramAgent = String(params.agent_id ?? params.agent_key ?? '').trim();
+  if (paramAgent) {
+    return dept.agents.some((a) => a.id === paramAgent || a.key === paramAgent);
+  }
+
+  const haystack = [signal.module ?? '', signal.code ?? '', signal.text ?? '', renderedText].join(' ').toLowerCase();
+  const dLower = dept.name.trim().toLowerCase();
+  const stem = extractNameStem(dept.name);
+  if (dLower.length >= 2 && haystack.includes(dLower)) return true;
+  if (stem.length >= 2 && haystack.includes(stem)) return true;
+
+  if (moduleKeywordsCsv) {
+    const tokens = moduleKeywordsCsv
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => s.length >= 2);
+    if (tokens.some((tok) => dLower.includes(tok))) return true;
+  }
+
+  return dept.agents.some((a) => {
+    const aName = a.name.trim().toLowerCase();
+    const aKey = a.key.trim().toLowerCase();
+    return (aName.length >= 2 && haystack.includes(aName)) || (aKey.length >= 2 && haystack.includes(aKey));
+  });
+}
+
+export function matchCompanySignal(
+  signal: SignalLike,
+  co: CompanyNode,
+  totalCompanies: number,
+  resolveModuleKeywords: (mod: string) => string = () => '',
+  renderText: (s: SignalLike) => string = (s) => s.text,
+): boolean {
+  const params = signal.params ?? {};
+  const paramCoId = String(params.company_id ?? params.org_id ?? '').trim();
+  if (paramCoId) return paramCoId === co.id;
+
+  const paramAgent = String(params.agent_id ?? params.agent_key ?? '').trim();
+  if (paramAgent && (co.ceo?.id === paramAgent || co.ceo?.key === paramAgent)) {
+    return true;
+  }
+
+  const rendered = renderText(signal);
+  const kw = resolveModuleKeywords(signal.module ?? '');
+  if (co.depts.some((dept) => matchDeptSignal(signal, co, dept, kw, rendered))) {
+    return true;
+  }
+
+  if (totalCompanies === 1) return true;
+
+  const haystack = [signal.module ?? '', signal.code ?? '', signal.text ?? '', rendered].join(' ').toLowerCase();
+  const cLower = co.name.trim().toLowerCase();
+  const cStem = extractNameStem(co.name);
+  if ((cLower.length >= 2 && haystack.includes(cLower)) || (cStem.length >= 2 && haystack.includes(cStem))) {
+    return true;
+  }
+
+  const mod = (signal.module ?? '').toLowerCase();
+  if ((mod === 'cost' || mod === 'governance') && co.costMicro > 0) {
+    return true;
+  }
+  return false;
 }

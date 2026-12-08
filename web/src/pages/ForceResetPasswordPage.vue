@@ -126,17 +126,42 @@ async function submit() {
     localError.value = t('auth.passwordMismatch');
     return;
   }
+  const username = auth.user?.name?.trim() ?? '';
+  const email = auth.user?.email?.trim() ?? '';
+  const nextPw = newPassword.value;
   submitting.value = true;
   try {
-    await changeAdminPassword(oldPassword.value, newPassword.value);
+    await changeAdminPassword(oldPassword.value, nextPw);
   } catch {
     localError.value = t('auth.changeFailed');
     submitting.value = false;
     return;
   }
-  // 成功:服务端已吊销全部会话(含本会话),本地清理后回登录页。
-  await auth.logout();
-  await router.push({ path: '/login' });
+  // 改密成功后静默用新密码换取新会话并直达工作台；失败才清理回退登录页。
+  try {
+    let loggedIn = false;
+    if (username) {
+      try {
+        await auth.login('username', username, nextPw, { silent: true });
+        loggedIn = true;
+      } catch {
+        loggedIn = false;
+      }
+    }
+    if (!loggedIn && email) {
+      await auth.login('email', email, nextPw, { silent: true });
+      loggedIn = true;
+    }
+    if (!loggedIn) {
+      throw new Error('silent relogin unavailable');
+    }
+    await router.replace('/workbench');
+  } catch {
+    await auth.logout();
+    await router.replace('/login');
+  } finally {
+    submitting.value = false;
+  }
 }
 
 async function switchAccount() {

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -39,13 +40,22 @@ func wrapFileToolSetWithWorktree(ts trpctool.ToolSet, workspaceDir string, lg lo
 			loggateway.Err(err))
 		return ts
 	}
-	return &worktreeFileToolSet{inner: ts, iso: iso, lg: lg}
+	relSubdir := ""
+	if absRoot, err1 := filepath.Abs(root); err1 == nil {
+		if absWs, err2 := filepath.Abs(workspaceDir); err2 == nil {
+			if rel, err3 := filepath.Rel(absRoot, absWs); err3 == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+				relSubdir = rel
+			}
+		}
+	}
+	return &worktreeFileToolSet{inner: ts, iso: iso, relSubdir: relSubdir, lg: lg}
 }
 
 type worktreeFileToolSet struct {
-	inner trpctool.ToolSet
-	iso   *WorktreeIsolator
-	lg    loggateway.Logger
+	inner     trpctool.ToolSet
+	iso       *WorktreeIsolator
+	relSubdir string
+	lg        loggateway.Logger
 }
 
 func (w *worktreeFileToolSet) Name() string {
@@ -82,15 +92,16 @@ func (w *worktreeFileToolSet) Tools(ctx context.Context) []trpctool.Tool {
 			out[i] = t
 			continue
 		}
-		out[i] = &worktreeFileCallable{inner: ct, iso: w.iso, lg: w.lg}
+		out[i] = &worktreeFileCallable{inner: ct, iso: w.iso, relSubdir: w.relSubdir, lg: w.lg}
 	}
 	return out
 }
 
 type worktreeFileCallable struct {
-	inner trpctool.CallableTool
-	iso   *WorktreeIsolator
-	lg    loggateway.Logger
+	inner     trpctool.CallableTool
+	iso       *WorktreeIsolator
+	relSubdir string
+	lg        loggateway.Logger
 }
 
 func (w *worktreeFileCallable) Declaration() *trpctool.Declaration {
@@ -116,7 +127,11 @@ func (w *worktreeFileCallable) Call(ctx context.Context, jsonArgs []byte) (any, 
 		Name:      name,
 		Arguments: jsonArgs,
 	}, func(ctx context.Context, worktreeDir string, call ToolCall) ToolResult {
-		ts, err := trpcfile.NewToolSet(trpcfile.WithBaseDir(worktreeDir))
+		baseDir := worktreeDir
+		if w.relSubdir != "" {
+			baseDir = filepath.Join(worktreeDir, w.relSubdir)
+		}
+		ts, err := trpcfile.NewToolSet(trpcfile.WithBaseDir(baseDir))
 		if err != nil {
 			return ToolResult{CallID: call.ID, Name: call.Name, Error: err.Error()}
 		}

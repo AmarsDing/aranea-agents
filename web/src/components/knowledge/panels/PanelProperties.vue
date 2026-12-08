@@ -31,15 +31,15 @@ const { t } = useI18n();
 .kb-prop
   display: flex
   align-items: baseline
-  gap: 10px
-  padding: 4px 8px
-  font-size: 12.5px
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-1) var(--nt-space-2)
+  font-size: var(--nt-fs-body)
 
   &__key
     flex: none
     min-width: 72px
     color: var(--kb-text-dim)
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     text-transform: uppercase
     letter-spacing: 0.05em
 
@@ -50,12 +50,12 @@ const { t } = useI18n();
   &__tags
     display: flex
     flex-wrap: wrap
-    gap: 4px
+    gap: var(--nt-space-1)
 
   &__tag
-    padding: 0 8px
+    padding: 0 var(--nt-space-2)
     border-radius: 999px
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--kb-accent-cyan)
     background: rgba(var(--hud-sky-rgb), 0.1)
     border: 1px solid rgba(var(--hud-sky-rgb), 0.22)

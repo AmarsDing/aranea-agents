@@ -21,9 +21,11 @@ var _ = binding.EncodeURL
 const _ = http.SupportPackageIsVersion1
 
 const OperationFederationServiceDeleteFederationOrg = "/kratos.a2a.v1.FederationService/DeleteFederationOrg"
+const OperationFederationServiceDeleteFederationPolicy = "/kratos.a2a.v1.FederationService/DeleteFederationPolicy"
 const OperationFederationServiceDiscoverFederationAgents = "/kratos.a2a.v1.FederationService/DiscoverFederationAgents"
 const OperationFederationServiceInvokeFederatedAgent = "/kratos.a2a.v1.FederationService/InvokeFederatedAgent"
 const OperationFederationServiceListFederationOrgs = "/kratos.a2a.v1.FederationService/ListFederationOrgs"
+const OperationFederationServiceListFederationPolicies = "/kratos.a2a.v1.FederationService/ListFederationPolicies"
 const OperationFederationServiceQueryFederationAuditLogs = "/kratos.a2a.v1.FederationService/QueryFederationAuditLogs"
 const OperationFederationServiceRegisterFederationOrg = "/kratos.a2a.v1.FederationService/RegisterFederationOrg"
 const OperationFederationServiceSetFederationTrustLevel = "/kratos.a2a.v1.FederationService/SetFederationTrustLevel"
@@ -34,6 +36,8 @@ type FederationServiceHTTPServer interface {
 	// DeleteFederationOrg DeleteFederationOrg removes an org; remote agents are only disassociated
 	// (org_id cleared), not cascade-deleted.
 	DeleteFederationOrg(context.Context, *DeleteFederationOrgRequest) (*emptypb.Empty, error)
+	// DeleteFederationPolicy DeleteFederationPolicy deletes a call policy by ID.
+	DeleteFederationPolicy(context.Context, *DeleteFederationPolicyRequest) (*emptypb.Empty, error)
 	// DiscoverFederationAgents DiscoverFederationAgents searches the federation directory (cached cards,
 	// no live pull); filters by capability and/or org_id.
 	DiscoverFederationAgents(context.Context, *DiscoverFederationAgentsRequest) (*DiscoverFederationAgentsResponse, error)
@@ -42,6 +46,8 @@ type FederationServiceHTTPServer interface {
 	InvokeFederatedAgent(context.Context, *InvokeFederatedAgentRequest) (*InvokeFederatedAgentResponse, error)
 	// ListFederationOrgs ListFederationOrgs lists all registered orgs.
 	ListFederationOrgs(context.Context, *ListFederationOrgsRequest) (*ListFederationOrgsResponse, error)
+	// ListFederationPolicies ListFederationPolicies lists all configured call policies.
+	ListFederationPolicies(context.Context, *ListFederationPoliciesRequest) (*ListFederationPoliciesResponse, error)
 	// QueryFederationAuditLogs QueryFederationAuditLogs queries audit entries with filters + pagination.
 	QueryFederationAuditLogs(context.Context, *QueryFederationAuditLogsRequest) (*QueryFederationAuditLogsResponse, error)
 	// RegisterFederationOrg RegisterFederationOrg creates or updates an org (upsert by domain).
@@ -63,6 +69,8 @@ func RegisterFederationServiceHTTPServer(s *http.Server, srv FederationServiceHT
 	r.PUT("/v1/a2a/federation/orgs/{id}/trust", _FederationService_SetFederationTrustLevel0_HTTP_Handler(srv))
 	r.POST("/v1/a2a/federation/orgs/{id}/sync", _FederationService_SyncFederationOrgCards0_HTTP_Handler(srv))
 	r.POST("/v1/a2a/federation/policies", _FederationService_UpsertFederationPolicy0_HTTP_Handler(srv))
+	r.GET("/v1/a2a/federation/policies", _FederationService_ListFederationPolicies0_HTTP_Handler(srv))
+	r.DELETE("/v1/a2a/federation/policies/{id}", _FederationService_DeleteFederationPolicy0_HTTP_Handler(srv))
 	r.GET("/v1/a2a/federation/agents", _FederationService_DiscoverFederationAgents0_HTTP_Handler(srv))
 	r.POST("/v1/a2a/federation/invoke", _FederationService_InvokeFederatedAgent0_HTTP_Handler(srv))
 	r.GET("/v1/a2a/federation/audits", _FederationService_QueryFederationAuditLogs0_HTTP_Handler(srv))
@@ -200,6 +208,47 @@ func _FederationService_UpsertFederationPolicy0_HTTP_Handler(srv FederationServi
 	}
 }
 
+func _FederationService_ListFederationPolicies0_HTTP_Handler(srv FederationServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListFederationPoliciesRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationFederationServiceListFederationPolicies)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListFederationPolicies(ctx, req.(*ListFederationPoliciesRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListFederationPoliciesResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _FederationService_DeleteFederationPolicy0_HTTP_Handler(srv FederationServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in DeleteFederationPolicyRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationFederationServiceDeleteFederationPolicy)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.DeleteFederationPolicy(ctx, req.(*DeleteFederationPolicyRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*emptypb.Empty)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _FederationService_DiscoverFederationAgents0_HTTP_Handler(srv FederationServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in DiscoverFederationAgentsRequest
@@ -264,6 +313,8 @@ type FederationServiceHTTPClient interface {
 	// DeleteFederationOrg DeleteFederationOrg removes an org; remote agents are only disassociated
 	// (org_id cleared), not cascade-deleted.
 	DeleteFederationOrg(ctx context.Context, req *DeleteFederationOrgRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
+	// DeleteFederationPolicy DeleteFederationPolicy deletes a call policy by ID.
+	DeleteFederationPolicy(ctx context.Context, req *DeleteFederationPolicyRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	// DiscoverFederationAgents DiscoverFederationAgents searches the federation directory (cached cards,
 	// no live pull); filters by capability and/or org_id.
 	DiscoverFederationAgents(ctx context.Context, req *DiscoverFederationAgentsRequest, opts ...http.CallOption) (rsp *DiscoverFederationAgentsResponse, err error)
@@ -272,6 +323,8 @@ type FederationServiceHTTPClient interface {
 	InvokeFederatedAgent(ctx context.Context, req *InvokeFederatedAgentRequest, opts ...http.CallOption) (rsp *InvokeFederatedAgentResponse, err error)
 	// ListFederationOrgs ListFederationOrgs lists all registered orgs.
 	ListFederationOrgs(ctx context.Context, req *ListFederationOrgsRequest, opts ...http.CallOption) (rsp *ListFederationOrgsResponse, err error)
+	// ListFederationPolicies ListFederationPolicies lists all configured call policies.
+	ListFederationPolicies(ctx context.Context, req *ListFederationPoliciesRequest, opts ...http.CallOption) (rsp *ListFederationPoliciesResponse, err error)
 	// QueryFederationAuditLogs QueryFederationAuditLogs queries audit entries with filters + pagination.
 	QueryFederationAuditLogs(ctx context.Context, req *QueryFederationAuditLogsRequest, opts ...http.CallOption) (rsp *QueryFederationAuditLogsResponse, err error)
 	// RegisterFederationOrg RegisterFederationOrg creates or updates an org (upsert by domain).
@@ -300,6 +353,20 @@ func (c *FederationServiceHTTPClientImpl) DeleteFederationOrg(ctx context.Contex
 	pattern := "/v1/a2a/federation/orgs/{id}"
 	path := binding.EncodeURL(pattern, in, true)
 	opts = append(opts, http.Operation(OperationFederationServiceDeleteFederationOrg))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteFederationPolicy DeleteFederationPolicy deletes a call policy by ID.
+func (c *FederationServiceHTTPClientImpl) DeleteFederationPolicy(ctx context.Context, in *DeleteFederationPolicyRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
+	var out emptypb.Empty
+	pattern := "/v1/a2a/federation/policies/{id}"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationFederationServiceDeleteFederationPolicy))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
 	if err != nil {
@@ -344,6 +411,20 @@ func (c *FederationServiceHTTPClientImpl) ListFederationOrgs(ctx context.Context
 	pattern := "/v1/a2a/federation/orgs"
 	path := binding.EncodeURL(pattern, in, true)
 	opts = append(opts, http.Operation(OperationFederationServiceListFederationOrgs))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListFederationPolicies ListFederationPolicies lists all configured call policies.
+func (c *FederationServiceHTTPClientImpl) ListFederationPolicies(ctx context.Context, in *ListFederationPoliciesRequest, opts ...http.CallOption) (*ListFederationPoliciesResponse, error) {
+	var out ListFederationPoliciesResponse
+	pattern := "/v1/a2a/federation/policies"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationFederationServiceListFederationPolicies))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {

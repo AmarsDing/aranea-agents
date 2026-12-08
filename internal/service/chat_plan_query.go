@@ -7,6 +7,7 @@ import (
 
 	chatv1 "aranea-agents/api/kratos/chat/v1"
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/ctxuser"
 	"aranea-agents/pkg/loggateway"
@@ -43,6 +44,11 @@ func (s *ChatService) ListPlans(ctx context.Context, req *chatv1.ListPlansReques
 		session, err := sessions.Get(ctx, sessionID)
 		if err != nil {
 			return nil, apierror.NotFound(apierror.DomainChat, "session not found")
+		}
+		if !workspace.IsSystem(ctx) {
+			if err := workspace.AssertWorkspace(workspace.IDFromContext(ctx), session.WorkspaceID); err != nil {
+				return nil, apierror.Forbidden(apierror.DomainChat, "session does not belong to the active workspace")
+			}
 		}
 		// 与 chat_clarify.go 同语义：空 UserID 的会话（dev bypass/渠道入口
 		// 创建）放行，仅拒绝跨用户访问。严格相等会让 API 创建会话查 plan 被 403。
@@ -103,6 +109,11 @@ func (s *ChatService) GetPlan(ctx context.Context, req *chatv1.GetPlanRequest) (
 		if err != nil {
 			return nil, apierror.NotFound(apierror.DomainChat, "session not found")
 		}
+		if !workspace.IsSystem(ctx) {
+			if err := workspace.AssertWorkspace(workspace.IDFromContext(ctx), session.WorkspaceID); err != nil {
+				return nil, apierror.Forbidden(apierror.DomainChat, "session does not belong to the active workspace")
+			}
+		}
 		// 与 chat_clarify.go 同语义：空 UserID 的会话放行，仅拒绝跨用户访问。
 		if session.UserID != "" && session.UserID != userID {
 			s.lg.Warn("get plan ownership denied",
@@ -121,11 +132,8 @@ func (s *ChatService) GetPlan(ctx context.Context, req *chatv1.GetPlanRequest) (
 	if err != nil {
 		return nil, err
 	}
-	if plan == nil {
+	if plan == nil || plan.SpiritSessionID != sessionID {
 		return nil, apierror.NotFound(apierror.DomainChat, "plan not found")
-	}
-	if plan.SpiritSessionID != sessionID {
-		return nil, apierror.BadRequest(apierror.DomainChat, "plan does not belong to session %s", sessionID)
 	}
 
 	return &chatv1.GetPlanResponse{Plan: toTaskPlanDetail(plan)}, nil

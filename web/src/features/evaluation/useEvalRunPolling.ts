@@ -5,7 +5,7 @@
  */
 import { onUnmounted, watch, type Ref } from 'vue';
 
-const TERMINAL_STATUSES = new Set(['completed', 'failed']);
+const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled']);
 
 /** True when any run is still in a non-terminal status. */
 export function hasActiveRuns(runs: { status: string }[]): boolean {

@@ -15,6 +15,7 @@ import (
 	"aranea-agents/internal/tools/skillruntime"
 	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
+	authpkg "aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -58,10 +59,20 @@ func NewSkillService(deps SkillServiceDeps) *SkillService {
 	return &SkillService{uc: deps.UC, agentUC: deps.AgentUC, healthUC: deps.HealthUC, skillHealth: deps.SkillHealth, fs: deps.FS, import_: deps.Import, gate: deps.Gate, lg: lg}
 }
 
-// assertSkillAccess 校验 caller 是否可访问指定 skill（P2-B IDOR 防护）。
+// assertSkillAccess 校验 caller 是否可读取指定 skill（P2-B IDOR 防护）。
 // 跨租户访问返回 NotFound（避免泄露 skill 存在性）。
 // 系统 caller（cron/admin）绕过校验；空 workspace_id 的 skill 视为全局共享。
 func (s *SkillService) assertSkillAccess(ctx context.Context, skillID string) error {
+	return s.checkSkillAccess(ctx, skillID, false)
+}
+
+// assertSkillMutateAccess 校验 caller 是否可变更指定 skill。
+// 共享 skill（workspace_id=""）对普通租户只读（fail-closed）；管理端 admin 放行。
+func (s *SkillService) assertSkillMutateAccess(ctx context.Context, skillID string) error {
+	return s.checkSkillAccess(ctx, skillID, true)
+}
+
+func (s *SkillService) checkSkillAccess(ctx context.Context, skillID string, mutate bool) error {
 	if skillID == "" {
 		return nil
 	}
@@ -72,14 +83,73 @@ func (s *SkillService) assertSkillAccess(ctx context.Context, skillID string) er
 		}
 		return err
 	}
-	if err := workspace.AssertWorkspaceOrShared(workspace.IDFromContext(ctx), sk.WorkspaceID); err != nil {
+	callerWS := workspace.IDFromContext(ctx)
+	if mutate {
+		err = workspace.AssertWorkspaceMutate(callerWS, sk.WorkspaceID)
+		if err != nil && sk.WorkspaceID == "" {
+			if claims, ok := authpkg.FromContext(ctx); ok && claims.HasAdminAccess() {
+				err = nil
+			}
+		}
+	} else {
+		err = workspace.AssertWorkspaceOrShared(callerWS, sk.WorkspaceID)
+	}
+	if err != nil {
 		s.lg.Warn("skill access denied: workspace mismatch",
 			loggateway.StepID("skill.idor"),
 			loggateway.Str("skill_id", skillID),
-			loggateway.Str("caller_ws", workspace.IDFromContext(ctx)))
+			loggateway.Str("caller_ws", callerWS),
+			loggateway.Bool("mutate", mutate))
 		return apierror.NotFound("SKILL", "skill not found")
 	}
 	return nil
+}
+
+func (s *SkillService) assertAgentAccess(ctx context.Context, agentID string) error {
+	if agentID == "" || s.agentUC == nil {
+		return nil
+	}
+	ag, err := s.agentUC.Get(ctx, agentID)
+	if err != nil {
+		if apierror.IsCode(err, apierror.CodeNotFound) {
+			return apierror.NotFound("AGENT", "agent not found")
+		}
+		return err
+	}
+	if err := workspace.AssertWorkspaceOrShared(workspace.IDFromContext(ctx), ag.WorkspaceID); err != nil {
+		s.lg.Warn("skill agent access denied: workspace mismatch",
+			loggateway.StepID("skill.idor"),
+			loggateway.Str("agent_id", agentID),
+			loggateway.Str("caller_ws", workspace.IDFromContext(ctx)))
+		return apierror.NotFound("AGENT", "agent not found")
+	}
+	return nil
+}
+
+func (s *SkillService) assertSkillTagAdmin(ctx context.Context) error {
+	a, ok := authpkg.FromContext(ctx)
+	if !ok || a == nil {
+		return authpkg.ErrUnauthorized
+	}
+	if !a.HasAdminAccess() {
+		return authpkg.ErrForbidden
+	}
+	return nil
+}
+
+// mapSkillFSError maps filesystem errors to proper domain status codes
+// (BadRequest / NotFound) instead of masking them as 500 Internal.
+func mapSkillFSError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if _, ok := apierror.From(err); ok {
+		return err
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return apierror.NotFound(apierror.DomainSkill, "skill file not found")
+	}
+	return apierror.Wrap(err, apierror.CodeInternal, apierror.DomainSkill)
 }
 
 func (s *SkillService) GetSkillFilesystemHealth(ctx context.Context, _ *emptypb.Empty) (*v1.SkillFilesystemHealth, error) {
@@ -228,7 +298,7 @@ func (s *SkillService) ListSkills(ctx context.Context, req *v1.ListSkillsRequest
 }
 
 func (s *SkillService) ToggleSkillEnabled(ctx context.Context, req *v1.ToggleSkillEnabledRequest) (*v1.Skill, error) {
-	if err := s.assertSkillAccess(ctx, req.GetId()); err != nil {
+	if err := s.assertSkillMutateAccess(ctx, req.GetId()); err != nil {
 		return nil, err
 	}
 	s.lg.Info("toggle skill enabled",
@@ -261,12 +331,24 @@ func (s *SkillService) DuplicateSkill(ctx context.Context, req *v1.DuplicateSkil
 		}
 		return nil, err
 	}
+	// 为副本建立独立磁盘目录（与原技能彻底解耦，避免编辑/删除副本误伤原技能）。
+	if s.fs != nil && strings.TrimSpace(out.Slug) != "" {
+		if body, bErr := s.uc.GetLatestMarkdown(ctx, out.ID); bErr == nil && strings.TrimSpace(body) != "" {
+			if _, fsErr := s.fs.CreateSkillDir(out.Slug, body); fsErr != nil {
+				s.lg.Warn("duplicate skill: create isolated disk dir failed",
+					loggateway.StepID("service.skill"),
+					loggateway.Str("skill_id", out.ID),
+					loggateway.Str("slug", out.Slug),
+					loggateway.Err(fsErr))
+			}
+		}
+	}
 	invalidateAllAgentBuildCaches()
 	return toProtoSkill(out), nil
 }
 
 func (s *SkillService) DeleteSkill(ctx context.Context, req *v1.DeleteSkillRequest) (*emptypb.Empty, error) {
-	if err := s.assertSkillAccess(ctx, req.GetId()); err != nil {
+	if err := s.assertSkillMutateAccess(ctx, req.GetId()); err != nil {
 		return nil, err
 	}
 	s.lg.Info("delete skill",
@@ -312,11 +394,11 @@ func (s *SkillService) ListSkillFiles(ctx context.Context, req *v1.ListSkillFile
 	}
 	dir, err := s.skillDir(ctx, req.GetId())
 	if err != nil {
-		return nil, apierror.Wrap(err, apierror.CodeInternal, apierror.DomainSkill)
+		return nil, mapSkillFSError(err)
 	}
 	entries, err := s.fs.ListFiles(dir)
 	if err != nil {
-		return nil, apierror.Wrap(err, apierror.CodeInternal, apierror.DomainSkill)
+		return nil, mapSkillFSError(err)
 	}
 	items := make([]*v1.SkillFile, 0, len(entries))
 	for _, e := range entries {
@@ -333,17 +415,17 @@ func (s *SkillService) GetSkillFile(ctx context.Context, req *v1.GetSkillFileReq
 	}
 	dir, err := s.skillDir(ctx, req.GetId())
 	if err != nil {
-		return nil, apierror.Wrap(err, apierror.CodeInternal, apierror.DomainSkill)
+		return nil, mapSkillFSError(err)
 	}
 	content, err := s.fs.ReadFile(dir, req.GetPath())
 	if err != nil {
-		return nil, apierror.Wrap(err, apierror.CodeInternal, apierror.DomainSkill)
+		return nil, mapSkillFSError(err)
 	}
 	return &v1.SkillFileContent{Path: content.Path, Content: content.Content, Language: content.Language}, nil
 }
 
 func (s *SkillService) UpdateSkillFile(ctx context.Context, req *v1.UpdateSkillFileRequest) (*v1.SkillFileContent, error) {
-	if err := s.assertSkillAccess(ctx, req.GetId()); err != nil {
+	if err := s.assertSkillMutateAccess(ctx, req.GetId()); err != nil {
 		return nil, err
 	}
 	s.lg.Info("update skill file",
@@ -352,7 +434,7 @@ func (s *SkillService) UpdateSkillFile(ctx context.Context, req *v1.UpdateSkillF
 		loggateway.Str("path", req.GetPath()))
 	dir, err := s.skillDir(ctx, req.GetId())
 	if err != nil {
-		return nil, apierror.Wrap(err, apierror.CodeInternal, apierror.DomainSkill)
+		return nil, mapSkillFSError(err)
 	}
 	if err := s.fs.WriteFile(dir, req.GetPath(), req.GetContent()); err != nil {
 		s.lg.Error("update skill file failed",
@@ -360,7 +442,7 @@ func (s *SkillService) UpdateSkillFile(ctx context.Context, req *v1.UpdateSkillF
 			loggateway.Str("skill_id", req.GetId()),
 			loggateway.Str("path", req.GetPath()),
 			loggateway.Err(err))
-		return nil, apierror.Wrap(err, apierror.CodeInternal, apierror.DomainSkill)
+		return nil, mapSkillFSError(err)
 	}
 	invalidateAllAgentBuildCaches()
 	return s.GetSkillFile(ctx, &v1.GetSkillFileRequest{Id: req.GetId(), Path: req.GetPath()})
@@ -387,13 +469,13 @@ func (s *SkillService) GetSkill(ctx context.Context, req *v1.GetSkillRequest) (*
 func (s *SkillService) CreateSkill(ctx context.Context, req *v1.CreateSkillRequest) (*v1.Skill, error) {
 	name := strings.TrimSpace(req.GetName())
 	slug := strings.TrimSpace(req.GetSlug())
-	if slug != "" && (strings.ContainsAny(slug, `/\`) || strings.Contains(slug, "..")) {
+	if slug == "." || (slug != "" && (strings.ContainsAny(slug, `/\`) || strings.Contains(slug, "..") || filepath.VolumeName(slug) != "" || (len(slug) >= 2 && slug[1] == ':'))) {
 		return nil, apierror.BadRequest("SKILL", "invalid slug")
 	}
 	body := strings.TrimSpace(req.GetBodyMarkdown())
 	dir, err := s.fs.CreateSkillDir(slug, body)
 	if err != nil {
-		return nil, apierror.Wrap(err, apierror.CodeInternal, apierror.DomainSkill)
+		return nil, mapSkillFSError(err)
 	}
 	tags := make([]biz.SkillTag, 0, len(req.GetTags()))
 	for _, t := range req.GetTags() {
@@ -429,7 +511,7 @@ func (s *SkillService) CreateSkill(ctx context.Context, req *v1.CreateSkillReque
 }
 
 func (s *SkillService) UpdateSkill(ctx context.Context, req *v1.UpdateSkillRequest) (*v1.Skill, error) {
-	if err := s.assertSkillAccess(ctx, req.GetId()); err != nil {
+	if err := s.assertSkillMutateAccess(ctx, req.GetId()); err != nil {
 		return nil, err
 	}
 	patch := biz.SkillUpdateDraft{}
@@ -469,7 +551,7 @@ func (s *SkillService) UpdateSkill(ctx context.Context, req *v1.UpdateSkillReque
 }
 
 func (s *SkillService) PublishSkill(ctx context.Context, req *v1.PublishSkillRequest) (*v1.Skill, error) {
-	if err := s.assertSkillAccess(ctx, req.GetId()); err != nil {
+	if err := s.assertSkillMutateAccess(ctx, req.GetId()); err != nil {
 		return nil, err
 	}
 	s.lg.Info("publish skill",
@@ -477,12 +559,14 @@ func (s *SkillService) PublishSkill(ctx context.Context, req *v1.PublishSkillReq
 		loggateway.Str("skill_id", req.GetId()))
 	// P2-1: publish regression gate — blocked publishes return Conflict and
 	// the skill stays unpublished. Nil gate / disabled config = no-op.
-	agentID := ""
-	if sk, gerr := s.uc.Get(ctx, req.GetId()); gerr == nil {
-		agentID = sk.LastAgentID
-	}
-	if err := s.gate.Check(ctx, biz.EvalGateTriggerSkillPublish, agentID); err != nil {
-		return nil, err
+	if s.gate != nil {
+		agentID := ""
+		if sk, gerr := s.uc.Get(ctx, req.GetId()); gerr == nil {
+			agentID = sk.LastAgentID
+		}
+		if err := s.gate.Check(ctx, biz.EvalGateTriggerSkillPublish, agentID); err != nil {
+			return nil, err
+		}
 	}
 	out, err := s.uc.Publish(ctx, req.GetId())
 	if err != nil {
@@ -500,7 +584,7 @@ func (s *SkillService) PublishSkill(ctx context.Context, req *v1.PublishSkillReq
 }
 
 func (s *SkillService) DeleteSkillFile(ctx context.Context, req *v1.DeleteSkillFileRequest) (*emptypb.Empty, error) {
-	if err := s.assertSkillAccess(ctx, req.GetId()); err != nil {
+	if err := s.assertSkillMutateAccess(ctx, req.GetId()); err != nil {
 		return nil, err
 	}
 	rel := strings.TrimSpace(req.GetPath())
@@ -512,10 +596,10 @@ func (s *SkillService) DeleteSkillFile(ctx context.Context, req *v1.DeleteSkillF
 	}
 	dir, err := s.skillDir(ctx, req.GetId())
 	if err != nil {
-		return nil, apierror.Wrap(err, apierror.CodeInternal, apierror.DomainSkill)
+		return nil, mapSkillFSError(err)
 	}
 	if err := s.fs.DeleteFile(dir, rel); err != nil {
-		return nil, apierror.Wrap(err, apierror.CodeInternal, apierror.DomainSkill)
+		return nil, mapSkillFSError(err)
 	}
 	invalidateAllAgentBuildCaches()
 	return &emptypb.Empty{}, nil
@@ -527,6 +611,12 @@ func (s *SkillService) PreviewSkillRuntime(ctx context.Context, req *v1.PreviewS
 	userQuery := strings.TrimSpace(req.GetUserQuery())
 
 	if agentID != "" {
+		if s.agentUC == nil {
+			return nil, apierror.Unavailable("SKILL", "agent service unavailable")
+		}
+		if err := s.assertAgentAccess(ctx, agentID); err != nil {
+			return nil, err
+		}
 		runtime, err := s.agentUC.GetAgentRuntimeSettings(ctx, agentID)
 		if err != nil {
 			return nil, err
@@ -570,6 +660,9 @@ func (s *SkillService) ListSkillRuns(ctx context.Context, req *v1.ListSkillRunsR
 	if err := s.assertSkillAccess(ctx, req.GetSkillId()); err != nil {
 		return nil, err
 	}
+	if err := s.assertAgentAccess(ctx, req.GetAgentId()); err != nil {
+		return nil, err
+	}
 	limit, offset, page, pageSize := biz.PageToLimitOffset(req.GetPage(), req.GetPageSize())
 	q := biz.SkillRunQuery{
 		SkillID:   req.GetSkillId(),
@@ -583,6 +676,10 @@ func (s *SkillService) ListSkillRuns(ctx context.Context, req *v1.ListSkillRunsR
 	}
 	result, err := s.uc.SearchRuns(ctx, q)
 	if err != nil {
+		s.lg.Error("list skill runs failed",
+			loggateway.StepID("service.skill"),
+			loggateway.Str("skill_id", req.GetSkillId()),
+			loggateway.Err(err))
 		return nil, err
 	}
 	resp := &v1.ListSkillRunsResponse{Total: int32(result.Total), Page: page, PageSize: pageSize}
@@ -613,7 +710,7 @@ func (s *SkillService) GetSkillVersions(ctx context.Context, req *v1.GetSkillVer
 }
 
 func (s *SkillService) RollbackSkillVersion(ctx context.Context, req *v1.RollbackSkillVersionRequest) (*v1.Skill, error) {
-	if err := s.assertSkillAccess(ctx, req.GetSkillId()); err != nil {
+	if err := s.assertSkillMutateAccess(ctx, req.GetSkillId()); err != nil {
 		return nil, err
 	}
 	out, err := s.uc.RollbackVersion(ctx, req.GetSkillId(), req.GetVersionId())
@@ -711,6 +808,9 @@ func (s *SkillService) ListSkillTags(ctx context.Context, _ *emptypb.Empty) (*v1
 }
 
 func (s *SkillService) CreateSkillTag(ctx context.Context, req *v1.CreateSkillTagRequest) (*v1.SkillTagInfo, error) {
+	if err := s.assertSkillTagAdmin(ctx); err != nil {
+		return nil, err
+	}
 	t, err := s.uc.CreateTag(ctx, req.GetName())
 	if err != nil {
 		return nil, err
@@ -719,6 +819,9 @@ func (s *SkillService) CreateSkillTag(ctx context.Context, req *v1.CreateSkillTa
 }
 
 func (s *SkillService) RenameSkillTag(ctx context.Context, req *v1.RenameSkillTagRequest) (*v1.RenameSkillTagResponse, error) {
+	if err := s.assertSkillTagAdmin(ctx); err != nil {
+		return nil, err
+	}
 	rewritten, err := s.uc.RenameTag(ctx, req.GetOldName(), req.GetNewName())
 	if err != nil {
 		return nil, err
@@ -732,6 +835,9 @@ func (s *SkillService) RenameSkillTag(ctx context.Context, req *v1.RenameSkillTa
 }
 
 func (s *SkillService) DeleteSkillTag(ctx context.Context, req *v1.DeleteSkillTagRequest) (*v1.DeleteSkillTagResponse, error) {
+	if err := s.assertSkillTagAdmin(ctx); err != nil {
+		return nil, err
+	}
 	rewritten, err := s.uc.DeleteTag(ctx, req.GetName())
 	if err != nil {
 		s.lg.Error("delete skill tag failed",

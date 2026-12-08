@@ -58,6 +58,7 @@ func (u *AgentUsecase) Duplicate(ctx context.Context, id string) (Agent, error) 
 	copy.Kind = "user"
 	copy.Source = "user"
 	copy.Readonly = false
+	copy.Status = string(AgentStatusActive)
 	// PositionID/PositionKey 继承源 agent：唯一索引是 (position_key, agent_variant)，
 	// 下面的 copy.AgentVariant 已保证唯一，继承岗位不会冲突，且保留行业/岗位分类。
 	// The (position_key, agent_variant) unique index requires a distinct pair.
@@ -91,6 +92,7 @@ func (u *AgentUsecase) Duplicate(ctx context.Context, id string) (Agent, error) 
 			return Agent{}, apierror.BadRequest("AGENT_KEY_INVALID", msg)
 		}
 		copy.AgentKey = baseKey + "-copy-" + strings.ToLower(newAgentCatalogID()[:6])
+		copy.AgentVariant = copy.AgentKey
 	}
 	return u.create(ctx, copy, true)
 }

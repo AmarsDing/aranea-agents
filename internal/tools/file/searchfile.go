@@ -49,7 +49,7 @@ func (f *fileToolSet) searchFile(
 	req *searchFileRequest,
 ) (*searchFileResponse, error) {
 	rsp := &searchFileResponse{
-		BaseDirectory: f.baseDir,
+		BaseDirectory: f.effectiveBaseDir(ctx),
 	}
 	if req == nil {
 		err := errors.New("request cannot be nil")
@@ -101,7 +101,7 @@ func (f *fileToolSet) searchFile(
 	reqPath := strings.TrimSpace(req.Path)
 	rsp.Path = reqPath
 	// Resolve and validate the target path.
-	targetPath, err := f.resolvePath(reqPath)
+	targetPath, err := f.resolvePathCtx(ctx, reqPath)
 	if err != nil {
 		rsp.Message = fmt.Sprintf("Error: %v", err)
 		return rsp, err

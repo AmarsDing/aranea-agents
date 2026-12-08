@@ -122,6 +122,17 @@ func ddlMemoryFactsTrgmIndex(ctx context.Context, rawDB *sql.DB, _ *ent.Client, 
 	return executeSQLFileWithDialect(ctx, rawDB, "sql/migrations/20261242_memory_facts_trgm_index.sql", d, lg)
 }
 
+// ddlMemoryEvidenceTextIndex creates the trigram and FTS GIN indexes on
+// memory_evidence_chunks.content. Postgres-only, like the memory_facts pair.
+func ddlMemoryEvidenceTextIndex(ctx context.Context, rawDB *sql.DB, _ *ent.Client, d Dialect, lg loggateway.Logger) error {
+	if rawDB == nil || !d.IsPostgres() {
+		lg.Info("memory_evidence_text_index skipped (non-postgres or nil db)",
+			loggateway.StepID("data.ddl_migration.memory_evidence_text"))
+		return nil
+	}
+	return executeSQLFileWithDialect(ctx, rawDB, "sql/migrations/20261361_memory_evidence_text_index.sql", d, lg)
+}
+
 // ddlDecisionRecordsGINIndexes creates the GIN expression indexes on
 // decision_records source_ref / related_entities (M80 Phase 1, NFR-80-04).
 // Postgres-only: GIN/jsonb cast do not exist on SQLite; columns are TEXT-stored

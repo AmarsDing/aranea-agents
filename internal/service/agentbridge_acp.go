@@ -10,11 +10,12 @@ import (
 	"aranea-agents/internal/agentbridge/acp"
 	"aranea-agents/internal/biz/agentbridge"
 	"aranea-agents/internal/biz/fleet"
+	"aranea-agents/internal/tools/preview"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/safego"
 )
 
-// acpSummaryLimit 结果摘要截断上限（设计 §12：入库前截断 4000 字符）。
+// acpSummaryLimit ACP 输出在入库、通知与 API 前的截断上限。
 const acpSummaryLimit = 4000
 
 // selfLaunchCommand 是注册表 command 字段的内置 shim 哨兵："@self" 解析为
@@ -58,57 +59,233 @@ func NewACPSessionFactory() agentbridge.SessionFactory {
 	return acpSessionFactory{}
 }
 
+func (acpSessionFactory) PrepareCheckout(ctx context.Context, task *agentbridge.CodingTask, project *agentbridge.CodingProject) (string, error) {
+	fl := fleetBridge.Load()
+	if fl == nil {
+		return "", apierror.Unavailable(apierror.DomainAgentBridge, "编码工作区服务未就绪")
+	}
+	w, err := fl.PrepareCodingCheckout(ctx, task.ID, project.ID, project.Path)
+	if err != nil {
+		return "", err
+	}
+	if w.ID == "" {
+		return project.Path, nil
+	}
+	return w.Path, nil
+}
+
+func (acpSessionFactory) ResumeCheckout(ctx context.Context, task *agentbridge.CodingTask, project *agentbridge.CodingProject) (string, error) {
+	fl := fleetBridge.Load()
+	if fl == nil {
+		return "", apierror.Unavailable(apierror.DomainAgentBridge, "编码工作区服务未就绪")
+	}
+	w, err := fl.CodingCheckout(ctx, task.ID, project.ID, project.Path)
+	if err != nil {
+		return "", err
+	}
+	if w.ID == "" {
+		return project.Path, nil
+	}
+	return w.Path, nil
+}
+
+func (acpSessionFactory) FinishCheckout(ctx context.Context, taskID string) error {
+	if fl := fleetBridge.Load(); fl != nil {
+		return fl.FinishCodingCheckout(ctx, taskID)
+	}
+	return nil
+}
+
 // Spawn 启动子进程 + initialize 握手。会话（session/new）延迟到
 // Prompt 时建立——cwd 在派发解析项目后才确定。
 func (acpSessionFactory) Spawn(ctx context.Context, agent *agentbridge.CodingAgent) (agentbridge.ACPSession, error) {
+	var session agentbridge.ACPSession
 	if fleet.IsBridgeCommand(agent.Command) {
 		fl := fleetBridge.Load()
 		if fl == nil {
 			return nil, apierror.Unavailable(apierror.DomainAgentBridge, "运行台不可用（数据层未就绪）")
 		}
-		return fl.NewBridgeSession(agent)
+		bridge, err := fl.NewBridgeSession(agent)
+		if err != nil {
+			return nil, sanitizeBridgeError(err)
+		}
+		session = bridge
+	} else {
+		env := agent.Env
+		args := agent.Args
+		if fl := fleetBridge.Load(); fl != nil {
+			env = fl.ToolEnvForACP(agent.Command, env) // 编码工具页存的 API Key（如 DeepSeek Harness）
+		}
+		args, env = fleet.NativeMemoryIsolationForACPMap(agent.Command, args, env)
+		client, err := acp.Start(ctx, acp.SpawnOptions{
+			Command: resolveLaunchCommand(agent.Command),
+			Args:    args,
+			Env:     env,
+		}, nil)
+		if err != nil {
+			return nil, sanitizeBridgeError(err)
+		}
+		session = &acpSession{client: client}
 	}
-	env := agent.Env
-	if fl := fleetBridge.Load(); fl != nil {
-		env = fl.ToolEnvForACP(agent.Command, env) // 编码工具页存的 API Key（如 DeepSeek Harness）
+	return sanitizedBridgeSession{ACPSession: session}, nil
+}
+
+type sanitizedBridgeSession struct {
+	agentbridge.ACPSession
+}
+
+func sanitizeBridgeHandler(h agentbridge.EventHandler) agentbridge.EventHandler {
+	if h == nil {
+		return nil
 	}
-	client, err := acp.Start(ctx, acp.SpawnOptions{
-		Command: resolveLaunchCommand(agent.Command),
-		Args:    agent.Args,
-		Env:     env,
-	}, nil)
-	if err != nil {
-		return nil, err
+	return sanitizedBridgeEventHandler{inner: h}
+}
+
+func (s sanitizedBridgeSession) Prepare(ctx context.Context, cwd string, h agentbridge.EventHandler) (string, error) {
+	preparer, ok := s.ACPSession.(agentbridge.ACPSessionPreparer)
+	if !ok {
+		return "", agentbridge.ErrProviderSessionUnsupported
 	}
-	return &acpSession{client: client}, nil
+	id, err := preparer.Prepare(ctx, cwd, sanitizeBridgeHandler(h))
+	return id, sanitizeBridgeError(err)
+}
+
+func (s sanitizedBridgeSession) Load(ctx context.Context, cwd, sessionID string) error {
+	loader, ok := s.ACPSession.(agentbridge.ACPSessionLoader)
+	if !ok {
+		return agentbridge.ErrProviderSessionUnsupported
+	}
+	return sanitizeBridgeError(loader.Load(ctx, cwd, sessionID))
+}
+
+func (s sanitizedBridgeSession) Capabilities() agentbridge.SessionCapabilities {
+	caps, ok := s.ACPSession.(agentbridge.ACPSessionCapabilities)
+	if !ok {
+		return agentbridge.SessionCapabilities{}
+	}
+	return caps.Capabilities()
+}
+
+func (s sanitizedBridgeSession) SessionID() string {
+	id, ok := s.ACPSession.(agentbridge.ACPSessionIdentifier)
+	if !ok {
+		return ""
+	}
+	return id.SessionID()
+}
+
+func (s sanitizedBridgeSession) Prompt(ctx context.Context, cwd, prompt string, h agentbridge.EventHandler) (string, error) {
+	summary, err := s.ACPSession.Prompt(ctx, cwd, prompt, sanitizeBridgeHandler(h))
+	return preview.RedactAndTruncate(summary, acpSummaryLimit), sanitizeBridgeError(err)
+}
+
+type sanitizedBridgeEventHandler struct {
+	inner agentbridge.EventHandler
+}
+
+func (h sanitizedBridgeEventHandler) OnUpdate(kind, text string) {
+	h.inner.OnUpdate(kind, preview.RedactAndTruncate(text, acpSummaryLimit))
+}
+
+func (h sanitizedBridgeEventHandler) OnPermission(ctx context.Context, title string, opts []agentbridge.PermissionOption) (string, error) {
+	safeOpts := make([]agentbridge.PermissionOption, len(opts))
+	copy(safeOpts, opts)
+	for i := range safeOpts {
+		safeOpts[i].Name = ""
+	}
+	return h.inner.OnPermission(ctx, preview.RedactAndTruncate(title, acpSummaryLimit), safeOpts)
+}
+
+type sanitizedBridgeError struct {
+	cause   error
+	message string
+}
+
+func (e sanitizedBridgeError) Error() string { return e.message }
+func (e sanitizedBridgeError) Unwrap() error { return e.cause }
+
+func sanitizeBridgeError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return sanitizedBridgeError{cause: err, message: preview.RedactAndTruncate(err.Error(), acpSummaryLimit)}
 }
 
 // acpSession 包装 ACP client，实现 agentbridge.ACPSession。
 type acpSession struct {
 	client *acp.Client
 
-	mu     sync.Mutex
-	sessID string // session/new 返回的 ACP 会话 ID（Prompt 时建立）
+	mu        sync.Mutex
+	sessID    string // session/new 或 session/load 返回的真实 ACP 会话 ID
+	collector *acpEventCollector
+}
+
+// Prepare 创建真实 ACP 会话；Prompt 复用此会话，不重复调用 session/new。
+func (s *acpSession) Prepare(ctx context.Context, cwd string, h agentbridge.EventHandler) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sessID != "" {
+		if s.collector == nil {
+			s.collector = &acpEventCollector{h: h}
+			s.client.SetHandler(s.collector)
+		} else {
+			s.collector.setHandler(h)
+		}
+		return s.sessID, nil
+	}
+	collector := &acpEventCollector{h: h}
+	s.client.SetHandler(collector)
+	sessID, err := s.client.NewSession(ctx, cwd)
+	if err != nil {
+		return "", err
+	}
+	s.sessID = sessID
+	s.collector = collector
+	return sessID, nil
+}
+
+// Load 显式加载既有 ACP 会话，不发送 prompt。
+func (s *acpSession) Load(ctx context.Context, cwd, sessionID string) error {
+	if err := s.client.LoadSession(ctx, sessionID, cwd); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.sessID = sessionID
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *acpSession) Capabilities() agentbridge.SessionCapabilities {
+	caps := s.client.Capabilities()
+	return agentbridge.SessionCapabilities{
+		LoadSession:      caps.LoadSession,
+		ForkSession:      caps.ForkSession,
+		ModelSwitch:      caps.ModelSwitch,
+		NativeResume:     caps.NativeResume,
+		ProviderRollback: caps.ProviderRollback,
+		ActiveSteering:   caps.ActiveSteering,
+	}
+}
+
+func (s *acpSession) SessionID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessID
 }
 
 // Prompt 建立 ACP 会话（cwd）并阻塞执行至 agent 完成，返回结果摘要
 // （累积 agent_message_chunk 文本，截断 4000 字符）。流式更新与审批经 h 转发。
 func (s *acpSession) Prompt(ctx context.Context, cwd, prompt string, h agentbridge.EventHandler) (string, error) {
-	// handler 为 nil（不应发生：usecase 已兜底 discardEvents）时静默执行。
-	// 先于 session/new 注入，避免会话就绪期间的 update 丢失。
-	var collector *acpEventCollector
-	if h != nil {
-		collector = &acpEventCollector{h: h}
-		s.client.SetHandler(collector)
-	}
-
-	sessID, err := s.client.NewSession(ctx, cwd)
+	sessID, err := s.Prepare(ctx, cwd, h)
 	if err != nil {
 		return "", err
 	}
 	s.mu.Lock()
-	s.sessID = sessID
+	collector := s.collector
 	s.mu.Unlock()
+	if collector != nil {
+		collector.setHandler(h)
+	}
 
 	stopReason, err := s.client.Prompt(ctx, sessID, prompt)
 	if err != nil {
@@ -176,6 +353,18 @@ type acpEventCollector struct {
 	text strings.Builder
 }
 
+func (c *acpEventCollector) setHandler(h agentbridge.EventHandler) {
+	c.mu.Lock()
+	c.h = h
+	c.mu.Unlock()
+}
+
+func (c *acpEventCollector) handler() agentbridge.EventHandler {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.h
+}
+
 // OnUpdate 实现 acp.SessionHandler（在 conn 读循环同步调用，必须快速返回）。
 func (c *acpEventCollector) OnUpdate(_ context.Context, n acp.SessionNotification) {
 	kind := n.Update.Kind
@@ -201,7 +390,9 @@ func (c *acpEventCollector) OnUpdate(_ context.Context, n acp.SessionNotificatio
 		}
 		c.mu.Unlock()
 	}
-	c.h.OnUpdate(kind, text)
+	if h := c.handler(); h != nil {
+		h.OnUpdate(kind, text)
+	}
 }
 
 // OnPermission 实现 acp.SessionHandler（独立 goroutine 调用，可阻塞）。
@@ -215,7 +406,11 @@ func (c *acpEventCollector) OnPermission(ctx context.Context, req acp.Permission
 			Kind:     o.Kind,
 		})
 	}
-	optionID, err := c.h.OnPermission(ctx, req.ToolCall.Title, opts)
+	h := c.handler()
+	if h == nil {
+		return acp.PermissionResult{Outcome: acp.PermissionOutcome{Outcome: acp.PermissionOutcomeCancelled}}, nil
+	}
+	optionID, err := h.OnPermission(ctx, req.ToolCall.Title, opts)
 	if err != nil {
 		return acp.PermissionResult{Outcome: acp.PermissionOutcome{Outcome: acp.PermissionOutcomeCancelled}}, nil
 	}
@@ -229,17 +424,15 @@ func (c *acpEventCollector) OnPermission(ctx context.Context, req acp.Permission
 func (c *acpEventCollector) summary() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := c.text.String()
-	if len(s) > acpSummaryLimit {
-		s = s[:acpSummaryLimit]
-	}
-	return strings.TrimSpace(s)
+	return preview.RedactAndTruncate(c.text.String(), acpSummaryLimit)
 }
 
 // --- interface guards ---
 
 var (
-	_ agentbridge.ACPSession     = (*acpSession)(nil)
-	_ agentbridge.SessionFactory = acpSessionFactory{}
-	_ acp.SessionHandler         = (*acpEventCollector)(nil)
+	_ agentbridge.ACPSession      = (*acpSession)(nil)
+	_ agentbridge.ProviderSession = (*acpSession)(nil)
+	_ agentbridge.ProviderSession = sanitizedBridgeSession{}
+	_ agentbridge.SessionFactory  = acpSessionFactory{}
+	_ acp.SessionHandler          = (*acpEventCollector)(nil)
 )

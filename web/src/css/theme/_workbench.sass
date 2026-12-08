@@ -61,11 +61,11 @@ body.body--dark
   justify-content: center
   min-width: 18px
   height: 18px
-  padding: 0 5px
-  border-radius: 9px
+  padding: 0 var(--nt-space-1)
+  border-radius: var(--nt-radius-pill)
   background: var(--wb-await)
-  color: #14100a
-  font-size: 11px
+  color: var(--nt-on-accent)
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   font-variant-numeric: tabular-nums
 
@@ -79,13 +79,13 @@ body.body--dark
     top: 4px
     bottom: 4px
     width: 4px
-    border-radius: 2px
+    border-radius: var(--nt-radius-s)
     background: var(--wb-await)
 
 // 形态 4：实心呼吸按钮（金门签收主按钮；事件态辉光豁免，待签>0 才呼吸）
 .wb-await-btn
   background: var(--wb-await)
-  color: #14100a
+  color: var(--nt-on-accent)
   font-weight: 600
   animation: wb-gate-breath var(--wb-dur-breath) ease-in-out infinite
 
@@ -104,9 +104,9 @@ body.body--dark
 .wb-statusbar
   display: flex
   align-items: center
-  gap: 14px
+  gap: var(--nt-space-4)
   height: 30px
-  padding: 0 12px
+  padding: 0 var(--nt-space-3)
   border-top: 1px solid var(--wb-line-hairline)
   font-size: var(--wb-caption)
   color: var(--color-text-secondary)
@@ -117,9 +117,9 @@ body.body--dark
 // 金门呼吸（事件豁免件 1；持续 2s 档）
 @keyframes wb-gate-breath
   0%, 100%
-    box-shadow: 0 0 0 0 rgba(220, 160, 62, 0)
+    box-shadow: none
   50%
-    box-shadow: 0 0 10px 1px rgba(220, 160, 62, 0.6)
+    box-shadow: var(--nt-glow-warn)
 
 // 走廊载波：发丝灰桥跑 220–300ms 载波点（P0 用 dashoffset 循环示意；随真实事件点亮）
 @keyframes wb-carrier-dash

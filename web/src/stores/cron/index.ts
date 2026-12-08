@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import {
   listCronTasks,
   listCronAgents,
+  updateCronAgent,
   listCronTeams,
   createCronTask,
   updateCronTask,
@@ -119,6 +120,12 @@ export const useCronStore = defineStore('cron', () => {
     return updated;
   }
 
+  async function saveAgent(id: string, payload: Partial<Agent>) {
+    const updated = await updateCronAgent(id, payload);
+    agents.value = agents.value.map((a) => (a.id === id ? updated : a));
+    return updated;
+  }
+
   return {
     tasks,
     runs,
@@ -135,6 +142,7 @@ export const useCronStore = defineStore('cron', () => {
     removeTask,
     triggerTask,
     resetFailures,
+    saveAgent,
     recentRuns,
     loadRecentRuns,
     automations,

@@ -67,7 +67,7 @@ func NewReminderWorker(events EventRepo, store ReminderStore, im ReminderDeliver
 	return &ReminderWorker{events: events, store: store, im: im, lg: lg, interval: time.Minute, now: time.Now}
 }
 
-// reminderScanBatch 单 tick 拾取上限（个人日程体量下远超实际）。
+// reminderScanBatch 是每页大小；重复系列必须扫描到最后一页。
 const reminderScanBatch = 200
 
 // Start 阻塞运行直到 ctx 取消（workers.go goAfterReady 承载）。
@@ -103,24 +103,31 @@ func (w *ReminderWorker) tick(ctx context.Context) {
 // tickRecurring 重复计划：每个系列算出下一次该提醒的那次，按那一次投递；
 // reminded_at 记的是已提醒那次的开始时间（见 DeliverReminderTx 的重复分支）。
 func (w *ReminderWorker) tickRecurring(ctx context.Context) {
-	series, err := w.events.ListRecurringReminders(ctx, reminderScanBatch)
-	if err != nil {
-		w.lg.Warn("office recurring reminder scan failed", loggateway.Err(err))
-		return
-	}
 	now := w.now()
-	for _, ev := range series {
-		st := nextRecurReminder(ev, now)
-		if st.IsZero() {
-			continue
+	afterID := ""
+	for ctx.Err() == nil {
+		series, err := w.events.ListRecurringReminders(ctx, afterID, reminderScanBatch)
+		if err != nil {
+			w.lg.Warn("office recurring reminder scan failed", loggateway.Err(err))
+			return
 		}
-		occ := *ev
-		occ.EndAt = st.Add(ev.EndAt.Sub(ev.StartAt)).UTC()
-		occ.StartAt = st.UTC()
-		occ.RecurrenceDay = st.In(locOrUTC(ev.Timezone)).Format("2006-01-02")
-		if err := w.deliver(ctx, &occ); err != nil {
-			w.lg.Warn("office reminder deliver failed", loggateway.Err(err), loggateway.Str("event_id", ev.ID))
+		for _, ev := range series {
+			st := nextRecurReminder(ev, now)
+			if st.IsZero() {
+				continue
+			}
+			occ := *ev
+			occ.EndAt = OccurrenceEnd(ev, st).UTC()
+			occ.StartAt = st.UTC()
+			occ.RecurrenceDay = st.In(locOrUTC(ev.Timezone)).Format("2006-01-02")
+			if err := w.deliver(ctx, &occ); err != nil {
+				w.lg.Warn("office reminder deliver failed", loggateway.Err(err), loggateway.Str("event_id", ev.ID))
+			}
 		}
+		if len(series) < reminderScanBatch {
+			return
+		}
+		afterID = series[len(series)-1].ID
 	}
 }
 

@@ -20,13 +20,23 @@ var _ = binding.EncodeURL
 
 const _ = http.SupportPackageIsVersion1
 
+const OperationOfficeAppsServiceClearAppSession = "/kratos.office.v1.OfficeAppsService/ClearAppSession"
 const OperationOfficeAppsServiceDeleteApp = "/kratos.office.v1.OfficeAppsService/DeleteApp"
+const OperationOfficeAppsServiceFetchWebIcon = "/kratos.office.v1.OfficeAppsService/FetchWebIcon"
+const OperationOfficeAppsServiceImportShortcut = "/kratos.office.v1.OfficeAppsService/ImportShortcut"
+const OperationOfficeAppsServiceLaunchApp = "/kratos.office.v1.OfficeAppsService/LaunchApp"
 const OperationOfficeAppsServiceListApps = "/kratos.office.v1.OfficeAppsService/ListApps"
+const OperationOfficeAppsServiceListLocalShortcuts = "/kratos.office.v1.OfficeAppsService/ListLocalShortcuts"
 const OperationOfficeAppsServiceUpsertApp = "/kratos.office.v1.OfficeAppsService/UpsertApp"
 
 type OfficeAppsServiceHTTPServer interface {
+	ClearAppSession(context.Context, *ClearAppSessionRequest) (*emptypb.Empty, error)
 	DeleteApp(context.Context, *DeleteAppRequest) (*emptypb.Empty, error)
+	FetchWebIcon(context.Context, *FetchWebIconRequest) (*FetchWebIconResponse, error)
+	ImportShortcut(context.Context, *ImportShortcutRequest) (*OfficeApp, error)
+	LaunchApp(context.Context, *LaunchAppRequest) (*LaunchAppResponse, error)
 	ListApps(context.Context, *emptypb.Empty) (*ListAppsResponse, error)
+	ListLocalShortcuts(context.Context, *emptypb.Empty) (*ListLocalShortcutsResponse, error)
 	UpsertApp(context.Context, *UpsertAppRequest) (*OfficeApp, error)
 }
 
@@ -35,6 +45,11 @@ func RegisterOfficeAppsServiceHTTPServer(s *http.Server, srv OfficeAppsServiceHT
 	r.GET("/v1/office/apps", _OfficeAppsService_ListApps0_HTTP_Handler(srv))
 	r.POST("/v1/office/apps", _OfficeAppsService_UpsertApp0_HTTP_Handler(srv))
 	r.DELETE("/v1/office/apps/{id}", _OfficeAppsService_DeleteApp0_HTTP_Handler(srv))
+	r.POST("/v1/office/apps/fetch-icon", _OfficeAppsService_FetchWebIcon0_HTTP_Handler(srv))
+	r.POST("/v1/office/apps/import-shortcut", _OfficeAppsService_ImportShortcut0_HTTP_Handler(srv))
+	r.POST("/v1/office/apps/{id}/launch", _OfficeAppsService_LaunchApp0_HTTP_Handler(srv))
+	r.POST("/v1/office/apps/{id}/clear-session", _OfficeAppsService_ClearAppSession0_HTTP_Handler(srv))
+	r.GET("/v1/office/apps/local-shortcuts", _OfficeAppsService_ListLocalShortcuts0_HTTP_Handler(srv))
 }
 
 func _OfficeAppsService_ListApps0_HTTP_Handler(srv OfficeAppsServiceHTTPServer) func(ctx http.Context) error {
@@ -100,9 +115,127 @@ func _OfficeAppsService_DeleteApp0_HTTP_Handler(srv OfficeAppsServiceHTTPServer)
 	}
 }
 
+func _OfficeAppsService_FetchWebIcon0_HTTP_Handler(srv OfficeAppsServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in FetchWebIconRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeAppsServiceFetchWebIcon)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.FetchWebIcon(ctx, req.(*FetchWebIconRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*FetchWebIconResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeAppsService_ImportShortcut0_HTTP_Handler(srv OfficeAppsServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ImportShortcutRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeAppsServiceImportShortcut)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ImportShortcut(ctx, req.(*ImportShortcutRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*OfficeApp)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeAppsService_LaunchApp0_HTTP_Handler(srv OfficeAppsServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in LaunchAppRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeAppsServiceLaunchApp)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.LaunchApp(ctx, req.(*LaunchAppRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*LaunchAppResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeAppsService_ClearAppSession0_HTTP_Handler(srv OfficeAppsServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ClearAppSessionRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeAppsServiceClearAppSession)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ClearAppSession(ctx, req.(*ClearAppSessionRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*emptypb.Empty)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeAppsService_ListLocalShortcuts0_HTTP_Handler(srv OfficeAppsServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in emptypb.Empty
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeAppsServiceListLocalShortcuts)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListLocalShortcuts(ctx, req.(*emptypb.Empty))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListLocalShortcutsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type OfficeAppsServiceHTTPClient interface {
+	ClearAppSession(ctx context.Context, req *ClearAppSessionRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	DeleteApp(ctx context.Context, req *DeleteAppRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
+	FetchWebIcon(ctx context.Context, req *FetchWebIconRequest, opts ...http.CallOption) (rsp *FetchWebIconResponse, err error)
+	ImportShortcut(ctx context.Context, req *ImportShortcutRequest, opts ...http.CallOption) (rsp *OfficeApp, err error)
+	LaunchApp(ctx context.Context, req *LaunchAppRequest, opts ...http.CallOption) (rsp *LaunchAppResponse, err error)
 	ListApps(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListAppsResponse, err error)
+	ListLocalShortcuts(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListLocalShortcutsResponse, err error)
 	UpsertApp(ctx context.Context, req *UpsertAppRequest, opts ...http.CallOption) (rsp *OfficeApp, err error)
 }
 
@@ -112,6 +245,19 @@ type OfficeAppsServiceHTTPClientImpl struct {
 
 func NewOfficeAppsServiceHTTPClient(client *http.Client) OfficeAppsServiceHTTPClient {
 	return &OfficeAppsServiceHTTPClientImpl{client}
+}
+
+func (c *OfficeAppsServiceHTTPClientImpl) ClearAppSession(ctx context.Context, in *ClearAppSessionRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
+	var out emptypb.Empty
+	pattern := "/v1/office/apps/{id}/clear-session"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeAppsServiceClearAppSession))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 func (c *OfficeAppsServiceHTTPClientImpl) DeleteApp(ctx context.Context, in *DeleteAppRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
@@ -127,11 +273,63 @@ func (c *OfficeAppsServiceHTTPClientImpl) DeleteApp(ctx context.Context, in *Del
 	return &out, nil
 }
 
+func (c *OfficeAppsServiceHTTPClientImpl) FetchWebIcon(ctx context.Context, in *FetchWebIconRequest, opts ...http.CallOption) (*FetchWebIconResponse, error) {
+	var out FetchWebIconResponse
+	pattern := "/v1/office/apps/fetch-icon"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeAppsServiceFetchWebIcon))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *OfficeAppsServiceHTTPClientImpl) ImportShortcut(ctx context.Context, in *ImportShortcutRequest, opts ...http.CallOption) (*OfficeApp, error) {
+	var out OfficeApp
+	pattern := "/v1/office/apps/import-shortcut"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeAppsServiceImportShortcut))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *OfficeAppsServiceHTTPClientImpl) LaunchApp(ctx context.Context, in *LaunchAppRequest, opts ...http.CallOption) (*LaunchAppResponse, error) {
+	var out LaunchAppResponse
+	pattern := "/v1/office/apps/{id}/launch"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeAppsServiceLaunchApp))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *OfficeAppsServiceHTTPClientImpl) ListApps(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*ListAppsResponse, error) {
 	var out ListAppsResponse
 	pattern := "/v1/office/apps"
 	path := binding.EncodeURL(pattern, in, true)
 	opts = append(opts, http.Operation(OperationOfficeAppsServiceListApps))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *OfficeAppsServiceHTTPClientImpl) ListLocalShortcuts(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*ListLocalShortcutsResponse, error) {
+	var out ListLocalShortcutsResponse
+	pattern := "/v1/office/apps/local-shortcuts"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationOfficeAppsServiceListLocalShortcuts))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {

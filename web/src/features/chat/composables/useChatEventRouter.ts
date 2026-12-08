@@ -56,9 +56,19 @@ export function useChatEventRouter(store: Store) {
       // task.completed 表达取消），与终态事件同路径 upsert。
       case 'task.updated':
       case 'task.completed':
-      case 'task.failed':
       case 'task.cancelled':
         if (p.Task) store.upsertTask(p.Task as never);
+        break;
+      case 'task.failed':
+        if (p.Task) {
+          const task = p.Task as { ID?: string };
+          store.upsertTask(p.Task as never);
+          // Synthetic WS/orchestrator failure tasks ("ws-err-*") have no DB row;
+          // mark them hydrated so the card renders immediately without 404 REST hydration.
+          if (typeof task.ID === 'string' && task.ID.startsWith('ws-err-')) {
+            store.hydratedTaskIds.add(task.ID);
+          }
+        }
         break;
 
       // Turn events

@@ -156,7 +156,7 @@ func TestWebhookAllowPolicy(t *testing.T) {
 	})
 
 	t.Run("严格白名单档：host 精确命中与 CIDR", func(t *testing.T) {
-		t.Setenv(TwinOpenAPIWebhookAllowEnv, "ok.internal, host:port.example:8443, 10.0.0.0/8")
+		t.Setenv(TwinOpenAPIWebhookAllowEnv, "ok.internal, host-port.example:8443, 10.0.0.0/8")
 		p := loadWebhookAllowPolicy(lg)
 		if !p.strict {
 			t.Fatal("entries should enable strict mode")
@@ -164,7 +164,7 @@ func TestWebhookAllowPolicy(t *testing.T) {
 		if err := p.allows("http://ok.internal/hook"); err != nil {
 			t.Fatalf("listed host should pass: %v", err)
 		}
-		if err := p.allows("http://host:port.example:8443/hook"); err != nil {
+		if err := p.allows("http://host-port.example:8443/hook"); err != nil {
 			t.Fatalf("listed host:port should pass: %v", err)
 		}
 		if err := p.allows("http://10.1.2.3:9090/hook"); err != nil {

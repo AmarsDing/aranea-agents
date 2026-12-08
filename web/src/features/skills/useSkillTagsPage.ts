@@ -155,6 +155,11 @@ export function useSkillTagsPage() {
     renaming.value = true;
     renameError.value = '';
     try {
+      // 孤儿标签尚未收录进字典表，后端 RenameSkillTag 要求旧标签已在字典中；
+      // 此处自动先收录再改名，避免用户直接点改名必报 404。
+      if (target.source === 'orphan') {
+        await skillsStore.createTag(target.name);
+      }
       const rewritten = await skillsStore.renameTag(target.name, name);
       renameOpen.value = false;
       $q.notify({ type: 'positive', message: t('skillTags.renamed', { count: rewritten }) });

@@ -323,7 +323,7 @@ func (s *KnowledgeService) ServeDocumentVisibility(w http.ResponseWriter, r *htt
 		Visibility string   `json:"visibility"`
 		SharedWith []string `json:"shared_with"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
 		writeKnowledgeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
 		return
 	}

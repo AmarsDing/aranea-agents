@@ -24,9 +24,11 @@
         @update:model-value="emit('update:checked', Boolean($event))"
       />
       <span class="cap-card__icon" aria-hidden="true">
-        <img v-if="iconUrl" :src="iconUrl" alt="" />
-        <span v-else-if="glyph" class="cap-card__glyph">{{ glyph }}</span>
-        <q-icon v-else :name="icon" size="18px" />
+        <slot name="icon">
+          <img v-if="iconUrl" :src="iconUrl" alt="" />
+          <span v-else-if="glyph" class="cap-card__glyph">{{ glyph }}</span>
+          <q-icon v-else :name="icon" size="18px" />
+        </slot>
       </span>
       <span class="cap-card__code" :title="code">{{ code }}</span>
       <span v-if="status" class="cap-card__status" :title="status.hint || status.label">
@@ -37,7 +39,13 @@
       </div>
     </header>
 
-    <h3 class="cap-card__title">{{ title }}</h3>
+    <div v-if="$slots['title-after']" class="cap-card__title-row">
+      <h3 class="cap-card__title">{{ title }}</h3>
+      <div class="cap-card__title-after" @click.stop @keydown.stop>
+        <slot name="title-after" />
+      </div>
+    </div>
+    <h3 v-else class="cap-card__title">{{ title }}</h3>
     <p class="cap-card__desc" :class="{ 'cap-card__desc--empty': !description }">
       {{ description || t('cap.common.noDescription') }}
     </p>

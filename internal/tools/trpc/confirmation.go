@@ -51,6 +51,8 @@ func (s *confirmingToolSet) Name() string {
 	return s.inner.Name()
 }
 
+func (s *confirmingToolSet) Unwrap() trpctool.ToolSet { return s.inner }
+
 func (s *confirmingToolSet) Close() error {
 	if s.inner == nil {
 		return nil
@@ -79,6 +81,9 @@ func wrapToolDeclaration(t trpctool.Tool, requires bool) trpctool.Tool {
 		return t
 	}
 	if ct, ok := t.(trpctool.CallableTool); ok {
+		if st, ok := t.(trpctool.StreamableTool); ok {
+			return confirmationStreamable{CallableTool: ct, StreamableTool: st}
+		}
 		return confirmationCallable{CallableTool: ct}
 	}
 	return confirmationTool{t: t}
@@ -98,6 +103,11 @@ func (w confirmationTool) InnerTool() trpctool.Tool {
 	return w.t
 }
 
+// Original exposes the wrapped tool for decorator/StateDelta unwrapping.
+func (w confirmationTool) Original() trpctool.Tool {
+	return w.t
+}
+
 type confirmationCallable struct {
 	trpctool.CallableTool
 }
@@ -109,6 +119,30 @@ func (w confirmationCallable) Declaration() *trpctool.Declaration {
 // InnerTool exposes the wrapped tool for filter penetration (deferred-tool
 // activation checks unwrap through confirmation wrappers).
 func (w confirmationCallable) InnerTool() trpctool.Tool {
+	return w.CallableTool
+}
+
+// Original exposes the wrapped tool for decorator/StateDelta unwrapping.
+func (w confirmationCallable) Original() trpctool.Tool {
+	return w.CallableTool
+}
+
+// confirmationStreamable preserves both CallableTool and StreamableTool when a
+// streamable tool is wrapped with a confirmation declaration notice.
+type confirmationStreamable struct {
+	trpctool.CallableTool
+	trpctool.StreamableTool
+}
+
+func (w confirmationStreamable) Declaration() *trpctool.Declaration {
+	return patchConfirmationDeclaration(w.CallableTool.Declaration())
+}
+
+func (w confirmationStreamable) InnerTool() trpctool.Tool {
+	return w.CallableTool
+}
+
+func (w confirmationStreamable) Original() trpctool.Tool {
 	return w.CallableTool
 }
 

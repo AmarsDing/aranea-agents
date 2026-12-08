@@ -54,6 +54,32 @@ func (r *agentBridgeApprovalRepo) Now(ctx context.Context) (time.Time, error) {
 	return now, nil
 }
 
+func (r *agentBridgeApprovalRepo) ListForThread(ctx context.Context, sessionID, workspaceID string, limit int) ([]agentbridge.Approval, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 200
+	}
+	if _, err := r.writeDB(); err != nil {
+		return nil, err
+	}
+	q := r.data.Dialect().RenumberPlaceholders(`SELECT ` + agentBridgeApprovalColumns + `
+		FROM agent_bridge_approval WHERE session_id=? AND workspace_id=?
+		ORDER BY requested_at DESC, id DESC LIMIT ?`)
+	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx, q, sessionID, workspaceID, limit)
+	if err != nil {
+		return nil, entErrToBizErr(err, "AGENT_BRIDGE_APPROVAL")
+	}
+	defer func() { _ = rows.Close() }()
+	var out []agentbridge.Approval
+	for rows.Next() {
+		item, err := scanAgentBridgeApprovalRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, entErrToBizErr(rows.Err(), "AGENT_BRIDGE_APPROVAL")
+}
+
 func (r *agentBridgeApprovalRepo) Create(ctx context.Context, approval agentbridge.Approval) (agentbridge.Approval, error) {
 	if err := approval.Validate(); err != nil {
 		return agentbridge.Approval{}, err
@@ -62,18 +88,32 @@ func (r *agentBridgeApprovalRepo) Create(ctx context.Context, approval agentbrid
 	if err != nil {
 		return agentbridge.Approval{}, err
 	}
-	q := r.data.Dialect().RenumberPlaceholders(`INSERT INTO agent_bridge_approval
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return agentbridge.Approval{}, entErrToBizErr(err, "AGENT_BRIDGE_APPROVAL")
+	}
+	defer func() { _ = tx.Rollback() }()
+	d := r.data.Dialect()
+	q := d.RenumberPlaceholders(`INSERT INTO agent_bridge_approval
 		(id, workspace_id, task_id, session_id, step_id, agent_key, title, options_json,
 		 status, decision_key, requested_by, requested_at, expires_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`)
-	_, err = db.ExecContext(ctx, q, approval.ID, approval.WorkspaceID, approval.TaskID,
+	_, err = tx.ExecContext(ctx, q, approval.ID, approval.WorkspaceID, approval.TaskID,
 		approval.SessionID, approval.StepID, approval.AgentKey, approval.Title,
 		string(approval.OptionsJSON), approval.DecisionKey, approval.RequestedBy,
 		approval.RequestedAt, approval.ExpiresAt)
 	if err != nil {
 		return agentbridge.Approval{}, entErrToBizErr(err, "AGENT_BRIDGE_APPROVAL")
 	}
-	return r.Get(ctx, approval.ID)
+	stored, err := scanAgentBridgeApproval(tx, ctx, d.RenumberPlaceholders(`SELECT `+agentBridgeApprovalColumns+`
+		FROM agent_bridge_approval WHERE id=?`), approval.ID)
+	if err != nil {
+		return agentbridge.Approval{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return agentbridge.Approval{}, entErrToBizErr(err, "AGENT_BRIDGE_APPROVAL")
+	}
+	return stored, nil
 }
 
 func (r *agentBridgeApprovalRepo) Get(ctx context.Context, id string) (agentbridge.Approval, error) {
@@ -124,7 +164,7 @@ func (r *agentBridgeApprovalRepo) ListPendingByTask(ctx context.Context, taskID 
 		return nil, err
 	}
 	q := r.data.Dialect().RenumberPlaceholders(`SELECT ` + agentBridgeApprovalColumns + `
-		FROM agent_bridge_approval WHERE task_id=? AND status='pending' ORDER BY requested_at ASC`)
+		FROM agent_bridge_approval WHERE task_id=? AND status='pending' AND expires_at>clock_timestamp() ORDER BY requested_at ASC`)
 	return scanAgentBridgeApprovals(r.data.RWDB().ReadDB(ctx), ctx, q, taskID)
 }
 
@@ -181,6 +221,26 @@ func (r *agentBridgeApprovalRepo) ListAllPending(ctx context.Context, after time
 		FROM agent_bridge_approval WHERE ` + where + `
 		ORDER BY requested_at ASC, id ASC LIMIT ?`)
 	return scanAgentBridgeApprovals(r.data.RWDB().ReadDB(ctx), ctx, q, args...)
+}
+
+func (r *agentBridgeApprovalRepo) ListTerminalWithBlockedSteps(ctx context.Context, limit int) ([]agentbridge.Approval, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	db, err := r.writeDB()
+	if err != nil {
+		return nil, err
+	}
+	q := r.data.Dialect().RenumberPlaceholders(`SELECT a.id, a.workspace_id, a.task_id, a.session_id,
+		a.step_id, a.agent_key, a.title, a.options_json, a.status, a.decision_key,
+		a.decision_record_id, a.requested_by, a.decided_by, a.requested_at, a.decided_at,
+		a.expires_at, a.cancel_reason
+		FROM agent_bridge_approval a
+		JOIN steps_v2 s ON s.id=a.step_id
+		WHERE a.status IN ('approved', 'denied', 'cancelled', 'expired')
+		  AND s.status='tool_blocked'
+		ORDER BY a.decided_at ASC, a.id ASC LIMIT ?`)
+	return scanAgentBridgeApprovals(db, ctx, q, limit)
 }
 
 func (r *agentBridgeApprovalRepo) Decide(ctx context.Context, id string, decision agentbridge.ApprovalDecision) (agentbridge.Approval, bool, error) {

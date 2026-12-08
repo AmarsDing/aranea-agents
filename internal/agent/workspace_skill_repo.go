@@ -57,22 +57,72 @@ func (r *workspaceSkillRepo) Summaries() []trpcskill.Summary {
 	return mergeWorkspaceSummaries(out, r.entries())
 }
 
-func (r *workspaceSkillRepo) Get(name string) (*trpcskill.Skill, error) {
-	if sk, err := r.inner.Get(name); err == nil {
-		return sk, nil
+func innerOwnsSkill(summaries []trpcskill.Summary, name string) bool {
+	targetLow := strings.ToLower(strings.TrimSpace(name))
+	targetNorm := biz.NormalizeSkillSlug(name)
+	if targetLow == "" && targetNorm == "" {
+		return false
 	}
-	return r.getWorkspace(name)
+	for _, s := range summaries {
+		sLow := strings.ToLower(strings.TrimSpace(s.Name))
+		if targetLow != "" && sLow == targetLow {
+			return true
+		}
+		if targetNorm != "" && biz.NormalizeSkillSlug(s.Name) == targetNorm {
+			return true
+		}
+	}
+	return false
 }
 
-func (r *workspaceSkillRepo) Path(name string) (string, error) {
-	if p, err := r.inner.Path(name); err == nil {
-		return p, nil
+func (r *workspaceSkillRepo) Get(name string) (*trpcskill.Skill, error) {
+	sk, err := r.inner.Get(name)
+	if err == nil {
+		return sk, nil
 	}
+	summaries := r.inner.Summaries()
+	// If the platform repo owns this skill (e.g. a TrustGate-blocked platform
+	// skill retained in Summaries()), preserve its rejection instead of
+	// falling through to an untrusted workspace copy with the same slug.
+	if innerOwnsSkill(summaries, name) {
+		return nil, err
+	}
+	return r.getWorkspaceGuarded(name, summaries, err)
+}
+
+func (r *workspaceSkillRepo) workspacePathGuarded(name string, summaries []trpcskill.Summary, innerErr error) (string, error) {
 	e, ok := reposkills.Lookup(r.entries(), name)
 	if !ok || strings.TrimSpace(e.Dir) == "" {
 		return "", fmt.Errorf("skill %q not found", name)
 	}
+	if innerOwnsSkill(summaries, e.Slug) {
+		if innerErr != nil {
+			return "", innerErr
+		}
+		return "", nil
+	}
 	return e.Dir, nil
+}
+
+func (r *workspaceSkillRepo) Path(name string) (string, error) {
+	p, err := r.inner.Path(name)
+	if err == nil && strings.TrimSpace(p) != "" {
+		return p, nil
+	}
+	summaries := r.inner.Summaries()
+	// If the platform repo owns this skill (either DB-only with no local path
+	// or blocked by TrustGate), never fall through to an untrusted workspace
+	// directory carrying the same slug.
+	if innerOwnsSkill(summaries, name) {
+		if err != nil {
+			return "", err
+		}
+		return "", nil
+	}
+	if _, getErr := r.inner.Get(name); getErr == nil {
+		return "", nil
+	}
+	return r.workspacePathGuarded(name, summaries, err)
 }
 
 func (r *workspaceSkillRepo) SummariesForContext(ctx context.Context) []trpcskill.Summary {
@@ -80,22 +130,44 @@ func (r *workspaceSkillRepo) SummariesForContext(ctx context.Context) []trpcskil
 }
 
 func (r *workspaceSkillRepo) GetForContext(ctx context.Context, name string) (*trpcskill.Skill, error) {
-	if sk, err := trpcskill.GetForContext(ctx, r.inner, name); err == nil {
+	sk, err := trpcskill.GetForContext(ctx, r.inner, name)
+	if err == nil {
 		return sk, nil
 	}
-	return r.getWorkspace(name)
+	summaries := trpcskill.SummariesForContext(ctx, r.inner)
+	if innerOwnsSkill(summaries, name) {
+		return nil, err
+	}
+	return r.getWorkspaceGuarded(name, summaries, err)
 }
 
 func (r *workspaceSkillRepo) PathForContext(ctx context.Context, name string) (string, error) {
-	if p, err := trpcskill.PathForContext(ctx, r.inner, name); err == nil {
+	p, err := trpcskill.PathForContext(ctx, r.inner, name)
+	if err == nil && strings.TrimSpace(p) != "" {
 		return p, nil
 	}
-	return r.Path(name)
+	summaries := trpcskill.SummariesForContext(ctx, r.inner)
+	if innerOwnsSkill(summaries, name) {
+		if err != nil {
+			return "", err
+		}
+		return "", nil
+	}
+	if _, getErr := trpcskill.GetForContext(ctx, r.inner, name); getErr == nil {
+		return "", nil
+	}
+	return r.workspacePathGuarded(name, summaries, err)
 }
 
-func (r *workspaceSkillRepo) getWorkspace(name string) (*trpcskill.Skill, error) {
+func (r *workspaceSkillRepo) getWorkspaceGuarded(name string, summaries []trpcskill.Summary, innerErr error) (*trpcskill.Skill, error) {
 	e, ok := reposkills.Lookup(r.entries(), name)
 	if !ok {
+		return nil, fmt.Errorf("skill %q not found", name)
+	}
+	if innerOwnsSkill(summaries, e.Slug) {
+		if innerErr != nil {
+			return nil, innerErr
+		}
 		return nil, fmt.Errorf("skill %q not found", name)
 	}
 	body, ok := readWorkspaceSkillMD(e.Dir)
@@ -115,21 +187,30 @@ func (r *workspaceSkillRepo) getWorkspace(name string) (*trpcskill.Skill, error)
 
 func mergeWorkspaceSummaries(inner []trpcskill.Summary, entries []reposkills.Entry) []trpcskill.Summary {
 	seen := make(map[string]bool, len(inner)+len(entries))
+	seenNorm := make(map[string]bool, len(inner)+len(entries))
 	out := make([]trpcskill.Summary, 0, len(inner)+len(entries))
 	for _, s := range inner {
 		key := strings.ToLower(strings.TrimSpace(s.Name))
+		norm := biz.NormalizeSkillSlug(s.Name)
 		if key == "" || seen[key] {
 			continue
 		}
 		seen[key] = true
+		if norm != "" {
+			seenNorm[norm] = true
+		}
 		out = append(out, s)
 	}
 	for _, e := range entries {
 		key := strings.ToLower(strings.TrimSpace(e.Slug))
-		if key == "" || seen[key] {
+		norm := biz.NormalizeSkillSlug(e.Slug)
+		if key == "" || seen[key] || (norm != "" && seenNorm[norm]) {
 			continue
 		}
 		seen[key] = true
+		if norm != "" {
+			seenNorm[norm] = true
+		}
 		desc := strings.TrimSpace(e.Description)
 		if desc == "" {
 			desc = strings.TrimSpace(e.Name)
@@ -157,3 +238,15 @@ func readWorkspaceSkillMD(dir string) (string, bool) {
 
 var _ trpcskill.Repository = (*workspaceSkillRepo)(nil)
 var _ trpcskill.ContextRepository = (*workspaceSkillRepo)(nil)
+
+// emptySkillRepo is a zero-entry trpcskill.Repository used as the base when
+// DB has 0 enabled/published skills but repo-local workspace skills exist.
+type emptySkillRepo struct{}
+
+func (emptySkillRepo) Summaries() []trpcskill.Summary { return nil }
+func (emptySkillRepo) Get(name string) (*trpcskill.Skill, error) {
+	return nil, fmt.Errorf("skill %q not found", name)
+}
+func (emptySkillRepo) Path(name string) (string, error) {
+	return "", fmt.Errorf("skill %q not found", name)
+}

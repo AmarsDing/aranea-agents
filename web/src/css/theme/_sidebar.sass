@@ -73,7 +73,7 @@ body:not(.body--dark) .q-drawer.app-sidebar .q-drawer__content
 
   .app-sidebar-group__items
     padding-left: var(--sidebar-item-indent)
-    padding-right: 2px
+    padding-right: calc(var(--nt-space-1) / 2)
     box-sizing: border-box
 
   .q-item__label--header,
@@ -164,7 +164,6 @@ body.body--dark .app-sidebar-nav
     background: transparent !important
     border: none !important
     box-shadow: none !important
-    backdrop-filter: none !important
     color: var(--sidebar-idle-text) !important
     font-weight: 500
 
@@ -192,7 +191,6 @@ body.body--dark .app-sidebar-nav
   .q-item.app-sidebar-item--active,
   .app-sidebar-item--active
     border: none !important
-    backdrop-filter: none !important
     text-shadow: none
 
     .q-item__section--main,

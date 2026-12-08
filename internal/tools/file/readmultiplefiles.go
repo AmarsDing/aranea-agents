@@ -54,7 +54,8 @@ func (f *fileToolSet) readMultipleFiles(
 	ctx context.Context,
 	req *readMultipleFilesRequest,
 ) (*readMultipleFilesResponse, error) {
-	rsp := &readMultipleFilesResponse{BaseDirectory: f.baseDir}
+	baseDir := f.effectiveBaseDir(ctx)
+	rsp := &readMultipleFilesResponse{BaseDirectory: baseDir}
 	if len(req.Patterns) == 0 {
 		rsp.Message = "Error: patterns cannot be empty"
 		return rsp, errors.New("patterns cannot be empty")
@@ -101,7 +102,7 @@ func (f *fileToolSet) readMultipleFiles(
 			files = append(files, pattern)
 			continue
 		}
-		matchedFiles, err := f.matchFiles(f.baseDir, pattern, req.CaseSensitive)
+		matchedFiles, err := f.matchFiles(baseDir, pattern, req.CaseSensitive)
 		if err != nil {
 			errs = multierror.Append(errs, err)
 			continue
@@ -188,7 +189,7 @@ func (f *fileToolSet) readFiles(
 				return
 			}
 
-			fullPath, err := f.resolveReadPath(rp)
+			fullPath, err := f.resolveReadPathCtx(ctx, rp)
 			if err != nil {
 				results[idx].Message = fmt.Sprintf(
 					"Error: cannot resolve path %s: %v",

@@ -211,44 +211,57 @@ func (r *eventDeliveryOutboxRepo) insertAllocatingSeqOnce(ctx context.Context, s
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	conflict, _, err = insertAllocatingSeqInTx(ctx, r.data.Dialect(), tx, sessionID, build)
+	if err != nil {
+		return conflict, err
+	}
+	if cerr := tx.Commit(); cerr != nil {
+		return false, entErrToBizErr(cerr, "EVENT_OUTBOX")
+	}
+	return false, nil
+}
+
+// insertAllocatingSeqInTx shares the allocator with command receipts, which
+// must commit the receipt and its intent in the caller's transaction.
+func insertAllocatingSeqInTx(ctx context.Context, d Dialect, tx *sql.Tx, sessionID string, build func(seq int64) (biz.EventDeliveryOutboxRow, error)) (bool, int64, error) {
 	// 首分配种子 MAX(seq)+2（off→pg 翻档时存量 Go 计数器行不被撞号）；
 	// 并发首分配在计数器行锁上串行——阻塞方醒后走 DO UPDATE 分支取
 	// 已提交值 +1，种子子查询只在行缺席时求值一次。
-	allocQ := r.data.Dialect().RenumberPlaceholders(
+	allocQ := d.RenumberPlaceholders(
 		`INSERT INTO session_seq_counters (session_id, next_seq)
 		 VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 2 FROM event_delivery_outbox WHERE session_id = ?))
 		 ON CONFLICT (session_id) DO UPDATE
 		   SET next_seq = session_seq_counters.next_seq + 1
 		 RETURNING next_seq - 1`,
 	)
-	rows, qerr := tx.QueryContext(ctx, allocQ, sessionID, sessionID)
-	if qerr != nil {
-		return false, entErrToBizErr(qerr, "EVENT_OUTBOX")
+	rows, err := tx.QueryContext(ctx, allocQ, sessionID, sessionID)
+	if err != nil {
+		return false, 0, entErrToBizErr(err, "EVENT_OUTBOX")
 	}
 	var seq int64
 	if rows.Next() {
-		if scanErr := rows.Scan(&seq); scanErr != nil {
-			rows.Close()
-			return false, entErrToBizErr(scanErr, "EVENT_OUTBOX")
+		if err := rows.Scan(&seq); err != nil {
+			_ = rows.Close()
+			return false, 0, entErrToBizErr(err, "EVENT_OUTBOX")
 		}
 	}
-	if closeErr := rows.Close(); closeErr != nil {
-		return false, entErrToBizErr(closeErr, "EVENT_OUTBOX")
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return false, 0, entErrToBizErr(err, "EVENT_OUTBOX")
+	}
+	if err := rows.Close(); err != nil {
+		return false, 0, entErrToBizErr(err, "EVENT_OUTBOX")
 	}
 	if seq <= 0 {
-		return false, apierror.Internal("EVENT_OUTBOX", "seq allocator returned no row")
+		return false, 0, apierror.Internal("EVENT_OUTBOX", "seq allocator returned no row")
 	}
 
-	// build 在事务内执行：payload 内嵌 event_id 内嵌 seq，拿到权威 seq
-	// 才能 marshal；build 失败整事务回滚（计数器不消耗、行不落）。
-	row, berr := build(seq)
-	if berr != nil {
-		return false, berr
+	row, err := build(seq)
+	if err != nil {
+		return false, seq, err
 	}
-	// 分配器拥有 seq/session 寻址——build 产出行不得偏离（防调用方
-	// 把行建到别的寻址空间造成计数器与行分叉）。
 	if strings.TrimSpace(row.SessionID) != sessionID || row.Seq != seq || strings.TrimSpace(row.EventID) == "" {
-		return false, apierror.Internal("EVENT_OUTBOX", "allocator build returned row off the allocated address")
+		return false, seq, apierror.Internal("EVENT_OUTBOX", "allocator build returned row off the allocated address")
 	}
 	id := strings.TrimSpace(row.ID)
 	if id == "" {
@@ -262,50 +275,65 @@ func (r *eventDeliveryOutboxRepo) insertAllocatingSeqOnce(ctx context.Context, s
 	if row.PublishedAt != nil && !row.PublishedAt.IsZero() {
 		published = row.PublishedAt.UTC().Format(time.RFC3339Nano)
 	}
-	d := r.data.Dialect()
 	insertQ := d.BuildInsertOrIgnore(
 		"event_delivery_outbox",
 		"id, session_id, seq, event_id, kind, entity_id, payload, published_at, created_at",
 		d.Placeholders(9),
 		"session_id, seq",
 	)
-	res, ierr := tx.ExecContext(ctx, insertQ,
+	res, err := tx.ExecContext(ctx, insertQ,
 		id, sessionID, seq, strings.TrimSpace(row.EventID), row.Kind, row.EntityID, row.Payload, published,
 		createdAt.UTC().Format(time.RFC3339Nano),
 	)
-	if ierr != nil {
-		return false, entErrToBizErr(ierr, "EVENT_OUTBOX")
+	if err != nil {
+		return false, seq, entErrToBizErr(err, "EVENT_OUTBOX")
 	}
-	if res != nil {
-		if n, rerr := res.RowsAffected(); rerr == nil && n == 0 {
-			// 占用者同 event_id = 幂等重放成功（Insert 同律）；否则真水位
-			// 冲突——回滚释放计数器增量，交外层 repair-bump 重试。
-			var existing string
-			erows, lerr := tx.QueryContext(ctx,
-				d.RenumberPlaceholders(`SELECT event_id FROM event_delivery_outbox WHERE session_id = ? AND seq = ?`),
-				sessionID, seq)
-			if lerr == nil {
-				if erows.Next() {
-					_ = erows.Scan(&existing)
-				}
-				_ = erows.Close()
-			}
-			if existing != "" && existing == strings.TrimSpace(row.EventID) {
-				if cerr := tx.Commit(); cerr != nil {
-					return false, entErrToBizErr(cerr, "EVENT_OUTBOX")
-				}
-				return false, nil
-			}
-			return true, fmt.Errorf("%w: session=%s seq=%d", biz.ErrEventOutboxSeqConflict, sessionID, seq)
+	n, rerr := res.RowsAffected()
+	if rerr != nil {
+		return false, seq, entErrToBizErr(rerr, "EVENT_OUTBOX")
+	}
+	if n == 0 {
+		var existing string
+		erows, lerr := tx.QueryContext(ctx,
+			d.RenumberPlaceholders(`SELECT event_id FROM event_delivery_outbox WHERE session_id = ? AND seq = ?`),
+			sessionID, seq)
+		if lerr != nil {
+			return false, seq, entErrToBizErr(lerr, "EVENT_OUTBOX")
 		}
+		if erows.Next() {
+			if serr := erows.Scan(&existing); serr != nil {
+				_ = erows.Close()
+				return false, seq, entErrToBizErr(serr, "EVENT_OUTBOX")
+			}
+		}
+		if qerr := erows.Err(); qerr != nil {
+			_ = erows.Close()
+			return false, seq, entErrToBizErr(qerr, "EVENT_OUTBOX")
+		}
+		if cerr := erows.Close(); cerr != nil {
+			return false, seq, entErrToBizErr(cerr, "EVENT_OUTBOX")
+		}
+		if existing != "" && existing == strings.TrimSpace(row.EventID) {
+			return false, seq, nil
+		}
+		return true, seq, fmt.Errorf("%w: session=%s seq=%d", biz.ErrEventOutboxSeqConflict, sessionID, seq)
 	}
 	if ctx.Err() != nil {
-		return false, ctx.Err()
+		return false, seq, ctx.Err()
 	}
-	if cerr := tx.Commit(); cerr != nil {
-		return false, entErrToBizErr(cerr, "EVENT_OUTBOX")
-	}
-	return false, nil
+	return false, seq, nil
+}
+
+func bumpSessionSeqCounterPastWatermarkInTx(ctx context.Context, d Dialect, tx *sql.Tx, sessionID string) error {
+	q := d.RenumberPlaceholders(
+		`INSERT INTO session_seq_counters (session_id, next_seq)
+		 VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 2 FROM event_delivery_outbox WHERE session_id = ?))
+		 ON CONFLICT (session_id) DO UPDATE
+		   SET next_seq = GREATEST(session_seq_counters.next_seq,
+		         (SELECT COALESCE(MAX(seq), 0) + 2 FROM event_delivery_outbox WHERE session_id = ?))`,
+	)
+	_, err := tx.ExecContext(ctx, q, sessionID, sessionID, sessionID)
+	return entErrToBizErr(err, "EVENT_OUTBOX")
 }
 
 // bumpSessionSeqCounterPastWatermark repair-bumps the counter row to at least
@@ -374,6 +402,55 @@ func (r *eventDeliveryOutboxRepo) MarkPublishedBatch(ctx context.Context, ids []
 		return entErrToBizErr(err, "EVENT_OUTBOX")
 	}
 	return nil
+}
+
+func (r *eventDeliveryOutboxRepo) ReplayAfter(ctx context.Context, sessionID, afterEventID string, afterSeq int64, limit int) ([]biz.EventDeliveryOutboxRow, biz.EventOutboxReplayMetadata, error) {
+	meta := biz.EventOutboxReplayMetadata{CursorFound: true}
+	if r == nil || r.data == nil || r.data.RWDB() == nil {
+		return nil, meta, nil
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return nil, meta, nil
+	}
+	if limit <= 0 {
+		limit = defaultEventOutboxListLimit
+	}
+	cursor := afterSeq
+	if afterEventID = strings.TrimSpace(afterEventID); afterEventID != "" {
+		q := r.data.Dialect().RenumberPlaceholders(`SELECT seq FROM event_delivery_outbox WHERE session_id=? AND event_id=? LIMIT 1`)
+		if err := queryRowScan(ctx, r.data.RWDB().ReadDB(ctx), q, []any{sessionID, afterEventID}, &cursor); err != nil {
+			if apierror.IsCode(err, apierror.CodeNotFound) {
+				meta.CursorFound = false
+				cursor = 0
+			} else {
+				return nil, meta, entErrToBizErr(err, "EVENT_OUTBOX")
+			}
+		}
+	}
+	if cursor < 0 {
+		cursor = 0
+	}
+	q := r.data.Dialect().RenumberPlaceholders(`SELECT COALESCE(MAX(seq),0) FROM event_delivery_outbox WHERE session_id=?`)
+	if err := queryRowScan(ctx, r.data.RWDB().ReadDB(ctx), q, []any{sessionID}, &meta.NewestSeq); err != nil {
+		return nil, meta, entErrToBizErr(err, "EVENT_OUTBOX")
+	}
+	rows, err := r.ListAfter(ctx, sessionID, "", cursor, limit+1)
+	if err != nil {
+		return nil, meta, err
+	}
+	meta.HasMore = len(rows) > limit
+	if meta.HasMore {
+		rows = rows[1:]
+	}
+	if len(rows) > 0 {
+		meta.OldestSeq = rows[0].Seq
+		if rows[0].Seq > cursor+1 {
+			meta.SnapshotRequired = true
+		}
+	}
+	meta.SnapshotRequired = meta.SnapshotRequired || meta.HasMore || !meta.CursorFound
+	return rows, meta, nil
 }
 
 func (r *eventDeliveryOutboxRepo) ListAfter(ctx context.Context, sessionID, afterEventID string, afterSeq int64, limit int) ([]biz.EventDeliveryOutboxRow, error) {

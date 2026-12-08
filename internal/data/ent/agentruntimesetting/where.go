@@ -613,6 +613,11 @@ func CompressionBufferRatio(v float64) predicate.AgentRuntimeSetting {
 	return predicate.AgentRuntimeSetting(sql.FieldEQ(FieldCompressionBufferRatio, v))
 }
 
+// L0CompressMaxTriggerTokens applies equality check predicate on the "l0_compress_max_trigger_tokens" field. It's identical to L0CompressMaxTriggerTokensEQ.
+func L0CompressMaxTriggerTokens(v int) predicate.AgentRuntimeSetting {
+	return predicate.AgentRuntimeSetting(sql.FieldEQ(FieldL0CompressMaxTriggerTokens, v))
+}
+
 // CompressionBufferAdaptive applies equality check predicate on the "compression_buffer_adaptive" field. It's identical to CompressionBufferAdaptiveEQ.
 func CompressionBufferAdaptive(v bool) predicate.AgentRuntimeSetting {
 	return predicate.AgentRuntimeSetting(sql.FieldEQ(FieldCompressionBufferAdaptive, v))
@@ -4826,6 +4831,46 @@ func CompressionBufferRatioLT(v float64) predicate.AgentRuntimeSetting {
 // CompressionBufferRatioLTE applies the LTE predicate on the "compression_buffer_ratio" field.
 func CompressionBufferRatioLTE(v float64) predicate.AgentRuntimeSetting {
 	return predicate.AgentRuntimeSetting(sql.FieldLTE(FieldCompressionBufferRatio, v))
+}
+
+// L0CompressMaxTriggerTokensEQ applies the EQ predicate on the "l0_compress_max_trigger_tokens" field.
+func L0CompressMaxTriggerTokensEQ(v int) predicate.AgentRuntimeSetting {
+	return predicate.AgentRuntimeSetting(sql.FieldEQ(FieldL0CompressMaxTriggerTokens, v))
+}
+
+// L0CompressMaxTriggerTokensNEQ applies the NEQ predicate on the "l0_compress_max_trigger_tokens" field.
+func L0CompressMaxTriggerTokensNEQ(v int) predicate.AgentRuntimeSetting {
+	return predicate.AgentRuntimeSetting(sql.FieldNEQ(FieldL0CompressMaxTriggerTokens, v))
+}
+
+// L0CompressMaxTriggerTokensIn applies the In predicate on the "l0_compress_max_trigger_tokens" field.
+func L0CompressMaxTriggerTokensIn(vs ...int) predicate.AgentRuntimeSetting {
+	return predicate.AgentRuntimeSetting(sql.FieldIn(FieldL0CompressMaxTriggerTokens, vs...))
+}
+
+// L0CompressMaxTriggerTokensNotIn applies the NotIn predicate on the "l0_compress_max_trigger_tokens" field.
+func L0CompressMaxTriggerTokensNotIn(vs ...int) predicate.AgentRuntimeSetting {
+	return predicate.AgentRuntimeSetting(sql.FieldNotIn(FieldL0CompressMaxTriggerTokens, vs...))
+}
+
+// L0CompressMaxTriggerTokensGT applies the GT predicate on the "l0_compress_max_trigger_tokens" field.
+func L0CompressMaxTriggerTokensGT(v int) predicate.AgentRuntimeSetting {
+	return predicate.AgentRuntimeSetting(sql.FieldGT(FieldL0CompressMaxTriggerTokens, v))
+}
+
+// L0CompressMaxTriggerTokensGTE applies the GTE predicate on the "l0_compress_max_trigger_tokens" field.
+func L0CompressMaxTriggerTokensGTE(v int) predicate.AgentRuntimeSetting {
+	return predicate.AgentRuntimeSetting(sql.FieldGTE(FieldL0CompressMaxTriggerTokens, v))
+}
+
+// L0CompressMaxTriggerTokensLT applies the LT predicate on the "l0_compress_max_trigger_tokens" field.
+func L0CompressMaxTriggerTokensLT(v int) predicate.AgentRuntimeSetting {
+	return predicate.AgentRuntimeSetting(sql.FieldLT(FieldL0CompressMaxTriggerTokens, v))
+}
+
+// L0CompressMaxTriggerTokensLTE applies the LTE predicate on the "l0_compress_max_trigger_tokens" field.
+func L0CompressMaxTriggerTokensLTE(v int) predicate.AgentRuntimeSetting {
+	return predicate.AgentRuntimeSetting(sql.FieldLTE(FieldL0CompressMaxTriggerTokens, v))
 }
 
 // CompressionBufferAdaptiveEQ applies the EQ predicate on the "compression_buffer_adaptive" field.

@@ -1277,17 +1277,27 @@ func (x *ForkSessionRequest) GetTitle() string {
 }
 
 type UpdateSessionRequest struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title           string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	TagsJson        string                 `protobuf:"bytes,3,opt,name=tags_json,json=tagsJson,proto3" json:"tags_json,omitempty"`
-	Visibility      string                 `protobuf:"bytes,4,opt,name=visibility,proto3" json:"visibility,omitempty"`
-	MetadataJson    string                 `protobuf:"bytes,5,opt,name=metadata_json,json=metadataJson,proto3" json:"metadata_json,omitempty"`
-	DialogMode      string                 `protobuf:"bytes,6,opt,name=dialog_mode,json=dialogMode,proto3" json:"dialog_mode,omitempty"`
-	DefaultProvider string                 `protobuf:"bytes,7,opt,name=default_provider,json=defaultProvider,proto3" json:"default_provider,omitempty"`
-	DefaultModel    string                 `protobuf:"bytes,8,opt,name=default_model,json=defaultModel,proto3" json:"default_model,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title      string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	TagsJson   string                 `protobuf:"bytes,3,opt,name=tags_json,json=tagsJson,proto3" json:"tags_json,omitempty"`
+	Visibility string                 `protobuf:"bytes,4,opt,name=visibility,proto3" json:"visibility,omitempty"`
+	// Full replacement of metadata_json. Prefer metadata_merge_json /
+	// metadata_append_json for partial updates: whole-document writes from a
+	// stale read silently drop concurrent writes to other keys.
+	MetadataJson    string `protobuf:"bytes,5,opt,name=metadata_json,json=metadataJson,proto3" json:"metadata_json,omitempty"`
+	DialogMode      string `protobuf:"bytes,6,opt,name=dialog_mode,json=dialogMode,proto3" json:"dialog_mode,omitempty"`
+	DefaultProvider string `protobuf:"bytes,7,opt,name=default_provider,json=defaultProvider,proto3" json:"default_provider,omitempty"`
+	DefaultModel    string `protobuf:"bytes,8,opt,name=default_model,json=defaultModel,proto3" json:"default_model,omitempty"`
+	// JSON object; its top-level keys are merged into metadata_json atomically
+	// (other keys untouched). Applied after metadata_json when both are set.
+	MetadataMergeJson string `protobuf:"bytes,9,opt,name=metadata_merge_json,json=metadataMergeJson,proto3" json:"metadata_merge_json,omitempty"`
+	// JSON object whose values are arrays; each array is appended to the
+	// same-named top-level array in metadata_json atomically (missing or
+	// non-array keys start from []). Applied after metadata_merge_json.
+	MetadataAppendJson string `protobuf:"bytes,10,opt,name=metadata_append_json,json=metadataAppendJson,proto3" json:"metadata_append_json,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *UpdateSessionRequest) Reset() {
@@ -1372,6 +1382,20 @@ func (x *UpdateSessionRequest) GetDefaultProvider() string {
 func (x *UpdateSessionRequest) GetDefaultModel() string {
 	if x != nil {
 		return x.DefaultModel
+	}
+	return ""
+}
+
+func (x *UpdateSessionRequest) GetMetadataMergeJson() string {
+	if x != nil {
+		return x.MetadataMergeJson
+	}
+	return ""
+}
+
+func (x *UpdateSessionRequest) GetMetadataAppendJson() string {
+	if x != nil {
+		return x.MetadataAppendJson
 	}
 	return ""
 }
@@ -7870,7 +7894,7 @@ const file_kratos_session_v1_session_proto_rawDesc = "" +
 	"\x12ForkSessionRequest\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12\x1d\n" +
 	"\aturn_id\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\x06turnId\x12\x14\n" +
-	"\x05title\x18\x03 \x01(\tR\x05title\"\x95\x02\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\"\xf7\x02\n" +
 	"\x14UpdateSessionRequest\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1b\n" +
@@ -7882,7 +7906,10 @@ const file_kratos_session_v1_session_proto_rawDesc = "" +
 	"\vdialog_mode\x18\x06 \x01(\tR\n" +
 	"dialogMode\x12)\n" +
 	"\x10default_provider\x18\a \x01(\tR\x0fdefaultProvider\x12#\n" +
-	"\rdefault_model\x18\b \x01(\tR\fdefaultModel\",\n" +
+	"\rdefault_model\x18\b \x01(\tR\fdefaultModel\x12.\n" +
+	"\x13metadata_merge_json\x18\t \x01(\tR\x11metadataMergeJson\x120\n" +
+	"\x14metadata_append_json\x18\n" +
+	" \x01(\tR\x12metadataAppendJson\",\n" +
 	"\x14DeleteSessionRequest\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"?\n" +
 	"\x1cDeleteSessionsByAgentRequest\x12\x1f\n" +

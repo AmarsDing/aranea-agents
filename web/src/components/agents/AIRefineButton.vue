@@ -232,7 +232,7 @@ function handleCancel() {
 .refine-chip {
   display: inline-flex;
   align-items: center;
-  padding: 2px 10px;
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-3);
   border-radius: 999px;
   font-size: var(--text-xs);
   line-height: 1.6;

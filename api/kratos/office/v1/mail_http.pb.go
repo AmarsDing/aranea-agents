@@ -25,6 +25,7 @@ const OperationOfficeMailServiceAddOfficeTaskExecution = "/kratos.office.v1.Offi
 const OperationOfficeMailServiceAssignOfficeTask = "/kratos.office.v1.OfficeMailService/AssignOfficeTask"
 const OperationOfficeMailServiceAttachmentToKnowledge = "/kratos.office.v1.OfficeMailService/AttachmentToKnowledge"
 const OperationOfficeMailServiceBlockSender = "/kratos.office.v1.OfficeMailService/BlockSender"
+const OperationOfficeMailServiceClassifyMessage = "/kratos.office.v1.OfficeMailService/ClassifyMessage"
 const OperationOfficeMailServiceCreateAccount = "/kratos.office.v1.OfficeMailService/CreateAccount"
 const OperationOfficeMailServiceCreateOfficeTask = "/kratos.office.v1.OfficeMailService/CreateOfficeTask"
 const OperationOfficeMailServiceDeleteAccount = "/kratos.office.v1.OfficeMailService/DeleteAccount"
@@ -34,6 +35,7 @@ const OperationOfficeMailServiceDeleteOfficeTaskFile = "/kratos.office.v1.Office
 const OperationOfficeMailServiceDetectProvider = "/kratos.office.v1.OfficeMailService/DetectProvider"
 const OperationOfficeMailServiceDownloadOfficeTaskFile = "/kratos.office.v1.OfficeMailService/DownloadOfficeTaskFile"
 const OperationOfficeMailServiceExportEml = "/kratos.office.v1.OfficeMailService/ExportEml"
+const OperationOfficeMailServiceGenerateReplyDraft = "/kratos.office.v1.OfficeMailService/GenerateReplyDraft"
 const OperationOfficeMailServiceGetAttachment = "/kratos.office.v1.OfficeMailService/GetAttachment"
 const OperationOfficeMailServiceGetMailboxSummary = "/kratos.office.v1.OfficeMailService/GetMailboxSummary"
 const OperationOfficeMailServiceGetMessage = "/kratos.office.v1.OfficeMailService/GetMessage"
@@ -71,6 +73,7 @@ type OfficeMailServiceHTTPServer interface {
 	AssignOfficeTask(context.Context, *AssignOfficeTaskRequest) (*OfficeTask, error)
 	AttachmentToKnowledge(context.Context, *AttachmentToKnowledgeRequest) (*AttachmentToKnowledgeResponse, error)
 	BlockSender(context.Context, *BlockSenderRequest) (*BlockSenderResponse, error)
+	ClassifyMessage(context.Context, *ClassifyMessageRequest) (*ClassifyMessageResponse, error)
 	CreateAccount(context.Context, *CreateAccountRequest) (*MailAccount, error)
 	CreateOfficeTask(context.Context, *CreateOfficeTaskRequest) (*OfficeTask, error)
 	DeleteAccount(context.Context, *DeleteAccountRequest) (*emptypb.Empty, error)
@@ -84,6 +87,7 @@ type OfficeMailServiceHTTPServer interface {
 	// ExportEml ExportEml 补齐现状缺口（workbench 只有导入）。
 	// 路径不用 {id}:exportEml：会被先注册的 GET messages/{id} 整段吞掉，导出永远 404。
 	ExportEml(context.Context, *ExportEmlRequest) (*httpbody.HttpBody, error)
+	GenerateReplyDraft(context.Context, *GenerateReplyDraftRequest) (*GenerateReplyDraftResponse, error)
 	// GetAttachment GetAttachment 附件下载（application/octet-stream + Content-Disposition）。
 	GetAttachment(context.Context, *GetAttachmentRequest) (*httpbody.HttpBody, error)
 	GetMailboxSummary(context.Context, *emptypb.Empty) (*MailboxSummary, error)
@@ -154,6 +158,8 @@ func RegisterOfficeMailServiceHTTPServer(s *http.Server, srv OfficeMailServiceHT
 	r.GET("/v1/office/mail/providers", _OfficeMailService_ListProviders0_HTTP_Handler(srv))
 	r.POST("/v1/office/mail/accounts:test", _OfficeMailService_TestAccount0_HTTP_Handler(srv))
 	r.POST("/v1/office/mail/digest:trigger", _OfficeMailService_TriggerDigest0_HTTP_Handler(srv))
+	r.POST("/v1/office/mail/messages/{id}:classify", _OfficeMailService_ClassifyMessage0_HTTP_Handler(srv))
+	r.POST("/v1/office/mail/messages/{id}:draftReply", _OfficeMailService_GenerateReplyDraft0_HTTP_Handler(srv))
 	r.GET("/v1/office/tasks", _OfficeMailService_ListOfficeTasks0_HTTP_Handler(srv))
 	r.POST("/v1/office/tasks", _OfficeMailService_CreateOfficeTask0_HTTP_Handler(srv))
 	r.POST("/v1/office/tasks/{id}:setStatus", _OfficeMailService_SetOfficeTaskStatus0_HTTP_Handler(srv))
@@ -795,6 +801,56 @@ func _OfficeMailService_TriggerDigest0_HTTP_Handler(srv OfficeMailServiceHTTPSer
 	}
 }
 
+func _OfficeMailService_ClassifyMessage0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ClassifyMessageRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceClassifyMessage)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ClassifyMessage(ctx, req.(*ClassifyMessageRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ClassifyMessageResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_GenerateReplyDraft0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in GenerateReplyDraftRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceGenerateReplyDraft)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.GenerateReplyDraft(ctx, req.(*GenerateReplyDraftRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*GenerateReplyDraftResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _OfficeMailService_ListOfficeTasks0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in ListOfficeTasksRequest
@@ -1097,6 +1153,7 @@ type OfficeMailServiceHTTPClient interface {
 	AssignOfficeTask(ctx context.Context, req *AssignOfficeTaskRequest, opts ...http.CallOption) (rsp *OfficeTask, err error)
 	AttachmentToKnowledge(ctx context.Context, req *AttachmentToKnowledgeRequest, opts ...http.CallOption) (rsp *AttachmentToKnowledgeResponse, err error)
 	BlockSender(ctx context.Context, req *BlockSenderRequest, opts ...http.CallOption) (rsp *BlockSenderResponse, err error)
+	ClassifyMessage(ctx context.Context, req *ClassifyMessageRequest, opts ...http.CallOption) (rsp *ClassifyMessageResponse, err error)
 	CreateAccount(ctx context.Context, req *CreateAccountRequest, opts ...http.CallOption) (rsp *MailAccount, err error)
 	CreateOfficeTask(ctx context.Context, req *CreateOfficeTaskRequest, opts ...http.CallOption) (rsp *OfficeTask, err error)
 	DeleteAccount(ctx context.Context, req *DeleteAccountRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
@@ -1110,6 +1167,7 @@ type OfficeMailServiceHTTPClient interface {
 	// ExportEml ExportEml 补齐现状缺口（workbench 只有导入）。
 	// 路径不用 {id}:exportEml：会被先注册的 GET messages/{id} 整段吞掉，导出永远 404。
 	ExportEml(ctx context.Context, req *ExportEmlRequest, opts ...http.CallOption) (rsp *httpbody.HttpBody, err error)
+	GenerateReplyDraft(ctx context.Context, req *GenerateReplyDraftRequest, opts ...http.CallOption) (rsp *GenerateReplyDraftResponse, err error)
 	// GetAttachment GetAttachment 附件下载（application/octet-stream + Content-Disposition）。
 	GetAttachment(ctx context.Context, req *GetAttachmentRequest, opts ...http.CallOption) (rsp *httpbody.HttpBody, err error)
 	GetMailboxSummary(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *MailboxSummary, err error)
@@ -1203,6 +1261,19 @@ func (c *OfficeMailServiceHTTPClientImpl) BlockSender(ctx context.Context, in *B
 	pattern := "/v1/office/mail/blocked"
 	path := binding.EncodeURL(pattern, in, false)
 	opts = append(opts, http.Operation(OperationOfficeMailServiceBlockSender))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *OfficeMailServiceHTTPClientImpl) ClassifyMessage(ctx context.Context, in *ClassifyMessageRequest, opts ...http.CallOption) (*ClassifyMessageResponse, error) {
+	var out ClassifyMessageResponse
+	pattern := "/v1/office/mail/messages/{id}:classify"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceClassifyMessage))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
@@ -1326,6 +1397,19 @@ func (c *OfficeMailServiceHTTPClientImpl) ExportEml(ctx context.Context, in *Exp
 	opts = append(opts, http.Operation(OperationOfficeMailServiceExportEml))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *OfficeMailServiceHTTPClientImpl) GenerateReplyDraft(ctx context.Context, in *GenerateReplyDraftRequest, opts ...http.CallOption) (*GenerateReplyDraftResponse, error) {
+	var out GenerateReplyDraftResponse
+	pattern := "/v1/office/mail/messages/{id}:draftReply"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceGenerateReplyDraft))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

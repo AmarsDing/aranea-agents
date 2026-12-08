@@ -3,6 +3,8 @@ package provider
 import (
 	"context"
 
+	"aranea-agents/pkg/safego"
+
 	trpcmodel "trpc.group/trpc-go/trpc-agent-go/model"
 )
 
@@ -52,38 +54,54 @@ func (m *haObserveModel) GenerateContent(ctx context.Context, req *trpcmodel.Req
 		}
 		return nil, err
 	}
+	if ch == nil {
+		if m.onErr != nil {
+			m.onErr(ErrModelNilChannel.Error())
+		}
+		return nil, ErrModelNilChannel
+	}
 	if m.onErr == nil && m.onWin == nil {
 		return ch, nil
 	}
 	out := make(chan *trpcmodel.Response)
-	go func() {
+	safego.Go(ctx, "ha-observe-forward", func() {
 		defer close(out)
 		sawContent := false
 		fired := false
 		won := false
-		for resp := range ch {
-			if resp != nil {
-				switch {
-				case resp.Error != nil:
-					if m.onErr != nil && !sawContent && !fired {
-						fired = true
-						m.onErr(resp.Error.Message)
-					}
-				case resp.IsValidContent():
-					sawContent = true
-				}
-				if resp.Done && sawContent {
-					won = true
-				}
-			}
-			if !forwardResponse(ctx, out, resp) {
+		for {
+			select {
+			case <-ctx.Done():
+				safego.Go(context.Background(), "ha-observe-drain", func() { drainResponseChannel(ch) })
 				return
+			case resp, ok := <-ch:
+				if !ok {
+					if m.onWin != nil && won {
+						m.onWin()
+					}
+					return
+				}
+				if resp != nil {
+					switch {
+					case resp.Error != nil:
+						if m.onErr != nil && !sawContent && !fired {
+							fired = true
+							m.onErr(resp.Error.Message)
+						}
+					case resp.IsValidContent():
+						sawContent = true
+					}
+					if resp.Done && sawContent {
+						won = true
+					}
+				}
+				if !forwardResponse(ctx, out, resp) {
+					safego.Go(context.Background(), "ha-observe-drain", func() { drainResponseChannel(ch) })
+					return
+				}
 			}
 		}
-		if m.onWin != nil && won {
-			m.onWin()
-		}
-	}()
+	})
 	return out, nil
 }
 

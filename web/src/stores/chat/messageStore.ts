@@ -17,6 +17,20 @@ import { onSessionMutation } from '../sessionMutationBus';
 export const useChatMessageStore = defineStore('chatMessage', () => {
   const messagesBySession = ref<Record<string, Message[]>>({});
   const sessionRevisionBySession = ref<Record<string, number>>({});
+  // C3（2026-12-08）：同一会话的全量消息请求在途时复用同一个 promise。
+  // 打开对话时 selectAgent 的 hydrate 与选中会话 watcher 的 bindSessionView 会并发
+  // 各取一次；各调用方仍按自己的 replace / merge 选项合并（幂等）。
+  const inFlightFull = new Map<string, ReturnType<typeof listMessages>>();
+
+  function fetchFullMessages(sid: string): ReturnType<typeof listMessages> {
+    const pending = inFlightFull.get(sid);
+    if (pending) return pending;
+    const request = listMessages(sid).finally(() => {
+      if (inFlightFull.get(sid) === request) inFlightFull.delete(sid);
+    });
+    inFlightFull.set(sid, request);
+    return request;
+  }
 
   onSessionMutation((mutation) => {
     if (mutation.type === 'agent_removed') {
@@ -71,14 +85,14 @@ export const useChatMessageStore = defineStore('chatMessage', () => {
       if (items.length > 0) {
         setMessages(sid, mergeIncrementalSessionMessages(items, local, mergeOpts));
       } else if (currentRevision > opts.afterRevision || opts?.dropStaleInFlight) {
-        const { items: server, currentRevision: fullRev } = await listMessages(sid);
+        const { items: server, currentRevision: fullRev } = await fetchFullMessages(sid);
         sessionRevisionBySession.value[sid] = fullRev;
         setMessages(sid, mergeSessionMessages(server, local, mergeOpts));
       }
       return;
     }
 
-    const { items: server, currentRevision } = await listMessages(sid);
+    const { items: server, currentRevision } = await fetchFullMessages(sid);
     sessionRevisionBySession.value[sid] = currentRevision;
     if (opts.replace || local.length === 0) {
       const merged = mergeSessionMessages(server, [], mergeOpts);

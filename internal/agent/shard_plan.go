@@ -17,12 +17,11 @@ import (
 	kanbanpkg "aranea-agents/internal/tools/kanban"
 	knowledgetool "aranea-agents/internal/tools/knowledge"
 	"aranea-agents/internal/tools/memory"
+	"aranea-agents/internal/tools/memoryexplore"
 	"aranea-agents/internal/tools/officecli"
 	tooltrpc "aranea-agents/internal/tools/trpc"
 	"aranea-agents/internal/tools/twinops"
 	"aranea-agents/pkg/loggateway"
-
-	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
 // shard_plan.go — P0-2 阶段A：分片构建计划（分片定义 + 规范化指纹 + computeShardPlan）。
@@ -123,8 +122,9 @@ type mcpServerShardFP struct {
 	SessionReconnectMax    int
 	AllowAdHocHTTP         bool
 	AdHocTimeoutSec        int
-	RequireUserCredentials bool
-	AuthHeaderName         string
+	RequireUserCredentials  bool
+	AuthHeaderName          string
+	PlatformAuthFingerprint string
 }
 
 func mcpServerFPFromConfig(c tooltrpc.MCPServerConfig) mcpServerShardFP {
@@ -141,8 +141,9 @@ func mcpServerFPFromConfig(c tooltrpc.MCPServerConfig) mcpServerShardFP {
 		SessionReconnectMax:    c.SessionReconnectMax,
 		AllowAdHocHTTP:         c.AllowAdHocHTTP,
 		AdHocTimeoutSec:        c.AdHocTimeoutSec,
-		RequireUserCredentials: c.RequireUserCredentials,
-		AuthHeaderName:         c.AuthHeaderName,
+		RequireUserCredentials:  c.RequireUserCredentials,
+		AuthHeaderName:          c.AuthHeaderName,
+		PlatformAuthFingerprint: c.PlatformAuthFingerprint,
 	}
 }
 
@@ -281,15 +282,16 @@ func computeShardPlan(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps, p
 	// E 阶段 W1d 邮件工具（mail_list / mail_read / mail_search 只读默认开；
 	// mail_to_task 中风险独立授权键 mail_task）：无环境闸，tools 表种子裁决。
 	// MailSvc 未注入时裁剪（诚实降级）。
-	if cfg.Mail || cfg.MailTask {
+	if cfg.Mail || cfg.MailTask || cfg.OfficeTask {
 		if deps.MailSvc != nil {
 			cfg.MailService = deps.MailSvc
 		} else {
-			lg.Warn("mail 已授予但 MailSvc 未注入，跳过邮件工具",
+			lg.Warn("mail/office_task 已授予但 MailSvc 未注入，跳过邮件与个人任务工具",
 				loggateway.StepID("agent.tool_build"),
 				loggateway.Str("agent_id", ag.ID))
 			cfg.Mail = false
 			cfg.MailTask = false
+			cfg.OfficeTask = false
 		}
 	}
 
@@ -456,12 +458,19 @@ func computeShardPlan(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps, p
 			}
 			toolNames = append(toolNames, t.Declaration().Name)
 		}
+		hasExplore := cfg.MemoryEnabled && (deps.MemorySceneStore != nil || deps.L4GraphTraverser != nil)
+		exploreAgentID := ""
+		if hasExplore {
+			exploreAgentID = ag.ID
+		}
 		fp := shardFingerprint(shardGroupMemory, struct {
 			MemoryEnabled    bool
 			WorkingMemory    bool
 			ServiceToolNames []string
 			HasCompressor    bool
-		}{cfg.MemoryEnabled, cfg.WorkingMemory, toolNames, compactEnabled})
+			HasExplore       bool
+			ExploreAgentID   string
+		}{cfg.MemoryEnabled, cfg.WorkingMemory, toolNames, compactEnabled, hasExplore, exploreAgentID})
 		buildCfg := tooltrpc.ToolsetConfig{
 			MemoryEnabled:   cfg.MemoryEnabled,
 			MemoryTools:     cfg.MemoryTools,
@@ -469,7 +478,19 @@ func computeShardPlan(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps, p
 			SkipPostProcess: true,
 		}
 		if compactEnabled {
-			buildCfg.CustomTools = []trpctool.Tool{memory.NewCompactTool()}
+			buildCfg.CustomTools = append(buildCfg.CustomTools, memory.NewCompactTool())
+		}
+		if hasExplore {
+			exploreTS := memoryexplore.NewToolSet(memoryexplore.Dependencies{
+				L3Recall:      deps.MemoryL3Recall,
+				FactReader:    deps.L3Reader,
+				SceneStore:    deps.MemorySceneStore,
+				L4EntityStore: deps.L4Entities,
+				L4Traverser:   deps.L4GraphTraverser,
+				EntityBridge:  deps.EntityFactBridge,
+				DefaultAgent:  ag.ID,
+			})
+			buildCfg.CustomTools = append(buildCfg.CustomTools, exploreTS.Tools(ctx)...)
 		}
 		p.specs = append(p.specs, shardSpec{
 			id:        shardGroupMemory,
@@ -501,9 +522,13 @@ func computeShardPlan(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps, p
 			cacheable: true,
 			build: func(ctx context.Context) (*shardProduct, error) {
 				c := buildCfg
+				// C1：接入 knowledge_open / knowledge_find / knowledge_links / knowledge_list 探索工具族。
+				if uc != nil {
+					c.CustomTools = append(c.CustomTools, knowledgetool.NewExplorationTools(uc, lg)...)
+				}
 				if knowledgeWriteEnabled {
 					if t := knowledgetool.NewWriteTool(uc); t != nil {
-						c.CustomTools = []trpctool.Tool{t}
+						c.CustomTools = append(c.CustomTools, t)
 					}
 				}
 				return buildShardViaToolsets(c, lg)(ctx)
@@ -637,8 +662,9 @@ func coreShardActive(cfg tooltrpc.ToolsetConfig) bool {
 	return cfg.Filesystem || cfg.ShellExec || cfg.WebFetch || cfg.WebSearch || cfg.WebResearch ||
 		cfg.GeminiFetch || cfg.GoogleSearch || cfg.ArxivSearch || cfg.Wikipedia ||
 		cfg.Email || cfg.Todo || cfg.AwaitReply || cfg.ClaudeCode ||
-		cfg.CallAgent || cfg.Kanban ||
-		cfg.ReadDocument || cfg.ReadSpreadsheet || cfg.Datetime || cfg.Message || cfg.BrowserEnabled || cfg.SubAgent ||
+		cfg.CallAgent || cfg.Kanban || cfg.Credential || cfg.Calendar || cfg.Mail || cfg.MailTask || cfg.OfficeTask ||
+		cfg.ReadDocument || cfg.ReadSpreadsheet || cfg.ReadLints || cfg.DeleteFile || cfg.SandboxFS ||
+		cfg.Datetime || cfg.Message || cfg.BrowserEnabled || cfg.SubAgent ||
 		cfg.ClientBridge || cfg.ComputerUse || cfg.CodingBridge ||
 		len(cfg.AgentTools) > 0 || len(cfg.OpenAPISpecs) > 0
 }

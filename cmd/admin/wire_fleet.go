@@ -16,6 +16,8 @@ import (
 	"aranea-agents/internal/conf"
 	"aranea-agents/internal/data"
 	"aranea-agents/internal/service"
+	"aranea-agents/internal/workspace"
+	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -24,13 +26,21 @@ type fleetProjectSource struct {
 	repo agentbridge.ProjectRepo
 }
 
-const fleetProjectWorkspace = "default" // 与 agentbridge API 的项目登记同一租户口径
+func fleetProjectWorkspace(ctx context.Context) string {
+	if principal, ok := auth.FromContext(ctx); ok && principal != nil {
+		return principal.EffectiveWorkspaceID()
+	}
+	if id, ok := workspace.FromContext(ctx); ok && id != workspace.SystemWorkspaceID {
+		return id
+	}
+	return workspace.DefaultWorkspaceID
+}
 
 func (s fleetProjectSource) ListProjects(ctx context.Context) ([]fleet.Project, error) {
 	if s.repo == nil {
 		return nil, nil
 	}
-	items, err := s.repo.List(ctx, fleetProjectWorkspace)
+	items, err := s.repo.List(ctx, fleetProjectWorkspace(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -45,10 +55,10 @@ func (s fleetProjectSource) ListProjects(ctx context.Context) ([]fleet.Project, 
 }
 
 func (s fleetProjectSource) AddProject(ctx context.Context, name, path string) (fleet.Project, error) {
-	if err := s.repo.Upsert(ctx, &agentbridge.CodingProject{Workspace: fleetProjectWorkspace, Name: name, Path: path}); err != nil {
+	if err := s.repo.Upsert(ctx, &agentbridge.CodingProject{Workspace: fleetProjectWorkspace(ctx), Name: name, Path: path}); err != nil {
 		return fleet.Project{}, err
 	}
-	got, err := s.repo.GetByName(ctx, fleetProjectWorkspace, name)
+	got, err := s.repo.GetByName(ctx, fleetProjectWorkspace(ctx), name)
 	if err != nil {
 		return fleet.Project{}, err
 	}
@@ -81,10 +91,20 @@ func provideFleetUsecase(d *data.Data, projects agentbridge.ProjectRepo, c *conf
 	if store == nil {
 		return nil
 	}
+	targets, err := fleet.ParseGitHubPRTargets(os.Getenv("ARANEA_FLEET_GITHUB_PR_TARGETS"))
+	if err != nil {
+		lg.Warn("Fleet GitHub draft pull requests disabled", loggateway.Err(err))
+	}
+	runners, err := fleet.ParseRemoteRunners(os.Getenv("ARANEA_FLEET_REMOTE_RUNNERS"))
+	if err != nil {
+		lg.Warn("Fleet remote runners disabled", loggateway.Err(err))
+	}
 	uc := fleet.NewUsecase(store, fleetProjectSource{repo: projects}, fleet.Options{
-		WorktreeRoot: strings.TrimSpace(os.Getenv("ARANEA_FLEET_WORKTREE_ROOT")),
-		ServerURL:    fleetServerURL(c),
-		CLIDir:       strings.TrimSpace(os.Getenv("ARANEA_FLEET_CLI_DIR")),
+		WorktreeRoot:    strings.TrimSpace(os.Getenv("ARANEA_FLEET_WORKTREE_ROOT")),
+		ServerURL:       fleetServerURL(c),
+		CLIDir:          strings.TrimSpace(os.Getenv("ARANEA_FLEET_CLI_DIR")),
+		GitHubPRTargets: targets,
+		RemoteRunners:   runners,
 	}, lg)
 	service.SetFleetBridge(uc) // 编码工具里 fleet:<工具 id> 的 agent 在运行台终端里执行
 	return uc
@@ -92,5 +112,9 @@ func provideFleetUsecase(d *data.Data, projects agentbridge.ProjectRepo, c *conf
 
 // provideFleetService 装配 fleet.v1 服务。
 func provideFleetService(uc *fleet.Usecase) *service.FleetService {
-	return service.NewFleetService(uc)
+	svc := service.NewFleetService(uc)
+	unifiedMemoryHooks.mu.Lock()
+	unifiedMemoryHooks.fleetSvc = svc
+	unifiedMemoryHooks.mu.Unlock()
+	return svc
 }

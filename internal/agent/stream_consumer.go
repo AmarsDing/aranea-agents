@@ -184,6 +184,9 @@ func (c *turnStreamConsumer) consume(events <-chan *trpcevent.Event) (result Eve
 			return c.result
 		}
 		if !ok {
+			if !c.canceled && c.turnCtx.Err() != nil {
+				c.canceled = true
+			}
 			c.lg.With(loggateway.StepID("stream.consume_done")).Info("stream consume: channel closed",
 				loggateway.Any("ev_count", evIdx))
 			c.finalize()
@@ -460,21 +463,31 @@ func (c *turnStreamConsumer) handleEvent(ev *trpcevent.Event) bool {
 			// 语义下为 no-op。Cached 保持取其两语义下的公共子集定义
 			// （provider.NormalizeUsageTokens）。
 			in, out, cached, write, reasoning := provider.NormalizeUsageTokens(ev.Response.Usage)
-			c.result.PromptTok = in
-			c.result.CompletionTok = out
+			// Do not clobber larger accumulated multi-round totals with single-round
+			// RunnerCompletion usage; only populate when zero or take max.
+			if in > c.result.PromptTok {
+				c.result.PromptTok = in
+			}
+			if out > c.result.CompletionTok {
+				c.result.CompletionTok = out
+			}
 			if cached > c.result.CachedTok {
 				c.result.CachedTok = cached
 			}
-			c.result.CacheWriteTok = write
-			c.result.ReasoningTok = reasoning
-			// Runner-completion usage is the authoritative final-round payload:
-			// treat it as the context occupancy source as well. NOTE: context
-			// occupancy must reflect the raw prompt window (framework
-			// PromptTokens), not the billing input total (which for Anthropic
-			// includes cache_read — they overlap conceptually but cached
-			// tokens still sit in the window; keep using the framework value).
-			c.result.LastRoundPromptTok = ev.Response.Usage.PromptTokens
-			c.result.LastRoundCompletionTok = ev.Response.Usage.CompletionTokens
+			if write > c.result.CacheWriteTok {
+				c.result.CacheWriteTok = write
+			}
+			if reasoning > c.result.ReasoningTok {
+				c.result.ReasoningTok = reasoning
+			}
+			// Context occupancy = normalized final-round input tokens (includes
+			// Anthropic cache_read + cache_write, consistent with accumulateStreamUsage).
+			if in > 0 {
+				c.result.LastRoundPromptTok = in
+			}
+			if out > 0 {
+				c.result.LastRoundCompletionTok = out
+			}
 			c.result.UsageSource = UsageSourceRunnerCompletion
 		}
 		return true
@@ -569,8 +582,9 @@ func (c *turnStreamConsumer) exceedsOutputBudget() bool {
 	c.result.HasError = true
 	c.result.OutputBudgetExceeded = true
 	c.result.LastError = fmt.Sprintf("output budget exceeded: %s length %d chars > limit %d chars", side, got, limit)
-	// 与 doom loop 对齐：turn 被中止，终态必须是 Cancelled 而非 Completed。
-	c.canceled = true
+	// OutputBudgetExceeded is a terminal failure (not user cancellation): leave
+	// c.canceled=false so finalize emits a single clean failed terminal state
+	// via OnError + OnTurnEndEnhanced without conflicting task.cancelled.
 	c.lg.Warn("output budget exceeded, aborting turn stream",
 		loggateway.StepID("stream.output_budget"),
 		loggateway.Str("invocation_id", c.projectMeta.InvocationID),
@@ -663,6 +677,9 @@ func (c *turnStreamConsumer) finalize() {
 			PromptTokens:     c.result.PromptTok,
 			CompletionTokens: c.result.CompletionTok,
 			TotalTokens:      c.result.PromptTok + c.result.CompletionTok,
+		}
+		if c.result.OutputBudgetExceeded && !c.canceled {
+			c.v2Projector.OnError(c.turnCtx, c.result.LastError, "output_budget_exceeded", "")
 		}
 		c.v2Projector.OnTurnEndEnhanced(c.turnCtx, v2Meta, usage, c.canceled)
 		c.v2Projector.Close()

@@ -59,7 +59,7 @@ if (-not (Test-DockerDaemon)) {
 }
 
 # ---- 端口冲突预检（报具体 PID；Docker 端口映射代理占用属重跑场景，放行）----
-foreach ($p in 8810, 9910, 8812, 9402) {
+foreach ($p in 9320, 9321, 9322, 9310) {
   $c = Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue |
        Where-Object { $_.OwningProcess -ne 0 } | Select-Object -First 1
   if ($c) {
@@ -90,7 +90,7 @@ $ready = $false
 do {
   Start-Sleep -Seconds 3
   try {
-    $resp = Invoke-WebRequest -Uri 'http://127.0.0.1:8810/healthz' -UseBasicParsing -TimeoutSec 5
+    $resp = Invoke-WebRequest -Uri 'http://127.0.0.1:9320/healthz' -UseBasicParsing -TimeoutSec 5
     if ($resp.StatusCode -eq 200) { $ready = $true }
   } catch { }
 } until ($ready -or (Get-Date) -gt $deadline)
@@ -104,7 +104,7 @@ Write-Host '/healthz ready' -ForegroundColor Green
 if ($SmokePassword) {
   $body = @{ username = $SmokeUser; password = $SmokePassword } | ConvertTo-Json
   try {
-    $login = Invoke-RestMethod -Uri 'http://127.0.0.1:8810/v1/admins/login' -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 10
+    $login = Invoke-RestMethod -Uri 'http://127.0.0.1:9320/v1/admins/login' -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 10
     Write-Host '登录冒烟 OK' -ForegroundColor Green
   } catch {
     throw "登录冒烟失败：$($_.Exception.Message)"

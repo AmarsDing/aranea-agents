@@ -92,6 +92,8 @@ export type MonitorEventsQuery = {
   exclude_event_types?: string[];
   /** 服务端排除已落入 Runs 的 runner.completion 行，使分页总数与渲染行数一致 */
   hide_linked_completions?: boolean;
+  /** 服务端关键词过滤（event_key / name / description 大小写不敏感子串） */
+  keyword?: string;
 };
 
 export type MonitorTracesQuery = {
@@ -176,6 +178,11 @@ export type MonitorAlertRule = {
   notify_webhook_url?: string;
   notify_channel_id?: string;
   cooldown_minutes?: number;
+  firing_state?: string;
+  last_fired_at?: string;
+  last_fired_value?: number;
+  recovered_at?: string;
+  reminder_minutes?: number;
 };
 
 /** Alert metric directory entry — mirrors backend AlertMetricInfo from ListAlertMetrics. */
@@ -242,4 +249,6 @@ export type HealRecord = {
   session_id: string;
   trace_id: string;
   created_at: string;
+  confidence?: number;
+  runtime_heal_attempts?: number;
 };

@@ -18,26 +18,23 @@
           <span v-if="turns" :title="t('cc.info.turns')">{{ t('cc.meta.turns', { n: turns }) }}</span>
           <span v-if="progress" class="cc-th__prog" :title="progress">{{ progress }}</span>
         </div>
-        <!-- 状态灯：做完（蓝）点一下就确认，确认后变灰 -->
-        <button
-          v-if="light === 'done' && bucket === 'active'"
-          type="button"
-          class="cc-light-btn"
-          :title="t('cc.light.confirmTip')"
-          :aria-label="t('cc.light.confirmTip')"
-          :disabled="busy"
-          @click="emit('approve')"
-        >
-          <span class="cc-light cc-light--done" aria-hidden="true" />
-        </button>
-        <span
-          v-else
-          class="cc-light"
-          :class="`cc-light--${light}`"
-          :title="t(`cc.light.${light}`)"
-          role="img"
-          :aria-label="t(`cc.light.${light}`)"
-        />
+        <!-- 五色状态灯：仅任务/编排显示；单纯对话已有列表运行转圈，不重复挂状态灯 -->
+        <template v-if="!pureChat">
+          <button
+            v-if="light === 'done' && bucket === 'active'"
+            type="button"
+            class="cc-light-btn"
+            :aria-label="t('cc.light.done')"
+            :disabled="busy"
+            @click="emit('approve')"
+          >
+            <span class="cc-light cc-light--done" aria-hidden="true" />
+            <q-tooltip>{{ t('cc.light.done') }}</q-tooltip>
+          </button>
+          <span v-else class="cc-light" :class="`cc-light--${light}`" role="img" :aria-label="t(`cc.light.${light}`)">
+            <q-tooltip>{{ t(`cc.light.${light}`) }}</q-tooltip>
+          </span>
+        </template>
         <div class="cc-th__acts">
           <q-btn-dropdown
             v-if="bucket === 'active'"
@@ -67,10 +64,11 @@
             round
             :icon="pinned ? 'star' : 'star_border'"
             :aria-label="t(pinned ? 'cc.action.unpin' : 'cc.action.pin')"
-            :title="t(pinned ? 'cc.action.unpin' : 'cc.action.pin')"
             :disable="busy"
             @click="emit('pin')"
-          />
+          >
+            <q-tooltip>{{ t(pinned ? 'cc.action.unpin' : 'cc.action.pin') }}</q-tooltip>
+          </q-btn>
           <q-btn
             v-if="bucket === 'active'"
             flat
@@ -78,10 +76,11 @@
             round
             icon="archive"
             :aria-label="t('cc.action.archive')"
-            :title="t('cc.action.archiveKey')"
             :disable="busy"
             @click="emit('archive')"
-          />
+          >
+            <q-tooltip>{{ t('cc.action.archiveKey') }}</q-tooltip>
+          </q-btn>
           <q-btn
             v-else
             flat
@@ -91,18 +90,6 @@
             :label="t(bucket === 'deleted' ? 'cc.action.restore' : 'cc.action.unarchive')"
             :disable="busy"
             @click="emit('restore')"
-          />
-          <q-btn
-            v-if="bucket !== 'deleted'"
-            flat
-            dense
-            round
-            icon="delete_outline"
-            class="cc-th__del"
-            :aria-label="t('cc.action.delete')"
-            :title="t('cc.action.deleteKey')"
-            :disable="busy"
-            @click="emit('delete')"
           />
         </div>
       </div>
@@ -155,11 +142,16 @@
             <CcGlyph :executor="step.executor" :name="step.executorName" />
             <span class="cc-node__who"
               ><span>{{ step.executorName }}</span
-              ><span class="cc-light" :class="`cc-light--${execLight(step)}`" :title="t(`cc.light.${execLight(step)}`)"
+              ><span
+                v-if="!pureChat"
+                class="cc-light"
+                :class="`cc-light--${execLight(step)}`"
+                :title="t(`cc.light.${execLight(step)}`)"
             /></span>
             <span class="cc-node__what" :title="step.what">{{ short(step.what) }}</span>
             <span class="cc-node__meta cc-num"
-              >{{ when(step.start) }}<template v-if="took(step)"> · {{ took(step) }}</template></span
+              >{{ when(step.last || step.start)
+              }}<template v-if="step.turns"> · {{ t('cc.meta.turns', { n: step.turns }) }}</template></span
             >
           </button>
         </template>
@@ -170,25 +162,130 @@
       <div class="cc-xbar__who">
         <CcGlyph :executor="exec.executor" :name="exec.executorName" size="sm" />
         <b>{{ exec.executorName }}</b>
-        <span v-if="exec.model && exec.model !== exec.executorName" class="cc-num">{{ exec.model }}</span>
+        <span v-if="exec.model && exec.model !== exec.executorName" class="cc-xbar__model cc-num">{{
+          exec.model
+        }}</span>
+        <!-- 工作空间 / 工作目录选择器（与「工作台 › 资料」同源） -->
+        <button
+          v-if="libraries && libraries.length"
+          type="button"
+          class="cc-ws-pill"
+          :class="{
+            'cc-ws-pill--bound': Boolean(activeWorkspaceLabel) && !activeUnavailable,
+            'cc-ws-pill--warn': activeUnavailable,
+          }"
+          :aria-label="t('cc.workspace.pick')"
+        >
+          <q-icon :name="activeUnavailable ? 'error_outline' : 'folder_open'" size="14px" aria-hidden="true" />
+          <span class="ellipsis">{{ activeWorkspaceLabel || t('cc.workspace.choose') }}</span>
+          <q-icon name="expand_more" size="14px" aria-hidden="true" />
+          <q-tooltip>{{ activeWorkspaceTip }}</q-tooltip>
+          <q-menu anchor="bottom left" self="top left" :offset="[0, 6]" class="cc-ws-menu">
+            <div class="cc-ws-menu__head">
+              <span>{{ t('cc.workspace.title') }}</span>
+              <button type="button" class="cc-ws-menu__open" @click="emit('tab', 'files')">
+                {{ t('cc.workspace.browseFiles') }}
+              </button>
+            </div>
+            <q-list dense class="cc-ws-menu__list">
+              <template v-if="mineLibraries.length">
+                <q-item-label header class="cc-ws-menu__grp">{{ t('library.space.mine') }}</q-item-label>
+                <q-item
+                  v-for="lib in mineLibraries"
+                  :key="lib.id"
+                  v-close-popup
+                  clickable
+                  :disable="lib.root_path_unavailable && lib.id !== workspaceLibId"
+                  :active="lib.id === workspaceLibId"
+                  @click="emit('select-workspace', { libId: lib.id, dir: '', name: lib.name })"
+                >
+                  <q-item-section avatar><q-icon name="inventory_2" size="16px" /></q-item-section>
+                  <q-item-section>
+                    <q-item-label>{{ lib.name }}</q-item-label>
+                    <q-item-label v-if="lib.root_path_unavailable" caption class="cc-ws-menu__warn">{{
+                      t('cc.workspace.unavailable')
+                    }}</q-item-label>
+                    <q-item-label v-else-if="lib.root_path" caption class="cc-num ellipsis">{{
+                      lib.root_path
+                    }}</q-item-label>
+                  </q-item-section>
+                  <q-item-section v-if="lib.id === workspaceLibId" side>
+                    <q-icon name="check" size="15px" color="accent" />
+                  </q-item-section>
+                </q-item>
+              </template>
+              <template v-if="companyLibraries.length">
+                <q-item-label header class="cc-ws-menu__grp">{{ t('library.space.company') }}</q-item-label>
+                <q-item
+                  v-for="lib in companyLibraries"
+                  :key="lib.id"
+                  v-close-popup
+                  clickable
+                  :disable="lib.root_path_unavailable && lib.id !== workspaceLibId"
+                  :active="lib.id === workspaceLibId"
+                  @click="emit('select-workspace', { libId: lib.id, dir: '', name: lib.name })"
+                >
+                  <q-item-section avatar><q-icon name="groups" size="16px" /></q-item-section>
+                  <q-item-section>
+                    <q-item-label>{{ lib.name }}</q-item-label>
+                    <q-item-label v-if="lib.root_path_unavailable" caption class="cc-ws-menu__warn">{{
+                      t('cc.workspace.unavailable')
+                    }}</q-item-label>
+                    <q-item-label v-else-if="lib.root_path" caption class="cc-num ellipsis">{{
+                      lib.root_path
+                    }}</q-item-label>
+                  </q-item-section>
+                  <q-item-section v-if="lib.id === workspaceLibId" side>
+                    <q-icon name="check" size="15px" color="accent" />
+                  </q-item-section>
+                </q-item>
+              </template>
+              <q-separator v-if="workspaceLibId" />
+              <q-item
+                v-if="workspaceLibId"
+                v-close-popup
+                clickable
+                @click="emit('select-workspace', { libId: '', dir: '', name: '' })"
+              >
+                <q-item-section avatar><q-icon name="link_off" size="16px" /></q-item-section>
+                <q-item-section>{{ t('cc.workspace.unbind') }}</q-item-section>
+              </q-item>
+            </q-list>
+          </q-menu>
+        </button>
       </div>
-      <!-- 这次执行的用量（原「信息」页签的四个数） -->
+      <!-- 这次执行的丰富概览：轮数 · Token（悬停看输入/输出） · 上下文/工具 · 花费 · 资料数 · 最近活跃 -->
       <dl class="cc-xbar__kpis">
         <div>
           <dt>{{ t('cc.info.turns') }}</dt>
           <dd class="cc-num">{{ exec.turns || '—' }}</dd>
         </div>
-        <div>
+        <div :title="tokenBreakdownTip || undefined">
           <dt>{{ t('cc.info.tokens') }}</dt>
           <dd class="cc-num">{{ exec.tokens ? fmtTok(exec.tokens) : '—' }}</dd>
+          <q-tooltip v-if="tokenBreakdownTip">{{ tokenBreakdownTip }}</q-tooltip>
+        </div>
+        <div v-if="contextPctLabel">
+          <dt>{{ t('cc.info.context') }}</dt>
+          <dd class="cc-num">{{ contextPctLabel }}</dd>
+        </div>
+        <div v-if="exec.toolCalls">
+          <dt>{{ t('cc.info.tools') }}</dt>
+          <dd class="cc-num">{{ exec.toolCalls }}</dd>
         </div>
         <div>
           <dt>{{ t('cc.info.cost') }}</dt>
           <dd class="cc-num">{{ exec.costUsd ? `$${exec.costUsd.toFixed(2)}` : '—' }}</dd>
         </div>
+        <div v-if="filesCount != null" class="cc-xbar__kpi-click" @click="emit('tab', 'files')">
+          <dt>{{ t('cc.tab.files') }}</dt>
+          <dd class="cc-num">{{ filesCount }}</dd>
+          <q-tooltip>{{ t('cc.info.filesTip') }}</q-tooltip>
+        </div>
         <div>
-          <dt>{{ t('cc.info.duration') }}</dt>
-          <dd class="cc-num">{{ took(exec) || '—' }}</dd>
+          <dt>{{ t('cc.info.lastActive') }}</dt>
+          <dd class="cc-num">{{ recentActiveLabel }}</dd>
+          <q-tooltip v-if="activityRangeTip">{{ activityRangeTip }}</q-tooltip>
         </div>
       </dl>
       <nav class="cc-dtabs" role="tablist">
@@ -229,9 +326,9 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import CcGlyph from './CcGlyph.vue';
 import {
-  execDuration,
   execLight,
   flat,
+  isPureChat,
   sumOf,
   taskBucket,
   taskLight,
@@ -240,12 +337,24 @@ import {
   type ConvTask,
   type Execution,
 } from '../../features/conversations/model';
+import type { KnowledgeCollection } from '../../features/knowledge/types';
+import { spaceOf } from '../../features/library/model';
 import { dayOrClock } from '../../features/today/logic';
 
 export type DetailTab = 'talk' | 'files';
 const TABS: DetailTab[] = ['talk', 'files'];
 
-const props = defineProps<{ task: ConvTask; execId: string; tab: DetailTab; busy?: boolean }>();
+const props = defineProps<{
+  task: ConvTask;
+  execId: string;
+  tab: DetailTab;
+  busy?: boolean;
+  libraries?: KnowledgeCollection[];
+  workspaceLibId?: string;
+  workspaceDir?: string;
+  workspaceName?: string;
+  filesCount?: number;
+}>();
 const emit = defineEmits<{
   'select-exec': [id: string];
   tab: [tab: DetailTab];
@@ -255,8 +364,10 @@ const emit = defineEmits<{
   archive: [];
   restore: [];
   delete: [];
+  'select-workspace': [payload: { libId: string; dir: string; name: string }];
 }>();
 const { t } = useI18n();
+const pureChat = computed(() => isPureChat(props.task));
 
 // 交接单只挂在单个执行前面（并行的一组由编排拆出来，不是交接）
 const handOf = (step: Execution | Execution[]) => (!Array.isArray(step) && step.hand ? step : undefined);
@@ -283,11 +394,66 @@ const when = (iso: string) => (iso ? dayOrClock(iso, new Date()) : '—');
 const short = (what: string) => what.replace(/^【[^】]*】\s*/, '').split('\n')[0] ?? '';
 const fmtTok = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
-function took(e: Execution) {
-  const ms = execDuration(e);
-  if (!ms) return '';
-  const m = Math.round(ms / 60000);
-  if (m < 1) return t('cc.info.seconds', { n: Math.max(1, Math.round(ms / 1000)) });
-  return m < 60 ? t('cc.info.minutes', { n: m }) : t('cc.info.hours', { n: (m / 60).toFixed(1) });
+
+const mineLibraries = computed(() => (props.libraries ?? []).filter((c) => spaceOf(c) === 'mine'));
+const companyLibraries = computed(() => (props.libraries ?? []).filter((c) => spaceOf(c) === 'company'));
+const activeLibrary = computed(() => (props.libraries ?? []).find((c) => c.id === props.workspaceLibId));
+/** B4：绑定的资料库目录后端访问不到时，不再显示「已同步」，而是告诉用户智能体实际在哪里。 */
+const activeUnavailable = computed(() => Boolean(activeLibrary.value?.root_path_unavailable));
+const activeWorkspaceLabel = computed(() => {
+  const base = activeLibrary.value?.name || props.workspaceName || '';
+  if (!base) return '';
+  return props.workspaceDir ? `${base}/${props.workspaceDir}` : base;
+});
+const activeWorkspaceTip = computed(() => {
+  if (!activeWorkspaceLabel.value) {
+    return t('cc.workspace.chooseTipSync');
+  }
+  const root = activeLibrary.value?.root_path?.replace(/[\\/]+$/, '') ?? '';
+  const fullPath = root && props.workspaceDir ? `${root}/${props.workspaceDir}` : root;
+  const target = fullPath ? `${activeWorkspaceLabel.value} (${fullPath})` : activeWorkspaceLabel.value;
+  if (activeUnavailable.value) return t('cc.workspace.unavailableTip', { path: fullPath || target });
+  return t('cc.workspace.syncedTip', { path: target });
+});
+
+const tokenBreakdownTip = computed(() => {
+  const e = exec.value;
+  if (!e || (!e.inputTokens && !e.outputTokens)) return '';
+  return `${t('chat.tokenInLabel')} ${fmtTok(e.inputTokens ?? 0)} · ${t('chat.tokenOutLabel')} ${fmtTok(e.outputTokens ?? 0)}`;
+});
+
+const contextPctLabel = computed(() => {
+  const ratio = exec.value?.contextRatio ?? 0;
+  if (!Number.isFinite(ratio) || ratio <= 0) return '';
+  const pct = Math.min(100, ratio * 100);
+  return `${pct < 1 ? pct.toFixed(1) : Math.round(pct)}%`;
+});
+
+function formatExactClock(iso: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (v: number) => String(v).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+const recentActiveLabel = computed(() => {
+  const iso = exec.value?.last || exec.value?.start || '';
+  if (!iso) return '—';
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '—';
+  const diffMin = Math.floor((Date.now() - ts) / 60_000);
+  if (diffMin >= 0 && diffMin < 1) return t('cc.info.justNow');
+  if (diffMin >= 1 && diffMin < 60) return t('cc.info.minsAgo', { n: diffMin });
+  return when(iso);
+});
+
+const activityRangeTip = computed(() => {
+  const e = exec.value;
+  if (!e) return '';
+  const parts: string[] = [];
+  if (e.start) parts.push(`${t('cc.meta.start')}: ${formatExactClock(e.start)}`);
+  if (e.last) parts.push(`${t('cc.info.lastActive')}: ${formatExactClock(e.last)}`);
+  return parts.join(' · ');
+});
 </script>

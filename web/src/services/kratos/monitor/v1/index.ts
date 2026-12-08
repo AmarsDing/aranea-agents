@@ -87,6 +87,8 @@ export type ListMonitorEventsRequest = {
   // Events history deduplicated server-side so pagination total matches what
   // the table actually renders.
   hideLinkedCompletions: boolean | undefined;
+  // Case-insensitive substring filter across event_key, name, description.
+  keyword: string | undefined;
 };
 
 export type ListMonitorEventsResponse = {
@@ -202,6 +204,12 @@ export type MonitorAlertRule = {
   notifyWebhookUrl: string | undefined;
   notifyChannelId: string | undefined;
   cooldownMinutes: number | undefined;
+  // 运行时评估状态（由后端告警引擎持久化，供健康页/规则卡统一展示）。
+  firingState: string | undefined;
+  lastFiredAt: string | undefined;
+  lastFiredValue: number | undefined;
+  recoveredAt: string | undefined;
+  reminderMinutes: number | undefined;
 };
 
 export type ListMonitorAlertRulesResponse = {
@@ -536,6 +544,9 @@ export function createMonitorServiceClient(
       }
       if (request.hideLinkedCompletions) {
         queryParams.push(`hideLinkedCompletions=${encodeURIComponent(request.hideLinkedCompletions.toString())}`)
+      }
+      if (request.keyword) {
+        queryParams.push(`keyword=${encodeURIComponent(request.keyword.toString())}`)
       }
       let uri = path;
       if (queryParams.length > 0) {

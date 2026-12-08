@@ -28,10 +28,20 @@ func NewToolService(uc *biz.ToolUsecase, agents *biz.AgentUsecase, mon *biz.Moni
 	return &ToolService{uc: uc, agents: agents, mon: mon}
 }
 
-// assertToolAccess 校验 caller 是否可访问指定 tool（P2-B IDOR 防护）。
+// assertToolAccess 校验 caller 是否可读取指定 tool（P2-B IDOR 防护）。
 // 跨租户访问返回 NotFound（避免泄露 tool 存在性）。
 // 系统 caller（cron/admin）绕过校验；空 workspace_id 的 tool 视为全局共享。
 func (s *ToolService) assertToolAccess(ctx context.Context, toolID string) error {
+	return s.checkToolAccess(ctx, toolID, false)
+}
+
+// assertToolMutateAccess 校验 caller 是否可变更指定 tool。
+// 共享 tool（workspace_id=""）对普通租户只读（fail-closed）；管理端 admin 放行。
+func (s *ToolService) assertToolMutateAccess(ctx context.Context, toolID string) error {
+	return s.checkToolAccess(ctx, toolID, true)
+}
+
+func (s *ToolService) checkToolAccess(ctx context.Context, toolID string, mutate bool) error {
 	if toolID == "" {
 		return nil
 	}
@@ -42,7 +52,18 @@ func (s *ToolService) assertToolAccess(ctx context.Context, toolID string) error
 		}
 		return err
 	}
-	if err := workspace.AssertWorkspaceOrShared(workspace.IDFromContext(ctx), t.WorkspaceID); err != nil {
+	callerWS := workspace.IDFromContext(ctx)
+	if mutate {
+		err = workspace.AssertWorkspaceMutate(callerWS, t.WorkspaceID)
+		if err != nil && t.WorkspaceID == "" {
+			if claims, ok := auth.FromContext(ctx); ok && claims.HasAdminAccess() {
+				err = nil
+			}
+		}
+	} else {
+		err = workspace.AssertWorkspaceOrShared(callerWS, t.WorkspaceID)
+	}
+	if err != nil {
 		return apierror.NotFound("TOOL", "tool not found")
 	}
 	return nil
@@ -256,7 +277,7 @@ func (s *ToolService) CreateTool(ctx context.Context, req *v1.CreateToolRequest)
 }
 
 func (s *ToolService) UpdateTool(ctx context.Context, req *v1.UpdateToolRequest) (*v1.Tool, error) {
-	if err := s.assertToolAccess(ctx, req.GetId()); err != nil {
+	if err := s.assertToolMutateAccess(ctx, req.GetId()); err != nil {
 		return nil, err
 	}
 	in := biz.ToolUpsertInput{
@@ -296,7 +317,7 @@ func (s *ToolService) UpdateTool(ctx context.Context, req *v1.UpdateToolRequest)
 }
 
 func (s *ToolService) DeleteTool(ctx context.Context, req *v1.DeleteToolRequest) (*emptypb.Empty, error) {
-	if err := s.assertToolAccess(ctx, req.GetId()); err != nil {
+	if err := s.assertToolMutateAccess(ctx, req.GetId()); err != nil {
 		return nil, err
 	}
 	// 先取 key 供审计 detail 使用（best-effort，取不到不阻断删除）。
@@ -322,7 +343,7 @@ func (s *ToolService) DeleteTool(ctx context.Context, req *v1.DeleteToolRequest)
 }
 
 func (s *ToolService) ToggleToolEnabled(ctx context.Context, req *v1.ToggleToolEnabledRequest) (*v1.Tool, error) {
-	if err := s.assertToolAccess(ctx, req.GetId()); err != nil {
+	if err := s.assertToolMutateAccess(ctx, req.GetId()); err != nil {
 		return nil, err
 	}
 	t, err := s.uc.ToggleEnabled(ctx, req.GetId(), req.GetEnabled(), req.GetConfirmIntent())
@@ -379,6 +400,9 @@ func (s *ToolService) ListToolRuns(ctx context.Context, req *v1.ListToolRunsRequ
 }
 
 func (s *ToolService) ListToolRunsForTool(ctx context.Context, req *v1.ListToolRunsForToolRequest) (*v1.ListToolRunsResponse, error) {
+	if err := s.assertToolAccess(ctx, req.GetToolId()); err != nil {
+		return nil, err
+	}
 	limit, offset, page, pageSize := biz.PageToLimitOffset(req.GetPage(), req.GetPageSize())
 	q := biz.ToolRunQuery{
 		AgentID:   req.GetAgentId(),
@@ -388,6 +412,10 @@ func (s *ToolService) ListToolRunsForTool(ctx context.Context, req *v1.ListToolR
 		To:        req.GetTo(),
 		Limit:     limit,
 		Offset:    offset,
+	}
+	// A3: tenant callers only see runs owned by their workspace.
+	if !workspace.IsSystem(ctx) {
+		q.WorkspaceID = workspace.IDFromContext(ctx)
 	}
 	result, err := s.uc.ListRunsForTool(ctx, req.GetToolId(), q)
 	if err != nil {
@@ -422,6 +450,9 @@ func bizOverrideToProto(o biz.ToolAgentOverride) *v1.ToolAgentOverride {
 
 func (s *ToolService) ListToolAgentOverrides(ctx context.Context, req *v1.ListToolAgentOverridesRequest) (*v1.ListToolAgentOverridesResponse, error) {
 	toolKey := req.GetToolId()
+	if err := s.assertToolAccess(ctx, toolKey); err != nil {
+		return nil, err
+	}
 	overrides, err := s.uc.ListToolAgentOverrides(ctx, toolKey)
 	if err != nil {
 		return nil, err
@@ -484,6 +515,9 @@ func (s *ToolService) UpsertToolAgentOverride(ctx context.Context, req *v1.Upser
 	if err := s.assertAgentMutateAccess(ctx, req.GetAgentId()); err != nil {
 		return nil, err
 	}
+	if err := s.assertToolAccess(ctx, req.GetToolId()); err != nil {
+		return nil, err
+	}
 	in := biz.ToolAgentOverrideInput{
 		ToolKey:              req.GetToolId(),
 		AgentID:              req.GetAgentId(),
@@ -502,6 +536,9 @@ func (s *ToolService) UpsertToolAgentOverride(ctx context.Context, req *v1.Upser
 
 func (s *ToolService) DeleteToolAgentOverride(ctx context.Context, req *v1.DeleteToolAgentOverrideRequest) (*emptypb.Empty, error) {
 	if err := s.assertAgentMutateAccess(ctx, req.GetAgentId()); err != nil {
+		return nil, err
+	}
+	if err := s.assertToolAccess(ctx, req.GetToolId()); err != nil {
 		return nil, err
 	}
 	err := s.uc.DeleteToolAgentOverride(ctx, req.GetToolId(), req.GetAgentId())

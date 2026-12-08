@@ -14,6 +14,14 @@ func invalidateAgentBuildCache(agentID string) {
 	chatagent.InvalidateAgentCache(id)
 }
 
+func evictAgentBuildCache(agentID string) {
+	id := strings.TrimSpace(agentID)
+	if id == "" {
+		return
+	}
+	chatagent.EvictAgentCache(id)
+}
+
 // invalidateAllAgentBuildCaches evicts every entry from the global agent build cache.
 // Use this when a platform-wide resource (tool catalog, skill list, MCP servers)
 // changes and potentially affects all agents.

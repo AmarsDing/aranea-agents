@@ -12,6 +12,8 @@ export function useChatCompressPolling(deps: { selectedSessionId: () => string |
   const compressStatus = computed<CompressStatus>(() => sessionStore.compressStatus);
   let compressPollTimer: ReturnType<typeof setInterval> | null = null;
   let compressNormalSince: number | null = null;
+  let pollGeneration = 0;
+  let pollSeq = 0;
   const COMPRESS_POLL_INTERVAL_MS = 5_000;
   const COMPRESS_NORMAL_COOLDOWN_MS = 10_000;
 
@@ -23,13 +25,30 @@ export function useChatCompressPolling(deps: { selectedSessionId: () => string |
       stopCompressPolling();
       return;
     }
-    await sessionStore.fetchCompressStatus(sid);
+    const gen = pollGeneration;
+    const reqSeq = ++pollSeq;
+    const prevStatus = sessionStore.compressStatus;
+    const nextStatus = await sessionStore.fetchCompressStatus(sid);
+    // Abort stale/out-of-order in-flight poll if polling was stopped, a newer
+    // poll superseded this one, or the session switched.
+    if (gen !== pollGeneration || reqSeq !== pollSeq || deps.selectedSessionId() !== sid) {
+      return;
+    }
+    // When async background compaction finishes (compressing → normal/optimized
+    // or newly entering optimized), force-reconcile server context metrics so
+    // the status bar drops the pre-compaction high-watermark occupancy.
+    if (
+      (prevStatus === 'compressing' && nextStatus !== 'compressing') ||
+      (prevStatus !== 'optimized' && nextStatus === 'optimized')
+    ) {
+      void sessionStore.fetchAndReconcileSession(sid, { forceServerContext: true });
+    }
     // The stop-condition must be evaluated here, after every poll, rather
     // than in a watch on compressStatus: a watch only fires on value change,
     // so a steady 'normal' never re-triggers it and the cooldown check below
     // would never run again — polling continued forever (5s interval kept the
     // network busy, which starved browser-tool readiness on the chat page).
-    if (sessionStore.compressStatus === 'normal') {
+    if (nextStatus === 'normal') {
       if (!compressNormalSince) {
         compressNormalSince = Date.now();
       }
@@ -50,6 +69,7 @@ export function useChatCompressPolling(deps: { selectedSessionId: () => string |
   }
 
   function stopCompressPolling() {
+    pollGeneration += 1;
     if (compressPollTimer) {
       clearInterval(compressPollTimer);
       compressPollTimer = null;

@@ -318,9 +318,124 @@ export async function uploadSkillZip(file: File): Promise<{ job_id: string }> {
   return { job_id: String(r.job_id ?? r.jobId ?? '') };
 }
 
+function mapSkillImportIssue(raw: unknown): { type: string; message: string } {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  return {
+    type: String(o.type ?? ''),
+    message: String(o.message ?? ''),
+  };
+}
+
+function mapSkillImportCandidate(raw: unknown): SkillImportJob['candidates'][number] {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const s = (snake: string, camel: string) => String(r[snake] ?? r[camel] ?? '');
+  const rawWarnings = r.warnings;
+  const rawBlocks = r.blocks;
+  return {
+    candidate_id: s('candidate_id', 'candidateId'),
+    name: s('name', 'name'),
+    slug: s('slug', 'slug'),
+    description: s('description', 'description'),
+    body_preview: s('body_preview', 'bodyPreview'),
+    target_dir: s('target_dir', 'targetDir'),
+    validation_status: s('validation_status', 'validationStatus'),
+    status_icon: s('status_icon', 'statusIcon'),
+    warnings: Array.isArray(rawWarnings) ? rawWarnings.map(mapSkillImportIssue) : [],
+    blocks: Array.isArray(rawBlocks) ? rawBlocks.map(mapSkillImportIssue) : [],
+  };
+}
+
+function mapSkillConflictGroup(raw: unknown): SkillImportJob['conflict_groups'][number] {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const s = (snake: string, camel: string) => String(r[snake] ?? r[camel] ?? '');
+  const n = (snake: string, camel: string) => Number(r[snake] ?? r[camel] ?? 0);
+  const b = (snake: string, camel: string) => Boolean(r[snake] ?? r[camel]);
+  const mRaw = (r.metrics ?? {}) as Record<string, unknown>;
+  const mn = (snake: string, camel: string) => Number(mRaw[snake] ?? mRaw[camel] ?? 0);
+  const ms = (snake: string, camel: string) => String(mRaw[snake] ?? mRaw[camel] ?? '');
+  const rawEvidence = r.evidence;
+  const rawCandidateIds = r.candidate_ids ?? r.candidateIds;
+  const rawExisting = r.existing_skills ?? r.existingSkills;
+  return {
+    group_id: s('group_id', 'groupId'),
+    highest_similarity_score: n('highest_similarity_score', 'highestSimilarityScore'),
+    metrics: {
+      similarity_score: mn('similarity_score', 'similarityScore'),
+      name_similarity: mn('name_similarity', 'nameSimilarity'),
+      description_similarity: mn('description_similarity', 'descriptionSimilarity'),
+      body_similarity: mn('body_similarity', 'bodySimilarity'),
+      trigger_similarity: mn('trigger_similarity', 'triggerSimilarity'),
+      tool_similarity: mn('tool_similarity', 'toolSimilarity'),
+      conflict_risk: ms('conflict_risk', 'conflictRisk'),
+      recommendation: ms('recommendation', 'recommendation'),
+      confidence: mn('confidence', 'confidence'),
+    },
+    reason: s('reason', 'reason'),
+    evidence: Array.isArray(rawEvidence) ? rawEvidence.map(String) : [],
+    candidate_ids: Array.isArray(rawCandidateIds) ? rawCandidateIds.map(String) : [],
+    existing_skills: Array.isArray(rawExisting)
+      ? rawExisting.map((item) => {
+          const e = (item ?? {}) as Record<string, unknown>;
+          return {
+            id: String(e.id ?? ''),
+            name: String(e.name ?? ''),
+            slug: String(e.slug ?? ''),
+            description: String(e.description ?? ''),
+            version: String(e.version ?? ''),
+            body_preview: String(e.body_preview ?? e.bodyPreview ?? ''),
+          };
+        })
+      : [],
+    can_refine: b('can_refine', 'canRefine'),
+  };
+}
+
+function mapSkillImportJob(raw: unknown): SkillImportJob {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const s = (snake: string, camel: string) => String(r[snake] ?? r[camel] ?? '');
+  const rawCandidates = r.candidates;
+  const rawConflictGroups = r.conflict_groups ?? r.conflictGroups;
+  return {
+    job_id: s('job_id', 'jobId'),
+    status: s('status', 'status'),
+    validation_status: s('validation_status', 'validationStatus'),
+    storage_root: s('storage_root', 'storageRoot'),
+    candidates: Array.isArray(rawCandidates) ? rawCandidates.map(mapSkillImportCandidate) : [],
+    conflict_groups: Array.isArray(rawConflictGroups) ? rawConflictGroups.map(mapSkillConflictGroup) : [],
+    message: s('message', 'message') || undefined,
+  };
+}
+
+function mapSkillRefineResult(raw: unknown): SkillRefineResult {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const s = (snake: string, camel: string) => String(r[snake] ?? r[camel] ?? '');
+  const rawTags = r.merged_tags ?? r.mergedTags;
+  const rawCandIds = r.source_candidate_ids ?? r.sourceCandidateIds;
+  const rawExistIds = r.source_existing_skill_ids ?? r.sourceExistingSkillIds;
+  return {
+    merged_name: s('merged_name', 'mergedName'),
+    merged_description: s('merged_description', 'mergedDescription'),
+    merged_body: s('merged_body', 'mergedBody'),
+    merged_tags: Array.isArray(rawTags) ? rawTags.map(mapSkillTag) : [],
+    source_candidate_ids: Array.isArray(rawCandIds) ? rawCandIds.map(String) : [],
+    source_existing_skill_ids: Array.isArray(rawExistIds) ? rawExistIds.map(String) : [],
+  };
+}
+
+function mapSkillImportApplyResult(raw: unknown): SkillImportApplyResult {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const rawCreated = r.created_skill_ids ?? r.createdSkillIds;
+  const rawSkipped = r.skipped_candidate_ids ?? r.skippedCandidateIds;
+  return {
+    created_skill_ids: Array.isArray(rawCreated) ? rawCreated.map(String) : [],
+    skipped_candidate_ids: Array.isArray(rawSkipped) ? rawSkipped.map(String) : [],
+    message: String(r.message ?? ''),
+  };
+}
+
 export async function getSkillImportJob(jobId: string): Promise<SkillImportJob> {
-  const { data } = await kratosApi.get(`/v1/skills/import/${jobId}`);
-  return data as SkillImportJob;
+  const { data } = await kratosApi.get(`/v1/skills/import/${encodeURIComponent(jobId)}`);
+  return mapSkillImportJob(data);
 }
 
 export async function refineSkillConflictGroup(
@@ -328,16 +443,19 @@ export async function refineSkillConflictGroup(
   groupId: string,
   payload: { provider?: string; model?: string; instructions?: string },
 ): Promise<SkillRefineResult> {
-  const { data } = await kratosApi.post(`/v1/skills/import/${jobId}/conflict-groups/${groupId}/refine`, payload);
-  return data as SkillRefineResult;
+  const { data } = await kratosApi.post(
+    `/v1/skills/import/${encodeURIComponent(jobId)}/conflict-groups/${encodeURIComponent(groupId)}/refine`,
+    payload,
+  );
+  return mapSkillRefineResult(data);
 }
 
 export async function applySkillImport(
   jobId: string,
   decisions: SkillImportDecision[],
 ): Promise<SkillImportApplyResult> {
-  const { data } = await kratosApi.post(`/v1/skills/import/${jobId}/apply`, { decisions });
-  return data as SkillImportApplyResult;
+  const { data } = await kratosApi.post(`/v1/skills/import/${encodeURIComponent(jobId)}/apply`, { decisions });
+  return mapSkillImportApplyResult(data);
 }
 
 export async function getSkill(id: string): Promise<{ skill: Skill; bodyMarkdown: string }> {
@@ -541,13 +659,14 @@ export async function updateSkill(
   id: string,
   payload: { name?: string; description?: string; tags?: string[]; bodyMarkdown?: string },
 ): Promise<Skill> {
+  const replaceTags = payload.tags !== undefined;
   const row = await createSkillService().UpdateSkill({
     id,
-    name: payload.name || undefined,
-    description: payload.description || undefined,
-    bodyMarkdown: payload.bodyMarkdown || undefined,
-    replaceTags: true,
-    tags: toSkillTags(payload.tags),
+    name: payload.name !== undefined ? payload.name : undefined,
+    description: payload.description !== undefined ? payload.description : undefined,
+    bodyMarkdown: payload.bodyMarkdown !== undefined ? payload.bodyMarkdown : undefined,
+    replaceTags,
+    tags: replaceTags ? toSkillTags(payload.tags) : undefined,
   });
   return mapSkill(row);
 }

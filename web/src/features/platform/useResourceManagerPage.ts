@@ -6,6 +6,8 @@ import { errorMessage, getCategories } from './providerUtils';
 import { usePlatformStore } from '../../stores/platform';
 import { pricingWarningMessage } from '../usage/pricingWarning';
 import { PLATFORM_RESOURCE_TABLE_COLUMNS } from '../../components/platform/providerModelUi';
+import { runtimeProfileFor } from '../../config/providerRuntimeOverlay';
+import { catalogProviderIdFor, ensureProviderMigrationMap } from '../model-catalog/providerMigration';
 import { useProviderList } from './useProviderList';
 import { useProviderWizard } from './useProviderWizard';
 
@@ -64,11 +66,57 @@ export function useResourceManagerPage() {
     wizard.resetProviderForm();
   }
 
-  function openCreate() {
+  async function openCreate(prefill?: { provider?: string; model?: string }) {
     editingId.value = '';
     resetForm();
+    const rawProvider = (prefill?.provider ?? '').trim();
+    const rawModel = (prefill?.model ?? '').trim();
     dialogOpen.value = true;
-    void wizard.ensureCatalogLoaded();
+    if (!rawProvider && !rawModel) {
+      void wizard.ensureCatalogLoaded();
+      return;
+    }
+    // 补登记缺失模型时优先尝试匹配 models.dev 目录，自动回填接口地址、运行时类型、上下文与定价；
+    // 若目录未收录该模型（如新品模型），回退自定义模式但仍保留已识别的厂商地址与运行时协议。
+    await ensureProviderMigrationMap();
+    if (!wizard.catalogProviders.value.length) {
+      await wizard.ensureCatalogLoaded();
+    }
+    const candidateId = rawProvider ? catalogProviderIdFor(rawProvider) : '';
+    const matchedProvider = wizard.catalogProviders.value.find((p) => p.id === candidateId || p.id === rawProvider);
+    if (matchedProvider?.id) {
+      wizard.setProviderAddMode('catalog');
+      await wizard.applyCatalogProvider(matchedProvider.id);
+      if (rawModel) {
+        const matchedModel = wizard.catalogModels.value.find((m) => m.id === rawModel);
+        if (matchedModel?.id) {
+          wizard.applyCatalogModel(matchedModel.id);
+          return;
+        }
+        // 目录中暂未收录该模型 ID：切自定义模式，但沿用供应商地址、展示名与协议
+        const rt = runtimeProfileFor(rawProvider);
+        wizard.setProviderAddMode('custom');
+        wizard.providerForm.provider_code = rawProvider;
+        wizard.providerForm.provider_display_name = matchedProvider.name || rawProvider;
+        wizard.providerForm.api_base_url = matchedProvider.api || rt.apiBaseUrl || '';
+        wizard.providerForm.provider_type = rt.providerType;
+        wizard.providerForm.variant = rt.variant || 'openai';
+        wizard.providerForm.model_api_id = rawModel;
+        wizard.providerForm.model_display_name = rawModel;
+      }
+      return;
+    }
+    wizard.setProviderAddMode('custom');
+    const rt = runtimeProfileFor(rawProvider);
+    wizard.providerForm.provider_code = rawProvider;
+    wizard.providerForm.provider_display_name = rawProvider;
+    wizard.providerForm.provider_type = rt.providerType;
+    wizard.providerForm.variant = rt.variant || 'openai';
+    if (rt.apiBaseUrl) {
+      wizard.providerForm.api_base_url = rt.apiBaseUrl;
+    }
+    wizard.providerForm.model_api_id = rawModel;
+    wizard.providerForm.model_display_name = rawModel;
   }
 
   async function openEdit(row: (typeof list.rows.value)[number]) {
@@ -137,9 +185,13 @@ export function useResourceManagerPage() {
     rows: list.rows,
     loading: list.loading,
     loadError: list.loadError,
+    forbidden: list.forbidden,
     reload: list.loadRows,
     saving,
     checkingModel: wizard.checkingModel,
+    inspectStatus: wizard.inspectStatus,
+    inspectMessage: wizard.inspectMessage,
+    resetInspectStatus: wizard.resetInspectStatus,
     keyword: list.keyword,
     dialogOpen,
     editingId,
@@ -154,6 +206,7 @@ export function useResourceManagerPage() {
     providerStep: wizard.providerStep,
     providerAddMode: wizard.providerAddMode,
     catalogProviderId: wizard.catalogProviderId,
+    catalogProviders: wizard.catalogProviders,
     catalogProviderOptions: wizard.catalogProviderOptions,
     catalogProviderHint: wizard.catalogProviderHint,
     catalogProviderDocUrl: wizard.catalogProviderDocUrl,
@@ -165,6 +218,7 @@ export function useResourceManagerPage() {
     providerRuntimeSummary: wizard.providerRuntimeSummary,
     catalogLoading: wizard.catalogLoading,
     catalogModelsLoading: wizard.catalogModelsLoading,
+    filterCatalogProvidersLocal: wizard.filterCatalogProvidersLocal,
     filterCatalogModelsLocal: wizard.filterCatalogModelsLocal,
     providerTypeFilter: list.providerTypeFilter,
     stateFilter: list.stateFilter,

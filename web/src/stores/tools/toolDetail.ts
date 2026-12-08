@@ -59,6 +59,9 @@ export const useToolDetailStore = defineStore('toolDetail', () => {
   const runsLoaded = ref(false);
   const agentsTabLoaded = ref(false);
 
+  // 抽屉会话序号：切换工具或关闭抽屉时递增，丢弃旧工具滞后返回的响应避免数据串台。
+  let detailSeq = 0;
+
   function toolKey(): string {
     return tool.value?.key?.trim() || tool.value?.id?.trim() || '';
   }
@@ -70,31 +73,38 @@ export const useToolDetailStore = defineStore('toolDetail', () => {
   async function loadOverrides() {
     const key = toolKey();
     if (!key) return;
+    const seq = detailSeq;
     overridesLoading.value = true;
     try {
-      overrides.value = await toolsStore.fetchOverrides(key);
+      const result = await toolsStore.fetchOverrides(key);
+      if (seq !== detailSeq) return;
+      overrides.value = result;
     } catch (err) {
+      if (seq !== detailSeq) return;
       console.warn('[toolDetail] loadOverrides failed:', err);
       overrides.value = [];
     } finally {
-      overridesLoading.value = false;
+      if (seq === detailSeq) overridesLoading.value = false;
     }
   }
 
   async function loadRecentRuns() {
     const key = toolKey();
     if (!key) return;
+    const seq = detailSeq;
     runsLoading.value = true;
     try {
       const res = await toolsStore.fetchToolRuns(key, { page: 1, page_size: 20 });
+      if (seq !== detailSeq) return;
       recentRuns.value = res.items;
     } catch (err) {
+      if (seq !== detailSeq) return;
       // 失败回退空态并保持可重试（tab 懒加载标记不置位前的失败会在下次进入重试）；
       // warn 预警避免与真「无调用记录」不可区分。
       console.warn('[toolDetail] loadRecentRuns failed:', err);
       recentRuns.value = [];
     } finally {
-      runsLoading.value = false;
+      if (seq === detailSeq) runsLoading.value = false;
     }
   }
 
@@ -105,15 +115,19 @@ export const useToolDetailStore = defineStore('toolDetail', () => {
       agentBindingError.value = false;
       return;
     }
+    const seq = detailSeq;
     agentBindingLoading.value = true;
     agentBindingError.value = false;
     try {
-      agentBindingSummary.value = await fetchToolAgentBindingSummary(key);
+      const summary = await fetchToolAgentBindingSummary(key);
+      if (seq !== detailSeq) return;
+      agentBindingSummary.value = summary;
     } catch {
+      if (seq !== detailSeq) return;
       agentBindingSummary.value = null;
       agentBindingError.value = true;
     } finally {
-      agentBindingLoading.value = false;
+      if (seq === detailSeq) agentBindingLoading.value = false;
     }
   }
 
@@ -125,12 +139,14 @@ export const useToolDetailStore = defineStore('toolDetail', () => {
   async function loadPolicy() {
     const key = toolKey();
     if (!key) return;
+    const seq = detailSeq;
     policyLoading.value = true;
     try {
       const [plugins, rules] = await Promise.all([
         listPlugins({ page_size: 100 }).catch(() => null),
         countToolParamRules(key).catch(() => null),
       ]);
+      if (seq !== detailSeq) return;
       const pick = (k: string) => {
         const p = plugins?.items.find((x) => x.key === k);
         return p
@@ -143,7 +159,7 @@ export const useToolDetailStore = defineStore('toolDetail', () => {
         paramRuleCount: rules,
       };
     } finally {
-      policyLoading.value = false;
+      if (seq === detailSeq) policyLoading.value = false;
     }
   }
 
@@ -165,6 +181,7 @@ export const useToolDetailStore = defineStore('toolDetail', () => {
   }
 
   function resetDetailState() {
+    detailSeq++;
     runsLoaded.value = false;
     policyLoaded.value = false;
     policy.value = null;
@@ -175,6 +192,10 @@ export const useToolDetailStore = defineStore('toolDetail', () => {
     agentBindingError.value = false;
     testResult.value = null;
     testArgsJson.value = '{}';
+    overridesLoading.value = false;
+    runsLoading.value = false;
+    agentBindingLoading.value = false;
+    policyLoading.value = false;
   }
 
   function openDetail(t: Tool) {
@@ -213,7 +234,7 @@ export const useToolDetailStore = defineStore('toolDetail', () => {
     }
   }
 
-  function openOverrideEditor(o: ToolAgentOverride | null) {
+  function openOverrideEditor(o: ToolAgentOverride | null, presetAgentId?: string) {
     editingOverride.value = o;
     if (o) {
       overrideForm.value = {
@@ -224,7 +245,7 @@ export const useToolDetailStore = defineStore('toolDetail', () => {
       };
     } else {
       overrideForm.value = {
-        agent_id: '',
+        agent_id: presetAgentId ?? '',
         mode: 'inherit',
         requires_confirmation: false,
         config_override_json: '{}',

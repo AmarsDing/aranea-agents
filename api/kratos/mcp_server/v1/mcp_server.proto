@@ -36,9 +36,12 @@ message MCPServer {
 // runner, CLI); the HTTP query fallback (page/page_size/search) is retained
 // for older clients.
 message ListMCPServersRequest {
-  int32 page = 1;      // 1-based
-  int32 page_size = 2; // default: 20
+  int32 page = 1;           // 1-based
+  int32 page_size = 2;      // default: 20
   string search = 3;
+  string transport = 4;     // optional: stdio | sse | streamable
+  string enabled = 5;       // optional: "true" | "false" | ""
+  string health_status = 6; // optional: ok | error | degraded | unknown | ""
 }
 
 message ListMCPServersResponse {
@@ -50,10 +53,15 @@ message ListMCPServersResponse {
   MCPUsageSummary summary = 5;
 }
 
-// MCPUsageSummary 是 MCP 采纳汇总：多少 Agent 的有效工具策略开启了 MCP 门禁。
+// MCPUsageSummary 是 MCP 采纳与全量目录汇总统计，避免前端按单页计算漏数。
 message MCPUsageSummary {
-  int32 enabled_agent_count = 1; // 开启 mcp_tool_set / mcp_broker 门禁的 agent 数
-  int32 total_agent_count = 2;   // 全部 agent 数，供展示「N / M」
+  int32 enabled_agent_count = 1;  // 开启 mcp_tool_set / mcp_broker 门禁的 agent 数
+  int32 total_agent_count = 2;    // 全部 agent 数，供展示「N / M」
+  int32 total_server_count = 3;   // 可见服务器总数（不受搜索/分页影响）
+  int32 enabled_server_count = 4; // 已启用服务器总数
+  int32 healthy_server_count = 5; // 连接正常（ok）的服务器总数
+  int32 error_server_count = 6;   // 连接异常（error）的服务器总数
+  int32 total_tool_count = 7;     // 全量已发现工具总数
 }
 
 message CreateMCPServerRequest {
@@ -94,6 +102,9 @@ message MCPServerTestResponse {
 message ValidateMCPServerRequest {
   bool enabled = 1;
   string config_json = 2;
+  // Optional existing server ID: when validating an edited server whose secrets
+  // were returned redacted ("******"), merge stored encrypted secrets before probing.
+  string server_id = 3;
 }
 
 message ValidateMCPServerResponse {
@@ -138,6 +149,72 @@ message DeleteMCPServerUserCredentialRequest {
   string credential_key = 3 [(google.api.field_behavior) = REQUIRED];
 }
 
+message MCPRuntimeStatus {
+  string name = 1;
+  bool available = 2;
+  string path = 3;
+  string version = 4;
+}
+
+message CheckMCPRuntimesResponse {
+  repeated MCPRuntimeStatus runtimes = 1;
+}
+
+message MCPServerToolInfo {
+  string name = 1;
+  string description = 2;
+  string input_schema_json = 3;
+  bool disabled = 4;
+}
+
+message MCPServerResourceInfo {
+  string name = 1;
+  string uri = 2;
+  string description = 3;
+  string mime_type = 4;
+}
+
+message InspectMCPServerToolsRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message InspectMCPServerToolsResponse {
+  bool ok = 1;
+  string message = 2;
+  int64 duration_ms = 3;
+  repeated MCPServerToolInfo tools = 4;
+  repeated MCPServerResourceInfo resources = 5;
+}
+
+message CallMCPServerToolRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string tool_name = 2 [(google.api.field_behavior) = REQUIRED];
+  string arguments_json = 3;
+}
+
+message CallMCPServerToolResponse {
+  bool ok = 1;
+  string result_json = 2;
+  string error_message = 3;
+  int64 duration_ms = 4;
+}
+
+message MCPServerAgentRef {
+  string agent_id = 1;
+  string agent_key = 2;
+  string display_name = 3;
+  string mode = 4;
+}
+
+message ListMCPServerAgentsRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message ListMCPServerAgentsResponse {
+  repeated MCPServerAgentRef items = 1;
+  int32 total = 2;
+}
+
 service MCPServerService {
   rpc ListMCPServers(ListMCPServersRequest) returns (ListMCPServersResponse) {
     option (google.api.http) = {get: "/v1/mcp-servers"};
@@ -147,6 +224,9 @@ service MCPServerService {
       post: "/v1/mcp-servers"
       body: "*"
     };
+  }
+  rpc CheckMCPRuntimes(google.protobuf.Empty) returns (CheckMCPRuntimesResponse) {
+    option (google.api.http) = {get: "/v1/mcp-servers/runtimes"};
   }
   rpc GetMCPServer(GetMCPServerRequest) returns (MCPServer) {
     option (google.api.http) = {get: "/v1/mcp-servers/{id}"};
@@ -171,6 +251,21 @@ service MCPServerService {
       post: "/v1/mcp-servers/validate"
       body: "*"
     };
+  }
+  rpc InspectMCPServerTools(InspectMCPServerToolsRequest) returns (InspectMCPServerToolsResponse) {
+    option (google.api.http) = {
+      post: "/v1/mcp-servers/{id}/inspect"
+      body: "*"
+    };
+  }
+  rpc CallMCPServerTool(CallMCPServerToolRequest) returns (CallMCPServerToolResponse) {
+    option (google.api.http) = {
+      post: "/v1/mcp-servers/{id}/call-tool"
+      body: "*"
+    };
+  }
+  rpc ListMCPServerAgents(ListMCPServerAgentsRequest) returns (ListMCPServerAgentsResponse) {
+    option (google.api.http) = {get: "/v1/mcp-servers/{id}/agents"};
   }
   rpc ListMCPServerUserCredentials(ListMCPServerUserCredentialsRequest) returns (ListMCPServerUserCredentialsResponse) {
     option (google.api.http) = {get: "/v1/mcp-servers/{mcp_server_id}/user-credentials"};

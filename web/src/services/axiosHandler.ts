@@ -50,7 +50,10 @@ function resolveRequestTimeoutMs(path: string, override?: number): number {
   // Agent update involves a multi-step DB transaction that may wait for
   // SQLite write locks (busy_timeout=30s).  Use the long timeout so the
   // frontend does not abort before the backend finishes.
-  if (/^v1\/agents\/[^/]+$/.test(p)) {
+  if (/^v1\/agents\/[^/]+$/.test(p) || /^v1\/teams\/[^/]+\/run-test$/.test(p)) {
+    return KRATOS_API_LONG_TIMEOUT_MS;
+  }
+  if (/^v1\/office\/mail\/messages\/[^/]+:(draftReply|classify)$/.test(p)) {
     return KRATOS_API_LONG_TIMEOUT_MS;
   }
   return KRATOS_API_DEFAULT_TIMEOUT_MS;
@@ -101,13 +104,13 @@ kratosApi.interceptors.response.use(
         // EnqueueUserMessage sets skipErrorNotify so the caller (chat send /
         // spirit inject) owns the toast. Global notify here would double-fire.
         if (!err.config?.skipErrorNotify) {
-          Notify.create({ type: 'warning', message: '排队消息已满，请稍后再试', timeout: 4000 });
+          Notify.create({ type: 'warning', position: 'top-right', message: '排队消息已满，请稍后再试', timeout: 4000 });
         }
         return Promise.reject(humanizeAxiosError(err));
       }
       const retryAfter = err.response?.headers?.['retry-after'];
       const hint = retryAfter ? ` (retry after ${retryAfter}s)` : '';
-      Notify.create({ type: 'warning', message: `请求过于频繁，请稍后再试${hint}`, timeout: 4000 });
+      Notify.create({ type: 'warning', position: 'top-right', message: `请求过于频繁，请稍后再试${hint}`, timeout: 4000 });
       return Promise.reject(err);
     }
 
@@ -123,6 +126,7 @@ kratosApi.interceptors.response.use(
       if (!skipNotify) {
         Notify.create({
           type: 'negative',
+          position: 'top-right',
           message: kratosMsg ?? `服务器错误 (${status})`,
           timeout: 5000,
           actions: [{ label: '关闭', color: 'white' }],
@@ -132,6 +136,7 @@ kratosApi.interceptors.response.use(
       if (!skipNotify) {
         Notify.create({
           type: 'warning',
+          position: 'top-right',
           message: kratosMsg ?? i18n.global.t('common.requestError', { status }),
           timeout: 3500,
         });
@@ -209,6 +214,30 @@ function isSelfPresentedChannelWrite(meta?: RequestMeta): boolean {
 }
 
 /**
+ * SkillService 写方法的业务调用方（useSkillsPage / useSkillDetailPage /
+ * useSkillTagsPage / SkillEditorDialog）均 catch 后自行 `$q.notify`，
+ * 全局 4xx/5xx toast 会与之重复，故跳过。读方法仍走全局 toast。
+ */
+const SKILL_SELF_PRESENTED_WRITES = new Set([
+  'CreateSkill',
+  'UpdateSkill',
+  'DeleteSkill',
+  'PublishSkill',
+  'ToggleSkillEnabled',
+  'DuplicateSkill',
+  'UpdateSkillFile',
+  'DeleteSkillFile',
+  'RollbackSkillVersion',
+  'CreateSkillTag',
+  'RenameSkillTag',
+  'DeleteSkillTag',
+]);
+
+function isSelfPresentedSkillWrite(meta?: RequestMeta): boolean {
+  return meta?.service === 'SkillService' && SKILL_SELF_PRESENTED_WRITES.has(meta.method);
+}
+
+/**
  * 审批中心决议出口由 DecisionDock 逐条呈现「成功 / 已被处理 / 失败可重试」，
  * 批量裁决时全局 toast 会按条数重复弹出（409/5xx 各一条），与结果面板冲突。
  * 这些方法在其它调用方（Agent 进化建议面板、技能进化列表）也均 catch 后自呈现。
@@ -244,6 +273,7 @@ export function requestHandler({ path, method, body }: Request, meta?: RequestMe
     meta?.service === 'CeoboardService' ||
     isSelfPresentedToolWrite(meta) ||
     isSelfPresentedChannelWrite(meta) ||
+    isSelfPresentedSkillWrite(meta) ||
     isApprovalDecisionWrite(meta);
   const urlPath = '/' + path.replace(/^\//, '');
   return kratosApi

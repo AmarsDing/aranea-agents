@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"time"
 
 	"aranea-agents/internal/biz"
@@ -18,9 +19,11 @@ import (
 	"aranea-agents/internal/biz/monitor"
 	"aranea-agents/internal/biz/office"
 	"aranea-agents/internal/data"
+	"aranea-agents/internal/knowledge"
 	"aranea-agents/internal/service"
 	"aranea-agents/internal/tools/calendar"
 	"aranea-agents/internal/tools/mail"
+	"aranea-agents/pkg/apierror"
 	loggateway "aranea-agents/pkg/loggateway"
 )
 
@@ -53,7 +56,7 @@ func provideOfficeICalUsecase(repo *data.OfficeRepo) *office.ICalUsecase {
 }
 
 func provideOfficeAppsUsecase(repo *data.OfficeRepo) *office.AppsUsecase {
-	return office.NewAppsUsecase(repo)
+	return officeRuntimeWiring.registerAppsUsecase(office.NewAppsUsecase(repo))
 }
 
 // provideOfficeReminderWorker 装配提醒扫描 worker（K-4）。IM 投递腿经
@@ -159,6 +162,7 @@ func provideOfficeMailRepo(d *data.Data) *data.OfficeMailRepo {
 // credential 设施（*biz.CredentialCrypto 的方法签名与 office.MailSecretCrypto
 // 逐字匹配，直接满足窄口，无需适配器）。
 func provideOfficeMailAccountUsecase(repo *data.OfficeMailRepo, crypto *biz.CredentialCrypto, lg loggateway.Logger) *office.MailAccountUsecase {
+	officeRuntimeWiring.registerCredentialCrypto(crypto)
 	return office.NewMailAccountUsecase(repo, crypto, lg)
 }
 
@@ -169,7 +173,7 @@ func provideOfficeMailSyncUsecase(repo *data.OfficeMailRepo, crypto *biz.Credent
 }
 
 func provideOfficeMailMessageUsecase(repo *data.OfficeMailRepo, knowledge office.MailKnowledgeSink, lg loggateway.Logger) *office.MailMessageUsecase {
-	return office.NewMailMessageUsecase(repo, repo, repo, knowledge, lg)
+	return officeRuntimeWiring.registerMailMessageUsecase(office.NewMailMessageUsecase(repo, repo, repo, knowledge, lg))
 }
 
 // provideOfficeMailDigestUsecase 摘要编排：通知中心 + IM 腿（复用
@@ -336,4 +340,159 @@ func mailAttachmentTextLike(filename, contentType string) bool {
 		}
 	}
 	return false
+}
+
+// ============================================================================
+// officeMailAICompleter & officeRuntimeWiring —— 邮件 AI 四象限分拣 / 草稿与可选 LLM 组合根桥
+//
+// 遵循 INV-ADMIN-1（wire_gen.go 零修改）与 app.go unifiedMemoryHooks 模式：
+// 在各 provider 内向线程安全桥登记实例，任意调用顺序均幂等完成 SetMailAI 注入。
+// ============================================================================
+
+type officeMailAICompleter struct {
+	llm     biz.LLMCaller
+	sys     *biz.SystemSettingUsecase
+	catalog *biz.LlmProviderModelUsecase
+	lg      loggateway.Logger
+}
+
+var _ office.MailAICompleter = (*officeMailAICompleter)(nil)
+
+func (c *officeMailAICompleter) CompleteMailPrompt(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
+	if c == nil || c.llm == nil {
+		return "", apierror.Unavailable("OFFICE_MAIL", "mail AI LLM caller not configured")
+	}
+	lg := c.lg
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
+	var sysGetter knowledge.RefineLLMSettingsGetter
+	if c.sys != nil {
+		sysGetter = c.sys
+	}
+	var catLister knowledge.LLMCatalogLister
+	if c.catalog != nil {
+		catLister = c.catalog
+	}
+	p, m, err := knowledge.ResolveLLM(ctx, sysGetter, catLister, "office_mail_ai", lg)
+	if err != nil {
+		return "", err
+	}
+	p = strings.TrimSpace(p)
+	m = strings.TrimSpace(m)
+	if p == "" || m == "" {
+		return "", apierror.Unavailable("OFFICE_MAIL", "no available LLM model for office_mail_ai")
+	}
+	text, _, err := c.llm.Call(ctx, biz.LLMCallRequest{
+		Provider: p,
+		Model:    m,
+		System:   systemPrompt,
+		User:     userPrompt,
+	})
+	if err != nil {
+		return "", err
+	}
+	return text, nil
+}
+
+type adminOptionalRuntimeBridge struct {
+	mu            sync.Mutex
+	mailUC        *office.MailMessageUsecase
+	appsUC        *office.AppsUsecase
+	crypto        office.MailSecretCrypto
+	learningUC    *biz.LearningLoopUsecase
+	catalog       *biz.LlmProviderModelUsecase
+	llm           biz.LLMCaller
+	sys           *biz.SystemSettingUsecase
+	lg            loggateway.Logger
+	mailWired     bool
+	learningWired bool
+}
+
+var officeRuntimeWiring adminOptionalRuntimeBridge
+
+func (b *adminOptionalRuntimeBridge) registerAppsUsecase(uc *office.AppsUsecase) *office.AppsUsecase {
+	b.mu.Lock()
+	b.appsUC = uc
+	if b.appsUC != nil && b.crypto != nil {
+		b.appsUC.SetCrypto(b.crypto)
+	}
+	b.mu.Unlock()
+	return uc
+}
+
+func (b *adminOptionalRuntimeBridge) registerCredentialCrypto(c office.MailSecretCrypto) {
+	b.mu.Lock()
+	b.crypto = c
+	if b.appsUC != nil && b.crypto != nil {
+		b.appsUC.SetCrypto(b.crypto)
+	}
+	b.mu.Unlock()
+}
+
+func (b *adminOptionalRuntimeBridge) registerMailMessageUsecase(uc *office.MailMessageUsecase) *office.MailMessageUsecase {
+	b.mu.Lock()
+	b.mailUC = uc
+	b.mailWired = false
+	b.reconcileLocked()
+	b.mu.Unlock()
+	return uc
+}
+
+func (b *adminOptionalRuntimeBridge) registerLearningLoopUsecase(uc *biz.LearningLoopUsecase) *biz.LearningLoopUsecase {
+	b.mu.Lock()
+	b.learningUC = uc
+	b.learningWired = false
+	b.reconcileLocked()
+	b.mu.Unlock()
+	return uc
+}
+
+func (b *adminOptionalRuntimeBridge) registerCatalog(cat *biz.LlmProviderModelUsecase) *biz.LlmProviderModelUsecase {
+	b.mu.Lock()
+	b.catalog = cat
+	b.reconcileLocked()
+	b.mu.Unlock()
+	return cat
+}
+
+func (b *adminOptionalRuntimeBridge) registerLLMClients(llm biz.LLMCaller, sys *biz.SystemSettingUsecase, lg loggateway.Logger) {
+	b.mu.Lock()
+	b.llm = llm
+	b.sys = sys
+	b.lg = lg
+	b.reconcileLocked()
+	b.mu.Unlock()
+}
+
+func (b *adminOptionalRuntimeBridge) reconcileLocked() {
+	lg := b.lg
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
+	if b.mailUC != nil && b.llm != nil {
+		b.mailUC.SetMailAI(&officeMailAICompleter{
+			llm:     b.llm,
+			sys:     b.sys,
+			catalog: b.catalog,
+			lg:      lg,
+		})
+		if !b.mailWired && b.lg != nil {
+			b.mailWired = true
+			lg.Info("office mail AI completer activated",
+				loggateway.StepID("admin.wire_office.reconcile"),
+				loggateway.Bool("has_sys", b.sys != nil),
+				loggateway.Bool("has_catalog", b.catalog != nil))
+		}
+	}
+	if b.learningUC != nil && b.llm != nil {
+		b.learningUC.SetLLM(b.llm, b.sys, b.catalog)
+		if !b.learningWired && b.lg != nil {
+			b.learningWired = true
+			lg.Info("learning loop LLM synthesis activated",
+				loggateway.StepID("admin.wire_office.reconcile"),
+				loggateway.Bool("has_sys", b.sys != nil),
+				loggateway.Bool("has_catalog", b.catalog != nil))
+		}
+	}
 }

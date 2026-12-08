@@ -59,15 +59,15 @@ const totalRecallHits = computed(() => props.layers.reduce((sum, l) => sum + l.r
 .layer-flow {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--nt-space-2);
 }
 
 .layer-flow__bar {
   align-items: center;
   color: var(--color-text-secondary);
   display: flex;
-  gap: 6px;
-  padding-left: 4px;
+  gap: var(--nt-space-2);
+  padding-left: var(--nt-space-1);
 }
 
 .layer-flow__bar b {
@@ -77,9 +77,9 @@ const totalRecallHits = computed(() => props.layers.reduce((sum, l) => sum + l.r
 .layer-flow__row {
   align-items: stretch;
   display: flex;
-  gap: 4px;
+  gap: var(--nt-space-1);
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding-bottom: var(--nt-space-1);
 }
 
 .layer-flow__card {

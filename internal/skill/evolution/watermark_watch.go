@@ -12,8 +12,8 @@ import (
 // updates written by the async framework worker, then mirrors them into the
 // durable WatermarkStore. Bounded wait — if the worker never writes (no
 // delta / review error), we exit without advancing the store.
-func (s *Service) watchAndPersist(sess *trpcsession.Session, sessionID string) {
-	if s == nil || s.store == nil || sess == nil || sessionID == "" {
+func (s *Service) watchAndPersist(store WatermarkStore, sess *trpcsession.Session, sessionID string) {
+	if s == nil || store == nil || sess == nil || sessionID == "" {
 		return
 	}
 	deadline := time.Now().Add(2 * time.Minute)
@@ -35,7 +35,7 @@ func (s *Service) watchAndPersist(sess *trpcsession.Session, sessionID string) {
 		if err != nil {
 			continue
 		}
-		s.store.Set(sessionID, ts)
+		store.Set(sessionID, ts)
 		s.cfg.Lg.Debug("evolution watermark persisted (worker write)",
 			loggateway.StepID("skill.evolution_wm_watch"),
 			loggateway.SessionID(sessionID))

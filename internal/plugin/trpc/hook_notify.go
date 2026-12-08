@@ -69,7 +69,7 @@ func (n *HookNotifier) EnqueueNotify(ctx context.Context, rh biz.ResolvedHook, p
 
 	if n == nil || n.repo == nil {
 		safego.Go(ctx, "hook.notify."+rh.Hook.Key, func() {
-			if err := deliverHookWebhook(url, body, opts.WebhookSecret, opts.TimeoutSec); err != nil {
+			if err := deliverHookWebhook(context.Background(), url, body, opts.WebhookSecret, opts.TimeoutSec); err != nil {
 				getHookLogger().Warn("hook.notify: fire-and-forget delivery failed", "hook", rh.Hook.Key, "error", err)
 			}
 		})
@@ -94,10 +94,11 @@ func (n *HookNotifier) EnqueueNotify(ctx context.Context, rh biz.ResolvedHook, p
 		if maxAttempts <= 0 {
 			maxAttempts = int(n.hookConf.DefaultMaxAttempts)
 		}
-		maxRetryDuration := time.Duration(maxAttempts)*n.hookConf.RetryBackoffBase + time.Duration(opts.TimeoutSec)*time.Second + 5*time.Second
+		maxRetryDuration := calcMaxRetryDuration(maxAttempts, opts.TimeoutSec, n.hookConf.RetryBackoffBase)
 		bg, cancel := context.WithTimeout(context.Background(), maxRetryDuration)
 		defer cancel()
-		if err := n.repo.Insert(bg, d); err != nil {
+		inserted, err := n.repo.Insert(bg, d)
+		if err != nil {
 			// B-06 fix: do NOT fallback to synchronous HTTP delivery in the
 			// callback hot path. Log the enqueue failure and let the
 			// HookDeliveryRetryWorker pick it up on the next cycle.
@@ -105,9 +106,28 @@ func (n *HookNotifier) EnqueueNotify(ctx context.Context, rh biz.ResolvedHook, p
 				"hook", rh.Hook.Key, "error", err)
 			return
 		}
+		if !inserted {
+			getHookLogger().Info("hook.notify: duplicate delivery suppressed by idempotency key",
+				"hook", rh.Hook.Key, "idempotency_key", d.IdempotencyKey)
+			return
+		}
 		n.processDelivery(bg, d, opts.TimeoutSec)
 	})
 	return nil
+}
+
+// calcMaxRetryDuration bounds the total wall-clock budget for maxAttempts HTTP
+// attempts (each up to timeoutSec) plus linear backoff (1+2+...+(maxAttempts-1))
+// * backoffBase and a 5s persistence buffer.
+func calcMaxRetryDuration(maxAttempts, timeoutSec int, backoffBase time.Duration) time.Duration {
+	if maxAttempts <= 0 {
+		maxAttempts = 3
+	}
+	if timeoutSec <= 0 {
+		timeoutSec = 8
+	}
+	backoffSteps := maxAttempts * (maxAttempts - 1) / 2
+	return time.Duration(backoffSteps)*backoffBase + time.Duration(maxAttempts*timeoutSec)*time.Second + 5*time.Second
 }
 
 // processDelivery attempts delivery starting from attempt number 1.
@@ -144,7 +164,10 @@ func (n *HookNotifier) processDeliveryFrom(ctx context.Context, d biz.HookDelive
 
 	var lastErr string
 	for attempt := startAttempt; attempt <= max; attempt++ {
-		err := deliverHookWebhook(d.WebhookURL, []byte(d.PayloadJSON), d.WebhookSecret, timeoutSec)
+		if ctx.Err() != nil {
+			return
+		}
+		err := deliverHookWebhook(ctx, d.WebhookURL, []byte(d.PayloadJSON), d.WebhookSecret, timeoutSec)
 		if err == nil {
 			if uerr := n.repo.UpdateResult(ctx, d.ID, biz.HookDeliverySuccess, attempt, ""); uerr != nil {
 				n.lg.Warn("hook.notify: UpdateResult(success) failed",
@@ -193,7 +216,7 @@ func (n *HookNotifier) emitDeliveryFailedFlow(ctx context.Context, d biz.HookDel
 		LG:     n.lg,
 		Infra:  event.NewInfraFromBus(n.monitorBus),
 	})
-	flow.LogError("system.hook.reload_fail", "Hook 重载失败",
+	flow.LogError("system.hook.delivery_failed", "Hook 投递重试耗尽",
 		event.P("delivery_id", d.ID),
 		event.P("hook_key", d.HookKey),
 		event.P("attempts", attempts),
@@ -201,15 +224,18 @@ func (n *HookNotifier) emitDeliveryFailedFlow(ctx context.Context, d biz.HookDel
 	)
 }
 
-func deliverHookWebhook(url string, body []byte, secret string, timeoutSec int) error {
+func deliverHookWebhook(ctx context.Context, url string, body []byte, secret string, timeoutSec int) error {
 	if err := webhookurl.ValidateNotifyURL(url); err != nil {
 		return err
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	if timeoutSec <= 0 {
 		timeoutSec = 8
 	}
 	client := webhookurl.NewOutboundHTTPClient(time.Duration(timeoutSec) * time.Second)
-	reqCtx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSec)*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {

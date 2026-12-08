@@ -87,17 +87,32 @@ func (rb *MetricRingBuffer) ensureBucket() *metricBucket {
 }
 
 func (rb *MetricRingBuffer) ensureBucketAt(startUnix int64) *metricBucket {
+	// Keep rb.buckets strictly sorted ascending by startUnix so SumLastN's
+	// backward early-break and ensureBucket()'s tail check stay valid even when
+	// RebuildRingBuffer seeds historical buckets concurrently with live writes.
+	insertIdx := len(rb.buckets)
 	for i := range rb.buckets {
 		if rb.buckets[i].startUnix == startUnix {
 			return &rb.buckets[i]
 		}
+		if rb.buckets[i].startUnix > startUnix {
+			insertIdx = i
+			break
+		}
 	}
 	if len(rb.buckets) >= rb.capacity {
+		if insertIdx == 0 {
+			// Older than every retained bucket; drop it rather than evicting newer data.
+			return nil
+		}
 		copy(rb.buckets, rb.buckets[1:])
 		rb.buckets = rb.buckets[:rb.capacity-1]
+		insertIdx--
 	}
-	rb.buckets = append(rb.buckets, newMetricBucket(startUnix))
-	return &rb.buckets[len(rb.buckets)-1]
+	rb.buckets = append(rb.buckets, metricBucket{})
+	copy(rb.buckets[insertIdx+1:], rb.buckets[insertIdx:])
+	rb.buckets[insertIdx] = newMetricBucket(startUnix)
+	return &rb.buckets[insertIdx]
 }
 
 func (rb *MetricRingBuffer) IncTotal(key string) {
@@ -123,7 +138,7 @@ func (rb *MetricRingBuffer) AddDuration(key string, ms int64) {
 
 func (rb *MetricRingBuffer) RecordCompletion(status string, durationMs int64) {
 	rb.IncTotal("runner.completion")
-	if status == "error" {
+	if isRunnerErrorStatus(status) {
 		rb.IncError("runner.completion")
 	}
 	if durationMs > 0 {
@@ -170,14 +185,22 @@ func (rb *MetricRingBuffer) SumLastN(windowMinutes int) WindowResult {
 	return out
 }
 
-// seedBucket overwrites one bucket's counters (used by Engine.RebuildRingBuffer
-// when replaying persisted counts into the ring).
+// seedBucket merges one bucket's persisted counters (used by Engine.RebuildRingBuffer
+// when replaying persisted counts into the ring). Taking the max preserves any
+// live increments that arrived concurrently while the DB rebuild was running.
 func (rb *MetricRingBuffer) seedBucket(startUnix int64, total, errors int64) {
 	rb.mu.Lock()
+	defer rb.mu.Unlock()
 	b := rb.ensureBucketAt(startUnix)
-	b.totals["runner.completion"] = total
-	b.errors["runner.completion"] = errors
-	rb.mu.Unlock()
+	if b == nil {
+		return
+	}
+	if total > b.totals["runner.completion"] {
+		b.totals["runner.completion"] = total
+	}
+	if errors > b.errors["runner.completion"] {
+		b.errors["runner.completion"] = errors
+	}
 }
 
 // BucketSize exposes the ring's bucket granularity for rebuild window math.
@@ -186,4 +209,12 @@ func (rb *MetricRingBuffer) BucketSize() time.Duration {
 		return defaultBucketSize
 	}
 	return rb.bucketSize
+}
+
+// Capacity returns the maximum number of time buckets retained by the ring buffer.
+func (rb *MetricRingBuffer) Capacity() int {
+	if rb == nil {
+		return defaultBucketCapacity
+	}
+	return rb.capacity
 }

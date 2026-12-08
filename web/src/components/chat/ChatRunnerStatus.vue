@@ -35,7 +35,7 @@ const emit = defineEmits<{ cancel: [] }>();
 
 const visible = computed(() => {
   const s = props.status;
-  return s === 'running' || s === 'pending' || s === 'awaiting_user' || s === 'durable';
+  return s === 'running' || s === 'pending' || s === 'durable';
 });
 
 // ── Reactive elapsed timer ──

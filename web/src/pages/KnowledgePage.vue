@@ -6,28 +6,9 @@
     <q-banner v-if="workbench.draftError.value" dense class="app-banner-warning q-ma-sm">{{
       t('knowledgeWorkflow.draftFailed')
     }}</q-banner>
-    <!-- B5：文档列表超上限截断提示（树导航不受影响，图谱/搜索可能不完整） -->
-    <q-banner v-if="documentsTruncated" rounded class="app-banner-warning q-ma-sm flex-none">
-      {{ t('knowledgePage.documentsTruncated', { n: DOCUMENTS_PAGE_LIMIT }) }}
-      <template #action>
-        <q-btn
-          flat
-          dense
-          no-caps
-          :label="t('knowledgePage.loadMoreDocuments')"
-          :loading="docsLoading"
-          @click="loadMoreDocuments"
-        />
-      </template>
-    </q-banner>
 
     <!-- 五态：加载失败优先于空态——error 分支只渲染错误面板，绝不出现「暂无」 -->
-    <AppStatePanel
-      v-if="pageState === 'loading'"
-      class="q-ma-sm flex-none"
-      variant="loading"
-      :rows="5"
-    />
+    <AppStatePanel v-if="pageState === 'loading'" class="q-ma-sm flex-none" variant="loading" :rows="5" />
     <AppStatePanel
       v-else-if="pageState === 'error'"
       class="q-ma-sm flex-none"
@@ -37,11 +18,7 @@
       action-icon="refresh"
       @action="loadCollections"
     />
-    <AppStatePanel
-      v-else-if="pageState === 'forbidden'"
-      class="q-ma-sm flex-none"
-      variant="forbidden"
-    />
+    <AppStatePanel v-else-if="pageState === 'forbidden'" class="q-ma-sm flex-none" variant="forbidden" />
     <AppStatePanel
       v-else-if="pageState === 'empty'"
       class="q-ma-sm flex-none"
@@ -89,6 +66,7 @@
         :current-prefix="explorerPrefix"
         :panels-refresh-nonce="panelsRefreshNonce"
         :documents-truncated="documentsTruncated"
+        :issue-count="lintIssueCount"
         @switch-vault="onSwitchVault"
         @select-node="selectExplorerTreeNode"
         @update:expanded-keys="(v: string[]) => (explorerExpandedKeys = v)"
@@ -102,6 +80,8 @@
         @open-settings="settingsOpen = true"
         @upload="openFileUpload"
         @open-hit-test="hitTestOpen = true"
+        @open-lint="lintOpen = true"
+        @ask-vault="onAskCurrentVault"
         @promote-active="openPromoteDialog"
         @ingest-text="ingestOpen = true"
         @file-action="onFileAction"
@@ -243,6 +223,13 @@
       :loading="moveConflictLoading"
       @resolve="onMoveConflictResolve"
     />
+    <!-- E2/D6/E4/D1 知识库体检、告警清单、收录规则试算清理与规约弹框 -->
+    <knowledge-lint-dialog
+      v-model:open="lintOpen"
+      :collection-id="selectedId"
+      @open-doc="onOpenDocFromLint"
+      @refreshed="refreshExplorerTree"
+    />
     <!-- G1 树 hover「上传文件到此」：隐藏文件输入，pendingUploadTarget 置位时触发 -->
     <input ref="uploadFileInput" type="file" multiple class="hidden" @change="onUploadInputChange" />
     <!-- U0-3：OS 文件拖入本页时的全页提示遮罩（纯视觉；drop 数据走下方 window 监听） -->
@@ -260,7 +247,7 @@ import { useI18n } from 'vue-i18n';
 import AppDialog from '../components/common/AppDialog.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 import KnowledgeEmbedderPanel from '../components/knowledge/KnowledgeEmbedderPanel.vue';
-import KnowledgeConnectorsPanel from '../components/knowledge/KnowledgeConnectorsPanel.vue';
+import KnowledgeConnectorsPanel from '../features/knowledge/KnowledgeConnectorsPanel.vue';
 import KnowledgeHitTestPanel from '../components/knowledge/KnowledgeHitTestPanel.vue';
 import KnowledgeWorkbench from '../components/knowledge/workbench/KnowledgeWorkbench.vue';
 import KnowledgeGraph3D from '../components/knowledge/KnowledgeGraph3D.vue';
@@ -270,6 +257,7 @@ import KnowledgeUploadQueue from '../components/knowledge/KnowledgeUploadQueue.v
 import KnowledgeMoveDialog from '../components/knowledge/KnowledgeMoveDialog.vue';
 import KnowledgeMoveConflictDialog from '../components/knowledge/KnowledgeMoveConflictDialog.vue';
 import KnowledgePromoteDialog from '../components/knowledge/KnowledgePromoteDialog.vue';
+import KnowledgeLintDialog from '../components/knowledge/KnowledgeLintDialog.vue';
 import UploadDropOverlay from '../components/knowledge/UploadDropOverlay.vue';
 import { useKnowledgePage } from '../features/knowledge/useKnowledgePage';
 import { useKnowledgeDraftGuard } from '../features/knowledge/useKnowledgeDraftGuard';
@@ -378,6 +366,29 @@ const pageState = computed(() =>
 
 const auth = useAuthStore();
 const sharing = useKnowledgeSharing();
+
+// E2/D6/E6：知识库体检弹框、告警计数、就当前库提问入口
+const lintOpen = ref(false);
+const lintIssueCount = computed(() => {
+  const cur = collections.value.find((c) => c.id === selectedId.value);
+  let n = 0;
+  if (cur && (cur.sync_state === 'unreachable' || cur.sync_state === 'error')) n += 1;
+  if (documentsTruncated.value) n += 1;
+  n += documents.value.filter((d) => d.status === 'error' || d.status === 'pending_vision').length;
+  return n;
+});
+
+function onAskCurrentVault() {
+  void router.push({ path: '/chat', query: selectedId.value ? { kb: selectedId.value } : undefined });
+}
+
+function onOpenDocFromLint(docId: string) {
+  lintOpen.value = false;
+  const doc = documents.value.find((d) => d.id === docId);
+  if (doc) {
+    void workbench.openDoc(doc);
+  }
+}
 const draftStorage = (() => {
   try {
     return window.localStorage;

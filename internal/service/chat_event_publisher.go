@@ -69,17 +69,25 @@ func (p *chatTurnEventPublisher) PublishTurnFailure(sessionID, runID, source str
 	publishCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
+	now := time.Now().UTC()
 	task := biz.Task{
-		ID:        uuid.NewString(),
-		SessionID: sessionID,
-		Status:    biz.TaskStatusFailed,
+		ID:          "ws-err-" + uuid.NewString(),
+		SessionID:   sessionID,
+		Status:      biz.TaskStatusFailed,
+		Version:     1,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+		CompletedAt: &now,
 	}
 	ev := biz.NewTaskFailedEvent(task)
-	if p.seq != nil {
-		p.seq.Publish(publishCtx, ev)
+	// Synthetic "ws-err-*" tasks are transient WS error markers with no backing
+	// tasks_v2 row: publish directly onto eventBus so Sequencer/Outbox do not
+	// persist phantom rows, falling back to p.seq only when eventBus is nil.
+	if p.eventBus != nil {
+		p.eventBus.Publish(publishCtx, ev)
 		return
 	}
-	p.eventBus.Publish(publishCtx, ev)
+	p.seq.Publish(publishCtx, ev)
 }
 
 // BumpSessionRevision bumps the session revision counter after a turn or

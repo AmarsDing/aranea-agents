@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/workspace"
 )
 
 // MCP 仓储 PG 集成测试（2026-10-18 审计整改 B7）。
@@ -89,7 +90,7 @@ func TestMCPServerRepo_WorkspaceVisibilityAndSearch(t *testing.T) {
 func TestMCPServerRepo_UpdateWritesOnlyAdminColumns(t *testing.T) {
 	d := newTestDataPG(t)
 	r := NewMCPServerRepo(d)
-	ctx := context.Background()
+	ctx := workspace.WithContext(context.Background(), "ws1")
 
 	if _, err := r.CreateMCPServer(ctx, mcpTestServer("mcp-t-upd", "upd-srv", "ws1")); err != nil {
 		t.Fatalf("CreateMCPServer: %v", err)
@@ -127,7 +128,7 @@ func TestMCPServerRepo_DeleteCascadesCredentials(t *testing.T) {
 	d := newTestDataPG(t)
 	r := NewMCPServerRepo(d)
 	creds := NewMCPServerUserCredentialRepo(d)
-	ctx := context.Background()
+	ctx := workspace.WithContext(context.Background(), "ws1")
 
 	if _, err := r.CreateMCPServer(ctx, mcpTestServer("mcp-t-del", "del-srv", "ws1")); err != nil {
 		t.Fatalf("CreateMCPServer: %v", err)

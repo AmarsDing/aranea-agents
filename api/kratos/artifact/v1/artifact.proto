@@ -22,6 +22,10 @@ message ArtifactMeta {
   string storage_uri = 8;
   int32 version = 9;
   string created_at = 10;
+  // Who put the file into the session: user_upload (uploaded by the user via
+  // UploadArtifact) | tool_output (written by agents/tools). Empty for
+  // artifacts stored before this field existed.
+  string origin = 11;
 }
 
 // ArtifactData bundles metadata with the raw binary encoded as base64.

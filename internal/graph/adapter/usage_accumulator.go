@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/provider"
 	"aranea-agents/pkg/loggateway"
 
 	trpcevent "trpc.group/trpc-go/trpc-agent-go/event"
@@ -60,6 +61,9 @@ type callUsage struct {
 	model      string
 	prompt     int
 	completion int
+	cached     int
+	cacheWrite int
+	reasoning  int
 }
 
 func newGraphUsageAccumulator(sessionID, execID, graphID string, rec biz.GraphUsageRecorder, lg loggateway.Logger) *graphUsageAccumulator {
@@ -110,7 +114,7 @@ func (a *graphUsageAccumulator) observe(e *trpcevent.Event) {
 	if !usageObjectGate(rsp.Object) {
 		return
 	}
-	prompt, completion := rsp.Usage.PromptTokens, rsp.Usage.CompletionTokens
+	prompt, completion, cached, cacheWrite, reasoning := provider.NormalizeUsageTokens(rsp.Usage)
 	if prompt <= 0 && completion <= 0 {
 		return
 	}
@@ -127,6 +131,15 @@ func (a *graphUsageAccumulator) observe(e *trpcevent.Event) {
 	}
 	if completion > cu.completion {
 		cu.completion = completion
+	}
+	if cached > cu.cached {
+		cu.cached = cached
+	}
+	if cacheWrite > cu.cacheWrite {
+		cu.cacheWrite = cacheWrite
+	}
+	if reasoning > cu.reasoning {
+		cu.reasoning = reasoning
 	}
 	a.mu.Unlock()
 }
@@ -152,6 +165,9 @@ func (a *graphUsageAccumulator) flush(ctx context.Context, status string) {
 		}
 		sum.prompt += cu.prompt
 		sum.completion += cu.completion
+		sum.cached += cu.cached
+		sum.cacheWrite += cu.cacheWrite
+		sum.reasoning += cu.reasoning
 		sum.calls++
 	}
 	a.mu.Unlock()
@@ -171,6 +187,9 @@ func (a *graphUsageAccumulator) flush(ctx context.Context, status string) {
 			Model:         model,
 			PromptTok:     sum.prompt,
 			CompletionTok: sum.completion,
+			CachedTok:     sum.cached,
+			CacheWriteTok: sum.cacheWrite,
+			ReasoningTok:  sum.reasoning,
 			Status:        status,
 			LLMCalls:      sum.calls,
 			UsageSource:   "streaming",
@@ -195,5 +214,8 @@ func (a *graphUsageAccumulator) flush(ctx context.Context, status string) {
 type modelTokenSum struct {
 	prompt     int
 	completion int
+	cached     int
+	cacheWrite int
+	reasoning  int
 	calls      int
 }

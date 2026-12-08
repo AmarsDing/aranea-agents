@@ -146,10 +146,11 @@ func (a *Applier) Apply(ctx context.Context, cat Directory, autoApply string) Ap
 			patch.MetadataJSON = meta
 		}
 
+		disabledNow := false
 		if strings.EqualFold(model.Status, "deprecated") && isDirectoryManaged(a.lg, patch.ConfigJSON) {
 			if patch.Enabled {
 				patch.Enabled = false
-				res.LLMRowsDisabled++
+				disabledNow = true
 			}
 		}
 
@@ -159,6 +160,9 @@ func (a *Applier) Apply(ctx context.Context, cat Directory, autoApply string) Ap
 				continue
 			}
 			res.LLMRowsUpdated++
+			if disabledNow {
+				res.LLMRowsDisabled++
+			}
 		}
 
 		pricingJSON := patch.ConfigJSON

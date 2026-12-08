@@ -90,6 +90,9 @@ func NewDBRepositoryAdapter(uc *biz.SkillUsecase, ttl time.Duration, lg loggatew
 	if ttl <= 0 {
 		ttl = 2 * time.Minute
 	}
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &DBRepositoryAdapter{
 		uc:     uc,
 		ttl:    ttl,
@@ -196,12 +199,22 @@ func (r *DBRepositoryAdapter) Path(name string) (string, error) {
 	key := canonicalSlug(name)
 	r.mu.RLock()
 	idx, ok := r.index[key]
-	if !ok {
+	if !ok || idx < 0 || idx >= len(r.entries) {
 		r.mu.RUnlock()
 		return "", nil // Skill not in cache, no storage path
 	}
-	slug := r.entries[idx].slug
+	entry := r.entries[idx]
 	r.mu.RUnlock()
+
+	if r.uc != nil && r.uc.TrustGateBlocked(biz.SkillRuntimeCandidate{
+		SkillID:    entry.skillID,
+		Slug:       entry.slug,
+		Source:     entry.source,
+		TrustLevel: entry.trustLevel,
+	}) {
+		return "", &skillNotFoundError{name: name}
+	}
+	slug := entry.slug
 
 	// R3: per-slug dir cache — Path() runs on the skill_load/skill_run hot
 	// path and each uncached call costs two DB queries. Cached outcomes are

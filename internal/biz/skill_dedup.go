@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -70,12 +71,27 @@ type SkillDedupUsecase struct {
 
 // NewSkillDedupUsecase creates a new SkillDedupUsecase.
 func NewSkillDedupUsecase(reader SkillDedupReader, engine SkillSimilarityComparer, lg loggateway.Logger) *SkillDedupUsecase {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &SkillDedupUsecase{
 		reader:   reader,
 		engine:   engine,
 		lg:       lg,
 		cacheTTL: 10 * time.Minute,
 	}
+}
+
+// InvalidateCache clears the cached duplicate groups so subsequent listings
+// reflect skill merges or mutations immediately.
+func (uc *SkillDedupUsecase) InvalidateCache() {
+	if uc == nil {
+		return
+	}
+	uc.cacheMu.Lock()
+	uc.cachedGroups = nil
+	uc.cachedAt = time.Time{}
+	uc.cacheMu.Unlock()
 }
 
 // DetectDuplicateGroups finds groups of similar skills using the unified similarity engine.
@@ -185,22 +201,29 @@ func (uc *SkillDedupUsecase) DetectDuplicateGroups(ctx context.Context) ([]Skill
 		buckets[root] = append(buckets[root], i)
 	}
 
+	roots := make([]int, 0, len(buckets))
+	for root, indices := range buckets {
+		if len(indices) >= 2 {
+			roots = append(roots, root)
+		}
+	}
+	sort.Ints(roots)
+
 	var groups []SkillDuplicateGroup
 	groupSeq := 0
-	for root, indices := range buckets {
-		if len(indices) < 2 {
-			continue
-		}
+	for _, root := range roots {
+		indices := buckets[root]
 		meta := groupInfo[root]
 		var skills []SkillSummary
 		for _, idx := range indices {
 			skills = append(skills, summaries[idx])
 		}
-		// Join all overlap types for the group.
+		// Join all overlap types for the group in deterministic order.
 		overlapTypes := make([]string, 0, len(meta.overlapTypes))
 		for t := range meta.overlapTypes {
 			overlapTypes = append(overlapTypes, t)
 		}
+		sort.Strings(overlapTypes)
 		groups = append(groups, SkillDuplicateGroup{
 			GroupID:        fmt.Sprintf("dedup-%03d", groupSeq),
 			Skills:         skills,

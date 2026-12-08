@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net/http"
+	"strings"
 	"sync"
 
 	a2apkg "aranea-agents/internal/a2a"
@@ -60,10 +61,11 @@ func (s *A2AExtensionCompatService) Path() string {
 // Double-check locking ensures the server is created only once even under
 // concurrent access.
 func (s *A2AExtensionCompatService) Handler(ctx context.Context) (http.Handler, error) {
-	if err := s.ensureServer(ctx); err != nil {
+	srv, err := s.ensureServer(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return s.server.Handler(), nil
+	return srv.Handler(), nil
 }
 
 // Close releases resources owned by the service. It is safe to call
@@ -83,28 +85,29 @@ func (s *A2AExtensionCompatService) Close() error {
 // obtained from OpenAIRunnerBuilder (which delegates to *ChatService) using
 // the default agent key, matching the OpenAICompatService pattern. A minimal
 // default AgentCard is built from the server config.
-func (s *A2AExtensionCompatService) ensureServer(ctx context.Context) error {
+func (s *A2AExtensionCompatService) ensureServer(ctx context.Context) (*a2aserver.A2AServer, error) {
 	s.mu.RLock()
 	if s.server != nil {
+		srv := s.server
 		s.mu.RUnlock()
-		return nil
+		return srv, nil
 	}
 	s.mu.RUnlock()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.server != nil {
-		return nil
+		return s.server, nil
 	}
 
 	runner, closeRunner, err := s.chat.BuildOpenAIRunner(ctx, "")
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	host := defaultA2AHost
 	if s.cfg != nil {
-		if url := s.cfg.GetA2APublicBaseUrl(); url != "" {
+		if url := strings.TrimRight(strings.TrimSpace(s.cfg.GetA2APublicBaseUrl()), "/"); url != "" {
 			host = url
 		}
 	}
@@ -129,7 +132,7 @@ func (s *A2AExtensionCompatService) ensureServer(ctx context.Context) error {
 		s.lg.Error("A2A Extension server 创建失败",
 			loggateway.StepID("a2a_extension.create_fail"),
 			loggateway.Err(err))
-		return err
+		return nil, err
 	}
 	s.lg.Info("A2A Extension server 创建成功",
 		loggateway.StepID("a2a_extension.create"),
@@ -137,7 +140,7 @@ func (s *A2AExtensionCompatService) ensureServer(ctx context.Context) error {
 
 	s.server = srv
 	s.closer = closeRunner
-	return nil
+	return srv, nil
 }
 
 // defaultA2AAgentCard builds a minimal AgentCard from the given host URL.

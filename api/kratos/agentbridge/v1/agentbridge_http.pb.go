@@ -22,15 +22,18 @@ const _ = http.SupportPackageIsVersion1
 
 const OperationAgentBridgeServiceCancelTask = "/kratos.agentbridge.v1.AgentBridgeService/CancelTask"
 const OperationAgentBridgeServiceConfirmTaskPermission = "/kratos.agentbridge.v1.AgentBridgeService/ConfirmTaskPermission"
+const OperationAgentBridgeServiceCreateDraftPullRequest = "/kratos.agentbridge.v1.AgentBridgeService/CreateDraftPullRequest"
 const OperationAgentBridgeServiceDeleteAgent = "/kratos.agentbridge.v1.AgentBridgeService/DeleteAgent"
 const OperationAgentBridgeServiceDeleteProject = "/kratos.agentbridge.v1.AgentBridgeService/DeleteProject"
 const OperationAgentBridgeServiceDispatchTask = "/kratos.agentbridge.v1.AgentBridgeService/DispatchTask"
+const OperationAgentBridgeServiceGetDraftPullRequestStatus = "/kratos.agentbridge.v1.AgentBridgeService/GetDraftPullRequestStatus"
 const OperationAgentBridgeServiceGetTask = "/kratos.agentbridge.v1.AgentBridgeService/GetTask"
 const OperationAgentBridgeServiceListAgents = "/kratos.agentbridge.v1.AgentBridgeService/ListAgents"
 const OperationAgentBridgeServiceListProjects = "/kratos.agentbridge.v1.AgentBridgeService/ListProjects"
 const OperationAgentBridgeServiceListTaskEvents = "/kratos.agentbridge.v1.AgentBridgeService/ListTaskEvents"
 const OperationAgentBridgeServiceListTasks = "/kratos.agentbridge.v1.AgentBridgeService/ListTasks"
 const OperationAgentBridgeServiceProbeAgent = "/kratos.agentbridge.v1.AgentBridgeService/ProbeAgent"
+const OperationAgentBridgeServiceResumeCodingSession = "/kratos.agentbridge.v1.AgentBridgeService/ResumeCodingSession"
 const OperationAgentBridgeServiceReviewTask = "/kratos.agentbridge.v1.AgentBridgeService/ReviewTask"
 const OperationAgentBridgeServiceUpsertAgent = "/kratos.agentbridge.v1.AgentBridgeService/UpsertAgent"
 const OperationAgentBridgeServiceUpsertProject = "/kratos.agentbridge.v1.AgentBridgeService/UpsertProject"
@@ -39,10 +42,12 @@ type AgentBridgeServiceHTTPServer interface {
 	CancelTask(context.Context, *CancelTaskRequest) (*CodingTask, error)
 	// ConfirmTaskPermission ConfirmTaskPermission 回答挂起的确认请求；没有挂起的请求时返回冲突（已经被别处回答过）。
 	ConfirmTaskPermission(context.Context, *ConfirmTaskPermissionRequest) (*CodingTask, error)
+	CreateDraftPullRequest(context.Context, *CreateDraftPullRequestRequest) (*DraftPullRequest, error)
 	DeleteAgent(context.Context, *DeleteAgentRequest) (*emptypb.Empty, error)
 	DeleteProject(context.Context, *DeleteProjectRequest) (*emptypb.Empty, error)
 	// DispatchTask 03 P0：工作台直发 / 步骤事件回放 / 验收
 	DispatchTask(context.Context, *DispatchTaskRequest) (*DispatchTaskResponse, error)
+	GetDraftPullRequestStatus(context.Context, *GetTaskRequest) (*DraftPullRequestStatus, error)
 	GetTask(context.Context, *GetTaskRequest) (*CodingTask, error)
 	ListAgents(context.Context, *emptypb.Empty) (*ListAgentsResponse, error)
 	ListProjects(context.Context, *emptypb.Empty) (*ListProjectsResponse, error)
@@ -50,6 +55,7 @@ type AgentBridgeServiceHTTPServer interface {
 	// ListTasks 任务查询/取消
 	ListTasks(context.Context, *ListTasksRequest) (*ListTasksResponse, error)
 	ProbeAgent(context.Context, *ProbeAgentRequest) (*ProbeAgentResponse, error)
+	ResumeCodingSession(context.Context, *ResumeCodingSessionRequest) (*CodingTask, error)
 	ReviewTask(context.Context, *ReviewTaskRequest) (*CodingTask, error)
 	// UpsertAgent 工具注册管理。有任务记录的工具只能停用（enabled=false），保住历史；从没跑过任务的可以删除（登记错了、重复了）
 	UpsertAgent(context.Context, *UpsertAgentRequest) (*CodingAgent, error)
@@ -73,6 +79,9 @@ func RegisterAgentBridgeServiceHTTPServer(s *http.Server, srv AgentBridgeService
 	r.GET("/v1/agentbridge/tasks/{task_id}/events", _AgentBridgeService_ListTaskEvents0_HTTP_Handler(srv))
 	r.POST("/v1/agentbridge/tasks/{id}/permission", _AgentBridgeService_ConfirmTaskPermission0_HTTP_Handler(srv))
 	r.POST("/v1/agentbridge/tasks/{id}/review", _AgentBridgeService_ReviewTask0_HTTP_Handler(srv))
+	r.POST("/v1/agentbridge/tasks/{id}/draft-pull-request", _AgentBridgeService_CreateDraftPullRequest0_HTTP_Handler(srv))
+	r.GET("/v1/agentbridge/tasks/{id}/draft-pull-request", _AgentBridgeService_GetDraftPullRequestStatus0_HTTP_Handler(srv))
+	r.POST("/v1/agentbridge/tasks/{id}/resume-session", _AgentBridgeService_ResumeCodingSession0_HTTP_Handler(srv))
 }
 
 func _AgentBridgeService_UpsertAgent0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
@@ -383,14 +392,88 @@ func _AgentBridgeService_ReviewTask0_HTTP_Handler(srv AgentBridgeServiceHTTPServ
 	}
 }
 
+func _AgentBridgeService_CreateDraftPullRequest0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CreateDraftPullRequestRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAgentBridgeServiceCreateDraftPullRequest)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CreateDraftPullRequest(ctx, req.(*CreateDraftPullRequestRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*DraftPullRequest)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _AgentBridgeService_GetDraftPullRequestStatus0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in GetTaskRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAgentBridgeServiceGetDraftPullRequestStatus)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.GetDraftPullRequestStatus(ctx, req.(*GetTaskRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*DraftPullRequestStatus)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _AgentBridgeService_ResumeCodingSession0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ResumeCodingSessionRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAgentBridgeServiceResumeCodingSession)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ResumeCodingSession(ctx, req.(*ResumeCodingSessionRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*CodingTask)
+		return ctx.Result(200, reply)
+	}
+}
+
 type AgentBridgeServiceHTTPClient interface {
 	CancelTask(ctx context.Context, req *CancelTaskRequest, opts ...http.CallOption) (rsp *CodingTask, err error)
 	// ConfirmTaskPermission ConfirmTaskPermission 回答挂起的确认请求；没有挂起的请求时返回冲突（已经被别处回答过）。
 	ConfirmTaskPermission(ctx context.Context, req *ConfirmTaskPermissionRequest, opts ...http.CallOption) (rsp *CodingTask, err error)
+	CreateDraftPullRequest(ctx context.Context, req *CreateDraftPullRequestRequest, opts ...http.CallOption) (rsp *DraftPullRequest, err error)
 	DeleteAgent(ctx context.Context, req *DeleteAgentRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	DeleteProject(ctx context.Context, req *DeleteProjectRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	// DispatchTask 03 P0：工作台直发 / 步骤事件回放 / 验收
 	DispatchTask(ctx context.Context, req *DispatchTaskRequest, opts ...http.CallOption) (rsp *DispatchTaskResponse, err error)
+	GetDraftPullRequestStatus(ctx context.Context, req *GetTaskRequest, opts ...http.CallOption) (rsp *DraftPullRequestStatus, err error)
 	GetTask(ctx context.Context, req *GetTaskRequest, opts ...http.CallOption) (rsp *CodingTask, err error)
 	ListAgents(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListAgentsResponse, err error)
 	ListProjects(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListProjectsResponse, err error)
@@ -398,6 +481,7 @@ type AgentBridgeServiceHTTPClient interface {
 	// ListTasks 任务查询/取消
 	ListTasks(ctx context.Context, req *ListTasksRequest, opts ...http.CallOption) (rsp *ListTasksResponse, err error)
 	ProbeAgent(ctx context.Context, req *ProbeAgentRequest, opts ...http.CallOption) (rsp *ProbeAgentResponse, err error)
+	ResumeCodingSession(ctx context.Context, req *ResumeCodingSessionRequest, opts ...http.CallOption) (rsp *CodingTask, err error)
 	ReviewTask(ctx context.Context, req *ReviewTaskRequest, opts ...http.CallOption) (rsp *CodingTask, err error)
 	// UpsertAgent 工具注册管理。有任务记录的工具只能停用（enabled=false），保住历史；从没跑过任务的可以删除（登记错了、重复了）
 	UpsertAgent(ctx context.Context, req *UpsertAgentRequest, opts ...http.CallOption) (rsp *CodingAgent, err error)
@@ -440,6 +524,19 @@ func (c *AgentBridgeServiceHTTPClientImpl) ConfirmTaskPermission(ctx context.Con
 	return &out, nil
 }
 
+func (c *AgentBridgeServiceHTTPClientImpl) CreateDraftPullRequest(ctx context.Context, in *CreateDraftPullRequestRequest, opts ...http.CallOption) (*DraftPullRequest, error) {
+	var out DraftPullRequest
+	pattern := "/v1/agentbridge/tasks/{id}/draft-pull-request"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationAgentBridgeServiceCreateDraftPullRequest))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *AgentBridgeServiceHTTPClientImpl) DeleteAgent(ctx context.Context, in *DeleteAgentRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
 	var out emptypb.Empty
 	pattern := "/v1/agentbridge/agents/{agent_key}"
@@ -474,6 +571,19 @@ func (c *AgentBridgeServiceHTTPClientImpl) DispatchTask(ctx context.Context, in 
 	opts = append(opts, http.Operation(OperationAgentBridgeServiceDispatchTask))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *AgentBridgeServiceHTTPClientImpl) GetDraftPullRequestStatus(ctx context.Context, in *GetTaskRequest, opts ...http.CallOption) (*DraftPullRequestStatus, error) {
+	var out DraftPullRequestStatus
+	pattern := "/v1/agentbridge/tasks/{id}/draft-pull-request"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationAgentBridgeServiceGetDraftPullRequestStatus))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -551,6 +661,19 @@ func (c *AgentBridgeServiceHTTPClientImpl) ProbeAgent(ctx context.Context, in *P
 	pattern := "/v1/agentbridge/agents/probe"
 	path := binding.EncodeURL(pattern, in, false)
 	opts = append(opts, http.Operation(OperationAgentBridgeServiceProbeAgent))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *AgentBridgeServiceHTTPClientImpl) ResumeCodingSession(ctx context.Context, in *ResumeCodingSessionRequest, opts ...http.CallOption) (*CodingTask, error) {
+	var out CodingTask
+	pattern := "/v1/agentbridge/tasks/{id}/resume-session"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationAgentBridgeServiceResumeCodingSession))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {

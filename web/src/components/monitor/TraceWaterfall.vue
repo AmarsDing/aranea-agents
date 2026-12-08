@@ -32,7 +32,12 @@
           :key="node.id"
           class="span-wf__row"
           :class="{ 'span-wf__row--selected': node.id === selectedId }"
+          role="button"
+          tabindex="0"
+          :aria-pressed="node.id === selectedId"
           @click="emit('select', node.id)"
+          @keydown.enter.prevent="emit('select', node.id)"
+          @keydown.space.prevent="emit('select', node.id)"
         >
           <div class="span-wf__name-cell row items-center no-wrap">
             <span class="span-wf__indent" :style="{ width: `${node.depth * indentPx}px` }" />
@@ -112,7 +117,7 @@ function durationLabel(node: TraceSpanNode): string {
 }
 
 .span-wf__empty {
-  color: var(--color-text-secondary);
+  color: var(--nt-text-2);
 }
 
 .span-wf__ruler {
@@ -129,22 +134,22 @@ function durationLabel(node: TraceSpanNode): string {
   position: relative;
   flex: 1;
   height: 18px;
-  border-bottom: 1px solid var(--color-border-soft);
+  border-bottom: 1px solid var(--nt-border-0);
 }
 
 .span-wf__ruler-tick {
   position: absolute;
   bottom: 0;
   height: 6px;
-  border-left: 1px solid var(--color-border-soft);
+  border-left: 1px solid var(--nt-border-0);
 }
 
 .span-wf__ruler-label {
   position: absolute;
   bottom: 7px;
   left: 3px;
-  font-size: 10px;
-  color: var(--color-text-secondary);
+  font-size: var(--nt-fs-micro);
+  color: var(--nt-text-2);
   white-space: nowrap;
 }
 
@@ -153,12 +158,12 @@ function durationLabel(node: TraceSpanNode): string {
 }
 
 .span-wf__rows {
-  border: 1px solid var(--glass-border);
-  border-radius: 12px;
+  border: 1px solid var(--nt-border-1);
+  border-radius: var(--nt-radius-l);
   padding: var(--nt-space-2) 0;
   max-height: 52vh;
   overflow-y: auto;
-  background: color-mix(in srgb, var(--canvas-base) 30%, transparent);
+  background: var(--nt-data-inset);
 }
 
 .span-wf__row {
@@ -166,25 +171,30 @@ function durationLabel(node: TraceSpanNode): string {
   align-items: center;
   min-height: 28px;
   padding: var(--nt-space-1) var(--nt-space-3) var(--nt-space-1) 0;
-  border-radius: 6px;
+  border-radius: var(--nt-radius-s);
   cursor: pointer;
   gap: var(--nt-space-2);
 }
 
 .span-wf__row:hover {
-  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  background: color-mix(in srgb, var(--nt-accent) 8%, transparent);
+}
+
+.span-wf__row:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .span-wf__row--selected,
 .span-wf__row--selected:hover {
-  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
-  box-shadow: inset 2px 0 0 var(--color-accent);
+  background: color-mix(in srgb, var(--nt-accent) 16%, transparent);
+  box-shadow: inset 2px 0 0 var(--nt-accent);
 }
 
 .span-wf__name-cell {
   flex: 0 0 300px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
   padding-left: var(--nt-space-2);
 }
 
@@ -196,25 +206,25 @@ function durationLabel(node: TraceSpanNode): string {
   flex-shrink: 0;
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: var(--nt-radius-pill);
   margin-right: var(--nt-space-2);
-  background: var(--color-text-icon-muted);
+  background: var(--nt-text-3);
 }
 
 .span-wf__dot--ok {
-  background: var(--color-success);
+  background: var(--nt-success);
 }
 
 .span-wf__dot--error {
-  background: var(--color-danger);
+  background: var(--nt-danger);
 }
 
 .span-wf__dot--warn {
-  background: var(--color-warning);
+  background: var(--nt-warn);
 }
 
 .span-wf__dot--running {
-  background: var(--color-accent);
+  background: var(--nt-accent);
   animation: span-wf-pulse 1.4s ease-in-out infinite;
 }
 
@@ -233,8 +243,8 @@ function durationLabel(node: TraceSpanNode): string {
   position: relative;
   flex: 1;
   height: 14px;
-  border-radius: 4px;
-  background-image: linear-gradient(to right, var(--color-border-soft) 1px, transparent 1px);
+  border-radius: var(--nt-radius-s);
+  background-image: linear-gradient(to right, var(--nt-border-0) 1px, transparent 1px);
   background-size: 25% 100%;
 }
 
@@ -242,34 +252,34 @@ function durationLabel(node: TraceSpanNode): string {
   position: absolute;
   top: 2px;
   height: 10px;
-  border-radius: 4px;
-  background: var(--color-info);
+  border-radius: var(--nt-radius-s);
+  background: var(--nt-info);
   min-width: 4px;
 }
 
 .span-wf__bar--ok {
-  background: color-mix(in srgb, var(--color-success) 80%, transparent);
+  background: color-mix(in srgb, var(--nt-success) 80%, transparent);
 }
 
 .span-wf__bar--error {
-  background: color-mix(in srgb, var(--color-danger) 85%, transparent);
+  background: color-mix(in srgb, var(--nt-danger) 85%, transparent);
 }
 
 .span-wf__bar--warn {
-  background: color-mix(in srgb, var(--color-warning) 85%, transparent);
+  background: color-mix(in srgb, var(--nt-warn) 85%, transparent);
 }
 
 .span-wf__bar--idle {
-  background: color-mix(in srgb, var(--color-info) 70%, transparent);
+  background: color-mix(in srgb, var(--nt-info) 70%, transparent);
 }
 
 .span-wf__bar--running {
   background: repeating-linear-gradient(
     45deg,
-    var(--color-accent),
-    var(--color-accent) 6px,
-    color-mix(in srgb, var(--color-accent) 40%, transparent) 6px,
-    color-mix(in srgb, var(--color-accent) 40%, transparent) 12px
+    var(--nt-accent),
+    var(--nt-accent) 6px,
+    color-mix(in srgb, var(--nt-accent) 40%, transparent) 6px,
+    color-mix(in srgb, var(--nt-accent) 40%, transparent) 12px
   );
   animation: span-wf-slide 1.2s linear infinite;
 }
@@ -283,12 +293,13 @@ function durationLabel(node: TraceSpanNode): string {
 .span-wf__duration {
   flex: 0 0 72px;
   text-align: right;
-  font-size: 11px;
-  color: var(--color-text-secondary);
+  font-size: var(--nt-fs-micro);
+  font-variant-numeric: tabular-nums;
+  color: var(--nt-text-2);
 }
 
 .text-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--nt-font-mono);
 }
 
 @media (width <= 900px) {

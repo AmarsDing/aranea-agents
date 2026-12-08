@@ -1,5 +1,4 @@
-// Container: approved — feature-local ops panel; manages delivery/turn-job data // through channels store.
-Self-contained CRUD lifecycle within this panel.
+<!-- Container: approved — feature-local ops panel; manages delivery/turn-job data through channels store. Self-contained CRUD lifecycle within this panel. -->
 <template>
   <div class="channel-deliveries-panel">
     <div class="row items-center justify-between q-mb-sm">
@@ -14,7 +13,7 @@ Self-contained CRUD lifecycle within this panel.
         @click="load"
       />
     </div>
-    <p class="text-caption text-grey-7 q-mb-sm">{{ t('channelEditor.deliveriesHint') }}</p>
+    <p class="text-caption app-text-secondary q-mb-sm">{{ t('channelEditor.deliveriesHint') }}</p>
     <q-banner v-if="error" dense rounded class="bg-negative text-white q-mb-sm">{{ error }}</q-banner>
     <AppRegistryTable
       :rows="rows"
@@ -52,7 +51,7 @@ Self-contained CRUD lifecycle within this panel.
         <q-td :props="slotProps">{{ slotProps.row.updated_at || slotProps.row.created_at || '—' }}</q-td>
       </template>
       <template #no-data>
-        <div class="full-width text-center text-grey-6 q-pa-md">{{ t('channelEditor.deliveriesEmpty') }}</div>
+        <div class="full-width text-center app-text-secondary q-pa-md">{{ t('channelEditor.deliveriesEmpty') }}</div>
       </template>
     </AppRegistryTable>
   </div>
@@ -93,19 +92,28 @@ function payloadPreview(raw: string) {
   return compact ? (compact.length > 80 ? `${compact.slice(0, 80)}…` : compact) : '—';
 }
 
+let loadSeq = 0;
+
 async function load() {
-  if (!props.channelId) return;
+  const id = props.channelId;
+  if (!id) return;
+  const seq = ++loadSeq;
   loading.value = true;
   error.value = '';
   try {
-    rows.value = await channelsStore.loadDeliveries(props.channelId, 30);
+    const nextRows = await channelsStore.loadDeliveries(id, 30);
+    if (seq !== loadSeq) return;
+    rows.value = nextRows;
     // Agent 名称只是装饰：名册读不到时照样显示投递记录（列里退回显示 ID）
     if (channelsStore.routingAgents.length > 0) agentCache.value = channelsStore.routingAgents;
     else void channelsStore.loadRoutingOptions().then((r) => (agentCache.value = r.agents)).catch(() => undefined);
   } catch (err) {
+    if (seq !== loadSeq) return;
     error.value = err instanceof Error ? err.message : t('channelEditor.loadFailed');
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 

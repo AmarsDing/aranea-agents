@@ -14,8 +14,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lib/pq"
 )
@@ -160,5 +163,156 @@ func TestAppendPoisonRecords(t *testing.T) {
 	}
 	if back.Event.UID != "p1" {
 		t.Fatalf("首行事件 uid 应为 p1: %s", back.Event.UID)
+	}
+}
+
+func TestTruncateUTF8RuneSafe(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		n    int
+		want string
+	}{
+		{"空串", "", 10, ""},
+		{"零上限", "你好世界", 0, ""},
+		{"负上限", "你好世界", -5, ""},
+		{"未超长中文", "你好世界", 12, "你好世界"},
+		{"中文边界不拆字符", "你好世界测试", 10, "你好…"},
+		{"混合ASCII与中文", "a你好世界", 10, "a你好…"},
+		{"极小预算放不下省略号", "你好", 2, ""},
+		{"极小预算刚好放ASCII", "abcd", 3, "abc"},
+		{"4字节Emoji不拆", "🚀🚀🚀", 10, "🚀…"},
+		{"非法UTF8先消毒再截断", "错\xff误信息很长很长", 12, "错\ufffd误…"},
+	}
+	for _, c := range cases {
+		got := truncate(c.in, c.n)
+		if got != c.want {
+			t.Fatalf("%s: truncate(%q, %d) = %q, want %q", c.name, c.in, c.n, got, c.want)
+		}
+		if !utf8.ValidString(got) {
+			t.Fatalf("%s: 结果必须是合法 UTF-8: %q", c.name, got)
+		}
+		if c.n > 0 && len(got) > c.n {
+			t.Fatalf("%s: 结果字节数 %d 超过上限 %d: %q", c.name, len(got), c.n, got)
+		}
+	}
+
+	// 压测所有切点长度，确保长中文串在任意上限下均合法 UTF-8 且不超 Ent MaxLen 字节限制。
+	longZH := "异常详情：" + strings.Repeat("死信重放失败原因中文描述", 120)
+	for _, limit := range []int{64, 128, 256, 1024} {
+		got := truncate(longZH, limit)
+		if !utf8.ValidString(got) {
+			t.Fatalf("limit=%d: 截断后出现非法 UTF-8", limit)
+		}
+		if len(got) > limit {
+			t.Fatalf("limit=%d: 字节数 %d 超过上限", limit, len(got))
+		}
+		if !strings.HasSuffix(got, "…") {
+			t.Fatalf("limit=%d: 超长字符串应以省略号收尾", limit)
+		}
+	}
+
+	// 端到端写入 ceoboard_audit 与 ceoboard_dead_letters.reason，验证 Ent MaxLen 与读回均正常。
+	st := openTest(t)
+	ctx := context.Background()
+	if err := st.AddAudit(ctx, strings.Repeat("用户", 80), strings.Repeat("动作", 40), strings.Repeat("目标", 150), false, longZH); err != nil {
+		t.Fatalf("长中文审计落库失败: %v", err)
+	}
+	audits, err := st.ListAudit(ctx, 10, "")
+	if err != nil || len(audits) != 1 {
+		t.Fatalf("读取审计失败: len=%d err=%v", len(audits), err)
+	}
+	for _, field := range []string{audits[0].Actor, audits[0].Action, audits[0].Target, audits[0].Detail} {
+		if !utf8.ValidString(field) {
+			t.Fatalf("审计字段含非法 UTF-8: %q", field)
+		}
+	}
+	dlID, err := st.AddDeadLetter(ctx, "webhook-process", "aranea", "zh-trunc-1", `{"x":1}`, longZH)
+	if err != nil {
+		t.Fatalf("长中文死信 reason 落库失败: %v", err)
+	}
+	dl, err := st.GetDeadLetter(ctx, dlID)
+	if err != nil {
+		t.Fatalf("读取死信失败: %v", err)
+	}
+	if !utf8.ValidString(dl.Reason) || len(dl.Reason) > 1024 {
+		t.Fatalf("死信 reason 截断异常: valid=%v len=%d", utf8.ValidString(dl.Reason), len(dl.Reason))
+	}
+}
+
+func TestMarkReplayedAtomicAndRetryFailedDelivery(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mark-replay.db")
+	st, db := openFileStore(t, path)
+	t.Cleanup(func() { st.client.Close(); db.Close() })
+	ctx := context.Background()
+
+	// 1. 不存在的死信返回 NotFound。
+	if err := st.MarkReplayed(ctx, 99999); !IsNotFound(err) {
+		t.Fatalf("不存在的死信应返回 NotFound, 实际 %v", err)
+	}
+
+	// 2. 并发 MarkReplayed: 仅允许恰好 1 个成功，其余全部返回 ErrDeadLetterAlreadyReplayed。
+	id, err := st.AddDeadLetter(ctx, "webhook-process", "aranea", "atomic-1", `{"event":"x"}`, "err")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const workers = 12
+	var okCnt, alreadyCnt atomic.Int32
+	var otherErrs sync.Mutex
+	var unexpected []error
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			err := st.MarkReplayed(ctx, id)
+			switch {
+			case err == nil:
+				okCnt.Add(1)
+			case errors.Is(err, ErrDeadLetterAlreadyReplayed):
+				alreadyCnt.Add(1)
+			default:
+				otherErrs.Lock()
+				unexpected = append(unexpected, err)
+				otherErrs.Unlock()
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if len(unexpected) > 0 {
+		t.Fatalf("出现意外错误: %v", unexpected)
+	}
+	if okCnt.Load() != 1 || alreadyCnt.Load() != workers-1 {
+		t.Fatalf("原子 MarkReplayed 应恰好 1 成功 %d 冲突, 实际 ok=%d conflict=%d", workers-1, okCnt.Load(), alreadyCnt.Load())
+	}
+
+	// 3. RetryFailedDelivery: failed 行可升级为 ok；已 ok 行保持幂等不变。
+	now := time.Now().UTC()
+	if inserted, err := st.InsertDelivery(ctx, &Delivery{
+		Key: "k-retry", Source: "aranea", At: now.Add(-time.Minute), Status: "failed", Error: "bad json", Fields: "{}",
+	}); err != nil || !inserted {
+		t.Fatalf("首插 failed 投递失败: inserted=%v err=%v", inserted, err)
+	}
+	updated, err := st.RetryFailedDelivery(ctx, &Delivery{
+		Key: "k-retry", Source: "aranea", Event: "opportunity.created", EntityID: "o-1",
+		At: now, Digest: "abc", Fields: `{"id":"o-1"}`, Status: "ok", Error: "",
+	})
+	if err != nil || !updated {
+		t.Fatalf("failed 投递应允许升级为 ok: updated=%v err=%v", updated, err)
+	}
+	// 再次对已 ok 行调用 RetryFailedDelivery 必须返回 updated=false（去重不覆盖）。
+	updated2, err := st.RetryFailedDelivery(ctx, &Delivery{
+		Key: "k-retry", Source: "aranea", Event: "opportunity.other", EntityID: "o-2",
+		At: now.Add(time.Minute), Digest: "def", Fields: `{}`, Status: "ok",
+	})
+	if err != nil || updated2 {
+		t.Fatalf("已 ok 投递不得再次被覆盖: updated=%v err=%v", updated2, err)
+	}
+	ds, err := st.RecentDeliveries(ctx, "aranea", 10)
+	if err != nil || len(ds) != 1 || ds[0].Status != "ok" || ds[0].Event != "opportunity.created" {
+		t.Fatalf("投递状态不符: ds=%+v err=%v", ds, err)
 	}
 }

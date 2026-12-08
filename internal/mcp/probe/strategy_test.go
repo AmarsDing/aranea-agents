@@ -361,3 +361,36 @@ func TestAuthAwareProbe_ConstructsCustomHeader(t *testing.T) {
 		t.Error("expected no Authorization header when custom HeaderName is set")
 	}
 }
+
+func TestAuthAwareProbe_BuildAuthHeaders_DedupesAndAvoidsDoubleBearer(t *testing.T) {
+	p := NewAuthAwareProbe(nil)
+	headers := p.buildAuthHeaders(config.ServerConfig{
+		Headers: map[string]string{
+			"authorization": "Bearer stale",
+			"X-Custom":      "ok",
+		},
+	}, "Bearer fresh-token")
+	if _, hasLower := headers["authorization"]; hasLower {
+		t.Errorf("expected lowercase authorization key to be removed, got %#v", headers)
+	}
+	if headers["Authorization"] != "Bearer fresh-token" {
+		t.Errorf("expected no double Bearer prefix, got %q", headers["Authorization"])
+	}
+}
+
+func TestFullHandshakeProbe_StreamableBlocksPrivateIP(t *testing.T) {
+	p := &FullHandshakeProbe{
+		inner: NewAuthAwareProbe(nil),
+		handshake: func(_ context.Context, _ config.ServerConfig, _ map[string]string) ([]string, error) {
+			t.Fatal("handshake must not be called for blocked private IP URL")
+			return nil, nil
+		},
+	}
+	res := p.Probe(context.Background(), config.ServerConfig{
+		Transport: config.TransportStreamable,
+		URL:       "http://127.0.0.1:5436/mcp",
+	})
+	if res.OK || res.Status != "error" {
+		t.Fatalf("expected SSRF error for loopback streamable URL, got %+v", res)
+	}
+}

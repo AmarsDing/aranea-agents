@@ -14,6 +14,9 @@ func (s *SessionService) ExportSession(ctx context.Context, req *v1.ExportSessio
 	if s.uc == nil {
 		return nil, apierror.Internal("SESSION", "session usecase unavailable")
 	}
+	if err := s.assertSessionAccess(ctx, req.GetId()); err != nil {
+		return nil, err
+	}
 	content, filename, contentType, err := s.uc.Export(ctx, req.GetId(), req.GetFormat())
 	if err != nil {
 		return nil, mapSessionErr(err)
@@ -34,6 +37,9 @@ func (s *SessionService) ListSessionRuns(ctx context.Context, req *v1.ListSessio
 	if sessionID == "" {
 		return nil, apierror.BadRequest("SESSION", "session_id is required")
 	}
+	if err := s.assertSessionAccess(ctx, sessionID); err != nil {
+		return nil, err
+	}
 	items, total, err := s.runs.ListBySession(ctx, sessionID, int(req.GetLimit()), int(req.GetOffset()))
 	if err != nil {
 		return nil, mapSessionErr(err)
@@ -53,6 +59,9 @@ func (s *SessionService) ListSessionParticipants(ctx context.Context, req *v1.Li
 	sessionID := strings.TrimSpace(req.GetSessionId())
 	if sessionID == "" {
 		return nil, apierror.BadRequest("SESSION", "session_id is required")
+	}
+	if err := s.assertSessionAccess(ctx, sessionID); err != nil {
+		return nil, err
 	}
 	rows, err := s.uc.ListParticipants(ctx, sessionID)
 	if err != nil {

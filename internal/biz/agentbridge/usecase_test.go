@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -227,6 +228,7 @@ func (m *mockTaskRepo) ListActive(_ context.Context) ([]*CodingTask, error) {
 			out = append(out, &cp)
 		}
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
 }
 
@@ -316,14 +318,51 @@ func (l *mockListener) waitN(t *testing.T, n int) []*CodingTask {
 // ---------- ACP mock ----------
 
 type mockACPSession struct {
-	mu       sync.Mutex
-	promptFn func(ctx context.Context, cwd, prompt string, h EventHandler) (string, error)
+	mu        sync.Mutex
+	promptFn  func(ctx context.Context, cwd, prompt string, h EventHandler) (string, error)
+	prepareFn func(ctx context.Context, cwd string, h EventHandler) (string, error)
+	loadFn    func(ctx context.Context, cwd, sessionID string) error
+	killFn    func()
+	caps      SessionCapabilities
+	sessionID string
 	// cancelCh 模拟真实 ACPSession.Cancel 中断进行中的 Prompt。
 	cancelCh chan struct{}
 	closed   bool
 	pid      int   // M4 P0-2b：模拟子进程 PID（0 时 ProcessPID 返回默认 4321）
 	pingErr  error // M4 P3：`_aranea/ping` 探测注入错误（nil=pong）
 	killed   bool  // M4 P3：取消宽限升级链强杀标记
+}
+
+func (s *mockACPSession) Prepare(ctx context.Context, cwd string, h EventHandler) (string, error) {
+	if s.prepareFn != nil {
+		return s.prepareFn(ctx, cwd, h)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sessionID == "" {
+		s.sessionID = "acp-session"
+	}
+	return s.sessionID, nil
+}
+
+func (s *mockACPSession) Load(ctx context.Context, cwd, sessionID string) error {
+	var err error
+	if s.loadFn != nil {
+		err = s.loadFn(ctx, cwd, sessionID)
+	}
+	if err == nil {
+		s.mu.Lock()
+		s.sessionID = sessionID
+		s.mu.Unlock()
+	}
+	return err
+}
+
+func (s *mockACPSession) Capabilities() SessionCapabilities { return s.caps }
+func (s *mockACPSession) SessionID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessionID
 }
 
 func (s *mockACPSession) Prompt(ctx context.Context, cwd, prompt string, h EventHandler) (string, error) {
@@ -340,6 +379,9 @@ func (s *mockACPSession) Cancel(_ context.Context) error {
 }
 
 func (s *mockACPSession) Kill(_ context.Context) error {
+	if s.killFn != nil {
+		s.killFn()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.killed = true
@@ -983,6 +1025,270 @@ func TestUsecase_RecoverReapsOrphanPIDs(t *testing.T) {
 	}
 	if got := e2.tasks.byID[tk.ID].Status; got != StatusFailed {
 		t.Fatalf("task = %s, want failed", got)
+	}
+}
+
+func TestUsecase_DispatchPersistsRealSessionBeforePrompt(t *testing.T) {
+	e := newTestEnv()
+	e.seedAgent("codebuddy", true)
+	e.seedProject("proj", `F:\proj`)
+	sess := &mockACPSession{
+		prepareFn: func(context.Context, string, EventHandler) (string, error) { return "real-provider-session", nil },
+		promptFn: func(_ context.Context, _, _ string, _ EventHandler) (string, error) {
+			active, err := e.tasks.ListActive(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(active) != 1 || active[0].ACPSessionID != "real-provider-session" {
+				t.Fatalf("prompt observed tasks = %+v, want persisted real session", active)
+			}
+			return "done", nil
+		},
+	}
+	e.factory.sessions = []*mockACPSession{sess}
+	if _, err := e.uc.Dispatch(context.Background(), DispatchInput{
+		SessionID: "s1", AgentKey: "codebuddy", ProjectQuery: "proj", Prompt: "original", Handler: noopHandler(),
+	}); err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	waitStatus(t, e.tasks, "task-1", StatusDone)
+}
+
+func TestUsecase_DispatchRejectsPlaceholderSessionID(t *testing.T) {
+	e := newTestEnv()
+	e.seedAgent("codebuddy", true)
+	e.seedProject("proj", `F:\proj`)
+	sess := &mockACPSession{
+		prepareFn: func(context.Context, string, EventHandler) (string, error) {
+			active, err := e.tasks.ListActive(context.Background())
+			if err != nil {
+				return "", err
+			}
+			return active[0].ID, nil
+		},
+		promptFn: func(context.Context, string, string, EventHandler) (string, error) {
+			t.Fatal("prompt must not run with a placeholder session ID")
+			return "", nil
+		},
+	}
+	e.factory.sessions = []*mockACPSession{sess}
+	if _, err := e.uc.Dispatch(context.Background(), DispatchInput{
+		SessionID: "s1", AgentKey: "codebuddy", ProjectQuery: "proj", Prompt: "original", Handler: noopHandler(),
+	}); err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	got := waitStatus(t, e.tasks, "task-1", StatusFailed)
+	if !strings.Contains(got.Error, "invalid session ID") {
+		t.Fatalf("task error = %q", got.Error)
+	}
+}
+
+func TestUsecase_RecoverActiveTasksCapabilityMatrix(t *testing.T) {
+	e := newTestEnv()
+	e.seedAgent("codebuddy", true)
+	e.seedProject("proj", `F:\proj`)
+	loadCalls := 0
+	promptCalls := 0
+	newSession := func(caps SessionCapabilities) *mockACPSession {
+		return &mockACPSession{
+			caps: caps,
+			loadFn: func(context.Context, string, string) error {
+				loadCalls++
+				return nil
+			},
+			promptFn: func(context.Context, string, string, EventHandler) (string, error) {
+				promptCalls++
+				return "", nil
+			},
+		}
+	}
+	e.factory.sessions = []*mockACPSession{newSession(SessionCapabilities{LoadSession: true}), newSession(SessionCapabilities{})}
+	resumable := &CodingTask{Workspace: "default", SessionID: "s", AgentID: "agent-codebuddy", ProjectID: "proj-proj", Status: StatusRunning, ACPSessionID: "real-a", ChildPID: 9911}
+	unsupported := &CodingTask{Workspace: "default", SessionID: "s", AgentID: "agent-codebuddy", ProjectID: "proj-proj", Status: StatusRunning, ACPSessionID: "real-b"}
+	placeholder := &CodingTask{Workspace: "default", SessionID: "s", AgentID: "agent-codebuddy", ProjectID: "proj-proj", Status: StatusRunning}
+	awaiting := &CodingTask{Workspace: "default", SessionID: "s", AgentID: "agent-codebuddy", ProjectID: "proj-proj", Status: StatusAwaitingApproval, ACPSessionID: "real-c"}
+	for _, task := range []*CodingTask{resumable, unsupported, placeholder, awaiting} {
+		if err := e.tasks.Create(context.Background(), task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.tasks.UpdateStatus(context.Background(), placeholder.ID, StatusRunning, StatusRunning, TaskPatch{ACPSessionID: stringPtr(placeholder.ID)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.uc.RecoverActiveTasks(context.Background()); err != nil {
+		t.Fatalf("recover: %v", err)
+	}
+	got, _ := e.tasks.Get(context.Background(), resumable.ID)
+	if got.Status != StatusRunning || got.ChildPID != 0 || got.LivenessState != "lost" {
+		t.Fatalf("resumable task = %+v", got)
+	}
+	for _, task := range []*CodingTask{unsupported, placeholder, awaiting} {
+		got, _ := e.tasks.Get(context.Background(), task.ID)
+		if got.Status != StatusFailed || got.Error == "" {
+			t.Fatalf("task %s = %+v, want failed with reason", task.ID, got)
+		}
+	}
+	if loadCalls != 0 || promptCalls != 0 {
+		t.Fatalf("recovery replayed provider actions: load=%d prompt=%d", loadCalls, promptCalls)
+	}
+}
+
+func TestUsecase_ResumeTaskUnsupportedDoesNotCreateTaskOrReplay(t *testing.T) {
+	e := newTestEnv()
+	e.seedAgent("codebuddy", true)
+	e.seedProject("proj", `F:\proj`)
+	task := &CodingTask{Workspace: "default", SessionID: "s", AgentID: "agent-codebuddy", ProjectID: "proj-proj", Prompt: "original", Status: StatusRunning, ACPSessionID: "real-session"}
+	if err := e.tasks.Create(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	sess := &mockACPSession{promptFn: func(context.Context, string, string, EventHandler) (string, error) {
+		t.Fatal("unsupported resume must not prompt")
+		return "", nil
+	}}
+	e.factory.sessions = []*mockACPSession{sess}
+	if err := e.uc.ResumeTask(context.Background(), task.ID, "continue", noopHandler()); err == nil {
+		t.Fatal("expected unsupported resume error")
+	}
+	got, _ := e.tasks.Get(context.Background(), task.ID)
+	if got.Status != StatusFailed {
+		t.Fatalf("task status = %s, want failed", got.Status)
+	}
+	active, _ := e.tasks.ListActive(context.Background())
+	all, _ := e.tasks.ListRecent(context.Background(), 100, "")
+	if len(active) != 0 || len(all) != 1 {
+		t.Fatalf("resume created duplicate task: active=%d all=%d", len(active), len(all))
+	}
+}
+
+func TestUsecase_ResumeTaskLoadsPersistedSessionAndSendsOnlyContinuation(t *testing.T) {
+	e := newTestEnv()
+	e.seedAgent("codebuddy", true)
+	e.seedProject("proj", `F:\proj`)
+	task := &CodingTask{Workspace: "default", SessionID: "s", AgentID: "agent-codebuddy", ProjectID: "proj-proj", Prompt: "original", Status: StatusRunning, ACPSessionID: "real-session"}
+	if err := e.tasks.Create(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	loaded := make(chan [2]string, 1)
+	prompted := make(chan string, 1)
+	sess := &mockACPSession{
+		caps: SessionCapabilities{LoadSession: true},
+		loadFn: func(_ context.Context, cwd, sessionID string) error {
+			loaded <- [2]string{cwd, sessionID}
+			return nil
+		},
+		promptFn: func(_ context.Context, _, prompt string, _ EventHandler) (string, error) {
+			prompted <- prompt
+			return "done", nil
+		},
+	}
+	e.factory.sessions = []*mockACPSession{sess}
+	if err := e.uc.ResumeTask(context.Background(), task.ID, "continue", noopHandler()); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	select {
+	case got := <-loaded:
+		if got != [2]string{`F:\proj`, "real-session"} {
+			t.Fatalf("loaded = %v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("session/load was not called")
+	}
+	select {
+	case got := <-prompted:
+		if got != "continue" {
+			t.Fatalf("prompt = %q, want only explicit continuation", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("continuation prompt was not sent")
+	}
+	waitStatus(t, e.tasks, task.ID, StatusDone)
+}
+
+func TestUsecase_ResumeTaskLoadFailureMarksNonResumable(t *testing.T) {
+	e := newTestEnv()
+	e.seedAgent("codebuddy", true)
+	e.seedProject("proj", `F:\proj`)
+	task := &CodingTask{Workspace: "default", SessionID: "s", AgentID: "agent-codebuddy", ProjectID: "proj-proj", Prompt: "original", Status: StatusRunning, ACPSessionID: "stale-session"}
+	if err := e.tasks.Create(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	sess := &mockACPSession{caps: SessionCapabilities{LoadSession: true}, loadFn: func(context.Context, string, string) error {
+		return errors.New("stale session")
+	}}
+	e.factory.sessions = []*mockACPSession{sess}
+	if err := e.uc.ResumeTask(context.Background(), task.ID, "continue", noopHandler()); err == nil {
+		t.Fatal("expected load failure")
+	}
+	got, _ := e.tasks.Get(context.Background(), task.ID)
+	if got.Status != StatusFailed || !strings.Contains(got.Error, "stale or unavailable") {
+		t.Fatalf("task = %+v", got)
+	}
+}
+
+func TestUsecase_DispatchAllowsNonProviderSessions(t *testing.T) {
+	e := newTestEnv()
+	e.seedAgent("fleet:tool", true)
+	e.seedProject("proj", `F:\proj`)
+	prompted := false
+	sess := &mockACPSession{
+		prepareFn: func(context.Context, string, EventHandler) (string, error) {
+			return "", ErrProviderSessionUnsupported
+		},
+		promptFn: func(context.Context, string, string, EventHandler) (string, error) {
+			prompted = true
+			return "done", nil
+		},
+	}
+	e.factory.sessions = []*mockACPSession{sess}
+	if _, err := e.uc.Dispatch(context.Background(), DispatchInput{
+		SessionID: "s", AgentKey: "fleet:tool", ProjectQuery: "proj", Prompt: "run", Handler: noopHandler(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, e.tasks, "task-1", StatusDone)
+	if !prompted {
+		t.Fatal("non-provider session was not prompted")
+	}
+}
+
+func TestUsecase_ResumeTaskCancelDuringLoadTerminatesProvider(t *testing.T) {
+	e := newTestEnv()
+	e.uc.livenessCfg.CancelGrace = time.Millisecond
+	e.seedAgent("codebuddy", true)
+	e.seedProject("proj", `F:\proj`)
+	task := &CodingTask{Workspace: "default", SessionID: "s", AgentID: "agent-codebuddy", ProjectID: "proj-proj", Status: StatusRunning, ACPSessionID: "real-session"}
+	if err := e.tasks.Create(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	var killOnce sync.Once
+	killed := make(chan struct{})
+	sess := &mockACPSession{caps: SessionCapabilities{LoadSession: true}}
+	sess.loadFn = func(context.Context, string, string) error {
+		close(started)
+		<-killed
+		return context.Canceled
+	}
+	sess.killFn = func() { killOnce.Do(func() { close(killed) }) }
+	e.factory.sessions = []*mockACPSession{sess}
+	done := make(chan error, 1)
+	go func() { done <- e.uc.ResumeTask(context.Background(), task.ID, "continue", noopHandler()) }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("load did not start")
+	}
+	if err := e.uc.Cancel(context.Background(), task.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("resume did not unblock on cancellation")
+	}
+	waitStatus(t, e.tasks, task.ID, StatusCancelled)
+	if !sess.wasKilled() {
+		t.Fatal("provider was not killed after cancelled load")
 	}
 }
 

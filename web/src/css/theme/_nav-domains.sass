@@ -4,7 +4,6 @@
 //   Harness 页面多，另有一条二级侧栏：领域 → 页面
 //   右下角浮动的指令窗
 // 样稿：E:\teamwork\docs\aranea-agents\design\assets\2026-11-18-blueprint\index.html
-@import "./_nt-tokens.css"
 
 // ——— 模块栏 + Harness 二级侧栏（都在左侧抽屉里） ———
 html body .app-shellnav
@@ -28,8 +27,8 @@ html body .app-rail__brand
   display: grid
   flex: none
   place-items: center
-  width: 36px
-  height: 36px
+  width: 40px
+  height: 40px
   margin-bottom: var(--nt-space-3)
   border: 1px solid var(--nt-accent-border)
   border-radius: var(--nt-radius-m)
@@ -87,16 +86,78 @@ html body .app-sidebar-badge--corner
   right: -8px
   min-width: 16px
   height: 16px
-  padding: 0 4px
-  font-size: 10px
+  padding: 0 var(--nt-space-1)
+  font-size: var(--nt-fs-micro)
   line-height: 16px
 
 html body .app-drail
+  display: flex
   flex: 1
+  flex-direction: column
   min-width: 0
   padding: var(--nt-space-3) var(--nt-space-2)
-  overflow-y: auto
+  overflow: hidden
   border-left: 1px solid var(--nt-border-1)
+
+html body .app-drail__list
+  flex: 1
+  min-height: 0
+  overflow-y: auto
+
+html body .app-drail__foot
+  flex: none
+  margin-top: var(--nt-space-2)
+  padding-top: var(--nt-space-2)
+  border-top: 1px solid var(--nt-border-1)
+
+html body .app-drail__pro
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  min-height: 36px
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &--on
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-text-0)
+
+    .q-icon
+      color: var(--nt-accent)
+
+html body .app-drail__pro-label
+  flex: 1
+  text-align: left
+  font-weight: 500
+
+html body .app-drail__pro-state
+  flex: none
+  padding: 1px var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-bg-2)
+  color: var(--nt-text-2)
+  font: var(--nt-fs-micro) var(--nt-font-mono)
+
+html body .app-drail__pro--on .app-drail__pro-state
+  background: color-mix(in srgb, var(--nt-accent) 18%, transparent)
+  color: var(--nt-accent)
 
 html body .app-drail__head
   margin: 0 0 var(--nt-space-2)
@@ -110,7 +171,7 @@ html body .app-drail__head
 html body .app-sidebar-domains
   display: flex
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
 
 html body .app-sidebar-domain__head
   display: flex
@@ -144,8 +205,8 @@ html body .app-sidebar-domain__icon
   flex: none
   align-items: center
   justify-content: center
-  width: 30px
-  height: 30px
+  width: 32px
+  height: 32px
   background: var(--nt-bg-2)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-m)
@@ -175,7 +236,7 @@ html body .app-sidebar-domain--active .app-sidebar-domain__head
 
 // 展开的领域：子页面挂在一条竖向导轨上
 html body .app-sidebar-domain__items
-  margin: 2px 0 var(--nt-space-2) 22px
+  margin: var(--nt-space-1) 0 var(--nt-space-2) var(--nt-space-6)
   padding-left: var(--nt-space-2)
   border-left: 1px solid var(--nt-border-1)
 
@@ -211,6 +272,74 @@ html body .app-topbar__date
   color: var(--nt-text-1)
   font-size: var(--nt-fs-body)
   white-space: nowrap
+
+html body .app-topbar__quick
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  flex: none
+
+html body .app-topbar__pill
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  height: 32px
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  white-space: nowrap
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &--on
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-text-0)
+
+    .q-icon
+      color: var(--nt-accent)
+
+html body .app-topbar__icon-btn
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 32px
+  height: 32px
+  padding: 0
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-2)
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &--on
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
 
 html body .app-topbar__cmd
   display: inline-flex
@@ -275,7 +404,7 @@ html body .app-domain-tabs__row
 
 // Harness：只有子页签（或什么都没有）时，子页签在左、页面操作靠右；两样都没有时整行收起
 html body .app-domain-tabs--sub
-  flex-wrap: nowrap
+  flex-wrap: wrap
 
   .app-domain-tabs__sub
     flex: 1 1 auto
@@ -283,8 +412,12 @@ html body .app-domain-tabs--sub
 
   .app-domain-tabs__actions
     order: 1
+    flex-shrink: 0
+    max-width: 100%
     margin-left: auto
     padding: var(--nt-space-2) 0
+    overflow-x: auto
+    scrollbar-width: none
 
   &:not(:has(.app-domain-tabs__sub)):has(> .app-domain-tabs__actions:empty)
     display: none
@@ -307,7 +440,7 @@ html body .app-domain-tabs__actions
 html body .app-domain-tabs__list,
 html body .app-domain-tabs__sub
   display: flex
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   margin: 0
   padding: 0
   list-style: none
@@ -316,6 +449,7 @@ html body .app-domain-tabs__tab
   position: relative
   display: inline-flex
   align-items: center
+  gap: var(--nt-space-1)
   min-height: 42px
   padding: 0 var(--nt-space-3)
   color: var(--nt-text-2)
@@ -331,6 +465,15 @@ html body .app-domain-tabs__tab
     outline: var(--focus-ring)
     outline-offset: -4px
     border-radius: var(--nt-radius-s)
+
+html body .app-domain-tabs__badge
+  padding: 1px var(--nt-space-1)
+  border-radius: var(--nt-radius-pill)
+  background: color-mix(in srgb, var(--nt-warn) 16%, transparent)
+  border: 1px solid color-mix(in srgb, var(--nt-warn) 45%, transparent)
+  color: var(--nt-warn)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.4
 
 html body .app-domain-tabs__tab--active
   color: var(--nt-text-0)
@@ -379,7 +522,7 @@ html body .app-domain-tabs__subtab--active
   border-color: var(--nt-accent-border)
   color: var(--nt-text-0)
 
-// ——— 指令入口：平时是贴在页面底边正中的半圆按钮，点开向上展开成输入框 ———
+// ——— 指令与轻量对话入口：平时是贴在页面底边正中的半圆按钮，点开浮起蓝图毛玻璃胶囊与对话舱 ———
 // 居中在内容区里：--app-dock-offset 是左侧常驻栏的宽度，由 MainLayout 传进来
 html body .app-dock__tab,
 html body .app-dock__panel
@@ -387,7 +530,7 @@ html body .app-dock__panel
   left: calc(50% + var(--app-dock-offset, 0px) / 2)
   z-index: 2000
   translate: -50% 0
-  background: var(--nt-glass-bg)
+  -webkit-backdrop-filter: var(--nt-glass-filter)
   backdrop-filter: var(--nt-glass-filter)
 
 html body .app-dock__tab
@@ -396,7 +539,8 @@ html body .app-dock__tab
   place-items: center
   width: 64px
   height: 32px
-  padding: 6px 0 0
+  padding: var(--nt-space-2) 0 0
+  background: var(--nt-glass-bg)
   border: 1px solid var(--nt-accent-border)
   border-bottom: 0
   border-radius: var(--nt-radius-pill) var(--nt-radius-pill) 0 0
@@ -414,30 +558,118 @@ html body .app-dock__tab
     outline: var(--focus-ring)
     outline-offset: 2px
 
-// 展开后：悬浮在内容上的一条磨砂玻璃输入条（不占版面）。半透明底 + 玻璃光泽渐变 + 顶缘内高光，
-// 淡描边，聚焦时描边点亮、外发光；带附件时上面多一行小图，圆角从胶囊收成 12。
+html body .app-dock__tab-live
+  position: absolute
+  top: 6px
+  right: 14px
+  width: 8px
+  height: 8px
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-run)
+  box-shadow: 0 0 8px var(--nt-run)
+
+// 展开后：平时是高 40px（padding 4px + 内控件 32px）的同心胶囊条；展开对话舱或带附件时平滑收敛为 12px 卡片圆角。
+// 磨砂玻璃透明梯度：未选中时明显半透明磨砂退后不挡内容；悬停微提；选中 / 会话中透明感显著收敛（近实磨砂），保证阅读与输入专注清晰。
 html body .app-dock__panel
+  --dock-surface: color-mix(in srgb, var(--nt-shell) 34%, transparent)
+  --dock-body-surface: color-mix(in srgb, var(--nt-bg-0) 14%, transparent)
+  --dock-content-opacity: 0.76
+  --dock-frost-sheen: linear-gradient(162deg, color-mix(in srgb, var(--nt-ink-inverse) 13%, transparent) 0%, color-mix(in srgb, var(--nt-ink-inverse) 4%, transparent) 42%, color-mix(in srgb, var(--nt-ink-inverse) 1.5%, transparent) 100%)
+  --dock-blur: blur(18px) saturate(145%)
   bottom: var(--nt-space-4)
   display: flex
   flex-direction: column
   gap: var(--nt-space-1)
-  width: min(600px, calc(100vw - 32px))
+  width: min(680px, calc(100vw - 32px))
   padding: var(--nt-space-1)
-  background: var(--nt-glass-panel), color-mix(in srgb, var(--nt-glass-bg) 62%, transparent)
-  border: 1px solid var(--nt-glass-border)
+  background-color: var(--dock-surface)
+  background-image: var(--dock-frost-sheen)
+  -webkit-backdrop-filter: var(--dock-blur)
+  backdrop-filter: var(--dock-blur)
+  border: 1px solid color-mix(in srgb, var(--nt-glass-border) 82%, transparent)
   border-radius: var(--nt-radius-pill)
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth), var(--nt-glow-soft)
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-ink-inverse) 14%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--nt-ink-inverse) 4%, transparent), var(--nt-shadow-depth), var(--nt-glow-soft)
   transform-origin: 50% 100%
-  transition: border-color var(--nt-transition), box-shadow var(--nt-transition)
+  transition: background-color 0.22s cubic-bezier(0.4, 0, 0.2, 1), border-color var(--nt-transition), box-shadow var(--nt-transition), border-radius var(--nt-transition), backdrop-filter 0.22s cubic-bezier(0.4, 0, 0.2, 1)
 
   &:focus
     outline: 0
 
-  &:focus-within
-    border-color: var(--nt-accent-border)
-    box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth), var(--nt-glow-accent)
+  &:hover
+    --dock-surface: color-mix(in srgb, var(--nt-shell) 54%, transparent)
+    --dock-body-surface: color-mix(in srgb, var(--nt-bg-0) 28%, transparent)
+    --dock-content-opacity: 0.92
+    --dock-blur: blur(22px) saturate(155%)
+    border-color: var(--nt-border-2)
 
-html body .app-dock__panel--files
+  &:focus-within,
+  &.app-dock__panel--active
+    --dock-surface: color-mix(in srgb, var(--nt-bg-1) 93%, transparent)
+    --dock-body-surface: color-mix(in srgb, var(--nt-bg-0) 82%, transparent)
+    --dock-content-opacity: 1
+    --dock-blur: blur(28px) saturate(170%)
+    border-color: var(--nt-accent-border)
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-ink-inverse) 16%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--nt-ink-inverse) 5%, transparent), var(--nt-shadow-depth), var(--nt-glow-accent)
+
+  &.app-dock__panel--conversing
+    --dock-surface: color-mix(in srgb, var(--nt-bg-1) 96%, transparent)
+    --dock-body-surface: color-mix(in srgb, var(--nt-bg-0) 88%, transparent)
+    --dock-content-opacity: 1
+    --dock-blur: blur(30px) saturate(175%)
+    border-color: var(--nt-accent-border)
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-ink-inverse) 18%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--nt-ink-inverse) 6%, transparent), var(--nt-shadow-depth), var(--nt-glow-accent)
+
+  .app-dock__chat,
+  .app-dock__files,
+  .app-dock__form
+    opacity: var(--dock-content-opacity)
+    transition: opacity 0.22s cubic-bezier(0.4, 0, 0.2, 1)
+
+html body:not(.body--dark) .app-dock__panel
+  --dock-surface: color-mix(in srgb, var(--nt-bg-1) 42%, transparent)
+  --dock-body-surface: color-mix(in srgb, var(--nt-bg-0) 20%, transparent)
+  --dock-frost-sheen: linear-gradient(162deg, color-mix(in srgb, var(--nt-ink-inverse) 64%, transparent) 0%, color-mix(in srgb, var(--nt-ink-inverse) 24%, transparent) 48%, transparent 100%)
+
+  &:hover
+    --dock-surface: color-mix(in srgb, var(--nt-bg-1) 62%, transparent)
+    --dock-body-surface: color-mix(in srgb, var(--nt-bg-0) 36%, transparent)
+
+  &:focus-within,
+  &.app-dock__panel--active
+    --dock-surface: color-mix(in srgb, var(--nt-bg-1) 94%, transparent)
+    --dock-body-surface: color-mix(in srgb, var(--nt-bg-0) 86%, transparent)
+
+  &.app-dock__panel--conversing
+    --dock-surface: color-mix(in srgb, var(--nt-bg-1) 96%, transparent)
+    --dock-body-surface: color-mix(in srgb, var(--nt-bg-0) 90%, transparent)
+
+html[data-visual-quality='eco'] body .app-dock__panel
+  --dock-surface: color-mix(in srgb, var(--nt-bg-1) 84%, transparent)
+  --dock-body-surface: color-mix(in srgb, var(--nt-data-bg) 88%, transparent)
+  --dock-frost-sheen: none
+
+  &:hover
+    --dock-surface: color-mix(in srgb, var(--nt-bg-1) 92%, transparent)
+    --dock-body-surface: color-mix(in srgb, var(--nt-data-bg) 94%, transparent)
+
+  &:focus-within,
+  &.app-dock__panel--active,
+  &.app-dock__panel--conversing
+    --dock-surface: var(--nt-bg-1)
+    --dock-body-surface: var(--nt-data-bg)
+
+  .app-dock__chat-body
+    background-image: none
+
+html[data-visual-quality='eco'] body .app-dock__agent-menu,
+html[data-visual-quality='eco'] body .app-dock__hist-menu
+  background-color: var(--nt-bg-2)
+  background-image: none
+  -webkit-backdrop-filter: none
+  backdrop-filter: none
+
+html body .app-dock__panel--card
+  padding: var(--nt-space-2)
   border-radius: var(--nt-radius-l)
 
 html body .app-dock__panel--drag
@@ -454,44 +686,822 @@ html body .app-dock-leave-to
   opacity: 0
   transform: translateY(24px) scale(0.96)
 
-@media (prefers-reduced-motion: reduce)
-  html body .app-dock-enter-active,
-  html body .app-dock-leave-active
-    transition: none
+// ——— 原地向上浮起的轻量对话舱 ———
+html body .app-dock__chat
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  min-height: 0
+  padding-bottom: var(--nt-space-1)
+  border-bottom: 1px solid var(--nt-border-0)
 
-// 一行：回形针 | 输入 | 发送 | 收起。输入框本身透明，玻璃条就是输入框
-html body .app-dock__form
+html body .app-dock__chat-head
+  display: flex
+  align-items: center
+  gap: calc(var(--nt-space-1) * 1.5)
+  min-height: 30px
+  padding: 0 var(--nt-space-1)
+
+html body .app-dock__agent-btn
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: var(--nt-space-1)
+  height: 26px
+  max-width: 156px
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-0)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    border-color: var(--nt-accent-border)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+html body .app-dock__hist-btn
+  display: inline-flex
+  flex: 0 1 auto
+  min-width: 0
+  max-width: 200px
+  align-items: center
+  gap: var(--nt-space-1)
+  height: 26px
+  padding: 0 var(--nt-space-2)
+  background: transparent
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-micro)
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-bg)
+    border-color: var(--nt-border-1)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+html body .app-dock__hist-title
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+html body .app-dock__hist-count
+  flex: none
+  padding: 0 var(--nt-space-1)
+  background: var(--nt-bg-2)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-3)
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-micro)
+  font-variant-numeric: tabular-nums
+
+// Agent 与历史对话弹层：严格限制最大高度 220px + 紧凑行高 + 滚轮隔离 + 继承母体磨砂质感
+html body .app-dock__agent-menu,
+html body .app-dock__hist-menu
+  width: 220px
+  max-height: 220px
+  background-color: color-mix(in srgb, var(--nt-bg-1) 86%, transparent)
+  background-image: linear-gradient(162deg, color-mix(in srgb, var(--nt-ink-inverse) 12%, transparent) 0%, transparent 60%)
+  -webkit-backdrop-filter: blur(24px) saturate(160%)
+  backdrop-filter: blur(24px) saturate(160%)
+  border: 1px solid var(--nt-glass-border)
+  border-radius: var(--nt-radius-m)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
+  overflow-y: auto
+  overscroll-behavior: contain
+  scrollbar-width: thin
+
+  .app-dock__menu-list.q-list
+    padding: var(--nt-space-1)
+
+    .q-item
+      min-height: 30px
+      margin: 0
+      padding: var(--nt-space-1) var(--nt-space-2)
+      border-radius: var(--nt-radius-s)
+      font-size: var(--nt-fs-caption)
+
+html body .app-dock__hist-menu
+  width: 256px
+
+html body .app-dock__menu-search
+  position: sticky
+  top: 0
+  z-index: 2
   display: flex
   align-items: center
   gap: var(--nt-space-1)
-  margin: 0
-  padding: 0 0 0 var(--nt-space-1)
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background-color: color-mix(in srgb, var(--nt-bg-1) 92%, transparent)
+  -webkit-backdrop-filter: blur(16px)
+  backdrop-filter: blur(16px)
+  border-bottom: 1px solid var(--nt-border-1)
+  color: var(--nt-text-3)
 
   input
     flex: 1
     min-width: 0
-    height: 36px
-    padding: 0 var(--nt-space-1)
+    height: 24px
+    padding: 0
     background: none
     border: 0
     outline: 0
     color: var(--nt-text-0)
     font: inherit
-    font-size: var(--nt-fs-body)
+    font-size: var(--nt-fs-caption)
 
     &::placeholder
       color: var(--nt-text-3)
 
-html body .app-dock__tool,
-html body .app-dock__collapse
+html body .app-dock__hist-del
+  display: grid
+  place-items: center
+  width: 20px
+  height: 20px
+  padding: 0
+  background: transparent
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-3)
+  opacity: 0.65
+  cursor: pointer
+  transition: background-color var(--nt-transition), color var(--nt-transition), opacity var(--nt-transition)
+
+  &:hover
+    background: color-mix(in srgb, var(--nt-danger) 14%, transparent)
+    color: var(--nt-danger)
+    opacity: 1
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 1px
+
+html body .app-dock__agent-badge
+  display: inline-grid
   flex: none
+  place-items: center
+  width: 16px
+  height: 16px
+  color: var(--nt-ai)
+  font-size: var(--nt-fs-micro)
+  line-height: 1
+
+html body .app-dock__agent-name
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+html body .app-dock__menu-avatar
+  min-width: 20px
+  padding-right: var(--nt-space-1)
+
+html body .app-dock__chat-state
+  display: inline-flex
+  flex: 1
+  min-width: 0
+  align-items: center
+  gap: var(--nt-space-1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+  &--live
+    color: var(--nt-run)
+
+html body .app-dock__state-dot
+  flex: none
+  width: 6px
+  height: 6px
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-success)
+
+html body .app-dock__chat-state--live .app-dock__state-dot
+  background: var(--nt-run)
+  animation: app-dock-pulse 1.4s ease-in-out infinite
+
+html body .app-dock__chat-acts
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: calc(var(--nt-space-1) / 2)
+
+html body .app-dock__head-icon
+  display: grid
+  flex: none
+  place-items: center
+  width: 26px
+  height: 26px
+  padding: 0
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
   color: var(--nt-text-2)
+  cursor: pointer
+  transition: background-color var(--nt-transition), color var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &--accent
+    color: var(--nt-accent)
+
+    &:hover
+      background: var(--nt-accent-soft)
+      border-color: var(--nt-accent-border)
+      color: var(--nt-accent)
+
+  &--danger:hover
+    background: color-mix(in srgb, var(--nt-danger) 14%, transparent)
+    border-color: color-mix(in srgb, var(--nt-danger) 36%, transparent)
+    color: var(--nt-danger)
+
+// 对话流视窗：随母体面板联动的磨砂玻璃内凹视窗 + 同心 8px 圆角 + overscroll 隔离
+html body .app-dock__chat-body
+  display: flex
+  flex-direction: column
+  min-height: 140px
+  max-height: min(360px, calc(100dvh - 200px))
+  padding: var(--nt-space-3)
+  background-color: var(--dock-body-surface)
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--nt-ink-inverse) 4%, transparent) 0%, transparent 28%)
+  border: 1px solid color-mix(in srgb, var(--nt-border-1) 75%, transparent)
+  border-radius: var(--nt-radius-m)
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-ink-inverse) 6%, transparent)
+  overflow-y: auto
+  overscroll-behavior: contain
+  scrollbar-width: thin
+  transition: background-color 0.22s cubic-bezier(0.4, 0, 0.2, 1), border-color var(--nt-transition)
+
+html body .app-dock__chat-empty
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+  margin: auto 0
+
+html body .app-dock__empty-lead
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-2)
+
+html body .app-dock__empty-copy
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  min-width: 0
+
+  strong
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-body)
+    font-weight: 600
+    line-height: 1.4
+
+  p
+    margin: 0
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-caption)
+    line-height: 1.5
+
+html body .app-dock__starters
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-2)
+  padding-left: var(--nt-space-8)
+
+html body .app-dock__starter
+  padding: var(--nt-space-1) var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-1)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  text-align: left
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+html body .app-dock__msg-list
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+
+html body .app-dock__msg
+  display: flex
+  min-width: 0
+
+  &--user
+    justify-content: flex-end
+
+  &--assistant
+    align-items: flex-start
+    gap: var(--nt-space-2)
+
+html body .app-dock__user-bubble
+  max-width: 84%
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-accent-soft)
+  border: 1px solid var(--nt-accent-border)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-body)
+  line-height: 1.55
+
+html body .app-dock__user-text
+  margin: 0
+  white-space: pre-wrap
+  word-break: break-word
+
+html body .app-dock__msg-files
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-1)
+  margin: var(--nt-space-1) 0 0
+  padding: 0
+  list-style: none
+
+  li
+    padding: 0 var(--nt-space-2)
+    background: var(--nt-bg-2)
+    border: 1px solid var(--nt-border-1)
+    border-radius: var(--nt-radius-s)
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-micro)
+
+// 24×24px 离散身份座，对齐首行文字垂直中心（22px 行高 - 24px 高度 ≈ 顶部微调 0）
+html body .app-dock__ai-seat
+  display: grid
+  flex: none
+  place-items: center
+  width: 24px
+  height: 24px
+  background: color-mix(in srgb, var(--nt-ai) 14%, transparent)
+  border: 1px solid color-mix(in srgb, var(--nt-ai) 36%, transparent)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-ai)
+  font-size: var(--nt-fs-caption)
+  line-height: 1
+
+html body .app-dock__ai-main
+  display: flex
+  flex: 1
+  flex-direction: column
+  gap: var(--nt-space-1)
+  min-width: 0
+
+html body .app-dock__step-pill
+  display: inline-flex
+  align-items: center
+  align-self: flex-start
+  gap: var(--nt-space-1)
+  max-width: 100%
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  background: color-mix(in srgb, var(--nt-ai) 10%, transparent)
+  border-left: 2px solid var(--nt-ai)
+  border-radius: 0 var(--nt-radius-s) var(--nt-radius-s) 0
+  color: var(--nt-ai)
+  font-size: var(--nt-fs-caption)
+
+  &--tool
+    background: color-mix(in srgb, var(--nt-run) 10%, transparent)
+    border-left-color: var(--nt-run)
+    color: var(--nt-run)
+    font-family: var(--nt-font-mono)
+
+    .app-dock__state-dot
+      background: var(--nt-run)
+      animation: app-dock-pulse 1.2s ease-in-out infinite
+
+html body .app-dock__step-text
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+html body .app-dock__ai-md
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-body)
+  line-height: 1.6
+  word-break: break-word
+
+  :is(h1, h2, h3, h4, h5, h6)
+    margin: var(--nt-space-3) 0 var(--nt-space-1)
+    color: var(--nt-text-0)
+    font-weight: 600
+    line-height: 1.35
+    letter-spacing: 0
+
+    &:first-child
+      margin-top: 0
+
+  h1
+    font-size: var(--nt-fs-title)
+
+  h2
+    padding-bottom: var(--nt-space-1)
+    border-bottom: 1px solid var(--nt-border-1)
+    font-size: calc(var(--nt-fs-body) + 1px)
+
+  h3,
+  h4,
+  h5,
+  h6
+    font-size: var(--nt-fs-body)
+
+  p
+    margin: 0 0 var(--nt-space-2)
+
+    &:last-child
+      margin-bottom: 0
+
+  strong
+    color: var(--nt-text-0)
+    font-weight: 600
+
+  a
+    color: var(--nt-accent)
+    text-decoration: none
+
+    &:hover
+      text-decoration: underline
+
+  ul,
+  ol
+    margin: var(--nt-space-1) 0 var(--nt-space-2)
+    padding-left: var(--nt-space-4)
+
+    &:last-child
+      margin-bottom: 0
+
+  li + li
+    margin-top: var(--nt-space-1)
+
+  hr
+    margin: var(--nt-space-2) 0
+    border: 0
+    border-top: 1px solid var(--nt-border-1)
+
+  blockquote
+    margin: var(--nt-space-2) 0
+    padding: var(--nt-space-1) var(--nt-space-3)
+    background: color-mix(in srgb, var(--nt-bg-2) 45%, transparent)
+    border-left: 2px solid var(--nt-accent-border)
+    border-radius: 0 var(--nt-radius-s) var(--nt-radius-s) 0
+    color: var(--nt-text-1)
+
+  table
+    margin: var(--nt-space-2) 0
+    border-radius: var(--nt-radius-s)
+    font-size: var(--nt-fs-caption)
+
+  thead
+    background: color-mix(in srgb, var(--nt-bg-2) 64%, transparent)
+
+  th,
+  td
+    padding: var(--nt-space-1) var(--nt-space-2)
+    border-color: var(--nt-border-1)
+
+  th
+    color: var(--nt-text-1)
+    font-size: var(--nt-fs-micro)
+
+  td
+    color: var(--nt-text-0)
+
+  > pre
+    margin: var(--nt-space-2) 0
+    padding: var(--nt-space-2)
+    background: color-mix(in srgb, var(--nt-bg-0) 70%, transparent)
+    border: 1px solid var(--nt-border-1)
+    border-radius: var(--nt-radius-s)
+    overflow-x: auto
+    font-family: var(--nt-font-mono)
+    font-size: var(--nt-fs-caption)
+
+  .code-block
+    margin: var(--nt-space-2) 0
+    border-radius: var(--nt-radius-m)
+
+    pre
+      padding: var(--nt-space-2) var(--nt-space-3)
+      background: transparent
+      border: 0
+
+  code
+    font-family: var(--nt-font-mono)
+    font-size: var(--nt-fs-caption)
+
+  :not(pre) > code
+    padding: 0 var(--nt-space-1)
+    background: color-mix(in srgb, var(--nt-bg-2) 72%, transparent)
+    border: 1px solid var(--nt-border-0)
+    border-radius: var(--nt-radius-s)
+
+html body .app-dock__ai-err
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2)
+  background: color-mix(in srgb, var(--nt-danger) 12%, transparent)
+  border: 1px solid color-mix(in srgb, var(--nt-danger) 38%, transparent)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-danger)
+  font-size: var(--nt-fs-caption)
+
+html body .app-dock__msg-bar
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  padding-top: calc(var(--nt-space-1) / 2)
+
+html body .app-dock__msg-act
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  height: 24px
+  padding: 0 var(--nt-space-2)
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-3)
+  font: inherit
+  font-size: var(--nt-fs-micro)
+  cursor: pointer
+  transition: background-color var(--nt-transition), color var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &--ok
+    color: var(--nt-success)
+
+// ——— 底部输入主条：左端 32px 同心分段器 | 32px 工具图标 | 带显式边框输入框 | 右端 32px 同心飞机发送圆钮 ———
+html body .app-dock__form
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  margin: 0
+  padding: 0
+
+  input
+    flex: 1
+    min-width: 0
+    height: 32px
+    padding: 0 var(--nt-space-4)
+    background: color-mix(in srgb, var(--nt-field-bg) 78%, transparent)
+    border: 1px solid color-mix(in srgb, var(--nt-border-2) 72%, transparent)
+    border-radius: var(--nt-radius-pill)
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-ink-inverse) 4%, transparent)
+    outline: 0
+    color: var(--nt-text-0)
+    font: inherit
+    font-size: var(--nt-fs-body)
+    transition: background-color var(--nt-transition), border-color var(--nt-transition), box-shadow var(--nt-transition)
+
+    &::placeholder
+      color: var(--nt-text-3)
+
+    &:hover:not(:disabled)
+      background: color-mix(in srgb, var(--nt-field-bg) 92%, var(--nt-bg-2))
+      border-color: var(--nt-border-2)
+
+    &:focus,
+    &:focus-visible
+      background: color-mix(in srgb, var(--nt-field-bg) 96%, var(--nt-bg-1))
+      border-color: var(--nt-accent-border)
+      box-shadow: 0 0 0 2px var(--nt-accent-soft)
+
+    &:disabled
+      opacity: 0.65
+      cursor: not-allowed
+
+html body .app-dock__modes
+  display: inline-flex
+  flex: none
+  align-items: center
+  height: 32px
+  gap: calc(var(--nt-space-1) / 2)
+  padding: calc(var(--nt-space-1) / 2)
+  background: color-mix(in srgb, var(--nt-bg-0) 44%, transparent)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-pill)
+
+html body .app-dock__mode-btn
+  position: relative
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  height: 26px
+  padding: 0 var(--nt-space-2)
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-micro)
+  font-weight: 500
+  white-space: nowrap
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
 
   &:hover
     color: var(--nt-text-0)
 
-html body .app-dock__send
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &--active
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-text-0)
+
+html body .app-dock__mode-dot
+  width: 6px
+  height: 6px
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-run)
+  animation: app-dock-pulse 1.4s ease-in-out infinite
+
+// 全部辅助图标按钮统一 32×32px 离散圆座 + 44px 外扩无形触控热区
+html body .app-dock__icon-btn
+  position: relative
+  display: grid
   flex: none
+  place-items: center
+  width: 32px
+  height: 32px
+  padding: 0
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-2)
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &::after
+    content: ''
+    position: absolute
+    inset: -6px
+
+  &:hover:not(:disabled)
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &:disabled
+    opacity: 0.45
+    cursor: not-allowed
+
+// 发送按钮：32×32px 同心圆座；空置时微凹柔和不抢戏，可发送时实色冰青点亮，图标光学重心校准居中
+html body .app-dock__send
+  position: relative
+  display: grid
+  flex: none
+  place-items: center
+  width: 32px
+  height: 32px
+  padding: 0
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-3)
+  cursor: not-allowed
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
+
+  &::after
+    content: ''
+    position: absolute
+    inset: -6px
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &--ready
+    background: var(--nt-accent)
+    border-color: transparent
+    color: var(--nt-on-accent)
+    cursor: pointer
+
+    &:hover:not(:disabled)
+      background: color-mix(in srgb, var(--nt-accent) 88%, var(--nt-text-0))
+      box-shadow: var(--nt-glow-accent)
+
+    &:active:not(:disabled)
+      transform: scale(0.95)
+
+  &--stop
+    background: color-mix(in srgb, var(--nt-danger) 16%, transparent)
+    border-color: color-mix(in srgb, var(--nt-danger) 48%, transparent)
+    color: var(--nt-danger)
+    cursor: pointer
+
+    &:hover
+      background: var(--nt-danger)
+      border-color: transparent
+      color: var(--nt-on-accent)
+      box-shadow: var(--nt-glow-danger)
+
+  &--busy
+    cursor: progress
+
+// 45° 斜飞纸飞机尾翼偏左下，做 (0.5px, -0.5px) 光学中心微调，保证在圆座内绝对视觉居中
+html body .app-dock__plane
+  display: block
+  transform: translate(0.5px, -0.5px)
+
+html body .app-dock__handover-svg,
+html body .app-dock__stop-svg
+  display: block
+
+html body .app-dock__spinner
+  width: 16px
+  height: 16px
+  border: 2px solid currentcolor
+  border-right-color: transparent
+  border-radius: var(--nt-radius-pill)
+  animation: app-dock-spin 0.75s linear infinite
+
+@keyframes app-dock-pulse
+  0%, 100%
+    opacity: 1
+  50%
+    opacity: 0.35
+
+@keyframes app-dock-spin
+  to
+    transform: rotate(360deg)
+
+@media (prefers-reduced-motion: reduce)
+  html body .app-dock__panel,
+  html body .app-dock__panel .app-dock__chat,
+  html body .app-dock__panel .app-dock__files,
+  html body .app-dock__panel .app-dock__form,
+  html body .app-dock__chat-body,
+  html body .app-dock__form input,
+  html body .app-dock-enter-active,
+  html body .app-dock-leave-active
+    transition: none
+
+  html body .app-dock__chat-state--live .app-dock__state-dot,
+  html body .app-dock__step-pill--tool .app-dock__state-dot,
+  html body .app-dock__mode-dot
+    animation: none
+
+html[data-motion='reduced']
+  body .app-dock__panel,
+  body .app-dock__panel .app-dock__chat,
+  body .app-dock__panel .app-dock__files,
+  body .app-dock__panel .app-dock__form,
+  body .app-dock__chat-body,
+  body .app-dock__form input
+    transition: none
+
+html[data-motion='reduced'],
+html[data-visual-quality='eco']
+  body .app-dock__chat-state--live .app-dock__state-dot,
+  body .app-dock__step-pill--tool .app-dock__state-dot,
+  body .app-dock__mode-dot
+    animation: none
 
 // 附件缩略图：平铺在输入条上方一行，图片给 28px 小图，其他文件给图标 + 短名；多了横向滚
 html body .app-dock__files
@@ -499,7 +1509,7 @@ html body .app-dock__files
   gap: var(--nt-space-1)
   min-width: 0
   margin: 0
-  padding: var(--nt-space-1) var(--nt-space-2) 0
+  padding: var(--nt-space-1) var(--nt-space-1) 0
   overflow-x: auto
   list-style: none
 
@@ -508,7 +1518,7 @@ html body .app-dock__file
   display: inline-flex
   flex: none
   align-items: center
-  gap: 4px
+  gap: var(--nt-space-1)
   height: 28px
   max-width: 140px
   padding: 0 var(--nt-space-2)
@@ -576,16 +1586,388 @@ html body .app-dock__drop
 html body .app-dock__picker
   display: none
 
+@media (max-width: 1120px)
+  html body .app-topbar__date
+    display: none
+
+  html body .app-topbar__cmd
+    width: auto
+    min-width: 120px
+    max-width: 180px
+
 @media (max-width: 799px)
+  html body .app-dock__mode-btn span:not(.app-dock__mode-dot)
+    display: none
+
+  html body .app-dock__chat-state
+    display: none
+
   html body .app-topbar__date,
+  html body .app-topbar__pill span,
   html body .app-topbar__cmd span,
   html body .app-topbar__cmd kbd
     display: none
 
   html body .app-topbar__cmd
     width: auto
+    min-width: 0
 
   html body .app-dock__tab
     width: 88px
     height: 44px
-    padding-top: 8px
+    padding-top: var(--nt-space-2)
+
+// ——— 账户菜单弹层（左下角头像触发，2026-12-07 重设计） ———
+// 全段严格对齐 16px 左右基线（--nt-space-4），外 12px / 内 8px / 控件 6px 同心圆角
+html:root body .q-menu.app-account-menu
+  width: 288px
+  max-width: calc(100vw - 24px)
+  max-height: calc(100dvh - 24px)
+  padding: 0
+  border-radius: var(--nt-radius-l)
+  overflow-x: hidden
+  overflow-y: auto
+
+html body .app-acct
+  display: flex
+  flex-direction: column
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-body)
+
+html body .app-acct__head
+  display: flex
+  align-items: center
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
+  background: linear-gradient(180deg, var(--nt-accent-soft), transparent)
+  border-bottom: 1px solid var(--nt-border-1)
+
+html body .app-acct__avatar
+  display: grid
+  flex: none
+  place-items: center
+  width: 32px
+  height: 32px
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-accent-soft)
+  border: 1px solid var(--nt-accent-border)
+  color: var(--nt-accent)
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-body)
+  font-weight: 700
+  line-height: 1
+
+html body .app-acct__identity
+  flex: 1
+  min-width: 0
+
+html body .app-acct__name
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-body)
+  font-weight: 600
+  line-height: 1.3
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+html body .app-acct__sub
+  margin-top: calc(var(--nt-space-1) / 2)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.3
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+html body .app-acct__role
+  flex: none
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  color: var(--nt-text-2)
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1.2
+  letter-spacing: 0.04em
+  text-transform: uppercase
+
+html body .app-acct__group
+  display: flex
+  flex-direction: column
+  gap: calc(var(--nt-space-1) / 2)
+  padding: var(--nt-space-2)
+  border-bottom: 1px solid var(--nt-border-1)
+
+html body .app-acct__group--controls
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
+
+html body .app-acct__control-block
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+
+html body .app-acct__section-label
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1.3
+  letter-spacing: 0.06em
+
+html body .app-acct__section-label--inset
+  padding: var(--nt-space-1) var(--nt-space-2) calc(var(--nt-space-1) / 2)
+
+html body .app-acct__icon
+  flex: none
+  color: var(--nt-text-2)
+  transition: color var(--nt-transition)
+
+html body .app-acct__action
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  min-height: 34px
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-1)
+  font: inherit
+  font-size: var(--nt-fs-body)
+  font-weight: 500
+  line-height: 1.4
+  text-align: left
+  cursor: pointer
+  transition: background-color var(--nt-transition), color var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+    .app-acct__icon
+      color: var(--nt-accent)
+
+    .app-acct__chevron
+      color: var(--nt-text-1)
+      transform: translateX(2px)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: -2px
+
+html body .app-acct__action-label
+  flex: 1
+  min-width: 0
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+html body .app-acct__chevron
+  flex: none
+  color: var(--nt-text-3)
+  transition: color var(--nt-transition), transform var(--nt-transition)
+
+html body .app-acct__kbd
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  min-width: 20px
+  height: 20px
+  padding: 0 var(--nt-space-1)
+  border-radius: var(--nt-radius-s)
+  background: var(--nt-data-inset)
+  border: 1px solid var(--nt-border-1)
+  color: var(--nt-text-2)
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1
+
+html body .app-acct__seg
+  display: grid
+  grid-template-columns: repeat(3, minmax(0, 1fr))
+  gap: calc(var(--nt-space-1) / 2)
+  padding: calc(var(--nt-space-1) / 2)
+  background: var(--nt-tab-track-bg)
+  border: 1px solid var(--nt-tab-track-border)
+  border-radius: var(--nt-radius-m)
+
+html body .app-acct__seg--lang
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  flex: none
+
+html body .app-acct__seg-btn
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-1)
+  min-height: 28px
+  padding: var(--nt-space-1)
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  line-height: 1.2
+  white-space: nowrap
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover:not(.app-acct__seg-btn--active)
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 1px
+
+  &--compact
+    min-height: 26px
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+
+  &--active
+    background: var(--nt-tab-active-bg)
+    border-color: var(--nt-tab-active-border)
+    color: var(--nt-accent)
+    font-weight: 600
+
+html body .app-acct__inline-control
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+
+html body .app-acct__inline-label
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+
+html body .app-acct__toggle-row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-height: 34px
+  padding: var(--nt-space-1) var(--nt-space-2)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-1)
+  cursor: pointer
+  transition: background-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+  &--on
+    color: var(--nt-text-0)
+
+    .app-acct__icon
+      color: var(--nt-accent)
+
+html body .app-acct__toggle-label-wrap
+  display: inline-flex
+  flex: 1
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+
+html body .app-acct__toggle-label
+  font-size: var(--nt-fs-body)
+  font-weight: 500
+  line-height: 1.4
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+html body .app-acct__switch
+  position: relative
+  flex: none
+  width: 32px
+  height: 18px
+  padding: 0
+  background: var(--nt-data-inset)
+  border: 1px solid var(--nt-border-2)
+  border-radius: var(--nt-radius-pill)
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &--on
+    background: var(--nt-accent-hover)
+    border-color: var(--nt-accent-border)
+
+    .app-acct__switch-thumb
+      background: var(--nt-accent)
+      transform: translateX(14px)
+
+html body .app-acct__switch-thumb
+  position: absolute
+  top: 2px
+  left: 2px
+  width: 12px
+  height: 12px
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-text-3)
+  transition: transform var(--nt-transition), background-color var(--nt-transition)
+
+html body .app-acct__foot
+  padding: var(--nt-space-2)
+
+html body .app-acct__action--danger
+  color: var(--nt-text-2)
+
+  .app-acct__icon
+    color: var(--nt-text-3)
+
+  &:hover
+    background: color-mix(in srgb, var(--nt-danger) 12%, transparent)
+    color: var(--nt-danger)
+
+    .app-acct__icon
+      color: var(--nt-danger)
+
+html:root[data-density='compact'] body
+  .app-acct__action,
+  .app-acct__toggle-row
+    min-height: 30px
+
+html[data-visual-quality='eco'] body
+  .app-acct__head
+    background: var(--nt-bg-1)
+
+html[data-motion='reduced'] body
+  .app-acct__switch,
+  .app-acct__switch-thumb,
+  .app-acct__chevron,
+  .app-acct__action,
+  .app-acct__seg-btn,
+  .app-acct__toggle-row
+    transition: none
+
+@media (prefers-reduced-motion: reduce)
+  html body .app-acct__switch,
+  html body .app-acct__switch-thumb,
+  html body .app-acct__chevron,
+  html body .app-acct__action,
+  html body .app-acct__seg-btn,
+  html body .app-acct__toggle-row
+    transition: none
+
+@media (max-width: 799px)
+  html body .app-acct__action,
+  html body .app-acct__toggle-row
+    min-height: 44px
+
+  html body .app-acct__seg-btn
+    min-height: 36px

@@ -29,7 +29,10 @@ vi.mock('../../../heartbeat/useServerHeartbeat', () => ({
 }));
 vi.mock('../../../../realtime/command_channel', () => ({ sendCommand: mocks.sendCommand }));
 vi.mock('../../modelCapabilities', () => ({ shouldBlockAttachmentsForModel: () => null }));
-vi.mock('../../api', () => ({ isChatQueueFullError: () => false }));
+vi.mock('../../api', () => ({
+  isChatQueueFullError: () => false,
+  isChatRunEndedError: (err: unknown) => err instanceof Error && /CHAT_RUN_ENDED/i.test(err.message),
+}));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -193,6 +196,7 @@ describe('send snapshots and receipts', () => {
     await pending;
     expect(c.deps.sendChatViaWs).not.toHaveBeenCalled();
     expect(mocks.sendCommand).not.toHaveBeenCalled();
+    expect(mocks.notify).not.toHaveBeenCalled();
     expect(c.input.value).toBe('draft B');
     c.session.selectedSession = { id: 'A', title: 'A' };
     expect(c.input.value).toBe('send A');
@@ -264,6 +268,7 @@ describe('send snapshots and receipts', () => {
     await pending;
     expect(c.deps.sendChatViaWs).not.toHaveBeenCalled();
     expect(mocks.sendCommand).not.toHaveBeenCalled();
+    expect(mocks.notify).not.toHaveBeenCalled();
     expect(c.input.value).toBe('draft B');
   });
 
@@ -305,5 +310,57 @@ describe('send snapshots and receipts', () => {
     ack.resolve({});
     await pendingA;
     expect(c.input.value).toBe('new B draft');
+  });
+
+  it('sends normally when awaiting_user has empty awaitKind (unanswered ClarifyBlock)', async () => {
+    const c = setup('awaiting_user');
+    c.deps.isAwaitingUser.value = true;
+    c.deps.awaitKind.value = '';
+    c.files.value = [];
+    c.input.value = '帮我写一首诗歌';
+
+    await c.sender.onSend();
+
+    expect(c.deps.submitAwaitingReply).not.toHaveBeenCalled();
+    expect(c.deps.sendChatViaWs).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({
+        payload: expect.objectContaining({ session_id: 'A', content: '帮我写一首诗歌' }),
+      }),
+    );
+  });
+
+  it('falls back to normal send when awaitKind=reply is rejected by submitAwaitingReply', async () => {
+    const c = setup('awaiting_user');
+    c.deps.isAwaitingUser.value = true;
+    c.deps.awaitKind.value = 'reply';
+    c.files.value = [];
+    c.input.value = '继续写诗歌';
+    vi.mocked(c.deps.submitAwaitingReply).mockResolvedValueOnce(false);
+
+    await c.sender.onSend();
+
+    expect(c.deps.submitAwaitingReply).toHaveBeenCalledTimes(1);
+    expect(c.deps.sendChatViaWs).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({
+        payload: expect.objectContaining({ session_id: 'A', content: '继续写诗歌' }),
+      }),
+    );
+  });
+
+  it('routes through submitAwaitingReply and refreshes history when awaitKind=reply is accepted', async () => {
+    const c = setup('awaiting_user');
+    c.deps.isAwaitingUser.value = true;
+    c.deps.awaitKind.value = 'reply';
+    c.files.value = [];
+    c.input.value = '确认继续';
+    vi.mocked(c.deps.submitAwaitingReply).mockResolvedValueOnce(true);
+
+    await c.sender.onSend();
+
+    expect(c.deps.submitAwaitingReply).toHaveBeenCalledTimes(1);
+    expect(c.deps.sendChatViaWs).not.toHaveBeenCalled();
+    expect(mocks.fetchSessionHistory).toHaveBeenCalledWith('A');
   });
 });

@@ -14,16 +14,27 @@ markdown.enable(['table', 'strikethrough']);
 
 let codeBlockIndex = 0;
 
-markdown.renderer.rules.fence = (tokens, idx) => {
+interface FenceRenderEnv {
+  streamingUnclosedFence?: boolean;
+  streamingTail?: boolean;
+}
+
+markdown.renderer.rules.fence = (tokens, idx, _options, env: FenceRenderEnv | undefined) => {
   const token = tokens[idx]!;
   const info = (token.info || '').trim();
-  const langHint = info ? info.split(/\s+/)[0]! : '';
+  const langHint = info ? info.split(/\s+/)[0]!.toLowerCase() : '';
   const code = token.content;
-  const lang = detectLanguage(code, langHint || undefined);
+  const isStreamingUnclosed = Boolean(env?.streamingUnclosedFence && idx === tokens.length - 1);
+  const inMutableStreamingTail = Boolean(env?.streamingTail);
+
+  // 流式未闭合代码块：禁止高频调用 hljs 高亮（防大文件每 token 吃满 CPU 卡死页面）；
+  // 凡仍处于可变尾段（streamingTail）的代码块均不自动折叠，避免流式重渲染与用户点击展开互斥打架；
+  // 一旦该段冻结进 frozenSegments 或流式结束，再按行数阈值折叠并保持稳定 DOM。
+  const lang = isStreamingUnclosed ? langHint || 'plaintext' : detectLanguage(code, langHint || undefined);
   const langLabel = lang === 'plaintext' ? 'code' : lang;
-  const highlighted = highlight(code, lang);
+  const highlighted = isStreamingUnclosed ? markdown.utils.escapeHtml(code) : highlight(code, lang);
   const lineCount = code.split('\n').length;
-  const collapsed = lineCount > COLLAPSE_THRESHOLD;
+  const collapsed = !isStreamingUnclosed && !inMutableStreamingTail && lineCount > COLLAPSE_THRESHOLD;
   const index = codeBlockIndex++;
 
   const langClass = `hljs language-${markdown.utils.escapeHtml(lang)}`;
@@ -87,8 +98,33 @@ export function formatMessageStamp(iso: string): string {
   }
 }
 
+const COMPLETE_FACT_TAG_RE = /<fact\b[^>]*>[\s\S]*?<\/fact>/gi;
+const TRAILING_UNCLOSED_FACT_TAG_RE = /<fact\b[\s\S]*$/i;
+
+/** Strip backend memory self-marking `<fact ...>...</fact>` tags (and trailing
+ * incomplete `<fact...` blocks during live streaming) so raw machine XML never
+ * flashes inside user-facing chat bubbles. Leaves `<fact` inside fenced code
+ * blocks untouched. */
+export function stripStreamingFactMarks(content: string): string {
+  if (!content || !content.includes('<fact')) return content;
+  // Split by fenced code blocks (```...```) so code examples stay verbatim.
+  const parts = content.split(/(```[\s\S]*?```)/g);
+  for (let i = 0; i < parts.length; i += 2) {
+    let seg = parts[i] ?? '';
+    if (!seg.includes('<fact')) continue;
+    seg = seg.replace(COMPLETE_FACT_TAG_RE, '');
+    // Strip trailing partial <fact...> only in the final non-code segment.
+    if (i === parts.length - 1) {
+      seg = seg.replace(TRAILING_UNCLOSED_FACT_TAG_RE, '');
+    }
+    parts[i] = seg;
+  }
+  return parts.join('').trimEnd();
+}
+
 export function renderChatMarkdown(content: string): string {
-  return DOMPurify.sanitize(markdown.render(content || ''), {
+  const cleaned = stripStreamingFactMarks(content || '');
+  return DOMPurify.sanitize(markdown.render(cleaned), {
     ADD_TAGS: ['button'],
     ADD_ATTR: ['type', 'aria-label', 'aria-hidden', 'data-lang', 'data-code-index'],
   });
@@ -291,8 +327,30 @@ function freshState(content: string): PartsState {
   return state;
 }
 
-function renderSegment(source: string): string {
-  return DOMPurify.sanitize(markdown.render(source), {
+function hasUnclosedFence(source: string): boolean {
+  const FENCE_OPEN = /^[ ]{0,3}(`{3,}|~{3,})/;
+  const FENCE_CLOSE = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/;
+  let inFence: { ch: string; len: number } | null = null;
+  for (const raw of source.split('\n')) {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+    if (inFence) {
+      const close = FENCE_CLOSE.exec(line);
+      if (close && close[1]![0] === inFence.ch && close[1]!.length >= inFence.len) {
+        inFence = null;
+      }
+    } else {
+      const open = FENCE_OPEN.exec(line);
+      if (open) {
+        inFence = { ch: open[1]![0]!, len: open[1]!.length };
+      }
+    }
+  }
+  return inFence !== null;
+}
+
+function renderSegment(source: string, env?: FenceRenderEnv): string {
+  const html = env ? markdown.render(source, env) : markdown.render(source);
+  return DOMPurify.sanitize(html, {
     ADD_TAGS: ['button'],
     ADD_ATTR: ['type', 'aria-label', 'aria-hidden', 'data-lang', 'data-code-index'],
   });
@@ -318,7 +376,10 @@ function advanceState(state: PartsState, content: string): void {
   const tailSource = content.slice(state.frozenEnd);
   if (tailSource !== state.tailSource) {
     state.tailSource = tailSource;
-    state.tailHtml = tailSource ? renderSegment(tailSource) : '';
+    const tailEnv: FenceRenderEnv | undefined = tailSource
+      ? { streamingTail: true, streamingUnclosedFence: hasUnclosedFence(tailSource) }
+      : undefined;
+    state.tailHtml = tailSource ? renderSegment(tailSource, tailEnv) : '';
   }
   state.result = buildResult(state);
 }
@@ -336,6 +397,7 @@ function advanceState(state: PartsState, content: string): void {
  */
 export function renderChatMarkdownParts(messageId: string, content: string, streaming = false): ChatMarkdownParts {
   const id = messageId || 'anon';
+  const cleaned = stripStreamingFactMarks(content || '');
   if (!streaming) {
     // finish() 兜底：完成态走 mdCache 全量渲染——切换会话/重挂载后历史消息
     // 反复重渲染时不重复 parse（renderChatMarkdownForMessage 内部已缓存）。
@@ -344,22 +406,22 @@ export function renderChatMarkdownParts(messageId: string, content: string, stre
     partsCache.delete(id);
     return {
       frozenHtml: '',
-      tailHtml: renderChatMarkdownForMessage(id, content, false),
+      tailHtml: renderChatMarkdownForMessage(id, cleaned, false),
       frozenSegments: [],
       frozenEpoch: 0,
     };
   }
   let state = partsCache.get(id);
   if (!state) {
-    state = freshState(content);
+    state = freshState(cleaned);
     partsCache.set(id, state);
     trimPartsCache();
   } else {
-    if (!content.startsWith(state.content)) {
+    if (!cleaned.startsWith(state.content)) {
       // 非 append-only（消息被重写/切换）→ 整体失效重算
       invalidateState(state);
     }
-    advanceState(state, content);
+    advanceState(state, cleaned);
   }
   return state.result;
 }

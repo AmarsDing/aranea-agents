@@ -75,6 +75,9 @@ func NewRememberTool(deps Deps) trpctool.CallableTool {
 			return rememberOutput{}, apierror.BadRequest("MEMORY", "kind must be preference, user_identity, or constraint")
 		}
 		kind = biz.CanonicalizeFactKind(kind, stmt)
+		if drop := biz.EnforceFactUpsertEpistemicGuard(stmt, kind, sourceKindExplicit, "user_explicit", biz.TrustTierUserDirect); drop != "" {
+			return rememberOutput{}, apierror.BadRequest("MEMORY", "statement rejected by epistemic guard: "+drop)
+		}
 		agentID := strings.TrimSpace(deps.AgentID)
 		if agentID == "" {
 			return rememberOutput{}, apierror.Internal("MEMORY", "agent identity not injected")
@@ -99,6 +102,13 @@ func NewRememberTool(deps Deps) trpctool.CallableTool {
 			}
 		}
 
+		metaJSON := biz.MergeFactMetadataJSON("", biz.FactMetadataEnvelope{
+			SchemaVersion: 1,
+			Modality:      biz.MemoryModalityText,
+			Domain:        biz.MemoryDomainText,
+			TrustTier:     biz.TrustTierUserDirect,
+			OriginChannel: "user_explicit",
+		})
 		result, err := deps.Writer.UpsertFactsAndEpisodeBatch(ctx, []biz.MemoryFactWrite{{
 			ScopeType:       scopeType,
 			ScopeID:         scopeID,
@@ -110,6 +120,7 @@ func NewRememberTool(deps Deps) trpctool.CallableTool {
 			Importance:      explicitImportance,
 			SourceKind:      sourceKindExplicit,
 			SourceSessionID: sessionID,
+			MetadataJSON:    metaJSON,
 			Status:          "active",
 		}}, nil)
 		if err != nil {

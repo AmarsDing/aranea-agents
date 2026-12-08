@@ -106,7 +106,7 @@ func resolveFieldType(typeName string) reflect.Type {
 }
 
 func BuildStateGraph(ctx context.Context, cfg GraphBuildConfig, deps *GraphNodeResolverSet) (*trpcgraph.Graph, error) {
-	g, _, err := BuildStateGraphWithAgents(ctx, cfg, nil, nil)
+	g, _, err := BuildStateGraphWithAgents(ctx, cfg, deps, nil)
 	return g, err
 }
 
@@ -257,14 +257,28 @@ func buildFromResolvedWithNodeAgents(ctx context.Context, rbc *resolvedBuildConf
 
 	for _, sub := range rbc.subs {
 		subRbc := rbc.subRbcs[sub.ID]
+		if subRbc == nil {
+			subRbc = resolvedBuildConfigFromCfg(sub.BuildConfig)
+		}
 		subGraph, subAgents, subNodeAgents, err := buildFromResolvedWithNodeAgents(ctx, subRbc, deps, lg, depth+1)
 		if err != nil {
 			return nil, nil, nil, apierror.Internal(apierror.DomainGraph, fmt.Sprintf("graph: subgraph %q build failed: %v", sub.ID, err))
 		}
-		subAgent, err := NewGraphAgentWithNodeAgents(sub.ID, subGraph, subRbc.cfg.EnableCheckpoint, subNodeAgents, subAgents...)
+		subEngine := subRbc.cfg.ExecutionEngine
+		if subEngine == "" {
+			subEngine = cfg.ExecutionEngine
+		}
+		enableSubCP := subRbc.cfg.EnableCheckpoint || cfg.EnableCheckpoint
+		var subAgent *GraphAgent
+		if enableSubCP && deps != nil && deps.CheckpointSaver != nil {
+			subAgent, err = NewGraphAgentWithSaver(sub.ID, subGraph, deps.CheckpointSaver, subEngine, subAgents)
+		} else {
+			subAgent, err = NewGraphAgentWithEngine(sub.ID, subGraph, enableSubCP, subEngine, subAgents)
+		}
 		if err != nil {
 			return nil, nil, nil, apierror.Internal(apierror.DomainGraph, fmt.Sprintf("graph: subgraph %q agent failed: %v", sub.ID, err))
 		}
+		subAgent.SetNodeAgents(subNodeAgents)
 		allAgents = append(allAgents, subAgent)
 		allAgents = append(allAgents, subAgents...)
 		// Subgraph agent nodes are addressed by their sub.ID at the parent

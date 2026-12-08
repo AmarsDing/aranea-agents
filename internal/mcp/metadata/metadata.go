@@ -185,7 +185,7 @@ func ErrorSince(m map[string]any) string {
 		return ""
 	}
 	status := strings.TrimSpace(metaString(m[KeyHealthStatus]))
-	if status != "error" && status != "auth_required" {
+	if status != "error" && status != "auth_required" && status != "degraded" {
 		return ""
 	}
 	return metaString(m[KeyHealthErrorSince])

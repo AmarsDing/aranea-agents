@@ -27,14 +27,7 @@
           <div v-if="eyebrow" class="app-registry-inspector__eyebrow">{{ eyebrow }}</div>
           <h2 class="app-registry-inspector__title">{{ title }}</h2>
         </div>
-        <q-btn
-          flat
-          dense
-          round
-          icon="close"
-          :aria-label="t('shell.common.close')"
-          @click="close"
-        />
+        <q-btn flat dense round icon="close" :aria-label="t('shell.common.close')" @click="close" />
       </header>
       <div class="app-registry-inspector__body">
         <slot />

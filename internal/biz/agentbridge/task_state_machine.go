@@ -16,8 +16,9 @@ var ErrInvalidTransition = errors.New("agentbridge: invalid task state transitio
 // 同状态转换为幂等 noop（CAS 补丁复用场景）。
 var transitions = map[TaskStatus]map[TaskStatus]bool{
 	StatusDispatched: {
-		StatusRunning: true,
-		StatusFailed:  true, // start_failed / 服务重启恢复
+		StatusRunning:    true,
+		StatusFailed:     true, // start_failed / 服务重启恢复
+		StatusCancelling: true, // 已接收，尚未启动
 	},
 	StatusRunning: {
 		StatusAwaitingApproval: true,

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"aranea-agents/internal/agent/a2ui"
@@ -26,7 +27,6 @@ import (
 	"aranea-agents/pkg/strutil"
 
 	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
-	"trpc.group/trpc-go/trpc-agent-go/agent/extension/toolpipe"
 	trpcllmagent "trpc.group/trpc-go/trpc-agent-go/agent/llmagent"
 	"trpc.group/trpc-go/trpc-agent-go/codeexecutor"
 	trpcmodel "trpc.group/trpc-go/trpc-agent-go/model"
@@ -71,8 +71,14 @@ func BuildTRPCLLMAgent(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps, 
 // 第四返回值为 P0-2B 热替换元数据（faceMeta），随缓存 entry 持久化；
 // 无工具计划（sp==nil）时返回 nil face，该 entry 不参与换面。
 func buildTRPCLLMAgentWithToolSets(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps, lg loggateway.Logger) (trpcagent.Agent, []trpctool.ToolSet, *faceMeta, error) {
+	deps.ApplyProcessRuntimeDefaults()
 	if strings.TrimSpace(ag.AgentKey) == "" {
 		return nil, nil, nil, apierror.BadRequest(apierror.DomainAgent, "agent_key required")
+	}
+	if strings.TrimSpace(deps.WorkspaceID) == "" {
+		if wsID, ok := workspace.FromContext(ctx); ok {
+			deps.WorkspaceID = wsID
+		}
 	}
 	if ag.Settings != nil && biz.IsCCGSAgentKey(ag.AgentKey) {
 		settings := *ag.Settings
@@ -199,8 +205,6 @@ func buildTRPCLLMAgentWithToolSets(ctx context.Context, ag biz.Agent, deps TRPCB
 	opts := []trpcllmagent.Option{
 		trpcllmagent.WithModel(m),
 	}
-	hasPluginModelRouter := false
-	hasPluginCostGuard := false
 	var modelSelectors []trpcagent.ModelSelector
 	// D6 L-1：密级路由必须最先判定（命中强制 local 即短路链上其余 selector；
 	// 未命中/门停用/解析失败返回 nil 保持 base，验收 §7.3 #5）。恒挂链首：
@@ -209,20 +213,17 @@ func buildTRPCLLMAgentWithToolSets(ctx context.Context, ag biz.Agent, deps TRPCB
 		ClassificationAwareModelSelector(prov, mod, deps.ModelCatalog, deps.RT, lg),
 	)
 	if deps.PluginManager != nil {
-		// N-B1：插件配置按调用方工作区过滤，杜绝跨租户配置泄漏。
-		pluginWsID := workspace.IDFromContext(ctx)
-		if routerCfg, ok := deps.PluginManager.ModelRouterConfigForAgent(ag.ID, pluginWsID); ok {
-			hasPluginModelRouter = true
-			modelSelectors = append(modelSelectors,
-				PluginModelSelector(prov, mod, deps.ModelCatalog, deps.RT, routerCfg, lg),
-			)
-		}
-		if cgCfg, ok := deps.PluginManager.CostGuardConfigForAgent(ag.ID, pluginWsID); ok {
-			hasPluginCostGuard = true
-			modelSelectors = append(modelSelectors,
-				// N-B2：tracker 按请求 ctx 解析，与运行时 cost_guard 插件共用同一预算桶。
-				PluginCostGuardSelector(prov, mod, deps.ModelCatalog, deps.RT, cgCfg, deps.PluginManager.BudgetTrackerForContext, lg),
-			)
+		// Resolve plugin model router & cost guard configs dynamically per
+		// invocation from ctx workspace so cached global agents never leak
+		// Workspace A's routing/budget rules into Workspace B.
+		modelSelectors = append(modelSelectors,
+			DynamicPluginModelSelector(ag.ID, prov, mod, deps.ModelCatalog, deps.RT, deps.PluginManager, lg),
+			DynamicPluginCostGuardSelector(ag.ID, prov, mod, deps.ModelCatalog, deps.RT, deps.PluginManager, lg),
+		)
+	}
+	if ag.Settings != nil && ag.Settings.ModelSelector != "" && ag.Settings.ModelSelector != "default" {
+		if sel := buildModelSelector(ag.Settings.ModelSelector, prov, mod, deps.ModelCatalog, deps.RT, lg); sel != nil {
+			modelSelectors = append(modelSelectors, sel)
 		}
 	}
 	if len(modelSelectors) > 0 {
@@ -316,13 +317,17 @@ func buildTRPCLLMAgentWithToolSets(ctx context.Context, ag biz.Agent, deps TRPCB
 		return nil, nil, nil, apierror.Internal(apierror.DomainAgent, "tool build failed").WithCause(err)
 	} else if ts != nil {
 		toolsMs = time.Since(toolsStart).Milliseconds()
+		var mcpInvsRef *atomic.Pointer[[]tools.MCPCacheInvalidator]
 		if len(ts.ToolSets) > 0 {
 			opts = append(opts, trpcllmagent.WithToolSets(ts.ToolSets))
 			// RefreshToolSetsOnRun is on only when a direct MCP ToolSet can
 			// expire its tools/list cache. Tools() still hits the 5-minute
 			// TTL (no network) until AfterTool marks the catalog dirty.
 			if invs := tools.CollectMCPCacheInvalidators(ts.ToolSets); len(invs) > 0 {
+				mcpInvsRef = &atomic.Pointer[[]tools.MCPCacheInvalidator]{}
+				mcpInvsRef.Store(&invs)
 				deps.MCPCacheInvalidators = invs
+				deps.MCPCacheInvalidatorsRef = mcpInvsRef
 				opts = append(opts, trpcllmagent.WithRefreshToolSetsOnRun(true))
 			}
 		}
@@ -332,7 +337,7 @@ func buildTRPCLLMAgentWithToolSets(ctx context.Context, ag biz.Agent, deps TRPCB
 		assembledToolSets = retireUnits
 		// P0-2B：面元数据随 entry 持久化，miss 路径凭此做热替换兄弟匹配
 		// 与四道门禁。指纹配方与 BuildTRPCLLMAgentCached 的 key 计算一致。
-		face = faceMetaFromPlan(computeBuildKeyFP(ag, deps, deps.ToolVersionHash, deps.SkillVersionHash, deps.MCPVersionHash), sp, ts)
+		face = faceMetaFromPlan(computeBuildKeyFP(ag, deps, deps.ToolVersionHash, deps.SkillVersionHash, deps.MCPVersionHash), sp, ts, mcpInvsRef)
 		if len(ts.Tools) > 0 {
 			opts = append(opts, trpcllmagent.WithTools(ts.Tools))
 		}
@@ -374,7 +379,7 @@ func buildTRPCLLMAgentWithToolSets(ctx context.Context, ag biz.Agent, deps TRPCB
 
 	settingsStart := time.Now()
 	if ag.Settings != nil {
-		opts = append(opts, buildTRPCRuntimeOptions(ag.Settings, hasPluginModelRouter || hasPluginCostGuard, prov, mod, deps.ModelCatalog, deps.RT, lg)...)
+		opts = append(opts, buildTRPCRuntimeOptions(ag.Settings, true, prov, mod, deps.ModelCatalog, deps.RT, lg)...)
 		opts = append(opts, SafetyLimitAdapter(ag, lg)...)
 		// 2026-08-21 全链路审查 B1：knowledge_search 单源化——不再向框架
 		// WithKnowledge 注册自动 knowledge_search（与目录面自定义工具同名
@@ -396,16 +401,9 @@ func buildTRPCLLMAgentWithToolSets(ctx context.Context, ag biz.Agent, deps TRPCB
 	}
 	settingsMs := time.Since(settingsStart).Milliseconds()
 
-	// ToolPipe Extension: enables LLM to filter long tool results (grep/head/tail/jq),
-	// reducing token consumption by 50-90% on large outputs. Uses WithToolScope to
-	// dynamically match MCP tools and known long-output tools, avoiding interference
-	// with framework-managed tools (todo, memory, skill_*).
-	opts = append(opts, trpcllmagent.WithExtensions(
-		toolpipe.New(
-			toolpipe.WithToolScope(isToolPipeEligible),
-			toolpipe.WithAllowedOps(toolpipe.OpGrep, toolpipe.OpHead, toolpipe.OpTail),
-		),
-	))
+	// Note: ToolPipe is bridged directly into callbacks.Chain inside
+	// buildCallbackChainOptions (see callback_chain.go) so it composes with
+	// AfterTool CustomResult chaining and CleanupAfterToolHook ordering.
 
 	finalizeMs := time.Since(finalizeStart).Milliseconds()
 	newStart := time.Now()
@@ -460,7 +458,8 @@ func emitBuildDoneSummary(lg loggateway.Logger, ag biz.Agent, buildStart time.Ti
 func buildSkillDeps(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps) (trpcskill.Repository, trpcskill.VisibilityFilter, codeexecutor.CodeExecutor, error) {
 	lg := deps.Logger()
 	slugs, err := deps.SkillUC.ListEnabledPublishedSkillKeys(ctx)
-	if err != nil || len(slugs) == 0 {
+	wsEntries := workspaceSkillEntries(ctx, ag, deps)
+	if err != nil || (len(slugs) == 0 && len(wsEntries) == 0) {
 		lg.Warn("技能构建：无可用技能",
 			loggateway.StepID("agent.skill_build"),
 			loggateway.Err(err),
@@ -482,7 +481,11 @@ func buildSkillDeps(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps) (tr
 	}
 
 	var repo trpcskill.Repository
-	if deps.SkillDBRepo != nil {
+	if len(slugs) == 0 {
+		// No DB-published skills, but repo-local workspace skills exist:
+		// mount an empty base repository so wrapWorkspaceSkillsRepo exposes them.
+		repo = emptySkillRepo{}
+	} else if deps.SkillDBRepo != nil {
 		// EP-BIZ-01: DB backend is the default; FS is dev fallback when absent.
 		repo = deps.SkillDBRepo
 	} else {
@@ -510,7 +513,30 @@ func buildSkillDeps(ctx context.Context, ag biz.Agent, deps TRPCBuilderDeps) (tr
 	// (system prompt prefix) byte-stable across turns for prompt-cache hits.
 	// Per-turn Layer B routing lives in the progressive guidance injection
 	// path (skill_guidance_inject.go) and never hides skills from the overview.
-	filter := skillruntime.NewAgentVisibilityFilterAllowing(runtimeIface, reposkills.Slugs(workspaceSkillEntries(ctx, ag, deps)))
+	// Exclude workspace slugs that collide with platform skills so an untrusted
+	// workspace stub cannot add a restricted platform skill to allowed_slugs.
+	platformSlugs := make(map[string]struct{}, len(slugs))
+	for _, s := range slugs {
+		if norm := biz.NormalizeSkillSlug(s); norm != "" {
+			platformSlugs[norm] = struct{}{}
+		}
+		if low := strings.ToLower(strings.TrimSpace(s)); low != "" {
+			platformSlugs[low] = struct{}{}
+		}
+	}
+	var wsExtraSlugs []string
+	for _, wsSlug := range reposkills.Slugs(wsEntries) {
+		norm := biz.NormalizeSkillSlug(wsSlug)
+		low := strings.ToLower(strings.TrimSpace(wsSlug))
+		if _, collision := platformSlugs[norm]; collision {
+			continue
+		}
+		if _, collision := platformSlugs[low]; collision {
+			continue
+		}
+		wsExtraSlugs = append(wsExtraSlugs, wsSlug)
+	}
+	filter := skillruntime.NewAgentVisibilityFilterAllowing(runtimeIface, wsExtraSlugs)
 
 	execType := ""
 	if runtime != nil {

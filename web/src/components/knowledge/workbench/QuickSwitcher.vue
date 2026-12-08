@@ -153,16 +153,16 @@ function onKeydown(e: KeyboardEvent) {
 
 <style lang="sass" scoped>
 .kb-switcher__warn
-  padding: 6px 10px
-  margin-bottom: 4px
+  padding: var(--nt-space-2) var(--nt-space-3)
+  margin-bottom: var(--nt-space-1)
   border-radius: 8px
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   color: var(--kb-text-primary)
   background: color-mix(in srgb, var(--color-warning) 16%, transparent)
 
 .kb-switcher__section
-  padding: 6px 10px 2px
-  font-size: 11px
+  padding: var(--nt-space-2) var(--nt-space-3) calc(var(--nt-space-1) / 2)
+  font-size: var(--nt-fs-micro)
   letter-spacing: 0.06em
   text-transform: uppercase
   color: var(--kb-text-dim)
@@ -170,14 +170,14 @@ function onKeydown(e: KeyboardEvent) {
 .kb-switcher__item
   display: flex
   align-items: center
-  gap: 10px
+  gap: var(--nt-space-3)
   width: 100%
-  padding: 7px 10px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border: 0
   border-radius: 8px
   background: transparent
   color: var(--kb-text-primary)
-  font-size: 13.5px
+  font-size: var(--nt-fs-panel)
   text-align: left
   cursor: pointer
 
@@ -195,20 +195,20 @@ function onKeydown(e: KeyboardEvent) {
     flex-direction: column
 
   &-path
-    font-size: 11.5px
+    font-size: var(--nt-fs-caption)
     color: var(--kb-text-dim)
 
   &-badge
     flex: none
-    font-size: 10.5px
-    padding: 1px 8px
+    font-size: var(--nt-fs-micro)
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
     border-radius: 999px
     color: var(--kb-text-dim)
     border: 1px solid var(--kb-glass-border)
 
 .kb-switcher__empty
-  padding: 24px
+  padding: var(--nt-space-6)
   text-align: center
   color: var(--kb-text-dim)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
 </style>

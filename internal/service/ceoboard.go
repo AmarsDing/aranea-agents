@@ -21,6 +21,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -42,7 +43,6 @@ import (
 	"aranea-agents/internal/biz/ceoboard/agg"
 	"aranea-agents/internal/biz/ceoboard/registry"
 	"aranea-agents/internal/biz/ceoboard/store"
-	"aranea-agents/internal/data/ent"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/auth"
 	loggateway "aranea-agents/pkg/loggateway"
@@ -131,16 +131,20 @@ func (s *CeoboardService) canSee(ctx context.Context, wfID string) (*registry.Wo
 }
 
 // filterOverview 服务端权限裁剪:不可见工作流整体移除;全部不可见时给兜底提示(不泄露业务数据)。
+// 注意:必须分配新切片而非 [:0] 原地复用,避免改写 ReportHolder 等跨请求共享底层数组造成数据竞争与污染。
 func filterOverview(ov *agg.Overview, roles []string) {
-	lanes := ov.Lanes[:0]
+	lanes := make([]agg.LaneView, 0, len(ov.Lanes))
 	visibleIDs := map[string]bool{}
 	for _, lane := range ov.Lanes {
-		ws := lane.Workflows[:0]
+		ws := make([]agg.WorkflowView, 0, len(lane.Workflows))
 		for _, wv := range lane.Workflows {
 			if visible(wv.Permissions, roles) {
-				for i := range wv.Nodes {
-					filterNodeDrills(&wv.Nodes[i], roles)
+				nodes := make([]agg.NodeView, len(wv.Nodes))
+				copy(nodes, wv.Nodes)
+				for i := range nodes {
+					filterNodeDrills(&nodes[i], roles)
 				}
+				wv.Nodes = nodes
 				ws = append(ws, wv)
 				visibleIDs[wv.ID] = true
 			}
@@ -152,7 +156,7 @@ func filterOverview(ov *agg.Overview, roles []string) {
 	}
 	ov.Lanes = lanes
 	// 告警同步裁剪:只保留可见工作流的告警(平台级告警保留——不泄露业务细节)
-	filtered := ov.Alerts[:0]
+	filtered := make([]agg.AlertView, 0, len(ov.Alerts))
 	for _, al := range ov.Alerts {
 		if strings.HasPrefix(al.ID, "wf/") {
 			parts := strings.SplitN(strings.TrimPrefix(al.ID, "wf/"), "/", 2)
@@ -164,14 +168,14 @@ func filterOverview(ov *agg.Overview, roles []string) {
 	}
 	ov.Alerts = filtered
 	// 注册表报告裁剪:skipped 按工作流可见性过滤(failed 仅文件名,不含业务数据)
-	skipped := ov.Registry.Skipped[:0]
+	skipped := make([]registry.SkipEntry, 0, len(ov.Registry.Skipped))
 	for _, sk := range ov.Registry.Skipped {
 		if visibleIDs[sk.Workflow] {
 			skipped = append(skipped, sk)
 		}
 	}
 	ov.Registry.Skipped = skipped
-	loaded := ov.Registry.Loaded[:0]
+	loaded := make([]string, 0, len(ov.Registry.Loaded))
 	for _, id := range ov.Registry.Loaded {
 		if visibleIDs[id] {
 			loaded = append(loaded, id)
@@ -186,7 +190,7 @@ func filterOverview(ov *agg.Overview, roles []string) {
 
 // filterNodeDrills 裁剪声明了角色限制的下钻,空 permission 保持公开。
 func filterNodeDrills(nv *agg.NodeView, roles []string) {
-	drills := nv.Drill[:0]
+	drills := make([]agg.DrillView, 0, len(nv.Drill))
 	for _, d := range nv.Drill {
 		if d.Permission == "" || containsStr(roles, d.Permission) {
 			drills = append(drills, d)
@@ -286,7 +290,11 @@ func (s *CeoboardService) GetNode(ctx context.Context, req *v1.GetNodeRequest) (
 					Node: mapNodeView(&nv), WorkflowId: wf.ID, WorkflowName: wf.Name,
 					AsOf: pbTime(ov.AsOf),
 				}
-				node := &wf.Nodes[indexOfNode(wf, nid)]
+				idx := indexOfNode(wf, nid)
+				if idx < 0 {
+					return nil, apierror.NotFound(ceoboardDomain, "node not found: %s", nid)
+				}
+				node := &wf.Nodes[idx]
 				d.Enter, d.Exit = node.Enter, node.Exit
 				// 下钻事件流水按节点声明的 subject 收窄(防同平台其他工作流的事件跨权限泄漏)
 				allowed := nodeSubjectKeys(node)
@@ -296,7 +304,7 @@ func (s *CeoboardService) GetNode(ctx context.Context, req *v1.GetNodeRequest) (
 					}
 				}
 				if nv.Source != nil && nv.Source.Adapter == adapter.KindWebhook && len(allowed) > 0 {
-					for _, ev := range s.rt.Receiver.Events(ctx, "aranea", 50) {
+					for _, ev := range s.rt.Receiver.Events(ctx, agg.WebhookSourceOf(node), 50) {
 						if allowed[adapter.SubjectKey(ev.Event)] {
 							d.Events = append(d.Events, mapWebhookEventView(ev))
 							if len(d.Events) >= 20 {
@@ -331,7 +339,7 @@ func indexOfNode(wf *registry.Workflow, nid string) int {
 			return i
 		}
 	}
-	return 0
+	return -1
 }
 
 // GetPlatform 平台详情(仅携带当前角色可见的关联工作流)。
@@ -371,7 +379,7 @@ func (s *CeoboardService) workflowUsesPlatform(wf *registry.Workflow, publicID s
 		case adapter.KindNATS, adapter.KindHybrid:
 			platform = s.rt.Agg.PlatformOfNodePublic(src.Endpoint)
 		case adapter.KindWebhook:
-			platform = "aranea"
+			platform = agg.WebhookSourceOf(&wf.Nodes[i])
 		}
 		if platform == internalID {
 			return true
@@ -436,7 +444,7 @@ func (s *CeoboardService) GetRegistryReport(ctx context.Context, _ *emptypb.Empt
 
 var (
 	eventSubjectRe = regexp.MustCompile(`event\(subject='([^']+)'\)`)
-	webhookEventRe = regexp.MustCompile(`webhook\(event='([^']+)'\)`)
+	webhookEventRe = regexp.MustCompile(`webhook\([^)]*event=['"]([^'"]+)['"]`)
 )
 
 func rawNodeSubjects(n *registry.Node) []string {
@@ -469,6 +477,9 @@ func nodeSubjectKeys(n *registry.Node) map[string]bool {
 		if m := eventSubjectRe.FindStringSubmatch(cond); len(m) == 2 {
 			out[adapter.SubjectKey(m[1])] = true
 		}
+		if m := webhookEventRe.FindStringSubmatch(cond); len(m) == 2 {
+			out[adapter.SubjectKey(m[1])] = true
+		}
 	}
 	return out
 }
@@ -494,7 +505,7 @@ func (s *CeoboardService) allowedEventSubjects(ctx context.Context, publicPlatfo
 			case adapter.KindNATS, adapter.KindHybrid:
 				platform = s.rt.Agg.PlatformOfNodePublic(n.Source.Endpoint)
 			case adapter.KindWebhook:
-				platform = "aranea"
+				platform = agg.WebhookSourceOf(n)
 			}
 			if platform != internalPlatform {
 				continue
@@ -643,7 +654,7 @@ func (s *CeoboardService) ListEvents(ctx context.Context, req *v1.ListEventsRequ
 // 路由 GetEventByUIDHTTP 同体;uid 为完整 event_uid,不受路径段字符约束)。
 func (s *CeoboardService) getEventDetail(ctx context.Context, uid string) (*v1.EventDetail, error) {
 	ev, err := s.rt.Store.GetEvent(ctx, uid)
-	if ent.IsNotFound(err) {
+	if store.IsNotFound(err) {
 		return nil, apierror.NotFound(ceoboardDomain, "event not found")
 	}
 	if err != nil {
@@ -790,7 +801,11 @@ func (s *CeoboardService) ListDeadLetters(ctx context.Context, req *v1.ListDeadL
 		s.lg.Warn("ceoboard 死信列表查询失败", loggateway.Err(err))
 		return nil, apierror.Internal(ceoboardDomain, "死信列表查询失败")
 	}
-	pending, _ := s.rt.Store.PendingDeadLetters(ctx)
+	pending, err := s.rt.Store.PendingDeadLetters(ctx)
+	if err != nil {
+		s.lg.Warn("ceoboard 待重放死信计数查询失败", loggateway.Err(err))
+		return nil, apierror.Internal(ceoboardDomain, "死信统计查询失败")
+	}
 	items := make([]*v1.DeadLetter, 0, len(dls))
 	for _, dl := range dls {
 		item := mapDeadLetter(dl)
@@ -812,7 +827,20 @@ func (s *CeoboardService) ReplayDeadLetter(ctx context.Context, req *v1.ReplayDe
 	ev, err := s.rt.Receiver.ReplayDeadLetter(ctx, req.GetId())
 	if err != nil {
 		s.audit(ctx, actor, "deadletter-replay", target, false, err.Error())
-		return nil, apierror.Conflict(ceoboardDomain, "%s", err.Error())
+		switch {
+		case errors.Is(err, adapter.ErrDeadLetterNotFound) || store.IsNotFound(err):
+			return nil, apierror.NotFound(ceoboardDomain, "%s", err.Error())
+		case errors.Is(err, adapter.ErrDeadLetterUnsupportedKind) ||
+			errors.Is(err, adapter.ErrDeadLetterReplayFailed) ||
+			errors.Is(err, store.ErrIdempotencyKeyTooLong):
+			return nil, apierror.BadRequest(ceoboardDomain, "%s", err.Error())
+		case errors.Is(err, adapter.ErrDeadLetterAlreadyReplayed) ||
+			errors.Is(err, store.ErrDeadLetterAlreadyReplayed):
+			return nil, apierror.Conflict(ceoboardDomain, "%s", err.Error())
+		default:
+			s.lg.Warn("ceoboard 死信重放失败", loggateway.Err(err), loggateway.Int64("dead_letter_id", req.GetId()))
+			return nil, apierror.Internal(ceoboardDomain, "死信重放失败")
+		}
 	}
 	s.audit(ctx, actor, "deadletter-replay", target, true, "key="+ev.Key)
 	return &v1.ReplayDeadLetterResponse{Replayed: true, Key: ev.Key, Deduped: ev.Deduped, Status: ev.Status}, nil

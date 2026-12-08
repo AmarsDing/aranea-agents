@@ -1,14 +1,5 @@
 <template>
   <div class="observation-panel">
-    <!-- Toolbar -->
-    <div class="observation-panel__toolbar">
-      <q-btn flat dense icon="refresh" :loading="loading" @click="refresh">
-        <q-tooltip>{{ t('observe.refresh') }}</q-tooltip>
-      </q-btn>
-      <q-space />
-      <q-badge v-if="liveConnected" rounded color="positive" :label="t('observe.live')" />
-    </div>
-
     <!-- Canvas area -->
     <div class="observation-panel__canvas">
       <ObservationCanvas
@@ -57,8 +48,6 @@ const { graphStage } = useObserveGraph(spiritSessionIdRef);
 
 const selectedNode = ref<GraphNode | null>(null);
 const previewArtifact = ref<MediaArtifact | null>(null);
-const loading = ref(false);
-const liveConnected = computed(() => props.wsConnected ?? false);
 
 function onSelectNode(node: GraphNode) {
   selectedNode.value = node;
@@ -66,14 +55,6 @@ function onSelectNode(node: GraphNode) {
 
 function onPreview(art: MediaArtifact) {
   previewArtifact.value = art;
-}
-
-function refresh() {
-  loading.value = true;
-  // activityV2Store auto-refreshes via WebSocket; this is a visual ack only.
-  setTimeout(() => {
-    loading.value = false;
-  }, 500);
 }
 </script>
 
@@ -85,13 +66,6 @@ function refresh() {
   height: 100%
   min-height: 0
   position: relative
-
-.observation-panel__toolbar
-  display: flex
-  align-items: center
-  padding: var(--nt-space-1) var(--nt-space-2)
-  border-bottom: 1px solid var(--color-border-soft)
-  flex-shrink: 0
 
 .observation-panel__canvas
   flex: 1

@@ -4,13 +4,17 @@ package adapter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"aranea-agents/internal/biz/ceoboard/store"
 )
 
 // rest-poll:成功解析 items;连续失败达到阈值后断路,断路期间不再请求源。
@@ -116,6 +120,25 @@ func TestWebhookReceiver_Auth(t *testing.T) {
 	}
 }
 
+func TestWebhookReceiver_EmptyKeyFailsClosedByDefault(t *testing.T) {
+	r := NewWebhookReceiver(openTestStore(t), "")
+	req := httptest.NewRequest(http.MethodPost, "/v1/ceoboard/webhooks/aranea", nil)
+	rec := httptest.NewRecorder()
+	r.Handler("aranea").ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("未配置密钥默认应 fail-closed 返回 403,实际 %d", rec.Code)
+	}
+
+	// 显式 dev-bypass 放行后允许通过。
+	r.SetAllowEmptyKey(true)
+	req2 := httptest.NewRequest(http.MethodPost, "/v1/ceoboard/webhooks/aranea", nil)
+	rec2 := httptest.NewRecorder()
+	r.Handler("aranea").ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusAccepted {
+		t.Fatalf("显式 SetAllowEmptyKey(true) 后应 202,实际 %d", rec2.Code)
+	}
+}
+
 // 核心证据:重启(换库连接)后幂等去重仍成立,数据不丢。
 func TestWebhookReceiver_PersistsAcrossRestart(t *testing.T) {
 	ctx := context.Background()
@@ -141,7 +164,9 @@ func TestWebhookReceiver_PersistsAcrossRestart(t *testing.T) {
 	}
 }
 
-// 处理失败(非法 JSON)进死信;重放后幂等命中不重复计数,死信标记已重放。
+// 处理失败(非法 JSON)进死信;重放时载荷仍非法则拒绝标记已重放;
+// 当死信对应历史投递为 failed 且载荷合法时,允许升级为 ok 并标记已重放;
+// 对已 ok 投递重放保持幂等去重;重复/并发/非 webhook 类型重放均准确拒绝。
 func TestWebhookReceiver_DeadLetterReplay(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
@@ -158,22 +183,146 @@ func TestWebhookReceiver_DeadLetterReplay(t *testing.T) {
 	if dls[0].Kind != "webhook-process" || dls[0].Source != "aranea" {
 		t.Fatalf("死信字段错误: %+v", dls[0])
 	}
-	// 重放:原文仍非法 → 再次 failed,但幂等命中(不重复计数),死信标记已重放
-	replayed, err := r.ReplayDeadLetter(ctx, dls[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !replayed.Deduped {
-		t.Fatal("重放应幂等命中(原投递已落库)")
+	// 1. 重放非法载荷: 必须返回 ErrDeadLetterReplayFailed，且绝不标记 replayed_at。
+	if _, err := r.ReplayDeadLetter(ctx, dls[0].ID); !errors.Is(err, ErrDeadLetterReplayFailed) {
+		t.Fatalf("非法载荷重放应返回 ErrDeadLetterReplayFailed, 实际 %v", err)
 	}
 	if n := r.CountSince(ctx, "aranea", "", time.Now().Add(-time.Hour)); n != 0 {
 		t.Fatalf("failed 投递不计入成功数,实际 %d", n)
 	}
 	dl, _ := st.GetDeadLetter(ctx, dls[0].ID)
-	if dl.ReplayedAt == nil {
-		t.Fatal("重放后应标记 replayed_at")
+	if dl.ReplayedAt != nil {
+		t.Fatal("处理失败的重放不得标记 replayed_at")
 	}
-	if _, err := r.ReplayDeadLetter(ctx, dls[0].ID); err == nil {
-		t.Fatal("重复重放应被拒绝")
+
+	// 2. 存在历史 failed 投递行 + 有效载荷的 webhook-process 死信: 重放应原地升级为 ok 且 Deduped=false。
+	if _, err := st.InsertDelivery(ctx, &store.Delivery{
+		Key: "retry-key-1", Source: "aranea", At: time.Now().Add(-time.Minute),
+		Status: "failed", Error: "transient failure", Fields: "{}",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	validBody := `{"event":"opportunity.created","opportunity":{"id":"o-retry","status":"open"}}`
+	dlRetryID, err := st.AddDeadLetter(ctx, "webhook-process", "aranea", "retry-key-1", validBody, "transient failure")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := r.ReplayDeadLetter(ctx, dlRetryID)
+	if err != nil {
+		t.Fatalf("合法载荷重放历史 failed 投递应成功: %v", err)
+	}
+	if replayed.Deduped {
+		t.Fatal("升级历史 failed 投递不应视为 deduped")
+	}
+	if replayed.Status != "ok" || replayed.Event != "opportunity.created" {
+		t.Fatalf("重放结果不符: %+v", replayed)
+	}
+	if n := r.CountSince(ctx, "aranea", "opportunity.", time.Now().Add(-time.Hour)); n != 1 {
+		t.Fatalf("升级后成功投递计数应为 1,实际 %d", n)
+	}
+	dlAfter, _ := st.GetDeadLetter(ctx, dlRetryID)
+	if dlAfter.ReplayedAt == nil {
+		t.Fatal("重放成功后应标记 replayed_at")
+	}
+	// 重复重放已标记死信应返回 ErrDeadLetterAlreadyReplayed。
+	if _, err := r.ReplayDeadLetter(ctx, dlRetryID); !errors.Is(err, ErrDeadLetterAlreadyReplayed) {
+		t.Fatalf("重复重放应返回 ErrDeadLetterAlreadyReplayed, 实际 %v", err)
+	}
+
+	// 3. 已有 status='ok' 投递行时重放同类死信: 保持幂等去重 (Deduped=true), 计数仍为 1。
+	dlDupID, err := st.AddDeadLetter(ctx, "webhook-receive", "aranea", "retry-key-1", validBody, "late duplicate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayedDup, err := r.ReplayDeadLetter(ctx, dlDupID)
+	if err != nil {
+		t.Fatalf("已 ok 投递的死信重放应幂等成功: %v", err)
+	}
+	if !replayedDup.Deduped {
+		t.Fatal("已 ok 投递重放应命中去重 (Deduped=true)")
+	}
+	if n := r.CountSince(ctx, "aranea", "opportunity.", time.Now().Add(-time.Hour)); n != 1 {
+		t.Fatalf("去重后成功投递计数仍应为 1,实际 %d", n)
+	}
+
+	// 4. 非 webhook 类型死信 (如 nats-decode) 应返回 ErrDeadLetterUnsupportedKind，不标记已重放。
+	natsDLID, err := st.AddDeadLetter(ctx, "nats-decode", "hcf", "evt-nats-1", `{"a":1}`, "decode failed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReplayDeadLetter(ctx, natsDLID); !errors.Is(err, ErrDeadLetterUnsupportedKind) {
+		t.Fatalf("非 webhook 死信应返回 ErrDeadLetterUnsupportedKind, 实际 %v", err)
+	}
+	natsDL, _ := st.GetDeadLetter(ctx, natsDLID)
+	if natsDL.ReplayedAt != nil {
+		t.Fatal("不支持类型的死信不得标记 replayed_at")
+	}
+
+	// 5. 不存在的死信返回 ErrDeadLetterNotFound。
+	if _, err := r.ReplayDeadLetter(ctx, 999999); !errors.Is(err, ErrDeadLetterNotFound) {
+		t.Fatalf("不存在的死信应返回 ErrDeadLetterNotFound, 实际 %v", err)
+	}
+}
+
+// 并发双重重放防护: 同一死信同时并发重放(单实例内与双实例跨库)最多只能成功一次，
+// 其余并发调用必须返回 ErrDeadLetterAlreadyReplayed。
+func TestWebhookReceiver_ReplayDeadLetterConcurrent(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "replay-race.db")
+	st1, db1 := openFileStore(t, path)
+	st2, db2 := openFileStore(t, path)
+	t.Cleanup(func() { db1.Close(); db2.Close() })
+
+	r1 := NewWebhookReceiver(st1, "")
+	r2 := NewWebhookReceiver(st2, "")
+
+	const rounds = 20
+	for i := 0; i < rounds; i++ {
+		key := fmt.Sprintf("race-dl-%d", i)
+		body := fmt.Sprintf(`{"event":"opportunity.created","event_id":"%s","opportunity":{"id":"o-%d"}}`, key, i)
+		id, err := st1.AddDeadLetter(ctx, "webhook-process", "aranea", key, body, "transient")
+		if err != nil {
+			t.Fatal(err)
+		}
+		const workers = 6
+		var okCnt, conflictCnt atomic.Int32
+		var mu sync.Mutex
+		var otherErrs []error
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			rec := r1
+			if w%2 == 1 {
+				rec = r2
+			}
+			go func(receiver *WebhookReceiver) {
+				defer wg.Done()
+				<-start
+				_, rerr := receiver.ReplayDeadLetter(ctx, id)
+				switch {
+				case rerr == nil:
+					okCnt.Add(1)
+				case errors.Is(rerr, ErrDeadLetterAlreadyReplayed):
+					conflictCnt.Add(1)
+				default:
+					mu.Lock()
+					otherErrs = append(otherErrs, rerr)
+					mu.Unlock()
+				}
+			}(rec)
+		}
+		close(start)
+		wg.Wait()
+		if len(otherErrs) > 0 {
+			t.Fatalf("round %d 出现非预期错误: %v", i, otherErrs)
+		}
+		if okCnt.Load() != 1 || conflictCnt.Load() != workers-1 {
+			t.Fatalf("round %d 并发重放应恰好 1 次成功 %d 次冲突, 实际 ok=%d conflict=%d",
+				i, workers-1, okCnt.Load(), conflictCnt.Load())
+		}
+	}
+	if n := r1.CountSince(ctx, "aranea", "opportunity.", time.Now().Add(-time.Hour)); n != rounds {
+		t.Fatalf("成功投递数应为 %d, 实际 %d", rounds, n)
 	}
 }

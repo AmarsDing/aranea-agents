@@ -172,4 +172,19 @@ describe('useAvatarCatalogStore', () => {
     expect(store.pickerMine).toEqual([]);
     expect(store.thumbnailById).toEqual({});
   });
+
+  it('deduplicates concurrent ensureAgentsCatalog and ensureThumbnail calls', async () => {
+    const { listAvatarAssets, getAvatarThumbnailDataUrl } = await import('../../features/avatar/api');
+    const store = useAvatarCatalogStore();
+
+    await Promise.all([store.ensureAgentsCatalog(), store.ensureAgentsCatalog(), store.ensureAgentsCatalog()]);
+    expect(listAvatarAssets).toHaveBeenCalledTimes(1);
+
+    await Promise.all([
+      store.ensureThumbnail('asset-dup'),
+      store.ensureThumbnail('asset-dup'),
+      store.ensureThumbnail('asset-dup'),
+    ]);
+    expect(getAvatarThumbnailDataUrl).toHaveBeenCalledTimes(1);
+  });
 });

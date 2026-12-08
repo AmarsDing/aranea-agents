@@ -23,19 +23,33 @@ export function useMcpUserCredentialDialog(
     Boolean(mcpServerId.value && userId.value && form.credential_key.trim() && form.secret.trim()),
   );
 
+  let loadSeq = 0;
+
   watch([modelValue, mcpServerId, userId] as const, ([open, serverId, uid]) => {
-    if (open && serverId && uid) void reload();
+    loadSeq += 1;
+    form.secret = '';
+    if (!open || !serverId || !uid) {
+      items.value = [];
+      loading.value = false;
+      return;
+    }
+    items.value = [];
+    void reload();
   });
 
   async function reload() {
     if (!mcpServerId.value || !userId.value) return;
+    const seq = ++loadSeq;
     loading.value = true;
     try {
-      items.value = await mcpStore.fetchUserCredentials(mcpServerId.value, userId.value);
+      const result = await mcpStore.fetchUserCredentials(mcpServerId.value, userId.value);
+      if (seq !== loadSeq) return;
+      items.value = result;
     } catch (err) {
+      if (seq !== loadSeq) return;
       $q.notify({ type: 'negative', message: err instanceof Error ? err.message : '加载凭据失败' });
     } finally {
-      loading.value = false;
+      if (seq === loadSeq) loading.value = false;
     }
   }
 

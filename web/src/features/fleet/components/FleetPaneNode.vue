@@ -1,7 +1,7 @@
 <template>
   <div v-if="node.type === 'split'" ref="splitEl" class="fleet-split" :class="`is-${node.dir}`">
     <div class="fleet-split__child" :style="{ flexBasis: `${node.ratio * 100}%` }">
-      <FleetPaneNode :node="node.a" :layout="layout" :workspace-id="workspaceId" />
+      <FleetPaneNode :node="node.a" :layout="layout" :workspace-id="workspaceId" :review-target="reviewTarget" />
     </div>
     <div
       class="fleet-split__bar"
@@ -15,7 +15,7 @@
       @keydown.down.prevent="nudge(0.05)"
     />
     <div class="fleet-split__child" :style="{ flexBasis: `${(1 - node.ratio) * 100}%` }">
-      <FleetPaneNode :node="node.b" :layout="layout" :workspace-id="workspaceId" />
+      <FleetPaneNode :node="node.b" :layout="layout" :workspace-id="workspaceId" :review-target="reviewTarget" />
     </div>
   </div>
 
@@ -41,55 +41,55 @@
         @dragend="dragging.tab = ''"
       >
         <StatusGlyph v-if="tabTerminal(tid)" :status="tabTerminal(tid)!.status" />
-        <q-icon v-else :name="layout.tabs[tid]?.kind === 'diff' ? 'difference' : 'account_tree'" size="14px" />
+        <q-icon v-else :name="panelIcons[layout.tabs[tid]?.kind ?? 'scm']" size="14px" />
         <span class="fleet-tab__label">{{ tabLabel(tid) }}</span>
         <q-btn
-          v-if="tabTerminal(tid) && ['exited', 'failed'].includes(tabTerminal(tid)!.status)"
+          v-if="tabTerminal(tid) && !tabTerminal(tid)!.runId && ['exited', 'failed'].includes(tabTerminal(tid)!.status)"
           dense
           flat
           no-caps
           size="xs"
-          label="重启"
+          :label="$t('fleet.terminal.restart')"
           @click.stop="restart(tabTerminal(tid)!.id)"
         />
-        <q-btn dense flat round size="xs" icon="close" :aria-label="`关闭 ${tabLabel(tid)}`" @click.stop="close(tid)" />
+        <q-btn dense flat round size="xs" icon="close" :aria-label="$t('fleet.terminal.closeNamed', { name: tabLabel(tid) })" @click.stop="close(tid)" />
         <q-menu touch-position context-menu>
           <q-list dense style="min-width: 160px">
             <template v-if="tabTerminal(tid)">
-              <q-item v-close-popup clickable @click="restart(tabTerminal(tid)!.id)"
-                ><q-item-section>重启</q-item-section></q-item
+              <q-item v-if="!tabTerminal(tid)!.runId" v-close-popup clickable @click="restart(tabTerminal(tid)!.id)"
+                ><q-item-section>{{ $t('fleet.terminal.restart') }}</q-item-section></q-item
               >
               <q-item v-close-popup clickable @click="kill(tabTerminal(tid)!.id)"
-                ><q-item-section>结束进程（保留标签）</q-item-section></q-item
+                ><q-item-section>{{ $t('fleet.terminal.endKeepTab') }}</q-item-section></q-item
               >
             </template>
             <q-item v-close-popup clickable @click="splitTab(tid, 'right')"
-              ><q-item-section>向右分屏</q-item-section></q-item
+              ><q-item-section>{{ $t('fleet.terminal.splitRight') }}</q-item-section></q-item
             >
             <q-item v-close-popup clickable @click="splitTab(tid, 'bottom')"
-              ><q-item-section>向下分屏</q-item-section></q-item
+              ><q-item-section>{{ $t('fleet.terminal.splitDown') }}</q-item-section></q-item
             >
             <q-separator />
-            <q-item v-close-popup clickable @click="close(tid)"><q-item-section>关闭</q-item-section></q-item>
+            <q-item v-close-popup clickable @click="close(tid)"><q-item-section>{{ $t('common.close') }}</q-item-section></q-item>
           </q-list>
         </q-menu>
       </div>
-      <q-btn dense flat round size="sm" icon="add" class="fleet-tabs__add" aria-label="新建标签">
+      <q-btn dense flat round size="sm" icon="add" class="fleet-tabs__add" :aria-label="$t('fleet.terminal.newTab')">
         <q-menu>
           <q-list dense style="min-width: 200px">
-            <q-item-label header>新开 agent</q-item-label>
+            <q-item-label header>{{ $t('fleet.terminal.openAgent') }}</q-item-label>
             <q-item v-for="a in availableAgents" :key="a.id" v-close-popup clickable @click="openAgent(a.id)">
               <q-item-section>{{ a.label }}</q-item-section>
             </q-item>
             <q-item v-close-popup clickable @click="openAgent('shell')"
-              ><q-item-section>普通终端</q-item-section></q-item
+              ><q-item-section>{{ $t('fleet.terminal.shell') }}</q-item-section></q-item
             >
             <q-separator />
             <q-item v-close-popup clickable @click="openPanel('diff', workspaceId)"
-              ><q-item-section>改动 Diff</q-item-section></q-item
+              ><q-item-section>{{ $t('fleet.terminal.diff') }}</q-item-section></q-item
             >
             <q-item v-close-popup clickable @click="openPanel('scm', workspaceId)"
-              ><q-item-section>源码管理</q-item-section></q-item
+              ><q-item-section>{{ $t('fleet.terminal.sourceControl') }}</q-item-section></q-item
             >
           </q-list>
         </q-menu>
@@ -104,22 +104,26 @@
             :ref="(el) => setTermRef(tid, el)"
             :terminal-id="layout.tabs[tid]!.ref!"
             :active="node.active === tid"
+            :hide-restart="Boolean(tabTerminal(tid)?.runId)"
             @restart="restart(layout.tabs[tid]!.ref!)"
           />
           <FleetDiffView
             v-else-if="layout.tabs[tid]?.kind === 'diff'"
             :workspace-id="workspaceId"
             :active="node.active === tid"
+            :review-target="reviewTarget"
           />
           <FleetSourceControl
             v-else-if="layout.tabs[tid]?.kind === 'scm'"
             :workspace-id="workspaceId"
             :active="node.active === tid"
           />
+          <FleetWorkspaceFiles v-else-if="layout.tabs[tid]?.kind === 'files'" :workspace-id="workspaceId" />
+          <FleetWorkspacePreview v-else-if="layout.tabs[tid]?.kind === 'preview'" :workspace-id="workspaceId" :active="node.active === tid" />
         </div>
       </template>
       <div v-if="node.tabs.length === 0" class="fleet-leaf__empty">
-        <p>这个 worktree 还没有打开任何东西。</p>
+        <p>{{ $t('fleet.terminal.empty') }}</p>
         <div class="fleet-leaf__starts">
           <q-btn
             v-for="a in availableAgents.slice(0, 4)"
@@ -127,10 +131,10 @@
             outline
             no-caps
             color="primary"
-            :label="`启动 ${a.label}`"
+            :label="$t('fleet.terminal.startNamed', { name: a.label })"
             @click="openAgent(a.id)"
           />
-          <q-btn outline no-caps color="primary" label="普通终端" @click="openAgent('shell')" />
+          <q-btn outline no-caps color="primary" :label="$t('fleet.terminal.shell')" @click="openAgent('shell')" />
         </div>
       </div>
 
@@ -151,26 +155,31 @@
 </template>
 
 <script setup lang="ts">
+import { i18n as workflowI18n } from '../../../i18n';
 import { ref, type ComponentPublicInstance } from 'vue';
+import type { RouteLocationRaw } from 'vue-router';
 import { Dialog, Notify } from 'quasar';
 import * as api from '../api';
 import { closeTab, moveTab, type DropZone, type Layout, type PaneNode } from '../layout';
-import { useFleet, STATUS_TEXT } from '../useFleet';
+import { fleetStatusLabel, useFleet } from '../useFleet';
 import { dragging } from '../dragState';
 import FleetTerminalView from './FleetTerminalView.vue';
 import FleetDiffView from './FleetDiffView.vue';
 import FleetSourceControl from './FleetSourceControl.vue';
+import FleetWorkspaceFiles from './FleetWorkspaceFiles.vue';
+import FleetWorkspacePreview from './FleetWorkspacePreview.vue';
 import StatusGlyph from './StatusGlyph.vue';
 
 defineOptions({ name: 'FleetPaneNode' });
 
-const props = defineProps<{ node: PaneNode; layout: Layout; workspaceId: string }>();
+const props = defineProps<{ node: PaneNode; layout: Layout; workspaceId: string; reviewTarget?: RouteLocationRaw }>();
 const { state, availableAgents, agentLabel, saveLayouts, openPanel, newTerminal, refreshTerminals } = useFleet();
 
 const zones: DropZone[] = ['top', 'left', 'center', 'right', 'bottom'];
 const hot = ref<DropZone | ''>('');
 const splitEl = ref<HTMLElement | null>(null);
 const termRefs = new Map<string, { reconnect: () => void }>();
+const panelIcons = { terminal: 'terminal', diff: 'difference', scm: 'account_tree', files: 'folder_open', preview: 'preview' };
 
 function setTermRef(tid: string, el: Element | ComponentPublicInstance | null) {
   if (el && 'reconnect' in (el as object)) termRefs.set(tid, el as unknown as { reconnect: () => void });
@@ -185,12 +194,14 @@ function tabLabel(tid: string): string {
   const tab = props.layout.tabs[tid];
   if (!tab) return '';
   if (tab.kind === 'diff') return 'Diff';
-  if (tab.kind === 'scm') return '源码管理';
+  if (tab.kind === 'scm') return workflowI18n.global.t('fleet.terminal.sourceControl');
+  if (tab.kind === 'files') return workflowI18n.global.t('fleet.workspaceFiles.title');
+  if (tab.kind === 'preview') return workflowI18n.global.t('fleet.workspacePreview.title');
   const t = tabTerminal(tid);
-  if (!t) return '终端';
+  if (!t) return workflowI18n.global.t('fleet.terminal.title');
   const name = agentLabel(t.agent);
   if (t.agent === 'shell') return t.title ? `${name} · ${t.title}` : name;
-  return t.title ? `${name} · ${t.title}` : `${name} · ${STATUS_TEXT[t.status] ?? t.status}`;
+  return t.title ? `${name} · ${t.title}` : `${name} · ${fleetStatusLabel(t.status)}`;
 }
 
 function activate(tid: string) {
@@ -237,10 +248,10 @@ async function close(tid: string) {
   };
   if (t && t.agent !== 'shell' && ['working', 'needs_input', 'starting'].includes(t.status)) {
     Dialog.create({
-      title: '关闭正在运行的 agent？',
-      message: `${agentLabel(t.agent)} 还在${STATUS_TEXT[t.status]}，关闭会结束进程。`,
-      cancel: { label: '取消', flat: true },
-      ok: { label: '结束并关闭', color: 'negative', unelevated: true },
+      title: workflowI18n.global.t('fleet.terminal.closeRunning'),
+      message: workflowI18n.global.t('fleet.terminal.closeRunningEffect', { agent: agentLabel(t.agent), status: fleetStatusLabel(t.status) }),
+      cancel: { label: workflowI18n.global.t('common.cancel'), flat: true },
+      ok: { label: workflowI18n.global.t('fleet.terminal.terminateAndClose'), color: 'negative', unelevated: true },
     }).onOk(() => void doClose());
     return;
   }
@@ -339,7 +350,7 @@ function nudge(d: number) {
 .fleet-tabs
   display: flex
   align-items: center
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   min-height: 36px
   padding: 0 var(--nt-space-1)
   overflow-x: auto
@@ -363,7 +374,7 @@ function nudge(d: number) {
     background: var(--nt-bg-3)
     color: var(--nt-text-0)
   &:focus-visible
-    outline: 2px solid var(--nt-accent)
+    outline: var(--focus-ring)
     outline-offset: 2px
 .fleet-tab__label
   min-width: 0

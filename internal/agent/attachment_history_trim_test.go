@@ -129,3 +129,29 @@ func TestPromptEstTokensSegmented_ImageFloor(t *testing.T) {
 		t.Fatalf("segmented image delta = %d, want %d", withImg-plain, imagePartEstTokensFloor)
 	}
 }
+
+// 回归测试：trailing memory_inject 动态 cue 附带多模态记忆原图时，不得触发对
+// 当前轮用户刚上传图片的误裁剪，同时更早轮次的历史图片仍被正常裁剪。
+func TestTrimHistoricalImageParts_PreservesCurrentUserImageBeforeMemoryCue(t *testing.T) {
+	cue := imgMsg([]byte{9, 9})
+	cue.ToolName = dynamicCueToolName
+
+	msgs := []trpcmodel.Message{
+		imgMsg([]byte{1}),    // earlier turn image -> trim
+		imgMsg([]byte{2, 3}), // current user turn image -> MUST preserve
+		cue,                  // trailing recalled memory cue image -> MUST preserve
+	}
+	trimmed := trimHistoricalImageParts(msgs)
+	if trimmed != 1 {
+		t.Fatalf("trimmed = %d, want 1", trimmed)
+	}
+	if msgs[0].ContentParts[1].Type != trpcmodel.ContentTypeText {
+		t.Fatal("earlier historical user image must be trimmed")
+	}
+	if msgs[1].ContentParts[1].Type != trpcmodel.ContentTypeImage {
+		t.Fatal("current user uploaded image must not be trimmed when trailing memory cue has images")
+	}
+	if msgs[2].ContentParts[1].Type != trpcmodel.ContentTypeImage {
+		t.Fatal("trailing dynamic memory cue image must stay intact")
+	}
+}

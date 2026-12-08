@@ -37,6 +37,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import ts from 'typescript';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -54,150 +55,60 @@ const SKIP_FILE_SUFFIXES = ['.spec.ts', '.test.ts', '.spec.vue', '.test.vue'];
  */
 const EXEMPT_MARKER = 'i18n-exempt';
 
-const LOCALES = [
-  {
-    name: 'zh-CN',
-    path: path.resolve(SRC_DIR, 'i18n/locales/zh-CN.ts'),
-    // 应用壳层新增文案独立成文件（避免与并行改造会话的 locale 编辑冲突），
-    // 在 i18n/index.ts 里以 shell 命名空间合并，这里同样合并进来做键存在性校验。
-    extras: [
-      { path: path.resolve(SRC_DIR, 'i18n/locales/ui-shell.ts'), prefix: 'shell' },
-      { path: path.resolve(SRC_DIR, 'i18n/locales/ui-domains.ts'), prefix: 'domains' },
-      { path: path.resolve(SRC_DIR, 'i18n/locales/ui-connect.ts'), prefix: 'connect' },
-      { path: path.resolve(SRC_DIR, 'i18n/locales/ui-capability.ts'), prefix: 'cap' },
-      { path: path.resolve(SRC_DIR, 'i18n/locales/ui-library.ts'), prefix: 'library' },
-    ],
-  },
-  {
-    name: 'en-US',
-    path: path.resolve(SRC_DIR, 'i18n/locales/en-US.ts'),
-    extras: [
-      { path: path.resolve(SRC_DIR, 'i18n/locales/ui-shell.ts'), prefix: 'shell' },
-      { path: path.resolve(SRC_DIR, 'i18n/locales/ui-domains.ts'), prefix: 'domains' },
-      { path: path.resolve(SRC_DIR, 'i18n/locales/ui-connect.ts'), prefix: 'connect' },
-      { path: path.resolve(SRC_DIR, 'i18n/locales/ui-capability.ts'), prefix: 'cap' },
-      { path: path.resolve(SRC_DIR, 'i18n/locales/ui-library.ts'), prefix: 'library' },
-    ],
-  },
+const SPLIT_LOCALES = [
+  { file: 'ui-shell.ts', prefix: 'shell', name: 'uiShell' },
+  { file: 'ui-domains.ts', prefix: 'domains', name: 'uiDomains' },
+  { file: 'ui-connect.ts', prefix: 'connect', name: 'uiConnect' },
+  { file: 'ui-ops.ts', prefix: 'ops', name: 'uiOps' },
+  { file: 'ui-capability.ts', prefix: 'cap', name: 'uiCapability' },
+  { file: 'ui-library.ts', prefix: 'library', name: 'uiLibrary' },
+  { file: 'ui-memory.ts', prefix: 'memoryPage', name: 'uiMemory' },
+  { file: 'ui-execution-workflows.ts', prefix: '', name: 'uiExecutionWorkflows' },
 ];
+const LOCALES = ['zh-CN', 'en-US'].map((name) => ({
+  name,
+  path: path.resolve(SRC_DIR, 'i18n/locales', name + '.ts'),
+  extras: SPLIT_LOCALES.map((locale) => ({
+    path: path.resolve(SRC_DIR, 'i18n/locales', locale.file),
+    prefix: locale.prefix,
+    exportName: locale.name + (name === 'zh-CN' ? 'Zh' : 'En'),
+  })),
+}));
 
-// ─── Locale key extraction ────────────────────────────────────────────────
-// Minimal object-literal scanner: walks the exported default object, tracking
-// nested keys. Handles line/block comments, single/double-quoted strings,
-// template literals (incl. ${...}), and quoted keys like '300'.
-
-function skipStringLiteral(text, i) {
-  const quote = text[i];
-  i++;
-  while (i < text.length) {
-    const ch = text[i];
-    if (ch === '\\') {
-      i += 2;
-      continue;
-    }
-    if (quote === '`' && ch === '$' && text[i + 1] === '{') {
-      // Skip ${...} expression with balanced braces (may contain strings).
-      let depth = 1;
-      i += 2;
-      while (i < text.length && depth > 0) {
-        const c = text[i];
-        if (c === "'" || c === '"' || c === '`') {
-          i = skipStringLiteral(text, i);
-          continue;
-        }
-        if (c === '{') depth++;
-        else if (c === '}') depth--;
-        i++;
-      }
-      continue;
-    }
-    if (ch === quote) return i + 1;
-    i++;
+function unwrapExpression(node) {
+  while (node && (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node))) {
+    node = node.expression;
   }
-  return i;
+  return node;
 }
 
-function skipWsAndComments(text, i) {
-  for (;;) {
-    while (i < text.length && /\s/.test(text[i])) i++;
-    if (text[i] === '/' && text[i + 1] === '/') {
-      const nl = text.indexOf('\n', i + 2);
-      i = nl === -1 ? text.length : nl + 1;
-      continue;
-    }
-    if (text[i] === '/' && text[i + 1] === '*') {
-      const end = text.indexOf('*/', i + 2);
-      i = end === -1 ? text.length : end + 2;
-      continue;
-    }
-    return i;
-  }
-}
-
-function extractLocaleKeys(filePath) {
+function extractLocaleKeys(filePath, exportName) {
   const text = fs.readFileSync(filePath, 'utf8');
+  const source = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest);
+  const root = exportName
+    ? source.statements
+        .filter(ts.isVariableStatement)
+        .flatMap((statement) => [...statement.declarationList.declarations])
+        .find((declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === exportName)?.initializer
+    : source.statements.find((statement) => ts.isExportAssignment(statement) && !statement.isExportEquals)?.expression;
+  const object = unwrapExpression(root);
+  if (!object || !ts.isObjectLiteralExpression(object)) {
+    throw new Error(`Missing locale object ${exportName ?? 'default'} in ${filePath}`);
+  }
+
   const keys = new Set();
-  const stack = [];
-  let i = 0;
-  while (i < text.length) {
-    i = skipWsAndComments(text, i);
-    if (i >= text.length) break;
-    const ch = text[i];
-    if (ch === '}') {
-      stack.pop();
-      i++;
-      continue;
-    }
-    if (ch === ',' || ch === '{' || ch === ';') {
-      i++;
-      continue;
-    }
-    if (ch === '.' && text[i + 1] === '.' && text[i + 2] === '.') {
-      i += 3;
-      continue;
-    }
-    let key = null;
-    if (ch === "'" || ch === '"') {
-      const end = skipStringLiteral(text, i);
-      const after = skipWsAndComments(text, end);
-      if (text[after] === ':') {
-        key = text.slice(i + 1, end - 1);
-        i = after + 1;
-      } else {
-        i = end; // string value
-        continue;
-      }
-    } else if (/[A-Za-z_$]/.test(ch)) {
-      let j = i + 1;
-      while (j < text.length && /[\w$-]/.test(text[j])) j++;
-      const word = text.slice(i, j);
-      const after = skipWsAndComments(text, j);
-      if (text[after] === ':') {
-        key = word;
-        i = after + 1;
-      } else {
-        i = j; // identifier value / keyword (e.g. export default)
-        continue;
-      }
-    } else if (ch === '`') {
-      i = skipStringLiteral(text, i); // template literal value (may contain {} / ${...})
-      continue;
-    } else if (/\d/.test(ch)) {
-      while (i < text.length && /[\d.]/.test(text[i])) i++; // numeric value
-      continue;
-    } else {
-      i++;
-      continue;
-    }
-    i = skipWsAndComments(text, i);
-    if (text[i] === '{') {
-      stack.push(key);
-      i++;
-    } else {
-      keys.add([...stack, key].join('.'));
-      // leaf value: consumed on following iterations (string/number skipped above)
+  function visit(node, prefix) {
+    for (const property of node.properties) {
+      if (!ts.isPropertyAssignment(property)) continue;
+      const name = property.name;
+      if (!ts.isIdentifier(name) && !ts.isStringLiteral(name) && !ts.isNumericLiteral(name)) continue;
+      const key = prefix ? `${prefix}.${name.text}` : name.text;
+      const value = unwrapExpression(property.initializer);
+      if (ts.isObjectLiteralExpression(value)) visit(value, key);
+      else keys.add(key);
     }
   }
+  visit(object, '');
   return keys;
 }
 
@@ -411,8 +322,8 @@ function checkKeys(files) {
     const merged = localeKeys.get(loc.name);
     for (const extra of loc.extras ?? []) {
       if (!fs.existsSync(extra.path)) continue;
-      for (const key of extractLocaleKeys(extra.path)) {
-        merged.add(`${extra.prefix}.${key}`);
+      for (const key of extractLocaleKeys(extra.path, extra.exportName)) {
+        merged.add(extra.prefix ? `${extra.prefix}.${key}` : key);
       }
     }
   }

@@ -61,6 +61,10 @@ export type A2ARemoteAgent = {
   // Health fields populated by the gateway health probe runner.
   healthy: boolean | undefined;
   lastHealthAt: string | undefined;
+  // org_id links this remote agent to a registered FederationOrg (optional).
+  orgId: string | undefined;
+  // last_health_error holds the error string from the latest failed probe.
+  lastHealthError: string | undefined;
 };
 
 export type RegisterRemoteAgentRequest = {
@@ -73,6 +77,24 @@ export type RegisterRemoteAgentRequest = {
   authType: string | undefined;
   authConfigJson: string | undefined;
   enabled?: boolean;
+  // org_id optionally associates this remote agent with a federation org.
+  orgId: string | undefined;
+};
+
+export type UpdateRemoteAgentRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+  displayName?: string;
+  workspace?: string;
+  enabled?: boolean;
+  orgId?: string;
+};
+
+export type ProbeRemoteAgentRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
 };
 
 export type ListRemoteAgentsRequest = {
@@ -196,6 +218,10 @@ export interface A2AService {
   RegisterRemoteAgent(request: RegisterRemoteAgentRequest): Promise<A2ARemoteAgent>;
   ListRemoteAgents(request: ListRemoteAgentsRequest): Promise<ListRemoteAgentsResponse>;
   DeleteRemoteAgent(request: DeleteRemoteAgentRequest): Promise<wellKnownEmpty>;
+  // UpdateRemoteAgent updates display name, workspace, enabled state, or federation org link.
+  UpdateRemoteAgent(request: UpdateRemoteAgentRequest): Promise<A2ARemoteAgent>;
+  // ProbeRemoteAgent probes remote connectivity, refreshes cached card, and persists health.
+  ProbeRemoteAgent(request: ProbeRemoteAgentRequest): Promise<A2ARemoteAgent>;
   // DiscoverRemoteAgent fetches AgentCard from a URL without persisting.
   DiscoverRemoteAgent(request: DiscoverRemoteAgentRequest): Promise<A2AAgentCard>;
   // GatewayDiscover lists federated local endpoints + remote registry entries.
@@ -381,6 +407,46 @@ export function createA2AServiceClient(
         service: "A2AService",
         method: "DeleteRemoteAgent",
       }) as Promise<wellKnownEmpty>;
+    },
+    UpdateRemoteAgent(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/a2a/remote-agents/${request.id}`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "PUT",
+        body,
+      }, {
+        service: "A2AService",
+        method: "UpdateRemoteAgent",
+      }) as Promise<A2ARemoteAgent>;
+    },
+    ProbeRemoteAgent(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/a2a/remote-agents/${request.id}/probe`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "A2AService",
+        method: "ProbeRemoteAgent",
+      }) as Promise<A2ARemoteAgent>;
     },
     DiscoverRemoteAgent(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `v1/a2a/remote-discover`; // eslint-disable-line quotes
@@ -570,6 +636,19 @@ export type UpsertFederationPolicyRequest = {
   dailyQuota: number | undefined;
 };
 
+export type ListFederationPoliciesRequest = {
+};
+
+export type ListFederationPoliciesResponse = {
+  items: FederationPolicy[] | undefined;
+};
+
+export type DeleteFederationPolicyRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+};
+
 export type DiscoverFederationAgentsRequest = {
   capability: string | undefined;
   orgId: string | undefined;
@@ -640,6 +719,10 @@ export interface FederationService {
   SyncFederationOrgCards(request: SyncFederationOrgCardsRequest): Promise<SyncFederationOrgCardsResponse>;
   // UpsertFederationPolicy configures the call policy for one org pair.
   UpsertFederationPolicy(request: UpsertFederationPolicyRequest): Promise<FederationPolicy>;
+  // ListFederationPolicies lists all configured call policies.
+  ListFederationPolicies(request: ListFederationPoliciesRequest): Promise<ListFederationPoliciesResponse>;
+  // DeleteFederationPolicy deletes a call policy by ID.
+  DeleteFederationPolicy(request: DeleteFederationPolicyRequest): Promise<wellKnownEmpty>;
   // DiscoverFederationAgents searches the federation directory (cached cards,
   // no live pull); filters by capability and/or org_id.
   DiscoverFederationAgents(request: DiscoverFederationAgentsRequest): Promise<DiscoverFederationAgentsResponse>;
@@ -764,6 +847,43 @@ export function createFederationServiceClient(
         service: "FederationService",
         method: "UpsertFederationPolicy",
       }) as Promise<FederationPolicy>;
+    },
+    ListFederationPolicies(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/a2a/federation/policies`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "FederationService",
+        method: "ListFederationPolicies",
+      }) as Promise<ListFederationPoliciesResponse>;
+    },
+    DeleteFederationPolicy(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/a2a/federation/policies/${request.id}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "DELETE",
+        body,
+      }, {
+        service: "FederationService",
+        method: "DeleteFederationPolicy",
+      }) as Promise<wellKnownEmpty>;
     },
     DiscoverFederationAgents(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `v1/a2a/federation/agents`; // eslint-disable-line quotes

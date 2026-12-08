@@ -550,7 +550,12 @@ func (u *ChannelUsecase) RunHealthChecks(ctx context.Context) error {
 		if !row.Enabled {
 			continue
 		}
-		sem <- struct{}{}
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			wg.Wait()
+			return ctx.Err()
+		}
 		wg.Add(1)
 		ch := row
 		safego.Go(ctx, "channel.EvaluateTestAll", func() {
@@ -568,7 +573,14 @@ func (u *ChannelUsecase) RunHealthChecks(ctx context.Context) error {
 				u.lg.Warn("evaluate channel test for health check failed", loggateway.Err(err), loggateway.Str("channel_id", ch.ID))
 				return
 			}
-			if _, err := u.updateTestMetadata(writeCtx, ch, result); err != nil {
+			// Re-read the latest channel row before persisting status/metadata so
+			// health checks never clobber concurrent user edits to config/name/enabled.
+			fresh, getErr := u.reader.Get(writeCtx, ch.ID)
+			if getErr != nil {
+				u.lg.Warn("reload channel before health metadata update failed", loggateway.Err(getErr), loggateway.Str("channel_id", ch.ID))
+				return
+			}
+			if _, err := u.updateTestMetadata(writeCtx, fresh, result); err != nil {
 				u.lg.Warn("update channel test metadata failed", loggateway.Err(err), loggateway.Str("channel_id", ch.ID))
 			}
 		})

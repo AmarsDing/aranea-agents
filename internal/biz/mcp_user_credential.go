@@ -76,6 +76,9 @@ func (u *MCPServerUsecase) UpsertUserCredential(ctx context.Context, mcpServerID
 	if _, err := u.repo.GetMCPServer(ctx, mcpServerID); err != nil {
 		return MCPServerUserCredential{}, apierror.BadRequest("MCP_SERVER", "mcp server not found")
 	}
+	if u.crypto == nil {
+		return MCPServerUserCredential{}, apierror.Internal("MCP_SERVER", "credential crypto not configured")
+	}
 	secretRef, err := u.crypto.EncryptChannelSecretRef(ctx, secret)
 	if err != nil {
 		return MCPServerUserCredential{}, err
@@ -172,6 +175,9 @@ func (u *MCPServerUsecase) ResolveUserAuthHeaders(ctx context.Context, serverKey
 	if picked == nil {
 		return headers, apierror.Forbidden("MCP_SERVER", "no user credential configured for this MCP server")
 	}
+	if u.crypto == nil {
+		return headers, apierror.Internal("MCP_SERVER", "credential crypto not configured")
+	}
 	plain, err := u.crypto.DecryptChannelSecretRef(ctx, picked.SecretRef)
 	if err != nil {
 		return headers, err
@@ -186,6 +192,12 @@ func (u *MCPServerUsecase) ResolveUserAuthHeaders(ctx context.Context, serverKey
 	}
 	if headerName == "" {
 		headerName = "Authorization"
+	}
+	// Remove any existing case-variant of headerName to prevent map iteration order nondeterminism.
+	for k := range headers {
+		if strings.EqualFold(k, headerName) && k != headerName {
+			delete(headers, k)
+		}
 	}
 	if strings.EqualFold(headerName, "Authorization") && !strings.HasPrefix(strings.ToLower(plain), "bearer ") {
 		headers[headerName] = "Bearer " + plain

@@ -21,12 +21,14 @@ import (
 // atomically increments attempt_count WHERE attempt_count = currentCount.
 // Only the pod that wins the optimistic lock proceeds with delivery.
 type HookDeliveryRetryWorker struct {
-	repo     biz.HookDeliveryRepo
-	notifier *HookNotifier
-	lg       loggateway.Logger
-	hookConf conf.RuntimeHookConfig
-	stop     chan struct{}
-	done     chan struct{} // loop 退出时关闭（N-B3：Stop 后可等待，回归测试可观测）
+	repo       biz.HookDeliveryRepo
+	notifier   *HookNotifier
+	lg         loggateway.Logger
+	hookConf   conf.RuntimeHookConfig
+	stop       chan struct{}
+	done       chan struct{} // loop 退出时关闭（N-B3：Stop 后可等待，回归测试可观测）
+	stopCtx    context.Context
+	stopCancel context.CancelFunc
 	// N-B3: once 守卫 + close(stop) 广播语义。此前 Stop 用无缓冲 channel
 	// 非阻塞发送，loop 正在 retryStale（可达 RetryQueryTimeout）时信号必丢，
 	// worker 永久存活。close 无丢失窗口且天然幂等。
@@ -39,14 +41,24 @@ type HookDeliveryRetryWorker struct {
 // HookNotifier used for new deliveries so that retry logic is identical.
 // // WIRE: needs *conf.Runtime
 func NewHookDeliveryRetryWorker(runtimeConf *conf.Runtime, repo biz.HookDeliveryRepo, notifier *HookNotifier, lg loggateway.Logger) *HookDeliveryRetryWorker {
+	stopCtx, stopCancel := context.WithCancel(context.Background())
 	return &HookDeliveryRetryWorker{
-		repo:     repo,
-		notifier: notifier,
-		lg:       lg,
-		hookConf: runtimeConf.HookConfig(),
-		stop:     make(chan struct{}),
-		done:     make(chan struct{}),
+		repo:       repo,
+		notifier:   notifier,
+		lg:         lg,
+		hookConf:   runtimeConf.HookConfig(),
+		stop:       make(chan struct{}),
+		done:       make(chan struct{}),
+		stopCtx:    stopCtx,
+		stopCancel: stopCancel,
 	}
+}
+
+func (w *HookDeliveryRetryWorker) workerCtx() context.Context {
+	if w != nil && w.stopCtx != nil {
+		return w.stopCtx
+	}
+	return context.Background()
 }
 
 // Start launches the background polling loop. Call Stop to shut it down cleanly.
@@ -64,6 +76,9 @@ func (w *HookDeliveryRetryWorker) Stop() {
 		return
 	}
 	w.stopOnce.Do(func() {
+		if w.stopCancel != nil {
+			w.stopCancel()
+		}
 		close(w.stop)
 	})
 }
@@ -100,7 +115,7 @@ func (w *HookDeliveryRetryWorker) loop() {
 }
 
 func (w *HookDeliveryRetryWorker) retryStale() {
-	ctx, cancel := context.WithTimeout(context.Background(), w.hookConf.RetryQueryTimeout)
+	ctx, cancel := context.WithTimeout(w.workerCtx(), w.hookConf.RetryQueryTimeout)
 	defer cancel()
 
 	stale, err := w.repo.ListStalePending(ctx, time.Now().UTC().Add(-w.hookConf.RetryStaleAfter), int(w.hookConf.RetryBatchSize))
@@ -143,7 +158,7 @@ func (w *HookDeliveryRetryWorker) retryOne(d biz.HookDelivery) {
 
 	// Optimistic claim: only proceed if we atomically advance attempt_count.
 	// This prevents duplicate delivery when multiple pods race to retry the same record.
-	ctx, cancel := context.WithTimeout(context.Background(), w.hookConf.RetryQueryTimeout)
+	ctx, cancel := context.WithTimeout(w.workerCtx(), w.hookConf.RetryQueryTimeout)
 	defer cancel()
 
 	claimed, err := w.repo.TryClaimForRetry(ctx, d.ID, d.AttemptCount)
@@ -167,7 +182,15 @@ func (w *HookDeliveryRetryWorker) retryOne(d biz.HookDelivery) {
 		loggateway.Int("max_attempts", d.MaxAttempts),
 	)
 
-	// TryClaimForRetry already incremented attempt_count by 1, so the next
-	// attempt to record is d.AttemptCount+2 (the first new HTTP attempt).
-	w.notifier.processDeliveryFrom(context.Background(), d, 0, d.AttemptCount+2)
+	// TryClaimForRetry already claimed attempt d.AttemptCount+1 by incrementing
+	// attempt_count in DB, so the first HTTP attempt to execute and record is
+	// d.AttemptCount+1 (passing +2 would skip the claimed attempt and drop the
+	// final retry when d.AttemptCount == d.MaxAttempts-1).
+	remaining := d.MaxAttempts - d.AttemptCount
+	if remaining <= 0 {
+		remaining = 1
+	}
+	deliverCtx, deliverCancel := context.WithTimeout(w.workerCtx(), calcMaxRetryDuration(remaining, 0, w.hookConf.RetryBackoffBase))
+	defer deliverCancel()
+	w.notifier.processDeliveryFrom(deliverCtx, d, 0, d.AttemptCount+1)
 }

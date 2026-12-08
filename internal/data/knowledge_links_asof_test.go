@@ -287,7 +287,7 @@ func TestMigration20261287_RecordIndex(t *testing.T) {
 	run()
 	var cnt int
 	if err := db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'knowledge_links_recorded_idx'`).Scan(&cnt); err != nil {
+		`SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'knowledge_links_recorded_idx'`).Scan(&cnt); err != nil {
 		t.Fatal(err)
 	}
 	if cnt != 1 {

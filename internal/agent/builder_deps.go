@@ -1,12 +1,16 @@
 package agent
 
 import (
+	"context"
+	"sync/atomic"
+
 	localexec "aranea-agents/internal/agent/codeexecutor"
 	"aranea-agents/internal/biz"
 	bizcu "aranea-agents/internal/biz/computeruse"
 	"aranea-agents/internal/biz/decision"
 	bizmedia "aranea-agents/internal/biz/media"
 	biztool "aranea-agents/internal/biz/tool"
+	"aranea-agents/internal/decide"
 	"aranea-agents/internal/knowledge"
 	"aranea-agents/internal/outbound"
 	plugintrpc "aranea-agents/internal/plugin/trpc"
@@ -52,8 +56,9 @@ type TRPCModelRouteDeps struct {
 
 // TRPCToolAssemblyDeps documents tool/MCP assembly on TRPCBuilderDeps.
 type TRPCToolAssemblyDeps struct {
-	// ProjectRoot is populated from the trusted context for cache isolation.
+	// ProjectRoot and WorkspaceID are populated from the trusted context for cache isolation.
 	ProjectRoot  string
+	WorkspaceID  string
 	ToolUC       biz.TeamToolLookup
 	MCPTooling   *biz.AgentMCPTooling
 	AwaitHook    tooltrpc.ReplyFunc
@@ -107,6 +112,10 @@ type TRPCToolAssemblyDeps struct {
 	// MCPCacheInvalidators expire mcp_tool_set tools/list caches mid-turn
 	// (E8). Optional: when empty, catalog refresh is a no-op.
 	MCPCacheInvalidators []tools.MCPCacheInvalidator
+	// MCPCacheInvalidatorsRef is the hot-swap-updated holder paired with
+	// faceMeta.mcpInvalidators so MCP ToolSet hot-swaps refresh the live
+	// invalidators read by newMCPCatalogRefreshAfterHookDynamic.
+	MCPCacheInvalidatorsRef *atomic.Pointer[[]tools.MCPCacheInvalidator]
 	// DecisionCollector is the M80 decision-record intake for HITL tool
 	// confirmation outcomes (design §3.2 row 2). Optional: nil skips capture.
 	DecisionCollector decision.Collector
@@ -142,7 +151,35 @@ type TRPCMemoryKnowledgeDeps struct {
 	// AgentCaseRecaller feeds the task-experience case block (P3 M3): the
 	// agent's distilled goal/approach/pitfalls from past sessions, merged
 	// into the recall cue alongside L2/L3. Optional: nil skips case recall.
-	AgentCaseRecaller  biz.AgentCaseRecaller
+	AgentCaseRecaller biz.AgentCaseRecaller
+	// CrossModalRecall orchestrates Phase-4 dual-track multimodal recall
+	// (caption hits + direct SigLIP2/VL cross-modal vectors via RRF).
+	// Optional: nil falls back to caption-only extraction from L3 hits.
+	CrossModalRecall *biz.CrossModalRecallUsecase
+	// MultimodalArtifactLoader loads original image bytes for recalled visual
+	// memory artifacts when the target model supports vision (original-image-
+	// first, caption-fallback). Optional: nil keeps caption-only injection.
+	MultimodalArtifactLoader func(ctx context.Context, artifactID string, version int) (mimeType string, data []byte, err error)
+	// L4GraphTraverser enables HippoRAG 2 bipartite PPR inside L4MemoryCue.
+	L4GraphTraverser biz.L4GraphTraverser
+	// EntityFactBridge links L4 entities to L3 facts for bipartite PPR traversal.
+	EntityFactBridge biz.EntityFactBridgeStore
+	// MemorySceneStore provides compact <memory_index> pointer headers (Claude
+	// Code MEMORY.md style) for on-demand scene drill-down.
+	MemorySceneStore biz.MemorySceneStore
+	// MemoryEvidence recalls the verbatim evidence layer (what was actually
+	// said, with time and speaker) for the <memory_evidence> block. Optional:
+	// nil skips the block.
+	MemoryEvidence *biz.EvidenceUsecase
+	// MultimodalExactMatcher finds remembered images identical to the one the
+	// user just sent (content hash). Optional: nil skips the exact lane.
+	MultimodalExactMatcher biz.MultimodalExactMatcher
+	// RecallGate overrides the per-turn "does this turn need long-term memory"
+	// live gate. Optional: nil uses the process-wide gate built from
+	// environment (decide.LiveRecallGateFromEnv, off unless
+	// ARANEA_JEV_LIVE_RECALL_GATE=on with a fitted temperature). Tests inject
+	// one here; production wiring sites leave it nil.
+	RecallGate         *decide.LiveRecallGate
 	KnowledgeRetriever *knowledge.Retriever
 	KnowledgeUsecase   *biz.KnowledgeUsecase
 	// ManualCompressor handles session-level compression triggered by the
@@ -253,6 +290,51 @@ type TRPCBuilderDeps struct {
 // This method should be called after TRPCBuilderDeps is created but before it's used to build agents.
 func (d *TRPCBuilderDeps) SetTeamCompletionChecker(checker TeamCompletionChecker) {
 	d.TeamCompletionChecker = checker
+}
+
+// SetCrossModalRecall injects the dual-track cross-modal visual recall usecase
+// at runtime (composition-root hook, zero Wire signature churn).
+func (d *TRPCBuilderDeps) SetCrossModalRecall(uc *biz.CrossModalRecallUsecase) {
+	if d == nil {
+		return
+	}
+	d.CrossModalRecall = uc
+}
+
+// SetMultimodalArtifactLoader injects the artifact loader used to re-inject
+// recalled visual memory originals when the active model supports vision.
+func (d *TRPCBuilderDeps) SetMultimodalArtifactLoader(fn func(ctx context.Context, artifactID string, version int) (mimeType string, data []byte, err error)) {
+	if d == nil {
+		return
+	}
+	d.MultimodalArtifactLoader = fn
+}
+
+// SetMemoryV2Stores binds HippoRAG 2 traversal, entity-fact bridge, and
+// MemScene pointer-index stores onto TRPCBuilderDeps (zero Wire signature churn).
+func (d *TRPCBuilderDeps) SetMemoryV2Stores(traverser biz.L4GraphTraverser, bridge biz.EntityFactBridgeStore, scenes biz.MemorySceneStore) {
+	if d == nil {
+		return
+	}
+	d.L4GraphTraverser = traverser
+	d.EntityFactBridge = bridge
+	d.MemorySceneStore = scenes
+}
+
+// SetMemoryEvidence wires the verbatim evidence layer recaller.
+func (d *TRPCBuilderDeps) SetMemoryEvidence(ev *biz.EvidenceUsecase) {
+	if d == nil {
+		return
+	}
+	d.MemoryEvidence = ev
+}
+
+// SetMultimodalExactMatcher wires the exact image-hash matcher.
+func (d *TRPCBuilderDeps) SetMultimodalExactMatcher(m biz.MultimodalExactMatcher) {
+	if d == nil {
+		return
+	}
+	d.MultimodalExactMatcher = m
 }
 
 // ModelCatalogGroup returns the model-catalog subset (for tests and future refactors).

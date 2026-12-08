@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { i18n } from '../i18n';
 
 export type KratosApiError = {
   status?: number;
@@ -46,7 +47,7 @@ export function parseKratosApiError(err: unknown): KratosApiError {
   if (axios.isAxiosError(err)) {
     const data = err.response?.data as Record<string, unknown> | undefined;
     const envelope = readEnvelope(data);
-    const message = typeof data?.message === 'string' ? data.message : err.message || '请求失败';
+    const message = typeof data?.message === 'string' ? data.message : err.message || i18n.global.t('workflowErrors.requestFailed');
     return {
       status: err.response?.status ?? envelope.status,
       reason: typeof data?.reason === 'string' ? data.reason : envelope.reason,
@@ -59,7 +60,7 @@ export function parseKratosApiError(err: unknown): KratosApiError {
     return {
       status: direct.status,
       reason: direct.reason,
-      message: direct.message ?? (err instanceof Error ? err.message : '请求失败'),
+      message: direct.message ?? (err instanceof Error ? err.message : i18n.global.t('workflowErrors.requestFailed')),
     };
   }
   if (err instanceof Error) {
@@ -77,7 +78,7 @@ export function parseKratosApiError(err: unknown): KratosApiError {
     const nested = parseKratosApiError(nestedCause);
     if (nested.status !== undefined || nested.reason) return nested;
   }
-  return { message: '请求失败' };
+  return { message: i18n.global.t('workflowErrors.requestFailed') };
 }
 
 /** 403（无权限）判定：列表页据此渲染 forbidden 态而非可重试错误态。 */

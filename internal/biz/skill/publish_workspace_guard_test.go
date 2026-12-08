@@ -76,3 +76,35 @@ func TestPublish_SystemCtxMayPublishSharedDraft(t *testing.T) {
 		t.Fatalf("status = %q, want published", s.Status)
 	}
 }
+
+func TestPublish_DefaultAdminAndSuperadminMayPublishSharedDraft(t *testing.T) {
+	t.Run("default workspace admin publishes disk-synced shared draft", func(t *testing.T) {
+		r := newMockRepo()
+		seedPublishableDraft(r, "")
+		u := NewUsecase(r, nil, loggateway.NewNoop())
+		s, err := u.Publish(adminTenantCtxForPublish(workspace.DefaultWorkspaceID), "s1")
+		if err != nil {
+			t.Fatalf("default admin must be able to publish shared draft, got %v", err)
+		}
+		if s.Status != "published" {
+			t.Fatalf("status = %q, want published", s.Status)
+		}
+	})
+
+	t.Run("superadmin in any workspace publishes shared draft", func(t *testing.T) {
+		r := newMockRepo()
+		seedPublishableDraft(r, "")
+		u := NewUsecase(r, nil, loggateway.NewNoop())
+		ctx := workspace.WithContext(
+			authpkg.NewContext(context.Background(), &authpkg.Auth{UserID: 1, Access: "admin", Roles: []string{"superadmin"}}),
+			"ws-a",
+		)
+		s, err := u.Publish(ctx, "s1")
+		if err != nil {
+			t.Fatalf("superadmin must be able to publish shared draft, got %v", err)
+		}
+		if s.Status != "published" {
+			t.Fatalf("status = %q, want published", s.Status)
+		}
+	})
+}

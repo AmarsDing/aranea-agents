@@ -1060,8 +1060,8 @@ func TestVaultSyncApplier_EmptyFile_IndexedWithZeroChunks(t *testing.T) {
 		t.Fatalf("empty file must still be mirrored, got %d", len(repo.documents))
 	}
 	for _, d := range repo.documents {
-		if d.Status != "indexed" {
-			t.Errorf("Status = %q, want indexed", d.Status)
+		if d.Status != "empty" {
+			t.Errorf("Status = %q, want empty", d.Status)
 		}
 		if d.ChunkCount != 0 {
 			t.Errorf("ChunkCount = %d, want 0", d.ChunkCount)

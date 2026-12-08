@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -48,6 +49,10 @@ type CompositeRecallHit struct {
 	// 同实体变体 tiebreak 的「最新优先」信号——活跃事实 valid_to 恒 NULL，
 	// 变体间的新旧只能由 valid_from/version 区分。L2 episode 为空。
 	ValidFrom string
+	// FactKind / MetadataJSON（统一记忆架构 2026-11-30）：供读侧模态感知
+	// 打包（如 visual_observation / media_transcript 双轨提取 artifact_id）。
+	FactKind     string
+	MetadataJSON string
 }
 
 // SessionCompositeRecallStore loads fused L2+L3 candidates (implemented by data memory_shim adapters).
@@ -67,6 +72,8 @@ type CompositeRecallStoreRow struct {
 	SourceSession string
 	Confidence    float64
 	Version       int
+	FactKind      string
+	MetadataJSON  string
 }
 
 // MemoryCompositeRecaller performs cross-layer L2+L3 recall for prompt injection.
@@ -113,8 +120,18 @@ type MemoryCompositeRecallUsecase struct {
 	// P0-C: shared per-turn query embedding. When set, recallCompositeLayered
 	// embeds the query once and passes the vector down to both layer
 	// recallers (previously each embedded the same query independently).
-	embedder EmbeddingService
-	lg       loggateway.Logger
+	embedder   EmbeddingService
+	sceneStore MemorySceneStore
+	lg         loggateway.Logger
+}
+
+// SetSceneStore wires an optional EverMemOS MemScene store so composite recall
+// also surfaces high-relevance curated scene insights alongside atomic L3 facts.
+func (uc *MemoryCompositeRecallUsecase) SetSceneStore(s MemorySceneStore) {
+	if uc == nil {
+		return
+	}
+	uc.sceneStore = s
 }
 
 // NewMemoryCompositeRecallUsecase wires the composite recall store.
@@ -197,14 +214,24 @@ func (uc *MemoryCompositeRecallUsecase) RecallComposite(ctx context.Context, q C
 			SourceSession: row.SourceSession,
 			Confidence:    row.Confidence,
 			Version:       row.Version,
+			FactKind:      row.FactKind,
+			MetadataJSON:  row.MetadataJSON,
 		})
 	}
-	return out, nil
+	return appendAnalyticComparisonCue(q.Query, out, int(limit)), nil
 }
 
 // compositeMMRLambda controls the relevance-vs-diversity trade-off in the
 // merged L2+L3 rerank. 0.7 = 70% relevance weight + 30% diversity penalty.
 const compositeMMRLambda = 0.7
+
+// compositeSceneScoreCeiling maps the best-matching scene bullet to this
+// fraction of the best primary (fact/episode) score; compositeSceneMaxHits
+// caps how many scene bullets one turn may add.
+const (
+	compositeSceneScoreCeiling = 0.9
+	compositeSceneMaxHits      = 2
+)
 
 // compositeVariantTiebreakEpsilon（2026-08-21 P0-1，up-03 根修）：同实体变体的
 // 「分数接近」窗口。校准分差 ≤ ε 视为同档进入数值/最新 tiebreak；超过 ε 严格
@@ -331,57 +358,214 @@ func (uc *MemoryCompositeRecallUsecase) recallCompositeLayered(ctx context.Conte
 		}
 	}
 
-	var all []CompositeRecallHit
+	var l2Hits []CompositeRecallHit
+	var l3Hits []CompositeRecallHit
 	l2Ms := int64(-1)
 	l3Ms := int64(-1)
 
-	// L2 episodes (fused usecase: embedding + vector/cross-encoder rerank).
+	var wg sync.WaitGroup
+	// Run L2 episodic recall and L3 fact recall concurrently on the TTFT path;
+	// results are merged in deterministic order (L2 then L3) after Wait().
 	if uc.l2 != nil {
-		l2Start := time.Now()
-		epRows, err := uc.l2.RecallEpisodes(ctx, L2RecallQuery{
-			AgentID:        agentID,
-			SessionID:      strings.TrimSpace(q.SessionID),
-			Query:          query,
-			Limit:          limit,
-			QueryEmbedding: qvec,
-			EmbedAttempted: embedAttempted,
-		})
-		l2Ms = time.Since(l2Start).Milliseconds()
-		if err == nil {
-			for _, raw := range epRows {
-				hit := compositeHitFromEpisodeJSON(raw)
-				if hit.Line != "" {
-					all = append(all, hit)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			l2Start := time.Now()
+			epRows, err := uc.l2.RecallEpisodes(ctx, L2RecallQuery{
+				AgentID:        agentID,
+				SessionID:      strings.TrimSpace(q.SessionID),
+				UserID:         strings.TrimSpace(q.UserID),
+				Query:          query,
+				Limit:          limit,
+				QueryEmbedding: qvec,
+				EmbedAttempted: embedAttempted,
+			})
+			l2Ms = time.Since(l2Start).Milliseconds()
+			if err == nil {
+				for _, raw := range epRows {
+					hit := compositeHitFromEpisodeJSON(raw)
+					if hit.Line != "" {
+						l2Hits = append(l2Hits, hit)
+					}
 				}
 			}
-		}
+		}()
 	}
 
-	// L3 facts (fused usecase: embedding + pgvector/FTS RRF + decay fusion +
-	// recalled_count bumps inside the scored store adapter).
+	// L3 facts with bounded 2-step MemR3 ReflectiveRecallController:
+	// Hop 1 executes standard fused recall; only when top-1 evidence is weak
+	// and uncovered query gaps remain does Hop 2 run a targeted gap expansion.
 	l3Start := time.Now()
-	factRows, err := uc.l3.RecallFactsFused(ctx, L3FusedRecallQuery{
-		Runtime: MemoryRuntimeContext{
-			AgentID:   agentID,
-			UserID:    strings.TrimSpace(q.UserID),
-			TeamID:    strings.TrimSpace(q.TeamID),
-			Workspace: strings.TrimSpace(q.Workspace),
-		},
-		Scopes:          q.Scopes,
-		Query:           query,
-		Limit:           limit,
-		MinScoreQuery:   q.MinScoreQuery,
-		MinScorePassive: q.MinScorePassive,
-		QueryEmbedding:  qvec,
-		EmbedAttempted:  embedAttempted,
-	})
-	l3Ms = time.Since(l3Start).Milliseconds()
-	if err == nil {
-		for _, raw := range factRows {
+	rt := MemoryRuntimeContext{
+		AgentID:   agentID,
+		UserID:    strings.TrimSpace(q.UserID),
+		TeamID:    strings.TrimSpace(q.TeamID),
+		Workspace: strings.TrimSpace(q.Workspace),
+	}
+	seenFactIDs := map[string]struct{}{}
+	appendFactRows := func(rows [][]byte) []ReflectiveEvidence {
+		evs := make([]ReflectiveEvidence, 0, len(rows))
+		for _, raw := range rows {
 			hit := compositeHitFromFactJSON(raw)
-			if hit.Line != "" {
-				all = append(all, hit)
+			if hit.Line == "" {
+				continue
 			}
+			key := hit.FactID
+			if key == "" {
+				key = hit.Line
+			}
+			if _, dup := seenFactIDs[key]; !dup {
+				seenFactIDs[key] = struct{}{}
+				l3Hits = append(l3Hits, hit)
+			}
+			evs = append(evs, ReflectiveEvidence{
+				ID:      key,
+				Domain:  MemoryDomainForFactKind(hit.FactKind),
+				Content: hit.Line,
+				Score:   hit.Score,
+			})
+		}
+		return evs
+	}
+
+	if query != "" {
+		temporalPlan := ParseTemporalQueryIntent(query, time.Now().UTC())
+		hop := 0
+		ctrl := NewReflectiveRecallController(HeuristicSufficiencyEvaluator{MinTopScore: 0.55}, 2)
+		_, _ = ctrl.Recall(ctx, query, int(limit), func(rctx context.Context, hopQuery string, hopLimit int) ([]ReflectiveEvidence, error) {
+			hop++
+			fq := L3FusedRecallQuery{
+				Runtime:         rt,
+				Scopes:          q.Scopes,
+				Query:           hopQuery,
+				Limit:           int32(hopLimit),
+				MinScoreQuery:   q.MinScoreQuery,
+				MinScorePassive: q.MinScorePassive,
+			}
+			// Every hop reuses the turn's single query embedding: hop 2 widens the
+			// lexical query with the uncovered gap terms while the vector side
+			// stays on the original intent. Re-embedding the gap query would add
+			// a second embedding round trip to the time-to-first-token path.
+			fq.QueryEmbedding = qvec
+			fq.EmbedAttempted = embedAttempted
+			rows, rerr := uc.l3.RecallFactsFused(rctx, fq)
+			if rerr != nil {
+				return nil, rerr
+			}
+			evs := appendFactRows(rows)
+			// StateMem temporal query: when user asks about past state ("previously",
+			// "before migration", "as of YYYY-MM-DD"), also pull superseded facts
+			// and filter by AsOf anchor date when present.
+			if hop == 1 && temporalPlan.IncludeSuperseded {
+				for _, target := range L3ScopeTargets(rt, q.Scopes) {
+					histRows, herr := uc.l3.RecallFacts(rctx, L3RecallQuery{
+						ScopeType:         target.ScopeType,
+						ScopeID:           target.ScopeID,
+						UserID:            strings.TrimSpace(rt.UserID),
+						Query:             hopQuery,
+						Limit:             int32(hopLimit),
+						MinScore:          q.MinScoreQuery,
+						IncludeSuperseded: true,
+						QueryEmbedding:    qvec,
+						EmbedAttempted:    embedAttempted,
+					})
+					if herr == nil && len(histRows) > 0 {
+						if temporalPlan.AsOf != nil {
+							histRows = filterFactRowsAsOf(histRows, *temporalPlan.AsOf)
+						}
+						evs = append(evs, appendFactRows(histRows)...)
+					}
+				}
+			}
+			return evs, nil
+		})
+	} else {
+		factRows, err := uc.l3.RecallFactsFused(ctx, L3FusedRecallQuery{
+			Runtime:         rt,
+			Scopes:          q.Scopes,
+			Query:           query,
+			Limit:           limit,
+			MinScoreQuery:   q.MinScoreQuery,
+			MinScorePassive: q.MinScorePassive,
+			QueryEmbedding:  qvec,
+			EmbedAttempted:  embedAttempted,
+		})
+		if err == nil {
+			appendFactRows(factRows)
+		}
+	}
+	l3Ms = time.Since(l3Start).Milliseconds()
+	wg.Wait()
+
+	all := make([]CompositeRecallHit, 0, len(l2Hits)+len(l3Hits))
+	all = append(all, l2Hits...)
+	all = append(all, l3Hits...)
+
+	// Wave E2: MemScenes recall integration — match active curated scene bullets
+	// against query terms so thematic context surfaces alongside atomic L3 facts
+	// without duplicating facts already in seenFactIDs.
+	if uc.sceneStore != nil && query != "" && strings.TrimSpace(q.UserID) != "" {
+		if scenes, serr := uc.sceneStore.ListScenes(ctx, "user", strings.TrimSpace(q.UserID), 8); serr == nil && len(scenes) > 0 {
+			// Scene bullets are derived summaries scored by a lexical overlap
+			// measure, a different scale from the fused fact/episode scores. They
+			// are mapped below the best primary hit and capped, so a summary can
+			// never outrank the evidence it summarizes.
+			maxPrimary := 0.0
+			for _, h := range all {
+				if h.Score > maxPrimary {
+					maxPrimary = h.Score
+				}
+			}
+			if maxPrimary <= 0 {
+				maxPrimary = 0.5
+			}
+			var sceneHits []CompositeRecallHit
+			reranker := NewCrossEncoderReranker()
+			qLow := strings.ToLower(query)
+			for _, sc := range scenes {
+				topicBoost := 0.0
+				if sc.Topic != "" && strings.Contains(qLow, strings.ToLower(strings.ReplaceAll(sc.Topic, "_", " "))) {
+					topicBoost = 0.15
+				}
+				for _, b := range sc.SummaryBullets {
+					if b.Superseded || strings.TrimSpace(b.Text) == "" {
+						continue
+					}
+					srcID := strings.TrimSpace(b.SourceFactID)
+					if srcID != "" {
+						if _, dup := seenFactIDs[srcID]; dup {
+							continue
+						}
+					}
+					sim := reranker.Score(query, b.Text) + topicBoost
+					if sim < 0.25 {
+						continue
+					}
+					if sim > 0.85 {
+						sim = 0.85
+					}
+					key := srcID
+					if key == "" {
+						key = "scene:" + sc.Topic + ":" + b.Text
+					}
+					if _, dup := seenFactIDs[key]; dup {
+						continue
+					}
+					seenFactIDs[key] = struct{}{}
+					sceneHits = append(sceneHits, CompositeRecallHit{
+						Layer:      "L3",
+						Line:       "[scene:" + sc.Topic + "] " + strings.TrimSpace(b.Text),
+						Score:      (sim / 0.85) * maxPrimary * compositeSceneScoreCeiling,
+						FactID:     srcID,
+						Confidence: b.Confidence,
+					})
+				}
+			}
+			sort.SliceStable(sceneHits, func(i, j int) bool { return sceneHits[i].Score > sceneHits[j].Score })
+			if len(sceneHits) > compositeSceneMaxHits {
+				sceneHits = sceneHits[:compositeSceneMaxHits]
+			}
+			all = append(all, sceneHits...)
 		}
 	}
 
@@ -400,12 +584,19 @@ func (uc *MemoryCompositeRecallUsecase) recallCompositeLayered(ctx context.Conte
 	sort.Slice(all, func(i, j int) bool { return less(all[i], all[j]) })
 
 	// MMR diversity rerank (same policy as the legacy data-adapter path).
+	// Preserve CompositeHitTiebreakLess rank-1/within-epsilon ordering by
+	// enforcing monotonic effective scores for MMR's initial selection.
 	if len(all) > 1 {
 		texts := make([]string, len(all))
 		scores := make([]float64, len(all))
 		for i, hit := range all {
 			texts[i] = hit.Line
 			scores[i] = hit.Score
+		}
+		for i := 1; i < len(scores); i++ {
+			if scores[i] > scores[i-1]-1e-4 {
+				scores[i] = scores[i-1] - 1e-4
+			}
 		}
 		order := MMRRerankTexts(texts, scores, int(limit), compositeMMRLambda)
 		reranked := make([]CompositeRecallHit, 0, len(order))
@@ -418,6 +609,7 @@ func (uc *MemoryCompositeRecallUsecase) recallCompositeLayered(ctx context.Conte
 	if len(all) > int(limit) {
 		all = all[:limit]
 	}
+	all = appendAnalyticComparisonCue(query, all, int(limit))
 	return all, nil
 }
 
@@ -450,6 +642,10 @@ func compositeHitFromFactJSON(raw []byte) CompositeRecallHit {
 	factID, _ := row["id"].(string)
 	srcSess, _ := row["source_session_id"].(string)
 	validFrom, _ := row["valid_from"].(string)
+	validUntil, _ := row["valid_until"].(string)
+	status, _ := row["status"].(string)
+	factKind, _ := row["fact_kind"].(string)
+	metaJSON, _ := row["metadata_json"].(string)
 	var confidence float64
 	if v, ok := row["confidence"].(float64); ok {
 		confidence = v
@@ -458,16 +654,75 @@ func compositeHitFromFactJSON(raw []byte) CompositeRecallHit {
 	if v, ok := row["version"].(float64); ok {
 		version = int(v)
 	}
+	line := formatCompositeRecallLine(CompositeRecallStoreRow{Layer: "L3", Statement: stmt})
+	if line != "" && (strings.EqualFold(strings.TrimSpace(status), "superseded") || strings.TrimSpace(validUntil) != "") {
+		vu := strings.TrimSpace(validUntil)
+		if len(vu) >= 10 {
+			vu = vu[:10]
+		}
+		if vu != "" {
+			line += " [historical, superseded " + vu + "]"
+		} else {
+			line += " [historical, superseded]"
+		}
+	}
 	return CompositeRecallHit{
 		Layer:         "L3",
-		Line:          formatCompositeRecallLine(CompositeRecallStoreRow{Layer: "L3", Statement: stmt}),
+		Line:          line,
 		Score:         compositeRowScore(row),
 		FactID:        factID,
 		SourceSession: srcSess,
 		Confidence:    confidence,
 		Version:       version,
 		ValidFrom:     validFrom,
+		FactKind:      factKind,
+		MetadataJSON:  metaJSON,
 	}
+}
+
+// filterFactRowsAsOf retains facts that were valid on or before the end of the
+// asOf date (valid_from <= asOf+24h) and not already superseded strictly before
+// asOf, supporting StateMem point-in-time queries ("as of YYYY-MM-DD").
+func filterFactRowsAsOf(rows [][]byte, asOf time.Time) [][]byte {
+	asOfEnd := asOf.Add(24*time.Hour - time.Nanosecond)
+	out := make([][]byte, 0, len(rows))
+	for _, raw := range rows {
+		var r struct {
+			ValidFrom  string `json:"valid_from"`
+			ValidUntil string `json:"valid_until"`
+			CreatedAt  string `json:"created_at"`
+		}
+		if json.Unmarshal(raw, &r) != nil {
+			out = append(out, raw)
+			continue
+		}
+		startStr := strings.TrimSpace(r.ValidFrom)
+		if startStr == "" {
+			startStr = strings.TrimSpace(r.CreatedAt)
+		}
+		if startStr != "" {
+			if ts, err := parseTemporalTimestamp(startStr); err == nil && ts.After(asOfEnd) {
+				continue
+			}
+		}
+		if endStr := strings.TrimSpace(r.ValidUntil); endStr != "" {
+			if ts, err := parseTemporalTimestamp(endStr); err == nil && ts.Before(asOf) {
+				continue
+			}
+		}
+		out = append(out, raw)
+	}
+	return out
+}
+
+func parseTemporalTimestamp(s string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t, nil
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	return time.Parse("2006-01-02", s)
 }
 
 // compositeRowScore extracts the calibrated scores.total annotated by the

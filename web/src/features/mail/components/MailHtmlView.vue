@@ -25,6 +25,7 @@ import { useI18n } from 'vue-i18n';
 import { countBlockedImages, mailSrcdoc, type MailPaper } from '../model';
 
 const props = defineProps<{ html: string; title: string }>();
+const emit = defineEmits<{ 'update:showImages': [value: boolean] }>();
 const { t } = useI18n();
 
 const frame = ref<HTMLIFrameElement | null>(null);
@@ -38,6 +39,7 @@ watch(
     showImages.value = false;
   },
 );
+watch(showImages, (v) => emit('update:showImages', v));
 
 const blocked = computed(() => countBlockedImages(props.html));
 

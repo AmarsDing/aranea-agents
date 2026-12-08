@@ -305,10 +305,10 @@ function syncLabel(state: string): string {
   &__node {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--nt-space-2);
     min-width: 0;
     flex: 1;
-    padding-right: 2px;
+    padding-right: calc(var(--nt-space-1) / 2);
     border-radius: 6px;
 
     // G3-F1：合法 drop 目标发光高亮。
@@ -327,15 +327,15 @@ function syncLabel(state: string): string {
   &__label {
     min-width: 0;
     flex: 1;
-    font-size: 13px;
+    font-size: var(--nt-fs-panel);
   }
 
   // 库文档计数徽标：低调灰底数字，不抢同步状态点语义。
   &__count {
     flex: none;
-    font-size: 10px;
+    font-size: var(--nt-fs-micro);
     line-height: 16px;
-    padding: 0 6px;
+    padding: 0 var(--nt-space-2);
     border-radius: 8px;
     color: var(--color-text-secondary);
     background: var(--color-warm-muted-surface);
@@ -345,9 +345,9 @@ function syncLabel(state: string): string {
   // SP1-F/I-2：team 库徽标——主色描边小胶囊，与计数徽标（灰底）/同步点（状态色）区分语义。
   &__team-badge {
     flex: none;
-    font-size: 10px;
+    font-size: var(--nt-fs-micro);
     line-height: 16px;
-    padding: 0 6px;
+    padding: 0 var(--nt-space-2);
     border-radius: 8px;
     color: var(--color-primary);
     border: 1px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
@@ -394,14 +394,14 @@ function syncLabel(state: string): string {
   }
 
   &__empty {
-    padding: 12px;
+    padding: var(--nt-space-3);
     color: var(--color-text-secondary);
   }
 
   &__footer {
     flex: none;
     border-top: 1px solid var(--color-border-soft);
-    padding: 4px 8px;
+    padding: var(--nt-space-1) var(--nt-space-2);
   }
 
   &__create {

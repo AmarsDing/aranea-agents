@@ -263,6 +263,10 @@ func (r *l2EpisodeRepo) ListEpisodeRowsByIDs(ctx context.Context, ids []string) 
 
 // --- L2RecallStore ---
 func (r *l2EpisodeRepo) ListEpisodeRowsForRecall(ctx context.Context, agentID, sessionID string, limit int32) ([][]byte, error) {
+	return r.listEpisodeRowsForRecall(ctx, agentID, sessionID, "", limit)
+}
+
+func (r *l2EpisodeRepo) listEpisodeRowsForRecall(ctx context.Context, agentID, sessionID, userID string, limit int32) ([][]byte, error) {
 	lim := int(limit)
 	if lim <= 0 {
 		lim = 50
@@ -272,6 +276,10 @@ func (r *l2EpisodeRepo) ListEpisodeRowsForRecall(ctx context.Context, agentID, s
 	if sessionID != "" {
 		q += ` AND session_id = ?`
 		args = append(args, sessionID)
+	}
+	if userID = strings.TrimSpace(userID); userID != "" {
+		q += ` AND EXISTS (SELECT 1 FROM sessions s WHERE s.id = memory_episodes.session_id AND s.user_id = ?)`
+		args = append(args, userID)
 	}
 	q += ` ORDER BY created_at DESC LIMIT ?`
 	args = append(args, lim)
@@ -297,11 +305,11 @@ func (r *l2EpisodeRepo) ListEpisodeRowsForRecall(ctx context.Context, agentID, s
 // that table and looked the fact IDs up as episode IDs, which never match, so
 // with pgvector enabled L2 recall came back empty. Semantic matching now goes
 // through the facts: see sessionVectorScores.
-func (r *l2EpisodeRepo) RecallL2Episodes(ctx context.Context, agentID, sessionID, query string, queryEmbedding []float32, limit int32) ([][]byte, error) {
-	return r.recallL2Episodes(ctx, agentID, sessionID, query, queryEmbedding, limit)
+func (r *l2EpisodeRepo) RecallL2Episodes(ctx context.Context, agentID, sessionID, userID, query string, queryEmbedding []float32, limit int32) ([][]byte, error) {
+	return r.recallL2Episodes(ctx, agentID, sessionID, userID, query, queryEmbedding, limit)
 }
 
-func (r *l2EpisodeRepo) recallL2Episodes(ctx context.Context, agentID, sessionID, query string, queryEmbedding []float32, limit int32) ([][]byte, error) {
+func (r *l2EpisodeRepo) recallL2Episodes(ctx context.Context, agentID, sessionID, userID, query string, queryEmbedding []float32, limit int32) ([][]byte, error) {
 	lim := int(limit)
 	if lim <= 0 {
 		lim = 10
@@ -310,19 +318,21 @@ func (r *l2EpisodeRepo) recallL2Episodes(ctx context.Context, agentID, sessionID
 	if pool < lim {
 		pool = lim
 	}
+	userID = strings.TrimSpace(userID)
 	// P2-R2: candidate pool is agent-wide (sessionID passed as ""). The
 	// sessionID is still used below for the continuity session boost in
 	// scoring, so same-session episodes outrank equal cross-session ones
-	// without excluding them.
-	candidates, err := r.ListEpisodeRowsForRecall(ctx, agentID, "", int32(pool))
+	// without excluding them. When userID is set, candidates are restricted
+	// to sessions owned by that user (P0-1 cross-user isolation).
+	candidates, err := r.listEpisodeRowsForRecall(ctx, agentID, "", userID, int32(pool))
 	if err != nil {
 		return nil, err
 	}
 	// Semantic leg: the recency pool misses older episodes, so add the
 	// episodes of sessions whose facts match the query vector.
-	sessionVec := r.sessionVectorScores(ctx, agentID, queryEmbedding, pool)
+	sessionVec := r.sessionVectorScores(ctx, agentID, userID, queryEmbedding, pool)
 	if len(sessionVec) > 0 {
-		extra, err := r.listEpisodeRowsForSessions(ctx, agentID, sessionVec, pool)
+		extra, err := r.listEpisodeRowsForSessions(ctx, agentID, userID, sessionVec, pool)
 		if err != nil {
 			return nil, err
 		}
@@ -429,11 +439,16 @@ func (r *l2EpisodeRepo) recallL2Episodes(ctx context.Context, agentID, sessionID
 // written per session (eval: exactly one per user session), so a session
 // whose facts match the query marks its episodes relevant. Fail-soft: a
 // vector or SQL error leaves the recency/keyword legs only.
-func (r *l2EpisodeRepo) sessionVectorScores(ctx context.Context, agentID string, queryEmbedding []float32, pool int) map[string]float64 {
+func (r *l2EpisodeRepo) sessionVectorScores(ctx context.Context, agentID, userID string, queryEmbedding []float32, pool int) map[string]float64 {
 	if r.vectorStore == nil || len(queryEmbedding) == 0 || strings.TrimSpace(agentID) == "" {
 		return nil
 	}
-	hits, err := searchRecallVectors(ctx, r.vectorStore, queryEmbedding, pool, map[string]string{"agent_id": agentID})
+	userID = strings.TrimSpace(userID)
+	vecFilter := map[string]string{"agent_id": agentID}
+	if userID != "" {
+		vecFilter["user_id"] = userID
+	}
+	hits, err := searchRecallVectors(ctx, r.vectorStore, queryEmbedding, pool, vecFilter)
 	if err != nil {
 		r.data.lg.Warn("L2 fact-vector session search failed, using recency/keyword recall",
 			loggateway.StepID("memory.l2_vector_search"), loggateway.Err(err))
@@ -441,6 +456,11 @@ func (r *l2EpisodeRepo) sessionVectorScores(ctx context.Context, agentID string,
 	}
 	hitScore := make(map[string]float64, len(hits))
 	args := []any{agentID, agentID}
+	userClause := ""
+	if userID != "" {
+		userClause = " AND user_id = ?"
+		args = append(args, userID)
+	}
 	ph := make([]string, 0, len(hits))
 	for _, h := range hits {
 		if h.ID == "" {
@@ -458,7 +478,7 @@ func (r *l2EpisodeRepo) sessionVectorScores(ctx context.Context, agentID string,
 	// Mirrors the meta agent_id written by memoryFactIndexSync (agent_id,
 	// falling back to scope_id) and the recall gates on memory_facts.
 	q := `SELECT id, source_session_id FROM memory_facts
- WHERE (COALESCE(agent_id, '') = ? OR (COALESCE(agent_id, '') = '' AND scope_id = ?))
+ WHERE (COALESCE(agent_id, '') = ? OR (COALESCE(agent_id, '') = '' AND scope_id = ?))` + userClause + `
  AND status = 'active' AND deleted_at = '' AND valid_until = '' AND ` + factPIIGateClause + `
  AND COALESCE(source_session_id, '') <> '' AND id IN (` + strings.Join(ph, ",") + `)`
 	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(q), args...)
@@ -488,7 +508,7 @@ func (r *l2EpisodeRepo) sessionVectorScores(ctx context.Context, agentID string,
 
 // listEpisodeRowsForSessions loads this agent's live episodes in the given
 // sessions, newest first, capped at 2*pool rows.
-func (r *l2EpisodeRepo) listEpisodeRowsForSessions(ctx context.Context, agentID string, sessions map[string]float64, pool int) ([][]byte, error) {
+func (r *l2EpisodeRepo) listEpisodeRowsForSessions(ctx context.Context, agentID, userID string, sessions map[string]float64, pool int) ([][]byte, error) {
 	if len(sessions) == 0 {
 		return nil, nil
 	}
@@ -497,15 +517,20 @@ func (r *l2EpisodeRepo) listEpisodeRowsForSessions(ctx context.Context, agentID 
 		keys = append(keys, s)
 	}
 	sort.Strings(keys)
-	args := make([]any, 0, len(keys)+2)
+	args := make([]any, 0, len(keys)+3)
 	args = append(args, agentID)
 	ph := make([]string, len(keys))
 	for i, s := range keys {
 		ph[i] = "?"
 		args = append(args, s)
 	}
+	userClause := ""
+	if userID = strings.TrimSpace(userID); userID != "" {
+		userClause = ` AND EXISTS (SELECT 1 FROM sessions s WHERE s.id = memory_episodes.session_id AND s.user_id = ?)`
+		args = append(args, userID)
+	}
 	args = append(args, 2*pool)
-	q := sqlEpisodeSelect + ` WHERE agent_id = ? AND deleted_at = '' AND session_id IN (` + strings.Join(ph, ",") + `) ORDER BY created_at DESC LIMIT ?`
+	q := sqlEpisodeSelect + ` WHERE agent_id = ? AND deleted_at = '' AND session_id IN (` + strings.Join(ph, ",") + `)` + userClause + ` ORDER BY created_at DESC LIMIT ?`
 	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(q), args...)
 	if err != nil {
 		return nil, entErrToBizErr(err, "MEMORY_L2")

@@ -37,6 +37,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	entsql "entgo.io/ent/dialect/sql"
 
@@ -271,6 +272,9 @@ const MaxIdempotencyKeyLen = min(deliveryStorageKeyMaxLen-1-deliverySourceMaxLen
 // 其他调用方按普通持久化错误处理(既定 503 语义不变)。
 var ErrIdempotencyKeyTooLong = errors.New("幂等键超过长度预算")
 
+// ErrDeadLetterAlreadyReplayed 死信已重放(重复重放或并发重放竞争落败)。
+var ErrDeadLetterAlreadyReplayed = errors.New("死信已重放")
+
 // deliveryStorageID 投递流水的存储主键:source + ":" + 幂等键 复合串(评审
 // 2026-11-09 MEDIUM-7)。幂等维度 (source,key):不同源同名键互不冲突。构造收口
 // 于此,包外一律透明。source/键自身可能含 ':'(如摘要回退键 "sha256:…"),不影响
@@ -304,7 +308,7 @@ func (s *Store) InsertDelivery(ctx context.Context, d *Delivery) (bool, error) {
 		SetDigest(d.Digest).
 		SetFields(d.Fields).
 		SetStatus(d.Status).
-		SetError(d.Error).
+		SetError(truncate(d.Error, 1024)).
 		Exec(ctx)
 	if err == nil {
 		return true, nil
@@ -315,6 +319,33 @@ func (s *Store) InsertDelivery(ctx context.Context, d *Delivery) (bool, error) {
 	return false, nil
 }
 
+// RetryFailedDelivery 当 (source, key) 已存在且状态为 failed 时，用新的成功投递
+// 内容覆盖该行(failed → ok)并返回 true；若已有记录为 ok(非 failed)则保持原行不变
+// 并返回 false(维持已成功投递的幂等去重语义)。
+func (s *Store) RetryFailedDelivery(ctx context.Context, d *Delivery) (bool, error) {
+	storageID := deliveryStorageID(d.Source, d.Key)
+	if len(storageID) > deliveryStorageKeyMaxLen {
+		return false, fmt.Errorf("%w: 复合键 %d 字节(上限 %d)", ErrIdempotencyKeyTooLong, len(storageID), deliveryStorageKeyMaxLen)
+	}
+	n, err := s.client.CeoboardWebhookDelivery.Update().
+		Where(
+			ceoboardwebhookdelivery.ID(storageID),
+			ceoboardwebhookdelivery.StatusEQ("failed"),
+		).
+		SetEvent(d.Event).
+		SetEntityID(d.EntityID).
+		SetAt(d.At.UTC()).
+		SetDigest(d.Digest).
+		SetFields(d.Fields).
+		SetStatus(d.Status).
+		SetError(truncate(d.Error, 1024)).
+		Save(ctx)
+	if err != nil {
+		return false, fmt.Errorf("更新失败投递: %w", err)
+	}
+	return n > 0, nil
+}
+
 // MarkDelivery 更新投递状态(处理失败时标 failed);行定位同样按 (source,key)。
 func (s *Store) MarkDelivery(ctx context.Context, source, key, status, errStr string) error {
 	storageID := deliveryStorageID(source, key)
@@ -323,7 +354,7 @@ func (s *Store) MarkDelivery(ctx context.Context, source, key, status, errStr st
 	}
 	return s.client.CeoboardWebhookDelivery.UpdateOneID(storageID).
 		SetStatus(status).
-		SetError(errStr).
+		SetError(truncate(errStr, 1024)).
 		Exec(ctx)
 }
 
@@ -470,11 +501,26 @@ func (s *Store) GetDeadLetter(ctx context.Context, id int64) (*DeadLetter, error
 	return &out, nil
 }
 
-// MarkReplayed 标记死信已重放。
+// MarkReplayed 原子标记死信已重放(WHERE id = ? AND replayed_at IS NULL)。
+// 若行不存在返回 NotFound 错误；若已被重放返回 ErrDeadLetterAlreadyReplayed。
 func (s *Store) MarkReplayed(ctx context.Context, id int64) error {
-	return s.client.CeoboardDeadLetter.UpdateOneID(id).
+	n, err := s.client.CeoboardDeadLetter.Update().
+		Where(
+			ceoboarddeadletter.ID(id),
+			ceoboarddeadletter.ReplayedAtIsNil(),
+		).
 		SetReplayedAt(time.Now().UTC()).
-		Exec(ctx)
+		Save(ctx)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	if _, err := s.client.CeoboardDeadLetter.Get(ctx, id); err != nil {
+		return err
+	}
+	return ErrDeadLetterAlreadyReplayed
 }
 
 // PendingDeadLetters 返回未重放死信数。
@@ -619,9 +665,36 @@ func (s *Store) ListPairEvents(ctx context.Context, platform, subjectKey string,
 	return out, nil
 }
 
+// truncate 按 UTF-8 字符边界截断字符串，保证结果字节长度 <= n 且始终为合法 UTF-8，
+// 避免在多字节中文字符中间截断导致 PostgreSQL SQLSTATE 22021 或超出 Ent MaxLen 字节限制。
 func truncate(s string, n int) string {
-	if len(s) > n {
-		return s[:n] + "…"
+	s = sanitizeText(s)
+	if n <= 0 {
+		return ""
 	}
-	return s
+	if len(s) <= n {
+		return s
+	}
+	const ellipsis = "…" // 3 bytes
+	if n <= len(ellipsis) {
+		cut := 0
+		for i, r := range s {
+			w := utf8.RuneLen(r)
+			if i+w > n {
+				break
+			}
+			cut = i + w
+		}
+		return s[:cut]
+	}
+	budget := n - len(ellipsis)
+	cut := 0
+	for i, r := range s {
+		w := utf8.RuneLen(r)
+		if i+w > budget {
+			break
+		}
+		cut = i + w
+	}
+	return s[:cut] + ellipsis
 }

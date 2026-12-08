@@ -2,10 +2,75 @@ package deferred
 
 import (
 	"context"
+	"sort"
+	"sync"
+	"time"
 
 	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 )
+
+// pendingSnapshotInvalidations bridges parallel tool-call worker views back to
+// the parent invocation (trpc-agent-go clones inv.State on parallel workers).
+// Guarded by mutex + TTL/cap so cancelled/panicking invocations can never leak.
+var pendingSnapshotInvalidations = struct {
+	mu      sync.Mutex
+	entries map[string]time.Time
+}{
+	entries: make(map[string]time.Time),
+}
+
+const (
+	pendingSnapshotInvalidationTTL = 30 * time.Minute
+	pendingSnapshotInvalidationCap = 512
+)
+
+func recordPendingSnapshotInvalidation(invocationID string) {
+	if invocationID == "" {
+		return
+	}
+	now := time.Now()
+	pendingSnapshotInvalidations.mu.Lock()
+	if len(pendingSnapshotInvalidations.entries) >= pendingSnapshotInvalidationCap {
+		cutoff := now.Add(-pendingSnapshotInvalidationTTL)
+		for id, ts := range pendingSnapshotInvalidations.entries {
+			if ts.Before(cutoff) {
+				delete(pendingSnapshotInvalidations.entries, id)
+			}
+		}
+		if len(pendingSnapshotInvalidations.entries) >= pendingSnapshotInvalidationCap {
+			type entry struct {
+				id string
+				ts time.Time
+			}
+			all := make([]entry, 0, len(pendingSnapshotInvalidations.entries))
+			for id, ts := range pendingSnapshotInvalidations.entries {
+				all = append(all, entry{id: id, ts: ts})
+			}
+			sort.Slice(all, func(i, j int) bool { return all[i].ts.Before(all[j].ts) })
+			evict := len(all) / 2
+			if evict < 1 {
+				evict = 1
+			}
+			for i := 0; i < evict; i++ {
+				delete(pendingSnapshotInvalidations.entries, all[i].id)
+			}
+		}
+	}
+	pendingSnapshotInvalidations.entries[invocationID] = now
+	pendingSnapshotInvalidations.mu.Unlock()
+}
+
+// ClearPendingSnapshotInvalidation removes any lingering invalidation marker
+// when an invocation finishes (AfterAgent cleanup).
+func ClearPendingSnapshotInvalidation(invocationID string) {
+	if invocationID == "" {
+		return
+	}
+	pendingSnapshotInvalidations.mu.Lock()
+	delete(pendingSnapshotInvalidations.entries, invocationID)
+	pendingSnapshotInvalidations.mu.Unlock()
+}
 
 // LLM 工具快照失效/追加的应用层实现。
 //
@@ -39,7 +104,36 @@ func SnapshotInvalidateFromContext(ctx context.Context) bool {
 	inv.DeleteState(toolsSnapshotKey)
 	inv.DeleteState(hasFilteredUserToolsKey)
 	inv.DeleteState(filteredTraceableUserToolNamesKey)
+	if inv.InvocationID != "" {
+		recordPendingSnapshotInvalidation(inv.InvocationID)
+	}
 	return true
+}
+
+// ConsumePendingSnapshotInvalidation reports whether a parallel tool worker
+// invalidated the tool snapshot for invocationID and clears the marker.
+func ConsumePendingSnapshotInvalidation(invocationID string) bool {
+	if invocationID == "" {
+		return false
+	}
+	pendingSnapshotInvalidations.mu.Lock()
+	_, ok := pendingSnapshotInvalidations.entries[invocationID]
+	if ok {
+		delete(pendingSnapshotInvalidations.entries, invocationID)
+	}
+	pendingSnapshotInvalidations.mu.Unlock()
+	return ok
+}
+
+// ClearSnapshotOnInvocation deletes the cached tool snapshot keys directly on
+// inv without re-arming pendingSnapshotInvalidations.
+func ClearSnapshotOnInvocation(inv *trpcagent.Invocation) {
+	if inv == nil {
+		return
+	}
+	inv.DeleteState(toolsSnapshotKey)
+	inv.DeleteState(hasFilteredUserToolsKey)
+	inv.DeleteState(filteredTraceableUserToolNamesKey)
 }
 
 // SnapshotAppendFromContext adds t to the cached LLM tool snapshot for the

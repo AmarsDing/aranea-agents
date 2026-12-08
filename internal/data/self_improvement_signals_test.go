@@ -11,6 +11,7 @@ import (
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/data/ent"
 	"aranea-agents/internal/data/testhelper"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -24,10 +25,12 @@ func setupSignalRepo(t *testing.T) (*SelfImprovementSignalRepo, *ent.Client, con
 	_, err := rawDB.ExecContext(context.Background(), `CREATE TABLE model_token_usage_events (
 		id TEXT PRIMARY KEY,
 		occurred_at TEXT NOT NULL,
+		workspace_id TEXT NOT NULL DEFAULT '',
 		agent_key TEXT NOT NULL DEFAULT '',
 		usage_kind TEXT NOT NULL DEFAULT 'chat',
 		total_tokens INTEGER NOT NULL DEFAULT 0,
 		latency_ms INTEGER NOT NULL DEFAULT 0,
+		model_latency_ms INTEGER NOT NULL DEFAULT 0,
 		status TEXT NOT NULL DEFAULT 'success',
 		error_code TEXT NOT NULL DEFAULT '',
 		error_message TEXT NOT NULL DEFAULT ''
@@ -130,6 +133,74 @@ func TestSignalRepo_Snapshot(t *testing.T) {
 	}
 }
 
+func TestSignalRepo_Snapshot_FiltersAuxCancelledModelLatencyAndWorkspace(t *testing.T) {
+	repo, _, ctx := setupSignalRepo(t)
+	now := time.Now().UTC()
+
+	insertFull := func(id, wsID, usageKind, status string, latencyMS, modelLatencyMS int64) {
+		t.Helper()
+		_, err := repo.data.RWDB().WriteDB(ctx).ExecContext(ctx,
+			`INSERT INTO model_token_usage_events (id, occurred_at, workspace_id, agent_key, usage_kind, total_tokens, latency_ms, model_latency_ms, status)
+			 VALUES ($1, $2, $3, 'agent-a', $4, 100, $5, $6, $7)`,
+			id, now.Add(-5*time.Minute).Format(time.RFC3339Nano), wsID, usageKind, latencyMS, modelLatencyMS, status,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// ws-alpha valid chat events:
+	// - u1: total latency 120000ms (HITL approval wait) but pure model_latency_ms = 200ms (success)
+	// - u2: model_latency_ms = 0 -> falls back to latency_ms = 300ms (success)
+	insertFull("u-alpha-1", "ws-alpha", "chat", "success", 120000, 200)
+	insertFull("u-alpha-2", "ws-alpha", "chat", "success", 300, 0)
+
+	// Noise in ws-alpha that MUST be excluded:
+	// - aux_* background calls failing with huge latency
+	// - user cancelled / interrupted calls
+	insertFull("u-alpha-aux1", "ws-alpha", "aux_title", "failed", 99999, 99999)
+	insertFull("u-alpha-aux2", "ws-alpha", "aux_memory", "failed", 88888, 88888)
+	insertFull("u-alpha-cancel", "ws-alpha", "chat", "cancelled", 77777, 77777)
+	insertFull("u-alpha-intr", "ws-alpha", "chat", "interrupted", 66666, 66666)
+
+	// Failures in another tenant workspace (ws-beta):
+	insertFull("u-beta-fail1", "ws-beta", "chat", "failed", 5000, 5000)
+	insertFull("u-beta-fail2", "ws-beta", "chat", "failed", 6000, 6000)
+
+	// 1. Tenant-scoped context (ws-alpha): 0% error rate, p95 reflects [200, 300] (<= 300ms, NOT 120000ms or 99999ms).
+	alphaCtx := workspace.WithContext(ctx, "ws-alpha")
+	alphaSnap, err := repo.Snapshot(alphaCtx, time.Hour)
+	if err != nil {
+		t.Fatalf("Snapshot(ws-alpha) failed: %v", err)
+	}
+	if alphaSnap.ErrorRate != 0 {
+		t.Errorf("ws-alpha ErrorRate = %v, want 0 (aux/cancelled/other-tenant excluded)", alphaSnap.ErrorRate)
+	}
+	if alphaSnap.P95MS < 200 || alphaSnap.P95MS > 300 {
+		t.Errorf("ws-alpha P95MS = %v, want in [200, 300] using pure model_latency_ms", alphaSnap.P95MS)
+	}
+
+	// 2. Tenant-scoped context (ws-beta): 100% error rate across its 2 failed chat events.
+	betaCtx := workspace.WithContext(ctx, "ws-beta")
+	betaSnap, err := repo.Snapshot(betaCtx, time.Hour)
+	if err != nil {
+		t.Fatalf("Snapshot(ws-beta) failed: %v", err)
+	}
+	if betaSnap.ErrorRate != 1.0 {
+		t.Errorf("ws-beta ErrorRate = %v, want 1.0", betaSnap.ErrorRate)
+	}
+
+	// 3. System context bypasses workspace_id filter (2 success in ws-alpha + 2 failed in ws-beta -> 0.5, aux/cancelled still excluded).
+	sysCtx := workspace.WithSystemWorkspace(alphaCtx)
+	sysSnap, err := repo.Snapshot(sysCtx, time.Hour)
+	if err != nil {
+		t.Fatalf("Snapshot(system) failed: %v", err)
+	}
+	if sysSnap.ErrorRate < 0.49 || sysSnap.ErrorRate > 0.51 {
+		t.Errorf("system ErrorRate = %v, want 0.5 (2 failed / 4 valid chat events)", sysSnap.ErrorRate)
+	}
+}
+
 func TestSignalRepo_GetStepLatencyStats(t *testing.T) {
 	repo, _, ctx := setupSignalRepo(t)
 	now := time.Now().UTC()
@@ -197,6 +268,89 @@ func TestSignalRepo_GetTokenUsageStats(t *testing.T) {
 	}
 	if s.CurrentTokens != 2000 {
 		t.Errorf("CurrentTokens = %v, want 2000", s.CurrentTokens)
+	}
+}
+
+func TestSignalRepo_StatsUnifiedFiltersAuxCancelledModelLatencyAndWorkspace(t *testing.T) {
+	repo, _, ctx := setupSignalRepo(t)
+	now := time.Now().UTC()
+
+	insertRow := func(id, wsID, agentKey, usageKind, status, errCode string, at time.Time, tokens, latencyMS, modelLatencyMS int64) {
+		t.Helper()
+		_, err := repo.data.RWDB().WriteDB(ctx).ExecContext(ctx,
+			`INSERT INTO model_token_usage_events (id, occurred_at, workspace_id, agent_key, usage_kind, total_tokens, latency_ms, model_latency_ms, status, error_code, error_message)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			id, at.UTC().Format(time.RFC3339Nano), wsID, agentKey, usageKind, tokens, latencyMS, modelLatencyMS, status, errCode, "msg-"+id,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// ws-alpha baseline [7d, 24h) and current [24h, now):
+	// valid chat events with high total latency (HITL wait) but pure model_latency_ms = 100 / 250.
+	insertRow("a-b1", "ws-alpha", "agent-a", "chat", "success", "", now.Add(-30*time.Hour), 500, 90000, 100)
+	insertRow("a-c1", "ws-alpha", "agent-a", "chat", "success", "", now.Add(-2*time.Hour), 1000, 80000, 250)
+	insertRow("a-err1", "ws-alpha", "agent-a", "chat", "failed", "alpha_err", now.Add(-1*time.Hour), 1000, 250, 250)
+
+	// Noise in ws-alpha that MUST be excluded from all 3 queries:
+	insertRow("a-aux-err", "ws-alpha", "agent-a", "aux_title", "failed", "aux_err", now.Add(-1*time.Hour), 99999, 99999, 99999)
+	insertRow("a-cancel", "ws-alpha", "agent-a", "chat", "cancelled", "cancel_err", now.Add(-1*time.Hour), 99999, 99999, 99999)
+	insertRow("a-intr", "ws-alpha", "agent-a", "chat", "interrupted", "intr_err", now.Add(-1*time.Hour), 99999, 99999, 99999)
+
+	// Another tenant (ws-beta):
+	insertRow("b-err1", "ws-beta", "agent-b", "chat", "failed", "beta_err", now.Add(-1*time.Hour), 4000, 4000, 4000)
+
+	alphaCtx := workspace.WithContext(ctx, "ws-alpha")
+	sysCtx := workspace.WithSystemWorkspace(alphaCtx)
+
+	// 1. ListErrorClusters: tenant sees only alpha_err (not aux_err, not beta_err); system sees alpha_err + beta_err (still not aux_err).
+	alphaClusters, err := repo.ListErrorClusters(alphaCtx, now.Add(-24*time.Hour), 1)
+	if err != nil {
+		t.Fatalf("ListErrorClusters(ws-alpha): %v", err)
+	}
+	if len(alphaClusters) != 1 || alphaClusters[0].ErrorCode != "alpha_err" {
+		t.Fatalf("ws-alpha clusters = %+v, want only [alpha_err]", alphaClusters)
+	}
+	sysClusters, err := repo.ListErrorClusters(sysCtx, now.Add(-24*time.Hour), 1)
+	if err != nil {
+		t.Fatalf("ListErrorClusters(system): %v", err)
+	}
+	if len(sysClusters) != 2 {
+		t.Fatalf("system clusters = %+v, want 2 (alpha_err + beta_err, excluding aux_err)", sysClusters)
+	}
+
+	// 2. GetStepLatencyStats: uses pure model_latency_ms (100 / 250), excludes aux/cancelled/interrupted & other tenant.
+	latStats, err := repo.GetStepLatencyStats(alphaCtx, "7d", "24h")
+	if err != nil {
+		t.Fatalf("GetStepLatencyStats(ws-alpha): %v", err)
+	}
+	if len(latStats) != 1 || latStats[0].StepID != "agent-a" {
+		t.Fatalf("ws-alpha latency stats = %+v, want only agent-a", latStats)
+	}
+	if latStats[0].BaselineP95MS != 100 || latStats[0].CurrentP95MS != 250 || latStats[0].SampleCount != 2 {
+		t.Fatalf("ws-alpha latency stats = %+v, want baseline=100 current=250 samples=2", latStats[0])
+	}
+
+	// 3. GetTokenUsageStats: excludes aux/cancelled/interrupted (99999) and other tenant (ws-beta).
+	tokStats, err := repo.GetTokenUsageStats(alphaCtx, "7d", "24h")
+	if err != nil {
+		t.Fatalf("GetTokenUsageStats(ws-alpha): %v", err)
+	}
+	if len(tokStats) != 1 || tokStats[0].Scope != "agent-a" {
+		t.Fatalf("ws-alpha token stats = %+v, want only agent-a", tokStats)
+	}
+	if tokStats[0].BaselineTokens != 500 || tokStats[0].CurrentTokens != 1000 || tokStats[0].SampleCount != 2 {
+		t.Fatalf("ws-alpha token stats = %+v, want baseline=500 current=1000 samples=2", tokStats[0])
+	}
+
+	// System context sees both tenants' valid chat events (still excluding aux/cancelled/interrupted).
+	sysTokStats, err := repo.GetTokenUsageStats(sysCtx, "7d", "24h")
+	if err != nil {
+		t.Fatalf("GetTokenUsageStats(system): %v", err)
+	}
+	if len(sysTokStats) != 2 {
+		t.Fatalf("system token stats = %+v, want 2 agents (agent-a + agent-b)", sysTokStats)
 	}
 }
 

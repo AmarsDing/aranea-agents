@@ -349,8 +349,8 @@ const dagLayers = computed<DagLayer[]>(() => {
   &__header
     display: flex
     align-items: center
-    gap: 6px
-    padding: 10px 12px
+    gap: var(--nt-space-2)
+    padding: var(--nt-space-2) var(--nt-space-3)
     cursor: pointer
     user-select: none
     &:hover
@@ -385,7 +385,7 @@ const dagLayers = computed<DagLayer[]>(() => {
     flex-shrink: 0
 
   &__body
-    padding: 0 12px 10px 12px
+    padding: 0 var(--nt-space-3) var(--nt-space-3)
 
 // ── Divider ──
 .uep-divider
@@ -430,8 +430,8 @@ const dagLayers = computed<DagLayer[]>(() => {
   &__team
     font-size: var(--text-xs)
     background: var(--glass-surface)
-    padding: 1px 6px
-    border-radius: 3px
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+    border-radius: var(--nt-radius-s)
     color: var(--color-text-secondary)
     flex-shrink: 0
     max-width: 80px
@@ -468,18 +468,18 @@ const dagLayers = computed<DagLayer[]>(() => {
 .uep-dag-layers
   display: flex
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
 
 .uep-dag-layer
   &__nodes
     justify-content: center
 
   &__arrow
-    padding: 1px 0
+    padding: calc(var(--nt-space-1) / 2) 0
     color: var(--color-text-tertiary)
 
 .uep-dag-arrow
-  font-size: 14px
+  font-size: var(--nt-fs-body)
   color: var(--color-text-tertiary)
   line-height: 1
 
@@ -487,8 +487,8 @@ const dagLayers = computed<DagLayer[]>(() => {
   display: inline-flex
   align-items: center
   gap: var(--nt-space-1)
-  padding: 3px 8px
-  border-radius: 4px
+  padding: var(--nt-space-1) var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
   font-size: var(--text-xs)
   background: color-mix(in srgb, var(--color-primary) 10%, transparent)
   color: var(--color-text-secondary)
@@ -552,8 +552,8 @@ const dagLayers = computed<DagLayer[]>(() => {
   &__header
     display: flex
     align-items: center
-    gap: 6px
-    padding: 6px 8px
+    gap: var(--nt-space-2)
+    padding: var(--nt-space-1) var(--nt-space-2)
     border-radius: 6px
     cursor: pointer
     user-select: none
@@ -568,7 +568,7 @@ const dagLayers = computed<DagLayer[]>(() => {
     display: flex
     align-items: center
     justify-content: center
-    font-size: 9px
+    font-size: var(--nt-fs-micro)
     font-weight: 600
     color: var(--color-text-secondary)
     flex-shrink: 0
@@ -584,8 +584,8 @@ const dagLayers = computed<DagLayer[]>(() => {
     white-space: nowrap
 
   &__status-badge
-    padding: 1px 6px
-    border-radius: 4px
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+    border-radius: var(--nt-radius-s)
     font-size: var(--text-xs)
     font-weight: 500
     display: inline-flex
@@ -617,13 +617,13 @@ const dagLayers = computed<DagLayer[]>(() => {
     width: 50px
     height: 3px
     background: var(--glass-border)
-    border-radius: 2px
+    border-radius: var(--nt-radius-s)
     overflow: hidden
     flex-shrink: 0
 
   &__bar-fill
     height: 100%
-    border-radius: 2px
+    border-radius: var(--nt-radius-s)
     background: var(--color-primary)
     transition: width 0.3s
 
@@ -634,8 +634,8 @@ const dagLayers = computed<DagLayer[]>(() => {
 
   &__action
     border: none
-    border-radius: 3px
-    padding: 1px 5px
+    border-radius: var(--nt-radius-s)
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
     font-size: var(--text-xs)
     cursor: pointer
     flex-shrink: 0

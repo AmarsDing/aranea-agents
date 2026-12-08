@@ -11,6 +11,7 @@ import {
   teamsByDepartment,
   type OrgNode,
 } from '../orgChart';
+import { buildSoloCompanyPresets, mergeCompanyLeadMetadata } from '../useOrgChart';
 import type { Agent } from '../../agents/types';
 import type { Team } from '../../teams/types';
 
@@ -121,5 +122,21 @@ describe('orgChart', () => {
       { id: 'c1', name: 'c1', items: [{ id: 'd1', name: '内容部', enabled: true, count: 2 }] },
     ]);
     expect(teamDepartmentRail([], tree, 'acme_office')[0]?.items.map((i) => i.id)).toEqual(['acme_office']);
+  });
+
+  it('merges and clears company_lead_agent_id in metadata_json cleanly', () => {
+    const merged = mergeCompanyLeadMetadata('{"existing":1}', 'agent-lead-1');
+    expect(JSON.parse(merged)).toEqual({ existing: 1, company_lead_agent_id: 'agent-lead-1' });
+    const cleared = mergeCompanyLeadMetadata(merged, '   ');
+    expect(JSON.parse(cleared)).toEqual({ existing: 1 });
+  });
+
+  it('builds both solo-company presets with full tier hierarchy', () => {
+    const presets = buildSoloCompanyPresets((k) => k);
+    expect(presets.map((p) => p.key)).toEqual(['fullstack', 'aiProduct']);
+    expect(presets[0]?.departments).toHaveLength(3);
+    expect(presets[0]?.departments.flatMap((d) => d.positions)).toHaveLength(7);
+    expect(presets[1]?.departments).toHaveLength(3);
+    expect(presets[1]?.departments.flatMap((d) => d.positions)).toHaveLength(7);
   });
 });

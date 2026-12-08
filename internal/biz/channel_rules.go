@@ -134,7 +134,7 @@ func supportsLightweightTest(channelType string) bool {
 func credentialCount(credentials []ChannelCredential) int {
 	count := 0
 	for _, item := range credentials {
-		if strings.TrimSpace(item.SecretRef) != "" {
+		if strings.TrimSpace(item.SecretRef) != "" && item.DeletedAt == "" {
 			count++
 		}
 	}
@@ -151,7 +151,8 @@ func evaluateChannelTest(row Channel, cfg ChannelConfig, credentials []ChannelCr
 		return ChannelTestResult{OK: false, Status: "pending_auth", Message: "missing credentials: " + strings.Join(missing, ", ")}
 	}
 	if cfg.ReceiveMode == "webhook" {
-		if cfg.Webhook == nil || strings.TrimSpace(fmt.Sprint(cfg.Webhook["path"])) == "" {
+		rawPath, _ := cfg.Webhook["path"].(string)
+		if cfg.Webhook == nil || strings.TrimSpace(rawPath) == "" {
 			return ChannelTestResult{OK: false, Status: "pending_config", Message: "webhook.path is required for webhook channels"}
 		}
 	}

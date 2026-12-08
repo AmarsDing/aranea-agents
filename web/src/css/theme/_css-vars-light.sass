@@ -5,7 +5,6 @@
 // 令牌接入（2026-11-08）：核心 token 取值改为 var(--nt-*) 别名，
 // 唯一来源 docs/_shared/design/tokens.css（NovaTrader 同源）。
 // 浅色档 --nt-* 在 _nt-tokens.css 的 body:not(.body--dark) 块中定义。
-@import "./_nt-tokens.css"
 
 body:not(.body--dark)
   --q-primary: var(--color-accent)
@@ -13,8 +12,8 @@ body:not(.body--dark)
   --q-accent: var(--color-violet)
   --color-primary: var(--color-accent)
   --canvas-base: var(--nt-bg-0)
-  --glass-surface: rgba(255, 255, 255, 0.88)
-  --glass-surface-hover: #FFFFFF
+  --glass-surface: var(--nt-glass-bg)
+  --glass-surface-hover: var(--nt-bg-1)
   --glass-blur-default: 12px
   --glass-blur-hover: 12px
   --glass-blur-faint: 2px
@@ -26,10 +25,10 @@ body:not(.body--dark)
   --hud-sky-rgb: 79, 216, 255
   --hud-abyss-rgb: 5, 8, 16
   --hud-deep-rgb: 9, 13, 20
-  --glass-border: rgba(77, 98, 143, 0.20)
+  --glass-border: var(--nt-glass-border)
   --glass-elevated: var(--surface-raised)
   --color-background-elevated: var(--surface-muted)
-  --color-shadow: #000
+  --color-shadow: var(--nt-ink)
   --glass-blur-elevated: 20px
   --color-accent: var(--nt-accent)
   --color-on-accent: var(--nt-on-accent)
@@ -45,18 +44,18 @@ body:not(.body--dark)
   --color-icon-muted: var(--nt-text-3)
   --focus-ring-light: var(--focus-ring)
   --interaction-surface-hover: color-mix(in srgb, var(--color-accent) 7%, var(--surface-base))
-  --glass-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.88)
+  --glass-inner-highlight: inset 0 1px 0 var(--nt-glass-highlight)
   --color-success: var(--nt-success)
   --color-warning: var(--nt-warn)
   --color-danger: var(--nt-danger)
   --nav-bg-light: var(--glass-surface)
   --nav-blur: 16px
-  --text-xs: 12px
-  --text-sm: 13px
-  --text-base: 14px
-  --text-md: 16px
-  --text-lg: 20px
-  --text-xl: 28px
+  --text-xs: var(--nt-fs-caption)
+  --text-sm: var(--nt-fs-body)
+  --text-base: var(--nt-fs-body)
+  --text-md: var(--nt-fs-title)
+  --text-lg: var(--nt-fs-num-lg)
+  --text-xl: var(--nt-fs-hero)
   --font-mono: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace
   // 间距档位唯一来源：--nt-space-*（_nt-tokens.css），此处仅为存量引用保留别名
   --space-1: var(--nt-space-1)
@@ -160,23 +159,23 @@ body:not(.body--dark)
   --color-text-gray-400: var(--color-text-tertiary)
   --color-text-gray-300: var(--color-text-tertiary)
   --color-text-gray-800: var(--color-text-primary)
-  --color-text-gray-600-alt: #344054
+  --color-text-gray-600-alt: var(--nt-text-1)
   --color-accent-indigo: var(--color-violet)
   --color-accent-indigo-light: var(--color-violet)
-  --color-accent-indigo-lighter: #818CF8
-  --color-accent-indigo-dark: #4338CA
-  --color-accent-indigo-darker: #3730A3
+  --color-accent-indigo-lighter: var(--nt-ai)
+  --color-accent-indigo-dark: var(--nt-accent-2)
+  --color-accent-indigo-darker: var(--nt-accent-2)
   --color-accent-cyan: var(--color-accent)
   --color-accent-cyan-soft: color-mix(in srgb, var(--color-accent) 12%, transparent)
-  --color-accent-amber: #FBBF24
-  --color-accent-amber-light: #FCD34D
-  --color-accent-amber-dark: #92400E
-  --color-accent-orange-light: #FDBA74
-  --color-accent-orange-bg: #FED7AA
-  --color-accent-green-light: #22C55E
-  --color-accent-green-bright: #BBF7D0
-  --color-accent-blue-light: #BFDBFE
-  --color-accent-blue-bright: #DBEAFE
+  --color-accent-amber: var(--nt-warn)
+  --color-accent-amber-light: color-mix(in srgb, var(--nt-warn) 78%, var(--nt-ink-inverse))
+  --color-accent-amber-dark: var(--nt-warn)
+  --color-accent-orange-light: var(--nt-line-1)
+  --color-accent-orange-bg: color-mix(in srgb, var(--nt-line-1) 18%, transparent)
+  --color-accent-green-light: var(--nt-success)
+  --color-accent-green-bright: color-mix(in srgb, var(--nt-success) 20%, transparent)
+  --color-accent-blue-light: color-mix(in srgb, var(--nt-info) 32%, var(--nt-ink-inverse))
+  --color-accent-blue-bright: color-mix(in srgb, var(--nt-info) 16%, transparent)
   --color-bubble-accent: var(--color-accent)
   --color-bubble-accent-dark: var(--color-accent-hover)
   --color-bubble-gradient: var(--button-primary-bg)
@@ -216,18 +215,18 @@ body:not(.body--dark)
   --chat-canvas-dark: transparent
   --chat-canvas-tint-top: var(--color-accent-soft)
   --chat-canvas-fade-to: var(--canvas-base)
-  --chat-shadow-4: rgba(15, 23, 42, 0.04)
-  --chat-shadow-6: rgba(15, 23, 42, 0.06)
-  --chat-shadow-8: rgba(15, 23, 42, 0.08)
-  --chat-surface-dark-35: rgba(15, 23, 42, 0.35)
-  --chat-surface-dark-45: rgba(15, 23, 42, 0.45)
-  --chat-surface-dark-62: rgba(15, 23, 42, 0.62)
-  --chat-surface-dark-78: rgba(15, 23, 42, 0.78)
-  --chat-surface-dark-92: rgba(15, 23, 42, 0.92)
-  --chat-surface-muted-60: rgba(30, 41, 59, 0.6)
-  --chat-surface-muted-76: rgba(30, 41, 59, 0.76)
-  --chat-surface-muted-82: rgba(30, 41, 59, 0.82)
-  --chat-surface-muted-94: rgba(30, 41, 59, 0.94)
+  --chat-shadow-4: color-mix(in srgb, var(--nt-ink) 4%, transparent)
+  --chat-shadow-6: color-mix(in srgb, var(--nt-ink) 6%, transparent)
+  --chat-shadow-8: color-mix(in srgb, var(--nt-ink) 8%, transparent)
+  --chat-surface-dark-35: color-mix(in srgb, var(--nt-bg-0) 35%, transparent)
+  --chat-surface-dark-45: color-mix(in srgb, var(--nt-bg-0) 45%, transparent)
+  --chat-surface-dark-62: color-mix(in srgb, var(--nt-bg-0) 62%, transparent)
+  --chat-surface-dark-78: color-mix(in srgb, var(--nt-bg-0) 78%, transparent)
+  --chat-surface-dark-92: color-mix(in srgb, var(--nt-bg-0) 92%, transparent)
+  --chat-surface-muted-60: color-mix(in srgb, var(--nt-bg-2) 60%, transparent)
+  --chat-surface-muted-76: color-mix(in srgb, var(--nt-bg-2) 76%, transparent)
+  --chat-surface-muted-82: color-mix(in srgb, var(--nt-bg-2) 82%, transparent)
+  --chat-surface-muted-94: color-mix(in srgb, var(--nt-bg-2) 94%, transparent)
   --chat-text-muted: var(--color-text-tertiary)
   --chat-text-muted-strong: var(--color-text-secondary)
   --chat-scrollbar-thumb: var(--app-scrollbar-thumb)
@@ -238,10 +237,10 @@ body:not(.body--dark)
   --chat-border-subtle: var(--glass-border)
   --chat-accent-soft: var(--color-accent-soft)
   --chat-accent-border: var(--color-accent-border)
-  --chat-indigo-soft: rgba(99, 102, 241, 0.18)
-  --chat-indigo-border: rgba(99, 102, 241, 0.28)
-  --chat-indigo-faint: rgba(99, 102, 241, 0.04)
-  --chat-indigo-border-strong: rgba(99, 102, 241, 0.45)
+  --chat-indigo-soft: color-mix(in srgb, var(--nt-accent-2) 18%, transparent)
+  --chat-indigo-border: color-mix(in srgb, var(--nt-accent-2) 28%, transparent)
+  --chat-indigo-faint: color-mix(in srgb, var(--nt-accent-2) 4%, transparent)
+  --chat-indigo-border-strong: color-mix(in srgb, var(--nt-accent-2) 45%, transparent)
   --chat-file-tile-bg: var(--surface-muted)
   --chat-header-bg-top: var(--glass-surface)
   --chat-header-bg-bottom: var(--glass-surface)
@@ -255,29 +254,29 @@ body:not(.body--dark)
   --chat-bubble-cream-text: var(--color-text-primary)
   --chat-bubble-cream-text-muted: var(--color-text-secondary)
   --chat-bubble-cream-failed-text: var(--color-danger)
-  --chat-bubble-highlight: rgba(255, 255, 255, 0.14)
-  --chat-border-light: rgba(255, 255, 255, 0.45)
-  --chat-border-light-strong: rgba(255, 255, 255, 0.28)
-  --chat-text-on-accent: rgba(255, 255, 255, 0.92)
-  --chat-text-on-accent-soft: rgba(255, 255, 255, 0.82)
-  --chat-surface-light-18: rgba(255, 255, 255, 0.18)
-  --chat-surface-light-10: rgba(255, 255, 255, 0.1)
-  --chat-surface-light-4: rgba(255, 255, 255, 0.04)
-  --chat-shadow-dark-a: rgba(0, 0, 0, 0.32)
-  --chat-shadow-dark-b: rgba(0, 0, 0, 0.18)
-  --chat-shadow-overlay: rgba(0, 0, 0, 0.5)
-  --chat-warning-border: rgba(251, 191, 36, 0.22)
-  --chat-info-faint: rgba(14, 165, 233, 0.04)
-  --chat-info-border: rgba(14, 165, 233, 0.42)
-  --chat-info-soft: rgba(14, 165, 233, 0.18)
-  --chat-info-border-dark: rgba(56, 189, 248, 0.36)
-  --chat-info-soft-dark: rgba(56, 189, 248, 0.1)
-  --chat-danger-faint: rgba(239, 68, 68, 0.04)
-  --chat-danger-border: rgba(239, 68, 68, 0.46)
-  --chat-danger-soft: rgba(239, 68, 68, 0.18)
-  --chat-danger-border-dark: rgba(248, 113, 113, 0.42)
-  --chat-success-border: rgba(34, 197, 94, 0.5)
-  --chat-info-border-strong: rgba(191, 219, 254, 0.85)
+  --chat-bubble-highlight: color-mix(in srgb, var(--nt-ink-inverse) 14%, transparent)
+  --chat-border-light: color-mix(in srgb, var(--nt-ink-inverse) 45%, transparent)
+  --chat-border-light-strong: color-mix(in srgb, var(--nt-ink-inverse) 28%, transparent)
+  --chat-text-on-accent: color-mix(in srgb, var(--nt-ink-inverse) 92%, transparent)
+  --chat-text-on-accent-soft: color-mix(in srgb, var(--nt-ink-inverse) 82%, transparent)
+  --chat-surface-light-18: color-mix(in srgb, var(--nt-ink-inverse) 18%, transparent)
+  --chat-surface-light-10: color-mix(in srgb, var(--nt-ink-inverse) 10%, transparent)
+  --chat-surface-light-4: color-mix(in srgb, var(--nt-ink-inverse) 4%, transparent)
+  --chat-shadow-dark-a: color-mix(in srgb, var(--nt-ink) 32%, transparent)
+  --chat-shadow-dark-b: color-mix(in srgb, var(--nt-ink) 18%, transparent)
+  --chat-shadow-overlay: color-mix(in srgb, var(--nt-ink) 50%, transparent)
+  --chat-warning-border: color-mix(in srgb, var(--nt-warn) 24%, transparent)
+  --chat-info-faint: color-mix(in srgb, var(--nt-info) 4%, transparent)
+  --chat-info-border: color-mix(in srgb, var(--nt-info) 42%, transparent)
+  --chat-info-soft: color-mix(in srgb, var(--nt-info) 18%, transparent)
+  --chat-info-border-dark: color-mix(in srgb, var(--nt-info) 36%, transparent)
+  --chat-info-soft-dark: color-mix(in srgb, var(--nt-info) 10%, transparent)
+  --chat-danger-faint: color-mix(in srgb, var(--nt-danger) 4%, transparent)
+  --chat-danger-border: color-mix(in srgb, var(--nt-danger) 46%, transparent)
+  --chat-danger-soft: color-mix(in srgb, var(--nt-danger) 18%, transparent)
+  --chat-danger-border-dark: color-mix(in srgb, var(--nt-danger) 42%, transparent)
+  --chat-success-border: color-mix(in srgb, var(--nt-success) 50%, transparent)
+  --chat-info-border-strong: color-mix(in srgb, var(--nt-info) 65%, transparent)
   --chat-side-toggle-width: 32px
   --chat-side-left-width: 280px
   --chat-side-right-width: 360px
@@ -293,29 +292,29 @@ body:not(.body--dark)
   --chart-color-tools-schema: #6366F1
   --chart-color-knowledge-cue: #0D9488
   --chart-color-other-dynamic: #94A3B8
-  --chat-danger-faint-bg: rgba(239, 68, 68, 0.06)
+  --chat-danger-faint-bg: color-mix(in srgb, var(--nt-danger) 6%, transparent)
   --chat-status-danger-bg: var(--color-danger-soft)
   --chat-status-warning-bg: var(--color-warning-soft)
-  --chat-status-warning-border: rgba(240, 155, 84, 0.3)
+  --chat-status-warning-border: color-mix(in srgb, var(--nt-warn) 30%, transparent)
   --chat-status-success-bg: var(--color-success-soft)
   --chat-status-accent-bg: var(--color-accent-soft)
   --chat-accent-bg-strong: var(--color-accent-soft)
   --chat-accent-border-strong: var(--color-accent-border)
-  --chat-indigo-shadow: rgba(99, 102, 241, 0.30)
-  --chat-info-soft-bg: rgba(14, 165, 233, 0.09)
-  --chat-surface-muted-92: rgba(30, 41, 59, 0.92)
-  --chat-avatar-ring: rgba(255, 255, 255, 0.95)
-  --chat-avatar-shadow: rgba(15, 23, 42, 0.18)
+  --chat-indigo-shadow: color-mix(in srgb, var(--nt-accent-2) 30%, transparent)
+  --chat-info-soft-bg: color-mix(in srgb, var(--nt-info) 9%, transparent)
+  --chat-surface-muted-92: color-mix(in srgb, var(--nt-bg-2) 92%, transparent)
+  --chat-avatar-ring: color-mix(in srgb, var(--nt-bg-1) 95%, transparent)
+  --chat-avatar-shadow: color-mix(in srgb, var(--nt-ink) 18%, transparent)
   --chat-table-border: var(--glass-border)
-  --chat-scroll-shadow: rgba(15, 23, 42, 0.22)
+  --chat-scroll-shadow: color-mix(in srgb, var(--nt-ink) 22%, transparent)
   --chat-text-slate-95: var(--color-text-secondary)
   --chat-text-slate-92: var(--color-text-secondary)
   --chat-border-slate-28: var(--glass-border)
   --chat-text-copy-btn: var(--color-text-secondary)
-  --color-diff-removed: #ef4444
-  --color-diff-removed-bg: rgba(239, 68, 68, 0.08)
-  --color-diff-added: #22c55e
-  --color-diff-added-bg: rgba(34, 197, 94, 0.08)
+  --color-diff-removed: var(--nt-danger)
+  --color-diff-removed-bg: color-mix(in srgb, var(--nt-danger) 8%, transparent)
+  --color-diff-added: var(--nt-success)
+  --color-diff-added-bg: color-mix(in srgb, var(--nt-success) 8%, transparent)
   --table-scrollbar-thumb: var(--app-scrollbar-thumb)
   --table-scrollbar-thumb-hover: var(--app-scrollbar-thumb-hover)
   --app-scrollbar-thumb: color-mix(in srgb, var(--color-text-secondary) 28%, transparent)
@@ -334,23 +333,23 @@ body:not(.body--dark)
   --overview-neutral-bg-bar: var(--surface-muted)
   --overview-neutral-border-chip: var(--glass-border)
   --overview-neutral-border-table: var(--glass-border)
-  --overview-danger-border: rgba(229, 92, 92, 0.45)
-  --overview-warning-border: rgba(240, 155, 84, 0.40)
-  --overview-warn-icon-bg: rgba(240, 155, 84, 0.12)
-  --overview-danger-icon-bg: rgba(229, 92, 92, 0.10)
+  --overview-danger-border: color-mix(in srgb, var(--nt-danger) 45%, transparent)
+  --overview-warning-border: color-mix(in srgb, var(--nt-warn) 40%, transparent)
+  --overview-warn-icon-bg: color-mix(in srgb, var(--nt-warn) 12%, transparent)
+  --overview-danger-icon-bg: color-mix(in srgb, var(--nt-danger) 10%, transparent)
   --overview-field-bg: var(--surface-muted)
   --overview-shadow-clickable: var(--shadow-panel)
-  --avatar-color-1: #4DD8E8
-  --avatar-color-2: #6C5CE7
-  --avatar-color-3: #FDCB6E
-  --avatar-color-4: #3FE0A0
-  --avatar-color-5: #FF5E7A
-  --avatar-color-6: #A855F7
-  --kv-cyan: #0891B2
-  --kv-violet: #7C3AED
-  --kv-teal: #0D9488
-  --kv-magenta: #C026D3
-  --kv-orange: #EA580C
+  --avatar-color-1: var(--nt-accent)
+  --avatar-color-2: var(--nt-accent-2)
+  --avatar-color-3: var(--nt-warn)
+  --avatar-color-4: var(--nt-success)
+  --avatar-color-5: var(--nt-danger)
+  --avatar-color-6: var(--nt-ai)
+  --kv-cyan: var(--nt-accent)
+  --kv-violet: var(--nt-ai)
+  --kv-teal: var(--nt-success)
+  --kv-magenta: var(--nt-line-4)
+  --kv-orange: var(--nt-line-1)
   --kv-red: var(--color-danger)
   --liquid-saturate: 100%
   --liquid-rim-hi: var(--glass-border)
@@ -363,10 +362,10 @@ body:not(.body--dark)
   --liquid-accent-edge: var(--color-accent-border)
   --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif
   --font-display: var(--font-body)
-  --radius-control: 12px
-  --radius-card: 12px
-  --radius-hero: 12px
-  --radius-pill: 999px
+  --radius-control: var(--nt-radius-m)
+  --radius-card: var(--nt-radius-l)
+  --radius-hero: var(--nt-radius-l)
+  --radius-pill: var(--nt-radius-pill)
   --control-height: 40px
   --control-height-dense: 36px
   --control-height-touch: 44px
@@ -417,7 +416,7 @@ body:not(.body--dark)
   --chat-idle-surface-hover: var(--interaction-surface-hover)
   --chat-idle-border: var(--glass-border)
   --chat-idle-border-hover: var(--glass-border-hover)
-  --overlay-backdrop: rgba(5, 9, 20, 0.62)
+  --overlay-backdrop: var(--nt-scrim)
   --color-text-slate-800: var(--color-text-primary)
   --color-status-success-text: var(--color-success)
   --color-status-danger-text: var(--color-danger)
@@ -432,8 +431,8 @@ body:not(.body--dark)
   --button-primary-bg: linear-gradient(115deg, #305CCC, #7542C8)
   --button-primary-hover: linear-gradient(115deg, #274FB6, #6435B2)
   --button-primary-text: #FFFFFF
-  --gradient-card: radial-gradient(ellipse at 0% 0%, rgba(82, 174, 214, 0.07), transparent 65%), linear-gradient(155deg, rgba(255, 255, 255, 0.95), rgba(250, 252, 255, 0.9))
-  --shadow-panel: 0 4px 18px rgba(33, 52, 90, 0.04)
-  --shadow-floating: 0 20px 64px rgba(33, 52, 90, 0.16)
-  --shadow-glow: 0 0 28px rgba(8, 116, 140, 0.10)
-  --hud-render-bg: #050810
+  --gradient-card: linear-gradient(155deg, var(--nt-bg-1), var(--nt-bg-2))
+  --shadow-panel: 0 4px 18px color-mix(in srgb, var(--nt-ink) 5%, transparent)
+  --shadow-floating: var(--nt-shadow-depth)
+  --shadow-glow: var(--nt-glow-soft)
+  --hud-render-bg: var(--nt-bg-0)

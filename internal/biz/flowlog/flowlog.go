@@ -87,7 +87,10 @@ func (uc *Usecase) List(ctx context.Context, q Query) (ListResult, error) {
 	}
 	if strings.TrimSpace(q.TraceID) == "" &&
 		strings.TrimSpace(q.SessionID) == "" &&
-		strings.TrimSpace(q.RunID) == "" {
+		strings.TrimSpace(q.RunID) == "" &&
+		q.Since.IsZero() &&
+		strings.TrimSpace(q.Domain) == "" &&
+		strings.TrimSpace(q.Severity) == "" {
 		return ListResult{}, nil
 	}
 	return uc.repo.List(ctx, q)

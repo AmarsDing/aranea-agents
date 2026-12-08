@@ -51,7 +51,9 @@ describe('friendlyErr', () => {
 
   it('dial tcp 连接失败 → 人话', () => {
     expect(
-      friendlyErr('Get "http://10.0.0.1:8080/x": dial tcp 10.0.0.1:8080: connectex: No connection could be made because the target machine actively refused it.'),
+      friendlyErr(
+        'Get "http://10.0.0.1:8080/x": dial tcp 10.0.0.1:8080: connectex: No connection could be made because the target machine actively refused it.',
+      ),
     ).toBe('无法连接 10.0.0.1:8080（服务未启动）');
   });
 

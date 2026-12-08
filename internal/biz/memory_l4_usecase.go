@@ -53,6 +53,9 @@ func NewL4GraphUsecase(repo L4GraphRepo, lg loggateway.Logger) *L4GraphUsecase {
 	if repo == nil {
 		return nil
 	}
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &L4GraphUsecase{repo: repo, lg: lg}
 }
 
@@ -60,6 +63,53 @@ func (uc *L4GraphUsecase) SetCascade(c *L4CascadeUsecase) {
 	if uc != nil {
 		uc.cascade = c
 	}
+}
+
+type l4UserScopedEntityReader interface {
+	GetEntityByScopeKeyForUser(ctx context.Context, scopeType, scopeID, userID, entityType, nameNormalized string) (L4EntitySnapshot, bool, error)
+	GetFirstEntityByTypeForUser(ctx context.Context, scopeType, scopeID, userID, entityType string) (L4EntitySnapshot, bool, error)
+}
+
+func (uc *L4GraphUsecase) lookupEntityByScopeKey(ctx context.Context, scopeType, scopeID, userID, entityType, nameNorm string) (L4EntitySnapshot, bool, error) {
+	if userID != "" {
+		scopedNorm := userScopedNameNormalized(userID, nameNorm)
+		if ur, ok := uc.repo.(l4UserScopedEntityReader); ok {
+			if snap, found, err := ur.GetEntityByScopeKeyForUser(ctx, scopeType, scopeID, userID, entityType, scopedNorm); err != nil || found {
+				return snap, found, err
+			}
+			// Fallback to legacy unprefixed name_normalized rows belonging to the same user.
+			return ur.GetEntityByScopeKeyForUser(ctx, scopeType, scopeID, userID, entityType, nameNorm)
+		}
+		if snap, found, err := uc.repo.GetEntityByScopeKey(ctx, scopeType, scopeID, entityType, scopedNorm); err != nil {
+			return L4EntitySnapshot{}, false, err
+		} else if found && (snap.UserID == "" || snap.UserID == userID) {
+			return snap, true, nil
+		}
+	}
+	snap, ok, err := uc.repo.GetEntityByScopeKey(ctx, scopeType, scopeID, entityType, nameNorm)
+	if err != nil || !ok {
+		return L4EntitySnapshot{}, false, err
+	}
+	if userID != "" && snap.UserID != "" && snap.UserID != userID {
+		return L4EntitySnapshot{}, false, nil
+	}
+	return snap, true, nil
+}
+
+func (uc *L4GraphUsecase) lookupFirstEntityByType(ctx context.Context, scopeType, scopeID, userID, entityType string) (L4EntitySnapshot, bool, error) {
+	if userID != "" {
+		if ur, ok := uc.repo.(l4UserScopedEntityReader); ok {
+			return ur.GetFirstEntityByTypeForUser(ctx, scopeType, scopeID, userID, entityType)
+		}
+	}
+	snap, ok, err := uc.repo.GetFirstEntityByType(ctx, scopeType, scopeID, entityType)
+	if err != nil || !ok {
+		return L4EntitySnapshot{}, false, err
+	}
+	if userID != "" && snap.UserID != "" && snap.UserID != userID {
+		return L4EntitySnapshot{}, false, nil
+	}
+	return snap, true, nil
 }
 
 func (uc *L4GraphUsecase) WriteFromUserText(ctx context.Context, agentID, userID, text string) (int, error) {
@@ -70,11 +120,12 @@ func (uc *L4GraphUsecase) WriteFromUserText(ctx context.Context, agentID, userID
 	if agentID == "" {
 		return 0, nil
 	}
+	userID = strings.TrimSpace(userID)
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return 0, nil
 	}
-	anchorID := userProfileEntityID(agentID)
+	anchorID := userProfileEntityID(agentID, userID)
 	written := 0
 
 	if err := uc.repo.UpsertEntity(ctx, L4EntityWrite{
@@ -84,7 +135,7 @@ func (uc *L4GraphUsecase) WriteFromUserText(ctx context.Context, agentID, userID
 		UserID:         userID,
 		EntityType:     "user_profile",
 		Name:           "用户画像",
-		NameNormalized: "user profile",
+		NameNormalized: userScopedNameNormalized(userID, "user profile"),
 		Description:    "本 Agent 的用户知识汇总",
 		Importance:     l4AnchorImportance,
 		Confidence:     l4AnchorConfidence,
@@ -113,12 +164,12 @@ func (uc *L4GraphUsecase) WriteFromUserText(ctx context.Context, agentID, userID
 	}
 	if name != "" {
 		nameNorm := strings.ToLower(name)
-		existing, _, err := uc.repo.GetEntityByScopeKey(ctx, "agent", agentID, "person", nameNorm)
+		existing, _, err := uc.lookupEntityByScopeKey(ctx, "agent", agentID, userID, "person", nameNorm)
 		if err != nil {
 			uc.lg.Warn("L4Graph: failed to get entity by scope key", loggateway.StepID("memory.l4_fail"), loggateway.Str("agent_id", agentID), loggateway.Str("name", name), loggateway.Err(err))
 		}
 		if existing.ID == "" {
-			prior, ok, err := uc.repo.GetFirstEntityByType(ctx, "agent", agentID, "person")
+			prior, ok, err := uc.lookupFirstEntityByType(ctx, "agent", agentID, userID, "person")
 			if err != nil {
 				uc.lg.Warn("L4Graph: failed to get first entity by type", loggateway.StepID("memory.l4_fail"), loggateway.Str("agent_id", agentID), loggateway.Err(err))
 			}
@@ -127,7 +178,7 @@ func (uc *L4GraphUsecase) WriteFromUserText(ctx context.Context, agentID, userID
 			}
 		}
 		prepared, conflict := uc.preparePersonUpsert(existing, name, text)
-		entID := fmt.Sprintf("l4-person-%s-%s", agentID, slugEntityName(name))
+		entID := userScopedEntityID("l4-person", agentID, userID, name)
 		if existing.ID != "" {
 			entID = existing.ID
 		}
@@ -140,8 +191,16 @@ func (uc *L4GraphUsecase) WriteFromUserText(ctx context.Context, agentID, userID
 			}
 			// Gate: keep authoritative name until cascade proposal is approved.
 			prepared.Name = existing.Name
-			prepared.NameNormalized = strings.ToLower(strings.TrimSpace(existing.Name))
+			if strings.TrimSpace(existing.NameNormalized) != "" {
+				prepared.NameNormalized = existing.NameNormalized
+			} else {
+				prepared.NameNormalized = userScopedNameNormalized(userID, strings.ToLower(strings.TrimSpace(existing.Name)))
+			}
 			profileName = existing.Name
+		} else if existing.ID != "" && strings.TrimSpace(existing.NameNormalized) != "" {
+			prepared.NameNormalized = existing.NameNormalized
+		} else {
+			prepared.NameNormalized = userScopedNameNormalized(userID, prepared.NameNormalized)
 		}
 		meta := mergeConflictMetadata(prepared.MetadataJSON, conflict, existing.Name, name, uc.lg)
 		if err := uc.repo.UpsertEntity(ctx, L4EntityWrite{
@@ -178,7 +237,7 @@ func (uc *L4GraphUsecase) WriteFromUserText(ctx context.Context, agentID, userID
 		// when the primary is Chinese, or vice versa).
 		for _, alias := range nameMatches[1:] {
 			aliasNorm := strings.ToLower(alias)
-			aliasID := fmt.Sprintf("l4-person-%s-%s", agentID, slugEntityName(alias))
+			aliasID := userScopedEntityID("l4-person", agentID, userID, alias)
 			aliasMeta := safeMarshalJSON(map[string]string{"source": "auto_memory", "alias_of": name}, uc.lg)
 			if err := uc.repo.UpsertEntity(ctx, L4EntityWrite{
 				ID:             aliasID,
@@ -187,7 +246,7 @@ func (uc *L4GraphUsecase) WriteFromUserText(ctx context.Context, agentID, userID
 				UserID:         userID,
 				EntityType:     "person",
 				Name:           alias,
-				NameNormalized: aliasNorm,
+				NameNormalized: userScopedNameNormalized(userID, aliasNorm),
 				Description:    "Alias of " + name,
 				Importance:     l4PersonImportance,
 				Confidence:     l4PrefConfidence,
@@ -224,7 +283,7 @@ func (uc *L4GraphUsecase) WriteFromUserText(ctx context.Context, agentID, userID
 		}
 	}
 	for _, pref := range prefMatches {
-		entID := fmt.Sprintf("l4-pref-%s-%s", agentID, slugEntityName(pref))
+		entID := userScopedEntityID("l4-pref", agentID, userID, pref)
 		if err := uc.repo.UpsertEntity(ctx, L4EntityWrite{
 			ID:             entID,
 			ScopeType:      "agent",
@@ -232,7 +291,7 @@ func (uc *L4GraphUsecase) WriteFromUserText(ctx context.Context, agentID, userID
 			UserID:         userID,
 			EntityType:     "preference",
 			Name:           truncateRunes(pref, 80),
-			NameNormalized: strings.ToLower(truncateRunes(pref, 80)),
+			NameNormalized: userScopedNameNormalized(userID, strings.ToLower(truncateRunes(pref, 80))),
 			Description:    text,
 			Importance:     l4PrefImportance,
 			Confidence:     l4PrefConfidence,
@@ -349,7 +408,7 @@ func (uc *L4GraphUsecase) cascadeProfileTouch(anchorID, userID, agentID, personN
 		UserID:         userID,
 		EntityType:     "user_profile",
 		Name:           "User profile",
-		NameNormalized: "user profile",
+		NameNormalized: userScopedNameNormalized(userID, "user profile"),
 		Description:    desc,
 		Importance:     l4AnchorImportance,
 		Confidence:     l4AnchorConfidence,
@@ -357,8 +416,33 @@ func (uc *L4GraphUsecase) cascadeProfileTouch(anchorID, userID, agentID, personN
 	}
 }
 
-func userProfileEntityID(agentID string) string {
-	return fmt.Sprintf("l4-user-%s", strings.TrimSpace(agentID))
+// userScopedNameNormalized disambiguates per-user entities under the
+// memory_entities UNIQUE(scope_type, scope_id, entity_type, name_normalized)
+// constraint without changing the displayed Name or breaking LIKE '%query%'
+// searches. When userID is empty, base is returned unchanged.
+func userScopedNameNormalized(userID, base string) string {
+	base = strings.ToLower(strings.TrimSpace(base))
+	userID = strings.ToLower(strings.TrimSpace(userID))
+	if userID == "" {
+		return base
+	}
+	return base + "::u:" + userID
+}
+
+func userProfileEntityID(agentID, userID string) string {
+	agentID = strings.TrimSpace(agentID)
+	userID = strings.TrimSpace(userID)
+	if userID != "" {
+		return fmt.Sprintf("l4-user-%s-%s", agentID, slugEntityName(userID))
+	}
+	return fmt.Sprintf("l4-user-%s", agentID)
+}
+
+func userScopedEntityID(prefix, agentID, userID, name string) string {
+	if userID != "" {
+		return fmt.Sprintf("%s-%s-%s-%s", prefix, agentID, slugEntityName(userID), slugEntityName(name))
+	}
+	return fmt.Sprintf("%s-%s-%s", prefix, agentID, slugEntityName(name))
 }
 
 func slugEntityName(s string) string {

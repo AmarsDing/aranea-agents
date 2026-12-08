@@ -5,6 +5,7 @@ package kratos.evaluation.v1;
 import "google/api/annotations.proto";
 import "google/api/field_behavior.proto";
 import "google/protobuf/empty.proto";
+import "aranea/auth/v1/requirement.proto";
 
 option go_package = "aranea-agents/api/kratos/evaluation/v1;v1";
 option java_multiple_files = true;
@@ -417,50 +418,59 @@ message UpdateEvalGateRequest {
 service EvaluationService {
   // Datasets
   rpc CreateDataset(CreateDatasetRequest) returns (EvalDataset) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.write"};
     option (google.api.http) = {
       post: "/v1/evaluation/datasets"
       body: "*"
     };
   }
   rpc GetDataset(GetDatasetRequest) returns (EvalDataset) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.read"};
     option (google.api.http) = {
       get: "/v1/evaluation/datasets/{id}"
     };
   }
   rpc ListDatasets(ListDatasetsRequest) returns (ListDatasetsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.read"};
     option (google.api.http) = {
       get: "/v1/evaluation/datasets"
     };
   }
   rpc DeleteDataset(DeleteDatasetRequest) returns (google.protobuf.Empty) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.write"};
     option (google.api.http) = {
       delete: "/v1/evaluation/datasets/{id}"
     };
   }
   rpc UpdateDataset(UpdateDatasetRequest) returns (EvalDataset) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.write"};
     option (google.api.http) = {
       patch: "/v1/evaluation/datasets/{id}"
       body: "*"
     };
   }
   rpc UploadCases(UploadCasesRequest) returns (UploadCasesResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.write"};
     option (google.api.http) = {
       post: "/v1/evaluation/datasets/{dataset_id}/cases"
       body: "*"
     };
   }
   rpc ListCases(ListCasesRequest) returns (ListCasesResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.read"};
     option (google.api.http) = {
       get: "/v1/evaluation/datasets/{dataset_id}/cases"
     };
   }
   rpc UpdateCase(UpdateCaseRequest) returns (EvalCase) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.write"};
     option (google.api.http) = {
       patch: "/v1/evaluation/datasets/{dataset_id}/cases/{id}"
       body: "*"
     };
   }
   rpc DeleteCase(DeleteCaseRequest) returns (google.protobuf.Empty) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.write"};
     option (google.api.http) = {
       delete: "/v1/evaluation/datasets/{dataset_id}/cases/{id}"
     };
@@ -468,92 +478,109 @@ service EvaluationService {
 
   // Runs
   rpc RunEvaluation(RunEvaluationRequest) returns (EvalRun) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.write"};
     option (google.api.http) = {
       post: "/v1/evaluation/runs"
       body: "*"
     };
   }
   rpc GetRun(GetRunRequest) returns (EvalRun) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.read"};
     option (google.api.http) = {
       get: "/v1/evaluation/runs/{id}"
     };
   }
   rpc DeleteRun(DeleteRunRequest) returns (google.protobuf.Empty) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.write"};
     option (google.api.http) = {
       delete: "/v1/evaluation/runs/{id}"
     };
   }
   rpc CancelRun(CancelRunRequest) returns (EvalRun) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.write"};
     option (google.api.http) = {
       post: "/v1/evaluation/runs/{id}/cancel"
       body: "*"
     };
   }
   rpc ListRuns(ListRunsRequest) returns (ListRunsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.read"};
     option (google.api.http) = {
       get: "/v1/evaluation/runs"
     };
   }
   rpc GetRunResults(GetRunResultsRequest) returns (GetRunResultsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.read"};
     option (google.api.http) = {
       get: "/v1/evaluation/runs/{run_id}/results"
     };
   }
   rpc AnnotateCaseResult(AnnotateCaseResultRequest) returns (EvalCaseResult) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.write"};
     option (google.api.http) = {
       patch: "/v1/evaluation/runs/{run_id}/results/{result_id}/annotation"
       body: "*"
     };
   }
   rpc GetAgentEvalTrend(GetAgentEvalTrendRequest) returns (GetAgentEvalTrendResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.read"};
     option (google.api.http) = {
       get: "/v1/evaluation/agents/{agent_id}/trend"
     };
   }
   rpc CompareEvalRuns(CompareEvalRunsRequest) returns (CompareEvalRunsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.read"};
     option (google.api.http) = {
       post: "/v1/evaluation/runs/compare"
       body: "*"
     };
   }
   rpc GetJudgeDivergence(GetJudgeDivergenceRequest) returns (GetJudgeDivergenceResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.read"};
     option (google.api.http) = {
       get: "/v1/evaluation/datasets/{dataset_id}/judge-divergence"
     };
   }
   rpc GetFailureGroups(GetFailureGroupsRequest) returns (GetFailureGroupsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.read"};
     option (google.api.http) = {
       get: "/v1/evaluation/datasets/{dataset_id}/failure-groups"
     };
   }
   rpc SubmitRunPreference(SubmitRunPreferenceRequest) returns (EvalRunPreference) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.write"};
     option (google.api.http) = {
       post: "/v1/evaluation/preferences"
       body: "*"
     };
   }
   rpc ListRunPreferences(ListRunPreferencesRequest) returns (ListRunPreferencesResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.read"};
     option (google.api.http) = {
       get: "/v1/evaluation/preferences"
     };
   }
   rpc GetEvalGate(GetEvalGateRequest) returns (EvalGateConfig) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.read"};
     option (google.api.http) = {
       get: "/v1/evaluation/gate"
     };
   }
   rpc UpdateEvalGate(UpdateEvalGateRequest) returns (EvalGateConfig) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.write"};
     option (google.api.http) = {
       put: "/v1/evaluation/gate"
       body: "*"
     };
   }
   rpc ListDatasetVersions(ListDatasetVersionsRequest) returns (ListDatasetVersionsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.read"};
     option (google.api.http) = {
       get: "/v1/evaluation/datasets/{dataset_id}/versions"
     };
   }
   rpc RunExperiment(RunExperimentRequest) returns (RunExperimentResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "evaluation.write"};
     option (google.api.http) = {
       post: "/v1/evaluation/experiments"
       body: "*"

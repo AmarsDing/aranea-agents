@@ -55,6 +55,11 @@ func isBlockedIP(ip net.IP) bool {
 	if ip.Equal(net.IPv4(169, 254, 169, 254)) {
 		return true
 	}
+	// Block CGNAT (100.64.0.0/10, RFC 6598 — includes Alibaba Cloud metadata 100.100.100.200
+	// and internal container/Tailscale networks) not covered by net.IP.IsPrivate().
+	if ip4 := ip.To4(); ip4 != nil && ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+		return true
+	}
 	return false
 }
 
@@ -66,6 +71,9 @@ func ssrfCheckRedirect(req *http.Request, via []*http.Request) error {
 	}
 	if req.URL == nil {
 		return fmt.Errorf("ssrf: redirect with nil URL")
+	}
+	if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
+		return fmt.Errorf("ssrf: redirect to unsupported scheme %q", req.URL.Scheme)
 	}
 	host := req.URL.Hostname()
 	if host == "" {
@@ -97,6 +105,18 @@ func newSSRFSafeHTTPClient(timeout time.Duration) *http.Client {
 			DialContext: ssrfSafeDialer(timeout).DialContext,
 		},
 	}
+}
+
+// ValidateRemoteURL performs URL scheme/host and DNS-based SSRF checks.
+// Exported for sibling packages (e.g. internal/a2a/trpc) building A2A proxy clients.
+func ValidateRemoteURL(remoteURL string) error {
+	return validateRemoteURL(remoteURL)
+}
+
+// NewSSRFSafeHTTPClient creates an HTTP client enforcing C-07 SSRF protections
+// (blocked IP dialer + redirect target validation).
+func NewSSRFSafeHTTPClient(timeout time.Duration) *http.Client {
+	return newSSRFSafeHTTPClient(timeout)
 }
 
 // validateRemoteURL performs basic URL validation and DNS-based SSRF check

@@ -60,7 +60,7 @@ func (r *teamStageV2Repo) GetLatestTeamStageByTeam(ctx context.Context, teamID s
 	}
 	row, err := r.data.RW().Read(ctx).TeamStageV2.Query().
 		Where(teamstagev2.TeamIDEQ(teamID)).
-		Order(ent.Desc(teamstagev2.FieldSeq)).
+		Order(ent.Desc(teamstagev2.FieldStartedAt), ent.Desc(teamstagev2.FieldSeq)).
 		First(ctx)
 	if err != nil {
 		return biz.TeamStage{}, entErrToBizErr(err, "TEAM_STAGE_V2")

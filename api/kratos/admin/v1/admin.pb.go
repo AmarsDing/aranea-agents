@@ -384,11 +384,11 @@ type ListAdminsRequest struct {
 	PageToken string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// Optional. The standard list filter.
 	// Supported fields:
-	//   - `name` (i.e. `name="John Doe"`)
-	//   - `email` (i.e. `email="admin@go-kratos.dev"`)
-	//   - `phone` (i.e. `phone="+1234567890"`)
-	//   - `create_time` range (i.e. `timestamp>="2025-01-31T11:30:00-04:00"` where
-	//     the timestamp is in RFC 3339 format)
+	//    * `name` (i.e. `name="John Doe"`)
+	//    * `email` (i.e. `email="admin@go-kratos.dev"`)
+	//    * `phone` (i.e. `phone="+1234567890"`)
+	//    * `create_time` range (i.e. `timestamp>="2025-01-31T11:30:00-04:00"` where
+	//    the timestamp is in RFC 3339 format)
 	//
 	// More detail in [AIP-160](https://google.aip.dev/160).
 	Filter string `protobuf:"bytes,3,opt,name=filter,proto3" json:"filter,omitempty"`

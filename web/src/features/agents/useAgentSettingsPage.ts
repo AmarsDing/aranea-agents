@@ -1,7 +1,7 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { copyToClipboard, useQuasar } from 'quasar';
 import { confirm } from '../../composables/useAppConfirm';
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { storeToRefs } from 'pinia';
 import type { Agent } from './types';
@@ -233,23 +233,31 @@ export function useAgentSettingsPage() {
 
   // ── 未保存改动：加载 / 保存后拍快照，之后任何字段变化都算改动；离开页面时确认 ──
   const cleanSnapshot = ref('');
-  const snapshot = () => JSON.stringify([form, config, plannerForm, ralphLoopForm, advancedState]);
+  const snapshot = () => {
+    // Exclude server-immediately-persisted fields (is_favorite, updated_at) so
+    // starring/unstarring an agent does not falsely mark the settings page dirty.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { is_favorite: _fav, updated_at: _upd, ...editableForm } = form;
+    return JSON.stringify([editableForm, config, plannerForm, ralphLoopForm, advancedState]);
+  };
   async function markClean() {
     // 等水合引起的级联 watch（模型选择器等）跑完再拍，避免一打开就显示「有改动」
     await nextTick();
     cleanSnapshot.value = snapshot();
   }
   const dirty = computed(() => Boolean(cleanSnapshot.value) && (fileDirty.value || snapshot() !== cleanSnapshot.value));
-  onBeforeRouteLeave(async (to, from) => {
+  async function confirmLeaveIfDirty(toPath: string, fromPath: string) {
     // 同一页面只改了 ?tab= 不算离开
-    if (!dirty.value || to.path === from.path) return true;
+    if (!dirty.value || toPath === fromPath) return true;
     return confirm({
       title: t('agentAssembly.leaveTitle'),
       message: t('agentAssembly.leaveMessage'),
       confirmLabel: t('agentAssembly.leaveConfirm'),
       tone: 'danger',
     });
-  });
+  }
+  onBeforeRouteLeave(async (to, from) => confirmLeaveIfDirty(to.path, from.path));
+  onBeforeRouteUpdate(async (to, from) => confirmLeaveIfDirty(to.path, from.path));
 
   // ── 概览（装配图）用到的派生数据 ──
   const overviewOrgPath = computed(() => agentsPageStore.taxonomyLabel(form.taxonomy_position_id));
@@ -281,12 +289,7 @@ export function useAgentSettingsPage() {
     () => String(route.params.id ?? '').trim(),
     async (newId, prevId) => {
       if (!newId || newId === prevId) return;
-      try {
-        const agent = await detailStore.fetchById(newId);
-        await persistence.applyLoadedAgent(agent);
-      } catch (e) {
-        persistence.loadError.value = e instanceof Error ? e.message : '加载 Agent 失败';
-      }
+      await persistence.switchAgent(newId);
     },
   );
 

@@ -15,6 +15,14 @@ func TestParseSkillMentions(t *testing.T) {
 	if ParseSkillMentions("no mentions here") != nil {
 		t.Fatal("expected nil")
 	}
+	pickerZH := ParseSkillMentions("处理这条告警\n请加载并使用 skill: alert-diagnosis, cms-alert")
+	if len(pickerZH) != 2 || pickerZH[0] != "alert-diagnosis" || pickerZH[1] != "cms-alert" {
+		t.Fatalf("picker ZH got %v", pickerZH)
+	}
+	pickerEN := ParseSkillMentions("Please load and use skill: Alpha-Skill, beta_skill")
+	if len(pickerEN) != 2 || pickerEN[0] != "alpha-skill" || pickerEN[1] != "beta_skill" {
+		t.Fatalf("picker EN got %v", pickerEN)
+	}
 }
 
 func TestMergeMentionedSlugs_PrependsAndRespectsLayerA(t *testing.T) {

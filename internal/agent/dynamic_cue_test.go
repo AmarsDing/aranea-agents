@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"aranea-agents/internal/biz"
 	trpcmodel "trpc.group/trpc-go/trpc-agent-go/model"
 )
 
@@ -57,5 +59,29 @@ func TestReplaceDynamicCue_StripsThenAppends(t *testing.T) {
 		if strings.Contains(m.Content, "old") {
 			t.Fatalf("old cue leaked: %+v", m)
 		}
+	}
+}
+
+func TestDynamicRuntimeCapabilityCue_MediaGenerationBoundary(t *testing.T) {
+	ag := biz.Agent{
+		AgentKey:         "spirit",
+		DisplayName:      "精灵助手",
+		SystemPromptMode: "complete",
+		Settings:         &biz.AgentRuntimeSettings{ToolsEnabled: true},
+	}
+	baseEff := &biz.AgentEffectiveTools{ToolsEnabled: true}
+	withoutMedia := DynamicRuntimeCapabilityCue(context.Background(), Deps{
+		CachedEffectiveTools: baseEff,
+	}, ag)
+	if !strings.Contains(withoutMedia, "Media generation boundary:") {
+		t.Fatalf("expected media boundary rule when no image/video tool is enabled, got:\n%s", withoutMedia)
+	}
+
+	withImage := DynamicRuntimeCapabilityCue(context.Background(), Deps{
+		CachedEffectiveTools: baseEff,
+		CustomToolKeys:       []string{"generate_image"},
+	}, ag)
+	if strings.Contains(withImage, "Media generation boundary:") {
+		t.Fatalf("should not inject media-unavailable rule when generate_image is enabled, got:\n%s", withImage)
 	}
 }

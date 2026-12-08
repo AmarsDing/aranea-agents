@@ -92,7 +92,26 @@ const (
 	// confirmation. The computer-use danger floor is evaluated strictly
 	// before this tier and can never be bypassed by it.
 	confirmReasonPolicyTrusted = "policy_trusted"
+	// confirmReasonWorkspaceWrite: writing/modifying files inside a user-bound
+	// local session workspace requires user confirmation unless pre-approved
+	// via trusted posture or session/persisted grant.
+	confirmReasonWorkspaceWrite = "workspace_write"
 )
+
+func isWorkspaceFileWriteTool(toolName string) bool {
+	n := strings.ToLower(strings.TrimSpace(toolName))
+	switch n {
+	case "save_file", "copy_file", "write_file", "replace_content", "diff_edit", "patch_file", "delete_file":
+		return true
+	}
+	return strings.HasSuffix(n, "_save_file") ||
+		strings.HasSuffix(n, "_copy_file") ||
+		strings.HasSuffix(n, "_write_file") ||
+		strings.HasSuffix(n, "_replace_content") ||
+		strings.HasSuffix(n, "_diff_edit") ||
+		strings.HasSuffix(n, "_patch_file") ||
+		strings.HasSuffix(n, "_delete_file")
+}
 
 // confirmDecision is the outcome of the confirmation decision chain.
 //
@@ -171,6 +190,19 @@ func (g *toolConfirmGate) decide(ctx context.Context, sessionID, agentID, toolNa
 			return confirmDecision{needsConfirm: false, reason: confirmReasonPolicyTrusted}
 		}
 	}
+	// 会话绑定了用户本地工作目录时，写文件类工具默认先向用户弹出权限申请卡
+	// （已切全自动 trusted、或本会话/持久化已授权则直接放行），类似 Antigravity 权限申请流程。
+	if isWorkspaceFileWriteTool(toolName) {
+		if sw, ok := workspace.SessionWorkspaceFromContext(ctx); ok && sw.RootDir != "" {
+			if g.persistedGrant != nil && g.persistedGrant(ctx, agentID, toolName) {
+				return confirmDecision{needsConfirm: false, reason: confirmReasonGrantPersisted}
+			}
+			if g.sessionGrants != nil && g.sessionGrants.HasSession(sessionID, agentID, toolName) {
+				return confirmDecision{needsConfirm: false, reason: confirmReasonGrantSession}
+			}
+			return confirmDecision{needsConfirm: true, reason: confirmReasonWorkspaceWrite}
+		}
+	}
 	needsByCatalog := g.catalogCheck(toolName)
 	needsByPlugin := g.hasPlugin && plugintrpc.MatchConfirmationGuard(g.plugin, toolName, args)
 	if !needsByCatalog && !needsByPlugin {
@@ -226,10 +258,14 @@ func buildToolConfirmGate(ctx context.Context, ag biz.Agent, deps TRPCBuilderDep
 			paramRulesArmed = true
 		}
 	}
-	if len(catalog) == 0 && !hasPlugin && deps.ComputerUseUC == nil && !paramRulesArmed {
+	// P0-2: keep confirmation gate alive when approval policy store is armed so
+	// mode=ask / mode=auto / fail-closed verdicts from approvalPolicyGate are
+	// consumed by decide() instead of silently bypassed.
+	approvalPolicyArmed := approvalPolicyLookupForDeps(ag, deps) != nil
+	if len(catalog) == 0 && !hasPlugin && deps.ComputerUseUC == nil && !paramRulesArmed && !approvalPolicyArmed {
 		return nil
 	}
-	if hasPlugin && len(pluginCfg.ConfirmTools) == 0 && len(pluginCfg.ConfirmPatterns) == 0 && len(catalog) == 0 && deps.ComputerUseUC == nil && !paramRulesArmed {
+	if hasPlugin && len(pluginCfg.ConfirmTools) == 0 && len(pluginCfg.ConfirmPatterns) == 0 && len(catalog) == 0 && deps.ComputerUseUC == nil && !paramRulesArmed && !approvalPolicyArmed {
 		return nil
 	}
 	gate := &toolConfirmGate{

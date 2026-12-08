@@ -48,6 +48,9 @@ ALTER TABLE office_events ADD COLUMN IF NOT EXISTS "url"      TEXT NOT NULL DEFA
 ALTER TABLE office_events ADD COLUMN IF NOT EXISTS "color"    TEXT NOT NULL DEFAULT '';
 ALTER TABLE office_events ADD COLUMN IF NOT EXISTS "rrule"    TEXT NOT NULL DEFAULT '';
 ALTER TABLE office_events ADD COLUMN IF NOT EXISTS "exdates"  TEXT NOT NULL DEFAULT '';
+ALTER TABLE office_events ADD COLUMN IF NOT EXISTS series_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE office_events ADD COLUMN IF NOT EXISTS recurrence_day TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_office_events_occurrence ON office_events (series_id, recurrence_day) WHERE series_id <> '';
 CREATE INDEX IF NOT EXISTS idx_office_events_user_start ON office_events ("user_id", "start_at");
 CREATE INDEX IF NOT EXISTS idx_office_events_task ON office_events ("task_ref") WHERE "task_ref" <> '';
 CREATE INDEX IF NOT EXISTS idx_office_events_reminder ON office_events ("start_at")
@@ -85,6 +88,23 @@ CREATE TABLE IF NOT EXISTS office_apps (
   "sort_order"   INTEGER NOT NULL DEFAULT 0,
   "created_at"   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- 镜像 20261353_office_apps_desktop.sql
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "kind"        TEXT NOT NULL DEFAULT 'web';
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "target_path" TEXT NOT NULL DEFAULT '';
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "launch_args" TEXT NOT NULL DEFAULT '';
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "working_dir" TEXT NOT NULL DEFAULT '';
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "icon_data"   TEXT NOT NULL DEFAULT '';
+-- 镜像 20261354_office_apps_auth.sql
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "auth_mode"            TEXT    NOT NULL DEFAULT 'none';
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "auth_username"        TEXT    NOT NULL DEFAULT '';
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "auth_secret_enc"      TEXT    NOT NULL DEFAULT '';
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "persist_session"      BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "auth_login_url"       TEXT    NOT NULL DEFAULT '';
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "auth_user_selector"   TEXT    NOT NULL DEFAULT '';
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "auth_pass_selector"   TEXT    NOT NULL DEFAULT '';
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "auth_submit_selector" TEXT    NOT NULL DEFAULT '';
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "auth_header_name"     TEXT    NOT NULL DEFAULT '';
+ALTER TABLE office_apps ADD COLUMN IF NOT EXISTS "auth_auto_submit"     BOOLEAN NOT NULL DEFAULT TRUE;
 CREATE INDEX IF NOT EXISTS idx_office_apps_ws ON office_apps ("workspace_id", "group_name", "sort_order");
 
 CREATE TABLE IF NOT EXISTS office_schedule_drafts (
@@ -305,6 +325,12 @@ func TestOfficeRepo_Notifications(t *testing.T) {
 	if err := repo.DismissNotification(ctx, "n-1", "u-1"); err != nil {
 		t.Fatalf("DismissNotification: %v", err)
 	}
+	// 确定性 ID 重写幂等：不报错、不覆盖已读态。
+	if err := repo.CreateNotification(ctx, &office.Notification{
+		ID: "n-1", UserID: "u-1", Kind: "schedule_reminder", Title: "dup-title", Link: "/schedule",
+	}); err != nil {
+		t.Fatalf("idempotent CreateNotification: %v", err)
+	}
 	unreadRows, _, unread, err := repo.ListNotifications(ctx, "u-1", true, 1, 10)
 	if err != nil || unread != 1 || len(unreadRows) != 1 || unreadRows[0].ID != "n-2" {
 		t.Fatalf("unread filter mismatch: (%v,unread=%d,%+v)", err, unread, unreadRows)
@@ -466,10 +492,10 @@ func TestOfficeRepo_DraftApproveTx(t *testing.T) {
 		{ID: "ev-d1", WorkspaceID: "ws-1", UserID: "u-1", TaskRef: "task-1", Title: "排期A", StartAt: officeDay(9), EndAt: officeDay(10), Timezone: "Asia/Shanghai", ReminderMinutes: 5, Source: "agent_draft"},
 		{ID: "ev-d2", WorkspaceID: "ws-1", UserID: "u-1", Title: "排期B", StartAt: officeDay(11), EndAt: officeDay(12), Timezone: "Asia/Shanghai", Source: "agent_draft"},
 	}
-	if err := repo.ApproveDraftTx(ctx, "dr-1", "boss-1", events); err != nil {
+	if err := repo.ApproveDraftTx(ctx, "ws-1", "dr-1", "boss-1", events); err != nil {
 		t.Fatalf("ApproveDraftTx: %v", err)
 	}
-	got, err := repo.GetDraft(ctx, "dr-1")
+	got, err := repo.GetDraft(ctx, "ws-1", "dr-1")
 	if err != nil || got.Status != office.DraftStatusApproved || got.DecidedBy != "boss-1" || got.DecidedAt == nil {
 		t.Fatalf("approved draft mismatch: (%v,%+v)", err, got)
 	}
@@ -482,7 +508,7 @@ func TestOfficeRepo_DraftApproveTx(t *testing.T) {
 		t.Fatalf("pending after approve = (%d,%v)", cnt, err)
 	}
 	// 重复批准 409。
-	if err := repo.ApproveDraftTx(ctx, "dr-1", "boss-1", events); !errors.Is(err, office.ErrDraftNotPending) {
+	if err := repo.ApproveDraftTx(ctx, "ws-1", "dr-1", "boss-1", events); !errors.Is(err, office.ErrDraftNotPending) {
 		t.Fatalf("re-approve must be NotPending, got %v", err)
 	}
 
@@ -495,12 +521,12 @@ func TestOfficeRepo_DraftApproveTx(t *testing.T) {
 		t.Fatalf("CreateDraft conflict: %v", err)
 	}
 	conflictEvents := []*office.Event{
-		{ID: "ev-c1", UserID: "u-1", Title: "冲突", StartAt: officeDay(9).Add(30 * time.Minute), EndAt: officeDay(10).Add(30 * time.Minute), Timezone: "Asia/Shanghai", Source: "agent_draft"},
+		{ID: "ev-c1", WorkspaceID: "ws-1", UserID: "u-1", Title: "冲突", StartAt: officeDay(9).Add(30 * time.Minute), EndAt: officeDay(10).Add(30 * time.Minute), Timezone: "Asia/Shanghai", Source: "agent_draft"},
 	}
-	if err := repo.ApproveDraftTx(ctx, "dr-2", "boss-1", conflictEvents); !errors.Is(err, office.ErrEventConflict) {
+	if err := repo.ApproveDraftTx(ctx, "ws-1", "dr-2", "boss-1", conflictEvents); !errors.Is(err, office.ErrEventConflict) {
 		t.Fatalf("conflict approve must be 409, got %v", err)
 	}
-	got, err = repo.GetDraft(ctx, "dr-2")
+	got, err = repo.GetDraft(ctx, "ws-1", "dr-2")
 	if err != nil || got.Status != office.DraftStatusPending {
 		t.Fatalf("conflict draft must stay pending: (%v,%+v)", err, got)
 	}
@@ -509,17 +535,17 @@ func TestOfficeRepo_DraftApproveTx(t *testing.T) {
 	}
 
 	// 拒绝：状态翻转 + 决议元数据；重复拒绝 409；不存在 404。
-	if err := repo.RejectDraft(ctx, "dr-2", "boss-1", "时间冲突，改期再报"); err != nil {
+	if err := repo.RejectDraft(ctx, "ws-1", "dr-2", "boss-1", "时间冲突，改期再报"); err != nil {
 		t.Fatalf("RejectDraft: %v", err)
 	}
-	got, err = repo.GetDraft(ctx, "dr-2")
+	got, err = repo.GetDraft(ctx, "ws-1", "dr-2")
 	if err != nil || got.Status != office.DraftStatusRejected || got.DecideNote != "时间冲突，改期再报" || got.DecidedAt == nil {
 		t.Fatalf("rejected draft mismatch: (%v,%+v)", err, got)
 	}
-	if err := repo.RejectDraft(ctx, "dr-2", "boss-1", "again"); !errors.Is(err, office.ErrDraftNotPending) {
+	if err := repo.RejectDraft(ctx, "ws-1", "dr-2", "boss-1", "again"); !errors.Is(err, office.ErrDraftNotPending) {
 		t.Fatalf("re-reject must be NotPending, got %v", err)
 	}
-	if err := repo.RejectDraft(ctx, "dr-nonexistent", "boss-1", "x"); !errors.Is(err, office.ErrDraftNotFound) {
+	if err := repo.RejectDraft(ctx, "ws-1", "dr-nonexistent", "boss-1", "x"); !errors.Is(err, office.ErrDraftNotFound) {
 		t.Fatalf("missing draft reject must be NotFound, got %v", err)
 	}
 }
@@ -546,7 +572,7 @@ func TestOfficeRepo_RecurringAndSearch(t *testing.T) {
 	if due, _ := repo.ListDueReminders(ctx, later, 10); len(due) != 0 {
 		t.Fatalf("recurring in one-off reminder scan: %d", len(due))
 	}
-	if rec, _ := repo.ListRecurringReminders(ctx, 10); len(rec) == 0 {
+	if rec, _ := repo.ListRecurringReminders(ctx, "", 10); len(rec) == 0 {
 		t.Fatal("recurring reminder scan empty")
 	}
 	if hits, _ := repo.SearchEvents(ctx, "u-r", "三楼", 10); len(hits) != 1 {

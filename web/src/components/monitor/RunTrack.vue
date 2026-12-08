@@ -95,6 +95,7 @@
 </template>
 
 <script setup lang="ts">
+import { i18n as workflowI18n } from '../../i18n';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AppStatePanel from '../common/AppStatePanel.vue';
@@ -109,7 +110,7 @@ const props = withDefaults(
     selectedId?: string;
     title?: string;
   }>(),
-  { loading: false, selectedId: '', title: '运行轨迹' },
+  { loading: false, selectedId: '', title: workflowI18n.global.t('runObservatory.trace.heading') },
 );
 
 const emit = defineEmits<{ select: [id: string] }>();
@@ -197,7 +198,7 @@ function stepLabel(step: RunTrackStep): string {
       background: var(--nt-data-raised)
 
     &:focus-visible
-      outline: 2px solid var(--nt-accent)
+      outline: var(--focus-ring)
       outline-offset: 2px
 
     &--active

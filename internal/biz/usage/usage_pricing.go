@@ -26,7 +26,9 @@ func normalizeTokenUsageEventForInsert(e TokenUsageEvent, now time.Time) TokenUs
 		e.DateKey = e.OccurredAt[:10]
 	}
 	if strings.TrimSpace(e.HourKey) == "" && len(e.OccurredAt) >= 13 {
-		e.HourKey = e.OccurredAt[:13] + ":00"
+		// Match YYYY-MM-DDTHH format used by usage_record.go and usage_hourly.go
+		// queries (hour_key <= EndDate+"T23") so 23:00 rows are never split or dropped.
+		e.HourKey = e.OccurredAt[:13]
 	}
 	if strings.TrimSpace(e.UsageKind) == "" {
 		e.UsageKind = KindUnknown
@@ -305,8 +307,20 @@ func ApplyTokenUsageCosts(e *TokenUsageEvent) {
 	if e.InputCostMicroUSD == 0 && e.InputTokens > 0 {
 		e.InputCostMicroUSD = usageCostMicro(e.InputTokens-cachedBillable-writeBillable, e.InputPriceMicroUSDPer1K, e.InputPriceUSDPer1M)
 	}
+	// OutputTokens includes ReasoningTokens as a subset (see usage_record.go).
+	// When an explicit reasoning price is configured, deduct reasoning tokens
+	// from OutputTokens before billing regular output so reasoning tokens are
+	// not double-billed at OutputPrice + ReasoningPrice.
+	hasReasoningPrice := e.ReasoningPriceMicroUSDPer1K > 0 || (e.ReasoningPriceUSDPer1M > 0 && !math.IsNaN(e.ReasoningPriceUSDPer1M))
+	reasoningBillable := 0
+	if hasReasoningPrice && e.ReasoningTokens > 0 {
+		reasoningBillable = e.ReasoningTokens
+		if reasoningBillable > e.OutputTokens {
+			reasoningBillable = e.OutputTokens
+		}
+	}
 	if e.OutputCostMicroUSD == 0 && e.OutputTokens > 0 {
-		e.OutputCostMicroUSD = usageCostMicro(e.OutputTokens, e.OutputPriceMicroUSDPer1K, e.OutputPriceUSDPer1M)
+		e.OutputCostMicroUSD = usageCostMicro(e.OutputTokens-reasoningBillable, e.OutputPriceMicroUSDPer1K, e.OutputPriceUSDPer1M)
 	}
 	if e.CachedInputCostMicroUSD == 0 && cachedBillable > 0 {
 		e.CachedInputCostMicroUSD = usageCostMicro(cachedBillable, e.CachedInputPriceMicroUSDPer1K, e.CacheReadPriceUSDPer1M)
@@ -314,8 +328,8 @@ func ApplyTokenUsageCosts(e *TokenUsageEvent) {
 	if e.CacheWriteCostMicroUSD == 0 && writeBillable > 0 {
 		e.CacheWriteCostMicroUSD = usageCostMicro(writeBillable, e.CacheWritePriceMicroUSDPer1K, e.CacheWritePriceUSDPer1M)
 	}
-	if e.ReasoningCostMicroUSD == 0 && e.ReasoningTokens > 0 {
-		e.ReasoningCostMicroUSD = usageCostMicro(e.ReasoningTokens, e.ReasoningPriceMicroUSDPer1K, e.ReasoningPriceUSDPer1M)
+	if e.ReasoningCostMicroUSD == 0 && reasoningBillable > 0 {
+		e.ReasoningCostMicroUSD = usageCostMicro(reasoningBillable, e.ReasoningPriceMicroUSDPer1K, e.ReasoningPriceUSDPer1M)
 	}
 	if e.EmbeddingCostMicroUSD == 0 && e.EmbeddingTokens > 0 {
 		e.EmbeddingCostMicroUSD = usageCostMicro(e.EmbeddingTokens, e.EmbeddingPriceMicroUSDPer1K, e.EmbeddingPriceUSDPer1M)

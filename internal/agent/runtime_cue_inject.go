@@ -76,7 +76,7 @@ func newDynamicRuntimeCueBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callback
 		if cue == "" {
 			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
 		}
-		payload, kind := resolveWorldStateCue(ctx, cue)
+		payload, kind := resolveWorldStateCueForMessages(ctx, args.Request.Messages, cue)
 		if kind == worldStateKindUnchanged || payload == "" {
 			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
 		}

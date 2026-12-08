@@ -18,6 +18,8 @@ export const useSkillIntelligenceStore = defineStore('skillIntelligence', () => 
   const failureCount = ref(0);
   const avgScore = ref(0);
 
+  let loadSeq = 0;
+
   async function loadExperienceReports(params: {
     skillId?: string;
     startTime?: string;
@@ -25,11 +27,13 @@ export const useSkillIntelligenceStore = defineStore('skillIntelligence', () => 
     page?: number;
     pageSize?: number;
   }): Promise<void> {
+    const seq = ++loadSeq;
     loading.value = true;
     error.value = '';
     forbidden.value = false;
     try {
       const res = await listExperienceReports(params);
+      if (seq !== loadSeq) return;
       reports.value = res.items;
       total.value = res.total;
       failureTagCounts.value = res.failureTagCounts;
@@ -38,10 +42,11 @@ export const useSkillIntelligenceStore = defineStore('skillIntelligence', () => 
       failureCount.value = res.failureCount;
       avgScore.value = res.avgScore;
     } catch (err) {
+      if (seq !== loadSeq) return;
       forbidden.value = isForbiddenApiError(err);
       error.value = err instanceof Error ? err.message : '加载经验报告失败';
     } finally {
-      loading.value = false;
+      if (seq === loadSeq) loading.value = false;
     }
   }
 

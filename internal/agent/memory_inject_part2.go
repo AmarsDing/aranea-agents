@@ -7,7 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 )
+
+const memoryInjectAsyncTimeout = 15 * time.Second
 
 // emitMemoryRecalledNotice emits one memory_recalled notice carrying the
 // injected recall hits (best-effort, Informational per AS-EVT-01). It is a
@@ -83,7 +86,9 @@ func bumpFactInjectedCounts(ctx context.Context, deps TRPCBuilderDeps, factIDs [
 	ids := append([]string(nil), factIDs...)
 	lg := deps.Logger()
 	safego.Go(ctx, "memory.fact_inject_count", func() {
-		if err := counter.IncrementFactInjectedCount(context.Background(), ids); err != nil {
+		bg, cancel := context.WithTimeout(context.Background(), memoryInjectAsyncTimeout)
+		defer cancel()
+		if err := counter.IncrementFactInjectedCount(bg, ids); err != nil {
 			lg.Warn("L3 事实注入计数失败", loggateway.StepID("agent.memory_inject_count_fail"), loggateway.Err(err))
 		}
 	})
@@ -112,10 +117,26 @@ func triggerL4Reconsolidation(ctx context.Context, deps TRPCBuilderDeps, entityI
 		return ctx
 	}
 	reconsolidator := deps.MemoryReconsolidator
-	ids := append([]string(nil), entityIDs...)
+	seen := make(map[string]struct{}, len(entityIDs))
+	ids := make([]string, 0, len(entityIDs))
+	for _, rawID := range entityIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return ctx
+	}
 	lg := deps.Logger()
 	safego.Go(ctx, "memory.reconsolidate", func() {
-		bg := context.Background()
+		bg, cancel := context.WithTimeout(context.Background(), memoryInjectAsyncTimeout)
+		defer cancel()
 		for _, id := range ids {
 			others := make([]string, 0, len(ids)-1)
 			for _, o := range ids {

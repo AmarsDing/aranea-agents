@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import type { LocationQuery } from 'vue-router';
+import { describe, expect, it, vi } from 'vitest';
+import { createMemoryHistory, createRouter, type LocationQuery, type RouteRecordRaw } from 'vue-router';
 import {
   chatBreakpointTarget,
   parseWorkspaceLocation,
@@ -7,6 +7,11 @@ import {
   sessionNavigationQuery,
   workspaceLocationQuery,
 } from '../taskWorkspaceNavigation';
+
+const mockScreen = vi.hoisted(() => ({ lt: { sm: false } }));
+vi.mock('quasar', () => ({ Screen: mockScreen }));
+
+import { routes } from '../../../router/routes';
 
 describe('workspace location contracts', () => {
   it('preserves first version zero and only serializes target IDs', () => {
@@ -39,12 +44,30 @@ describe('workspace location contracts', () => {
     expect(sessionNavigationQuery(query, 'A', { agent: 'agent' })).toMatchObject(query);
     expect(sessionNavigationQuery(query, 'B', { team: 'team' })).toEqual({ session: 'B', team: 'team' });
   });
-  it('maps both workspace and legacy chat links across the breakpoint without losing queries', () => {
+  it('does not trap narrow screens out of desktop workbench pages and returns wide screens to /workbench', () => {
     const query = { session: 'S', task: 'T', step: 'step', panel: 'chat' };
+    // Narrow screens stay on responsive desktop workbench/app routes
+    for (const desktopPath of [
+      '/workbench',
+      '/tasks',
+      '/mail',
+      '/schedule',
+      '/knowledge',
+      '/ceo/company',
+      '/approvals',
+      '/chat',
+    ]) {
+      expect(chatBreakpointTarget(desktopPath, query, true)).toBeNull();
+    }
+    // Root and legacy task-workspace still map cleanly for narrow mobile entry
+    expect(chatBreakpointTarget('/', {}, true)).toEqual({ path: '/mobile/sessions' });
     expect(chatBreakpointTarget('/task-workspace', query, true)).toEqual({ path: '/mobile/task-workspace', query });
-    expect(chatBreakpointTarget('/mobile/task-workspace', query, false)).toEqual({ path: '/task-workspace', query });
-    expect(chatBreakpointTarget('/chat', query, true)).toEqual({ path: '/mobile/chat', query });
+    // Wide screens returning from /mobile/* land on desktop /chat or /workbench
+    expect(chatBreakpointTarget('/mobile/task-workspace', query, false)).toEqual({ path: '/chat', query });
     expect(chatBreakpointTarget('/mobile/chat', query, false)).toEqual({ path: '/chat', query });
+    expect(chatBreakpointTarget('/mobile/sessions', {}, false)).toEqual({ path: '/workbench' });
+    expect(chatBreakpointTarget('/mobile/tasks', {}, false)).toEqual({ path: '/workbench' });
+    expect(chatBreakpointTarget('/mobile/me', {}, false)).toEqual({ path: '/workbench' });
     expect(chatBreakpointTarget('/task-workspace', query, false)).toBeNull();
   });
   it('allows only local chat returns and drops unrelated data', () => {
@@ -68,5 +91,42 @@ describe('workspace location contracts', () => {
       ),
     ).toBe('/overview?status=waiting&keyword=release&limit=20&offset=20&sort_by=updated_at&sort_order=desc');
     expect(safeWorkspaceReturn('/overview?session=other&offset=-1')).toBeNull();
+  });
+});
+
+const DummyView = { template: '<div />' };
+function withStubbedComponents(records: readonly RouteRecordRaw[]): RouteRecordRaw[] {
+  return records.map((record) => ({
+    ...record,
+    ...(record.component ? { component: DummyView } : {}),
+    ...(record.children ? { children: withStubbedComponents(record.children) } : {}),
+  })) as RouteRecordRaw[];
+}
+
+describe('real Vue Router breakpoint redirects', () => {
+  it('routes / and /task-workspace?session=s1 to mobile on narrow screens and desktop on wide screens', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: withStubbedComponents(routes),
+    });
+
+    // Narrow screen (Screen.lt.sm === true)
+    mockScreen.lt.sm = true;
+    await router.push('/');
+    await router.isReady();
+    expect(router.currentRoute.value.path).toBe('/mobile/sessions');
+
+    await router.push('/task-workspace?session=s1');
+    expect(router.currentRoute.value.path).toBe('/mobile/task-workspace');
+    expect(router.currentRoute.value.query).toEqual({ session: 's1' });
+
+    // Wide screen (Screen.lt.sm === false)
+    mockScreen.lt.sm = false;
+    await router.push('/');
+    expect(router.currentRoute.value.path).toBe('/workbench');
+
+    await router.push('/task-workspace?session=s1');
+    expect(router.currentRoute.value.path).toBe('/chat');
+    expect(router.currentRoute.value.query).toEqual({ session: 's1' });
   });
 });

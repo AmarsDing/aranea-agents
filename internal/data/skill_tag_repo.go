@@ -29,10 +29,14 @@ func NewSkillTagRepo(d *Data) bizskill.TagRepo {
 	return &skillTagRepo{data: d}
 }
 
-// skillTagUsage 聚合所有 skill metadata_json 中的标签使用计数（小写 name → count）。
+// skillTagUsage 聚合当前可见 skill metadata_json 中的标签使用计数（小写 name → count）。
 func (r *skillTagRepo) skillTagUsage(ctx context.Context) (map[string]int, error) {
-	rows, err := r.data.RW().Read(ctx).PlatformSkill.Query().
-		Where(platformskill.DeletedAtEQ("")).
+	q := r.data.RW().Read(ctx).PlatformSkill.Query().
+		Where(platformskill.DeletedAtEQ(""))
+	if ids := workspaceSharedOrOwnIDs(ctx); ids != nil {
+		q = q.Where(platformskill.WorkspaceIDIn(ids...))
+	}
+	rows, err := q.
 		Select(platformskill.FieldID, platformskill.FieldMetadataJSON).
 		All(ctx)
 	if err != nil {

@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"aranea-agents/internal/workspace"
 	"github.com/bmatcuk/doublestar/v4"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 )
@@ -81,6 +82,14 @@ func WithBaseDir(baseDir string) Option {
 func WithSaveFileEnabled(e bool) Option {
 	return func(f *fileToolSet) {
 		f.saveFileEnabled = e
+	}
+}
+
+// WithCopyFileEnabled enables or disables the copy file functionality,
+// default is true.
+func WithCopyFileEnabled(e bool) Option {
+	return func(f *fileToolSet) {
+		f.copyFileEnabled = e
 	}
 }
 
@@ -193,6 +202,7 @@ type fileToolSet struct {
 	extraReadRoots           []string
 	hasInputsDir             bool
 	saveFileEnabled          bool
+	copyFileEnabled          bool
 	readFileEnabled          bool
 	readMultipleFilesEnabled bool
 	listFileEnabled          bool
@@ -231,6 +241,7 @@ func NewToolSet(opts ...Option) (tool.ToolSet, error) {
 	fileToolSet := &fileToolSet{
 		baseDir:                  defaultBaseDir,
 		saveFileEnabled:          true,
+		copyFileEnabled:          true,
 		readFileEnabled:          true,
 		readMultipleFilesEnabled: true,
 		listFileEnabled:          true,
@@ -278,6 +289,9 @@ func NewToolSet(opts ...Option) (tool.ToolSet, error) {
 	if fileToolSet.saveFileEnabled {
 		tools = append(tools, fileToolSet.saveFileTool())
 	}
+	if fileToolSet.copyFileEnabled {
+		tools = append(tools, fileToolSet.copyFileTool())
+	}
 	if fileToolSet.readFileEnabled {
 		tools = append(tools, fileToolSet.readFileTool())
 	}
@@ -306,11 +320,34 @@ func NewToolSet(opts ...Option) (tool.ToolSet, error) {
 	return fileToolSet, nil
 }
 
+// hasWindowsDrivePrefix reports whether s begins with a Windows drive prefix
+// such as "C:" (either drive-absolute "C:\..." or drive-relative "C:foo").
+func hasWindowsDrivePrefix(s string) bool {
+	if len(s) < 2 || s[1] != ':' {
+		return false
+	}
+	c := s[0]
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+// effectiveBaseDir returns the per-session bound workspace directory when
+// present in ctx, falling back to the toolset's configured baseDir.
+func (f *fileToolSet) effectiveBaseDir(ctx context.Context) string {
+	if sw, ok := workspace.SessionWorkspaceFromContext(ctx); ok && sw.RootDir != "" {
+		return filepath.Clean(sw.RootDir)
+	}
+	return f.baseDir
+}
+
 // resolvePath validates a path to prevent directory traversal attacks,
 // and resolves a relative path within the base directory.
 func (f *fileToolSet) resolvePath(relativePath string) (string, error) {
+	return f.resolvePathCtx(context.Background(), relativePath)
+}
+
+func (f *fileToolSet) resolvePathCtx(ctx context.Context, relativePath string) (string, error) {
 	reqPath := f.normalizeInputsAlias(relativePath)
-	if filepath.IsAbs(reqPath) || strings.Contains(reqPath, "..") {
+	if filepath.IsAbs(reqPath) || filepath.VolumeName(reqPath) != "" || hasWindowsDrivePrefix(reqPath) || strings.HasPrefix(reqPath, "/") || strings.HasPrefix(reqPath, "\\") || strings.Contains(reqPath, "..") {
 		return "", fmt.Errorf(
 			"invalid path - absolute paths and '..' "+
 				"are not allowed: %s. %s",
@@ -318,16 +355,20 @@ func (f *fileToolSet) resolvePath(relativePath string) (string, error) {
 			relativePathGuidance,
 		)
 	}
-	return filepath.Join(f.baseDir, reqPath), nil
+	return filepath.Join(f.effectiveBaseDir(ctx), reqPath), nil
 }
 
 func (f *fileToolSet) resolveReadPath(requestPath string) (string, error) {
+	return f.resolveReadPathCtx(context.Background(), requestPath)
+}
+
+func (f *fileToolSet) resolveReadPathCtx(ctx context.Context, requestPath string) (string, error) {
 	raw := strings.TrimSpace(requestPath)
 	if !filepath.IsAbs(raw) {
-		return f.resolvePath(requestPath)
+		return f.resolvePathCtx(ctx, requestPath)
 	}
 	clean := filepath.Clean(raw)
-	if _, ok := f.matchReadRoot(clean); ok {
+	if _, ok := f.matchReadRootCtx(ctx, clean); ok {
 		return clean, nil
 	}
 	return "", fmt.Errorf(
@@ -340,17 +381,25 @@ func (f *fileToolSet) resolveReadPath(requestPath string) (string, error) {
 }
 
 func (f *fileToolSet) matchReadRoot(absPath string) (string, bool) {
-	if root, ok := f.matchBaseReadRoot(absPath); ok {
+	return f.matchReadRootCtx(context.Background(), absPath)
+}
+
+func (f *fileToolSet) matchReadRootCtx(ctx context.Context, absPath string) (string, bool) {
+	if root, ok := f.matchBaseReadRootCtx(ctx, absPath); ok {
 		return root, true
 	}
 	return f.matchExtraReadRoot(absPath)
 }
 
-func (f *fileToolSet) matchBaseReadRoot(absPath string) (string, bool) {
-	if f == nil || strings.TrimSpace(f.baseDir) == "" {
+func (f *fileToolSet) matchBaseReadRootCtx(ctx context.Context, absPath string) (string, bool) {
+	if f == nil {
 		return "", false
 	}
-	root := filepath.Clean(f.baseDir)
+	baseDir := strings.TrimSpace(f.effectiveBaseDir(ctx))
+	if baseDir == "" {
+		return "", false
+	}
+	root := filepath.Clean(baseDir)
 	if !filepath.IsAbs(root) {
 		absRoot, err := filepath.Abs(root)
 		if err != nil {

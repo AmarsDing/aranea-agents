@@ -496,8 +496,12 @@ func inheritAPIUncoveredSettings(dst *AgentRuntimeSettings, cur *AgentRuntimeSet
 	// Memory: L0/L4 knobs and memory-butler state not exposed via the API.
 	dst.L0CompressMinGapSec = cur.L0CompressMinGapSec
 	dst.L0CompressMaxTriggerTokens = cur.L0CompressMaxTriggerTokens
-	dst.L4DecayIntervalHours = cur.L4DecayIntervalHours
-	dst.L4DecayOverridesJSON = cur.L4DecayOverridesJSON
+	if dst.L4DecayIntervalHours == 0 {
+		dst.L4DecayIntervalHours = cur.L4DecayIntervalHours
+	}
+	if strings.TrimSpace(dst.L4DecayOverridesJSON) == "" {
+		dst.L4DecayOverridesJSON = cur.L4DecayOverridesJSON
+	}
 	dst.ForgetConfigJSON = cur.ForgetConfigJSON
 	// Tools: narrow-RPC-owned (execution timeout) and analysis-owned columns.
 	dst.ToolsExecutionTimeoutSec = cur.ToolsExecutionTimeoutSec
@@ -522,4 +526,28 @@ func inheritAPIUncoveredSettings(dst *AgentRuntimeSettings, cur *AgentRuntimeSet
 	dst.AssemblyBudgetHardTokens = cur.AssemblyBudgetHardTokens
 	dst.ClarificationEnabled = cur.ClarificationEnabled
 	dst.ReplyReminderEnabled = cur.ReplyReminderEnabled
+	// Optional proto field: preserve persisted value when caller omitted it.
+	if !dst.L3InjectProvenanceSet {
+		dst.L3InjectProvenance = cur.L3InjectProvenance
+	}
+}
+
+// ApplyAPIUncoveredDefaults populates runtime-settings columns that are not
+// carried by the Agent proto with their DefaultAgentRuntimeSettings() baseline.
+// Used when decoding a proto payload so default-ON booleans (IntentSkipEnabled,
+// ClarificationEnabled, CompressionBufferAdaptive) are not overwritten with Go
+// zero values. Proto-carried fields (such as L4DecayIntervalHours /
+// L4DecayOverridesJSON) are intentionally left untouched here so Update can
+// distinguish omitted (0/"") from explicit values and inherit persisted values
+// before withSettingDefaults fills Create defaults.
+func ApplyAPIUncoveredDefaults(dst *AgentRuntimeSettings) {
+	if dst == nil {
+		return
+	}
+	l4Hours := dst.L4DecayIntervalHours
+	l4Overrides := dst.L4DecayOverridesJSON
+	d := DefaultAgentRuntimeSettings()
+	inheritAPIUncoveredSettings(dst, &d)
+	dst.L4DecayIntervalHours = l4Hours
+	dst.L4DecayOverridesJSON = l4Overrides
 }

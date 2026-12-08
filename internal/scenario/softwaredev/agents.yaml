@@ -2,7 +2,7 @@ defaults:
   provider: openrouter
   fast_model: gpt-4.1-mini
   strong_model: gpt-4.1
-  tools_deny: [workspace_exec, filesystem, shell, bash]
+  tools_deny: [workspace_exec, shell, bash]
   system_prompt_mode: file
   context_window: 64000
 
@@ -13,7 +13,9 @@ agents:
     display_name: Go 高级工程师
     description: Go 后端通用开发
     model_tier: strong
-    tools_profile: general
+    tools_profile: coding
+    tools_allow: [group:sandbox, read_lints]
+    tools_deny: [shell_exec, exec_command, claude_code, delete_file]
     skills: [softwaredev-go-best-practices]
 
   - key: go-senior-code-review
@@ -22,6 +24,8 @@ agents:
     display_name: Go 代码审查
     description: Go 代码审查与质量把关
     model_tier: fast
+    tools_profile: research
+    tools_allow: [read_lints, use_skill, mcp_broker]
     skills: [softwaredev-code-review-checklist]
 
   - key: go-senior-architect
@@ -30,6 +34,8 @@ agents:
     display_name: Go 架构师
     description: Go 架构设计与技术决策
     model_tier: strong
+    tools_profile: research
+    tools_allow: [read_lints, use_skill, mcp_broker]
     skills: [softwaredev-clean-arch, softwaredev-ddd-tactical]
     subagents_enabled: true
 
@@ -68,7 +74,9 @@ agents:
     display_name: Vue3 高级工程师
     description: Vue3 前端通用开发
     model_tier: strong
-    skills: [softwaredev-go-best-practices]
+    tools_profile: coding
+    tools_allow: [group:sandbox, read_lints]
+    tools_deny: [shell_exec, exec_command, claude_code, delete_file]
 
   - key: vue3-senior-code-review
     position_key: vue3_senior_engineer
@@ -76,6 +84,8 @@ agents:
     display_name: Vue3 代码审查
     description: Vue3 代码审查与质量把关
     model_tier: fast
+    tools_profile: research
+    tools_allow: [read_lints, use_skill, mcp_broker]
     skills: [softwaredev-code-review-checklist]
 
   - key: vue3-senior-ux-auditor
@@ -84,6 +94,8 @@ agents:
     display_name: Vue3 UX 审计
     description: Vue3 用户体验审计
     model_tier: fast
+    tools_profile: research
+    tools_allow: [read_lints, use_skill, mcp_broker]
 
   # ── P1 Backend Department ──
   - key: java-senior-general
@@ -102,6 +114,9 @@ agents:
     position_key: python_senior_engineer
     variant: general
     model_tier: fast
+    tools_profile: coding
+    tools_allow: [group:sandbox, read_lints]
+    tools_deny: [shell_exec, exec_command, claude_code, delete_file]
   - key: python-senior-data
     position_key: python_senior_engineer
     variant: data
@@ -130,16 +145,24 @@ agents:
     position_key: dba
     variant: postgresql
     model_tier: fast
+    tools_profile: coding
+    tools_allow: [group:sandbox, read_lints]
+    tools_deny: [shell_exec, exec_command, claude_code, delete_file]
 
   # ── P1 Frontend Department ──
   - key: react-senior-general
     position_key: react_senior_engineer
     variant: general
     model_tier: fast
+    tools_profile: coding
+    tools_allow: [group:sandbox, read_lints]
+    tools_deny: [shell_exec, exec_command, claude_code, delete_file]
   - key: react-senior-code-review
     position_key: react_senior_engineer
     variant: code_review
     model_tier: fast
+    tools_profile: research
+    tools_allow: [read_lints, use_skill, mcp_broker]
   - key: react-senior-architect
     position_key: react_senior_engineer
     variant: architect
@@ -148,10 +171,15 @@ agents:
     position_key: typescript_expert
     variant: general
     model_tier: fast
+    tools_profile: coding
+    tools_allow: [group:sandbox, read_lints]
+    tools_deny: [shell_exec, exec_command, claude_code, delete_file]
   - key: typescript-expert-type-design
     position_key: typescript_expert
     variant: type_design
     model_tier: fast
+    tools_profile: research
+    tools_allow: [read_lints, use_skill, mcp_broker]
   - key: frontend-performance-general
     position_key: frontend_performance_engineer
     variant: general
@@ -204,6 +232,9 @@ agents:
     position_key: devops_engineer
     variant: general
     model_tier: fast
+    tools_profile: coding
+    tools_allow: [group:sandbox, read_lints]
+    tools_deny: [shell_exec, exec_command, claude_code, delete_file]
   - key: devops-engineer-k8s
     position_key: devops_engineer
     variant: k8s
@@ -232,6 +263,9 @@ agents:
     position_key: cicd_engineer
     variant: pipeline
     model_tier: fast
+    tools_profile: coding
+    tools_allow: [group:sandbox, read_lints]
+    tools_deny: [shell_exec, exec_command, claude_code, delete_file]
   - key: container-engineer-general
     position_key: container_engineer
     variant: general
@@ -246,6 +280,8 @@ agents:
     position_key: system_architect
     variant: general
     model_tier: strong
+    tools_profile: research
+    tools_allow: [read_lints, use_skill, mcp_broker]
   - key: system-architect-microservice
     position_key: system_architect
     variant: microservice
@@ -258,6 +294,8 @@ agents:
     position_key: api_architect
     variant: design
     model_tier: fast
+    tools_profile: research
+    tools_allow: [read_lints, use_skill, mcp_broker]
   - key: data-architect-general
     position_key: data_architect
     variant: general
@@ -266,20 +304,30 @@ agents:
     position_key: data_architect
     variant: modeling
     model_tier: fast
+    tools_profile: research
+    tools_allow: [read_lints, use_skill, mcp_broker]
   - key: security-architect-general
     position_key: security_architect
     variant: general
     model_tier: strong
+    tools_profile: research
+    tools_allow: [read_lints, use_skill, mcp_broker]
 
   # ── P2 QA Department ──
   - key: qa-engineer-general
     position_key: qa_engineer
     variant: general
     model_tier: fast
+    tools_profile: coding
+    tools_allow: [group:sandbox, read_lints]
+    tools_deny: [shell_exec, exec_command, claude_code, delete_file]
   - key: qa-engineer-automation
     position_key: qa_engineer
     variant: automation
     model_tier: fast
+    tools_profile: coding
+    tools_allow: [group:sandbox, read_lints]
+    tools_deny: [shell_exec, exec_command, claude_code, delete_file]
   - key: test-architect-general
     position_key: test_architect
     variant: general
@@ -374,16 +422,22 @@ agents:
     position_key: compliance_engineer
     variant: audit
     model_tier: fast
+    tools_profile: research
+    tools_allow: [read_lints, use_skill, mcp_broker]
 
   # ── P3 Product/PM Department ──
   - key: product-manager-general
     position_key: product_manager
     variant: general
     model_tier: fast
+    tools_profile: research
+    tools_allow: [read_lints, use_skill, mcp_broker]
   - key: product-manager-prd
     position_key: product_manager
     variant: prd
     model_tier: fast
+    tools_profile: research
+    tools_allow: [read_lints, use_skill, mcp_broker]
   - key: project-manager-general
     position_key: project_manager
     variant: general

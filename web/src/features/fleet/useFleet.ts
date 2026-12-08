@@ -1,11 +1,19 @@
 // 运行台状态中心（单例）：数据轮询、当前 worktree、每个 worktree 的分屏布局、通知。
-import { computed, reactive } from 'vue';
+import { i18n as workflowI18n } from '../../i18n';
+import { computed, reactive, watch } from 'vue';
 import { Notify } from 'quasar';
 import * as api from './api';
 import type { AgentPreset, AgentUsage, FleetEvent, Project, Terminal, Workspace } from './api';
-import { emptyLayout, newTab, openTab, sanitize, syncTerminals, type Layout } from './layout';
+import { emptyLayout, newTab, openTab, sanitize, syncTerminals, type Layout, type TabKind } from './layout';
 
-export type FleetView = 'workspace' | 'feed' | 'board' | 'runs' | 'automations';
+export type FleetView = 'workspace' | 'feed' | 'board' | 'runs' | 'automations' | 'checkpoints';
+
+interface FileDraft {
+  path: string;
+  revision: string;
+  saved: string;
+  content: string;
+}
 
 const LAYOUT_KEY = 'fleet:layouts:v1';
 const CURRENT_KEY = 'fleet:current:v1';
@@ -47,6 +55,8 @@ const state = reactive({
   view: 'workspace' as FleetView,
   currentWs: readJSON<string>(CURRENT_KEY, ''),
   layouts: {} as Record<string, Layout>,
+  fileDrafts: new Map<string, FileDraft>(),
+  previewURLs: new Map<string, string>(),
   loaded: false,
   error: '',
   jumpOpen: false,
@@ -76,6 +86,9 @@ async function refreshProjects() {
 
 async function refreshWorkspaces() {
   state.workspaces = await api.listWorkspaces();
+  const visible = new Set(state.workspaces.map(({ id }) => id));
+  for (const id of state.fileDrafts.keys()) if (!visible.has(id)) state.fileDrafts.delete(id);
+  for (const id of state.previewURLs.keys()) if (!visible.has(id)) state.previewURLs.delete(id);
   if (!state.workspaces.some((w) => w.id === state.currentWs)) {
     state.currentWs = state.workspaces[0]?.id ?? '';
   }
@@ -115,7 +128,7 @@ function notifyEvent(e: FleetEvent) {
     message: e.title,
     caption: e.body ? e.body.split('\n').slice(-1)[0] : undefined,
     timeout: urgent ? 8000 : 4000,
-    actions: e.workspaceId ? [{ label: '查看', color: 'white', handler: () => jumpToEvent(e) }] : [],
+    actions: e.workspaceId ? [{ label: workflowI18n.global.t('fleet.status.view'), color: 'white', handler: () => jumpToEvent(e) }] : [],
   });
   if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.hidden) {
     const n = new Notification(e.title, { body: e.body.slice(0, 160), tag: e.id });
@@ -140,25 +153,104 @@ async function refreshAll() {
 }
 
 // ---------- 轮询（页面挂载期间） ----------
+//
+// C4（2026-12-08）：
+// - 页面隐藏（document.hidden）时暂停全部计时器，可见时立即刷新一次并恢复；
+// - 已加载且一个终端都没有时，终端 / 事件 / 工作区统一降到 30 秒；终端一出现立刻回到快档。
+// 引用计数语义不变：第一个使用者启动、最后一个使用者离开才停。
+
+export const FLEET_POLL_INTERVALS = {
+  terminals: 2000,
+  events: 3000,
+  workspaces: 5000,
+  usage: 60000,
+  idle: 30000,
+} as const;
 
 let users = 0;
-const timers: ReturnType<typeof setInterval>[] = [];
+let fastTimers: ReturnType<typeof setInterval>[] = [];
+let usageTimer: ReturnType<typeof setInterval> | null = null;
+let visibilityBound = false;
+
+const safe = (fn: () => Promise<unknown>) => () => void fn().catch(() => undefined);
+
+function pageHidden(): boolean {
+  return typeof document !== 'undefined' && document.hidden;
+}
+
+/** 已加载且没有任何终端：轮询降档。 */
+function fleetIdle(): boolean {
+  return state.loaded && state.terminals.length === 0;
+}
+
+function clearFastTimers() {
+  fastTimers.splice(0).forEach(clearInterval);
+}
+
+function clearAllTimers() {
+  clearFastTimers();
+  if (usageTimer) {
+    clearInterval(usageTimer);
+    usageTimer = null;
+  }
+}
+
+function armFastTimers() {
+  clearFastTimers();
+  const idle = fleetIdle();
+  const every = (fast: number) => (idle ? FLEET_POLL_INTERVALS.idle : fast);
+  fastTimers = [
+    setInterval(safe(refreshTerminals), every(FLEET_POLL_INTERVALS.terminals)),
+    setInterval(safe(refreshEvents), every(FLEET_POLL_INTERVALS.events)),
+    setInterval(safe(refreshWorkspaces), every(FLEET_POLL_INTERVALS.workspaces)),
+  ];
+}
+
+function armAllTimers() {
+  armFastTimers();
+  if (!usageTimer) usageTimer = setInterval(safe(refreshUsage), FLEET_POLL_INTERVALS.usage);
+}
+
+function onVisibilityChange() {
+  if (users === 0) return;
+  if (pageHidden()) {
+    clearAllTimers();
+    return;
+  }
+  safe(refreshTerminals)();
+  safe(refreshEvents)();
+  safe(refreshWorkspaces)();
+  armAllTimers();
+}
+
+// 终端从无到有（或反之）时立刻重排节奏，不等下一个 30 秒。
+watch(
+  fleetIdle,
+  () => {
+    if (users > 0 && !pageHidden()) armFastTimers();
+  },
+  { flush: 'sync' },
+);
 
 function startPolling() {
   users++;
   if (users > 1) return;
+  if (typeof document !== 'undefined' && !visibilityBound) {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    visibilityBound = true;
+  }
   void refreshAll();
-  const safe = (fn: () => Promise<unknown>) => () => void fn().catch(() => undefined);
-  timers.push(setInterval(safe(refreshTerminals), 2000));
-  timers.push(setInterval(safe(refreshEvents), 3000));
-  timers.push(setInterval(safe(refreshWorkspaces), 5000));
-  timers.push(setInterval(safe(refreshUsage), 60000));
+  if (!pageHidden()) armAllTimers();
 }
 
 function stopPolling() {
   users = Math.max(0, users - 1);
   if (users > 0) return;
-  timers.splice(0).forEach(clearInterval);
+  clearAllTimers();
+  if (visibilityBound) {
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    visibilityBound = false;
+  }
 }
 
 // ---------- 导航与布局 ----------
@@ -189,7 +281,7 @@ function focusTerminal(terminalId: string) {
   saveLayouts();
 }
 
-function openPanel(kind: 'diff' | 'scm', wsId = state.currentWs) {
+function openPanel(kind: Exclude<TabKind, 'terminal'>, wsId = state.currentWs) {
   if (!wsId) return;
   selectWorkspace(wsId);
   openTab(layoutFor(wsId), newTab(kind, kind));
@@ -248,7 +340,7 @@ function workspaceStatus(wsId: string): string {
 }
 
 function agentLabel(id: string): string {
-  return state.presets.find((p) => p.id === id)?.label ?? (id === 'shell' ? '终端' : id);
+  return state.presets.find((p) => p.id === id)?.label ?? (id === 'shell' ? workflowI18n.global.t('fleet.terminal.title') : id);
 }
 
 export function useFleet() {
@@ -283,20 +375,25 @@ export function ago(iso: string): string {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return '';
   const sec = Math.max(0, (Date.now() - t) / 1000);
-  if (sec < 45) return '刚刚';
-  if (sec < 3600) return `${Math.round(sec / 60)} 分`;
-  if (sec < 86400) return `${Math.round(sec / 3600)} 时`;
-  return `${Math.round(sec / 86400)} 天`;
+  if (sec < 45) return workflowI18n.global.t('fleet.status.justNow');
+  if (sec < 3600) return workflowI18n.global.t('fleet.status.minutesAgo', { minutes: Math.round(sec / 60) });
+  if (sec < 86400) return workflowI18n.global.t('fleet.status.hoursAgo', { hours: Math.round(sec / 3600) });
+  return workflowI18n.global.t('fleet.status.daysAgo', { days: Math.round(sec / 86400) });
 }
 
-export const STATUS_TEXT: Record<string, string> = {
-  starting: '启动中',
-  working: '工作中',
-  needs_input: '等你',
-  done: '完成',
-  idle: '空闲',
-  exited: '已退出',
-  failed: '异常退出',
-  shell: '终端',
-  creating: '创建中',
+const STATUS_LABEL_KEYS: Record<string, string> = {
+  starting: 'fleet.status.starting',
+  working: 'fleet.board.working',
+  needs_input: 'fleet.board.needsYou',
+  done: 'fleet.board.finished',
+  idle: 'fleet.board.idle',
+  exited: 'fleet.status.exited',
+  failed: 'fleet.status.failedExit',
+  shell: 'fleet.terminal.title',
+  creating: 'fleet.status.creating',
 };
+
+export function fleetStatusLabel(status: string): string {
+  const key = STATUS_LABEL_KEYS[status];
+  return key ? workflowI18n.global.t(key) : status;
+}

@@ -115,6 +115,27 @@ func (s *FederationService) UpsertFederationPolicy(ctx context.Context, req *v1.
 	return toProtoFederationPolicy(p), nil
 }
 
+// ListFederationPolicies lists all configured call policies.
+func (s *FederationService) ListFederationPolicies(_ context.Context, _ *v1.ListFederationPoliciesRequest) (*v1.ListFederationPoliciesResponse, error) {
+	policies := s.uc.ListPolicies()
+	out := make([]*v1.FederationPolicy, 0, len(policies))
+	for _, p := range policies {
+		out = append(out, toProtoFederationPolicy(p))
+	}
+	return &v1.ListFederationPoliciesResponse{Items: out}, nil
+}
+
+// DeleteFederationPolicy removes a call policy by ID.
+func (s *FederationService) DeleteFederationPolicy(ctx context.Context, req *v1.DeleteFederationPolicyRequest) (*emptypb.Empty, error) {
+	if err := requireA2AAdmin(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.uc.DeletePolicy(ctx, req.GetId()); err != nil {
+		return nil, err
+	}
+	return &emptypb.Empty{}, nil
+}
+
 // DiscoverFederationAgents searches the federation directory (cached cards).
 func (s *FederationService) DiscoverFederationAgents(ctx context.Context, req *v1.DiscoverFederationAgentsRequest) (*v1.DiscoverFederationAgentsResponse, error) {
 	entries, err := s.uc.ListFederationAgents(ctx, req.GetCapability(), req.GetOrgId())

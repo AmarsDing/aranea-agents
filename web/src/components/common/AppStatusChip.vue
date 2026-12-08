@@ -41,8 +41,8 @@ const tooltipText = computed(() => (props.tooltip ?? '').trim());
 .app-status-chip
   display: inline-flex
   align-items: center
-  gap: 4px
-  padding: 2px 8px
+  gap: var(--nt-space-1)
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 999px
   font-size: var(--text-xs)
   font-weight: 700

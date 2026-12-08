@@ -47,6 +47,16 @@ func TestInboxFiringAlerts(t *testing.T) {
 	if n := len(inboxFiringAlerts(rules, catalog, 1)); n != 1 {
 		t.Fatalf("limit not applied: %d", n)
 	}
+	// inboxFiringAlertsByRule must return true total even when limit truncates items,
+	// and respect per-rule evaluated entries (e.g. different windows for the same metric key).
+	byRule := map[string]alert.AlertMetricCatalogEntry{
+		"r-errors": ratio("runner.error_rate", 0.5),
+		"r-dead":   count("sequencer.dead_letter_count", 3),
+	}
+	limited, total := inboxFiringAlertsByRule(rules, byRule, 1)
+	if len(limited) != 1 || total != 2 {
+		t.Fatalf("inboxFiringAlertsByRule(limit=1) = (len=%d, total=%d), want (1, 2)", len(limited), total)
+	}
 }
 
 func TestAggregatorRegisterAfterConstruction(t *testing.T) {

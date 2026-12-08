@@ -288,7 +288,9 @@ func (r *monitorRepo) UpsertMonitorTraceSpan(ctx context.Context, sw biz.Monitor
 	return entErrToBizErr(err, "monitor")
 }
 
-// ListMonitorTraceSpans returns all spans of one trace ordered by start time.
+const maxTraceSpansLimit = 2000
+
+// ListMonitorTraceSpans returns up to maxTraceSpansLimit spans of one trace ordered by start time.
 func (r *monitorRepo) ListMonitorTraceSpans(ctx context.Context, traceID string) ([]biz.MonitorTraceSpan, error) {
 	traceID = strings.TrimSpace(traceID)
 	if traceID == "" {
@@ -296,8 +298,8 @@ func (r *monitorRepo) ListMonitorTraceSpans(ctx context.Context, traceID string)
 	}
 	rows, err := r.data.RWDB().ReadDB(ctx).QueryContext(ctx,
 		r.data.Dialect().RenumberPlaceholders(`SELECT span_id, parent_span_id, kind, name, started_at, ended_at, status, attributes_json, error_json
-		 FROM monitor_trace_spans WHERE trace_id = ? ORDER BY started_at ASC, span_id ASC`),
-		traceID,
+		 FROM monitor_trace_spans WHERE trace_id = ? ORDER BY started_at ASC, span_id ASC LIMIT ?`),
+		traceID, maxTraceSpansLimit,
 	)
 	if err != nil {
 		return nil, entErrToBizErr(err, "monitor")
@@ -414,6 +416,9 @@ func (r *monitorRepo) ListRecentRunnerCompletions(ctx context.Context, since tim
 	if limit <= 0 {
 		limit = 1000
 	}
+	if limit > maxTraceSpansLimit {
+		limit = maxTraceSpansLimit
+	}
 	sinceStr := time.Now().UTC().Add(-since).Format(time.RFC3339)
 	d := r.data.Dialect()
 	// Build COALESCE expressions for JSON extraction.
@@ -427,7 +432,7 @@ func (r *monitorRepo) ListRecentRunnerCompletions(ctx context.Context, since tim
 		        COALESCE(meta_session_id, %s, event_key) AS session_id,
 		        COALESCE(%s, '') AS run_id,
 		        COALESCE(meta_agent_id, %s, '') AS agent_id,
-		        CASE WHEN status = 'error' THEN 'error' ELSE 'ok' END AS status,
+		        CASE WHEN status IN ('error', 'failed', 'timeout') THEN 'error' ELSE 'ok' END AS status,
 		        COALESCE(CAST(%s AS BIGINT), 0) AS duration_ms,
 		        created_at
 		 FROM monitor_events

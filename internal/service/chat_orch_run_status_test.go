@@ -9,7 +9,6 @@ import (
 	chatv1 "aranea-agents/api/kratos/chat/v1"
 	"aranea-agents/internal/biz"
 	rt "aranea-agents/internal/runtime"
-	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -134,21 +133,22 @@ func newGetRunStatusTestService(tracker runStatusTracker) *ChatService {
 	return &ChatService{orch: orch, lg: loggateway.NewNoop()}
 }
 
-// TestGetRunStatus_HydratedTerminalWithoutRunIDReturns404 pins SP-1e (R3-Q13):
+// TestGetRunStatus_HydratedTerminalWithoutRunIDReturnsIdle pins SP-1e (R3-Q13):
 // terminal persistence clears run_id, so a hydrated snapshot with empty RunID
 // is a stale leftover (S05/S10 evidence: runId="" + status=cancelled + day-old
-// updatedAt). The API must answer 404 instead of serving the dirty snapshot.
-func TestGetRunStatus_HydratedTerminalWithoutRunIDReturns404(t *testing.T) {
+// updatedAt). The API must not serve the dirty snapshot; since C11 (2026-12-07)
+// it answers the idle zero-state instead of 404.
+func TestGetRunStatus_HydratedTerminalWithoutRunIDReturnsIdle(t *testing.T) {
 	svc := newGetRunStatusTestService(stubHydrateTracker{
 		snap: persistedRunStatus{RunID: "", Status: "cancelled", UpdatedAt: "2026-08-28T04:04:50Z"},
 		ok:   true,
 	})
-	_, err := svc.GetRunStatus(context.Background(), &chatv1.GetRunStatusRequest{SessionId: "sess-1"})
-	if err == nil {
-		t.Fatal("expected 404 for hydrated terminal snapshot without run_id")
+	resp, err := svc.GetRunStatus(context.Background(), &chatv1.GetRunStatusRequest{SessionId: "sess-1"})
+	if err != nil {
+		t.Fatalf("expected idle zero-state, got error %v", err)
 	}
-	if !apierror.IsCode(err, apierror.CodeNotFound) {
-		t.Fatalf("expected NotFound, got %v", err)
+	if resp.Status != "idle" || resp.RunId != "" || resp.UpdatedAt != "" {
+		t.Fatalf("stale snapshot leaked: status=%q runId=%q updatedAt=%q", resp.Status, resp.RunId, resp.UpdatedAt)
 	}
 }
 

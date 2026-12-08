@@ -234,7 +234,7 @@ async function run() {
     cursor: default
     opacity: 0.7
   &:focus-within
-    outline: 2px solid var(--nt-accent)
+    outline: var(--focus-ring)
     outline-offset: 2px
 .tool-add__logo
   flex: none

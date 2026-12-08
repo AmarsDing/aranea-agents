@@ -1,6 +1,9 @@
 package provider
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 // 治理B：token tailoring 默认启用语义。
 // 显式配置优先；未配置但有 context_window_k 时默认启用（截断优于 API 硬错误）。
@@ -83,5 +86,37 @@ func TestCatalogConfigToConfig_NonAnthropicCacheExplicitTrueWins(t *testing.T) {
 	}
 	if cfg.Cache.SystemPrompt || cfg.Cache.Messages {
 		t.Fatalf("other unset flags must stay off for non-anthropic, got %+v", cfg.Cache)
+	}
+}
+
+func TestResolveModelConfig_RetryMaxAttemptsExplicitZeroDisablesRetry(t *testing.T) {
+	cfgOmitted, err := ResolveModelConfig(ModelCatalogInput{Model: "m", ConfigJSON: `{}`})
+	if err != nil {
+		t.Fatalf("ResolveModelConfig omitted: %v", err)
+	}
+	if cfgOmitted.Retry.MaxAttempts != -1 {
+		t.Fatalf("omitted retry_max_attempts = %d, want -1", cfgOmitted.Retry.MaxAttempts)
+	}
+
+	cfgDisabled, err := ResolveModelConfig(ModelCatalogInput{Model: "m", ConfigJSON: `{"retry_max_attempts":0}`})
+	if err != nil {
+		t.Fatalf("ResolveModelConfig zero: %v", err)
+	}
+	if cfgDisabled.Retry.MaxAttempts != 0 {
+		t.Fatalf("explicit retry_max_attempts=0 got %d, want 0", cfgDisabled.Retry.MaxAttempts)
+	}
+
+	cfgFinite, err := ResolveModelConfig(ModelCatalogInput{Model: "m", ConfigJSON: `{"retry_max_attempts":3}`})
+	if err != nil {
+		t.Fatalf("ResolveModelConfig finite: %v", err)
+	}
+	if cfgFinite.Retry.MaxAttempts != 3 {
+		t.Fatalf("explicit retry_max_attempts=3 got %d, want 3", cfgFinite.Retry.MaxAttempts)
+	}
+}
+
+func TestIsGenuineOpenAIProvider_NilCatalogSafe(t *testing.T) {
+	if IsGenuineOpenAIProvider(context.Background(), nil, "openai", "gpt-4o") {
+		t.Fatal("expected false for nil catalog")
 	}
 }

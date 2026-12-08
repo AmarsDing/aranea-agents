@@ -41,6 +41,12 @@ func validateAgentUpdate(ctx context.Context, u *AgentUsecase, agent *Agent, set
 		if agent.A2AProxy == nil || strings.TrimSpace(agent.A2AProxy.RemoteURL) == "" {
 			return apierror.BadRequest("AGENT", "a2a_proxy remote_url is required")
 		}
+	} else {
+		prov := strings.TrimSpace(agent.Provider)
+		mod := strings.TrimSpace(agent.Model)
+		if (prov != "" && mod == "") || (prov == "" && mod != "") {
+			return apierror.BadRequest("AGENT", "provider and model must both be set or both be empty")
+		}
 	}
 	return validateAgentSettings(ctx, u, agent, settings, "agent.update.provider_validate", false)
 }

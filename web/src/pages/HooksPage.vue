@@ -1,15 +1,30 @@
 <template>
   <!--
-    Harness › 运行与治理 › Hook 规则（2026-11-19 重排）：在生命周期节点上挂的护栏。
+    Harness › 运行与治理 › Hook 规则：在生命周期节点上挂的护栏。
     投递记录走顶部子页签，不再在页头重复一个按钮；阻断 / 出错记录在插件运行记录里。
   -->
   <q-page class="app-standard-page app-registry-page op-page hooks-page">
-    <AppPageHero :title="t('ops.nav.hooks')" :subtitle="t('ops.hooks.hint')">
-      <template #actions>
-        <q-btn flat no-caps icon="history" :label="t('ops.hooks.blocked')" to="/plugins/runs" />
-        <q-btn color="primary" unelevated no-caps icon="add" :label="t('hooksPage.btnCreate')" @click="openCreate" />
-      </template>
-    </AppPageHero>
+    <Teleport defer to="#app-tab-actions">
+      <q-btn
+        outline
+        dense
+        no-caps
+        icon="history"
+        class="hooks-toolbar-btn"
+        :label="t('ops.hooks.blocked')"
+        to="/plugins/runs"
+      />
+      <q-btn
+        outline
+        dense
+        no-caps
+        color="primary"
+        icon="add"
+        class="hooks-toolbar-btn"
+        :label="t('hooksPage.btnCreate')"
+        @click="openCreate"
+      />
+    </Teleport>
 
     <AppPageToolbar>
       <q-input
@@ -35,16 +50,29 @@
         :options="callbackPointOptions"
       />
       <template #actions>
-        <q-btn flat rounded no-caps icon="restart_alt" :label="t('hooksPage.btnReset')" @click="resetFilters" />
         <q-btn
           flat
-          rounded
-          no-caps
+          round
+          dense
+          icon="restart_alt"
+          class="hooks-toolbar-btn"
+          :aria-label="t('hooksPage.btnReset')"
+          @click="resetFilters"
+        >
+          <q-tooltip>{{ t('hooksPage.btnReset') }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          flat
+          round
+          dense
           icon="refresh"
-          :label="t('hooksPage.btnRefresh')"
+          class="hooks-toolbar-btn"
+          :aria-label="t('hooksPage.btnRefresh')"
           :loading="loading"
           @click="loadRows"
-        />
+        >
+          <q-tooltip>{{ t('hooksPage.btnRefresh') }}</q-tooltip>
+        </q-btn>
       </template>
     </AppPageToolbar>
 
@@ -109,15 +137,14 @@
       size="xl"
       :title="editingId ? t('hooksPage.dialogTitleEdit') : t('hooksPage.dialogTitleCreate')"
     >
-      <div class="q-gutter-md app-form-wide">
-        <div class="app-form-field-grid app-form-field-grid--2col">
+      <div class="hooks-editor-form">
+        <div class="op-form-grid-2">
           <q-input v-model="form.key" dense outlined :label="t('hooksPage.fieldKey')" :disable="Boolean(editingId)" />
           <q-input v-model="form.name" dense outlined :label="t('hooksPage.fieldName')" />
           <q-toggle v-model="form.enabled" :label="t('hooksPage.fieldEnabled')" />
         </div>
         <q-input
           v-model="form.description"
-          class="app-field-long"
           dense
           outlined
           type="textarea"
@@ -147,7 +174,6 @@ import { computed } from 'vue';
 import AppDialog from '../components/common/AppDialog.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 import OpsGuide from '../components/ops/OpsGuide.vue';
-import AppPageHero from '../components/layout/AppPageHero.vue';
 import AppPageToolbar from '../components/layout/AppPageToolbar.vue';
 import AppRegistryPagination from '../components/layout/AppRegistryPagination.vue';
 import CallbackEditor from '../components/hooks/CallbackEditor.vue';
@@ -193,3 +219,15 @@ const pageState = computed(() =>
   }),
 );
 </script>
+
+<style scoped lang="sass">
+.hooks-toolbar-btn
+  white-space: nowrap
+  flex-shrink: 0
+
+.hooks-editor-form
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-4)
+  width: 100%
+</style>

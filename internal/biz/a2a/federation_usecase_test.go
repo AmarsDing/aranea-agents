@@ -293,7 +293,13 @@ func TestFederationUsecase_InvokeTimeoutRecordsTimeout(t *testing.T) {
 
 func TestFederationUsecase_RegisterOrgValidation(t *testing.T) {
 	u, _ := newTestFederationUsecase(nil)
-	for _, org := range []FederationOrg{{Domain: "b.example.com"}, {Name: "Org B"}} {
+	for _, org := range []FederationOrg{
+		{Domain: "b.example.com"},
+		{Name: "Org B"},
+		{Name: "Org B", Domain: "b.example.com", TrustLevel: "bogus"},
+		{Name: "Org B", Domain: "b.example.com", AuthType: "invalid_auth"},
+		{Name: "Org B", Domain: "b.example.com", AuthType: AuthTypeAPIKey, AuthConfigJSON: `{not-json`},
+	} {
 		if _, err := u.RegisterOrg(context.Background(), org); !apierror.IsCode(err, apierror.CodeBadRequest) {
 			t.Errorf("RegisterOrg(%+v) err = %v, want 400", org, err)
 		}

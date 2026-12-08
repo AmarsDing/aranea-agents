@@ -58,7 +58,7 @@ export function useChannelsPage() {
 
   // shortcut: 一个工作区的通道通常十来个，整表读回前端筛选，状态条的数才准；上百个时改回服务端分页 + 计数接口
   const filteredRows = computed(() => {
-    const q = search.value.trim().toLowerCase();
+    const q = (search.value ?? '').trim().toLowerCase();
     return rows.value.filter((row) => {
       if (typeFilter.value && channelType(row) !== typeFilter.value) return false;
       if (stateFilter.value && channelHealth(row) !== stateFilter.value) return false;

@@ -485,6 +485,7 @@ type MCPServerConfig struct {
 	Headers             map[string]string
 	TimeoutSec          int
 	ToolPrefix          string
+	DisabledTools       []string
 	SessionReconnectMax int
 	AllowAdHocHTTP      bool
 	AdHocTimeoutSec     int
@@ -499,16 +500,62 @@ type MCPServerConfig struct {
 	// for this named server (MCP ToolSet path). Prefer over build-time Headers
 	// when RequireUserCredentials is set.
 	HeaderInjector func(ctx context.Context) (map[string]string, error)
+	// PlatformHeaderInjector resolves server/tenant-level dynamic auth headers
+	// (e.g. OAuth2 client_credentials / refresh_token grants) per HTTP request
+	// so pooled/cached MCP ToolSets automatically refresh expired access tokens
+	// without breaking connection pooling across users in the same workspace.
+	PlatformHeaderInjector func(ctx context.Context) (map[string]string, error)
+	// PlatformAuthFingerprint hashes the non-volatile OAuth2 grant config so
+	// admin credential edits bust mcpPoolKey/shard fingerprints while routine
+	// access-token rotation keeps pooled connections warm.
+	PlatformAuthFingerprint string
 }
 
 type MCPBrokerConfig struct {
 	Servers         []MCPServerConfig
 	AllowAdHocHTTP  bool
 	AdHocTimeoutSec int
-	// HeaderInjector resolves per-request HTTP headers from Invocation context.
+	// HeaderInjector resolves per-request user HTTP headers from Invocation context.
 	// Used for RequireUserCredentials MCP servers so user identity is available
 	// at tool-call time (not Agent build time). E2E-P1-08.
 	HeaderInjector func(ctx context.Context, req *trpcmcpbroker.HeaderInjectRequest) (map[string]string, error)
+	// PlatformHeaderInjector resolves per-request platform/tenant OAuth2 headers
+	// for named servers without disabling shard caching.
+	PlatformHeaderInjector func(ctx context.Context, req *trpcmcpbroker.HeaderInjectRequest) (map[string]string, error)
+}
+
+// EffectiveHeaderInjector merges PlatformHeaderInjector and user HeaderInjector
+// for MCPBrokerConfig consumers (broker meta-tools and resource tools).
+func (c MCPBrokerConfig) EffectiveHeaderInjector() func(ctx context.Context, req *trpcmcpbroker.HeaderInjectRequest) (map[string]string, error) {
+	if c.PlatformHeaderInjector == nil {
+		return c.HeaderInjector
+	}
+	if c.HeaderInjector == nil {
+		return c.PlatformHeaderInjector
+	}
+	plat := c.PlatformHeaderInjector
+	user := c.HeaderInjector
+	return func(ctx context.Context, req *trpcmcpbroker.HeaderInjectRequest) (map[string]string, error) {
+		out := make(map[string]string)
+		if ph, err := plat(ctx, req); err != nil {
+			return nil, err
+		} else {
+			for k, v := range ph {
+				out[k] = v
+			}
+		}
+		if uh, err := user(ctx, req); err != nil {
+			return nil, err
+		} else {
+			for k, v := range uh {
+				out[k] = v
+			}
+		}
+		if len(out) == 0 {
+			return nil, nil
+		}
+		return out, nil
+	}
 }
 
 // ToConnectionConfig is the SINGLE mapping from MCPServerConfig to the framework
@@ -750,10 +797,9 @@ func Assemble(ctx context.Context, cfg AssemblyConfig) (*AssembledToolsets, erro
 	if !cfg.SkipPostProcess {
 		ac.dedupFlatToolNames()
 
-		ApplyDisambiguationHints(ac.out.Tools)
-		for _, ts := range ac.out.ToolSets {
-			ApplyDisambiguationHints(ts.Tools(ctx))
-		}
+		// Use copy-on-write disambiguatedToolSet wrapper instead of calling
+		// ts.Tools(ctx) eagerly (avoids cold MCP/browser I/O and discarded slices).
+		ApplyMergeDisambiguationHints(ac.out)
 	}
 
 	// K1 出口摘要：toolset 数 + 工具 key 列表 + 耗时。仅枚举独立工具与
@@ -812,26 +858,38 @@ func buildMCPToolSet(cfg MCPServerConfig) (ToolSet, error) {
 		mcptoolset.WithName(cfg.Name),
 		mcptoolset.WithToolsCacheTTL(DefaultMCPToolsCacheTTL),
 	}
-	if pred := ToolFilterForPrefix(cfg.ToolPrefix); pred != nil {
+	if pred := ToolFilterForPrefixAndDisabled(cfg.Name, cfg.ToolPrefix, cfg.DisabledTools); pred != nil {
 		opts = append(opts, mcptoolset.WithToolFilterFunc(pred))
 	}
 	reconnectMax := mcpobserve.EffectiveSessionReconnectMax(connCfg.Transport, cfg.SessionReconnectMax)
 	if reconnectMax > 0 {
 		opts = append(opts, mcptoolset.WithSessionReconnect(reconnectMax))
 	}
-	if cfg.HeaderInjector != nil {
-		injector := cfg.HeaderInjector
+	if cfg.PlatformHeaderInjector != nil || cfg.HeaderInjector != nil {
+		platInjector := cfg.PlatformHeaderInjector
+		userInjector := cfg.HeaderInjector
 		opts = append(opts, mcptoolset.WithMCPOptions(tmcp.WithHTTPBeforeRequest(
 			func(ctx context.Context, req *http.Request) error {
 				if req == nil {
 					return nil
 				}
-				headers, err := injector(ctx)
-				if err != nil {
-					return err
+				if platInjector != nil {
+					headers, err := platInjector(ctx)
+					if err != nil {
+						return err
+					}
+					for k, v := range headers {
+						req.Header.Set(k, v)
+					}
 				}
-				for k, v := range headers {
-					req.Header.Set(k, v)
+				if userInjector != nil {
+					headers, err := userInjector(ctx)
+					if err != nil {
+						return err
+					}
+					for k, v := range headers {
+						req.Header.Set(k, v)
+					}
 				}
 				return nil
 			},
@@ -878,8 +936,8 @@ func buildMCPBrokerTools(cfg MCPBrokerConfig, lg loggateway.Logger) ([]Tool, err
 		brokerOpts = append(brokerOpts, trpcmcpbroker.WithAllowAdHocHTTP(true))
 	}
 	brokerOpts = append(brokerOpts, trpcmcpbroker.WithAdHocHTTPTimeout(mcpTimeoutDuration(cfg.AdHocTimeoutSec)))
-	if cfg.HeaderInjector != nil {
-		brokerOpts = append(brokerOpts, trpcmcpbroker.WithHTTPHeaderInjector(cfg.HeaderInjector))
+	if effInjector := cfg.EffectiveHeaderInjector(); effInjector != nil {
+		brokerOpts = append(brokerOpts, trpcmcpbroker.WithHTTPHeaderInjector(effInjector))
 	}
 
 	broker := trpcmcpbroker.New(brokerOpts...)
@@ -906,6 +964,46 @@ func ToolFilterForPrefix(prefix string) ToolFilterFunc {
 			return false
 		}
 		return strings.HasPrefix(t.Declaration().Name, prefix)
+	}
+}
+
+// ToolFilterForPrefixAndDisabled combines optional tool_prefix filtering with
+// per-server disabled_tools exclusion (matching both raw tool names and
+// "<serverKey>_<tool>" prefixed names).
+func ToolFilterForPrefixAndDisabled(serverName, prefix string, disabled []string) ToolFilterFunc {
+	prefixPred := ToolFilterForPrefix(prefix)
+	if len(disabled) == 0 {
+		return prefixPred
+	}
+	blocked := make(map[string]struct{}, len(disabled))
+	for _, name := range disabled {
+		if n := strings.TrimSpace(name); n != "" {
+			blocked[strings.ToLower(n)] = struct{}{}
+		}
+	}
+	if len(blocked) == 0 {
+		return prefixPred
+	}
+	srvPrefix := strings.TrimSpace(serverName) + "_"
+	return func(ctx context.Context, t Tool) bool {
+		if t == nil || t.Declaration() == nil {
+			return false
+		}
+		if prefixPred != nil && !prefixPred(ctx, t) {
+			return false
+		}
+		raw := strings.TrimSpace(t.Declaration().Name)
+		short := raw
+		if srvPrefix != "_" {
+			short = strings.TrimPrefix(raw, srvPrefix)
+		}
+		if _, off := blocked[strings.ToLower(raw)]; off {
+			return false
+		}
+		if _, off := blocked[strings.ToLower(short)]; off {
+			return false
+		}
+		return true
 	}
 }
 

@@ -21,6 +21,7 @@ type MemberSession struct {
 	StartedAt       time.Time  // 成员会话开始时间
 	FinishedAt      *time.Time // 成员会话结束时间（nil 表示未结束）
 	Error           string     // 失败时的错误信息（空字符串表示无错误）
+	TeamID          string     // 所属团队 ID，供全局 WS 订阅按团队归因与过滤
 }
 
 type MemberSessionStatus string

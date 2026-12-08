@@ -108,3 +108,37 @@ func TestComputerUseAuditRepo_NilParams(t *testing.T) {
 		t.Fatalf("result=%q", got[0].Result)
 	}
 }
+
+func TestComputerUseAuditRepo_ListSessions(t *testing.T) {
+	repo := setupComputerUseAuditRepo(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Millisecond)
+
+	entries := []bizcu.AuditEntry{
+		{SessionID: "sess-old", AgentKey: "agent-a", Index: 1, Target: "打开设置", Action: bizcu.ActionClick, Result: bizcu.StepOK, CreatedAt: now.Add(-time.Minute)},
+		{SessionID: "sess-new", AgentKey: "agent-b", Index: 1, Target: "删除文件", Action: bizcu.ActionClick, Result: bizcu.StepFailed, Danger: true, CreatedAt: now},
+		{SessionID: "sess-new", AgentKey: "agent-b", Index: 2, Target: "重试确认", Action: bizcu.ActionInvoke, Result: bizcu.StepOK, CreatedAt: now.Add(time.Second)},
+	}
+	for _, e := range entries {
+		if err := repo.RecordStep(ctx, e); err != nil {
+			t.Fatalf("RecordStep: %v", err)
+		}
+	}
+
+	sessions, err := repo.ListSessions(ctx, 10)
+	if err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+	if len(sessions) != 2 {
+		t.Fatalf("len=%d, want 2", len(sessions))
+	}
+	if sessions[0].SessionID != "sess-new" || sessions[0].StepCount != 2 || sessions[0].FailedCount != 1 || sessions[0].DangerCount != 1 {
+		t.Fatalf("unexpected first session summary: %+v", sessions[0])
+	}
+	if sessions[0].LastTarget != "重试确认" || sessions[0].LastResult != "ok" {
+		t.Fatalf("unexpected last target/result: %+v", sessions[0])
+	}
+	if sessions[1].SessionID != "sess-old" || sessions[1].StepCount != 1 {
+		t.Fatalf("unexpected second session summary: %+v", sessions[1])
+	}
+}

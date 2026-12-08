@@ -26,8 +26,8 @@ const statusLabel = computed(() => t(STATUS_MAP[props.status] || props.status));
 
 <style scoped lang="sass">
 .observe-status-badge
-  font-size: 10px
-  padding: 1px 6px
+  font-size: var(--nt-fs-micro)
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 8px
   font-weight: 500
 

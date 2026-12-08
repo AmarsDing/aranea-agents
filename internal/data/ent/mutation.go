@@ -1437,6 +1437,7 @@ type AgentMutation struct {
 	workspace_id            *string
 	mission_statement       *string
 	domain_path             *string
+	metadata_json           *string
 	clearedFields           map[string]struct{}
 	done                    bool
 	oldValue                func(context.Context) (*Agent, error)
@@ -2595,6 +2596,42 @@ func (m *AgentMutation) ResetDomainPath() {
 	m.domain_path = nil
 }
 
+// SetMetadataJSON sets the "metadata_json" field.
+func (m *AgentMutation) SetMetadataJSON(s string) {
+	m.metadata_json = &s
+}
+
+// MetadataJSON returns the value of the "metadata_json" field in the mutation.
+func (m *AgentMutation) MetadataJSON() (r string, exists bool) {
+	v := m.metadata_json
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMetadataJSON returns the old "metadata_json" field's value of the Agent entity.
+// If the Agent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AgentMutation) OldMetadataJSON(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMetadataJSON is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMetadataJSON requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMetadataJSON: %w", err)
+	}
+	return oldValue.MetadataJSON, nil
+}
+
+// ResetMetadataJSON resets all changes to the "metadata_json" field.
+func (m *AgentMutation) ResetMetadataJSON() {
+	m.metadata_json = nil
+}
+
 // Where appends a list predicates to the AgentMutation builder.
 func (m *AgentMutation) Where(ps ...predicate.Agent) {
 	m.predicates = append(m.predicates, ps...)
@@ -2629,7 +2666,7 @@ func (m *AgentMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AgentMutation) Fields() []string {
-	fields := make([]string, 0, 28)
+	fields := make([]string, 0, 29)
 	if m.agent_key != nil {
 		fields = append(fields, agent.FieldAgentKey)
 	}
@@ -2714,6 +2751,9 @@ func (m *AgentMutation) Fields() []string {
 	if m.domain_path != nil {
 		fields = append(fields, agent.FieldDomainPath)
 	}
+	if m.metadata_json != nil {
+		fields = append(fields, agent.FieldMetadataJSON)
+	}
 	return fields
 }
 
@@ -2778,6 +2818,8 @@ func (m *AgentMutation) Field(name string) (ent.Value, bool) {
 		return m.MissionStatement()
 	case agent.FieldDomainPath:
 		return m.DomainPath()
+	case agent.FieldMetadataJSON:
+		return m.MetadataJSON()
 	}
 	return nil, false
 }
@@ -2843,6 +2885,8 @@ func (m *AgentMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldMissionStatement(ctx)
 	case agent.FieldDomainPath:
 		return m.OldDomainPath(ctx)
+	case agent.FieldMetadataJSON:
+		return m.OldMetadataJSON(ctx)
 	}
 	return nil, fmt.Errorf("unknown Agent field %s", name)
 }
@@ -3048,6 +3092,13 @@ func (m *AgentMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetDomainPath(v)
 		return nil
+	case agent.FieldMetadataJSON:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMetadataJSON(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Agent field %s", name)
 }
@@ -3207,6 +3258,9 @@ func (m *AgentMutation) ResetField(name string) error {
 		return nil
 	case agent.FieldDomainPath:
 		m.ResetDomainPath()
+		return nil
+	case agent.FieldMetadataJSON:
+		m.ResetMetadataJSON()
 		return nil
 	}
 	return fmt.Errorf("unknown Agent field %s", name)
@@ -4941,6 +4995,8 @@ type AgentRuntimeSettingMutation struct {
 	addtoken_tailoring_safety_margin         *float64
 	compression_buffer_ratio                 *float64
 	addcompression_buffer_ratio              *float64
+	l0_compress_max_trigger_tokens           *int
+	addl0_compress_max_trigger_tokens        *int
 	compression_buffer_adaptive              *bool
 	soft_trigger_ratio                       *float64
 	addsoft_trigger_ratio                    *float64
@@ -10051,6 +10107,62 @@ func (m *AgentRuntimeSettingMutation) ResetCompressionBufferRatio() {
 	m.addcompression_buffer_ratio = nil
 }
 
+// SetL0CompressMaxTriggerTokens sets the "l0_compress_max_trigger_tokens" field.
+func (m *AgentRuntimeSettingMutation) SetL0CompressMaxTriggerTokens(i int) {
+	m.l0_compress_max_trigger_tokens = &i
+	m.addl0_compress_max_trigger_tokens = nil
+}
+
+// L0CompressMaxTriggerTokens returns the value of the "l0_compress_max_trigger_tokens" field in the mutation.
+func (m *AgentRuntimeSettingMutation) L0CompressMaxTriggerTokens() (r int, exists bool) {
+	v := m.l0_compress_max_trigger_tokens
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldL0CompressMaxTriggerTokens returns the old "l0_compress_max_trigger_tokens" field's value of the AgentRuntimeSetting entity.
+// If the AgentRuntimeSetting object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AgentRuntimeSettingMutation) OldL0CompressMaxTriggerTokens(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldL0CompressMaxTriggerTokens is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldL0CompressMaxTriggerTokens requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldL0CompressMaxTriggerTokens: %w", err)
+	}
+	return oldValue.L0CompressMaxTriggerTokens, nil
+}
+
+// AddL0CompressMaxTriggerTokens adds i to the "l0_compress_max_trigger_tokens" field.
+func (m *AgentRuntimeSettingMutation) AddL0CompressMaxTriggerTokens(i int) {
+	if m.addl0_compress_max_trigger_tokens != nil {
+		*m.addl0_compress_max_trigger_tokens += i
+	} else {
+		m.addl0_compress_max_trigger_tokens = &i
+	}
+}
+
+// AddedL0CompressMaxTriggerTokens returns the value that was added to the "l0_compress_max_trigger_tokens" field in this mutation.
+func (m *AgentRuntimeSettingMutation) AddedL0CompressMaxTriggerTokens() (r int, exists bool) {
+	v := m.addl0_compress_max_trigger_tokens
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetL0CompressMaxTriggerTokens resets all changes to the "l0_compress_max_trigger_tokens" field.
+func (m *AgentRuntimeSettingMutation) ResetL0CompressMaxTriggerTokens() {
+	m.l0_compress_max_trigger_tokens = nil
+	m.addl0_compress_max_trigger_tokens = nil
+}
+
 // SetCompressionBufferAdaptive sets the "compression_buffer_adaptive" field.
 func (m *AgentRuntimeSettingMutation) SetCompressionBufferAdaptive(b bool) {
 	m.compression_buffer_adaptive = &b
@@ -11973,7 +12085,7 @@ func (m *AgentRuntimeSettingMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AgentRuntimeSettingMutation) Fields() []string {
-	fields := make([]string, 0, 153)
+	fields := make([]string, 0, 154)
 	if m.self_evolve != nil {
 		fields = append(fields, agentruntimesetting.FieldSelfEvolve)
 	}
@@ -12303,6 +12415,9 @@ func (m *AgentRuntimeSettingMutation) Fields() []string {
 	}
 	if m.compression_buffer_ratio != nil {
 		fields = append(fields, agentruntimesetting.FieldCompressionBufferRatio)
+	}
+	if m.l0_compress_max_trigger_tokens != nil {
+		fields = append(fields, agentruntimesetting.FieldL0CompressMaxTriggerTokens)
 	}
 	if m.compression_buffer_adaptive != nil {
 		fields = append(fields, agentruntimesetting.FieldCompressionBufferAdaptive)
@@ -12661,6 +12776,8 @@ func (m *AgentRuntimeSettingMutation) Field(name string) (ent.Value, bool) {
 		return m.TokenTailoringSafetyMargin()
 	case agentruntimesetting.FieldCompressionBufferRatio:
 		return m.CompressionBufferRatio()
+	case agentruntimesetting.FieldL0CompressMaxTriggerTokens:
+		return m.L0CompressMaxTriggerTokens()
 	case agentruntimesetting.FieldCompressionBufferAdaptive:
 		return m.CompressionBufferAdaptive()
 	case agentruntimesetting.FieldSoftTriggerRatio:
@@ -12976,6 +13093,8 @@ func (m *AgentRuntimeSettingMutation) OldField(ctx context.Context, name string)
 		return m.OldTokenTailoringSafetyMargin(ctx)
 	case agentruntimesetting.FieldCompressionBufferRatio:
 		return m.OldCompressionBufferRatio(ctx)
+	case agentruntimesetting.FieldL0CompressMaxTriggerTokens:
+		return m.OldL0CompressMaxTriggerTokens(ctx)
 	case agentruntimesetting.FieldCompressionBufferAdaptive:
 		return m.OldCompressionBufferAdaptive(ctx)
 	case agentruntimesetting.FieldSoftTriggerRatio:
@@ -13841,6 +13960,13 @@ func (m *AgentRuntimeSettingMutation) SetField(name string, value ent.Value) err
 		}
 		m.SetCompressionBufferRatio(v)
 		return nil
+	case agentruntimesetting.FieldL0CompressMaxTriggerTokens:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetL0CompressMaxTriggerTokens(v)
+		return nil
 	case agentruntimesetting.FieldCompressionBufferAdaptive:
 		v, ok := value.(bool)
 		if !ok {
@@ -14297,6 +14423,9 @@ func (m *AgentRuntimeSettingMutation) AddedFields() []string {
 	if m.addcompression_buffer_ratio != nil {
 		fields = append(fields, agentruntimesetting.FieldCompressionBufferRatio)
 	}
+	if m.addl0_compress_max_trigger_tokens != nil {
+		fields = append(fields, agentruntimesetting.FieldL0CompressMaxTriggerTokens)
+	}
 	if m.addsoft_trigger_ratio != nil {
 		fields = append(fields, agentruntimesetting.FieldSoftTriggerRatio)
 	}
@@ -14454,6 +14583,8 @@ func (m *AgentRuntimeSettingMutation) AddedField(name string) (ent.Value, bool) 
 		return m.AddedTokenTailoringSafetyMargin()
 	case agentruntimesetting.FieldCompressionBufferRatio:
 		return m.AddedCompressionBufferRatio()
+	case agentruntimesetting.FieldL0CompressMaxTriggerTokens:
+		return m.AddedL0CompressMaxTriggerTokens()
 	case agentruntimesetting.FieldSoftTriggerRatio:
 		return m.AddedSoftTriggerRatio()
 	case agentruntimesetting.FieldHardTriggerRatio:
@@ -14839,6 +14970,13 @@ func (m *AgentRuntimeSettingMutation) AddField(name string, value ent.Value) err
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddCompressionBufferRatio(v)
+		return nil
+	case agentruntimesetting.FieldL0CompressMaxTriggerTokens:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddL0CompressMaxTriggerTokens(v)
 		return nil
 	case agentruntimesetting.FieldSoftTriggerRatio:
 		v, ok := value.(float64)
@@ -15315,6 +15453,9 @@ func (m *AgentRuntimeSettingMutation) ResetField(name string) error {
 		return nil
 	case agentruntimesetting.FieldCompressionBufferRatio:
 		m.ResetCompressionBufferRatio()
+		return nil
+	case agentruntimesetting.FieldL0CompressMaxTriggerTokens:
+		m.ResetL0CompressMaxTriggerTokens()
 		return nil
 	case agentruntimesetting.FieldCompressionBufferAdaptive:
 		m.ResetCompressionBufferAdaptive()
@@ -119706,6 +119847,7 @@ type TaskDeadLetterMutation struct {
 	status             *string
 	created_at         *string
 	resolved_at        *string
+	workspace_id       *string
 	clearedFields      map[string]struct{}
 	done               bool
 	oldValue           func(context.Context) (*TaskDeadLetter, error)
@@ -120212,6 +120354,42 @@ func (m *TaskDeadLetterMutation) ResetResolvedAt() {
 	m.resolved_at = nil
 }
 
+// SetWorkspaceID sets the "workspace_id" field.
+func (m *TaskDeadLetterMutation) SetWorkspaceID(s string) {
+	m.workspace_id = &s
+}
+
+// WorkspaceID returns the value of the "workspace_id" field in the mutation.
+func (m *TaskDeadLetterMutation) WorkspaceID() (r string, exists bool) {
+	v := m.workspace_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWorkspaceID returns the old "workspace_id" field's value of the TaskDeadLetter entity.
+// If the TaskDeadLetter object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TaskDeadLetterMutation) OldWorkspaceID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWorkspaceID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWorkspaceID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWorkspaceID: %w", err)
+	}
+	return oldValue.WorkspaceID, nil
+}
+
+// ResetWorkspaceID resets all changes to the "workspace_id" field.
+func (m *TaskDeadLetterMutation) ResetWorkspaceID() {
+	m.workspace_id = nil
+}
+
 // Where appends a list predicates to the TaskDeadLetterMutation builder.
 func (m *TaskDeadLetterMutation) Where(ps ...predicate.TaskDeadLetter) {
 	m.predicates = append(m.predicates, ps...)
@@ -120246,7 +120424,7 @@ func (m *TaskDeadLetterMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *TaskDeadLetterMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 12)
 	if m.source_type != nil {
 		fields = append(fields, taskdeadletter.FieldSourceType)
 	}
@@ -120280,6 +120458,9 @@ func (m *TaskDeadLetterMutation) Fields() []string {
 	if m.resolved_at != nil {
 		fields = append(fields, taskdeadletter.FieldResolvedAt)
 	}
+	if m.workspace_id != nil {
+		fields = append(fields, taskdeadletter.FieldWorkspaceID)
+	}
 	return fields
 }
 
@@ -120310,6 +120491,8 @@ func (m *TaskDeadLetterMutation) Field(name string) (ent.Value, bool) {
 		return m.CreatedAt()
 	case taskdeadletter.FieldResolvedAt:
 		return m.ResolvedAt()
+	case taskdeadletter.FieldWorkspaceID:
+		return m.WorkspaceID()
 	}
 	return nil, false
 }
@@ -120341,6 +120524,8 @@ func (m *TaskDeadLetterMutation) OldField(ctx context.Context, name string) (ent
 		return m.OldCreatedAt(ctx)
 	case taskdeadletter.FieldResolvedAt:
 		return m.OldResolvedAt(ctx)
+	case taskdeadletter.FieldWorkspaceID:
+		return m.OldWorkspaceID(ctx)
 	}
 	return nil, fmt.Errorf("unknown TaskDeadLetter field %s", name)
 }
@@ -120427,6 +120612,13 @@ func (m *TaskDeadLetterMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetResolvedAt(v)
 		return nil
+	case taskdeadletter.FieldWorkspaceID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWorkspaceID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown TaskDeadLetter field %s", name)
 }
@@ -120508,6 +120700,9 @@ func (m *TaskDeadLetterMutation) ResetField(name string) error {
 		return nil
 	case taskdeadletter.FieldResolvedAt:
 		m.ResetResolvedAt()
+		return nil
+	case taskdeadletter.FieldWorkspaceID:
+		m.ResetWorkspaceID()
 		return nil
 	}
 	return fmt.Errorf("unknown TaskDeadLetter field %s", name)
@@ -124583,6 +124778,7 @@ type TeamRunMutation struct {
 	definition_snapshot_json *string
 	trace_id                 *string
 	team_run_v2_id           *string
+	workspace_id             *string
 	clearedFields            map[string]struct{}
 	done                     bool
 	oldValue                 func(context.Context) (*TeamRun, error)
@@ -125529,6 +125725,42 @@ func (m *TeamRunMutation) ResetTeamRunV2ID() {
 	m.team_run_v2_id = nil
 }
 
+// SetWorkspaceID sets the "workspace_id" field.
+func (m *TeamRunMutation) SetWorkspaceID(s string) {
+	m.workspace_id = &s
+}
+
+// WorkspaceID returns the value of the "workspace_id" field in the mutation.
+func (m *TeamRunMutation) WorkspaceID() (r string, exists bool) {
+	v := m.workspace_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWorkspaceID returns the old "workspace_id" field's value of the TeamRun entity.
+// If the TeamRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TeamRunMutation) OldWorkspaceID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWorkspaceID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWorkspaceID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWorkspaceID: %w", err)
+	}
+	return oldValue.WorkspaceID, nil
+}
+
+// ResetWorkspaceID resets all changes to the "workspace_id" field.
+func (m *TeamRunMutation) ResetWorkspaceID() {
+	m.workspace_id = nil
+}
+
 // Where appends a list predicates to the TeamRunMutation builder.
 func (m *TeamRunMutation) Where(ps ...predicate.TeamRun) {
 	m.predicates = append(m.predicates, ps...)
@@ -125563,7 +125795,7 @@ func (m *TeamRunMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *TeamRunMutation) Fields() []string {
-	fields := make([]string, 0, 21)
+	fields := make([]string, 0, 22)
 	if m.team_id != nil {
 		fields = append(fields, teamrun.FieldTeamID)
 	}
@@ -125627,6 +125859,9 @@ func (m *TeamRunMutation) Fields() []string {
 	if m.team_run_v2_id != nil {
 		fields = append(fields, teamrun.FieldTeamRunV2ID)
 	}
+	if m.workspace_id != nil {
+		fields = append(fields, teamrun.FieldWorkspaceID)
+	}
 	return fields
 }
 
@@ -125677,6 +125912,8 @@ func (m *TeamRunMutation) Field(name string) (ent.Value, bool) {
 		return m.TraceID()
 	case teamrun.FieldTeamRunV2ID:
 		return m.TeamRunV2ID()
+	case teamrun.FieldWorkspaceID:
+		return m.WorkspaceID()
 	}
 	return nil, false
 }
@@ -125728,6 +125965,8 @@ func (m *TeamRunMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldTraceID(ctx)
 	case teamrun.FieldTeamRunV2ID:
 		return m.OldTeamRunV2ID(ctx)
+	case teamrun.FieldWorkspaceID:
+		return m.OldWorkspaceID(ctx)
 	}
 	return nil, fmt.Errorf("unknown TeamRun field %s", name)
 }
@@ -125883,6 +126122,13 @@ func (m *TeamRunMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetTeamRunV2ID(v)
+		return nil
+	case teamrun.FieldWorkspaceID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWorkspaceID(v)
 		return nil
 	}
 	return fmt.Errorf("unknown TeamRun field %s", name)
@@ -126046,6 +126292,9 @@ func (m *TeamRunMutation) ResetField(name string) error {
 		return nil
 	case teamrun.FieldTeamRunV2ID:
 		m.ResetTeamRunV2ID()
+		return nil
+	case teamrun.FieldWorkspaceID:
+		m.ResetWorkspaceID()
 		return nil
 	}
 	return fmt.Errorf("unknown TeamRun field %s", name)

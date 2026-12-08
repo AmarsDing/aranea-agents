@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"time"
 
@@ -46,7 +47,10 @@ const (
 
 // IsActive reports whether the account may authenticate.
 func (a *Admin) IsActive() bool {
-	return a == nil || a.Status == "" || a.Status == AdminStatusActive
+	if a == nil {
+		return false
+	}
+	return a.Status == "" || a.Status == AdminStatusActive
 }
 
 // AdminReader provides read-only access to admin records.
@@ -101,6 +105,11 @@ func (uc *AdminUsecase) SetSessionRevoker(r SessionRevoker) {
 	uc.revoker = r
 }
 
+// HasSessionRevoker reports whether a SessionRevoker backend is wired.
+func (uc *AdminUsecase) HasSessionRevoker() bool {
+	return uc != nil && uc.revoker != nil
+}
+
 // RevokeSessions 吊销 userID 的全部会话：旧 token 在下一次请求即被拒绝
 // （HTTP/gRPC 中间件逐请求比对 tv），WS 连接经 pub/sub 主动关闭（P1-4）。
 func (uc *AdminUsecase) RevokeSessions(ctx context.Context, userID int64, reason string) error {
@@ -148,6 +157,9 @@ func isLegacyMD5Hash(stored string) bool {
 // stored hash is MD5 and the password matches, the function returns true so the
 // caller can lazily re-hash with bcrypt via migratePasswordToBcrypt.
 func verifyPassword(stored, plain string) bool {
+	if stored == "" {
+		return false
+	}
 	if strings.HasPrefix(stored, "$2") {
 		// bcrypt hash: use constant-time bcrypt comparison.
 		return bcrypt.CompareHashAndPassword([]byte(stored), []byte(plain)) == nil
@@ -288,19 +300,26 @@ func (uc *AdminUsecase) UpdateAdmin(ctx context.Context, admin *Admin) (*Admin, 
 	if err != nil {
 		return nil, err
 	}
+	passwordChanged := admin != nil && admin.Password != ""
 	if changed {
 		if err := uc.RevokeSessions(ctx, admin.ID, "role_change"); err != nil {
+			return nil, err
+		}
+	} else if passwordChanged {
+		if err := uc.RevokeSessions(ctx, admin.ID, "admin_password_reset"); err != nil {
 			return nil, err
 		}
 	}
 	return uc.writer.UpdateAdmin(ctx, admin)
 }
 
-// roleSignalChanged 判定本次更新是否改变角色信号（access 或 roles）：
+// roleSignalChanged 判定本次更新是否改变安全/权限信号（access、roles、
+// clearance 或 status）：
 // Access 始终比对（角色变更入口必带 access）；Roles 仅当入参非 nil 时比对
 // （service 层字段掩码更新不带 roles——此时 roles 未变，不得误吊销），
-// 且按无序集合比对（顺序不敏感）。旧记录读不到（FindByID 失败）时如实
-// 上抛，由调用方决定——不猜测、不默认无变更。
+// 且按无序集合比对（顺序不敏感）；Clearance 仅当入参 >0 且变化时触发；
+// Status 仅当入参非空且与旧状态不同时触发（如冻结/离职立即吊销会话）。
+// 旧记录读不到（FindByID 失败）时如实上抛，由调用方决定——不猜测、不默认无变更。
 func (uc *AdminUsecase) roleSignalChanged(ctx context.Context, admin *Admin) (bool, error) {
 	if admin == nil {
 		return false, nil
@@ -314,6 +333,18 @@ func (uc *AdminUsecase) roleSignalChanged(ctx context.Context, admin *Admin) (bo
 	}
 	if old.Access != admin.Access {
 		return true, nil
+	}
+	if admin.Clearance != 0 && old.Clearance != admin.Clearance {
+		return true, nil
+	}
+	if admin.Status != "" {
+		oldStatus := old.Status
+		if oldStatus == "" {
+			oldStatus = AdminStatusActive
+		}
+		if oldStatus != admin.Status {
+			return true, nil
+		}
 	}
 	if admin.Roles == nil {
 		return false, nil
@@ -352,6 +383,9 @@ func (uc *AdminUsecase) DeleteAdmin(ctx context.Context, id int64) error {
 // MinPasswordLength 是自助改密与管理员建号共用的最小长度（P1-8）。
 const MinPasswordLength = 8
 
+// MaxPasswordLength matches bcrypt's 72-byte maximum password limit.
+const MaxPasswordLength = 72
+
 // ChangePassword 自助改密（P1-8）：校验旧密码 → 吊销该用户全部会话 → 写入新
 // bcrypt 口令。
 //
@@ -366,6 +400,9 @@ func (uc *AdminUsecase) ChangePassword(ctx context.Context, userID int64, oldPas
 	}
 	if len(newPassword) < MinPasswordLength {
 		return apierror.BadRequest("AUTH", "new password is too short")
+	}
+	if len(newPassword) > MaxPasswordLength {
+		return apierror.BadRequest("AUTH", "new password exceeds 72-byte limit")
 	}
 	if newPassword == oldPassword {
 		return apierror.BadRequest("AUTH", "new password must differ from the old one")
@@ -388,6 +425,9 @@ func (uc *AdminUsecase) ChangePassword(ctx context.Context, userID int64, oldPas
 	}
 	hashed, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
 	if err != nil {
+		if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+			return apierror.BadRequest("AUTH", "new password exceeds 72-byte limit")
+		}
 		return apierror.Internal("AUTH", "hash password failed")
 	}
 	user.Password = string(hashed)

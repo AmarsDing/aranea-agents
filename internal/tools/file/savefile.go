@@ -43,8 +43,9 @@ func (f *fileToolSet) saveFile(
 	ctx context.Context,
 	req *saveFileRequest,
 ) (*saveFileResponse, error) {
+	baseDir := f.effectiveBaseDir(ctx)
 	rsp := &saveFileResponse{
-		BaseDirectory: f.baseDir,
+		BaseDirectory: baseDir,
 		FileName:      req.FileName,
 	}
 	ref, err := fileref.Parse(req.FileName)
@@ -63,7 +64,7 @@ func (f *fileToolSet) saveFile(
 		)
 	}
 	// Resolve and validate the file path.
-	filePath, err := f.resolvePath(req.FileName)
+	filePath, err := f.resolvePathCtx(ctx, req.FileName)
 	if err != nil {
 		rsp.Message = fmt.Sprintf("Error: %v", err)
 		return rsp, err

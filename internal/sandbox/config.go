@@ -31,7 +31,7 @@ type EgressConfig struct {
 }
 
 type PoolConfig struct {
-	MinReady          int           // per-profile warm target (default 2)
+	MinReady          int           // per-profile warm target (default 2; negative = no warm pool)
 	MaxReady          int           // per-profile warm ceiling (default 8)
 	ReplenishInterval time.Duration //补水 tick (default 5s)
 	MaxPoolAge        time.Duration // ready-instance rotation age (default 10m)
@@ -112,7 +112,12 @@ func DefaultConfig() Config {
 // normalize fills zero fields with defaults and resolves profile specs.
 func (c Config) normalize() Config {
 	d := DefaultConfig()
-	if c.Pool.MinReady <= 0 {
+	// A proto zero cannot be told apart from "unset", so 0 takes the default
+	// warm target. A negative value means no warm pool at all (nothing idles
+	// in Docker; every lease is cold-created and destroyed after use) and is
+	// kept as is, so normalizing twice (ConfigFromProto, then NewManager)
+	// cannot turn it back into the default; replenish creates nothing for it.
+	if c.Pool.MinReady == 0 {
 		c.Pool.MinReady = d.Pool.MinReady
 	}
 	if c.Pool.MaxReady <= 0 {

@@ -43,6 +43,10 @@ func (h *ChannelIngress) checkInboundAccess(ctx context.Context, chRow biz.Chann
 		return false, "", err
 	}
 	allowed, reason = policy.Allows(inboundAccessContextFromEvent(ev))
+	if !allowed {
+		return false, reason, nil
+	}
+	allowed, reason = h.evaluateChannelLockdownInbound(ctx, chRow, ev)
 	return allowed, reason, nil
 }
 

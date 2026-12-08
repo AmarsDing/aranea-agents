@@ -74,6 +74,12 @@ func IsCriticalDeliveryEvent(e Event) bool {
 	if e == nil {
 		return false
 	}
+	// Synthetic transient WS-error entities ("ws-err-*") exist only on the live
+	// stream and have no persisted DB rows; never route them into the durable
+	// outbox or critical journal.
+	if strings.HasPrefix(e.TaskID(), "ws-err-") {
+		return false
+	}
 	if IsTerminalEventKind(e.EventKind()) {
 		return true
 	}
@@ -289,6 +295,7 @@ type StepCreatedEvent struct {
 	spiritSessionID string
 	Step            Step
 	occurredAt      time.Time
+	prePersisted    bool
 }
 
 func (e *StepCreatedEvent) EventKind() EventKind      { return EventKindStepCreated }
@@ -296,6 +303,21 @@ func (e *StepCreatedEvent) SpiritSessionID() string   { return e.spiritSessionID
 func (e *StepCreatedEvent) TaskID() string            { return e.taskID }
 func (e *StepCreatedEvent) OccurredAt() time.Time     { return e.occurredAt }
 func (e *StepCreatedEvent) SetOccurredAt(t time.Time) { e.occurredAt = t }
+
+// MarkPrePersisted marks this event's Step as already written synchronously to
+// the repository by the caller so Sequencer skips a duplicate async UpsertStep
+// while preserving FIFO ordering and WS fanout. Unexported field keeps wire
+// JSON parity unchanged.
+func (e *StepCreatedEvent) MarkPrePersisted() {
+	if e != nil {
+		e.prePersisted = true
+	}
+}
+
+// IsPrePersisted reports whether the caller already persisted Step synchronously.
+func (e *StepCreatedEvent) IsPrePersisted() bool {
+	return e != nil && e.prePersisted
+}
 
 // StepStreamingEvent 是流式增量事件（不入库，仅推送 WS）。
 // Sequencer 16ms 批合并同 StepID + 同 DeltaField 的事件。

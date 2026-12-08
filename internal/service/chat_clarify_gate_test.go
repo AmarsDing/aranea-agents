@@ -74,6 +74,11 @@ func (s *stubStepV2Writer) CompleteClarificationStep(_ context.Context, step biz
 	return true, s.err
 }
 
+func (s *stubStepV2Writer) CompleteConfirmStep(_ context.Context, step biz.Step) (bool, error) {
+	s.updated = append(s.updated, step)
+	return true, s.err
+}
+
 // stubEventPublisher is a stub implementation of rt.EventPublisher for testing.
 type stubEventPublisher struct {
 	published []biz.Event

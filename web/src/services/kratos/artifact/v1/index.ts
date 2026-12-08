@@ -14,6 +14,10 @@ export type ArtifactMeta = {
   storageUri: string | undefined;
   version: number | undefined;
   createdAt: string | undefined;
+  // Who put the file into the session: user_upload (uploaded by the user via
+  // UploadArtifact) | tool_output (written by agents/tools). Empty for
+  // artifacts stored before this field existed.
+  origin: string | undefined;
 };
 
 // ArtifactData bundles metadata with the raw binary encoded as base64.

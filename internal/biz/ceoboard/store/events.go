@@ -125,6 +125,12 @@ func (s *Store) QueryEvents(ctx context.Context, filter EventFilter) ([]Event, e
 	return out, nil
 }
 
+// IsNotFound reports whether err represents a missing ceoboard store record,
+// keeping upper service layers decoupled from internal/data/ent.
+func IsNotFound(err error) bool {
+	return ent.IsNotFound(err)
+}
+
 // GetEvent 返回一条事件的完整原文;调用方必须重新校验 subject 权限。
 func (s *Store) GetEvent(ctx context.Context, uid string) (*Event, error) {
 	e, err := s.client.CeoboardEvent.Get(ctx, uid)

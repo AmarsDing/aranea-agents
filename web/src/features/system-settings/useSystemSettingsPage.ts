@@ -6,7 +6,13 @@ import { useA2AStore } from '../../stores/a2a';
 import { knowledgeEmbedFromSettings, knowledgeEmbedToPatch } from './knowledge-embed';
 import { DEFAULT_EVAL_LLM_FORM, evalLLMFromSettings } from './eval-llm';
 import { DEFAULT_WEB_RESEARCH_FORM, webResearchFromSettings, webResearchToPatch } from './web-research';
-import { DEFAULT_SPEECH_FORM, speechFromSettings, speechToPatch } from './speech';
+import {
+  DEFAULT_SPEECH_FORM,
+  speechFromSettings,
+  speechStoredMetaFromSettings,
+  speechToPatch,
+  type SpeechStoredMeta,
+} from './speech';
 import { DEFAULT_REFINE_LLM_FORM, refineLLMFromSettings } from './refine-llm';
 import { DEFAULT_KNOWLEDGE_EMBED_FORM } from '../knowledge/embedder-constants';
 
@@ -40,6 +46,8 @@ export function useSystemSettingsPage() {
   // Loaded snapshot for the speech diff-patch (see speechToPatch): keeps the
   // env-fallback semantics intact on unrelated saves.
   const speechLoaded = ref({ ...DEFAULT_SPEECH_FORM });
+  const speechStoredMeta = ref<SpeechStoredMeta>({ asrDriverStored: false, ttsDriverStored: false });
+  const loadedSnapshot = ref('');
   const speechAsrConfigured = ref(false);
   const speechAsrHasApiKey = ref(false);
   const speechTtsConfigured = ref(false);
@@ -58,10 +66,29 @@ export function useSystemSettingsPage() {
   const saving = ref(false);
   const error = ref('');
 
+  function serializeCurrentState(): string {
+    return JSON.stringify({
+      rootDir: rootDir.value,
+      workDir: workDir.value,
+      a2aPublicBaseUrl: a2aPublicBaseUrl.value,
+      globalMonthlyUsd: globalMonthlyUsd.value ?? null,
+      mcpAllowAdhocHttp: mcpAllowAdhocHttp.value,
+      knowledgeEmbedForm,
+      evalLLMForm,
+      webResearchForm,
+      speechForm,
+      refineLLMForm,
+    });
+  }
+
+  const isDirty = computed(() => Boolean(loadedSnapshot.value) && serializeCurrentState() !== loadedSnapshot.value);
+
   const lastSavedLabel = computed(() => {
     const ts = updateTime.value;
     if (!ts) return '';
-    return t('settingsPage.lastSaved', { time: ts });
+    const d = new Date(ts);
+    const formatted = Number.isNaN(d.getTime()) ? ts : d.toLocaleString();
+    return t('settingsPage.lastSaved', { time: formatted });
   });
 
   const effectiveA2AHint = computed(() => {
@@ -81,7 +108,8 @@ export function useSystemSettingsPage() {
     Object.assign(webResearchForm, webResearchFromSettings(res.webResearch));
     const speechNext = speechFromSettings(res.speech);
     Object.assign(speechForm, speechNext);
-    speechLoaded.value = speechNext;
+    speechLoaded.value = { ...speechNext };
+    speechStoredMeta.value = speechStoredMetaFromSettings(res.speech);
     speechAsrConfigured.value = Boolean(res.speech?.asr?.configured);
     speechAsrHasApiKey.value = Boolean(res.speech?.asr?.hasApiKey);
     speechTtsConfigured.value = Boolean(res.speech?.tts?.configured);
@@ -95,6 +123,7 @@ export function useSystemSettingsPage() {
     refineLLMConfigured.value = Boolean(res.defaultRefine?.configured);
     refineLLMHasApiKey.value = Boolean(res.defaultRefine?.hasApiKey);
     updateTime.value = res.updateTime;
+    loadedSnapshot.value = serializeCurrentState();
   }
 
   async function load() {
@@ -147,7 +176,14 @@ export function useSystemSettingsPage() {
     }
   }
 
-  async function save() {
+  async function save(validate?: () => Promise<boolean> | boolean) {
+    if (validate) {
+      const ok = await validate();
+      if (!ok) {
+        $q.notify({ type: 'warning', message: t('settingsPage.validationFailed') });
+        return;
+      }
+    }
     saving.value = true;
     error.value = '';
     try {
@@ -160,7 +196,7 @@ export function useSystemSettingsPage() {
         knowledgeEmbed: knowledgeEmbedToPatch(knowledgeEmbedForm),
         evalLLM: evalLLMForm,
         webResearch: webResearchToPatch(webResearchForm),
-        speech: speechToPatch(speechForm, speechLoaded.value),
+        speech: speechToPatch(speechForm, speechLoaded.value, speechStoredMeta.value),
         refineLLM: refineLLMForm,
       });
       const a2aCfg = await a2aStore.loadRuntimeConfig().catch(() => null);
@@ -205,6 +241,7 @@ export function useSystemSettingsPage() {
     refineLLMConfigured,
     refineLLMHasApiKey,
     lastSavedLabel,
+    isDirty,
     loading,
     saving,
     error,

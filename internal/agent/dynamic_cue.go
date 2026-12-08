@@ -37,12 +37,27 @@ func replaceDynamicCue(msgs []trpcmodel.Message, marker, content string) []trpcm
 	return appendDynamicCue(msgs, content)
 }
 
+// dynamicCueText returns the text body of a dynamic cue message, falling back
+// to the leading text ContentPart when multimodal attachments moved Content
+// into ContentParts.
+func dynamicCueText(m trpcmodel.Message) string {
+	if m.Content != "" {
+		return m.Content
+	}
+	for _, p := range m.ContentParts {
+		if p.Type == trpcmodel.ContentTypeText && p.Text != nil {
+			return *p.Text
+		}
+	}
+	return ""
+}
+
 // stripDynamicCueByMarker 摘除内容以 marker 开头的 dynamic cue 消息
 // （续轮去重：保证同一类 cue 在请求中只有一条最新文案）。
 func stripDynamicCueByMarker(msgs []trpcmodel.Message, marker string) []trpcmodel.Message {
 	out := make([]trpcmodel.Message, 0, len(msgs))
 	for _, m := range msgs {
-		if isDynamicCueMessage(m) && strings.HasPrefix(m.Content, marker) {
+		if isDynamicCueMessage(m) && strings.HasPrefix(dynamicCueText(m), marker) {
 			continue
 		}
 		out = append(out, m)

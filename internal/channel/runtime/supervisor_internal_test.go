@@ -24,3 +24,19 @@ func TestShouldResetRunBackoff(t *testing.T) {
 		}
 	}
 }
+
+func TestManagerRemoveIfFingerprint_PreservesReplacement(t *testing.T) {
+	m := &Manager{
+		running: map[string]runningInstance{
+			"ch-1": {fingerprint: "fp-new"},
+		},
+	}
+	m.removeIfFingerprint("ch-1", "fp-old")
+	if _, ok := m.running["ch-1"]; !ok {
+		t.Fatal("stale fingerprint exit must not remove replacement connector")
+	}
+	m.removeIfFingerprint("ch-1", "fp-new")
+	if _, ok := m.running["ch-1"]; ok {
+		t.Fatal("matching fingerprint exit should remove connector")
+	}
+}

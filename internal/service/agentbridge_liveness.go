@@ -106,6 +106,7 @@ func (s *AgentBridgeService) AskLivenessAction(ctx context.Context, t *agentbrid
 	if t == nil {
 		return "", apierror.Internal(apierror.DomainAgentBridge, "liveness ask on nil task")
 	}
+	t = redactCodingTask(t)
 	agentKey, projectName := s.resolveNames(t.Workspace, t.AgentID, t.ProjectID)
 	p := &pendingLiveness{
 		taskID:    t.ID,
@@ -135,6 +136,7 @@ func (s *AgentBridgeService) AskLivenessAction(ctx context.Context, t *agentbrid
 // emitLivenessCard 落确认卡（复用 HoloConfirmCard 渲染：ToolName=external_coding，
 // source=external_coding_liveness）+ WS notice + step 持久化（可选 sink）。
 func (s *AgentBridgeService) emitLivenessCard(ctx context.Context, t *agentbridge.CodingTask, p *pendingLiveness, agentKey, projectName, spoken string) {
+	t = redactCodingTask(t)
 	args, _ := json.Marshal(map[string]any{
 		"source":         agentbridge.ToolExternalCodingLiveness,
 		"agent_key":      agentKey,

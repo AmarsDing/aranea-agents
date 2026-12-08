@@ -72,13 +72,13 @@ func scanOne(ctx context.Context, db execer, query string, args []any, dest ...a
 
 // ---------- 事件 ----------
 
-const officeEventCols = `id, workspace_id, user_id, task_ref, task_title, title, note, start_at, end_at, timezone, reminder_minutes, source, reminded_at, created_at, updated_at, kind, status, all_day, outcome, location, url, color, rrule, exdates`
+const officeEventCols = `id, workspace_id, user_id, task_ref, task_title, title, note, start_at, end_at, timezone, reminder_minutes, source, reminded_at, created_at, updated_at, kind, status, all_day, outcome, location, url, color, rrule, exdates, series_id, recurrence_day`
 
 func scanOfficeEvent(row interface{ Scan(...any) error }) (*office.Event, error) {
 	var ev office.Event
 	if err := row.Scan(&ev.ID, &ev.WorkspaceID, &ev.UserID, &ev.TaskRef, &ev.TaskTitle, &ev.Title, &ev.Note,
 		&ev.StartAt, &ev.EndAt, &ev.Timezone, &ev.ReminderMinutes, &ev.Source, &ev.RemindedAt, &ev.CreatedAt, &ev.UpdatedAt,
-		&ev.Kind, &ev.Status, &ev.AllDay, &ev.Outcome, &ev.Location, &ev.URL, &ev.Color, &ev.RRule, &ev.ExDates); err != nil {
+		&ev.Kind, &ev.Status, &ev.AllDay, &ev.Outcome, &ev.Location, &ev.URL, &ev.Color, &ev.RRule, &ev.ExDates, &ev.SeriesID, &ev.RecurrenceDay); err != nil {
 		return nil, err
 	}
 	return &ev, nil
@@ -100,11 +100,42 @@ func (r *OfficeRepo) insertEvent(ctx context.Context, db execer, ev *office.Even
 		ev.Status = office.StatusTodo
 	}
 	_, err := db.ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(
-		`INSERT INTO office_events (`+officeEventCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`),
+		`INSERT INTO office_events (`+officeEventCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`),
 		ev.ID, ev.WorkspaceID, ev.UserID, ev.TaskRef, ev.TaskTitle, ev.Title, ev.Note,
 		ev.StartAt, ev.EndAt, ev.Timezone, ev.ReminderMinutes, ev.Source, ev.RemindedAt, ev.CreatedAt, ev.UpdatedAt,
-		ev.Kind, ev.Status, ev.AllDay, ev.Outcome, ev.Location, ev.URL, ev.Color, ev.RRule, ev.ExDates)
+		ev.Kind, ev.Status, ev.AllDay, ev.Outcome, ev.Location, ev.URL, ev.Color, ev.RRule, ev.ExDates, ev.SeriesID, ev.RecurrenceDay)
 	return err
+}
+
+func (r *OfficeRepo) WithCalendarTx(ctx context.Context, userID string, fn func(context.Context) error) error {
+	return r.data.ExecInTx(ctx, func(txCtx context.Context) error {
+		db, err := r.writeDB(txCtx)
+		if err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(txCtx, r.data.Dialect().RenumberPlaceholders(
+			`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`), "office:calendar:"+userID); err != nil {
+			return err
+		}
+		return fn(txCtx)
+	})
+}
+
+func (r *OfficeRepo) ListCalendarEvents(ctx context.Context, userID string) ([]*office.Event, error) {
+	return r.queryEvents(ctx, `SELECT `+officeEventCols+` FROM office_events
+		WHERE user_id=? AND kind='plan' AND status<>'cancelled' AND all_day=FALSE ORDER BY start_at`, userID)
+}
+
+func (r *OfficeRepo) GetOccurrence(ctx context.Context, userID, seriesID, day string) (*office.Event, error) {
+	rows, err := r.queryEvents(ctx, `SELECT `+officeEventCols+` FROM office_events
+		WHERE user_id=? AND series_id=? AND recurrence_day=?`, userID, seriesID, day)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, office.ErrEventNotFound
+	}
+	return rows[0], nil
 }
 
 func (r *OfficeRepo) CreateEvent(ctx context.Context, ev *office.Event) error {
@@ -141,7 +172,7 @@ func (r *OfficeRepo) DeleteEvent(ctx context.Context, id, userID string) error {
 		return err
 	}
 	res, err := db.ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(
-		`DELETE FROM office_events WHERE id=? AND user_id=?`), id, userID)
+		`DELETE FROM office_events WHERE (id=? OR series_id=?) AND user_id=?`), id, id, userID)
 	if err != nil {
 		return err
 	}
@@ -212,14 +243,14 @@ func (r *OfficeRepo) SearchEvents(ctx context.Context, userID, keyword string, l
 }
 
 // ListRecurringReminders 带提醒、还没做完的重复计划系列。
-func (r *OfficeRepo) ListRecurringReminders(ctx context.Context, limit int) ([]*office.Event, error) {
+func (r *OfficeRepo) ListRecurringReminders(ctx context.Context, afterID string, limit int) ([]*office.Event, error) {
 	if limit <= 0 {
 		limit = 200
 	}
 	return r.queryEvents(ctx,
 		`SELECT `+officeEventCols+` FROM office_events
-		 WHERE rrule<>'' AND reminder_minutes>0 AND kind='plan' AND status IN ('todo','doing')
-		 ORDER BY start_at LIMIT ?`, limit)
+		 WHERE rrule<>'' AND reminder_minutes>0 AND kind='plan' AND status IN ('todo','doing') AND id>?
+		 ORDER BY id LIMIT ?`, afterID, limit)
 }
 
 func (r *OfficeRepo) ListTaskEvents(ctx context.Context, userID, taskRef string) ([]*office.Event, error) {
@@ -255,8 +286,8 @@ func (r *OfficeRepo) CountOverlap(ctx context.Context, userID string, start, end
 
 // countOverlapOn 在指定 execer（可为事务内连接）上执行重叠计数。
 func (r *OfficeRepo) countOverlapOn(ctx context.Context, db execer, userID string, start, end time.Time, excludeID string) (int, error) {
-	// 只有定了时间段的计划占用时间：工作记录（log）、全天计划不算重叠
-	q := `SELECT count(*) FROM office_events WHERE user_id=? AND kind='plan' AND all_day=FALSE AND rrule='' AND NOT (end_at<=? OR start_at>=?)`
+	// 只有定了时间段的计划占用时间：工作记录（log）、全天及已取消计划不算重叠；已完成仍占用
+	q := `SELECT count(*) FROM office_events WHERE user_id=? AND kind='plan' AND status<>'cancelled' AND all_day=FALSE AND rrule='' AND NOT (end_at<=? OR start_at>=?)`
 	args := []any{userID, start, end}
 	if excludeID != "" {
 		q += ` AND id<>?`
@@ -352,8 +383,11 @@ func (r *OfficeRepo) CreateNotification(ctx context.Context, n *office.Notificat
 	if err != nil {
 		return err
 	}
+	// ON CONFLICT (id) DO NOTHING：支持确定性 ID 的幂等通知（如每日邮件摘要
+	// ntf_mail_digest_<user>_<day>），避免进程重启重跑导致重复落表或重置已读态。
 	_, err = db.ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(
-		`INSERT INTO office_notifications (id, user_id, kind, title, body, link) VALUES (?,?,?,?,?,?)`),
+		`INSERT INTO office_notifications (id, user_id, kind, title, body, link) VALUES (?,?,?,?,?,?)
+		 ON CONFLICT (id) DO NOTHING`),
 		n.ID, n.UserID, n.Kind, n.Title, n.Body, n.Link)
 	return err
 }
@@ -493,17 +527,79 @@ func (r *OfficeRepo) ResolveICalToken(ctx context.Context, tokenHash string) (st
 
 // ---------- 应用启动器 ----------
 
+const officeAppCols = `id, workspace_id, name, url, icon, group_name, sort_order, kind, target_path, launch_args, working_dir, icon_data, auth_mode, auth_username, auth_secret_enc, persist_session, auth_login_url, auth_user_selector, auth_pass_selector, auth_submit_selector, auth_header_name, auth_auto_submit, created_at`
+
+func scanOfficeApp(row interface{ Scan(...any) error }) (*office.App, error) {
+	var a office.App
+	if err := row.Scan(&a.ID, &a.WorkspaceID, &a.Name, &a.URL, &a.Icon, &a.GroupName, &a.SortOrder,
+		&a.Kind, &a.TargetPath, &a.LaunchArgs, &a.WorkingDir, &a.IconData,
+		&a.AuthMode, &a.AuthUsername, &a.AuthSecretEnc, &a.PersistSession, &a.AuthLoginURL,
+		&a.AuthUserSelector, &a.AuthPassSelector, &a.AuthSubmitSelector, &a.AuthHeaderName, &a.AuthAutoSubmit,
+		&a.CreatedAt); err != nil {
+		return nil, err
+	}
+	if a.Kind == "" {
+		a.Kind = office.AppKindWeb
+	}
+	if a.AuthMode == "" {
+		a.AuthMode = office.AppAuthModeNone
+	}
+	return &a, nil
+}
+
 func (r *OfficeRepo) UpsertApp(ctx context.Context, a *office.App) error {
 	db, err := r.writeDB(ctx)
 	if err != nil {
 		return err
 	}
+	if a.Kind == "" {
+		a.Kind = office.AppKindWeb
+	}
+	if a.AuthMode == "" {
+		a.AuthMode = office.AppAuthModeNone
+	}
 	_, err = db.ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(
-		`INSERT INTO office_apps (id, workspace_id, name, url, icon, group_name, sort_order) VALUES (?,?,?,?,?,?,?)
-		 ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, url=EXCLUDED.url, icon=EXCLUDED.icon,
-		   group_name=EXCLUDED.group_name, sort_order=EXCLUDED.sort_order`),
-		a.ID, a.WorkspaceID, a.Name, a.URL, a.Icon, a.GroupName, a.SortOrder)
+		`INSERT INTO office_apps (
+			id, workspace_id, name, url, icon, group_name, sort_order,
+			kind, target_path, launch_args, working_dir, icon_data,
+			auth_mode, auth_username, auth_secret_enc, persist_session, auth_login_url,
+			auth_user_selector, auth_pass_selector, auth_submit_selector, auth_header_name, auth_auto_submit
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		 ON CONFLICT (id) DO UPDATE SET
+			name=EXCLUDED.name, url=EXCLUDED.url, icon=EXCLUDED.icon,
+			group_name=EXCLUDED.group_name, sort_order=EXCLUDED.sort_order,
+			kind=EXCLUDED.kind, target_path=EXCLUDED.target_path, launch_args=EXCLUDED.launch_args,
+			working_dir=EXCLUDED.working_dir, icon_data=EXCLUDED.icon_data,
+			auth_mode=EXCLUDED.auth_mode, auth_username=EXCLUDED.auth_username, auth_secret_enc=EXCLUDED.auth_secret_enc,
+			persist_session=EXCLUDED.persist_session, auth_login_url=EXCLUDED.auth_login_url,
+			auth_user_selector=EXCLUDED.auth_user_selector, auth_pass_selector=EXCLUDED.auth_pass_selector,
+			auth_submit_selector=EXCLUDED.auth_submit_selector, auth_header_name=EXCLUDED.auth_header_name,
+			auth_auto_submit=EXCLUDED.auth_auto_submit`),
+		a.ID, a.WorkspaceID, a.Name, a.URL, a.Icon, a.GroupName, a.SortOrder,
+		a.Kind, a.TargetPath, a.LaunchArgs, a.WorkingDir, a.IconData,
+		a.AuthMode, a.AuthUsername, a.AuthSecretEnc, a.PersistSession, a.AuthLoginURL,
+		a.AuthUserSelector, a.AuthPassSelector, a.AuthSubmitSelector, a.AuthHeaderName, a.AuthAutoSubmit)
 	return err
+}
+
+func (r *OfficeRepo) GetApp(ctx context.Context, id, workspaceID string) (*office.App, error) {
+	db, err := r.readDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(
+		`SELECT `+officeAppCols+` FROM office_apps WHERE id=? AND workspace_id=?`), id, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return nil, office.ErrAppNotFound
+	}
+	return scanOfficeApp(rows)
 }
 
 func (r *OfficeRepo) DeleteApp(ctx context.Context, id, workspaceID string) error {
@@ -528,7 +624,7 @@ func (r *OfficeRepo) ListApps(ctx context.Context, workspaceID string) ([]*offic
 		return nil, err
 	}
 	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(
-		`SELECT id, workspace_id, name, url, icon, group_name, sort_order, created_at FROM office_apps
+		`SELECT `+officeAppCols+` FROM office_apps
 		 WHERE workspace_id=? ORDER BY group_name, sort_order, created_at`), workspaceID)
 	if err != nil {
 		return nil, err
@@ -536,11 +632,11 @@ func (r *OfficeRepo) ListApps(ctx context.Context, workspaceID string) ([]*offic
 	defer rows.Close()
 	out := make([]*office.App, 0)
 	for rows.Next() {
-		var a office.App
-		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.Name, &a.URL, &a.Icon, &a.GroupName, &a.SortOrder, &a.CreatedAt); err != nil {
+		a, err := scanOfficeApp(rows)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, &a)
+		out = append(out, a)
 	}
 	return out, rows.Err()
 }
@@ -577,13 +673,13 @@ func (r *OfficeRepo) CreateDraft(ctx context.Context, d *office.ScheduleDraft) e
 	return err
 }
 
-func (r *OfficeRepo) GetDraft(ctx context.Context, id string) (*office.ScheduleDraft, error) {
+func (r *OfficeRepo) GetDraft(ctx context.Context, workspaceID, id string) (*office.ScheduleDraft, error) {
 	db, err := r.readDB(ctx)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(
-		`SELECT `+officeDraftCols+` FROM office_schedule_drafts WHERE id=?`), id)
+		`SELECT `+officeDraftCols+` FROM office_schedule_drafts WHERE workspace_id=? AND id=?`), workspaceID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -638,53 +734,60 @@ func (r *OfficeRepo) CountPendingDrafts(ctx context.Context, workspaceID string)
 
 // ApproveDraftTx 单事务批准：逐项复检冲突 → CAS 置 approved → 落事件。
 // 任一冲突/已被决议即整体回滚（不部分落库）。
-func (r *OfficeRepo) ApproveDraftTx(ctx context.Context, draftID, decidedBy string, events []*office.Event) error {
-	return r.data.ExecInTx(ctx, func(txCtx context.Context) error {
+func (r *OfficeRepo) ApproveDraftTx(ctx context.Context, workspaceID, draftID, decidedBy string, events []*office.Event) error {
+	draft, err := r.GetDraft(ctx, workspaceID, draftID)
+	if err != nil {
+		return err
+	}
+	return r.WithCalendarTx(ctx, draft.UserID, func(txCtx context.Context) error {
+		current, err := r.GetDraft(txCtx, workspaceID, draftID)
+		if err != nil {
+			return err
+		}
+		if current.Status != office.DraftStatusPending {
+			return office.ErrDraftNotPending
+		}
 		db := r.data.RWDB().WriteDB(txCtx)
-		if db == nil {
-			return apierror.Internal(office.DomainOffice, "repository unavailable")
+		rows, err := r.ListCalendarEvents(txCtx, draft.UserID)
+		if err != nil {
+			return err
 		}
 		for _, ev := range events {
-			n, err := r.countOverlapOn(txCtx, db, ev.UserID, ev.StartAt, ev.EndAt, "")
-			if err != nil {
+			if err := office.CheckEventConflicts(txCtx, ev, rows); err != nil {
 				return err
 			}
-			if n > 0 {
-				return office.ErrEventConflict
+			if err := r.insertEvent(txCtx, db, ev); err != nil {
+				return err
 			}
+			rows = append(rows, ev)
 		}
 		res, err := db.ExecContext(txCtx, r.data.Dialect().RenumberPlaceholders(
-			`UPDATE office_schedule_drafts SET status=?, decided_by=?, decided_at=NOW() WHERE id=? AND status='pending'`),
-			office.DraftStatusApproved, decidedBy, draftID)
+			`UPDATE office_schedule_drafts SET status=?, decided_by=?, decided_at=NOW() WHERE workspace_id=? AND id=? AND status='pending'`),
+			office.DraftStatusApproved, decidedBy, workspaceID, draftID)
 		if err != nil {
 			return err
 		}
 		if aff, _ := res.RowsAffected(); aff == 0 {
 			return office.ErrDraftNotPending
 		}
-		for _, ev := range events {
-			if err := r.insertEvent(txCtx, db, ev); err != nil {
-				return err
-			}
-		}
 		return nil
 	})
 }
 
-func (r *OfficeRepo) RejectDraft(ctx context.Context, draftID, decidedBy, note string) error {
+func (r *OfficeRepo) RejectDraft(ctx context.Context, workspaceID, draftID, decidedBy, note string) error {
 	db, err := r.writeDB(ctx)
 	if err != nil {
 		return err
 	}
 	res, err := db.ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(
-		`UPDATE office_schedule_drafts SET status=?, decided_by=?, decide_note=?, decided_at=NOW() WHERE id=? AND status='pending'`),
-		office.DraftStatusRejected, decidedBy, note, draftID)
+		`UPDATE office_schedule_drafts SET status=?, decided_by=?, decide_note=?, decided_at=NOW() WHERE workspace_id=? AND id=? AND status='pending'`),
+		office.DraftStatusRejected, decidedBy, note, workspaceID, draftID)
 	if err != nil {
 		return err
 	}
 	if aff, _ := res.RowsAffected(); aff == 0 {
 		// 区分 404 与 409：先查存在性（决议并发语义=409）。
-		if _, gerr := r.GetDraft(ctx, draftID); gerr != nil {
+		if _, gerr := r.GetDraft(ctx, workspaceID, draftID); gerr != nil {
 			return gerr
 		}
 		return office.ErrDraftNotPending

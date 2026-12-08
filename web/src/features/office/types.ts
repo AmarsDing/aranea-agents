@@ -30,8 +30,10 @@ export type OfficeEventRow = {
   rrule: string;
   /** 跳过的日期 YYYY-MM-DD，逗号分隔 */
   exdates: string;
-  /** 范围查询展开出来的一次：是哪天的那次（id 是系列的）；空 = 不是重复日程的展开项 */
+  /** 原始重复日期 YYYY-MM-DD；分离实例改期后仍保留，空 = 非重复实例。 */
   recurrence_day: string;
+  /** 分离实例所属的根系列 ID；普通日程与根系列的展开项为空。 */
+  series_id?: string;
 };
 
 export type OfficeEventKind = 'plan' | 'log';
@@ -56,6 +58,9 @@ export type ICalTokenRow = {
   revoked_at: string;
 };
 
+export type OfficeAppKind = 'web' | 'desktop';
+export type OfficeAppAuthMode = 'none' | 'form' | 'cookie' | 'header';
+
 export type OfficeAppRow = {
   id: string;
   name: string;
@@ -63,6 +68,34 @@ export type OfficeAppRow = {
   icon: string;
   group_name: string;
   sort_order: number;
+  kind: OfficeAppKind;
+  target_path: string;
+  launch_args: string;
+  working_dir: string;
+  icon_data: string;
+  auth_mode: OfficeAppAuthMode;
+  auth_username: string;
+  has_auth_secret: boolean;
+  persist_session: boolean;
+  auth_login_url: string;
+  auth_user_selector: string;
+  auth_pass_selector: string;
+  auth_submit_selector: string;
+  auth_header_name: string;
+  auth_auto_submit: boolean;
+};
+
+export type WebIconFetchResult = {
+  icon_data: string;
+  page_title: string;
+  resolved_url: string;
+};
+
+export type LocalShortcutRow = {
+  name: string;
+  shortcut_path: string;
+  target_path: string;
+  source: 'desktop' | 'start_menu' | string;
 };
 
 // ---------- W1d 邮件聚合 ----------
@@ -100,6 +133,7 @@ export type MailAccountRow = {
 export type MailView =
   | 'inbox'
   | 'unread'
+  | 'action'
   | 'flagged'
   | 'task'
   | 'attachments'
@@ -111,6 +145,7 @@ export type MailView =
 
 export type MailboxSummaryRow = {
   inbox_unread: number;
+  action_needed: number;
   flagged: number;
   task: number;
   attachments: number;
@@ -151,6 +186,20 @@ export type MailTestResult = {
   smtp_skipped: boolean;
 };
 
+export type MailTriageResult = {
+  quadrant: string;
+  label: string;
+  reason: string;
+  source: string;
+};
+
+export type MailReplyDraftResult = {
+  subject: string;
+  to: string;
+  body: string;
+  source: string;
+};
+
 export type MailMessageRow = {
   id: string;
   account_id: string;
@@ -160,6 +209,8 @@ export type MailMessageRow = {
   /** RFC3339；空串 = 无 Date 头（按 created_at 兜底排序）。 */
   received_at: string;
   task_ref: string;
+  /** 四象限分拣（Q1/Q2/Q3/Q4），未分拣为空 */
+  quadrant?: string;
   has_attachments: boolean;
   /** 收件人 / 抄送（解码后原文） */
   to: string;

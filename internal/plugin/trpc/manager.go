@@ -43,9 +43,11 @@ type Manager struct {
 	resolveMu      sync.RWMutex
 	lg             loggateway.Logger
 
-	guardrailOnce sync.Once
-	guardrail     *trpcguardrail.Plugin
-	guardrailErr  error
+	guardrailMu        sync.RWMutex
+	guardrailReviewers *GuardrailReviewers
+	guardrailBuilt     bool
+	guardrail          *trpcguardrail.Plugin
+	guardrailErr       error
 
 	identityOnce sync.Once
 	identity     *trpcidentity.Plugin
@@ -81,6 +83,66 @@ func (m *Manager) BudgetTrackerForContext(ctx context.Context) *CostGuardBudgetT
 		return nil
 	}
 	return m.rt.BudgetTrackerForContext(ctx)
+}
+
+// SetGuardrailReviewers injects optional deep LLM reviewers (PromptInjectionDeep
+// and/or UnsafeIntentDeep) to chain after the fast rule-based guardrail reviewers.
+// Safe to call at startup or runtime; the guardrail plugin rebuilds lazily on next use.
+func (m *Manager) SetGuardrailReviewers(reviewers *GuardrailReviewers) {
+	if m == nil {
+		return
+	}
+	m.guardrailMu.Lock()
+	if reviewers != nil {
+		cp := *reviewers
+		m.guardrailReviewers = &cp
+	} else {
+		m.guardrailReviewers = nil
+	}
+	m.guardrailBuilt = false
+	m.guardrail = nil
+	m.guardrailErr = nil
+	m.guardrailMu.Unlock()
+}
+
+var buildGuardrailWithReviewersFn = BuildGuardrailPluginWithReviewers
+
+func (m *Manager) guardrailPlugin() (*trpcguardrail.Plugin, error) {
+	m.guardrailMu.RLock()
+	if m.guardrailBuilt {
+		pl, err := m.guardrail, m.guardrailErr
+		m.guardrailMu.RUnlock()
+		return pl, err
+	}
+	m.guardrailMu.RUnlock()
+
+	m.guardrailMu.Lock()
+	defer m.guardrailMu.Unlock()
+	if !m.guardrailBuilt {
+		pl, err := buildGuardrailWithReviewersFn(m.guardrailReviewers)
+		if err != nil {
+			if m.lg != nil {
+				m.lg.Error("guardrail plugin build failed; falling back to rule-based guardrails",
+					loggateway.StepID("plugin.manager.guardrail_build_fail"),
+					loggateway.Err(err))
+			}
+			fb, fbErr := BuildGuardrailPlugin()
+			if fbErr != nil {
+				if m.lg != nil {
+					m.lg.Error("rule-based fallback guardrail plugin build failed",
+						loggateway.StepID("plugin.manager.guardrail_fallback_fail"),
+						loggateway.Err(fbErr))
+				}
+				m.guardrail, m.guardrailErr = nil, fbErr
+			} else {
+				m.guardrail, m.guardrailErr = fb, nil
+			}
+		} else {
+			m.guardrail, m.guardrailErr = pl, nil
+		}
+		m.guardrailBuilt = true
+	}
+	return m.guardrail, m.guardrailErr
 }
 
 // SetAgentKeyResolver sets optional agent_key → agent_id lookup for hook on_event scoping.
@@ -202,11 +264,15 @@ func (m *Manager) RunnerPluginsForAgent(agentID, workspaceID string) []trpcplugi
 			plugins = append(plugins, m.identity)
 		}
 	}
-	m.guardrailOnce.Do(func() {
-		m.guardrail, m.guardrailErr = BuildGuardrailPlugin()
-	})
-	if m.guardrailErr == nil && m.guardrail != nil {
-		plugins = append(plugins, m.guardrail)
+	if gr, err := m.guardrailPlugin(); err != nil {
+		if m.lg != nil {
+			m.lg.Error("guardrail plugin unavailable for runner",
+				loggateway.StepID("plugin.manager.guardrail_unavailable"),
+				loggateway.Str("agent_id", agentID),
+				loggateway.Err(err))
+		}
+	} else if gr != nil {
+		plugins = append(plugins, gr)
 	}
 	plugins = append(plugins,
 		trpctoolcallid.New(),

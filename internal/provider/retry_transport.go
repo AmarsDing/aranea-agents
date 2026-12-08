@@ -1,8 +1,10 @@
 package provider
 
 import (
+	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -55,10 +57,7 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			if err := resetRequestBody(req); err != nil {
 				return nil, fmt.Errorf("retry: reset body: %w", err)
 			}
-			delay := t.baseDelay * time.Duration(1<<(attempt-1)) // exponential backoff
-			if delay > t.maxDelay {
-				delay = t.maxDelay
-			}
+			delay := backoffDelay(t.baseDelay, t.maxDelay, attempt) // exponential backoff without int64 overflow
 			// 如果服务端返回了 Retry-After，优先使用该值（封顶 maxDelay）。
 			// 这避免在 provider 明确告知等待时间后仍过早重试，加重负载。
 			if retryAfterDelay > 0 {
@@ -73,10 +72,12 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			if t.onRetry != nil {
 				t.onRetry(req, attempt, t.maxRetries, lastErr, delay)
 			}
+			timer := time.NewTimer(delay)
 			select {
 			case <-req.Context().Done():
+				timer.Stop()
 				return nil, req.Context().Err()
-			case <-time.After(delay):
+			case <-timer.C:
 			}
 		}
 		resp, err := t.base.RoundTrip(req)
@@ -116,6 +117,15 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 				lastErr = fmt.Errorf("server returned %d", resp.StatusCode)
 			} else {
 				lastErr = fmt.Errorf("server returned %d: %s", resp.StatusCode, bodySnippet)
+			}
+			// Never infinitely retry deterministic context-overflow or billing errors
+			// returned with HTTP 500 (e.g. local OpenAI-compatible gateways returning
+			// 500 "Context size has been exceeded"): return the response immediately so
+			// shrinkRetryModel / upstream billing classifier can handle it.
+			if bodySnippet != "" && (IsContextOverflowError(lastErr) || matchAny(strings.ToLower(bodySnippet), billingMarkers)) {
+				resp.Body = io.NopCloser(bytes.NewBufferString(bodySnippet))
+				resp.ContentLength = int64(len(bodySnippet))
+				return resp, nil
 			}
 			if t.lg != nil {
 				t.lg.Warn("provider 响应错误，准备重试",
@@ -214,4 +224,31 @@ func parseRetryAfter(value string) time.Duration {
 		}
 	}
 	return 0
+}
+
+// backoffDelay computes base * 2^(attempt-1) capped at max without int64 shift overflow.
+func backoffDelay(base, max time.Duration, attempt int) time.Duration {
+	if base <= 0 {
+		return 0
+	}
+	if max > 0 && base >= max {
+		return max
+	}
+	delay := base
+	for i := 1; i < attempt; i++ {
+		if max > 0 && delay >= max/2 {
+			return max
+		}
+		if delay > math.MaxInt64/2 {
+			if max > 0 {
+				return max
+			}
+			return time.Duration(math.MaxInt64)
+		}
+		delay *= 2
+	}
+	if max > 0 && delay > max {
+		return max
+	}
+	return delay
 }

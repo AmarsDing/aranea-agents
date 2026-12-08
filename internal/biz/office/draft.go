@@ -48,10 +48,13 @@ func (u *DraftUsecase) SubmitDraft(ctx context.Context, workspaceID, userID, age
 	return d, nil
 }
 
-// ApproveDraft 批准草案：转换为属主事件（source=agent_draft）并交由仓储
-// 单事务落库（逐项 409 复检 + CAS）。decidedBy 取 JWT 主体（service 层传入）。
-func (u *DraftUsecase) ApproveDraft(ctx context.Context, draftID, decidedBy string) error {
-	d, err := u.drafts.GetDraft(ctx, draftID)
+// ApproveDraft 批准草案：按 workspace 限定读取后，转换为属主事件（source=agent_draft）
+// 并交由仓储单事务落库（逐项 409 复检 + CAS）。decidedBy 取 JWT 主体（service 层传入）。
+func (u *DraftUsecase) ApproveDraft(ctx context.Context, workspaceID, draftID, decidedBy string) error {
+	if strings.TrimSpace(workspaceID) == "" {
+		return ErrDraftNotFound
+	}
+	d, err := u.drafts.GetDraft(ctx, workspaceID, draftID)
 	if err != nil {
 		return err
 	}
@@ -75,14 +78,25 @@ func (u *DraftUsecase) ApproveDraft(ctx context.Context, draftID, decidedBy stri
 		normalizeEvent(ev)
 		events = append(events, ev)
 	}
-	return u.drafts.ApproveDraftTx(ctx, draftID, decidedBy, events)
+	return u.drafts.ApproveDraftTx(ctx, workspaceID, draftID, decidedBy, events)
 }
 
-// RejectDraft 驳回草案：仅留决议审计（decided_by/note/decided_at），不落事件。
-func (u *DraftUsecase) RejectDraft(ctx context.Context, draftID, decidedBy, note string) error {
+// RejectDraft 驳回草案：先按 workspace 检查草案，再由仓储 CAS 留决议审计
+// （decided_by/note/decided_at），不落事件；跨 workspace 与不存在同为 404。
+func (u *DraftUsecase) RejectDraft(ctx context.Context, workspaceID, draftID, decidedBy, note string) error {
+	if strings.TrimSpace(workspaceID) == "" {
+		return ErrDraftNotFound
+	}
+	d, err := u.drafts.GetDraft(ctx, workspaceID, draftID)
+	if err != nil {
+		return err
+	}
+	if d.Status != DraftStatusPending {
+		return ErrDraftNotPending
+	}
 	if strings.TrimSpace(note) == "" {
 		// 与 review.v1 收编同一条约：驳回必填理由（审计可读性）。
 		return ErrRejectNoteRequired
 	}
-	return u.drafts.RejectDraft(ctx, draftID, decidedBy, note)
+	return u.drafts.RejectDraft(ctx, workspaceID, draftID, decidedBy, note)
 }

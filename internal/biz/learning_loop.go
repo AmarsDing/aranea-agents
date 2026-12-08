@@ -45,6 +45,10 @@ type LearningLoopUsecase struct {
 	orchestrator     *SkillEvolutionOrchestrator
 	orchestratorOnce sync.Once
 	lg               loggateway.Logger
+	llmMu            sync.RWMutex
+	llm              LLMCaller
+	sys              *SystemSettingUsecase
+	llmCatalog       *LlmProviderModelUsecase
 }
 
 func NewLearningLoopUsecase(
@@ -135,6 +139,10 @@ func (uc *LearningLoopUsecase) DetectPatterns(ctx context.Context, agentID strin
 		key := patternBucketKey(o)
 		buckets[key] = append(buckets[key], o)
 	}
+	existing, exErr := uc.patterns.ListByAgent(ctx, agentID, "")
+	if exErr != nil {
+		return nil, exErr
+	}
 	var patterns []Pattern
 	for key, obs := range buckets {
 		if len(obs) < 3 {
@@ -144,14 +152,28 @@ func (uc *LearningLoopUsecase) DetectPatterns(ctx context.Context, agentID strin
 		if confidence < 0.1 {
 			continue
 		}
-		// 去重覆盖全部状态：已确认/已忽略的模式不再重复检出（否则「忽略」形同虚设）。
-		existing, exErr := uc.patterns.ListByAgent(ctx, agentID, "")
-		if exErr != nil {
-			continue
-		}
+		// 去重覆盖全部状态：已确认/已忽略的同描述模式或已有未处置（detected）同类模式不再重复堆积。
+		baseDesc := describeBucket(key, obs)
 		dup := false
 		for _, ep := range existing {
-			if ep.Kind == key && ep.Description == describeBucket(key, obs) {
+			if ep.Kind != key {
+				continue
+			}
+			if ep.Status == PatternStatusDetected {
+				if (ep.Description != baseDesc || ep.Frequency != len(obs)) && uc.lg != nil {
+					uc.lg.Info("learning_loop: existing detected pattern updated in observations, skipping duplicate creation",
+						loggateway.StepID("learning_loop.detect_patterns_dedup"),
+						loggateway.Str("agent_id", agentID),
+						loggateway.Str("pattern_id", ep.ID),
+						loggateway.Str("kind", key),
+						loggateway.Int("existing_frequency", ep.Frequency),
+						loggateway.Int("observed_frequency", len(obs)),
+						loggateway.Str("observed_description", baseDesc))
+				}
+				dup = true
+				break
+			}
+			if ep.Description == baseDesc {
 				dup = true
 				break
 			}
@@ -171,7 +193,7 @@ func (uc *LearningLoopUsecase) DetectPatterns(ctx context.Context, agentID strin
 			ID:          newAgentCatalogID(),
 			AgentID:     agentID,
 			Kind:        key,
-			Description: describeBucket(key, obs),
+			Description: baseDesc,
 			Frequency:   len(obs),
 			Confidence:  confidence,
 			Evidence:    string(evidenceJSON),
@@ -195,14 +217,16 @@ func (uc *LearningLoopUsecase) GenerateProposals(ctx context.Context, agentID st
 	if len(patterns) == 0 {
 		return nil, nil
 	}
+	llm, provider, model, obsList := uc.prepareProposalDraftContext(ctx, agentID)
 	var proposals []KnowledgeProposal
 	for _, p := range patterns {
 		if p.Confidence < 0.15 {
 			continue
 		}
-		title := proposalTitle(p)
-		content := proposalContent(p)
-		kind := proposalKind(p.Kind)
+		title, content, kind := proposalTitle(p), proposalContent(p), proposalKind(p.Kind)
+		if llmTitle, llmContent, ok := uc.tryDraftProposalWithLLM(ctx, agentID, llm, provider, model, obsList, p, kind); ok {
+			title, content = llmTitle, llmContent
+		}
 		now := time.Now().UTC()
 		prop := KnowledgeProposal{
 			ID:        newAgentCatalogID(),

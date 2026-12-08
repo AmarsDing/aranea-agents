@@ -173,10 +173,20 @@ message UpdateSessionRequest {
   string title = 2;
   string tags_json = 3;
   string visibility = 4;
+  // Full replacement of metadata_json. Prefer metadata_merge_json /
+  // metadata_append_json for partial updates: whole-document writes from a
+  // stale read silently drop concurrent writes to other keys.
   string metadata_json = 5;
   string dialog_mode = 6;
   string default_provider = 7;
   string default_model = 8;
+  // JSON object; its top-level keys are merged into metadata_json atomically
+  // (other keys untouched). Applied after metadata_json when both are set.
+  string metadata_merge_json = 9;
+  // JSON object whose values are arrays; each array is appended to the
+  // same-named top-level array in metadata_json atomically (missing or
+  // non-array keys start from []). Applied after metadata_merge_json.
+  string metadata_append_json = 10;
 }
 
 message DeleteSessionRequest {

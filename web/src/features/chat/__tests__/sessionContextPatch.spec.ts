@@ -3,6 +3,7 @@ import {
   contextRatioFromUsage,
   contextStatusFromRatio,
   isSessionCompressNoticeFromActivityEvent,
+  reconcilePatchFromServer,
   sessionContextPatchFromActivityEvent,
   sessionContextPatchFromCompressMeta,
   sessionContextPatchFromStepUsage,
@@ -325,5 +326,47 @@ describe('sessionContextPatchFromActivityEvent', () => {
     const patch = sessionContextPatchFromActivityEvent(ev);
     expect(patch?.context_budget).toBeUndefined();
     expect(patch?.context_used_ratio).toBeCloseTo(70_000 / CHAT_CONTEXT_WINDOW_TOKENS);
+  });
+
+  it('reconcilePatchFromServer accepts lower post-compaction context when forceServerContext is true', () => {
+    const server = {
+      id: 's1',
+      context_used_ratio: 0.25,
+      context_used_tokens: 64_000,
+      total_tokens: 180_000,
+      max_context_used_ratio: 0.85,
+      input_tokens: 150_000,
+      output_tokens: 30_000,
+      total_cost_micro_usd: 500,
+      message_count: 10,
+      model_call_count: 5,
+      tool_call_count: 2,
+      skill_call_count: 0,
+      mcp_call_count: 0,
+    } as unknown as import('../../session/types').Session;
+    const local = {
+      context_used_ratio: 0.85,
+      context_used_tokens: 217_600,
+      total_tokens: 200_000,
+      max_context_used_ratio: 0.85,
+      input_tokens: 160_000,
+      output_tokens: 40_000,
+      total_cost_micro_usd: 600,
+      message_count: 12,
+      model_call_count: 6,
+      tool_call_count: 2,
+      skill_call_count: 0,
+      mcp_call_count: 0,
+    };
+    const normal = reconcilePatchFromServer(server, local);
+    expect(normal.context_used_ratio).toBe(0.85);
+    expect(normal.context_used_tokens).toBe(217_600);
+
+    const forced = reconcilePatchFromServer(server, local, { forceServerContext: true });
+    expect(forced.context_used_ratio).toBe(0.25);
+    expect(forced.context_used_tokens).toBe(64_000);
+    // Lifetime cumulative metrics still remain monotonic
+    expect(forced.total_tokens).toBe(200_000);
+    expect(forced.max_context_used_ratio).toBe(0.85);
   });
 });

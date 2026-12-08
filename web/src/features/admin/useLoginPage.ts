@@ -2,7 +2,7 @@
 // 因为登录页的健康检查是一次性操作且不需要全局状态。
 import { ref, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useQuasar } from 'quasar';
+import { Screen, useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore, type AuthIdentityMode } from '../../stores/auth';
 import { fetchAuthHealth } from '../heartbeat/api';
@@ -123,21 +123,27 @@ export function useLoginPage() {
     rechecking.value = false;
   }
 
+  function defaultLanding() {
+    return Screen.lt.sm ? '/mobile/sessions' : '/workbench';
+  }
+
+  function resolvePostLoginRedirect() {
+    return typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
+      ? route.query.redirect
+      : defaultLanding();
+  }
+
   async function bootstrapIfAlreadyAuthed() {
     await checkBackend();
     if (!backendHealthy.value) return;
     await auth.ensureSession();
     if (auth.user) {
-      await router.replace(typeof route.query.redirect === 'string' ? route.query.redirect : '/workbench');
+      await router.replace(resolvePostLoginRedirect());
     }
   }
 
   async function enterWithoutLogin() {
-    const redirect =
-      typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
-        ? route.query.redirect
-        : '/workbench';
-    await router.replace(redirect || '/workbench');
+    await router.replace(resolvePostLoginRedirect());
   }
 
   async function submit() {
@@ -145,11 +151,7 @@ export function useLoginPage() {
     try {
       await auth.login(mode.value, identity.value, password.value);
       password.value = '';
-      const redirect =
-        typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
-          ? route.query.redirect
-          : '/workbench';
-      await router.replace(redirect || '/workbench');
+      await router.replace(resolvePostLoginRedirect());
     } catch (err) {
       const info = formatLoginError(err, t);
       localError.value = info.message;

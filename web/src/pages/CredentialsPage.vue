@@ -1,18 +1,6 @@
 <template>
-  <!-- Harness › 连接 › 凭据：关键数 → 凭据 / 执行审计 → 构件卡 + 检视面板（含这条凭据最近的执行） -->
-  <q-page class="app-standard-page cap-page credentials-page">
-    <Teleport defer to="#app-tab-actions">
-      <q-btn flat no-caps icon="upload_file" :label="t('connect.credentials.import')" @click="openImport" />
-      <q-btn
-        unelevated
-        no-caps
-        color="primary"
-        icon="add"
-        :label="t('connect.credentials.create')"
-        @click="openCreate"
-      />
-    </Teleport>
-
+  <!-- Harness › 连接 › 凭据：关键数 → 单行内联工具栏 → 凭据卡片/表格 + 右侧详情检视面板 → 聚焦编辑与轮换弹框 -->
+  <q-page class="app-standard-page cap-page credentials-page" @contextmenu="onPageContextMenu">
     <AppStatePanel v-if="forbidden" variant="forbidden" />
     <AppStatePanel v-else-if="!loaded && loading" variant="loading" :rows="4" />
     <AppStatePanel
@@ -24,14 +12,37 @@
       @action="loadRows"
     />
 
-    <template v-else>
-      <p class="cap-note">
-        <q-icon name="construction" size="16px" />
-        <span class="cap-note__body">{{ t('connect.credentials.executorNote') }}</span>
-      </p>
+    <template v-else-if="!rows.length">
+      <div class="cap-bar cap-bar--inline">
+        <span class="cap-bar__spacer" />
+        <div class="cap-bar__actions">
+          <q-btn
+            flat
+            dense
+            no-caps
+            class="cap-bar__issue-btn"
+            icon="construction"
+            :label="t('connect.credentials.vaultModeBtn')"
+            :aria-label="t('connect.credentials.executorNote')"
+            @click="vaultModeDialogOpen = true"
+          >
+            <q-tooltip max-width="320px">{{ t('connect.credentials.executorNote') }}</q-tooltip>
+          </q-btn>
+          <q-btn
+            flat
+            dense
+            round
+            icon="refresh"
+            :loading="loading"
+            :aria-label="t('connect.common.refresh')"
+            @click="loadRows"
+          >
+            <q-tooltip>{{ t('connect.common.refresh') }}</q-tooltip>
+          </q-btn>
+        </div>
+      </div>
 
       <ConnectGuide
-        v-if="!rows.length"
         icon="key"
         :title="t('connect.credentials.guideTitle')"
         :description="t('connect.credentials.guideDesc')"
@@ -44,51 +55,147 @@
         @action="openCreate"
       >
         <template #actions>
-          <q-btn flat no-caps icon="upload_file" :label="t('connect.credentials.import')" @click="openImport" />
+          <q-btn flat no-caps icon="upload_file" :label="t('connect.credentials.importFull')" @click="openImport" />
         </template>
       </ConnectGuide>
+    </template>
 
-      <template v-else>
-        <CapStats :stats="stats" :label="t('connect.common.stripLabel')" :active="sensitivityFilter" @pick="pickStat" />
-        <div class="cap-bar">
-          <div class="cap-seg" role="group" :aria-label="t('connect.credentials.tabVault')">
-            <button type="button" :aria-pressed="tab === 'credentials'" @click="tab = 'credentials'">
-              {{ t('connect.credentials.tabVault') }}
-            </button>
-            <button type="button" :aria-pressed="tab === 'executions'" @click="tab = 'executions'">
-              {{ t('connect.credentials.tabAudit') }}
-            </button>
-          </div>
-          <q-input
-            v-if="tab === 'credentials'"
-            v-model="siteFilter"
-            class="cap-bar__search"
-            dense
-            outlined
-            clearable
-            debounce="150"
-            :placeholder="t('connect.credentials.search')"
-            :aria-label="t('connect.credentials.search')"
-          >
-            <template #prepend><q-icon name="search" /></template>
-          </q-input>
-          <q-input
-            v-else
-            v-model="execSiteFilter"
-            class="cap-bar__search"
-            dense
-            outlined
-            clearable
-            debounce="200"
-            :placeholder="t('connect.credentials.search')"
-            :aria-label="t('connect.credentials.search')"
-          >
-            <template #prepend><q-icon name="search" /></template>
-          </q-input>
-          <span class="cap-bar__spacer" />
+    <template v-else>
+      <AppStatePanel
+        v-if="error"
+        variant="partial"
+        dense
+        :description="error"
+        :action-label="t('credentialsPage.retry')"
+        action-icon="refresh"
+        @action="loadRows"
+      />
+
+      <CapStats :stats="stats" :label="t('connect.common.stripLabel')" :active="sensitivityFilter" @pick="pickStat" />
+
+      <!-- 单行内联工具栏（AGENTS.md §6 第 19 条：筛选、告警入口、视图切换、刷新、导入与新建同排对齐） -->
+      <div class="cap-bar cap-bar--inline" role="search">
+        <div class="cap-seg" role="group" :aria-label="t('connect.credentials.tabVault')">
+          <button type="button" :aria-pressed="tab === 'credentials'" @click="tab = 'credentials'">
+            {{ t('connect.credentials.tabVault') }}
+          </button>
+          <button type="button" :aria-pressed="tab === 'executions'" @click="tab = 'executions'">
+            {{ t('connect.credentials.tabAudit') }}
+          </button>
+        </div>
+
+        <q-input
+          v-if="tab === 'credentials'"
+          v-model="siteFilter"
+          class="cap-bar__search"
+          dense
+          outlined
+          clearable
+          debounce="150"
+          :placeholder="t('connect.credentials.search')"
+          :aria-label="t('connect.credentials.search')"
+        >
+          <template #prepend><q-icon name="search" size="18px" /></template>
+        </q-input>
+        <q-input
+          v-else
+          v-model="execSiteFilter"
+          class="cap-bar__search"
+          dense
+          outlined
+          clearable
+          debounce="200"
+          :placeholder="t('connect.credentials.searchAudit')"
+          :aria-label="t('connect.credentials.searchAudit')"
+        >
+          <template #prepend><q-icon name="search" size="18px" /></template>
+        </q-input>
+
+        <q-select
+          v-if="tab === 'credentials'"
+          v-model="kindFilter"
+          class="cred-bar__select"
+          dense
+          outlined
+          emit-value
+          map-options
+          options-dense
+          :options="kindFilterOptions"
+          :aria-label="t('connect.credentials.facts.kind')"
+        />
+        <q-select
+          v-else
+          v-model="execVerdictFilter"
+          class="cred-bar__select"
+          dense
+          outlined
+          emit-value
+          map-options
+          options-dense
+          :options="verdictFilterOptions"
+          :aria-label="t('credentialsPage.colVerdict')"
+        />
+
+        <q-btn
+          v-if="filtersActive"
+          flat
+          dense
+          round
+          icon="filter_alt_off"
+          :aria-label="t('connect.common.clearFilter')"
+          @click="resetFilters"
+        >
+          <q-tooltip>{{ t('connect.common.clearFilter') }}</q-tooltip>
+        </q-btn>
+
+        <span class="cap-bar__spacer" />
+
+        <div class="cap-bar__actions">
           <span v-if="tab === 'credentials'" class="cap-bar__meta cx-num">
             {{ t('connect.common.shownOf', { shown: total, total: rows.length }) }}
           </span>
+
+          <q-btn
+            flat
+            dense
+            no-caps
+            class="cap-bar__issue-btn"
+            icon="construction"
+            :label="t('connect.credentials.vaultModeBtn')"
+            :aria-label="t('connect.credentials.executorNote')"
+            @click="vaultModeDialogOpen = true"
+          >
+            <q-tooltip max-width="320px">{{ t('connect.credentials.executorNote') }}</q-tooltip>
+          </q-btn>
+
+          <div
+            v-if="tab === 'credentials'"
+            class="cred-view-toggle"
+            role="group"
+            :aria-label="t('connect.credentials.viewCards')"
+          >
+            <button
+              type="button"
+              class="cred-view-toggle__btn"
+              :aria-pressed="viewMode === 'cards'"
+              :aria-label="t('connect.credentials.viewCards')"
+              @click="viewMode = 'cards'"
+            >
+              <q-icon name="grid_view" size="16px" aria-hidden="true" />
+              <q-tooltip>{{ t('connect.credentials.viewCards') }}</q-tooltip>
+            </button>
+            <button
+              type="button"
+              class="cred-view-toggle__btn"
+              :aria-pressed="viewMode === 'table'"
+              :aria-label="t('connect.credentials.viewTable')"
+              @click="viewMode = 'table'"
+            >
+              <q-icon name="view_list" size="16px" aria-hidden="true" />
+              <q-tooltip>{{ t('connect.credentials.viewTable') }}</q-tooltip>
+            </button>
+          </div>
+
           <q-btn
             flat
             dense
@@ -97,166 +204,144 @@
             :loading="tab === 'credentials' ? loading : execLoading"
             :aria-label="t('connect.common.refresh')"
             @click="tab === 'credentials' ? loadRows() : loadExecutions()"
+          >
+            <q-tooltip>{{ t('connect.common.refresh') }}</q-tooltip>
+          </q-btn>
+
+          <q-btn
+            flat
+            dense
+            no-caps
+            icon="upload_file"
+            :label="t('connect.credentials.import')"
+            :aria-label="t('connect.credentials.importFull')"
+            @click="openImport"
+          >
+            <q-tooltip>{{ t('connect.credentials.importFull') }}</q-tooltip>
+          </q-btn>
+
+          <q-btn
+            unelevated
+            dense
+            no-caps
+            color="primary"
+            icon="add"
+            :label="t('connect.credentials.create')"
+            @click="openCreate"
           />
         </div>
+      </div>
 
-        <div v-if="tab === 'credentials'" class="cx-workspace" :class="{ 'cx-workspace--inspecting': inspectorOpen }">
-          <div class="cx-workspace__main">
-            <p v-if="!pagedRows.length" class="cap-note cap-note--info">
-              <q-icon name="filter_alt_off" size="16px" />
-              <span class="cap-note__body">{{ t('connect.common.noMatch') }}</span>
-            </p>
-            <div v-else class="cap-grid">
-              <CapCard
-                v-for="row in pagedRows"
-                :key="row.id"
-                icon="key"
-                :code="row.site"
-                :title="row.name"
-                :description="row.note"
-                :status="sensitivityStatus(row)"
-                :facts="cardFacts(row)"
-                :selected="inspected?.id === row.id"
-                @open="inspect(row)"
-              >
-                <template #relation>{{ t('connect.common.updatedAt') }} {{ formatTime(row.updated_at) }}</template>
-                <template #actions>
-                  <q-btn flat dense no-caps icon="edit" :label="t('connect.common.edit')" @click="openEdit(row)" />
-                  <q-btn flat dense round icon="more_horiz" :aria-label="t('connect.common.more')">
-                    <q-menu anchor="bottom right" self="top right">
-                      <q-list dense>
-                        <q-item v-close-popup clickable @click="confirmDelete(row)">
-                          <q-item-section class="text-negative">{{ t('connect.common.remove') }}</q-item-section>
-                        </q-item>
-                      </q-list>
-                    </q-menu>
-                  </q-btn>
-                </template>
-              </CapCard>
-            </div>
-            <AppRegistryPagination
-              v-if="total > pageSize"
-              v-model:page="page"
-              v-model:page-size="pageSize"
-              :page-max="pageMax"
-              :total="total"
-              :loading="loading"
-              :label="t('credentialsPage.paginationLabel')"
-              :page-size-options="[12, 24, 48]"
+      <!-- 主工作区：凭据列表（卡片 / 表格）+ 右侧详情检视面板 -->
+      <div
+        v-if="tab === 'credentials'"
+        class="cx-workspace cred-workspace"
+        :class="{ 'cx-workspace--inspecting': inspectorOpen }"
+      >
+        <div class="cx-workspace__main">
+          <AppStatePanel
+            v-if="!pagedRows.length"
+            variant="empty"
+            icon="filter_alt_off"
+            :title="t('connect.common.noMatch')"
+            :action-label="filtersActive ? t('connect.common.clearFilter') : ''"
+            action-icon="filter_alt_off"
+            @action="resetFilters"
+          />
+
+          <div v-else-if="viewMode === 'cards'" class="cred-grid">
+            <CredentialCard
+              v-for="row in pagedRows"
+              :key="row.id"
+              :row="row"
+              :selected="inspected?.id === row.id"
+              @open="inspect"
+              @edit="openEdit"
+              @rotate="openRotate"
+              @delete="confirmDelete"
+              @contextmenu="openContextMenu"
             />
           </div>
 
-          <AppRegistryInspector
-            v-model="inspectorOpen"
-            :title="inspected?.name ?? ''"
-            :eyebrow="inspected ? `CREDENTIAL / ${inspected.site}` : undefined"
-          >
-            <div v-if="inspected" class="cx-inspect">
-              <div class="cx-inspect__lead">
-                <span class="cap-card__status">
-                  <i class="cap-dot" :class="`cap-dot--${sensitivityStatus(inspected).tone}`" aria-hidden="true" />
-                  {{ sensitivityStatus(inspected).label }}
-                </span>
-              </div>
-              <dl class="cx-facts">
-                <div>
-                  <dt>{{ t('connect.credentials.facts.site') }}</dt>
-                  <dd class="cx-num">{{ inspected.site }}</dd>
-                </div>
-                <div v-if="inspected.url">
-                  <dt>{{ t('connect.credentials.facts.url') }}</dt>
-                  <dd class="cx-num">{{ inspected.url }}</dd>
-                </div>
-                <div>
-                  <dt>{{ t('connect.credentials.facts.username') }}</dt>
-                  <dd class="cx-num">{{ inspected.username || t('connect.common.none') }}</dd>
-                </div>
-                <div>
-                  <dt>{{ t('connect.credentials.facts.kind') }}</dt>
-                  <dd>{{ t(`credentialsPage.kind_${inspected.secret_kind}`) }}</dd>
-                </div>
-                <div v-if="inspected.note">
-                  <dt>{{ t('connect.credentials.facts.note') }}</dt>
-                  <dd>{{ inspected.note }}</dd>
-                </div>
-                <div>
-                  <dt>{{ t('connect.common.createdAt') }}</dt>
-                  <dd class="cx-num">{{ formatTime(inspected.created_at) }}</dd>
-                </div>
-                <div>
-                  <dt>{{ t('connect.common.updatedAt') }}</dt>
-                  <dd class="cx-num">{{ formatTime(inspected.updated_at) }}</dd>
-                </div>
-              </dl>
-              <section class="cx-inspect__section" aria-live="polite">
-                <h3 class="cx-inspect__section-title">{{ t('connect.credentials.recentTitle') }}</h3>
-                <q-linear-progress v-if="inspectedExecsLoading" indeterminate />
-                <p v-else-if="!inspectedExecs.length" class="cx-inspect__empty">
-                  {{ t('connect.credentials.recentEmpty') }}
-                </p>
-                <ul v-else class="cx-rows" role="list">
-                  <li v-for="exec in inspectedExecs" :key="exec.id">
-                    <i class="cap-dot" :class="`cap-dot--${verdictTone(exec.verdict)}`" aria-hidden="true" />
-                    <span class="cx-rows__main">
-                      {{ t(`credentialsPage.verdict_${exec.verdict}`) }} · {{ exec.action }} ·
-                      {{ exec.actor_key || exec.actor_type }}
-                    </span>
-                    <span class="cx-rows__side">{{ formatTime(exec.created_at) }}</span>
-                  </li>
-                </ul>
-              </section>
-            </div>
-            <template v-if="inspected" #footer>
-              <div class="cx-inspect__actions">
-                <q-btn
-                  unelevated
-                  no-caps
-                  color="primary"
-                  icon="key"
-                  :label="t('connect.credentials.rotate')"
-                  @click="openEdit(inspected)"
-                />
-                <q-btn
-                  flat
-                  no-caps
-                  color="negative"
-                  icon="delete"
-                  :label="t('connect.common.remove')"
-                  @click="confirmDelete(inspected)"
-                />
-              </div>
-            </template>
-          </AppRegistryInspector>
+          <CredentialTable
+            v-else
+            :rows="pagedRows"
+            :loading="loading"
+            :selected-id="inspected?.id"
+            @open="inspect"
+            @edit="openEdit"
+            @rotate="openRotate"
+            @delete="confirmDelete"
+            @contextmenu="openContextMenu"
+          />
+
+          <AppRegistryPagination
+            v-if="total > pageSize"
+            v-model:page="page"
+            v-model:page-size="pageSize"
+            :page-max="pageMax"
+            :total="total"
+            :loading="loading"
+            :label="t('credentialsPage.paginationLabel')"
+            :page-size-options="[12, 24, 48]"
+          />
         </div>
 
-        <div v-else class="cx-workspace__main">
-          <AppStatePanel
-            v-if="execState === 'error' || execState === 'forbidden'"
-            :variant="execState"
-            :description="execError"
-            :action-label="execState === 'error' ? t('credentialsPage.retry') : ''"
-            action-icon="refresh"
-            @action="loadExecutions"
-          />
+        <CredentialDetailInspector
+          v-model:open="inspectorOpen"
+          :credential="inspected"
+          :execs="inspectedExecs"
+          :execs-loading="inspectedExecsLoading"
+          :execs-error="inspectedExecsError"
+          @edit="openEdit"
+          @rotate="openRotate"
+          @delete="confirmDelete"
+          @refresh-execs="refreshInspectedExecs"
+          @view-audit="openAuditForCredential"
+        />
+      </div>
+
+      <!-- 执行审计视图 -->
+      <div v-else class="cx-workspace__main">
+        <AppStatePanel
+          v-if="execState === 'error' || execState === 'forbidden'"
+          :variant="execState"
+          :description="execError"
+          :action-label="execState === 'error' ? t('credentialsPage.retry') : ''"
+          action-icon="refresh"
+          @action="loadExecutions"
+        />
+        <AppStatePanel
+          v-else-if="!execLoading && !filteredExecRows.length"
+          variant="empty"
+          icon="history"
+          :title="t('connect.credentials.auditEmptyTitle')"
+          :description="t('connect.credentials.auditEmptyDesc')"
+          :action-label="filtersActive ? t('connect.common.clearFilter') : ''"
+          action-icon="filter_alt_off"
+          @action="resetFilters"
+        />
+        <div v-else class="app-registry-table-shell">
           <AppRegistryTable
-            v-else
-            :rows="execRows"
+            :rows="filteredExecRows"
             :columns="executionColumns"
             row-key="id"
             :loading="execLoading"
             hide-pagination
             :pagination="{ rowsPerPage: 0 }"
           >
+            <template #body-cell-created_at="props">
+              <q-td :props="props" class="cx-num" :title="formatFullCredentialTime(props.row.created_at)">
+                {{ formatTime(props.row.created_at) }}
+              </q-td>
+            </template>
             <template #body-cell-verdict="props">
               <q-td :props="props">
-                <span class="cap-card__status">
+                <span class="td-pill" :class="verdictPillClass(props.row.verdict)">
                   <i class="cap-dot" :class="`cap-dot--${verdictTone(props.row.verdict)}`" aria-hidden="true" />
                   {{ t(`credentialsPage.verdict_${props.row.verdict}`) }}
                 </span>
               </q-td>
-            </template>
-            <template #no-data>
-              <p class="cx-inspect__empty">{{ t('credentialsPage.emptyExecutions') }}</p>
             </template>
           </AppRegistryTable>
           <AppRegistryPagination
@@ -269,149 +354,104 @@
             :label="t('credentialsPage.paginationLabel')"
           />
         </div>
-      </template>
+      </div>
     </template>
 
-    <!-- 新建 / 编辑对话框 -->
-    <AppDialog
-      v-model="editorOpen"
-      persistent
-      size="md"
-      :title="editingId ? t('credentialsPage.dialogEditTitle') : t('credentialsPage.dialogCreateTitle')"
-    >
-      <div class="q-gutter-md">
-        <q-input v-model="form.name" dense outlined :label="t('credentialsPage.fieldName')" :disable="saving" />
-        <q-input
-          v-model="form.site"
-          dense
-          outlined
-          :label="t('credentialsPage.fieldSite')"
-          :hint="t('credentialsPage.fieldSiteHint')"
-          :disable="saving || !!editingId"
-          class="cx-num"
-        />
-        <q-input
-          v-model="form.url"
-          dense
-          outlined
-          :label="t('credentialsPage.fieldUrl')"
-          :disable="saving"
-          class="cx-num"
-        />
-        <q-input v-model="form.username" dense outlined :label="t('credentialsPage.fieldUsername')" :disable="saving" />
-        <div class="row q-col-gutter-md">
-          <div class="col-6">
-            <q-select
-              v-model="form.secret_kind"
-              dense
-              outlined
-              :options="secretKindOptions"
-              :label="t('credentialsPage.fieldKind')"
-              :disable="saving || !!editingId"
-              emit-value
-              map-options
-            />
-          </div>
-          <div class="col-6">
-            <q-select
-              v-model="form.sensitivity"
-              dense
-              outlined
-              :options="sensitivityOptions"
-              :label="t('credentialsPage.fieldSensitivity')"
-              :hint="t('credentialsPage.fieldSensitivityHint')"
-              :disable="saving"
-              emit-value
-              map-options
-              clearable
-            />
-          </div>
-        </div>
-        <q-input
-          v-model="form.secret"
-          dense
-          outlined
-          type="password"
-          :label="editingId ? t('credentialsPage.fieldSecretRotate') : t('credentialsPage.fieldSecret')"
-          :hint="t('credentialsPage.fieldSecretHint')"
-          :disable="saving"
-          autocomplete="new-password"
-          class="cx-num"
-        />
-        <q-input
-          v-model="form.note"
-          dense
-          outlined
-          type="textarea"
-          autogrow
-          :label="t('credentialsPage.fieldNote')"
-          :disable="saving"
-        />
-      </div>
-      <template #actions>
-        <q-btn flat no-caps :label="t('credentialsPage.btnCancel')" :disable="saving" @click="editorOpen = false" />
-        <q-btn
-          color="primary"
-          unelevated
-          no-caps
-          :label="t('credentialsPage.btnSave')"
-          :loading="saving"
-          @click="saveCredential"
-        />
-      </template>
-    </AppDialog>
+    <!-- 业务右键菜单（AGENTS.md §6 第 18 条） -->
+    <CredentialContextMenu
+      :visible="ctxMenu.visible"
+      :x="ctxMenu.x"
+      :y="ctxMenu.y"
+      :row="ctxMenu.row"
+      @select="onContextAction"
+      @close="closeContextMenu"
+    />
+
+    <!-- 新建 / 编辑 / 轮换密钥对话框 -->
+    <CredentialEditorDialog
+      v-model:open="editorOpen"
+      v-model:form="form"
+      :editing-id="editingId"
+      :original="editingRow"
+      :focus-rotate="editorFocusRotate"
+      :saving="saving"
+      @save="saveCredential"
+    />
 
     <!-- Bitwarden 导入对话框 -->
-    <AppDialog v-model="importOpen" persistent size="md" :title="t('credentialsPage.importTitle')">
-      <div class="q-mb-sm text-body2">{{ t('credentialsPage.importHint') }}</div>
-      <q-input
-        v-model="importJson"
-        dense
-        outlined
-        type="textarea"
-        autogrow
-        :label="t('credentialsPage.importJsonLabel')"
-        :disable="importing"
-        class="cx-num"
-      />
+    <CredentialImportDialog v-model:open="importOpen" v-model="importJson" :importing="importing" @run="runImport" />
+
+    <!-- 运行模式与安全边界说明弹框（收敛原首屏整行横幅） -->
+    <AppDialog
+      v-model="vaultModeDialogOpen"
+      position="standard"
+      size="sm"
+      icon="shield"
+      :title="t('connect.credentials.vaultModeTitle')"
+      :subtitle="t('connect.credentials.vaultModeBadge')"
+    >
+      <div class="cred-mode-dialog">
+        <div class="cred-mode-dialog__block">
+          <div class="cred-mode-dialog__label">
+            <q-icon name="construction" size="16px" class="cred-mode-dialog__icon--warn" aria-hidden="true" />
+            <span>{{ t('connect.credentials.vaultModeBoundaryTitle') }}</span>
+          </div>
+          <p class="cred-mode-dialog__desc">{{ t('connect.credentials.executorNote') }}</p>
+        </div>
+
+        <div class="cred-mode-dialog__block">
+          <div class="cred-mode-dialog__label">
+            <q-icon name="verified_user" size="16px" class="cred-mode-dialog__icon--ok" aria-hidden="true" />
+            <span>{{ t('connect.credentials.vaultModeSecurityTitle') }}</span>
+          </div>
+          <p class="cred-mode-dialog__desc">{{ t('connect.credentials.vaultModeSecurityDesc') }}</p>
+        </div>
+      </div>
+
       <template #actions>
-        <q-btn flat no-caps :label="t('credentialsPage.btnCancel')" :disable="importing" @click="importOpen = false" />
-        <q-btn
-          color="primary"
-          unelevated
-          no-caps
-          :label="t('credentialsPage.btnImportRun')"
-          :loading="importing"
-          @click="runImport"
-        />
+        <q-btn flat no-caps :label="t('shell.common.close')" @click="vaultModeDialogOpen = false" />
       </template>
     </AppDialog>
   </q-page>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, reactive, ref } from 'vue';
+import { useQuasar } from 'quasar';
 import AppDialog from '../components/common/AppDialog.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
-import AppRegistryInspector from '../components/layout/AppRegistryInspector.vue';
 import AppRegistryPagination from '../components/layout/AppRegistryPagination.vue';
 import AppRegistryTable from '../components/layout/AppRegistryTable.vue';
-import CapCard from '../components/capability/CapCard.vue';
 import CapStats from '../components/capability/CapStats.vue';
-import type { CapFact, CapStatus, CapTone } from '../components/capability/capTypes';
 import ConnectGuide from '../components/connect/ConnectGuide.vue';
+import CredentialCard from '../components/credentials/CredentialCard.vue';
+import CredentialContextMenu, {
+  type CredentialContextAction,
+} from '../components/credentials/CredentialContextMenu.vue';
+import CredentialDetailInspector from '../components/credentials/CredentialDetailInspector.vue';
+import CredentialEditorDialog from '../components/credentials/CredentialEditorDialog.vue';
+import CredentialImportDialog from '../components/credentials/CredentialImportDialog.vue';
+import CredentialTable from '../components/credentials/CredentialTable.vue';
 import { useCredentialsPage } from '../features/credentials/useCredentialsPage';
 import {
   CREDENTIAL_SECRET_KIND_OPTIONS,
   type CredentialExecutionRow,
   type CredentialRow,
 } from '../features/credentials/types';
+import {
+  credentialVerdictTone as verdictTone,
+  formatFullCredentialTime,
+  isSafeHttpUrl,
+} from '../features/credentials/credentialUi';
 import { formatConnectTime as formatTime } from '../features/connect/format';
 import { resolvePageState } from './pageState';
+
+const $q = useQuasar();
 
 const {
   t,
   tab,
+  viewMode,
   rows,
   total,
   loading,
@@ -420,7 +460,11 @@ const {
   forbidden,
   siteFilter,
   sensitivityFilter,
+  kindFilter,
   highCount,
+  kindCounts,
+  filtersActive,
+  resetFilters,
   page,
   pageSize,
   pageMax,
@@ -430,13 +474,19 @@ const {
   inspectorOpen,
   inspectedExecs,
   inspectedExecsLoading,
+  inspectedExecsError,
   inspect,
+  refreshInspectedExecs,
+  openAuditForCredential,
   editorOpen,
   editingId,
+  editingRow,
+  editorFocusRotate,
   saving,
   form,
   openCreate,
   openEdit,
+  openRotate,
   saveCredential,
   confirmDelete,
   importOpen,
@@ -445,16 +495,32 @@ const {
   openImport,
   runImport,
   execRows,
+  filteredExecRows,
   execTotal,
   execLoading,
   execError,
   execForbidden,
   execSiteFilter,
+  execVerdictFilter,
   execPage,
   execPageSize,
   execPageMax,
   loadExecutions,
 } = useCredentialsPage();
+
+const vaultModeDialogOpen = ref(false);
+
+const ctxMenu = reactive<{
+  visible: boolean;
+  x: number;
+  y: number;
+  row: CredentialRow | null;
+}>({
+  visible: false,
+  x: 0,
+  y: 0,
+  row: null,
+});
 
 const execState = computed(() =>
   resolvePageState({
@@ -466,11 +532,18 @@ const execState = computed(() =>
 );
 
 const stats = computed(() => [
-  { key: '', label: t('connect.common.all'), value: rows.value.length, clickable: true },
+  {
+    key: '',
+    label: t('connect.common.all'),
+    value: rows.value.length,
+    sub: t('connect.credentials.statsAllSub', kindCounts.value),
+    clickable: true,
+  },
   {
     key: 'normal',
     label: t('connect.credentials.normal'),
     value: rows.value.length - highCount.value,
+    sub: t('connect.credentials.statsNormalSub'),
     tone: 'ok' as const,
     clickable: true,
   },
@@ -478,9 +551,22 @@ const stats = computed(() => [
     key: 'high',
     label: t('connect.credentials.high'),
     value: highCount.value,
+    sub: t('connect.credentials.statsHighSub'),
     tone: 'watch' as const,
     clickable: true,
   },
+]);
+
+const kindFilterOptions = computed(() => [
+  { value: '', label: t('connect.credentials.allKinds') },
+  ...CREDENTIAL_SECRET_KIND_OPTIONS.map((v) => ({ value: v, label: t(`credentialsPage.kind_${v}`) })),
+]);
+
+const verdictFilterOptions = computed(() => [
+  { value: '', label: t('connect.credentials.allVerdicts') },
+  { value: 'allowed', label: t('credentialsPage.verdict_allowed') },
+  { value: 'denied', label: t('connect.credentials.verdictGroupDenied') },
+  { value: 'failed', label: t('credentialsPage.verdict_failed') },
 ]);
 
 function pickStat(key: string) {
@@ -488,32 +574,71 @@ function pickStat(key: string) {
   sensitivityFilter.value = sensitivityFilter.value === key ? '' : key;
 }
 
-function sensitivityStatus(row: CredentialRow): CapStatus {
-  return row.sensitivity === 'high'
-    ? { tone: 'watch', label: t('connect.credentials.high') }
-    : { tone: 'ok', label: t('connect.credentials.normal') };
+function verdictPillClass(verdict: string): string {
+  const tone = verdictTone(verdict);
+  if (tone === 'ok') return 'td-pill--ok';
+  if (tone === 'watch') return 'td-pill--warn';
+  return 'td-pill--danger';
 }
 
-function cardFacts(row: CredentialRow): CapFact[] {
-  return [
-    { label: t('connect.credentials.facts.username'), value: row.username || t('connect.common.none') },
-    { label: t('connect.credentials.facts.kind'), value: t(`credentialsPage.kind_${row.secret_kind}`) },
-  ];
+function onPageContextMenu(evt: MouseEvent) {
+  const target = evt.target;
+  if (target instanceof HTMLElement) {
+    const editable = target.closest('input, textarea, [contenteditable="true"]');
+    if (editable) return;
+  }
+  evt.preventDefault();
+  closeContextMenu();
 }
 
-function verdictTone(verdict: string): CapTone {
-  if (verdict === 'allowed') return 'ok';
-  if (verdict === 'failed') return 'watch';
-  return 'alert';
+function openContextMenu(evt: MouseEvent, row: CredentialRow) {
+  ctxMenu.x = evt.clientX;
+  ctxMenu.y = evt.clientY;
+  ctxMenu.row = row;
+  ctxMenu.visible = true;
 }
 
-const secretKindOptions = computed(() =>
-  CREDENTIAL_SECRET_KIND_OPTIONS.map((v) => ({ value: v, label: t(`credentialsPage.kind_${v}`) })),
-);
-const sensitivityOptions = computed(() => [
-  { value: 'normal', label: t('credentialsPage.sensitivityNormal') },
-  { value: 'high', label: t('credentialsPage.sensitivityHigh') },
-]);
+function closeContextMenu() {
+  ctxMenu.visible = false;
+}
+
+async function copyAndNotify(value: string) {
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+    $q.notify({ type: 'positive', message: t('connect.common.copied'), timeout: 1400 });
+  } catch {
+    // 忽略无剪贴板权限时的错误
+  }
+}
+
+function onContextAction(action: CredentialContextAction, row: CredentialRow) {
+  switch (action) {
+    case 'inspect':
+      void inspect(row);
+      break;
+    case 'edit':
+      openEdit(row);
+      break;
+    case 'rotate':
+      openRotate(row);
+      break;
+    case 'copySite':
+      void copyAndNotify(row.site);
+      break;
+    case 'copyUsername':
+      void copyAndNotify(row.username);
+      break;
+    case 'openUrl':
+      if (isSafeHttpUrl(row.url)) {
+        window.open(row.url, '_blank', 'noopener,noreferrer');
+      }
+      break;
+    case 'delete':
+      void confirmDelete(row);
+      break;
+  }
+}
 
 const executionColumns = computed(() => [
   {
@@ -522,7 +647,6 @@ const executionColumns = computed(() => [
     field: 'created_at',
     align: 'left' as const,
     classes: 'cx-num',
-    format: (v: string) => formatTime(v),
   },
   { name: 'site', label: t('credentialsPage.colSite'), field: 'site', align: 'left' as const, classes: 'cx-num' },
   { name: 'action', label: t('credentialsPage.colAction'), field: 'action', align: 'left' as const },
@@ -551,3 +675,87 @@ const executionColumns = computed(() => [
   { name: 'reason', label: t('credentialsPage.colReason'), field: 'reason', align: 'left' as const },
 ]);
 </script>
+
+<style scoped lang="sass">
+.cred-bar__select
+  flex: 0 1 132px
+  min-width: 112px
+
+.cred-view-toggle
+  display: inline-flex
+  align-items: center
+  gap: calc(var(--nt-space-1) / 2)
+  padding: calc(var(--nt-space-1) / 2)
+  background: var(--nt-tab-track-bg, var(--nt-tile-bg))
+  border: 1px solid var(--nt-tab-track-border, var(--nt-border-1))
+  border-radius: var(--nt-radius-m)
+
+.cred-view-toggle__btn
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 28px
+  height: 26px
+  padding: 0
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    color: var(--nt-text-0)
+
+  &[aria-pressed='true']
+    background: var(--nt-tab-active-bg, var(--nt-accent-soft))
+    border-color: var(--nt-tab-active-border, var(--nt-accent-border))
+    color: var(--nt-accent)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 1px
+
+.cred-grid
+  display: grid
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr))
+  gap: var(--nt-space-3)
+
+@media (min-width: 1440px)
+  .cred-workspace.cx-workspace--inspecting
+    grid-template-columns: minmax(0, 1fr) minmax(380px, 440px)
+
+.cred-mode-dialog
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+
+.cred-mode-dialog__block
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+
+.cred-mode-dialog__label
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+
+.cred-mode-dialog__icon--warn
+  color: var(--nt-warn)
+
+.cred-mode-dialog__icon--ok
+  color: var(--nt-success)
+
+.cred-mode-dialog__desc
+  margin: 0
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.6
+</style>

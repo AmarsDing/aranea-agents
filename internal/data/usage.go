@@ -28,20 +28,26 @@ func (r *usageRepo) GetModelUsageSummary(ctx context.Context, query biz.UsageQue
 		 COALESCE(SUM(CASE WHEN ` + sqlUsageStatusSuccess + ` THEN 1 ELSE 0 END), 0),
 		 COALESCE(SUM(CASE WHEN ` + sqlUsageStatusFailed + ` THEN 1 ELSE 0 END), 0),
 		 COALESCE(SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END), 0),
-		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(total_tokens), 0),
-		 COALESCE(SUM(total_cost_micro_usd), 0), COALESCE(AVG(latency_ms), 0), COALESCE(AVG(tokens_per_second), 0)
+		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+		 COALESCE(SUM(cached_input_tokens), 0), COALESCE(SUM(COALESCE(cache_write_tokens, 0)), 0),
+		 COALESCE(SUM(reasoning_tokens), 0), COALESCE(SUM(embedding_tokens), 0),
+		 COALESCE(SUM(total_tokens), 0),
+		 COALESCE(SUM(total_cost_micro_usd), 0), ` + sqlUsageAvgLatency + `, ` + sqlUsageAvgTTFT + `, ` + sqlUsageAvgTPS + `
 		 FROM model_token_usage_events` + where
 	q = r.data.Dialect().RenumberPlaceholders(q)
 	var v biz.UsageSummary
 	err := queryRowScan(ctx, r.data.RWDB().ReadDB(ctx), q, args,
 		&v.CallCount, &v.RequestCount, &v.SuccessCount, &v.FailedCount, &v.CancelledCount,
-		&v.InputTokens, &v.OutputTokens, &v.TotalTokens, &v.TotalCostMicroUSD, &v.AvgLatencyMS, &v.AvgTokensPerSecond)
+		&v.InputTokens, &v.OutputTokens, &v.CachedInputTokens, &v.CacheWriteTokens,
+		&v.ReasoningTokens, &v.EmbeddingTokens, &v.TotalTokens,
+		&v.TotalCostMicroUSD, &v.AvgLatencyMS, &v.AvgTTFTMS, &v.AvgTokensPerSecond)
 	if err != nil {
 		return biz.UsageSummary{}, entErrToBizErr(err, apierror.DomainData)
 	}
 	if v.RequestCount > 0 {
 		v.SuccessRate = float64(v.SuccessCount) / float64(v.RequestCount)
 	}
+	v.CacheHitRate = computeCacheHitRate(v.CachedInputTokens, v.InputTokens)
 	return v, nil
 }
 
@@ -49,12 +55,14 @@ func (r *usageRepo) ListModelUsageTrends(ctx context.Context, query biz.UsageQue
 	where, args := usageWhere(r.data.Dialect(), query, true)
 	q := r.data.Dialect().RenumberPlaceholders(`SELECT date_key,
 		 COALESCE(SUM(call_count), 0),
-		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(total_tokens), 0),
+		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+		 COALESCE(SUM(cached_input_tokens), 0), COALESCE(SUM(COALESCE(cache_write_tokens, 0)), 0),
+		 COALESCE(SUM(total_tokens), 0),
 		 COALESCE(SUM(total_cost_micro_usd), 0),
 		 COALESCE(SUM(CASE WHEN ` + sqlUsageStatusSuccess + ` THEN 1 ELSE 0 END), 0),
 		 COALESCE(SUM(CASE WHEN ` + sqlUsageStatusFailed + ` THEN 1 ELSE 0 END), 0),
 		 COALESCE(SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END), 0),
-		 COALESCE(AVG(latency_ms), 0), COALESCE(AVG(tokens_per_second), 0)
+		 ` + sqlUsageAvgLatency + `, ` + sqlUsageAvgTTFT + `, ` + sqlUsageAvgTPS + `
 		 FROM model_token_usage_events` + where + ` GROUP BY date_key ORDER BY date_key ASC`)
 	rows, err := r.data.RW().Read(ctx).QueryContext(ctx, q, args...)
 	if err != nil {
@@ -64,9 +72,10 @@ func (r *usageRepo) ListModelUsageTrends(ctx context.Context, query biz.UsageQue
 	var result []biz.UsageTrendPoint
 	for rows.Next() {
 		var point biz.UsageTrendPoint
-		if err = rows.Scan(&point.DateKey, &point.CallCount, &point.InputTokens, &point.OutputTokens, &point.TotalTokens, &point.TotalCostMicroUSD, &point.SuccessCount, &point.FailedCount, &point.CancelledCount, &point.AvgLatencyMS, &point.AvgTokensPerSecond); err != nil {
+		if err = rows.Scan(&point.DateKey, &point.CallCount, &point.InputTokens, &point.OutputTokens, &point.CachedInputTokens, &point.CacheWriteTokens, &point.TotalTokens, &point.TotalCostMicroUSD, &point.SuccessCount, &point.FailedCount, &point.CancelledCount, &point.AvgLatencyMS, &point.AvgTTFTMS, &point.AvgTokensPerSecond); err != nil {
 			return nil, entErrToBizErr(err, apierror.DomainData)
 		}
+		point.CacheHitRate = computeCacheHitRate(point.CachedInputTokens, point.InputTokens)
 		result = append(result, point)
 	}
 	return result, entErrToBizErr(rows.Err(), apierror.DomainData)
@@ -76,8 +85,12 @@ func (r *usageRepo) ListTopModelUsage(ctx context.Context, query biz.UsageQuery)
 	where, args := usageWhere(r.data.Dialect(), query, true)
 	args = append(args, usageLimit(query.Limit))
 	q := r.data.Dialect().RenumberPlaceholders(`SELECT provider_code, model_api_id, MAX(model_display_name),
-		 COALESCE(SUM(call_count), 0), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(total_tokens), 0),
-		 COALESCE(SUM(total_cost_micro_usd), 0), COALESCE(AVG(latency_ms), 0), COALESCE(AVG(tokens_per_second), 0),
+		 COALESCE(SUM(call_count), 0),
+		 COALESCE(SUM(CASE WHEN ` + sqlUsageStatusFailed + ` THEN 1 ELSE 0 END), 0),
+		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+		 COALESCE(SUM(cached_input_tokens), 0), COALESCE(SUM(COALESCE(cache_write_tokens, 0)), 0),
+		 COALESCE(SUM(total_tokens), 0),
+		 COALESCE(SUM(total_cost_micro_usd), 0), ` + sqlUsageAvgLatency + `, ` + sqlUsageAvgTTFT + `, ` + sqlUsageAvgTPS + `,
 		 COALESCE(1.0 * SUM(CASE WHEN ` + sqlUsageStatusSuccess + ` THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 0)
 		 FROM model_token_usage_events` + where + ` GROUP BY provider_code, model_api_id ORDER BY SUM(total_cost_micro_usd) DESC, SUM(call_count) DESC LIMIT ?`)
 	rows, err := r.data.RW().Read(ctx).QueryContext(ctx, q, args...)
@@ -88,9 +101,10 @@ func (r *usageRepo) ListTopModelUsage(ctx context.Context, query biz.UsageQuery)
 	var result []biz.UsageBreakdownRow
 	for rows.Next() {
 		var item biz.UsageBreakdownRow
-		if err = rows.Scan(&item.ProviderCode, &item.ModelAPIID, &item.ModelDisplayName, &item.CallCount, &item.InputTokens, &item.OutputTokens, &item.TotalTokens, &item.TotalCostMicroUSD, &item.AvgLatencyMS, &item.AvgTokensPerSecond, &item.SuccessRate); err != nil {
+		if err = rows.Scan(&item.ProviderCode, &item.ModelAPIID, &item.ModelDisplayName, &item.CallCount, &item.FailedCount, &item.InputTokens, &item.OutputTokens, &item.CachedInputTokens, &item.CacheWriteTokens, &item.TotalTokens, &item.TotalCostMicroUSD, &item.AvgLatencyMS, &item.AvgTTFTMS, &item.AvgTokensPerSecond, &item.SuccessRate); err != nil {
 			return nil, entErrToBizErr(err, apierror.DomainData)
 		}
+		item.CacheHitRate = computeCacheHitRate(item.CachedInputTokens, item.InputTokens)
 		result = append(result, item)
 	}
 	return mergeUsageBreakdownByAlias(result), entErrToBizErr(rows.Err(), apierror.DomainData)
@@ -114,7 +128,11 @@ const sqlUsageEventNames = `,
 
 func (r *usageRepo) ListModelUsageEvents(ctx context.Context, query biz.UsageQuery) ([]biz.TokenUsageEvent, error) {
 	where, args := usageWhere(r.data.Dialect(), query, false)
-	args = append(args, usageLimit(query.Limit), usageOffset(query.Offset))
+	limit := usageLimit(query.Limit)
+	if query.Export {
+		limit = usageExportLimit(query.Limit)
+	}
+	args = append(args, limit, usageOffset(query.Offset))
 	q := r.data.Dialect().RenumberPlaceholders(`SELECT id, occurred_at, date_key, hour_key, workspace_id, user_id, team_id, agent_id, agent_key, session_id, message_id, request_id,
 	 provider_code, COALESCE(canonical_provider_code, ''), provider_type, provider_display_name, model_api_id, model_display_name, model_category_json, usage_kind, call_count,
 	 input_tokens, output_tokens, cached_input_tokens, COALESCE(cache_write_tokens, 0), reasoning_tokens, embedding_tokens, total_tokens,
@@ -154,8 +172,12 @@ func (r *usageRepo) ListTopAgentUsage(ctx context.Context, query biz.UsageQuery)
 	where, args := usageWhere(r.data.Dialect(), query, true)
 	args = append(args, usageLimit(query.Limit))
 	q := r.data.Dialect().RenumberPlaceholders(`SELECT agent_id, agent_key,
-		 COALESCE(SUM(call_count), 0), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(total_tokens), 0),
-		 COALESCE(SUM(total_cost_micro_usd), 0), COALESCE(AVG(latency_ms), 0), COALESCE(AVG(tokens_per_second), 0),
+		 COALESCE(SUM(call_count), 0),
+		 COALESCE(SUM(CASE WHEN ` + sqlUsageStatusFailed + ` THEN 1 ELSE 0 END), 0),
+		 COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+		 COALESCE(SUM(cached_input_tokens), 0), COALESCE(SUM(COALESCE(cache_write_tokens, 0)), 0),
+		 COALESCE(SUM(total_tokens), 0),
+		 COALESCE(SUM(total_cost_micro_usd), 0), ` + sqlUsageAvgLatency + `, ` + sqlUsageAvgTTFT + `, ` + sqlUsageAvgTPS + `,
 		 COALESCE(1.0 * SUM(CASE WHEN ` + sqlUsageStatusSuccess + ` THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 0)
 		 FROM model_token_usage_events` + where + ` GROUP BY agent_id, agent_key ORDER BY SUM(total_cost_micro_usd) DESC, SUM(call_count) DESC LIMIT ?`)
 	rows, err := r.data.RW().Read(ctx).QueryContext(ctx, q, args...)
@@ -166,9 +188,10 @@ func (r *usageRepo) ListTopAgentUsage(ctx context.Context, query biz.UsageQuery)
 	var result []biz.UsageBreakdownRow
 	for rows.Next() {
 		var item biz.UsageBreakdownRow
-		if err = rows.Scan(&item.AgentID, &item.AgentKey, &item.CallCount, &item.InputTokens, &item.OutputTokens, &item.TotalTokens, &item.TotalCostMicroUSD, &item.AvgLatencyMS, &item.AvgTokensPerSecond, &item.SuccessRate); err != nil {
+		if err = rows.Scan(&item.AgentID, &item.AgentKey, &item.CallCount, &item.FailedCount, &item.InputTokens, &item.OutputTokens, &item.CachedInputTokens, &item.CacheWriteTokens, &item.TotalTokens, &item.TotalCostMicroUSD, &item.AvgLatencyMS, &item.AvgTTFTMS, &item.AvgTokensPerSecond, &item.SuccessRate); err != nil {
 			return nil, entErrToBizErr(err, apierror.DomainData)
 		}
+		item.CacheHitRate = computeCacheHitRate(item.CachedInputTokens, item.InputTokens)
 		result = append(result, item)
 	}
 	return result, entErrToBizErr(rows.Err(), apierror.DomainData)
@@ -198,7 +221,7 @@ func scanTokenUsageEvent(row scanner) (biz.TokenUsageEvent, error) {
 func usageWhere(d Dialect, query biz.UsageQuery, billableOnly bool) (string, []any) {
 	parts := []string{}
 	args := []any{}
-	if billableOnly {
+	if billableOnly && query.UsageKind != bizusage.KindTeamTurn {
 		parts = append(parts, sqlUsageBillableKind)
 	}
 	if query.StartDate != "" {
@@ -238,6 +261,8 @@ func usageWhere(d Dialect, query biz.UsageQuery, billableOnly bool) (string, []a
 		switch query.Status {
 		case "abnormal", "error":
 			parts = append(parts, "(status NOT IN ('success', 'ok'))")
+		case "failed":
+			parts = append(parts, "(status IN ('failed', 'error'))")
 		case "success":
 			parts = append(parts, "(status IN ('success', 'ok'))")
 		default:
@@ -265,6 +290,15 @@ func usageLimit(limit int) int {
 	}
 	if limit > 200 {
 		return 200
+	}
+	return limit
+}
+
+const usageExportMaxLimit = 5000
+
+func usageExportLimit(limit int) int {
+	if limit <= 0 || limit > usageExportMaxLimit {
+		return usageExportMaxLimit
 	}
 	return limit
 }

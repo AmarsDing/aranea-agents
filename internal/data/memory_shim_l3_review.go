@@ -66,6 +66,15 @@ func (r *l3FactRepo) ReviewFactRow(ctx context.Context, in biz.FactReview) ([]by
 		return nil, apierror.BadRequest("MEMORY", "unknown fact review action: "+action)
 	}
 
+	// Archive is the memory center's "forget": like a delete, the verbatim
+	// evidence of the source turn goes too, or recall would bring it back.
+	var srcUser, srcSession, srcMessage string
+	if action == biz.FactReviewArchive {
+		_ = queryRowScan(ctx, r.data.RWDB().ReadDB(ctx),
+			d.RenumberPlaceholders(`SELECT user_id, source_session_id, source_message_id FROM memory_facts WHERE id = ?`),
+			[]any{factID}, &srcUser, &srcSession, &srcMessage)
+	}
+
 	var result []byte
 	err := r.data.ExecInTx(ctx, func(txCtx context.Context) error {
 		if action == biz.FactReviewRefine {
@@ -100,6 +109,13 @@ func (r *l3FactRepo) ReviewFactRow(ctx context.Context, in biz.FactReview) ([]by
 	})
 	if err != nil {
 		return nil, entErrToBizErr(err, "MEMORY_L3")
+	}
+	switch action {
+	case biz.FactReviewArchive, biz.FactReviewDispute, biz.FactReviewDeprecate:
+		r.purgeInvalidatedFactVectors(ctx, factID)
+	}
+	if action == biz.FactReviewArchive {
+		purgeEvidenceForDeletedFact(ctx, r.data, srcUser, srcSession, srcMessage)
 	}
 	return result, nil
 }
@@ -219,41 +235,65 @@ func (r *l3FactRepo) ListConflictingFacts(ctx context.Context, scopeType, scopeI
 	return out, total, entErrToBizErr(rows.Err(), "MEMORY_L3")
 }
 
-// SupersedeFact marks oldID as superseded by newID so the old statement no
-// longer participates in recall or conflict arbitration.
+// SupersedeFact marks oldID as superseded by newID (keeping bi-temporal
+// valid_until synchronized with status='superseded' and purging stale vector
+// rows) so the old statement no longer participates in recall or arbitration.
 func (r *l3FactRepo) SupersedeFact(ctx context.Context, oldID, newID string) error {
 	if oldID == "" || newID == "" || oldID == newID {
 		return nil
 	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
 	_, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx,
-		r.data.Dialect().RenumberPlaceholders(`UPDATE memory_facts SET status = 'superseded', superseded_by = ?, updated_at = ? WHERE id = ? AND status = 'active'`),
-		newID, time.Now().UTC().Format(time.RFC3339Nano), oldID)
-	return entErrToBizErr(err, "MEMORY_L3")
+		r.data.Dialect().RenumberPlaceholders(`UPDATE memory_facts SET status = 'superseded', superseded_by = ?, valid_until = CASE WHEN valid_until = '' THEN ? ELSE valid_until END, updated_at = ? WHERE id = ? AND status = 'active'`),
+		newID, now, now, oldID)
+	if err != nil {
+		return entErrToBizErr(err, "MEMORY_L3")
+	}
+	r.purgeInvalidatedFactVectors(ctx, oldID)
+	return nil
 }
 
 // ListActivePreferenceFacts returns active facts of the given kinds within the
 // user+agent scopes, ordered by importance DESC, updated_at DESC (FR-M3 pinned
-// preference injection).
+// preference injection). Enforces the user-scope PII gate so unapproved PII
+// rows never bypass isolation into pinned prompts or profile cards.
 func (r *l3FactRepo) ListActivePreferenceFacts(ctx context.Context, agentID, userID string, kinds []string, limit int32) ([][]byte, error) {
 	if len(kinds) == 0 {
 		return nil, nil
 	}
+	agentID = strings.TrimSpace(agentID)
+	userID = strings.TrimSpace(userID)
+	if agentID == "" && userID == "" {
+		return nil, nil
+	}
 	kindPH := make([]string, len(kinds))
-	args := make([]any, 0, len(kinds)+4)
+	args := make([]any, 0, len(kinds)+5)
 	for i, k := range kinds {
 		kindPH[i] = "?"
 		args = append(args, k)
 	}
+	var scopeBranches []string
+	if userID != "" {
+		scopeBranches = append(scopeBranches, "(scope_type = 'user' AND scope_id = ?)")
+		args = append(args, userID)
+		if agentID != "" {
+			scopeBranches = append(scopeBranches, "(scope_type = 'agent' AND scope_id = ? AND user_id = ?)")
+			args = append(args, agentID, userID)
+		}
+	} else if agentID != "" {
+		scopeBranches = append(scopeBranches, "(scope_type = 'agent' AND scope_id = ?)")
+		args = append(args, agentID)
+	}
 	where := " WHERE status = 'active' AND deleted_at = '' AND valid_until = ''" +
+		" AND " + factPIIGateClause +
 		" AND fact_kind IN (" + strings.Join(kindPH, ",") + ")" +
-		" AND ((scope_type = 'user' AND scope_id = ?) OR (scope_type = 'agent' AND scope_id = ?))"
-	args = append(args, userID, agentID)
+		" AND (" + strings.Join(scopeBranches, " OR ") + ")"
 	lim := int(limit)
 	if lim <= 0 {
 		lim = 10
 	}
-	if lim > 50 {
-		lim = 50
+	if lim > 200 {
+		lim = 200
 	}
 	q := sqlFactSelect + where + ` ORDER BY importance DESC, updated_at DESC LIMIT ?`
 	args = append(args, lim)
@@ -321,7 +361,7 @@ func (r *l3FactRepo) ListPIIFlaggedFacts(ctx context.Context, scopeType, scopeID
 
 func (r *l3FactRepo) ApprovePIIFact(ctx context.Context, factID string) error {
 	_, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx,
-		r.data.Dialect().RenumberPlaceholders(`UPDATE memory_facts SET pii_flag = 0, statement = COALESCE(NULLIF(redacted_statement, ''), statement), redacted_statement = '', pii_types = '[]', updated_at = ? WHERE id = ?`),
+		r.data.Dialect().RenumberPlaceholders(`UPDATE memory_facts SET pii_flag = 0, statement = COALESCE(NULLIF(redacted_statement, ''), statement), statement_normalized = LOWER(COALESCE(NULLIF(redacted_statement, ''), statement)), redacted_statement = '', pii_types = '[]', embedding_status = 'stale', updated_at = ? WHERE id = ?`),
 		time.Now().UTC().Format(time.RFC3339Nano), factID)
 	return entErrToBizErr(err, "MEMORY_L3")
 }
@@ -330,5 +370,9 @@ func (r *l3FactRepo) RejectPIIFact(ctx context.Context, factID string) error {
 	_, err := r.data.RWDB().WriteDB(ctx).ExecContext(ctx,
 		r.data.Dialect().RenumberPlaceholders(`UPDATE memory_facts SET status = 'redacted', updated_at = ? WHERE id = ?`),
 		time.Now().UTC().Format(time.RFC3339Nano), factID)
-	return entErrToBizErr(err, "MEMORY_L3")
+	if err != nil {
+		return entErrToBizErr(err, "MEMORY_L3")
+	}
+	r.purgeInvalidatedFactVectors(ctx, factID)
+	return nil
 }

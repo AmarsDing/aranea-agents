@@ -222,10 +222,10 @@ function onConfirm(reply: ToolConfirmReply) {
 <style lang="sass" scoped>
 .confirm-block
   border-radius: 8px
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
 
   &--blocked
-    padding: 10px 12px
+    padding: var(--nt-space-2) var(--nt-space-3)
     background: color-mix(in srgb, var(--color-warning) 8%, transparent)
     border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent)
     border-left: 3px solid var(--color-warning)
@@ -233,31 +233,31 @@ function onConfirm(reply: ToolConfirmReply) {
   &--approved
     display: flex
     align-items: center
-    gap: 6px
-    padding: 4px 10px
+    gap: var(--nt-space-2)
+    padding: var(--nt-space-1) var(--nt-space-3)
     border-left: 3px solid var(--color-success)
     background: var(--glass-surface)
 
   &--rejected
     display: flex
     align-items: center
-    gap: 6px
-    padding: 4px 10px
+    gap: var(--nt-space-2)
+    padding: var(--nt-space-1) var(--nt-space-3)
     border-left: 3px solid var(--color-danger)
     background: var(--glass-surface)
 
   &--timeout
     display: flex
     align-items: center
-    gap: 6px
-    padding: 4px 10px
+    gap: var(--nt-space-2)
+    padding: var(--nt-space-1) var(--nt-space-3)
     border-left: 3px solid var(--color-warning)
     background: var(--glass-surface)
 
   &--timeout-retry
     align-items: flex-start
     flex-wrap: wrap
-    padding: 8px 10px
+    padding: var(--nt-space-2) var(--nt-space-3)
 
     .confirm-block__summary
       color: var(--color-text-primary)
@@ -266,11 +266,11 @@ function onConfirm(reply: ToolConfirmReply) {
   &__header
     display: flex
     align-items: center
-    gap: 6px
-    margin-bottom: 6px
+    gap: var(--nt-space-2)
+    margin-bottom: var(--nt-space-2)
 
   &__icon
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
     flex-shrink: 0
 
   &__label
@@ -278,15 +278,15 @@ function onConfirm(reply: ToolConfirmReply) {
     color: var(--color-warning)
 
   &__danger
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     font-weight: 600
-    padding: 1px 6px
-    border-radius: 4px
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+    border-radius: var(--nt-radius-s)
     color: var(--color-on-accent)
     background: var(--color-danger)
 
   &__countdown
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--color-text-tertiary)
     margin-left: auto
 
@@ -299,21 +299,21 @@ function onConfirm(reply: ToolConfirmReply) {
     display: flex
     align-items: center
     gap: var(--nt-space-1)
-    margin-bottom: 6px
+    margin-bottom: var(--nt-space-2)
 
   &__tool-label
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--color-text-tertiary)
 
   &__tool-value
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-secondary)
     font-weight: 500
 
   &__detail-label
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--color-text-secondary)
-    margin-bottom: 2px
+    margin-bottom: calc(var(--nt-space-1) / 2)
 
   &__args
     margin-bottom: var(--nt-space-2)
@@ -321,13 +321,13 @@ function onConfirm(reply: ToolConfirmReply) {
   &__actions
     display: flex
     flex-wrap: wrap
-    gap: 6px
+    gap: var(--nt-space-2)
 
   &__btn
     padding: var(--nt-space-1) var(--nt-space-3)
     border-radius: 6px
     border: none
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     font-weight: 500
     cursor: pointer
     transition: opacity 0.15s ease
@@ -360,7 +360,7 @@ function onConfirm(reply: ToolConfirmReply) {
     color: var(--color-text-secondary)
 
   &__tool-inline
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     color: var(--color-text-tertiary)
 
 // 移动端（<600px，72 §3.2 触控化）：确认按钮纵向堆叠、全宽、触控目标 ≥44px
@@ -374,5 +374,5 @@ function onConfirm(reply: ToolConfirmReply) {
     &__btn
       width: 100%
       min-height: 44px
-      font-size: 14px
+      font-size: var(--nt-fs-body)
 </style>

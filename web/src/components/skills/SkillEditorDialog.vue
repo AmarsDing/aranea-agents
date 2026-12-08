@@ -4,71 +4,102 @@
     title="编辑 Skill 文件"
     :subtitle="skill?.name"
     size="xl"
+    card-class="skill-editor-dialog"
     persistent
     @update:model-value="onDialogUpdate"
   >
-    <div class="app-dual-column-editor">
-      <q-card flat bordered class="app-dual-column-editor__sidebar app-glass-panel">
-        <q-list separator>
-          <q-item v-if="filesLoading">
-            <q-item-section>正在加载文件...</q-item-section>
-          </q-item>
-          <q-item
+    <div class="skill-editor">
+      <aside class="skill-editor__sidebar" aria-label="Skill 文件列表">
+        <div class="skill-editor__sidebar-head">
+          <span class="skill-editor__sidebar-title">目录文件</span>
+          <span class="skill-editor__count cap-mono">{{ files.length }}</span>
+        </div>
+
+        <div class="skill-editor__file-list">
+          <div v-if="filesLoading" class="skill-editor__empty">
+            <q-spinner color="primary" size="20px" />
+            <span>正在加载文件…</span>
+          </div>
+          <div v-else-if="files.length === 0" class="skill-editor__empty">该 Skill 暂无可编辑文件</div>
+          <button
             v-for="file in files"
+            v-else
             :key="file.path"
-            clickable
-            :active="file.path === selectedFile?.path"
+            type="button"
+            class="skill-editor__file-item"
+            :class="{ 'skill-editor__file-item--active': file.path === selectedFile?.path }"
+            :title="file.path"
             @click="selectFile(file.path)"
           >
-            <q-item-section avatar>
-              <q-icon :name="fileIcon(file.language)" />
-            </q-item-section>
-            <q-item-section>
-              <q-item-label>{{ file.name }}</q-item-label>
-              <q-item-label caption>{{ file.path }}</q-item-label>
-            </q-item-section>
-          </q-item>
-          <q-item v-if="!filesLoading && files.length === 0">
-            <q-item-section>该 Skill 暂无可编辑文件</q-item-section>
-          </q-item>
-        </q-list>
-      </q-card>
-      <q-card flat bordered class="app-dual-column-editor__main app-glass-panel">
-        <q-card-section class="app-dual-column-editor__toolbar row items-center justify-between">
-          <div>
-            <div class="text-subtitle1">{{ selectedFile?.path || '请选择文件' }}</div>
-            <div class="text-caption text-grey-7">
-              {{ selectedFile?.language || 'text' }}
-              <span v-if="hasChanges"> · 有未保存修改</span>
+            <q-icon :name="fileIcon(file.language)" size="18px" class="skill-editor__file-icon" aria-hidden="true" />
+            <span class="skill-editor__file-copy">
+              <span class="skill-editor__file-name">{{ file.name }}</span>
+              <span class="skill-editor__file-path cap-mono">{{ file.path }}</span>
+            </span>
+          </button>
+        </div>
+      </aside>
+
+      <section class="skill-editor__main" aria-label="文件内容编辑区">
+        <header class="skill-editor__toolbar">
+          <div class="skill-editor__file-meta">
+            <div class="skill-editor__active-path cap-mono" :title="selectedFile?.path || ''">
+              {{ selectedFile?.path || '请选择文件' }}
+            </div>
+            <div class="skill-editor__active-sub">
+              <span class="skill-editor__lang-tag cap-mono">{{ selectedFile?.language || 'text' }}</span>
+              <span v-if="hasChanges" class="skill-editor__dirty">
+                <span class="cap-dot cap-dot--watch" aria-hidden="true" />
+                有未保存修改
+              </span>
             </div>
           </div>
-          <div class="row q-gutter-sm">
-            <q-btn flat rounded icon="undo" label="取消" :disable="!hasChanges || savingFile" @click="cancelEdit" />
+
+          <div class="skill-editor__actions">
+            <q-btn
+              flat
+              dense
+              round
+              icon="undo"
+              aria-label="撤销未保存修改"
+              :disable="!hasChanges || savingFile"
+              @click="cancelEdit"
+            >
+              <q-tooltip>撤销未保存修改</q-tooltip>
+            </q-btn>
             <q-btn
               color="primary"
-              rounded
+              dense
+              round
               unelevated
               icon="save"
-              label="保存"
+              aria-label="保存当前文件"
               :disable="!selectedFile || !hasChanges || readingFile"
               :loading="savingFile"
               @click="saveFile"
-            />
+            >
+              <q-tooltip>保存当前文件 (Ctrl+S)</q-tooltip>
+            </q-btn>
           </div>
-        </q-card-section>
-        <q-separator />
-        <q-card-section class="q-pa-none">
-          <q-input
+        </header>
+
+        <div class="skill-editor__body">
+          <div v-if="readingFile" class="skill-editor__reading">
+            <q-spinner color="primary" size="24px" />
+            <span>正在读取文件…</span>
+          </div>
+          <textarea
+            v-else
             v-model="content"
-            type="textarea"
-            borderless
-            autogrow
-            class="app-dual-column-editor__textarea"
-            :disable="!selectedFile || readingFile"
-            :placeholder="readingFile ? '正在读取文件...' : '选择左侧文件后编辑内容'"
+            class="skill-editor__textarea"
+            spellcheck="false"
+            :disabled="!selectedFile"
+            :placeholder="selectedFile ? '输入文件内容…' : '选择左侧文件后编辑内容'"
+            @keydown.ctrl.s.prevent="saveFile"
+            @keydown.meta.s.prevent="saveFile"
           />
-        </q-card-section>
-      </q-card>
+        </div>
+      </section>
     </div>
   </AppDialog>
 </template>
@@ -81,6 +112,8 @@ import type { Skill, SkillFile, SkillFileContent } from '../../features/skills/t
 const props = defineProps<{
   modelValue: boolean;
   skill: Skill | null;
+  /** 打开弹窗时优先定位的文件路径（如从详情页点击具体文件打开）。 */
+  initialFilePath?: string;
   /** 由 Page 绑定 `features/skills/api`，展示层不直连 API */
   listSkillFiles: (id: string) => Promise<SkillFile[]>;
   readSkillFile: (id: string, path: string) => Promise<SkillFileContent>;
@@ -99,7 +132,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean];
+  saved: [file: SkillFileContent];
 }>();
+
 const files = ref<SkillFile[]>([]);
 const selectedFile = ref<SkillFile | null>(null);
 const content = ref('');
@@ -111,7 +146,7 @@ const savingFile = ref(false);
 const hasChanges = computed(() => selectedFile.value !== null && content.value !== originalContent.value);
 
 watch(
-  () => [props.modelValue, props.skill?.id] as const,
+  () => [props.modelValue, props.skill?.id, props.initialFilePath] as const,
   ([open]) => {
     if (open && props.skill) {
       void loadFiles();
@@ -128,7 +163,10 @@ async function loadFiles() {
   filesLoading.value = true;
   try {
     files.value = await props.listSkillFiles(props.skill.id);
-    const preferred = files.value.find((file) => file.path.toLowerCase() === 'skill.md') ?? files.value[0];
+    const preferred =
+      (props.initialFilePath && files.value.find((file) => file.path === props.initialFilePath)) ||
+      files.value.find((file) => file.path.toLowerCase() === 'skill.md') ||
+      files.value[0];
     if (preferred) {
       await selectFile(preferred.path);
     }
@@ -141,6 +179,7 @@ async function loadFiles() {
 
 async function selectFile(path: string) {
   if (!props.skill) return;
+  if (selectedFile.value?.path === path) return;
   if (hasChanges.value) {
     const confirmed = await props.confirm({
       title: '未保存的更改',
@@ -167,13 +206,14 @@ async function selectFile(path: string) {
 }
 
 async function saveFile() {
-  if (!props.skill || !selectedFile.value || !hasChanges.value) return;
+  if (!props.skill || !selectedFile.value || !hasChanges.value || savingFile.value) return;
   savingFile.value = true;
   try {
     const data = await props.updateSkillFile(props.skill.id, selectedFile.value.path, content.value);
     content.value = data.content;
     originalContent.value = data.content;
     props.notify({ type: 'positive', message: '文件已保存' });
+    emit('saved', data);
   } catch (err) {
     props.notify({ type: 'negative', message: err instanceof Error ? err.message : '保存文件失败' });
   } finally {
@@ -229,10 +269,3 @@ function onDialogUpdate(val: boolean) {
   }
 }
 </script>
-
-<style scoped>
-/* 全局 .app-dual-column-editor 按全屏（100vh）定高，迁到 AppDialog 后改为撑满 body。 */
-.app-dual-column-editor {
-  height: 100%;
-}
-</style>

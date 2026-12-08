@@ -5,13 +5,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
 	"strings"
 	"time"
 
 	"aranea-agents/internal/biz/monitor/alert"
 	"aranea-agents/internal/biz/monitor/trace"
+	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 
+	"github.com/go-kratos/kratos/v2/transport"
+	khttp "github.com/go-kratos/kratos/v2/transport/http"
 	"github.com/google/uuid"
 )
 
@@ -99,6 +104,8 @@ type EventsQuery struct {
 	// as Runs (usage_event_id set, or trace_id matching a monitor_traces row), so
 	// server-side pagination total matches what the Events table renders.
 	HideLinkedCompletions bool
+	// Keyword: case-insensitive substring filter over event_key, name, description.
+	Keyword string
 }
 
 // TracesQuery filters monitor traces list.
@@ -418,7 +425,6 @@ func (u *Usecase) ListAuditLogs(ctx context.Context, query AuditQuery) (AuditLis
 	return u.auditRepo.ListAuditLogs(ctx, query)
 }
 
-// DeleteAuditLogs hard-deletes all audit logs and returns the deleted count.
 // DeleteAuditLogs clears all audit logs, then writes a self-audit entry so
 // the destructive operation itself is traceable (who/when/how many).
 func (u *Usecase) DeleteAuditLogs(ctx context.Context) (int, error) {
@@ -427,13 +433,57 @@ func (u *Usecase) DeleteAuditLogs(ctx context.Context) (int, error) {
 		return deleted, err
 	}
 	// Self-audit: record the clear operation itself as a fresh audit entry.
+	actor, ip, ua, reqID := auditContextMeta(ctx)
 	u.RecordAuditLog(ctx, AuditLog{
-		Action:   "delete.audit_logs",
-		Resource: "audit",
-		Detail:   fmt.Sprintf(`{"deleted":%d}`, deleted),
-		Severity: "warning",
+		Action:    "delete.audit_logs",
+		Resource:  "audit",
+		RequestID: reqID,
+		Detail:    fmt.Sprintf(`{"deleted":%d}`, deleted),
+		Actor:     actor,
+		IP:        ip,
+		UserAgent: ua,
+		Severity:  "warning",
 	})
 	return deleted, nil
+}
+
+func auditContextMeta(ctx context.Context) (actor, ip, userAgent, requestID string) {
+	if p, ok := auth.FromContext(ctx); ok && p != nil {
+		actor = fmt.Sprintf("%d", p.UserID)
+	}
+	if r, ok := khttp.RequestFromServerContext(ctx); ok && r != nil {
+		ip = requestClientIP(r)
+		userAgent = r.UserAgent()
+		requestID = strings.TrimSpace(r.Header.Get("X-Request-Id"))
+		return actor, ip, userAgent, requestID
+	}
+	if tr, ok := transport.FromServerContext(ctx); ok && tr != nil && tr.RequestHeader() != nil {
+		hdr := tr.RequestHeader()
+		ip = firstForwardedIP(hdr.Get("X-Forwarded-For"), hdr.Get("X-Real-IP"))
+		userAgent = hdr.Get("User-Agent")
+		requestID = strings.TrimSpace(hdr.Get("X-Request-Id"))
+	}
+	return actor, ip, userAgent, requestID
+}
+
+func requestClientIP(r *http.Request) string {
+	if ip := firstForwardedIP(r.Header.Get("X-Forwarded-For"), r.Header.Get("X-Real-IP")); ip != "" {
+		return ip
+	}
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+func firstForwardedIP(xff, xRealIP string) string {
+	if xff = strings.TrimSpace(xff); xff != "" {
+		if i := strings.IndexByte(xff, ','); i >= 0 {
+			return strings.TrimSpace(xff[:i])
+		}
+		return xff
+	}
+	return strings.TrimSpace(xRealIP)
 }
 
 // ListMonitorEvents returns paginated monitor events.
@@ -464,12 +514,37 @@ func (u *Usecase) ListAlertRules(ctx context.Context) ([]AlertRule, error) {
 	return u.engine.ListAlertRules(ctx)
 }
 
-// ReplaceAlertRules replaces all alert rules.
+// ReplaceAlertRules replaces all alert rules and records an admin audit entry.
 func (u *Usecase) ReplaceAlertRules(ctx context.Context, rules []AlertRule) error {
 	if u == nil || u.engine == nil {
 		return nil
 	}
-	return u.engine.ReplaceAlertRules(ctx, rules)
+	if err := u.engine.ReplaceAlertRules(ctx, rules); err != nil {
+		return err
+	}
+	enabledCount := 0
+	for _, r := range rules {
+		if r.Enabled {
+			enabledCount++
+		}
+	}
+	actor, ip, ua, reqID := auditContextMeta(ctx)
+	detailJSON, _ := json.Marshal(map[string]any{
+		"summary": fmt.Sprintf("updated alert rules (%d total, %d enabled)", len(rules), enabledCount),
+		"total":   len(rules),
+		"enabled": enabledCount,
+	})
+	_ = u.RecordAuditLog(ctx, AuditLog{
+		Action:    "update.alert_rules",
+		Resource:  "monitor_alert_rules",
+		RequestID: reqID,
+		Detail:    string(detailJSON),
+		Actor:     actor,
+		IP:        ip,
+		UserAgent: ua,
+		Severity:  "info",
+	})
+	return nil
 }
 
 // EvaluateAlerts checks enabled rules after runner completion and records alert.fired events.
@@ -557,7 +632,7 @@ func (u *Usecase) GetRunnerMetrics(ctx context.Context, windowMinutes int) (Runn
 	if err != nil {
 		return out, err
 	}
-	errors, err := u.eventRepo.CountMonitorEventsSince(ctx, "runner.completion", "error", since, "")
+	errors, err := u.eventRepo.CountMonitorEventsSince(ctx, "runner.completion", alert.RunnerErrorStatusFilter, since, "")
 	if err != nil {
 		return out, err
 	}
@@ -567,17 +642,19 @@ func (u *Usecase) GetRunnerMetrics(ctx context.Context, windowMinutes int) (Runn
 		out.ErrorRate = float64(errors) / float64(total)
 		out.SuccessRate = 1 - out.ErrorRate
 	}
-	if avg, err := u.runnerCompletion.AvgRunnerCompletionDurationMsSince(ctx, since); err == nil {
-		out.AvgDurationMs = avg
-	} else {
-		u.lg.Warn("runner_metrics.avg_duration_failed", loggateway.Err(err))
-	}
-	if p50, p95, p99, err := u.runnerCompletion.LatencyPercentilesSince(ctx, since); err == nil {
-		out.P50DurationMs = p50
-		out.P95DurationMs = p95
-		out.P99DurationMs = p99
-	} else {
-		u.lg.Warn("runner_metrics.percentiles_failed", loggateway.Err(err))
+	if u.runnerCompletion != nil {
+		if avg, err := u.runnerCompletion.AvgRunnerCompletionDurationMsSince(ctx, since); err == nil {
+			out.AvgDurationMs = avg
+		} else {
+			u.lg.Warn("runner_metrics.avg_duration_failed", loggateway.Err(err))
+		}
+		if p50, p95, p99, err := u.runnerCompletion.LatencyPercentilesSince(ctx, since); err == nil {
+			out.P50DurationMs = p50
+			out.P95DurationMs = p95
+			out.P99DurationMs = p99
+		} else {
+			u.lg.Warn("runner_metrics.percentiles_failed", loggateway.Err(err))
+		}
 	}
 	return out, nil
 }
@@ -609,7 +686,7 @@ func (u *Usecase) RecordRunnerCompletion(ctx context.Context, write EventWrite, 
 	if status == "" {
 		status = "ok"
 	}
-	if p.SessionID != "" && p.InvocationID != "" {
+	if p.SessionID != "" && p.InvocationID != "" && u.runnerCompletion != nil {
 		exists, err := u.runnerCompletion.ExistsRunnerCompletion(ctx, p.SessionID, p.InvocationID)
 		if err != nil {
 			return err
@@ -619,10 +696,12 @@ func (u *Usecase) RecordRunnerCompletion(ctx context.Context, write EventWrite, 
 			if err != nil {
 				return err
 			}
-			if patched || strings.TrimSpace(p.UsageEventID) != "" {
+			if (patched || strings.TrimSpace(p.UsageEventID) != "") && p.Bridge != nil {
 				p.Bridge.ClearTurn(p.SessionID, p.RunID)
 			}
-			u.notifyCompletionSideEffects(ctx, status, p.DurationMs, p.TraceID)
+			// Duplicate completion: side effects (ring buffer increment, trace
+			// completion close) already ran on the initial insert; re-running
+			// them would double-count metrics and overwrite span_count with 0.
 			return nil
 		}
 	}
@@ -633,7 +712,7 @@ func (u *Usecase) RecordRunnerCompletion(ctx context.Context, write EventWrite, 
 	if err != nil {
 		return err
 	}
-	if patched || strings.TrimSpace(p.UsageEventID) != "" {
+	if (patched || strings.TrimSpace(p.UsageEventID) != "") && p.Bridge != nil {
 		p.Bridge.ClearTurn(p.SessionID, p.RunID)
 	}
 	u.notifyCompletionSideEffects(ctx, status, p.DurationMs, p.TraceID)
@@ -676,13 +755,15 @@ func (u *Usecase) LinkRunnerCompletionUsage(ctx context.Context, p RunnerComplet
 	if p.SessionID == "" || p.RunID == "" || p.UsageEventID == "" {
 		return nil
 	}
-	p.Bridge.RegisterTurnUsage(p.SessionID, p.RunID, p.UsageEventID, p.TraceID, "", "")
+	if p.Bridge != nil {
+		p.Bridge.RegisterTurnUsage(p.SessionID, p.RunID, p.UsageEventID, p.TraceID, "", "")
+	}
 	p.InvocationID = p.RunID
 	patched, err := u.PatchRunnerCompletionLink(ctx, p)
 	if err != nil {
 		return err
 	}
-	if patched {
+	if patched && p.Bridge != nil {
 		p.Bridge.ClearTurn(p.SessionID, p.RunID)
 	}
 	return nil
@@ -690,9 +771,12 @@ func (u *Usecase) LinkRunnerCompletionUsage(ctx context.Context, p RunnerComplet
 
 // PatchRunnerCompletionLink patches runner completion metadata with usage correlation.
 func (u *Usecase) PatchRunnerCompletionLink(ctx context.Context, p RunnerCompletionLinkParams) (bool, error) {
+	if u == nil || u.runnerCompletion == nil {
+		return false, nil
+	}
 	p.UsageEventID = strings.TrimSpace(p.UsageEventID)
 	p.TraceID = strings.TrimSpace(p.TraceID)
-	if p.UsageEventID == "" {
+	if p.UsageEventID == "" && p.Bridge != nil {
 		if u2, t2, ok := p.Bridge.PendingUsage(p.SessionID, p.RunID); ok {
 			p.UsageEventID = u2
 			if p.TraceID == "" {

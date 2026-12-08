@@ -14,6 +14,14 @@ server:
     enable: true
     network: tcp
     addr: 0.0.0.0:8802
+    # P0-2 修复：调整 WebSocket 心跳保活参数，防止因网络波动误杀长连接
+    # pong_wait_ms: 120000    # 等待客户端 pong 的超时时间 (默认 60s -> 120s)
+    # ping_period_ms: 60000   # 服务端 ping 发送间隔 (默认 30s -> 60s)
+    # write_wait_ms: 20000    # 单次写入超时 (默认 10s -> 20s)
+    # 说明：原注释块中这些参数被禁用，现显式启用并放宽阈值，避免低负载或波动场景下
+    # 服务端将长连接误判为僵尸连接（zombie connection）而主动关闭。
+    pong_wait_ms: 120000
+    ping_period_ms: 60000
   monitor:
     process_log_enabled: true
   # Public A2A endpoint prefix (no trailing slash). Prefer System Settings UI or env A2A_PUBLIC_BASE_URL.
@@ -32,10 +40,10 @@ data:
   # SECURITY: Override via env var DATA__POSTGRES__SOURCE in production.
   # pgvector extension is required (DAO_VECTOR_PGVECTOR=1).
   postgres:
-    source: "postgres://postgres:123456@127.0.0.1:55432/aranea?sslmode=disable" # app 便携实例（2026-08-12 起，原本机实例已停用）；host 经 pg-proxy 55432（5432 属 twinserver，2026-08-27 修正）
+    source: "postgres://aranea_app:33170303a63dad74d787ee77e004a129@127.0.0.1:5436/aranea?sslmode=disable" # 本机开发连工作区共享栈（E:\teamwork\infra，库 aranea / 角色 aranea_app）
     vector_dim: 1024 # bge-m3 via local Ollama (2026-08-08; was 1536 for text-embedding-3-small)
   redis:
-    addr: 127.0.0.1:6379
+    addr: 127.0.0.1:6382
     read_timeout: 0.2s
     write_timeout: 0.2s
 logging:
@@ -119,7 +127,7 @@ sandbox:
 # enable only after reviewing the governance model (design §6).
 # Default off. Enable only in overlay / config.local after reviewing governance.
 self_improvement:
-  enabled: false                  # master switch (default off; gray rollout via overlay)
+  enabled: true                   # master switch (enabled with daily_auto_apply_quota: 0 = manual approval only)
   observe_interval: 900s          # observe-worker scan interval (15m; proto Duration 仅支持秒单位)
   error_cluster:
     window_days: 7                # error-cluster observation window

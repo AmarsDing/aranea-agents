@@ -104,16 +104,27 @@ func (a *L3ScoredRecallAdapter) RecallL3Hits(ctx context.Context, scopeType, sco
 		}
 		out = append(out, hit)
 	}
-	// Increment recalled_count and update last_used_at for recalled facts so the
-	// Ebbinghaus decay worker has accurate access-recency signals. Failures
-	// are logged but do not fail the recall (write-on-recall is best-effort).
-	// FR-12.6: this is the "recalled" stage of the three-stage counters.
-	if len(recalledIDs) > 0 {
-		if err := l3.IncrementFactRecalledCount(ctx, recalledIDs); err != nil && a.data.lg != nil {
+	// Deferred recalled_count update: RecallFactsFused calls RecordRecalledFacts
+	// ONLY on hits that survive AdaptiveRecallMinScore filtering and limit
+	// truncation, preventing raw top-24 candidates from resetting last_used_at.
+	_ = recalledIDs
+	return out, nil
+}
+
+// RecordRecalledFacts increments recalled_count for facts that actually survived
+// fused recall filtering and limit truncation.
+func (a *L3ScoredRecallAdapter) RecordRecalledFacts(ctx context.Context, factIDs []string) error {
+	if a == nil || len(factIDs) == 0 {
+		return nil
+	}
+	l3 := newL3FactRepo(a.data, a.data.VectorStore())
+	if err := l3.IncrementFactRecalledCount(ctx, factIDs); err != nil {
+		if a.data.lg != nil {
 			a.data.lg.Warn("scored recall: increment recalled count failed",
 				loggateway.StepID("memory.l3_recall_access"),
 				loggateway.Err(err))
 		}
+		return err
 	}
-	return out, nil
+	return nil
 }

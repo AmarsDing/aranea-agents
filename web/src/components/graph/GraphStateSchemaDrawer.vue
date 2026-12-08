@@ -90,7 +90,11 @@
                 ]"
                 :style="{ top: `${vr.top}px` }"
                 :data-field="vr.item.field.name"
+                role="button"
+                tabindex="0"
                 @click="toggleEdit(vr.item.index)"
+                @keydown.enter.self.prevent="toggleEdit(vr.item.index)"
+                @keydown.space.self.prevent="toggleEdit(vr.item.index)"
               >
                 <input
                   type="checkbox"

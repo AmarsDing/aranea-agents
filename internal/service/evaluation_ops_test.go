@@ -10,6 +10,7 @@ import (
 	"aranea-agents/internal/evaluation"
 	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
+	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -17,19 +18,31 @@ type evalOpsRepo struct {
 	datasets map[string]beval.Dataset
 	cases    map[string][]beval.Case
 	runs     map[string]beval.Run
+	versions map[string]beval.DatasetVersion
 }
 
 func newEvalOpsRepo() *evalOpsRepo {
 	return &evalOpsRepo{
 		datasets: map[string]beval.Dataset{
-			"ds-own": {ID: "ds-own", Name: "own", Workspace: "ws-a", CaseCount: 1},
-			"ds-oth": {ID: "ds-oth", Name: "oth", Workspace: "ws-b", CaseCount: 1},
+			"ds-own":   {ID: "ds-own", Name: "own", Workspace: "ws-a", CaseCount: 1},
+			"ds-oth":   {ID: "ds-oth", Name: "oth", Workspace: "ws-b", CaseCount: 1},
+			"ds-empty": {ID: "ds-empty", Name: "empty", Workspace: "ws-a", CaseCount: 0},
 		},
 		cases: map[string][]beval.Case{
 			"ds-own": {{ID: "c1", DatasetID: "ds-own", Input: "q"}},
 		},
 		runs: map[string]beval.Run{
 			"r-live": {ID: "r-live", DatasetID: "ds-own", AgentID: "a1", Status: beval.RunStatusRunning, WorkspaceID: "ws-a"},
+		},
+		versions: map[string]beval.DatasetVersion{
+			"ver-snap": {
+				ID:        "ver-snap",
+				DatasetID: "ds-empty",
+				Version:   1,
+				Hash:      "h1",
+				CaseCount: 1,
+				Cases:     []beval.Case{{ID: "c-snap", DatasetID: "ds-empty", Input: "q-snap"}},
+			},
 		},
 	}
 }
@@ -62,7 +75,10 @@ func (m *evalOpsRepo) ListCases(_ context.Context, datasetID string) ([]beval.Ca
 }
 func (m *evalOpsRepo) UpdateCase(_ context.Context, c beval.Case) (beval.Case, error) { return c, nil }
 func (m *evalOpsRepo) DeleteCase(_ context.Context, _, _ string) error                { return nil }
-func (m *evalOpsRepo) CreateRun(_ context.Context, r beval.Run) (beval.Run, error)    { return r, nil }
+func (m *evalOpsRepo) CreateRun(_ context.Context, r beval.Run) (beval.Run, error) {
+	m.runs[r.ID] = r
+	return r, nil
+}
 func (m *evalOpsRepo) GetRun(_ context.Context, id string) (beval.Run, error) {
 	r, ok := m.runs[id]
 	if !ok {
@@ -74,7 +90,10 @@ func (m *evalOpsRepo) UpdateRun(_ context.Context, r beval.Run) error {
 	m.runs[r.ID] = r
 	return nil
 }
-func (m *evalOpsRepo) DeleteRun(_ context.Context, _ string) error { return nil }
+func (m *evalOpsRepo) DeleteRun(_ context.Context, id string) error {
+	delete(m.runs, id)
+	return nil
+}
 func (m *evalOpsRepo) ListRuns(_ context.Context, datasetID, agentID string, _, _ int) ([]beval.Run, int, error) {
 	var out []beval.Run
 	for _, r := range m.runs {
@@ -117,6 +136,26 @@ func (m *evalOpsRepo) GetGateConfig(_ context.Context, _ string) (beval.GateConf
 	return beval.GateConfig{}, nil
 }
 func (m *evalOpsRepo) UpsertGateConfig(_ context.Context, _ beval.GateConfig) error { return nil }
+func (m *evalOpsRepo) InsertVersion(_ context.Context, v beval.DatasetVersion) (beval.DatasetVersion, error) {
+	m.versions[v.ID] = v
+	return v, nil
+}
+func (m *evalOpsRepo) GetVersion(_ context.Context, id string) (beval.DatasetVersion, error) {
+	v, ok := m.versions[id]
+	if !ok {
+		return beval.DatasetVersion{}, apierror.NotFound("EVAL", "dataset version not found")
+	}
+	return v, nil
+}
+func (m *evalOpsRepo) ListVersions(_ context.Context, datasetID string, _ int) ([]beval.DatasetVersion, error) {
+	var out []beval.DatasetVersion
+	for _, v := range m.versions {
+		if v.DatasetID == datasetID {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
 
 func newEvalOpsService(t *testing.T) (*EvaluationService, *evalOpsRepo) {
 	t.Helper()
@@ -164,5 +203,66 @@ func TestEvaluationService_CancelRun(t *testing.T) {
 	}
 	if repo.runs["r-live"].Status != beval.RunStatusCancelled {
 		t.Fatal("repo status not persisted")
+	}
+}
+
+func TestEvaluationService_GetEvalGate_Auth(t *testing.T) {
+	svc, _ := newEvalOpsService(t)
+	userCtx := auth.NewContext(workspace.WithContext(context.Background(), "ws-a"), &auth.Auth{UserID: 2, Access: "user"})
+	if _, err := svc.GetEvalGate(userCtx, &v1.GetEvalGateRequest{}); err == nil || !apierror.IsCode(err, apierror.CodeForbidden) {
+		t.Fatalf("non-admin GetEvalGate expected Forbidden, got %v", err)
+	}
+	sysCtx := workspace.WithSystemWorkspace(context.Background())
+	if _, err := svc.GetEvalGate(sysCtx, &v1.GetEvalGateRequest{}); err != nil {
+		t.Fatalf("system GetEvalGate failed: %v", err)
+	}
+	adminCtx := auth.NewContext(workspace.WithContext(context.Background(), "ws-a"), &auth.Auth{UserID: 1, Access: "admin"})
+	if _, err := svc.GetEvalGate(adminCtx, &v1.GetEvalGateRequest{}); err != nil {
+		t.Fatalf("admin GetEvalGate failed: %v", err)
+	}
+}
+
+func TestEvaluationService_RunExperiment_ExceedsCapacityNoOrphans(t *testing.T) {
+	svc, repo := newEvalOpsService(t)
+	ctx := workspace.WithContext(context.Background(), "ws-a")
+	beforeRuns := len(repo.runs)
+
+	_, err := svc.RunExperiment(ctx, &v1.RunExperimentRequest{
+		DatasetId: "ds-own",
+		Variants: []*v1.ExperimentVariant{
+			{AgentId: "a2", Label: "v1"},
+			{AgentId: "a3", Label: "v2"},
+			{AgentId: "a4", Label: "v3"},
+			{AgentId: "a5", Label: "v4"},
+		},
+	})
+	if err == nil || !apierror.IsCode(err, apierror.CodeConflict) {
+		t.Fatalf("expected Conflict when variants exceed runner capacity, got %v", err)
+	}
+	if len(repo.runs) != beforeRuns {
+		t.Fatalf("failed experiment left orphan runs: before=%d after=%d", beforeRuns, len(repo.runs))
+	}
+}
+
+func TestEvaluationService_RunWithDatasetVersion_EmptyLiveCases(t *testing.T) {
+	svc, _ := newEvalOpsService(t)
+	ctx := workspace.WithContext(context.Background(), "ws-a")
+
+	// Without dataset_version_id, empty live dataset fails.
+	if _, err := svc.RunEvaluation(ctx, &v1.RunEvaluationRequest{DatasetId: "ds-empty", AgentId: "a2"}); err == nil {
+		t.Fatal("empty live dataset without dataset_version_id must fail")
+	}
+
+	// With dataset_version_id whose snapshot has cases, RunEvaluation succeeds.
+	run, err := svc.RunEvaluation(ctx, &v1.RunEvaluationRequest{
+		DatasetId:        "ds-empty",
+		AgentId:          "a2",
+		DatasetVersionId: "ver-snap",
+	})
+	if err != nil {
+		t.Fatalf("RunEvaluation with valid snapshot version failed: %v", err)
+	}
+	if run.GetDatasetVersionId() != "ver-snap" {
+		t.Fatalf("expected dataset_version_id=ver-snap, got %q", run.GetDatasetVersionId())
 	}
 }

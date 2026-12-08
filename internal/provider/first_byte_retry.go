@@ -30,6 +30,10 @@ func stallBackoff(n int) time.Duration {
 	if n < 1 {
 		n = 1
 	}
+	// 1s << 5 == 32s > 30s；提前封顶避免大 n 时 int64 左移溢出变为负值或 0。
+	if n >= 6 {
+		return stallBackoffCap
+	}
 	d := stallBackoffBase << (n - 1)
 	if d > stallBackoffCap {
 		d = stallBackoffCap
@@ -58,8 +62,9 @@ type firstByteRetryBudgetKey struct{}
 type stallBudgetKey struct{}
 
 type stallPolicy struct {
-	timeout       time.Duration
-	maxReconnects int
+	timeout          time.Duration
+	maxReconnects    int
+	maxReconnectsSet bool
 }
 
 // WithFirstByteRetryBudget attaches the per-call first-byte silence budget to
@@ -83,7 +88,8 @@ func firstByteRetryBudgetFromContext(ctx context.Context) time.Duration {
 // WithStallBudget attaches the post-first-byte liveness policy to ctx:
 // stallTimeout 是相邻事件间允许的最大静默；maxReconnects 是单次
 // GenerateContent 允许的最大重连次数（总尝试 = 1 + maxReconnects）。
-// 字段 <=0 时落回包默认值（DefaultStallTimeout / DefaultStallMaxReconnects）。
+// stallTimeout <=0 落回 DefaultStallTimeout；maxReconnects <0 落回
+// DefaultStallMaxReconnects，0 显式表示禁用重连（供共享重试预算递减到 0）。
 func WithStallBudget(ctx context.Context, stallTimeout time.Duration, maxReconnects int) context.Context {
 	if ctx == nil {
 		return ctx
@@ -91,10 +97,14 @@ func WithStallBudget(ctx context.Context, stallTimeout time.Duration, maxReconne
 	if stallTimeout <= 0 {
 		stallTimeout = DefaultStallTimeout
 	}
-	if maxReconnects <= 0 {
+	if maxReconnects < 0 {
 		maxReconnects = DefaultStallMaxReconnects
 	}
-	return context.WithValue(ctx, stallBudgetKey{}, stallPolicy{timeout: stallTimeout, maxReconnects: maxReconnects})
+	return context.WithValue(ctx, stallBudgetKey{}, stallPolicy{
+		timeout:          stallTimeout,
+		maxReconnects:    maxReconnects,
+		maxReconnectsSet: true,
+	})
 }
 
 // stallPolicyFromContext reads the injected policy; absent ctx value falls
@@ -110,7 +120,7 @@ func stallPolicyFromContext(ctx context.Context) stallPolicy {
 		if v.timeout > 0 {
 			p.timeout = v.timeout
 		}
-		if v.maxReconnects > 0 {
+		if v.maxReconnectsSet || v.maxReconnects > 0 {
 			p.maxReconnects = v.maxReconnects
 		}
 	}
@@ -177,9 +187,9 @@ type LivenessGuardOptions struct {
 // model.Response.GenerationID 字段；上游 v1.11.2 无此载体，且 llmflow 的
 // normalizeResponseIDs 会在流内强制归一 Response.ID（重连后新 attempt 的
 // 帧被克隆回旧 ID），无法借用 ID 通道。改为应用层代际计数器
-//（internal/streamgen）：重连决策时按框架 invocation Bump，projector 处理
+// （internal/streamgen）：重连决策时按框架 invocation Bump，projector 处理
 // delta 时按 ev.InvocationID 读取当前代际标签，截断语义与 fork 等价
-//（差异与竞态窗口见 streamgen 包注释）。
+// （差异与竞态窗口见 streamgen 包注释）。
 // 消费端首字节守卫总时限已按 FirstByteGuardWithRetry 重算，不会误杀重连。
 func WrapModelWithLivenessGuard(inner trpcmodel.Model, providerType, modelName string, lg loggateway.Logger, opts ...LivenessGuardOptions) trpcmodel.Model {
 	if inner == nil {
@@ -235,7 +245,7 @@ func (m *livenessGuardModel) stallPolicy(ctx context.Context) stallPolicy {
 			if v.timeout > 0 {
 				p.timeout = v.timeout
 			}
-			if v.maxReconnects > 0 {
+			if v.maxReconnectsSet || v.maxReconnects > 0 {
 				p.maxReconnects = v.maxReconnects
 			}
 		}
@@ -383,7 +393,12 @@ func (m *livenessGuardModel) forwardLoop(
 					gotFirstEvent = false
 					continue
 				}
-				// ctx 已取消或重连发起失败：reconnect 内已处理终局。
+				// If reconnect failed while ctx is still live, always emit an
+				// explicit terminal error so downstream consumers do not persist
+				// a silently truncated half-reply or empty step as status="ok".
+				if ctx.Err() == nil {
+					m.emitTerminalStallError(ctx, out, "stream_error_reconnect_failed", policy, reconnects+1)
+				}
 				return
 			}
 			if !forwardResponse(ctx, out, normalizeErrorObject(resp)) {
@@ -407,8 +422,17 @@ func (m *livenessGuardModel) forwardLoop(
 				gotFirstEvent = false
 				continue
 			}
+			// If reconnect failed while ctx is still live, always emit an
+			// explicit terminal error response onto out so downstream consumers
+			// do NOT persist a silently truncated or empty step as ok.
+			if ctx.Err() == nil {
+				m.emitTerminalStallError(ctx, out, phase+"_reconnect_failed", policy, reconnects+1)
+			}
 			return
 		case <-ctx.Done():
+			if timer != nil {
+				timer.Stop()
+			}
 			// 用户取消/整轮超时优先于重连决策。
 			safego.Go(context.Background(), "liveness-guard-drain", func() { drainResponseChannel(ch) })
 			return

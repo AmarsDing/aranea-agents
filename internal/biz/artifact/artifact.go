@@ -31,6 +31,9 @@ type Artifact struct {
 	StorageURI  string
 	Version     int
 	CreatedAt   string
+	// Origin is OriginUserUpload / OriginToolOutput; empty for artifacts saved
+	// before the field existed (callers fall back to heuristics).
+	Origin string
 }
 
 // Reader is the read-only persistence interface for artifact metadata + bytes.

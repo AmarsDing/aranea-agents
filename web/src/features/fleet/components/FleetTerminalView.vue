@@ -3,19 +3,29 @@
     <div ref="host" class="fleet-term__host" @dragover.prevent @drop.prevent="onDrop" />
     <div v-if="banner" class="fleet-term__banner" role="status" aria-live="polite">
       <span>{{ banner }}</span>
-      <q-btn v-if="exited" dense flat no-caps size="sm" icon="restart_alt" label="重启" @click="emit('restart')" />
+      <q-btn
+        v-if="exited && !hideRestart"
+        dense
+        flat
+        no-caps
+        size="sm"
+        icon="restart_alt"
+        :label="$t('fleet.terminal.restart')"
+        @click="emit('restart')"
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { i18n as workflowI18n } from '../../../i18n';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Terminal as XTerm, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { buildFleetTerminalWsUrl } from '../../../config/runtime';
 
-const props = defineProps<{ terminalId: string; active: boolean }>();
+const props = defineProps<{ terminalId: string; active: boolean; hideRestart?: boolean }>();
 const emit = defineEmits<{ restart: []; jump: [] }>();
 
 const host = ref<HTMLElement | null>(null);
@@ -73,7 +83,7 @@ function connect() {
         const m = JSON.parse(ev.data) as { type?: string; code?: number };
         if (m.type === 'exit') {
           exited.value = true;
-          banner.value = m.code === 0 ? '进程已退出' : `进程异常退出（${m.code}）`;
+          banner.value = m.code === 0 ? workflowI18n.global.t('fleet.terminal.exited') : workflowI18n.global.t('fleet.terminal.exitedWithCode', { code: m.code });
         }
       } catch {
         /* 非控制帧忽略 */
@@ -92,13 +102,13 @@ function connect() {
     if (ev.code === 1006 || ev.code === 1000 || ev.code === 1001) {
       attempts++;
       if (attempts > 8) {
-        banner.value = '连接已断开';
+      banner.value = workflowI18n.global.t('fleet.terminal.disconnected');
         return;
       }
-      banner.value = attempts > 1 ? '正在重连…' : '';
+      banner.value = attempts > 1 ? workflowI18n.global.t('fleet.terminal.reconnecting') : '';
       retry = setTimeout(connect, Math.min(4000, 300 * attempts));
     } else {
-      banner.value = `连接被拒绝（${ev.code}）`;
+      banner.value = workflowI18n.global.t('fleet.terminal.connectionRejected', { code: ev.code });
     }
   };
 }

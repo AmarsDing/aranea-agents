@@ -4,11 +4,24 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"time"
 )
 
 const (
 	MemoryLayerL3 = "L3"
 )
+
+// ConsolidateAttachment carries metadata for one multimodal attachment bound
+// to a turn message so AutoMemoryWorker / MultimodalMemoryBridge can ingest
+// images, documents, or audio without coupling biz to storage paths.
+type ConsolidateAttachment struct {
+	ArtifactID string
+	Name       string
+	MimeType   string
+	SHA256     string
+	ByteSize   int
+	Caption    string // optional pre-existing caption/transcript
+}
 
 // ConsolidateMessage is one turn message considered for memory extraction.
 type ConsolidateMessage struct {
@@ -18,6 +31,61 @@ type ConsolidateMessage struct {
 	// ToolName 仅对 role=tool 的消息有意义（P3 M2 Agent Case 提取消费）；
 	// 由 Worker 从 ChatMessage.OptionsJSON 解析填充，其他路径留空。
 	ToolName string
+	// Attachments carries optional multimodal attachments (images/docs/audio)
+	// associated with this turn message for unified multimodal memory ingestion.
+	Attachments []ConsolidateAttachment
+	// CreatedAt is when the message was sent (RFC3339; empty when unknown).
+	// The extractor uses it to turn "yesterday" into an absolute date.
+	CreatedAt string
+}
+
+// ConversationDate returns the send time of the latest message that carries
+// one, or the zero time.
+func ConversationDate(messages []ConsolidateMessage) time.Time {
+	var latest time.Time
+	for _, m := range messages {
+		raw := strings.TrimSpace(m.CreatedAt)
+		if raw == "" {
+			continue
+		}
+		for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05"} {
+			if t, err := time.Parse(layout, raw); err == nil {
+				if t.After(latest) {
+					latest = t
+				}
+				break
+			}
+		}
+	}
+	return latest
+}
+
+// danglingSubjectPrefixes are openings that leave a memory statement's
+// subject unresolved once it is read away from the conversation.
+var danglingSubjectPrefixes = []string{
+	"他", "她", "它", "他们", "她们", "这个", "那个", "这", "那", "此",
+	"he ", "she ", "it ", "they ", "this ", "that ", "these ", "those ",
+}
+
+// HasDanglingSubject reports whether statement starts with a bare pronoun or
+// demonstrative. Such facts fail far more often on later recall than
+// self-contained ones (Veracium, arXiv 2607.21962: 24% vs 2%).
+func HasDanglingSubject(statement string) bool {
+	s := strings.ToLower(strings.TrimSpace(statement))
+	for _, p := range danglingSubjectPrefixes {
+		if strings.HasPrefix(s, p) {
+			// "这周/那年/此前" style time words are fine.
+			rest := strings.TrimPrefix(s, p)
+			if strings.HasPrefix(rest, "周") || strings.HasPrefix(rest, "年") || strings.HasPrefix(rest, "月") ||
+				strings.HasPrefix(rest, "天") || strings.HasPrefix(rest, "前") || strings.HasPrefix(rest, "后") ||
+				strings.HasPrefix(rest, "时") || strings.HasPrefix(rest, "次") ||
+				strings.HasPrefix(rest, "些") && p == "这" {
+				return false
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // ConsolidateInput is the async consolidator payload after a turn completes.
@@ -27,6 +95,17 @@ type ConsolidateInput struct {
 	UserID    string
 	AppName   string
 	Messages  []ConsolidateMessage
+}
+
+// MemoryTriple is a structured entity-relation triple co-extracted alongside
+// L3 facts (V3 extraction prompt) for L4 KG + memory_entity_facts persistence.
+type MemoryTriple struct {
+	Subject     string
+	Relation    string
+	Object      string
+	ValidFrom   string
+	Confidence  float64
+	FactIndices []int
 }
 
 // MemoryProposal is one derived memory write candidate from a consolidator.
@@ -44,6 +123,11 @@ type MemoryProposal struct {
 	Scope string
 	// Confidence ranges 0.0-1.0; zero means the extractor did not assess it.
 	Confidence float64
+	// Triples carries optional V3 co-extracted entity-relation triples attached
+	// to this extraction batch (typically on proposals[0]).
+	Triples []MemoryTriple
+	// SlotKey is the extractor's single-valued attribute key (may be empty).
+	SlotKey string
 }
 
 const (

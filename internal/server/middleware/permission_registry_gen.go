@@ -21,12 +21,16 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	requireRPC(r, "a2a", "A2AService", "Invoke", "POST", "/v1/a2a/invoke", "a2a.manage")
 	requireRPC(r, "a2a", "A2AService", "ListAudit", "GET", "/v1/a2a/audit", "a2a.manage")
 	requireRPC(r, "a2a", "A2AService", "ListRemoteAgents", "GET", "/v1/a2a/remote-agents", "a2a.manage")
+	requireRPC(r, "a2a", "A2AService", "ProbeRemoteAgent", "POST", "/v1/a2a/remote-agents/{id}/probe", "a2a.manage")
 	requireRPC(r, "a2a", "A2AService", "RegisterRemoteAgent", "POST", "/v1/a2a/remote-agents", "a2a.manage")
 	requireRPC(r, "a2a", "A2AService", "UpdateAgentCard", "PUT", "/v1/a2a/agents/{agent_id}/card", "a2a.manage")
+	requireRPC(r, "a2a", "A2AService", "UpdateRemoteAgent", "PUT", "/v1/a2a/remote-agents/{id}", "a2a.manage")
 	requireRPC(r, "a2a", "FederationService", "DeleteFederationOrg", "DELETE", "/v1/a2a/federation/orgs/{id}", "a2a.manage")
+	requireRPC(r, "a2a", "FederationService", "DeleteFederationPolicy", "DELETE", "/v1/a2a/federation/policies/{id}", "a2a.manage")
 	requireRPC(r, "a2a", "FederationService", "DiscoverFederationAgents", "GET", "/v1/a2a/federation/agents", "a2a.manage")
 	requireRPC(r, "a2a", "FederationService", "InvokeFederatedAgent", "POST", "/v1/a2a/federation/invoke", "a2a.manage")
 	requireRPC(r, "a2a", "FederationService", "ListFederationOrgs", "GET", "/v1/a2a/federation/orgs", "a2a.manage")
+	requireRPC(r, "a2a", "FederationService", "ListFederationPolicies", "GET", "/v1/a2a/federation/policies", "a2a.manage")
 	requireRPC(r, "a2a", "FederationService", "QueryFederationAuditLogs", "GET", "/v1/a2a/federation/audits", "a2a.manage")
 	requireRPC(r, "a2a", "FederationService", "RegisterFederationOrg", "POST", "/v1/a2a/federation/orgs", "a2a.manage")
 	requireRPC(r, "a2a", "FederationService", "SetFederationTrustLevel", "PUT", "/v1/a2a/federation/orgs/{id}/trust", "a2a.manage")
@@ -48,15 +52,18 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	// ── agentbridge ──
 	requireRPC(r, "agentbridge", "AgentBridgeService", "CancelTask", "POST", "/v1/agentbridge/tasks/{id}/cancel", "coding.dispatch")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "ConfirmTaskPermission", "POST", "/v1/agentbridge/tasks/{id}/permission", "coding.dispatch")
+	requireRPC(r, "agentbridge", "AgentBridgeService", "CreateDraftPullRequest", "POST", "/v1/agentbridge/tasks/{id}/draft-pull-request", "coding.manage")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "DeleteAgent", "DELETE", "/v1/agentbridge/agents/{agent_key}", "coding.manage")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "DeleteProject", "DELETE", "/v1/agentbridge/projects/{id}", "coding.manage")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "DispatchTask", "POST", "/v1/agentbridge/tasks", "coding.dispatch")
+	requireRPC(r, "agentbridge", "AgentBridgeService", "GetDraftPullRequestStatus", "GET", "/v1/agentbridge/tasks/{id}/draft-pull-request", "coding.manage")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "GetTask", "GET", "/v1/agentbridge/tasks/{id}")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListAgents", "GET", "/v1/agentbridge/agents")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListProjects", "GET", "/v1/agentbridge/projects")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListTaskEvents", "GET", "/v1/agentbridge/tasks/{task_id}/events")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListTasks", "GET", "/v1/agentbridge/tasks")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "ProbeAgent", "POST", "/v1/agentbridge/agents/probe", "coding.manage")
+	requireRPC(r, "agentbridge", "AgentBridgeService", "ResumeCodingSession", "POST", "/v1/agentbridge/tasks/{id}/resume-session", "coding.manage")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "ReviewTask", "POST", "/v1/agentbridge/tasks/{id}/review", "coding.dispatch")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "UpsertAgent", "POST", "/v1/agentbridge/agents", "coding.manage")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "UpsertProject", "POST", "/v1/agentbridge/projects", "coding.manage")
@@ -104,6 +111,7 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	// ── computeruse ──
 	requireRPC(r, "computeruse", "ComputerUseService", "GetComputerUseStatus", "GET", "/v1/computeruse/status", "tool.exec")
 	requireRPC(r, "computeruse", "ComputerUseService", "KillComputerUseSession", "POST", "/v1/computeruse/sessions/{id}/kill", "tool.exec")
+	requireRPC(r, "computeruse", "ComputerUseService", "ListComputerUseSessions", "GET", "/v1/computeruse/sessions", "tool.exec")
 	requireRPC(r, "computeruse", "ComputerUseService", "ListComputerUseSteps", "GET", "/v1/computeruse/sessions/{id}/steps", "tool.exec")
 
 	// ── credential ──
@@ -156,10 +164,13 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	requireRPC(r, "fleet", "FleetService", "ListRuns", "GET", "/v1/fleet/runs", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "ListTerminals", "GET", "/v1/fleet/terminals", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "ListToolModels", "GET", "/v1/fleet/agents/{id}/models", "coding.manage")
+	requireRPC(r, "fleet", "FleetService", "ListWorkspaceFiles", "GET", "/v1/fleet/workspaces/{workspace_id}/files", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "ListWorkspaces", "GET", "/v1/fleet/workspaces", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "MarkEventsRead", "POST", "/v1/fleet/events/read", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "Push", "POST", "/v1/fleet/workspaces/{workspace_id}/git/push", "coding.manage")
+	requireRPC(r, "fleet", "FleetService", "ReadWorkspaceFile", "GET", "/v1/fleet/workspaces/{workspace_id}/file", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "RestartTerminal", "POST", "/v1/fleet/terminals/{id}/restart", "coding.manage")
+	requireRPC(r, "fleet", "FleetService", "ResumeRun", "POST", "/v1/fleet/runs/{id}/resume", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "RunAutomationNow", "POST", "/v1/fleet/automations/{id}/run", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "SaveToolKey", "POST", "/v1/fleet/agents/{id}/key", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "SendInput", "POST", "/v1/fleet/terminals/{id}/input", "coding.manage")
@@ -174,6 +185,7 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	requireRPC(r, "fleet", "FleetService", "UpdateWorkspace", "PATCH", "/v1/fleet/workspaces/{id}", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "UpsertAutomation", "POST", "/v1/fleet/automations", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "UpsertNote", "POST", "/v1/fleet/notes", "coding.manage")
+	requireRPC(r, "fleet", "FleetService", "WriteWorkspaceFile", "PUT", "/v1/fleet/workspaces/{workspace_id}/file", "coding.manage")
 
 	// ── gateway ──
 	requireRPC(r, "gateway", "GatewayService", "CreateWebhook", "POST", "/v1/gateway/webhooks", "webhook.manage")
@@ -217,7 +229,7 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	requireRPC(r, "model_catalog", "ModelCatalogService", "UpdateModelCatalogPolicy", "PUT", "/v1/model-catalog/policy", "model.route")
 
 	// ── monitor ──
-	requireRPC(r, "monitor", "MonitorService", "DeleteAuditLogs", "DELETE", "/v1/monitor/audit-logs", "system.monitor")
+	requireRPC(r, "monitor", "MonitorService", "DeleteAuditLogs", "DELETE", "/v1/monitor/audit-logs", "system.setting")
 	requireRPC(r, "monitor", "MonitorService", "DiagnoseAndHeal", "POST", "/v1/monitor/diagnose-and-heal", "system.monitor")
 	requireRPC(r, "monitor", "MonitorService", "GenerateDiagnosticBundle", "POST", "/v1/monitor/diagnostic-bundle", "system.monitor")
 	requireRPC(r, "monitor", "MonitorService", "GetCodeExecutorCapabilities", "GET", "/v1/monitor/code-executor-capabilities", "system.monitor")
@@ -238,13 +250,19 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	requireRPC(r, "monitor", "MonitorService", "TriggerSelfCheck", "POST", "/v1/monitor/self-check", "system.monitor")
 
 	// ── office ──
+	requireRPC(r, "office", "OfficeAppsService", "ClearAppSession", "POST", "/v1/office/apps/{id}/clear-session", "office.apps")
 	requireRPC(r, "office", "OfficeAppsService", "DeleteApp", "DELETE", "/v1/office/apps/{id}", "office.apps")
+	requireRPC(r, "office", "OfficeAppsService", "FetchWebIcon", "POST", "/v1/office/apps/fetch-icon", "office.apps")
+	requireRPC(r, "office", "OfficeAppsService", "ImportShortcut", "POST", "/v1/office/apps/import-shortcut", "office.apps")
+	requireRPC(r, "office", "OfficeAppsService", "LaunchApp", "POST", "/v1/office/apps/{id}/launch", "office.apps")
 	requireRPC(r, "office", "OfficeAppsService", "ListApps", "GET", "/v1/office/apps", "office.apps")
+	requireRPC(r, "office", "OfficeAppsService", "ListLocalShortcuts", "GET", "/v1/office/apps/local-shortcuts", "office.apps")
 	requireRPC(r, "office", "OfficeAppsService", "UpsertApp", "POST", "/v1/office/apps", "office.apps")
 	requireAuthenticatedRPC(r, "office", "OfficeMailService", "AddOfficeTaskExecution", "POST", "/v1/office/tasks/{task_id}/executions")
 	requireAuthenticatedRPC(r, "office", "OfficeMailService", "AssignOfficeTask", "POST", "/v1/office/tasks/{id}:assign")
 	requireRPC(r, "office", "OfficeMailService", "AttachmentToKnowledge", "POST", "/v1/office/mail/attachments/{id}:toKnowledge", "office.mail")
 	requireRPC(r, "office", "OfficeMailService", "BlockSender", "POST", "/v1/office/mail/blocked", "office.mail")
+	requireRPC(r, "office", "OfficeMailService", "ClassifyMessage", "POST", "/v1/office/mail/messages/{id}:classify", "office.mail")
 	requireRPC(r, "office", "OfficeMailService", "CreateAccount", "POST", "/v1/office/mail/accounts", "office.mail")
 	requireAuthenticatedRPC(r, "office", "OfficeMailService", "CreateOfficeTask", "POST", "/v1/office/tasks")
 	requireRPC(r, "office", "OfficeMailService", "DeleteAccount", "DELETE", "/v1/office/mail/accounts/{id}", "office.mail")
@@ -254,6 +272,7 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	requireRPC(r, "office", "OfficeMailService", "DetectProvider", "GET", "/v1/office/mail/providers:detect", "office.mail")
 	requireAuthenticatedRPC(r, "office", "OfficeMailService", "DownloadOfficeTaskFile", "GET", "/v1/office/task-files/{id}")
 	requireRPC(r, "office", "OfficeMailService", "ExportEml", "GET", "/v1/office/mail/messages/{id}/eml", "office.mail")
+	requireRPC(r, "office", "OfficeMailService", "GenerateReplyDraft", "POST", "/v1/office/mail/messages/{id}:draftReply", "office.mail")
 	requireRPC(r, "office", "OfficeMailService", "GetAttachment", "GET", "/v1/office/mail/attachments/{id}/download", "office.mail")
 	requireRPC(r, "office", "OfficeMailService", "GetMailboxSummary", "GET", "/v1/office/mail/summary", "office.mail")
 	requireRPC(r, "office", "OfficeMailService", "GetMessage", "GET", "/v1/office/mail/messages/{id}", "office.mail")
@@ -336,14 +355,17 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	// ── self_improvement ──
 	requireRPC(r, "self_improvement", "SelfImprovementService", "ApproveRun", "POST", "/v1/self-improvement/runs/{id}/approve", "system.self_improve")
 	requireRPC(r, "self_improvement", "SelfImprovementService", "CloseRun", "POST", "/v1/self-improvement/runs/{id}/close", "system.self_improve")
+	requireRPC(r, "self_improvement", "SelfImprovementService", "ConfirmDeployed", "POST", "/v1/self-improvement/runs/{id}/confirm-deployed", "system.self_improve")
 	requireRPC(r, "self_improvement", "SelfImprovementService", "ControlRun", "POST", "/v1/self-improvement/runs/{id}/control", "system.self_improve")
 	requireRPC(r, "self_improvement", "SelfImprovementService", "GetOutcomeStats", "GET", "/v1/self-improvement/outcome-stats", "system.self_improve")
 	requireRPC(r, "self_improvement", "SelfImprovementService", "GetRiskRules", "GET", "/v1/self-improvement/risk-rules", "system.self_improve")
 	requireRPC(r, "self_improvement", "SelfImprovementService", "GetRun", "GET", "/v1/self-improvement/runs/{id}", "system.self_improve")
 	requireRPC(r, "self_improvement", "SelfImprovementService", "GetStatus", "GET", "/v1/self-improvement/status", "system.self_improve")
 	requireRPC(r, "self_improvement", "SelfImprovementService", "ListRuns", "GET", "/v1/self-improvement/runs", "system.self_improve")
+	requireRPC(r, "self_improvement", "SelfImprovementService", "ProceedToPatch", "POST", "/v1/self-improvement/runs/{id}/proceed-patch", "system.self_improve")
 	requireRPC(r, "self_improvement", "SelfImprovementService", "RejectRun", "POST", "/v1/self-improvement/runs/{id}/reject", "system.self_improve")
 	requireRPC(r, "self_improvement", "SelfImprovementService", "RollbackRun", "POST", "/v1/self-improvement/runs/{id}/rollback", "system.self_improve")
+	requireRPC(r, "self_improvement", "SelfImprovementService", "TriggerFromTrace", "POST", "/v1/self-improvement/runs/from-trace", "system.self_improve")
 	requireRPC(r, "self_improvement", "SelfImprovementService", "UpdateRiskRules", "PUT", "/v1/self-improvement/risk-rules", "system.self_improve")
 
 	// ── system_setting ──
@@ -409,4 +431,4 @@ var generatedPublicRPCs = []string{
 	"/kratos.office.v1.OfficeScheduleService/GetICalFeed",
 }
 
-// 统计:permission=270 authenticated=68 public=4
+// 统计:permission=292 authenticated=68 public=4

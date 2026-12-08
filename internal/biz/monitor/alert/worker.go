@@ -41,6 +41,9 @@ func NewAlertEvalWorker(engine *Engine, buffer *MetricRingBuffer, lg loggateway.
 	if engine == nil {
 		return nil
 	}
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	interval := evalIntervalFromEnv()
 	return &AlertEvalWorker{
 		engine:   engine,

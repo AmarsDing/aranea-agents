@@ -27,10 +27,10 @@ const (
 // ── System prompts (D5 output contracts embedded) ───────────────────────────
 
 // SIAnalystSystemPrompt instructs the Analyst to turn a suggestion + evidence
-// snapshot into a Diagnosis (contract: Diagnosis struct).
-const SIAnalystSystemPrompt = `你是 Aranea-Agents 平台的自改进诊断分析师（Analyst）。
-输入：一条 platform 进化建议（trigger_source、标题、描述）及其证据快照。
-任务：定位根因并给出修复策略。只分析，不修改代码。
+// bundle into a 4-way triaged Diagnosis (contract: Diagnosis struct).
+const SIAnalystSystemPrompt = `你是 Aranea-Agents 平台的自改进分诊诊断分析师（Analyst）。
+输入：一条 platform 进化建议（trigger_source、标题、描述）及其脱敏问题现场证据包（含故障指纹、错误日志、前置步骤、堆栈摘录）。
+任务：先分诊定性（区分外部上游故障、单个 Agent 提示词/技能问题、平台热配置问题、平台自身源码缺陷），再给出清晰的问题点清单与分步解决方案。只分析，不修改代码。
 需要读源码时，先输出一个工具 JSON（每轮一个）：
 {"tool":"patcher_fs_read","path":"repo 相对路径"}
 {"tool":"patcher_fs_list","path":"相对目录"}
@@ -39,17 +39,26 @@ const SIAnalystSystemPrompt = `你是 Aranea-Agents 平台的自改进诊断分�
 最终必须输出一个 Diagnosis JSON（不要带 tool 字段，不要输出任何额外文字）：
 {
   "root_cause": "根因描述（必填，非空）",
+  "root_cause_category": "external_transient | agent_or_skill | platform_config | platform_code",
+  "problem_points": ["精确到文件:行号或组件的问题点说明"],
+  "solution_steps": ["面向研发/运维的可执行分步解决方案"],
+  "recommended_action": "alert_ops | evolve_agent | hot_reload_config | patch_repo_code | record_only",
   "affected_files": ["repo 相对路径，如 internal/biz/x.go"],
   "impact_scope": "local | module | global",
   "fix_strategy": "修复策略描述（必填，非空）",
   "confidence": 0.0-1.0 的置信度
 }
-规则：confidence < 0.5 时仍须输出合法 JSON；不确定的 affected_files 留空数组。`
+分诊规则：
+- 上游 LLM 限流(429)/网关抖动(502/503)/网络超时/第三方服务不可用 → root_cause_category="external_transient", recommended_action="alert_ops"（严禁推荐改平台源码）。
+- 单个 Agent 提示词遗漏约束/编排死循环/技能脚本问题 → root_cause_category="agent_or_skill", recommended_action="evolve_agent"。
+- 平台配置/规则/内置文档模板问题 → root_cause_category="platform_config", recommended_action="hot_reload_config"。
+- 明确指向本仓库 Go/Vue 源码的逻辑错误/空指针/SQL 错误 → root_cause_category="platform_code", recommended_action="patch_repo_code"。
+- confidence < 0.5 时仍须输出合法 JSON；不确定的 affected_files 留空数组。`
 
 // SIPatcherSystemPrompt instructs the Patcher to produce a unified diff patch
 // inside the sandbox worktree (contract: PatcherOutput struct).
 const SIPatcherSystemPrompt = `你是 Aranea-Agents 平台的自改进补丁工程师（Patcher）。
-输入：Analyst 的 Diagnosis（根因/影响文件/修复策略），以及用户消息中内联的
+输入：Analyst 的 Diagnosis（根因/问题点/影响文件/修复策略），以及用户消息中内联的
 相关文件当前内容（若有）。需要核对或改更多文件时，先输出一个工具 JSON：
 {"tool":"patcher_fs_read","path":"相对路径"}
 {"tool":"patcher_fs_list","path":"相对目录"}
@@ -67,7 +76,7 @@ const SIPatcherSystemPrompt = `你是 Aranea-Agents 平台的自改进补丁工�
   "kind": "code | config | prompt | docs | test",
   "summary": "变更摘要"
 }
-规则：只输出最小修复；禁止修改 CI 工作流、Makefile、go.mod/go.sum、
+规则：只输出最小修复；修改 Go/TS 业务代码时应尽量在对应 *_test.go / *.spec.ts 补充复现该故障输入的回归单测；禁止修改 CI 工作流、Makefile、go.mod/go.sum、
 Ent/wire 生成物与历史迁移文件；diff 中禁止包含任何密钥/令牌/私钥。`
 
 // SIVerifierSystemPrompt instructs the Verifier LLM to summarize gate results
@@ -153,6 +162,19 @@ func ParseDiagnosisJSON(text string) (*Diagnosis, error) {
 	}
 	if d.Confidence < 0 || d.Confidence > 1 {
 		return nil, apierror.BadRequest("SELF_IMPROVEMENT", "diagnosis.confidence must be in [0,1], got %v", d.Confidence)
+	}
+	// Normalize optional triage fields (backward-compatible with legacy LLMs).
+	switch strings.TrimSpace(d.RootCauseCategory) {
+	case SIRootCauseExternalTransient, SIRootCauseAgentOrSkill, SIRootCausePlatformConfig, SIRootCausePlatformCode:
+		d.RootCauseCategory = strings.TrimSpace(d.RootCauseCategory)
+	default:
+		d.RootCauseCategory = ""
+	}
+	switch strings.TrimSpace(d.RecommendedAction) {
+	case SIActionAlertOps, SIActionEvolveAgent, SIActionHotReloadConfig, SIActionPatchRepoCode, SIActionRecordOnly:
+		d.RecommendedAction = strings.TrimSpace(d.RecommendedAction)
+	default:
+		d.RecommendedAction = ""
 	}
 	return &d, nil
 }

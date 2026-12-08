@@ -42,11 +42,21 @@ export interface Execution {
   last: string;
   turns: number;
   tokens: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  toolCalls?: number;
+  contextRatio?: number;
   costUsd: number;
   bucket: Bucket;
   pinned: boolean;
   agentId: string;
   workspaceId: string;
+  /** 关联的「资料」目录库 ID（与工作台 › 资料统一） */
+  workspaceLibId?: string;
+  /** 关联的「资料」子目录路径 */
+  workspaceDir?: string;
+  /** 关联的工作空间显示名 */
+  workspaceName?: string;
   /** 编码任务：发起它的会话 */
   parentSessionId: string;
   project: string;
@@ -152,6 +162,7 @@ const bucketOf = (s: Pick<Session, 'archived_at' | 'deleted_at'>): Bucket =>
 export function fromSession(s: Session, src: Pick<Sources, 'agentNames' | 'teamNames'>): Execution {
   const { status, reason } = sessionStatus(s);
   const team = s.owner_type === 'team' && s.team_id;
+  const meta = parseMeta(s.metadata_json);
   return {
     id: `session:${s.id}`,
     kind: 'session',
@@ -167,14 +178,21 @@ export function fromSession(s: Session, src: Pick<Sources, 'agentNames' | 'teamN
     last: s.last_message_at || s.updated_at || s.created_at,
     turns: n(s.run_count),
     tokens: n(s.total_tokens),
+    inputTokens: n(s.input_tokens),
+    outputTokens: n(s.output_tokens),
+    toolCalls: n(s.tool_call_count),
+    contextRatio: typeof s.context_used_ratio === 'number' ? s.context_used_ratio : 0,
     costUsd: n(s.total_cost_micro_usd) / 1e6,
     bucket: bucketOf(s),
     pinned: Boolean(s.pinned || s.pinned_at),
     agentId: s.agent_id,
     workspaceId: '',
+    workspaceLibId: meta.cc_workspace_lib_id ?? '',
+    workspaceDir: meta.cc_workspace_dir ?? '',
+    workspaceName: meta.cc_workspace_name ?? '',
     parentSessionId: '',
     project: '',
-    hand: parseMeta(s.metadata_json).cc_hand ?? '',
+    hand: meta.cc_hand ?? '',
   };
 }
 
@@ -558,6 +576,13 @@ export function taskLight(t: ConvTask): Light {
   const st = taskStatus(t);
   if (st === 'running' || st === 'waiting' || st === 'failed') return st;
   return t.officeDone || taskBucket(t) === 'archived' ? 'confirmed' : 'done';
+}
+
+/** 单纯对话：非交办/非编排，仅单段本平台会话（无交回物、无派生子执行） */
+export function isPureChat(t: ConvTask): boolean {
+  if (t.origin !== 'auto' || t.officeId || t.deliver?.length) return false;
+  const xs = flat(t);
+  return xs.length === 1 && xs[0]?.kind === 'session';
 }
 
 /** 单次执行的灯：执行没有「确认」这一步，做完了就是蓝色，验收过的是灰色 */

@@ -15,6 +15,7 @@ import (
 	"aranea-agents/internal/event"
 	"aranea-agents/internal/runtime/lifecycle"
 	"aranea-agents/internal/telemetry/turntrace"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/appctx"
 	"aranea-agents/pkg/loggateway"
@@ -153,13 +154,14 @@ func (o *ChatOrchestrator) RunCronReport(ctx context.Context, agentID, userID, t
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	sess, err := o.td().Sessions.Create(runCtx, biz.Session{
-		ID:         uuid.NewString(),
-		AgentID:    strings.TrimSpace(agentID),
-		OwnerType:  "agent",
-		Title:      title,
-		DialogMode: "cron",
-		Status:     "active",
-		UserID:     userID,
+		ID:          uuid.NewString(),
+		WorkspaceID: workspace.DefaultWorkspaceID, // C7：定时会话写入工作区，列表可见
+		AgentID:     strings.TrimSpace(agentID),
+		OwnerType:   "agent",
+		Title:       title,
+		DialogMode:  "cron",
+		Status:      "active",
+		UserID:      userID,
 	})
 	if err != nil {
 		return "", "", err
@@ -290,8 +292,13 @@ func (o *ChatOrchestrator) resumeAwaitAfterRestart(ctx context.Context, sessionI
 		// No-Timeout principle (T1.1): no hard turn timeout — the resumed
 		// turn runs until completion or user cancel. User cancel is wired
 		// via RunNativeAgentTurnFromInput → runSingleAgentViaTRPC →
-		// o.runs.StoreCancelable.
-		bgCtx, cancel := context.WithCancel(context.Background())
+		// o.runs.StoreCancelable. Detach HTTP cancel while preserving
+		// caller user/workspace context values.
+		baseCtx := context.Background()
+		if ctx != nil {
+			baseCtx = context.WithoutCancel(ctx)
+		}
+		bgCtx, cancel := context.WithCancel(baseCtx)
 		defer cancel()
 		_, _, turnErr := o.RunNativeAgentTurnFromInput(bgCtx, biz.TurnInput{
 			SessionID: sessionID,
@@ -389,6 +396,7 @@ func (o *ChatOrchestrator) processPendingQueue(sessionID string, sess biz.Sessio
 	}
 	safego.GoBackground("pending-queue", func() {
 		capExited := false
+		suppressRelay := false
 		// P0 FR-3：迭代执行句柄提到 goroutine 级，panic 时外层 defer 统一
 		// 收尾（cancel/ClearPendingCancel/Finish(regID)），防注册项泄漏。
 		var iterCancel context.CancelFunc
@@ -407,8 +415,8 @@ func (o *ChatOrchestrator) processPendingQueue(sessionID string, sess biz.Sessio
 					loggateway.StepID("chat.pending_queue.panic"),
 					loggateway.Any("panic", r))
 			}
-			if capExited {
-				return // 深度上限退出：等自然触发，防单会话霸占（原 Warn 语义）
+			if capExited || suppressRelay {
+				return // 深度上限或会话暂停/等待确认退出：禁止自激接力，等恢复时再排空
 			}
 			// 合并吞触发补偿：循环存活期内的再次触发被 single-flight 合并，
 			// 退出瞬间新到的消息（含 panic 中断循环剩余的）可能无人驱动——
@@ -457,6 +465,30 @@ func (o *ChatOrchestrator) processPendingQueue(sessionID string, sess biz.Sessio
 				// loop; the active turn's defer will re-enter processPendingQueue.
 				unlock()
 				return
+			}
+			// Do not dequeue pending messages while the session or run is
+			// paused or awaiting user/human confirmation. Set suppressRelay so
+			// the defer relay does not immediately respawn in a tight spin loop.
+			if _, runSt, runErrMsg, _, hasRun := o.runStatus().GetRunStatus(loopCtx, sessionID); hasRun {
+				isPauseCancel := runSt == biz.SessionRunPhaseCancelled &&
+					(runErrMsg == "team_pause" || runErrMsg == "session_pause")
+				if isPauseCancel ||
+					runSt == biz.TeamRunStatusPaused ||
+					runSt == string(biz.RunStateAwaitingUser) ||
+					runSt == biz.TeamRunStatusWaitingHuman {
+					suppressRelay = true
+					unlock()
+					return
+				}
+			}
+			if sr := o.core.TD.Sessions; sr != nil {
+				if latestSess, serr := sr.Get(loopCtx, sessionID); serr == nil {
+					if latestSess.Status == string(sessstatus.SessionStatusAwaitingConfirmation) || latestSess.Status == biz.TeamRunStatusPaused {
+						suppressRelay = true
+						unlock()
+						return
+					}
+				}
 			}
 			// Dequeue is guaranteed to return the same head we just peeked:
 			// we hold the session lock, and the only dequeue path for this
@@ -525,8 +557,10 @@ func (o *ChatOrchestrator) processPendingQueue(sessionID string, sess biz.Sessio
 				event.P("depth", depth))
 
 			pendingInput := biz.TurnInput{
-				SessionID: sessionID,
-				Content:   pendingContent,
+				SessionID:    sessionID,
+				Content:      pendingContent,
+				ParentTaskID: entry.ParentTaskID,
+				Synthesis:    entry.Synthesis,
 			}
 			var err error
 			// D1-F1（87-orchestration-chain-hardening）：pending 团队分支取消
@@ -534,6 +568,7 @@ func (o *ChatOrchestrator) processPendingQueue(sessionID string, sess biz.Sessio
 			// (user_cancelled) + 终态回调 cancelled（WithoutCancel 落账），跳过
 			// publishTurnFailure 与 DLQ Enqueue（取消不是失败邮件）。
 			pendingCancelled := false
+			stopPendingLoop := false
 			if isTeam {
 				// S-5b（2026-08-05）：pending-queue 团队 turn 与入口路径
 				// （executeTeamTurnViaHooks, S-5）同一姿态——每条出队消息是新的
@@ -541,27 +576,50 @@ func (o *ChatOrchestrator) processPendingQueue(sessionID string, sess biz.Sessio
 				// 携带的是上一轮 rootTaskID，直接复用会让同团队所有 pending
 				// turn 碰撞同一 team_stages_v2 行（S-3 要消除的 bug）。
 				pendingRootTaskID := resolveRootTaskActivityID(pendingInput)
+				isContinuation := strings.TrimSpace(pendingInput.ParentTaskID) != ""
 				bgCtx = chatagent.ContextWithRootTaskActivityID(bgCtx, pendingRootTaskID)
-				o.ensureTeamTurnRootTask(bgCtx, sess, pendingInput, string(pendingRootTaskID))
+				if !isContinuation {
+					o.ensureTeamTurnRootTask(bgCtx, sess, pendingInput, string(pendingRootTaskID))
+				}
 				o.transitionSessionStatus(bgCtx, sessionID, sessstatus.SessionStatusRunning, "")
-				_, _, err = o.team().TeamsNative.RunTurnFromInput(bgCtx, sess, pendingInput)
-				if err != nil && o.runWasCancelled(bgCtx, sessionID, err) {
+				var pendingAsstMsg biz.ChatMessage
+				_, pendingAsstMsg, err = o.team().TeamsNative.RunTurnFromInput(bgCtx, sess, pendingInput)
+				if errors.Is(err, biz.ErrTeamRunPaused) {
+					err = nil
+					pendingCancelled = true
+					stopPendingLoop = true
+				} else if err != nil && o.runWasCancelled(bgCtx, sessionID, err) {
 					pendingCancelled = true
 					bookCtx := context.WithoutCancel(bgCtx)
-					o.terminalizeTeamTurnRootTask(bookCtx, string(pendingRootTaskID), biz.TaskStatusCancelled)
+					if !isContinuation {
+						o.terminalizeTeamTurnRootTask(bookCtx, string(pendingRootTaskID), biz.TaskStatusCancelled)
+					}
 					o.transitionSessionStatus(bookCtx, sessionID, sessstatus.SessionStatusInterrupted, sessstatus.StatusReasonUserCancelled)
 					if spiritSessionID != "" && teamID != "" {
 						o.teamStarter().HandleTeamTurnResult(bookCtx, spiritSessionID, teamID, biz.TeamStatusCancelled, err.Error(), sessionID)
 					}
 				} else if err != nil {
-					o.terminalizeTeamTurnRootTask(bgCtx, string(pendingRootTaskID), biz.TaskStatusFailed)
+					if !isContinuation {
+						o.terminalizeTeamTurnRootTask(bgCtx, string(pendingRootTaskID), biz.TaskStatusFailed)
+					}
 					o.publishTurnFailure(sessionID, "", "pending-queue", err, pendingEntryID)
 					o.transitionSessionStatus(bgCtx, sessionID, sessstatus.SessionStatusInterrupted, sessstatus.StatusReasonError)
 					if spiritSessionID != "" && teamID != "" {
 						o.teamStarter().HandleTeamTurnResult(bgCtx, spiritSessionID, teamID, "failed", err.Error(), sessionID)
 					}
+				} else if pendingAsstMsg.Status == biz.TeamRunStatusWaitingHuman {
+					stopPendingLoop = true
+					if serr := o.runStatus().SetRunStatus(bgCtx, sessionID, regID, string(biz.RunStateAwaitingUser), ""); serr != nil {
+						o.lg().Warn("set run status failed on pending team turn waiting_human",
+							loggateway.StepID("chat.pending_queue.waiting_human"),
+							loggateway.Str("session_id", sessionID),
+							loggateway.Err(serr))
+					}
+					o.transitionSessionStatus(bgCtx, sessionID, sessstatus.SessionStatusAwaitingConfirmation, sessstatus.StatusReasonAgentAwaitingReply)
 				} else {
-					o.terminalizeTeamTurnRootTask(bgCtx, string(pendingRootTaskID), biz.TaskStatusCompleted)
+					if !isContinuation {
+						o.terminalizeTeamTurnRootTask(bgCtx, string(pendingRootTaskID), biz.TaskStatusCompleted)
+					}
 					o.transitionSessionStatus(bgCtx, sessionID, sessstatus.SessionStatusCompleted, "")
 					if spiritSessionID != "" && teamID != "" {
 						o.teamStarter().HandleTeamTurnResult(bgCtx, spiritSessionID, teamID, "completed", "", sessionID)
@@ -581,6 +639,10 @@ func (o *ChatOrchestrator) processPendingQueue(sessionID string, sess biz.Sessio
 			o.runs.Finish(sessionID, regID)
 			iterCancel = nil
 			iterRegID = ""
+			if stopPendingLoop {
+				suppressRelay = true
+				return
+			}
 
 			if err != nil {
 				pendingEmitter.LogError("chat.pending_dequeue", "排队消息处理失败",

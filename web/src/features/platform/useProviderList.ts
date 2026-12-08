@@ -5,6 +5,7 @@ import { errorMessage, getConfig, getCategories } from './providerUtils';
 import { providerHasApiKey } from '../../components/platform/providerModelUi';
 import { usePlatformStore } from '../../stores/platform';
 import { confirm } from '../../composables/useAppConfirm';
+import { isForbiddenApiError } from '../../utils/kratosError';
 import { useProviderTrendDialog } from '../usage/useProviderTrendDialog';
 
 export function useProviderList(deps: {
@@ -16,11 +17,11 @@ export function useProviderList(deps: {
   const $q = useQuasar();
 
   const rows = ref<PlatformResource[]>([]);
-  const total = ref(0);
   const loading = ref(false);
   const loaded = ref(false);
   /** 列表加载失败信息（五态：错误态/局部失败横幅据此渲染）。 */
   const loadError = ref('');
+  const forbidden = ref(false);
   const keyword = ref('');
   const page = ref(1);
   const rowsPerPage = ref(20);
@@ -55,6 +56,7 @@ export function useProviderList(deps: {
       const cfg = getConfig(row);
       const plain = creds.api_key?.trim() || creds.secret_key?.trim() || '';
       if (!plain) {
+        setListKeyState(id, { revealing: false });
         const cannotDecrypt =
           creds.has_api_key || creds.has_secret_key || cfg.api_key_set || Boolean(cfg.secret_id?.trim());
         $q.notify({
@@ -103,7 +105,8 @@ export function useProviderList(deps: {
     );
   });
 
-  const pageCount = computed(() => Math.max(1, Math.ceil(filteredRows.value.length / rowsPerPage.value)));
+  const total = computed(() => filteredRows.value.length);
+  const pageCount = computed(() => Math.max(1, Math.ceil(total.value / rowsPerPage.value)));
   const pagedProviderRows = computed(() => {
     const start = (page.value - 1) * rowsPerPage.value;
     return filteredRows.value.slice(start, start + rowsPerPage.value);
@@ -113,16 +116,17 @@ export function useProviderList(deps: {
     if (!deps.resource.value) return;
     loading.value = true;
     loadError.value = '';
+    forbidden.value = false;
     try {
       rows.value = await platformStore.loadResource(deps.resource.value);
-      total.value = rows.value.length;
       loaded.value = true;
       if (deps.isProviderResource.value && platformStore.credentialEncryptionAvailable === null) {
         void platformStore.loadCredentialStatus();
       }
     } catch (error) {
+      forbidden.value = isForbiddenApiError(error);
       loadError.value = errorMessage(error) || '加载资源列表失败';
-      $q.notify({ type: 'negative', message: loadError.value });
+      if (!forbidden.value) $q.notify({ type: 'negative', message: loadError.value });
     } finally {
       loading.value = false;
     }
@@ -161,7 +165,6 @@ export function useProviderList(deps: {
     try {
       await platformStore.removeResource(deps.resource.value, row.id);
       rows.value = rows.value.filter((item) => item.id !== row.id);
-      total.value = Math.max(0, total.value - 1);
       $q.notify({ type: 'positive', message: '已删除' });
     } catch (error) {
       $q.notify({ type: 'negative', message: errorMessage(error) || '删除失败' });
@@ -178,6 +181,7 @@ export function useProviderList(deps: {
     total,
     loading,
     loadError,
+    forbidden,
     keyword,
     page,
     rowsPerPage,

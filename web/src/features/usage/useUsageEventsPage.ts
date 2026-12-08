@@ -6,8 +6,9 @@ import { useUsageStore } from '../../stores/usage';
 import { usePlatformStore } from '../../stores/platform';
 import { useAgentsCatalogStore } from '../../stores/agents/catalog';
 import { useTeamsStore } from '../../stores/teams';
-import type { ModelUsageOverview, ModelUsageQuery } from './types';
-import { getModelUsageOverview } from './api';
+import type { ModelUsageBreakdownRow, ModelUsageOverview, ModelUsageQuery, ModelUsageTrendPoint } from './types';
+import { getModelUsageOverview, listModelUsageTrends, listTopAgentUsage, listTopModelUsage } from './api';
+import { aggregateProvidersFromModels, formatUtcDateKey } from './usageAnalytics';
 import { useFailureReasons } from './useFailureReasons';
 import { formatUsdFromMicro } from './moneyFormat';
 import { downloadBlob } from '../../composables/useFileDownload';
@@ -29,7 +30,7 @@ type FilterOption = { label: string; value: string };
 
 export function useUsageEventsPage() {
   const $q = useQuasar();
-  const { t } = useI18n();
+  const { t, te } = useI18n();
   const usageStore = useUsageStore();
   const platformStore = usePlatformStore();
   const agentsCatalog = useAgentsCatalogStore();
@@ -44,30 +45,155 @@ export function useUsageEventsPage() {
   /** Purge retention is independent of the list filter `range` (e.g. 24h must not mean 24 days). */
   const retainDays = ref(DEFAULT_PURGE_RETAIN_DAYS);
 
-  // 取值必须是后端认识的 today / 7d / 30d / month；此前的「24h」后端不认识，会被当成 30 天
+  // 后端支持的范围：all / today / 7d / 30d / month / 90d
   const rangeOptions = computed(() => [
+    { label: t('ops.usage.range.all'), value: 'all' },
     { label: t('ops.usage.range.today'), value: 'today' },
     { label: t('ops.usage.range.7d'), value: '7d' },
     { label: t('ops.usage.range.30d'), value: '30d' },
     { label: t('ops.usage.range.month'), value: 'month' },
+    { label: t('ops.usage.range.90d'), value: '90d' },
   ]);
 
-  // ── 汇总：同一组筛选下的费用、调用、Token、按日趋势、按模型 / Agent 排行（GET /v1/usage/overview）──
+  const lastSyncedAt = ref<Date | null>(null);
+
+  // ── 汇总：同一组筛选下的费用、调用、Token、按日/按时趋势（GET /v1/usage/overview）──
   const failures = useFailureReasons();
   const summary = ref<ModelUsageOverview | null>(null);
   const summaryError = ref('');
+  const summaryForbidden = ref(false);
   const summaryLoading = ref(false);
+  let summarySeq = 0;
   async function loadSummary() {
+    const seq = ++summarySeq;
     summaryLoading.value = true;
+    summaryForbidden.value = false;
     try {
-      summary.value = await getModelUsageOverview(filterQuery());
+      const q = filterQuery();
+      const next = await getModelUsageOverview(q);
+      if (seq !== summarySeq) return;
+      const isSingleDay = q.range === 'today' || (Boolean(q.start_date) && q.start_date === q.end_date);
+      if (isSingleDay) {
+        try {
+          const hourly = await listModelUsageTrends({ ...q, granularity: 'hour' });
+          if (seq !== summarySeq) return;
+          if (hourly.length > 0) next.trends = hourly;
+        } catch {
+          // Hourly fallback silently preserves daily overview trends.
+        }
+      }
+      summary.value = next;
       summaryError.value = '';
+      lastSyncedAt.value = new Date();
     } catch (reason) {
+      if (seq !== summarySeq) return;
+      summaryForbidden.value = isForbiddenApiError(reason);
       summaryError.value = reason instanceof Error ? reason.message : t('uiSystem.operations.loadFailed');
     } finally {
-      summaryLoading.value = false;
+      if (seq === summarySeq) summaryLoading.value = false;
     }
   }
+
+  // ── 全量排行（模型 / 供应商 / Agent，上限 200 行，用于底部可排序多维页签表）──
+  const modelsBreakdown = ref<ModelUsageBreakdownRow[]>([]);
+  const agentsBreakdown = ref<ModelUsageBreakdownRow[]>([]);
+  const providersBreakdown = computed(() => aggregateProvidersFromModels(modelsBreakdown.value));
+  const breakdownLoading = ref(false);
+  let breakdownSeq = 0;
+  async function loadBreakdowns() {
+    const seq = ++breakdownSeq;
+    breakdownLoading.value = true;
+    try {
+      const q = { ...filterQuery(), limit: 200 };
+      const [models, agents] = await Promise.all([
+        listTopModelUsage(q).catch(() => [] as ModelUsageBreakdownRow[]),
+        listTopAgentUsage(q).catch(() => [] as ModelUsageBreakdownRow[]),
+      ]);
+      if (seq !== breakdownSeq) return;
+      modelsBreakdown.value = models;
+      agentsBreakdown.value = agents;
+    } finally {
+      if (seq === breakdownSeq) breakdownLoading.value = false;
+    }
+  }
+
+  // ── 53 周热力图背景数据（仅随非日期筛选联动，点击热力图格子时不闪烁重载）──
+  const heatmapPoints = ref<ModelUsageTrendPoint[]>([]);
+  const heatmapLoading = ref(false);
+  let heatmapSeq = 0;
+  async function loadHeatmap() {
+    const seq = ++heatmapSeq;
+    heatmapLoading.value = true;
+    try {
+      const f = filters.value;
+      const pts = await listModelUsageTrends({
+        range: '53w',
+        provider_code: f.provider_code || undefined,
+        model_api_id: f.model_api_id || undefined,
+        agent_id: f.agent_id || undefined,
+        team_id: f.team_id || undefined,
+        usage_kind: f.usage_kind || undefined,
+        status: f.status || undefined,
+        effort: f.effort || undefined,
+      });
+      if (seq !== heatmapSeq) return;
+      heatmapPoints.value = pts;
+    } catch {
+      // Heatmap failure is non-blocking; summary error banner covers API errors.
+    } finally {
+      if (seq === heatmapSeq) heatmapLoading.value = false;
+    }
+  }
+
+  // ── 热力图选中单日后的 24 小时分布 ──
+  const selectedDayHourly = ref<ModelUsageTrendPoint[]>([]);
+  const selectedDayHourlyLoading = ref(false);
+  let hourlySeq = 0;
+  async function loadSelectedDayHourly() {
+    const start = filters.value.start_date?.trim();
+    const end = filters.value.end_date?.trim();
+    if (!start || !end || start !== end) {
+      selectedDayHourly.value = [];
+      return;
+    }
+    const seq = ++hourlySeq;
+    selectedDayHourlyLoading.value = true;
+    try {
+      const pts = await listModelUsageTrends({
+        ...filterQuery(),
+        granularity: 'hour',
+      });
+      if (seq !== hourlySeq) return;
+      selectedDayHourly.value = pts;
+    } catch {
+      if (seq === hourlySeq) selectedDayHourly.value = [];
+    } finally {
+      if (seq === hourlySeq) selectedDayHourlyLoading.value = false;
+    }
+  }
+
+  const activeRangeBounds = computed(() => {
+    const now = new Date();
+    const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const end = formatUtcDateKey(todayUtc);
+    switch (filters.value.range) {
+      case 'today':
+        return { start: end, end };
+      case '7d':
+        return { start: formatUtcDateKey(new Date(todayUtc.getTime() - 6 * 86_400_000)), end };
+      case 'month':
+        return {
+          start: formatUtcDateKey(new Date(Date.UTC(todayUtc.getUTCFullYear(), todayUtc.getUTCMonth(), 1))),
+          end,
+        };
+      case '30d':
+        return { start: formatUtcDateKey(new Date(todayUtc.getTime() - 29 * 86_400_000)), end };
+      case '90d':
+        return { start: formatUtcDateKey(new Date(todayUtc.getTime() - 89 * 86_400_000)), end };
+      default:
+        return { start: '', end: '' };
+    }
+  });
   const statusOptions = computed(() =>
     USAGE_EVENT_STATUSES.map((v) => ({
       label: t(appStatusMeta(v)?.labelKey ?? 'common.status.unknown'),
@@ -75,21 +201,24 @@ export function useUsageEventsPage() {
     })),
   );
   // 与 biz/usage Kind* 枚举全量对齐（含 aux_* 辅助计量与 unknown 兜底）
+  const kindLabel = (k: string) => (te(`usageKinds.${k}`) ? t(`usageKinds.${k}`) : k);
   const usageKindOptions = computed(() => [
     { label: t('usageEventsPage.kindAll'), value: '' },
-    { label: t('usageKinds.chat_turn'), value: 'chat_turn' },
-    { label: t('usageKinds.team_member'), value: 'team_member' },
-    { label: t('usageKinds.team_turn'), value: 'team_turn' },
-    { label: t('usageKinds.aux_subagent'), value: 'aux_subagent' },
-    { label: t('usageKinds.aux_title'), value: 'aux_title' },
-    { label: t('usageKinds.aux_intent'), value: 'aux_intent' },
-    { label: t('usageKinds.aux_evolution'), value: 'aux_evolution' },
-    { label: t('usageKinds.aux_memory_extract'), value: 'aux_memory_extract' },
-    { label: t('usageKinds.aux_embedding'), value: 'aux_embedding' },
-    { label: t('usageKinds.aux_eval_judge'), value: 'aux_eval_judge' },
-    { label: t('usageKinds.aux_planner_decompose'), value: 'aux_planner_decompose' },
-    { label: t('usageKinds.aux_allocator_match'), value: 'aux_allocator_match' },
-    { label: t('usageKinds.unknown'), value: 'unknown' },
+    { label: kindLabel('chat_turn'), value: 'chat_turn' },
+    { label: kindLabel('team_member'), value: 'team_member' },
+    { label: kindLabel('team_turn'), value: 'team_turn' },
+    { label: kindLabel('aux_subagent'), value: 'aux_subagent' },
+    { label: kindLabel('aux_title'), value: 'aux_title' },
+    { label: kindLabel('aux_intent'), value: 'aux_intent' },
+    { label: kindLabel('aux_evolution'), value: 'aux_evolution' },
+    { label: kindLabel('aux_memory_extract'), value: 'aux_memory_extract' },
+    { label: kindLabel('aux_moc_summary'), value: 'aux_moc_summary' },
+    { label: kindLabel('aux_entity_merge'), value: 'aux_entity_merge' },
+    { label: kindLabel('aux_embedding'), value: 'aux_embedding' },
+    { label: kindLabel('aux_eval_judge'), value: 'aux_eval_judge' },
+    { label: kindLabel('aux_planner_decompose'), value: 'aux_planner_decompose' },
+    { label: kindLabel('aux_allocator_match'), value: 'aux_allocator_match' },
+    { label: kindLabel('unknown'), value: 'unknown' },
   ]);
   // LBG-6：思考强度过滤（与 biz.ThinkingEffort* 枚举一致；值为技术枚举不翻译）
   const effortOptions = computed(() => [
@@ -180,7 +309,9 @@ export function useUsageEventsPage() {
   function filterQuery(): Omit<ModelUsageQuery, 'limit' | 'offset'> {
     const f = filters.value;
     return {
-      range: f.range,
+      range: f.start_date && f.end_date ? undefined : f.range,
+      start_date: f.start_date || undefined,
+      end_date: f.end_date || undefined,
       provider_code: f.provider_code || undefined,
       model_api_id: f.model_api_id || undefined,
       agent_id: f.agent_id || undefined,
@@ -239,19 +370,53 @@ export function useUsageEventsPage() {
     }
   }
 
+  async function loadFailuresIfRelevant() {
+    const status = filters.value.status?.trim();
+    if (status === 'success' || status === 'cancelled') {
+      failures.clear();
+      return;
+    }
+    await failures.load(filterQuery());
+  }
+
   async function purgeEvents() {
     const deleted = await usageStore.purgeEvents(retainDays.value);
     page.value = 1;
-    await Promise.all([load(), loadSummary(), failures.load(filterQuery())]);
+    await Promise.all([load(), loadSummary(), loadBreakdowns(), loadHeatmap(), loadFailuresIfRelevant()]);
     return deleted;
   }
 
-  /** 筛选变了：明细回到第 1 页，汇总一起重算。 */
-  function reloadAll() {
+  /** 筛选变了：明细回到第 1 页，汇总、多维排行、失败原因一起重算。 */
+  function reloadAll(options: { refreshHeatmap?: boolean } = {}) {
     page.value = 1;
     void load();
     void loadSummary();
-    void failures.load(filterQuery());
+    void loadBreakdowns();
+    void loadFailuresIfRelevant();
+    void loadSelectedDayHourly();
+    if (options.refreshHeatmap !== false) {
+      void loadHeatmap();
+    }
+  }
+
+  function selectHeatmapDates(startDate: string, endDate: string) {
+    filters.value.start_date = startDate;
+    filters.value.end_date = endDate;
+    reloadAll({ refreshHeatmap: false });
+  }
+
+  function clearHeatmapDates() {
+    if (!filters.value.start_date && !filters.value.end_date) return;
+    filters.value.start_date = undefined;
+    filters.value.end_date = undefined;
+    reloadAll({ refreshHeatmap: false });
+  }
+
+  function selectPresetRange(range: string) {
+    filters.value.range = range;
+    filters.value.start_date = undefined;
+    filters.value.end_date = undefined;
+    reloadAll({ refreshHeatmap: false });
   }
 
   function formatMoney(value?: number) {
@@ -264,8 +429,9 @@ export function useUsageEventsPage() {
     if (ms < 1000) return `${Math.round(ms)}ms`;
     const s = ms / 1000;
     if (s < 60) return `${s.toFixed(1)}s`;
-    const m = Math.floor(s / 60);
-    return `${m}m${Math.round(s % 60)}s`;
+    const totalSec = Math.round(s);
+    const m = Math.floor(totalSec / 60);
+    return `${m}m${totalSec % 60}s`;
   }
 
   function truncate(msg?: string, max = 80) {
@@ -309,7 +475,7 @@ export function useUsageEventsPage() {
 
   function resetFilters() {
     filters.value = { range: filters.value.range || '7d' };
-    reloadAll();
+    reloadAll({ refreshHeatmap: true });
   }
 
   return {
@@ -338,9 +504,23 @@ export function useUsageEventsPage() {
     purging,
     load,
     reloadAll,
+    selectHeatmapDates,
+    clearHeatmapDates,
+    selectPresetRange,
     summary,
     summaryError,
+    summaryForbidden,
     summaryLoading,
+    modelsBreakdown,
+    providersBreakdown,
+    agentsBreakdown,
+    breakdownLoading,
+    heatmapPoints,
+    heatmapLoading,
+    selectedDayHourly,
+    selectedDayHourlyLoading,
+    activeRangeBounds,
+    lastSyncedAt,
     failures,
     exportCsv,
     purgeEvents,

@@ -67,8 +67,11 @@ func sensitiveConfigKey(key string, passwordProps map[string]bool) bool {
 	if passwordProps[key] {
 		return true
 	}
-	k := strings.ToLower(key)
-	for _, marker := range []string{"api_key", "apikey", "api-key", "secret", "token", "password", "authorization"} {
+	k := strings.ToLower(strings.TrimSpace(key))
+	if k == "token_url" || strings.HasSuffix(k, "_url") {
+		return false
+	}
+	for _, marker := range []string{"api_key", "apikey", "api-key", "secret", "token", "password", "authorization", "cookie", "bearer"} {
 		if strings.Contains(k, marker) {
 			return true
 		}
@@ -110,18 +113,7 @@ func RedactToolConfigJSON(configJSON, schemaJSON string) string {
 		return configJSON
 	}
 	props := passwordFormatProps(schemaJSON)
-	changed := false
-	for k, v := range cfg {
-		s, ok := v.(string)
-		if !ok || s == "" || s == ToolConfigMask {
-			continue
-		}
-		if sensitiveConfigKey(k, props) {
-			cfg[k] = ToolConfigMask
-			changed = true
-		}
-	}
-	if !changed {
+	if !redactToolConfigMap(cfg, props) {
 		return configJSON
 	}
 	b, err := json.Marshal(cfg)
@@ -129,6 +121,33 @@ func RedactToolConfigJSON(configJSON, schemaJSON string) string {
 		return configJSON
 	}
 	return string(b)
+}
+
+func redactToolConfigMap(cfg map[string]any, props map[string]bool) bool {
+	changed := false
+	for k, v := range cfg {
+		switch t := v.(type) {
+		case string:
+			if t == "" || t == ToolConfigMask {
+				continue
+			}
+			if sensitiveConfigKey(k, props) {
+				cfg[k] = ToolConfigMask
+				changed = true
+			}
+		case map[string]any:
+			if redactToolConfigMap(t, props) {
+				changed = true
+			}
+		case []any:
+			for _, item := range t {
+				if sub, ok := item.(map[string]any); ok && redactToolConfigMap(sub, props) {
+					changed = true
+				}
+			}
+		}
+	}
+	return changed
 }
 
 // MergeMaskedToolConfig restores stored secret values where the incoming
@@ -149,17 +168,7 @@ func MergeMaskedToolConfig(existingJSON, incomingJSON, schemaJSON string) string
 		return incomingJSON
 	}
 	props := passwordFormatProps(schemaJSON)
-	changed := false
-	for k, v := range newCfg {
-		if v != ToolConfigMask {
-			continue
-		}
-		if oldVal, ok := oldCfg[k]; ok && sensitiveConfigKey(k, props) {
-			newCfg[k] = oldVal
-			changed = true
-		}
-	}
-	if !changed {
+	if !mergeMaskedToolConfigMap(oldCfg, newCfg, props) {
 		return incomingJSON
 	}
 	b, err := json.Marshal(newCfg)
@@ -167,6 +176,28 @@ func MergeMaskedToolConfig(existingJSON, incomingJSON, schemaJSON string) string
 		return incomingJSON
 	}
 	return string(b)
+}
+
+func mergeMaskedToolConfigMap(oldCfg, newCfg map[string]any, props map[string]bool) bool {
+	changed := false
+	for k, v := range newCfg {
+		oldVal, hasOld := oldCfg[k]
+		if !hasOld {
+			continue
+		}
+		switch t := v.(type) {
+		case string:
+			if t == ToolConfigMask && sensitiveConfigKey(k, props) {
+				newCfg[k] = oldVal
+				changed = true
+			}
+		case map[string]any:
+			if oldSub, ok := oldVal.(map[string]any); ok && mergeMaskedToolConfigMap(oldSub, t, props) {
+				changed = true
+			}
+		}
+	}
+	return changed
 }
 
 func validateMCPServerConfigJSON(raw string) error {
@@ -185,10 +216,25 @@ func validateMCPServerConfigJSON(raw string) error {
 	switch strings.ToLower(strings.TrimSpace(transport)) {
 	case "stdio":
 		cmd, _ := cfg["command"].(string)
-		if strings.TrimSpace(cmd) == "" {
+		cmd = strings.TrimSpace(cmd)
+		if cmd == "" {
 			return apierror.BadRequest("TOOL", "mcp stdio transport requires command")
 		}
-	case "sse", "streamable", "streamable_http":
+		if strings.Contains(cmd, "..") || strings.ContainsAny(cmd, ";&|$`\n\r") {
+			return apierror.BadRequest("TOOL", "mcp stdio command contains unsafe characters")
+		}
+		if argsRaw, ok := cfg["args"].([]any); ok {
+			for _, a := range argsRaw {
+				s, ok := a.(string)
+				if !ok {
+					return apierror.BadRequest("TOOL", "mcp stdio args must be strings")
+				}
+				if strings.Contains(s, "..") || strings.ContainsAny(s, ";&|$`\n\r") {
+					return apierror.BadRequest("TOOL", "mcp stdio args contain unsafe characters")
+				}
+			}
+		}
+	case "sse", "streamable", "streamable_http", "streamablehttp", "http":
 		url, _ := cfg["url"].(string)
 		if strings.TrimSpace(url) == "" {
 			return apierror.BadRequest("TOOL", "mcp "+transport+" transport requires url")
@@ -198,6 +244,13 @@ func validateMCPServerConfigJSON(raw string) error {
 		}
 	default:
 		return apierror.BadRequest("TOOL", "mcp transport must be stdio, sse, or streamable_http")
+	}
+	if authRaw, ok := cfg["auth"].(map[string]any); ok {
+		if tokenURL, _ := authRaw["token_url"].(string); strings.TrimSpace(tokenURL) != "" {
+			if err := outboundguard.ValidateURL(tokenURL); err != nil {
+				return apierror.BadRequest("TOOL", "mcp auth.token_url failed SSRF check: "+err.Error())
+			}
+		}
 	}
 	return nil
 }

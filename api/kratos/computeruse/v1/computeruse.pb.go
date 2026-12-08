@@ -373,6 +373,227 @@ func (x *ListComputerUseStepsResponse) GetItems() []*ComputerUseStep {
 	return nil
 }
 
+// ComputerUseSessionSummary 桌面会话摘要（监控页会话列表：合并活跃内存态与持久化审计态）。
+type ComputerUseSessionSummary struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	AgentKey      string                 `protobuf:"bytes,2,opt,name=agent_key,json=agentKey,proto3" json:"agent_key,omitempty"`
+	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"` // idle|observing|grounding|acting|awaiting_confirm|done|failed|cancelled|recorded
+	Goal          string                 `protobuf:"bytes,4,opt,name=goal,proto3" json:"goal,omitempty"`
+	StepCount     int32                  `protobuf:"varint,5,opt,name=step_count,json=stepCount,proto3" json:"step_count,omitempty"`
+	FailedCount   int32                  `protobuf:"varint,6,opt,name=failed_count,json=failedCount,proto3" json:"failed_count,omitempty"`
+	DangerCount   int32                  `protobuf:"varint,7,opt,name=danger_count,json=dangerCount,proto3" json:"danger_count,omitempty"`
+	LastTarget    string                 `protobuf:"bytes,8,opt,name=last_target,json=lastTarget,proto3" json:"last_target,omitempty"`
+	LastResult    string                 `protobuf:"bytes,9,opt,name=last_result,json=lastResult,proto3" json:"last_result,omitempty"`
+	CreatedAt     string                 `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt     string                 `protobuf:"bytes,11,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	Active        bool                   `protobuf:"varint,12,opt,name=active,proto3" json:"active,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ComputerUseSessionSummary) Reset() {
+	*x = ComputerUseSessionSummary{}
+	mi := &file_kratos_computeruse_v1_computeruse_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComputerUseSessionSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComputerUseSessionSummary) ProtoMessage() {}
+
+func (x *ComputerUseSessionSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_computeruse_v1_computeruse_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComputerUseSessionSummary.ProtoReflect.Descriptor instead.
+func (*ComputerUseSessionSummary) Descriptor() ([]byte, []int) {
+	return file_kratos_computeruse_v1_computeruse_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ComputerUseSessionSummary) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ComputerUseSessionSummary) GetAgentKey() string {
+	if x != nil {
+		return x.AgentKey
+	}
+	return ""
+}
+
+func (x *ComputerUseSessionSummary) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ComputerUseSessionSummary) GetGoal() string {
+	if x != nil {
+		return x.Goal
+	}
+	return ""
+}
+
+func (x *ComputerUseSessionSummary) GetStepCount() int32 {
+	if x != nil {
+		return x.StepCount
+	}
+	return 0
+}
+
+func (x *ComputerUseSessionSummary) GetFailedCount() int32 {
+	if x != nil {
+		return x.FailedCount
+	}
+	return 0
+}
+
+func (x *ComputerUseSessionSummary) GetDangerCount() int32 {
+	if x != nil {
+		return x.DangerCount
+	}
+	return 0
+}
+
+func (x *ComputerUseSessionSummary) GetLastTarget() string {
+	if x != nil {
+		return x.LastTarget
+	}
+	return ""
+}
+
+func (x *ComputerUseSessionSummary) GetLastResult() string {
+	if x != nil {
+		return x.LastResult
+	}
+	return ""
+}
+
+func (x *ComputerUseSessionSummary) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *ComputerUseSessionSummary) GetUpdatedAt() string {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return ""
+}
+
+func (x *ComputerUseSessionSummary) GetActive() bool {
+	if x != nil {
+		return x.Active
+	}
+	return false
+}
+
+type ListComputerUseSessionsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Limit         int32                  `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListComputerUseSessionsRequest) Reset() {
+	*x = ListComputerUseSessionsRequest{}
+	mi := &file_kratos_computeruse_v1_computeruse_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListComputerUseSessionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListComputerUseSessionsRequest) ProtoMessage() {}
+
+func (x *ListComputerUseSessionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_computeruse_v1_computeruse_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListComputerUseSessionsRequest.ProtoReflect.Descriptor instead.
+func (*ListComputerUseSessionsRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_computeruse_v1_computeruse_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ListComputerUseSessionsRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type ListComputerUseSessionsResponse struct {
+	state         protoimpl.MessageState       `protogen:"open.v1"`
+	Items         []*ComputerUseSessionSummary `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListComputerUseSessionsResponse) Reset() {
+	*x = ListComputerUseSessionsResponse{}
+	mi := &file_kratos_computeruse_v1_computeruse_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListComputerUseSessionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListComputerUseSessionsResponse) ProtoMessage() {}
+
+func (x *ListComputerUseSessionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_computeruse_v1_computeruse_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListComputerUseSessionsResponse.ProtoReflect.Descriptor instead.
+func (*ListComputerUseSessionsResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_computeruse_v1_computeruse_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ListComputerUseSessionsResponse) GetItems() []*ComputerUseSessionSummary {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
 // GetComputerUseStatusResponse sidecar / 视觉组件健康状态。
 type GetComputerUseStatusResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -386,7 +607,7 @@ type GetComputerUseStatusResponse struct {
 
 func (x *GetComputerUseStatusResponse) Reset() {
 	*x = GetComputerUseStatusResponse{}
-	mi := &file_kratos_computeruse_v1_computeruse_proto_msgTypes[5]
+	mi := &file_kratos_computeruse_v1_computeruse_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -398,7 +619,7 @@ func (x *GetComputerUseStatusResponse) String() string {
 func (*GetComputerUseStatusResponse) ProtoMessage() {}
 
 func (x *GetComputerUseStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_computeruse_v1_computeruse_proto_msgTypes[5]
+	mi := &file_kratos_computeruse_v1_computeruse_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -411,7 +632,7 @@ func (x *GetComputerUseStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetComputerUseStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetComputerUseStatusResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_computeruse_v1_computeruse_proto_rawDescGZIP(), []int{5}
+	return file_kratos_computeruse_v1_computeruse_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetComputerUseStatusResponse) GetSidecar() string {
@@ -479,13 +700,39 @@ const file_kratos_computeruse_v1_computeruse_proto_rawDesc = "" +
 	"\x1bListComputerUseStepsRequest\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"\\\n" +
 	"\x1cListComputerUseStepsResponse\x12<\n" +
-	"\x05items\x18\x01 \x03(\v2&.kratos.computeruse.v1.ComputerUseStepR\x05items\"\x8f\x01\n" +
+	"\x05items\x18\x01 \x03(\v2&.kratos.computeruse.v1.ComputerUseStepR\x05items\"\x80\x03\n" +
+	"\x19ComputerUseSessionSummary\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1b\n" +
+	"\tagent_key\x18\x02 \x01(\tR\bagentKey\x12\x16\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\x12\x12\n" +
+	"\x04goal\x18\x04 \x01(\tR\x04goal\x12\x1d\n" +
+	"\n" +
+	"step_count\x18\x05 \x01(\x05R\tstepCount\x12!\n" +
+	"\ffailed_count\x18\x06 \x01(\x05R\vfailedCount\x12!\n" +
+	"\fdanger_count\x18\a \x01(\x05R\vdangerCount\x12\x1f\n" +
+	"\vlast_target\x18\b \x01(\tR\n" +
+	"lastTarget\x12\x1f\n" +
+	"\vlast_result\x18\t \x01(\tR\n" +
+	"lastResult\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\n" +
+	" \x01(\tR\tcreatedAt\x12\x1d\n" +
+	"\n" +
+	"updated_at\x18\v \x01(\tR\tupdatedAt\x12\x16\n" +
+	"\x06active\x18\f \x01(\bR\x06active\"6\n" +
+	"\x1eListComputerUseSessionsRequest\x12\x14\n" +
+	"\x05limit\x18\x01 \x01(\x05R\x05limit\"i\n" +
+	"\x1fListComputerUseSessionsResponse\x12F\n" +
+	"\x05items\x18\x01 \x03(\v20.kratos.computeruse.v1.ComputerUseSessionSummaryR\x05items\"\x8f\x01\n" +
 	"\x1cGetComputerUseStatusResponse\x12\x18\n" +
 	"\asidecar\x18\x01 \x01(\tR\asidecar\x12\x1a\n" +
 	"\bplatform\x18\x02 \x01(\tR\bplatform\x12!\n" +
 	"\fscale_factor\x18\x03 \x01(\x01R\vscaleFactor\x12\x16\n" +
-	"\x06vision\x18\x04 \x01(\bR\x06vision2\xaa\x04\n" +
-	"\x12ComputerUseService\x12\xc0\x01\n" +
+	"\x06vision\x18\x04 \x01(\bR\x06vision2\xe6\x05\n" +
+	"\x12ComputerUseService\x12\xb9\x01\n" +
+	"\x17ListComputerUseSessions\x125.kratos.computeruse.v1.ListComputerUseSessionsRequest\x1a6.kratos.computeruse.v1.ListComputerUseSessionsResponse\"/\xca\xf3\x18\v\n" +
+	"\ttool.exec\x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/computeruse/sessions\x12\xc0\x01\n" +
 	"\x16KillComputerUseSession\x124.kratos.computeruse.v1.KillComputerUseSessionRequest\x1a5.kratos.computeruse.v1.KillComputerUseSessionResponse\"9\xca\xf3\x18\v\n" +
 	"\ttool.exec\x82\xd3\xe4\x93\x02$\"\"/v1/computeruse/sessions/{id}/kill\x12\xbb\x01\n" +
 	"\x14ListComputerUseSteps\x122.kratos.computeruse.v1.ListComputerUseStepsRequest\x1a3.kratos.computeruse.v1.ListComputerUseStepsResponse\":\xca\xf3\x18\v\n" +
@@ -506,29 +753,35 @@ func file_kratos_computeruse_v1_computeruse_proto_rawDescGZIP() []byte {
 	return file_kratos_computeruse_v1_computeruse_proto_rawDescData
 }
 
-var file_kratos_computeruse_v1_computeruse_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_kratos_computeruse_v1_computeruse_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_kratos_computeruse_v1_computeruse_proto_goTypes = []any{
-	(*ComputerUseStep)(nil),                // 0: kratos.computeruse.v1.ComputerUseStep
-	(*KillComputerUseSessionRequest)(nil),  // 1: kratos.computeruse.v1.KillComputerUseSessionRequest
-	(*KillComputerUseSessionResponse)(nil), // 2: kratos.computeruse.v1.KillComputerUseSessionResponse
-	(*ListComputerUseStepsRequest)(nil),    // 3: kratos.computeruse.v1.ListComputerUseStepsRequest
-	(*ListComputerUseStepsResponse)(nil),   // 4: kratos.computeruse.v1.ListComputerUseStepsResponse
-	(*GetComputerUseStatusResponse)(nil),   // 5: kratos.computeruse.v1.GetComputerUseStatusResponse
-	(*emptypb.Empty)(nil),                  // 6: google.protobuf.Empty
+	(*ComputerUseStep)(nil),                 // 0: kratos.computeruse.v1.ComputerUseStep
+	(*KillComputerUseSessionRequest)(nil),   // 1: kratos.computeruse.v1.KillComputerUseSessionRequest
+	(*KillComputerUseSessionResponse)(nil),  // 2: kratos.computeruse.v1.KillComputerUseSessionResponse
+	(*ListComputerUseStepsRequest)(nil),     // 3: kratos.computeruse.v1.ListComputerUseStepsRequest
+	(*ListComputerUseStepsResponse)(nil),    // 4: kratos.computeruse.v1.ListComputerUseStepsResponse
+	(*ComputerUseSessionSummary)(nil),       // 5: kratos.computeruse.v1.ComputerUseSessionSummary
+	(*ListComputerUseSessionsRequest)(nil),  // 6: kratos.computeruse.v1.ListComputerUseSessionsRequest
+	(*ListComputerUseSessionsResponse)(nil), // 7: kratos.computeruse.v1.ListComputerUseSessionsResponse
+	(*GetComputerUseStatusResponse)(nil),    // 8: kratos.computeruse.v1.GetComputerUseStatusResponse
+	(*emptypb.Empty)(nil),                   // 9: google.protobuf.Empty
 }
 var file_kratos_computeruse_v1_computeruse_proto_depIdxs = []int32{
 	0, // 0: kratos.computeruse.v1.ListComputerUseStepsResponse.items:type_name -> kratos.computeruse.v1.ComputerUseStep
-	1, // 1: kratos.computeruse.v1.ComputerUseService.KillComputerUseSession:input_type -> kratos.computeruse.v1.KillComputerUseSessionRequest
-	3, // 2: kratos.computeruse.v1.ComputerUseService.ListComputerUseSteps:input_type -> kratos.computeruse.v1.ListComputerUseStepsRequest
-	6, // 3: kratos.computeruse.v1.ComputerUseService.GetComputerUseStatus:input_type -> google.protobuf.Empty
-	2, // 4: kratos.computeruse.v1.ComputerUseService.KillComputerUseSession:output_type -> kratos.computeruse.v1.KillComputerUseSessionResponse
-	4, // 5: kratos.computeruse.v1.ComputerUseService.ListComputerUseSteps:output_type -> kratos.computeruse.v1.ListComputerUseStepsResponse
-	5, // 6: kratos.computeruse.v1.ComputerUseService.GetComputerUseStatus:output_type -> kratos.computeruse.v1.GetComputerUseStatusResponse
-	4, // [4:7] is the sub-list for method output_type
-	1, // [1:4] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	5, // 1: kratos.computeruse.v1.ListComputerUseSessionsResponse.items:type_name -> kratos.computeruse.v1.ComputerUseSessionSummary
+	6, // 2: kratos.computeruse.v1.ComputerUseService.ListComputerUseSessions:input_type -> kratos.computeruse.v1.ListComputerUseSessionsRequest
+	1, // 3: kratos.computeruse.v1.ComputerUseService.KillComputerUseSession:input_type -> kratos.computeruse.v1.KillComputerUseSessionRequest
+	3, // 4: kratos.computeruse.v1.ComputerUseService.ListComputerUseSteps:input_type -> kratos.computeruse.v1.ListComputerUseStepsRequest
+	9, // 5: kratos.computeruse.v1.ComputerUseService.GetComputerUseStatus:input_type -> google.protobuf.Empty
+	7, // 6: kratos.computeruse.v1.ComputerUseService.ListComputerUseSessions:output_type -> kratos.computeruse.v1.ListComputerUseSessionsResponse
+	2, // 7: kratos.computeruse.v1.ComputerUseService.KillComputerUseSession:output_type -> kratos.computeruse.v1.KillComputerUseSessionResponse
+	4, // 8: kratos.computeruse.v1.ComputerUseService.ListComputerUseSteps:output_type -> kratos.computeruse.v1.ListComputerUseStepsResponse
+	8, // 9: kratos.computeruse.v1.ComputerUseService.GetComputerUseStatus:output_type -> kratos.computeruse.v1.GetComputerUseStatusResponse
+	6, // [6:10] is the sub-list for method output_type
+	2, // [2:6] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_kratos_computeruse_v1_computeruse_proto_init() }
@@ -542,7 +795,7 @@ func file_kratos_computeruse_v1_computeruse_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kratos_computeruse_v1_computeruse_proto_rawDesc), len(file_kratos_computeruse_v1_computeruse_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

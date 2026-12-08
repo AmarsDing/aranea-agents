@@ -1,7 +1,6 @@
 // Harness › 连接（模型 / 通道 / 凭据 / 出站推送 / 跨实例协作）五页。类名 cx- 前缀，取值只走 --nt-* 令牌。
 // 骨架、关键数条、筛选条、构件卡、边界说明沿用 Harness › 能力 的 cap- 构件（_capability.sass），
 // 这里只补连接领域自己的：空态引导与起点网格、构件卡网格 + 常驻检视面板的双栏、检视面板里的事实表与流水。
-@import "./_nt-tokens.css"
 
 
 .cx-num
@@ -272,3 +271,523 @@
 @media (max-width: 799px)
   .cx-guide
     padding: var(--nt-space-4)
+
+// ——— 通道空态引导与平台目录（ChannelsPage） ———
+.ch-empty
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-4)
+  padding: var(--nt-space-6)
+  background: var(--nt-glass-panel)
+  border: 1px solid var(--nt-glass-border)
+  border-radius: var(--nt-radius-l)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+
+  &__head
+    display: flex
+    flex-wrap: wrap
+    align-items: flex-start
+    justify-content: space-between
+    gap: var(--nt-space-4)
+
+  &__lead
+    display: flex
+    align-items: flex-start
+    gap: var(--nt-space-3)
+    min-width: 0
+    flex: 1 1 420px
+
+  &__icon
+    display: inline-flex
+    flex: none
+    align-items: center
+    justify-content: center
+    width: 40px
+    height: 40px
+    border: 1px solid var(--nt-accent-border)
+    border-radius: var(--nt-radius-m)
+    background: var(--nt-accent-soft)
+    color: var(--nt-accent)
+
+  &__title-group
+    display: flex
+    flex-direction: column
+    gap: var(--nt-space-2)
+    min-width: 0
+    flex: 1
+
+  &__title-row
+    display: flex
+    align-items: center
+    gap: var(--nt-space-1)
+    min-width: 0
+
+  &__title
+    margin: 0
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-title)
+    font-weight: 600
+    line-height: 1.35
+
+  &__steps
+    display: flex
+    flex-wrap: wrap
+    align-items: center
+    gap: var(--nt-space-1) var(--nt-space-2)
+    margin: 0
+    padding: 0
+    list-style: none
+
+  &__step
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-1)
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-caption)
+    line-height: 1.4
+    cursor: default
+
+  &__step-num
+    display: inline-flex
+    flex: none
+    align-items: center
+    justify-content: center
+    width: 20px
+    height: 20px
+    border: 1px solid var(--nt-border-1)
+    border-radius: var(--nt-radius-pill)
+    background: var(--nt-tile-bg)
+    color: var(--nt-accent)
+    font-size: var(--nt-fs-micro)
+    font-weight: 600
+
+  &__step-label
+    white-space: nowrap
+
+  &__step-sep
+    margin-left: var(--nt-space-1)
+    color: var(--nt-text-3)
+
+  &__toolbar
+    display: flex
+    flex-wrap: wrap
+    align-items: center
+    gap: var(--nt-space-2) var(--nt-space-3)
+    padding-top: var(--nt-space-3)
+    border-top: 1px solid var(--nt-border-0)
+
+  &__search
+    flex: 0 1 240px
+    min-width: 180px
+
+    .q-field__control
+      min-height: 34px
+
+.ch-seg-count
+  margin-left: var(--nt-space-1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.ch-catalog-groups
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-4)
+
+.ch-catalog-group
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+
+  &__head
+    display: flex
+    align-items: center
+    gap: var(--nt-space-2)
+
+  &__title
+    margin: 0
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-caption)
+    font-weight: 600
+    line-height: 1.3
+    white-space: nowrap
+
+  &__count
+    padding: 0 var(--nt-space-2)
+    border-radius: var(--nt-radius-pill)
+    background: var(--nt-tile-bg)
+    border: 1px solid var(--nt-border-0)
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-micro)
+    line-height: 1.5
+
+  &__line
+    flex: 1
+    height: 1px
+    background: var(--nt-border-0)
+
+.ch-pick-grid
+  display: grid
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr))
+  gap: var(--nt-space-3)
+
+.ch-pick
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-3)
+  min-height: 64px
+  padding: var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-1)
+  font: inherit
+  text-align: left
+  cursor: pointer
+  transition: border-color var(--nt-transition), background-color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
+
+  &:hover:not(:disabled)
+    border-color: var(--nt-accent-border)
+    background: var(--nt-tile-hover)
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-glow-soft)
+    transform: translateY(-1px)
+
+    .ch-pick__cta
+      opacity: 1
+      color: var(--nt-accent)
+      transform: translateX(2px)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &--disabled
+    opacity: 0.56
+    cursor: not-allowed
+
+  &__body
+    display: flex
+    flex: 1
+    flex-direction: column
+    gap: var(--nt-space-1)
+    min-width: 0
+
+  &__name-row
+    display: flex
+    align-items: center
+    gap: var(--nt-space-2)
+    min-width: 0
+
+  &__name
+    overflow: hidden
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-panel)
+    font-weight: 600
+    line-height: 1.35
+    text-overflow: ellipsis
+    white-space: nowrap
+
+  &__soon
+    flex: none
+    padding: 0 var(--nt-space-2)
+    border-radius: var(--nt-radius-pill)
+    border: 1px solid var(--nt-border-1)
+    background: var(--nt-data-inset)
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-micro)
+    line-height: 1.5
+
+  &__modes
+    display: flex
+    flex-wrap: wrap
+    gap: var(--nt-space-1)
+
+  &__cta
+    display: inline-flex
+    flex: none
+    align-items: center
+    justify-content: center
+    width: 24px
+    height: 24px
+    margin-top: var(--nt-space-1)
+    color: var(--nt-text-3)
+    opacity: 0.45
+    transition: opacity var(--nt-transition), color var(--nt-transition), transform var(--nt-transition)
+
+.ch-mode-chip
+  display: inline-flex
+  align-items: center
+  padding: 0 var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
+  border: 1px solid var(--nt-border-0)
+  background: var(--nt-data-inset)
+  color: var(--nt-text-2)
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.6
+  white-space: nowrap
+
+.channels-page .cap-card__icon .q-avatar
+  width: 100%
+  height: 100%
+  border-radius: 0
+
+@media (max-width: 799px)
+  .ch-empty
+    padding: var(--nt-space-4)
+
+  .ch-empty__search
+    flex: 1 1 100%
+
+// ——— 跨实例协作（A2APage） ———
+.a2a-endpoint-strip
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-3)
+  min-height: 44px
+  padding: var(--nt-space-2) var(--nt-space-4)
+  background: var(--nt-glass-panel)
+  border: 1px solid var(--nt-glass-border)
+  border-radius: var(--nt-radius-l)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+
+  &__lead
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-2)
+    flex: none
+
+  &__icon
+    display: inline-flex
+    align-items: center
+    justify-content: center
+    width: 24px
+    height: 24px
+    border-radius: var(--nt-radius-s)
+    border: 1px solid var(--nt-accent-border)
+    background: var(--nt-accent-soft)
+    color: var(--nt-accent)
+
+  &__label
+    color: var(--nt-text-1)
+    font-size: var(--nt-fs-caption)
+    font-weight: 600
+    white-space: nowrap
+
+  &__url-box
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-1)
+    flex: 1 1 260px
+    min-width: 0
+    padding: 2px var(--nt-space-2) 2px var(--nt-space-3)
+    border-radius: var(--nt-radius-s)
+    border: 1px solid var(--nt-border-0)
+    background: var(--nt-data-inset)
+
+  &__url
+    flex: 1
+    min-width: 0
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-caption)
+
+  &__meta
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-2)
+    flex: none
+    margin-left: auto
+
+  &__source
+    padding: 2px var(--nt-space-2)
+    border-radius: var(--nt-radius-pill)
+    border: 1px solid var(--nt-border-1)
+    background: var(--nt-tile-bg)
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-micro)
+    line-height: 1.5
+    white-space: nowrap
+
+  &__settings-btn
+    color: var(--nt-accent)
+    font-size: var(--nt-fs-caption)
+
+.a2a-nav-bar
+  flex-wrap: nowrap
+
+  &__right
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-2)
+    flex: none
+
+@media (max-width: 899px)
+  .a2a-nav-bar
+    flex-wrap: wrap
+
+.a2a-panel
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+
+.a2a-cell-sub
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.4
+
+.a2a-source-tag,
+.a2a-org-tag
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  padding: 2px var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-tile-bg)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1.4
+  white-space: nowrap
+
+.a2a-source-tag--local
+  border-color: var(--nt-accent-border)
+  background: var(--nt-accent-soft)
+  color: var(--nt-accent)
+
+.a2a-source-tag--remote
+  border-color: color-mix(in srgb, var(--nt-warn) 34%, var(--nt-border-1))
+  background: color-mix(in srgb, var(--nt-warn) 10%, transparent)
+  color: var(--nt-warn)
+
+.a2a-cap-chip
+  display: inline-flex
+  align-items: center
+  padding: 2px var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-data-inset)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.5
+  white-space: nowrap
+  cursor: pointer
+  transition: border-color var(--nt-transition), color var(--nt-transition), background-color var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-accent-border)
+    background: var(--nt-accent-soft)
+    color: var(--nt-accent)
+
+.a2a-policy-pill
+  display: inline-flex
+  align-items: center
+  padding: 2px var(--nt-space-2)
+  border-radius: var(--nt-radius-pill)
+  border: 1px solid var(--nt-border-1)
+  background: var(--nt-tile-bg)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1.5
+  white-space: nowrap
+  cursor: pointer
+  transition: border-color var(--nt-transition), background-color var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-accent-border)
+
+  &--allow
+    border-color: color-mix(in srgb, var(--nt-success) 32%, var(--nt-border-1))
+    background: color-mix(in srgb, var(--nt-success) 10%, transparent)
+    color: var(--nt-success)
+
+  &--deny
+    border-color: color-mix(in srgb, var(--nt-danger) 32%, var(--nt-border-1))
+    background: color-mix(in srgb, var(--nt-danger) 10%, transparent)
+    color: var(--nt-danger)
+
+// 紧凑面板卡片（试调用）
+.a2a-invoke-shell
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-4)
+  padding: var(--nt-space-4)
+  background: var(--nt-glass-panel)
+  border: 1px solid var(--nt-glass-border)
+  border-radius: var(--nt-radius-l)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+
+.a2a-card-head
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  min-height: 36px
+  padding-bottom: var(--nt-space-2)
+  border-bottom: 1px solid var(--nt-border-0)
+
+  &__title-row
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-2)
+    min-width: 0
+
+  &__title
+    margin: 0
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-panel)
+    font-weight: 600
+    line-height: 1.35
+
+  &__actions
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-2)
+    flex: none
+
+.a2a-invoke-grid,
+.a2a-dialog-grid
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: var(--nt-space-3) var(--nt-space-4)
+  width: 100%
+
+@media (max-width: 699px)
+  .a2a-invoke-grid,
+  .a2a-dialog-grid
+    grid-template-columns: minmax(0, 1fr)
+
+.a2a-field
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  min-width: 0
+
+  &--full
+    grid-column: 1 / -1
+
+  &__label-row
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-1)
+    min-height: 20px
+
+  &__label
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-caption)
+    font-weight: 600
+    line-height: 1.35
+
+.a2a-readonly-code
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-radius: var(--nt-radius-s)
+  border: 1px solid var(--nt-border-0)
+  background: var(--nt-data-inset)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  overflow-wrap: anywhere

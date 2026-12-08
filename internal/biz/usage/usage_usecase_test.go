@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"aranea-agents/internal/workspace"
+	"aranea-agents/pkg/auth"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -535,5 +537,104 @@ func TestCheckQuota(t *testing.T) {
 				tt.check(t, qc)
 			}
 		})
+	}
+}
+
+func TestOverview_QuotaDashboardRequiresPrivilegedCaller(t *testing.T) {
+	newRepo := func(quotaCalled *int) *mockUsageRepo {
+		return &mockUsageRepo{
+			listActiveQuotasFn: func(_ context.Context) ([]Quota, error) {
+				*quotaCalled++
+				return []Quota{{
+					ID:              "q1",
+					ScopeType:       QuotaScopeGlobal,
+					ScopeID:         GlobalQuotaScopeID,
+					MonthlyMicroUSD: 1_000_000,
+					PeriodStart:     "2025-03-01",
+					PeriodEnd:       "2025-03-31",
+				}}, nil
+			},
+			batchSumScopeCostFn: func(_ context.Context, _ []Quota) (map[string]int64, error) {
+				return map[string]int64{"global:global": 250_000}, nil
+			},
+		}
+	}
+
+	t.Run("non_admin_skips_global_quota_dashboard", func(t *testing.T) {
+		called := 0
+		uc := newTestUsecase(newRepo(&called))
+		ctx := auth.NewContext(workspace.WithContext(context.Background(), "ws-a"), &auth.Auth{UserID: 2, Access: "user"})
+		ov, err := uc.Overview(ctx, Query{Range: "7d"})
+		if err != nil {
+			t.Fatalf("Overview error: %v", err)
+		}
+		if called != 0 {
+			t.Fatalf("ListActiveQuotas should not be called for non-admin, called=%d", called)
+		}
+		if ov.QuotaDashboard.ConfiguredCount != 0 {
+			t.Fatalf("expected zero QuotaDashboard for non-admin, got %+v", ov.QuotaDashboard)
+		}
+	})
+
+	t.Run("system_caller_populates_quota_dashboard", func(t *testing.T) {
+		called := 0
+		uc := newTestUsecase(newRepo(&called))
+		ctx := workspace.WithSystemWorkspace(context.Background())
+		ov, err := uc.Overview(ctx, Query{Range: "7d"})
+		if err != nil {
+			t.Fatalf("Overview error: %v", err)
+		}
+		if called != 1 || ov.QuotaDashboard.ConfiguredCount != 1 {
+			t.Fatalf("expected QuotaDashboard populated for system caller, called=%d dash=%+v", called, ov.QuotaDashboard)
+		}
+	})
+
+	t.Run("admin_caller_populates_quota_dashboard", func(t *testing.T) {
+		called := 0
+		uc := newTestUsecase(newRepo(&called))
+		ctx := auth.NewContext(workspace.WithContext(context.Background(), "ws-a"), &auth.Auth{UserID: 1, Access: "admin"})
+		ov, err := uc.Overview(ctx, Query{Range: "7d"})
+		if err != nil {
+			t.Fatalf("Overview error: %v", err)
+		}
+		if called != 1 || ov.QuotaDashboard.ConfiguredCount != 1 {
+			t.Fatalf("expected QuotaDashboard populated for admin caller, called=%d dash=%+v", called, ov.QuotaDashboard)
+		}
+	})
+}
+
+func TestQuotaDashboard_NormalizesExpiredPeriodBeforeBatchSum(t *testing.T) {
+	var seenPeriods []string
+	repo := &mockUsageRepo{
+		listActiveQuotasFn: func(_ context.Context) ([]Quota, error) {
+			return []Quota{{
+				ID:              "q-stale",
+				ScopeType:       QuotaScopeGlobal,
+				ScopeID:         GlobalQuotaScopeID,
+				MonthlyMicroUSD: 1_000_000,
+				PeriodStart:     "2025-01-01",
+				PeriodEnd:       "2025-01-31", // expired relative to fixedNow (2025-03-15)
+			}}, nil
+		},
+		setQuotaFn: func(_ context.Context, q Quota) (Quota, error) {
+			return q, nil
+		},
+		batchSumScopeCostFn: func(_ context.Context, qs []Quota) (map[string]int64, error) {
+			for _, q := range qs {
+				seenPeriods = append(seenPeriods, q.PeriodStart+".."+q.PeriodEnd)
+			}
+			return map[string]int64{"global:global": 100_000}, nil
+		},
+	}
+	uc := newTestUsecase(repo)
+	dash, err := uc.QuotaDashboard(context.Background())
+	if err != nil {
+		t.Fatalf("QuotaDashboard error: %v", err)
+	}
+	if len(seenPeriods) != 1 || seenPeriods[0] != "2025-03-01..2025-03-31" {
+		t.Fatalf("expected rolled period 2025-03-01..2025-03-31 passed to BatchSumScopeCost, got %v", seenPeriods)
+	}
+	if dash.ConfiguredCount != 1 || dash.TotalSpentMicroUSD != 100_000 {
+		t.Fatalf("unexpected dash: %+v", dash)
 	}
 }

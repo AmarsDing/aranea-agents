@@ -120,6 +120,24 @@ export type CodingTask = {
   reviewStatus: string | undefined;
   reviewComment: string | undefined;
   reviewedAt: string | undefined;
+  // 当前挂起审批的精确身份；确认请求必须回传，禁止按 task 猜测。
+  pendingApprovalId: string | undefined;
+  worktreeId: string | undefined;
+  baseSha: string | undefined;
+  evidenceId: string | undefined;
+  reviewedEvidenceId: string | undefined;
+  worktreeBranch: string | undefined;
+  draftPullRequestRepository: string | undefined;
+  draftPullRequestUrl: string | undefined;
+  sessionResumeAvailable: boolean | undefined;
+  reviewProgress: CodingReviewProgress | undefined;
+};
+
+export type CodingReviewProgress = {
+  stage: string | undefined;
+  openNotes: number | undefined;
+  agent: string | undefined;
+  requestedAt: string | undefined;
 };
 
 export type ListTasksRequest = {
@@ -140,6 +158,44 @@ export type GetTaskRequest = {
   id: string | undefined;
 };
 
+export type ResumeCodingSessionRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+  //
+  // Behaviors: REQUIRED
+  continuation: string | undefined;
+};
+
+export type CreateDraftPullRequestRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+  //
+  // Behaviors: REQUIRED
+  evidenceId: string | undefined;
+  //
+  // Behaviors: REQUIRED
+  title: string | undefined;
+  body: string | undefined;
+};
+
+export type DraftPullRequest = {
+  repository: string | undefined;
+  number: number | undefined;
+  url: string | undefined;
+  headSha: string | undefined;
+  baseSha: string | undefined;
+  state: string | undefined;
+};
+
+export type DraftPullRequestStatus = {
+  state: string | undefined;
+  checksState: string | undefined;
+  failingChecks: string[] | undefined;
+  totalChecks: number | undefined;
+};
+
 export type CancelTaskRequest = {
   //
   // Behaviors: REQUIRED
@@ -158,6 +214,8 @@ export type DispatchTaskRequest = {
   // Behaviors: REQUIRED
   prompt: string | undefined;
   origin: string | undefined;
+  requestId: string | undefined;
+  officeTaskId: string | undefined;
 };
 
 export type ProjectCandidate = {
@@ -207,6 +265,9 @@ export type ConfirmTaskPermissionRequest = {
   //
   // Behaviors: REQUIRED
   decision: string | undefined;
+  //
+  // Behaviors: REQUIRED
+  approvalId: string | undefined;
 };
 
 export type ReviewTaskRequest = {
@@ -217,6 +278,7 @@ export type ReviewTaskRequest = {
   // Behaviors: REQUIRED
   action: string | undefined;
   comment: string | undefined;
+  evidenceId: string | undefined;
 };
 
 // 权限码（评审 2026-11-09 H4 补录，本域原在 P1-6 普查范围外）：
@@ -243,6 +305,9 @@ export interface AgentBridgeService {
   // ConfirmTaskPermission 回答挂起的确认请求；没有挂起的请求时返回冲突（已经被别处回答过）。
   ConfirmTaskPermission(request: ConfirmTaskPermissionRequest): Promise<CodingTask>;
   ReviewTask(request: ReviewTaskRequest): Promise<CodingTask>;
+  CreateDraftPullRequest(request: CreateDraftPullRequestRequest): Promise<DraftPullRequest>;
+  GetDraftPullRequestStatus(request: GetTaskRequest): Promise<DraftPullRequestStatus>;
+  ResumeCodingSession(request: ResumeCodingSessionRequest): Promise<CodingTask>;
 }
 
 type RequestType = {
@@ -529,6 +594,66 @@ export function createAgentBridgeServiceClient(
       }, {
         service: "AgentBridgeService",
         method: "ReviewTask",
+      }) as Promise<CodingTask>;
+    },
+    CreateDraftPullRequest(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/agentbridge/tasks/${request.id}/draft-pull-request`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AgentBridgeService",
+        method: "CreateDraftPullRequest",
+      }) as Promise<DraftPullRequest>;
+    },
+    GetDraftPullRequestStatus(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/agentbridge/tasks/${request.id}/draft-pull-request`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AgentBridgeService",
+        method: "GetDraftPullRequestStatus",
+      }) as Promise<DraftPullRequestStatus>;
+    },
+    ResumeCodingSession(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/agentbridge/tasks/${request.id}/resume-session`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AgentBridgeService",
+        method: "ResumeCodingSession",
       }) as Promise<CodingTask>;
     },
   };

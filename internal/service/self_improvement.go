@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,7 +26,10 @@ type siAdminPort interface {
 	Approve(ctx context.Context, runID, operator, reason string) error
 	Reject(ctx context.Context, runID, operator, reason string) error
 	Rollback(ctx context.Context, runID, operator, reason string) error
-	Close(ctx context.Context, runID, operator string) error
+	Close(ctx context.Context, runID, operator, reason string) error
+	ConfirmDeployed(ctx context.Context, runID, operator, reason string) error
+	ProceedToPatch(ctx context.Context, runID, operator string) error
+	TriggerFromTrace(ctx context.Context, traceID, stepID, operator string, diagnoseOnly bool) (*biz.SelfImprovementRun, error)
 	OutcomeStats(ctx context.Context) (*biz.SIOutcomeStats, error)
 	GetRiskRules(ctx context.Context) (biz.SIRiskRules, error)
 	UpdateRiskRules(ctx context.Context, operator string, rules biz.SIRiskRules) (biz.SIRiskRules, error)
@@ -228,7 +232,7 @@ func (s *SelfImprovementService) CloseRun(ctx context.Context, req *v1.CloseRunR
 	if err != nil {
 		return nil, err
 	}
-	if err := s.uc.Close(ctx, req.GetId(), siOperator(a)); err != nil {
+	if err := s.uc.Close(ctx, req.GetId(), siOperator(a), req.GetReason()); err != nil {
 		return nil, err
 	}
 	return &v1.CloseRunResponse{}, nil
@@ -337,6 +341,44 @@ func (s *SelfImprovementService) UpdateRiskRules(ctx context.Context, req *v1.Up
 	}, nil
 }
 
+// ConfirmDeployed transitions a branch_ready run into observing after the
+// operator confirms the candidate branch has been merged & deployed live.
+func (s *SelfImprovementService) ConfirmDeployed(ctx context.Context, req *v1.ConfirmDeployedRequest) (*v1.ConfirmDeployedResponse, error) {
+	a, err := s.requireAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.uc.ConfirmDeployed(ctx, req.GetId(), siOperator(a), req.GetReason()); err != nil {
+		return nil, err
+	}
+	return &v1.ConfirmDeployedResponse{}, nil
+}
+
+// ProceedToPatch promotes an awaiting_patch (diagnose_only) run to patching.
+func (s *SelfImprovementService) ProceedToPatch(ctx context.Context, req *v1.ProceedToPatchRequest) (*v1.ProceedToPatchResponse, error) {
+	a, err := s.requireAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.uc.ProceedToPatch(ctx, req.GetId(), siOperator(a)); err != nil {
+		return nil, err
+	}
+	return &v1.ProceedToPatchResponse{}, nil
+}
+
+// TriggerFromTrace creates a new detected run from an operator-submitted trace_id.
+func (s *SelfImprovementService) TriggerFromTrace(ctx context.Context, req *v1.TriggerFromTraceRequest) (*v1.TriggerFromTraceResponse, error) {
+	a, err := s.requireAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	run, err := s.uc.TriggerFromTrace(ctx, req.GetTraceId(), req.GetStepId(), siOperator(a), req.GetDiagnoseOnly())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.TriggerFromTraceResponse{Run: siRunToProto(run, true)}, nil
+}
+
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 // siOperator derives the operator identity from the authenticated principal
@@ -373,17 +415,23 @@ func siRunToProto(run *biz.SelfImprovementRun, detail bool) *v1.SelfImprovementR
 	if run.ObserveUntil != nil {
 		msg.ObserveUntil = timestamppb.New(*run.ObserveUntil)
 	}
+	msg.DiagnoseOnly = siMetaBool(run.Metadata, biz.SIMetaDiagnoseOnly)
 	if !detail {
 		return msg
 	}
 	msg.Diff = run.Diff
+	msg.EvidenceJson = siMetaJSONString(run.Metadata, biz.SIMetaEvidenceBundle)
 	if d := run.Diagnosis; d != nil {
 		msg.Diagnosis = &v1.DiagnosisMsg{
-			RootCause:     d.RootCause,
-			AffectedFiles: d.AffectedFiles,
-			ImpactScope:   d.ImpactScope,
-			FixStrategy:   d.FixStrategy,
-			Confidence:    d.Confidence,
+			RootCause:         d.RootCause,
+			AffectedFiles:     d.AffectedFiles,
+			ImpactScope:       d.ImpactScope,
+			FixStrategy:       d.FixStrategy,
+			Confidence:        d.Confidence,
+			RootCauseCategory: d.RootCauseCategory,
+			ProblemPoints:     d.ProblemPoints,
+			SolutionSteps:     d.SolutionSteps,
+			RecommendedAction: d.RecommendedAction,
 		}
 	}
 	for _, g := range run.VerificationReport {
@@ -392,6 +440,7 @@ func siRunToProto(run *biz.SelfImprovementRun, detail bool) *v1.SelfImprovementR
 			Passed:     g.Passed,
 			Output:     g.Output,
 			DurationMs: g.DurationMS,
+			Skipped:    g.Skipped,
 		})
 	}
 	if c := run.CriticReport; c != nil {
@@ -421,4 +470,24 @@ func siRiskRulesToProto(r biz.SIRiskRules) *v1.RiskRulesMsg {
 		CorePathGlobs:  r.CorePathGlobs,
 		DailyAutoQuota: r.DailyAutoQuota,
 	}
+}
+
+func siMetaJSONString(raw json.RawMessage, key string) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return ""
+	}
+	v, ok := m[key]
+	if !ok || len(v) == 0 || string(v) == "null" {
+		return ""
+	}
+	return string(v)
+}
+
+func siMetaBool(raw json.RawMessage, key string) bool {
+	s := siMetaJSONString(raw, key)
+	return s == "true"
 }

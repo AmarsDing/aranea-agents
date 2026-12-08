@@ -12,6 +12,7 @@ import (
 	"aranea-agents/internal/agent/intent"
 	"aranea-agents/internal/biz"
 	sessstatus "aranea-agents/internal/biz/session"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/ctxuser"
 	"aranea-agents/pkg/loggateway"
@@ -106,6 +107,35 @@ func (s *ChatService) SubmitClarification(ctx context.Context, req *chatv1.Submi
 		return nil, apierror.BadRequest(apierror.DomainChat, "session_id and step_id are required")
 	}
 
+	// Authenticate and verify session workspace + ownership BEFORE reading the
+	// clarify step so unauthorized callers cannot probe step existence or state.
+	userID := ctxuser.FromContext(ctx)
+	if userID == ctxuser.DefaultUserID {
+		return nil, apierror.Unauthorized(apierror.DomainChat, "user authentication required for clarification")
+	}
+	sessions := s.orch.td().Sessions
+	if sessions == nil {
+		return nil, apierror.Internal(apierror.DomainChat, "session store unavailable, cannot verify ownership")
+	}
+	session, err := sessions.Get(ctx, sessionID)
+	if err != nil {
+		return nil, apierror.NotFound(apierror.DomainChat, "session not found")
+	}
+	if !workspace.IsSystem(ctx) {
+		if err := workspace.AssertWorkspace(workspace.IDFromContext(ctx), session.WorkspaceID); err != nil {
+			return nil, apierror.Forbidden(apierror.DomainChat, "session does not belong to the active workspace")
+		}
+	}
+	if session.UserID != "" && session.UserID != userID {
+		s.lg.Warn("submit clarification ownership denied",
+			loggateway.Str("session_id", sessionID),
+			loggateway.Str("step_id", stepID),
+			loggateway.Str("user_id", userID),
+			loggateway.Str("owner_id", session.UserID),
+		)
+		return nil, apierror.Forbidden(apierror.DomainChat, "only the session owner can submit clarification")
+	}
+
 	stepReader := s.orch.stepReader()
 	stepWriter := s.orch.stepWriter()
 	if stepReader == nil || stepWriter == nil {
@@ -116,41 +146,15 @@ func (s *ChatService) SubmitClarification(ctx context.Context, req *chatv1.Submi
 	if err != nil {
 		return nil, err
 	}
+	if step.SessionID != sessionID {
+		return nil, apierror.NotFound(apierror.DomainChat, "step not found")
+	}
 
 	if step.Kind != biz.StepKindClarify {
 		return nil, apierror.BadRequest(apierror.DomainChat, "expected clarify kind, got %s", step.Kind)
 	}
 	if step.Status != biz.StepStatusAwaitingInput {
 		return nil, apierror.Conflict(apierror.DomainChat, "clarification already submitted (current status: %s)", step.Status)
-	}
-	if step.SessionID != sessionID {
-		return nil, apierror.BadRequest(apierror.DomainChat, "step does not belong to session %s", sessionID)
-	}
-
-	userID := ctxuser.FromContext(ctx)
-	if userID == ctxuser.DefaultUserID {
-		return nil, apierror.Unauthorized(apierror.DomainChat, "user authentication required for clarification")
-	}
-
-	sessions := s.orch.td().Sessions
-	if sessions != nil {
-		session, err := sessions.Get(ctx, sessionID)
-		if err != nil {
-			return nil, apierror.NotFound(apierror.DomainChat, "session not found")
-		}
-		// 与 assertSessionAccess 同语义：空 UserID 的会话（dev bypass/渠道入口
-		// 创建）放行，仅拒绝跨用户访问。严格相等会让 dev 模式会话提交澄清被 403。
-		if session.UserID != "" && session.UserID != userID {
-			s.lg.Warn("submit clarification ownership denied",
-				loggateway.Str("session_id", sessionID),
-				loggateway.Str("step_id", stepID),
-				loggateway.Str("user_id", userID),
-				loggateway.Str("owner_id", session.UserID),
-			)
-			return nil, apierror.Forbidden(apierror.DomainChat, "only the session owner can submit clarification")
-		}
-	} else {
-		return nil, apierror.Internal(apierror.DomainChat, "session store unavailable, cannot verify ownership")
 	}
 
 	// Convert proto answers to biz answers.
@@ -209,6 +213,27 @@ func (s *ChatService) submitClarification(ctx context.Context, step biz.Step, an
 		return "", apierror.Internal(apierror.DomainChat, "step store unavailable")
 	}
 	sessionID := step.SessionID
+
+	// 上下文有效性守卫：若该提问所属任务之后已有更新的对话任务，说明用户已跳过
+	// 此提问进入新对话，自动将旧提问标记为 cancelled 而不触发旧上下文续跑。
+	if s.orch.isClarificationSuperseded(ctx, sessionID, step) {
+		now := time.Now().UTC()
+		step.Status = biz.StepStatusCancelled
+		step.CompletedAt = &now
+		if updated, updErr := stepWriter.CompleteClarificationStep(ctx, step); updErr == nil && updated {
+			if s.orch.v2Seq != nil {
+				s.orch.v2Seq.Publish(ctx, biz.NewStepUpdatedEvent(step))
+			}
+		}
+		s.orch.pendingClarifications.Delete(sessionID)
+		s.orch.completeHeldSessionRun(ctx, sessionID)
+		s.lg.Info("clarification superseded by newer conversation task, marked skipped",
+			loggateway.SessionID(sessionID),
+			loggateway.Str("step_id", step.ID),
+			loggateway.Str("task_id", step.TaskID),
+		)
+		return "", nil
+	}
 
 	// Parse the clarification envelope from step content.
 	var envelope biz.ClarificationEnvelope
@@ -296,8 +321,9 @@ func (s *ChatService) submitClarification(ctx context.Context, step biz.Step, an
 	// step.AuthorAgentKey 补齐重建 TurnInput 的 AgentKey（信封未单列该字段）。
 	// 异步执行：agent turn 可能持续数分钟，HTTP 必须立即返回；续跑过程通过 WS 事件呈现。
 	fallbackArt := parseIntentArtifactJSON(envelope.IntentArtifactJSON)
-	safego.Go(context.WithoutCancel(ctx), "chat.clarify.resume", func() {
-		if resumeErr := s.orch.resumeTurnWithClarification(context.Background(), sessionID, step.TaskID, clarifiedContext, envelope.OriginalInput, step.AuthorAgentKey, fallbackArt); resumeErr != nil {
+	resumeCtx := context.WithoutCancel(ctx)
+	safego.Go(resumeCtx, "chat.clarify.resume", func() {
+		if resumeErr := s.orch.resumeTurnWithClarification(resumeCtx, sessionID, step.TaskID, clarifiedContext, envelope.OriginalInput, step.AuthorAgentKey, fallbackArt); resumeErr != nil {
 			s.lg.Warn("failed to resume turn with clarification",
 				loggateway.Str("session_id", sessionID),
 				loggateway.Str("step_id", step.ID),
@@ -339,8 +365,11 @@ func (o *ChatOrchestrator) resumeTurnWithClarification(ctx context.Context, sess
 	)
 
 	// Execute the turn with the clarified input.
-	// Use a background context to avoid cancellation from the HTTP request.
+	// Detach HTTP cancellation while preserving caller user/workspace context values.
 	turnCtx := context.Background()
+	if ctx != nil {
+		turnCtx = context.WithoutCancel(ctx)
+	}
 	if intentArt != nil {
 		turnCtx = intent.WithArtifact(turnCtx, intentArt)
 	}
@@ -456,6 +485,21 @@ func (o *ChatOrchestrator) resolveClarificationFreeTextHint(ctx context.Context,
 		o.v2Seq.Publish(ctx, biz.NewStepUpdatedEvent(step))
 	}
 
+	// 若旧任务仅因等待该澄清卡而处于运行中，用户改用新消息作答后将其收尾为已完成，
+	// 避免旧任务卡片滞留运行态，同时让用户本次自由输入独立成新任务卡片。
+	if tr, tw := o.taskReader(), o.taskV2Writer(); tr != nil && tw != nil && pc.TaskID != "" {
+		if oldTask, getErr := tr.GetTask(ctx, pc.TaskID); getErr == nil &&
+			(oldTask.Status == biz.TaskStatusRunning || oldTask.Status == biz.TaskStatusPending) {
+			oldTask.Status = biz.TaskStatusCompleted
+			oldTask.CompletedAt = &now
+			oldTask.UpdatedAt = now
+			oldTask.Version++
+			if saved, saveErr := tw.UpsertTask(ctx, oldTask); saveErr == nil && o.v2Seq != nil {
+				o.v2Seq.Publish(ctx, biz.NewTaskCompletedEvent(saved))
+			}
+		}
+	}
+
 	o.transitionSessionStatus(ctx, sessionID, sessstatus.SessionStatusRunning, "")
 	o.pendingClarifications.Delete(sessionID)
 
@@ -469,9 +513,24 @@ func (o *ChatOrchestrator) resolveClarificationFreeTextHint(ctx context.Context,
 		loggateway.Str("task_id", pc.TaskID),
 	)
 
-	resolved := pc.Input
-	resolved.Content = envelope.BuildClarifiedContext() + "\n\n原始需求：" + pc.Input.Content
-	resolved.ParentTaskID = pc.TaskID
+	// 用户绕过提问卡片直接在聊天输入框发送新消息时，必须保留其作为独立用户任务
+	// （ParentTaskID 为空，保留本次 RequestID / Options / DisplayContent），
+	// 让 AI 回复渲染在用户最新消息下方且刷新后不丢失，同时用 SkipClarification 防止澄清循环。
+	resolved := input
+	if strings.TrimSpace(resolved.AgentKey) == "" {
+		resolved.AgentKey = pc.Input.AgentKey
+	}
+	if strings.TrimSpace(resolved.TeamID) == "" {
+		resolved.TeamID = pc.Input.TeamID
+	}
+	resolved.ParentTaskID = ""
+	resolved.SkipClarification = true
+	resolved.DisplayContent = content
+	if strings.HasSuffix(pc.StepID, "-clarify-post") {
+		resolved.Content = content
+	} else {
+		resolved.Content = envelope.BuildClarifiedContext() + "\n\n原始需求：" + pc.Input.Content
+	}
 	return resolved, pc.Artifact
 }
 
@@ -614,4 +673,41 @@ func (o *ChatOrchestrator) clarifyTask(ctx context.Context, step biz.Step) (biz.
 		return biz.Task{}, errClarifyOriginalInputMissing
 	}
 	return tr.GetTask(ctx, step.TaskID)
+}
+
+// isClarificationSuperseded reports whether the session has already moved on to
+// a newer task after the task owning this clarify step.
+func (o *ChatOrchestrator) isClarificationSuperseded(ctx context.Context, sessionID string, step biz.Step) bool {
+	if o == nil || strings.TrimSpace(step.TaskID) == "" || strings.TrimSpace(sessionID) == "" {
+		return false
+	}
+	tr := o.taskReader()
+	if tr == nil {
+		return false
+	}
+	tasks, err := tr.ListTasksBySession(ctx, sessionID)
+	if err != nil || len(tasks) <= 1 {
+		return false
+	}
+	var ownerCreated time.Time
+	foundOwner := false
+	for _, tk := range tasks {
+		if tk.ID == step.TaskID {
+			ownerCreated = tk.CreatedAt
+			foundOwner = true
+			break
+		}
+	}
+	if !foundOwner || ownerCreated.IsZero() {
+		return false
+	}
+	for _, tk := range tasks {
+		if tk.ID == step.TaskID {
+			continue
+		}
+		if tk.CreatedAt.After(ownerCreated) {
+			return true
+		}
+	}
+	return false
 }

@@ -4,6 +4,7 @@ import { i18n } from '../../i18n';
 import { errorMessage } from './providerUtils';
 import { usePlatformStore } from '../../stores/platform';
 import { findModelPreset, type ProviderModelPreset } from '../../config/providerPresets';
+import { microPer1KToUsdPer1M } from '../../config/providerRuntimeOverlay';
 import type { Ref, ComputedRef } from 'vue';
 import type { ProviderForm } from './types';
 import type { CatalogModelSummary } from '../../services/kratos/model_catalog/v1/index';
@@ -26,6 +27,13 @@ export function useProviderInspect(deps: {
   const $q = useQuasar();
 
   const checkingModel = ref(false);
+  const inspectStatus = ref<'idle' | 'ok' | 'warn' | 'error'>('idle');
+  const inspectMessage = ref('');
+
+  function resetInspectStatus() {
+    inspectStatus.value = 'idle';
+    inspectMessage.value = '';
+  }
 
   const isLocalProviderModel = computed(() => {
     if (deps.providerForm.provider_type === 'ollama') return true;
@@ -68,6 +76,17 @@ export function useProviderInspect(deps: {
     ].join('\0');
   }
 
+  const canSkipCustomProbe = computed(() => {
+    if (deps.editingId.value || deps.providerAddMode.value !== 'custom') return false;
+    if (deps.providerForm.metadata_source !== 'manual-skip-inspect') return false;
+    return Boolean(
+      deps.providerForm.provider_code.trim() &&
+      deps.providerForm.api_base_url.trim() &&
+      deps.providerForm.model_api_id.trim() &&
+      (isLocalProviderModel.value || hasInspectApiKey.value),
+    );
+  });
+
   const canSubmitNewProviderModel = computed(() => {
     if (!deps.isProviderResource.value) return true;
     if (deps.editingId.value && !providerIdentityChanged.value) return true;
@@ -77,6 +96,9 @@ export function useProviderInspect(deps: {
     if (deps.editingId.value) {
       const savedFingerprint = deps.providerCreateInspectFingerprint.value;
       return Boolean(savedFingerprint) && savedFingerprint === providerCreateInspectFingerprintValue();
+    }
+    if (!hasInspectApiKey.value) {
+      return false;
     }
     if (
       deps.catalogProviderId.value &&
@@ -93,6 +115,9 @@ export function useProviderInspect(deps: {
     ) {
       return true;
     }
+    if (canSkipCustomProbe.value) {
+      return true;
+    }
     const saved = deps.providerCreateInspectFingerprint.value;
     if (!saved) return false;
     return saved === providerCreateInspectFingerprintValue();
@@ -107,6 +132,9 @@ export function useProviderInspect(deps: {
     if (!deps.isProviderResource.value || canSubmitNewProviderModel.value) return '';
     if (!deps.providerForm.provider_code.trim() || !deps.providerForm.model_api_id.trim()) {
       return i18n.global.t('resourceManager.selectProviderAndModelFirst');
+    }
+    if (!isLocalProviderModel.value && !hasInspectApiKey.value) {
+      return i18n.global.t('shell.onboarding.providerKeyRequired');
     }
     if (deps.editingId.value && providerIdentityChanged.value) {
       return i18n.global.t('resourceManager.checkRequiredEdit');
@@ -126,6 +154,8 @@ export function useProviderInspect(deps: {
       return;
     }
     checkingModel.value = true;
+    inspectStatus.value = 'idle';
+    inspectMessage.value = '';
     try {
       const result = await platformStore.inspectModel({
         resource_id: deps.editingId.value,
@@ -147,9 +177,12 @@ export function useProviderInspect(deps: {
           deps.applyCatalogModel(catalogModel.id || model);
           deps.providerForm.catalog_managed = true;
           deps.providerCreateInspectFingerprint.value = providerCreateInspectFingerprintValue();
+          const msg = `${result.message || '未获取到模型参数'}；已使用 models.dev 目录参数回填`;
+          inspectStatus.value = 'warn';
+          inspectMessage.value = msg;
           $q.notify({
             type: 'warning',
-            message: `${result.message || '未获取到模型参数'}；已使用 models.dev 目录参数回填`,
+            message: msg,
           });
           return;
         }
@@ -161,10 +194,16 @@ export function useProviderInspect(deps: {
             provider: deps.currentProviderPreset.value?.key || code,
             model,
           });
-          $q.notify({ type: 'warning', message: `${result.message || '未获取到模型参数'}；已使用前端预设参数回填` });
+          const msg = `${result.message || '未获取到模型参数'}；已使用前端预设参数回填`;
+          inspectStatus.value = 'warn';
+          inspectMessage.value = msg;
+          $q.notify({ type: 'warning', message: msg });
           return;
         }
-        $q.notify({ type: 'warning', message: result.message || '未获取到模型参数，也没有匹配的预设参数' });
+        const msg = result.message || '未获取到模型参数，也没有匹配的预设参数';
+        inspectStatus.value = 'error';
+        inspectMessage.value = msg;
+        $q.notify({ type: 'warning', message: msg });
         return;
       }
       deps.providerCreateInspectFingerprint.value = providerCreateInspectFingerprintValue();
@@ -175,6 +214,30 @@ export function useProviderInspect(deps: {
         }
       }
       if (result.enable_token_tailoring) deps.providerForm.enable_token_tailoring = true;
+      if (result.context_window_k && !deps.providerForm.context_window_k) {
+        deps.providerForm.context_window_k = result.context_window_k;
+      }
+      if (
+        result.max_output_tokens &&
+        (!deps.providerForm.max_output_tokens || deps.providerForm.max_output_tokens === 4096)
+      ) {
+        deps.providerForm.max_output_tokens = result.max_output_tokens;
+      }
+      if (result.input_price_micro_usd_per_1k && !deps.providerForm.input_price_usd_per_1m) {
+        deps.providerForm.input_price_usd_per_1m = microPer1KToUsdPer1M(result.input_price_micro_usd_per_1k);
+      }
+      if (result.output_price_micro_usd_per_1k && !deps.providerForm.output_price_usd_per_1m) {
+        deps.providerForm.output_price_usd_per_1m = microPer1KToUsdPer1M(result.output_price_micro_usd_per_1k);
+      }
+      if (result.cached_input_price_micro_usd_per_1k && !deps.providerForm.cache_read_usd_per_1m) {
+        deps.providerForm.cache_read_usd_per_1m = microPer1KToUsdPer1M(result.cached_input_price_micro_usd_per_1k);
+      }
+      if (result.reasoning_price_micro_usd_per_1k && !deps.providerForm.reasoning_price_usd_per_1m) {
+        deps.providerForm.reasoning_price_usd_per_1m = microPer1KToUsdPer1M(result.reasoning_price_micro_usd_per_1k);
+      }
+      if (result.embedding_price_micro_usd_per_1k && !deps.providerForm.embedding_price_usd_per_1m) {
+        deps.providerForm.embedding_price_usd_per_1m = microPer1KToUsdPer1M(result.embedding_price_micro_usd_per_1k);
+      }
       if (!deps.providerForm.model_display_name.trim()) {
         deps.providerForm.model_display_name = result.model_display_name || model;
       }
@@ -184,10 +247,16 @@ export function useProviderInspect(deps: {
       if (result.raw_metadata_json && !deps.providerForm.raw_metadata_json.trim()) {
         deps.providerForm.raw_metadata_json = result.raw_metadata_json;
       }
-      $q.notify({ type: 'positive', message: result.message || '已验证 Provider 连通性' });
+      const okMsg = result.message || '已验证 Provider 连通性';
+      inspectStatus.value = 'ok';
+      inspectMessage.value = okMsg;
+      $q.notify({ type: 'positive', message: okMsg });
     } catch (error) {
       deps.providerCreateInspectFingerprint.value = '';
-      $q.notify({ type: 'negative', message: errorMessage(error) });
+      const errMsg = errorMessage(error);
+      inspectStatus.value = 'error';
+      inspectMessage.value = errMsg;
+      $q.notify({ type: 'negative', message: errMsg });
     } finally {
       checkingModel.value = false;
     }
@@ -195,6 +264,9 @@ export function useProviderInspect(deps: {
 
   return {
     checkingModel,
+    inspectStatus,
+    inspectMessage,
+    resetInspectStatus,
     isLocalProviderModel,
     hasInspectApiKey,
     canInspectProviderModel,

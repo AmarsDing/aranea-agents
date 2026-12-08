@@ -11,7 +11,7 @@
       unelevated
       toggle-color="primary"
       class="cron-btn-toggle"
-      :options="cronScheduleToggleOptions"
+      :options="cronScheduleToggleOptions()"
     />
   </div>
 

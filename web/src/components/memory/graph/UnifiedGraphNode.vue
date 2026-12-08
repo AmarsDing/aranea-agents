@@ -117,7 +117,7 @@ const shapeStyle = computed(() => {
 }
 
 .ug-node__shape--triangle .q-icon {
-  margin-top: 18px;
+  margin-top: var(--nt-space-4);
   z-index: 1;
 }
 
@@ -135,9 +135,9 @@ const shapeStyle = computed(() => {
 
 .ug-node__label {
   color: var(--color-text-heading);
-  font-size: 12px;
+  font-size: var(--nt-fs-caption);
   line-height: 1.25;
-  margin-top: 6px;
+  margin-top: var(--nt-space-2);
   max-width: 128px;
   overflow: hidden;
   text-align: center;
@@ -147,7 +147,7 @@ const shapeStyle = computed(() => {
 
 .ug-node__weight {
   color: var(--color-text-secondary);
-  font-size: 10px;
+  font-size: var(--nt-fs-micro);
 }
 
 .ug-node__handle {

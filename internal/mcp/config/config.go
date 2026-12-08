@@ -93,6 +93,7 @@ type ServerConfig struct {
 	AllowAdHocHTTP         bool              `json:"allow_adhoc_http"`
 	AdHocTimeoutSec        int               `json:"adhoc_timeout_sec"`
 	ProbeMode              string            `json:"probe_mode"`
+	DisabledTools          []string          `json:"disabled_tools,omitempty"`
 }
 
 // DefaultJSON returns "{}" when raw is empty.
@@ -196,8 +197,20 @@ func redactJSONValue(value any) any {
 
 func isSensitiveConfigKey(key string) bool {
 	key = strings.ToLower(strings.TrimSpace(key))
+	if key == "token_url" || strings.HasSuffix(key, "_url") {
+		return false
+	}
+	switch key {
+	case "api_key", "apikey", "api-key", "x-api-key", "client_secret", "access_token", "refresh_token",
+		"authorization", "password", "secret", "token", "cookie", "bearer":
+		return true
+	}
+	if strings.HasSuffix(key, "_secret") || strings.HasSuffix(key, "_password") ||
+		strings.HasSuffix(key, "_token") || strings.HasSuffix(key, "_key") {
+		return true
+	}
 	for _, token := range []string{
-		"api_key", "apikey", "token", "secret", "password",
+		"api_key", "apikey", "api-key", "token", "secret", "password",
 		"authorization", "cookie", "bearer",
 	} {
 		if strings.Contains(key, token) {

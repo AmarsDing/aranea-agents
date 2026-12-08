@@ -228,6 +228,10 @@ message MemoryFact {
   int32 recalled_count = 30;
   int32 injected_count = 31;
   int32 cited_count = 32;
+  // Unified memory structured metadata envelope (coding repo/verify/files,
+  // multimodal artifact/mime/sha256/caption_model) and active embedder epoch.
+  string metadata_json = 33;
+  string embedder_epoch = 34;
 }
 
 message ListMemoryEntitiesRequest {

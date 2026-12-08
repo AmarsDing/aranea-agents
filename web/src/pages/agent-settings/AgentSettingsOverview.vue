@@ -1,5 +1,5 @@
 <template>
-  <!-- 装配图（04-Harness系统.md §6）：一眼看出这个 Agent 装了什么，点块直达对应分区编辑 -->
+  <!-- 装配图（04-Harness系统.md §6）：分层呈现 Agent 装配全貌，点击直达对应分区编辑 -->
   <div class="as-ov">
     <button
       v-for="b in blocks"
@@ -10,15 +10,42 @@
       @click="$emit('go', b.tab)"
     >
       <span class="as-blk__head">
-        <q-icon :name="b.icon" size="18px" aria-hidden="true" />
+        <span class="as-blk__icon" aria-hidden="true">
+          <q-icon :name="b.icon" size="18px" />
+        </span>
         <span class="as-blk__t">{{ t(`agentAssembly.block.${b.key}`) }}</span>
-        <span class="as-blk__edit">{{ t('agentAssembly.edit') }} <q-icon name="arrow_forward" size="14px" /></span>
+        <span class="as-blk__edit">
+          <span>{{ t('agentAssembly.edit') }}</span>
+          <q-icon name="chevron_right" size="16px" aria-hidden="true" />
+        </span>
       </span>
       <span class="as-blk__hint">{{ t(`agentAssembly.hint.${b.key}`) }}</span>
       <dl class="as-blk__facts">
         <div v-for="f in b.facts" :key="f.label">
           <dt>{{ f.label }}</dt>
-          <dd :class="{ 'as-mono': f.mono, 'as-bad': f.bad, 'as-dim': f.dim }">{{ f.value }}</dd>
+          <dd v-if="f.layers" class="as-layer-dots">
+            <span
+              v-for="layer in f.layers"
+              :key="layer.name"
+              class="as-layer-pill"
+              :class="{ 'as-layer-pill--on': layer.on }"
+            >
+              {{ layer.name }}
+            </span>
+          </dd>
+          <dd
+            v-else
+            :class="{
+              'as-mono': f.mono,
+              'as-ok': f.ok,
+              'as-bad': f.bad,
+              'as-warn': f.warn,
+              'as-dim': f.dim,
+            }"
+            :title="f.value"
+          >
+            {{ f.value }}
+          </dd>
         </div>
       </dl>
     </button>
@@ -50,19 +77,34 @@ defineEmits<{ go: [tab: string] }>();
 
 const { t } = useI18n();
 
-type Fact = { label: string; value: string; mono?: boolean; bad?: boolean; dim?: boolean };
+type LayerDot = { name: string; on: boolean };
+type Fact = {
+  label: string;
+  value: string;
+  mono?: boolean;
+  ok?: boolean;
+  bad?: boolean;
+  warn?: boolean;
+  dim?: boolean;
+  layers?: LayerDot[];
+};
 
 const onOff = (v: boolean) => (v ? t('agentAssembly.on') : t('agentAssembly.off'));
 
 const blocks = computed(() => {
   const c = props.config;
   const f = props.form;
-  const layers = [c.memoryL1.enabled, c.memoryL2.episode_enabled, c.memoryL3.enabled, c.memoryL4.enabled].filter(
-    Boolean,
-  ).length;
+  const layerDots: LayerDot[] = [
+    { name: 'L1', on: Boolean(c.memory.enabled && c.memoryL1.enabled) },
+    { name: 'L2', on: Boolean(c.memory.enabled && c.memoryL2.episode_enabled) },
+    { name: 'L3', on: Boolean(c.memory.enabled && c.memoryL3.enabled) },
+    { name: 'L4', on: Boolean(c.memory.enabled && c.memoryL4.enabled) },
+  ];
   const planner = PLANNER_KIND_OPTIONS.find((o) => o.value === props.plannerForm.kind)?.label ?? props.plannerForm.kind;
   const budget =
     f.budget_monthly_cents > 0 ? `$${(f.budget_monthly_cents / 100).toFixed(0)}` : t('agentAssembly.budgetNone');
+  const pendingCount = f.pending_evolution_count ?? 0;
+
   const out: Array<{ key: string; tab: string; icon: string; facts: Fact[] }> = [
     {
       key: 'identity',
@@ -75,6 +117,7 @@ const blocks = computed(() => {
         {
           label: t('agentAssembly.files'),
           value: t('agentAssembly.filesValue', { n: props.fileCount, tokens: props.fileTokens.toLocaleString() }),
+          mono: true,
         },
         { label: t('agentAssembly.planner'), value: planner },
       ],
@@ -93,6 +136,7 @@ const blocks = computed(() => {
               : props.modelOk
                 ? t('agentAssembly.modelOk')
                 : t('agentAssembly.modelBad'),
+          ok: props.modelOk === true,
           bad: props.modelOk === false,
           dim: props.modelOk === null,
         },
@@ -101,7 +145,7 @@ const blocks = computed(() => {
           value: `${props.advanced.reasoning_mode} · ${props.advanced.reasoning_level}`,
           mono: true,
         },
-        { label: t('agentAssembly.context'), value: formatContext(f.context_window) },
+        { label: t('agentAssembly.context'), value: formatContext(f.context_window), mono: true },
       ],
     },
     {
@@ -136,21 +180,16 @@ const blocks = computed(() => {
       tab: 'memory',
       icon: 'psychology',
       facts: [
-        { label: t('agentAssembly.memoryMain'), value: onOff(c.memory.enabled), dim: !c.memory.enabled },
-        { label: t('agentAssembly.layers'), value: t('agentAssembly.layersValue', { n: layers }) },
-      ],
-    },
-    {
-      key: 'growth',
-      tab: 'evolution',
-      icon: 'auto_awesome',
-      facts: [
-        { label: t('agentAssembly.styleEvolve'), value: onOff(Boolean(c.evolution.self_evolve)) },
-        { label: t('agentAssembly.pipeline'), value: onOff(c.evolutionSettings.enabled) },
         {
-          label: t('agentAssembly.pending'),
-          value: t('agentAssembly.pendingValue', { n: f.pending_evolution_count ?? 0 }),
-          dim: !f.pending_evolution_count,
+          label: t('agentAssembly.memoryMain'),
+          value: onOff(c.memory.enabled),
+          ok: c.memory.enabled,
+          dim: !c.memory.enabled,
+        },
+        {
+          label: t('agentAssembly.layers'),
+          value: '',
+          layers: layerDots,
         },
       ],
     },
@@ -167,6 +206,22 @@ const blocks = computed(() => {
           label: t('agentAssembly.channel'),
           value: props.channelName || t('agentAssembly.channelNone'),
           dim: !props.channelName,
+        },
+      ],
+    },
+    {
+      key: 'growth',
+      tab: 'evolution',
+      icon: 'auto_awesome',
+      facts: [
+        { label: t('agentAssembly.styleEvolve'), value: onOff(Boolean(c.evolution.self_evolve)) },
+        { label: t('agentAssembly.pipeline'), value: onOff(c.evolutionSettings.enabled) },
+        {
+          label: t('agentAssembly.pending'),
+          value: t('agentAssembly.pendingValue', { n: pendingCount }),
+          mono: true,
+          warn: pendingCount > 0,
+          dim: !pendingCount,
         },
       ],
     },

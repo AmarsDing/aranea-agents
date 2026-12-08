@@ -70,7 +70,8 @@ func TRPCModelForProviderModel(ctx context.Context, catalog biz.TeamModelCatalog
 	if err != nil {
 		return nil, err
 	}
-	if omitThinkingKey(pm, cfg) {
+	omitThinking := omitThinkingKey(pm, cfg)
+	if omitThinking {
 		m = wrapOmitThinking(m)
 	}
 	// P0-3 批 B（2026-10-22）：SHRINK_STEPS 收缩重试接线——包内生效（shrink_retry.go
@@ -90,10 +91,18 @@ func TRPCModelForProviderModel(ctx context.Context, catalog biz.TeamModelCatalog
 			Provider:            strings.TrimSpace(cfg.ProviderType),
 			Model:               strings.TrimSpace(cfg.ModelAPI),
 			Logger:              lg,
-			Rebuild: func(maxInputTokens int) (trpcmodel.Model, error) {
+			Rebuild: func(callCtx context.Context, maxInputTokens int) (trpcmodel.Model, error) {
 				cfg2 := baselineCfg
+				cfg2.EnableTokenTailoring = true
 				cfg2.MaxInputTokens = maxInputTokens
-				return trpcModelFromProviderModelConfig(ctx, cfg2, rt, lg)
+				rebuilt, rerr := trpcModelFromProviderModelConfig(callCtx, cfg2, rt, lg)
+				if rerr != nil {
+					return nil, rerr
+				}
+				if omitThinking {
+					rebuilt = wrapOmitThinking(rebuilt)
+				}
+				return rebuilt, nil
 			},
 		})
 	}
@@ -353,6 +362,9 @@ func looksLikeDeepSeek(parts ...string) bool {
 // gateways may reject with 400 (P1 cache-key, 2026-10-20). Any resolution
 // failure returns false (no key = degraded caching, never broken requests).
 func IsGenuineOpenAIProvider(ctx context.Context, catalog biz.TeamModelCatalog, prov, model string) bool {
+	if catalog == nil {
+		return false
+	}
 	pm, err := catalog.GetByProviderAndModel(ctx, strings.TrimSpace(prov), strings.TrimSpace(model))
 	if err != nil {
 		return false
@@ -413,6 +425,17 @@ func buildProviderOptions(cfg ProviderModelConfig, rt *RoundTrip, lg loggateway.
 	if cfg.RateLimitRPM > 0 {
 		transport = wrapRateLimitTransport(transport, cfg.RateLimitRPM)
 	}
+	// Wrap CircuitBreaker INSIDE RetryTransport so each failed upstream HTTP
+	// attempt is observed by the breaker and an open breaker short-circuits
+	// before further retries.
+	if cfg.CB.Enabled {
+		cbCfg := biztool.CircuitBreakerConfig{
+			FailureThreshold:   cfg.CB.FailureThreshold,
+			RecoveryTimeoutSec: cfg.CB.RecoverySec,
+		}
+		cb := biztool.NewCircuitBreaker(fmt.Sprintf("provider:%s:%s", cfg.ProviderType, cfg.ModelAPI), cbCfg)
+		transport = newCircuitBreakerTransport(transport, cb, lg)
+	}
 	if cfg.Retry.MaxAttempts != 0 {
 		baseDelay := time.Duration(cfg.Retry.BaseDelayMs) * time.Millisecond
 		if baseDelay <= 0 {
@@ -428,14 +451,6 @@ func buildProviderOptions(cfg ProviderModelConfig, rt *RoundTrip, lg loggateway.
 		}
 		transport = newRetryTransport(transport, cfg.Retry.MaxAttempts, baseDelay, maxDelay, lg, onRetry)
 	}
-	if cfg.CB.Enabled {
-		cbCfg := biztool.CircuitBreakerConfig{
-			FailureThreshold:   cfg.CB.FailureThreshold,
-			RecoveryTimeoutSec: cfg.CB.RecoverySec,
-		}
-		cb := biztool.NewCircuitBreaker(fmt.Sprintf("provider:%s:%s", cfg.ProviderType, cfg.ModelAPI), cbCfg)
-		transport = newCircuitBreakerTransport(transport, cb, lg)
-	}
 	// Usage tap (outermost): normalize DeepSeek-style prompt_cache_hit_tokens
 	// into OpenAI-standard prompt_tokens_details.cached_tokens so the SDK
 	// surfaces it as Usage.PromptTokensDetails.CachedTokens. Without this,
@@ -444,13 +459,18 @@ func buildProviderOptions(cfg ProviderModelConfig, rt *RoundTrip, lg loggateway.
 		transport = newUsageTapTransport(transport)
 		hasCustomTransport = true
 	}
-	if hasCustomTransport || cfg.RateLimitRPM > 0 || cfg.Retry.MaxAttempts != 0 || cfg.CB.Enabled {
+	useCustomTransport := hasCustomTransport || cfg.RateLimitRPM > 0 || cfg.Retry.MaxAttempts != 0 || cfg.CB.Enabled
+	if useCustomTransport {
 		opts = append(opts, trpcprovider.WithHTTPClientTransport(transport))
 	}
 
+	var geminiTransport http.RoundTripper
+	if useCustomTransport {
+		geminiTransport = transport
+	}
 	opts = append(opts, buildOpenAISpecificOptions(cfg)...)
 	opts = append(opts, buildAnthropicSpecificOptions(cfg)...)
-	opts = append(opts, buildGeminiSpecificOptions(cfg, rt)...)
+	opts = append(opts, buildGeminiSpecificOptionsWithTransport(cfg, geminiTransport)...)
 	opts = append(opts, buildOllamaSpecificOptions(cfg)...)
 	opts = append(opts, buildHunyuanSpecificOptions(cfg)...)
 	opts = append(opts, buildHuggingFaceSpecificOptions(cfg)...)
@@ -533,12 +553,19 @@ func buildAnthropicSpecificOptions(cfg ProviderModelConfig) []trpcprovider.Optio
 }
 
 func buildGeminiSpecificOptions(cfg ProviderModelConfig, rt *RoundTrip) []trpcprovider.Option {
+	var customTransport http.RoundTripper
+	if rt != nil && rt.HTTP != nil && rt.HTTP.Transport != nil {
+		customTransport = rt.HTTP.Transport
+	}
+	return buildGeminiSpecificOptionsWithTransport(cfg, customTransport)
+}
+
+func buildGeminiSpecificOptionsWithTransport(cfg ProviderModelConfig, customTransport http.RoundTripper) []trpcprovider.Option {
 	var providerOpts []trpcgemini.Option
 	apiKey := strings.TrimSpace(cfg.APIKey)
-	hasCustomTransport := rt != nil && rt.HTTP != nil && rt.HTTP.Transport != nil
 	// 仅当有 API Key 或自定义 transport 时才构造 ClientConfig。
 	// 拆分条件：避免仅有 transport 时传入空 API Key 导致 SDK 报错。
-	if apiKey != "" || hasCustomTransport {
+	if apiKey != "" || customTransport != nil {
 		// API-key auth must use GeminiAPI backend; VertexAI requires ADC.
 		backend := genai.BackendGeminiAPI
 		gcc := &genai.ClientConfig{
@@ -548,13 +575,17 @@ func buildGeminiSpecificOptions(cfg ProviderModelConfig, rt *RoundTrip) []trpcpr
 		if apiKey != "" {
 			gcc.APIKey = apiKey
 		}
-		if hasCustomTransport {
-			gcc.HTTPClient = &http.Client{Transport: rt.HTTP.Transport}
+		if customTransport != nil {
+			gcc.HTTPClient = &http.Client{Transport: customTransport}
 		}
 		providerOpts = append(providerOpts, trpcgemini.WithGeminiClientConfig(gcc))
 	}
-	if cfg.ContextWindow > 0 {
-		providerOpts = append(providerOpts, trpcgemini.WithMaxInputTokens(cfg.ContextWindow))
+	maxInput := cfg.MaxInputTokens
+	if maxInput <= 0 {
+		maxInput = cfg.ContextWindow
+	}
+	if maxInput > 0 {
+		providerOpts = append(providerOpts, trpcgemini.WithMaxInputTokens(maxInput))
 	}
 	if len(providerOpts) == 0 {
 		return nil
@@ -567,8 +598,12 @@ func buildOllamaSpecificOptions(cfg ProviderModelConfig) []trpcprovider.Option {
 	if cfg.KeepAliveMinutes > 0 {
 		providerOpts = append(providerOpts, trpcollama.WithKeepAlive(time.Duration(cfg.KeepAliveMinutes)*time.Minute))
 	}
-	if cfg.ContextWindow > 0 {
-		providerOpts = append(providerOpts, trpcollama.WithMaxInputTokens(cfg.ContextWindow))
+	maxInput := cfg.MaxInputTokens
+	if maxInput <= 0 {
+		maxInput = cfg.ContextWindow
+	}
+	if maxInput > 0 {
+		providerOpts = append(providerOpts, trpcollama.WithMaxInputTokens(maxInput))
 	}
 	if len(providerOpts) == 0 {
 		return nil

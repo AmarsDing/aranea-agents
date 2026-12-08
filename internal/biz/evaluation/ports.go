@@ -76,6 +76,13 @@ type RunStore interface {
 	FailStaleRuns(ctx context.Context, cutoff time.Time) (int, error)
 }
 
+// RunLeaseStore is an optional extension to RunStore that refreshes only
+// lease_until on in-flight runs so heartbeat ticks cannot race with concurrent
+// progress or terminal UpdateRun writes.
+type RunLeaseStore interface {
+	TouchRunLease(ctx context.Context, id, leaseUntil string) error
+}
+
 // RunQueryStore reads runs for trend/compare surfaces.
 // Stability:evolving
 type RunQueryStore interface {

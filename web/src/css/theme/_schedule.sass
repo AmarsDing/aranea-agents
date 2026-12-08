@@ -1,11 +1,10 @@
 // 工作台 › 日程（/schedule）。类名 sch- 前缀，取值只走 --nt-* 令牌。
 // 版式照样稿：docs/aranea-agents/design/assets/2026-11-19-workbench-pages/index.html#page=schedule
 // 两栏：一屏月历（6 × 7 撑满高度，不滚动）· 当天面板 384px（里面自己滚）。
-@import "./_nt-tokens.css"
 
 .sch-page
   display: grid
-  grid-template-columns: minmax(0, 1fr) 384px
+  grid-template-columns: minmax(0, 1fr) 480px
   gap: var(--nt-space-3)
   // 高度跟着 q-page 的 min-height 走（一屏）
   height: 0
@@ -60,9 +59,9 @@
 .sch-month
   display: inline-flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   height: 34px
-  padding: 0 10px
+  padding: 0 var(--nt-space-3)
   background: none
   border: 1px solid transparent
   border-radius: var(--nt-radius-m)
@@ -90,7 +89,7 @@
   div
     display: flex
     align-items: baseline
-    gap: 4px
+    gap: var(--nt-space-1)
 
   dt,
   dd
@@ -105,15 +104,15 @@
 
 .sch-filters
   display: flex
-  gap: 6px
+  gap: var(--nt-space-2)
   margin-left: auto
 
 .sch-fchip
   display: inline-flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   height: 28px
-  padding: 0 10px
+  padding: 0 var(--nt-space-3)
   background: none
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-pill)
@@ -134,12 +133,12 @@
   box-shadow: inset 0 0 0 1.5px var(--nt-text-2)
 
 .sch-fchip--log i
-  border-radius: 2px
+  border-radius: var(--nt-radius-s)
   background: var(--nt-success)
 
 .sch-fchip--ai i
   border: 1px dashed var(--nt-ai)
-  border-radius: 2px
+  border-radius: var(--nt-radius-s)
 
 .sch-fchip--off
   opacity: 0.45
@@ -147,7 +146,7 @@
 .sch-wk
   display: grid
   grid-template-columns: repeat(7, minmax(0, 1fr))
-  padding: 0 2px 6px
+  padding: 0 calc(var(--nt-space-1) / 2) var(--nt-space-2)
   color: var(--nt-text-3)
   font-size: var(--nt-fs-caption)
 
@@ -159,16 +158,16 @@
   display: grid
   grid-template-columns: repeat(7, minmax(0, 1fr))
   grid-template-rows: repeat(6, minmax(0, 1fr))
-  gap: 4px
+  gap: var(--nt-space-1)
   min-height: 0
 
 .sch-day
   display: flex
   flex-direction: column
-  gap: 3px
+  gap: var(--nt-space-1)
   min-width: 0
   min-height: 0
-  padding: 6px 6px 4px
+  padding: var(--nt-space-2) var(--nt-space-2) var(--nt-space-1)
   overflow: hidden
   background: var(--nt-tile-bg)
   border: 1px solid transparent
@@ -215,9 +214,9 @@
   display: flex
   flex: none
   align-items: center
-  gap: 5px
+  gap: var(--nt-space-1)
   min-width: 0
-  padding: 1px 5px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
   border-radius: var(--nt-radius-s)
   color: var(--nt-text-1)
   font-size: var(--nt-fs-caption)
@@ -276,7 +275,7 @@
   color: var(--nt-ai)
 
 .sch-day__more
-  padding-left: 5px
+  padding-left: var(--nt-space-1)
   color: var(--nt-text-3)
   font-size: var(--nt-fs-micro)
 
@@ -297,7 +296,7 @@
 .sch-picker__grid
   display: grid
   grid-template-columns: repeat(4, 1fr)
-  gap: 6px
+  gap: var(--nt-space-2)
   margin-bottom: var(--nt-space-2)
 
 .sch-picker__m
@@ -381,7 +380,7 @@
 .sch-sect
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   margin: var(--nt-space-3) 0 var(--nt-space-2)
   color: var(--nt-text-1)
   font-size: var(--nt-fs-caption)
@@ -402,7 +401,7 @@
   display: flex
   align-items: flex-start
   gap: var(--nt-space-2)
-  margin-bottom: 6px
+  margin-bottom: var(--nt-space-2)
   padding: var(--nt-space-2) 10px
   background: var(--nt-tile-bg)
   border: 1px solid var(--nt-border-1)
@@ -420,7 +419,7 @@
   display: grid
   flex: 1
   grid-template-columns: 76px minmax(0, 1fr)
-  gap: 2px 10px
+  gap: calc(var(--nt-space-1) / 2) var(--nt-space-3)
   min-width: 0
   padding: 0
   background: none
@@ -451,7 +450,7 @@
   display: flex
   flex-wrap: wrap
   grid-column: 2
-  gap: 6px
+  gap: var(--nt-space-2)
   align-items: center
 
 .sch-ent__sub
@@ -465,9 +464,9 @@
 .sch-chip
   display: inline-flex
   align-items: center
-  gap: 4px
+  gap: var(--nt-space-1)
   height: 22px
-  padding: 0 8px
+  padding: 0 var(--nt-space-2)
   background: var(--nt-tile-hover)
   border-radius: var(--nt-radius-pill)
   color: var(--nt-text-2)
@@ -482,7 +481,7 @@
   flex: none
   min-width: 64px
   height: 26px
-  padding: 0 10px
+  padding: 0 var(--nt-space-3)
   background: var(--nt-tile-hover)
   border: 0
   border-radius: var(--nt-radius-pill)
@@ -508,14 +507,14 @@
     color: var(--nt-danger)
 
 .sch-ai
-  margin-bottom: 6px
+  margin-bottom: var(--nt-space-2)
   padding: 10px var(--nt-space-3)
   background: color-mix(in srgb, var(--nt-ai) 6%, transparent)
   border: 1px dashed color-mix(in srgb, var(--nt-ai) 45%, transparent)
   border-radius: var(--nt-radius-m)
 
   p
-    margin: 0 0 6px
+    margin: 0 0 var(--nt-space-2)
 
 .sch-ai__what
   color: var(--nt-text-1)
@@ -549,7 +548,72 @@
   display: grid
   grid-template-columns: repeat(2, minmax(0, 1fr))
   gap: var(--nt-space-2)
+  align-items: start
+
+  > *
+    min-width: 0
+
+.sch-ed__fields
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+  min-width: 0
+  margin: 0
+  padding: 0
+  border: 0
+
+.sch-ed__kind .q-btn-toggle
+  flex: 1
+
+.sch-ed__section
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+
+.sch-ed__section-head
+  display: flex
   align-items: center
+  gap: var(--nt-space-1)
+  min-height: 32px
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+
+.sch-ed__full
+  grid-column: 1 / -1
+
+.sch-ed__color
+  width: 16px
+  height: 16px
+  border-radius: var(--nt-radius-pill)
+  background: var(--sch-c)
+
+.sch-ed__details
+  border-top: 1px solid var(--nt-border-1)
+
+  .q-item
+    min-height: 40px
+    padding: var(--nt-space-2) 0
+    color: var(--nt-text-2)
+
+  .q-item__section--avatar
+    min-width: 24px
+    padding-right: var(--nt-space-2)
+
+  .q-item__section--avatar .q-icon
+    font-size: 16px
+
+.sch-ed__details-body
+  padding: var(--nt-space-2) 0
+
+.sch-ed__body
+  overscroll-behavior: contain
+  scrollbar-gutter: stable
+
+.sch-ed .sch-dp__foot .q-btn
+  min-height: 44px
+  white-space: nowrap
+  flex-shrink: 0
 
 .sch-ical__url
   font-size: var(--nt-fs-caption)
@@ -558,7 +622,7 @@
 // ——— 断点（AGENTS.md §6-10） ———
 @media (max-width: 1399px)
   .sch-page
-    grid-template-columns: minmax(0, 1fr) 340px
+    grid-template-columns: minmax(0, 1fr) 360px
 
 // 1099 以下：当天面板转到月历下面，整页滚动
 @media (max-width: 1099px)
@@ -572,6 +636,15 @@
   .sch-dp
     min-height: 420px
 
+  .sch-page--editing
+    height: 0
+
+    .sch-cal
+      display: none
+
+    .sch-dp
+      min-height: 0
+
   .sch-filters
     margin-left: 0
 
@@ -582,12 +655,12 @@
 
   .sch-days
     grid-template-rows: repeat(6, minmax(52px, auto))
-    gap: 2px
+    gap: calc(var(--nt-space-1) / 2)
 
   .sch-day
     flex-flow: row wrap
     align-content: flex-start
-    padding: 4px
+    padding: var(--nt-space-1)
 
   .sch-day__n
     flex-basis: 100%
@@ -602,6 +675,10 @@
 
   .sch-stats
     margin-left: 0
+
+@media (max-width: 399px)
+  .sch-ed__grid
+    grid-template-columns: minmax(0, 1fr)
 
 // ——— 2026-11-20：当天面板可收起；月 / 周视图切换；拖动改期 ———
 .sch-page.sch-page--wide
@@ -633,19 +710,19 @@ $sch-gut: 52px
   display: grid
   flex: none
   grid-template-columns: $sch-gut repeat(var(--sch-days, 7), minmax(0, 1fr))
-  gap: 0 4px
+  gap: 0 var(--nt-space-1)
   padding-right: 8px // 给下面时间轴的滚动条留位，列才对得齐
 
 .sch-wv__gut
   align-self: center
-  padding-right: 6px
+  padding-right: var(--nt-space-2)
   text-align: right
 
 .sch-wv__dh
   display: flex
   align-items: baseline
   justify-content: center
-  gap: 6px
+  gap: var(--nt-space-2)
   height: 34px
   background: none
   border: 0
@@ -676,15 +753,15 @@ $sch-gut: 52px
 
 .sch-wv__allday
   min-height: 30px
-  padding-bottom: 4px
+  padding-bottom: var(--nt-space-1)
   border-bottom: 1px solid var(--nt-border-1)
 
 .sch-wv__adc
   display: flex
   flex-direction: column
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   min-width: 0
-  padding: 2px
+  padding: calc(var(--nt-space-1) / 2)
   border-radius: var(--nt-radius-s)
 
 .sch-wv__chip
@@ -706,7 +783,7 @@ $sch-gut: 52px
   position: relative
   display: grid
   grid-template-columns: $sch-gut repeat(var(--sch-days, 7), minmax(0, 1fr))
-  gap: 0 4px
+  gap: 0 var(--nt-space-1)
   // 每小时一条横线（44px 一格，和 ScheduleWeekView 的 HOUR 一致）
   background-image: linear-gradient(var(--nt-border-1) 1px, transparent 1px)
   background-size: 100% 44px
@@ -735,7 +812,7 @@ $sch-gut: 52px
   flex-direction: column
   gap: 0
   min-width: 0
-  padding: 2px 6px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   overflow: hidden
   background: color-mix(in srgb, var(--nt-accent) 22%, var(--nt-bg-2))
   border: 0
@@ -854,11 +931,11 @@ $sch-colors: (work: var(--nt-line-2), meeting: var(--nt-line-4), personal: var(-
 
 .sch-it__rp
   flex: none
-  margin-left: 2px
+  margin-left: calc(var(--nt-space-1) / 2)
   color: var(--nt-text-3)
 
 .sch-lunar
-  margin-left: 4px
+  margin-left: var(--nt-space-1)
   color: var(--nt-text-3)
   font-family: var(--nt-font-sans)
   font-size: var(--nt-fs-micro)
@@ -885,7 +962,7 @@ $sch-colors: (work: var(--nt-line-2), meeting: var(--nt-line-4), personal: var(-
 .sch-ag
   flex: 1
   min-height: 0
-  padding-right: 4px
+  padding-right: var(--nt-space-1)
   overflow-y: auto
 
 .sch-ag__empty
@@ -902,8 +979,8 @@ $sch-colors: (work: var(--nt-line-2), meeting: var(--nt-line-4), personal: var(-
   display: flex
   flex-direction: column
   align-items: flex-start
-  gap: 2px
-  padding: 4px 8px
+  gap: calc(var(--nt-space-1) / 2)
+  padding: var(--nt-space-1) var(--nt-space-2)
   background: none
   border: 0
   border-radius: var(--nt-radius-m)
@@ -929,16 +1006,16 @@ $sch-colors: (work: var(--nt-line-2), meeting: var(--nt-line-4), personal: var(-
 .sch-ag__list
   display: flex
   flex-direction: column
-  gap: 4px
+  gap: var(--nt-space-1)
 
 .sch-ag__it
   display: grid
   grid-template-columns: 110px minmax(0, 1fr) auto
-  gap: 10px
+  gap: var(--nt-space-3)
   align-items: center
   width: 100%
   min-height: 34px
-  padding: 4px 10px
+  padding: var(--nt-space-1) var(--nt-space-3)
   background: var(--nt-tile-bg)
   border: 0
   border-radius: var(--nt-radius-m)

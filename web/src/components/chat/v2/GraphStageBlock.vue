@@ -419,7 +419,7 @@ const derivedStatus = computed<GraphStageStatus>(() => {
   align-items: center
   gap: var(--nt-space-2)
   margin-bottom: var(--nt-space-2)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 600
   color: var(--color-text-primary)
 
@@ -431,7 +431,7 @@ const derivedStatus = computed<GraphStageStatus>(() => {
   flex: 1
 
 .header-progress
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 500
   color: var(--color-text-secondary)
 
@@ -439,7 +439,7 @@ const derivedStatus = computed<GraphStageStatus>(() => {
 .graph-viewport-controls
   display: flex
   align-items: center
-  gap: 2px
+  gap: calc(var(--nt-space-1) / 2)
   margin-left: var(--nt-space-2)
   padding: 0 var(--nt-space-1)
   border: 1px solid var(--glass-border)
@@ -449,7 +449,7 @@ const derivedStatus = computed<GraphStageStatus>(() => {
   &__scale
     min-width: 40px
     text-align: center
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     font-weight: 500
     color: var(--color-text-secondary)
     font-variant-numeric: tabular-nums

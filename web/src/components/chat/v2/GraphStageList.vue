@@ -17,7 +17,15 @@
 
     <div class="gsl-nodes">
       <div v-for="node in orderedNodes" :key="node.ID" class="gsl-node" :class="`gsl-node--${node.Status}`">
-        <div class="gsl-node__header" @click="toggleNode(node.ID, node.Status)">
+        <div
+          class="gsl-node__header"
+          role="button"
+          tabindex="0"
+          :aria-expanded="isExpanded(node)"
+          @click="toggleNode(node.ID, node.Status)"
+          @keydown.enter.prevent="toggleNode(node.ID, node.Status)"
+          @keydown.space.prevent="toggleNode(node.ID, node.Status)"
+        >
           <span class="gsl-node__dot" :class="`gsl-node__dot--${toneOf(node.Status)}`" />
           <span class="gsl-node__label" :title="node.Label">{{ node.Label }}</span>
           <span v-if="membersOf(node).length > 0" class="gsl-node__progress">
@@ -43,7 +51,11 @@
                 class="gsl-member"
                 :class="{ 'gsl-member--active': ms.Status === 'running' }"
                 :data-member-id="ms.ID"
+                role="button"
+                tabindex="0"
                 @click.stop="onSelectMember(ms)"
+                @keydown.enter.stop.prevent="onSelectMember(ms)"
+                @keydown.space.stop.prevent="onSelectMember(ms)"
               >
                 <span class="gsl-member__dot" :class="`gsl-member__dot--${toneOf(ms.Status)}`" />
                 <span class="gsl-member__name" :title="memberName(ms)">{{ memberName(ms) }}</span>
@@ -223,7 +235,7 @@ function onSelectMember(ms: MemberSession) {
   align-items: center
   gap: var(--nt-space-2)
   margin-bottom: var(--nt-space-2)
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 600
   color: var(--color-text-primary)
 
@@ -235,7 +247,7 @@ function onSelectMember(ms: MemberSession) {
   flex: 1
 
 .header-progress
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 500
   color: var(--color-text-secondary)
 
@@ -282,7 +294,7 @@ function onSelectMember(ms: MemberSession) {
 .gsl-node__label
   flex: 1 1 auto
   min-width: 0
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 600
   color: var(--color-text-primary)
   white-space: nowrap
@@ -291,15 +303,15 @@ function onSelectMember(ms: MemberSession) {
 
 .gsl-node__progress
   flex: 0 0 auto
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
   font-variant-numeric: tabular-nums
 
 .gsl-node__status
   flex: 0 0 auto
-  padding: 2px 8px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
   border-radius: 999px
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
 
 .gsl-node__chevron
@@ -311,7 +323,7 @@ function onSelectMember(ms: MemberSession) {
     transform: rotate(180deg)
 
 .gsl-node__body
-  padding: 4px 12px 10px
+  padding: var(--nt-space-1) var(--nt-space-3) var(--nt-space-3)
   border-top: 1px solid var(--glass-border)
 
 // ── 成员行 ──
@@ -320,7 +332,7 @@ function onSelectMember(ms: MemberSession) {
   align-items: center
   gap: var(--nt-space-2)
   min-height: 40px
-  padding: 4px 6px
+  padding: var(--nt-space-1) var(--nt-space-2)
   border-radius: 8px
   cursor: pointer
   user-select: none
@@ -344,7 +356,7 @@ function onSelectMember(ms: MemberSession) {
 .gsl-member__name
   flex: 1 1 auto
   min-width: 0
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 500
   color: var(--color-text-primary)
   white-space: nowrap
@@ -356,7 +368,7 @@ function onSelectMember(ms: MemberSession) {
 
 .gsl-member__meta
   flex: 0 0 auto
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
   font-variant-numeric: tabular-nums
 
@@ -412,7 +424,7 @@ function onSelectMember(ms: MemberSession) {
   display: flex
   align-items: center
   margin-top: var(--nt-space-1)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
 
 .gsl-action,
 .gsl-error
@@ -421,7 +433,7 @@ function onSelectMember(ms: MemberSession) {
   gap: var(--nt-space-1)
   min-width: 0
   max-width: 100%
-  padding: 3px 8px
+  padding: var(--nt-space-1) var(--nt-space-2)
   border-radius: 6px
 
 .gsl-action

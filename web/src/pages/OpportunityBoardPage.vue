@@ -1,9 +1,5 @@
 <template>
   <q-page class="app-standard-page app-registry-page">
-    <AppPageHero
-      :title="t('uiSystem.operations.opportunityTitle')"
-      :subtitle="t('uiSystem.operations.opportunitySubtitle')"
-    />
     <!-- 五态：已有机会但刷新失败 → 局部失败横幅，列表照常渲染 -->
     <AppStatePanel
       v-if="(error || forbidden) && rows.length > 0"
@@ -91,9 +87,8 @@
                 :label="t('uiSystem.operations.continueSourcing')"
                 :to="{ name: 'sourcing', query: { opportunity_id: item.ID, title: item.Title } }"
               /></div></q-item-section
-        ></q-item>
-      </q-list></q-card
-    >
+        ></q-item> </q-list
+    ></q-card>
   </q-page>
 </template>
 <script setup lang="ts">
@@ -102,7 +97,6 @@ import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';
 import { useOpportunityBoardStore } from '../stores/mvp';
 import { createMvpUi } from '../features/mvp/mvpUi';
-import AppPageHero from '../components/layout/AppPageHero.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 const { t } = useI18n();
 const ui = computed(() => createMvpUi(t));

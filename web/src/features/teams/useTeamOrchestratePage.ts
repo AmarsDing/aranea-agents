@@ -104,6 +104,9 @@ export function useTeamOrchestratePage() {
     Object.assign(graphDef, compiledGraphToGraphDef(result, teamRow.value?.display_name || 'team-orchestration'));
   }
 
+  let disposed = false;
+  let loadSeq = 0;
+
   function disconnectLiveRun() {
     stream.value?.disconnect();
     stream.value = null;
@@ -111,46 +114,57 @@ export function useTeamOrchestratePage() {
     observatory.value = null;
   }
 
-  async function connectLiveRun() {
+  async function connectLiveRun(seq: number, targetTeamId: string) {
     disconnectLiveRun();
     if (!teamRow.value?.has_active_run) return;
 
     try {
-      const run = await findActiveTeamRun(teamId.value);
-      if (!run) return;
+      const run = await findActiveTeamRun(targetTeamId);
+      if (disposed || seq !== loadSeq || !run) return;
 
       activeRun.value = run;
       const obs = await orchestrationStore.fetchRunObservatory(run.id);
+      if (disposed || seq !== loadSeq) return;
       observatory.value = obs;
 
       const s = useOrchestrationStream(obs.session_id, obs.run_id);
       stream.value = s;
       s.seed(obs.nodes);
     } catch (e) {
+      if (disposed || seq !== loadSeq) return;
       const message = e instanceof Error ? e.message : '连接运行观测流失败';
       $q.notify({ type: 'warning', message });
     }
   }
 
   async function reload() {
+    const seq = ++loadSeq;
+    const targetTeamId = teamId.value;
     loading.value = true;
     error.value = '';
+    selectedNodeId.value = null;
+    disconnectLiveRun();
     try {
-      const team = await teamsStore.fetchTeam(teamId.value);
+      const team = await teamsStore.fetchTeam(targetTeamId, true);
+      if (disposed || seq !== loadSeq) return;
       teamRow.value = team;
       readOnly.value = Boolean(team.has_active_run);
       definition.value = parseDefinition(team);
-      const result = await orchestrationStore.compileTeam(teamId.value);
+      const result = await orchestrationStore.compileTeam(targetTeamId);
+      if (disposed || seq !== loadSeq) return;
       applyCompiled(result);
       if (team.has_active_run) {
-        await connectLiveRun();
+        await connectLiveRun(seq, targetTeamId);
       } else {
         disconnectLiveRun();
       }
     } catch (e) {
+      if (disposed || seq !== loadSeq) return;
       error.value = e instanceof Error ? e.message : String(e);
     } finally {
-      loading.value = false;
+      if (seq === loadSeq) {
+        loading.value = false;
+      }
     }
   }
 
@@ -205,7 +219,11 @@ export function useTeamOrchestratePage() {
 
   onMounted(reload);
   watch(teamId, reload);
-  onBeforeUnmount(disconnectLiveRun);
+  onBeforeUnmount(() => {
+    disposed = true;
+    loadSeq++;
+    disconnectLiveRun();
+  });
 
   return {
     isDark,

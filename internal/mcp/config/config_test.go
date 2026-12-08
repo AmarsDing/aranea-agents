@@ -82,3 +82,19 @@ func TestRedactConfigJSON_Secrets(t *testing.T) {
 		t.Fatal("invalid json should pass through")
 	}
 }
+
+func TestRedactConfigJSON_PreservesTokenURLAndRedactsAPIKeyHeaders(t *testing.T) {
+	raw := `{"transport":"streamable","url":"https://mcp.example.com","auth":{"type":"oauth2_client_credentials","token_url":"https://auth.example.com/oauth/token","client_secret":"top-secret"},"headers":{"X-API-Key":"hdr-secret","api-key":"hdr-secret-2","X-Trace":"ok"}}`
+	got := RedactConfigJSON(raw)
+	if !strings.Contains(got, `"token_url":"https://auth.example.com/oauth/token"`) {
+		t.Fatalf("token_url must not be redacted: %s", got)
+	}
+	for _, secret := range []string{"top-secret", "hdr-secret", "hdr-secret-2"} {
+		if strings.Contains(got, secret) {
+			t.Fatalf("secret %q leaked in %s", secret, got)
+		}
+	}
+	if !strings.Contains(got, `"X-Trace":"ok"`) {
+		t.Fatalf("non-secret header should remain: %s", got)
+	}
+}

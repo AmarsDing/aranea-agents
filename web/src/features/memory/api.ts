@@ -237,6 +237,8 @@ function mapFact(raw: unknown): MemoryFact {
     pii_flag: pickBool(f, 'pii_flag', 'piiFlag'),
     pii_types: parseJsonArray(pickStr(f, 'pii_types_json', 'piiTypesJson')),
     quality_score: pickNum(f, 'quality_score', 'qualityScore'),
+    metadata_json: pickStr(f, 'metadata_json', 'metadataJson') || undefined,
+    embedder_epoch: pickStr(f, 'embedder_epoch', 'embedderEpoch') || undefined,
     created_at: pickStr(f, 'created_at', 'createdAt'),
     updated_at: pickStr(f, 'updated_at', 'updatedAt'),
   };

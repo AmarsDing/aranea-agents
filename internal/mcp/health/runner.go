@@ -98,7 +98,10 @@ func (r *Runner) logFlowError(ctx context.Context, step, message string, err err
 		LG:     r.lg,
 		Infra:  event.NewInfraFromBus(r.deps.FlowBus),
 	})
-	flow.LogError(step, message, append(pairs, event.P("error", err.Error()))...)
+	if err != nil {
+		pairs = append(pairs, event.P("error", err.Error()))
+	}
+	flow.LogError(step, message, pairs...)
 }
 
 // healthStatusOf extracts the normalized lifecycle health status from

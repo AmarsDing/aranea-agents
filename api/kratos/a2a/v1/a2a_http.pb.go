@@ -29,8 +29,10 @@ const OperationA2AServiceGetAgentCard = "/kratos.a2a.v1.A2AService/GetAgentCard"
 const OperationA2AServiceInvoke = "/kratos.a2a.v1.A2AService/Invoke"
 const OperationA2AServiceListAudit = "/kratos.a2a.v1.A2AService/ListAudit"
 const OperationA2AServiceListRemoteAgents = "/kratos.a2a.v1.A2AService/ListRemoteAgents"
+const OperationA2AServiceProbeRemoteAgent = "/kratos.a2a.v1.A2AService/ProbeRemoteAgent"
 const OperationA2AServiceRegisterRemoteAgent = "/kratos.a2a.v1.A2AService/RegisterRemoteAgent"
 const OperationA2AServiceUpdateAgentCard = "/kratos.a2a.v1.A2AService/UpdateAgentCard"
+const OperationA2AServiceUpdateRemoteAgent = "/kratos.a2a.v1.A2AService/UpdateRemoteAgent"
 
 type A2AServiceHTTPServer interface {
 	DeleteRemoteAgent(context.Context, *DeleteRemoteAgentRequest) (*emptypb.Empty, error)
@@ -48,10 +50,14 @@ type A2AServiceHTTPServer interface {
 	// ListAudit Audit log
 	ListAudit(context.Context, *ListAuditRequest) (*ListAuditResponse, error)
 	ListRemoteAgents(context.Context, *ListRemoteAgentsRequest) (*ListRemoteAgentsResponse, error)
+	// ProbeRemoteAgent ProbeRemoteAgent probes remote connectivity, refreshes cached card, and persists health.
+	ProbeRemoteAgent(context.Context, *ProbeRemoteAgentRequest) (*A2ARemoteAgent, error)
 	// RegisterRemoteAgent RegisterRemoteAgent adds an external A2A agent to the workspace registry.
 	RegisterRemoteAgent(context.Context, *RegisterRemoteAgentRequest) (*A2ARemoteAgent, error)
 	// UpdateAgentCard Manage the agent's A2A card (capabilities + enabled flag).
 	UpdateAgentCard(context.Context, *UpdateAgentCardRequest) (*A2AAgentCard, error)
+	// UpdateRemoteAgent UpdateRemoteAgent updates display name, workspace, enabled state, or federation org link.
+	UpdateRemoteAgent(context.Context, *UpdateRemoteAgentRequest) (*A2ARemoteAgent, error)
 }
 
 func RegisterA2AServiceHTTPServer(s *http.Server, srv A2AServiceHTTPServer) {
@@ -64,6 +70,8 @@ func RegisterA2AServiceHTTPServer(s *http.Server, srv A2AServiceHTTPServer) {
 	r.POST("/v1/a2a/remote-agents", _A2AService_RegisterRemoteAgent0_HTTP_Handler(srv))
 	r.GET("/v1/a2a/remote-agents", _A2AService_ListRemoteAgents0_HTTP_Handler(srv))
 	r.DELETE("/v1/a2a/remote-agents/{id}", _A2AService_DeleteRemoteAgent0_HTTP_Handler(srv))
+	r.PUT("/v1/a2a/remote-agents/{id}", _A2AService_UpdateRemoteAgent0_HTTP_Handler(srv))
+	r.POST("/v1/a2a/remote-agents/{id}/probe", _A2AService_ProbeRemoteAgent0_HTTP_Handler(srv))
 	r.POST("/v1/a2a/remote-discover", _A2AService_DiscoverRemoteAgent0_HTTP_Handler(srv))
 	r.GET("/v1/a2a/gateway/discover", _A2AService_GatewayDiscover0_HTTP_Handler(srv))
 	r.GET("/v1/a2a/config", _A2AService_GetA2AConfig0_HTTP_Handler(srv))
@@ -239,6 +247,53 @@ func _A2AService_DeleteRemoteAgent0_HTTP_Handler(srv A2AServiceHTTPServer) func(
 	}
 }
 
+func _A2AService_UpdateRemoteAgent0_HTTP_Handler(srv A2AServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in UpdateRemoteAgentRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationA2AServiceUpdateRemoteAgent)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpdateRemoteAgent(ctx, req.(*UpdateRemoteAgentRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*A2ARemoteAgent)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _A2AService_ProbeRemoteAgent0_HTTP_Handler(srv A2AServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ProbeRemoteAgentRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationA2AServiceProbeRemoteAgent)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ProbeRemoteAgent(ctx, req.(*ProbeRemoteAgentRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*A2ARemoteAgent)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _A2AService_DiscoverRemoteAgent0_HTTP_Handler(srv A2AServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in DiscoverRemoteAgentRequest
@@ -315,10 +370,14 @@ type A2AServiceHTTPClient interface {
 	// ListAudit Audit log
 	ListAudit(ctx context.Context, req *ListAuditRequest, opts ...http.CallOption) (rsp *ListAuditResponse, err error)
 	ListRemoteAgents(ctx context.Context, req *ListRemoteAgentsRequest, opts ...http.CallOption) (rsp *ListRemoteAgentsResponse, err error)
+	// ProbeRemoteAgent ProbeRemoteAgent probes remote connectivity, refreshes cached card, and persists health.
+	ProbeRemoteAgent(ctx context.Context, req *ProbeRemoteAgentRequest, opts ...http.CallOption) (rsp *A2ARemoteAgent, err error)
 	// RegisterRemoteAgent RegisterRemoteAgent adds an external A2A agent to the workspace registry.
 	RegisterRemoteAgent(ctx context.Context, req *RegisterRemoteAgentRequest, opts ...http.CallOption) (rsp *A2ARemoteAgent, err error)
 	// UpdateAgentCard Manage the agent's A2A card (capabilities + enabled flag).
 	UpdateAgentCard(ctx context.Context, req *UpdateAgentCardRequest, opts ...http.CallOption) (rsp *A2AAgentCard, err error)
+	// UpdateRemoteAgent UpdateRemoteAgent updates display name, workspace, enabled state, or federation org link.
+	UpdateRemoteAgent(ctx context.Context, req *UpdateRemoteAgentRequest, opts ...http.CallOption) (rsp *A2ARemoteAgent, err error)
 }
 
 type A2AServiceHTTPClientImpl struct {
@@ -452,6 +511,20 @@ func (c *A2AServiceHTTPClientImpl) ListRemoteAgents(ctx context.Context, in *Lis
 	return &out, nil
 }
 
+// ProbeRemoteAgent ProbeRemoteAgent probes remote connectivity, refreshes cached card, and persists health.
+func (c *A2AServiceHTTPClientImpl) ProbeRemoteAgent(ctx context.Context, in *ProbeRemoteAgentRequest, opts ...http.CallOption) (*A2ARemoteAgent, error) {
+	var out A2ARemoteAgent
+	pattern := "/v1/a2a/remote-agents/{id}/probe"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationA2AServiceProbeRemoteAgent))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // RegisterRemoteAgent RegisterRemoteAgent adds an external A2A agent to the workspace registry.
 func (c *A2AServiceHTTPClientImpl) RegisterRemoteAgent(ctx context.Context, in *RegisterRemoteAgentRequest, opts ...http.CallOption) (*A2ARemoteAgent, error) {
 	var out A2ARemoteAgent
@@ -472,6 +545,20 @@ func (c *A2AServiceHTTPClientImpl) UpdateAgentCard(ctx context.Context, in *Upda
 	pattern := "/v1/a2a/agents/{agent_id}/card"
 	path := binding.EncodeURL(pattern, in, false)
 	opts = append(opts, http.Operation(OperationA2AServiceUpdateAgentCard))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateRemoteAgent UpdateRemoteAgent updates display name, workspace, enabled state, or federation org link.
+func (c *A2AServiceHTTPClientImpl) UpdateRemoteAgent(ctx context.Context, in *UpdateRemoteAgentRequest, opts ...http.CallOption) (*A2ARemoteAgent, error) {
+	var out A2ARemoteAgent
+	pattern := "/v1/a2a/remote-agents/{id}"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationA2AServiceUpdateRemoteAgent))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
 	if err != nil {

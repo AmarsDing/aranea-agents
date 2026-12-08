@@ -15,7 +15,14 @@ describe('MCPServerService generated client', () => {
       return Promise.resolve({ items: [], total: 0, page: 1, pageSize: 20 });
     });
 
-    await client.ListMCPServers({ page: 2, pageSize: 10, search: 'play wright' });
+    await client.ListMCPServers({
+      page: 2,
+      pageSize: 10,
+      search: 'play wright',
+      transport: 'streamable',
+      enabled: 'true',
+      healthStatus: 'ok',
+    });
 
     expect(calls).toHaveLength(1);
     expect(calls[0].method).toBe('GET');
@@ -23,6 +30,9 @@ describe('MCPServerService generated client', () => {
     expect(calls[0].path).toContain('page=2');
     expect(calls[0].path).toContain('pageSize=10');
     expect(calls[0].path).toContain('search=play%20wright');
+    expect(calls[0].path).toContain('transport=streamable');
+    expect(calls[0].path).toContain('enabled=true');
+    expect(calls[0].path).toContain('healthStatus=ok');
   });
 
   it('ListMCPServers with no params sends a bare GET (legacy unpaginated path)', async () => {
@@ -32,7 +42,14 @@ describe('MCPServerService generated client', () => {
       return Promise.resolve({ items: [], total: 0, page: 1, pageSize: 20 });
     });
 
-    await client.ListMCPServers({ page: undefined, pageSize: undefined, search: undefined });
+    await client.ListMCPServers({
+      page: undefined,
+      pageSize: undefined,
+      search: undefined,
+      transport: undefined,
+      enabled: undefined,
+      healthStatus: undefined,
+    });
 
     expect(calls).toHaveLength(1);
     expect(calls[0].path).toBe('v1/mcp-servers');

@@ -57,9 +57,9 @@ type registration struct {
 // model_catalog——此前全部默认「登录即可」,任何登录用户能增删改通道 / 推送 / 远程 Agent。
 // protoc 参数以逗号分隔键值对,故 domains 覆盖参数用分号分隔,默认清单免参。
 var defaultSensitiveDomains = []string{
-	"a2a", "admin", "agentbridge", "approval", "ceoboard", "channel", "computeruse", "credential",
+	"a2a", "admin", "agent", "agentbridge", "approval", "ceoboard", "channel", "computeruse", "credential",
 	"cron", "fleet", "gateway", "github", "llm_provider_model", "model_catalog", "monitor", "office", "review",
-	"sandbox", "secops", "self_improvement", "system_setting", "tool", "usage",
+	"sandbox", "secops", "self_improvement", "system_setting", "team", "tool", "usage",
 }
 
 func main() {

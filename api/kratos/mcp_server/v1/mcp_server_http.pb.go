@@ -20,10 +20,14 @@ var _ = binding.EncodeURL
 
 const _ = http.SupportPackageIsVersion1
 
+const OperationMCPServerServiceCallMCPServerTool = "/kratos.mcp_server.v1.MCPServerService/CallMCPServerTool"
+const OperationMCPServerServiceCheckMCPRuntimes = "/kratos.mcp_server.v1.MCPServerService/CheckMCPRuntimes"
 const OperationMCPServerServiceCreateMCPServer = "/kratos.mcp_server.v1.MCPServerService/CreateMCPServer"
 const OperationMCPServerServiceDeleteMCPServer = "/kratos.mcp_server.v1.MCPServerService/DeleteMCPServer"
 const OperationMCPServerServiceDeleteMCPServerUserCredential = "/kratos.mcp_server.v1.MCPServerService/DeleteMCPServerUserCredential"
 const OperationMCPServerServiceGetMCPServer = "/kratos.mcp_server.v1.MCPServerService/GetMCPServer"
+const OperationMCPServerServiceInspectMCPServerTools = "/kratos.mcp_server.v1.MCPServerService/InspectMCPServerTools"
+const OperationMCPServerServiceListMCPServerAgents = "/kratos.mcp_server.v1.MCPServerService/ListMCPServerAgents"
 const OperationMCPServerServiceListMCPServerUserCredentials = "/kratos.mcp_server.v1.MCPServerService/ListMCPServerUserCredentials"
 const OperationMCPServerServiceListMCPServers = "/kratos.mcp_server.v1.MCPServerService/ListMCPServers"
 const OperationMCPServerServiceTestMCPServer = "/kratos.mcp_server.v1.MCPServerService/TestMCPServer"
@@ -32,10 +36,14 @@ const OperationMCPServerServiceUpsertMCPServerUserCredential = "/kratos.mcp_serv
 const OperationMCPServerServiceValidateMCPServer = "/kratos.mcp_server.v1.MCPServerService/ValidateMCPServer"
 
 type MCPServerServiceHTTPServer interface {
+	CallMCPServerTool(context.Context, *CallMCPServerToolRequest) (*CallMCPServerToolResponse, error)
+	CheckMCPRuntimes(context.Context, *emptypb.Empty) (*CheckMCPRuntimesResponse, error)
 	CreateMCPServer(context.Context, *CreateMCPServerRequest) (*MCPServer, error)
 	DeleteMCPServer(context.Context, *DeleteMCPServerRequest) (*emptypb.Empty, error)
 	DeleteMCPServerUserCredential(context.Context, *DeleteMCPServerUserCredentialRequest) (*emptypb.Empty, error)
 	GetMCPServer(context.Context, *GetMCPServerRequest) (*MCPServer, error)
+	InspectMCPServerTools(context.Context, *InspectMCPServerToolsRequest) (*InspectMCPServerToolsResponse, error)
+	ListMCPServerAgents(context.Context, *ListMCPServerAgentsRequest) (*ListMCPServerAgentsResponse, error)
 	ListMCPServerUserCredentials(context.Context, *ListMCPServerUserCredentialsRequest) (*ListMCPServerUserCredentialsResponse, error)
 	ListMCPServers(context.Context, *ListMCPServersRequest) (*ListMCPServersResponse, error)
 	TestMCPServer(context.Context, *TestMCPServerRequest) (*MCPServerTestResponse, error)
@@ -48,11 +56,15 @@ func RegisterMCPServerServiceHTTPServer(s *http.Server, srv MCPServerServiceHTTP
 	r := s.Route("/")
 	r.GET("/v1/mcp-servers", _MCPServerService_ListMCPServers0_HTTP_Handler(srv))
 	r.POST("/v1/mcp-servers", _MCPServerService_CreateMCPServer0_HTTP_Handler(srv))
+	r.GET("/v1/mcp-servers/runtimes", _MCPServerService_CheckMCPRuntimes0_HTTP_Handler(srv))
 	r.GET("/v1/mcp-servers/{id}", _MCPServerService_GetMCPServer0_HTTP_Handler(srv))
 	r.PATCH("/v1/mcp-servers/{id}", _MCPServerService_UpdateMCPServer0_HTTP_Handler(srv))
 	r.DELETE("/v1/mcp-servers/{id}", _MCPServerService_DeleteMCPServer0_HTTP_Handler(srv))
 	r.POST("/v1/mcp-servers/{id}/test", _MCPServerService_TestMCPServer0_HTTP_Handler(srv))
 	r.POST("/v1/mcp-servers/validate", _MCPServerService_ValidateMCPServer0_HTTP_Handler(srv))
+	r.POST("/v1/mcp-servers/{id}/inspect", _MCPServerService_InspectMCPServerTools0_HTTP_Handler(srv))
+	r.POST("/v1/mcp-servers/{id}/call-tool", _MCPServerService_CallMCPServerTool0_HTTP_Handler(srv))
+	r.GET("/v1/mcp-servers/{id}/agents", _MCPServerService_ListMCPServerAgents0_HTTP_Handler(srv))
 	r.GET("/v1/mcp-servers/{mcp_server_id}/user-credentials", _MCPServerService_ListMCPServerUserCredentials0_HTTP_Handler(srv))
 	r.POST("/v1/mcp-servers/{mcp_server_id}/user-credentials", _MCPServerService_UpsertMCPServerUserCredential0_HTTP_Handler(srv))
 	r.POST("/v1/mcp-servers/{mcp_server_id}/user-credentials/delete", _MCPServerService_DeleteMCPServerUserCredential0_HTTP_Handler(srv))
@@ -95,6 +107,25 @@ func _MCPServerService_CreateMCPServer0_HTTP_Handler(srv MCPServerServiceHTTPSer
 			return err
 		}
 		reply := out.(*MCPServer)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _MCPServerService_CheckMCPRuntimes0_HTTP_Handler(srv MCPServerServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in emptypb.Empty
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationMCPServerServiceCheckMCPRuntimes)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CheckMCPRuntimes(ctx, req.(*emptypb.Empty))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*CheckMCPRuntimesResponse)
 		return ctx.Result(200, reply)
 	}
 }
@@ -215,6 +246,78 @@ func _MCPServerService_ValidateMCPServer0_HTTP_Handler(srv MCPServerServiceHTTPS
 	}
 }
 
+func _MCPServerService_InspectMCPServerTools0_HTTP_Handler(srv MCPServerServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in InspectMCPServerToolsRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationMCPServerServiceInspectMCPServerTools)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.InspectMCPServerTools(ctx, req.(*InspectMCPServerToolsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*InspectMCPServerToolsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _MCPServerService_CallMCPServerTool0_HTTP_Handler(srv MCPServerServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CallMCPServerToolRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationMCPServerServiceCallMCPServerTool)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CallMCPServerTool(ctx, req.(*CallMCPServerToolRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*CallMCPServerToolResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _MCPServerService_ListMCPServerAgents0_HTTP_Handler(srv MCPServerServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListMCPServerAgentsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationMCPServerServiceListMCPServerAgents)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListMCPServerAgents(ctx, req.(*ListMCPServerAgentsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListMCPServerAgentsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _MCPServerService_ListMCPServerUserCredentials0_HTTP_Handler(srv MCPServerServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in ListMCPServerUserCredentialsRequest
@@ -288,10 +391,14 @@ func _MCPServerService_DeleteMCPServerUserCredential0_HTTP_Handler(srv MCPServer
 }
 
 type MCPServerServiceHTTPClient interface {
+	CallMCPServerTool(ctx context.Context, req *CallMCPServerToolRequest, opts ...http.CallOption) (rsp *CallMCPServerToolResponse, err error)
+	CheckMCPRuntimes(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *CheckMCPRuntimesResponse, err error)
 	CreateMCPServer(ctx context.Context, req *CreateMCPServerRequest, opts ...http.CallOption) (rsp *MCPServer, err error)
 	DeleteMCPServer(ctx context.Context, req *DeleteMCPServerRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	DeleteMCPServerUserCredential(ctx context.Context, req *DeleteMCPServerUserCredentialRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	GetMCPServer(ctx context.Context, req *GetMCPServerRequest, opts ...http.CallOption) (rsp *MCPServer, err error)
+	InspectMCPServerTools(ctx context.Context, req *InspectMCPServerToolsRequest, opts ...http.CallOption) (rsp *InspectMCPServerToolsResponse, err error)
+	ListMCPServerAgents(ctx context.Context, req *ListMCPServerAgentsRequest, opts ...http.CallOption) (rsp *ListMCPServerAgentsResponse, err error)
 	ListMCPServerUserCredentials(ctx context.Context, req *ListMCPServerUserCredentialsRequest, opts ...http.CallOption) (rsp *ListMCPServerUserCredentialsResponse, err error)
 	ListMCPServers(ctx context.Context, req *ListMCPServersRequest, opts ...http.CallOption) (rsp *ListMCPServersResponse, err error)
 	TestMCPServer(ctx context.Context, req *TestMCPServerRequest, opts ...http.CallOption) (rsp *MCPServerTestResponse, err error)
@@ -306,6 +413,32 @@ type MCPServerServiceHTTPClientImpl struct {
 
 func NewMCPServerServiceHTTPClient(client *http.Client) MCPServerServiceHTTPClient {
 	return &MCPServerServiceHTTPClientImpl{client}
+}
+
+func (c *MCPServerServiceHTTPClientImpl) CallMCPServerTool(ctx context.Context, in *CallMCPServerToolRequest, opts ...http.CallOption) (*CallMCPServerToolResponse, error) {
+	var out CallMCPServerToolResponse
+	pattern := "/v1/mcp-servers/{id}/call-tool"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationMCPServerServiceCallMCPServerTool))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *MCPServerServiceHTTPClientImpl) CheckMCPRuntimes(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*CheckMCPRuntimesResponse, error) {
+	var out CheckMCPRuntimesResponse
+	pattern := "/v1/mcp-servers/runtimes"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationMCPServerServiceCheckMCPRuntimes))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 func (c *MCPServerServiceHTTPClientImpl) CreateMCPServer(ctx context.Context, in *CreateMCPServerRequest, opts ...http.CallOption) (*MCPServer, error) {
@@ -352,6 +485,32 @@ func (c *MCPServerServiceHTTPClientImpl) GetMCPServer(ctx context.Context, in *G
 	pattern := "/v1/mcp-servers/{id}"
 	path := binding.EncodeURL(pattern, in, true)
 	opts = append(opts, http.Operation(OperationMCPServerServiceGetMCPServer))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *MCPServerServiceHTTPClientImpl) InspectMCPServerTools(ctx context.Context, in *InspectMCPServerToolsRequest, opts ...http.CallOption) (*InspectMCPServerToolsResponse, error) {
+	var out InspectMCPServerToolsResponse
+	pattern := "/v1/mcp-servers/{id}/inspect"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationMCPServerServiceInspectMCPServerTools))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *MCPServerServiceHTTPClientImpl) ListMCPServerAgents(ctx context.Context, in *ListMCPServerAgentsRequest, opts ...http.CallOption) (*ListMCPServerAgentsResponse, error) {
+	var out ListMCPServerAgentsResponse
+	pattern := "/v1/mcp-servers/{id}/agents"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationMCPServerServiceListMCPServerAgents))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {

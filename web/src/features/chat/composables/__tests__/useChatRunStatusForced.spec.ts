@@ -255,4 +255,46 @@ describe('useChatRunStatus staleness guard (D9-19)', () => {
     expect(ctrl.runStatus.value).toBe('idle');
     expect(applyAwaitRunStatus).toHaveBeenCalledTimes(1);
   });
+
+  it('⑨ WS awaiting_user 后同 run 恢复 running 再 completed 不被终态锁死', () => {
+    const applyAwaitRunStatus = vi.fn();
+    const ctrl = useChatRunStatus({ applyAwaitRunStatus });
+    ctrl.onSessionSwitch('sess-A');
+    ctrl.applyFromV2RunStatus(wsFrame('running', 'run-1'));
+    ctrl.applyFromV2RunStatus(wsFrame('awaiting_user', 'run-1'));
+    expect(ctrl.runStatus.value).toBe('awaiting_user');
+
+    ctrl.applyFromV2RunStatus(wsFrame('running', 'run-1'));
+    expect(ctrl.runStatus.value).toBe('running');
+
+    ctrl.applyFromV2RunStatus(wsFrame('completed', 'run-1'));
+    expect(ctrl.runStatus.value).toBe('completed');
+  });
+
+  it('⑩ 同 run completed 后迟到 awaiting_user 被 R1 拒绝，不复活已终结 run', () => {
+    const applyAwaitRunStatus = vi.fn();
+    const ctrl = useChatRunStatus({ applyAwaitRunStatus });
+    ctrl.onSessionSwitch('sess-A');
+    ctrl.applyFromV2RunStatus(wsFrame('completed', 'run-1'));
+    ctrl.applyFromV2RunStatus(wsFrame('awaiting_user', 'run-1'));
+
+    expect(ctrl.runStatus.value).toBe('completed');
+    expect(applyAwaitRunStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('⑪ awaiting_user(run1) 后新 run2 running 被 R2 接受，且跨 run 复位 lastServerMs', async () => {
+    const applyAwaitRunStatus = vi.fn();
+    const ctrl = useChatRunStatus({ applyAwaitRunStatus });
+    ctrl.onSessionSwitch('sess-A');
+    runtimeStoreMock.fetchRunStatus.mockResolvedValueOnce(makeGuardRs('awaiting_user', 'run-1', '2026-10-21T05:00:00Z'));
+    expect(await ctrl.refreshRunStatusForced('sess-A')).toBe('awaiting_user');
+
+    ctrl.applyFromV2RunStatus(wsFrame('running', 'run-2'));
+    expect(ctrl.runStatus.value).toBe('running');
+    expect(ctrl.runMeta.value?.runId).toBe('run-2');
+
+    // Run 2 REST snapshot with slightly earlier clock than Run 1 must NOT be rejected by Run 1's lastServerMs
+    runtimeStoreMock.fetchRunStatus.mockResolvedValueOnce(makeGuardRs('running', 'run-2', '2026-10-21T04:59:59Z'));
+    expect(await ctrl.refreshRunStatusForced('sess-A')).toBe('running');
+  });
 });

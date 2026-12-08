@@ -113,6 +113,9 @@ export function cuSessionIdFromSteps(steps: Step[]): string {
 export function useCuStepStream(sessionId: Ref<string>) {
   const steps = ref<CuStep[]>([]);
   const killState = ref<CuKillState>('active');
+  const loading = ref(false);
+  const error = ref('');
+  let reqSeq = 0;
 
   const stream = createMonitorStream({
     sessionId: GLOBAL_WS_SESSION_ID,
@@ -120,8 +123,9 @@ export function useCuStepStream(sessionId: Ref<string>) {
     autoConnect: true,
     onMonitorEvent: (ev) => {
       if (ev.type !== 'computeruse.step') return;
-      // 事件 session_id 即 computeruse 会话 ID；组件绑定具体会话时过滤。
-      if (sessionId.value && ev.session_id && ev.session_id !== sessionId.value) return;
+      // 事件 session_id 即 computeruse 会话 ID；未绑定会话或 session_id 不匹配时一律忽略，防止跨会话串流。
+      const boundId = sessionId.value.trim();
+      if (!boundId || ev.session_id !== boundId) return;
       const step = cuStepFromMonitorEvent(ev);
       if (!step) return;
       steps.value = upsertCuStep(steps.value, step);
@@ -129,11 +133,18 @@ export function useCuStepStream(sessionId: Ref<string>) {
     },
   });
 
-  async function replayFromAudit(id: string): Promise<void> {
+  async function replayFromAudit(id: string, seq: number): Promise<void> {
     const sid = id.trim();
-    if (!sid) return;
+    if (!sid) {
+      loading.value = false;
+      error.value = '';
+      return;
+    }
+    loading.value = true;
+    error.value = '';
     try {
       const resp = await createComputerUseService().ListComputerUseSteps({ id: sid });
+      if (seq !== reqSeq) return;
       const items = resp.items ?? [];
       let next = steps.value.slice();
       for (const it of items) {
@@ -144,14 +155,31 @@ export function useCuStepStream(sessionId: Ref<string>) {
         killState.value = 'killed';
       }
     } catch (err) {
-      // REST 回补失败不阻断 WS 实时路径（Informational 级）。
+      if (seq !== reqSeq) return;
+      // REST 回补失败不阻断 WS 实时路径（Informational 级），同时暴露给 UI 显示轻提示。
+      error.value = err instanceof Error ? err.message : String(err);
       console.warn('computeruse steps replay failed', err);
+    } finally {
+      if (seq === reqSeq) loading.value = false;
     }
   }
 
-  watch(sessionId, (id) => {
-    void replayFromAudit(id);
-  }, { immediate: true });
+  function refresh() {
+    const seq = ++reqSeq;
+    void replayFromAudit(sessionId.value, seq);
+  }
+
+  watch(
+    sessionId,
+    (id) => {
+      const seq = ++reqSeq;
+      steps.value = [];
+      killState.value = 'active';
+      error.value = '';
+      void replayFromAudit(id, seq);
+    },
+    { immediate: true },
+  );
 
   async function kill(): Promise<void> {
     const id = sessionId.value.trim();
@@ -169,5 +197,5 @@ export function useCuStepStream(sessionId: Ref<string>) {
 
   onUnmounted(() => stream.disconnect());
 
-  return { steps, killState, kill, connected: stream.connected };
+  return { steps, killState, kill, connected: stream.connected, loading, error, refresh };
 }

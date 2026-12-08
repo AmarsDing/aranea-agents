@@ -285,3 +285,72 @@ func (s *SIOrchestratorFeedbackSink) EscalateTriggerCooldown(_ context.Context, 
 	s.orch.SetTriggerCooldownMultiplier(triggerSource, factor)
 	return nil
 }
+
+// SIAgentEvoMonitorSink implements biz.SIAgentEvolutionSink: records agent/skill-scoped
+// triage findings as monitor events so operators & Agent Evolution can act on them
+// without touching platform source code.
+type SIAgentEvoMonitorSink struct {
+	events biz.MonitorEventRepo
+	lg     loggateway.Logger
+}
+
+func NewSIAgentEvoMonitorSink(events biz.MonitorEventRepo, lg loggateway.Logger) *SIAgentEvoMonitorSink {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
+	return &SIAgentEvoMonitorSink{events: events, lg: lg.With(loggateway.Domain("si_agent_evo_sink"))}
+}
+
+func (s *SIAgentEvoMonitorSink) DelegateAgentEvolution(ctx context.Context, run *biz.SelfImprovementRun, diag *biz.Diagnosis) error {
+	if s == nil || s.events == nil || run == nil || diag == nil {
+		return nil
+	}
+	meta := siRunEventMetadata(run)
+	meta["root_cause"] = diag.RootCause
+	meta["fix_strategy"] = diag.FixStrategy
+	meta["problem_points"] = diag.ProblemPoints
+	meta["solution_steps"] = diag.SolutionSteps
+	return s.events.InsertMonitorEvent(ctx, bizmonitor.EventWrite{
+		EventKey:     "self_improvement.delegate_agent",
+		Name:         "自改进转交 Agent 进化",
+		Description:  fmt.Sprintf("根因归属 Agent/技能层，已分诊转出源码修补: %s", diag.RootCause),
+		Status:       "info",
+		MetadataJSON: siMarshalMetadata(meta),
+	})
+}
+
+// SIRepoRuntimeReloader implements biz.SIRuntimeReloader: notifies the runtime
+// event stream when working-tree config/prompt/docs patches are applied or rolled
+// back so hot-reload subscribers refresh immediately.
+type SIRepoRuntimeReloader struct {
+	events biz.MonitorEventRepo
+	lg     loggateway.Logger
+}
+
+func NewSIRepoRuntimeReloader(events biz.MonitorEventRepo, lg loggateway.Logger) *SIRepoRuntimeReloader {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
+	return &SIRepoRuntimeReloader{events: events, lg: lg.With(loggateway.Domain("si_reloader"))}
+}
+
+func (r *SIRepoRuntimeReloader) ReloadAfterWorkingTreeApply(ctx context.Context, run *biz.SelfImprovementRun) error {
+	if r == nil || run == nil {
+		return nil
+	}
+	r.lg.Info("self-improvement working-tree runtime reload triggered",
+		loggateway.StepID("si_reloader.reload"),
+		loggateway.Str("run_id", run.ID),
+		loggateway.Str("patch_kind", string(run.PatchKind)),
+		loggateway.Str("status", string(run.Status)))
+	if r.events != nil {
+		_ = r.events.InsertMonitorEvent(ctx, bizmonitor.EventWrite{
+			EventKey:     "self_improvement.runtime_reload",
+			Name:         "自改进热配置重载",
+			Description:  fmt.Sprintf("已触发 %s 类补丁运行时热重载 (run=%s)", run.PatchKind, run.ID),
+			Status:       "info",
+			MetadataJSON: siMarshalMetadata(siRunEventMetadata(run)),
+		})
+	}
+	return nil
+}

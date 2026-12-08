@@ -69,33 +69,40 @@ const (
 )
 
 // RenderFeed 解析令牌 → 渲染属主事件的 text/calendar 快照。令牌无效/吊销
-// 返回 ErrICalTokenInvalid（service 映 401）。DTSTART/DTEND 一律 UTC
-// （RFC 5545 基本形式，免 VTIMEZONE 复杂度，客户端普适）。
+// 返回 ErrICalTokenInvalid（service 映 401）。重复系列先在订阅窗口内按事件时区展开，
+// 再逐实例输出 UTC（定时）或 DATE（全天），不把本地墙上时间的 RRULE 错写成 UTC 规则。
+// 不输出 RRULE/EXDATE，也不需要 VTIMEZONE；实例 UID 在分离改期后仍保持不变。
 func (u *ICalUsecase) RenderFeed(ctx context.Context, token string, now time.Time) (string, error) {
 	userID, err := u.tokens.ResolveICalToken(ctx, HashICalToken(strings.TrimSpace(token)))
 	if err != nil {
 		return "", err
 	}
-	events, err := u.events.ListEventsRange(ctx, userID, now.Add(-icalLookback), now.Add(icalLookahead))
+	from, to := now.Add(-icalLookback), now.Add(icalLookahead)
+	events, err := u.events.ListEventsRange(ctx, userID, from, to)
 	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
 	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//aranea//office calendar//CN\r\nCALSCALE:GREGORIAN\r\n")
-	for _, ev := range events {
+	for _, ev := range ExpandRecurring(events, from, to) {
 		// 订阅到手机的是「要做的」：工作记录和已取消的计划不导出。
 		if ev.Kind == KindLog || ev.Status == StatusCancelled {
 			continue
 		}
 		b.WriteString("BEGIN:VEVENT\r\n")
-		fmt.Fprintf(&b, "UID:%s@aranea\r\n", ev.ID)
+		uid := ev.ID
+		if ev.RecurrenceDay != "" {
+			// 分离实例的 ID/起止可变，订阅身份仍是原系列的原日期。
+			if ev.SeriesID != "" {
+				uid = ev.SeriesID
+			}
+			uid += "-" + ev.RecurrenceDay
+		}
+		fmt.Fprintf(&b, "UID:%s@aranea\r\n", uid)
 		fmt.Fprintf(&b, "DTSTAMP:%s\r\n", ev.CreatedAt.UTC().Format("20060102T150405Z"))
 		if ev.AllDay {
 			// 全天按事件自己的时区取日期，写成 DATE 值（结束不含），手机上显示为全天。
-			loc, lerr := time.LoadLocation(ev.Timezone)
-			if lerr != nil {
-				loc = time.UTC
-			}
+			loc := locOrUTC(ev.Timezone)
 			fmt.Fprintf(&b, "DTSTART;VALUE=DATE:%s\r\n", ev.StartAt.In(loc).Format("20060102"))
 			fmt.Fprintf(&b, "DTEND;VALUE=DATE:%s\r\n", ev.EndAt.In(loc).Format("20060102"))
 		} else {
@@ -112,33 +119,10 @@ func (u *ICalUsecase) RenderFeed(ctx context.Context, token string, now time.Tim
 		if ev.URL != "" {
 			fmt.Fprintf(&b, "URL:%s\r\n", strings.NewReplacer("\r", "", "\n", "").Replace(ev.URL))
 		}
-		// 重复系列导出一条带 RRULE 的（仓储范围查询对重复系列返回系列本身，不展开）
-		if ev.RRule != "" && ValidRRule(ev.RRule) {
-			fmt.Fprintf(&b, "RRULE:%s\r\n", strings.TrimPrefix(ev.RRule, "RRULE:"))
-			icalExDates(&b, ev)
-		}
 		b.WriteString("END:VEVENT\r\n")
 	}
 	b.WriteString("END:VCALENDAR\r\n")
 	return b.String(), nil
-}
-
-// icalExDates 跳过的日期写成 EXDATE（全天写 DATE，定时写那天那一刻的 UTC）。
-func icalExDates(b *strings.Builder, ev *Event) {
-	loc := locOrUTC(ev.Timezone)
-	st := ev.StartAt.In(loc)
-	for _, d := range strings.Split(ev.ExDates, ",") {
-		day, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(d), loc)
-		if err != nil {
-			continue
-		}
-		if ev.AllDay {
-			fmt.Fprintf(b, "EXDATE;VALUE=DATE:%s\r\n", day.Format("20060102"))
-			continue
-		}
-		at := time.Date(day.Year(), day.Month(), day.Day(), st.Hour(), st.Minute(), st.Second(), 0, loc)
-		fmt.Fprintf(b, "EXDATE:%s\r\n", at.UTC().Format("20060102T150405Z"))
-	}
 }
 
 // icalEscape RFC 5545 §3.3.11 文本转义（反斜杠/分号/逗号/换行）。

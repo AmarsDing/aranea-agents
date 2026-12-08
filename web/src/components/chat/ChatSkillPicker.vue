@@ -4,14 +4,14 @@
        catalog 为空时整个入口自隐藏。 -->
   <span v-if="skills.length > 0" class="skill-picker">
     <q-btn
-      unelevated
-      outline
-      color="accent"
+      flat
+      round
+      dense
       :aria-label="t('chat.skillPickerTooltip')"
-      class="composer-btn composer-btn--outline skill-picker__btn"
+      class="skill-picker__btn"
       :class="{ 'skill-picker__btn--active': selectedSlugs.length > 0 }"
     >
-      <q-icon name="auto_awesome" size="22px" />
+      <q-icon name="auto_awesome" size="15px" />
       <q-badge v-if="selectedSlugs.length > 0" color="accent" floating class="skill-picker__badge">
         {{ selectedSlugs.length }}
       </q-badge>
@@ -41,7 +41,12 @@
               :key="skill.slug"
               class="skill-picker-card"
               :class="{ 'skill-picker-card--selected': isSelected(skill.slug) }"
+              role="button"
+              tabindex="0"
+              :aria-pressed="isSelected(skill.slug)"
               @click="emit('toggle', skill.slug)"
+              @keydown.enter.prevent="emit('toggle', skill.slug)"
+              @keydown.space.prevent="emit('toggle', skill.slug)"
             >
               <q-icon
                 :name="isSelected(skill.slug) ? 'check_circle' : 'radio_button_unchecked'"
@@ -99,15 +104,11 @@ function isSelected(slug: string): boolean {
   display: inline-flex
 
 .skill-picker__btn--active
-  border-color: var(--color-accent)
+  color: var(--nt-accent)
 
 .skill-picker__panel
   width: 320px
   max-width: 90vw
-  background: var(--glass-elevated, var(--glass-surface))
-  backdrop-filter: blur(var(--glass-blur-default))
-  border: 1px solid var(--glass-border)
-  border-radius: 12px
   overflow: hidden
 
 .skill-picker__header
@@ -115,7 +116,7 @@ function isSelected(slug: string): boolean {
   border-bottom: 1px solid var(--glass-border)
 
 .skill-picker__header-count
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   color: var(--color-text-secondary)
 
 .skill-picker__list
@@ -124,13 +125,13 @@ function isSelected(slug: string): boolean {
   padding: var(--nt-space-2)
   display: flex
   flex-direction: column
-  gap: 6px
+  gap: var(--nt-space-2)
 
 .skill-picker-card
   display: flex
   align-items: flex-start
   gap: var(--nt-space-2)
-  padding: 8px 10px
+  padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 8px
   border: 1px solid var(--glass-border)
   cursor: pointer
@@ -147,7 +148,7 @@ function isSelected(slug: string): boolean {
     color: var(--color-success, var(--color-accent))
 
 .skill-picker-card__check
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
   color: var(--color-text-secondary)
   flex-shrink: 0
 
@@ -156,17 +157,17 @@ function isSelected(slug: string): boolean {
   flex: 1
 
 .skill-picker-card__name
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 500
   white-space: nowrap
   overflow: hidden
   text-overflow: ellipsis
 
 .skill-picker-card__desc
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   color: var(--color-text-secondary)
   line-height: 1.4
-  margin-top: 2px
+  margin-top: calc(var(--nt-space-1) / 2)
   overflow: hidden
   text-overflow: ellipsis
   display: -webkit-box
@@ -180,9 +181,9 @@ function isSelected(slug: string): boolean {
   flex-wrap: wrap
 
 .skill-picker-card__tag
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   padding: 0 var(--nt-space-1)
-  border-radius: 3px
+  border-radius: var(--nt-radius-s)
   background: var(--glass-border)
   color: var(--color-text-secondary)
 </style>

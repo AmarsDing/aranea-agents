@@ -32,12 +32,16 @@ func (d *Data) ExecInTx(ctx context.Context, fn func(ctx context.Context) error)
 	// release the connection back to the pool. Set to 0 via SetTxTimeout to
 	// disable for long-running Postgres operations.
 	txTimeout := d.TxTimeout()
+	// Use context.WithoutCancel(ctx) instead of context.Background() so caller
+	// context values (workspace scope, auth claims, trace IDs) remain available
+	// inside the transaction while still detaching from HTTP request cancellation.
+	detachedBase := context.WithoutCancel(ctx)
 	var detached context.Context
 	var detachedCancel context.CancelFunc
 	if txTimeout > 0 {
-		detached, detachedCancel = context.WithTimeout(context.Background(), txTimeout)
+		detached, detachedCancel = context.WithTimeout(detachedBase, txTimeout)
 	} else {
-		detached, detachedCancel = context.WithCancel(context.Background())
+		detached, detachedCancel = context.WithCancel(detachedBase)
 	}
 	tx, err := d.entClient.Tx(detached)
 	if err != nil {

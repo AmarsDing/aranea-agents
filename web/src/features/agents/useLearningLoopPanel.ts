@@ -48,8 +48,9 @@ export function useLearningLoopPanel(agentIdInput: MaybeRefOrGetter<string>) {
     ]);
   }
 
-  // agentId 就绪后自动加载（如 tab 首次进入）。
+  // agentId 就绪或切换后重置并自动加载（如 tab 首次进入或切 Agent）。
   watch(agentId, (id) => {
+    store.resetForAgent(id ?? '');
     if (id) void onRefresh();
   }, { immediate: true });
 

@@ -18,6 +18,7 @@ package server
 
 import (
 	"encoding/json"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -49,11 +50,26 @@ func wsMonitorEventPriority(t contract.MonitorEventType) wsPriority {
 	}
 }
 
+const (
+	wsReplayFrameLimit = defaultOutboxReplayLimit + 1 // rows plus replay_complete
+	wsReplayLiveLimit  = 1024
+)
+
 // connQueues holds the three priority channels and drop counters for one WS connection.
 type connQueues struct {
 	high   chan []byte
 	normal chan []byte
 	low    chan []byte
+
+	// Replay and live frames received during the reconnect barrier are buffered
+	// in separate bounded FIFOs: replayStaged holds historical outbox rows plus
+	// replay_complete (always drained first), while replayLiveWait holds live
+	// session frames arriving during the outbox DB query (drained only after
+	// finishReplay clears replaying and replayStaged is empty).
+	replayMu       sync.Mutex
+	replaying      bool
+	replayStaged   []replayFrame
+	replayLiveWait []replayFrame
 
 	dropNormal atomic.Uint64
 	dropLow    atomic.Uint64
@@ -145,6 +161,67 @@ func (q *connQueues) enqueue(cfg conf.RuntimeWSConfig, priority wsPriority, data
 	}
 }
 
+// stageReplay appends a durable replay frame (or its metadata barrier) to the
+// bounded replay FIFO. Replay has a fixed row budget separate from live frames,
+// so live traffic can never crowd out historical outbox rows or replay_complete.
+func (q *connQueues) stageReplay(priority wsPriority, payload []byte) bool {
+	q.replayMu.Lock()
+	defer q.replayMu.Unlock()
+	if len(q.replayStaged) >= wsReplayFrameLimit {
+		return false
+	}
+	q.replayStaged = append(q.replayStaged, replayFrame{priority: priority, payload: payload})
+	return true
+}
+
+// enqueueReplayAware buffers live session events while replay is in progress.
+// The separate replayLiveWait slice keeps live frames strictly behind
+// replay_complete and enforces wsReplayLiveLimit independently of outbox rows.
+func (q *connQueues) enqueueReplayAware(cfg conf.RuntimeWSConfig, priority wsPriority, payload []byte) bool {
+	q.replayMu.Lock()
+	if q.replaying {
+		if len(q.replayLiveWait) >= wsReplayLiveLimit {
+			q.replayMu.Unlock()
+			return false
+		}
+		q.replayLiveWait = append(q.replayLiveWait, replayFrame{priority: priority, payload: payload})
+		q.replayMu.Unlock()
+		return true
+	}
+	q.replayMu.Unlock()
+	return q.enqueue(cfg, priority, payload)
+}
+
+// drainReplay returns the next frame from the reconnect barrier.
+// When hold=true and ok=false, replay is still in progress and the caller must
+// not drain normal priority lanes ahead of replay_complete.
+func (q *connQueues) drainReplay() (frame replayFrame, ok bool, hold bool) {
+	q.replayMu.Lock()
+	defer q.replayMu.Unlock()
+	if len(q.replayStaged) > 0 {
+		frame = q.replayStaged[0]
+		q.replayStaged[0] = replayFrame{}
+		q.replayStaged = q.replayStaged[1:]
+		if len(q.replayStaged) == 0 {
+			q.replayStaged = nil
+		}
+		return frame, true, false
+	}
+	if q.replaying {
+		return replayFrame{}, false, true
+	}
+	if len(q.replayLiveWait) > 0 {
+		frame = q.replayLiveWait[0]
+		q.replayLiveWait[0] = replayFrame{}
+		q.replayLiveWait = q.replayLiveWait[1:]
+		if len(q.replayLiveWait) == 0 {
+			q.replayLiveWait = nil
+		}
+		return frame, true, false
+	}
+	return replayFrame{}, false, false
+}
+
 // enqueueSystem routes a system-generated (non-Bus) message to the normal queue.
 func (q *connQueues) enqueueSystem(data []byte) {
 	select {
@@ -159,6 +236,13 @@ func (q *connQueues) enqueueSystem(data []byte) {
 // It drains up to cfg.LowDrainPerLoop low-priority messages per outer loop iteration.
 // Returns nil if all queues are empty.
 func (q *connQueues) drainSelect() (data []byte, priority wsPriority, ok bool) {
+	// The reconnect barrier is strictly ordered: staged outbox rows + replay_complete
+	// drain first, then live frames buffered during replay, then normal priority lanes.
+	if frame, ok, hold := q.drainReplay(); ok {
+		return frame.payload, frame.priority, true
+	} else if hold {
+		return nil, wsPriorityLow, false
+	}
 	// Always drain high first.
 	select {
 	case d, open := <-q.high:

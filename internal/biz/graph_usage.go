@@ -32,6 +32,9 @@ type GraphRunUsageInput struct {
 	// PromptTok/CompletionTok 该模型在本次运行内的聚合 token。
 	PromptTok     int
 	CompletionTok int
+	CachedTok     int
+	CacheWriteTok int
+	ReasoningTok  int
 	// Status 运行终态（success/failed/cancelled 之一）。
 	Status string
 	// LLMCalls 该模型的计费调用次数（去重后的 Response.ID 数）。

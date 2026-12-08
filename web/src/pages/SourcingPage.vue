@@ -1,15 +1,17 @@
 <template>
   <q-page class="app-standard-page app-registry-page">
-    <AppPageHero :title="t('uiSystem.operations.sourcingTitle')" :subtitle="t('uiSystem.operations.sourcingSubtitle')"
-      ><template #actions
-        ><q-btn
-          outline
-          color="primary"
-          icon="refresh"
-          :label="t('uiSystem.operations.refresh')"
-          :loading="loading"
-          @click="refresh" /></template
-    ></AppPageHero>
+    <Teleport defer to="#app-tab-actions">
+      <q-btn
+        outline
+        dense
+        no-caps
+        color="primary"
+        icon="refresh"
+        :label="t('uiSystem.operations.refresh')"
+        :loading="loading"
+        @click="refresh"
+      />
+    </Teleport>
     <!-- 五态：已有供应商但刷新失败 → 局部失败横幅，列表照常渲染 -->
     <AppStatePanel
       v-if="(error || forbidden) && rows.length > 0"
@@ -98,7 +100,6 @@ import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { useSourcingBoardStore } from '../stores/mvp';
 import { createMvpUi } from '../features/mvp/mvpUi';
-import AppPageHero from '../components/layout/AppPageHero.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 import AppRegistryTable from '../components/layout/AppRegistryTable.vue';
 const { t } = useI18n();

@@ -73,6 +73,7 @@ function mapCollection(raw: unknown): KnowledgeCollection {
     last_sync_at: pickStr(r, 'last_sync_at', 'lastSyncAt'),
     vault_backend: pickStr(r, 'vault_backend', 'vaultBackend'),
     space: pickStr(r, 'space', 'space'),
+    root_path_unavailable: (r.root_path_unavailable ?? r.rootPathUnavailable) === true,
   };
 }
 
@@ -293,8 +294,20 @@ export async function fetchDocumentAsset(id: string): Promise<{ blob: Blob; file
     skipErrorNotify: true,
   });
   const cd = String(res.headers?.['content-disposition'] ?? '');
-  const m = /filename="([^"]*)"/.exec(cd);
-  return { blob: res.data as Blob, filename: m?.[1] ?? '' };
+  let filename = '';
+  const extMatch = /filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\s]+)/i.exec(cd);
+  if (extMatch?.[1]) {
+    try {
+      filename = decodeURIComponent(extMatch[1]);
+    } catch {
+      filename = extMatch[1];
+    }
+  }
+  if (!filename) {
+    const m = /filename="([^"]*)"/.exec(cd) ?? /filename=([^;\s]+)/.exec(cd);
+    filename = m?.[1] ?? '';
+  }
+  return { blob: res.data as Blob, filename };
 }
 
 export async function deleteDocument(id: string): Promise<void> {

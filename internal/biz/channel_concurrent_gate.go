@@ -107,7 +107,10 @@ func (g *ChannelConcurrentGate) TryAcquire(channelID, peerID string, isGroup boo
 	}
 	entry.count++
 	entry.lastAcq = time.Now()
-	return func() { g.release(channelID, peerID, isGroup) }, true
+	var once sync.Once
+	return func() {
+		once.Do(func() { g.release(channelID, peerID, isGroup) })
+	}, true
 }
 
 func (g *ChannelConcurrentGate) release(channelID, peerID string, isGroup bool) {

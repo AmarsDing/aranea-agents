@@ -9,6 +9,7 @@ import (
 	"aranea-agents/internal/biz/fleet"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/auth"
+	"aranea-agents/pkg/safego"
 
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -24,7 +25,27 @@ import (
 // FleetService 是 fleet.v1 服务实现。
 type FleetService struct {
 	v1.UnimplementedFleetServiceServer
-	uc *fleet.Usecase
+	uc               *fleet.Usecase
+	codingMemoryHook *FleetCodingMemoryHook
+}
+
+// SetCodingMemoryHook binds the unified coding memory hook so human review
+// notes (fleet.Note) and worktree completions automatically sediment into L3.
+func (s *FleetService) SetCodingMemoryHook(h *FleetCodingMemoryHook) {
+	if s == nil {
+		return
+	}
+	s.codingMemoryHook = h
+	if s.uc == nil {
+		return
+	}
+	if h == nil {
+		s.uc.SetCheckpointCompletedHook(nil)
+		s.uc.SetCodingMemoryLookup(nil)
+		return
+	}
+	s.uc.SetCheckpointCompletedHook(h.OnCheckpointCompleted)
+	s.uc.SetCodingMemoryLookup(h.Lookup)
 }
 
 // NewFleetService 装配运行台服务。
@@ -286,6 +307,7 @@ func (s *FleetService) CreateWorkspace(ctx context.Context, req *v1.CreateWorksp
 	w, err := s.uc.CreateWorkspace(ctx, fleet.CreateWorkspaceInput{
 		ProjectID: req.ProjectId, Name: req.Name, Branch: req.Branch, StartFrom: req.StartFrom, Agent: req.Agent,
 		Prompt: req.Prompt, FullAccess: req.FullAccess, ParentID: req.ParentId, Fetch: req.Fetch,
+		LinkedIssue: req.LinkedIssue,
 	})
 	if err != nil {
 		return nil, err
@@ -331,6 +353,9 @@ func (s *FleetService) ListTerminals(ctx context.Context, req *v1.ListTerminalsR
 	}
 	out := &v1.ListTerminalsResponse{}
 	for _, t := range s.uc.ListTerminals(req.WorkspaceId) {
+		if s.uc.TerminalAccess(ctx, t.ID) != nil {
+			continue
+		}
 		out.Items = append(out.Items, terminalPB(t))
 	}
 	return out, nil
@@ -351,6 +376,9 @@ func (s *FleetService) KillTerminal(ctx context.Context, req *v1.TerminalIdReque
 	if err := s.guard(ctx); err != nil {
 		return nil, err
 	}
+	if err := s.uc.TerminalAccess(ctx, req.Id); err != nil {
+		return nil, err
+	}
 	t, err := s.uc.KillTerminal(req.Id)
 	if err != nil {
 		return nil, err
@@ -360,6 +388,9 @@ func (s *FleetService) KillTerminal(ctx context.Context, req *v1.TerminalIdReque
 
 func (s *FleetService) RestartTerminal(ctx context.Context, req *v1.TerminalIdRequest) (*v1.Terminal, error) {
 	if err := s.guard(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.uc.TerminalAccess(ctx, req.Id); err != nil {
 		return nil, err
 	}
 	t, err := s.uc.RestartTerminal(req.Id)
@@ -373,6 +404,9 @@ func (s *FleetService) CloseTerminal(ctx context.Context, req *v1.TerminalIdRequ
 	if err := s.guard(ctx); err != nil {
 		return nil, err
 	}
+	if err := s.uc.TerminalAccess(ctx, req.Id); err != nil {
+		return nil, err
+	}
 	return &emptypb.Empty{}, s.uc.CloseTerminal(req.Id)
 }
 
@@ -380,10 +414,46 @@ func (s *FleetService) SendInput(ctx context.Context, req *v1.SendInputRequest) 
 	if err := s.guard(ctx); err != nil {
 		return nil, err
 	}
+	if err := s.uc.TerminalAccess(ctx, req.Id); err != nil {
+		return nil, err
+	}
 	return &emptypb.Empty{}, s.uc.SendInput(req.Id, req.Text, req.Submit, req.Raw)
 }
 
 // ---------- diff 与批注 ----------
+
+func (s *FleetService) ListWorkspaceFiles(ctx context.Context, req *v1.ListWorkspaceFilesRequest) (*v1.ListWorkspaceFilesResponse, error) {
+	if err := s.guard(ctx); err != nil {
+		return nil, err
+	}
+	paths, truncated, err := s.uc.ListWorkspaceFiles(ctx, req.GetWorkspaceId(), req.GetQuery())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListWorkspaceFilesResponse{Paths: paths, Truncated: truncated}, nil
+}
+
+func (s *FleetService) ReadWorkspaceFile(ctx context.Context, req *v1.ReadWorkspaceFileRequest) (*v1.WorkspaceFile, error) {
+	if err := s.guard(ctx); err != nil {
+		return nil, err
+	}
+	file, err := s.uc.ReadWorkspaceFile(ctx, req.GetWorkspaceId(), req.GetPath())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.WorkspaceFile{Content: file.Content, Revision: file.Revision}, nil
+}
+
+func (s *FleetService) WriteWorkspaceFile(ctx context.Context, req *v1.WriteWorkspaceFileRequest) (*v1.WorkspaceFile, error) {
+	if err := s.guard(ctx); err != nil {
+		return nil, err
+	}
+	file, err := s.uc.WriteWorkspaceFile(ctx, req.GetWorkspaceId(), req.GetPath(), req.GetContent(), req.GetRevision())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.WorkspaceFile{Content: file.Content, Revision: file.Revision}, nil
+}
 
 func (s *FleetService) GetDiff(ctx context.Context, req *v1.DiffRequest) (*v1.DiffResponse, error) {
 	if err := s.guard(ctx); err != nil {
@@ -393,7 +463,7 @@ func (s *FleetService) GetDiff(ctx context.Context, req *v1.DiffRequest) (*v1.Di
 	if err != nil {
 		return nil, err
 	}
-	out := &v1.DiffResponse{BaseRef: d.BaseRef, MergeBase: d.MergeBase, Additions: int32(d.Additions), Deletions: int32(d.Deletions)}
+	out := &v1.DiffResponse{BaseRef: d.BaseRef, MergeBase: d.MergeBase, Additions: int32(d.Additions), Deletions: int32(d.Deletions), EvidenceId: d.EvidenceID}
 	for _, f := range d.Files {
 		pf := &v1.DiffFile{Path: f.Path, OldPath: f.OldPath, Status: f.Status, Additions: int32(f.Additions), Deletions: int32(f.Deletions), Binary: f.Binary, Truncated: f.Truncated}
 		for _, h := range f.Hunks {
@@ -410,18 +480,22 @@ func (s *FleetService) GetDiff(ctx context.Context, req *v1.DiffRequest) (*v1.Di
 
 func notePB(n fleet.Note) *v1.Note {
 	return &v1.Note{Id: n.ID, WorkspaceId: n.WorkspaceID, Path: n.Path, Line: int32(n.Line), Side: n.Side, Body: n.Body,
-		Resolved: n.Resolved, SentAt: n.SentAt, CreatedAt: n.CreatedAt, LineText: n.LineText}
+		Resolved: n.Resolved, SentAt: n.SentAt, CreatedAt: n.CreatedAt, LineText: n.LineText,
+		EvidenceId: n.EvidenceID, RetainedForReview: n.UsedInReview || (n.EvidenceID != "" && n.SentAt != "")}
 }
 
 func (s *FleetService) ListNotes(ctx context.Context, req *v1.ListNotesRequest) (*v1.ListNotesResponse, error) {
 	if err := s.guard(ctx); err != nil {
 		return nil, err
 	}
-	items, err := s.uc.ListNotes(ctx, req.WorkspaceId)
+	items, progress, err := s.uc.ReviewWorkspace(ctx, req.WorkspaceId)
 	if err != nil {
 		return nil, err
 	}
-	out := &v1.ListNotesResponse{}
+	out := &v1.ListNotesResponse{Progress: &v1.ReviewProgress{
+		HandoffId: progress.HandoffID, Stage: progress.Stage, OpenNotes: int32(progress.OpenNotes),
+		Agent: progress.Agent, TerminalId: progress.TerminalID, RequestedAt: progress.RequestedAt,
+	}}
 	for _, n := range items {
 		out.Items = append(out.Items, notePB(n))
 	}
@@ -436,10 +510,37 @@ func (s *FleetService) UpsertNote(ctx context.Context, req *v1.UpsertNoteRequest
 		return nil, apierror.BadRequest("FLEET", "note is required")
 	}
 	n := req.Note
-	saved, err := s.uc.UpsertNote(ctx, fleet.Note{ID: n.Id, WorkspaceID: n.WorkspaceId, Path: n.Path, Line: int(n.Line), Side: n.Side,
-		Body: n.Body, Resolved: n.Resolved, LineText: n.LineText})
+	note := fleet.Note{ID: n.Id, WorkspaceID: n.WorkspaceId, Path: n.Path, Line: int(n.Line), Side: n.Side,
+		Body: n.Body, Resolved: n.Resolved, LineText: n.LineText, EvidenceID: n.EvidenceId}
+	if req.Reanchor {
+		saved, err := s.uc.ReanchorNote(ctx, note)
+		if err != nil {
+			return nil, err
+		}
+		return notePB(saved), nil
+	}
+	saved, err := s.uc.UpsertNote(ctx, note)
 	if err != nil {
 		return nil, err
+	}
+	if s.codingMemoryHook != nil && strings.TrimSpace(saved.Body) != "" {
+		hook := s.codingMemoryHook
+		noteCopy := saved
+		// Coding memory is scoped by tenant workspace and filtered by the logical
+		// repo (coding project name), exactly like the dispatch-time recall in
+		// agentbridge_coding_memory.go. Keying the note by its worktree ID made
+		// it unrecallable.
+		tenant := agentBridgeCallerWorkspace(ctx)
+		uc := s.uc
+		safego.Go(context.Background(), "fleet.coding_memory.note", func() {
+			rctx, cancel := context.WithTimeout(context.Background(), codingMemoryRecordTimeout)
+			defer cancel()
+			wc, err := uc.WorkspaceMemoryContext(rctx, noteCopy.WorkspaceID)
+			if err != nil || wc.ProjectName == "" {
+				return
+			}
+			_, _ = hook.RecordReviewNote(rctx, tenant, wc.ProjectName, wc.Workspace.Branch, noteCopy)
+		})
 	}
 	return notePB(saved), nil
 }
@@ -455,7 +556,7 @@ func (s *FleetService) SendNotes(ctx context.Context, req *v1.SendNotesRequest) 
 	if err := s.guard(ctx); err != nil {
 		return nil, err
 	}
-	id, n, err := s.uc.SendNotes(ctx, req.WorkspaceId, req.TerminalId, req.Agent, req.FullAccess)
+	id, n, err := s.uc.DispatchReviewNotes(ctx, req.WorkspaceId, req.TerminalId, req.Agent, req.FullAccess, req.RetryHandoffId)
 	if err != nil {
 		return nil, err
 	}
@@ -610,7 +711,19 @@ func (s *FleetService) CreateRun(ctx context.Context, req *v1.CreateRunRequest) 
 	if err := s.guard(ctx); err != nil {
 		return nil, err
 	}
-	r, err := s.uc.CreateRun(ctx, fleet.CreateRunInput{ProjectID: req.ProjectId, WorkspaceID: req.WorkspaceId, Objective: req.Objective, Agent: req.Agent, FullAccess: req.FullAccess})
+	input := fleet.CreateRunInput{ProjectID: req.ProjectId, WorkspaceID: req.WorkspaceId, Objective: req.Objective, Agent: req.Agent, FullAccess: req.FullAccess,
+		RequestID: strings.TrimSpace(req.RequestId), OfficeTaskID: strings.TrimSpace(req.OfficeTaskId)}
+	if input.OfficeTaskID != "" && input.RequestID == "" {
+		return nil, apierror.BadRequest("FLEET", "office_task_id requires request_id")
+	}
+	if input.RequestID != "" {
+		actor, tenant, err := officeSubject(ctx)
+		if err != nil {
+			return nil, err
+		}
+		input.Actor, input.Tenant = actor, tenant
+	}
+	r, err := s.uc.CreateRun(ctx, input)
 	if err != nil {
 		return nil, err
 	}
@@ -644,19 +757,30 @@ func (s *FleetService) GetRun(ctx context.Context, req *v1.RunIdRequest) (*v1.Ge
 	}
 	out := &v1.GetRunResponse{Run: runPB(d.Run)}
 	for _, t := range d.Tasks {
-		out.Tasks = append(out.Tasks, &v1.Task{Id: t.ID, RunId: t.RunID, Title: t.Title, Spec: t.Spec, Status: t.Status, Deps: t.Deps,
-			WorkerTerminalId: t.WorkerTerminalID, WorkerWorkspaceId: t.WorkerWorkspaceID, WorkerAgent: t.WorkerAgent, DispatchId: t.DispatchID,
-			Outcome: t.Outcome, Summary: t.Summary, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, FilesModified: t.FilesModified})
+		out.Tasks = append(out.Tasks, fleetTaskPB(t))
+	}
+	for _, a := range d.Attempts {
+		out.Attempts = append(out.Attempts, fleetTaskPB(a))
 	}
 	for _, m := range d.Messages {
 		out.Messages = append(out.Messages, messagePB(m))
 	}
+	for _, runner := range d.RunnerConnections {
+		out.RunnerConnections = append(out.RunnerConnections, &v1.RunnerConnection{Id: runner.ID, State: runner.State, Agents: runner.Agents})
+	}
 	return out, nil
+}
+
+func fleetTaskPB(t fleet.Task) *v1.Task {
+	return &v1.Task{Id: t.ID, RunId: t.RunID, Title: t.Title, Spec: t.Spec, Status: t.Status, Deps: t.Deps,
+		WorkerTerminalId: t.WorkerTerminalID, WorkerWorkspaceId: t.WorkerWorkspaceID, WorkerAgent: t.WorkerAgent, DispatchId: t.DispatchID,
+		Outcome: t.Outcome, Summary: t.Summary, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, FilesModified: t.FilesModified,
+		BaseSha: t.BaseSHA, ResultSha: t.ResultSHA, RunnerId: t.RunnerID, RunnerLog: t.RunnerLog}
 }
 
 func messagePB(m fleet.Message) *v1.Message {
 	return &v1.Message{Id: m.ID, RunId: m.RunID, From: m.From, To: m.To, Type: m.Type, Subject: m.Subject, Body: m.Body,
-		TaskId: m.TaskID, DispatchId: m.DispatchID, Read: m.Read, Answer: m.Answer, CreatedAt: m.CreatedAt, Options: m.Options}
+		TaskId: m.TaskID, DispatchId: m.DispatchID, Read: m.Read, Answer: m.Answer, CreatedAt: m.CreatedAt, Options: m.Options, HumanOnly: m.HumanOnly}
 }
 
 func (s *FleetService) StopRun(ctx context.Context, req *v1.RunIdRequest) (*v1.Run, error) {
@@ -664,6 +788,17 @@ func (s *FleetService) StopRun(ctx context.Context, req *v1.RunIdRequest) (*v1.R
 		return nil, err
 	}
 	r, err := s.uc.StopRun(ctx, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return runPB(r), nil
+}
+
+func (s *FleetService) ResumeRun(ctx context.Context, req *v1.RunIdRequest) (*v1.Run, error) {
+	if err := s.guard(ctx); err != nil {
+		return nil, err
+	}
+	r, err := s.uc.ResumeRun(ctx, req.GetId())
 	if err != nil {
 		return nil, err
 	}

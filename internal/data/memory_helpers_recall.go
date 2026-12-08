@@ -22,13 +22,17 @@ const (
 
 	l3RecallCandidatePool = 60
 	l3DecayHalfLifeDays   = 30.0
-	l3ScoreWeightKeyword  = 0.25
-	l3ScoreWeightVector   = 0.30
-	l3ScoreWeightImport   = 0.20
-	l3ScoreWeightRecency  = 0.15
-	l3ScoreWeightQuality  = 0.10
+	// Re-calibrated L3 fusion weights (P1): relevance legs (keyword+vector = 0.70)
+	// dominate priors (importance+recency+confidence+quality = 0.30) so recent
+	// high-importance unrelated facts cannot outrank semantically strong hits.
+	l3ScoreWeightKeyword    = 0.28
+	l3ScoreWeightVector     = 0.42
+	l3ScoreWeightImport     = 0.12
+	l3ScoreWeightRecency    = 0.08
+	l3ScoreWeightConfidence = 0.05
+	l3ScoreWeightQuality    = 0.05
 
-	ceRerankWeight = 0.15
+	ceRerankWeight = 0.20
 
 	defaultEpisodeConfidence   = 0.75
 	defaultL1ArchiveImportance = 0.6
@@ -79,21 +83,63 @@ func tokenizeQuery(q string) []string {
 	if q == "" {
 		return nil
 	}
-	parts := strings.FieldsFunc(q, func(r rune) bool {
-		return r == ' ' || r == ',' || r == '.' || r == '!' || r == '?' ||
+	// Preserve path/dotted code identifiers (e.g. internal/data/memory.go,
+	// PgVectorStore.SearchFiltered) while also emitting CamelCase / snake_case
+	// sub-tokens so both exact symbol search and fuzzy recall match.
+	spaceParts := strings.FieldsFunc(q, func(r rune) bool {
+		return r == ' ' || r == ',' || r == '!' || r == '?' ||
 			r == '\t' || r == '\n' || r == '\r' ||
 			r == '，' || r == '。' || r == '！' || r == '？' || r == '；' ||
 			r == '：' || r == '、' || r == '（' || r == '）' || r == '“' || r == '”'
 	})
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p == "" {
+	out := make([]string, 0, len(spaceParts)*2)
+	for _, sp := range spaceParts {
+		sp = strings.Trim(sp, ".,;:()[]{}\"'`")
+		if sp == "" {
 			continue
 		}
-		out = appendKeywordTokens(out, p)
+		if strings.ContainsAny(sp, "/\\.") && len(sp) >= 4 {
+			out = append(out, strings.ToLower(sp))
+		}
+		for _, sub := range splitCodeIdentifierParts(sp) {
+			out = appendKeywordTokens(out, sub)
+		}
 	}
 	return filterRecallStopwords(out)
+}
+
+// splitCodeIdentifierParts splits dotted/slashed/snake_case/CamelCase symbols
+// into searchable sub-tokens while keeping non-identifier text intact.
+func splitCodeIdentifierParts(raw string) []string {
+	segments := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == '.' || r == '/' || r == '\\' || r == '_' || r == '-' || r == ':'
+	})
+	if len(segments) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(segments)*2)
+	for _, seg := range segments {
+		seg = strings.TrimSpace(seg)
+		if seg == "" {
+			continue
+		}
+		out = append(out, seg)
+		// Split CamelCase boundaries (e.g. SearchFactNeighbors -> Search, Fact, Neighbors).
+		runes := []rune(seg)
+		start := 0
+		emitted := 0
+		for i := 1; i < len(runes); i++ {
+			if unicode.IsUpper(runes[i]) && unicode.IsLower(runes[i-1]) {
+				out = append(out, string(runes[start:i]))
+				start = i
+				emitted++
+			}
+		}
+		if emitted > 0 && start < len(runes) {
+			out = append(out, string(runes[start:]))
+		}
+	}
+	return out
 }
 
 // recallStopwords are function words that dominate question-form queries
@@ -253,7 +299,8 @@ func factRecencyDecay(updatedAt string, now time.Time) float64 {
 // domain knowledge — these are set once and remain valid.
 func isEvergreenFactKind(kind string) bool {
 	switch biz.CanonicalizeFactKind(kind, "") {
-	case "user_identity", "preference", "agent_instruction", "domain_knowledge":
+	case "user_identity", "preference", "agent_instruction", "domain_knowledge",
+		biz.FactKindCodeArchitecture, biz.FactKindCodePitfall:
 		return true
 	default:
 		return false
@@ -310,6 +357,18 @@ func applyCrossEncoderRerankToScored(reranker biz.Reranker, query string, scored
 	if reranker == nil || strings.TrimSpace(query) == "" || len(scored) == 0 || len(scored) != len(passages) {
 		return
 	}
+	if batch, ok := reranker.(biz.BatchReranker); ok {
+		ceScores := batch.ScoreBatch(context.Background(), query, passages)
+		for i := range scored {
+			ce := 0.0
+			if i < len(ceScores) {
+				ce = ceScores[i]
+			}
+			total := (1-ceRerankWeight)*scored[i].score + ceRerankWeight*ce
+			apply(i, ce, total)
+		}
+		return
+	}
 	for i := range scored {
 		ceScore := reranker.Score(query, passages[i])
 		total := (1-ceRerankWeight)*scored[i].score + ceRerankWeight*ceScore
@@ -319,6 +378,20 @@ func applyCrossEncoderRerankToScored(reranker biz.Reranker, query string, scored
 
 func applyCrossEncoderRerankToFactScored(reranker biz.Reranker, query string, scored []scoredFact, passages []string) {
 	if reranker == nil || strings.TrimSpace(query) == "" || len(scored) == 0 || len(scored) != len(passages) {
+		return
+	}
+	if batch, ok := reranker.(biz.BatchReranker); ok {
+		ceScores := batch.ScoreBatch(context.Background(), query, passages)
+		for i := range scored {
+			ce := 0.0
+			if i < len(ceScores) {
+				ce = ceScores[i]
+			}
+			total := (1-ceRerankWeight)*scored[i].score + ceRerankWeight*ce
+			scored[i].breakdown.CrossEncoder = ce
+			scored[i].breakdown.Total = total
+			scored[i].score = total
+		}
 		return
 	}
 	for i := range scored {
@@ -374,12 +447,34 @@ func scoreFactRow(row map[string]any, tokens []string, queryEmbedding []float32,
 			}
 		}
 	}
+	conf := anyFloat(row, "confidence")
+	if conf <= 0 {
+		conf = 0.7
+	}
+	if conf > 1.0 {
+		conf = 1.0
+	}
 	recency := recencyBoost(touchAt, now)
 	decay := factDecayWithKind(factKind, eventAt, now)
-	total := l3ScoreWeightKeyword*kwScore +
-		l3ScoreWeightVector*vecScore +
-		l3ScoreWeightImport*imp*decay +
-		l3ScoreWeightRecency*recency +
+	kwWeight := l3ScoreWeightKeyword
+	vecWeight := l3ScoreWeightVector
+	impWeight := l3ScoreWeightImport
+	recWeight := l3ScoreWeightRecency
+	// When no vector leg is active (embedder degraded/disabled or offline
+	// lexical eval), fall back to the lexical-calibrated weight distribution
+	// (kw=0.25, imp=0.20, rec=0.15, conf=0.05, qual=0.05) so fresh lexical hits
+	// clear the 0.55 floor while stale temporal facts and refusals stay demoted.
+	if len(queryEmbedding) == 0 && len(vecOverrides) == 0 {
+		kwWeight = 0.25
+		vecWeight = 0
+		impWeight = 0.20
+		recWeight = 0.15
+	}
+	total := kwWeight*kwScore +
+		vecWeight*vecScore +
+		impWeight*imp*decay +
+		recWeight*recency +
+		l3ScoreWeightConfidence*conf +
 		l3ScoreWeightQuality*qScore
 	return recallScoreBreakdown{
 		Keyword:      kwScore,

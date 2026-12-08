@@ -70,3 +70,21 @@ func TestConvertFactsToProposals_PassesThroughClassification(t *testing.T) {
 		t.Fatalf("Confidence=%v want 0.9", p.Confidence)
 	}
 }
+
+func TestConvertExtractedTriples_PreservesV3Triples(t *testing.T) {
+	raw := `{"facts":[{"statement":"Alice works at Acme","subject_type":"person","confidence":0.9}],"triples":[{"subject":"Alice","relation":"works_at","object":"Acme","valid_from":"2026-01-01","confidence":0.92}]}`
+	parsed := compress.ParseMemoryExtractTriples(raw)
+	if len(parsed) != 1 {
+		t.Fatalf("expected 1 triple, got %d", len(parsed))
+	}
+	converted := convertExtractedTriples(parsed)
+	if len(converted) != 1 {
+		t.Fatalf("expected 1 converted triple, got %d", len(converted))
+	}
+	if converted[0].Subject != "Alice" || converted[0].Relation != "works_at" || converted[0].Object != "Acme" {
+		t.Fatalf("unexpected triple: %+v", converted[0])
+	}
+	if converted[0].ValidFrom != "2026-01-01" || converted[0].Confidence != 0.92 {
+		t.Fatalf("unexpected metadata: %+v", converted[0])
+	}
+}

@@ -3,6 +3,7 @@ package biz
 import (
 	"aranea-agents/pkg/loggateway"
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -81,9 +82,40 @@ func siFailedGateDigest(report []SandboxGateResult) string {
 		}
 		out := r.Output
 		if len(out) > maxOut {
-			out = out[:maxOut] + "…"
+			out = siTruncateUTF8Bytes(out, maxOut, "…")
 		}
 		fmt.Fprintf(&b, "gate %s failed: %s\n", r.Gate, out)
 	}
 	return strings.TrimSpace(b.String())
+}
+
+func siMetaHasKey(raw json.RawMessage, key string) bool {
+	return len(siExtractRawMetaKey(raw, key)) > 0
+}
+
+func siExtractRawMetaKey(raw json.RawMessage, key string) json.RawMessage {
+	if len(raw) == 0 {
+		return nil
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil
+	}
+	v, ok := m[key]
+	if !ok || len(v) == 0 || string(v) == "null" {
+		return nil
+	}
+	return v
+}
+
+func siIsDiagnoseOnly(raw json.RawMessage) bool {
+	v := siExtractRawMetaKey(raw, SIMetaDiagnoseOnly)
+	if len(v) == 0 {
+		return false
+	}
+	var b bool
+	if err := json.Unmarshal(v, &b); err != nil {
+		return false
+	}
+	return b
 }

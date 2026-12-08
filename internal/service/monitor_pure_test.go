@@ -334,3 +334,132 @@ func TestParseJSONMap(t *testing.T) {
 		})
 	}
 }
+
+func TestTraceSpansForWire_ClampsZeroStartedAt(t *testing.T) {
+	spans := []monitor.TraceSpan{
+		{SpanID: "s1", Kind: "step", Name: "missing-start", StartedAt: 0, EndedAt: 0, Status: "ok"},
+		{SpanID: "s2", Kind: "llm", Name: "real", StartedAt: 1730000000000, EndedAt: 1730000000500, Status: "ok"},
+	}
+	wire := traceSpansForWire(spans, loggateway.NewNoop())
+	if len(wire) != 2 {
+		t.Fatalf("len(wire) = %d, want 2", len(wire))
+	}
+	first := wire[0].(map[string]any)
+	if got := first["start_ms"].(int64); got != 0 {
+		t.Fatalf("span with StartedAt=0 produced start_ms=%d, want 0", got)
+	}
+	second := wire[1].(map[string]any)
+	if got := second["duration_ms"].(int64); got != 500 {
+		t.Fatalf("second span duration_ms=%d, want 500", got)
+	}
+}
+
+func TestTraceSpansForWire_SanitizesAndPreservesErrors(t *testing.T) {
+	spans := []monitor.TraceSpan{
+		{
+			SpanID:         "s1",
+			Kind:           "llm",
+			Name:           "obj-with-message",
+			StartedAt:      100,
+			EndedAt:        200,
+			Status:         "error",
+			AttributesJSON: `{"api_key":"sk-secret","model":"gpt-4"}`,
+			ErrorJSON:      `{"message":"rate limited","token":"tok-123"}`,
+		},
+		{
+			SpanID:    "s2",
+			Kind:      "tool",
+			Name:      "obj-without-message",
+			StartedAt: 100,
+			EndedAt:   150,
+			Status:    "error",
+			ErrorJSON: `{"code":500,"detail":"upstream boom","password":"pw"}`,
+		},
+		{
+			SpanID:    "s3",
+			Kind:      "step",
+			Name:      "json-string-error",
+			StartedAt: 100,
+			EndedAt:   120,
+			Status:    "error",
+			ErrorJSON: `"connection refused"`,
+		},
+		{
+			SpanID:    "s4",
+			Kind:      "step",
+			Name:      "plain-string-error",
+			StartedAt: 100,
+			EndedAt:   110,
+			Status:    "error",
+			ErrorJSON: `timeout exceeded`,
+		},
+	}
+	wire := traceSpansForWire(spans, loggateway.NewNoop())
+	if len(wire) != 4 {
+		t.Fatalf("len(wire) = %d, want 4", len(wire))
+	}
+	s1 := wire[0].(map[string]any)
+	attrs := s1["attributes"].(map[string]any)
+	if attrs["api_key"] != "******" {
+		t.Errorf("attributes api_key not redacted: %v", attrs["api_key"])
+	}
+	if s1["error"] != "rate limited" {
+		t.Errorf("s1 error = %v, want %q", s1["error"], "rate limited")
+	}
+	s2 := wire[1].(map[string]any)
+	err2, _ := s2["error"].(string)
+	if !strings.Contains(err2, "upstream boom") || strings.Contains(err2, `"pw"`) {
+		t.Errorf("s2 error should preserve sanitized object string, got %q", err2)
+	}
+	s3 := wire[2].(map[string]any)
+	if s3["error"] != "connection refused" {
+		t.Errorf("s3 error = %v, want %q", s3["error"], "connection refused")
+	}
+	s4 := wire[3].(map[string]any)
+	if s4["error"] != "timeout exceeded" {
+		t.Errorf("s4 error = %v, want %q", s4["error"], "timeout exceeded")
+	}
+}
+
+func TestToProtoAlertRule_RuntimeStateFields(t *testing.T) {
+	fired := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	rec := time.Date(2026, 12, 7, 10, 30, 0, 0, time.UTC)
+	got := toProtoAlertRule(monitor.AlertRule{
+		ID:              "r1",
+		Name:            "High Error",
+		MetricKey:       "runner.error_rate",
+		FiringState:     monitor.AlertFiringStateRecovered,
+		LastFiredAt:     &fired,
+		LastFiredValue:  0.75,
+		RecoveredAt:     &rec,
+		ReminderMinutes: 15,
+	})
+	if got.FiringState != "recovered" {
+		t.Errorf("FiringState = %q, want recovered", got.FiringState)
+	}
+	if got.LastFiredAt != "2026-12-07T10:00:00Z" {
+		t.Errorf("LastFiredAt = %q, want 2026-12-07T10:00:00Z", got.LastFiredAt)
+	}
+	if got.LastFiredValue != 0.75 {
+		t.Errorf("LastFiredValue = %v, want 0.75", got.LastFiredValue)
+	}
+	if got.RecoveredAt != "2026-12-07T10:30:00Z" {
+		t.Errorf("RecoveredAt = %q, want 2026-12-07T10:30:00Z", got.RecoveredAt)
+	}
+	if got.ReminderMinutes != 15 {
+		t.Errorf("ReminderMinutes = %d, want 15", got.ReminderMinutes)
+	}
+	roundTrip := fromProtoAlertRule(got)
+	if roundTrip.ReminderMinutes != 15 {
+		t.Errorf("fromProtoAlertRule ReminderMinutes = %d, want 15", roundTrip.ReminderMinutes)
+	}
+}
+
+func TestPostAlertWebhook_BlocksPrivateLoopback(t *testing.T) {
+	if err := postAlertWebhook("http://127.0.0.1:8080/hook", map[string]any{"x": 1}); err == nil {
+		t.Fatal("expected loopback webhook URL to be blocked")
+	}
+	if err := postAlertWebhook("ftp://example.com/hook", map[string]any{"x": 1}); err == nil {
+		t.Fatal("expected non-http(s) scheme to be blocked")
+	}
+}

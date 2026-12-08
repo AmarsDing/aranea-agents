@@ -7,8 +7,8 @@ import { useI18n } from 'vue-i18n';
 import type { OpsAnomaly, Overview } from '../../features/ceoboard/types';
 import { friendlyAlert } from '../../features/ceoboard/friendly';
 
-const props = defineProps<{ ov: Overview; businessAlerts?: OpsAnomaly[]; businessEmpty?: boolean }>();
-const emit = defineEmits<{ drill: [path: string] }>();
+const props = defineProps<{ ov?: Overview | null; businessAlerts?: OpsAnomaly[]; businessEmpty?: boolean }>();
+const emit = defineEmits<{ inspect: [anomaly: OpsAnomaly] }>();
 const { t } = useI18n();
 
 interface AttentionItem {
@@ -17,7 +17,7 @@ interface AttentionItem {
   title: string;
   detail: string;
   since?: string;
-  path?: string;
+  anomaly?: OpsAnomaly;
 }
 
 function anomalyText(a: OpsAnomaly): string {
@@ -33,16 +33,16 @@ const attention = computed<AttentionItem[]>(() => {
     title: t(`ceoboard.ops.moduleNames.${a.module}`),
     detail: anomalyText(a),
     since: a.since,
-    path: a.drill?.path,
+    anomaly: a,
   }));
-  const infra = props.ov.alerts.map((a) => {
+  const infra = (props.ov?.alerts ?? []).map((a) => {
     const f = friendlyAlert(a);
-    return { id: `infra:${a.id}`, level: a.level, title: f.title, detail: f.detail, since: a.since, path: undefined };
+    return { id: `infra:${a.id}`, level: a.level, title: f.title, detail: f.detail, since: a.since };
   });
   return [...biz, ...infra];
 });
 
-const approvals = computed(() => props.ov.approvals);
+const approvals = computed(() => props.ov?.approvals);
 
 function fmtSince(at?: string): string {
   if (!at) return '';
@@ -58,8 +58,9 @@ function fmt(at?: string): string {
   return new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 function freshness(): string {
-  const ok = approvals.value.last_ok_at && new Date(approvals.value.last_ok_at).getFullYear() >= 2000;
-  return ok ? t('ceoboard.decide.approvalsFresh', { at: fmt(approvals.value.last_ok_at) }) : t('ceoboard.decide.approvalsUnavailable');
+  const at = approvals.value?.last_ok_at;
+  const ok = at && new Date(at).getFullYear() >= 2000;
+  return ok ? t('ceoboard.decide.approvalsFresh', { at: fmt(at) }) : t('ceoboard.decide.approvalsUnavailable');
 }
 </script>
 
@@ -74,14 +75,14 @@ function freshness(): string {
         {{ businessEmpty ? t('ceoboard.ops.decisionIdle') : `✓ ${t('ceoboard.decide.allOk')}` }}
       </div>
       <component
-        :is="a.path ? 'button' : 'div'"
+        :is="a.anomaly ? 'button' : 'div'"
         v-for="a in attention"
         :key="a.id"
         class="ceo-decide-item"
-        :class="{ 'is-link': !!a.path }"
-        :type="a.path ? 'button' : undefined"
-        :title="a.path ? `${a.detail} · ${t('ceoboard.ops.openDrill')}` : a.detail"
-        @click="a.path ? emit('drill', a.path) : undefined"
+        :class="{ 'is-link': !!a.anomaly }"
+        :type="a.anomaly ? 'button' : undefined"
+        :title="a.detail"
+        @click="a.anomaly ? emit('inspect', a.anomaly) : undefined"
       >
         <span class="ceo-dot ceo-dot--inline" :class="a.level"></span>
         <div class="body">
@@ -92,7 +93,7 @@ function freshness(): string {
       </component>
     </div>
 
-    <div class="ceo-decide-col">
+    <div v-if="approvals" class="ceo-decide-col">
       <div class="ceo-decide-head">
         <h2>{{ t('ceoboard.decide.approvals') }}</h2>
         <span class="ceo-decide-count" :class="approvals.count ? 'amber' : 'ok'">{{ approvals.count }}</span>

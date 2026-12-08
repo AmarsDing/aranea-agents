@@ -100,4 +100,26 @@ describe('speechToPatch', () => {
     // Same after trim → no change.
     expect(speechToPatch({ ...snap, tts_voice: ' v1 ' }, snap)).toBeUndefined();
   });
+
+  it('includes X-Api-Key credentials when entered', () => {
+    const snap = loaded();
+    const patch = speechToPatch({ ...snap, asr_api_key: ' key-asr ', tts_api_key: 'key-tts' }, snap);
+    expect(patch).toEqual({ asrApiKey: 'key-asr', ttsApiKey: 'key-tts' });
+  });
+
+  it('emits default driver on first save when server driver was empty', () => {
+    const snap = loaded();
+    const patch = speechToPatch(
+      { ...snap, asr_endpoint: 'wss://asr', asr_api_key: 'ak-1' },
+      snap,
+      { asrDriverStored: false, ttsDriverStored: false },
+    );
+    expect(patch).toEqual({
+      asrDriver: 'volcengine',
+      asrEndpoint: 'wss://asr',
+      asrApiKey: 'ak-1',
+    });
+    // Still returns undefined when user touched nothing (env fallback intact).
+    expect(speechToPatch({ ...snap }, snap, { asrDriverStored: false, ttsDriverStored: false })).toBeUndefined();
+  });
 });

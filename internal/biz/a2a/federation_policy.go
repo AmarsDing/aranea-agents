@@ -2,6 +2,7 @@ package a2a
 
 import (
 	"context"
+	"sort"
 	"sync"
 
 	"aranea-agents/pkg/loggateway"
@@ -122,7 +123,7 @@ func (e *PolicyEngine) DeletePolicy(ctx context.Context, id string) error {
 	return nil
 }
 
-// ListPolicies returns a snapshot of the cached policies.
+// ListPolicies returns a deterministically sorted snapshot of cached policies.
 func (e *PolicyEngine) ListPolicies() []FederationPolicy {
 	e.mu.RLock()
 	out := make([]FederationPolicy, 0, len(e.cache))
@@ -130,5 +131,11 @@ func (e *PolicyEngine) ListPolicies() []FederationPolicy {
 		out = append(out, p)
 	}
 	e.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CallerOrgID != out[j].CallerOrgID {
+			return out[i].CallerOrgID < out[j].CallerOrgID
+		}
+		return out[i].CalleeOrgID < out[j].CalleeOrgID
+	})
 	return out
 }

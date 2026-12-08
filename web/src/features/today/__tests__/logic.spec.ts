@@ -261,7 +261,7 @@ describe('classifyOfficeDelegated', () => {
     const [team] = classifyOfficeDelegated([task('b', 's2', 'team')], []);
     expect(team?.to).toBe('/chat?session=s2&team=team-1');
     const [coding] = classifyDelegated([{ id: 'a', status: 'running', prompt: 'x' }], NOW);
-    expect(coding).toMatchObject({ id: 'a', officeTaskId: '', to: '/coding-tasks?focus=a' });
+    expect(coding).toMatchObject({ id: 'a', officeTaskId: '', to: '/tasks?focus=a' });
   });
 });
 

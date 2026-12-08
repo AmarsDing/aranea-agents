@@ -183,8 +183,8 @@ const statusText = computed(() => {
 .agent-sidebar-card
   display: flex
   align-items: center
-  gap: 6px
-  padding: 6px 8px
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-1) var(--nt-space-2)
   border-radius: 8px
   cursor: pointer
   transition: background 0.15s ease, border-color 0.15s ease
@@ -234,7 +234,7 @@ const statusText = computed(() => {
     border-left-color: var(--color-warning)
 
   &__name
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     font-weight: 600
     color: var(--color-text-primary)
     line-height: 1.3
@@ -247,10 +247,10 @@ const statusText = computed(() => {
   &__status
     display: inline-flex
     align-items: center
-    gap: 3px
-    font-size: 10px
+    gap: var(--nt-space-1)
+    font-size: var(--nt-fs-micro)
     line-height: 1.2
-    padding: 1px 5px
+    padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
     border-radius: 8px
     white-space: nowrap
     flex-shrink: 0
@@ -348,7 +348,7 @@ const statusText = computed(() => {
 
 @keyframes agent-card-stuck-pulse
   0%, 100%
-    box-shadow: 0 0 0 transparent
+    box-shadow: none
   50%
     box-shadow: 0 0 6px color-mix(in srgb, var(--color-warning) 30%, transparent)
 </style>

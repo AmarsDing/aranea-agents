@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -66,10 +67,16 @@ func (e *MemoryLLMExtractor) ExtractFacts(ctx context.Context, in biz.Consolidat
 
 	toolDecls := mapSchemaToToolDecls([]map[string]any{compress.ExtractMemoryFactsFunctionSchemaV3})
 
+	header := "Conversation excerpt:\n\n"
+	if d := biz.ConversationDate(in.Messages); !d.IsZero() {
+		lt := d.In(biz.MemoryLocation())
+		header = fmt.Sprintf("Conversation date: %s (%s). Resolve relative dates against it.\n\nConversation excerpt:\n\n",
+			lt.Format("2006-01-02"), lt.Weekday())
+	}
 	req := &trpcmodel.Request{
 		Messages: []trpcmodel.Message{
 			trpcmodel.NewSystemMessage(compress.MemoryExtractSystemPromptV3),
-			trpcmodel.NewUserMessage("Conversation excerpt:\n\n" + transcript),
+			trpcmodel.NewUserMessage(header + transcript),
 		},
 		Tools: toolDecls,
 	}
@@ -89,6 +96,9 @@ func (e *MemoryLLMExtractor) ExtractFacts(ctx context.Context, in biz.Consolidat
 			if parseErr == nil && len(facts) > 0 {
 				extractionQuality = biz.ExtractionQualityFunctionCall
 				proposals = convertFactsToProposals(facts, in.Messages, extractionQuality)
+				if triples := compress.ParseMemoryExtractTriples(tc.Arguments); len(triples) > 0 {
+					proposals[0].Triples = convertExtractedTriples(triples)
+				}
 			}
 			break
 		}
@@ -99,6 +109,9 @@ func (e *MemoryLLMExtractor) ExtractFacts(ctx context.Context, in biz.Consolidat
 		if parseErr == nil && len(facts) > 0 {
 			extractionQuality = biz.ExtractionQualityJSONMode
 			proposals = convertFactsToProposals(facts, in.Messages, extractionQuality)
+			if triples := compress.ParseMemoryExtractTriples(text); len(triples) > 0 {
+				proposals[0].Triples = convertExtractedTriples(triples)
+			}
 		} else if parseErr != nil {
 			jsonParseErr = parseErr
 		}
@@ -146,7 +159,7 @@ func (e *MemoryLLMExtractor) callModel(ctx context.Context, in biz.ConsolidateIn
 	}
 
 	start := time.Now()
-	var text string
+	var deltaText, msgText strings.Builder
 	var toolCalls []toolCallResult
 	var usage *trpcmodel.Usage
 	for resp := range respCh {
@@ -159,10 +172,10 @@ func (e *MemoryLLMExtractor) callModel(ctx context.Context, in biz.ConsolidateIn
 		}
 		for _, c := range resp.Choices {
 			if c.Delta.Content != "" {
-				text += c.Delta.Content
+				deltaText.WriteString(c.Delta.Content)
 			}
 			if c.Message.Content != "" {
-				text += c.Message.Content
+				msgText.WriteString(c.Message.Content)
 			}
 			for _, tc := range c.Message.ToolCalls {
 				toolCalls = append(toolCalls, toolCallResult{
@@ -171,6 +184,10 @@ func (e *MemoryLLMExtractor) callModel(ctx context.Context, in biz.ConsolidateIn
 				})
 			}
 		}
+	}
+	text := deltaText.String()
+	if strings.TrimSpace(text) == "" {
+		text = msgText.String()
 	}
 	e.recordExtractUsage(ctx, in, prov, mod, usage, time.Since(start))
 	return strings.TrimSpace(text), toolCalls, nil
@@ -243,12 +260,32 @@ func mapSchemaToToolDecls(tools []map[string]any) map[string]trpctool.Tool {
 	return toolDecls
 }
 
+func convertExtractedTriples(triples []compress.ExtractedMemoryTriple) []biz.MemoryTriple {
+	out := make([]biz.MemoryTriple, 0, len(triples))
+	for _, t := range triples {
+		out = append(out, biz.MemoryTriple{
+			Subject:     t.Subject,
+			Relation:    t.Relation,
+			Object:      t.Object,
+			ValidFrom:   t.ValidFrom,
+			Confidence:  t.Confidence,
+			FactIndices: append([]int(nil), t.FactIndices...),
+		})
+	}
+	return out
+}
+
 func convertFactsToProposals(facts []compress.MemoryExtractFact, messages []biz.ConsolidateMessage, quality float64) []biz.MemoryProposal {
 	out := make([]biz.MemoryProposal, 0, len(facts))
 	seen := make(map[string]struct{}, len(facts))
 	for _, f := range facts {
 		key := strings.ToLower(f.Statement)
 		if _, ok := seen[key]; ok {
+			continue
+		}
+		// A statement whose subject is a bare pronoun cannot be resolved once
+		// it is read without the conversation; drop it rather than store noise.
+		if biz.HasDanglingSubject(f.Statement) {
 			continue
 		}
 		seen[key] = struct{}{}
@@ -262,6 +299,7 @@ func convertFactsToProposals(facts []compress.MemoryExtractFact, messages []biz.
 			SubjectType:       f.SubjectType,
 			Scope:             f.Scope,
 			Confidence:        f.Confidence,
+			SlotKey:           f.Slot,
 		}
 		out = append(out, p)
 	}

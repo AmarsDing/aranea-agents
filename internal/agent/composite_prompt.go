@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"aranea-agents/internal/biz"
 	"aranea-agents/pkg/strutil"
@@ -119,6 +120,19 @@ func CompositeMemoryCue(ctx context.Context, composite biz.MemoryCompositeRecall
 	return cue
 }
 
+func compositeCueLimit(policy biz.MemoryRuntimePolicy, limit int) int {
+	if limit <= 0 {
+		limit = policy.L2RecallMax + policy.L3RecallTopK
+	}
+	if limit <= 0 {
+		limit = 8
+	}
+	if limit > 20 {
+		limit = 20
+	}
+	return limit
+}
+
 // CompositeMemoryCueWithHits is CompositeMemoryCue plus the merged, deduplicated
 // hit list. The hits power recall-transparency events (R4): the chat UI shows
 // which memories were injected into the prompt for a turn.
@@ -130,15 +144,7 @@ func CompositeMemoryCueWithHits(ctx context.Context, composite biz.MemoryComposi
 	if agentID == "" {
 		return "", nil
 	}
-	if limit <= 0 {
-		limit = policy.L2RecallMax + policy.L3RecallTopK
-	}
-	if limit <= 0 {
-		limit = 8
-	}
-	if limit > 20 {
-		limit = 20
-	}
+	limit = compositeCueLimit(policy, limit)
 	hits, err := composite.RecallComposite(ctx, biz.CompositeRecallQuery{
 		AgentID:   agentID,
 		SessionID: sessionID,
@@ -158,6 +164,10 @@ func CompositeMemoryCueWithHits(ctx context.Context, composite biz.MemoryComposi
 	}
 	merged := mergeCompositeHits(hits, proactiveHits, limit, biz.QueryHasNumericIntent(keyword))
 	merged = dropLifestyleHitsForTaskQuery(keyword, merged)
+	return formatCompositeRecallCue(merged, policy, limit)
+}
+
+func formatCompositeRecallCue(merged []biz.CompositeRecallHit, policy biz.MemoryRuntimePolicy, limit int) (string, []biz.CompositeRecallHit) {
 	if len(merged) == 0 {
 		return "", nil
 	}
@@ -193,6 +203,14 @@ func CompositeMemoryCueWithHits(ctx context.Context, composite biz.MemoryComposi
 		}
 		var lb strings.Builder
 		fmt.Fprintf(&lb, "- [%s] %s", prefix, line)
+		// Say when a fact was recorded and how long ago: models given the
+		// clock still mis-handle elapsed time unless the relation is spelled
+		// out (arXiv 2611.17806).
+		if hit.Layer == "L3" {
+			if rec := biz.FormatRecordedAt(hit.ValidFrom, time.Now(), biz.MemoryLocation()); rec != "" {
+				lb.WriteString(" (" + rec + ")")
+			}
+		}
 		// P2-04: append provenance for L3 facts when available.
 		if policy.L3InjectProvenance && hit.Layer == "L3" && hit.FactID != "" {
 			lb.WriteString(formatL3Provenance(hit.FactID, hit.SourceSession, hit.Confidence, hit.Version))

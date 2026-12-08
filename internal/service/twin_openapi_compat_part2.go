@@ -32,9 +32,27 @@ func (s *TwinOpenAPICompatService) handleWriteMemoryFact(w http.ResponseWriter, 
 	}
 	scopeType := "global"
 	scopeID := "global"
+	workspaceID := ""
+	if !caller.isSystem() {
+		workspaceID = caller.WorkspaceID
+		scopeType = "workspace"
+		scopeID = caller.WorkspaceID
+	}
 	if strings.TrimSpace(in.Scope) == "agent" {
+		agentID := strings.TrimSpace(in.Key)
+		if !caller.isSystem() {
+			if s.agents == nil {
+				writeTwinError(w, http.StatusNotFound, "agent not found")
+				return
+			}
+			ag, err := s.agents.Get(r.Context(), agentID)
+			if err != nil || ag.WorkspaceID != caller.WorkspaceID {
+				writeTwinError(w, http.StatusNotFound, "agent not found")
+				return
+			}
+		}
 		scopeType = "agent"
-		scopeID = in.Key
+		scopeID = agentID
 	}
 	// 来源归因按 caller（P0 多调用方改造）：存量单 token 的 caller 名恒为
 	// "twinmonitor"，历史 SourceKind 数据字节级不变；新调用方各自归因。
@@ -46,6 +64,7 @@ func (s *TwinOpenAPICompatService) handleWriteMemoryFact(w http.ResponseWriter, 
 	if _, err := s.memory.UpsertFactRow(r.Context(), biz.FactUpsert{
 		ScopeType:    scopeType,
 		ScopeID:      scopeID,
+		WorkspaceID:  workspaceID,
 		Statement:    in.Content,
 		Fingerprint:  in.Key,
 		FactKind:     "reference",
@@ -96,7 +115,20 @@ func (s *TwinOpenAPICompatService) handleMemoryFactPendingDecision(w http.Respon
 	if in.ApproverID != 0 {
 		approver = caller.Name + ":" + strconv.FormatUint(uint64(in.ApproverID), 10)
 	}
-	applied, replayErr := s.mfpDecider.Decide(r.Context(), r.PathValue("id"), decision, approver, in.Comment)
+	pendingID := r.PathValue("id")
+	if !caller.isSystem() {
+		rec, found, err := s.mfpDecider.GetPending(r.Context(), pendingID)
+		if err != nil || !found || strings.TrimSpace(rec.AgentID) == "" || s.agents == nil {
+			writeTwinError(w, http.StatusNotFound, "pending not found or already decided")
+			return
+		}
+		ag, err := s.agents.Get(r.Context(), rec.AgentID)
+		if err != nil || ag.WorkspaceID != caller.WorkspaceID {
+			writeTwinError(w, http.StatusNotFound, "pending not found or already decided")
+			return
+		}
+	}
+	applied, replayErr := s.mfpDecider.Decide(r.Context(), pendingID, decision, approver, in.Comment)
 	if !applied {
 		writeTwinError(w, http.StatusNotFound, "pending not found or already decided")
 		return
@@ -110,7 +142,12 @@ func (s *TwinOpenAPICompatService) handleMemoryFactPendingDecision(w http.Respon
 }
 
 func (s *TwinOpenAPICompatService) handleQuotaUsage(w http.ResponseWriter, r *http.Request) {
-	ov, err := s.usageUC.Overview(r.Context(), usage.Query{})
+	caller := twinCallerFrom(r.Context())
+	q := usage.Query{}
+	if !caller.isSystem() {
+		q.WorkspaceID = caller.WorkspaceID
+	}
+	ov, err := s.usageUC.Overview(r.Context(), q)
 	if err != nil {
 		writeTwinError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -123,6 +160,11 @@ func (s *TwinOpenAPICompatService) handleQuotaUsage(w http.ResponseWriter, r *ht
 }
 
 func (s *TwinOpenAPICompatService) handleAgentMetrics(w http.ResponseWriter, r *http.Request) {
+	caller := twinCallerFrom(r.Context())
+	if !caller.isSystem() {
+		writeTwinError(w, http.StatusForbidden, "agent metrics require a system caller")
+		return
+	}
 	m, err := s.monitorUC.GetRunnerMetrics(r.Context(), 24*60)
 	if err != nil {
 		writeTwinError(w, http.StatusInternalServerError, err.Error())
@@ -258,8 +300,32 @@ const KindGraphRun = "graph_run"
 // 仅对 twin 会话（"twin-" 前缀）落账——团队运行的图执行已有
 // team_member/team_turn 落账，按前缀过滤避免与团队路径双重计费。
 type twinGraphUsageRecorder struct {
-	usageUC *usage.Usecase
-	lg      loggateway.Logger
+	usageUC   *usage.Usecase
+	llmModels *biz.LlmProviderModelUsecase
+	lg        loggateway.Logger
+}
+
+// resolveProvider looks up the provider name for a graph model from the
+// configured LLM model catalog so graph_run usage rows resolve catalog pricing
+// instead of landing with empty provider ($0 / no_pricing).
+func (r *twinGraphUsageRecorder) resolveProvider(ctx context.Context, modelName string) string {
+	if r == nil || r.llmModels == nil {
+		return ""
+	}
+	target := strings.TrimSpace(modelName)
+	if target == "" {
+		return ""
+	}
+	models, err := r.llmModels.List(ctx)
+	if err != nil {
+		return ""
+	}
+	for _, m := range models {
+		if strings.EqualFold(strings.TrimSpace(m.Model), target) {
+			return strings.TrimSpace(m.Provider)
+		}
+	}
+	return ""
 }
 
 // RecordGraphRunUsage implements biz.GraphUsageRecorder.
@@ -268,9 +334,6 @@ func (r *twinGraphUsageRecorder) RecordGraphRunUsage(ctx context.Context, in biz
 		return nil
 	}
 
-	if !strings.HasPrefix(in.SessionID, "twin-") {
-		return nil
-	}
 	status := biz.TokenUsageStatusSuccess
 	switch in.Status {
 	case "failed":
@@ -284,14 +347,22 @@ func (r *twinGraphUsageRecorder) RecordGraphRunUsage(ctx context.Context, in biz
 		meta = "{}"
 	}
 	meta = mergeGraphRunSessionMeta(meta, in.SessionID)
+	sessionID := strings.TrimSpace(in.SessionID)
+	if sessionID == "" || strings.HasPrefix(sessionID, "twin-") {
+		sessionID = in.RunID
+	}
 	return r.usageUC.RecordAuxLLMUsage(ctx, usage.AuxLLMUsageInput{
 		Kind:          KindGraphRun,
-		SessionID:     in.RunID,
+		SessionID:     sessionID,
 		RunID:         in.RunID,
+		Provider:      r.resolveProvider(ctx, in.Model),
 		Model:         in.Model,
 		Status:        status,
 		PromptTok:     in.PromptTok,
 		CompletionTok: in.CompletionTok,
+		CachedTok:     in.CachedTok,
+		CacheWriteTok: in.CacheWriteTok,
+		ReasoningTok:  in.ReasoningTok,
 		UsageSource:   in.UsageSource,
 		MetadataJSON:  meta,
 	})

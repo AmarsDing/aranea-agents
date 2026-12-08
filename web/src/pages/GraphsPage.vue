@@ -244,7 +244,14 @@
             </q-card>
           </template>
           <template #footer>
-            <div class="graph-card graph-card--add" @click="openCreate">
+            <div
+              class="graph-card graph-card--add"
+              role="button"
+              tabindex="0"
+              @click="openCreate"
+              @keydown.enter.prevent="openCreate"
+              @keydown.space.prevent="openCreate"
+            >
               <div class="graph-card__inner column items-center justify-center">
                 <q-icon name="add" size="28px" color="grey-6" />
                 <span class="graph-card--add__label">{{ t('graphs.createGraph') }}</span>

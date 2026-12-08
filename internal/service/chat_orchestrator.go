@@ -24,6 +24,7 @@ import (
 	"aranea-agents/internal/tools/security"
 	subagenttool "aranea-agents/internal/tools/subagent"
 	"aranea-agents/internal/voice"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/appctx"
 	"aranea-agents/pkg/ctxuser"
 	"aranea-agents/pkg/loggateway"
@@ -268,6 +269,25 @@ func (o *ChatOrchestrator) restoredSharedSeqMax(ctx context.Context, sessionID s
 		}
 	}
 	return maxSeq, found
+}
+
+// restoreV2SeqIfNeeded 在任意 V2 事件发布或任务/步骤建档前，幂等恢复
+// 会话共享 seq 计数器与 turn seq 计数器至持久层水位之上。
+// 必须在 turn 早期（admit / 澄清门 / sequencer 发布前）调用，避免重启后首轮
+// 命中澄清门或发出 system.run_status 时从 1 起号导致时间线倒挂及 outbox seq 冲突。
+func (o *ChatOrchestrator) restoreV2SeqIfNeeded(ctx context.Context, sessionID string) {
+	f := o.infraDeps.V2ProjectorFactory
+	if f == nil || sessionID == "" {
+		return
+	}
+	if maxSeq, ok := o.restoredSharedSeqMax(ctx, sessionID); ok {
+		f.RestoreSeqIfNeeded(sessionID, maxSeq)
+	}
+	if tr := o.turnReader(); tr != nil {
+		if maxTurnSeq, err := tr.MaxSeqBySession(ctx, sessionID); err == nil {
+			f.RestoreTurnSeqIfNeeded(sessionID, maxTurnSeq)
+		}
+	}
 }
 
 func (o *ChatOrchestrator) team() TeamOrchestrationDeps   { return o.teamExecDeps.Team }
@@ -554,6 +574,7 @@ func NewChatOrchestrator(deps ChatOrchestratorDeps) *ChatOrchestrator {
 			RT:          deps.Turn.RT,
 			Admission:   deps.Turn.Admission,
 			TurnTimeout: turnTimeout,
+			TurnReader:  deps.Turn.TurnReader,
 			StepReader:  deps.Turn.StepReader,
 			StepWriter:  deps.Turn.StepWriter,
 			TaskV2:      deps.Turn.TaskV2,
@@ -760,10 +781,36 @@ func (o *ChatOrchestrator) HasActiveRunner(sessionID string) bool {
 
 // CancelRun stops the active run for a session.
 func (o *ChatOrchestrator) CancelRun(ctx context.Context, sessionID string) bool {
-	// P0-01 fix: verify session ownership before cancelling.
+	// P0-01 fix: verify session ownership before cancelling (fail closed on lookup error).
 	authUserID := ctxuser.FromContext(ctx)
 	if authUserID != ctxuser.DefaultUserID {
-		if sess, err := o.td().Sessions.Get(ctx, sessionID); err == nil && sess.UserID != "" && authUserID != sess.UserID {
+		if o.td().Sessions == nil {
+			o.lg().Warn("cancel denied: session store unavailable",
+				loggateway.StepID("chat.cancel_ownership"),
+				loggateway.SessionID(sessionID),
+				loggateway.Str("auth_user", authUserID))
+			return false
+		}
+		sess, err := o.td().Sessions.Get(ctx, sessionID)
+		if err != nil {
+			o.lg().Warn("cancel denied: session lookup failed",
+				loggateway.StepID("chat.cancel_ownership"),
+				loggateway.SessionID(sessionID),
+				loggateway.Str("auth_user", authUserID),
+				loggateway.Err(err))
+			return false
+		}
+		if !workspace.IsSystem(ctx) {
+			if err := workspace.AssertWorkspace(workspace.IDFromContext(ctx), sess.WorkspaceID); err != nil {
+				o.lg().Warn("cancel denied: workspace isolation mismatch",
+					loggateway.StepID("chat.cancel_ownership"),
+					loggateway.SessionID(sessionID),
+					loggateway.Str("auth_user", authUserID),
+					loggateway.Err(err))
+				return false
+			}
+		}
+		if sess.UserID != "" && authUserID != sess.UserID {
 			o.lg().Warn("cancel denied: session ownership mismatch",
 				loggateway.StepID("chat.cancel_ownership"),
 				loggateway.SessionID(sessionID),
@@ -862,14 +909,7 @@ func (o *ChatOrchestrator) triggerPendingDrainFromIdle(ctx context.Context, sess
 	if dialogMode == "" {
 		dialogMode = "default"
 	}
-	prov := strings.TrimSpace(sess.DefaultProvider)
-	if prov == "" {
-		prov = ag.Provider
-	}
-	mod := strings.TrimSpace(sess.DefaultModel)
-	if mod == "" {
-		mod = ag.Model
-	}
+	prov, mod := resolveAgentTurnProviderModel("", "", ag, sess)
 	o.processPendingQueue(sessionID, sess, ag, dialogMode, prov, mod, "")
 }
 
@@ -926,6 +966,18 @@ func (o *ChatOrchestrator) cancelActiveRun(ctx context.Context, sessionID string
 		)
 	}
 	return true
+}
+
+// CancelRunForPause cancels the active runner for a user-initiated PauseSession
+// WITHOUT cancelling in-flight activity cards, WITHOUT transitioning the session
+// to interrupted, and WITHOUT emitting a contradictory "cancelled" run status
+// ahead of PauseSession's "paused" event.
+func (o *ChatOrchestrator) CancelRunForPause(_ context.Context, sessionID string) bool {
+	if o == nil || sessionID == "" {
+		return false
+	}
+	stopped, _ := o.runs.Cancel(sessionID, "session_pause")
+	return stopped
 }
 
 // setRunStatus delegates to the runStatus sub-manager.

@@ -53,7 +53,7 @@ func TestL2Recall_CrossSessionReachable(t *testing.T) {
 
 	// Recall from sess-current with a query that only matches the OTHER
 	// session's episode. Cross-session hit must surface.
-	rows, err := r.RecallL2Episodes(ctx, "agent-xsess", "sess-current", "ZXQ4817", nil, 10)
+	rows, err := r.RecallL2Episodes(ctx, "agent-xsess", "sess-current", "", "ZXQ4817", nil, 10)
 	if err != nil {
 		t.Fatalf("RecallL2Episodes: %v", err)
 	}
@@ -86,7 +86,7 @@ func TestL2Recall_SameSessionBoostPreserved(t *testing.T) {
 	insertL2Episode(t, r, "sess-current", "t1", "Falcon project sync", "Discussed Falcon milestones", 0.5)
 	insertL2Episode(t, r, "sess-other", "t2", "Falcon project review", "Reviewed Falcon milestones", 0.5)
 
-	rows, err := r.RecallL2Episodes(ctx, "agent-xsess", "sess-current", "Falcon", nil, 10)
+	rows, err := r.RecallL2Episodes(ctx, "agent-xsess", "sess-current", "", "Falcon", nil, 10)
 	if err != nil {
 		t.Fatalf("RecallL2Episodes: %v", err)
 	}

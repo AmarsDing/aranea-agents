@@ -161,6 +161,7 @@ func TestChangePasswordInputGuards(t *testing.T) {
 	cases := []struct{ name, old, new string }{
 		{name: "empty", old: "old-password-1", new: "   "},
 		{name: "too short", old: "old-password-1", new: "short"},
+		{name: "too long >72 bytes", old: "old-password-1", new: strings.Repeat("a", 73)},
 		{name: "same as old", old: "old-password-1", new: "old-password-1"},
 	}
 	for _, tc := range cases {

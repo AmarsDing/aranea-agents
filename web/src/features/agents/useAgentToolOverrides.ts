@@ -1,4 +1,4 @@
-import { computed, onMounted, ref, watch, type Ref } from 'vue';
+import { computed, onMounted, ref, shallowRef, watch, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { overrideModeOptions } from '../../components/tools/toolUi';
@@ -43,10 +43,13 @@ export function useAgentToolOverrides(agentId: Ref<string>) {
   const { t } = useI18n();
   const toolsStore = useToolsStore();
   const loading = ref(false);
+  const refreshing = ref(false);
   const saving = ref(false);
-  const effective = ref<AgentEffectiveTools | null>(null);
-  const overrides = ref<ToolAgentOverride[]>([]);
-  const catalogByKey = ref<Record<string, Tool>>({});
+  // 大列表/目录映射用 shallowRef，避免 Vue 对数百个工具对象与嵌套 schema 做递归深代理。
+  const effective = shallowRef<AgentEffectiveTools | null>(null);
+  const overrides = shallowRef<ToolAgentOverride[]>([]);
+  const catalogByKey = shallowRef<Record<string, Tool>>({});
+  let catalogLoaded = false;
   const editorOpen = ref(false);
   const editingRow = ref<AgentToolOverrideRow | null>(null);
   const confirmRemoveOpen = ref(false);
@@ -99,7 +102,9 @@ export function useAgentToolOverrides(agentId: Ref<string>) {
   });
 
   const filteredRows = computed(() => {
-    const q = search.value.trim().toLowerCase();
+    const q = String(search.value ?? '')
+      .trim()
+      .toLowerCase();
     return rows.value.filter((r) => {
       if (stateFilter.value && r.effective_state !== stateFilter.value) return false;
       if (groupFilter.value && r.category !== groupFilter.value) return false;
@@ -136,31 +141,47 @@ export function useAgentToolOverrides(agentId: Ref<string>) {
     return state;
   }
 
-  async function reload() {
+  let reloadSeq = 0;
+
+  async function reload(opts?: { silent?: boolean; refreshCatalog?: boolean }) {
     const id = agentId.value?.trim();
     if (!id) return;
-    loading.value = true;
+    const seq = ++reloadSeq;
+    const silent = Boolean(opts?.silent);
+    const needCatalog = Boolean(opts?.refreshCatalog) || !catalogLoaded;
+    if (!silent) {
+      if (!effective.value) loading.value = true;
+      refreshing.value = true;
+    }
     try {
       const [eff, ovs, catalog] = await Promise.all([
         toolsStore.fetchEffectiveTools(id),
         toolsStore.fetchOverridesByAgent(id),
-        toolsStore.fetchCatalog({ page: 1, page_size: 500 }),
+        needCatalog ? toolsStore.fetchCatalog({ page: 1, page_size: 500 }) : Promise.resolve(null),
       ]);
+      if (seq !== reloadSeq) return;
       effective.value = eff;
       overrides.value = ovs;
-      const map: Record<string, Tool> = {};
-      for (const t of catalog.items ?? []) {
-        map[t.key] = t;
+      if (catalog) {
+        const map: Record<string, Tool> = {};
+        for (const t of catalog.items ?? []) {
+          map[t.key] = t;
+        }
+        catalogByKey.value = map;
+        catalogLoaded = true;
       }
-      catalogByKey.value = map;
     } catch (e) {
+      if (seq !== reloadSeq) return;
       $q.notify({ type: 'negative', message: parseKratosApiError(e).message || t('toolsPage.agentTools.loadFailed') });
     } finally {
-      loading.value = false;
+      if (seq === reloadSeq) {
+        loading.value = false;
+        refreshing.value = false;
+      }
     }
   }
 
-  /** 行内快捷操作统一出口：upsert/remove + 行级 pending + 错误提示 + 刷新。 */
+  /** 行内快捷操作统一出口：upsert/remove + 行级 pending + 错误提示 + 静默刷新（不卸载列表）。 */
   async function runQuickAction(row: AgentToolOverrideRow, action: () => Promise<void>) {
     const id = agentId.value?.trim();
     if (!id) return;
@@ -169,7 +190,8 @@ export function useAgentToolOverrides(agentId: Ref<string>) {
     pendingKeys.value = next;
     try {
       await action();
-      await reload();
+      $q.notify({ type: 'positive', message: t('toolsPage.agentTools.saved'), timeout: 1500 });
+      await reload({ silent: true, refreshCatalog: false });
     } catch (e) {
       $q.notify({ type: 'negative', message: parseKratosApiError(e).message || t('toolsPage.agentTools.saveFailed') });
     } finally {
@@ -270,7 +292,7 @@ export function useAgentToolOverrides(agentId: Ref<string>) {
       });
       editorOpen.value = false;
       $q.notify({ type: 'positive', message: t('toolsPage.agentTools.saved') });
-      await reload();
+      await reload({ silent: true, refreshCatalog: false });
     } catch (e) {
       $q.notify({ type: 'negative', message: parseKratosApiError(e).message || t('toolsPage.agentTools.saveFailed') });
     } finally {
@@ -293,9 +315,12 @@ export function useAgentToolOverrides(agentId: Ref<string>) {
     try {
       await toolsStore.removeOverride(row.tool_id, id);
       $q.notify({ type: 'positive', message: t('toolsPage.agentTools.removed') });
-      await reload();
+      await reload({ silent: true, refreshCatalog: false });
     } catch (e) {
-      $q.notify({ type: 'negative', message: parseKratosApiError(e).message || t('toolsPage.agentTools.removeFailed') });
+      $q.notify({
+        type: 'negative',
+        message: parseKratosApiError(e).message || t('toolsPage.agentTools.removeFailed'),
+      });
     } finally {
       pendingRemoveRow.value = null;
     }
@@ -306,11 +331,20 @@ export function useAgentToolOverrides(agentId: Ref<string>) {
     pendingRemoveRow.value = null;
   }
 
-  watch(agentId, () => void reload());
+  watch(agentId, () => {
+    editorOpen.value = false;
+    editingRow.value = null;
+    confirmRemoveOpen.value = false;
+    pendingRemoveRow.value = null;
+    effective.value = null;
+    overrides.value = [];
+    void reload({ refreshCatalog: false });
+  });
   onMounted(() => void reload());
 
   return {
     loading,
+    refreshing,
     saving,
     toolsEnabled,
     rows,

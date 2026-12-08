@@ -18,9 +18,10 @@ import (
 // RootTaskActivityID visible in the turn ctx so tests can assert the team
 // path entry injected it (S-5). runErr simulates a runner failure.
 type capturingTeamRunner struct {
-	rootTaskID string
-	calls      int
-	runErr     error
+	rootTaskID      string
+	calls           int
+	runErr          error
+	assistantStatus string
 }
 
 func (s *capturingTeamRunner) RunTurnFromInput(ctx context.Context, _ biz.Session, _ biz.TurnInput) (biz.ChatMessage, biz.ChatMessage, error) {
@@ -29,7 +30,7 @@ func (s *capturingTeamRunner) RunTurnFromInput(ctx context.Context, _ biz.Sessio
 	if s.runErr != nil {
 		return biz.ChatMessage{ID: "u-1"}, biz.ChatMessage{}, s.runErr
 	}
-	return biz.ChatMessage{ID: "u-1"}, biz.ChatMessage{ID: "a-1"}, nil
+	return biz.ChatMessage{ID: "u-1"}, biz.ChatMessage{ID: "a-1", Status: s.assistantStatus}, nil
 }
 func (s *capturingTeamRunner) SetMediator(biz.TeamMediatorPort)               {}
 func (s *capturingTeamRunner) SetAwaitHookProvider(biz.AwaitHookProvider)     {}
@@ -257,5 +258,32 @@ func TestChatAndDispatchCrossEntryVisibility(t *testing.T) {
 	}
 	if runner.calls != 1 {
 		t.Fatalf("runner calls = %d, want 1 after chat run finished", runner.calls)
+	}
+}
+
+// P0-1: when RunTurnFromInput returns waiting_human (HITL graph pause),
+// executeTeamTurnViaHooks must NOT terminalize root task as completed and must
+// NOT call HandleTeamTurnResult(completed) to tell Spirit the team finished.
+func TestExecuteTeamTurnViaHooks_WaitingHumanDoesNotCompleteOrNotifySpirit(t *testing.T) {
+	taskWriter := &stubTaskV2Writer{}
+	runner := &capturingTeamRunner{assistantStatus: biz.TeamRunStatusWaitingHuman}
+	starter := &capturingTeamStarter{}
+	orch := newTeamTurnTestOrch(&stubTaskV2Repo{writer: taskWriter}, runner, starter)
+
+	sess := biz.Session{ID: "team-sess-hitl", OwnerType: "team", TeamID: "team-1", ParentSessionID: "spirit-1"}
+	input := biz.TurnInput{SessionID: sess.ID, Content: "需要人工审批"}
+
+	_, aMsg, err := orch.executeTeamTurnViaHooks(contextWithPendingLoop(context.Background()), sess, input, nil, func() {})
+	if err != nil {
+		t.Fatalf("executeTeamTurnViaHooks: %v", err)
+	}
+	if aMsg.Status != biz.TeamRunStatusWaitingHuman {
+		t.Errorf("assistantMsg.Status = %q, want waiting_human", aMsg.Status)
+	}
+	if len(taskWriter.terminalized) != 0 {
+		t.Errorf("root task must stay non-terminal while waiting_human, got %+v", taskWriter.terminalized)
+	}
+	if starter.calls != 0 {
+		t.Errorf("HandleTeamTurnResult must not be called while waiting_human, got calls=%d status=%q", starter.calls, starter.status)
 	}
 }

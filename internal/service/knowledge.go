@@ -165,6 +165,15 @@ func (s *KnowledgeService) SetAgentMemoryProjector(p *bizknowledge.AgentMemoryPr
 	s.agentMem = p
 }
 
+// ExtractorRegistry exposes the multimodal Vision/Text extractor registry so
+// composition-root memory wiring can share it with ArtifactMediaCaptioner.
+func (s *KnowledgeService) ExtractorRegistry() *knowledge.ExtractorRegistry {
+	if s == nil {
+		return nil
+	}
+	return s.extractors
+}
+
 // knowledgeFlow 创建知识域流程日志发射器（无会话上下文；bus 为 nil 时仅进程日志）。
 func (s *KnowledgeService) knowledgeFlow(ctx context.Context) *event.TraceEmitter {
 	return event.NewTraceEmitterForRun(event.TraceEmitterOpts{
@@ -366,14 +375,12 @@ func (s *KnowledgeService) DeleteCollection(ctx context.Context, req *v1.DeleteC
 // inline 渲染，其余（word 等）attachment 下载。ServeContent 支持 Range（媒体拖动）。
 // 路由经 custom route 注册（同 artifact 下载模式），鉴权走标准 auth 过滤器。
 func (s *KnowledgeService) ServeDocumentAsset(w http.ResponseWriter, r *http.Request, id string) {
-	ref, err := s.uc.ResolveDocumentAsset(r.Context(), id)
-	if err != nil {
+	// C-01：先过租户与行级可见性门禁（NotFound 防泄漏），再解析磁盘路径。
+	if _, _, err := s.requireDocumentRead(r.Context(), id); err != nil {
 		writeAssetError(w, err)
 		return
 	}
-	// C-01：租户门禁（NotFound 防泄漏）。doc → collection 已在 biz 内取过，
-	// 此处为访问校验再取一次（廉价，与 GetCollection 其他调用点一致）。
-	_, _, err = s.requireDocumentRead(r.Context(), id)
+	ref, err := s.uc.ResolveDocumentAsset(r.Context(), id)
 	if err != nil {
 		writeAssetError(w, err)
 		return
@@ -416,17 +423,26 @@ func (s *KnowledgeService) ServeDocumentAsset(w http.ResponseWriter, r *http.Req
 		disposition = "inline"
 	}
 	w.Header().Set("Content-Type", mimeType)
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`%s; filename="%s"`, disposition, ref.Name))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	cd := mime.FormatMediaType(disposition, map[string]string{"filename": ref.Name})
+	if cd == "" {
+		cd = disposition
+	}
+	w.Header().Set("Content-Disposition", cd)
 	http.ServeContent(w, r, ref.Name, modTime, f)
 }
 
-// assetInlineAllowed 仅非可执行媒体允许 inline（HTML/JS 内联渲染有 XSS 风险，
+// assetInlineAllowed 仅非可执行媒体允许 inline（HTML/JS/SVG 内联渲染有 XSS 风险，
 // 与 artifact 下载 §13.7 同约束）。
-func assetInlineAllowed(mime string) bool {
-	return strings.HasPrefix(mime, "image/") ||
-		strings.HasPrefix(mime, "audio/") ||
-		strings.HasPrefix(mime, "video/") ||
-		mime == "application/pdf"
+func assetInlineAllowed(mimeType string) bool {
+	base := strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0]))
+	if base == "image/svg+xml" {
+		return false
+	}
+	return strings.HasPrefix(base, "image/") ||
+		strings.HasPrefix(base, "audio/") ||
+		strings.HasPrefix(base, "video/") ||
+		base == "application/pdf"
 }
 
 // writeAssetError 映射 biz 错误到 HTTP 状态码（原始流不走 kratos JSON 错误编码）。
@@ -1330,6 +1346,8 @@ func toProtoCollection(c biz.KnowledgeCollection) *v1.KnowledgeCollection {
 		// SP1-F 存储后端维度（local / team）。
 		VaultBackend: c.VaultBackend,
 		Space:        bizknowledge.EffectiveSpace(c),
+		// B4：本机目录不可达（如容器里没挂载）时标出，前端选择器据此禁选。
+		RootPathUnavailable: collectionRootUnavailable(c.RootPath),
 	}
 }
 
@@ -1361,8 +1379,12 @@ func isTextVaultDocument(doc biz.KnowledgeDocument) bool {
 		doc.MimeType == "application/xml" {
 		return true
 	}
-	switch strings.ToLower(filepath.Ext(doc.Source)) {
-	case ".md", ".markdown", ".txt", ".csv", ".json", ".xml", ".html", ".htm":
+	ext := strings.ToLower(filepath.Ext(doc.RelPath))
+	if ext == "" {
+		ext = strings.ToLower(filepath.Ext(doc.Source))
+	}
+	switch ext {
+	case ".md", ".markdown", ".txt", ".csv", ".tsv", ".log", ".json", ".yaml", ".yml", ".xml", ".html", ".htm":
 		return true
 	case ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg":
 		return false

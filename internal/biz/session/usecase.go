@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -113,7 +114,10 @@ type SessionSearchQuery struct {
 	// 或 fork 会话（parent_session_id 记来源但属根级对话，79 R6）；
 	// 排除团队成员会话等编排子会话；默认 false 保持兼容（内部调用方按需查询子会话）。
 	RootOnly  bool
-	Limit     int
+	// Lightweight=true 时数据层不取 runner_snapshot_json / state_json 两个大字段
+	// （B5 列表瘦身）；内部调用方默认 false，拿到完整行。
+	Lightweight bool
+	Limit       int
 	Offset    int
 	Page      int
 	PageSize  int
@@ -929,6 +933,62 @@ func (uc *SessionUsecase) Restore(ctx context.Context, id string) (Session, erro
 	return uc.sessionWriter.RestoreSession(ctx, id)
 }
 
+// sessionMetadataPatcher is an optional repo extension that applies key-level
+// metadata changes atomically in the database (B6).
+type sessionMetadataPatcher interface {
+	PatchSessionMetadata(ctx context.Context, id string, merge map[string]json.RawMessage, appendArrays map[string]json.RawMessage) error
+}
+
+// PatchMetadata merges top-level keys (mergeJSON, a JSON object) and appends to
+// top-level arrays (appendJSON, a JSON object of arrays) in metadata_json
+// without rewriting unrelated keys — concurrent writers no longer clobber
+// each other the way read-modify-write of the whole document does (B6).
+func (uc *SessionUsecase) PatchMetadata(ctx context.Context, id, mergeJSON, appendJSON string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return validationErr("session id is required")
+	}
+	merge, err := parseMetadataObject(mergeJSON, "metadata_merge_json")
+	if err != nil {
+		return err
+	}
+	appendArrays, err := parseMetadataObject(appendJSON, "metadata_append_json")
+	if err != nil {
+		return err
+	}
+	for k, v := range appendArrays {
+		var arr []json.RawMessage
+		if json.Unmarshal(v, &arr) != nil {
+			return validationErr(fmt.Sprintf("metadata_append_json.%s must be an array", k))
+		}
+	}
+	if len(merge) == 0 && len(appendArrays) == 0 {
+		return nil
+	}
+	p, ok := uc.sessionWriter.(sessionMetadataPatcher)
+	if !ok {
+		return apierror.Internal("SESSION", "metadata patch not supported by session store")
+	}
+	return p.PatchSessionMetadata(ctx, id, merge, appendArrays)
+}
+
+func parseMetadataObject(raw, field string) (map[string]json.RawMessage, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+		return nil, validationErr(field + " must be a JSON object")
+	}
+	for k := range out {
+		if strings.TrimSpace(k) == "" {
+			return nil, validationErr(field + " keys must be non-empty")
+		}
+	}
+	return out, nil
+}
+
 func (uc *SessionUsecase) Archive(ctx context.Context, id string) error {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -952,6 +1012,51 @@ func (uc *SessionUsecase) Archive(ctx context.Context, id string) error {
 	// 追问不再随下一条消息幽灵派发；持久行随队列批量 ReplaceAll 收敛删除。
 	uc.flushSessionPending(id)
 	return nil
+}
+
+// deletedSessionReader is an optional repo extension for reading trashed
+// sessions during RestoreSession authorization checks.
+type deletedSessionReader interface {
+	GetSessionByIDIncludingDeleted(ctx context.Context, id string) (Session, error)
+}
+
+// sessionTrashPurger is an optional repo extension for permanently purging
+// expired recycle-bin sessions.
+type sessionTrashPurger interface {
+	PurgeDeletedSessionsBefore(ctx context.Context, cutoffRFC3339 string, limit int) ([]string, error)
+}
+
+// GetIncludingDeleted returns a session even if it is soft-deleted in the recycle bin.
+func (uc *SessionUsecase) GetIncludingDeleted(ctx context.Context, id string) (Session, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return Session{}, validationErr("session id is required")
+	}
+	if r, ok := uc.sessionReader.(deletedSessionReader); ok {
+		return r.GetSessionByIDIncludingDeleted(ctx, id)
+	}
+	return uc.sessionReader.GetSessionByID(ctx, id)
+}
+
+// PurgeExpiredTrash permanently deletes trashed sessions older than retentionDays
+// and cleans up their attachment blobs.
+func (uc *SessionUsecase) PurgeExpiredTrash(ctx context.Context, retentionDays, limit int) (int, error) {
+	if retentionDays <= 0 {
+		retentionDays = 30
+	}
+	purger, ok := uc.sessionMutator.(sessionTrashPurger)
+	if !ok {
+		return 0, nil
+	}
+	cutoff := time.Now().UTC().AddDate(0, 0, -retentionDays).Format(time.RFC3339)
+	ids, err := purger.PurgeDeletedSessionsBefore(ctx, cutoff, limit)
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range ids {
+		uc.purgeSessionAttachments(ctx, id)
+	}
+	return len(ids), nil
 }
 
 func (uc *SessionUsecase) Delete(ctx context.Context, id string) error {
@@ -982,14 +1087,11 @@ func (uc *SessionUsecase) Delete(ctx context.Context, id string) error {
 			LogPair{Key: "session_id", Value: id}, LogPair{Key: "agent_id", Value: sess.AgentID})
 		return err
 	}
-	// 89 FR-7：DB 侧 cascadeDeleteBySession 已清 pending_queue_entries；内存
-	// 队列同步清空，防批量 ReplaceAll 把已删会话条目插回（FK 违例/幽灵行）。
+	// 89 FR-7：内存队列同步清空，避免软删后队列中仍有待执行条目。
 	uc.flushSessionPending(id)
-	// T-3（2026-10-26 评审二轮）：级联清理会话附件 blob——此前会话删除后
-	// 附件 FS 目录无属主残留，随部署时间无界增长。仅 Delete 触发；Archive
-	// 为可恢复冻结，附件保留。
-	uc.purgeSessionAttachments(ctx, id)
-	uc.flowDone(ctx, id, "session.delete", "会话已删除",
+	// A1 真回收站语义：软删除保留会话历史与附件以便 Restore 完整恢复；
+	// 附件随 PurgeExpiredTrash 永久清理时一并回收。
+	uc.flowDone(ctx, id, "session.delete", "会话已移入回收站",
 		LogPair{Key: "session_id", Value: id}, LogPair{Key: "agent_id", Value: sess.AgentID})
 	return nil
 }

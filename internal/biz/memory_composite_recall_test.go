@@ -317,7 +317,7 @@ type l2StoreStub struct {
 	gotVec []float32
 }
 
-func (s *l2StoreStub) RecallL2Episodes(_ context.Context, _, _, _ string, vec []float32, _ int32) ([][]byte, error) {
+func (s *l2StoreStub) RecallL2Episodes(_ context.Context, _, _, _, _ string, vec []float32, _ int32) ([][]byte, error) {
 	s.gotVec = vec
 	return nil, nil
 }

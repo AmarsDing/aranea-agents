@@ -497,8 +497,9 @@ func (u *Usecase) ResolveDocumentAsset(ctx context.Context, docID string) (Docum
 			}
 			return DocumentAssetRef{}, apierror.Internal("knowledge", "vault: stat asset %s", rel).WithCause(err)
 		}
-		if name == "" {
-			name = filepath.Base(abs)
+		// Vault 文档以当前 rel_path 末段为权威文件名（改名只更新 rel_path，source 可能仍是旧名）。
+		if base := filepath.Base(abs); base != "" && base != "." {
+			name = base
 		}
 		return DocumentAssetRef{AbsPath: abs, Name: name, MimeType: doc.MimeType, ModTime: info.ModTime()}, nil
 	}

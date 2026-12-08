@@ -174,6 +174,7 @@ type StepV2Writer interface {
 	// must treat updated=false as idempotent success and skip event
 	// publication and turn resumption.
 	CompleteClarificationStep(ctx context.Context, s Step) (updated bool, err error)
+	CompleteConfirmStep(ctx context.Context, s Step) (updated bool, err error)
 }
 
 type StepV2Repo interface {

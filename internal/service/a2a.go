@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -197,8 +198,11 @@ func (s *A2AService) Invoke(ctx context.Context, req *v1.A2AInvokeRequest) (*v1.
 	var errMsg string
 	if runErr != nil {
 		status = "error"
+		if errors.Is(runErr, context.DeadlineExceeded) {
+			status = "timeout"
+		}
 		errMsg = runErr.Error()
-		a2aInvokeTotal.WithLabelValues(callerKey, calleeID, "error").Inc()
+		a2aInvokeTotal.WithLabelValues(callerKey, calleeID, status).Inc()
 	} else {
 		a2aInvokeTotal.WithLabelValues(callerKey, calleeID, "success").Inc()
 	}
@@ -207,10 +211,12 @@ func (s *A2AService) Invoke(ctx context.Context, req *v1.A2AInvokeRequest) (*v1.
 	inv.ResultJSON = result
 	inv.ErrorMessage = errMsg
 	inv.DurationMs = durationMs
-	if err := s.uc.FinishInvocation(ctx, inv); err != nil {
+	persistCtx, persistCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer persistCancel()
+	if err := s.uc.FinishInvocation(persistCtx, inv); err != nil {
 		s.lg.Warn("finish a2a invocation failed", loggateway.Err(err), loggateway.Str("invoke_id", inv.ID))
 	}
-	if err := s.uc.AppendAudit(ctx, biz.A2AAuditEntry{
+	if err := s.uc.AppendAudit(persistCtx, biz.A2AAuditEntry{
 		InvokeID:      inv.ID,
 		CalleeAgentID: calleeID,
 		Capability:    capability,
@@ -316,7 +322,38 @@ func (s *A2AService) RegisterRemoteAgent(ctx context.Context, req *v1.RegisterRe
 		AuthType:       req.GetAuthType(),
 		AuthConfigJSON: req.GetAuthConfigJson(),
 		Enabled:        enabled,
+		OrgID:          req.GetOrgId(),
 	})
+	if err != nil {
+		return nil, err
+	}
+	return toProtoRemoteAgent(item), nil
+}
+
+// UpdateRemoteAgent updates mutable metadata, enabled flag, or federation org link.
+func (s *A2AService) UpdateRemoteAgent(ctx context.Context, req *v1.UpdateRemoteAgentRequest) (*v1.A2ARemoteAgent, error) {
+	if err := requireA2AAdmin(ctx); err != nil {
+		return nil, err
+	}
+	item, err := s.uc.UpdateRemoteAgent(ctx, biz.UpdateRemoteAgentInput{
+		ID:          req.GetId(),
+		DisplayName: req.DisplayName,
+		Workspace:   req.Workspace,
+		Enabled:     req.Enabled,
+		OrgID:       req.OrgId,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toProtoRemoteAgent(item), nil
+}
+
+// ProbeRemoteAgent probes a remote agent on demand, refreshing card and health.
+func (s *A2AService) ProbeRemoteAgent(ctx context.Context, req *v1.ProbeRemoteAgentRequest) (*v1.A2ARemoteAgent, error) {
+	if err := requireA2AAdmin(ctx); err != nil {
+		return nil, err
+	}
+	item, err := s.uc.ProbeRemoteAgent(ctx, req.GetId())
 	if err != nil {
 		return nil, err
 	}
@@ -433,17 +470,19 @@ func toProtoA2ACard(c biz.A2AAgentCard) *v1.A2AAgentCard {
 
 func toProtoRemoteAgent(r biz.A2ARemoteAgent) *v1.A2ARemoteAgent {
 	return &v1.A2ARemoteAgent{
-		Id:             r.ID,
-		Workspace:      r.Workspace,
-		DisplayName:    r.DisplayName,
-		RemoteUrl:      r.RemoteURL,
-		AgentCardUrl:   r.AgentCardURL,
-		AuthType:       r.AuthType,
-		Enabled:        r.Enabled,
-		DiscoveredCard: toProtoA2ACard(r.DiscoveredCard),
-		CreatedAt:      r.CreatedAt,
-		UpdatedAt:      r.UpdatedAt,
-		Healthy:        r.LastHealthOK,
-		LastHealthAt:   r.LastHealthAt,
+		Id:              r.ID,
+		Workspace:       r.Workspace,
+		DisplayName:     r.DisplayName,
+		RemoteUrl:       r.RemoteURL,
+		AgentCardUrl:    r.AgentCardURL,
+		AuthType:        r.AuthType,
+		Enabled:         r.Enabled,
+		DiscoveredCard:  toProtoA2ACard(r.DiscoveredCard),
+		CreatedAt:       r.CreatedAt,
+		UpdatedAt:       r.UpdatedAt,
+		Healthy:         r.LastHealthOK,
+		LastHealthAt:    r.LastHealthAt,
+		OrgId:           r.OrgID,
+		LastHealthError: r.LastHealthError,
 	}
 }

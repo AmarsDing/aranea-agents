@@ -133,8 +133,7 @@ func (u *MailSyncUsecase) prepareOutgoing(ctx context.Context, userID string, ou
 }
 
 // carryAttachments 把已有的附件带上：从草稿继续（草稿里存过的附件，含当初转发带上的），
-// 或者转发（原信的附件）。有草稿时以草稿为准，避免转发附件带两份。
-// shortcut: 草稿里已有的附件 P1 不能单个去掉，要去掉就删草稿重写。
+// 或者转发（原信的附件）。有草稿时以草稿为准，避免转发附件带两份；支持 ExcludeAttachmentIDs 排除已删附件。
 func (u *MailSyncUsecase) carryAttachments(ctx context.Context, userID string, out *MailOutgoing) error {
 	src := out.ForwardOfID
 	if out.DraftID != "" {
@@ -150,7 +149,14 @@ func (u *MailSyncUsecase) carryAttachments(ctx context.Context, userID string, o
 	if err != nil {
 		return err
 	}
+	excluded := make(map[string]bool, len(out.ExcludeAttachmentIDs))
+	for _, id := range out.ExcludeAttachmentIDs {
+		excluded[id] = true
+	}
 	for _, m := range metas {
+		if excluded[m.ID] {
+			continue
+		}
 		full, err := u.attachments.GetMailAttachment(ctx, m.ID, userID)
 		if err != nil {
 			return err

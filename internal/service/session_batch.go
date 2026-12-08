@@ -67,7 +67,7 @@ func (s *SessionService) BatchPreviewSessions(ctx context.Context, req *v1.Batch
 		Mode:            req.GetMode(),
 		IDs:             req.GetIds(),
 		OlderThanDays:   int(req.GetOlderThanDays()),
-		Scope:           batchScopeFromProto(req.GetScope()),
+		Scope:           enforceBatchScope(ctx, batchScopeFromProto(req.GetScope())),
 		IncludeArchived: req.GetIncludeArchived(),
 	})
 	if err != nil {
@@ -80,7 +80,7 @@ func (s *SessionService) BatchArchiveSessions(ctx context.Context, req *v1.Batch
 	if err := validateBatchHTTPRequest(req.GetIds(), req.GetOlderThanDays()); err != nil {
 		return nil, err
 	}
-	out, err := s.uc.BatchArchive(ctx, req.GetIds(), int(req.GetOlderThanDays()), batchScopeFromProto(req.GetScope()))
+	out, err := s.uc.BatchArchive(ctx, req.GetIds(), int(req.GetOlderThanDays()), enforceBatchScope(ctx, batchScopeFromProto(req.GetScope())))
 	if err != nil {
 		return nil, mapSessionErr(err)
 	}
@@ -97,7 +97,7 @@ func (s *SessionService) BatchDeleteSessions(ctx context.Context, req *v1.BatchD
 	if err := validateBatchHTTPRequest(req.GetIds(), req.GetOlderThanDays()); err != nil {
 		return nil, err
 	}
-	out, err := s.uc.BatchDelete(ctx, req.GetIds(), int(req.GetOlderThanDays()), batchScopeFromProto(req.GetScope()), req.GetIncludeArchived())
+	out, err := s.uc.BatchDelete(ctx, req.GetIds(), int(req.GetOlderThanDays()), enforceBatchScope(ctx, batchScopeFromProto(req.GetScope())), req.GetIncludeArchived())
 	if err != nil {
 		return nil, mapSessionErr(err)
 	}

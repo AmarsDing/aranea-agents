@@ -176,8 +176,8 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
   background: var(--color-surface-solid)
   min-width: 200px
   max-width: 260px
-  padding: 10px
-  font-size: 12px
+  padding: var(--nt-space-3)
+  font-size: var(--nt-fs-caption)
   color: var(--color-text-primary)
   box-shadow: 0 2px 8px color-mix(in srgb, var(--color-shadow) 8%, transparent)
   transition: border-color 0.3s ease, box-shadow 0.3s ease, background 0.3s ease, border-width 0.15s ease
@@ -207,7 +207,7 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
 .observe-node__header
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
 
 .observe-node__dot
   width: 8px
@@ -231,7 +231,7 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
     background: var(--color-warning)
 
 .observe-node__name
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   font-weight: 600
   flex: 1
   min-width: 0
@@ -243,7 +243,7 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
 .observe-node__members
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
   margin-top: var(--nt-space-2)
 
 .observe-node__avatars
@@ -260,7 +260,7 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
   display: flex
   align-items: center
   justify-content: center
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   border: 2px solid var(--color-surface-solid)
   overflow: visible
@@ -271,7 +271,7 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
   &--more
     background: var(--color-surface-soft)
     color: var(--color-text-secondary)
-    font-size: 10px
+    font-size: var(--nt-fs-micro)
 
 .observe-node__avatar-img
   width: 100%
@@ -306,7 +306,7 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
     background: var(--color-text-tertiary)
 
 .observe-node__member-names
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   font-weight: 500
   color: var(--color-text-primary)
   min-width: 0
@@ -317,11 +317,11 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
 .observe-node__team-badge
   flex-shrink: 0
   margin-left: var(--nt-space-1)
-  padding: 1px 5px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
   border-radius: 8px
   background: var(--q-primary)
   color: var(--color-on-accent)
-  font-size: 9px
+  font-size: var(--nt-fs-micro)
   font-weight: 600
   line-height: 1.4
 
@@ -330,14 +330,14 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
   margin-top: var(--nt-space-2)
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
 
 .observe-node__progress-bar
   flex: 1
   animation: observe-progress-breathe 1.6s ease-in-out infinite
 
 .observe-node__progress-label
-  font-size: 10px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
   flex-shrink: 0
 
@@ -346,9 +346,9 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
   display: flex
   align-items: center
   gap: var(--nt-space-1)
-  margin-top: 6px
+  margin-top: var(--nt-space-2)
   color: var(--color-text-tertiary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
 
 .observe-node__action-text
   overflow: hidden
@@ -360,9 +360,9 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
   display: flex
   align-items: center
   gap: var(--nt-space-1)
-  margin-top: 6px
+  margin-top: var(--nt-space-2)
   color: var(--color-danger)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
 
 .observe-node__error-text
   overflow: hidden
@@ -374,8 +374,8 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
   display: flex
   align-items: center
   gap: var(--nt-space-1)
-  margin-top: 6px
-  font-size: 10px
+  margin-top: var(--nt-space-2)
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-tertiary)
 
 // ── Entry/Exit markers ──
@@ -387,7 +387,7 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
   width: 4px
   height: 60%
   background: var(--color-success)
-  border-radius: 2px 0 0 2px
+  border-radius: var(--nt-radius-pill) 0 0 var(--nt-radius-pill)
 
 .observe-node__exit-marker
   position: absolute
@@ -397,13 +397,13 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
   width: 4px
   height: 60%
   background: var(--color-accent)
-  border-radius: 0 2px 2px 0
+  border-radius: 0 var(--nt-radius-pill) var(--nt-radius-pill) 0
 
 // ── Description ──
 .observe-node__description
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
   color: var(--color-text-secondary)
-  margin-top: 6px
+  margin-top: var(--nt-space-2)
   overflow: hidden
   text-overflow: ellipsis
   white-space: nowrap
@@ -413,9 +413,9 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
   display: flex
   align-items: center
   gap: var(--nt-space-1)
-  margin-top: 6px
+  margin-top: var(--nt-space-2)
   color: var(--color-text-secondary)
-  font-size: 11px
+  font-size: var(--nt-fs-micro)
 
 .observe-node__text-output-text
   overflow: hidden
@@ -427,7 +427,7 @@ const durationLabel = computed(() => formatDuration(props.data.durationMs));
   0%, 100%
     box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-warning) 40%, transparent)
   50%
-    box-shadow: 0 0 0 8px transparent
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--color-warning) 0%, transparent)
 
 @keyframes observe-progress-breathe
   0%, 100%

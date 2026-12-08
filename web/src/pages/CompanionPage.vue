@@ -339,6 +339,6 @@ const fileInputRef = workspace.fileRef;
     position: absolute
     border-radius: 50%
     background: radial-gradient(circle, var(--color-accent-hover), var(--color-accent) 55%, transparent 75%)
-    box-shadow: 0 0 8px rgba(var(--hud-cyan-rgb), 0.8), 0 0 2px var(--color-text-primary)
+    box-shadow: var(--nt-glow-accent)
     will-change: transform, opacity
 </style>

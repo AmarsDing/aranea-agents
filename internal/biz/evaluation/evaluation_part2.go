@@ -4,6 +4,7 @@ import (
 	"aranea-agents/pkg/apierror"
 	"context"
 	"encoding/json"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +16,9 @@ func (u *Usecase) TouchRunLease(ctx context.Context, id string) error {
 	id = strings.TrimSpace(id)
 	if id == "" || u == nil || u.runs == nil {
 		return nil
+	}
+	if ls, ok := u.runs.(RunLeaseStore); ok {
+		return ls.TouchRunLease(ctx, id, NextLeaseUntil())
 	}
 	run, err := u.runs.GetRun(ctx, id)
 	if err != nil {
@@ -53,6 +57,12 @@ func (u *Usecase) AnnotateCaseResult(ctx context.Context, runID, resultID string
 	if strings.TrimSpace(runID) == "" || strings.TrimSpace(resultID) == "" {
 		return CaseResult{}, apierror.BadRequest("EVAL", "run_id and result_id are required")
 	}
+	if !patch.ClearHumanScore && patch.HumanScore != nil {
+		s := float64(*patch.HumanScore)
+		if math.IsNaN(s) || math.IsInf(s, 0) || s < 0 || s > 1 {
+			return CaseResult{}, apierror.BadRequest("EVAL", "human_score must be within [0, 1]")
+		}
+	}
 	if strings.TrimSpace(patch.AnnotatedBy) == "" {
 		patch.AnnotatedBy = "system"
 	}
@@ -69,15 +79,31 @@ func (u *Usecase) ListCases(ctx context.Context, datasetID string) ([]Case, erro
 }
 
 // UpdateCase updates one case's input / expected output / metadata.
+// Empty MetadataJSON preserves the existing metadata instead of clearing it;
+// non-empty MetadataJSON must be valid JSON.
 func (u *Usecase) UpdateCase(ctx context.Context, c Case) (Case, error) {
 	c.DatasetID = strings.TrimSpace(c.DatasetID)
 	c.ID = strings.TrimSpace(c.ID)
 	c.Input = strings.TrimSpace(c.Input)
+	c.MetadataJSON = strings.TrimSpace(c.MetadataJSON)
 	if c.DatasetID == "" || c.ID == "" {
 		return Case{}, apierror.BadRequest("EVAL", "dataset_id and id are required")
 	}
 	if c.Input == "" {
 		return Case{}, apierror.BadRequest("EVAL", "input is required")
+	}
+	if c.MetadataJSON != "" && !json.Valid([]byte(c.MetadataJSON)) {
+		return Case{}, apierror.BadRequest("EVAL", "metadata_json must be valid JSON")
+	}
+	if c.MetadataJSON == "" {
+		if existing, err := u.cases.ListCases(ctx, c.DatasetID); err == nil {
+			for _, cur := range existing {
+				if cur.ID == c.ID {
+					c.MetadataJSON = cur.MetadataJSON
+					break
+				}
+			}
+		}
 	}
 	out, err := u.cases.UpdateCase(ctx, c)
 	if err != nil {

@@ -36,8 +36,6 @@ var (
 		// public 豁免留痕一致（GetICalFeed 不登记权限项；该前缀下无其他路由）。
 		"/v1/office/calendar/feeds/",
 	}
-	// authSecretKey is the secret key used for signing JWT tokens.
-	authSecretKey = authSecretFromEnv("KRATOS_AUTH_SECRET")
 	// cookieName is the name of the cookie that stores the authorization token.
 	cookieName = cookieNameFromEnv("KRATOS_AUTH_COOKIE")
 	// ErrUnauthorized indicates that the token is invalid.
@@ -110,6 +108,7 @@ func Middleware(lg loggateway.Logger) httpm.FilterFunc {
 	if lg == nil {
 		lg = loggateway.NewNoop()
 	}
+	_ = currentAuthSecret()
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if HTTPAuthBypassEnabled() {
@@ -157,7 +156,7 @@ func Middleware(lg loggateway.Logger) httpm.FilterFunc {
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
 			}
-			auth, err := ParseToken(tokenStr, authSecretKey)
+			auth, err := ParseToken(tokenStr, currentAuthSecret())
 			if err != nil {
 				// K2: 登录失败 Warn 需节流防爆破刷屏（10s 窗口，简单计数）。
 				if ok, suppressed := tokenInvalidThrottle.allow(); ok {
@@ -192,7 +191,7 @@ func SetCookie(ctx context.Context, userID int64, access string, expiresAt time.
 	if !ok {
 		return fmt.Errorf("failed to get transport from context")
 	}
-	token, err := GenerateToken(userID, access, authSecretKey, expiresAt)
+	token, err := GenerateToken(userID, access, currentAuthSecret(), expiresAt)
 	if err != nil {
 		return err
 	}
@@ -209,13 +208,13 @@ func SetCookie(ctx context.Context, userID int64, access string, expiresAt time.
 // Deprecated(transition): P1 起登录链路改用 IssueTokenForPrincipal 以携带
 // roles/clearance/tv claims；本函数仅兼容无角色的旧调用点。
 func IssueTokenForWorkspace(userID int64, access, workspaceID string, expiresAt time.Time) (string, error) {
-	return GenerateTokenForWorkspace(userID, access, workspaceID, authSecretKey, expiresAt)
+	return GenerateTokenForWorkspace(userID, access, workspaceID, currentAuthSecret(), expiresAt)
 }
 
 // IssueTokenForPrincipal generates a JWT carrying the full P1 claim set
 // (roles/clearance/tv) using the server secret. 登录链路唯一入口（P1-2）。
 func IssueTokenForPrincipal(p Principal, expiresAt time.Time) (string, error) {
-	return GenerateTokenForPrincipal(p, authSecretKey, expiresAt)
+	return GenerateTokenForPrincipal(p, currentAuthSecret(), expiresAt)
 }
 
 // SetCookieWithToken sets the login cookie from an already-issued token so

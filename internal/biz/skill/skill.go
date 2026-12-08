@@ -848,9 +848,13 @@ func (u *Usecase) Publish(ctx context.Context, id string) (Skill, error) {
 	// E2E-E2：publish fail-closed。发布是可见性跃迁（published+enabled ⇒ 经
 	// ListEnabledPublishedSkillCandidates 进入运行时路由面），必须受与改动
 	// 同类资源一致的 mutate 门禁：非属主租户拒绝；共享草稿（workspace_id
-	// 空串，含历史 fail-open 注册遗留行）禁止租户发布、仅 system 旁可流转。
-	if err := workspace.AssertWorkspaceMutate(workspace.IDFromContext(ctx), cur.WorkspaceID); err != nil {
-		return Skill{}, err
+	// 空串，如磁盘同步导入的全局技能）仅允许 system、superadmin 或 default
+	// 工作区管理员发布，其它租户保持 fail-closed。
+	callerWS := workspace.IDFromContext(ctx)
+	if err := workspace.AssertWorkspaceMutate(callerWS, cur.WorkspaceID); err != nil {
+		if cur.WorkspaceID != "" || !canMutateSharedSkill(ctx, callerWS) {
+			return Skill{}, err
+		}
 	}
 	body, bodyErr := u.repo.GetLatestSkillMarkdown(ctx, id)
 	if bodyErr != nil {
@@ -1385,6 +1389,21 @@ func requireAdminAccess(ctx context.Context) error {
 		return apierror.Forbidden("SKILL", "admin access required")
 	}
 	return nil
+}
+
+// canMutateSharedSkill 与 service.canMutateSharedResource 同口径：
+// 超级管理员任意工作区可操作共享技能（workspace_id=""）；default 工作区的
+// 管理员/系统管理员可操作共享技能（如磁盘目录同步的全局技能）；非 default
+// 租户管理员仍严格 fail-closed。
+func canMutateSharedSkill(ctx context.Context, callerWS string) bool {
+	claims, ok := authpkg.FromContext(ctx)
+	if !ok || claims == nil {
+		return false
+	}
+	if claims.HasRole("superadmin") {
+		return true
+	}
+	return callerWS == workspace.DefaultWorkspaceID && (claims.HasAdminAccess() || claims.HasRole("sysadmin"))
 }
 
 // RequireAdminAccess 导出管理员门禁，供 biz 根包的 skill 治理能力（合并/去重）

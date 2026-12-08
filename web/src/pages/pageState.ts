@@ -23,7 +23,12 @@ export type PageStateInput = {
  * 五态判定：无权限 > 全量失败 > 加载中 > 空数据；有数据时失败降级为 `partial`，
  * 列表照常渲染，只在上方加紧凑横幅。返回 `null` 表示正常渲染列表。
  */
-export function resolvePageState({ loading, error, count, forbidden = false }: PageStateInput): PageStateVariant | null {
+export function resolvePageState({
+  loading,
+  error,
+  count,
+  forbidden = false,
+}: PageStateInput): PageStateVariant | null {
   const hasRows = count > 0;
   if (forbidden) return hasRows ? 'partial' : 'forbidden';
   if (error) return hasRows ? 'partial' : 'error';

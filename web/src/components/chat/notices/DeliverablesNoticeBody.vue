@@ -35,7 +35,7 @@ const { t } = useI18n();
   gap: var(--nt-space-2)
   padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 8px
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   line-height: 1.5
   margin: var(--nt-space-1) 0
 
@@ -46,17 +46,17 @@ const { t } = useI18n();
 
     .notice-block__icon
       color: var(--color-accent)
-      margin-top: 2px
+      margin-top: calc(var(--nt-space-1) / 2)
 
   &__deliverables
     flex: 1
     min-width: 0
 
   &__deliverables-title
-    font-size: 12px
+    font-size: var(--nt-fs-caption)
     font-weight: 600
     color: var(--color-text-secondary)
-    margin-bottom: 2px
+    margin-bottom: calc(var(--nt-space-1) / 2)
 
     // ArtifactRefCard 默认带 20px 左缩进（工具结果语境），通知内对齐标题。
     :deep(.artifact-ref-card)
@@ -64,5 +64,5 @@ const { t } = useI18n();
 
   &__icon
     flex-shrink: 0
-    margin-top: 1px
+    margin-top: calc(var(--nt-space-1) / 2)
 </style>

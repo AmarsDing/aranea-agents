@@ -171,8 +171,8 @@ describe('Sessions 批量操作条', () => {
     await flushPromises();
 
     expect(wrapper.get('[data-test="bulk-bar"]').attributes('aria-busy')).toBe('true');
-    expect(wrapper.getComponent('[data-test="bulk-action-archive"]').props('loading')).toBe(true);
-    expect(wrapper.getComponent('[data-test="bulk-action-delete"]').props('disable')).toBe(true);
+    expect(wrapper.get('[data-test="bulk-action-archive"]').attributes('aria-busy')).toBe('true');
+    expect(wrapper.get('[data-test="bulk-action-delete"]').attributes('disabled')).toBeDefined();
 
     finish?.();
     await flushPromises();

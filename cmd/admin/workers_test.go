@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"os"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -9,6 +12,8 @@ import (
 	"aranea-agents/internal/cronrunner/jobs"
 	"aranea-agents/internal/service"
 	"aranea-agents/pkg/loggateway"
+
+	"github.com/go-kratos/kratos/v2/log"
 )
 
 // TestBackgroundWorkersConfigFromOutputToolSpillGCTypedNil 钉 D2-f-7（对抗评审
@@ -94,4 +99,148 @@ func TestShutdownStartupAndCommandDispatcherCancelsBeforeWaiting(t *testing.T) {
 	if !clean || cancellations != 2 {
 		t.Fatalf("shutdown clean=%t cancellations=%d, want cancellation to release the dispatcher before waiting", clean, cancellations)
 	}
+}
+
+type fakeBackgroundWorker struct {
+	started chan struct{}
+	exited  atomic.Bool
+}
+
+func (f *fakeBackgroundWorker) Start(ctx context.Context) {
+	close(f.started)
+	<-ctx.Done()
+	f.exited.Store(true)
+}
+
+func TestWorkerGroup_DrainsTrackedBackgroundWorkers(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	wg := newWorkerGroup()
+	w := &fakeBackgroundWorker{started: make(chan struct{})}
+
+	startBackgroundWorkers(ctx, &backgroundWorkersConfig{AutoMemory: w}, log.DefaultLogger, loggateway.NewNoop(), func() {}, wg)
+
+	select {
+	case <-w.started:
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("background worker did not start")
+	}
+
+	cancel()
+	if !wg.Wait(time.Second) {
+		t.Fatal("expected workerGroup.Wait to drain cleanly")
+	}
+	if !w.exited.Load() {
+		t.Fatal("worker did not finish before Wait returned")
+	}
+}
+
+func TestWorkerGroup_BoundedTimeoutOnHungWorker(t *testing.T) {
+	unblock := make(chan struct{})
+	defer close(unblock)
+	wg := newWorkerGroup()
+	wg.Go(context.Background(), "hung", func() { <-unblock })
+
+	if wg.Wait(40 * time.Millisecond) {
+		t.Fatal("expected Wait to return false when worker ignores cancellation")
+	}
+}
+
+type stubStoppableApp struct {
+	stopFn func() error
+}
+
+func (s stubStoppableApp) Stop() error {
+	if s.stopFn != nil {
+		return s.stopFn()
+	}
+	return nil
+}
+
+func TestShutdownSignalLoop_GracefulAndForceExitPolicy(t *testing.T) {
+	if shutdownForceExit <= postReadinessShutdownTimeout+commandDispatcherShutdownTimeout {
+		t.Fatalf("shutdownForceExit (%v) must exceed AfterStop budget (%v)",
+			shutdownForceExit, postReadinessShutdownTimeout+commandDispatcherShutdownTimeout)
+	}
+
+	t.Run("graceful stop returns without force exit", func(t *testing.T) {
+		ch := make(chan os.Signal, 2)
+		var stoppedWorkers, stoppedApp, exited atomic.Bool
+		ch <- syscall.SIGTERM
+		runShutdownSignalLoop(
+			ch,
+			func() { stoppedWorkers.Store(true) },
+			stubStoppableApp{stopFn: func() error { stoppedApp.Store(true); return nil }},
+			log.DefaultLogger,
+			time.Second,
+			func(int) { exited.Store(true) },
+		)
+		if !stoppedWorkers.Load() || !stoppedApp.Load() || exited.Load() {
+			t.Fatalf("workers=%v app=%v exited=%v", stoppedWorkers.Load(), stoppedApp.Load(), exited.Load())
+		}
+	})
+
+	t.Run("timeout forces exit with code 130", func(t *testing.T) {
+		ch := make(chan os.Signal, 2)
+		unblock := make(chan struct{})
+		defer close(unblock)
+		var exitCode atomic.Int32
+		ch <- syscall.SIGTERM
+		runShutdownSignalLoop(
+			ch,
+			func() {},
+			stubStoppableApp{stopFn: func() error { <-unblock; return nil }},
+			log.DefaultLogger,
+			40*time.Millisecond,
+			func(code int) { exitCode.Store(int32(code)) },
+		)
+		if exitCode.Load() != 130 {
+			t.Fatalf("exitCode = %d, want 130", exitCode.Load())
+		}
+	})
+
+	t.Run("stops app before background workers and enforces timeout on hung workers", func(t *testing.T) {
+		ch := make(chan os.Signal, 2)
+		var order []string
+		var mu atomic.Int32
+		ch <- syscall.SIGTERM
+		runShutdownSignalLoop(
+			ch,
+			func() {
+				if mu.Add(1) == 2 {
+					order = append(order, "workers")
+				}
+			},
+			stubStoppableApp{stopFn: func() error {
+				if mu.Add(1) == 1 {
+					order = append(order, "app")
+				}
+				return nil
+			}},
+			log.DefaultLogger,
+			time.Second,
+			func(int) { t.Error("unexpected force exit") },
+		)
+		if len(order) != 2 || order[0] != "app" || order[1] != "workers" {
+			t.Fatalf("expected app.Stop before stopBackgroundWorkers, got %v", order)
+		}
+
+		// Hung stopBackgroundWorkers must still be preempted by forceTimer (M4).
+		ch2 := make(chan os.Signal, 2)
+		unblock := make(chan struct{})
+		defer close(unblock)
+		var exitCode atomic.Int32
+		ch2 <- syscall.SIGTERM
+		runShutdownSignalLoop(
+			ch2,
+			func() { <-unblock },
+			stubStoppableApp{stopFn: func() error { return nil }},
+			log.DefaultLogger,
+			40*time.Millisecond,
+			func(code int) { exitCode.Store(int32(code)) },
+		)
+		if exitCode.Load() != 130 {
+			t.Fatalf("exitCode on hung workers = %d, want 130", exitCode.Load())
+		}
+	})
 }

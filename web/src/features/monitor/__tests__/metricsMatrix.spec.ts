@@ -80,10 +80,7 @@ describe('buildMetricsMatrix', () => {
   });
 
   it('每行最差单元格标记 worst，tone 与数值一致', () => {
-    const matrix = buildMetricsMatrix([
-      slice(15, { error_rate: 0.01 }),
-      slice(1440, { error_rate: 0.08 }),
-    ]);
+    const matrix = buildMetricsMatrix([slice(15, { error_rate: 0.01 }), slice(1440, { error_rate: 0.08 })]);
 
     const errorRow = matrix.rows.find((r) => r.key === 'error_rate')!;
     expect(errorRow.cells[1].worst).toBe(true);
@@ -100,6 +97,18 @@ describe('buildMetricsMatrix', () => {
     expect(matrix.worstCell?.key).toBe('error_rate');
     expect(matrix.worstCell?.windowMinutes).toBe(60);
     expect(matrix.worstCell?.tone).toBe('danger');
+  });
+
+  it('多个窗口均为 danger 时，worstCell 取实际最差数值而非首个 danger 单元格', () => {
+    const matrix = buildMetricsMatrix([
+      slice(15, { error_rate: 0.06, success_rate: 0.94 }),
+      slice(60, { error_rate: 0.35, success_rate: 0.65 }),
+      slice(360, { error_rate: 0.12, success_rate: 0.88 }),
+    ]);
+
+    expect(matrix.worstCell?.key).toBe('error_rate');
+    expect(matrix.worstCell?.windowMinutes).toBe(60);
+    expect(matrix.worstCell?.value).toBe(0.35);
   });
 
   it('零运行窗口的比率与 P95 视为无数据，不误报「成功率 0%」危险', () => {

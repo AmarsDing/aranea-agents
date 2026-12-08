@@ -81,14 +81,19 @@ func InvokeRemoteRegistry(ctx context.Context, remote biz.A2ARemoteAgent, capabi
 		if attempt > 0 {
 			backoff := backoffDuration(retryPolicy.InitialBackoff, retryPolicy.MaxBackoff, attempt-1)
 			lg.Info("A2A remote invoke retry", loggateway.StepID("a2a.invoke.remote_retry"), loggateway.Str("remote_url", targetURL), loggateway.Int("attempt", attempt+1), loggateway.Str("backoff", backoff.String()))
+			timer := time.NewTimer(backoff)
 			select {
-			case <-time.After(backoff):
+			case <-timer.C:
 			case <-ctx.Done():
+				timer.Stop()
 				return "", ctx.Err()
 			}
 		}
 		result, lastErr = client.SendMessage(ctx, params)
 		if lastErr == nil {
+			break
+		}
+		if ctx.Err() != nil {
 			break
 		}
 		if !isRetryableError(lastErr) {
@@ -116,11 +121,29 @@ func InvokeRemoteRegistry(ctx context.Context, remote biz.A2ARemoteAgent, capabi
 
 // backoffDuration computes exponential backoff: initialBackoff * 2^step, capped at maxBackoff.
 func backoffDuration(initial, max time.Duration, step int) time.Duration {
-	d := time.Duration(float64(initial) * math.Pow(2, float64(step)))
-	if d > max {
+	if initial <= 0 {
+		return 0
+	}
+	if step <= 0 {
+		if max > 0 && initial > max {
+			return max
+		}
+		return initial
+	}
+	if step >= 62 {
+		if max > 0 {
+			return max
+		}
+		return time.Duration(math.MaxInt64)
+	}
+	scaled := float64(initial) * math.Pow(2, float64(step))
+	if max > 0 && scaled >= float64(max) {
 		return max
 	}
-	return d
+	if scaled >= float64(math.MaxInt64) {
+		return time.Duration(math.MaxInt64)
+	}
+	return time.Duration(scaled)
 }
 
 func messageResultText(result *protocol.MessageResult) string {

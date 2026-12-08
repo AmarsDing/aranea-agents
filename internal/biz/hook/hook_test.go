@@ -293,6 +293,73 @@ func TestDeliveryIdempotencyKey(t *testing.T) {
 			t.Error("key is empty, want non-empty")
 		}
 	})
+
+	t.Run("distinct event_id produces distinct keys", func(t *testing.T) {
+		k1 := DeliveryIdempotencyKey("hook-1", map[string]any{"event_id": "e1", "event_type": "before_tool"})
+		k2 := DeliveryIdempotencyKey("hook-1", map[string]any{"event_id": "e2", "event_type": "before_tool"})
+		if k1 == k2 {
+			t.Errorf("distinct event_id collided: %q", k1)
+		}
+		k1Dup := DeliveryIdempotencyKey("hook-1", map[string]any{"event_id": "e1", "event_type": "before_tool"})
+		if k1 != k1Dup {
+			t.Errorf("identical event_id produced different keys: %q vs %q", k1, k1Dup)
+		}
+	})
+
+	t.Run("point fallback differentiates when event_type omitted", func(t *testing.T) {
+		k1 := DeliveryIdempotencyKey("hook-1", map[string]any{"point": "before_tool"})
+		k2 := DeliveryIdempotencyKey("hook-1", map[string]any{"point": "after_tool"})
+		if k1 == k2 {
+			t.Errorf("different point collided: %q", k1)
+		}
+	})
+}
+
+func TestMaskConfigSecret(t *testing.T) {
+	in := `{"callback_point":"before_tool","action":{"type":"notify","webhook_url":"https://example.com","webhook_secret":"s3cr3t"}}`
+	masked := MaskConfigSecret(in)
+	if strings.Contains(masked, "s3cr3t") {
+		t.Fatalf("plaintext secret leaked: %s", masked)
+	}
+	var cfg Config
+	if err := json.Unmarshal([]byte(masked), &cfg); err != nil {
+		t.Fatalf("masked JSON invalid: %v", err)
+	}
+	if cfg.Action.WebhookSecret != MaskedWebhookSecret {
+		t.Fatalf("WebhookSecret = %q, want %q", cfg.Action.WebhookSecret, MaskedWebhookSecret)
+	}
+	// Empty secret stays untouched.
+	noSecret := `{"callback_point":"before_tool","action":{"type":"notify","webhook_url":"https://example.com"}}`
+	if got := MaskConfigSecret(noSecret); got != noSecret {
+		t.Fatalf("expected unchanged JSON when secret absent, got %q", got)
+	}
+}
+
+func TestValidateConfigForSave_Rules(t *testing.T) {
+	lg := loggateway.NewNoop()
+	bad := []string{
+		`{"callback_point":"unknown_hook_point","action":{"type":"log"}}`,
+		`{"callback_point":"before_tool","action":{"type":"exec_shell"}}`,
+		`{"callback_point":"before_tool","action":{"type":"log","notify_max_retries":-1}}`,
+		`{"callback_point":"before_tool","action":{"type":"log","notify_max_retries":11}}`,
+		`{"callback_point":"before_tool","action":{"type":"log","notify_timeout_sec":-1}}`,
+		`{"callback_point":"before_tool","action":{"type":"log","notify_timeout_sec":61}}`,
+	}
+	for _, cfg := range bad {
+		if err := ValidateConfigForSave(cfg, lg); err == nil {
+			t.Errorf("expected error for invalid config %s", cfg)
+		}
+	}
+	good := []string{
+		`{"callback_point":"before_tool","action":{"type":"modify","notify_max_retries":0,"notify_timeout_sec":0}}`,
+		`{"callback_point":"BeforeAgent","action":{"type":"block"}}`,
+		`{"callback_point":"on_event","action":{"type":"notify","webhook_url":"https://example.com/h","notify_max_retries":10,"notify_timeout_sec":60}}`,
+	}
+	for _, cfg := range good {
+		if err := ValidateConfigForSave(cfg, lg); err != nil {
+			t.Errorf("unexpected error for valid config %s: %v", cfg, err)
+		}
+	}
 }
 
 func TestHook_CallbackPoint(t *testing.T) {

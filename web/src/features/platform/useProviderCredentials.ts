@@ -19,12 +19,25 @@ export function useProviderCredentials(deps: {
   const showSecretKey = ref(false);
   const revealingCredentials = ref(false);
   const credentialsLoadedFromServer = ref(false);
+  let revealedApiKey = '';
+  let revealedSecretKey = '';
+  let revealedHACandidateKeys = new Map<string, string>();
 
   function clearRevealedCredentialsFromForm() {
     if (credentialsLoadedFromServer.value) {
-      deps.providerForm.api_key = '';
-      deps.providerForm.secret_key = '';
-      deps.providerHAForm.haCandidates = deps.providerHAForm.haCandidates.map((c) => ({ ...c, apiKey: '' }));
+      if (deps.providerForm.api_key === revealedApiKey) {
+        deps.providerForm.api_key = '';
+      }
+      if (deps.providerForm.secret_key === revealedSecretKey) {
+        deps.providerForm.secret_key = '';
+      }
+      deps.providerHAForm.haCandidates = deps.providerHAForm.haCandidates.map((c) => {
+        const revealed = revealedHACandidateKeys.get(c.name.trim());
+        return revealed !== undefined && c.apiKey === revealed ? { ...c, apiKey: '' } : c;
+      });
+      revealedApiKey = '';
+      revealedSecretKey = '';
+      revealedHACandidateKeys = new Map();
       credentialsLoadedFromServer.value = false;
     }
   }
@@ -34,14 +47,23 @@ export function useProviderCredentials(deps: {
     revealingCredentials.value = true;
     try {
       const creds = await platformStore.revealCredentials(deps.editingId.value);
-      if (creds.api_key) deps.providerForm.api_key = creds.api_key;
-      if (creds.secret_key) deps.providerForm.secret_key = creds.secret_key;
+      if (creds.api_key) {
+        deps.providerForm.api_key = creds.api_key;
+        revealedApiKey = creds.api_key;
+      }
+      if (creds.secret_key) {
+        deps.providerForm.secret_key = creds.secret_key;
+        revealedSecretKey = creds.secret_key;
+      }
+      const nextHA = new Map<string, string>();
       for (const ha of creds.ha_candidates) {
         const idx = deps.providerHAForm.haCandidates.findIndex((c) => c.name.trim() === ha.name.trim());
         if (idx >= 0 && ha.api_key) {
           deps.providerHAForm.haCandidates[idx] = { ...deps.providerHAForm.haCandidates[idx], apiKey: ha.api_key };
+          nextHA.set(ha.name.trim(), ha.api_key);
         }
       }
+      revealedHACandidateKeys = nextHA;
       credentialsLoadedFromServer.value = true;
     } catch (error) {
       $q.notify({ type: 'negative', message: errorMessage(error) });
@@ -67,7 +89,15 @@ export function useProviderCredentials(deps: {
       return;
     }
     if (showApiKey.value) {
-      clearRevealedCredentialsFromForm();
+      if (credentialsLoadedFromServer.value) {
+        if (deps.providerForm.api_key === revealedApiKey) {
+          deps.providerForm.api_key = '';
+        }
+        revealedApiKey = '';
+        if (!showSecretKey.value) {
+          clearRevealedCredentialsFromForm();
+        }
+      }
       showApiKey.value = false;
       return;
     }
@@ -91,11 +121,12 @@ export function useProviderCredentials(deps: {
     }
     if (showSecretKey.value) {
       if (credentialsLoadedFromServer.value) {
-        deps.providerForm.secret_key = '';
+        if (deps.providerForm.secret_key === revealedSecretKey) {
+          deps.providerForm.secret_key = '';
+        }
+        revealedSecretKey = '';
         if (!showApiKey.value) {
-          deps.providerForm.api_key = '';
-          deps.providerHAForm.haCandidates = deps.providerHAForm.haCandidates.map((c) => ({ ...c, apiKey: '' }));
-          credentialsLoadedFromServer.value = false;
+          clearRevealedCredentialsFromForm();
         }
       }
       showSecretKey.value = false;

@@ -11,6 +11,22 @@ export type OfficeApp = {
   groupName: string | undefined;
   sortOrder: number | undefined;
   createdAt: wellKnownTimestamp | undefined;
+  kind: string | undefined;
+  targetPath: string | undefined;
+  launchArgs: string | undefined;
+  workingDir: string | undefined;
+  iconData: string | undefined;
+  // 网页应用登录态与自动登录元数据（永不含明文/密文密码或 Cookie）
+  authMode: string | undefined;
+  authUsername: string | undefined;
+  hasAuthSecret: boolean | undefined;
+  persistSession: boolean | undefined;
+  authLoginUrl: string | undefined;
+  authUserSelector: string | undefined;
+  authPassSelector: string | undefined;
+  authSubmitSelector: string | undefined;
+  authHeaderName: string | undefined;
+  authAutoSubmit: boolean | undefined;
 };
 
 // Encoded using RFC 3339, where generated output will always be Z-normalized
@@ -23,12 +39,27 @@ export type UpsertAppRequest = {
   //
   // Behaviors: REQUIRED
   name: string | undefined;
-  //
-  // Behaviors: REQUIRED
   url: string | undefined;
   icon: string | undefined;
   groupName: string | undefined;
   sortOrder: number | undefined;
+  kind: string | undefined;
+  targetPath: string | undefined;
+  launchArgs: string | undefined;
+  workingDir: string | undefined;
+  iconData: string | undefined;
+  // 网页应用登录配置（auth_secret 写后即弃，编辑留空保留原加密凭据）
+  authMode: string | undefined;
+  authUsername: string | undefined;
+  authSecret: string | undefined;
+  clearAuthSecret: boolean | undefined;
+  persistSession: boolean | undefined;
+  authLoginUrl: string | undefined;
+  authUserSelector: string | undefined;
+  authPassSelector: string | undefined;
+  authSubmitSelector: string | undefined;
+  authHeaderName: string | undefined;
+  authAutoSubmit: boolean | undefined;
 };
 
 export type DeleteAppRequest = {
@@ -41,10 +72,62 @@ export type ListAppsResponse = {
   items: OfficeApp[] | undefined;
 };
 
+export type FetchWebIconRequest = {
+  //
+  // Behaviors: REQUIRED
+  url: string | undefined;
+};
+
+export type FetchWebIconResponse = {
+  iconData: string | undefined;
+  pageTitle: string | undefined;
+  resolvedUrl: string | undefined;
+};
+
+export type ImportShortcutRequest = {
+  filename: string | undefined;
+  content: string | undefined;
+  localPath: string | undefined;
+  groupName: string | undefined;
+};
+
+export type LaunchAppRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+};
+
+export type LaunchAppResponse = {
+  launched: boolean | undefined;
+  message: string | undefined;
+};
+
+export type LocalShortcut = {
+  name: string | undefined;
+  shortcutPath: string | undefined;
+  targetPath: string | undefined;
+  source: string | undefined;
+};
+
+export type ListLocalShortcutsResponse = {
+  items: LocalShortcut[] | undefined;
+};
+
+export type ClearAppSessionRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+};
+
 export interface OfficeAppsService {
   ListApps(request: wellKnownEmpty): Promise<ListAppsResponse>;
   UpsertApp(request: UpsertAppRequest): Promise<OfficeApp>;
   DeleteApp(request: DeleteAppRequest): Promise<wellKnownEmpty>;
+  FetchWebIcon(request: FetchWebIconRequest): Promise<FetchWebIconResponse>;
+  ImportShortcut(request: ImportShortcutRequest): Promise<OfficeApp>;
+  LaunchApp(request: LaunchAppRequest): Promise<LaunchAppResponse>;
+  ClearAppSession(request: ClearAppSessionRequest): Promise<wellKnownEmpty>;
+  ListLocalShortcuts(request: wellKnownEmpty): Promise<ListLocalShortcutsResponse>;
 }
 
 type RequestType = {
@@ -112,6 +195,97 @@ export function createOfficeAppsServiceClient(
         service: "OfficeAppsService",
         method: "DeleteApp",
       }) as Promise<wellKnownEmpty>;
+    },
+    FetchWebIcon(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/office/apps/fetch-icon`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "OfficeAppsService",
+        method: "FetchWebIcon",
+      }) as Promise<FetchWebIconResponse>;
+    },
+    ImportShortcut(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/office/apps/import-shortcut`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "OfficeAppsService",
+        method: "ImportShortcut",
+      }) as Promise<OfficeApp>;
+    },
+    LaunchApp(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/office/apps/${request.id}/launch`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "OfficeAppsService",
+        method: "LaunchApp",
+      }) as Promise<LaunchAppResponse>;
+    },
+    ClearAppSession(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/office/apps/${request.id}/clear-session`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "OfficeAppsService",
+        method: "ClearAppSession",
+      }) as Promise<wellKnownEmpty>;
+    },
+    ListLocalShortcuts(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/office/apps/local-shortcuts`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "OfficeAppsService",
+        method: "ListLocalShortcuts",
+      }) as Promise<ListLocalShortcutsResponse>;
     },
   };
 }
@@ -247,7 +421,7 @@ export type ListMessagesRequest = {
   quadrant: string | undefined;
   page: number | undefined;
   pageSize: number | undefined;
-  // 视图：inbox（默认）| unread | flagged | task | attachments | sent | drafts | archived | spam | trash
+  // 视图：inbox（默认）| unread | action | flagged | task | attachments | sent | drafts | archived | spam | trash
   view: string | undefined;
   keyword: string | undefined;
   label: string | undefined;
@@ -284,6 +458,7 @@ export type MailboxSummary = {
   spamUnread: number | undefined;
   trash: number | undefined;
   labels: MailLabelCount[] | undefined;
+  actionNeeded: number | undefined;
 };
 
 export type MailAccountUnread = {
@@ -310,10 +485,11 @@ export type MarkMessagesRequest = {
   removeLabel: string | undefined;
 };
 
-// MarkAllReadRequest 把一个视图（可限定账户）里的未读全部标为已读。
+// MarkAllReadRequest 把一个视图（可限定账户和标签）里的未读全部标为已读。
 export type MarkAllReadRequest = {
   view: string | undefined;
   accountId: string | undefined;
+  label: string | undefined;
 };
 
 export type ListThreadRequest = {
@@ -434,6 +610,7 @@ export type SaveDraftRequest = {
   forwardOfId: string | undefined;
   attachments: OutgoingAttachment[] | undefined;
   bodyHtml: string | undefined;
+  excludeAttachmentIds: string[] | undefined;
 };
 
 export type SaveDraftResponse = {
@@ -525,10 +702,38 @@ export type SendMailRequest = {
   attachments: OutgoingAttachment[] | undefined;
   bodyHtml: string | undefined;
   sendAt: wellKnownTimestamp | undefined;
+  excludeAttachmentIds: string[] | undefined;
 };
 
 export type SendMailResponse = {
   sendId: string | undefined;
+};
+
+export type ClassifyMessageRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+};
+
+export type ClassifyMessageResponse = {
+  quadrant: string | undefined;
+  label: string | undefined;
+  reason: string | undefined;
+  source: string | undefined;
+};
+
+export type GenerateReplyDraftRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+  instruction: string | undefined;
+};
+
+export type GenerateReplyDraftResponse = {
+  subject: string | undefined;
+  to: string | undefined;
+  body: string | undefined;
+  source: string | undefined;
 };
 
 // OfficeTask 个人任务（负责人是调用者本人；邮件转任务与手工新建同表）。
@@ -541,7 +746,8 @@ export type OfficeTask = {
   status: string | undefined;
   createdAt: wellKnownTimestamp | undefined;
   updatedAt: wellKnownTimestamp | undefined;
-  // 负责人：assignee_kind 为空 = 本人；agent / team = 交办对象。
+  // 负责人：assignee_kind 为空 = 本人；agent / team = 交办对象（有承载会话）；
+  // tool / run / flow = 运行台的编码工具、几个工具一起做、流程（没有承载会话，进度看任务的执行）。
   assigneeKind: string | undefined;
   assigneeId: string | undefined;
   assigneeName: string | undefined;
@@ -744,6 +950,8 @@ export interface OfficeMailService {
   ListProviders(request: wellKnownEmpty): Promise<ListProvidersResponse>;
   TestAccount(request: TestAccountRequest): Promise<TestAccountResponse>;
   TriggerDigest(request: TriggerDigestRequest): Promise<TriggerDigestResponse>;
+  ClassifyMessage(request: ClassifyMessageRequest): Promise<ClassifyMessageResponse>;
+  GenerateReplyDraft(request: GenerateReplyDraftRequest): Promise<GenerateReplyDraftResponse>;
   // 个人任务（工作台「我的任务」）：只读写调用者本人的任务，仅需登录。
   ListOfficeTasks(request: ListOfficeTasksRequest): Promise<ListOfficeTasksResponse>;
   CreateOfficeTask(request: CreateOfficeTaskRequest): Promise<OfficeTask>;
@@ -1325,6 +1533,46 @@ export function createOfficeMailServiceClient(
         method: "TriggerDigest",
       }) as Promise<TriggerDigestResponse>;
     },
+    ClassifyMessage(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/office/mail/messages/${request.id}:classify`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "ClassifyMessage",
+      }) as Promise<ClassifyMessageResponse>;
+    },
+    GenerateReplyDraft(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/office/mail/messages/${request.id}:draftReply`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "GenerateReplyDraft",
+      }) as Promise<GenerateReplyDraftResponse>;
+    },
     ListOfficeTasks(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `v1/office/tasks`; // eslint-disable-line quotes
       const body = null;
@@ -1774,6 +2022,7 @@ export type OfficeEvent = {
   exdates: string | undefined;
   // 列表按范围展开重复日程时，这一项是哪天的那一次（YYYY-MM-DD）；非空 = 展开出来的一次，id 是系列的 id
   recurrenceDay: string | undefined;
+  seriesId: string | undefined;
 };
 
 export type CreateEventRequest = {
@@ -1809,7 +2058,7 @@ export type UpdateEventRequest = {
   startAt: wellKnownTimestamp | undefined;
   endAt: wellKnownTimestamp | undefined;
   timezone: string | undefined;
-  reminderMinutes: number | undefined;
+  reminderMinutes?: number;
   // 以下有 presence：不传 = 不改；传空串 / false = 清空（如去掉完成情况、取消全天）
   kind?: string;
   status?: string;
@@ -1820,6 +2069,7 @@ export type UpdateEventRequest = {
   color?: string;
   rrule?: string;
   exdates?: string;
+  recurrenceDay: string | undefined;
 };
 
 export type SearchEventsRequest = {
@@ -1843,6 +2093,7 @@ export type DeleteEventRequest = {
   //
   // Behaviors: REQUIRED
   id: string | undefined;
+  recurrenceDay: string | undefined;
 };
 
 export type ListEventsRangeRequest = {
@@ -2032,6 +2283,9 @@ export function createOfficeScheduleServiceClient(
       const path = `v1/office/events/${request.id}`; // eslint-disable-line quotes
       const body = null;
       const queryParams: string[] = [];
+      if (request.recurrenceDay) {
+        queryParams.push(`recurrenceDay=${encodeURIComponent(request.recurrenceDay.toString())}`)
+      }
       let uri = path;
       if (queryParams.length > 0) {
         uri += `?${queryParams.join("&")}`

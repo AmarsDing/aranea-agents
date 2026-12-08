@@ -7,6 +7,7 @@ import { confirm } from '../../composables/useAppConfirm';
 import { isForbiddenApiError, parseKratosApiError } from '../../utils/kratosError';
 import { listAgents } from '../agents/api';
 import type { Agent } from '../agents/types';
+import { SPIRIT_AGENT_KEY } from '../spirit/types';
 import { listTeams } from '../teams/api';
 import type { Team } from '../teams/types';
 import type { PlatformResourceInput } from '../platform/types';
@@ -68,7 +69,158 @@ export type OrgInspector =
   | { mode: 'edit'; nodeId: string }
   | { mode: 'create'; level: TaxonomyLevel; parentId: string };
 
-export type OrgNodeForm = { name: string; description: string; enabled: boolean };
+export type OrgNodeForm = { name: string; description: string; enabled: boolean; leadAgentId: string };
+
+export type SoloPresetKey = 'fullstack' | 'aiProduct';
+
+export type SoloPresetDeptSpec = {
+  name: string;
+  description: string;
+  positions: Array<{ name: string; description: string }>;
+};
+
+export type SoloPresetSpec = {
+  key: SoloPresetKey;
+  title: string;
+  badge: string;
+  defaultCompanyName: string;
+  companyDescription: string;
+  departments: SoloPresetDeptSpec[];
+};
+
+export function mergeCompanyLeadMetadata(rawMetadataJson: string | undefined, leadAgentId: string): string {
+  let meta: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(rawMetadataJson || '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      meta = { ...(parsed as Record<string, unknown>) };
+    }
+  } catch {
+    meta = {};
+  }
+  const trimmed = leadAgentId.trim();
+  if (trimmed) {
+    meta.company_lead_agent_id = trimmed;
+  } else {
+    delete meta.company_lead_agent_id;
+  }
+  return JSON.stringify(meta);
+}
+
+export function buildSoloCompanyPresets(t: (key: string) => string): SoloPresetSpec[] {
+  return [
+    {
+      key: 'fullstack',
+      title: t('domains.orgSolo.presets.fullstack.title'),
+      badge: t('domains.orgSolo.presets.fullstack.badge'),
+      defaultCompanyName: t('domains.orgSolo.presets.fullstack.defaultCompanyName'),
+      companyDescription: t('domains.orgSolo.presets.fullstack.companyDesc'),
+      departments: [
+        {
+          name: t('domains.orgSolo.presets.fullstack.deptProduct'),
+          description: t('domains.orgSolo.presets.fullstack.deptProductDesc'),
+          positions: [
+            {
+              name: t('domains.orgSolo.presets.fullstack.posProductPlanner'),
+              description: t('domains.orgSolo.presets.fullstack.posProductPlannerDesc'),
+            },
+            {
+              name: t('domains.orgSolo.presets.fullstack.posSystemArchitect'),
+              description: t('domains.orgSolo.presets.fullstack.posSystemArchitectDesc'),
+            },
+          ],
+        },
+        {
+          name: t('domains.orgSolo.presets.fullstack.deptEngineering'),
+          description: t('domains.orgSolo.presets.fullstack.deptEngineeringDesc'),
+          positions: [
+            {
+              name: t('domains.orgSolo.presets.fullstack.posBackend'),
+              description: t('domains.orgSolo.presets.fullstack.posBackendDesc'),
+            },
+            {
+              name: t('domains.orgSolo.presets.fullstack.posFrontend'),
+              description: t('domains.orgSolo.presets.fullstack.posFrontendDesc'),
+            },
+            {
+              name: t('domains.orgSolo.presets.fullstack.posQa'),
+              description: t('domains.orgSolo.presets.fullstack.posQaDesc'),
+            },
+          ],
+        },
+        {
+          name: t('domains.orgSolo.presets.fullstack.deptGrowth'),
+          description: t('domains.orgSolo.presets.fullstack.deptGrowthDesc'),
+          positions: [
+            {
+              name: t('domains.orgSolo.presets.fullstack.posTechContent'),
+              description: t('domains.orgSolo.presets.fullstack.posTechContentDesc'),
+            },
+            {
+              name: t('domains.orgSolo.presets.fullstack.posUserSupport'),
+              description: t('domains.orgSolo.presets.fullstack.posUserSupportDesc'),
+            },
+          ],
+        },
+      ],
+    },
+    {
+      key: 'aiProduct',
+      title: t('domains.orgSolo.presets.aiProduct.title'),
+      badge: t('domains.orgSolo.presets.aiProduct.badge'),
+      defaultCompanyName: t('domains.orgSolo.presets.aiProduct.defaultCompanyName'),
+      companyDescription: t('domains.orgSolo.presets.aiProduct.companyDesc'),
+      departments: [
+        {
+          name: t('domains.orgSolo.presets.aiProduct.deptAiCore'),
+          description: t('domains.orgSolo.presets.aiProduct.deptAiCoreDesc'),
+          positions: [
+            {
+              name: t('domains.orgSolo.presets.aiProduct.posPromptArch'),
+              description: t('domains.orgSolo.presets.aiProduct.posPromptArchDesc'),
+            },
+            {
+              name: t('domains.orgSolo.presets.aiProduct.posEvalTuning'),
+              description: t('domains.orgSolo.presets.aiProduct.posEvalTuningDesc'),
+            },
+          ],
+        },
+        {
+          name: t('domains.orgSolo.presets.aiProduct.deptAppEng'),
+          description: t('domains.orgSolo.presets.aiProduct.deptAppEngDesc'),
+          positions: [
+            {
+              name: t('domains.orgSolo.presets.aiProduct.posFullstack'),
+              description: t('domains.orgSolo.presets.aiProduct.posFullstackDesc'),
+            },
+            {
+              name: t('domains.orgSolo.presets.aiProduct.posProductUx'),
+              description: t('domains.orgSolo.presets.aiProduct.posProductUxDesc'),
+            },
+            {
+              name: t('domains.orgSolo.presets.aiProduct.posQaAuto'),
+              description: t('domains.orgSolo.presets.aiProduct.posQaAutoDesc'),
+            },
+          ],
+        },
+        {
+          name: t('domains.orgSolo.presets.aiProduct.deptBizGrowth'),
+          description: t('domains.orgSolo.presets.aiProduct.deptBizGrowthDesc'),
+          positions: [
+            {
+              name: t('domains.orgSolo.presets.aiProduct.posGrowthMarketing'),
+              description: t('domains.orgSolo.presets.aiProduct.posGrowthMarketingDesc'),
+            },
+            {
+              name: t('domains.orgSolo.presets.aiProduct.posCustomerSuccess'),
+              description: t('domains.orgSolo.presets.aiProduct.posCustomerSuccessDesc'),
+            },
+          ],
+        },
+      ],
+    },
+  ];
+}
 
 /**
  * 组织架构页：公司页签 → 部门栏 → 部门详情（主管、岗位与坐岗 Agent、所属团队）→ 右侧检视面板。
@@ -91,7 +243,15 @@ export function useOrgChart() {
   const keyword = ref('');
   const selection = reactive<Selection>(readSelection());
   const inspector = ref<OrgInspector>({ mode: 'closed' });
-  const form = reactive<OrgNodeForm>({ name: '', description: '', enabled: true });
+  const form = reactive<OrgNodeForm>({ name: '', description: '', enabled: true, leadAgentId: '' });
+  const soloWizardOpen = ref(false);
+  const wizardSaving = ref(false);
+  const wizardForm = reactive<{ preset: SoloPresetKey; companyName: string; leadAgentId: string }>({
+    preset: 'fullstack',
+    companyName: '',
+    leadAgentId: '',
+  });
+  const soloPresets = computed(() => buildSoloCompanyPresets(t));
 
   const tree = computed(() => platformStore.taxonomyTree);
   const q = computed(() => keyword.value.trim().toLowerCase());
@@ -253,13 +413,137 @@ export function useOrgChart() {
   }
 
   function openEdit(node: OrgNode) {
-    Object.assign(form, { name: node.name, description: node.description || '', enabled: node.enabled });
+    const leadAgentId =
+      node.level === 'company'
+        ? (companyLeadOf(node, agents.value)?.id ?? '')
+        : node.level === 'department'
+          ? node.dept_lead_agent_id || ''
+          : '';
+    Object.assign(form, {
+      name: node.name,
+      description: node.description || '',
+      enabled: node.enabled,
+      leadAgentId,
+    });
     inspector.value = { mode: 'edit', nodeId: node.id };
   }
 
   function openCreate(level: TaxonomyLevel, parent: OrgNode | null) {
-    Object.assign(form, { name: '', description: '', enabled: true });
+    const defaultLead =
+      level === 'company'
+        ? (agents.value.find((a) => a.agent_key === SPIRIT_AGENT_KEY || a.id === SPIRIT_AGENT_KEY)?.id ?? '')
+        : '';
+    Object.assign(form, { name: '', description: '', enabled: true, leadAgentId: defaultLead });
     inspector.value = { mode: 'create', level, parentId: parent?.id ?? '' };
+  }
+
+  function openSoloWizard() {
+    const defaultPreset = soloPresets.value[0];
+    const spirit = agents.value.find((a) => a.agent_key === SPIRIT_AGENT_KEY || a.id === SPIRIT_AGENT_KEY);
+    wizardForm.preset = 'fullstack';
+    wizardForm.companyName = defaultPreset?.defaultCompanyName ?? '';
+    wizardForm.leadAgentId = spirit?.id ?? '';
+    soloWizardOpen.value = true;
+  }
+
+  function selectSoloPreset(presetKey: SoloPresetKey) {
+    const prev = soloPresets.value.find((p) => p.key === wizardForm.preset);
+    const next = soloPresets.value.find((p) => p.key === presetKey);
+    wizardForm.preset = presetKey;
+    if (next && (!wizardForm.companyName.trim() || wizardForm.companyName.trim() === prev?.defaultCompanyName)) {
+      wizardForm.companyName = next.defaultCompanyName;
+    }
+  }
+
+  async function submitSoloWizard() {
+    if (wizardSaving.value) return;
+    const companyName = wizardForm.companyName.trim();
+    if (!companyName) {
+      $q.notify({ type: 'warning', message: t('domains.orgSolo.companyNameRequired') });
+      return;
+    }
+    const spec = soloPresets.value.find((p) => p.key === wizardForm.preset) ?? soloPresets.value[0];
+    if (!spec) return;
+    wizardSaving.value = true;
+    let createdCompanyId = '';
+    let createdDepts = 0;
+    let totalPositions = 0;
+    try {
+      const companySiblings = companiesOf(tree.value);
+      const createdCompany = await platformStore.addResource(RESOURCE, {
+        key: buildTaxonomyKey('company', companyName, ''),
+        name: companyName,
+        description: spec.companyDescription,
+        enabled: true,
+        sort_order: nextTaxonomySortOrder(companySiblings),
+        parent_id: '',
+        level: 'company',
+        config_json: '{}',
+        metadata_json: mergeCompanyLeadMetadata('{}', wizardForm.leadAgentId),
+      });
+      createdCompanyId = createdCompany.id;
+      for (let dIdx = 0; dIdx < spec.departments.length; dIdx++) {
+        const deptSpec = spec.departments[dIdx]!;
+        const createdDept = await platformStore.addResource(RESOURCE, {
+          key: buildTaxonomyKey('department', deptSpec.name, createdCompany.id),
+          name: deptSpec.name,
+          description: deptSpec.description,
+          enabled: true,
+          sort_order: (dIdx + 1) * 10,
+          parent_id: createdCompany.id,
+          level: 'department',
+          config_json: '{}',
+          metadata_json: '{}',
+        });
+        createdDepts += 1;
+        for (let pIdx = 0; pIdx < deptSpec.positions.length; pIdx++) {
+          const posSpec = deptSpec.positions[pIdx]!;
+          await platformStore.addResource(RESOURCE, {
+            key: buildTaxonomyKey('position', posSpec.name, createdDept.id),
+            name: posSpec.name,
+            description: posSpec.description,
+            enabled: true,
+            sort_order: (pIdx + 1) * 10,
+            parent_id: createdDept.id,
+            level: 'position',
+            config_json: '{}',
+            metadata_json: '{}',
+          });
+          totalPositions += 1;
+        }
+      }
+      await load({ silent: true });
+      selectCompany(createdCompany.id);
+      soloWizardOpen.value = false;
+      $q.notify({
+        type: 'positive',
+        message: t('domains.orgSolo.createdToast', {
+          name: companyName,
+          depts: createdDepts,
+          positions: totalPositions,
+        }),
+      });
+    } catch (err) {
+      if (createdCompanyId) {
+        await load({ silent: true });
+        selectCompany(createdCompanyId);
+        soloWizardOpen.value = false;
+        const reason = parseKratosApiError(err).message || t('orgChart.saveFailed');
+        $q.notify({
+          type: 'warning',
+          message: t('domains.orgSolo.partialCreatedToast', {
+            name: companyName,
+            depts: createdDepts,
+            positions: totalPositions,
+            reason,
+          }),
+        });
+      } else {
+        fail(err, 'orgChart.saveFailed');
+      }
+    } finally {
+      wizardSaving.value = false;
+    }
   }
 
   function closeInspector() {
@@ -276,11 +560,18 @@ export function useOrgChart() {
     saving.value = true;
     try {
       if (ins.mode === 'edit') {
-        await platformStore.editResource(RESOURCE, ins.nodeId, {
+        const targetNode = findNode(tree.value, ins.nodeId);
+        const patch: Partial<PlatformResourceInput> = {
           name,
           description: form.description.trim(),
           enabled: form.enabled,
-        });
+        };
+        if (targetNode?.level === 'company') {
+          patch.metadata_json = mergeCompanyLeadMetadata(targetNode.metadata_json, form.leadAgentId);
+        } else if (targetNode?.level === 'department') {
+          patch.dept_lead_agent_id = form.leadAgentId.trim();
+        }
+        await platformStore.editResource(RESOURCE, ins.nodeId, patch);
         await load({ silent: true });
         inspector.value = { mode: 'view', nodeId: ins.nodeId };
       } else if (ins.mode === 'create') {
@@ -295,7 +586,8 @@ export function useOrgChart() {
           parent_id: ins.parentId,
           level: ins.level,
           config_json: '{}',
-          metadata_json: '{}',
+          metadata_json: ins.level === 'company' ? mergeCompanyLeadMetadata('{}', form.leadAgentId) : '{}',
+          ...(ins.level === 'department' ? { dept_lead_agent_id: form.leadAgentId.trim() } : {}),
         };
         const created = await platformStore.addResource(RESOURCE, payload);
         await load({ silent: true });
@@ -447,5 +739,12 @@ export function useOrgChart() {
     openAgent,
     openTeams,
     isSystem: parseIsSystem,
+    soloWizardOpen,
+    wizardSaving,
+    wizardForm,
+    soloPresets,
+    openSoloWizard,
+    selectSoloPreset,
+    submitSoloWizard,
   };
 }

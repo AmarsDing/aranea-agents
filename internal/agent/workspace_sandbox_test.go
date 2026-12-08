@@ -116,6 +116,10 @@ func TestExtractSandboxPath(t *testing.T) {
 	if got := extractSandboxPath([]byte(`{"target":"weixin"}`)); got != "" {
 		t.Fatalf("target must not be treated as a filesystem path, got %q", got)
 	}
+	// Whitespace-only shell command must not panic on fields[1:].
+	if got := extractSandboxPaths([]byte(`{"command":"   "}`), "shell_exec"); len(got) != 0 {
+		t.Fatalf("whitespace command should yield no paths, got %v", got)
+	}
 }
 
 func TestWorkspaceSandbox_ClaudeCodeToolsRecognized(t *testing.T) {

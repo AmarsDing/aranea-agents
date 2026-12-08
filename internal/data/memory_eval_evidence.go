@@ -2,6 +2,7 @@ package data
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 
 	"aranea-agents/internal/biz"
@@ -38,6 +39,8 @@ func evalEvidenceUnits(items []evalCollectedItem, qa biz.EvalQueryAnalysis) []ev
 		sort.SliceStable(members, func(i, j int) bool { return members[i].atomIndex < members[j].atomIndex })
 		unit := members[0]
 		var lines []string
+		var mergedMedia []biz.EvalContentPart
+		seenMedia := map[string]bool{}
 		for _, member := range members {
 			lines = append(lines, member.item.Content)
 			if member.item.Score > unit.item.Score {
@@ -46,8 +49,25 @@ func evalEvidenceUnits(items []evalCollectedItem, qa biz.EvalQueryAnalysis) []ev
 			if member.relevance > unit.relevance {
 				unit.relevance = member.relevance
 			}
+			if member.hasMedia {
+				unit.hasMedia = true
+			}
+			for _, m := range member.item.Media {
+				mk := strings.ToLower(strings.TrimSpace(m.SHA256))
+				if mk == "" {
+					mk = m.Type + "|" + m.Mime + "|" + strconv.Itoa(m.Index)
+				}
+				if seenMedia[mk] {
+					continue
+				}
+				seenMedia[mk] = true
+				mergedMedia = append(mergedMedia, m)
+			}
 		}
 		unit.item.Content = strings.Join(lines, "\n")
+		if len(mergedMedia) > 0 {
+			unit.item.Media = mergedMedia
+		}
 		unit.evidenceUnit = unit.evidenceUnit || len(members) > 1
 		out = append(out, unit)
 	}

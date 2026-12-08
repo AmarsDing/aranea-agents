@@ -83,6 +83,9 @@ func sandboxWorkspaceRoot(ctx context.Context, ag biz.Agent, deps TRPCBuilderDep
 		}
 		return root
 	}
+	if sw, ok := workspace.SessionWorkspaceFromContext(ctx); ok && sw.RootDir != "" {
+		return filepath.Clean(sw.RootDir)
+	}
 	if strings.TrimSpace(wsID) == "" {
 		wsID = workspace.DefaultWorkspaceID
 	}
@@ -127,24 +130,30 @@ func extractSandboxPaths(raw []byte, toolName string) []string {
 			paths = append(paths, value)
 		}
 	}
-	for _, key := range []string{"path", "file", "file_path", "notebook_path", "cwd", "workdir"} {
+	for _, key := range []string{"dest_file", "path", "file", "file_name", "file_path", "source_file", "notebook_path", "cwd", "workdir"} {
 		if value, ok := m[key].(string); ok {
 			add(value)
 		}
 	}
 	if isHostShellToolName(toolName) {
-		if command, ok := m["command"].(string); ok {
+		command, _ := m["command"].(string)
+		if strings.TrimSpace(command) == "" {
+			command, _ = m["cmd"].(string)
+		}
+		if command != "" {
 			fields := strings.Fields(command)
-			for _, field := range fields[1:] {
-				field = strings.Trim(field, `"'`)
-				field = strings.TrimRight(field, ";|&)")
-				if _, value, found := strings.Cut(field, "="); found {
-					field = value
+			if len(fields) > 1 {
+				for _, field := range fields[1:] {
+					field = strings.Trim(field, `"'`)
+					field = strings.TrimRight(field, ";|&)")
+					if _, value, found := strings.Cut(field, "="); found {
+						field = value
+					}
+					if strings.HasPrefix(field, "-") || field == "" {
+						continue
+					}
+					add(field)
 				}
-				if strings.HasPrefix(field, "-") || field == "" {
-					continue
-				}
-				add(field)
 			}
 		}
 	}

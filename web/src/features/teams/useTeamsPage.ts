@@ -13,6 +13,7 @@ import { usePlatformStore } from '../../stores/platform';
 import {
   definitionFromTemplate,
   definitionGraphFromCompileJSON,
+  definitionGraphSource,
   definitionToJSON,
   definitionTopologyKey,
   definitionTopologyOverwriteKey,
@@ -115,6 +116,13 @@ export function useTeamsPage() {
     topologyKey,
     (key) => {
       if (applyingSnapshot || !editorOpen.value || key === savedTopologyKey.value) return;
+      // Preserve custom / linked_external graph assets in-place until the user
+      // confirms overwrite on Save; avoids silently corrupting custom graphs if
+      // the user edits then reverts a member change.
+      if (definitionGraphSource(definition) !== 'preset') {
+        savedTopologyKey.value = key;
+        return;
+      }
       // A3：角色/synthesizer 由 mode+成员顺序派生（幂等）。派生改动会变更拓扑指纹，
       // 先把基线推到派生后指纹，抑制紧随的二次触发。
       const derived = deriveMemberRolesForMode(definition);
@@ -123,6 +131,22 @@ export function useTeamsPage() {
       savedTopologyKey.value = derived ? definitionTopologyKey(definition) : key;
       // A2：随后异步以后端 compile 的 canonical 图覆盖本地简图。
       scheduleGraphSyncFromBackend();
+    },
+    { flush: 'sync' },
+  );
+
+  // Transitioning linked_external -> preset (e.g. clearing linked_graph_id) must
+  // re-derive roles and rebuild the local preset graph since topologyKey skipped it.
+  watch(
+    () => definitionGraphSource(definition),
+    (nextSource, prevSource) => {
+      if (applyingSnapshot || !editorOpen.value) return;
+      if (prevSource === 'linked_external' && nextSource === 'preset') {
+        deriveMemberRolesForMode(definition);
+        definition.graph = rebuildDefinitionGraph(definition);
+        savedTopologyKey.value = definitionTopologyKey(definition);
+        scheduleGraphSyncFromBackend();
+      }
     },
     { flush: 'sync' },
   );
@@ -203,7 +227,7 @@ export function useTeamsPage() {
     status === statusFilter.value ||
     (statusFilter.value === 'failed' && status === 'partial_failure');
   const matchesListFilters = (team: Team, ignoreStatus = false) => {
-    const q = search.value.trim().toLowerCase();
+    const q = String(search.value ?? '').trim().toLowerCase();
     const def = parseDefinition(team);
     const matchesSearch =
       !q ||
@@ -270,12 +294,16 @@ export function useTeamsPage() {
     return findNode(taxonomyTree.value, teamDeptId.value.get(team.id) ?? '')?.dept_lead_agent_id ?? '';
   }
 
-  watch([search, modeFilter, statusFilter, departmentFilter, showOrchestrated], () => {
+  watch([search, modeFilter, statusFilter, departmentFilter, showOrchestrated, pageSize], () => {
     currentPage.value = 1;
+  });
+  watch(pageMax, (max) => {
+    if (currentPage.value > max) currentPage.value = max;
   });
 
   onMounted(loadRows);
   onBeforeUnmount(() => {
+    disposed = true;
     closeRunEvents();
     if (graphSyncTimer) clearTimeout(graphSyncTimer);
     graphSyncSeq++; // 使在途的 graph 同步响应失效
@@ -356,6 +384,7 @@ export function useTeamsPage() {
     editingId.value = team.id;
     editingHasActiveRun.value = Boolean(team.has_active_run);
     selectedTeamTemplateKey.value = null;
+    graphSyncWarned = false;
     Object.assign(form, {
       team_key: team.team_key,
       display_name: team.display_name,
@@ -365,6 +394,7 @@ export function useTeamsPage() {
       spirit_session_id: team.spirit_session_id || '',
     });
     beginDefinitionSnapshot(() => {
+      resetDefinition(definition);
       Object.assign(definition, parseDefinition(team));
       // ADR-08 A3：编辑器已移除 runtime_engine 选项，保存统一走 Graph 运行时；
       // 遗留 native 定义在编辑器中打开即归一为 graph（native 仅供编排页 admin 调试）。
@@ -382,6 +412,7 @@ export function useTeamsPage() {
   function resetToDerived() {
     beginDefinitionSnapshot(() => {
       definition.source = 'preset';
+      deriveMemberRolesForMode(definition);
       definition.graph = rebuildDefinitionGraph(definition);
     });
     scheduleGraphSyncFromBackend();
@@ -417,7 +448,25 @@ export function useTeamsPage() {
   }
 
   async function save() {
-    const hint = validateTeamDefinition(definition);
+    if (saving.value) return;
+    const willOverwriteCustom =
+      definitionGraphSource(definition) === 'custom' &&
+      definitionTopologyOverwriteKey(definition) !== editorOverwriteBaselineKey.value;
+    let defToSave: TeamDefinition = definition;
+    if (willOverwriteCustom) {
+      // User confirmed overwriting the custom graph in TeamEditorDialog; derive
+      // roles & preset graph on a detached candidate so validation or network
+      // errors never corrupt the live reactive definition in the editor.
+      const candidate: TeamDefinition = {
+        ...definition,
+        source: 'preset',
+        members: definition.members.map((m) => ({ ...m })),
+      };
+      deriveMemberRolesForMode(candidate);
+      candidate.graph = rebuildDefinitionGraph(candidate);
+      defToSave = candidate;
+    }
+    const hint = validateTeamDefinition(defToSave);
     if (hint) {
       $q.notify({ type: 'warning', message: hint });
       return;
@@ -427,9 +476,9 @@ export function useTeamsPage() {
       const payload = {
         team_key: form.team_key,
         display_name: form.display_name,
-        status: form.status,
+        ...(editingId.value ? {} : { status: form.status }),
         app_name: form.app_name || form.team_key,
-        definition_json: definitionJSON.value,
+        definition_json: willOverwriteCustom ? definitionToJSON(defToSave) : definitionJSON.value,
         taxonomy_industry_id: form.taxonomy_industry_id || '',
       };
       await (editingId.value ? store.editTeam(editingId.value, payload) : store.addTeam(payload));
@@ -470,18 +519,29 @@ export function useTeamsPage() {
     }
   }
 
+  let disposed = false;
+  let openRunsSeq = 0;
+  let testRunSeq = 0;
+
   // ── Runs actions ──
 
   async function openRuns(team: Team) {
+    const seq = ++openRunsSeq;
+    closeRunEvents();
     store.selectedTeam = team;
     runsOpen.value = true;
+    deadLetters.value = [];
     store.clearRunsState();
     await Promise.all([store.loadRuns(team.id, 30), loadDeadLetters()]);
+    if (disposed || seq !== openRunsSeq || !runsOpen.value || store.selectedTeam?.id !== team.id) {
+      return;
+    }
     openRunEvents(team.id);
   }
 
   async function loadRuns() {
     if (!store.selectedTeam) return;
+    store.clearRunsState();
     await store.loadRuns(store.selectedTeam.id, 30);
   }
 
@@ -513,7 +573,11 @@ export function useTeamsPage() {
   }
 
   async function loadRunSteps(runID: string) {
-    await store.loadRunSteps(runID);
+    try {
+      await store.loadRunSteps(runID);
+    } catch (err) {
+      $q.notify({ type: 'negative', message: err instanceof Error ? err.message : '加载步骤失败' });
+    }
   }
 
   async function loadRunSummary(runID: string) {
@@ -553,7 +617,9 @@ export function useTeamsPage() {
   // ── Test actions ──
 
   function openRunTest(team: Team) {
+    testRunSeq++;
     testTeam.value = team;
+    testLoading.value = false;
     testError.value = '';
     testReply.value = '';
     testRun.value = null;
@@ -561,18 +627,24 @@ export function useTeamsPage() {
   }
 
   async function executeRunTest(content: string) {
-    if (!testTeam.value) return;
+    if (!testTeam.value || testLoading.value) return;
+    const seq = ++testRunSeq;
+    const targetTeamId = testTeam.value.id;
     testLoading.value = true;
     testError.value = '';
     try {
-      const result = await store.testTeam(testTeam.value.id, content);
+      const result = await store.testTeam(targetTeamId, content);
+      if (disposed || seq !== testRunSeq || testTeam.value?.id !== targetTeamId) return;
       testReply.value = result.reply;
       testRun.value = result.run;
-      $q.notify({ type: 'positive', message: 'Team 测试运行完成' });
+      $q.notify({ type: 'positive', message: i18n.global.t('teamsPage.runTestSuccess') });
     } catch (err) {
+      if (disposed || seq !== testRunSeq || testTeam.value?.id !== targetTeamId) return;
       testError.value = err instanceof Error ? err.message : i18n.global.t('teamsPage.runTestFailed');
     } finally {
-      testLoading.value = false;
+      if (seq === testRunSeq) {
+        testLoading.value = false;
+      }
     }
   }
 
@@ -687,6 +759,7 @@ export function useTeamsPage() {
     filteredTeams,
     paginatedTeams,
     loadRows,
+    loadGraphsForEditor,
     openCreate,
     openEdit,
     resetToDerived,

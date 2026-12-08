@@ -3,7 +3,13 @@
     工作台 · 今日（照设计稿）：一屏三列。上面四张摘要卡，下面左列待我处理（列表 + 处理台），
     中列今日时间线和我的任务，右列最新邮件和交办中。日期在顶栏，指令入口是底部正中的半圆按钮。
   -->
-  <q-page class="app-standard-page today-page">
+  <q-page
+    class="app-standard-page today-page"
+    :class="{
+      'today-page--onboarding': onboarding.visible.value,
+      'today-page--mission-focus': missionFocus,
+    }"
+  >
     <!-- 不再有「更新于 / 刷新」一行：数据每 30 秒和切回页面时自动刷新；操作结果浮在右上角 -->
     <p
       class="today-live"
@@ -16,6 +22,14 @@
         t('today.command.openSession')
       }}</router-link>
     </p>
+
+    <TodayOnboardingCard
+      v-if="onboarding.visible.value"
+      :steps="onboarding.steps.value"
+      :dismissed="onboarding.dismissed.value"
+      @dismiss="onboarding.dismiss()"
+      @action="onOnboardingAction"
+    />
 
     <div class="today-sum">
       <router-link v-for="card in summary" :key="card.key" class="today-sum__card" :to="card.to">
@@ -31,19 +45,33 @@
     </div>
 
     <div class="today-grid">
-      <TodayInbox
-        ref="inboxEl"
+      <TodayMissionPanel
+        ref="missionEl"
         class="today-panel"
-        :rows="inbox.rows.value"
-        :total="inbox.total.value"
+        :missions="liveMission.missions.value"
+        :inbox-rows="inbox.rows.value"
+        :inbox-total="inbox.total.value"
         :loaded="inbox.loaded.value"
         :failed="inbox.failed.value"
         :degraded="inbox.degraded.value"
         :busy-ids="inbox.busyIds.value"
-        :selected-id="selectedId"
-        @select="selectedId = $event"
+        :task-busy-ids="side.taskBusy.value"
+        :ws-connected="liveMission.wsConnected.value"
+        :paused="liveMission.streamPaused.value"
+        :demo-mode="liveMission.demoMode.value"
+        :focus-mode="missionFocus"
+        :pulse-tick="liveMission.pulseTick.value"
+        :loading-trace-key="liveMission.traceLoadingKey.value"
+        :steer-busy="steerBusy"
         @decide="onDecide"
         @batch="onBatch"
+        @accept-delegated="onAccept"
+        @inspect="onMissionInspect"
+        @steer="onMissionSteer"
+        @toggle-pause="onToggleMissionPause"
+        @toggle-demo="onToggleMissionDemo"
+        @toggle-focus="onToggleMissionFocus"
+        @retry-sim="onRetryMissionSim"
       />
       <div class="today-side">
         <TodayTimeline
@@ -100,17 +128,21 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import TodayInbox from '../components/today/TodayInbox.vue';
+import TodayMissionPanel from '../components/today/TodayMissionPanel.vue';
 import TodayMail from '../components/today/TodayMail.vue';
+import TodayOnboardingCard from '../components/today/TodayOnboardingCard.vue';
 import TodayTasks from '../components/today/TodayTasks.vue';
 import TodayTimeline from '../components/today/TodayTimeline.vue';
 import TaskDetailDrawer from '../features/tasks/components/TaskDetailDrawer.vue';
+import { openAssign } from '../features/conversations/assign';
 import type { InboxAction, InboxItemRow } from '../features/approval/api';
 import type { OfficeTaskRow } from '../features/office/types';
 import type { BoardColumn } from '../features/tasks/board';
 import { useTaskDispatch } from '../features/tasks/useTaskDispatch';
 import type { Recipient } from '../features/today/command';
+import type { MissionAgentNode, MissionItem } from '../features/today/liveMission';
 import {
   batchableLowRisk,
   buildTimeline,
@@ -121,15 +153,37 @@ import {
 } from '../features/today/logic';
 import { COMMAND_DONE_EVENT, type CommandDoneDetail } from '../features/today/useCommandRunner';
 import { useInbox } from '../features/today/useInbox';
+import { useLiveMission } from '../features/today/useLiveMission';
+import { useTodayOnboarding, type OnboardingStep } from '../features/today/useTodayOnboarding';
 import { useTodaySide } from '../features/today/useTodaySide';
 
 const { t } = useI18n();
+const router = useRouter();
 const inbox = useInbox();
 const side = useTodaySide();
+const liveMission = useLiveMission({
+  inboxRows: inbox.rows,
+  delegatedRows: side.delegated,
+  refreshUpstream: () => Promise.all([inbox.refresh(), side.loadDelegated()]),
+  t: (key: string) => t(key),
+});
 const { dispatch } = useTaskDispatch();
+const hasLocalActivity = computed(
+  () => side.tasks.value.length > 0 || side.delegated.value.length > 0 || side.aiTasks.value.length > 0,
+);
+const onboarding = useTodayOnboarding(hasLocalActivity);
 
-const inboxEl = ref<{ focusList: () => void } | null>(null);
-const selectedId = ref('');
+function onOnboardingAction(step: OnboardingStep) {
+  if (step.actionKind === 'delegate') {
+    openAssign({});
+    return;
+  }
+  if (step.to) void router.push(step.to);
+}
+
+const missionEl = ref<{ focusList: () => void; selectInboxId: (id: string) => void } | null>(null);
+const missionFocus = ref(false);
+const steerBusy = ref(false);
 const feedback = reactive({ text: '', error: false, link: '' });
 const lastDone = ref<OfficeTaskRow | null>(null);
 
@@ -269,20 +323,38 @@ async function onDispatch(task: OfficeTaskRow, recipient: Recipient) {
   await side.refresh();
 }
 
-// 保持始终有一条被选中：首次加载选第一条；选中的条目被处理后落到原位置的下一条。
-let lastIndex = 0;
-watch(
-  () => inbox.rows.value,
-  (rows) => {
-    const index = rows.findIndex((row) => row.id === selectedId.value);
-    if (index >= 0) {
-      lastIndex = index;
-      return;
-    }
-    selectedId.value = rows[Math.min(lastIndex, rows.length - 1)]?.id ?? '';
-  },
-  { immediate: true },
-);
+function onMissionInspect(mission: MissionItem, agent: MissionAgentNode | null) {
+  void liveMission.inspectNode(mission, agent);
+}
+
+function onToggleMissionPause() {
+  liveMission.streamPaused.value = !liveMission.streamPaused.value;
+}
+
+function onToggleMissionDemo() {
+  liveMission.toggleDemoMode();
+}
+
+function onToggleMissionFocus() {
+  missionFocus.value = !missionFocus.value;
+}
+
+function onRetryMissionSim(missionId: string) {
+  liveMission.retrySimNode(missionId);
+}
+
+// 同步任务态势与指令注入
+async function onMissionSteer(mission: MissionItem, agent: MissionAgentNode, text: string) {
+  if (steerBusy.value) return;
+  steerBusy.value = true;
+  try {
+    const res = await liveMission.steerAgent(mission, agent, text);
+    if (res.ok) say(t('today.mission.steerSent', { name: agent.displayName }));
+    else if (res.message) say(res.message, true);
+  } finally {
+    steerBusy.value = false;
+  }
+}
 
 // 操作结果浮在页面右上角，过一会儿自己收起（出错的多留一会儿）
 let sayTimer: ReturnType<typeof setTimeout> | undefined;
@@ -311,7 +383,7 @@ async function onDecide(row: InboxItemRow, action: InboxAction, note: string) {
   const outcome = await inbox.decide(row, action, note);
   if (outcome.ok) {
     say(t(`today.result.${action}`, { title: row.title || row.summary }));
-    inboxEl.value?.focusList();
+    missionEl.value?.focusList();
   } else if (outcome.gone) {
     say(t('today.result.gone'));
   } else if (outcome.message) {
@@ -328,12 +400,11 @@ async function onBatch(source: string) {
     if (outcome.ok) ok += 1;
   }
   say(t('today.result.batch', { ok, fail: targets.length - ok }), ok < targets.length);
-  inboxEl.value?.focusList();
+  missionEl.value?.focusList();
 }
 
 function pickFromTimeline(inboxId: string) {
-  selectedId.value = inboxId;
-  inboxEl.value?.focusList();
+  missionEl.value?.selectInboxId(inboxId);
 }
 
 async function onComplete(task: OfficeTaskRow) {

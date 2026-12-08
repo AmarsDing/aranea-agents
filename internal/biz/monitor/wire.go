@@ -19,7 +19,7 @@ func ProvideSelfCheckers(
 		checkers = append(checkers, NewDBHealthChecker(db))
 	}
 	if projector != nil {
-		checkers = append(checkers, NewTraceProjectorChecker(projector))
+		checkers = append(checkers, NewTraceProjectorChecker(projector).WithRunnerRepo(runnerRepo))
 	}
 	if worker != nil {
 		checkers = append(checkers, NewAlertEvalChecker(worker))

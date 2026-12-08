@@ -18,10 +18,14 @@ func (s *TeamService) CompileTeamGraph(ctx context.Context, req *v1.CompileTeamG
 	if teamID == "" {
 		return nil, apierror.BadRequest("TEAM", "team_id is required")
 	}
-	if err := s.assertTeamAccess(ctx, teamID); err != nil { // N5: IDOR
-		return nil, err
-	}
 	rawDef := strings.TrimSpace(req.GetDefinitionJson())
+	// Allow compiling an inline draft definition (before a new team is persisted)
+	// without failing IDOR lookup on the sentinel "draft-preview" ID.
+	if teamID != "draft-preview" || rawDef == "" {
+		if err := s.assertTeamAccess(ctx, teamID); err != nil { // N5: IDOR
+			return nil, err
+		}
+	}
 	if rawDef == "" {
 		t, err := s.uc.Get(ctx, teamID)
 		if err != nil {

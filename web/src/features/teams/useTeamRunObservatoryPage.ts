@@ -136,8 +136,12 @@ export function useTeamRunObservatoryPage() {
       Object.assign(graphDef, compiledGraphToGraphDef(obs.compiled_topology, 'team-run-orchestration'));
       return;
     }
+    graphDef.id = '';
     graphDef.nodes = [];
     graphDef.edges = [];
+    graphDef.conditionalEdges = [];
+    graphDef.entryPoint = '';
+    graphDef.finishPoint = '';
     // 无编译拓扑时回退到运行快照 spec：enable_checkpoint 缺省镜像后端默认 true
     graphDef.enableCheckpoint = snapshotEnableCheckpoint(obs.definition_snapshot_json);
   }
@@ -168,57 +172,113 @@ export function useTeamRunObservatoryPage() {
     await tasks.loadTasks(graphExecutionId.value);
   }
 
+  let summarySeq = 0;
+  let timelineSeq = 0;
+
   async function loadSummary() {
-    if (!runId.value) return;
+    const seq = ++summarySeq;
+    const targetRunId = runId.value;
+    if (!targetRunId) {
+      summaryLoading.value = false;
+      runSummary.value = null;
+      return;
+    }
     summaryLoading.value = true;
     try {
-      runSummary.value = await getTeamRunSummary(runId.value);
-    } catch {
+      const next = await getTeamRunSummary(targetRunId);
+      if (disposed || seq !== summarySeq) return;
+      runSummary.value = next;
+    } catch (err) {
+      if (disposed || seq !== summarySeq) return;
       runSummary.value = null;
+      $q.notify({
+        type: 'warning',
+        message: err instanceof Error ? err.message : t('teamsPage.observatorySummaryLoadFailed'),
+      });
     } finally {
-      summaryLoading.value = false;
+      if (seq === summarySeq) {
+        summaryLoading.value = false;
+      }
     }
   }
 
   async function loadTimeline() {
-    if (!runId.value) return;
+    const seq = ++timelineSeq;
+    const targetRunId = runId.value;
+    if (!targetRunId) {
+      timelineLoading.value = false;
+      timelineRows.value = [];
+      return;
+    }
     timelineLoading.value = true;
     try {
-      const res = await getTeamRunObservatoryTimeline(runId.value, { limit: 100 });
+      const res = await getTeamRunObservatoryTimeline(targetRunId, { limit: 100 });
+      if (disposed || seq !== timelineSeq) return;
       timelineRows.value = res.rows;
-    } catch {
+    } catch (err) {
+      if (disposed || seq !== timelineSeq) return;
       timelineRows.value = [];
+      $q.notify({
+        type: 'warning',
+        message: err instanceof Error ? err.message : t('teamsPage.observatoryTimelineLoadFailed'),
+      });
     } finally {
-      timelineLoading.value = false;
+      if (seq === timelineSeq) {
+        timelineLoading.value = false;
+      }
     }
   }
 
+  let disposed = false;
+  let loadSeq = 0;
+
   async function load() {
+    const seq = ++loadSeq;
+    summarySeq++;
+    timelineSeq++;
+    const targetRunId = runId.value;
     loading.value = true;
+    summaryLoading.value = false;
+    timelineLoading.value = false;
     error.value = '';
+    selectedNodeId.value = null;
+    timelineNodeFilter.value = null;
+    hitlDialogOpen.value = false;
+    hitlReviewNodeId.value = null;
+    runSummary.value = null;
+    timelineRows.value = [];
+    stream.value?.disconnect();
+    stream.value = null;
+    graphExecStream.value?.disconnect();
+    graphExecStream.value = null;
     try {
-      const obs = await orchestrationStore.fetchRunObservatory(runId.value);
+      const obs = await orchestrationStore.fetchRunObservatory(targetRunId);
+      if (disposed || seq !== loadSeq) return;
       observatory.value = obs;
       applyCompiledTopology(obs);
       connectTaskStream(obs);
 
-      stream.value?.disconnect();
       const s = useOrchestrationStream(obs.session_id, obs.run_id);
       stream.value = s;
       s.seed(obs.nodes);
 
       if (obs.graph_execution_id) {
         await loadObservatoryTasks();
+        if (disposed || seq !== loadSeq) return;
       }
       // F6：checkpoint 开启时预取检查点列表（enableCheckpoint 由 applyCompiledTopology 写入）
       if (obs.graph_execution_id && graphDef.enableCheckpoint) {
         await timeTravel.loadCheckpoints();
+        if (disposed || seq !== loadSeq) return;
       }
       await Promise.all([loadTimeline(), loadSummary()]);
     } catch (e) {
+      if (disposed || seq !== loadSeq) return;
       error.value = e instanceof Error ? e.message : String(e);
     } finally {
-      loading.value = false;
+      if (seq === loadSeq) {
+        loading.value = false;
+      }
     }
   }
 
@@ -329,8 +389,11 @@ export function useTeamRunObservatoryPage() {
     }
   }
 
-  async function onRestoreCheckpoint(_checkpoint: CheckpointInfo) {
+  async function onRestoreCheckpoint(checkpoint: CheckpointInfo) {
     try {
+      // Load the exact target checkpoint's clean snapshot before restoring so
+      // dirty statePatchJson edits or stale travelToStep state cannot be applied.
+      await timeTravel.selectCheckpoint(checkpoint);
       const result = await timeTravel.applyEditState();
       if (result) {
         $q.notify({
@@ -409,6 +472,10 @@ export function useTeamRunObservatoryPage() {
     },
   );
   onBeforeUnmount(() => {
+    disposed = true;
+    loadSeq++;
+    summarySeq++;
+    timelineSeq++;
     stream.value?.disconnect();
     graphExecStream.value?.disconnect();
   });

@@ -1,5 +1,5 @@
 import { storeToRefs } from 'pinia';
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { copyToClipboard, useQuasar } from 'quasar';
@@ -104,6 +104,7 @@ export function useAgentsPage() {
   function setScope(next: RosterScope) {
     scope.value = next;
     selectedId.value = '';
+    pageStore.clearAgentSelection();
   }
 
   function resetFilters() {
@@ -298,12 +299,19 @@ export function useAgentsPage() {
         void pageStore
           .verifyAgentKey(trimmed)
           .then((res) => {
+            if (form.agent_key.trim() !== trimmed) return;
             if (!res.available) agentKeyServerError.value = t('agentRoster.createForm.keyTaken');
           })
           .catch(() => {});
       }, 500);
     },
   );
+  onBeforeUnmount(() => {
+    if (agentKeyCheckTimer) {
+      clearTimeout(agentKeyCheckTimer);
+      agentKeyCheckTimer = undefined;
+    }
+  });
 
   function clearCreateFieldErrors() {
     agentKeyServerError.value = '';
@@ -338,6 +346,8 @@ export function useAgentsPage() {
     // 默认模型不在目录里（被删 / 停用）时退到目录第一个
     if (!providerOptions.value.some((o) => o.value === form.provider)) {
       form.provider = providerOptions.value[0]?.value ?? '';
+      form.model = modelOptions.value[0]?.value ?? '';
+    } else if (!modelOptions.value.some((o) => o.value === form.model)) {
       form.model = modelOptions.value[0]?.value ?? '';
     }
     if (position) {

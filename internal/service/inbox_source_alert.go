@@ -44,27 +44,59 @@ func (s *ApprovalCenterService) RegisterInboxSource(src inbox.Source) {
 func (s *inboxAlertSource) Name() string { return inboxSourceMonitorAlert }
 
 func (s *inboxAlertSource) List(ctx context.Context, limit int) ([]inbox.Item, int64, error) {
-	if !inboxCan(ctx, inboxPermMonitor) {
+	if !inboxCan(ctx, inboxPermMonitor) || s.monitor == nil || s.monitor.uc == nil {
 		return nil, 0, nil
 	}
 	rules, err := s.monitor.uc.ListAlertRulesWithDefaults(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-	items := inboxFiringAlerts(rules, s.monitor.uc.ListAlertMetricCatalog(ctx), limit)
-	return items, int64(len(items)), nil
+	// Evaluate each enabled rule over its own WindowMinutes so custom rule
+	// windows match the alert engine instead of always using default catalog windows.
+	evals := make(map[string]alert.AlertMetricCatalogEntry, len(rules))
+	for _, r := range rules {
+		if !r.Enabled {
+			continue
+		}
+		if entry, ok := s.monitor.uc.EvaluateAlertRule(ctx, r); ok {
+			evals[r.ID] = entry
+		}
+	}
+	items, total := inboxFiringAlertsByRule(rules, evals, limit)
+	return items, total, nil
 }
 
 // inboxFiringAlerts 是纯函数：启用、且指标当前值 ≥ 阈值的规则；critical 记高风险。
 func inboxFiringAlerts(rules []alert.AlertRule, catalog []alert.AlertMetricCatalogEntry, limit int) []inbox.Item {
-	current := make(map[string]alert.AlertMetricCatalogEntry, len(catalog))
+	byKey := make(map[string]alert.AlertMetricCatalogEntry, len(catalog))
 	for _, m := range catalog {
-		current[m.Key] = m
+		byKey[m.Key] = m
 	}
-	out := make([]inbox.Item, 0)
+	byRule := make(map[string]alert.AlertMetricCatalogEntry, len(rules))
 	for _, r := range rules {
-		m, ok := current[r.MetricKey]
+		if m, ok := byKey[r.MetricKey]; ok {
+			byRule[r.ID] = m
+		}
+	}
+	items, _ := inboxFiringAlertsByRule(rules, byRule, limit)
+	return items
+}
+
+// inboxFiringAlertsByRule 按每条规则自身的评估结果生成收件箱条目，并返回截断前的真实总数。
+func inboxFiringAlertsByRule(
+	rules []alert.AlertRule,
+	evals map[string]alert.AlertMetricCatalogEntry,
+	limit int,
+) ([]inbox.Item, int64) {
+	out := make([]inbox.Item, 0)
+	var total int64
+	for _, r := range rules {
+		m, ok := evals[r.ID]
 		if !r.Enabled || !ok || m.CurrentValue < r.Threshold {
+			continue
+		}
+		total++
+		if limit > 0 && len(out) >= limit {
 			continue
 		}
 		risk := inbox.RiskMedium
@@ -85,11 +117,8 @@ func inboxFiringAlerts(rules []alert.AlertRule, catalog []alert.AlertMetricCatal
 			item.CreatedAt = *r.LastFiredAt
 		}
 		out = append(out, item)
-		if limit > 0 && len(out) >= limit {
-			break
-		}
 	}
-	return out
+	return out, total
 }
 
 // alertValue：比率显示成百分比，计数显示整数（与前端 formatMetricValue 一致）。

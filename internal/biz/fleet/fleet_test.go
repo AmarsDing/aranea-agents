@@ -304,8 +304,11 @@ func TestTerminalEnvStripsBackendSecrets(t *testing.T) {
 		"Aranea_Pg_Password", // 变量名大小写不敏感
 		"TWIN_API_KEY", "SPEECH_TTS_API_KEY", "ARTIFACT_S3_SECRET_KEY", "EMBEDDING_API_KEY",
 		"INFINITY_RERANK_API_KEY", "EVAL_MEMORY_TOKEN", "PGPASSWORD",
+		"CODEX_APP_RUNTIME_CLI_PATH", "CODEX_APP_TOOLS_PIPE_PATH", "CODEX_WINDOWS_REGISTERED_CORE",
+		"CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY", "CODEX_TOOL_CALL_ID", "CODEX_SESSION_ID", "CODEX_THREAD_ID",
+		"CODEX_PERMISSION_PROFILE", "CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY",
 	}
-	keep := []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GITHUB_TOKEN", "HTTPS_PROXY"}
+	keep := []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_HOME", "CODEX_API_KEY", "GITHUB_TOKEN", "HTTPS_PROXY"}
 	for _, k := range append(append([]string{}, strip...), keep...) {
 		t.Setenv(k, "v-"+k)
 	}
@@ -394,6 +397,14 @@ func TestWorktreeLifecycle(t *testing.T) {
 	st, err := u.GitStatus(ctx, w.ID)
 	if err != nil || st.Branch != "fix-login-race" || len(st.Files) != 2 {
 		t.Fatalf("status wrong: %+v %v", st, err)
+	}
+	for _, forceBranch := range []bool{false, true} {
+		if _, _, err := u.DeleteWorkspace(ctx, w.ID, forceBranch); err == nil {
+			t.Fatal("dirty worktree must survive removal even when forceBranch is true")
+		}
+	}
+	if content, err := os.ReadFile(filepath.Join(w.Path, "notes.md")); err != nil || string(content) != "# hi\nline\n" {
+		t.Fatalf("untracked file was lost: %q, %v", content, err)
 	}
 
 	// 批注 → 拼提示。
@@ -560,19 +571,257 @@ func TestShellTerminalAndOrchestrationCLI(t *testing.T) {
 }
 
 // 协调者自己退出：编排标为已停止；别的终端退出不动它。
-func TestCoordinatorExitStopsRun(t *testing.T) {
+func TestCoordinatorExitInterruptsRun(t *testing.T) {
 	u := newTestUsecase(t, gitInit(t))
 	ctx := context.Background()
 	run := Run{ID: "run_x", Status: RunRunning, CoordinatorTerminalID: "term_c", CreatedAt: nowString()}
 	if err := putDoc(ctx, u.store, kindRun, run.ID, run); err != nil {
 		t.Fatal(err)
 	}
+	blocked := Task{ID: "blocked", RunID: run.ID, Status: TaskBlocked, DispatchID: "dispatch", WorkerTerminalID: "worker"}
+	if err := putDoc(ctx, u.store, kindTask, blocked.ID, blocked); err != nil {
+		t.Fatal(err)
+	}
+	worker := newSession("worker", "worker-token", sessionSpec{Role: "worker", RunID: run.ID, TaskID: blocked.ID, DispatchID: blocked.DispatchID}, nil)
+	u.mu.Lock()
+	u.sessions["worker"] = worker
+	u.mu.Unlock()
 	u.onWorkerExit(TerminalInfo{ID: "term_other", Role: "coordinator", RunID: run.ID})
 	if got, _, _ := getDoc[Run](ctx, u.store, kindRun, run.ID); got.Status != RunRunning {
 		t.Fatalf("unrelated terminal changed run to %s", got.Status)
 	}
 	u.onWorkerExit(TerminalInfo{ID: "term_c", Role: "coordinator", RunID: run.ID})
-	if got, _, _ := getDoc[Run](ctx, u.store, kindRun, run.ID); got.Status != RunStopped {
-		t.Fatalf("run status = %s, want stopped", got.Status)
+	if got, _, _ := getDoc[Run](ctx, u.store, kindRun, run.ID); got.Status != RunInterrupted {
+		t.Fatalf("run status = %s, want interrupted", got.Status)
+	}
+	if got, _, _ := getDoc[Task](ctx, u.store, kindTask, blocked.ID); got.Status != TaskFailed || got.Outcome != "interrupted" {
+		t.Fatalf("worker not interrupted: %+v", got)
+	}
+	worker.mu.Lock()
+	killed := worker.killed
+	worker.mu.Unlock()
+	if !killed {
+		t.Fatal("worker terminal was not stopped")
+	}
+}
+
+func TestCodingCheckoutsKeepPrimaryAndTrackEvidence(t *testing.T) {
+	ctx := context.Background()
+	main := gitInit(t)
+	u := newTestUsecase(t, main)
+	nested := filepath.Join(main, "nested-worktree-root")
+	unsafeRoot := NewUsecase(newMemStore(), u.projects, Options{WorktreeRoot: nested}, loggateway.NewNoop())
+	t.Cleanup(unsafeRoot.Close)
+	if _, err := unsafeRoot.PrepareCodingCheckout(ctx, "nested", "p1", main); err == nil {
+		t.Fatal("managed checkout was allowed inside the primary")
+	}
+	if _, err := os.Lstat(nested); !os.IsNotExist(err) {
+		t.Fatalf("nested root created: %v", err)
+	}
+	write := func(dir, name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		result, err := runGit(ctx, dir, args...)
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return result
+	}
+	write(main, "app.go", "primary index")
+	git(main, "add", "--", "app.go")
+	write(main, "app.go", "primary working copy")
+	write(main, "untracked", "must keep")
+	before := git(main, "status", "--porcelain", "-uall")
+	base := strings.TrimSpace(git(main, "rev-parse", "HEAD"))
+	one, err := u.PrepareCodingCheckout(ctx, "one", "p1", main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := u.PrepareCodingCheckout(ctx, "two", "p1", main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := u.PrepareCodingCheckout(ctx, "one", "p1", main)
+	if err != nil || again.ID != one.ID || again.Path != one.Path {
+		t.Fatalf("checkout replay: %+v, %v", again, err)
+	}
+	if one.Path == two.Path || one.BaseSHA != base || two.BaseSHA != base {
+		t.Fatalf("invalid checkout bindings: %+v %+v", one, two)
+	}
+	write(one.Path, "app.go", "one")
+	write(two.Path, "app.go", "two")
+	if _, _, err := u.DeleteWorkspace(ctx, one.ID, true); err == nil {
+		t.Fatal("active worktree removed")
+	}
+	if err := u.FinishCodingCheckout(ctx, "one"); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := u.CodingEvidence(ctx, "one", "p1")
+	if err != nil || initial == "" {
+		t.Fatalf("evidence id: %q, %v", initial, err)
+	}
+	againEvidence, err := u.CodingEvidence(ctx, "one", "p1")
+	if err != nil || initial != againEvidence {
+		t.Fatalf("evidence changed without edits: %q %q, %v", initial, againEvidence, err)
+	}
+	write(one.Path, "new-file", "review content")
+	changed, err := u.CodingEvidence(ctx, "one", "p1")
+	if err != nil || changed == initial {
+		t.Fatalf("new file did not change evidence: %s %s, %v", initial, changed, err)
+	}
+	if got := git(main, "status", "--porcelain", "-uall"); got != before {
+		t.Fatalf("primary status changed: %q -> %q", before, got)
+	}
+	if got := git(main, "show", ":app.go"); strings.TrimSpace(got) != "primary index" {
+		t.Fatalf("primary index changed: %q", got)
+	}
+	for name, want := range map[string]string{"app.go": "primary working copy", "untracked": "must keep"} {
+		got, err := os.ReadFile(filepath.Join(main, name))
+		if err != nil || string(got) != want {
+			t.Fatalf("primary file %s changed: %q, %v", name, got, err)
+		}
+	}
+}
+
+type acceptedEvidenceStore struct {
+	*memStore
+	approved string
+}
+
+func (s *acceptedEvidenceStore) ApprovedCodingEvidence(context.Context, string, string) (string, error) {
+	return s.approved, nil
+}
+
+func TestCodingPushUsesReviewedCommitAndTarget(t *testing.T) {
+	ctx := context.Background()
+	main := gitInit(t)
+	remote := filepath.Join(t.TempDir(), "local-origin")
+	if _, err := runGit(ctx, main, "init", "--bare", remote); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runGit(ctx, main, "remote", "add", "origin", remote); err != nil {
+		t.Fatal(err)
+	}
+	u := newTestUsecase(t, main)
+	store := &acceptedEvidenceStore{memStore: u.store.(*memStore)}
+	// Construct with the production store port so background readers use the same reference.
+	u.Close()
+	u = NewUsecase(store, u.projects, u.opts, loggateway.NewNoop())
+	t.Cleanup(u.Close)
+	w, err := u.PrepareCodingCheckout(ctx, "push-case", "p1", main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.FinishCodingCheckout(ctx, "push-case"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.Push(ctx, w.ID); err == nil {
+		t.Fatal("unapproved push was accepted")
+	}
+	if err := os.WriteFile(filepath.Join(w.Path, "app.go"), []byte("new code"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.CommittedCodingEvidence(ctx, "push-case", "p1"); err == nil {
+		t.Fatal("uncommitted evidence accepted for delivery")
+	}
+	if _, err := runGit(ctx, w.Path, "commit", "-am", "accepted change"); err != nil {
+		t.Fatal(err)
+	}
+	store.approved, err = u.CommittedCodingEvidence(ctx, "push-case", "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.Push(ctx, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	approvedHead, err := runGit(ctx, remote, "rev-parse", "refs/heads/"+w.Branch)
+	if err != nil || strings.TrimSpace(approvedHead) == w.BaseSHA {
+		t.Fatalf("approved commit was not published: %s, %v", approvedHead, err)
+	}
+	if _, err := runGit(ctx, w.Path, "commit", "--allow-empty", "-m", "not approved"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.Push(ctx, w.ID); err == nil {
+		t.Fatal("stale evidence allowed a subsequent push")
+	}
+	after, err := runGit(ctx, remote, "rev-parse", "refs/heads/"+w.Branch)
+	if err != nil || after != approvedHead {
+		t.Fatalf("remote ref unexpectedly changed: %s, %v", after, err)
+	}
+}
+
+func TestWorkerDecisionRequiresHumanAndFencesOldDispatch(t *testing.T) {
+	ctx := context.Background()
+	u := newTestUsecase(t, t.TempDir())
+	run := Run{ID: "run-test", Status: RunRunning}
+	task := Task{ID: "task-test", RunID: run.ID, Status: TaskDispatched, DispatchID: "dispatch-new", WorkerTerminalID: "worker"}
+	if err := putDoc(ctx, u.store, kindTask, task.ID, task); err != nil {
+		t.Fatal(err)
+	}
+	info := TerminalInfo{ID: "worker", TaskID: task.ID, DispatchID: task.DispatchID}
+	args := map[string]string{"question": "Proceed?", "human": "true", "outcome": "succeeded"}
+	arg := func(key string) string { return args[key] }
+	stale := info
+	stale.DispatchID = "dispatch-old"
+	if _, err := u.workerCmd(ctx, run, stale, "report", arg); err == nil {
+		t.Fatal("stale worker could report")
+	}
+	if _, err := u.workerCmd(ctx, run, info, "ask", arg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.workerCmd(ctx, run, info, "ask", arg); err != nil {
+		t.Fatal("question replay:", err)
+	}
+	messages, err := listDocs[Message](ctx, u.store, kindMessage)
+	if err != nil || len(messages) != 1 || !messages[0].HumanOnly {
+		t.Fatalf("messages: %+v, %v", messages, err)
+	}
+	if _, err := u.workerCmd(ctx, run, info, "report", arg); err == nil {
+		t.Fatal("unanswered gate allowed completion")
+	}
+	if _, err := u.answer(ctx, messages[0], "Go", "协调者"); err == nil {
+		t.Fatal("coordinator answered a human-only question")
+	}
+	if _, err := u.answer(ctx, messages[0], "Go", "我"); err != nil {
+		t.Fatal(err)
+	}
+	other := Message{ID: "old-question", Type: "question", TaskID: task.ID, DispatchID: "dispatch-old", Answer: "prior answer"}
+	if err := putDoc(ctx, u.store, kindMessage, other.ID, other); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := u.workerCmd(ctx, run, info, "check", arg)
+	if err != nil || !strings.Contains(answer, "Go") || strings.Contains(answer, other.Answer) {
+		t.Fatalf("worker mailbox = %q, error = %v", answer, err)
+	}
+	if err := u.store.Delete(ctx, kindMessage, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	current, err := u.runTask(ctx, run.ID, task.ID)
+	if err != nil || current.Status != TaskDispatched {
+		t.Fatalf("decision did not release worker: %+v, %v", current, err)
+	}
+	if _, err := u.workerCmd(ctx, run, info, "report", arg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.workerCmd(ctx, run, info, "report", arg); err != nil {
+		t.Fatal("report replay:", err)
+	}
+	messages, err = listDocs[Message](ctx, u.store, kindMessage)
+	if err != nil || len(messages) != 2 {
+		t.Fatalf("duplicate report emitted additional mail: %+v, %v", messages, err)
+	}
+	if first, err := u.checkInbox(ctx, run.ID, false); err != nil || !strings.Contains(first, "worker_done") {
+		t.Fatalf("first delivery = %q, error = %v", first, err)
+	}
+	if unread, err := u.checkInbox(ctx, run.ID, false); err != nil || strings.Contains(unread, "worker_done") {
+		t.Fatalf("unread inbox replayed finished report: %q, error = %v", unread, err)
+	}
+	if history, err := u.checkInbox(ctx, run.ID, true); err != nil || !strings.Contains(history, "worker_done") || !strings.Contains(history, "Go") {
+		t.Fatalf("history did not recover durable mail: %q, error = %v", history, err)
 	}
 }

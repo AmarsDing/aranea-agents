@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"os"
+	"strings"
+	"sync"
 	"time"
 
 	chatagent "aranea-agents/internal/agent"
 	"aranea-agents/internal/biz"
+	artifactbiz "aranea-agents/internal/biz/artifact"
 	"aranea-agents/internal/biz/decision"
 	"aranea-agents/internal/conf"
 	"aranea-agents/internal/data"
@@ -37,6 +41,87 @@ const (
 	commandDispatcherShutdownTimeout = 15 * time.Second
 	postReadinessShutdownTimeout     = 15 * time.Second
 )
+
+// disabledKratosSignal is a non-OS os.Signal sentinel passed to kratos.Signal(...)
+// so Kratos never calls signal.Notify(c) with an empty slice (which in Go subscribes
+// to EVERY OS signal, including SIGCHLD and Go's runtime SIGURG, causing immediate
+// spurious shutdown on Linux).
+type disabledKratosSignal struct{}
+
+func (disabledKratosSignal) String() string { return "disabled-kratos-signal" }
+func (disabledKratosSignal) Signal()        {}
+
+// unifiedMemoryRuntimeHooks bridges composition-root dependencies built inside
+// newApp (KnowledgeService extractor registry, ArtifactUsecase, CrossModalRecall)
+// onto wireOut workers (AutoMemoryWorker) without altering Wire signatures.
+var unifiedMemoryHooks struct {
+	mu              sync.RWMutex
+	captioner       biz.MediaCaptioner
+	captionCache    biz.MediaCaptionCache
+	crossModalUC    *biz.CrossModalRecallUsecase
+	artifacts       *artifactbiz.Usecase
+	pendingDecider  *biz.MemoryFactPendingDecider
+	fleetSvc        *service.FleetService
+	sceneStore      biz.MemorySceneStore
+	sceneFactLister biz.MemoryPreferenceLister
+	entityBridge    biz.EntityFactBridgeStore
+	gateRecaller    biz.MemoryL3Recaller
+	evidence        *biz.EvidenceUsecase
+}
+
+func applyUnifiedMemoryWorkerHooks(w *jobs.AutoMemoryWorker, sleepW *jobs.MemorySleepTimeWorker, lg loggateway.Logger) {
+	unifiedMemoryHooks.mu.RLock()
+	capper := unifiedMemoryHooks.captioner
+	cache := unifiedMemoryHooks.captionCache
+	cmUC := unifiedMemoryHooks.crossModalUC
+	arts := unifiedMemoryHooks.artifacts
+	sceneStore := unifiedMemoryHooks.sceneStore
+	sceneLister := unifiedMemoryHooks.sceneFactLister
+	entityBridge := unifiedMemoryHooks.entityBridge
+	gateRecaller := unifiedMemoryHooks.gateRecaller
+	evidenceUC := unifiedMemoryHooks.evidence
+	unifiedMemoryHooks.mu.RUnlock()
+
+	if sleepW != nil && sceneStore != nil && sceneLister != nil {
+		sleepW.SetSceneStore(sceneStore, sceneLister)
+		if lg != nil {
+			lg.Info("unified memory: MemorySleepTimeWorker MemScene curator wired",
+				loggateway.StepID("startup.memory_scenes"))
+		}
+	}
+	if w == nil {
+		return
+	}
+	if entityBridge != nil {
+		w.SetEntityFactBridge(entityBridge)
+	}
+	if sceneLister != nil {
+		w.SetPredictionGateFactLister(sceneLister)
+	}
+	if gateRecaller != nil {
+		w.SetPredictionGateRecaller(gateRecaller)
+	}
+	if evidenceUC != nil {
+		w.SetEvidenceIndexer(evidenceUC)
+	}
+
+	if capper != nil || cache != nil {
+		w.SetMultimodalBridge(biz.NewMultimodalMemoryBridge(capper, cache))
+		if lg != nil {
+			lg.Info("unified memory: AutoMemoryWorker multimodal bridge wired",
+				loggateway.StepID("startup.memory_multimodal"),
+				loggateway.Bool("captioner_enabled", capper != nil),
+				loggateway.Bool("cache_enabled", cache != nil))
+		}
+	}
+	if cmUC != nil && arts != nil {
+		w.SetCrossModalIndexer(cmUC, arts.Load)
+		if lg != nil {
+			lg.Info("unified memory: AutoMemoryWorker cross-modal visual indexer wired",
+				loggateway.StepID("startup.memory_crossmodal"))
+		}
+	}
+}
 
 func newApp(
 	logger log.Logger,
@@ -146,6 +231,92 @@ func newApp(
 		})
 	}
 
+	// Unified Memory Phase 2/4: initialize production MultimodalMediaCaptioner
+	// (ArtifactUsecase + KnowledgeService VisionExtractor) and optional
+	// SigLIP2/VL CrossModalRecallUsecase synchronously in newApp so main.go can
+	// bind them onto AutoMemoryWorker before startBackgroundWorkers starts.
+	if d != nil {
+		artsUC := artifactbiz.NewUsecase(data.NewArtifactRepo(d), lg)
+		var capper biz.MediaCaptioner
+		if knowledgeSvc != nil && knowledgeSvc.ExtractorRegistry() != nil {
+			artCapper := service.NewArtifactMediaCaptioner(artsUC, knowledgeSvc.ExtractorRegistry())
+			if artCapper != nil {
+				if asr := knowledge.NewHTTPAudioTranscriberFromEnv(); asr != nil {
+					artCapper.SetAudioTranscriber(asr)
+				}
+				capper = artCapper
+			}
+		}
+		var cmUC *biz.CrossModalRecallUsecase
+		var imageArtifactLoader func(ctx context.Context, artifactID string, version int) (string, []byte, error)
+		if artsUC != nil {
+			imageArtifactLoader = func(ctx context.Context, artifactID string, version int) (string, []byte, error) {
+				meta, raw, err := artsUC.Load(ctx, artifactID, version)
+				if err != nil {
+					return "", nil, err
+				}
+				return meta.MimeType, raw, nil
+			}
+		}
+		if cmEmbed := knowledge.NewHTTPCrossModalEmbedderFromEnv(); cmEmbed != nil {
+			cmStore := data.NewCrossModalVectorStore(d, cmEmbed.CrossModalModelID(), lg)
+			cmUC = biz.NewCrossModalRecallUsecase(cmEmbed, cmStore)
+			// V2 Wave C / E1.3: only enable PG binary-quantized MaxSim when an
+			// explicit late-interaction patch model is configured (avoiding
+			// unaligned SigLIP2 pre-head patch noise on default deployments).
+			if strings.TrimSpace(os.Getenv("ARANEA_CROSSMODAL_PATCH_MODEL")) != "" {
+				cmUC.WithVisualPatchStore(cmEmbed, data.NewVisualPatchMaxSimRepo(d))
+			}
+			if cmReranker := knowledge.NewHTTPCrossModalRerankerFromEnv(); cmReranker != nil {
+				if imageArtifactLoader != nil {
+					cmReranker.WithArtifactLoader(imageArtifactLoader)
+				}
+				cmUC.WithVisualReranker(cmReranker)
+			}
+			if graphBuildDeps != nil {
+				graphBuildDeps.SetCrossModalRecall(cmUC)
+			}
+		}
+		if graphBuildDeps != nil && imageArtifactLoader != nil {
+			graphBuildDeps.SetMultimodalArtifactLoader(imageArtifactLoader)
+		}
+		// Verbatim evidence layer (2026-12-07): one usecase shared by the memory
+		// worker (writes) and the per-turn builders (reads).
+		var evidenceEmbedder biz.EvidenceEmbedder
+		if embedder != nil {
+			evidenceEmbedder = service.NewMemoryEmbeddingAdapter(embedder)
+		}
+		evidenceUC := biz.NewEvidenceUsecase(data.NewMemoryEvidenceStore(d), evidenceEmbedder, lg)
+		// V2 Wave A2: wire HippoRAG 2 L4GraphTraverser, memory_entity_facts bridge,
+		// and EverMemOS MemScene pointer-index store into TRPCBuilderDeps.
+		if graphBuildDeps != nil {
+			graphBuildDeps.SetMemoryV2Stores(
+				data.NewL4GraphTraverser(d),
+				data.NewEntityFactBridgeRepo(d),
+				data.NewMemorySceneRepo(d),
+			)
+			graphBuildDeps.SetMemoryEvidence(evidenceUC)
+			graphBuildDeps.SetMultimodalExactMatcher(data.NewMultimodalExactMatcher(d))
+			// Propagate composition-root runtime extensions (Memory V2, cross-modal,
+			// spill, circuit breaker) to chat/team/graph/openai-compat builders that
+			// assemble per-turn TRPCBuilderDeps structs.
+			chatagent.SetProcessRuntimeDepsDefaults(graphBuildDeps)
+		}
+		unifiedMemoryHooks.mu.Lock()
+		unifiedMemoryHooks.captioner = capper
+		unifiedMemoryHooks.captionCache = data.NewMediaCaptionCacheRepo(d)
+		unifiedMemoryHooks.crossModalUC = cmUC
+		unifiedMemoryHooks.artifacts = artsUC
+		unifiedMemoryHooks.sceneStore = data.NewMemorySceneRepo(d)
+		unifiedMemoryHooks.sceneFactLister = data.NewMemoryPreferenceLister(d)
+		unifiedMemoryHooks.entityBridge = data.NewEntityFactBridgeRepo(d)
+		if graphBuildDeps != nil {
+			unifiedMemoryHooks.gateRecaller = graphBuildDeps.MemoryL3Recall
+		}
+		unifiedMemoryHooks.evidence = evidenceUC
+		unifiedMemoryHooks.mu.Unlock()
+	}
+
 	app := kratos.New(
 		kratos.ID(id),
 		kratos.Name(Name),
@@ -153,6 +324,11 @@ func newApp(
 		kratos.Metadata(map[string]string{}),
 		kratos.Logger(logger),
 		kratos.Server(srv...),
+		// Signal handling is owned exclusively by installSignalHandler so Kratos's
+		// default signal.Notify never races our ordered shutdown sequence.
+		// Pass a non-OS sentinel instead of zero args: signal.Notify(c) with no
+		// signals subscribes to all OS signals (SIGCHLD/SIGURG -> instant stop).
+		kratos.Signal(disabledKratosSignal{}),
 		kratos.BeforeStart(func(ctx context.Context) error {
 			// Register extra LLM providers (huggingface, bedrock) with the
 			// trpc-agent-go provider registry. Was previously in init();
@@ -174,6 +350,7 @@ func newApp(
 			// This breaks the circular dependency: SpiritTeamUsecase → GraphBuildDeps → SpiritTeamUsecase
 			if spiritUC != nil && graphBuildDeps != nil {
 				graphBuildDeps.SetTeamCompletionChecker(biz.NewTeamCompletionCheckerAdapter(spiritUC))
+				chatagent.SetProcessRuntimeDepsDefaults(graphBuildDeps)
 			}
 
 			// Inject vault sync controller into knowledge service (P1-3 production wiring).
@@ -186,6 +363,54 @@ func newApp(
 			}
 			if agentBridgeSvc != nil && d != nil {
 				agentBridgeSvc.SetApprovalRepo(data.NewAgentBridgeApprovalRepoFromData(d))
+			}
+			// Unified Memory Phase 2 + V2 Wave A2: wire CodingMemoryUsecase,
+			// FleetCodingMemoryHook, and PendingDecider index syncer independently
+			// of whether agentBridgeSvc is present so Fleet / PendingDecider never
+			// lose wiring in deployments without AgentBridge.
+			if d != nil {
+				var l3Recall biz.MemoryL3Recaller
+				if graphBuildDeps != nil {
+					l3Recall = graphBuildDeps.MemoryL3Recall
+				}
+				var codingVec *biz.MemoryUsecase
+				if embedder != nil {
+					codingVec = biz.NewMemoryUsecase(data.NewMemoryRepo(d), service.NewMemoryEmbeddingAdapter(embedder))
+				}
+				codingPipelineDeps := biz.FactWritePipelineDeps{
+					Searcher:  data.NewMemoryConflictNeighborSearcher(d),
+					Reader:    data.NewL3FactReaderForUser(d),
+					Writer:    data.NewL3FactWriterAdapter(d, d.VectorStore()),
+					Access:    data.NewL3FactAccessCounter(d),
+					ActionLog: data.NewMemoryActionLogWriter(d),
+					LG:        lg,
+				}
+				if codingVec != nil {
+					codingPipelineDeps.Embedder = codingVec
+				}
+				codingPipeline := biz.NewFactWritePipeline(codingPipelineDeps)
+				codingIndexSync := data.NewMemoryFactIndexSync(codingVec, d, lg)
+				codingMemUC := biz.NewCodingMemoryUsecase(
+					codingPipeline,
+					l3Recall,
+					codingIndexSync,
+					lg,
+				)
+				codingMemUC.SetGitInspector(service.NewLocalGitRepoInspector())
+				codingMemUC.SetOutcomeStore(data.NewCodingMemoryOutcomeStore(d))
+				if agentBridgeSvc != nil {
+					agentBridgeSvc.SetCodingMemory(codingMemUC)
+				}
+				unifiedMemoryHooks.mu.RLock()
+				pDec := unifiedMemoryHooks.pendingDecider
+				fSvc := unifiedMemoryHooks.fleetSvc
+				unifiedMemoryHooks.mu.RUnlock()
+				if pDec != nil && codingIndexSync != nil {
+					pDec.SetIndexSyncer(codingIndexSync)
+				}
+				if fSvc != nil {
+					fSvc.SetCodingMemoryHook(service.NewFleetCodingMemoryHook(codingMemUC, lg))
+				}
 			}
 			if agentBridgeSvc != nil {
 				if err := agentBridgeSvc.BeginRecovery(); err != nil {
@@ -200,6 +425,13 @@ func newApp(
 					monBus = eventInfra.MonitorEventBus
 				}
 				teamSvc.SetDecisionEvidence(decisions, monBus)
+				if guard != nil {
+					if resumer, ok := guard.StartupResumeMarker().(interface {
+						OnTeamRunGraphResumed(ctx context.Context, execID string)
+					}); ok {
+						teamSvc.SetTeamGraphResumer(resumer)
+					}
+				}
 				if d != nil {
 					teamSvc.SetTeamGraphSessionReader(data.NewTeamGraphSessionRepo(d))
 				}

@@ -111,6 +111,10 @@ func NewTraceProjector(repo Writer, lg loggateway.Logger, usageRepo UsageRepo, b
 
 const traceActiveTTL = 10 * time.Minute
 
+// openTaskActiveTTL：长耗时外部任务（*.task.dispatch，如编码工具）允许更长活跃期，
+// 防止 10 分钟被驱逐导致最终 *.task.done 到达时 duration_ms / span_count 归零。
+const openTaskActiveTTL = 2 * time.Hour
+
 // idleCloseAfter：没有 runner.completion 的域（agentbridge、graph、skill、a2a…）空闲这么久就收尾，
 // 按看到的事件给出完成 / 失败 / 取消，而不是一直挂着「运行中」、最后被扫成「中断」。
 const idleCloseAfter = 2 * time.Minute
@@ -167,7 +171,15 @@ func (p *TraceProjector) evictStaleTraces() {
 	p.mu.Lock()
 	now := time.Now()
 	for id, at := range p.traces {
-		if now.Sub(at.createdAt) > traceActiveTTL {
+		ttl := traceActiveTTL
+		if at.openTask {
+			ttl = openTaskActiveTTL
+		}
+		last := at.lastAt
+		if last.IsZero() {
+			last = at.createdAt
+		}
+		if now.Sub(last) > ttl {
 			delete(p.traces, id)
 		}
 	}

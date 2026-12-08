@@ -288,3 +288,82 @@ func TestSIRiskClassifier_ChannelMapping(t *testing.T) {
 	}
 	_ = safe
 }
+
+func TestSIRiskClassifier_R3BeforeR1AndPatchKindVerification(t *testing.T) {
+	clf := NewSIRiskClassifier()
+	safe := &CriticReport{IsSafe: true, RiskLevel: "low"}
+
+	// Core path MUST NEVER be classified Low even if PatchKind=docs/config and small diff.
+	coreDocs := clf.Classify(PatcherOutput{
+		Diff: siRiskDiff("internal/agent/README.md", 5),
+		Kind: PatchKindDocs,
+	}, safe)
+	if coreDocs.RiskLevel != RiskLevelHigh || coreDocs.RuleHits[0] != "R3" {
+		t.Fatalf("core path with docs kind: got %+v, want high/R3", coreDocs)
+	}
+
+	// Spoofed soft PatchKind on code files MUST NOT qualify for R1 (Low).
+	spoofCases := []struct {
+		file string
+		kind SelfImprovementPatchKind
+	}{
+		{"internal/biz/foo.go", PatchKindDocs},
+		{"internal/biz/foo.go", PatchKindConfig},
+		{"internal/biz/foo.go", PatchKindPrompt},
+		{"internal/biz/foo.go", PatchKindTest},
+		{"web/src/app.ts", PatchKindConfig},
+		{"web/src/app.tsx", PatchKindDocs},
+		{"scripts/deploy.sh", PatchKindConfig},
+		{"scripts/deploy.ps1", PatchKindPrompt},
+		{"db/query.sql", PatchKindDocs},
+	}
+	for _, tc := range spoofCases {
+		got := clf.Classify(PatcherOutput{Diff: siRiskDiff(tc.file, 10), Kind: tc.kind}, safe)
+		if got.RiskLevel == RiskLevelLow {
+			t.Errorf("spoofed kind=%s on %s was classified Low (R1), want >= Medium: %+v", tc.kind, tc.file, got)
+		}
+	}
+
+	// Legitimate test file with PatchKindTest still qualifies for R1.
+	realTest := clf.Classify(PatcherOutput{Diff: siRiskDiff("internal/biz/foo_test.go", 10), Kind: PatchKindTest}, safe)
+	if realTest.RiskLevel != RiskLevelLow || realTest.RuleHits[0] != "R1" {
+		t.Fatalf("real test file: got %+v, want low/R1", realTest)
+	}
+}
+
+func TestLiveSIRiskRules_HotReload(t *testing.T) {
+	live := NewLiveSIRiskRules(SIRiskRules{LowMaxLines: 100, DailyAutoQuota: 0})
+	clf := NewSIRiskClassifierWithLiveRules(live)
+	safe := &CriticReport{IsSafe: true, RiskLevel: "low"}
+
+	// Initially 60-line docs is Low.
+	if got := clf.Classify(PatcherOutput{Diff: siRiskDiff("docs/a.md", 60), Kind: PatchKindDocs}, safe); got.RiskLevel != RiskLevelLow {
+		t.Fatalf("initial classify = %+v, want low", got)
+	}
+
+	// Hot-reload LowMaxLines to 30 and add custom core glob.
+	live.Set(SIRiskRules{
+		LowMaxLines:    30,
+		MediumMaxLines: 200,
+		CorePathGlobs:  []string{"docs/**"},
+		DailyAutoQuota: 4,
+	})
+
+	// Classifier immediately escalates docs/a.md to High (R3) via live core glob.
+	if got := clf.Classify(PatcherOutput{Diff: siRiskDiff("docs/a.md", 10), Kind: PatchKindDocs}, safe); got.RiskLevel != RiskLevelHigh || got.RuleHits[0] != "R3" {
+		t.Fatalf("after hot-reload classify = %+v, want high/R3", got)
+	}
+
+	// GovernanceRouter immediately picks up DailyAutoQuota=4 and later 0.
+	router := NewSIGovernanceRouter(SIGovernanceRouterDeps{
+		AutoApplyQuotaPerDay: 1,
+		LiveRiskRules:        live,
+	})
+	if got := router.effectiveDailyMax(); got != 4 {
+		t.Fatalf("router.effectiveDailyMax = %d, want 4", got)
+	}
+	live.Set(SIRiskRules{DailyAutoQuota: 0})
+	if got := router.effectiveDailyMax(); got != 0 {
+		t.Fatalf("router.effectiveDailyMax after disabling = %d, want 0", got)
+	}
+}

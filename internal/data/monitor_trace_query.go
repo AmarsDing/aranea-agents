@@ -59,9 +59,13 @@ func monitorTracesWhere(q biz.MonitorTracesQuery, d Dialect, omit traceWhereOmit
 		parts = append(parts, "COALESCE(NULLIF(model, ''), "+d.JSONExtract("metadata_json", "model")+") = ?")
 		args = append(args, q.Model)
 	}
-	if q.Status != "" && !omit.status {
-		parts = append(parts, "status = ?")
-		args = append(args, q.Status)
+	if st := strings.TrimSpace(q.Status); st != "" && !omit.status {
+		if st == "ok" || st == "success" {
+			parts = append(parts, "status IN ('ok', 'success')")
+		} else {
+			parts = append(parts, "status = ?")
+			args = append(args, st)
+		}
 	}
 	if !omit.domain {
 		// name 列承载运行域（chat/team/graph/...，见 trace_projector.ensureTrace）。
@@ -75,20 +79,20 @@ func monitorTracesWhere(q biz.MonitorTracesQuery, d Dialect, omit traceWhereOmit
 		}
 	}
 	if kw := strings.TrimSpace(q.Keyword); kw != "" {
-		like := "%" + escapeLikePattern(kw) + "%"
+		like := "%" + escapeLikePattern(strings.ToLower(kw)) + "%"
 		const esc = ` ESCAPE '\'`
 		// 裸列 + 显示名 EXISTS，与 sqlMonitorTracesNames 的解析逻辑（含
-		// session→agent 回退）保持一致，让用户按所见名称搜索。
-		parts = append(parts, "(name LIKE ?"+esc+" OR trace_key LIKE ?"+esc+" OR agent_id LIKE ?"+esc+
-			" OR provider LIKE ?"+esc+" OR model LIKE ?"+esc+
-			" OR EXISTS (SELECT 1 FROM agents ka WHERE (ka.id = monitor_traces.agent_id OR ka.agent_key = monitor_traces.agent_id) AND ka.deleted_at = '' AND ka.display_name LIKE ?"+esc+")"+
-			" OR EXISTS (SELECT 1 FROM sessions ks WHERE ks.id = monitor_traces.session_id AND ks.deleted_at = '' AND ks.title LIKE ?"+esc+")"+
-			" OR EXISTS (SELECT 1 FROM teams kt WHERE (kt.id = monitor_traces.team_id OR kt.team_key = monitor_traces.team_id) AND kt.deleted_at = '' AND kt.display_name LIKE ?"+esc+")"+
+		// session→agent 回退）保持一致，使用 LOWER() 保证 Postgres 大小写不敏感匹配。
+		parts = append(parts, "(LOWER(name) LIKE ?"+esc+" OR LOWER(trace_key) LIKE ?"+esc+" OR LOWER(agent_id) LIKE ?"+esc+
+			" OR LOWER(provider) LIKE ?"+esc+" OR LOWER(model) LIKE ?"+esc+
+			" OR EXISTS (SELECT 1 FROM agents ka WHERE (ka.id = monitor_traces.agent_id OR ka.agent_key = monitor_traces.agent_id) AND ka.deleted_at = '' AND LOWER(ka.display_name) LIKE ?"+esc+")"+
+			" OR EXISTS (SELECT 1 FROM sessions ks WHERE ks.id = monitor_traces.session_id AND ks.deleted_at = '' AND LOWER(ks.title) LIKE ?"+esc+")"+
+			" OR EXISTS (SELECT 1 FROM teams kt WHERE (kt.id = monitor_traces.team_id OR kt.team_key = monitor_traces.team_id) AND kt.deleted_at = '' AND LOWER(kt.display_name) LIKE ?"+esc+")"+
 			" OR EXISTS (SELECT 1 FROM sessions ks2 JOIN agents ka2 ON (ka2.id = ks2.agent_id OR ka2.agent_key = ks2.agent_id)"+
-			" WHERE ks2.id = monitor_traces.session_id AND ks2.deleted_at = '' AND ka2.deleted_at = '' AND ka2.display_name LIKE ?"+esc+")"+
-			// 会话 ID 精确匹配：评估结果、事件流下钻带的是会话 ID
-			" OR session_id = ?)")
-		args = append(args, like, like, like, like, like, like, like, like, like, kw)
+			" WHERE ks2.id = monitor_traces.session_id AND ks2.deleted_at = '' AND ka2.deleted_at = '' AND LOWER(ka2.display_name) LIKE ?"+esc+")"+
+			// 会话 ID 与运行 ID 精确匹配：评估结果、事件流、实时运转下钻可能带 session_id、run_id 或 trace id
+			" OR session_id = ? OR id = ? OR run_id = ?)")
+		args = append(args, like, like, like, like, like, like, like, like, like, kw, kw, kw)
 	}
 	if len(parts) == 0 {
 		return "", args

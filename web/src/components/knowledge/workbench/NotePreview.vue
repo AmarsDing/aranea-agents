@@ -96,6 +96,36 @@ function transformWikiSyntax(src: string): string {
 const md = new MarkdownIt({ html: false, linkify: true });
 md.enable(['table', 'strikethrough']);
 
+// 为顶层块级元素注入 data-line（1-based 源行号），用于分屏编辑/预览的精准行级滚动对齐。
+const SOURCE_LINE_RULES = [
+  'paragraph_open',
+  'heading_open',
+  'blockquote_open',
+  'bullet_list_open',
+  'ordered_list_open',
+  'table_open',
+  'hr',
+  'fence',
+  'code_block',
+] as const;
+
+for (const ruleName of SOURCE_LINE_RULES) {
+  const orig =
+    md.renderer.rules[ruleName] ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
+  md.renderer.rules[ruleName] = (tokens, idx, options, env, self) => {
+    const tk = tokens[idx];
+    if (tk?.map && tk.level === 0) {
+      const line = String(tk.map[0] + 1);
+      if (ruleName === 'fence' || ruleName === 'code_block') {
+        const html = orig(tokens, idx, options, env, self);
+        return html.replace(/^<pre\b/, `<pre data-line="${line}"`);
+      }
+      tk.attrSet('data-line', line);
+    }
+    return orig(tokens, idx, options, env, self);
+  };
+}
+
 const defaultLinkOpen =
   md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
 
@@ -130,7 +160,7 @@ const renderedHtml = computed(() => {
   const transformed = transformWikiSyntax(props.content ?? '');
   const safe = DOMPurify.sanitize(md.render(transformed), {
     ALLOWED_URI_REGEXP: ALLOWED_URI_RE,
-    ADD_ATTR: ['target', 'rel'],
+    ADD_ATTR: ['target', 'rel', 'data-line'],
   });
   // 任务列表复选框（消毒后注入自有标记）：紧凑/松散列表两种形态。
   return safe.replace(/<li>(?:<p>)?\[( |x|X)\]\s+/g, (m, mark: string) => {
@@ -224,13 +254,13 @@ defineExpose({ scrollToOffset, scrollToOffsetExact, flushPendingContent });
   flex: 1
   min-height: 0
   overflow-y: auto
-  padding: 18px 22px 42px
+  padding: var(--nt-space-4) var(--nt-space-6) var(--nt-space-10)
 
   &__content
     max-width: 860px
     margin: 0 auto
     color: var(--kb-text-primary)
-    font-size: 14px
+    font-size: var(--nt-fs-body)
     line-height: 1.85
     word-break: break-word
 
@@ -270,8 +300,8 @@ defineExpose({ scrollToOffset, scrollToOffsetExact, flushPendingContent });
 
     :deep(code)
       background: rgba(var(--hud-sky-rgb), 0.08)
-      border-radius: 4px
-      padding: 1px 5px
+      border-radius: var(--nt-radius-s)
+      padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
       font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace
       font-size: 0.9em
 
@@ -279,7 +309,7 @@ defineExpose({ scrollToOffset, scrollToOffsetExact, flushPendingContent });
       background: rgba(var(--hud-sky-rgb), 0.05)
       border: 1px solid var(--kb-line-hairline)
       border-radius: 8px
-      padding: 12px 14px
+      padding: var(--nt-space-3) var(--nt-space-4)
       overflow-x: auto
       margin: 0.7em 0
 
@@ -290,7 +320,7 @@ defineExpose({ scrollToOffset, scrollToOffsetExact, flushPendingContent });
     :deep(blockquote)
       margin: 0.7em 0
       border-left: 3px solid var(--kb-accent-cyan)
-      padding: 2px 0 2px 12px
+      padding: calc(var(--nt-space-1) / 2) 0 calc(var(--nt-space-1) / 2) var(--nt-space-3)
       color: var(--kb-text-dim)
 
     :deep(ul), :deep(ol)
@@ -305,7 +335,7 @@ defineExpose({ scrollToOffset, scrollToOffsetExact, flushPendingContent });
 
     :deep(th), :deep(td)
       border: 1px solid var(--kb-line-hairline)
-      padding: 6px 10px
+      padding: var(--nt-space-2) var(--nt-space-3)
       text-align: left
 
     :deep(th)
@@ -326,7 +356,7 @@ defineExpose({ scrollToOffset, scrollToOffsetExact, flushPendingContent });
       margin: 1.4em 0
 
     :deep(.kb-task input)
-      margin-right: 6px
+      margin-right: var(--nt-space-2)
       vertical-align: -1px
       accent-color: var(--kb-accent-cyan)
 
@@ -336,7 +366,7 @@ defineExpose({ scrollToOffset, scrollToOffsetExact, flushPendingContent });
     // wikilink 芯片（与编辑器 Live Preview 同族视觉）
     :deep(.kb-wikilink)
       display: inline-block
-      padding: 0 7px
+      padding: 0 var(--nt-space-2)
       border-radius: 6px
       background: color-mix(in srgb, var(--kb-accent-cyan) 10%, transparent)
       border: 1px solid color-mix(in srgb, var(--kb-accent-cyan) 22%, transparent)

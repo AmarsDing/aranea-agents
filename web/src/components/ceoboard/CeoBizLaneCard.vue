@@ -85,6 +85,7 @@ function nodeTitle(n: NodeView): string {
         <span class="ceo-biz-chevron" :class="{ open: isExpanded(wf) }">▸</span>
       </div>
       <div v-if="isExpanded(wf)" class="ceo-biz-nodes">
+        <div v-if="!wf.nodes.length" class="ceo-empty ceo-biz-empty">{{ t('ceoboard.lane.noNodeData') }}</div>
         <div
           v-for="n in wf.nodes"
           :key="n.id"
@@ -94,6 +95,7 @@ function nodeTitle(n: NodeView): string {
           :title="nodeTitle(n)"
           @click.stop="emit('openNode', wf.id, n.id)"
           @keydown.enter.stop.prevent="emit('openNode', wf.id, n.id)"
+          @keydown.space.stop.prevent="emit('openNode', wf.id, n.id)"
         >
           <span class="ceo-dot" :class="n.health"></span>
           <span class="ceo-biz-node-name">{{ n.order }}. {{ n.name }}</span>

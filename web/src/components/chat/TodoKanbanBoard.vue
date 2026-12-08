@@ -1,6 +1,14 @@
 <template>
   <div v-if="boardState && boardState.todos.length > 0" class="todo-kanban">
-    <div class="todo-kanban__header" @click="expanded = !expanded">
+    <div
+      class="todo-kanban__header"
+      role="button"
+      tabindex="0"
+      :aria-expanded="expanded"
+      @click="expanded = !expanded"
+      @keydown.enter.prevent="expanded = !expanded"
+      @keydown.space.prevent="expanded = !expanded"
+    >
       <template v-if="!expanded">
         <span class="todo-kanban__summary">
           <q-icon name="checklist" size="14px" class="todo-kanban__summary-icon" />
@@ -63,14 +71,13 @@ const completedCount = computed(() => completedItems.value.length);
   border: 1px solid var(--glass-border)
   border-radius: 12px
   background: color-mix(in srgb, var(--glass-surface) 55%, transparent)
-  backdrop-filter: blur(var(--glass-blur-default))
   margin-bottom: var(--nt-space-3)
   overflow: hidden
 
 .todo-kanban__header
   display: flex
   align-items: center
-  padding: 10px 14px
+  padding: var(--nt-space-2) var(--nt-space-3)
   cursor: pointer
   user-select: none
   transition: background 0.15s ease
@@ -79,24 +86,24 @@ const completedCount = computed(() => completedItems.value.length);
     background: color-mix(in srgb, var(--glass-surface-hover) 50%, transparent)
 
 .todo-kanban__summary
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   color: var(--color-text-secondary)
   flex: 1
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
 
 .todo-kanban__summary-icon
   color: var(--color-text-secondary)
 
 .todo-kanban__title
-  font-size: 12px
+  font-size: var(--nt-fs-caption)
   font-weight: 600
   color: var(--color-text-secondary)
   flex: 1
   display: flex
   align-items: center
-  gap: 6px
+  gap: var(--nt-space-2)
 
 .todo-kanban__title-icon
   color: var(--color-accent)
@@ -111,5 +118,5 @@ const completedCount = computed(() => completedItems.value.length);
 .todo-kanban__columns
   display: flex
   gap: var(--nt-space-2)
-  padding: 8px 10px 10px
+  padding: var(--nt-space-2) var(--nt-space-3) var(--nt-space-3)
 </style>

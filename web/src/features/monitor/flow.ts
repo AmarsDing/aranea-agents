@@ -29,11 +29,12 @@ export function monitorLogLineFromFlowEvent(ev: MonitorEvent): MonitorLogLine | 
   const title = str(m.title);
   const message = str(m.message);
   const stepId = str(m.step_id);
-  const phase = str(m.flow_phase);
+  const domain = str(m.domain);
+  const phase = str(m.flow_phase || m.phase);
   // title 由 FlowLogStream 单独渲染，display 不再拼接 title，避免同一文本重复出现。
   const display = (ev.message ?? '').trim() || message || title || `${stepId}.${phase}`;
 
-  return {
+  const line: MonitorLogLine & { domain?: string; phase?: string } = {
     id: str(m.flow_id || ev.id),
     time: ev.timestamp,
     level: flowSeverityToLevel(severity),
@@ -49,6 +50,9 @@ export function monitorLogLineFromFlowEvent(ev: MonitorEvent): MonitorLogLine | 
     session_id: str(m.session_id || ev.session_id),
     hint: str(m.hint),
   };
+  if (domain) line.domain = domain;
+  if (phase) line.phase = phase;
+  return line;
 }
 
 /** Correlation extracted from a MonitorTrace row. */
@@ -77,12 +81,19 @@ export function flowLogMatchesTrace(
   const traceId = (opts.traceId || '').trim();
   const runId = (opts.runId || '').trim();
   const sessionId = (opts.sessionId || '').trim();
-  if (traceId && line.trace_id && line.trace_id !== traceId) return false;
-  if (runId && line.run_id && line.run_id !== runId) return false;
-  if (sessionId && line.session_id && line.session_id !== sessionId) return false;
-  if (!traceId && !runId && !sessionId) return true;
-  if (traceId && !line.trace_id) return true;
-  return true;
+  if (!traceId && !runId && !sessionId) return false;
+  const lineTraceId = (line.trace_id || '').trim();
+  const lineRunId = (line.run_id || '').trim();
+  const lineSessionId = (line.session_id || '').trim();
+  if (!lineTraceId && !lineRunId && !lineSessionId) return false;
+  if (traceId && lineTraceId && lineTraceId !== traceId) return false;
+  if (runId && lineRunId && lineRunId !== runId) return false;
+  if (sessionId && lineSessionId && lineSessionId !== sessionId) return false;
+  return (
+    (Boolean(traceId) && lineTraceId === traceId) ||
+    (Boolean(runId) && lineRunId === runId) ||
+    (Boolean(sessionId) && lineSessionId === sessionId)
+  );
 }
 
 export function sortFlowLogLines(lines: MonitorLogLine[]): MonitorLogLine[] {
@@ -107,7 +118,11 @@ export type FlowLogExportEntry = {
   hint?: string;
 };
 
-export function flowLogExportEntryFromLine(line: MonitorLogLine): FlowLogExportEntry {
+export function flowLogExportEntryFromLine(
+  line: MonitorLogLine & { domain?: string; phase?: string; flow_phase?: string },
+): FlowLogExportEntry {
+  const domain = str(line.domain).trim();
+  const phase = str(line.phase || line.flow_phase).trim();
   return {
     schema_version: 'flow_log/v1',
     id: line.id,
@@ -116,10 +131,10 @@ export function flowLogExportEntryFromLine(line: MonitorLogLine): FlowLogExportE
       trace_id: line.trace_id || '',
       session_id: line.session_id || '',
       run_id: line.run_id || '',
-      domain: 'chat',
+      domain,
       agent_key: line.source || '',
     },
-    step: { id: line.step_id || '', phase: '' },
+    step: { id: line.step_id || '', phase },
     severity: line.severity || 'info',
     title: line.title || '',
     message: line.message,

@@ -38,24 +38,25 @@ func TestComputeDecay_JustAccessed(t *testing.T) {
 	}
 }
 
-// TestComputeDecay_OldNeverAccessed verifies an old, never-accessed memory has R_t < 1.0.
+// TestComputeDecay_OldNeverAccessed verifies an old, never-accessed memory
+// decays monotonically with elapsed time and drops below the 0.30 forgetting
+// threshold by 30 days (fixing the constant exp(-1/1.001)≈0.368 collapse).
 func TestComputeDecay_OldNeverAccessed(t *testing.T) {
 	c := NewEbbinghausDecayCalculator()
 	now := time.Now()
-	created := now.Add(-30 * 24 * time.Hour) // 30 days old, never accessed
-	got := c.ComputeDecay(DecayInput{
-		LastUsedAt:  time.Time{}, // fall back to CreatedAt
-		CreatedAt:   created,
-		AccessCount: 0,
-		Now:         now,
-	})
-	if got <= 0 || got >= 1.0 {
-		t.Fatalf("expected 0 < R_t < 1.0 for old never-accessed memory, got %v", got)
+
+	oneHour := c.ComputeDecay(DecayInput{CreatedAt: now.Add(-1 * time.Hour), Now: now})
+	sevenDays := c.ComputeDecay(DecayInput{CreatedAt: now.Add(-7 * 24 * time.Hour), Now: now})
+	thirtyDays := c.ComputeDecay(DecayInput{CreatedAt: now.Add(-30 * 24 * time.Hour), Now: now})
+
+	if !(oneHour > 0.95 && oneHour < 1.0) {
+		t.Fatalf("expected 1h never-accessed memory to stay fresh (>0.95), got %v", oneHour)
 	}
-	// 30 days = 720h, S_t = 720 + 0 + 0.001*720 = 720.72
-	// R_t = exp(-720/720.72) ≈ exp(-0.999) ≈ 0.368
-	if got < 0.3 || got > 0.45 {
-		t.Fatalf("expected R_t ≈ 0.368 for 30-day-old never-accessed memory, got %v", got)
+	if !(sevenDays > 0.30 && sevenDays < oneHour) {
+		t.Fatalf("expected 7d decay strictly below 1h and >0.30, got %v", sevenDays)
+	}
+	if !(thirtyDays > 0 && thirtyDays < 0.30 && thirtyDays < sevenDays) {
+		t.Fatalf("expected 30d never-accessed memory to fall below 0.30 threshold, got %v", thirtyDays)
 	}
 }
 

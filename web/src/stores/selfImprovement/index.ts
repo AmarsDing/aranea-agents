@@ -3,14 +3,17 @@ import { ref } from 'vue';
 import {
   approveRun,
   closeRun,
+  confirmDeployedRun,
   controlRun,
   getOutcomeStats,
   getRiskRules,
   getRun,
   getStatus,
   listRuns,
+  proceedToPatchRun,
   rejectRun,
   rollbackRun,
+  triggerFromTraceRun,
   updateRiskRules,
 } from '../../features/self-improvement/api';
 import type {
@@ -58,6 +61,8 @@ export const useSelfImprovementStore = defineStore('selfImprovement', () => {
   const errorKind = ref<SIErrorKind>('');
   /** 业务端点返回 503 SELF_IMPROVEMENT（feature disabled）后置位。 */
   const featureDisabled = ref(false);
+  /** GetStatus 探测是否已完成（防止未启用安装首帧闪出已启用界面）。 */
+  const statusChecked = ref(false);
   /** GetStatus 探测结果；null = 探测失败（旧后端/网络异常）。 */
   const statusInfo = ref<SIStatus | null>(null);
   /** 统计接口失败（区别于真实的 0 数据）→ 面板显示「不可用」。 */
@@ -66,6 +71,7 @@ export const useSelfImprovementStore = defineStore('selfImprovement', () => {
   function captureError(e: unknown) {
     if (isDisabledError(e)) {
       featureDisabled.value = true;
+      statusChecked.value = true;
       error.value = null;
       errorKind.value = '';
       return;
@@ -81,45 +87,58 @@ export const useSelfImprovementStore = defineStore('selfImprovement', () => {
   }
 
   /** GetStatus 探测（disabled 也可调用）；失败仅置 null，不抢主错误条。 */
-  async function loadStatus() {
+  async function loadStatus(): Promise<boolean> {
     try {
       statusInfo.value = await getStatus();
       // 探测成功即权威：enabled=false 必须置位 featureDisabled——否则 recheck
       // 后后端仍 disabled 时（不再调业务端点、收不到 503）空态指引会消失。
       featureDisabled.value = !statusInfo.value.enabled;
+      return true;
     } catch {
       statusInfo.value = null;
+      return false;
+    } finally {
+      statusChecked.value = true;
     }
   }
 
+  let runsSeq = 0;
+  let detailSeq = 0;
+
   async function loadRuns(filter: SIRunFilter) {
+    const seq = ++runsSeq;
     loading.value = true;
     error.value = null;
     errorKind.value = '';
     try {
       const res = await listRuns(filter);
+      if (seq !== runsSeq) return;
       runs.value = res.items;
       total.value = res.total;
     } catch (e: unknown) {
+      if (seq !== runsSeq) return;
       captureError(e);
     } finally {
-      loading.value = false;
+      if (seq === runsSeq) loading.value = false;
     }
   }
 
   async function loadRun(id: string): Promise<SIRunDetail | null> {
+    const seq = ++detailSeq;
     detailLoading.value = true;
     error.value = null;
     errorKind.value = '';
     try {
       const res = await getRun(id);
+      if (seq !== detailSeq) return null;
       detail.value = res;
       return res;
     } catch (e: unknown) {
+      if (seq !== detailSeq) return null;
       captureError(e);
       return null;
     } finally {
-      detailLoading.value = false;
+      if (seq === detailSeq) detailLoading.value = false;
     }
   }
 
@@ -131,6 +150,7 @@ export const useSelfImprovementStore = defineStore('selfImprovement', () => {
     } catch (e: unknown) {
       if (isDisabledError(e)) {
         featureDisabled.value = true;
+        statusChecked.value = true;
       } else {
         statsFailed.value = true; // 静默降级为「不可用」，不抢主错误条
       }
@@ -198,12 +218,42 @@ export const useSelfImprovementStore = defineStore('selfImprovement', () => {
     await controlRun(id, command);
   }
 
-  /** 「重新检测」：重置 disabled 标记，重新探测状态并按需加载数据。 */
+  async function confirmDeployed(id: string, reason?: string) {
+    await confirmDeployedRun(id, reason);
+    patchRow(id, 'observing');
+  }
+
+  async function proceedToPatch(id: string) {
+    await proceedToPatchRun(id);
+    patchRow(id, 'detected');
+  }
+
+  async function triggerFromTrace(traceId: string, stepId?: string, diagnoseOnly = true): Promise<SIRunDetail> {
+    const created = await triggerFromTraceRun(traceId, stepId, diagnoseOnly);
+    detail.value = created;
+    return created;
+  }
+
+  /** 「重新检测」：重新探测状态，仅确认已启用后清 disabled 并加载数据；探测失败捕获错误而不误入空列表态。 */
   async function recheck(filter: SIRunFilter) {
-    featureDisabled.value = false;
-    await loadStatus();
-    if (statusInfo.value?.enabled) {
+    loading.value = true;
+    error.value = null;
+    errorKind.value = '';
+    try {
+      statusInfo.value = await getStatus();
+      statusChecked.value = true;
+      featureDisabled.value = !statusInfo.value.enabled;
+    } catch (e: unknown) {
+      statusInfo.value = null;
+      statusChecked.value = true;
+      captureError(e);
+      loading.value = false;
+      return;
+    }
+    if (statusInfo.value.enabled) {
       await Promise.all([loadRuns(filter), loadOutcomeStats()]);
+    } else {
+      loading.value = false;
     }
   }
 
@@ -218,6 +268,7 @@ export const useSelfImprovementStore = defineStore('selfImprovement', () => {
     error,
     errorKind,
     featureDisabled,
+    statusChecked,
     statusInfo,
     statsFailed,
     loadStatus,
@@ -234,5 +285,8 @@ export const useSelfImprovementStore = defineStore('selfImprovement', () => {
     rollback,
     close,
     control,
+    confirmDeployed,
+    proceedToPatch,
+    triggerFromTrace,
   };
 });

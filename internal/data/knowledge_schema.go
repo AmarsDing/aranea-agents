@@ -202,6 +202,42 @@ func EnsureKnowledgeSchema(ctx context.Context, db *sql.DB, dim int, lg ...logga
 			ON knowledge_links(doc_id, target_doc_id, link_type)`,
 
 		`ALTER TABLE knowledge_collections ADD COLUMN IF NOT EXISTS vault_backend TEXT NOT NULL DEFAULT 'local'`,
+		// 20261337 knowledge_collection_space（工作台 › 资料 P1）：资料库所属空间（mine/company/空=按后端归）。
+		`ALTER TABLE knowledge_collections ADD COLUMN IF NOT EXISTS space TEXT NOT NULL DEFAULT ''`,
+		// 2026-12-07 知识库建设提升（A1/A2/B1/B4/A5）：收录配置、同步错误说明、索引档位、文件修改时间、应用层分词向量列。
+		`ALTER TABLE knowledge_collections ADD COLUMN IF NOT EXISTS ingest_config TEXT NOT NULL DEFAULT '{}'`,
+		`ALTER TABLE knowledge_collections ADD COLUMN IF NOT EXISTS sync_error TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE knowledge_collections ADD COLUMN IF NOT EXISTS guide_markdown TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS index_tier TEXT NOT NULL DEFAULT 'alpha'`,
+		`ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS file_mtime TIMESTAMPTZ`,
+		`ALTER TABLE knowledge_chunks ADD COLUMN IF NOT EXISTS search_tokens tsvector`,
+		// 2026-12-07 编译层流水与版本署名（D2/D7）+ 服务端检索质量金标用例（E5）
+		`CREATE TABLE IF NOT EXISTS knowledge_wiki_log (
+			id               BIGSERIAL PRIMARY KEY,
+			collection_id    TEXT NOT NULL REFERENCES knowledge_collections(id) ON DELETE CASCADE,
+			action           TEXT NOT NULL,
+			source_ref       TEXT NOT NULL DEFAULT '',
+			affected_doc_ids TEXT[] NOT NULL DEFAULT '{}',
+			actor_type       TEXT NOT NULL DEFAULT 'system',
+			actor_id         TEXT NOT NULL DEFAULT '',
+			summary          TEXT NOT NULL DEFAULT '',
+			check_pass_rate  DOUBLE PRECISION NOT NULL DEFAULT 0,
+			created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE INDEX IF NOT EXISTS knowledge_wiki_log_col_idx ON knowledge_wiki_log (collection_id, created_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS knowledge_hit_test_cases (
+			id               TEXT PRIMARY KEY,
+			collection_id    TEXT NOT NULL REFERENCES knowledge_collections(id) ON DELETE CASCADE,
+			query            TEXT NOT NULL,
+			expected_doc_ids TEXT[] NOT NULL DEFAULT '{}',
+			expected_chunks  TEXT[] NOT NULL DEFAULT '{}',
+			kind             TEXT NOT NULL DEFAULT 'gold',
+			note             TEXT NOT NULL DEFAULT '',
+			last_hit_rate    DOUBLE PRECISION NOT NULL DEFAULT 0,
+			last_run_at      TIMESTAMPTZ,
+			created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE INDEX IF NOT EXISTS knowledge_hit_test_cases_col_idx ON knowledge_hit_test_cases (collection_id, created_at DESC)`,
 
 		`ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS embed_fail_count INT NOT NULL DEFAULT 0`,
 		`ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS embed_last_tried TIMESTAMPTZ`,
@@ -610,10 +646,17 @@ func ensureMultiDimEmbeddingLayer(ctx context.Context, db *sql.DB, dim int, lg l
 	// 回填完成后体积趋零、维护代价趋零（决策 2：回填不构成配对阻塞，此索引
 	// 纯属加速器）。与 dim 索引同走 CONCURRENTLY 注册轨（多副本竞态由
 	// ensureIndexConcurrent 的复查-重试容忍）。
-	return ensureIndexConcurrent(ctx, db,
+	if err := ensureIndexConcurrent(ctx, db,
 		"knowledge_chunks_content_key_pending_idx",
 		`CREATE INDEX CONCURRENTLY IF NOT EXISTS knowledge_chunks_content_key_pending_idx
-			ON knowledge_chunks (id) WHERE content_key = ''`)
+			ON knowledge_chunks (id) WHERE content_key = ''`); err != nil {
+		return err
+	}
+	// A5 中文词法检索分词向量列（partial GIN：仅索引已写入 search_tokens 的行，存量大表瞬时建完不持锁）。
+	return ensureIndexConcurrent(ctx, db,
+		"knowledge_chunks_search_tokens_gin",
+		`CREATE INDEX CONCURRENTLY IF NOT EXISTS knowledge_chunks_search_tokens_gin
+			ON knowledge_chunks USING GIN (search_tokens) WHERE search_tokens IS NOT NULL`)
 }
 
 // ensureChunkEmbeddingDimIndexes 为侧表/卡片档/向量档案档（G-32）注册 per-dim partial HNSW。
@@ -676,8 +719,10 @@ func ensureChunkEmbeddingDimIndexes(ctx context.Context, db *sql.DB, curDim int)
 func ensureIndexConcurrent(ctx context.Context, db *sql.DB, name, createSQL string) error {
 	var valid bool
 	err := db.QueryRowContext(ctx,
-		`SELECT i.indisvalid FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
-		 WHERE c.relkind = 'i' AND c.relname = $1`, name).Scan(&valid)
+		`SELECT i.indisvalid FROM pg_class c
+		 JOIN pg_index i ON i.indexrelid = c.oid
+		 JOIN pg_namespace n ON n.oid = c.relnamespace
+		 WHERE n.nspname = current_schema() AND c.relkind = 'i' AND c.relname = $1`, name).Scan(&valid)
 	switch {
 	case err == nil && valid:
 		return nil
@@ -700,8 +745,10 @@ func ensureIndexConcurrent(ctx context.Context, db *sql.DB, name, createSQL stri
 			}
 			valid = false
 			perr := db.QueryRowContext(ctx,
-				`SELECT i.indisvalid FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
-			 	 WHERE c.relkind = 'i' AND c.relname = $1`, name).Scan(&valid)
+				`SELECT i.indisvalid FROM pg_class c
+				 JOIN pg_index i ON i.indexrelid = c.oid
+				 JOIN pg_namespace n ON n.oid = c.relnamespace
+				 WHERE n.nspname = current_schema() AND c.relkind = 'i' AND c.relname = $1`, name).Scan(&valid)
 			if perr == nil && valid {
 				return nil // 并发赢家副本已建成——竞态失败已收敛
 			}

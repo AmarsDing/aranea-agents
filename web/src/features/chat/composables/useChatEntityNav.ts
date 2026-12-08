@@ -37,6 +37,11 @@ export type EntityNavDeps = {
   selectedProviderModel: Ref<{ provider?: string; model?: string } | undefined>;
   makeSessionTitle: (content: string) => string;
   t: (key: string, ...args: unknown[]) => string;
+  /**
+   * C3（2026-12-08）：嵌入式（会话中心详情）不显示侧栏，定位到指定会话时不拉
+   * agent 的会话列表。
+   */
+  skipSessionList?: () => boolean;
 };
 
 export function useChatEntityNav(deps: EntityNavDeps) {
@@ -121,6 +126,8 @@ export function useChatEntityNav(deps: EntityNavDeps) {
       /** Deferred skip flag for merged concurrent channel focus (read immediately before hydrate). */
       resolveSkipMessageReload?: () => boolean;
       isCurrent?: () => boolean;
+      /** 调用方已取到的目标会话（id 须等于 sessionId），省掉一次重复的会话详情请求。 */
+      resolvedSession?: Session | null;
     },
   ) {
     const isCurrent = options?.isCurrent ?? beginSelection();
@@ -138,7 +145,10 @@ export function useChatEntityNav(deps: EntityNavDeps) {
     if (!isCurrent()) return;
     deps.appStore.selectedAgent = resolved;
     deps.appStore.upsertAgent(resolved);
-    if (!sameAgent) {
+    const preferredId = options?.sessionId?.trim();
+    if (preferredId && deps.skipSessionList?.()) {
+      deps.sessionStore.adoptAgentWithoutList(resolved.id);
+    } else if (!sameAgent) {
       await deps.sessionStore.loadAgentSessions(resolved.id);
     } else {
       await deps.sessionStore.loadAgentSessions(resolved.id, { refreshOnly: true });
@@ -146,13 +156,13 @@ export function useChatEntityNav(deps: EntityNavDeps) {
     if (!isCurrent()) return;
     await nextTick();
     if (!isCurrent()) return;
-    const preferredId = options?.sessionId?.trim();
     let picked =
       preferredId != null && preferredId !== ''
         ? (deps.sessionStore.sessions.find((item) => item.id === preferredId) ?? null)
         : (deps.sessionStore.sessions[0] ?? null);
     if (preferredId && !picked) {
-      const fetched = await resolveSessionById(preferredId);
+      const fetched =
+        options?.resolvedSession?.id === preferredId ? options.resolvedSession : await resolveSessionById(preferredId);
       if (!isCurrent()) return;
       if (fetched && fetched.id === preferredId && fetched.agent_id?.trim() === resolved.id) {
         if (!deps.sessionStore.sessions.some((item) => item.id === preferredId)) {
@@ -184,6 +194,10 @@ export function useChatEntityNav(deps: EntityNavDeps) {
   async function selectTeam(team: TeamRow, options?: { sessionId?: string; isCurrent?: () => boolean }) {
     const isCurrent = options?.isCurrent ?? beginSelection();
     if (!isCurrent()) return;
+    if (deps.sessionStore.entityKind === 'agent') {
+      deps.streamManager.disconnectChatStream();
+      deps.messageStore.clearAllMessages();
+    }
     if (deps.sessionStore.selectedTeamId && deps.sessionStore.selectedTeamId !== team.id) {
       deps.streamManager.disconnectTeamStream();
       deps.messageStore.clearAllMessages();
@@ -478,7 +492,12 @@ export function useChatEntityNav(deps: EntityNavDeps) {
           navigationError.value = deps.t('chat.sessionAgentNotFound');
           return;
         }
-        await selectAgent(agent, { sessionId: sid, resolveSkipMessageReload: resolveSkipReload, isCurrent });
+        await selectAgent(agent, {
+          sessionId: sid,
+          resolveSkipMessageReload: resolveSkipReload,
+          isCurrent,
+          resolvedSession: session,
+        });
       })
       .catch((error: unknown) => {
         if (isCurrent())

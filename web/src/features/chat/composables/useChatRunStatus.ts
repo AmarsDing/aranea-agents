@@ -1,4 +1,4 @@
-import { ref, type Ref } from 'vue';
+import { getCurrentScope, onScopeDispose, ref, type Ref } from 'vue';
 import { useChatRuntimeStore } from '../../../stores/chat/runtimeStore';
 import type { RunStatus, RunStatusValue } from '../types';
 import type { ActivityEvent } from '../../../realtime/activityEvent';
@@ -27,18 +27,22 @@ const HYDRATE_DELAY_MS = 400;
 //   R3 REST 单调 —— 同 runId 且双方带服务端时间时拒绝更旧快照。
 //   runId 为空的 legacy 帧按当前 runId 处理且不回写 lastRunId。
 const TERMINAL_RUN_STATUSES = new Set<string>(['completed', 'failed', 'cancelled']);
-// E2E-B3：paused 是生命周期挂起帧，不是终态，但必须穿透 R1 终态粘性、且在
-// R2 跨 runId 裁决中等价于「上个 run 已结算」。
-const LIFECYCLE_HOLD_STATUSES = new Set<string>(['paused']);
+// E2E-B3：paused 生命周期挂起帧可穿透 R1 终态粘性（PauseSession 按 cancelled→paused
+// 同 runId 连发）；awaiting_user 不应穿透同 run 终态粘性（防止迟到 awaiting_user
+// 复活已终结 run），但在 R2 跨 runId 裁决中与 paused 同样等价于「上个 run 已结算」，
+// 避免用户提交澄清/确认开启新 runId 时新 run 状态帧被 R2 拒绝而锁死在 awaiting_user。
+const TERMINAL_PENETRATING_HOLD_STATUSES = new Set<string>(['paused']);
+const CROSS_RUN_SUPERSEDABLE_STATUSES = new Set<string>(['paused', 'awaiting_user']);
 
 function shouldAcceptRunStatus(
   last: { runId: string; status: string; serverMs: number },
   cand: { status: string; runId: string; serverMs: number },
+  opts?: { authoritative?: boolean },
 ): boolean {
   const lastTerminal = TERMINAL_RUN_STATUSES.has(last.status);
   const candTerminal = TERMINAL_RUN_STATUSES.has(cand.status);
-  const lastHold = LIFECYCLE_HOLD_STATUSES.has(last.status);
-  const candHold = LIFECYCLE_HOLD_STATUSES.has(cand.status);
+  const lastHold = CROSS_RUN_SUPERSEDABLE_STATUSES.has(last.status);
+  const candHold = TERMINAL_PENETRATING_HOLD_STATUSES.has(cand.status);
   const effectiveRunId = cand.runId || last.runId; // legacy 空 runId 帧按当前 runId 处理
   const sameRun = effectiveRunId !== '' && last.runId !== '' && effectiveRunId === last.runId;
 
@@ -59,7 +63,19 @@ function shouldAcceptRunStatus(
   }
 
   if (cand.runId !== '' && last.runId !== '' && cand.runId !== last.runId) {
-    // R2 跨 runId：上个 run 已 terminal/idle/paused 时接受（lastRunId 为空 = 上个 run 未知 → 接受）
+    // Enforce server timestamp monotonicity across runs when both sides carry
+    // finite timestamps, preventing an older run's late REST response from
+    // overwriting a newer run.
+    if (Number.isFinite(last.serverMs) && Number.isFinite(cand.serverMs) && cand.serverMs < last.serverMs) {
+      return false;
+    }
+    // Authoritative forced REST reconcile (watchdog / reconnect) that passed
+    // sessionGeneration, restRequestSeq, and timestamp monotonicity may escape
+    // a stuck non-terminal last runId when the server has moved on to a new run.
+    if (opts?.authoritative) {
+      return true;
+    }
+    // R2 跨 runId：上个 run 已 terminal/idle/paused/awaiting_user 时接受（lastRunId 为空 = 上个 run 未知 → 接受）
     return lastTerminal || lastHold || last.status === 'idle';
   }
   return true;
@@ -81,6 +97,7 @@ export function useChatRunStatus(deps: UseChatRunStatusDeps) {
   let hydrateTimer: ReturnType<typeof setTimeout> | null = null;
   let hydrateSessionId = '';
   let sessionGeneration = 0;
+  let restRequestSeq = 0;
 
   // D9-19 新鲜度追踪器（见模块级 TERMINAL_RUN_STATUSES / shouldAcceptRunStatus）。
   // lastRunId='' / lastStatus='' 表示未接受过任何帧（上个 run 未知）。
@@ -99,15 +116,21 @@ export function useChatRunStatus(deps: UseChatRunStatusDeps) {
     return { runId: lastRunId, status: lastStatus, serverMs: lastServerMs };
   }
 
-  /** 接受一帧后更新追踪器。legacy 空 runId 不回写 lastRunId；WS 帧无服务端时间则保留既有值。 */
+  /** 接受一帧后更新追踪器。legacy 空 runId 不回写 lastRunId；跨 run 时复位 lastServerMs 防止旧 run 时间戳串扰新 run。 */
   function noteAcceptedRunStatus(candRunId: string, status: RunStatusValue, serverMs: number) {
+    const runChanged = Boolean(candRunId && lastRunId && candRunId !== lastRunId);
     if (candRunId) lastRunId = candRunId;
     lastStatus = status;
-    if (Number.isFinite(serverMs)) lastServerMs = serverMs;
+    if (runChanged) {
+      lastServerMs = Number.isFinite(serverMs) ? serverMs : Number.NaN;
+    } else if (Number.isFinite(serverMs)) {
+      lastServerMs = serverMs;
+    }
   }
 
   function resetRunStatus() {
     sessionGeneration++;
+    restRequestSeq++;
     clearHydrateTimer();
     wsAuthoritative = false;
     hydrateSessionId = '';
@@ -119,9 +142,15 @@ export function useChatRunStatus(deps: UseChatRunStatusDeps) {
     runMeta.value = null;
   }
 
-  function applyRunStatusFields(rs: RunStatusFromWs) {
+  function applyRunStatusFields(rs: RunStatusFromWs): boolean {
     // WS 入口统一过新鲜度谓词：WS 帧不带服务端时间（updatedAt 恒为空串）。
-    if (!shouldAcceptRunStatus(lastTracker(), { status: rs.status, runId: rs.runId, serverMs: Number.NaN })) return;
+    if (!shouldAcceptRunStatus(lastTracker(), { status: rs.status, runId: rs.runId, serverMs: Number.NaN })) {
+      return false;
+    }
+    // Invalidate any pre-existing in-flight REST run_status requests so a stale
+    // authoritative refreshRunStatusForced response for an older run cannot
+    // rewind or overwrite this newly accepted live WS transition.
+    restRequestSeq++;
     wsAuthoritative = true;
     clearHydrateTimer();
     runStatus.value = rs.status;
@@ -137,22 +166,23 @@ export function useChatRunStatus(deps: UseChatRunStatusDeps) {
     runMeta.value = meta;
     noteAcceptedRunStatus(rs.runId, rs.status, Number.NaN);
     deps.applyAwaitRunStatus(meta);
+    return true;
   }
 
-  /** Apply run status from a v2 system.run_status payload. */
-  function applyFromV2RunStatus(payload: RunStatusEventPayload) {
-    if (messageQueuedFromV2Payload(payload)) return;
+  /** Apply run status from a v2 system.run_status payload. Returns true iff accepted. */
+  function applyFromV2RunStatus(payload: RunStatusEventPayload): boolean {
+    if (messageQueuedFromV2Payload(payload)) return false;
     const rs = runStatusFromV2Payload(payload);
-    if (!rs) return;
-    applyRunStatusFields(rs);
+    if (!rs) return false;
+    return applyRunStatusFields(rs);
   }
 
   /** Legacy: apply run status from an ActivityEvent (stage=run_status). */
-  function applyFromActivityEvent(ev: ActivityEvent) {
-    if (messageQueuedFromActivityEvent(ev)) return;
+  function applyFromActivityEvent(ev: ActivityEvent): boolean {
+    if (messageQueuedFromActivityEvent(ev)) return false;
     const rs = runStatusFromActivityEvent(ev);
-    if (!rs) return;
-    applyRunStatusFields(rs);
+    if (!rs) return false;
+    return applyRunStatusFields(rs);
   }
 
   function scheduleHttpHydrate(sessionId: string) {
@@ -167,10 +197,18 @@ export function useChatRunStatus(deps: UseChatRunStatusDeps) {
   async function hydrateFromHttpIfNeeded(sessionId: string) {
     if (!sessionId || sessionId !== hydrateSessionId || wsAuthoritative) return;
     const generation = sessionGeneration;
+    const reqSeq = ++restRequestSeq;
     try {
       const runtime = useChatRuntimeStore();
       const rs = await runtime.fetchRunStatus(sessionId);
-      if (generation !== sessionGeneration || sessionId !== hydrateSessionId || wsAuthoritative) return;
+      if (
+        generation !== sessionGeneration ||
+        reqSeq !== restRequestSeq ||
+        sessionId !== hydrateSessionId ||
+        wsAuthoritative
+      ) {
+        return;
+      }
       // REST 入口统一过新鲜度谓词（带服务端 updatedAt，供 R3 单调裁决）。
       const serverMs = Date.parse(rs.updatedAt || '');
       if (!shouldAcceptRunStatus(lastTracker(), { status: rs.status, runId: rs.runId, serverMs })) return;
@@ -211,15 +249,17 @@ export function useChatRunStatus(deps: UseChatRunStatusDeps) {
     }
     const runtime = useChatRuntimeStore();
     const generation = sessionGeneration;
+    const reqSeq = ++restRequestSeq;
     const rs = await runtime.fetchRunStatus(sessionId);
-    // 会话过期守卫（同 hydrateFromHttpIfNeeded 手法）：对账请求在途时用户可能已
-    // 切换会话——旧会话的迟到响应必须整个丢弃，不得写 runStatus/runMeta 或 apply；
-    // 否则旧状态会覆盖当前会话面板，watchdog 读到过期终态还会误判并复位 sending。
-    if (generation !== sessionGeneration || sessionId !== hydrateSessionId) return null;
-    // 新鲜度守卫（D9-19）：同 run 内终端 WS 帧恒赢迟到 REST running；REST 同 runId
-    // 旧快照不得回退。被丢弃时维持 REG-2 null 语义（未获后端新确认）。
+    // 会话过期与乱序守卫：对账请求在途时用户可能已切换会话或发起了更新的对账，
+    // 迟到响应必须整个丢弃，不得覆盖更新状态。
+    if (generation !== sessionGeneration || reqSeq !== restRequestSeq || sessionId !== hydrateSessionId) return null;
+    // 新鲜度守卫（D9-19）：同 run 内终端 WS 帧恒赢迟到 REST running；REST 同/跨 runId
+    // 旧快照不得回退。authoritative 允许最新 REST 对账从卡死的旧 non-terminal runId 脱困。
     const serverMs = Date.parse(rs.updatedAt || '');
-    if (!shouldAcceptRunStatus(lastTracker(), { status: rs.status, runId: rs.runId, serverMs })) return null;
+    if (!shouldAcceptRunStatus(lastTracker(), { status: rs.status, runId: rs.runId, serverMs }, { authoritative: true })) {
+      return null;
+    }
     runStatus.value = rs.status;
     runMeta.value = rs;
     noteAcceptedRunStatus(rs.runId, rs.status, serverMs);
@@ -234,6 +274,7 @@ export function useChatRunStatus(deps: UseChatRunStatusDeps) {
     }
     if (sessionId !== hydrateSessionId) {
       sessionGeneration++;
+      restRequestSeq++;
       // Run IDs and terminal stickiness are scoped to this selected session.
       lastRunId = '';
       lastStatus = '';
@@ -247,6 +288,7 @@ export function useChatRunStatus(deps: UseChatRunStatusDeps) {
 
   /** Force-set run status (used when backend rejects enqueue due to stale state). */
   function forceSetRunStatus(status: RunStatusValue) {
+    restRequestSeq++;
     wsAuthoritative = true;
     clearHydrateTimer();
     runStatus.value = status;
@@ -258,6 +300,12 @@ export function useChatRunStatus(deps: UseChatRunStatusDeps) {
     if (status === 'idle') {
       runMeta.value = null;
     }
+  }
+
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      clearHydrateTimer();
+    });
   }
 
   return {

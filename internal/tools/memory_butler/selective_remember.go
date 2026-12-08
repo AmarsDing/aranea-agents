@@ -83,24 +83,38 @@ func newSelectiveRememberTool(deps Deps) trpctool.Tool {
 		// nil 或 embed 失败降级为仅字符串判重，不阻断写入。
 		if deps.Embedder != nil && len(statements) > 0 {
 			if semDup, serr := semanticDuplicate(ctx, deps.Embedder, input.Content, statements); serr != nil {
-				deps.LG.Warn("selective_remember 语义判重失败，降级字符串判重", loggateway.Err(serr))
+				if deps.LG != nil {
+					deps.LG.Warn("selective_remember 语义判重失败，降级字符串判重", loggateway.Err(serr))
+				}
 			} else if semDup {
 				return selectiveRememberOutput{Remembered: false, Reason: "semantically redundant with existing memory"}, nil
 			}
 		}
 
 		// Novel content — write as a new fact.
-		_, err = deps.MemoryAdmin.UpsertFactRow(ctx, biz.FactUpsert{
-			Statement:  input.Content,
-			ScopeType:  "agent",
-			ScopeID:    input.AgentID,
-			AgentID:    input.AgentID,
-			FactKind:   "semantic",
-			Confidence: selectiveRememberConfidence,
-			Importance: selectiveRememberImportance,
-			SourceKind: "selective_remember",
-			Status:     "active",
+		metaJSON := biz.MergeFactMetadataJSON("", biz.FactMetadataEnvelope{
+			SchemaVersion: 1,
+			Modality:      biz.MemoryModalityText,
+			Domain:        biz.MemoryDomainText,
+			TrustTier:     biz.TrustTierAgentInferred,
+			OriginChannel: "selective_remember",
 		})
+		if drop := biz.EnforceFactUpsertEpistemicGuard(input.Content, "semantic", "selective_remember", "selective_remember", biz.TrustTierAgentInferred); drop != "" {
+			return selectiveRememberOutput{Remembered: false, Reason: "rejected by epistemic guard: " + drop}, nil
+		}
+		upsert := biz.FactUpsert{
+			Statement:    input.Content,
+			ScopeType:    "agent",
+			ScopeID:      input.AgentID,
+			AgentID:      input.AgentID,
+			FactKind:     "semantic",
+			Confidence:   selectiveRememberConfidence,
+			Importance:   selectiveRememberImportance,
+			SourceKind:   "selective_remember",
+			Status:       "active",
+			MetadataJSON: metaJSON,
+		}
+		_, err = deps.MemoryAdmin.UpsertFactRow(ctx, upsert)
 		if err != nil {
 			return selectiveRememberOutput{}, err
 		}

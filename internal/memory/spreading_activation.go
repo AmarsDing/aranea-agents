@@ -81,6 +81,7 @@ func (e *SpreadingActivationEngine) SpreadingActivation(
 	maxActivations := map[string]float64{centerID: 1.0}
 	hopCounts := map[string]int{centerID: 0}
 	paths := map[string][]biz.L4PathStep{}
+	bestContrib := map[string]float64{centerID: 1.0}
 	// currentActivations is the frontier for the current hop (post-pruning).
 	currentActivations := map[string]float64{centerID: 1.0}
 
@@ -108,17 +109,22 @@ func (e *SpreadingActivationEngine) SpreadingActivation(
 				if propagated < activationThreshold {
 					continue
 				}
-				nextActivations[target] += propagated
-				// Track the maximum activation across all hops.
-				if propagated > maxActivations[target] {
-					maxActivations[target] = propagated
+				acc := nextActivations[target] + propagated
+				if acc > 1.0 {
+					acc = 1.0
+				}
+				nextActivations[target] = acc
+				// Track multi-path convergent activation (fixes single-edge overwrite).
+				if acc > maxActivations[target] {
+					maxActivations[target] = acc
 				}
 				// Keep the shortest hop count.
 				if _, exists := hopCounts[target]; !exists {
 					hopCounts[target] = hop
 				}
-				// Record the propagation path (keep the strongest contributor).
-				if len(paths[target]) == 0 || propagated > bestPathScore(paths[target]) {
+				// Record the strongest propagation contributor path.
+				if len(paths[target]) == 0 || propagated > bestContrib[target] {
+					bestContrib[target] = propagated
 					paths[target] = []biz.L4PathStep{{
 						FromNodeID:   nodeID,
 						ToNodeID:     target,
@@ -200,6 +206,148 @@ func topKFilter(m map[string]float64, k int) map[string]float64 {
 		out[entries[i].id] = entries[i].v
 	}
 	return out
+}
+
+// HippoPPRResult holds Personalized PageRank scores over a heterogeneous
+// Entity <-> Fact/Episode bipartite graph (HippoRAG 2 paradigm, arXiv:2502.14802).
+// Unlike raw recursive CTE traversal, PPR naturally damps undirected cycles,
+// ignores INHIBIT edges, and propagates seed relevance directly from entities
+// to linked L3 facts / L2 passages.
+type HippoPPRResult struct {
+	EntityScores map[string]float64
+	FactScores   map[string]float64
+}
+
+// RunHippoPPR runs damped Personalized PageRank over entity relations plus
+// entity-to-fact bipartite links (entityFacts: entityID -> []factID).
+func RunHippoPPR(
+	graph *biz.MemoryGraphTraversal,
+	seedWeights map[string]float64,
+	entityFacts map[string][]string,
+	damping float64,
+	iterations int,
+) HippoPPRResult {
+	res := HippoPPRResult{
+		EntityScores: map[string]float64{},
+		FactScores:   map[string]float64{},
+	}
+	if len(seedWeights) == 0 {
+		return res
+	}
+	if damping <= 0 || damping >= 1 {
+		damping = 0.85
+	}
+	if iterations <= 0 {
+		iterations = 12
+	}
+
+	// Build normalized adjacency list across entities ("e:<id>") and facts ("f:<id>").
+	type weightedEdge struct {
+		to string
+		w  float64
+	}
+	adj := map[string][]weightedEdge{}
+	addEdge := func(u, v string, w float64) {
+		if u == "" || v == "" || u == v || w <= 0 {
+			return
+		}
+		adj[u] = append(adj[u], weightedEdge{to: v, w: w})
+	}
+	if graph != nil {
+		for _, edge := range graph.Edges {
+			if prop, ok := biz.LookupRelationTypeProp(edge.RelationType); ok && prop.InhibitsTarget {
+				continue
+			}
+			w := edge.Weight
+			if w <= 0 {
+				w = 0.5
+			}
+			u := "e:" + edge.SourceID
+			v := "e:" + edge.TargetID
+			addEdge(u, v, w)
+			addEdge(v, u, w)
+		}
+	}
+	for eid, fids := range entityFacts {
+		u := "e:" + eid
+		for _, fid := range fids {
+			v := "f:" + fid
+			addEdge(u, v, 0.8)
+			addEdge(v, u, 0.8)
+		}
+	}
+
+	// Normalize personalization vector over seeds.
+	p := map[string]float64{}
+	sumSeed := 0.0
+	for id, w := range seedWeights {
+		if w <= 0 {
+			continue
+		}
+		node := id
+		if len(node) < 2 || (node[:2] != "e:" && node[:2] != "f:") {
+			node = "e:" + node
+		}
+		p[node] += w
+		sumSeed += w
+	}
+	if sumSeed <= 0 {
+		return res
+	}
+	rank := make(map[string]float64, len(p))
+	for k, v := range p {
+		p[k] = v / sumSeed
+		rank[k] = p[k]
+	}
+
+	// Precompute out-weight sums for transition normalization.
+	outSum := make(map[string]float64, len(adj))
+	for u, edges := range adj {
+		s := 0.0
+		for _, e := range edges {
+			s += e.w
+		}
+		outSum[u] = s
+	}
+
+	for iter := 0; iter < iterations; iter++ {
+		next := make(map[string]float64, len(rank))
+		for k, pv := range p {
+			next[k] += (1 - damping) * pv
+		}
+		danglingMass := 0.0
+		for u, r := range rank {
+			if r <= 0 {
+				continue
+			}
+			totalW := outSum[u]
+			if totalW <= 0 {
+				danglingMass += r
+				continue
+			}
+			for _, e := range adj[u] {
+				next[e.to] += damping * r * (e.w / totalW)
+			}
+		}
+		if danglingMass > 0 {
+			for k, pv := range p {
+				next[k] += damping * danglingMass * pv
+			}
+		}
+		rank = next
+	}
+
+	for k, v := range rank {
+		if v < activationThreshold {
+			continue
+		}
+		if len(k) > 2 && k[:2] == "e:" {
+			res.EntityScores[k[2:]] = v
+		} else if len(k) > 2 && k[:2] == "f:" {
+			res.FactScores[k[2:]] = v
+		}
+	}
+	return res
 }
 
 // Compile-time interface checks.

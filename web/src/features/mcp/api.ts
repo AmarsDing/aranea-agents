@@ -6,8 +6,14 @@ import { createMCPServerService } from '../../services';
 import type { PlatformResourceInput } from '../platform/types';
 import { asRecord, pickBool, pickI32, pickStr } from '../../shared/wireJson';
 import type {
+  McpRuntimeStatus,
+  McpServerAgentRef,
+  McpServerCallToolResult,
+  McpServerInspectResult,
+  McpServerResourceInfo,
   McpServerRow,
   McpServerTestResult,
+  McpServerToolInfo,
   McpServerValidateResult,
   McpUserCredential,
   McpUserCredentialInput,
@@ -51,12 +57,20 @@ export type McpServerListQuery = {
   page?: number;
   page_size?: number;
   search?: string;
+  transport?: string;
+  enabled?: string;
+  health_status?: string;
 };
 
-/** MCP 采纳汇总：多少 Agent 的有效工具策略开启了 MCP 门禁。 */
+/** MCP 采纳与全量目录汇总：不随分页/筛选波动。 */
 export type McpUsageSummary = {
   enabled_agent_count: number;
   total_agent_count: number;
+  total_server_count?: number;
+  enabled_server_count?: number;
+  healthy_server_count?: number;
+  error_server_count?: number;
+  total_tool_count?: number;
 };
 
 export type McpServerListResult = {
@@ -70,7 +84,16 @@ export type McpServerListResult = {
 
 /** Full catalog (no page params) — pickers / platform resource manager. */
 export async function listMcpServers(): Promise<McpServerRow[]> {
-  const res = asRecord(await svc.ListMCPServers({ page: undefined, pageSize: undefined, search: undefined }));
+  const res = asRecord(
+    await svc.ListMCPServers({
+      page: undefined,
+      pageSize: undefined,
+      search: undefined,
+      transport: undefined,
+      enabled: undefined,
+      healthStatus: undefined,
+    }),
+  );
   const items = res.items ?? res.Items;
   return Array.isArray(items) ? items.map(mcpRowToPlatform) : [];
 }
@@ -84,6 +107,9 @@ export async function listMcpServersPaged(query: McpServerListQuery = {}): Promi
       page,
       pageSize,
       search: query.search?.trim() || undefined,
+      transport: query.transport?.trim() || undefined,
+      enabled: query.enabled?.trim() || undefined,
+      healthStatus: query.health_status?.trim() || undefined,
     }),
   );
   const items = res.items ?? res.Items;
@@ -97,14 +123,27 @@ export async function listMcpServersPaged(query: McpServerListQuery = {}): Promi
   };
 }
 
-/** 从 list 响应提取 MCP 采纳汇总；字段缺省/非数时返回 undefined（best-effort）。 */
+/** 从 list 响应提取 MCP 采纳与目录汇总；字段缺省/非数时返回 undefined（best-effort）。 */
 function extractUsageSummary(res: Record<string, unknown>): McpUsageSummary | undefined {
   const raw = asRecord(res.summary ?? (res as { Summary?: unknown }).Summary);
-  if (!raw) return undefined;
-  const enabled = Number(raw.enabled_agent_count ?? raw.enabledAgentCount ?? NaN);
-  const total = Number(raw.total_agent_count ?? raw.totalAgentCount ?? NaN);
-  if (!Number.isFinite(enabled) || !Number.isFinite(total)) return undefined;
-  return { enabled_agent_count: enabled, total_agent_count: total };
+  if (!raw || Object.keys(raw).length === 0) return undefined;
+  const enabled = Number(raw.enabled_agent_count ?? raw.enabledAgentCount ?? 0);
+  const total = Number(raw.total_agent_count ?? raw.totalAgentCount ?? 0);
+  const pickOptNum = (a: unknown, b: unknown): number | undefined => {
+    const v = a ?? b;
+    if (v === undefined || v === null || v === '') return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : undefined;
+  };
+  return {
+    enabled_agent_count: Number.isFinite(enabled) ? enabled : 0,
+    total_agent_count: Number.isFinite(total) ? total : 0,
+    total_server_count: pickOptNum(raw.total_server_count, raw.totalServerCount),
+    enabled_server_count: pickOptNum(raw.enabled_server_count, raw.enabledServerCount),
+    healthy_server_count: pickOptNum(raw.healthy_server_count, raw.healthyServerCount),
+    error_server_count: pickOptNum(raw.error_server_count, raw.errorServerCount),
+    total_tool_count: pickOptNum(raw.total_tool_count, raw.totalToolCount),
+  };
 }
 
 export async function createMcpServer(payload: PlatformResourceInput): Promise<McpServerRow> {
@@ -149,8 +188,18 @@ export async function deleteMcpServer(id: string): Promise<void> {
   await svc.DeleteMCPServer({ id });
 }
 
-export async function validateMcpServer(enabled: boolean, configJson: string): Promise<McpServerValidateResult> {
-  const res = asRecord(await svc.ValidateMCPServer({ enabled, configJson }));
+export async function validateMcpServer(
+  enabled: boolean,
+  configJson: string,
+  serverId?: string,
+): Promise<McpServerValidateResult> {
+  const res = asRecord(
+    await svc.ValidateMCPServer({
+      enabled,
+      configJson,
+      serverId: serverId?.trim() || undefined,
+    }),
+  );
   const detailsJson = pickStr(res, 'details_json', 'detailsJson');
   let details: Record<string, unknown> | undefined;
   if (detailsJson) {
@@ -229,4 +278,89 @@ export async function deleteMcpUserCredential(
   credentialKey: string,
 ): Promise<void> {
   await svc.DeleteMCPServerUserCredential({ mcpServerId, userId, credentialKey });
+}
+
+export async function checkMcpRuntimes(): Promise<McpRuntimeStatus[]> {
+  const res = asRecord(await svc.CheckMCPRuntimes({}));
+  const list = res.runtimes ?? res.Runtimes;
+  if (!Array.isArray(list)) return [];
+  return list.map((raw) => {
+    const r = asRecord(raw);
+    return {
+      name: pickStr(r, 'name', 'name'),
+      available: pickBool(r, 'available', 'available'),
+      path: pickStr(r, 'path', 'path'),
+      version: pickStr(r, 'version', 'version'),
+    };
+  });
+}
+
+export async function inspectMcpServerTools(id: string): Promise<McpServerInspectResult> {
+  const res = asRecord(await svc.InspectMCPServerTools({ id }));
+  const rawTools = res.tools ?? res.Tools;
+  const rawResources = res.resources ?? res.Resources;
+  const tools: McpServerToolInfo[] = Array.isArray(rawTools)
+    ? rawTools.map((raw) => {
+        const r = asRecord(raw);
+        return {
+          name: pickStr(r, 'name', 'name'),
+          description: pickStr(r, 'description', 'description'),
+          input_schema_json: pickStr(r, 'input_schema_json', 'inputSchemaJson') || '{"type":"object","properties":{}}',
+          disabled: pickBool(r, 'disabled', 'disabled'),
+        };
+      })
+    : [];
+  const resources: McpServerResourceInfo[] = Array.isArray(rawResources)
+    ? rawResources.map((raw) => {
+        const r = asRecord(raw);
+        return {
+          name: pickStr(r, 'name', 'name'),
+          uri: pickStr(r, 'uri', 'uri'),
+          description: pickStr(r, 'description', 'description'),
+          mime_type: pickStr(r, 'mime_type', 'mimeType'),
+        };
+      })
+    : [];
+  return {
+    ok: pickBool(res, 'ok', 'ok'),
+    message: pickStr(res, 'message', 'message'),
+    duration_ms: Number(res.duration_ms ?? res.durationMs ?? 0),
+    tools,
+    resources,
+  };
+}
+
+export async function callMcpServerTool(
+  id: string,
+  toolName: string,
+  argumentsJson: string,
+): Promise<McpServerCallToolResult> {
+  const res = asRecord(
+    await svc.CallMCPServerTool({
+      id,
+      toolName,
+      argumentsJson: argumentsJson || '{}',
+    }),
+  );
+  return {
+    ok: pickBool(res, 'ok', 'ok'),
+    result_json: pickStr(res, 'result_json', 'resultJson'),
+    error_message: pickStr(res, 'error_message', 'errorMessage'),
+    duration_ms: Number(res.duration_ms ?? res.durationMs ?? 0),
+  };
+}
+
+export async function listMcpServerAgents(id: string): Promise<McpServerAgentRef[]> {
+  const res = asRecord(await svc.ListMCPServerAgents({ id }));
+  const list = res.items ?? res.Items;
+  if (!Array.isArray(list)) return [];
+  return list.map((raw) => {
+    const r = asRecord(raw);
+    return {
+      agent_id: pickStr(r, 'agent_id', 'agentId'),
+      agent_key: pickStr(r, 'agent_key', 'agentKey'),
+      display_name: pickStr(r, 'display_name', 'displayName'),
+      mode: pickStr(r, 'mode', 'mode'),
+    };
+  });
 }

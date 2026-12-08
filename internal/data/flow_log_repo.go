@@ -82,8 +82,17 @@ func (r *flowLogRepo) List(ctx context.Context, q biz.FlowLogQuery) (biz.FlowLog
 	if err != nil {
 		return biz.FlowLogListResult{}, entErrToBizErr(err, "FLOW_LOG")
 	}
+	scopedByCorrelation := strings.TrimSpace(q.TraceID) != "" ||
+		strings.TrimSpace(q.SessionID) != "" ||
+		strings.TrimSpace(q.RunID) != ""
+	orderOpt := ent.Asc(flowlogevent.FieldCreatedAt)
+	if !scopedByCorrelation {
+		// Global recent feed: fetch newest rows first so LIMIT returns the latest
+		// entries, then reverse to chronological order for the log console.
+		orderOpt = ent.Desc(flowlogevent.FieldCreatedAt)
+	}
 	rows, err := query.
-		Order(ent.Asc(flowlogevent.FieldCreatedAt)).
+		Order(orderOpt).
 		Limit(q.Limit).
 		Offset(q.Offset).
 		All(ctx)
@@ -108,6 +117,11 @@ func (r *flowLogRepo) List(ctx context.Context, q biz.FlowLogQuery) (biz.FlowLog
 			PayloadJSON: row.PayloadJSON,
 			CreatedAt:   row.CreatedAt,
 		})
+	}
+	if !scopedByCorrelation && len(items) > 1 {
+		for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
+			items[i], items[j] = items[j], items[i]
+		}
 	}
 	return biz.FlowLogListResult{Items: items, Total: total}, nil
 }

@@ -332,8 +332,8 @@ func (r *RunRegistry) Finish(sessionID, runID string) {
 		switch {
 		case IsRunStatusTerminal(entry.Status):
 			// keep for the polling window
-		case entry.Status == RunStatusPaused:
-			// keep: lifecycle hold survives teardown of the run it paused
+		case entry.Status == RunStatusPaused || entry.Status == string(biz.RunStateAwaitingUser):
+			// keep: lifecycle hold (paused / awaiting_user) survives teardown of the run that entered it
 		case runID != "" && entry.RunID != "" && entry.RunID != runID:
 			// keep: belongs to a newer run than the one finishing
 		default:
@@ -566,8 +566,8 @@ func (r *RunRegistry) GetStatus(sessionID string) (RunStatusEntry, bool) {
 		r.runStatuses.delete(sessionID)
 		return RunStatusEntry{}, false
 	}
-	// V 桶：paused 持有同样有界（ResumeSession 有 S-3 水合回退兜底）。
-	if entry.Status == RunStatusPaused && time.Since(entry.UpdatedAt) > PausedStatusTTL {
+	// V 桶：paused / awaiting_user 持有同样有界（ResumeSession / DB 水合兜底）。
+	if (entry.Status == RunStatusPaused || entry.Status == string(biz.RunStateAwaitingUser)) && time.Since(entry.UpdatedAt) > PausedStatusTTL {
 		r.runStatuses.delete(sessionID)
 		return RunStatusEntry{}, false
 	}

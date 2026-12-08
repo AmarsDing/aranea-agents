@@ -251,7 +251,9 @@ func linkTypePriority(linkType string) int {
 
 // ── M1-4 受限扩散激活（2 跳 BFS）───────────────────────────────────────────
 
-// spreadEdgeTypeWeight 扩散激活边类型权重：co_activated 为 Hebbian 弱信号，刻意压低。
+// spreadEdgeTypeWeight 扩散激活边类型权重（C7 / 2609.29695 EvLink）：
+// 人写双链 explicit 最高，有原文依据的语义边次之，无原文依据的实体共现边 entity 与
+// Hebbian co_activated 权重显式压低。
 func spreadEdgeTypeWeight(linkType string) float64 {
 	switch linkType {
 	case bizknowledge.LinkTypeExplicit:
@@ -259,9 +261,9 @@ func spreadEdgeTypeWeight(linkType string) float64 {
 	case bizknowledge.LinkTypeSemantic:
 		return 0.9
 	case bizknowledge.LinkTypeEntity:
-		return 0.7
+		return 0.45
 	case bizknowledge.LinkTypeCoActivated:
-		return 0.4
+		return 0.35
 	default:
 		return 0.5
 	}

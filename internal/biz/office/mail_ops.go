@@ -8,6 +8,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -55,6 +56,8 @@ type MailMessageUsecase struct {
 	knowledge   MailKnowledgeSink // nil=入知识库不可用（503）
 	lg          loggateway.Logger
 	now         func() time.Time
+	aiMu        sync.RWMutex
+	ai          MailAICompleter
 }
 
 func NewMailMessageUsecase(messages MailMessageRepo, attachments MailAttachmentRepo, tasks OfficeTaskRepo, knowledge MailKnowledgeSink, lg loggateway.Logger) *MailMessageUsecase {
@@ -92,7 +95,7 @@ func (u *MailMessageUsecase) Query(ctx context.Context, userID string, q MailQue
 	switch q.View {
 	case "":
 		q.View = MailViewInbox
-	case MailViewInbox, MailViewUnread, MailViewFlagged, MailViewTask, MailViewAttachments,
+	case MailViewInbox, MailViewUnread, MailViewAction, MailViewFlagged, MailViewTask, MailViewAttachments,
 		MailViewSent, MailViewDrafts, MailViewArchived, MailViewSpam, MailViewTrash:
 	default:
 		return nil, 0, ErrMailViewInvalid
@@ -251,46 +254,107 @@ func (u *MailMessageUsecase) ExportEml(ctx context.Context, id, userID string) (
 	return buildEml(msg, full), filename + ".eml", nil
 }
 
-// buildEml 重建 RFC822：encoded-word 头；无附件直出正文，有附件
-// multipart/mixed（text/plain 首段 + base64 附件段）。
+// buildEml 重建 RFC822：完整头信息（Subject/From/To/Cc/Date/Message-ID/References），
+// 支持 text/plain + text/html（multipart/alternative）与 base64 附件（multipart/mixed），
+// 附件名按 RFC 2047 编码防非 ASCII 与引号注入。
 func buildEml(msg *MailMessage, atts []*MailAttachment) []byte {
 	enc := mime.QEncoding
 	var head strings.Builder
 	head.WriteString("Subject: " + enc.Encode("utf-8", msg.Subject) + "\r\n")
 	head.WriteString("From: " + enc.Encode("utf-8", msg.Sender) + "\r\n")
+	if strings.TrimSpace(msg.To) != "" {
+		head.WriteString("To: " + enc.Encode("utf-8", msg.To) + "\r\n")
+	}
+	if strings.TrimSpace(msg.Cc) != "" {
+		head.WriteString("Cc: " + enc.Encode("utf-8", msg.Cc) + "\r\n")
+	}
 	date := msg.ReceivedAt
 	if date == nil {
 		now := msg.CreatedAt
 		date = &now
 	}
 	head.WriteString("Date: " + date.UTC().Format(time.RFC1123Z) + "\r\n")
+	stripCRLF := strings.NewReplacer("\r", "", "\n", "")
+	if strings.TrimSpace(msg.MessageIDHdr) != "" {
+		head.WriteString("Message-ID: " + stripCRLF.Replace(strings.TrimSpace(msg.MessageIDHdr)) + "\r\n")
+	}
+	if strings.TrimSpace(msg.ReferencesHdr) != "" {
+		head.WriteString("References: " + stripCRLF.Replace(strings.TrimSpace(msg.ReferencesHdr)) + "\r\n")
+	}
 	head.WriteString("MIME-Version: 1.0\r\n")
 
-	if len(atts) == 0 {
+	hasHTML := strings.TrimSpace(msg.BodyHTML) != ""
+	writeBodyParts := func(w *multipart.Writer) {
+		if !hasHTML {
+			if tp, err := w.CreatePart(map[string][]string{
+				"Content-Type": {"text/plain; charset=utf-8"},
+			}); err == nil {
+				_, _ = tp.Write([]byte(msg.Body))
+			}
+			return
+		}
+		var altBuf bytes.Buffer
+		aw := multipart.NewWriter(&altBuf)
+		if tp, err := aw.CreatePart(map[string][]string{
+			"Content-Type": {"text/plain; charset=utf-8"},
+		}); err == nil {
+			_, _ = tp.Write([]byte(msg.Body))
+		}
+		if hp, err := aw.CreatePart(map[string][]string{
+			"Content-Type": {"text/html; charset=utf-8"},
+		}); err == nil {
+			_, _ = hp.Write([]byte(msg.BodyHTML))
+		}
+		_ = aw.Close()
+		if ap, err := w.CreatePart(map[string][]string{
+			"Content-Type": {"multipart/alternative; boundary=\"" + aw.Boundary() + "\""},
+		}); err == nil {
+			_, _ = ap.Write(altBuf.Bytes())
+		}
+	}
+
+	if len(atts) == 0 && !hasHTML {
 		head.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
 		head.WriteString(msg.Body)
 		return []byte(head.String())
+	}
+	if len(atts) == 0 && hasHTML {
+		var altBuf bytes.Buffer
+		aw := multipart.NewWriter(&altBuf)
+		head.WriteString("Content-Type: multipart/alternative; boundary=\"" + aw.Boundary() + "\"\r\n\r\n")
+		if tp, err := aw.CreatePart(map[string][]string{
+			"Content-Type": {"text/plain; charset=utf-8"},
+		}); err == nil {
+			_, _ = tp.Write([]byte(msg.Body))
+		}
+		if hp, err := aw.CreatePart(map[string][]string{
+			"Content-Type": {"text/html; charset=utf-8"},
+		}); err == nil {
+			_, _ = hp.Write([]byte(msg.BodyHTML))
+		}
+		_ = aw.Close()
+		return append([]byte(head.String()), altBuf.Bytes()...)
 	}
 
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	head.WriteString("Content-Type: multipart/mixed; boundary=\"" + mw.Boundary() + "\"\r\n\r\n")
+	writeBodyParts(mw)
 
-	tp, err := mw.CreatePart(map[string][]string{
-		"Content-Type": {"text/plain; charset=utf-8"},
-	})
-	if err == nil {
-		_, _ = tp.Write([]byte(msg.Body))
-	}
 	for _, a := range atts {
 		ct := a.ContentType
 		if ct == "" {
 			ct = "application/octet-stream"
 		}
+		cleanName := strings.NewReplacer("\r", "", "\n", "", "\"", "").Replace(a.Filename)
+		if cleanName == "" {
+			cleanName = "attachment"
+		}
+		encName := enc.Encode("utf-8", cleanName)
 		ap, err := mw.CreatePart(map[string][]string{
-			"Content-Type":              {ct + "; name=\"" + a.Filename + "\""},
+			"Content-Type":              {ct + "; name=\"" + encName + "\""},
 			"Content-Transfer-Encoding": {"base64"},
-			"Content-Disposition":       {"attachment; filename=\"" + a.Filename + "\""},
+			"Content-Disposition":       {"attachment; filename=\"" + encName + "\""},
 		})
 		if err != nil {
 			continue

@@ -9,6 +9,7 @@ import (
 
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/event"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/safego"
 )
@@ -70,7 +71,15 @@ func (s *ChatService) ResumeDurableSessionRun(ctx context.Context, sessionRunID 
 		return err
 	}
 	deadline := time.Duration(biz.DefaultDurableDeadlineSec()) * time.Second
-	runCtx, cancel := context.WithTimeout(context.Background(), deadline)
+	// Preserve caller context values; when resumed by a background worker without
+	// workspace scope, attach SystemWorkspaceID so Sessions.Get can load any
+	// tenant's session (runNativeAgentTurnBody immediately narrows ctx to the
+	// loaded session's real WorkspaceID and UserID).
+	baseCtx := context.WithoutCancel(ctx)
+	if _, ok := workspace.FromContext(baseCtx); !ok {
+		baseCtx = workspace.WithSystemWorkspace(baseCtx)
+	}
+	runCtx, cancel := context.WithTimeout(baseCtx, deadline)
 	safego.Go(runCtx, "session-run-durable-resume", func() {
 		defer cancel()
 		// P0 FR-4：清理 claim 占位——若本 goroutine 的 resume turn 已采用占位

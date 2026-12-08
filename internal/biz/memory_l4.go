@@ -28,6 +28,7 @@ type L4RelationWrite struct {
 	RelationType string
 	Weight       float64
 	Confidence   float64
+	ValidFrom    string
 }
 
 // L4Entity represents a full entity read from the knowledge graph.
@@ -60,6 +61,7 @@ type L4Relation struct {
 
 type L4EntitySnapshot struct {
 	ID             string
+	UserID         string
 	Name           string
 	NameNormalized string
 	Confidence     float64

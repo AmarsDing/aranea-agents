@@ -80,7 +80,8 @@ func (r *usageRepo) pricingFromProviderModelConfig(ctx context.Context, provider
 	}
 	snap := usage.SnapshotFromProviderConfig(cfg)
 	if snap.InputPriceUSDPer1M == 0 && snap.OutputPriceUSDPer1M == 0 &&
-		snap.CacheReadPriceUSDPer1M == 0 && snap.CacheWritePriceUSDPer1M == 0 {
+		snap.CacheReadPriceUSDPer1M == 0 && snap.CacheWritePriceUSDPer1M == 0 &&
+		snap.ReasoningPriceUSDPer1M == 0 && snap.EmbeddingPriceUSDPer1M == 0 {
 		return biz.ModelPricingSnapshot{}, false, nil
 	}
 	return snap, true, nil

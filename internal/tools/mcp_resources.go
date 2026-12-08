@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	trpcmcp "aranea-agents/internal/tools/mcptoolset"
@@ -81,7 +82,7 @@ type mcpResourceResolver struct {
 func newMCPResourceResolver(cfg MCPBrokerConfig) *mcpResourceResolver {
 	r := &mcpResourceResolver{
 		servers:  make(map[string]MCPServerConfig, len(cfg.Servers)),
-		injector: cfg.HeaderInjector,
+		injector: cfg.EffectiveHeaderInjector(),
 	}
 	for _, s := range cfg.Servers {
 		name := strings.TrimSpace(s.Name)
@@ -163,39 +164,39 @@ func newOneShotMCPClient(connCfg trpcmcp.ConnectionConfig, headers map[string]st
 	}
 }
 
-// connect 完成「建客户端 + Initialize」并返回可用连接；调用方负责 Close 与 cancel。
-func (r *mcpResourceResolver) connect(ctx context.Context, selector string) (tmcp.Connector, context.CancelFunc, error) {
+// connect 完成「建客户端 + Initialize」并返回可用连接与带单服超时的 callCtx；调用方负责 Close 与 cancel。
+func (r *mcpResourceResolver) connect(ctx context.Context, selector string) (tmcp.Connector, context.Context, context.CancelFunc, error) {
 	name, srv, err := r.lookup(selector)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	connCfg := srv.ToConnectionConfig()
 	headers, err := r.resolveHeaders(ctx, name, srv, connCfg.Transport)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	client, err := newOneShotMCPClient(connCfg, headers)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create MCP client for %q: %w", name, err)
+		return nil, nil, nil, fmt.Errorf("create MCP client for %q: %w", name, err)
 	}
 
 	callCtx := ctx
 	cancel := context.CancelFunc(func() {})
 	if connCfg.Timeout > 0 {
-		if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		if deadline, hasDeadline := ctx.Deadline(); !hasDeadline || time.Until(deadline) > connCfg.Timeout {
 			callCtx, cancel = context.WithTimeout(ctx, connCfg.Timeout)
 		}
 	}
 	if _, err := client.Initialize(callCtx, &tmcp.InitializeRequest{}); err != nil {
 		_ = client.Close()
 		cancel()
-		return nil, nil, fmt.Errorf("initialize MCP session with %q: %w", name, err)
+		return nil, nil, nil, fmt.Errorf("initialize MCP session with %q: %w", name, err)
 	}
-	return client, cancel, nil
+	return client, callCtx, cancel, nil
 }
 
 func (r *mcpResourceResolver) listResources(ctx context.Context, in mcpListResourcesInput) (mcpListResourcesOutput, error) {
-	client, cancel, err := r.connect(ctx, in.Selector)
+	client, callCtx, cancel, err := r.connect(ctx, in.Selector)
 	if err != nil {
 		return mcpListResourcesOutput{}, err
 	}
@@ -204,7 +205,7 @@ func (r *mcpResourceResolver) listResources(ctx context.Context, in mcpListResou
 		cancel()
 	}()
 
-	result, err := client.ListResources(ctx, &tmcp.ListResourcesRequest{})
+	result, err := client.ListResources(callCtx, &tmcp.ListResourcesRequest{})
 	if err != nil {
 		return mcpListResourcesOutput{}, fmt.Errorf("list MCP resources: %w", err)
 	}
@@ -235,7 +236,7 @@ func (r *mcpResourceResolver) readResource(ctx context.Context, in mcpReadResour
 	if uri == "" {
 		return mcpReadResourceOutput{}, fmt.Errorf("uri is required; pass the URI exactly as returned by mcp_list_resources")
 	}
-	client, cancel, err := r.connect(ctx, in.Selector)
+	client, callCtx, cancel, err := r.connect(ctx, in.Selector)
 	if err != nil {
 		return mcpReadResourceOutput{}, err
 	}
@@ -247,7 +248,7 @@ func (r *mcpResourceResolver) readResource(ctx context.Context, in mcpReadResour
 	req := &tmcp.ReadResourceRequest{}
 	req.Params.URI = uri
 	req.Params.Arguments = map[string]interface{}{}
-	result, err := client.ReadResource(ctx, req)
+	result, err := client.ReadResource(callCtx, req)
 	if err != nil {
 		return mcpReadResourceOutput{}, fmt.Errorf("read MCP resource %q: %w", uri, err)
 	}

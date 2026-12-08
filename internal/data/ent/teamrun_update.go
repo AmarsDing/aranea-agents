@@ -349,6 +349,20 @@ func (_u *TeamRunUpdate) SetNillableTeamRunV2ID(v *string) *TeamRunUpdate {
 	return _u
 }
 
+// SetWorkspaceID sets the "workspace_id" field.
+func (_u *TeamRunUpdate) SetWorkspaceID(v string) *TeamRunUpdate {
+	_u.mutation.SetWorkspaceID(v)
+	return _u
+}
+
+// SetNillableWorkspaceID sets the "workspace_id" field if the given value is not nil.
+func (_u *TeamRunUpdate) SetNillableWorkspaceID(v *string) *TeamRunUpdate {
+	if v != nil {
+		_u.SetWorkspaceID(*v)
+	}
+	return _u
+}
+
 // Mutation returns the TeamRunMutation object of the builder.
 func (_u *TeamRunUpdate) Mutation() *TeamRunMutation {
 	return _u.mutation
@@ -396,6 +410,11 @@ func (_u *TeamRunUpdate) check() error {
 	if v, ok := _u.mutation.TeamRunV2ID(); ok {
 		if err := teamrun.TeamRunV2IDValidator(v); err != nil {
 			return &ValidationError{Name: "team_run_v2_id", err: fmt.Errorf(`ent: validator failed for field "TeamRun.team_run_v2_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.WorkspaceID(); ok {
+		if err := teamrun.WorkspaceIDValidator(v); err != nil {
+			return &ValidationError{Name: "workspace_id", err: fmt.Errorf(`ent: validator failed for field "TeamRun.workspace_id": %w`, err)}
 		}
 	}
 	return nil
@@ -487,6 +506,9 @@ func (_u *TeamRunUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.TeamRunV2ID(); ok {
 		_spec.SetField(teamrun.FieldTeamRunV2ID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.WorkspaceID(); ok {
+		_spec.SetField(teamrun.FieldWorkspaceID, field.TypeString, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -830,6 +852,20 @@ func (_u *TeamRunUpdateOne) SetNillableTeamRunV2ID(v *string) *TeamRunUpdateOne 
 	return _u
 }
 
+// SetWorkspaceID sets the "workspace_id" field.
+func (_u *TeamRunUpdateOne) SetWorkspaceID(v string) *TeamRunUpdateOne {
+	_u.mutation.SetWorkspaceID(v)
+	return _u
+}
+
+// SetNillableWorkspaceID sets the "workspace_id" field if the given value is not nil.
+func (_u *TeamRunUpdateOne) SetNillableWorkspaceID(v *string) *TeamRunUpdateOne {
+	if v != nil {
+		_u.SetWorkspaceID(*v)
+	}
+	return _u
+}
+
 // Mutation returns the TeamRunMutation object of the builder.
 func (_u *TeamRunUpdateOne) Mutation() *TeamRunMutation {
 	return _u.mutation
@@ -890,6 +926,11 @@ func (_u *TeamRunUpdateOne) check() error {
 	if v, ok := _u.mutation.TeamRunV2ID(); ok {
 		if err := teamrun.TeamRunV2IDValidator(v); err != nil {
 			return &ValidationError{Name: "team_run_v2_id", err: fmt.Errorf(`ent: validator failed for field "TeamRun.team_run_v2_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.WorkspaceID(); ok {
+		if err := teamrun.WorkspaceIDValidator(v); err != nil {
+			return &ValidationError{Name: "workspace_id", err: fmt.Errorf(`ent: validator failed for field "TeamRun.workspace_id": %w`, err)}
 		}
 	}
 	return nil
@@ -998,6 +1039,9 @@ func (_u *TeamRunUpdateOne) sqlSave(ctx context.Context) (_node *TeamRun, err er
 	}
 	if value, ok := _u.mutation.TeamRunV2ID(); ok {
 		_spec.SetField(teamrun.FieldTeamRunV2ID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.WorkspaceID(); ok {
+		_spec.SetField(teamrun.FieldWorkspaceID, field.TypeString, value)
 	}
 	_node = &TeamRun{config: _u.config}
 	_spec.Assign = _node.assignValues

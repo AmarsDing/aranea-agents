@@ -7,6 +7,7 @@
 package v1
 
 import (
+	_ "aranea-agents/api/aranea/auth/v1"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -819,7 +820,7 @@ var File_kratos_hook_v1_hook_proto protoreflect.FileDescriptor
 
 const file_kratos_hook_v1_hook_proto_rawDesc = "" +
 	"\n" +
-	"\x19kratos/hook/v1/hook.proto\x12\x0ekratos.hook.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xd2\x02\n" +
+	"\x19kratos/hook/v1/hook.proto\x12\x0ekratos.hook.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a aranea/auth/v1/requirement.proto\"\xd2\x02\n" +
 	"\x04Hook\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x12\n" +
@@ -896,17 +897,23 @@ const file_kratos_hook_v1_hook_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2\x1c.kratos.hook.v1.HookDeliveryR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x05R\x05total\x12\x12\n" +
 	"\x04page\x18\x03 \x01(\x05R\x04page\x12\x1b\n" +
-	"\tpage_size\x18\x04 \x01(\x05R\bpageSize2\xfa\x04\n" +
-	"\vHookService\x12c\n" +
-	"\tListHooks\x12 .kratos.hook.v1.ListHooksRequest\x1a!.kratos.hook.v1.ListHooksResponse\"\x11\x82\xd3\xe4\x93\x02\v\x12\t/v1/hooks\x12[\n" +
+	"\tpage_size\x18\x04 \x01(\x05R\bpageSize2\xe0\x05\n" +
+	"\vHookService\x12t\n" +
+	"\tListHooks\x12 .kratos.hook.v1.ListHooksRequest\x1a!.kratos.hook.v1.ListHooksResponse\"\"\xca\xf3\x18\r\n" +
+	"\vhook.manage\x82\xd3\xe4\x93\x02\v\x12\t/v1/hooks\x12l\n" +
 	"\n" +
-	"CreateHook\x12!.kratos.hook.v1.CreateHookRequest\x1a\x14.kratos.hook.v1.Hook\"\x14\x82\xd3\xe4\x93\x02\x0e:\x01*\"\t/v1/hooks\x12\x89\x01\n" +
-	"\x12ListHookDeliveries\x12).kratos.hook.v1.ListHookDeliveriesRequest\x1a*.kratos.hook.v1.ListHookDeliveriesResponse\"\x1c\x82\xd3\xe4\x93\x02\x16\x12\x14/v1/hooks/deliveries\x12W\n" +
-	"\aGetHook\x12\x1e.kratos.hook.v1.GetHookRequest\x1a\x14.kratos.hook.v1.Hook\"\x16\x82\xd3\xe4\x93\x02\x10\x12\x0e/v1/hooks/{id}\x12c\n" +
+	"CreateHook\x12!.kratos.hook.v1.CreateHookRequest\x1a\x14.kratos.hook.v1.Hook\"%\xca\xf3\x18\r\n" +
+	"\vhook.manage\x82\xd3\xe4\x93\x02\x0e:\x01*\"\t/v1/hooks\x12\x9a\x01\n" +
+	"\x12ListHookDeliveries\x12).kratos.hook.v1.ListHookDeliveriesRequest\x1a*.kratos.hook.v1.ListHookDeliveriesResponse\"-\xca\xf3\x18\r\n" +
+	"\vhook.manage\x82\xd3\xe4\x93\x02\x16\x12\x14/v1/hooks/deliveries\x12h\n" +
+	"\aGetHook\x12\x1e.kratos.hook.v1.GetHookRequest\x1a\x14.kratos.hook.v1.Hook\"'\xca\xf3\x18\r\n" +
+	"\vhook.manage\x82\xd3\xe4\x93\x02\x10\x12\x0e/v1/hooks/{id}\x12t\n" +
 	"\n" +
-	"UpdateHook\x12!.kratos.hook.v1.UpdateHookRequest\x1a\x14.kratos.hook.v1.Hook\"\x1c\x82\xd3\xe4\x93\x02\x16:\x04hook2\x0e/v1/hooks/{id}\x12_\n" +
+	"UpdateHook\x12!.kratos.hook.v1.UpdateHookRequest\x1a\x14.kratos.hook.v1.Hook\"-\xca\xf3\x18\r\n" +
+	"\vhook.manage\x82\xd3\xe4\x93\x02\x16:\x04hook2\x0e/v1/hooks/{id}\x12p\n" +
 	"\n" +
-	"DeleteHook\x12!.kratos.hook.v1.DeleteHookRequest\x1a\x16.google.protobuf.Empty\"\x16\x82\xd3\xe4\x93\x02\x10*\x0e/v1/hooks/{id}B;\n" +
+	"DeleteHook\x12!.kratos.hook.v1.DeleteHookRequest\x1a\x16.google.protobuf.Empty\"'\xca\xf3\x18\r\n" +
+	"\vhook.manage\x82\xd3\xe4\x93\x02\x10*\x0e/v1/hooks/{id}B;\n" +
 	"\x12api.kratos.hook.v1P\x01Z#aranea-agents/api/kratos/hook/v1;v1b\x06proto3"
 
 var (

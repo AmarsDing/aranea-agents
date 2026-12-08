@@ -86,7 +86,7 @@ func (pe *PathBExtractor) WriteEntities(ctx context.Context, agentID, userID str
 
 	// Build a name→entityID map so relations can reference the correct IDs.
 	entityIDMap := make(map[string]string, len(result.Entities))
-	anchorID := userProfileEntityID(agentID)
+	anchorID := userProfileEntityID(agentID, userID)
 
 	// Ensure the anchor entity exists.
 	written := 0

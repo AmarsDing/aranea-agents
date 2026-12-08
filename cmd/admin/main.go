@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"sync"
 
 	"aranea-agents/internal/conf"
 	"aranea-agents/internal/metrics"
@@ -88,6 +89,7 @@ func main() {
 	if err := c.Scan(&bc); err != nil {
 		panic(redactConfigError("scan config", err))
 	}
+	applyEnvOverrides(&bc)
 
 	lg, pipeline, loggingSinks := initLogging(&bc, logger)
 
@@ -111,19 +113,34 @@ func main() {
 
 	// Re-register the safego panic hook now that the MonitorBus is available.
 	registerSafegoPanicFlowHook(appctx.Ctx(), lg, out.MonitorBus)
+	// Unified memory production wiring: bind ArtifactMediaCaptioner,
+	// MediaCaptionCacheRepo, CrossModalIndexer, and MemScene curator onto workers.
+	applyUnifiedMemoryWorkerHooks(out.AutoMemory, out.MemorySleepTime, lg)
 
 	cronCtx, cancelCron := context.WithCancel(context.Background())
 	watchCtx, cancelWatch := context.WithCancel(context.Background())
+	workers := newWorkerGroup()
+	var stopOnce sync.Once
 	stopBackgroundWorkers := func() {
-		cancelCron()
-		cancelWatch()
-		appctx.Cancel()
-		if out.ChannelRuntime != nil {
-			out.ChannelRuntime.Stop()
-		}
-		if out.PluginRuntime != nil {
-			out.PluginRuntime.Close()
-		}
+		stopOnce.Do(func() {
+			cancelCron()
+			cancelWatch()
+			appctx.Cancel()
+			if out.CeoboardRuntime != nil {
+				out.CeoboardRuntime.Stop()
+			}
+			if out.ChannelRuntime != nil {
+				out.ChannelRuntime.Stop()
+			}
+			if out.PluginRuntime != nil {
+				out.PluginRuntime.Close()
+			}
+			if !workers.Wait(backgroundWorkerDrainTimeout) {
+				lg.Warn("background worker drain timed out",
+					loggateway.StepID("shutdown.workers"),
+					loggateway.Str("timeout", backgroundWorkerDrainTimeout.String()))
+			}
+		})
 	}
 	defer stopBackgroundWorkers()
 
@@ -142,7 +159,7 @@ func main() {
 
 	startPprofServer(os.Getenv("ARANEA_PPROF_ADDR"), log.NewHelper(logger))
 
-	startBackgroundWorkers(cronCtx, backgroundWorkersConfigFromOutput(watchCtx, &out), logger, lg, waitDataReady)
+	startBackgroundWorkers(cronCtx, backgroundWorkersConfigFromOutput(watchCtx, &out), logger, lg, waitDataReady, workers)
 
 	if err := out.App.Run(); err != nil {
 		panic(err)

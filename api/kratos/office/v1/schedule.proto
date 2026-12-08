@@ -57,6 +57,7 @@ message OfficeEvent {
   string exdates = 23;   // 跳过的日期（YYYY-MM-DD，逗号分隔）
   // 列表按范围展开重复日程时，这一项是哪天的那一次（YYYY-MM-DD）；非空 = 展开出来的一次，id 是系列的 id
   string recurrence_day = 24;
+  string series_id = 25;
 }
 
 message CreateEventRequest {
@@ -84,7 +85,7 @@ message UpdateEventRequest {
   google.protobuf.Timestamp start_at = 4;
   google.protobuf.Timestamp end_at = 5;
   string timezone = 6;
-  int32 reminder_minutes = 7;
+  optional int32 reminder_minutes = 7;
   // 以下有 presence：不传 = 不改；传空串 / false = 清空（如去掉完成情况、取消全天）
   optional string kind = 8;
   optional string status = 9;
@@ -95,6 +96,7 @@ message UpdateEventRequest {
   optional string color = 14;
   optional string rrule = 15;   // 传空串 = 不再重复
   optional string exdates = 16; // 整串替换
+  string recurrence_day = 17; // 非空时原子修改系列中的这一次
 }
 
 message SearchEventsRequest {
@@ -112,6 +114,7 @@ message GetEventRequest {
 
 message DeleteEventRequest {
   string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string recurrence_day = 2;
 }
 
 message ListEventsRangeRequest {

@@ -30,7 +30,7 @@ type RuntimeWSConfig struct {
 func (r *Runtime) WSConfig() RuntimeWSConfig {
 	if r == nil || r.Ws == nil {
 		return RuntimeWSConfig{
-			ReadLimit: 1 << 20, PongWait: 60 * time.Second, PingPeriod: 30 * time.Second,
+			ReadLimit: 4 << 20, PongWait: 60 * time.Second, PingPeriod: 30 * time.Second,
 			WriteWait:       10 * time.Second,
 			MaxSessionConns: 5, MaxGlobalMonitorConns: 32,
 			HighCap: 64, NormalCap: 128, LowCap: 256,
@@ -41,7 +41,7 @@ func (r *Runtime) WSConfig() RuntimeWSConfig {
 	w := r.Ws
 	readLimit := w.ReadLimit
 	if readLimit <= 0 {
-		readLimit = 1 << 20
+		readLimit = 4 << 20
 	}
 	pongWait := msToDuration(w.PongWaitMs, 60*time.Second)
 	pingPeriod := msToDuration(w.PingPeriodMs, 30*time.Second)

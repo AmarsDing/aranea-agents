@@ -27,8 +27,8 @@ export async function loadRuntimeConfig(): Promise<void> {
   // Fallback for standalone: point to local backend
   if (isFileProtocol) {
     runtimeConfig = {
-      backendUrl: 'http://127.0.0.1:8800',
-      wsOrigin: 'http://127.0.0.1:8800',
+      backendUrl: 'http://127.0.0.1:9320',
+      wsOrigin: 'http://127.0.0.1:9320',
     };
   } else {
     runtimeConfig = {};
@@ -40,8 +40,8 @@ export async function loadRuntimeConfig(): Promise<void> {
  * 新能力请通过 **proto + `web/src/services`** 以 Kratos 方式接入。
  *
  * **开发环境**：`backendUrl` 留空则 `kratosApi` 走同源 `/v1`（`quasar.config` 代理到后端），登录 Cookie 与页面同站；
- * 开发时页面在 `http://localhost:9301`（Vite），API 走同源 `/v1` 代理到 `:8800`。
- * 若写成 `http://127.0.0.1:8800` 而页面在 `http://localhost:9301`，浏览器视其为跨站，**默认 SameSite=Lax 的 Cookie 不会随 XHR 带上**，会出现大量 401。
+ * 开发时页面在 `http://localhost:9401`（Vite），API 走同源 `/v1` 代理到 `:8800`。
+ * 若写成 `http://127.0.0.1:8800` 而页面在 `http://localhost:9401`，浏览器视其为跨站，**默认 SameSite=Lax 的 Cookie 不会随 XHR 带上**，会出现大量 401。
  * **勿访问 `:9900`**：该端口为后端 gRPC，不是 Web UI。
  */
 export function getBackendOrigin(): string {
@@ -79,9 +79,26 @@ export function getWsOrigin(): string {
   return getBackendOrigin();
 }
 
-/** True when WS uses the same origin as the SPA (Vite proxy); HttpOnly session cookies are sent automatically. */
+/** Compare an origin string against the current page origin. Empty string (Vite proxy relative path) is same-origin. */
+export function isOriginSameAsPage(origin: string): boolean {
+  const trimmed = origin.trim();
+  if (trimmed === '') return true;
+  if (typeof window === 'undefined' || !window.location?.origin) return false;
+  try {
+    return new URL(trimmed).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+/** True when backend HTTP API uses the same origin as the SPA; HttpOnly session cookies are sent automatically. */
+export function isBackendSameOriginAsPage(): boolean {
+  return isOriginSameAsPage(getBackendOrigin());
+}
+
+/** True when WS uses the same origin as the SPA; HttpOnly session cookies are sent automatically. */
 export function isWsSameOriginAsPage(): boolean {
-  return getWsOrigin() === '';
+  return isOriginSameAsPage(getWsOrigin());
 }
 
 /**

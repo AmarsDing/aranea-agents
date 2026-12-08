@@ -22,20 +22,37 @@
       </template>
     </svg>
 
-    <button type="button" class="kb-node kb-me" :aria-pressed="selected === 'me'" @click="emit('select', 'me')">
-      <span class="kb-me__av" aria-hidden="true">{{ t('company.me.title') }}</span>
-      <span class="kb-node__main">
-        <span class="kb-node__name">{{ t('company.me.title') }}</span>
-        <span class="kb-node__sub">
-          {{ t('company.me.sub', { companies: board.companies.length, agents: board.me.agentCount }) }}
+    <div class="kb-node kb-me kb-preview-root">
+      <button type="button" class="kb-preview-identity" :aria-pressed="selected === 'me'" @click="emit('select', 'me')">
+        <span class="kb-me__av" aria-hidden="true">{{ t('company.me.title') }}</span>
+        <span class="kb-node__main">
+          <span class="kb-node__name">{{ t('company.me.title') }}</span>
+          <span class="kb-node__sub">
+            {{ t('company.me.sub', { companies: board.companies.length, agents: board.me.agentCount }) }}
+          </span>
         </span>
-      </span>
-      <BoardLoop :loop="board.me.loop" />
+      </button>
+      <div class="kb-loop kb-preview-root-loop" role="group" :aria-label="t('company.attention.queueFilters')">
+        <button
+          v-for="entry in queueModes"
+          :key="entry"
+          type="button"
+          class="kb-loop__cell kb-preview-cell"
+          :class="`kb-loop__cell--${entry}`"
+          :aria-label="t(`company.loop.${entry}`) + ' ' + queueCounts[entry]"
+          :aria-pressed="activeQueue === entry"
+          @click="emit('queue', entry)"
+        >
+          <span class="kb-preview-cell-label">{{ t(`company.loop.${entry}`) }}</span>
+          <b class="kb-mono">{{ queueCounts[entry] }}</b>
+          <q-icon name="chevron_right" class="kb-preview-cell-arrow" aria-hidden="true" />
+        </button>
+      </div>
       <span class="kb-me__cost kb-mono">
         <b>{{ money(board.me.costMicro) }}</b>
         <small>{{ t('company.costToday') }}</small>
       </span>
-    </button>
+    </div>
 
     <p v-if="board.companies.length === 0" class="kb-note">
       {{ t('company.noCompany') }}
@@ -74,19 +91,24 @@
               <span class="kb-radar" :class="{ 'kb-radar--on': radarOn(co) }" aria-hidden="true" />
               <template v-if="co.ceo">
                 <span class="kb-node__sub kb-ceo__name" :title="co.ceo.name">{{ co.ceo.name }}</span>
-                <span class="kb-node__sub kb-mono kb-ceo__time" :title="ceoLine(co)">{{ ceoLine(co) }}</span>
+                <span class="kb-node__sub kb-mono kb-ceo__time" :title="ceoLine(co)">{{
+                  activeQueue ? shortCeoLine(co) : ceoLine(co)
+                }}</span>
               </template>
               <span v-else class="kb-node__sub">{{
                 t(co.ceoConfigured ? 'company.ceo.missing' : 'company.ceo.unset')
               }}</span>
             </span>
             <span class="kb-row kb-row--figure">
-              <span class="kb-figure kb-mono"
-                >{{ co.activeToday }}<small>/{{ co.agentCount }}</small></span
-              >
-              <span class="kb-node__sub">{{ t('company.activeLabel') }}</span>
-              <span class="kb-co__cost kb-mono">
-                {{ money(co.costMicro) }} · {{ t('company.calls', { n: co.calls }) }}
+              <span class="kb-co__metric">
+                <span class="kb-figure kb-mono"
+                  >{{ co.activeToday }}<small>/{{ co.agentCount }}</small></span
+                >
+                <span class="kb-co__metric-label">{{ t('company.activeLabel') }}</span>
+              </span>
+              <span class="kb-co__metric kb-co__cost">
+                <span class="kb-co__spend kb-mono" :title="t('company.costToday')">{{ money(co.costMicro) }}</span>
+                <span class="kb-co__metric-label kb-mono">{{ t('company.calls', { n: co.calls }) }}</span>
               </span>
             </span>
             <BoardLoop :loop="co.loop" small />
@@ -125,11 +147,18 @@
                 @click="emit('select', `dept:${co.id}:${dept.id}`)"
               >
                 <span class="kb-dot" :class="`kb-dot--${dept.state}`" aria-hidden="true" />
-                <span class="kb-dept__name">{{ dept.name }}</span>
+                <span class="kb-dept__name" :title="dept.name">{{ dept.name }}</span>
                 <span class="kb-sr">{{ t(`company.state.${dept.state}`) }}</span>
-                <span v-for="badge in badges(dept)" :key="badge.key" class="kb-badge" :class="`kb-badge--${badge.key}`">
-                  {{ t(`company.badge.${badge.key}`, { n: badge.n }) }}
-                </span>
+                <span class="kb-dept__badges"
+                  ><span
+                    v-for="badge in badges(dept)"
+                    :key="badge.key"
+                    class="kb-badge"
+                    :class="`kb-badge--${badge.key}`"
+                  >
+                    {{ t(`company.badge.${badge.key}`, { n: badge.n }) }}
+                  </span></span
+                >
                 <span class="kb-dept__fig kb-mono" :title="t('company.activeLabel')">
                   {{ dept.agentCount ? `${dept.activeToday}/${dept.agentCount}` : t('company.leaf.empty') }}
                 </span>
@@ -192,17 +221,29 @@ import {
 
 const LINE_COLORS = 6;
 
-const props = defineProps<{
-  board: Board;
-  now: Date;
-  /** '' / me / co:<id> / dept:<coId>:<deptId> / agent:<coId>:<deptId>:<agentId> */
-  selected: string;
-  /** 收起了部门的公司 id */
-  folded: ReadonlySet<string>;
-  /** 展开了 Agent 的部门 id */
-  opened: ReadonlySet<string>;
+type QueueLane = 'waiting' | 'running' | 'stuck' | 'review';
+const queueModes: QueueLane[] = ['waiting', 'running', 'stuck', 'review'];
+const props = withDefaults(
+  defineProps<{
+    activeQueue?: QueueLane | null;
+    queueCounts?: Record<QueueLane, number>;
+    board: Board;
+    now: Date;
+    /** '' / me / co:<id> / dept:<coId>:<deptId> / agent:<coId>:<deptId>:<agentId> */
+    selected: string;
+    /** 收起了部门的公司 id */
+    folded: ReadonlySet<string>;
+    /** 展开了 Agent 的部门 id */
+    opened: ReadonlySet<string>;
+  }>(),
+  { activeQueue: null, queueCounts: () => ({ waiting: 0, running: 0, stuck: 0, review: 0 }) },
+);
+const emit = defineEmits<{
+  select: [id: string];
+  toggleCompany: [id: string];
+  toggleDept: [id: string];
+  queue: [lane: QueueLane];
 }>();
-const emit = defineEmits<{ select: [id: string]; toggleCompany: [id: string]; toggleDept: [id: string] }>();
 
 const { t } = useI18n();
 
@@ -236,6 +277,11 @@ function ceoLine(co: CompanyNode): string {
   return report ? `${patrol} · ${t('company.gm.report', { at: report })}` : patrol;
 }
 
+function shortCeoLine(co: CompanyNode): string {
+  if (!co.gm?.enabled) return ceoLine(co);
+  return t('company.gm.patrol', { at: shortTime(co.gm.lastPatrolAt, props.now) || t('company.gm.notYet') });
+}
+
 function badges(dept: DeptNode): { key: string; n: number }[] {
   const list = [
     { key: 'waiting', n: dept.loop.waiting },
@@ -244,7 +290,7 @@ function badges(dept: DeptNode): { key: string; n: number }[] {
     { key: 'failed', n: dept.failed },
     { key: 'running', n: dept.loop.running },
   ];
-  return list.filter((b) => b.n > 0);
+  return list.filter((b) => b.n > 0 && (!props.activeQueue || b.key === props.activeQueue));
 }
 
 function agentValue(agent: BoardAgent): string {

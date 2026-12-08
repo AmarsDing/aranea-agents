@@ -145,8 +145,8 @@ const { t } = useI18n();
 .hud-toolbar {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 4px 2px;
+  gap: calc(var(--nt-space-1) / 2);
+  padding: var(--nt-space-1) calc(var(--nt-space-1) / 2);
   border-radius: 999px;
   background: rgba(var(--hud-abyss-rgb), 0.72);
   border: 1px solid var(--kg-edge);
@@ -168,39 +168,39 @@ const { t } = useI18n();
   &__legend {
     min-width: 180px;
     max-width: 240px;
-    padding: 10px 12px;
+    padding: var(--nt-space-3);
     background: var(--kg-panel);
     border: 1px solid var(--kg-edge);
-    box-shadow: 0 0 15px rgba(var(--hud-cyan-rgb), 0.13);
+    box-shadow: var(--nt-shadow-depth);
     color: var(--kg-text);
   }
 
   &__legend-section + &__legend-section {
-    margin-top: 8px;
-    padding-top: 8px;
+    margin-top: var(--nt-space-2);
+    padding-top: var(--nt-space-2);
     border-top: 1px solid var(--kg-edge);
   }
 
   &__legend-title {
-    font-size: 11px;
+    font-size: var(--nt-fs-micro);
     font-weight: 600;
     letter-spacing: 0.04em;
     color: var(--kg-text);
-    margin-bottom: 6px;
+    margin-bottom: var(--nt-space-2);
   }
 
   &__legend-row {
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    padding: 2px 0;
+    gap: var(--nt-space-2);
+    font-size: var(--nt-fs-caption);
+    padding: var(--nt-space-1) 0;
     min-width: 0;
   }
 
   &__legend-count {
     margin-left: auto;
-    font-size: 11px;
+    font-size: var(--nt-fs-micro);
     color: var(--kg-text-dim);
     font-variant-numeric: tabular-nums;
   }
@@ -210,8 +210,8 @@ const { t } = useI18n();
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    margin-right: 4px;
-    box-shadow: 0 0 6px currentColor;
+    margin-right: var(--nt-space-1);
+    box-shadow: var(--nt-glow-soft);
   }
 
   // 边类型色：与 graphLinkColor 的取值域（--nt-graph-link-*）一一对应

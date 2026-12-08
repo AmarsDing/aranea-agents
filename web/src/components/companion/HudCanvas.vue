@@ -256,7 +256,7 @@ defineExpose({ triggerBurst });
   &__fallback
     position: absolute
     inset: 0
-    gap: 12px
+    gap: var(--nt-space-3)
 
   &__fallback-icon
     color: var(--color-neon-cyan)
@@ -264,7 +264,7 @@ defineExpose({ triggerBurst });
 
   &__fallback-text
     color: var(--color-text-secondary)
-    font-size: 13px
+    font-size: var(--nt-fs-panel)
 
   &__state
     position: absolute
@@ -273,8 +273,8 @@ defineExpose({ triggerBurst });
     transform: translateX(-50%)
     display: flex
     align-items: center
-    padding: 7px 20px
-    font-size: 12px
+    padding: var(--nt-space-2) var(--nt-space-4)
+    font-size: var(--nt-fs-caption)
     letter-spacing: 0.22em
     text-transform: uppercase
     font-family: var(--font-mono)
@@ -283,7 +283,7 @@ defineExpose({ triggerBurst });
     background: rgba(var(--hud-deep-rgb), 0.55)
     backdrop-filter: blur(var(--glass-blur-default))
     border: 1px solid rgba(var(--hud-cyan-rgb), 0.35)
-    box-shadow: 0 0 16px rgba(var(--hud-cyan-rgb), 0.15), inset 0 0 18px rgba(var(--hud-cyan-rgb), 0.05)
+    box-shadow: var(--nt-glow-soft)
     overflow: hidden
 
   &__state-corner
@@ -329,9 +329,9 @@ defineExpose({ triggerBurst });
     left: 50%
     transform: translateX(-50%)
     max-width: min(560px, 80%)
-    padding: 10px 18px
-    border-radius: 4px
-    font-size: 15px
+    padding: var(--nt-space-2) var(--nt-space-4)
+    border-radius: var(--nt-radius-s)
+    font-size: var(--nt-fs-title)
     line-height: 1.5
     text-align: center
     color: var(--color-text-primary)
@@ -339,7 +339,7 @@ defineExpose({ triggerBurst });
     background: rgba(var(--hud-deep-rgb), 0.6)
     backdrop-filter: blur(var(--glass-blur-default))
     border: 1px solid rgba(var(--hud-cyan-rgb), 0.3)
-    box-shadow: 0 0 18px rgba(var(--hud-cyan-rgb), 0.12), inset 0 0 24px rgba(var(--hud-cyan-rgb), 0.04)
+    box-shadow: var(--nt-glow-soft)
 
   &__subtitle-char
     display: inline-block
@@ -398,8 +398,8 @@ defineExpose({ triggerBurst });
     transition: box-shadow 0.25s ease, background 0.25s ease
 
     &--on
-      background: rgba(var(--hud-cyan-rgb), 0.18)
-      box-shadow: 0 0 18px rgba(var(--hud-cyan-rgb), 0.35)
+      background: var(--nt-accent-hover)
+      box-shadow: var(--nt-glow-accent)
 
 .hud-subtitle-enter-active,
 .hud-subtitle-leave-active

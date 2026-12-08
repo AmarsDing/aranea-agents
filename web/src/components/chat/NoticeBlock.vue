@@ -51,7 +51,7 @@ const renderedContent = computed(() => renderChatMarkdownForMessage(props.step.I
   gap: var(--nt-space-2)
   padding: var(--nt-space-2) var(--nt-space-3)
   border-radius: 8px
-  font-size: 13px
+  font-size: var(--nt-fs-panel)
   line-height: 1.5
   margin: var(--nt-space-1) 0
 
@@ -81,7 +81,7 @@ const renderedContent = computed(() => renderChatMarkdownForMessage(props.step.I
 
   &__icon
     flex-shrink: 0
-    margin-top: 1px
+    margin-top: calc(var(--nt-space-1) / 2)
 
   &__message
     flex: 1
@@ -93,7 +93,7 @@ const renderedContent = computed(() => renderChatMarkdownForMessage(props.step.I
 
     :deep(code)
       background: var(--surface-muted)
-      padding: 1px 4px
-      border-radius: 3px
-      font-size: 12px
+      padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
+      border-radius: var(--nt-radius-s)
+      font-size: var(--nt-fs-caption)
 </style>

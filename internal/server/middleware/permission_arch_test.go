@@ -21,6 +21,7 @@ import (
 var sensitiveDomains = []string{
 	"a2a",
 	"admin",
+	"agent",
 	"agentbridge",
 	"approval",
 	"ceoboard",
@@ -40,6 +41,7 @@ var sensitiveDomains = []string{
 	"secops",
 	"self_improvement",
 	"system_setting",
+	"team",
 	"tool",
 	"usage",
 }

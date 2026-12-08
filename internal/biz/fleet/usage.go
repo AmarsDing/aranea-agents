@@ -3,19 +3,21 @@ package fleet
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
-// 用量统计读本机 agent 自己写的会话日志（不调任何远端接口）：
-//   - Claude Code：~/.claude/projects/**/*.jsonl，assistant 消息带 usage；
-//   - Codex：~/.codex/sessions/**/rollout-*.jsonl，token_count 事件带用量与额度百分比。
-// 5 小时与 7 天两个窗口与两家的额度窗口一致。Claude 日志没有额度信息，百分比为 -1。
+// 用量统计读本机 agent 自己写的会话日志，并辅以官方 CLI 控制协议实时探测额度窗口（不调未公开网页接口）：
+//   - Claude Code：~/.claude/projects/**/*.jsonl（Token 统计）+ claude CLI get_usage（5h/7d 额度与预算）；
+//   - Codex：~/.codex/sessions/**/rollout-*.jsonl（Token 统计）+ codex app-server account/rateLimits/read（5h/7d 额度与积分）。
+// 5 小时与 7 天两个窗口与两家的额度窗口一致。
 
 type usagePoint struct {
 	at     int64
@@ -66,14 +68,79 @@ func (u *Usecase) Usage() []AgentUsage {
 		return nil
 	}
 	now := time.Now()
-	var out []AgentUsage
+	var claudeRes, codexRes AgentUsage
+	var hasClaude, hasCodex bool
 	if r, ok := scanUsage(filepath.Join(home, ".claude", "projects"), now, parseClaudeLine); ok {
 		r.Agent, r.Source = "claude", "~/.claude/projects"
-		out = append(out, r)
+		claudeRes, hasClaude = r, true
 	}
 	if r, ok := scanUsage(filepath.Join(home, ".codex", "sessions"), now, parseCodexLine); ok {
 		r.Agent, r.Source = "codex", "~/.codex/sessions"
-		out = append(out, r)
+		codexRes, hasCodex = r, true
+	}
+
+	// 并行通过官方 CLI 控制协议探测实时额度，失败时自动降级为上方本机日志结果。
+	baseCtx := u.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	var claudeProbe, codexProbe cliUsageProbe
+	var wg sync.WaitGroup
+	if p, ok := findPreset("claude"); ok && p.Available {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			env := append(u.terminalEnv("usageprobe", ""), u.toolKeyEnv(p)...)
+			claudeProbe = probeClaudeFunc(baseCtx, p, env)
+		}()
+	}
+	if p, ok := findPreset("codex"); ok && p.Available {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			env := append(u.terminalEnv("usageprobe", ""), u.toolKeyEnv(p)...)
+			codexProbe = probeCodexFunc(baseCtx, p, env)
+		}()
+	}
+	wg.Wait()
+
+	if claudeProbe.ok {
+		if !hasClaude {
+			claudeRes = AgentUsage{
+				Agent:     "claude",
+				Source:    "claude cli",
+				UpdatedAt: now.UTC().Format(time.RFC3339),
+				Windows:   []UsageWindow{{Label: "5h", Tokens: 0, Percent: -1}, {Label: "7d", Tokens: 0, Percent: -1}},
+			}
+			hasClaude = true
+		}
+		applyLimitsToWindows(&claudeRes, claudeProbe.windows, now)
+		c := claudeProbe.credit
+		claudeRes.claudeCredit = &c
+	}
+	if codexProbe.ok {
+		if !hasCodex {
+			codexRes = AgentUsage{
+				Agent:     "codex",
+				Source:    "codex app-server",
+				UpdatedAt: now.UTC().Format(time.RFC3339),
+				Windows:   []UsageWindow{{Label: "5h", Tokens: 0, Percent: -1}, {Label: "7d", Tokens: 0, Percent: -1}},
+			}
+			hasCodex = true
+		}
+		applyLimitsToWindows(&codexRes, codexProbe.windows, now)
+		if codexProbe.codexLimits != nil {
+			codexRes.codexLimits = codexProbe.codexLimits
+			codexRes.codexAt = codexProbe.probedAt.Unix()
+		}
+	}
+
+	var out []AgentUsage
+	if hasClaude {
+		out = append(out, claudeRes)
+	}
+	if hasCodex {
+		out = append(out, codexRes)
 	}
 	u.usageCache, u.usageAt = out, now
 	return out
@@ -127,7 +194,12 @@ func scanUsage(root string, now time.Time, parse lineParser) (AgentUsage, bool) 
 	})
 	res := AgentUsage{UpdatedAt: now.UTC().Format(time.RFC3339), Sessions: sessions, codexLimits: codex, codexAt: limitAt}
 	res.Windows = []UsageWindow{{Label: "5h", Tokens: tok5, Percent: -1}, {Label: "7d", Tokens: tok7, Percent: -1}}
-	// 额度窗口按日志里的 window_minutes 对号入座；已过重置时间的百分比作废（窗口已清零）。
+	applyLimitsToWindows(&res, limits, now)
+	return res, true
+}
+
+// applyLimitsToWindows 把额度窗口按 window_minutes 对号入座；已过重置时间的百分比作废（窗口已清零）。
+func applyLimitsToWindows(res *AgentUsage, limits map[string]limitInfo, now time.Time) {
 	for _, key := range []string{"primary", "secondary"} {
 		l, ok := limits[key]
 		if !ok || (l.resetsAt > 0 && l.resetsAt < now.Unix()) {
@@ -148,7 +220,6 @@ func scanUsage(root string, now time.Time, parse lineParser) (AgentUsage, bool) 
 			res.Windows = append(res.Windows, UsageWindow{Label: label, Tokens: -1, Percent: l.percent, ResetsAt: resets})
 		}
 	}
-	return res, true
 }
 
 func parseUsageFile(path string, parse lineParser, seen map[string]bool) *fileUsage {

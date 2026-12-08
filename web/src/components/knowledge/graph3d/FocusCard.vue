@@ -88,25 +88,25 @@ const pos = reactive({ x: 16, y: 76 });
   width: 280px
 
   &__name
-    font-size: 14px
+    font-size: var(--nt-fs-body)
     font-weight: 600
-    margin-bottom: 6px
+    margin-bottom: var(--nt-space-2)
 
   &__meta
     display: flex
-    gap: 8px
-    font-size: 11px
+    gap: var(--nt-space-2)
+    font-size: var(--nt-fs-micro)
     color: var(--kb-text-dim)
-    margin-bottom: 4px
+    margin-bottom: var(--nt-space-1)
 
   &__path
-    font-size: 11px
+    font-size: var(--nt-fs-micro)
     color: var(--kb-text-dim)
     opacity: 0.7
-    margin-bottom: 10px
+    margin-bottom: var(--nt-space-3)
     word-break: break-all
 
   &__actions
     display: flex
-    gap: 8px
+    gap: var(--nt-space-2)
 </style>

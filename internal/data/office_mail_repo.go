@@ -336,6 +336,8 @@ func mailViewWhere(view string) string {
 	switch view {
 	case office.MailViewUnread:
 		return inbox + ` AND seen=FALSE`
+	case office.MailViewAction:
+		return inbox + ` AND quadrant IN ('Q1','Q2','Q3')`
 	case office.MailViewFlagged:
 		return `flagged=TRUE AND folder<>'drafts' AND ` + live
 	case office.MailViewTask:
@@ -424,6 +426,7 @@ func (r *OfficeMailRepo) CountMailbox(ctx context.Context, userID string) (*offi
 	c := &office.MailboxCounts{AccountUnread: map[string]int64{}}
 	if _, err := scanOne(ctx, db, r.data.Dialect().RenumberPlaceholders(`SELECT
 		 count(*) FILTER (WHERE `+mailViewWhere(office.MailViewUnread)+`),
+		 count(*) FILTER (WHERE `+mailViewWhere(office.MailViewAction)+`),
 		 count(*) FILTER (WHERE `+mailViewWhere(office.MailViewFlagged)+`),
 		 count(*) FILTER (WHERE `+mailViewWhere(office.MailViewTask)+`),
 		 count(*) FILTER (WHERE `+mailViewWhere(office.MailViewAttachments)+`),
@@ -433,7 +436,7 @@ func (r *OfficeMailRepo) CountMailbox(ctx context.Context, userID string) (*offi
 		 count(*) FILTER (WHERE `+mailViewWhere(office.MailViewSpam)+` AND seen=FALSE),
 		 count(*) FILTER (WHERE `+mailViewWhere(office.MailViewTrash)+`)
 		 FROM office_mail_messages WHERE user_id=?`), []any{userID},
-		&c.InboxUnread, &c.Flagged, &c.Task, &c.Attachments, &c.Sent, &c.Drafts, &c.Archived,
+		&c.InboxUnread, &c.ActionNeeded, &c.Flagged, &c.Task, &c.Attachments, &c.Sent, &c.Drafts, &c.Archived,
 		&c.SpamUnread, &c.Trash); err != nil {
 		return nil, err
 	}
@@ -736,7 +739,7 @@ func (r *OfficeMailRepo) ListMailMessagesSince(ctx context.Context, userID strin
 	}
 	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(
 		`SELECT `+officeMailMessageCols+` FROM office_mail_messages
-		 WHERE user_id=? AND received_at>=? AND trashed_at IS NULL AND spam=FALSE ORDER BY received_at ASC NULLS LAST, created_at ASC LIMIT ?`),
+		 WHERE user_id=? AND received_at>=? AND trashed_at IS NULL AND spam=FALSE AND folder='inbox' ORDER BY received_at ASC NULLS LAST, created_at ASC LIMIT ?`),
 		userID, since, limit)
 	if err != nil {
 		return nil, err
@@ -760,7 +763,7 @@ func (r *OfficeMailRepo) ListMailDigestUsers(ctx context.Context, since time.Tim
 	}
 	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(
 		`SELECT user_id, workspace_id, count(*) FROM office_mail_messages
-		 WHERE received_at>=? AND trashed_at IS NULL AND spam=FALSE GROUP BY user_id, workspace_id`), since)
+		 WHERE received_at>=? AND trashed_at IS NULL AND spam=FALSE AND folder='inbox' GROUP BY user_id, workspace_id`), since)
 	if err != nil {
 		return nil, err
 	}
@@ -972,13 +975,13 @@ func (r *OfficeMailRepo) queryMailRows(ctx context.Context, q string, args ...an
 	return out, rows.Err()
 }
 
-// ListThread 主题去回复 / 转发前缀后小写相等（同 biz threadKey 的口径）。
-func (r *OfficeMailRepo) ListThread(ctx context.Context, userID, subjectKey string, limit int) ([]*office.MailMessage, error) {
+// ListThread 同账户下主题去回复 / 转发前缀后小写相等（同 biz threadKey 的口径）。
+func (r *OfficeMailRepo) ListThread(ctx context.Context, userID, accountID, subjectKey string, limit int) ([]*office.MailMessage, error) {
 	out, err := r.queryMailRows(ctx,
 		`SELECT `+officeMailMessageCols+` FROM office_mail_messages
-		 WHERE user_id=? AND trashed_at IS NULL AND folder<>'drafts'
+		 WHERE user_id=? AND account_id=? AND trashed_at IS NULL AND folder<>'drafts'
 		   AND lower(btrim(regexp_replace(subject, '^\s*((re|fw|fwd|aw|回复|答复|转发)\s*[:：]\s*)+', '', 'i'))) = ?
-		 ORDER BY received_at ASC NULLS LAST, created_at ASC LIMIT ?`, userID, subjectKey, limit)
+		 ORDER BY received_at ASC NULLS LAST, created_at ASC LIMIT ?`, userID, accountID, subjectKey, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -1019,7 +1022,7 @@ func (r *OfficeMailRepo) ListRecentAddressFields(ctx context.Context, userID str
 	return out, rows.Err()
 }
 
-func (r *OfficeMailRepo) MarkViewSeen(ctx context.Context, userID, view, accountID string) ([]string, error) {
+func (r *OfficeMailRepo) MarkViewSeen(ctx context.Context, userID, view, accountID, label string) ([]string, error) {
 	db, err := r.writeDB(ctx)
 	if err != nil {
 		return nil, err
@@ -1029,6 +1032,10 @@ func (r *OfficeMailRepo) MarkViewSeen(ctx context.Context, userID, view, account
 	if accountID != "" {
 		q += ` AND account_id=?`
 		args = append(args, accountID)
+	}
+	if label != "" {
+		q += ` AND (','||labels||',') LIKE ?`
+		args = append(args, "%,"+escapeMailLike(label)+",%")
 	}
 	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(q+` RETURNING id`), args...)
 	if err != nil {
@@ -1058,6 +1065,45 @@ func (r *OfficeMailRepo) PurgeTrashedBefore(ctx context.Context, before time.Tim
 	}
 	n, _ := res.RowsAffected()
 	return n, nil
+}
+
+// ClaimDueScheduledDrafts 原子抢占到点定时草稿（FOR UPDATE SKIP LOCKED + 清 send_at），防止并发或慢 SMTP 重复发送。
+func (r *OfficeMailRepo) ClaimDueScheduledDrafts(ctx context.Context, now time.Time, limit int) ([]*office.MailMessage, error) {
+	db, err := r.writeDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(
+		`WITH due AS (
+			SELECT id FROM office_mail_messages
+			WHERE folder='drafts' AND send_at IS NOT NULL AND send_at<=? AND trashed_at IS NULL
+			ORDER BY send_at LIMIT ?
+			FOR UPDATE SKIP LOCKED
+		)
+		UPDATE office_mail_messages m SET send_at=NULL
+		FROM due WHERE m.id=due.id
+		RETURNING `+officeMailMessageColsWithAlias("m")), now, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]*office.MailMessage, 0)
+	for rows.Next() {
+		m, err := scanOfficeMailMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func officeMailMessageColsWithAlias(alias string) string {
+	parts := strings.Split(officeMailMessageCols, ",")
+	for i, p := range parts {
+		parts[i] = alias + "." + strings.TrimSpace(p)
+	}
+	return strings.Join(parts, ", ")
 }
 
 func (r *OfficeMailRepo) ListDueScheduledDrafts(ctx context.Context, now time.Time, limit int) ([]*office.MailMessage, error) {
@@ -1099,9 +1145,9 @@ func (r *OfficeMailRepo) ListBlockedSenders(ctx context.Context, userID string) 
 	return out, rows.Err()
 }
 
-// BlockSender 加进名单，并把这个发件人已有的、还在收件箱的信标成垃圾邮件（同一事务）。
-func (r *OfficeMailRepo) BlockSender(ctx context.Context, userID, address string) (int64, error) {
-	var marked int64
+// BlockSender 加进名单，并把这个发件人已有的、还在收件箱的信标成垃圾邮件（同一事务，精确匹配邮箱地址，防子串误伤）。
+func (r *OfficeMailRepo) BlockSender(ctx context.Context, userID, address string) ([]string, error) {
+	var ids []string
 	err := r.data.ExecInTx(ctx, func(txCtx context.Context) error {
 		db := r.data.RWDB().WriteDB(txCtx)
 		if db == nil {
@@ -1111,17 +1157,27 @@ func (r *OfficeMailRepo) BlockSender(ctx context.Context, userID, address string
 			`INSERT INTO office_mail_blocked (user_id, address) VALUES (?,?) ON CONFLICT DO NOTHING`), userID, address); err != nil {
 			return err
 		}
-		res, err := db.ExecContext(txCtx, r.data.Dialect().RenumberPlaceholders(
+		esc := escapeMailLike(address)
+		rows, err := db.QueryContext(txCtx, r.data.Dialect().RenumberPlaceholders(
 			`UPDATE office_mail_messages SET spam=TRUE
-			 WHERE user_id=? AND spam=FALSE AND folder IN ('inbox','junk') AND lower(sender) LIKE ?`),
-			userID, "%"+escapeMailLike(address)+"%")
+			 WHERE user_id=? AND spam=FALSE AND folder IN ('inbox','junk')
+			   AND (lower(btrim(sender)) = ? OR lower(sender) LIKE ?)
+			 RETURNING id`),
+			userID, address, "%<"+esc+">%")
 		if err != nil {
 			return err
 		}
-		marked, _ = res.RowsAffected()
-		return nil
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		return rows.Err()
 	})
-	return marked, err
+	return ids, err
 }
 
 func (r *OfficeMailRepo) UnblockSender(ctx context.Context, userID, address string) error {

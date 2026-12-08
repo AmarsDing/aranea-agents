@@ -109,6 +109,7 @@ func (i TurnIntent) TurnInput() TurnInput {
 	i = i.Canonicalize()
 	return TurnInput{
 		SessionID: i.SessionID,
+		RequestID: i.IdempotencyKey,
 		Content:   i.Content,
 		AgentKey:  i.AgentKey,
 		TeamID:    i.TeamID,

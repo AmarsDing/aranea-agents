@@ -20,6 +20,7 @@ import (
 	"aranea-agents/internal/event/contract"
 	"aranea-agents/internal/skill/manifest"
 	"aranea-agents/internal/skill/storage"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/loggateway"
 	"golang.org/x/sync/errgroup"
 )
@@ -125,6 +126,9 @@ func countCandidateFiles(job *jobState) int {
 // NewEngine constructs the skill ZIP importer. Skill storage root resolves via skillstorage + system settings.
 // bus may be nil; flow-log events are only emitted when a monitor bus is present.
 func NewEngine(repo SkillImportRepo, llm llmLister, sys biz.SystemSettingRepo, bus contract.MonitorBus, lg loggateway.Logger) *Engine {
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &Engine{
 		repo:   repo,
 		llm:    llm,
@@ -277,7 +281,7 @@ func (e *Engine) ImportZip(ctx context.Context, filename string, data []byte) (b
 		job.public.Status = "completed"
 		job.public.ValidationStatus = summarizeImportStatus(job.public.Candidates, job.public.ConflictGroups)
 		if job.public.ValidationStatus == "block" {
-			job.public.Message = strings.Join(importBlockMessages(job.public.Candidates), "?")
+			job.public.Message = strings.Join(importBlockMessages(job.public.Candidates), "；")
 		}
 		if flow != nil {
 			flow.LogDone("skill.import.validate", "Skill 包校验完成",
@@ -971,7 +975,11 @@ func (e *Engine) createImportedSkill(ctx context.Context, p skillCreateParams) (
 	if err != nil {
 		return biz.Skill{}, "", err
 	}
-	skill, err := e.repo.CreateSkillWithVersion(ctx, biz.SkillCreateInput{Name: p.name, Slug: slug, Description: p.description, Body: p.body, Tags: p.tags, Triggers: manifest.Parse(p.body).Triggers, StorageDir: targetDir, SyncOrigin: biz.SkillSyncOriginImport})
+	wsID := ""
+	if !workspace.IsSystem(ctx) {
+		wsID = workspace.IDFromContext(ctx)
+	}
+	skill, err := e.repo.CreateSkillWithVersion(ctx, biz.SkillCreateInput{Name: p.name, Slug: slug, Description: p.description, Body: p.body, Tags: p.tags, Triggers: manifest.Parse(p.body).Triggers, StorageDir: targetDir, SyncOrigin: biz.SkillSyncOriginImport, WorkspaceID: wsID})
 	if err != nil {
 		// DB 创建失败时清理已写入的磁盘文件，防止孤儿资源残留。
 		// 调用方 ApplyImport 的 compensate() 只清理已提交到 committed 列表的 skill，
@@ -1072,8 +1080,12 @@ func (e *Engine) inspectSkillZip(ctx context.Context, data []byte, job *jobState
 		if name == "" {
 			continue
 		}
-		if filepath.IsAbs(file.Name) || strings.HasPrefix(name, "/") || strings.HasPrefix(name, "\\") {
+		if filepath.IsAbs(file.Name) || filepath.VolumeName(file.Name) != "" ||
+			strings.HasPrefix(name, "/") || strings.HasPrefix(name, "\\") || (len(name) >= 2 && name[1] == ':') {
 			return unsafePathError(ErrUnsafePathAbsolute, file.Name)
+		}
+		if file.Mode()&os.ModeSymlink != 0 {
+			return unsafePathError(ErrUnsafePathTraversal, file.Name)
 		}
 		cleaned := filepath.ToSlash(filepath.Clean(name))
 		if cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.Contains(cleaned, "/..") {

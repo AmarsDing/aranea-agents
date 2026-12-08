@@ -5,11 +5,13 @@
 export type SIRunStatus =
   | 'detected'
   | 'diagnosing'
+  | 'awaiting_patch'
   | 'patching'
   | 'verifying'
   | 'awaiting_governance'
   | 'applying'
   | 'applied'
+  | 'branch_ready'
   | 'observing'
   | 'closed'
   | 'rolled_back'
@@ -20,7 +22,15 @@ export type SIRunStatus =
 
 export type SIRiskLevel = 'low' | 'medium' | 'high' | '';
 
-export type SITriggerSource = 'error_cluster' | 'perf_bottleneck' | 'eval_regression' | 'test_failure' | '';
+export type SITriggerSource =
+  | 'error_cluster'
+  | 'perf_bottleneck'
+  | 'eval_regression'
+  | 'test_failure'
+  | 'orchestration_trace'
+  | 'flow_error_cluster'
+  | 'manual_trace'
+  | '';
 
 export type SIPatchKind = 'code' | 'config' | 'prompt' | 'docs' | 'i18n' | 'test' | '';
 
@@ -39,6 +49,43 @@ export interface SIDiagnosis {
   impactScope: string;
   fixStrategy: string;
   confidence: number;
+  rootCauseCategory?: string;
+  problemPoints?: string[];
+  solutionSteps?: string[];
+  recommendedAction?: string;
+}
+
+export interface SIEvidenceStepExcerpt {
+  step_id: string;
+  phase?: string;
+  severity?: string;
+  message?: string;
+  occurred_at?: string;
+}
+
+export interface SIEvidenceTraceSample {
+  trace_id: string;
+  session_id?: string;
+  agent_key?: string;
+  occurred_at?: string;
+  preceding_steps?: SIEvidenceStepExcerpt[];
+  error_message: string;
+  sanitized_payload?: string;
+  stack_excerpt?: string;
+}
+
+export interface SIEvidenceBundle {
+  fingerprint: string;
+  source: string;
+  window?: string;
+  occurrences: number;
+  domain?: string;
+  step_id?: string;
+  error_code?: string;
+  top_frame?: string;
+  affected_agents?: string[];
+  sample_traces?: SIEvidenceTraceSample[];
+  recent_commits?: string[];
 }
 
 export interface SIGateResult {
@@ -78,17 +125,19 @@ export interface SIRun {
   appliedCommit: string;
   observeUntil: string;
   closedReason: string;
+  diagnoseOnly?: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
-/** Full detail (GetRun) — adds diff/diagnosis/reports. */
+/** Full detail (GetRun) — adds diff/diagnosis/reports/evidenceBundle. */
 export interface SIRunDetail extends SIRun {
   diff: string;
   diagnosis: SIDiagnosis | null;
   verificationReport: SIGateResult[];
   criticReport: SICriticReport | null;
   governance: SIGovernanceDecision | null;
+  evidenceBundle?: SIEvidenceBundle | null;
 }
 
 export interface SIRunFilter {

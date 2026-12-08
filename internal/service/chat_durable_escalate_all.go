@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"strings"
 
 	"aranea-agents/internal/biz"
+	sessstatus "aranea-agents/internal/biz/session"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -38,6 +40,15 @@ func (s *ChatService) EscalateAllActiveToDurable(ctx context.Context) int {
 	for _, run := range runs {
 		if run.ID == "" || run.SessionID == "" {
 			continue
+		}
+		// 处于 awaiting_confirmation（澄清/审批挂起）的会话并无在跑 runner，
+		// 停机时应收尾挂起 run 而非升级为 durable，防止重启后永久卡死 SESSION_RUN/CONFLICT。
+		if sessions := s.orch.td().Sessions; sessions != nil {
+			if sess, sErr := sessions.Get(ctx, run.SessionID); sErr == nil &&
+				strings.EqualFold(strings.TrimSpace(sess.Status), string(sessstatus.SessionStatusAwaitingConfirmation)) {
+				s.orch.completeHeldSessionRun(ctx, run.SessionID)
+				continue
+			}
 		}
 		// Only count runs whose durable transition actually applied (review #7):
 		// a silent no-op (run already finished, checkpoint write failed, CAS

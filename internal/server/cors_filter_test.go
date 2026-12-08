@@ -55,12 +55,13 @@ func TestOriginAllowedLocalhostGate(t *testing.T) {
 // when the direct peer is loopback (or an allowlisted proxy); a spoofed XFF
 // from an internet peer must fall back to the remote address.
 func TestClientIPXFFTrustGate(t *testing.T) {
-	t.Run("loopback peer honors xff first hop", func(t *testing.T) {
+	t.Run("loopback peer honors rightmost untrusted xff hop", func(t *testing.T) {
+		t.Setenv("KRATOS_TRUSTED_PROXY_CIDRS", "")
 		r := httptest.NewRequest("POST", "/v1/admins/login", nil)
 		r.RemoteAddr = "127.0.0.1:43210"
 		r.Header.Set("X-Forwarded-For", "203.0.113.7, 70.41.3.18")
-		if got := clientIP(r); got != "203.0.113.7" {
-			t.Fatalf("loopback proxy should honor xff first hop, got %q", got)
+		if got := clientIP(r); got != "70.41.3.18" {
+			t.Fatalf("loopback proxy should honor rightmost untrusted xff hop, got %q", got)
 		}
 	})
 	t.Run("internet peer cannot spoof xff", func(t *testing.T) {

@@ -1,7 +1,9 @@
 <!-- web/src/components/chat/v2/TaskList.vue -->
 <template>
   <div
+    ref="listEl"
     class="task-list"
+    :style="listVars"
     data-testid="task-list-window"
     :data-task-total="tasks.length"
     :data-window-start="windowStart"
@@ -19,8 +21,9 @@
       {{ t('taskWorkspace.loadMore') }}
     </button>
     <TaskCard
-      v-for="task in visibleTasks"
+      v-for="(task, idx) in visibleTasks"
       :key="task.ID"
+      :class="{ 'task-card--staged': isStagedTask(task, idx) }"
       :task="task"
       :hydrated="queries.isTaskHydrated(task.ID)"
       :hydration-state="queries.taskHydrationState(task.ID)"
@@ -36,6 +39,10 @@
       @fork-turn="(t) => $emit('fork-turn', t)"
       @error-retry="(s) => $emit('error-retry', s)"
       @error-switch-model="(s) => $emit('error-switch-model', s)"
+      @error-rephrase="(s) => $emit('error-rephrase', s)"
+      @error-check-config="(s) => $emit('error-check-config', s)"
+      @error-remove-attachment="(s) => $emit('error-remove-attachment', s)"
+      @error-relogin="(s) => $emit('error-relogin', s)"
       @submit-clarification="(p) => $emit('submit-clarification', p)"
       @hydrate="(t) => lazy.expandTask(t.ID)"
       @toggle-collapse="(t) => lazy.toggleCollapse(t.ID)"
@@ -76,6 +83,10 @@ defineEmits<{
   'fork-turn': [turn: Turn];
   'error-retry': [step: Step];
   'error-switch-model': [step: Step];
+  'error-rephrase': [step: Step];
+  'error-check-config': [step: Step];
+  'error-remove-attachment': [step: Step];
+  'error-relogin': [step: Step];
   'submit-clarification': [payload: SubmitClarificationPayload];
 }>();
 const queries = useActivityQueries();
@@ -90,6 +101,7 @@ const tasks = computed(() => queries.getSessionTasks(props.sessionId));
 // 懒水合编排：折叠卡滚入视口 500ms / 点击 → hydrateTask。
 // components 禁止直访 store（layer 检查），needsHydration/hydrate 走 useActivityQueries 门面。
 const scrollEl = inject<Ref<HTMLElement | null>>(CHAT_SCROLL_EL_KEY, computed(() => null) as never);
+const listEl = ref<HTMLElement | null>(null);
 const lazy = useLazyTaskHydration({
   scrollEl,
   needsHydration: (taskId) => !queries.isTaskHydrated(taskId) && queries.taskHydrationState(taskId) !== 'loading',
@@ -105,28 +117,85 @@ const visibleTasks = computed(() => tasks.value.slice(windowStart.value, windowE
 const hasEarlier = computed(() => windowStart.value > 0);
 const hasLater = computed(() => windowEnd.value < tasks.value.length);
 let lastScrollTop = 0;
+let stickyAnchor: { id: string; top: number } | null = null;
+let anchorObserver: ResizeObserver | null = null;
+let viewportObserver: ResizeObserver | null = null;
+const viewportHeight = ref(0);
+const stagedTaskId = ref('');
+
+const listVars = computed(() =>
+  viewportHeight.value > 180 ? { '--task-staged-min-h': `${Math.max(240, viewportHeight.value - 28)}px` } : undefined,
+);
+
+function isStagedTask(task: Task, idx: number): boolean {
+  if (hasLater.value || idx !== visibleTasks.value.length - 1) return false;
+  return task.Status === 'running' || task.Status === 'pending' || task.ID === stagedTaskId.value;
+}
+
+function updateViewportHeight() {
+  viewportHeight.value = scrollEl.value?.clientHeight ?? 0;
+}
+
+function restoreAnchor(anchor: { id: string; top: number } | null) {
+  const viewport = scrollEl.value;
+  if (!anchor || !viewport) return false;
+  const card = viewport.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(anchor.id)}"]`);
+  if (!card) return false;
+  const top = viewport.scrollTop + card.getBoundingClientRect().top - anchor.top;
+  // 视口带 scroll-behavior: smooth，直接赋值 scrollTop 会变成动画，期间还会触发 onWindowScroll 自动翻页。
+  if (typeof viewport.scrollTo === 'function') viewport.scrollTo({ top, behavior: 'instant' });
+  else viewport.scrollTop = top;
+  lastScrollTop = viewport.scrollTop;
+  return true;
+}
+
+function releaseAnchor() {
+  stickyAnchor = null;
+  anchorObserver?.disconnect();
+}
+
+function releaseAnchorOnInput() {
+  if (stickyAnchor) releaseAnchor();
+}
+
+// 新进入视口的卡片会在 dwell 后水合变高，把下方的锚点推走；按列表尺寸变化持续贴回，直到用户主动滚动。
+function pinAnchor(anchor: { id: string; top: number } | null) {
+  releaseAnchor();
+  if (!anchor || !listEl.value || typeof ResizeObserver === 'undefined') return;
+  stickyAnchor = anchor;
+  anchorObserver ??= new ResizeObserver(() => {
+    if (!stickyAnchor || !restoreAnchor(stickyAnchor)) releaseAnchor();
+  });
+  anchorObserver.observe(listEl.value);
+}
 
 function showLatest() {
+  releaseAnchor();
   windowEnd.value = tasks.value.length;
   windowStart.value = Math.max(0, windowEnd.value - TASK_WINDOW_SIZE);
 }
 
-function captureAnchor(fromEnd: boolean) {
+function captureAnchor(direction: 'earlier' | 'later') {
   const viewport = scrollEl.value;
   if (!viewport) return null;
   const viewportRect = viewport.getBoundingClientRect();
+  const retainedStart = direction === 'earlier' ? 0 : Math.max(0, windowEnd.value - TASK_WINDOW_STEP);
+  const retainedEnd = direction === 'earlier' ? windowStart.value + TASK_WINDOW_STEP : tasks.value.length;
   const cards = Array.from(viewport.querySelectorAll<HTMLElement>('.task-card[data-task-id]')).filter((card) => {
     const rect = card.getBoundingClientRect();
-    return rect.bottom > viewportRect.top && rect.top < viewportRect.bottom;
+    const index = tasks.value.findIndex((task) => task.ID === card.dataset.taskId);
+    return (
+      index >= retainedStart && index < retainedEnd && rect.bottom > viewportRect.top && rect.top < viewportRect.bottom
+    );
   });
-  const card = fromEnd ? cards.at(-1) : cards[0];
+  const card = direction === 'later' ? cards.at(-1) : cards[0];
   return card ? { id: card.dataset.taskId!, top: card.getBoundingClientRect().top } : null;
 }
 
 async function moveWindow(direction: 'earlier' | 'later') {
   if (paging.value || (direction === 'earlier' ? !hasEarlier.value : !hasLater.value)) return;
   paging.value = true;
-  const anchor = captureAnchor(direction === 'later');
+  const anchor = captureAnchor(direction);
   if (direction === 'earlier') {
     windowStart.value = Math.max(0, windowStart.value - TASK_WINDOW_STEP);
     windowEnd.value = Math.min(tasks.value.length, windowStart.value + TASK_WINDOW_SIZE);
@@ -135,11 +204,8 @@ async function moveWindow(direction: 'earlier' | 'later') {
     windowStart.value = Math.max(0, windowEnd.value - TASK_WINDOW_SIZE);
   }
   await nextTick();
-  if (anchor && scrollEl.value) {
-    const card = scrollEl.value.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(anchor.id)}"]`);
-    if (card) scrollEl.value.scrollTop += card.getBoundingClientRect().top - anchor.top;
-    lastScrollTop = scrollEl.value.scrollTop;
-  }
+  restoreAnchor(anchor);
+  pinAnchor(anchor);
   paging.value = false;
 }
 
@@ -160,20 +226,59 @@ function onWindowScroll() {
   else if (delta > 0 && top + viewport.clientHeight >= viewport.scrollHeight - 24 && hasLater.value) void loadLater();
 }
 
+const anchorInputs = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
 watch(
   scrollEl,
   (viewport, previous) => {
     previous?.removeEventListener('scroll', onWindowScroll);
+    anchorInputs.forEach((name) => previous?.removeEventListener(name, releaseAnchorOnInput));
+    viewportObserver?.disconnect();
     viewport?.addEventListener('scroll', onWindowScroll, { passive: true });
+    anchorInputs.forEach((name) => viewport?.addEventListener(name, releaseAnchorOnInput, { passive: true }));
     lastScrollTop = viewport?.scrollTop ?? 0;
+    updateViewportHeight();
+    if (viewport && typeof ResizeObserver !== 'undefined') {
+      viewportObserver ??= new ResizeObserver(updateViewportHeight);
+      viewportObserver.observe(viewport);
+    }
   },
   { immediate: true },
 );
-onBeforeUnmount(() => scrollEl.value?.removeEventListener('scroll', onWindowScroll));
-watch(() => props.sessionId, showLatest);
+onBeforeUnmount(() => {
+  releaseAnchor();
+  viewportObserver?.disconnect();
+  scrollEl.value?.removeEventListener('scroll', onWindowScroll);
+  anchorInputs.forEach((name) => scrollEl.value?.removeEventListener(name, releaseAnchorOnInput));
+});
+watch(
+  () => props.sessionId,
+  () => {
+    stagedTaskId.value = '';
+    showLatest();
+  },
+);
+watch(
+  () => {
+    const last = tasks.value[tasks.value.length - 1];
+    return last ? `${last.ID}:${last.Status}` : '';
+  },
+  (next, prev) => {
+    if (!next) {
+      stagedTaskId.value = '';
+      return;
+    }
+    const [id, status] = next.split(':');
+    const prevId = prev ? prev.split(':')[0] : '';
+    if (status === 'running' || status === 'pending' || (prevId && id && id !== prevId)) {
+      stagedTaskId.value = id;
+    }
+  },
+  { immediate: true },
+);
 watch(
   () => tasks.value.length,
   (length, previousLength) => {
+    releaseAnchor();
     if (!length) {
       windowStart.value = 0;
       windowEnd.value = 0;
@@ -187,9 +292,13 @@ watch(
 );
 
 function revealTask(taskId: string) {
+  releaseAnchor();
   const index = tasks.value.findIndex((task) => task.ID === taskId);
   if (index < 0 || (index >= windowStart.value && index < windowEnd.value)) return;
-  windowStart.value = Math.max(0, Math.min(index - Math.floor(TASK_WINDOW_SIZE / 2), tasks.value.length - TASK_WINDOW_SIZE));
+  windowStart.value = Math.max(
+    0,
+    Math.min(index - Math.floor(TASK_WINDOW_SIZE / 2), tasks.value.length - TASK_WINDOW_SIZE),
+  );
   windowEnd.value = Math.min(tasks.value.length, windowStart.value + TASK_WINDOW_SIZE);
 }
 
@@ -226,22 +335,28 @@ watch(
 .task-list {
   min-width: 0;
 }
+
+.task-list :deep(.task-card--staged) {
+  min-height: var(--task-staged-min-h, 0);
+}
+
 .task-list__page {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
   min-height: 32px;
-  padding: 6px 12px;
+  padding: var(--nt-space-2) var(--nt-space-3);
   border: 0;
   color: var(--color-accent);
   background: transparent;
-  font-size: 13px;
+  font-size: var(--nt-fs-panel);
   line-height: 20px;
   cursor: pointer;
 }
+
 .task-list__page:disabled {
   cursor: wait;
-  opacity: 0.6;
+  opacity: 60%;
 }
 </style>

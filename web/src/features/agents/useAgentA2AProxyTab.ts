@@ -60,8 +60,20 @@ export function useAgentA2AProxyTab(
   watch(
     a2aProxy,
     (cfg) => {
-      if (!cfg) return;
+      if (!cfg) {
+        proxyForm.remote_url = '';
+        proxyForm.agent_card_url = undefined;
+        proxyForm.enable_streaming = true;
+        proxyForm.timeout_seconds = 30;
+        proxyForm.auth_type = 'none';
+        authSecret.value = '';
+        mtls.cert_file = '';
+        mtls.key_file = '';
+        mtls.ca_file = '';
+        return;
+      }
       proxyForm.remote_url = cfg.remote_url ?? '';
+      proxyForm.agent_card_url = cfg.agent_card_url;
       proxyForm.enable_streaming = cfg.enable_streaming ?? true;
       proxyForm.timeout_seconds = cfg.timeout_seconds ?? 30;
       proxyForm.auth_type = cfg.auth_type ?? 'none';

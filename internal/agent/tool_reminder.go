@@ -63,7 +63,7 @@ func isLintTool(name string) bool {
 func isCommandTool(name string) bool {
 	l := strings.ToLower(name)
 	for _, p := range commandToolNames {
-		if l == p {
+		if l == p || strings.HasSuffix(l, "_"+p) {
 			return true
 		}
 	}
@@ -168,7 +168,7 @@ func toolReminderFromInvocation(inv *trpcagent.Invocation) *ToolReminder {
 // Non-command results carry the reminder; test runs clear it.
 func newToolReminderAfterHook() callbacks.Callback {
 	return callbacks.NewAfterToolHook(60, func(ctx context.Context, args *trpctool.AfterToolArgs) (*trpctool.AfterToolResult, error) {
-		if args == nil {
+		if args == nil || args.Error != nil {
 			return &trpctool.AfterToolResult{}, nil
 		}
 		inv, ok := trpcagent.InvocationFromContext(ctx)
@@ -190,9 +190,21 @@ func newToolReminderAfterHook() callbacks.Callback {
 		note := "\n\n[reminder] " + strings.Join(reminders, " ")
 		switch v := args.Result.(type) {
 		case string:
+			trimmed := strings.TrimSpace(v)
+			if len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed)) {
+				// Leave valid JSON strings intact to avoid corrupting structured outputs.
+				return &trpctool.AfterToolResult{}, nil
+			}
 			return &trpctool.AfterToolResult{CustomResult: v + note}, nil
 		case []byte:
-			return &trpctool.AfterToolResult{CustomResult: append(v, []byte(note)...)}, nil
+			trimmed := strings.TrimSpace(string(v))
+			if len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed)) {
+				return &trpctool.AfterToolResult{}, nil
+			}
+			out := make([]byte, len(v)+len(note))
+			copy(out, v)
+			copy(out[len(v):], note)
+			return &trpctool.AfterToolResult{CustomResult: out}, nil
 		default:
 			// Non-text results: leave untouched; the reminder stays armed for
 			// the next text result.

@@ -17,18 +17,25 @@ export function useRunnerMetricsMatrix(windows: readonly number[] = MATRIX_WINDO
     windows.map((windowMinutes) => ({ windowMinutes, metrics: null, loading: false, error: '' })),
   );
 
+  const seqByWindow = new Map<number, number>();
+
   async function loadOne(windowMinutes: number) {
     const slice = slices.value.find((s) => s.windowMinutes === windowMinutes);
     if (!slice) return;
+    const seq = (seqByWindow.get(windowMinutes) ?? 0) + 1;
+    seqByWindow.set(windowMinutes, seq);
     slice.loading = true;
     slice.error = '';
     try {
-      slice.metrics = await store.fetchRunnerMetrics(windowMinutes);
+      const data = await store.fetchRunnerMetrics(windowMinutes);
+      if (seqByWindow.get(windowMinutes) !== seq) return;
+      slice.metrics = data;
     } catch (err) {
+      if (seqByWindow.get(windowMinutes) !== seq) return;
       slice.metrics = null;
       slice.error = err instanceof Error ? err.message : t('uiSystem.operations.loadFailed');
     } finally {
-      slice.loading = false;
+      if (seqByWindow.get(windowMinutes) === seq) slice.loading = false;
     }
   }
 

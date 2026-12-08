@@ -5,8 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	v1 "aranea-agents/api/kratos/mcp_server/v1"
 	chatagent "aranea-agents/internal/agent"
@@ -21,6 +26,26 @@ import (
 
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
+
+type mcpHubCacheInvalidatorFunc func()
+
+var mcpHubCacheInvalidator atomic.Value // stores mcpHubCacheInvalidatorFunc
+
+// SetMCPHubCacheInvalidator registers a callback invoked after MCP server CRUD
+// mutations so MCPPoolBridge drops its 15s snapshot cache immediately.
+func SetMCPHubCacheInvalidator(fn func()) {
+	if fn == nil {
+		mcpHubCacheInvalidator.Store(mcpHubCacheInvalidatorFunc(nil))
+		return
+	}
+	mcpHubCacheInvalidator.Store(mcpHubCacheInvalidatorFunc(fn))
+}
+
+func invalidateMCPHubCaches() {
+	if fn, ok := mcpHubCacheInvalidator.Load().(mcpHubCacheInvalidatorFunc); ok && fn != nil {
+		fn()
+	}
+}
 
 // MCPServerService implements kratos mcp_server.v1.
 type MCPServerService struct {
@@ -123,8 +148,9 @@ func (s *MCPServerService) assertMCPServerMutateAccess(ctx context.Context, serv
 // checkMCPServerAccess 校验访问权限并返回已读取的 server，调用方应复用该返回值，
 // 禁止在校验通过后再次 Get（每个 RPC 只读一次）。
 func (s *MCPServerService) checkMCPServerAccess(ctx context.Context, serverID string, mutate bool) (biz.MCPServer, error) {
+	serverID = strings.TrimSpace(serverID)
 	if serverID == "" {
-		return biz.MCPServer{}, nil
+		return biz.MCPServer{}, apierror.BadRequest("MCP_SERVER", "id is required")
 	}
 	srv, err := s.uc.Get(ctx, serverID)
 	if err != nil {
@@ -186,10 +212,15 @@ func patchFromProtoMCPWithDiff(pb *v1.MCPServer, cur biz.MCPServer) biz.MCPServe
 		return biz.MCPServerUpdate{}
 	}
 	patch := biz.MCPServerUpdate{
-		Key:         strPtrIfNonEmpty(pb.GetKey()),
-		Name:        strPtrIfNonEmpty(pb.GetName()),
-		Description: strPtrIfNonEmpty(pb.GetDescription()),
-		ConfigJSON:  strPtrIfNonEmpty(pb.GetConfigJson()),
+		Key:        strPtrIfNonEmpty(pb.GetKey()),
+		Name:       strPtrIfNonEmpty(pb.GetName()),
+		ConfigJSON: strPtrIfNonEmpty(pb.GetConfigJson()),
+	}
+	// Description may be intentionally cleared to "": diff against current
+	// (the admin client round-trips GET→merge→PATCH so unchanged descriptions match cur).
+	if pb.GetDescription() != cur.Description {
+		desc := pb.GetDescription()
+		patch.Description = &desc
 	}
 	// For bool/int: only set if value differs from current (proto3 zero-value ambiguity).
 	if pb.GetEnabled() != cur.Enabled {
@@ -220,7 +251,19 @@ func (s *MCPServerService) ListMCPServers(ctx context.Context, req *v1.ListMCPSe
 	if search == "" {
 		search = searchQueryFromContext(ctx)
 	}
-	q := biz.MCPListQuery{Search: search}
+	q := biz.MCPListQuery{
+		Search:       search,
+		Transport:    strings.TrimSpace(req.GetTransport()),
+		HealthStatus: strings.TrimSpace(req.GetHealthStatus()),
+	}
+	switch strings.ToLower(strings.TrimSpace(req.GetEnabled())) {
+	case "true", "1":
+		b := true
+		q.Enabled = &b
+	case "false", "0":
+		b := false
+		q.Enabled = &b
+	}
 	// P2-B: workspace visibility filter.
 	// System caller (cron/admin) sees all; tenant caller sees shared + own.
 	if !workspace.IsSystem(ctx) {
@@ -242,7 +285,7 @@ func (s *MCPServerService) ListMCPServers(ctx context.Context, req *v1.ListMCPSe
 			Total:    int32(result.Total),
 			Page:     page,
 			PageSize: pageSize,
-			Summary:  s.usageSummary(ctx),
+			Summary:  s.usageSummary(ctx, q.WorkspaceID),
 		}
 		for i := range result.Items {
 			resp.Items = append(resp.Items, toProtoMCP(result.Items[i]))
@@ -258,7 +301,7 @@ func (s *MCPServerService) ListMCPServers(ctx context.Context, req *v1.ListMCPSe
 		Total:    int32(len(items)),
 		Page:     1,
 		PageSize: int32(len(items)),
-		Summary:  s.usageSummary(ctx),
+		Summary:  s.usageSummary(ctx, q.WorkspaceID),
 	}
 	for i := range items {
 		resp.Items = append(resp.Items, toProtoMCP(items[i]))
@@ -266,23 +309,40 @@ func (s *MCPServerService) ListMCPServers(ctx context.Context, req *v1.ListMCPSe
 	return withMCPAgentCounts(ctx, s.agents, resp), nil
 }
 
-// usageSummary 计算 MCP 采纳汇总（使用方数量），供管理页提示「配置了但无 Agent 使用」。
-// best-effort：agents 未注入或计算失败时返回 nil，绝不让汇总拖垮列表主流程。
-func (s *MCPServerService) usageSummary(ctx context.Context) *v1.MCPUsageSummary {
-	if s == nil || s.agents == nil {
+// usageSummary 计算 MCP 采纳汇总与全量目录统计（不受分页/搜索影响），供管理页展示准确数字。
+// best-effort：任一子统计失败不拖垮列表主流程。
+func (s *MCPServerService) usageSummary(ctx context.Context, workspaceID string) *v1.MCPUsageSummary {
+	if s == nil {
 		return nil
 	}
-	sum, err := s.agents.GetMCPUsageSummary(ctx)
-	if err != nil {
-		s.lg.Warn("MCP 采纳汇总计算失败（降级不返回 summary）",
-			loggateway.StepID("mcp.server.usage_summary"),
-			loggateway.Err(err))
+	out := &v1.MCPUsageSummary{}
+	hasAny := false
+	if s.agents != nil {
+		sum, err := s.agents.GetMCPUsageSummary(ctx)
+		if err != nil {
+			s.lg.Warn("MCP 采纳汇总计算失败（降级不返回 agent summary）",
+				loggateway.StepID("mcp.server.usage_summary"),
+				loggateway.Err(err))
+		} else {
+			out.EnabledAgentCount = int32(sum.EnabledAgentCount)
+			out.TotalAgentCount = int32(sum.TotalAgentCount)
+			hasAny = true
+		}
+	}
+	if s.uc != nil {
+		if st, err := s.uc.ComputeCatalogStats(ctx, workspaceID); err == nil {
+			out.TotalServerCount = int32(st.TotalServers)
+			out.EnabledServerCount = int32(st.EnabledServers)
+			out.HealthyServerCount = int32(st.HealthyServers)
+			out.ErrorServerCount = int32(st.ErrorServers)
+			out.TotalToolCount = int32(st.TotalTools)
+			hasAny = true
+		}
+	}
+	if !hasAny {
 		return nil
 	}
-	return &v1.MCPUsageSummary{
-		EnabledAgentCount: int32(sum.EnabledAgentCount),
-		TotalAgentCount:   int32(sum.TotalAgentCount),
-	}
+	return out
 }
 
 func (s *MCPServerService) CreateMCPServer(ctx context.Context, req *v1.CreateMCPServerRequest) (*v1.MCPServer, error) {
@@ -316,6 +376,7 @@ func (s *MCPServerService) CreateMCPServer(ctx context.Context, req *v1.CreateMC
 	// P0-2B：不再全量标脏。新增 server 只影响 effective 列表扩容的 agent，
 	// 其 MCPVersionHash 变化 → 下一请求新 key miss → 热替换/全量兜底惰性生效；
 	// 未引用该 server 的 agent 哈希不变、缓存照常命中，无需任何失效动作。
+	invalidateMCPHubCaches()
 	recordAudit(ctx, s.mon, biz.AdminAuditEntry{
 		Action:     biz.AuditAction(biz.AuditVerbCreate, "mcp_server"),
 		Resource:   "mcp_server",
@@ -365,6 +426,7 @@ func (s *MCPServerService) UpdateMCPServer(ctx context.Context, req *v1.UpdateMC
 	// P0-2B：不再全量标脏。config_json/server_key/enabled 等全部构建有效字段
 	// 均已折入 MCPVersionHash（见 agent.ComputeMCPVersionHash 契约），变更经
 	// 新 key miss + 热替换惰性传播；纯元数据编辑（name/description）正确地不触发重建。
+	invalidateMCPHubCaches()
 	recordAudit(ctx, s.mon, biz.AdminAuditEntry{
 		Action:     biz.AuditAction(biz.AuditVerbUpdate, "mcp_server"),
 		Resource:   "mcp_server",
@@ -395,6 +457,7 @@ func (s *MCPServerService) DeleteMCPServer(ctx context.Context, req *v1.DeleteMC
 		event.P("url", serverURL))
 	// P0-2B：不再全量标脏。删除使 server 从引用方 effective 列表消失 →
 	// MCPVersionHash 变化 → 下一请求新 key miss → 热替换/全量兜底惰性生效。
+	invalidateMCPHubCaches()
 	recordAudit(ctx, s.mon, biz.AdminAuditEntry{
 		Action:     biz.AuditAction(biz.AuditVerbDelete, "mcp_server"),
 		Resource:   "mcp_server",
@@ -405,14 +468,30 @@ func (s *MCPServerService) DeleteMCPServer(ctx context.Context, req *v1.DeleteMC
 }
 
 func (s *MCPServerService) ValidateMCPServer(ctx context.Context, req *v1.ValidateMCPServerRequest) (*v1.ValidateMCPServerResponse, error) {
-	res := s.uc.ValidateConfig(ctx, req.GetConfigJson())
+	effectiveCfg := req.GetConfigJson()
+	var res biz.MCPTestResult
+	if sid := strings.TrimSpace(req.GetServerId()); sid != "" {
+		existing, err := s.checkMCPServerAccess(ctx, sid, false)
+		if err != nil {
+			return nil, err
+		}
+		res, effectiveCfg = s.uc.ValidateConfigWithMerge(ctx, existing.ConfigJSON, req.GetConfigJson())
+	} else {
+		res = s.uc.ValidateConfig(ctx, req.GetConfigJson())
+	}
 	// P2: 表单校验通过后，best-effort 追加一次真实握手工具发现，让配置对话
 	// 框即时反馈「发现 N 个工具」。不持久化（配置可能尚未保存）。
 	message := res.Message
 	details := res.Details
 	if res.OK && !detailsHasToolCount(details) {
-		if disc := s.uc.DiscoverToolsForConfig(ctx, req.GetConfigJson()); disc.OK {
-			details, message = mergeDiscoveryResult(details, disc)
+		if disc := s.uc.DiscoverToolsForConfig(ctx, effectiveCfg); disc.OK {
+			var suffix string
+			details, suffix = mergeDiscoveryResult(details, disc)
+			if strings.Contains(message, "未在测试中启动子进程") {
+				message = fmt.Sprintf("stdio 握手成功，发现 %d 个工具", disc.ToolCount)
+			} else {
+				message += suffix
+			}
 		} else if disc.Message != "" {
 			details = mergeDiscoveryError(details, disc)
 		}
@@ -502,7 +581,13 @@ func (s *MCPServerService) TestMCPServer(ctx context.Context, req *v1.TestMCPSer
 				loggateway.Str("server_id", req.GetId()),
 				loggateway.Err(derr))
 		} else if disc.OK {
-			details, message = mergeDiscoveryResult(details, disc)
+			var suffix string
+			details, suffix = mergeDiscoveryResult(details, disc)
+			if strings.Contains(message, "未在测试中启动子进程") {
+				message = fmt.Sprintf("stdio 握手成功，发现 %d 个工具", disc.ToolCount)
+			} else {
+				message += suffix
+			}
 		} else if disc.Message != "" {
 			details = mergeDiscoveryError(details, disc)
 		}
@@ -631,4 +716,177 @@ func (s *MCPServerService) DeleteMCPServerUserCredential(ctx context.Context, re
 		Summary:    fmt.Sprintf("user=%s credential_key=%s op=delete", userID, req.GetCredentialKey()),
 	})
 	return &emptypb.Empty{}, nil
+}
+
+var (
+	mcpRuntimeCacheMu  sync.Mutex
+	mcpRuntimeCacheAt  time.Time
+	mcpRuntimeCacheVal []*v1.MCPRuntimeStatus
+)
+
+const mcpRuntimeCacheTTL = 60 * time.Second
+
+// CheckMCPRuntimes probes whether common stdio MCP host runtimes (npx, node,
+// uvx, python, docker) are available in PATH so the onboarding UI can guide
+// operators before they install a stdio preset.
+func (s *MCPServerService) CheckMCPRuntimes(ctx context.Context, _ *emptypb.Empty) (*v1.CheckMCPRuntimesResponse, error) {
+	mcpRuntimeCacheMu.Lock()
+	if len(mcpRuntimeCacheVal) > 0 && time.Since(mcpRuntimeCacheAt) < mcpRuntimeCacheTTL {
+		cached := append([]*v1.MCPRuntimeStatus(nil), mcpRuntimeCacheVal...)
+		mcpRuntimeCacheMu.Unlock()
+		return &v1.CheckMCPRuntimesResponse{Runtimes: cached}, nil
+	}
+	mcpRuntimeCacheMu.Unlock()
+
+	candidates := []struct {
+		name string
+		bins []string
+		flag string
+	}{
+		{name: "npx", bins: []string{"npx"}, flag: "--version"},
+		{name: "node", bins: []string{"node"}, flag: "--version"},
+		{name: "uvx", bins: []string{"uvx"}, flag: "--version"},
+		{name: "python", bins: []string{"python3", "python"}, flag: "--version"},
+		{name: "docker", bins: []string{"docker"}, flag: "--version"},
+	}
+
+	out := make([]*v1.MCPRuntimeStatus, 0, len(candidates))
+	for _, cand := range candidates {
+		st := &v1.MCPRuntimeStatus{Name: cand.name}
+		for _, bin := range cand.bins {
+			if lp, err := exec.LookPath(bin); err == nil {
+				st.Available = true
+				st.Path = lp
+				vctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+				raw, verr := exec.CommandContext(vctx, lp, cand.flag).CombinedOutput()
+				cancel()
+				if verr == nil {
+					line := strings.TrimSpace(strings.Split(strings.TrimSpace(string(raw)), "\n")[0])
+					if len(line) > 80 {
+						line = line[:80]
+					}
+					st.Version = line
+				}
+				break
+			}
+		}
+		out = append(out, st)
+	}
+
+	mcpRuntimeCacheMu.Lock()
+	mcpRuntimeCacheVal = append([]*v1.MCPRuntimeStatus(nil), out...)
+	mcpRuntimeCacheAt = time.Now()
+	mcpRuntimeCacheMu.Unlock()
+
+	return &v1.CheckMCPRuntimesResponse{Runtimes: out}, nil
+}
+
+func callerUserIDString(ctx context.Context) string {
+	if a, ok := auth.FromContext(ctx); ok && a != nil && a.UserID > 0 {
+		return strconv.FormatInt(a.UserID, 10)
+	}
+	return ""
+}
+
+func (s *MCPServerService) InspectMCPServerTools(ctx context.Context, req *v1.InspectMCPServerToolsRequest) (*v1.InspectMCPServerToolsResponse, error) {
+	if err := s.assertMCPServerAccess(ctx, req.GetId()); err != nil {
+		return nil, err
+	}
+	res, err := s.uc.InspectMCPServer(ctx, req.GetId(), callerUserIDString(ctx))
+	if err != nil {
+		if apierror.IsCode(err, apierror.CodeNotFound) {
+			return nil, apierror.NotFound("MCP_SERVER", "mcp server not found")
+		}
+		return nil, err
+	}
+	toolsOut := make([]*v1.MCPServerToolInfo, 0, len(res.Tools))
+	for _, t := range res.Tools {
+		toolsOut = append(toolsOut, &v1.MCPServerToolInfo{
+			Name:            t.Name,
+			Description:     t.Description,
+			InputSchemaJson: t.InputSchemaJSON,
+			Disabled:        t.Disabled,
+		})
+	}
+	resOut := make([]*v1.MCPServerResourceInfo, 0, len(res.Resources))
+	for _, r := range res.Resources {
+		resOut = append(resOut, &v1.MCPServerResourceInfo{
+			Name:        r.Name,
+			Uri:         r.URI,
+			Description: r.Description,
+			MimeType:    r.MimeType,
+		})
+	}
+	return &v1.InspectMCPServerToolsResponse{
+		Ok:         res.OK,
+		Message:    res.Message,
+		DurationMs: res.DurationMs,
+		Tools:      toolsOut,
+		Resources:  resOut,
+	}, nil
+}
+
+func (s *MCPServerService) CallMCPServerTool(ctx context.Context, req *v1.CallMCPServerToolRequest) (*v1.CallMCPServerToolResponse, error) {
+	srv, err := s.checkMCPServerAccess(ctx, req.GetId(), false)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.uc.CallMCPServerTool(ctx, req.GetId(), callerUserIDString(ctx), req.GetToolName(), req.GetArgumentsJson())
+	if err != nil {
+		if apierror.IsCode(err, apierror.CodeNotFound) {
+			return nil, apierror.NotFound("MCP_SERVER", "mcp server not found")
+		}
+		return nil, err
+	}
+	recordAudit(ctx, s.mon, biz.AdminAuditEntry{
+		Action:     "mcp_server.call_tool",
+		Resource:   "mcp_server",
+		ResourceID: srv.ID,
+		Summary:    fmt.Sprintf("key=%s tool=%s ok=%t duration_ms=%d", srv.Key, req.GetToolName(), res.OK, res.DurationMs),
+	})
+	return &v1.CallMCPServerToolResponse{
+		Ok:           res.OK,
+		ResultJson:   res.ResultJSON,
+		ErrorMessage: res.ErrorMessage,
+		DurationMs:   res.DurationMs,
+	}, nil
+}
+
+func (s *MCPServerService) ListMCPServerAgents(ctx context.Context, req *v1.ListMCPServerAgentsRequest) (*v1.ListMCPServerAgentsResponse, error) {
+	srv, err := s.checkMCPServerAccess(ctx, req.GetId(), false)
+	if err != nil {
+		return nil, err
+	}
+	if s.agents == nil {
+		return &v1.ListMCPServerAgentsResponse{}, nil
+	}
+	ws := capabilityCallerWS(ctx)
+	refs, err := s.agents.ListAgentsReferencingMCPServer(ctx, srv.Key, ws)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(refs, func(i, j int) bool {
+		a := refs[i].DisplayName
+		if a == "" {
+			a = refs[i].AgentKey
+		}
+		b := refs[j].DisplayName
+		if b == "" {
+			b = refs[j].AgentKey
+		}
+		return a < b
+	})
+	items := make([]*v1.MCPServerAgentRef, 0, len(refs))
+	for _, r := range refs {
+		items = append(items, &v1.MCPServerAgentRef{
+			AgentId:     r.AgentID,
+			AgentKey:    r.AgentKey,
+			DisplayName: r.DisplayName,
+			Mode:        r.Mode,
+		})
+	}
+	return &v1.ListMCPServerAgentsResponse{
+		Items: items,
+		Total: int32(len(items)),
+	}, nil
 }

@@ -186,6 +186,10 @@ func NewTeamUsecase(opts TeamUsecaseOpts) *TeamUsecase {
 	if activeLister == nil {
 		activeLister = fallbackActiveRunLister{runReader: opts.RunReader}
 	}
+	lg := opts.Lg
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
 	return &TeamUsecase{
 		reader:           opts.Reader,
 		writer:           opts.Writer,
@@ -204,7 +208,7 @@ func NewTeamUsecase(opts TeamUsecaseOpts) *TeamUsecase {
 		agentKeyResolver: opts.AgentKeyResolver,
 		agentIDResolver:  opts.AgentIDResolver,
 		linkedReader:     opts.LinkedReader,
-		lg:               opts.Lg,
+		lg:               lg,
 		flowLog:          opts.FlowLogWriter,
 		graphExecFinalizer: opts.GraphExecFinalizer,
 	}
@@ -261,10 +265,12 @@ func validateTeamDefinition(raw string) error {
 	if enabledCount == 0 {
 		return apierror.BadRequest("TEAM", "team must have at least one enabled member")
 	}
-	// ADR-08 A4：definition 携带 embedded graph 时拓扑以 graph 为唯一真相源，
-	// 跳过 role-mode 耦合校验（角色兼容 / parallel 汇总 / coordinator /
-	// critic_loop 角色要求）；结构问题由 CompileTeamGraph 编译期校验报告。
-	if spec.Graph != nil && len(spec.Graph.Nodes) > 0 {
+	// ADR-08 A4 / Phase 11：definition 携带 embedded graph 或绑定了自定义/外部图资产
+	// （source=custom/linked_external 且 linked_graph_id 非空）时跳过 preset role-mode 耦合校验；
+	// 结构问题由 CompileTeamGraph 编译期校验报告。
+	if (spec.Graph != nil && len(spec.Graph.Nodes) > 0) ||
+		((spec.GraphSource() == DefinitionGraphSourceCustom || spec.GraphSource() == DefinitionGraphSourceLinkedExt) &&
+			strings.TrimSpace(spec.LinkedGraphID) != "") {
 		return nil
 	}
 	// Validate role compatibility with mode.
@@ -398,6 +404,10 @@ func (u *TeamUsecase) EnabledMemberAgentIDs(ctx context.Context, teamID string) 
 }
 
 func (u *TeamUsecase) Create(ctx context.Context, in Team) (Team, error) {
+	return u.createTeam(ctx, in, nil)
+}
+
+func (u *TeamUsecase) createTeam(ctx context.Context, in Team, cloneCustomFrom *GraphDefinition) (Team, error) {
 	in.TeamKey = strings.TrimSpace(in.TeamKey)
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
 	if in.TeamKey == "" || in.DisplayName == "" {
@@ -406,8 +416,11 @@ func (u *TeamUsecase) Create(ctx context.Context, in Team) (Team, error) {
 	if in.ID == "" {
 		in.ID = newAgentCatalogID()
 	}
+	in.Status = strings.TrimSpace(in.Status)
 	if in.Status == "" {
 		in.Status = TeamStatusPending
+	} else if in.Status != TeamStatusPending {
+		return Team{}, apierror.BadRequest("TEAM", "initial team status must be %q, got %q", TeamStatusPending, in.Status)
 	}
 	if in.DefinitionJSON == "" {
 		in.DefinitionJSON = defaultTeamDefinitionJSON()
@@ -439,7 +452,26 @@ func (u *TeamUsecase) Create(ctx context.Context, in Team) (Team, error) {
 	// B3/D1：物化 + team 写入同一事务；物化失败 = 保存失败。
 	var created Team
 	if err := u.execTeamGraphTx(ctx, func(txCtx context.Context) error {
-		if rerr := u.reconcileTeamGraphForSave(txCtx, &in, nil); rerr != nil {
+		if cloneCustomFrom != nil && u.graphAssets != nil {
+			cloned := CloneCustomTeamGraphDefinition(in, cloneCustomFrom)
+			createdGraph, gerr := u.graphAssets.CreateOwnedGraph(txCtx, cloned)
+			if gerr != nil {
+				return gerr
+			}
+			spec, perr := ParseOrchestrationSpec(in.DefinitionJSON)
+			if perr != nil {
+				return apierror.BadRequest("TEAM", "definition_json must be valid JSON")
+			}
+			spec.Graph = nil
+			spec.Source = DefinitionGraphSourceCustom
+			spec.LinkedGraphID = createdGraph.ID
+			raw, merr := OrchestrationSpecToDefinitionJSON(spec)
+			if merr != nil {
+				return merr
+			}
+			in.DefinitionJSON = raw
+			in.LinkedGraphID = createdGraph.ID
+		} else if rerr := u.reconcileTeamGraphForSave(txCtx, &in, nil); rerr != nil {
 			return rerr
 		}
 		var cerr error
@@ -515,12 +547,16 @@ func (u *TeamUsecase) Update(ctx context.Context, id string, patch Team) (Team, 
 		return Team{}, apierror.BadRequest("TEAM", "status changes must use TransitionStatus, not UpdateTeam; current=%s patch=%s", current.Status, patchStatus)
 	}
 	current.DefinitionJSON = firstNonEmpty(patch.DefinitionJSON, current.DefinitionJSON)
-	current.ADKAppName = patch.ADKAppName
-	if patch.ADKAppName == "" {
-		current.ADKAppName = current.TeamKey
-	}
+	current.ADKAppName = firstNonEmpty(firstNonEmpty(strings.TrimSpace(patch.ADKAppName), current.ADKAppName), current.TeamKey)
 	current.DepartmentID = firstNonEmpty(patch.DepartmentID, current.DepartmentID)
 	current.LinkedGraphID = firstNonEmpty(patch.LinkedGraphID, current.LinkedGraphID)
+	current.Deliverables = firstNonEmpty(patch.Deliverables, current.Deliverables)
+	current.InputContract = firstNonEmpty(patch.InputContract, current.InputContract)
+	current.DeptLeadAgentID = firstNonEmpty(patch.DeptLeadAgentID, current.DeptLeadAgentID)
+	current.CrossDeptMemberIDs = firstNonEmpty(patch.CrossDeptMemberIDs, current.CrossDeptMemberIDs)
+	current.TaskDescription = firstNonEmpty(patch.TaskDescription, current.TaskDescription)
+	current.ParallelConfigJSON = firstNonEmpty(patch.ParallelConfigJSON, current.ParallelConfigJSON)
+	current.DagNodeID = firstNonEmpty(patch.DagNodeID, current.DagNodeID)
 	// Deliverable outputs accumulate over the team's lifetime; only overwrite
 	// when the patch carries a non-empty value (P0-② deliverable passing).
 	current.DeliverablesOutput = firstNonEmpty(patch.DeliverablesOutput, current.DeliverablesOutput)
@@ -627,13 +663,17 @@ func (u *TeamUsecase) TransitionStatusWithReason(ctx context.Context, id string,
 		return Team{}, apierror.Conflict("TEAM", "team status changed concurrently; please retry")
 	}
 	// Best-effort: set interrupt reason after CAS succeeds.
+	// Re-read the latest row first and only persist InterruptReason if the
+	// team is still interrupted, avoiding reverting a concurrent resume or
+	// clobbering concurrent deliverable writes with the stale pre-CAS struct.
 	if newStatus == TeamStatusInterrupted && reason != "" {
-		current.Status = newStatus
-		current.InterruptReason = reason
-		if _, rErr := u.writer.UpdateTeam(ctx, current); rErr != nil {
-			u.lg.Warn("best-effort interrupt reason update failed",
-				loggateway.Str("team_id", id),
-				loggateway.Err(rErr))
+		if latest, gErr := u.reader.GetTeamByID(ctx, id); gErr == nil && latest.Status == TeamStatusInterrupted {
+			latest.InterruptReason = reason
+			if _, rErr := u.writer.UpdateTeam(ctx, latest); rErr != nil {
+				u.lg.Warn("best-effort interrupt reason update failed",
+					loggateway.Str("team_id", id),
+					loggateway.Err(rErr))
+			}
 		}
 	}
 	return u.reader.GetTeamByID(ctx, id)
@@ -780,8 +820,26 @@ func (u *TeamUsecase) Duplicate(ctx context.Context, id, workspaceID string) (Te
 		Topology:           current.Topology,
 		WorkspaceID:        workspaceID,
 	}
-	// Delegate to Create which validates definition_json and member existence.
-	return u.Create(ctx, dup)
+	var cloneCustomFrom *GraphDefinition
+	if spec, perr := ParseOrchestrationSpec(current.DefinitionJSON); perr == nil &&
+		spec.GraphSource() == DefinitionGraphSourceCustom &&
+		u.graphReader != nil && u.graphAssets != nil {
+		srcGraphID := firstNonEmpty(strings.TrimSpace(current.LinkedGraphID), strings.TrimSpace(spec.LinkedGraphID))
+		if srcGraphID != "" {
+			if srcDef, gerr := u.graphReader.GetDefinition(ctx, srcGraphID); gerr == nil && srcDef != nil {
+				cloneCustomFrom = srcDef
+				if strings.TrimSpace(spec.LinkedGraphID) == "" {
+					spec.LinkedGraphID = srcGraphID
+					if raw, merr := OrchestrationSpecToDefinitionJSON(spec); merr == nil {
+						dup.DefinitionJSON = raw
+					}
+				}
+			}
+		}
+	}
+	// Delegate to createTeam which validates definition_json and member existence
+	// and preserves custom graph topology when duplicating a custom team.
+	return u.createTeam(ctx, dup, cloneCustomFrom)
 }
 
 func (u *TeamUsecase) ListRuns(ctx context.Context, teamID string, limit int) ([]TeamRunRecord, error) {
@@ -967,18 +1025,24 @@ func (u *TeamUsecase) UpdateSwarmMembers(ctx context.Context, teamID string, add
 	for _, id := range removeIDs {
 		removeSet[strings.TrimSpace(id)] = true
 	}
+	existingSet := make(map[string]bool, len(spec.Members)+len(addIDs))
 	var filtered []OrchestrationMember
 	for _, m := range spec.Members {
-		if removeSet[strings.TrimSpace(m.AgentID)] {
+		aid := strings.TrimSpace(m.AgentID)
+		if removeSet[aid] {
 			continue
+		}
+		if aid != "" {
+			existingSet[aid] = true
 		}
 		filtered = append(filtered, m)
 	}
 	for _, id := range addIDs {
 		aid := strings.TrimSpace(id)
-		if aid == "" {
+		if aid == "" || existingSet[aid] {
 			continue
 		}
+		existingSet[aid] = true
 		filtered = append(filtered, OrchestrationMember{AgentID: aid, Role: RoleWorker, EnabledPtr: boolPtr(true)})
 	}
 	spec.Members = filtered
@@ -986,6 +1050,7 @@ func (u *TeamUsecase) UpdateSwarmMembers(ctx context.Context, teamID string, add
 	if err != nil {
 		return false, apierror.Internal("TEAM", "failed to marshal updated definition")
 	}
+	prev := t
 	t.DefinitionJSON = updatedJSON
 	if err := validateTeamDefinition(t.DefinitionJSON); err != nil {
 		return false, err
@@ -994,8 +1059,20 @@ func (u *TeamUsecase) UpdateSwarmMembers(ctx context.Context, teamID string, add
 	if err := u.validateTeamMembersExist(ctx, t.DefinitionJSON); err != nil {
 		return false, err
 	}
-	_, err = u.writer.UpdateTeam(ctx, t)
-	if err != nil {
+	if u.deptLeadMgr != nil && t.DepartmentID != "" {
+		if memberIDs := u.extractEnabledMemberIDs(t.DefinitionJSON); len(memberIDs) > 0 {
+			if ratioErr := u.deptLeadMgr.ValidateBorrowRatio(ctx, t.DepartmentID, memberIDs); ratioErr != nil {
+				return false, ratioErr
+			}
+		}
+	}
+	if err := u.execTeamGraphTx(ctx, func(txCtx context.Context) error {
+		if rerr := u.reconcileTeamGraphForSave(txCtx, &t, &prev); rerr != nil {
+			return rerr
+		}
+		_, werr := u.writer.UpdateTeam(txCtx, t)
+		return werr
+	}); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -1214,10 +1291,11 @@ func (u *TeamUsecase) syncGraphTeamID(ctx context.Context, oldGraphID, newGraphI
 		}
 	}
 
-	// Set team_id on the new graph
+	// Set team_id on the new graph only when it is owned by a team (never hijack
+	// an independent / linked_external / shared graph's TeamID).
 	if newGraphID != "" {
 		newGraph, err := u.graphReader.GetDefinition(ctx, newGraphID)
-		if err == nil && newGraph != nil && newGraph.TeamID != teamID {
+		if err == nil && newGraph != nil && isTeamOwnedGraph(newGraph) && newGraph.TeamID != teamID {
 			newGraph.TeamID = teamID
 			if _, updateErr := u.graphWriter.UpdateDefinition(ctx, newGraph); updateErr != nil {
 				u.lg.Warn("best-effort update failed", loggateway.Err(updateErr))

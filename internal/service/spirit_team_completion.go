@@ -222,6 +222,7 @@ func (s *TeamStarter) publishV2TeamRunCompletion(
 		StartedAt:       currentTR.StartedAt, // 回填真实开始时刻；零值时由下方兜底
 		CompletedAt:     &now,
 		Version:         newVersion,
+		TeamID:          teamID,
 	}
 	// 2026-10-29 P2 修复（v1→v2 失败原因断层）：finishRunErr 把真实失败
 	// 原因写入 v1 team_runs.error_message，但本事件此前不填 tr.Error，
@@ -363,6 +364,7 @@ func (s *TeamStarter) publishV2TeamRunCompletion(
 			// （biz.MemberSessionVersion*），service 是成员终态唯一写者。
 			Version: biz.MemberSessionVersionOutcome,
 			Error:   outcomeReason,
+			TeamID:  teamID,
 		}
 		s.seq.Publish(ctx, biz.NewMemberSessionUpdatedEvent(ms))
 	}
@@ -423,6 +425,7 @@ func (s *TeamStarter) publishV2TeamRunCompletion(
 					// 2026-07-28 单写者重设计：兜底终态同样携带 outcome 权威
 					// 版本带（biz.MemberSessionVersion*）。
 					Version: biz.MemberSessionVersionOutcome,
+					TeamID:  teamID,
 				}
 				s.lg.Warn("publishV2TeamRunCompletion: 定义成员无 agent session，兜底补发终态事件",
 					loggateway.StepID("spirit.v2.team_run_completion.fallback"),

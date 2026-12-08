@@ -9,10 +9,16 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
+	"time"
 
+	"aranea-agents/internal/biz"
 	"aranea-agents/internal/provider"
+
+	trpcagent "trpc.group/trpc-go/trpc-agent-go/agent"
+	trpcsession "trpc.group/trpc-go/trpc-agent-go/session"
 )
 
 func TestRoundTrip_FinishObserverHookPassThrough(t *testing.T) {
@@ -67,5 +73,59 @@ func TestRoundTripForSession_StampsSessionOnceAtFunnel(t *testing.T) {
 	}
 	if got.FinishReason != "length" || !got.SawFinishReason {
 		t.Errorf("原始事实必须保留, got finish=(%v,%q)", got.SawFinishReason, got.FinishReason)
+	}
+}
+
+type captureNoticeBus struct {
+	events []biz.Event
+}
+
+func (b *captureNoticeBus) Publish(_ context.Context, e biz.Event) {
+	b.events = append(b.events, e)
+}
+
+func (b *captureNoticeBus) Subscribe(biz.EventSubscribeOptions) (<-chan biz.Event, func()) {
+	return make(<-chan biz.Event), func() {}
+}
+
+func TestRoundTripForSession_PrefersLiveContextSessionOverBuildPrewarm(t *testing.T) {
+	var gotObs provider.FinishObservation
+	bus := &captureNoticeBus{}
+	d := TurnDeps{
+		LLMHTTP:  &http.Client{},
+		Pipeline: EventPipeline{EventBus: bus},
+		LLMFinishObserver: provider.FinishObserverHooks{
+			OnAbnormalFinish: func(_ context.Context, o provider.FinishObservation) {
+				gotObs = o
+			},
+		},
+	}
+	// Simulate BuildCache cold-build during startup prewarm.
+	rt := d.RoundTripForSession("startup-prewarm")
+
+	// Case 1: trpc Invocation carries the real user session.
+	invCtx := trpcagent.NewInvocationContext(context.Background(), &trpcagent.Invocation{
+		Session: &trpcsession.Session{ID: "sess-live-inv"},
+	})
+	rt.OnAbnormalFinish(invCtx, provider.FinishObservation{FinishReason: "length"})
+	if gotObs.SessionID != "sess-live-inv" {
+		t.Fatalf("OnAbnormalFinish SessionID = %q, want sess-live-inv", gotObs.SessionID)
+	}
+	req1, _ := http.NewRequestWithContext(invCtx, http.MethodPost, "https://example.com", nil)
+	rt.OnRetry(req1, 1, 3, errors.New("502"), 100*time.Millisecond)
+	if len(bus.events) != 1 || bus.events[0].SpiritSessionID() != "sess-live-inv" {
+		t.Fatalf("OnRetry target session = %v, want sess-live-inv", bus.events)
+	}
+
+	// Case 2: explicit WithSessionID overrides Invocation / prewarm.
+	explicitCtx := WithSessionID(invCtx, "sess-explicit-root")
+	rt.OnAbnormalFinish(explicitCtx, provider.FinishObservation{FinishReason: "length"})
+	if gotObs.SessionID != "sess-explicit-root" {
+		t.Fatalf("OnAbnormalFinish explicit SessionID = %q, want sess-explicit-root", gotObs.SessionID)
+	}
+	req2, _ := http.NewRequestWithContext(explicitCtx, http.MethodPost, "https://example.com", nil)
+	rt.OnRetry(req2, 2, 3, errors.New("503"), 200*time.Millisecond)
+	if len(bus.events) != 2 || bus.events[1].SpiritSessionID() != "sess-explicit-root" {
+		t.Fatalf("OnRetry explicit target session = %q, want sess-explicit-root", bus.events[1].SpiritSessionID())
 	}
 }

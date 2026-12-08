@@ -2,8 +2,11 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -37,7 +40,36 @@ const (
 	// Naming the tool here recreates the tool_search hunt; web_fetch is not a KB.
 	emptyRetrievalNoHuntPointer = "## Retrieved Knowledge\n" +
 		"Pre-retrieval found no passages. `knowledge_search` is not on your tool face this turn. Do not use `tool_search` or `tool_load` to look for it. Do not use `web_fetch` as a substitute for the knowledge base. If injected memory does not answer, say the knowledge base has no matching evidence. Do not invent SOP or procedure content.\n"
+
+	// timeoutRetrievalNotice A7：预检索超时可见，不再静默吞掉。
+	timeoutRetrievalNotice = "\n[知识库检索超时] 预检索在 2 秒内未返回结果；如需核查知识库请主动调用知识库工具重试，并在回答中说明检索曾超时。\n"
 )
+
+var knowledgePreRetrievalTimeouts atomic.Int64
+
+// KnowledgePreRetrievalTimeoutCount 返回累计知识库预检索超时次数（A7 观测指标）。
+func KnowledgePreRetrievalTimeoutCount() int64 {
+	return knowledgePreRetrievalTimeouts.Load()
+}
+
+type preRetrievalTimeoutKey struct{}
+
+func markPreRetrievalTimeout(ctx context.Context) {
+	knowledgePreRetrievalTimeouts.Add(1)
+	if inv, ok := trpcagent.InvocationFromContext(ctx); ok && inv != nil {
+		inv.SetState("aranea.knowledge_cue.timed_out", true)
+	}
+}
+
+func wasPreRetrievalTimedOut(ctx context.Context) bool {
+	if inv, ok := trpcagent.InvocationFromContext(ctx); ok && inv != nil {
+		if v, found := inv.GetState("aranea.knowledge_cue.timed_out"); found {
+			b, _ := v.(bool)
+			return b
+		}
+	}
+	return false
+}
 
 func newKnowledgeCueBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callbacks.Callback {
 	if deps.KnowledgeUsecase == nil {
@@ -59,6 +91,16 @@ func newKnowledgeCueBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callbacks.Cal
 		// BeforeModel 执行，同轮激活同轮可见。
 		kbTools := knowledgeSearchOnFace(ctx, ag, deps.DeferredManager)
 		cue, cited, fresh := resolveKnowledgeCue(ctx, deps.KnowledgeUsecase, deps.Logger(), args.Request.Messages, toolsEnabled, kbTools, groundedOnly)
+		// C2 先读后答（2608.02011）：若工具循环续轮中 Agent 搜出了文档却尚未调用 knowledge_open 阅读，
+		// 注入强制核对提示，降低「搜了不读就作答」的程序性失败。
+		if !fresh && kbTools {
+			if needRead, docIDs := knowledgetool.NeedsReadBeforeAnswer(ctx); needRead && len(docIDs) > 0 {
+				if len(docIDs) > 3 {
+					docIDs = docIDs[:3]
+				}
+				cue += fmt.Sprintf("\n[先读后答提醒] 你已检索到候选文档 (%s) 但尚未打开全文核对。作答前请优先调用 `knowledge_open` 阅读关键段落，确保引用来自已读原文。\n", strings.Join(docIDs, ", "))
+			}
+		}
 		if cue == "" {
 			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
 		}
@@ -107,7 +149,7 @@ func resolveKnowledgeCue(ctx context.Context, uc *biz.KnowledgeUsecase, lg logga
 			}
 		}
 	}
-	if cue, cited, hit := knowledgeCueFromPrefetch(ctx, query); hit {
+	if cue, cited, hit := knowledgeCueFromPrefetch(ctx, query, toolsEnabled, kbTools, groundedOnly, knowledgetool.MemoryL3GroundedFromContext(ctx)); hit {
 		if ok && inv != nil {
 			inv.SetState(knowledgeCueTurnCacheStateKey, &knowledgeCueTurnCache{query: query, cue: cue, cited: cited})
 		}
@@ -122,7 +164,7 @@ func resolveKnowledgeCue(ctx context.Context, uc *biz.KnowledgeUsecase, lg logga
 	return cue, cited, true
 }
 
-func knowledgeCueFromPrefetch(ctx context.Context, query string) (string, []biz.KnowledgeChunk, bool) {
+func knowledgeCueFromPrefetch(ctx context.Context, query string, toolsEnabled, kbTools, groundedOnly, memoryGrounded bool) (string, []biz.KnowledgeChunk, bool) {
 	p := turnCuePrefetchFromContext(ctx)
 	if p == nil || p.knowledge == nil {
 		return "", nil, false
@@ -130,26 +172,40 @@ func knowledgeCueFromPrefetch(ctx context.Context, query string) (string, []biz.
 	if query != "" && p.knowledge.query != "" && query != p.knowledge.query {
 		return "", nil, false
 	}
+	// Re-format prefetched raw collections/chunks with live (kbTools, memoryGrounded)
+	// so knowledge_intent promotion and MemoryInject L3 grounding are reflected with 0ms DB cost.
+	if p.knowledge.hasRaw {
+		cue, cited := formatKnowledgeCue(p.knowledge.collections, p.knowledge.chunks, toolsEnabled, kbTools, groundedOnly, memoryGrounded)
+		return cue, cited, true
+	}
 	return p.knowledge.cue, p.knowledge.cited, true
 }
 
-func buildKnowledgeCue(ctx context.Context, uc *biz.KnowledgeUsecase, lg loggateway.Logger, query string, toolsEnabled, kbTools, groundedOnly, memoryGrounded bool) (string, []biz.KnowledgeChunk) {
+func prefetchKnowledgeRaw(ctx context.Context, uc *biz.KnowledgeUsecase, lg loggateway.Logger, query string) ([]biz.KnowledgeCollection, []biz.KnowledgeChunk, bool) {
 	scopedIDs := knowledgetool.KnowledgeCollectionsFromContext(ctx)
-
-	// C-01 回填：目录枚举按调用方 workspace 过滤（system 见全部）——
-	// 否则 "Available Knowledge Bases" 列表泄露其他租户的库名/ID。
 	collections, _, err := uc.ListCollections(ctx, workspace.ReadableFilterID(ctx), knowledgeCueMaxCollections, 0)
 	if err != nil {
 		lg.Warn("知识库摘要注入失败", loggateway.StepID("agent.knowledge.cue_fail"), loggateway.Err(err))
-		return "", nil
+		return nil, nil, false
 	}
-
 	filtered := filterCueCollections(collections, scopedIDs)
 	var chunks []biz.KnowledgeChunk
 	if query != "" {
 		chunks = retrieveCueChunks(ctx, query, scopedIDs, filtered, lg)
 	}
-	return formatKnowledgeCue(filtered, chunks, toolsEnabled, kbTools, groundedOnly, memoryGrounded)
+	return filtered, chunks, true
+}
+
+func buildKnowledgeCue(ctx context.Context, uc *biz.KnowledgeUsecase, lg loggateway.Logger, query string, toolsEnabled, kbTools, groundedOnly, memoryGrounded bool) (string, []biz.KnowledgeChunk) {
+	filtered, chunks, ok := prefetchKnowledgeRaw(ctx, uc, lg, query)
+	if !ok {
+		return "", nil
+	}
+	cue, cited := formatKnowledgeCue(filtered, chunks, toolsEnabled, kbTools, groundedOnly, memoryGrounded)
+	if wasPreRetrievalTimedOut(ctx) {
+		cue += timeoutRetrievalNotice
+	}
+	return cue, cited
 }
 
 // cueRenderedChunks 过滤出 formatKnowledgeCue 实际渲染的 chunks（非空正文、
@@ -224,7 +280,12 @@ func retrieveCueChunks(ctx context.Context, query string, scoped []string, catal
 			chunks, err = fr.Search(searchCtx, scoped, q, nil, "")
 		}
 		if err != nil {
-			lg.Warn("知识库预检索失败", loggateway.StepID("agent.knowledge.cue_retrieve_fail"), loggateway.Err(err))
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(searchCtx.Err(), context.DeadlineExceeded) {
+				markPreRetrievalTimeout(ctx)
+				lg.Warn("知识库预检索超时", loggateway.StepID("agent.knowledge.cue_retrieve_timeout"), loggateway.Err(err))
+			} else {
+				lg.Warn("知识库预检索失败", loggateway.StepID("agent.knowledge.cue_retrieve_fail"), loggateway.Err(err))
+			}
 			return nil
 		}
 		return chunks
@@ -239,7 +300,12 @@ func retrieveCueChunks(ctx context.Context, query string, scoped []string, catal
 	if router := knowledgetool.AdaptiveRouterFromContext(ctx); router != nil && q.CollectionID != "" {
 		chunks, err := router.Search(searchCtx, q, nil, "")
 		if err != nil {
-			lg.Warn("知识库预检索失败", loggateway.StepID("agent.knowledge.cue_retrieve_fail"), loggateway.Err(err))
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(searchCtx.Err(), context.DeadlineExceeded) {
+				markPreRetrievalTimeout(ctx)
+				lg.Warn("知识库预检索超时", loggateway.StepID("agent.knowledge.cue_retrieve_timeout"), loggateway.Err(err))
+			} else {
+				lg.Warn("知识库预检索失败", loggateway.StepID("agent.knowledge.cue_retrieve_fail"), loggateway.Err(err))
+			}
 			return nil
 		}
 		return chunks
@@ -247,7 +313,12 @@ func retrieveCueChunks(ctx context.Context, query string, scoped []string, catal
 	if r := knowledgetool.RetrieverFromContext(ctx); r != nil && q.CollectionID != "" {
 		chunks, err := r.Search(searchCtx, q)
 		if err != nil {
-			lg.Warn("知识库预检索失败", loggateway.StepID("agent.knowledge.cue_retrieve_fail"), loggateway.Err(err))
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(searchCtx.Err(), context.DeadlineExceeded) {
+				markPreRetrievalTimeout(ctx)
+				lg.Warn("知识库预检索超时", loggateway.StepID("agent.knowledge.cue_retrieve_timeout"), loggateway.Err(err))
+			} else {
+				lg.Warn("知识库预检索失败", loggateway.StepID("agent.knowledge.cue_retrieve_fail"), loggateway.Err(err))
+			}
 			return nil
 		}
 		return chunks
@@ -367,7 +438,9 @@ func formatKnowledgeCue(filtered []biz.KnowledgeCollection, chunks []biz.Knowled
 			if strings.HasPrefix(ch.ID, "g33e/") || strings.HasPrefix(ch.ID, "g33r/") {
 				evidenceLabel = " evidence=derived graph evidence"
 			}
-			if !writeBlock(fmt.Sprintf("[%d] (doc=%s score=%.2f%s)\n%s\n\n", i+1, ch.DocID, ch.Score, evidenceLabel, content)) {
+			// C6：时间与有效期进提示词（2608.24921、2604.14227）。
+			timeLabel := formatChunkTemporalMeta(ch.MetadataJSON)
+			if !writeBlock(fmt.Sprintf("[%d] (doc=%s score=%.2f%s%s)\n%s\n\n", i+1, ch.DocID, ch.Score, evidenceLabel, timeLabel, content)) {
 				break
 			}
 			cited = append(cited, ch)
@@ -436,4 +509,33 @@ func agentHasKnowledgeSearch(ag biz.Agent) bool {
 	default:
 		return false
 	}
+}
+
+// formatChunkTemporalMeta C6：提取 chunk 元数据中的更新日期与有效期（valid_from/valid_to），
+// 注入提示词供时间推理使用（2608.24921、2604.14227）。
+func formatChunkTemporalMeta(metaJSON string) string {
+	metaJSON = strings.TrimSpace(metaJSON)
+	if metaJSON == "" || metaJSON == "{}" {
+		return ""
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(metaJSON), &m); err != nil || len(m) == 0 {
+		return ""
+	}
+	var parts []string
+	if v, ok := m["updated_at"].(string); ok && strings.TrimSpace(v) != "" {
+		parts = append(parts, "updated="+strings.TrimSpace(v))
+	}
+	vf, _ := m["valid_from"].(string)
+	vt, _ := m["valid_to"].(string)
+	if strings.TrimSpace(vf) != "" || strings.TrimSpace(vt) != "" {
+		if strings.TrimSpace(vt) == "" {
+			vt = "present"
+		}
+		parts = append(parts, fmt.Sprintf("valid=%s..%s", strings.TrimSpace(vf), strings.TrimSpace(vt)))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " " + strings.Join(parts, " ")
 }
