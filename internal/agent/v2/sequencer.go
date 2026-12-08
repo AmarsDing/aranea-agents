@@ -441,7 +441,13 @@ func (s *Sequencer) flushStreaming(ev *biz.StepStreamingEvent) {
 	// the frontend can dedup redelivered deltas by sequence instead of content
 	// fingerprints. Assigned only once — a re-flushed event keeps its seq.
 	if ev.DeltaSeq <= 0 && s.seqAssigner != nil {
-		ev.DeltaSeq = s.seqAssigner.NextSeq(ev.SpiritSessionID())
+		// 增量序号只用于前端去重、不落库：走不读水位的取号，单线程发布循环不为
+		// 读库阻塞（水位由同会话先发生的 task / turn / step 取号负责恢复）。
+		if nr, ok := s.seqAssigner.(deltaSeqAllocator); ok {
+			ev.DeltaSeq = nr.NextDeltaSeq(ev.SpiritSessionID())
+		} else {
+			ev.DeltaSeq = s.seqAssigner.NextSeq(ev.SpiritSessionID())
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

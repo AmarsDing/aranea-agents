@@ -265,6 +265,20 @@ func (f *ProjectorFactory) Seq() SequencerPublisher {
 	return f.seq
 }
 
+// SetSeqWatermarkLoader lets the shared SeqAssigner restore each session's
+// counters from persisted high-water marks on first allocation, so no entry
+// point (clarify gate, notices, resumed members…) can allocate from 1 after a
+// restart by forgetting RestoreSeqIfNeeded. No-op for assigners without
+// SeqWatermarkAware.
+func (f *ProjectorFactory) SetSeqWatermarkLoader(loader SeqWatermarkLoader) {
+	if f == nil || f.seqAsg == nil {
+		return
+	}
+	if aw, ok := f.seqAsg.(SeqWatermarkAware); ok {
+		aw.SetWatermarkLoader(loader)
+	}
+}
+
 // RestoreSeqIfNeeded raises the shared SeqAssigner so the next NextSeq for
 // spiritSessionID is > maxSeqFromDB. Idempotent per process/session (B-06).
 func (f *ProjectorFactory) RestoreSeqIfNeeded(spiritSessionID string, maxSeqFromDB int64) {

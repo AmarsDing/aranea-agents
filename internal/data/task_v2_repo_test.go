@@ -284,6 +284,29 @@ func TestTaskV2Repo_CompleteTaskTerminal(t *testing.T) {
 	if got.Status != biz.TaskStatusFailed || got.ID != "t-shadow" {
 		t.Errorf("shadow task: id=%s status=%s, want t-shadow/failed", got.ID, got.Status)
 	}
+
+	// 5) 只带编号 / 会话 / 状态的最小收尾事件（库里 105 行空失败任务的形态）：
+	//    补齐创建时间、完成时间与版本，不再落零值时间、版本 0 的空行。
+	got, err = repo.CompleteTaskTerminal(ctx, biz.Task{
+		ID: "t-shadow-min", SessionID: "s-1", Status: biz.TaskStatusFailed,
+	})
+	if err != nil {
+		t.Fatalf("CompleteTaskTerminal minimal shadow: %v", err)
+	}
+	if got.CreatedAt.Year() < 2000 || got.CompletedAt == nil || got.Version < 1 {
+		t.Errorf("minimal shadow not normalized: created_at=%v completed_at=%v version=%d",
+			got.CreatedAt, got.CompletedAt, got.Version)
+	}
+
+	// 6) 连会话都没有的收尾事件（团队入口根任务收尾的形态）不建行、不报错。
+	if _, err := repo.CompleteTaskTerminal(ctx, biz.Task{
+		ID: "t-orphan", Status: biz.TaskStatusFailed,
+	}); err != nil {
+		t.Errorf("terminal event without session_id: err=%v, want dropped silently", err)
+	}
+	if _, err := repo.GetTask(ctx, "t-orphan"); err == nil {
+		t.Error("t-orphan row exists, want none")
+	}
 }
 
 func TestTaskV2Repo_ListTaskSituations_ACLBeforeCountAndStablePages(t *testing.T) {

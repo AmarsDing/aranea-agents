@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   enqueue: vi.fn(),
   stop: vi.fn(),
   upsertTask: vi.fn(),
+  // 乐观卡的创建时间要排在会话已有任务之后（useChatSender 读一次会话任务）
+  getSessionTasks: vi.fn(() => []),
   removeTask: vi.fn(),
   fetchSessionHistory: vi.fn(async () => undefined),
   adoptOptimisticTask: vi.fn(),

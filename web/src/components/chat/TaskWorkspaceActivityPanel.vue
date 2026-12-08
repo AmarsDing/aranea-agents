@@ -190,17 +190,18 @@ const emit = defineEmits<{
 }>();
 const { t } = useI18n();
 const taskOptions = computed(() =>
-  props.tasks.map((task) => ({
+  // 显示第几条（从 1 起），不显示内部序号：序号与步骤共用计数器，是 2、21、93… 这样跳的
+  props.tasks.map((task, i) => ({
     value: task.ID,
-    label: t('taskWorkspace.taskOption', { seq: task.Seq, title: task.UserMessage }),
+    label: t('taskWorkspace.taskOption', { seq: i + 1, title: task.UserMessage }),
   })),
 );
 const turnOptions = computed(
   () =>
-    props.process?.turns.map((turn) => ({
+    props.process?.turns.map((turn, i) => ({
       value: turn.ID,
       label: t('taskWorkspace.turnOption', {
-        seq: turn.Seq,
+        seq: i + 1,
         agent:
           props.executorNames?.get(turn.AgentKey)?.displayName || turn.AgentKey || t('taskWorkspace.unknownExecutor'),
       }),

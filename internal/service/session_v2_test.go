@@ -21,7 +21,7 @@ func TestSessionV2Service_ListSteps(t *testing.T) {
 			},
 		},
 	}
-	resp, err := svc.ListSteps(context.Background(), &v1.ListStepsV2Request{SessionId: "sess1"})
+	resp, err := svc.ListSteps(v2SysCtx(), &v1.ListStepsV2Request{SessionId: "sess1"})
 	if err != nil {
 		t.Fatalf("ListSteps: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestSessionV2Service_ListSteps_DangerMapping(t *testing.T) {
 			},
 		},
 	}
-	resp, err := svc.ListSteps(context.Background(), &v1.ListStepsV2Request{SessionId: "sess1"})
+	resp, err := svc.ListSteps(v2SysCtx(), &v1.ListStepsV2Request{SessionId: "sess1"})
 	if err != nil {
 		t.Fatalf("ListSteps: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestSessionV2Service_GetStep(t *testing.T) {
 			},
 		},
 	}
-	resp, err := svc.GetStep(context.Background(), &v1.GetStepV2Request{StepId: "s1"})
+	resp, err := svc.GetStep(v2SysCtx(), &v1.GetStepV2Request{StepId: "s1"})
 	if err != nil {
 		t.Fatalf("GetStep: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestSessionV2Service_ListSteps_Paged(t *testing.T) {
 		pagedHasMore: true,
 	}
 	svc := &SessionV2Service{stepReader: stub}
-	resp, err := svc.ListSteps(context.Background(), &v1.ListStepsV2Request{
+	resp, err := svc.ListSteps(v2SysCtx(), &v1.ListStepsV2Request{
 		SessionId: "sess1",
 		Limit:     100,
 		BeforeSeq: 42,
@@ -244,7 +244,7 @@ func TestSessionV2Service_ListSteps_Paged(t *testing.T) {
 func TestSessionV2Service_ListSteps_PagedLimitClamp(t *testing.T) {
 	stub := &stubStepV2Reader{}
 	svc := &SessionV2Service{stepReader: stub}
-	if _, err := svc.ListSteps(context.Background(), &v1.ListStepsV2Request{SessionId: "sess1", Limit: 99999}); err != nil {
+	if _, err := svc.ListSteps(v2SysCtx(), &v1.ListStepsV2Request{SessionId: "sess1", Limit: 99999}); err != nil {
 		t.Fatalf("ListSteps: %v", err)
 	}
 	if stub.pagedOpts == nil || stub.pagedOpts.Limit != 500 {
@@ -257,7 +257,7 @@ func TestSessionV2Service_ListSteps_PagedLimitClamp(t *testing.T) {
 func TestSessionV2Service_ListSteps_LegacyWhenNoLimit(t *testing.T) {
 	stub := &stubStepV2Reader{steps: []biz.Step{{ID: "s1", SessionID: "sess1"}}}
 	svc := &SessionV2Service{stepReader: stub}
-	resp, err := svc.ListSteps(context.Background(), &v1.ListStepsV2Request{SessionId: "sess1"})
+	resp, err := svc.ListSteps(v2SysCtx(), &v1.ListStepsV2Request{SessionId: "sess1"})
 	if err != nil {
 		t.Fatalf("ListSteps: %v", err)
 	}
@@ -286,7 +286,7 @@ func TestSessionV2Service_ListSteps_RejectsNegativeParams(t *testing.T) {
 func TestSessionV2Service_ListSteps_TaskBranchIgnoresPaging(t *testing.T) {
 	stub := &stubStepV2Reader{steps: []biz.Step{{ID: "s1", TaskID: "t1"}}}
 	svc := &SessionV2Service{stepReader: stub}
-	if _, err := svc.ListSteps(context.Background(), &v1.ListStepsV2Request{SessionId: "sess1", TaskId: "t1", Limit: 5}); err != nil {
+	if _, err := svc.ListSteps(v2SysCtx(), &v1.ListStepsV2Request{SessionId: "sess1", TaskId: "t1", Limit: 5}); err != nil {
 		t.Fatalf("ListSteps: %v", err)
 	}
 	if stub.pagedOpts != nil {
@@ -362,4 +362,11 @@ func TestSessionV2Service_ListTaskSituations_DirectedSessionAccess(t *testing.T)
 	if reader.opts == nil || reader.opts.SessionID != "sess-own" {
 		t.Fatalf("directed scope not propagated: %+v", reader.opts)
 	}
+}
+
+// v2SysCtx：分页 / 字段映射类用例只验读取逻辑，以系统调用方身份绕过权属校验
+// （A2 起 v2 读接口对租户调用方 fail-closed：没有会话读取器即视为不存在）；
+// 权属校验本身由 TestSessionV2Service_IDORProtection 覆盖。
+func v2SysCtx() context.Context {
+	return workspace.WithContext(context.Background(), workspace.SystemWorkspaceID)
 }

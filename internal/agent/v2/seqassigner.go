@@ -1,9 +1,11 @@
 package v2
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // EnvSeqAllocator is the feature flag selecting the critical-event outbox
@@ -58,6 +60,119 @@ type defaultSeqAssigner struct {
 	// turnCounters is an independent counter space so steps no longer inflate
 	// the turn sequence (observed: turn seqs 1→23→428 within one session).
 	turnCounters sync.Map // sessionID → *atomic.Int64
+	// watermark 让计数器自己从持久层恢复水位（对话页检查报告 §7.5 第三步）。
+	// 此前恢复靠每个入口先调 restoreV2SeqIfNeeded，漏一处（12-07 澄清门）重启后
+	// 就从 1 发号，任务被排到会话最上面。
+	watermark seqWatermark
+}
+
+// SeqWatermarkLoader reads a session's persisted seq high-water marks: the
+// shared entity counter (steps / tasks / outbox) and the turn counter.
+type SeqWatermarkLoader func(ctx context.Context, spiritSessionID string) (shared, turn int64, err error)
+
+// SeqWatermarkAware is implemented by assigners that restore their own
+// counters from persisted high-water marks on first use per session.
+type SeqWatermarkAware interface {
+	SetWatermarkLoader(loader SeqWatermarkLoader)
+}
+
+// seqWatermarkRetryAfter 读水位失败后多久再试：期间照常发号（可能撞号，outbox 有
+// 冲突重取兜底），不让每次取号都卡在一次数据库超时上。
+const (
+	seqWatermarkRetryAfter = 5 * time.Second
+	seqWatermarkTimeout    = 2 * time.Second
+)
+
+type seqWatermark struct {
+	loader atomic.Pointer[SeqWatermarkLoader]
+	cells  sync.Map // sessionID → *seqWatermarkCell
+}
+
+type seqWatermarkCell struct {
+	mu          sync.Mutex
+	done        bool
+	lastAttempt time.Time
+}
+
+// SetWatermarkLoader installs the persisted-watermark loader. Sessions whose
+// counters were already touched before the loader was installed are restored
+// on their next allocation as well (cells are only marked done by a load).
+func (s *defaultSeqAssigner) SetWatermarkLoader(loader SeqWatermarkLoader) {
+	if loader == nil {
+		s.watermark.loader.Store(nil)
+		return
+	}
+	s.watermark.loader.Store(&loader)
+}
+
+// needsRestore reports, without blocking, whether a loader is installed and the
+// session has not been restored yet (a load may be in flight).
+func (s *defaultSeqAssigner) needsRestore(spiritSessionID string) bool {
+	if spiritSessionID == "_default_" || s.watermark.loader.Load() == nil {
+		return false
+	}
+	v, ok := s.watermark.cells.Load(spiritSessionID)
+	if !ok {
+		return true
+	}
+	cell := v.(*seqWatermarkCell)
+	if !cell.mu.TryLock() {
+		return false // 正在恢复
+	}
+	defer cell.mu.Unlock()
+	return !cell.done
+}
+
+// ensureRestored loads the session's persisted watermarks once per process
+// (retrying after seqWatermarkRetryAfter on failure) before any allocation.
+func (s *defaultSeqAssigner) ensureRestored(spiritSessionID string) {
+	if spiritSessionID == "_default_" {
+		return
+	}
+	lp := s.watermark.loader.Load()
+	if lp == nil {
+		return
+	}
+	v, _ := s.watermark.cells.LoadOrStore(spiritSessionID, &seqWatermarkCell{})
+	cell := v.(*seqWatermarkCell)
+	cell.mu.Lock()
+	defer cell.mu.Unlock()
+	if cell.done {
+		return
+	}
+	now := time.Now()
+	if !cell.lastAttempt.IsZero() && now.Sub(cell.lastAttempt) < seqWatermarkRetryAfter {
+		return
+	}
+	cell.lastAttempt = now
+	ctx, cancel := context.WithTimeout(context.Background(), seqWatermarkTimeout)
+	defer cancel()
+	shared, turn, err := (*lp)(ctx, spiritSessionID)
+	if err != nil {
+		return
+	}
+	s.restoreShared(spiritSessionID, shared)
+	s.restoreTurn(spiritSessionID, turn)
+	cell.done = true
+}
+
+// deltaSeqAllocator 为流式增量取号且不触发水位读取（增量序号不落库，只做去重）。
+type deltaSeqAllocator interface {
+	NextDeltaSeq(spiritSessionID string) int64
+}
+
+// NextDeltaSeq allocates from the shared counter without loading the persisted
+// watermark, so the single-goroutine publish loop never blocks on the DB.
+func (s *defaultSeqAssigner) NextDeltaSeq(spiritSessionID string) int64 {
+	if spiritSessionID == "" {
+		spiritSessionID = "_default_"
+	}
+	// 会话还没恢复水位时在后台补一次（不阻塞发布循环），后续实体取号就在水位之上
+	if s.needsRestore(spiritSessionID) {
+		go s.ensureRestored(spiritSessionID)
+	}
+	v, _ := s.counters.LoadOrStore(spiritSessionID, &atomic.Int64{})
+	return v.(*atomic.Int64).Add(1)
 }
 
 // NewDefaultSeqAssigner constructs a v2-local defaultSeqAssigner.
@@ -72,6 +187,7 @@ func (s *defaultSeqAssigner) NextSeq(spiritSessionID string) int64 {
 	if spiritSessionID == "" {
 		spiritSessionID = "_default_"
 	}
+	s.ensureRestored(spiritSessionID)
 	v, _ := s.counters.LoadOrStore(spiritSessionID, &atomic.Int64{})
 	return v.(*atomic.Int64).Add(1)
 }
@@ -105,6 +221,7 @@ func (s *defaultSeqAssigner) NextTurnSeq(spiritSessionID string) int64 {
 	if spiritSessionID == "" {
 		spiritSessionID = "_default_"
 	}
+	s.ensureRestored(spiritSessionID)
 	v, _ := s.turnCounters.LoadOrStore(spiritSessionID, &atomic.Int64{})
 	return v.(*atomic.Int64).Add(1)
 }
@@ -130,4 +247,12 @@ func (s *defaultSeqAssigner) RestoreTurnSeqAtLeast(spiritSessionID string, minSe
 			return
 		}
 	}
+}
+
+func (s *defaultSeqAssigner) restoreShared(spiritSessionID string, minSeq int64) {
+	s.RestoreAtLeast(spiritSessionID, minSeq)
+}
+
+func (s *defaultSeqAssigner) restoreTurn(spiritSessionID string, minSeq int64) {
+	s.RestoreTurnSeqAtLeast(spiritSessionID, minSeq)
 }

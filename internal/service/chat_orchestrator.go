@@ -271,6 +271,27 @@ func (o *ChatOrchestrator) restoredSharedSeqMax(ctx context.Context, sessionID s
 	return maxSeq, found
 }
 
+// loadSeqWatermarks 供共享发号器首次取号时自恢复：共享水位取步骤 / 任务 /
+// outbox 三处最大值（同 restoredSharedSeqMax），turn 水位取 turns_v2。共享水位
+// 一处都读不到时返回错误，让发号器稍后重试，而不是当成 0 从 1 发号。
+func (o *ChatOrchestrator) loadSeqWatermarks(ctx context.Context, sessionID string) (int64, int64, error) {
+	// 以系统身份读：水位要覆盖会话的全部行，不能被调用方工作区的可见性谓词过滤掉
+	ctx = workspace.WithContext(ctx, workspace.SystemWorkspaceID)
+	shared, ok := o.restoredSharedSeqMax(ctx, sessionID)
+	if !ok {
+		return 0, 0, fmt.Errorf("seq watermark unavailable for session %s", sessionID)
+	}
+	var turn int64
+	if tr := o.turnReader(); tr != nil {
+		v, err := tr.MaxSeqBySession(ctx, sessionID)
+		if err != nil {
+			return 0, 0, err
+		}
+		turn = v
+	}
+	return shared, turn, nil
+}
+
 // restoreV2SeqIfNeeded 在任意 V2 事件发布或任务/步骤建档前，幂等恢复
 // 会话共享 seq 计数器与 turn seq 计数器至持久层水位之上。
 // 必须在 turn 早期（admit / 澄清门 / sequencer 发布前）调用，避免重启后首轮
@@ -602,6 +623,12 @@ func NewChatOrchestrator(deps ChatOrchestratorDeps) *ChatOrchestrator {
 			sessionRunLifecycle: sessRunLC,
 		},
 		cmdSafetyChecker: security.NewCommandSafetyPermissionChecker(deps.Infra.LG),
+	}
+	// 发号器自恢复（对话页检查报告 §7.5 第三步）：任何入口首次为某会话取号前，
+	// 计数器自己读持久水位，不再依赖各入口记得先调 restoreV2SeqIfNeeded。
+	// 必须在下面的 RecoverSessions 等启动恢复之前装上，否则恢复出来的会话仍从 1 发号。
+	if pf := deps.Infra.V2ProjectorFactory; pf != nil {
+		pf.SetSeqWatermarkLoader(o.loadSeqWatermarks)
 	}
 	if deps.Infra.TurnSubmitClaimer != nil {
 		o.turnIdem.setDurable(deps.Infra.TurnSubmitClaimer, deps.Infra.LG)

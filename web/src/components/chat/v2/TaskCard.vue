@@ -125,14 +125,16 @@
 
     <!-- 水合态：现状完整渲染 + 底部收起按钮 -->
     <template v-else>
-      <!-- 澄清门卡片（前置）：仅在 AI 执行前触发的澄清卡保留在顶部 -->
-      <ClarifyBlock
-        v-for="s in preTurnClarifySteps"
-        :key="s.ID"
-        :step="s"
-        :expired="isClarifyExpired"
-        @submit-clarification="(p) => emit('submit-clarification', p)"
-      />
+      <!-- 时间线开头的执行前追问：仍放在「继续执行」入口之上（问题在前，续跑在后） -->
+      <template v-for="item in timelineLead" :key="item.key">
+        <ClarifyBlock
+          v-if="item.kind === 'clarify'"
+          :step="item.step"
+          :expired="isClarifyExpired"
+          :reply-context="item.replyContext"
+          @submit-clarification="(p) => emit('submit-clarification', p)"
+        />
+      </template>
       <!-- L3: 中断任务入口 — 服务重启导致的中断，点击「继续执行」触发 WS resume_task -->
       <div v-if="task.Status === 'interrupted'" class="task-interrupted">
         <q-icon name="pause_circle_outline" size="16px" class="task-interrupted__icon" />
@@ -148,80 +150,68 @@
           @click.stop="emit('resume-task', task)"
         />
       </div>
-      <TurnList
-        v-if="prePlanTurns.length"
-        :turns="prePlanTurns"
-        @confirm-step="(p) => emit('confirm-step', p)"
-        @fork-turn="(t) => emit('fork-turn', t)"
-        @error-retry="(s) => emit('error-retry', s)"
-        @error-switch-model="(s) => emit('error-switch-model', s)"
-        @error-rephrase="(s) => emit('error-rephrase', s)"
-        @error-check-config="(s) => emit('error-check-config', s)"
-        @error-remove-attachment="(s) => emit('error-remove-attachment', s)"
-        @error-relogin="(s) => emit('error-relogin', s)"
-      />
-      <template v-for="pb in planBoards" :key="pb.ID">
-        <PlanBoardCard :plan-board="pb" />
-        <!-- 窄屏（<600px）降级为分阶段折叠列表；桌面保持 DAG 画布（设计 72 §3.2） -->
-        <GraphStageList
-          v-if="isMobileGraphView && graphStageByPlanBoard(pb.ID)"
-          :graph-stage="graphStageByPlanBoard(pb.ID)!"
+      <!-- 时间线（对话页检查报告 §7.5 第二步）：各轮、追问卡、计划板、成员卡、挂在任务上的
+           提示按发生时间排成一列。此前是固定位置（回复全在上、追问卡一律在最下），你回答
+           追问后新一轮会排到追问卡上面，读起来像「先回答、后提问」。 -->
+      <template v-for="item in timelineRest" :key="item.key">
+        <TurnList
+          v-if="item.kind === 'turn'"
+          :turns="[item.turn]"
+          @confirm-step="(p) => emit('confirm-step', p)"
+          @fork-turn="(t) => emit('fork-turn', t)"
+          @error-retry="(s) => emit('error-retry', s)"
+          @error-switch-model="(s) => emit('error-switch-model', s)"
+          @error-rephrase="(s) => emit('error-rephrase', s)"
+          @error-check-config="(s) => emit('error-check-config', s)"
+          @error-remove-attachment="(s) => emit('error-remove-attachment', s)"
+          @error-relogin="(s) => emit('error-relogin', s)"
+        />
+        <template v-else-if="item.kind === 'plan'">
+          <PlanBoardCard :plan-board="item.planBoard" />
+          <!-- 窄屏（<600px）降级为分阶段折叠列表；桌面保持 DAG 画布（设计 72 §3.2） -->
+          <GraphStageList
+            v-if="isMobileGraphView && graphStageByPlanBoard(item.planBoard.ID)"
+            :graph-stage="graphStageByPlanBoard(item.planBoard.ID)!"
+            @pause-agent="(sid) => emit('pause-agent', sid)"
+            @inject-agent="(p) => emit('inject-agent', p)"
+            @expand="(ids) => emit('expand', ids)"
+            @confirm-step="(p) => emit('confirm-step', p)"
+          />
+          <GraphStageBlock
+            v-else-if="graphStageByPlanBoard(item.planBoard.ID)"
+            :graph-stage="graphStageByPlanBoard(item.planBoard.ID)!"
+            @pause-agent="(sid) => emit('pause-agent', sid)"
+            @inject-agent="(p) => emit('inject-agent', p)"
+            @expand="(ids) => emit('expand', ids)"
+            @confirm-step="(p) => emit('confirm-step', p)"
+          />
+        </template>
+        <!-- 图未覆盖的 team stage 成员（GraphStage/GraphNode 缺失兜底，平铺为卡片）
+             + Mode B: orphan member sessions not under any TeamRun (sub-agent without team shell) -->
+        <MemberSessionPanel
+          v-else-if="item.kind === 'member'"
+          :member-session="item.memberSession"
           @pause-agent="(sid) => emit('pause-agent', sid)"
           @inject-agent="(p) => emit('inject-agent', p)"
           @expand="(ids) => emit('expand', ids)"
           @confirm-step="(p) => emit('confirm-step', p)"
         />
-        <GraphStageBlock
-          v-else-if="graphStageByPlanBoard(pb.ID)"
-          :graph-stage="graphStageByPlanBoard(pb.ID)!"
-          @pause-agent="(sid) => emit('pause-agent', sid)"
-          @inject-agent="(p) => emit('inject-agent', p)"
-          @expand="(ids) => emit('expand', ids)"
-          @confirm-step="(p) => emit('confirm-step', p)"
+        <!-- 挂在任务上的提示（TurnID 空）：兜底完成通知等；系统内部通知已按 TurnContainer 同款过滤 -->
+        <NoticeBlock v-else-if="item.kind === 'notice'" :step="item.step" />
+        <!-- 追问卡：在它发生的位置；带上它前面最近一段回复，用来呈现建议选项 -->
+        <ClarifyBlock
+          v-else-if="item.kind === 'clarify'"
+          :step="item.step"
+          :expired="isClarifyExpired"
+          :reply-context="item.replyContext"
+          @submit-clarification="(p) => emit('submit-clarification', p)"
         />
       </template>
-      <!-- 图未覆盖的 team stage 成员（GraphStage/GraphNode 缺失兜底，平铺为卡片）
-           + Mode B: orphan member sessions not under any TeamRun (sub-agent without team shell) -->
-      <MemberSessionPanel
-        v-for="ms in orphanMemberCards"
-        :key="ms.ID"
-        :member-session="ms"
-        @pause-agent="(sid) => emit('pause-agent', sid)"
-        @inject-agent="(p) => emit('inject-agent', p)"
-        @expand="(ids) => emit('expand', ids)"
-        @confirm-step="(p) => emit('confirm-step', p)"
-      />
-      <TurnList
-        v-if="postPlanTurns.length"
-        :turns="postPlanTurns"
-        @confirm-step="(p) => emit('confirm-step', p)"
-        @fork-turn="(t) => emit('fork-turn', t)"
-        @error-retry="(s) => emit('error-retry', s)"
-        @error-switch-model="(s) => emit('error-switch-model', s)"
-        @error-rephrase="(s) => emit('error-rephrase', s)"
-        @error-check-config="(s) => emit('error-check-config', s)"
-        @error-remove-attachment="(s) => emit('error-remove-attachment', s)"
-        @error-relogin="(s) => emit('error-relogin', s)"
-      />
-      <!-- orphan notice steps（TurnID 空，附着到 Task）作为任务 footer 渲染在
-           任务卡末尾 — 兜底完成通知（总结 turn 触发失败时的"所有团队已完成"）。
-           系统内部通知（context_usage 等）沿用 TurnContainer 同款过滤。
-           任务总结报告 = Spirit 总结 turn 的 LLM reply（普通 reply step），无专门 UI。 -->
-      <NoticeBlock v-for="s in orphanNoticeSteps" :key="s.ID" :step="s" />
       <ChatInlineFiles
         v-if="taskFiles.outputs.length"
         :files="taskFiles.outputs"
         variant="output"
         :title="t('chat.aiDeliverables', 'AI 产出资料')"
-      />
-      <!-- 后置提问卡片：紧贴 AI 回复末尾（AI 发出提问的位置）渲染，并传入回复文本以呈现建议选项 -->
-      <ClarifyBlock
-        v-for="s in postTurnClarifySteps"
-        :key="s.ID"
-        :step="s"
-        :expired="isClarifyExpired"
-        :reply-context="latestReplyText"
-        @submit-clarification="(p) => emit('submit-clarification', p)"
       />
       <div
         v-if="showGeneratingCard"
@@ -275,6 +265,7 @@ import MemberSessionPanel from './MemberSessionPanel.vue';
 import ClarifyBlock from './ClarifyBlock.vue';
 import NoticeBlock from '../NoticeBlock.vue';
 import { isSystemInternalNotice } from '../../../features/chat/noticeFilter';
+import { buildTaskTimeline, lastReplyText, type TaskTimelineItem } from './taskTimeline';
 
 // Safe i18n wrapper — falls back to the key when the i18n plugin isn't
 // installed (e.g., during unit tests without app.use(i18n)).
@@ -390,28 +381,8 @@ const orphanMemberSessions = computed(() => store.getTaskOrphanMemberSessions(pr
 // orphan 成员卡片 = 图未覆盖 team stage 成员 + Mode B orphan member sessions。
 // 两者天然不相交（orphanMemberSessions 排除所有 TeamRun 下的成员）。
 const orphanMemberCards = computed(() => [...uncoveredTeamMemberSessions.value, ...orphanMemberSessions.value]);
-// 澄清门 orphan steps：区分「前置澄清（执行前）」与「后置提问（AI 回复末尾）」
+// 澄清门 orphan steps（TurnID 空，挂在任务上）：执行前的追问，或 AI 回复末尾的追问
 const orphanClarifySteps = computed(() => store.getTaskOrphanSteps(props.task.ID).filter((s) => s.Kind === 'clarify'));
-const firstTurnStartedAt = computed(() => {
-  const ts = turns.value.map((t) => t.StartedAt).filter(Boolean);
-  return ts.length ? ts[0] : '';
-});
-const isPostTurnClarify = (step: Step): boolean => {
-  if (step.ID.endsWith('-clarify-post')) return true;
-  if (turns.value.length === 0) return false;
-  const firstMs = firstTurnStartedAt.value ? Date.parse(firstTurnStartedAt.value) : NaN;
-  const stepMs = step.StartedAt ? Date.parse(step.StartedAt) : NaN;
-  return Number.isFinite(firstMs) && Number.isFinite(stepMs) && stepMs >= firstMs;
-};
-const preTurnClarifySteps = computed(() => orphanClarifySteps.value.filter((s) => !isPostTurnClarify(s)));
-const postTurnClarifySteps = computed(() => orphanClarifySteps.value.filter((s) => isPostTurnClarify(s)));
-const latestReplyText = computed(() => {
-  for (let i = taskAllSteps.value.length - 1; i >= 0; i--) {
-    const st = taskAllSteps.value[i];
-    if (st.Kind === 'reply' && st.Content?.trim()) return st.Content;
-  }
-  return '';
-});
 // 上下文有效性：当任务已失败/取消，或会话下方已经产生更新的对话任务时，历史未作答提问自动视为已跳过/失效
 const isClarifyExpired = computed(() => {
   if (props.task.Status === 'failed' || props.task.Status === 'cancelled') return true;
@@ -433,18 +404,23 @@ const orphanNoticeSteps = computed(() =>
     .filter((s) => s.Kind === 'notice' && !isSystemInternalNotice(s.Kind, s.NoticeType)),
 );
 const spiritTurns = computed(() => turns.value.filter((t) => !t.TeamStageID));
-const prePlanTurns = computed(() => {
-  const pbs = planBoards.value;
-  if (pbs.length === 0) return spiritTurns.value;
-  const firstPlanTime = pbs[0].StartedAt;
-  return spiritTurns.value.filter((t) => !firstPlanTime || t.StartedAt < firstPlanTime);
+const timeline = computed<TaskTimelineItem[]>(() =>
+  buildTaskTimeline({
+    turns: spiritTurns.value,
+    planBoards: planBoards.value,
+    memberSessions: orphanMemberCards.value,
+    noticeSteps: orphanNoticeSteps.value,
+    clarifySteps: orphanClarifySteps.value,
+    turnReplyText: (turnId) => lastReplyText(store.getTurnSteps(turnId)),
+  }),
+);
+// 开头连续的追问卡（执行前追问）渲染在「继续执行」入口之上，其余按时间线排在其下
+const timelineLeadCount = computed(() => {
+  const i = timeline.value.findIndex((item) => item.kind !== 'clarify');
+  return i < 0 ? timeline.value.length : i;
 });
-const postPlanTurns = computed(() => {
-  const pbs = planBoards.value;
-  if (pbs.length === 0) return [];
-  const firstPlanTime = pbs[0].StartedAt;
-  return spiritTurns.value.filter((t) => firstPlanTime && t.StartedAt >= firstPlanTime);
-});
+const timelineLead = computed(() => timeline.value.slice(0, timelineLeadCount.value));
+const timelineRest = computed(() => timeline.value.slice(timelineLeadCount.value));
 function graphStageByPlanBoard(planBoardId: string) {
   return store.getGraphStageByPlanBoard(planBoardId);
 }

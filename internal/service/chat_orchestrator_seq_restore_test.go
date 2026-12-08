@@ -153,6 +153,31 @@ func TestRestoreV2SeqIfNeeded_RaisesCounterBeforeClarifyAllocation(t *testing.T)
 	}
 }
 
+// TestLoadSeqWatermarks_SelfRestoreWithoutExplicitCall 对话页检查报告 §7.5 第三步：
+// 装上水位读取器后，任何入口不调 restoreV2SeqIfNeeded 直接取号也在持久水位之上。
+func TestLoadSeqWatermarks_SelfRestoreWithoutExplicitCall(t *testing.T) {
+	sa := agentv2.NewDefaultSeqAssigner()
+	factory := agentv2.NewProjectorFactory(nil, sa, nil, loggateway.NewNoop())
+	o := &ChatOrchestrator{
+		core: chatTurnCoreDeps{
+			StepReader: &fr9StepReader{maxSeq: 16400},
+			TaskV2:     &fr9TaskReader{maxSeq: 16403},
+		},
+		infraDeps: ChatInfraDeps{
+			EventOutbox:        &fr9Outbox{maxSeq: 16703},
+			V2ProjectorFactory: factory,
+		},
+	}
+	factory.SetSeqWatermarkLoader(o.loadSeqWatermarks)
+	if got := factory.AllocateNextSeq("sess-restart"); got != 16704 {
+		t.Fatalf("first seq after restart=%d, want 16704", got)
+	}
+	// 回复后追问卡同样从共享计数器取号，不再取「本任务最大值 + 1」
+	if got := o.postTurnClarifySeq(context.Background(), "sess-restart", "task-x"); got != 16705 {
+		t.Fatalf("post-turn clarify seq=%d, want 16705 from the shared counter", got)
+	}
+}
+
 // 编译期守卫：fr9Outbox 同时满足基座与窄口；fr9NarrowOutbox 只满足基座。
 var (
 	_ biz.EventDeliveryOutboxRepo     = (*fr9Outbox)(nil)

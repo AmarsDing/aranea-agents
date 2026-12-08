@@ -4,6 +4,7 @@ import type { ArtifactMeta } from '../artifact/types';
 import type { Step, Task } from './v2Types';
 import { messageAttachmentsFromMessage } from './messageAttachments';
 import { extractArtifactRef } from '../../components/chat/tools/toolDetailShared';
+import { compareTasks } from '../../stores/chat/activityOrder';
 
 export interface InlineFileRef {
   id: string;
@@ -172,7 +173,7 @@ export function resolveTaskFiles(
   }
   const activeArtifacts = artifacts.filter((art) => art.id && !draftIds.has(art.id));
 
-  const orderedTasks = [...allTasks].sort((a, b) => a.Seq - b.Seq || parseMs(a.CreatedAt) - parseMs(b.CreatedAt));
+  const orderedTasks = [...allTasks].sort(compareTasks);
   const taskIdx = orderedTasks.findIndex((item) => item.ID === task.ID);
   const taskCreatedMs = parseMs(task.CreatedAt);
   const nextTaskCreatedMs =

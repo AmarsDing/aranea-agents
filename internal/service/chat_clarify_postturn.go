@@ -158,7 +158,7 @@ func (o *ChatOrchestrator) suspendTurnWithClarificationQuestion(
 		SpiritSessionID: sessionID,
 		Kind:            biz.StepKindClarify,
 		AuthorAgentKey:  ag.AgentKey,
-		Seq:             nextTaskStepSeq(ctx, o.stepReader(), taskID),
+		Seq:             o.postTurnClarifySeq(ctx, sessionID, taskID),
 		Version:         1,
 		Content:         string(contentJSON),
 		Status:          biz.StepStatusAwaitingInput,
@@ -201,6 +201,18 @@ func (o *ChatOrchestrator) suspendTurnWithClarificationQuestion(
 		emitter.LogDone("chat.clarify_postturn", "阻断性提问已转为结构化澄清卡片", event.P("step_id", stepID))
 	}
 	return true
+}
+
+// postTurnClarifySeq 回复后追问卡的序号从会话共享计数器取（同澄清门前置卡，
+// chat_clarify_gate.go）。此前取「本任务步骤最大值 + 1」，与共享计数器各发各的，
+// 可能与之后发出的步骤撞号（对话页检查报告第 9 节复核）。计数器不可用时才退回旧算法。
+func (o *ChatOrchestrator) postTurnClarifySeq(ctx context.Context, sessionID, taskID string) int64 {
+	if f := o.infraDeps.V2ProjectorFactory; f != nil {
+		if seq := f.AllocateNextSeq(sessionID); seq > 0 {
+			return seq
+		}
+	}
+	return nextTaskStepSeq(ctx, o.stepReader(), taskID)
 }
 
 // nextTaskStepSeq 取任务现有步骤的最大 Seq+1（orphan 澄清卡排在回复步骤之后）；

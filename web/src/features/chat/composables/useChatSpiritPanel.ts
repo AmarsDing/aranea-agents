@@ -7,6 +7,7 @@ import type { Agent } from '../../agents/types';
 import { SPIRIT_AGENT_KEY } from '../../spirit/types';
 import type { MemberSession } from '../v2Types';
 import { useScrollToActivity } from './useScrollToActivity';
+import { compareByStart } from '../../../stores/chat/activityOrder';
 import { USER_INPUT_HARD_LIMIT_CHARS } from './useChatSender';
 import type { useChatWorkspace } from './useChatWorkspace';
 
@@ -171,7 +172,8 @@ export function useChatSpiritPanel(workspace: Workspace) {
       const run = activityStore.teamRuns.get(ms.TeamRunID);
       if (run && payload.teamSessionId && run.SessionID === payload.teamSessionId) return ms;
       if (team?.spiritSessionId && ms.SpiritSessionID === team.spiritSessionId) {
-        if (!best || ms.Seq > best.Seq) best = ms;
+        // 取最近开始的一段；序号跨重启可能重发，不能用来比新旧
+        if (!best || compareByStart(ms, best) > 0) best = ms;
       }
     }
     return best;

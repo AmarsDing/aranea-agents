@@ -429,6 +429,32 @@ func (r *taskV2Repo) CompleteTaskTerminal(ctx context.Context, t biz.Task) (biz.
 	if existing, getErr := r.data.RW().Read(ctx).TaskV2.Get(ctx, t.ID); getErr == nil {
 		return entTaskV2ToBiz(existing), nil
 	}
+	// 影子任务（终态先于 task.created 落库）：收尾事件常只带编号和状态。此前原样
+	// 插入，库里留下 105 行创建时间为 0001-01-01、版本 0、无完成时间的空失败任务，
+	// 前端排在会话最上面显示成空卡片（对话页检查报告 §7.3 O4）。补齐时间与版本；
+	// 连会话都不知道的不建。
+	// 例：团队入口根任务收尾只传编号和状态（team_turn_hooks.go），根任务没落库时
+	// 此前会插出一行空任务。不建、不报错（报错会让事件持久化反复重试刷日志）。
+	if strings.TrimSpace(t.SessionID) == "" {
+		r.lg.Debug("terminal event for unknown task without session_id dropped",
+			loggateway.StepID("data.task_v2.terminal_shadow"),
+			loggateway.Str("task_id", t.ID),
+			loggateway.Str("status", string(t.Status)))
+		return biz.Task{}, nil
+	}
+	if t.CreatedAt.IsZero() {
+		t.CreatedAt = now
+	}
+	if t.UpdatedAt.IsZero() {
+		t.UpdatedAt = now
+	}
+	if t.CompletedAt == nil {
+		completed := now
+		t.CompletedAt = &completed
+	}
+	if t.Version < 1 {
+		t.Version = 1
+	}
 	return r.CreateTask(ctx, t)
 }
 

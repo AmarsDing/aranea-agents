@@ -288,7 +288,8 @@ const instructionExpanded = ref(false);
 const instruction = computed(() => {
   const sid = props.memberSession.SessionID?.trim();
   if (!sid) return '';
-  const first = [...store.getSessionTasks(sid)].sort((a, b) => a.Seq - b.Seq)[0];
+  // getSessionTasks 已按创建时间排好；序号跨重启不可靠，不再按序号取「第一条」
+  const first = store.getSessionTasks(sid)[0];
   return first?.UserMessage?.trim() ?? '';
 });
 const instructionCollapsible = computed(() => instruction.value.length > INSTRUCTION_COLLAPSE_THRESHOLD);

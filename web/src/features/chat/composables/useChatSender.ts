@@ -10,6 +10,7 @@ import { useChatRuntimeStore } from '../../../stores/chat/runtimeStore';
 import { useChatSessionStore } from '../../../stores/chat/sessionStore';
 import { useChatMessageStore } from '../../../stores/chat/messageStore';
 import { useChatActivityStore } from '../../../stores/chat/activityV2Store';
+import { orderTimeMs } from '../../../stores/chat/activityOrder';
 import { useAuthStore } from '../../../stores/auth';
 import { useAppStore } from '../../../stores/app';
 import type { Task } from '../v2Types';
@@ -829,15 +830,24 @@ export function useChatSender(deps: SenderDeps) {
         if (snapshot.options.attachments.length > 0) {
           recordTaskInputFiles(sessionId, pendingUserId, text, snapshot.options.attachments);
         }
+        // 任务按创建时间排（stores/chat/activityOrder.ts）。乐观卡取「本机当前时间」与
+        // 「会话里最后一条任务之后 1 毫秒」中较晚者，本机时钟比服务端慢也排在最后；
+        // 不再拿毫秒数冒充序号。真实 task.created 到达后以服务端创建时间为准。
+        let lastMs = Number.NEGATIVE_INFINITY;
+        for (const prior of activityStore.getSessionTasks(sessionId)) {
+          const ms = orderTimeMs(prior.CreatedAt);
+          if (Number.isFinite(ms) && ms > lastMs) lastMs = ms;
+        }
+        const createdAt = new Date(Math.max(Date.now(), lastMs + 1)).toISOString();
         const optimisticTask: Task = {
           ID: pendingUserId,
           SessionID: sessionId,
           UserMessage: text,
           Status: 'pending',
-          Seq: Date.now(),
+          Seq: 0,
           Version: 0,
-          CreatedAt: new Date().toISOString(),
-          UpdatedAt: new Date().toISOString(),
+          CreatedAt: createdAt,
+          UpdatedAt: createdAt,
           CompletedAt: null,
         };
         activityStore.upsertTask(optimisticTask);

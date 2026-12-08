@@ -43,9 +43,8 @@ export function useTaskFiles(task: Ref<ConvTask | undefined>) {
 
     try {
       const activityStore = useChatActivityStore();
-      const tasks = [...activityStore.getSessionTasks(sessionId)].sort(
-        (a, b) => a.Seq - b.Seq || parseMs(a.CreatedAt) - parseMs(b.CreatedAt),
-      );
+      // getSessionTasks 已按创建时间排好（序号跨重启不可靠，不再按序号重排）
+      const tasks = activityStore.getSessionTasks(sessionId);
       for (const tk of tasks) {
         const start = parseMs(tk.CreatedAt);
         const end = parseMs(tk.CompletedAt);

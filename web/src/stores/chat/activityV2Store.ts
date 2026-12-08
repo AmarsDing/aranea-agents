@@ -27,6 +27,7 @@ import {
   listGraphNodesV2,
 } from '../../features/session/v2Api';
 import { useNodeOutputStore } from './nodeOutputStore';
+import { compareBySeq, compareByStart, compareTasks } from './activityOrder';
 import { MEDIA_TOOL_NAMES, type MediaArtifact } from '../../features/chat/mediaTypes';
 import {
   noteStepLiveText,
@@ -519,35 +520,16 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
 
   // === Query helpers ===
 
-  /**
-   * Primary sort: Seq ASC (creation-time order assigned by backend, immutable);
-   * StartedAt/CreatedAt as tiebreaker and as fallback for legacy rows without Seq.
-   *
-   * 2026-08-06 顺序修复（20:45 会话看板乱序根因）：之前以 StartedAt 主排序，
-   * 但 PlanStep.StartedAt 会在 dispatch 时被覆盖为实际开始时间，导致已运行
-   * step 排到 pending step（保留创建时间）之后，看板随执行进度乱序。Seq 在
-   * 创建时确定且不可变，作为主键稳定。任一方 Seq 缺失（=0，遗留数据）时
-   * 回退到 time 排序，保持旧行为。
-   */
-  function compareBySeqThenTime(
-    a: { Seq: number; StartedAt?: string; CreatedAt?: string },
-    b: { Seq: number; StartedAt?: string; CreatedAt?: string },
-  ): number {
-    const sa = a.Seq || 0;
-    const sb = b.Seq || 0;
-    if (sa > 0 && sb > 0 && sa !== sb) return sa - sb;
-    const ta = Date.parse(a.StartedAt || a.CreatedAt || '') || 0;
-    const tb = Date.parse(b.StartedAt || b.CreatedAt || '') || 0;
-    if (ta !== tb) return ta - tb;
-    return sa - sb;
-  }
+  // 排序口径见 ./activityOrder.ts（2026-12-08）：任务看创建时间，轮次与任务下的
+  // 零散步骤看开始时间，一轮内的步骤与团队 / 计划 / 流程实体看序号。序号是后端
+  // 进程内计数器发的号，跨重启的实体（任务、轮次）不能以它为主键。
 
   function getSessionTasks(sessionId: string): Task[] {
     const out: Task[] = [];
     for (const t of tasks.value.values()) {
       if (t.SessionID === sessionId) out.push(t);
     }
-    return out.sort(compareBySeqThenTime);
+    return out.sort(compareTasks);
   }
 
   function getTaskTurns(taskId: string): Turn[] {
@@ -555,7 +537,7 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
     for (const t of turns.value.values()) {
       if (t.TaskID === taskId) out.push(t);
     }
-    return out.sort(compareBySeqThenTime);
+    return out.sort(compareByStart);
   }
 
   function getTurnSteps(turnId: string): Step[] {
@@ -563,7 +545,7 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
     for (const s of steps.value.values()) {
       if (s.TurnID === turnId) out.push(s);
     }
-    return out.sort(compareBySeqThenTime);
+    return out.sort(compareBySeq);
   }
 
   /** R4: recall hits injected for a turn (empty array when none). */
@@ -582,7 +564,8 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
     for (const s of steps.value.values()) {
       if (s.TaskID === taskId && !s.TurnID) out.push(s);
     }
-    return out.sort(compareBySeqThenTime);
+    // 零散步骤（追问卡、兜底提示）跨轮次、可能跨重启，按时间排
+    return out.sort(compareByStart);
   }
 
   /** 任务最终回复文本：按序取最后一个非空 reply step 的 Content（转评估用例/复制用）。 */
@@ -603,7 +586,7 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
     for (const ts of teamStages.value.values()) {
       if (ts.TaskID === taskId) out.push(ts);
     }
-    return out.sort(compareBySeqThenTime);
+    return out.sort(compareBySeq);
   }
 
   // 按触发 turn 查询 team stages（设计稿 §3.6.2：teamStages.filter(ts => ts.turnId === turn.id)）
@@ -612,7 +595,7 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
     for (const ts of teamStages.value.values()) {
       if (ts.TurnID === turnId) out.push(ts);
     }
-    return out.sort(compareBySeqThenTime);
+    return out.sort(compareBySeq);
   }
 
   function getTaskPlanBoards(taskId: string): PlanBoard[] {
@@ -620,7 +603,7 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
     for (const pb of planBoards.value.values()) {
       if (pb.TaskID === taskId) out.push(pb);
     }
-    return out.sort(compareBySeqThenTime);
+    return out.sort(compareBySeq);
   }
 
   function getTaskGraphStages(taskId: string): GraphStage[] {
@@ -628,7 +611,7 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
     for (const gs of graphStages.value.values()) {
       if (gs.TaskID === taskId) out.push(gs);
     }
-    return out.sort(compareBySeqThenTime);
+    return out.sort(compareBySeq);
   }
 
   function getGraphStageByPlanBoard(planBoardId: string): GraphStage | undefined {
@@ -643,7 +626,7 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
     for (const ps of planSteps.value.values()) {
       if (ps.PlanID === planBoardId) out.push(ps);
     }
-    return out.sort(compareBySeqThenTime);
+    return out.sort(compareBySeq);
   }
 
   // Match steps for a MemberSession.
@@ -664,7 +647,7 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
       for (const s of steps.value.values()) {
         if (s.SessionID === sessionId) out.push(s);
       }
-      if (out.length > 0) return out.sort(compareBySeqThenTime);
+      if (out.length > 0) return out.sort(compareBySeq);
     }
 
     const turnIds = new Set<string>();
@@ -689,7 +672,7 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
       }
     }
 
-    return out.sort(compareBySeqThenTime);
+    return out.sort(compareBySeq);
   }
 
   /** Mode B / orphan: member sessions on a task not rendered under any TeamRun.
@@ -722,7 +705,7 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
         out.push(ms);
       }
     }
-    return out.sort(compareBySeqThenTime);
+    return out.sort(compareBySeq);
   }
 
   function getGraphStageNodes(graphStageId: string): GraphNode[] {
@@ -746,7 +729,7 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
     for (const tr of teamRuns.value.values()) {
       if (tr.TeamStageID === teamStageId) out.push(tr);
     }
-    return out.sort(compareBySeqThenTime);
+    return out.sort(compareBySeq);
   }
 
   function getTeamRunMemberSessions(teamRunId: string): MemberSession[] {
@@ -754,7 +737,7 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
     for (const ms of memberSessions.value.values()) {
       if (ms.TeamRunID === teamRunId) out.push(ms);
     }
-    return out.sort(compareBySeqThenTime);
+    return out.sort(compareBySeq);
   }
 
   // === Bulk operations ===
@@ -898,7 +881,7 @@ export const useChatActivityStore = defineStore('chatActivityV2', () => {
     for (const t of tasksList) upsertTask(t);
     for (const s of stepsList) upsertStep(s);
 
-    const sorted = [...tasksList].sort(compareBySeqThenTime);
+    const sorted = [...tasksList].sort(compareTasks);
     const autoHydrate = new Set<string>();
     const lastTask = sorted[sorted.length - 1];
     if (lastTask) autoHydrate.add(lastTask.ID);

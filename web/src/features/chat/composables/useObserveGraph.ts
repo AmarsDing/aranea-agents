@@ -3,6 +3,7 @@ import { computed, type Ref } from 'vue';
 import { useChatActivityStore } from '../../../stores/chat/activityV2Store';
 import { usePlanDAGLayout } from './usePlanDAGLayout';
 import { useNodeOutputStore } from '../../../stores/chat/nodeOutputStore';
+import { compareByStart } from '../../../stores/chat/activityOrder';
 import type { GraphStage, GraphNode, TeamStage, MemberSession } from '../v2Types';
 import type { MediaArtifact } from '../mediaTypes';
 
@@ -80,7 +81,10 @@ export function useObserveNodeEnrichment() {
     for (const tr of teamRuns) {
       const sessions = activityStore.getTeamRunMemberSessions(tr.ID);
       for (const ms of sessions) {
-        const reply = activityStore.getMemberSessionSteps(ms).filter((step) => step.Kind === 'reply' && step.Status === 'completed' && step.Content?.trim()).at(-1);
+        const reply = activityStore
+          .getMemberSessionSteps(ms)
+          .filter((step) => step.Kind === 'reply' && step.Status === 'completed' && step.Content?.trim())
+          .at(-1);
         if (reply) return reply.Content.slice(0, 200);
       }
     }
@@ -223,9 +227,12 @@ export function useObserveGraph(spiritSessionId: Ref<string>, selectedStage?: Re
   // Find the GraphStage for this spirit session
   const graphStage = computed<GraphStage | null>(() => {
     if (selectedStage) return selectedStage.value?.SessionID === spiritSessionId.value ? selectedStage.value : null;
-    return [...activityStore.graphStages.values()]
-      .filter((stage) => stage.SessionID === spiritSessionId.value)
-      .sort((a, b) => b.Seq - a.Seq)[0] ?? null;
+    return (
+      [...activityStore.graphStages.values()]
+        .filter((stage) => stage.SessionID === spiritSessionId.value)
+        // 最近开始的流程阶段；序号跨重启可能重发，不能用来比新旧
+        .sort((a, b) => compareByStart(b, a))[0] ?? null
+    );
   });
 
   // Get nodes for the current GraphStage.
@@ -330,7 +337,8 @@ export function useObserveGraph(spiritSessionId: Ref<string>, selectedStage?: Re
         const current = queue.shift()!;
         if (visited.has(current)) continue;
         visited.add(current);
-        const neighbors = upstream ? byId.get(current)?.DependsOn ?? []
+        const neighbors = upstream
+          ? (byId.get(current)?.DependsOn ?? [])
           : nodes.value.filter((item) => item.DependsOn?.includes(current)).map((item) => item.ID);
         for (const neighbor of neighbors) {
           if (!byId.has(neighbor)) continue;
