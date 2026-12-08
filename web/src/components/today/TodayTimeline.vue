@@ -19,7 +19,11 @@
           <span class="today-mono">{{ nowClock }}</span>
           <span>{{ t('today.timeline.now') }}</span>
         </li>
-        <li class="today-timeline__item" :class="{ 'today-timeline__item--past': entry.past }">
+        <li
+          class="today-timeline__item"
+          :class="{ 'today-timeline__item--past': entry.past }"
+          @contextmenu.prevent.stop="emit('itemContextmenu', $event, entry)"
+        >
           <time class="today-mono today-timeline__time" :datetime="entry.at">{{ clock(entry.at) }}</time>
           <component
             :is="entry.to ? 'router-link' : 'button'"
@@ -55,7 +59,10 @@ const props = defineProps<{
   now: string;
 }>();
 
-const emit = defineEmits<{ pick: [inboxId: string] }>();
+const emit = defineEmits<{
+  pick: [inboxId: string];
+  itemContextmenu: [event: MouseEvent, entry: TimelineEntry];
+}>();
 
 const { t } = useI18n();
 

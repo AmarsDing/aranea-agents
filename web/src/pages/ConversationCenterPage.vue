@@ -13,6 +13,7 @@
     @dragover.prevent
     @dragleave="onDragLeave"
     @drop.prevent="onDrop"
+    @contextmenu="onPageContextMenu"
   >
     <Teleport defer to="#app-tab-actions">
       <q-btn
@@ -121,7 +122,14 @@
         </p>
       </div>
 
-      <div ref="rowsEl" class="cc-lb" role="listbox" :aria-label="t('cc.listLabel')" tabindex="0">
+      <div
+        ref="rowsEl"
+        class="cc-lb"
+        role="listbox"
+        :aria-label="t('cc.listLabel')"
+        tabindex="0"
+        @contextmenu.prevent.stop="openListContextMenu($event)"
+      >
         <p v-if="!cc.loaded.value" class="cc-empty">{{ t('cc.loading') }}</p>
         <div v-else-if="!visible.length" class="cc-empty">
           <p>{{ t(q ? 'cc.noMatch' : view === 'now' ? 'cc.emptyNow' : 'cc.empty') }}</p>
@@ -158,6 +166,7 @@
             :aria-selected="row.id === selId"
             :title="keyLine(row).text || undefined"
             @click="onRow(row, $event)"
+            @contextmenu.prevent.stop="openRowContextMenu($event, row)"
           >
             <span class="cc-row__lead">
               <template v-if="!isPureChat(row)">
@@ -438,6 +447,7 @@
         @restore="restoreTasks([task])"
         @delete="deleteTasks([task])"
         @select-workspace="onSelectWorkspace"
+        @exec-contextmenu="openExecContextMenu"
       >
         <template #files>
           <CcFilesView
@@ -523,6 +533,17 @@
         />
       </template>
     </AppDialog>
+
+    <AppContextMenu
+      :visible="ctxMenu.visible"
+      :x="ctxMenu.x"
+      :y="ctxMenu.y"
+      :title="ctxMenuTitle"
+      :meta="ctxMenuMeta"
+      :items="ctxMenuItems"
+      @select="onContextMenuAction"
+      @close="closeContextMenu"
+    />
   </q-page>
 </template>
 
@@ -542,6 +563,8 @@ import CcFilesView from '../features/conversations/components/CcFilesView.vue';
 import CcGlyph from '../components/conversations/CcGlyph.vue';
 import CcTaskDetail, { type DetailTab } from '../components/conversations/CcTaskDetail.vue';
 import AppDialog from '../components/common/AppDialog.vue';
+import AppContextMenu, { type AppContextMenuItem } from '../components/common/AppContextMenu.vue';
+import { shouldAllowNativeContextMenu } from '../composables/useContextMenuGuard';
 import AddEvalCaseDialog from '../components/evaluation/AddEvalCaseDialog.vue';
 import CcTerminalView from '../features/conversations/components/CcTerminalView.vue';
 import { useAddToEvalDataset } from '../features/evaluation/useAddToEvalDataset';
@@ -1368,4 +1391,174 @@ onUnmounted(() => {
   window.removeEventListener(COMMAND_DONE_EVENT, onCommandDone);
   if (clockTimer) clearInterval(clockTimer);
 });
+
+type CcCtxTarget =
+  | { kind: 'row'; row: ConvTask }
+  | { kind: 'exec'; exec: Execution }
+  | { kind: 'list' };
+
+const ctxMenu = ref<{ visible: boolean; x: number; y: number; target: CcCtxTarget | null }>({
+  visible: false,
+  x: 0,
+  y: 0,
+  target: null,
+});
+
+function closeContextMenu() {
+  ctxMenu.value.visible = false;
+  ctxMenu.value.target = null;
+}
+
+function onPageContextMenu(event: MouseEvent) {
+  if (shouldAllowNativeContextMenu(event)) return;
+  event.preventDefault();
+  closeContextMenu();
+}
+
+function openRowContextMenu(event: MouseEvent, row: ConvTask) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'row', row } };
+}
+
+function openExecContextMenu(event: MouseEvent, execItem: Execution) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'exec', exec: execItem } };
+}
+
+function openListContextMenu(event: MouseEvent) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'list' } };
+}
+
+const ctxMenuTitle = computed(() => {
+  const tgt = ctxMenu.value.target;
+  if (!tgt) return '';
+  if (tgt.kind === 'row') return tgt.row.title;
+  if (tgt.kind === 'exec') return tgt.exec.executorName;
+  return t('cc.listLabel');
+});
+
+const ctxMenuMeta = computed(() => {
+  const tgt = ctxMenu.value.target;
+  if (!tgt) return '';
+  if (tgt.kind === 'row') return rowMeta(tgt.row);
+  if (tgt.kind === 'exec') return tgt.exec.what;
+  return '';
+});
+
+const ctxMenuItems = computed<AppContextMenuItem[]>(() => {
+  const tgt = ctxMenu.value.target;
+  if (!tgt) return [];
+
+  if (tgt.kind === 'list') {
+    return [
+      { key: 'newConv', label: t('workbenchCtx.newConversation'), icon: 'add' },
+      { key: 'refresh', label: t('workbenchCtx.refresh'), icon: 'refresh' },
+    ];
+  }
+
+  if (tgt.kind === 'exec') {
+    const items: AppContextMenuItem[] = [
+      { key: 'viewTalk', label: t('workbenchCtx.viewTalk'), icon: 'chat_bubble_outline' },
+      { key: 'viewFiles', label: t('workbenchCtx.viewFiles'), icon: 'folder_open' },
+      { key: 'copyExec', label: t('workbenchCtx.copyContent'), icon: 'content_copy', dividerBefore: true },
+    ];
+    if (task.value && taskBucket(task.value) === 'active') {
+      items.push({ key: 'handoverNext', label: t('cc.action.next'), icon: 'play_arrow', dividerBefore: true });
+    }
+    return items;
+  }
+
+  const row = tgt.row;
+  const bucket = taskBucket(row);
+  const pinned = taskPinned(row);
+  const items: AppContextMenuItem[] = [];
+
+  if (bucket === 'active') {
+    items.push({ key: 'continue', label: t('cc.action.next'), icon: 'play_arrow' });
+    if (!isPureChat(row) && rowLight(row) === 'done') {
+      items.push({ key: 'approve', label: t('cc.light.done'), icon: 'check_circle_outline', disabled: busy.value });
+    }
+  }
+  if (bucket !== 'deleted') {
+    items.push({ key: 'rename', label: t('cc.action.rename'), icon: 'edit', disabled: busy.value });
+    items.push({
+      key: 'pin',
+      label: t(pinned ? 'cc.action.unpin' : 'cc.action.pin'),
+      icon: pinned ? 'star' : 'star_border',
+      disabled: busy.value,
+    });
+  }
+  items.push({ key: 'copyTitle', label: t('workbenchCtx.copyTitle'), icon: 'content_copy', dividerBefore: items.length > 0 });
+  if (bucket === 'active') {
+    items.push({
+      key: 'archive',
+      label: t('cc.action.archive'),
+      icon: 'archive',
+      disabled: busy.value,
+      dividerBefore: true,
+    });
+  } else {
+    items.push({
+      key: 'restore',
+      label: t(bucket === 'deleted' ? 'cc.action.restore' : 'cc.action.unarchive'),
+      icon: bucket === 'deleted' ? 'restore_from_trash' : 'unarchive',
+      disabled: busy.value,
+      dividerBefore: true,
+    });
+  }
+  if (bucket !== 'deleted') {
+    items.push({
+      key: 'delete',
+      label: t('cc.action.delete'),
+      icon: 'delete_outline',
+      danger: true,
+      disabled: busy.value,
+    });
+  }
+  return items;
+});
+
+async function copyText(text: string) {
+  if (!text) return;
+  try {
+    await navigator.clipboard?.writeText(text);
+    Notify.create({ type: 'positive', message: t('workbenchCtx.copied'), timeout: 1600 });
+  } catch {
+    // ignore clipboard errors in restricted contexts
+  }
+}
+
+function onContextMenuAction(action: string) {
+  const tgt = ctxMenu.value.target;
+  if (!tgt) return;
+
+  if (tgt.kind === 'list') {
+    if (action === 'newConv') openNew();
+    else if (action === 'refresh') void cc.refresh();
+    return;
+  }
+
+  if (tgt.kind === 'exec') {
+    if (action === 'viewTalk') {
+      selectExec(tgt.exec.id);
+      tab.value = 'talk';
+    } else if (action === 'viewFiles') {
+      selectExec(tgt.exec.id);
+      tab.value = 'files';
+    } else if (action === 'copyExec') {
+      void copyText(tgt.exec.what || tgt.exec.executorName);
+    } else if (action === 'handoverNext') {
+      handover('spirit');
+    }
+    return;
+  }
+
+  const row = tgt.row;
+  if (action === 'continue') continueRow(row);
+  else if (action === 'approve') void approveRow(row);
+  else if (action === 'rename') openRenameRow(row);
+  else if (action === 'pin') void pinRow(row);
+  else if (action === 'copyTitle') void copyText(row.title);
+  else if (action === 'archive') void archiveTasks([row]);
+  else if (action === 'restore') void restoreTasks([row]);
+  else if (action === 'delete') void deleteTasks([row]);
+}
 </script>

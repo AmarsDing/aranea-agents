@@ -14,7 +14,11 @@
     </p>
     <p v-else-if="status === 'ok' && mails.length === 0" class="today-empty">{{ t('today.mail.empty') }}</p>
     <ul v-else class="today-tasks__list">
-      <li v-for="mail in mails" :key="mail.id">
+      <li
+        v-for="mail in mails"
+        :key="mail.id"
+        @contextmenu.prevent.stop="emit('itemContextmenu', $event, mail)"
+      >
         <router-link class="today-mail__row" to="/mail">
           <span class="today-mail__from">{{ senderName(mail.sender) }}</span>
           <span class="today-mail__time today-mono">{{ timeLabel(mail.received_at) }}</span>
@@ -33,6 +37,10 @@ import { clock, dayBounds } from '../../features/today/logic';
 import type { BlockStatus } from '../../features/today/useTodaySide';
 
 defineProps<{ mails: MailMessageRow[]; total: number; status: BlockStatus }>();
+
+const emit = defineEmits<{
+  itemContextmenu: [event: MouseEvent, mail: MailMessageRow];
+}>();
 
 const { t } = useI18n();
 

@@ -4,7 +4,7 @@
     卡片可拖动换栏（键盘用卡片上的「移到…」）；点卡片打开右侧详情，?task=<id> 可直达。
     数据与今日页同源；AI 在跑时进行中每 10 秒对一次账。
   -->
-  <q-page class="app-standard-page today-page tk-page">
+  <q-page class="app-standard-page today-page tk-page" @contextmenu="onPageContextMenu">
     <p
       class="today-live"
       :class="{ 'today-live--on': feedback.text }"
@@ -24,6 +24,7 @@
         class="today-panel tk-col"
         :class="`tk-col--${col}`"
         :aria-labelledby="`tk-col-${col}`"
+        @contextmenu.prevent.stop="openColContextMenu($event, col)"
       >
         <header class="today-panel__head">
           <h2 :id="`tk-col-${col}`" class="today-panel__title">
@@ -67,7 +68,10 @@
           @change="(evt: DragChange) => onDragChange(col, evt)"
         >
           <template #item="{ element }">
-            <li :class="{ 'tk-col__item--fixed': !isDraggable(element) }">
+            <li
+              :class="{ 'tk-col__item--fixed': !isDraggable(element) }"
+              @contextmenu.prevent.stop="openItemContextMenu($event, element)"
+            >
               <TaskCard
                 :task="element.task"
                 :run="element.run"
@@ -113,6 +117,17 @@
       @changed="refreshAll"
       @say="say"
     />
+
+    <AppContextMenu
+      :visible="ctxMenu.visible"
+      :x="ctxMenu.x"
+      :y="ctxMenu.y"
+      :title="ctxMenuTitle"
+      :meta="ctxMenuMeta"
+      :items="ctxMenuItems"
+      @select="onContextMenuAction"
+      @close="closeContextMenu"
+    />
   </q-page>
 </template>
 
@@ -122,6 +137,8 @@ import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import draggable from 'vuedraggable';
 import TaskCard from '../components/tasks/TaskCard.vue';
+import AppContextMenu, { type AppContextMenuItem } from '../components/common/AppContextMenu.vue';
+import { shouldAllowNativeContextMenu } from '../composables/useContextMenuGuard';
 import CodingTaskDetailDrawer from '../features/tasks/components/CodingTaskDetailDrawer.vue';
 import TaskDetailDrawer from '../features/tasks/components/TaskDetailDrawer.vue';
 import { attentionQuery, readAttentionLocation } from '../features/company/attentionLocation';
@@ -397,4 +414,152 @@ onUnmounted(() => {
   clearTimeout(sayTimer);
   clearInterval(clockTimer);
 });
+
+type TasksCtxTarget =
+  | { kind: 'item'; item: BoardItem }
+  | { kind: 'column'; col: BoardColumn };
+
+const ctxMenu = ref<{ visible: boolean; x: number; y: number; target: TasksCtxTarget | null }>({
+  visible: false,
+  x: 0,
+  y: 0,
+  target: null,
+});
+
+function closeContextMenu() {
+  ctxMenu.value.visible = false;
+}
+
+function onPageContextMenu(event: MouseEvent) {
+  if (shouldAllowNativeContextMenu(event)) return;
+  event.preventDefault();
+  closeContextMenu();
+}
+
+function openItemContextMenu(event: MouseEvent, item: BoardItem) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'item', item } };
+}
+
+function openColContextMenu(event: MouseEvent, col: BoardColumn) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'column', col } };
+}
+
+const ctxMenuTitle = computed(() => {
+  const tgt = ctxMenu.value.target;
+  if (!tgt) return '';
+  if (tgt.kind === 'column') return t(`taskBoard.col.${tgt.col}`);
+  return tgt.item.task?.title || tgt.item.run?.title || '';
+});
+
+const ctxMenuMeta = computed(() => {
+  const tgt = ctxMenu.value.target;
+  if (!tgt) return '';
+  if (tgt.kind === 'column') return `${lists[tgt.col].length}`;
+  return t(`taskBoard.col.${tgt.item.column}`);
+});
+
+const ctxMenuItems = computed<AppContextMenuItem[]>(() => {
+  const tgt = ctxMenu.value.target;
+  if (!tgt) return [];
+
+  if (tgt.kind === 'column') {
+    return [
+      { key: 'newTask', label: t('workbenchCtx.newTask'), icon: 'add' },
+      { key: 'newCoding', label: t('workbenchCtx.newCoding'), icon: 'terminal' },
+      { key: 'refresh', label: t('workbenchCtx.refresh'), icon: 'refresh', dividerBefore: true },
+    ];
+  }
+
+  const item = tgt.item;
+  const busy = isBusy(item);
+  const items: AppContextMenuItem[] = [
+    { key: 'open', label: t('workbenchCtx.openDetail'), icon: 'visibility' },
+  ];
+
+  const moveLabels: Record<BoardColumn, { label: string; icon: string }> = {
+    todo: {
+      label: item.column === 'done' ? t('workbenchCtx.reopenTask') : t('workbenchCtx.backToTodo'),
+      icon: item.column === 'done' ? 'refresh' : 'undo',
+    },
+    doing: {
+      label: item.column === 'review' ? t('workbenchCtx.reworkTask') : t('workbenchCtx.startTask'),
+      icon: item.column === 'review' ? 'replay' : 'play_arrow',
+    },
+    review: { label: t('taskBoard.col.review'), icon: 'rate_review' },
+    done: {
+      label: item.column === 'review' ? t('workbenchCtx.acceptTask') : t('workbenchCtx.markDone'),
+      icon: 'check_circle_outline',
+    },
+  };
+
+  let firstMove = true;
+  for (const col of BOARD_COLUMNS) {
+    if (col === item.column) continue;
+    if (moveAction(item, col) !== null) {
+      items.push({
+        key: `move:${col}`,
+        label: moveLabels[col].label,
+        icon: moveLabels[col].icon,
+        disabled: busy,
+        dividerBefore: firstMove,
+      });
+      firstMove = false;
+    }
+  }
+
+  if (item.run?.sessionId) {
+    items.push({
+      key: 'openSession',
+      label: t('workbenchCtx.openConversation'),
+      icon: 'chat_bubble_outline',
+      dividerBefore: true,
+    });
+  }
+  if (item.task && item.column !== 'done') {
+    items.push({
+      key: 'assign',
+      label: t('workbenchCtx.assignToAi'),
+      icon: 'send',
+      dividerBefore: !item.run?.sessionId,
+    });
+  }
+  items.push({ key: 'copyTitle', label: t('workbenchCtx.copyTitle'), icon: 'content_copy', dividerBefore: true });
+  return items;
+});
+
+async function copyTaskTitle(text: string) {
+  if (!text) return;
+  try {
+    await navigator.clipboard?.writeText(text);
+    say(t('workbenchCtx.copied'));
+  } catch {
+    // ignore clipboard errors
+  }
+}
+
+function onContextMenuAction(action: string) {
+  const tgt = ctxMenu.value.target;
+  if (!tgt) return;
+
+  if (tgt.kind === 'column') {
+    if (action === 'newTask') openAssign();
+    else if (action === 'newCoding') openAssign({ to: 'tool' });
+    else if (action === 'refresh') void refreshAll();
+    return;
+  }
+
+  const item = tgt.item;
+  if (action === 'open') {
+    openItem(item);
+  } else if (action.startsWith('move:')) {
+    const to = action.slice(5) as BoardColumn;
+    void moveItem(item, to);
+  } else if (action === 'openSession' && item.run?.sessionId) {
+    void router.push({ path: '/conversations', query: { session: item.run.sessionId } });
+  } else if (action === 'assign' && item.task) {
+    openAssign({ text: item.task.title });
+  } else if (action === 'copyTitle') {
+    void copyTaskTitle(item.task?.title || item.run?.title || '');
+  }
+}
 </script>

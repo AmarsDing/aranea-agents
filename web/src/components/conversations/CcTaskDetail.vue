@@ -123,6 +123,7 @@
               :class="{ 'cc-node--on': e.id === execId }"
               :aria-pressed="e.id === execId"
               @click="emit('select-exec', e.id)"
+              @contextmenu.prevent.stop="emit('exec-contextmenu', $event, e)"
             >
               <CcGlyph :executor="e.executor" :name="e.executorName" size="xs" />
               <span class="cc-node__who">{{ e.executorName }}</span>
@@ -138,6 +139,7 @@
             :aria-pressed="step.id === execId"
             :aria-label="`${step.executorName} · ${t(`cc.light.${execLight(step)}`)}`"
             @click="emit('select-exec', step.id)"
+            @contextmenu.prevent.stop="emit('exec-contextmenu', $event, step)"
           >
             <CcGlyph :executor="step.executor" :name="step.executorName" />
             <span class="cc-node__who"
@@ -365,6 +367,7 @@ const emit = defineEmits<{
   restore: [];
   delete: [];
   'select-workspace': [payload: { libId: string; dir: string; name: string }];
+  'exec-contextmenu': [event: MouseEvent, exec: Execution];
 }>();
 const { t } = useI18n();
 const pureChat = computed(() => isPureChat(props.task));

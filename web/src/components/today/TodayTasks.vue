@@ -25,7 +25,11 @@
         </p>
         <p v-else-if="tasksStatus === 'ok' && todo.length === 0" class="today-empty">{{ t('today.tasks.empty') }}</p>
         <ul v-else class="tk-list">
-          <li v-for="task in todo" :key="task.id">
+          <li
+            v-for="task in todo"
+            :key="task.id"
+            @contextmenu.prevent.stop="emit('itemContextmenu', $event, { kind: 'task', task })"
+          >
             <TaskCard
               :task="task"
               :busy="taskBusy.has(task.id)"
@@ -45,7 +49,12 @@
         <details v-if="notes.length > 0" class="today-notes">
           <summary class="today-notes__summary">{{ t('today.notes.title', { n: notes.length }) }}</summary>
           <ul class="today-tasks__list">
-            <li v-for="item in notes" :key="item.id" class="today-tasks__row">
+            <li
+              v-for="item in notes"
+              :key="item.id"
+              class="today-tasks__row"
+              @contextmenu.prevent.stop="emit('itemContextmenu', $event, { kind: 'note', note: item })"
+            >
               <span class="today-tasks__title">{{ item.title }}</span>
               <button type="button" class="today-link" @click="emit('dismissNote', item)">
                 {{ t('today.notes.dismiss') }}
@@ -77,7 +86,11 @@
         {{ t('today.delegated.empty') }}
       </p>
       <ul v-else class="tk-list" aria-live="polite">
-        <li v-for="row in visibleRuns" :key="row.id">
+        <li
+          v-for="row in visibleRuns"
+          :key="row.id"
+          @contextmenu.prevent.stop="emit('itemContextmenu', $event, { kind: 'run', task: aiTask(row), run: row })"
+        >
           <TaskCard
             :task="aiTask(row)"
             :run="row"
@@ -87,7 +100,11 @@
             @accept="emit('accept', row)"
           />
         </li>
-        <li v-for="task in doing" :key="task.id">
+        <li
+          v-for="task in doing"
+          :key="task.id"
+          @contextmenu.prevent.stop="emit('itemContextmenu', $event, { kind: 'task', task })"
+        >
           <TaskCard
             :task="task"
             :busy="taskBusy.has(task.id)"
@@ -135,6 +152,11 @@ const props = defineProps<{
   now: Date;
 }>();
 
+export type TodayTaskContextTarget =
+  | { kind: 'task'; task: OfficeTaskRow }
+  | { kind: 'run'; task: OfficeTaskRow | null; run: DelegatedRow }
+  | { kind: 'note'; note: OfficeTaskRow };
+
 const emit = defineEmits<{
   open: [task: OfficeTaskRow | null, run: DelegatedRow | null];
   complete: [task: OfficeTaskRow];
@@ -144,6 +166,7 @@ const emit = defineEmits<{
   dismissNote: [note: OfficeTaskRow];
   /** 待验收的验收通过 */
   accept: [row: DelegatedRow];
+  itemContextmenu: [event: MouseEvent, target: TodayTaskContextTarget];
 }>();
 
 const { t } = useI18n();

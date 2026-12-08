@@ -9,6 +9,7 @@
       'today-page--onboarding': onboarding.visible.value,
       'today-page--mission-focus': missionFocus,
     }"
+    @contextmenu="onPageContextMenu"
   >
     <!-- 不再有「更新于 / 刷新」一行：数据每 30 秒和切回页面时自动刷新；操作结果浮在右上角 -->
     <p
@@ -80,6 +81,7 @@
           :status="side.eventsStatus.value"
           :now="nowIso"
           @pick="pickFromTimeline"
+          @item-contextmenu="openTimelineContextMenu"
         />
         <TodayTasks
           class="today-panel"
@@ -91,6 +93,7 @@
           @dispatch="onDispatch"
           @undo="onUndo"
           @dismiss-note="side.dismissNote($event.id)"
+          @item-contextmenu="openTaskContextMenu"
         />
       </div>
       <div class="today-side">
@@ -99,6 +102,7 @@
           :mails="side.mails.value"
           :total="side.mailTotal.value"
           :status="side.mailsStatus.value"
+          @item-contextmenu="openMailContextMenu"
         />
         <TodayTasks
           class="today-panel"
@@ -109,6 +113,7 @@
           @move="onMove"
           @dispatch="onDispatch"
           @accept="onAccept"
+          @item-contextmenu="openTaskContextMenu"
         />
       </div>
     </div>
@@ -123,6 +128,17 @@
       @updated="lastDetail = $event"
       @say="say"
     />
+
+    <AppContextMenu
+      :visible="ctxMenu.visible"
+      :x="ctxMenu.x"
+      :y="ctxMenu.y"
+      :title="ctxMenuTitle"
+      :meta="ctxMenuMeta"
+      :items="ctxMenuItems"
+      @select="onContextMenuAction"
+      @close="closeContextMenu"
+    />
   </q-page>
 </template>
 
@@ -133,12 +149,14 @@ import { useI18n } from 'vue-i18n';
 import TodayMissionPanel from '../components/today/TodayMissionPanel.vue';
 import TodayMail from '../components/today/TodayMail.vue';
 import TodayOnboardingCard from '../components/today/TodayOnboardingCard.vue';
-import TodayTasks from '../components/today/TodayTasks.vue';
+import TodayTasks, { type TodayTaskContextTarget } from '../components/today/TodayTasks.vue';
 import TodayTimeline from '../components/today/TodayTimeline.vue';
+import AppContextMenu, { type AppContextMenuItem } from '../components/common/AppContextMenu.vue';
+import { shouldAllowNativeContextMenu } from '../composables/useContextMenuGuard';
 import TaskDetailDrawer from '../features/tasks/components/TaskDetailDrawer.vue';
 import { openAssign } from '../features/conversations/assign';
 import type { InboxAction, InboxItemRow } from '../features/approval/api';
-import type { OfficeTaskRow } from '../features/office/types';
+import type { MailMessageRow, OfficeTaskRow } from '../features/office/types';
 import type { BoardColumn } from '../features/tasks/board';
 import { useTaskDispatch } from '../features/tasks/useTaskDispatch';
 import type { Recipient } from '../features/today/command';
@@ -150,6 +168,7 @@ import {
   dayBounds,
   inboxHeadline,
   type DelegatedRow,
+  type TimelineEntry,
 } from '../features/today/logic';
 import { COMMAND_DONE_EVENT, type CommandDoneDetail } from '../features/today/useCommandRunner';
 import { useInbox } from '../features/today/useInbox';
@@ -416,5 +435,181 @@ async function onComplete(task: OfficeTaskRow) {
 async function onUndo(task: OfficeTaskRow) {
   lastDone.value = null;
   await side.reopenTask(task.id);
+}
+
+type TodayCtxTarget =
+  | TodayTaskContextTarget
+  | { kind: 'timeline'; entry: TimelineEntry }
+  | { kind: 'mail'; mail: MailMessageRow };
+
+const ctxMenu = ref<{ visible: boolean; x: number; y: number; target: TodayCtxTarget | null }>({
+  visible: false,
+  x: 0,
+  y: 0,
+  target: null,
+});
+
+function closeContextMenu() {
+  ctxMenu.value.visible = false;
+}
+
+function onPageContextMenu(event: MouseEvent) {
+  if (shouldAllowNativeContextMenu(event)) return;
+  event.preventDefault();
+  closeContextMenu();
+}
+
+function openTaskContextMenu(event: MouseEvent, target: TodayTaskContextTarget) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target };
+}
+
+function openTimelineContextMenu(event: MouseEvent, entry: TimelineEntry) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'timeline', entry } };
+}
+
+function openMailContextMenu(event: MouseEvent, mail: MailMessageRow) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'mail', mail } };
+}
+
+const ctxMenuTitle = computed(() => {
+  const tgt = ctxMenu.value.target;
+  if (!tgt) return '';
+  if (tgt.kind === 'task') return tgt.task.title;
+  if (tgt.kind === 'run') return tgt.run.title;
+  if (tgt.kind === 'note') return tgt.note.title;
+  if (tgt.kind === 'timeline') return tgt.entry.title;
+  return tgt.mail.subject || t('today.mail.noSubject');
+});
+
+const ctxMenuMeta = computed(() => {
+  const tgt = ctxMenu.value.target;
+  if (!tgt) return '';
+  if (tgt.kind === 'timeline') return clock(tgt.entry.at);
+  if (tgt.kind === 'mail') return tgt.mail.sender;
+  if (tgt.kind === 'run') return t(`today.delegated.state.${tgt.run.state}`);
+  return '';
+});
+
+const ctxMenuItems = computed<AppContextMenuItem[]>(() => {
+  const tgt = ctxMenu.value.target;
+  if (!tgt) return [];
+
+  if (tgt.kind === 'task') {
+    const busy = side.taskBusy.value.has(tgt.task.id);
+    const items: AppContextMenuItem[] = [
+      { key: 'openTask', label: t('workbenchCtx.openDetail'), icon: 'visibility' },
+      tgt.task.status === 'doing'
+        ? { key: 'moveTodo', label: t('workbenchCtx.backToTodo'), icon: 'undo', disabled: busy, dividerBefore: true }
+        : { key: 'moveDoing', label: t('workbenchCtx.startTask'), icon: 'play_arrow', disabled: busy, dividerBefore: true },
+      { key: 'completeTask', label: t('workbenchCtx.markDone'), icon: 'check_circle_outline', disabled: busy },
+      { key: 'assignTask', label: t('workbenchCtx.assignToAi'), icon: 'send', dividerBefore: true },
+      { key: 'copy', label: t('workbenchCtx.copyTitle'), icon: 'content_copy', dividerBefore: true },
+    ];
+    return items;
+  }
+
+  if (tgt.kind === 'run') {
+    const busy = Boolean(tgt.run.officeTaskId && side.taskBusy.value.has(tgt.run.officeTaskId));
+    const items: AppContextMenuItem[] = [
+      { key: 'openRun', label: t('workbenchCtx.openDetail'), icon: 'visibility' },
+    ];
+    if (tgt.run.state === 'review' && tgt.run.officeTaskId) {
+      items.push({
+        key: 'acceptRun',
+        label: t('workbenchCtx.acceptTask'),
+        icon: 'check_circle_outline',
+        disabled: busy,
+        dividerBefore: true,
+      });
+    }
+    if (tgt.run.sessionId) {
+      items.push({
+        key: 'openRunSession',
+        label: t('workbenchCtx.openConversation'),
+        icon: 'chat_bubble_outline',
+        dividerBefore: true,
+      });
+    }
+    items.push({ key: 'copy', label: t('workbenchCtx.copyTitle'), icon: 'content_copy', dividerBefore: true });
+    return items;
+  }
+
+  if (tgt.kind === 'note') {
+    return [
+      { key: 'assignNote', label: t('workbenchCtx.assignToAi'), icon: 'send' },
+      { key: 'copy', label: t('workbenchCtx.copyContent'), icon: 'content_copy', dividerBefore: true },
+      { key: 'dismissNote', label: t('workbenchCtx.dismissNote'), icon: 'close', dividerBefore: true },
+    ];
+  }
+
+  if (tgt.kind === 'timeline') {
+    const items: AppContextMenuItem[] = [];
+    if (tgt.entry.inboxId) {
+      items.push({ key: 'pickTimeline', label: t('workbenchCtx.focusItem'), icon: 'center_focus_strong' });
+    } else if (tgt.entry.to) {
+      items.push({ key: 'openTimelineTo', label: t('workbenchCtx.openSchedule'), icon: 'event' });
+    }
+    items.push({ key: 'copy', label: t('workbenchCtx.copyTitle'), icon: 'content_copy', dividerBefore: items.length > 0 });
+    return items;
+  }
+
+  return [
+    { key: 'openMail', label: t('workbenchCtx.openMail'), icon: 'mail' },
+    { key: 'assignMail', label: t('workbenchCtx.assignToAi'), icon: 'send', dividerBefore: true },
+    { key: 'copy', label: t('workbenchCtx.copyTitle'), icon: 'content_copy', dividerBefore: true },
+  ];
+});
+
+async function copyTodayText(text: string) {
+  if (!text) return;
+  try {
+    await navigator.clipboard?.writeText(text);
+    say(t('workbenchCtx.copied'));
+  } catch {
+    // ignore clipboard errors
+  }
+}
+
+function onContextMenuAction(action: string) {
+  const tgt = ctxMenu.value.target;
+  if (!tgt) return;
+
+  if (action === 'copy') {
+    void copyTodayText(ctxMenuTitle.value);
+    return;
+  }
+
+  if (tgt.kind === 'task') {
+    if (action === 'openTask') openTask(tgt.task, null);
+    else if (action === 'moveDoing') void onMove(tgt.task, 'doing');
+    else if (action === 'moveTodo') void onMove(tgt.task, 'todo');
+    else if (action === 'completeTask') void onComplete(tgt.task);
+    else if (action === 'assignTask') openAssign({ text: tgt.task.title });
+    return;
+  }
+
+  if (tgt.kind === 'run') {
+    if (action === 'openRun') openTask(tgt.task, tgt.run);
+    else if (action === 'acceptRun') void onAccept(tgt.run);
+    else if (action === 'openRunSession' && tgt.run.sessionId) {
+      void router.push({ path: '/conversations', query: { session: tgt.run.sessionId } });
+    }
+    return;
+  }
+
+  if (tgt.kind === 'note') {
+    if (action === 'assignNote') openAssign({ text: tgt.note.title });
+    else if (action === 'dismissNote') void side.dismissNote(tgt.note.id);
+    return;
+  }
+
+  if (tgt.kind === 'timeline') {
+    if (action === 'pickTimeline' && tgt.entry.inboxId) pickFromTimeline(tgt.entry.inboxId);
+    else if (action === 'openTimelineTo' && tgt.entry.to) void router.push(tgt.entry.to);
+    return;
+  }
+
+  if (action === 'openMail') void router.push('/mail');
+  else if (action === 'assignMail') openAssign({ text: tgt.mail.subject || t('today.mail.noSubject') });
 }
 </script>
