@@ -613,6 +613,11 @@ func (p *ActivityProjector) OnError(ctx context.Context, errMsg, errType, errCod
 	now := time.Now()
 	p.mu.Lock()
 	p.errorProjected = true
+	// FR-12（89 批次3）+ 澄清/续跑任务收尾修复：无论 task 是否在 activeTask 中
+	// （ParentTaskID != "" 的澄清续跑 / synthesis turn 不会在 activeTask 中建档），
+	// 只要本轮进入 OnError 即标记 turnFailed=true，防止 OnTurnEnd 将失败的续跑
+	// 误收尾为 completed（且仍阻止 root turn 的 cancel fallback 补发第二个终态）。
+	p.turnFailed = true
 	task, ok := p.activeTask[meta.TaskID]
 	if ok {
 		task.Status = biz.TaskStatusFailed
@@ -620,11 +625,6 @@ func (p *ActivityProjector) OnError(ctx context.Context, errMsg, errType, errCod
 		task.UpdatedAt = now
 		task.Version++
 		delete(p.activeTask, meta.TaskID)
-		// FR-12（89 批次3）：root task 已在此终态化并即将发布 task.failed，
-		// 置 turnFailed 阻止 OnTurnEnd 的 cancel fallback 补发第二个终态
-		// task 事件（duplicate_terminal 违例）；后续 OnTurnEnd 的 turn 终态
-		// 事件也据此携带 failed 而非 completed。
-		p.turnFailed = true
 	}
 	p.mu.Unlock()
 	// System-push continuation: skip task.failed emission (preserve original
@@ -1358,6 +1358,10 @@ func (p *ActivityProjector) OnTurnEnd(ctx context.Context, meta ProjectMeta, can
 func (p *ActivityProjector) publishTerminalTask(ctx context.Context, task biz.Task) {
 	if task.Status == biz.TaskStatusCancelled {
 		p.seq.Publish(ctx, biz.NewTaskCancelledEvent(task))
+		return
+	}
+	if task.Status == biz.TaskStatusFailed {
+		p.seq.Publish(ctx, biz.NewTaskFailedEvent(task))
 		return
 	}
 	p.seq.Publish(ctx, biz.NewTaskCompletedEvent(task))

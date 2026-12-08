@@ -121,3 +121,36 @@ func TestProjector_FR12_ErrorThenNormalEnd_TurnFailedNoDupTask(t *testing.T) {
 		t.Fatalf("FR-12: turn status = %q, want failed (turnFailed flag set by OnError)", turnEv.Turn.Status)
 	}
 }
+
+// 5. ParentTaskID != ""（澄清续跑 / synthesis 续跑）：OnError 跳过即时 task.failed
+// 后，OnTurnEnd 必须把 turn 与 parent task 收尾为 failed（TaskFailedEvent），
+// 不得误发 TaskCompletedEvent(status=completed)。
+func TestProjector_ParentTaskErrorThenEnd_EmitsTaskFailedNotCompleted(t *testing.T) {
+	capture := &capturingSequencer{}
+	p := NewActivityProjector(capture, NewDefaultSeqAssigner(), nil)
+	ctx := context.Background()
+	meta := ProjectMeta{
+		SpiritSessionID: "sess-1",
+		SessionID:       "sess-1",
+		TaskID:          "ignored-new-task",
+		ParentTaskID:    "parent-clarify-task",
+		TurnID:          "turn-resume-1",
+		AgentKey:        "__spirit__",
+	}
+	p.OnTurnStart(ctx, meta)
+	capture.events = nil
+
+	p.OnError(ctx, "401 Unauthorized", "stream_error", "")
+	p.OnTurnEnd(ctx, p.meta, false)
+
+	counts, total, lastStatus := fr12TerminalKinds(capture)
+	if total != 1 || counts[biz.EventKindTaskFailed] != 1 {
+		t.Fatalf("parent-task error must emit exactly 1 task.failed, got total=%d counts=%v", total, counts)
+	}
+	if lastStatus[biz.EventKindTaskFailed] != biz.TaskStatusFailed {
+		t.Fatalf("parent-task failed status = %s, want failed", lastStatus[biz.EventKindTaskFailed])
+	}
+	if counts[biz.EventKindTaskCompleted] != 0 {
+		t.Fatalf("parent-task error must not emit task.completed, got counts=%v", counts)
+	}
+}
