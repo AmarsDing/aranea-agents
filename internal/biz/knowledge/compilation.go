@@ -197,6 +197,17 @@ type CollectionLintReport struct {
 	MissingSummaryAlpha int             `json:"missing_summary_alpha"`
 	PendingProposals    int             `json:"pending_proposals"`
 	Issues              []LintIssueItem `json:"issues"`
+	// VisionQueue 图片识别后台队列（进程级）；CompileJob 本库最近一次知识编译进度（服务层填充）。
+	VisionQueue *QueueInfo `json:"vision_queue,omitempty"`
+	CompileJob  any        `json:"compile_job,omitempty"`
+}
+
+// QueueInfo 后台队列状态。
+type QueueInfo struct {
+	Pending  int `json:"pending"`
+	InFlight int `json:"in_flight"`
+	Done     int `json:"done"`
+	Failed   int `json:"failed"`
 }
 
 // DocumentChunkView E3 文档分段检查器单块视图。

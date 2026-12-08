@@ -73,6 +73,7 @@ func (c *DynamicLLMCaller) Call(ctx context.Context, req biz.LLMCallRequest) (st
 	// P2-5：透传思考强度路由决策（按次调用维度，主模型与降级候选同档——
 	// effort 属于任务而非模型）。
 	cfg.ThinkingEffort = req.ThinkingEffort
+	cfg.MaxOutputTokens = req.MaxOutputTokens
 	msgs := buildMessages(req.System, req.User, req.Images...)
 	modelName := strings.TrimSpace(req.Model)
 	text, _, promptTok, completionTok, _, err := fn(ctx, c.hc, cfg, modelName, msgs)
@@ -91,6 +92,7 @@ func (c *DynamicLLMCaller) Call(ctx context.Context, req biz.LLMCallRequest) (st
 		return "", 0, err
 	}
 	fbCfg.ThinkingEffort = req.ThinkingEffort
+	fbCfg.MaxOutputTokens = req.MaxOutputTokens
 	// K3 降级：流程日志（ctx 无 TraceEmitter 时静默跳过，同 cascade 约定）。
 	if em := event.TraceEmitterFromContext(ctx); em != nil {
 		em.LogWarn("chat.llm.fallback", "模型降级重试", err.Error(),

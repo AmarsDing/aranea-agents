@@ -8,6 +8,7 @@ import (
 
 	"aranea-agents/internal/biz"
 	bizknowledge "aranea-agents/internal/biz/knowledge"
+	"aranea-agents/internal/knowledge"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/auth"
 )
@@ -162,6 +163,15 @@ func (s *KnowledgeService) ServeRetryPendingVision(w http.ResponseWriter, r *htt
 	if _, ok := s.governanceCollection(w, r, collectionID, true); !ok {
 		return
 	}
+	// 12-08：有后台识别队列时直接入队（原先只重置状态，同步循环的内存快照不变，要等重启才会补处理）。
+	if queued, wired, err := knowledge.EnqueuePendingVision(r.Context(), s.uc, collectionID); wired {
+		if err != nil {
+			writeKnowledgeGovErr(w, err)
+			return
+		}
+		writeKnowledgeJSON(w, http.StatusOK, map[string]any{"reset_count": queued, "queued_count": queued})
+		return
+	}
 	n, err := s.uc.ResetPendingVisionDocuments(r.Context(), collectionID)
 	if err != nil {
 		writeKnowledgeGovErr(w, err)
@@ -185,6 +195,15 @@ func (s *KnowledgeService) ServeCollectionLint(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		writeKnowledgeGovErr(w, err)
 		return
+	}
+	// 12-08：图片识别后台队列与知识编译进度一并给出（队列是进程级的，跨库共享）。
+	if st, ok := knowledge.VisionQueueStats(); ok {
+		rep.VisionQueue = &bizknowledge.QueueInfo{Pending: st.Pending, InFlight: st.InFlight, Done: st.TotalDone, Failed: st.TotalFailed}
+	}
+	if s.compile != nil {
+		if view, ok := s.compile.Current(collectionID); ok {
+			rep.CompileJob = view
+		}
 	}
 	writeKnowledgeJSON(w, http.StatusOK, rep)
 }
@@ -400,4 +419,52 @@ func (s *KnowledgeService) ServeDeleteHitTestCase(w http.ResponseWriter, r *http
 		return
 	}
 	writeKnowledgeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// ServeCompileJobs 知识编译任务（12-08）：
+//
+//	POST /v1/knowledge/collections/{id}/compile-jobs          发起（库写权限）；body = CompileRequest
+//	GET  /v1/knowledge/collections/{id}/compile-jobs/current  最近一次任务的进度（库读权限）
+//	POST /v1/knowledge/collections/{id}/compile-jobs/cancel   取消正在跑的任务（库写权限）
+func (s *KnowledgeService) ServeCompileJobs(w http.ResponseWriter, r *http.Request, collectionID, action string) {
+	mutate := action != "current"
+	if _, ok := s.governanceCollection(w, r, collectionID, mutate); !ok {
+		return
+	}
+	if s.compile == nil {
+		writeKnowledgeErr(w, http.StatusServiceUnavailable, "knowledge compiler not configured")
+		return
+	}
+	switch action {
+	case "current":
+		view, ok := s.compile.Current(collectionID)
+		if !ok {
+			writeKnowledgeJSON(w, http.StatusOK, map[string]any{"job": nil})
+			return
+		}
+		writeKnowledgeJSON(w, http.StatusOK, map[string]any{"job": view})
+	case "cancel":
+		writeKnowledgeJSON(w, http.StatusOK, map[string]any{"cancelled": s.compile.Cancel(collectionID)})
+	case "start":
+		var req knowledge.CompileRequest
+		if r.Body != nil {
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err.Error() != "EOF" {
+				writeKnowledgeErr(w, http.StatusBadRequest, "invalid json")
+				return
+			}
+		}
+		req.CollectionID = collectionID
+		view, err := s.compile.Start(r.Context(), req)
+		if err != nil {
+			if apierror.IsCode(err, apierror.CodeConflict) {
+				writeKnowledgeJSON(w, http.StatusConflict, map[string]any{"error": "a compile job is already running", "job": view})
+				return
+			}
+			writeKnowledgeGovErr(w, err)
+			return
+		}
+		writeKnowledgeJSON(w, http.StatusAccepted, map[string]any{"job": view})
+	default:
+		writeKnowledgeErr(w, http.StatusNotFound, "not found")
+	}
 }

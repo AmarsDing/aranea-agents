@@ -229,6 +229,7 @@
       :collection-id="selectedId"
       @open-doc="onOpenDocFromLint"
       @refreshed="refreshExplorerTree"
+      @switch-vault="onSwitchVaultFromLint"
     />
     <!-- G1 树 hover「上传文件到此」：隐藏文件输入，pendingUploadTarget 置位时触发 -->
     <input ref="uploadFileInput" type="file" multiple class="hidden" @change="onUploadInputChange" />
@@ -439,6 +440,14 @@ watch(
 watch(removedDocId, (id) => {
   if (id) workbench.onDocRemoved(id);
 });
+
+/** 体检弹框「打开编译库」：切到编译结果所在的团队库并关闭弹框。 */
+async function onSwitchVaultFromLint(id: string) {
+  lintOpen.value = false;
+  // 编译库可能是本次任务刚建的：先刷新库列表再切换。
+  await loadCollections();
+  onSwitchVault(id);
+}
 
 function onSwitchVault(id: string) {
   if (id && id !== selectedId.value) selectedId.value = id;

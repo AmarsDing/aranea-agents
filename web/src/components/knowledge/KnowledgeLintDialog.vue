@@ -16,6 +16,7 @@
         <q-tab name="lint" label="体检与告警" />
         <q-tab name="ingest" label="收录与清理" />
         <q-tab name="wiki" label="规约与流水" />
+        <q-tab name="compile" label="知识编译" />
       </q-tabs>
       <q-separator />
 
@@ -37,9 +38,7 @@
             </div>
             <div class="kb-lint-stat">
               <span class="kb-lint-stat__label">失败 / 缺视觉</span>
-              <span class="kb-lint-stat__val kb-mono">
-                {{ lint.error_docs }} / {{ lint.pending_vision_docs }}
-              </span>
+              <span class="kb-lint-stat__val kb-mono"> {{ lint.error_docs }} / {{ lint.pending_vision_docs }} </span>
             </div>
             <div class="kb-lint-stat">
               <span class="kb-lint-stat__label">过期 / 孤儿 / 待审</span>
@@ -47,6 +46,11 @@
                 {{ lint.stale_docs }} / {{ lint.orphan_docs }} / {{ lint.pending_proposals }}
               </span>
             </div>
+          </div>
+
+          <div v-if="lint?.vision_queue" class="kb-mono text-caption q-mt-sm" aria-live="polite">
+            图片识别队列：排队 {{ lint.vision_queue.pending }} · 进行中 {{ lint.vision_queue.in_flight }} · 已完成
+            {{ lint.vision_queue.done }} · 失败 {{ lint.vision_queue.failed }}
           </div>
 
           <div v-if="lint?.sync_error" class="kb-lint-alert q-mt-sm">
@@ -91,14 +95,7 @@
                 <q-item-label caption>{{ item.message }}</q-item-label>
               </q-item-section>
               <q-item-section v-if="item.doc_id" side>
-                <q-btn
-                  flat
-                  dense
-                  size="xs"
-                  no-caps
-                  label="查看"
-                  @click="$emit('open-doc', item.doc_id)"
-                />
+                <q-btn flat dense size="xs" no-caps label="查看" @click="$emit('open-doc', item.doc_id)" />
               </q-item-section>
             </q-item>
           </q-list>
@@ -135,8 +132,24 @@
             </div>
 
             <div class="row items-center q-gutter-sm q-mt-md">
-              <q-btn unelevated dense no-caps color="primary" label="保存规则" :loading="savingConfig" @click="onSaveConfig" />
-              <q-btn flat dense no-caps icon="calculate" label="试算存量清理" :loading="pruning" @click="onPreviewPrune" />
+              <q-btn
+                unelevated
+                dense
+                no-caps
+                color="primary"
+                label="保存规则"
+                :loading="savingConfig"
+                @click="onSaveConfig"
+              />
+              <q-btn
+                flat
+                dense
+                no-caps
+                icon="calculate"
+                label="试算存量清理"
+                :loading="pruning"
+                @click="onPreviewPrune"
+              />
               <q-btn
                 v-if="prunePreview && prunePreview.remove_docs > 0"
                 flat
@@ -152,11 +165,17 @@
 
             <div v-if="prunePreview" class="kb-prune-box q-mt-md">
               <div class="kb-mono text-caption">
-                试算结果：总计 {{ prunePreview.total_docs }} 篇 · 保留 {{ prunePreview.keep_docs }} 篇（{{ prunePreview.keep_chunks }} 块）· 将移除
-                {{ prunePreview.remove_docs }} 篇（{{ prunePreview.remove_chunks }} 块，不碰磁盘原文件）
+                试算结果：总计 {{ prunePreview.total_docs }} 篇 · 保留 {{ prunePreview.keep_docs }} 篇（{{
+                  prunePreview.keep_chunks
+                }}
+                块）· 将移除 {{ prunePreview.remove_docs }} 篇（{{ prunePreview.remove_chunks }} 块，不碰磁盘原文件）
               </div>
               <div v-if="prunePreview.remove_by_top_dir?.length" class="q-mt-xs">
-                <div v-for="d in prunePreview.remove_by_top_dir.slice(0, 8)" :key="d.top_dir" class="kb-mono text-caption">
+                <div
+                  v-for="d in prunePreview.remove_by_top_dir.slice(0, 8)"
+                  :key="d.top_dir"
+                  class="kb-mono text-caption"
+                >
                   · {{ d.top_dir }}：{{ d.doc_count }} 篇 / {{ d.chunk_count }} 块
                 </div>
               </div>
@@ -173,7 +192,16 @@
                 <q-tooltip>Agent 读写本库时会遵循此规约，定义收录范围、命名规则与更新方式</q-tooltip>
               </q-btn>
               <q-space />
-              <q-btn unelevated dense no-caps size="sm" color="primary" label="保存规约" :loading="savingGuide" @click="onSaveGuide" />
+              <q-btn
+                unelevated
+                dense
+                no-caps
+                size="sm"
+                color="primary"
+                label="保存规约"
+                :loading="savingGuide"
+                @click="onSaveGuide"
+              />
             </div>
             <q-input v-model="guideText" type="textarea" rows="8" dense outlined class="kb-mono" />
           </div>
@@ -193,16 +221,121 @@
             <div v-else class="kb-lint-empty">暂无编译与变更记录。</div>
           </div>
         </q-tab-panel>
+        <!-- 4. 知识编译（D3/D4，12-08）：手动发起、后台执行、进度轮询 -->
+        <q-tab-panel name="compile" class="q-pa-md">
+          <div class="kb-lint-form">
+            <div class="row items-end q-col-gutter-sm">
+              <div class="col">
+                <div class="kb-lint-field__label">
+                  <span>编译范围（目录前缀）</span>
+                  <q-btn flat dense round size="xs" icon="error_outline" class="app-hint-btn" aria-label="编译范围说明">
+                    <q-tooltip>
+                      留空编译整库；填写如 aranea-agents/plan
+                      只编译该目录。每篇原始资料生成一页来源摘要（要点、关键事实、涉及对象），并核对原文里的数字、日期、版本是否保留，写入「库名
+                      · 知识编译」团队库，原始资料不改动。原文未变的篇目自动跳过。
+                    </q-tooltip>
+                  </q-btn>
+                </div>
+                <q-input v-model="compilePrefix" dense outlined placeholder="整库" :disable="compileRunning" />
+              </div>
+              <div class="kb-compile-limit">
+                <div class="kb-lint-field__label"><span>最多篇数</span></div>
+                <q-input
+                  v-model.number="compileLimit"
+                  type="number"
+                  dense
+                  outlined
+                  :min="0"
+                  :disable="compileRunning"
+                />
+              </div>
+            </div>
+            <div class="row items-center q-gutter-sm q-mt-sm">
+              <q-toggle v-model="compileForce" dense label="原文未变也重新编译" :disable="compileRunning" />
+              <q-space />
+              <q-btn
+                v-if="!compileRunning"
+                unelevated
+                dense
+                no-caps
+                color="primary"
+                icon="auto_stories"
+                label="开始编译"
+                :loading="compileStarting"
+                @click="onStartCompile"
+              />
+              <q-btn
+                v-else
+                flat
+                dense
+                no-caps
+                color="negative"
+                icon="stop_circle"
+                label="取消编译"
+                @click="onCancelCompile"
+              />
+            </div>
+          </div>
+
+          <div v-if="compileJob" class="kb-compile-progress q-mt-md" aria-live="polite">
+            <div class="row items-center q-gutter-sm">
+              <span class="kb-compile-status" :data-state="compileJob.status">{{
+                compileStatusLabel(compileJob.status)
+              }}</span>
+              <span class="text-caption">{{ compileJob.scope }}</span>
+              <q-space />
+              <span class="kb-mono text-caption">{{ compileProcessed }} / {{ compileJob.total }}</span>
+            </div>
+            <q-linear-progress :value="compileRatio" rounded size="8px" class="q-mt-xs" />
+            <div class="kb-mono text-caption q-mt-xs">
+              完成 {{ compileJob.done }} · 跳过 {{ compileJob.skipped }} · 失败 {{ compileJob.failed }} · 平均事实保留率
+              {{ Math.round((compileJob.avg_pass_rate || 0) * 100) }}% · 补漏 {{ compileJob.repaired }} 篇<template
+                v-if="compileJob.eta_seconds"
+              >
+                · 预计剩余 {{ formatEta(compileJob.eta_seconds) }}</template
+              >
+            </div>
+            <div v-if="compileJob.current" class="text-caption q-mt-xs">
+              正在编译：<span class="kb-mono">{{ compileJob.current }}</span>
+            </div>
+            <div v-if="compileJob.message" class="text-caption q-mt-xs">{{ compileJob.message }}</div>
+            <div class="row items-center q-mt-sm">
+              <span class="text-caption">编译结果写入「{{ compileJob.target_name }}」</span>
+              <q-space />
+              <q-btn
+                flat
+                dense
+                no-caps
+                size="sm"
+                icon="folder_open"
+                label="打开编译库"
+                @click="$emit('switch-vault', compileJob.target_collection_id)"
+              />
+            </div>
+            <q-list v-if="compileJob.recent_errors?.length" dense separator class="kb-lint-list q-mt-sm">
+              <q-item v-for="(err, idx) in compileJob.recent_errors" :key="idx">
+                <q-item-section avatar><q-icon name="error_outline" size="16px" /></q-item-section>
+                <q-item-section
+                  ><q-item-label caption class="kb-mono">{{ err }}</q-item-label></q-item-section
+                >
+              </q-item>
+            </q-list>
+          </div>
+          <div v-else class="kb-lint-empty q-mt-md">本库还没有编译过。</div>
+        </q-tab-panel>
       </q-tab-panels>
     </q-card>
   </q-dialog>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Notify } from 'quasar';
 import {
   batchResolveProposals,
+  cancelCompileJob,
+  getCompileJob,
+  startCompileJob,
   executePrune,
   getCollectionGuide,
   getCollectionLint,
@@ -213,6 +346,7 @@ import {
   updateCollectionGuide,
   updateIngestConfig,
   type CollectionLintReport,
+  type CompileJob,
   type IngestConfig,
   type PrunePreviewResult,
   type WikiLogEntry,
@@ -226,10 +360,11 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:open': [value: boolean];
   'open-doc': [docId: string];
+  'switch-vault': [collectionId: string];
   refreshed: [];
 }>();
 
-const tab = ref<'lint' | 'ingest' | 'wiki'>('lint');
+const tab = ref<'lint' | 'ingest' | 'wiki' | 'compile'>('lint');
 const loading = ref(false);
 const actionBusy = ref(false);
 const savingConfig = ref(false);
@@ -246,6 +381,98 @@ const excludeDirsText = ref('');
 const respectGitignore = ref(true);
 const enableImages = ref(true);
 const enableDataExts = ref(false);
+
+// ── 知识编译（12-08）──
+const compileJob = ref<CompileJob | null>(null);
+const compilePrefix = ref('');
+const compileLimit = ref<number | null>(20);
+const compileForce = ref(false);
+const compileStarting = ref(false);
+const compileRunning = computed(() => compileJob.value?.status === 'running');
+const compileProcessed = computed(() => {
+  const j = compileJob.value;
+  return j ? j.done + j.skipped + j.failed : 0;
+});
+const compileRatio = computed(() => {
+  const j = compileJob.value;
+  return j && j.total > 0 ? compileProcessed.value / j.total : 0;
+});
+let compileTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopCompilePolling() {
+  if (compileTimer) {
+    clearInterval(compileTimer);
+    compileTimer = null;
+  }
+}
+
+function startCompilePolling() {
+  stopCompilePolling();
+  compileTimer = setInterval(() => {
+    void refreshCompileJob();
+  }, 3000);
+}
+
+async function refreshCompileJob() {
+  if (!props.collectionId) return;
+  try {
+    compileJob.value = await getCompileJob(props.collectionId);
+  } catch {
+    // 轮询失败静默：下一轮再试
+  }
+  if (!compileRunning.value) {
+    stopCompilePolling();
+    if (compileJob.value?.finished_at) {
+      wikiLogs.value = await listWikiLogs(props.collectionId).catch(() => wikiLogs.value);
+    }
+  }
+}
+
+async function onStartCompile() {
+  compileStarting.value = true;
+  try {
+    compileJob.value = await startCompileJob(props.collectionId, {
+      path_prefix: compilePrefix.value.trim() || undefined,
+      limit: compileLimit.value && compileLimit.value > 0 ? compileLimit.value : undefined,
+      force: compileForce.value || undefined,
+    });
+    startCompilePolling();
+  } catch (e) {
+    Notify.create({ type: 'negative', message: e instanceof Error ? e.message : '发起编译失败' });
+  } finally {
+    compileStarting.value = false;
+  }
+}
+
+async function onCancelCompile() {
+  try {
+    await cancelCompileJob(props.collectionId);
+    await refreshCompileJob();
+  } catch (e) {
+    Notify.create({ type: 'negative', message: e instanceof Error ? e.message : '取消失败' });
+  }
+}
+
+function compileStatusLabel(st: CompileJob['status']): string {
+  switch (st) {
+    case 'running':
+      return '编译中';
+    case 'done':
+      return '已完成';
+    case 'cancelled':
+      return '已取消';
+    default:
+      return '失败';
+  }
+}
+
+function formatEta(sec: number): string {
+  if (sec < 60) return `${sec} 秒`;
+  const m = Math.round(sec / 60);
+  return m < 60 ? `${m} 分钟` : `${Math.floor(m / 60)} 小时 ${m % 60} 分钟`;
+}
+
+onBeforeUnmount(stopCompilePolling);
 
 function buildConfigPayload(): IngestConfig {
   const splitLines = (s: string) =>
@@ -273,6 +500,8 @@ async function loadAll() {
       listWikiLogs(props.collectionId),
     ]);
     lint.value = l;
+    compileJob.value = l.compile_job ?? null;
+    if (compileRunning.value) startCompilePolling();
     includeDirsText.value = (cfgRes.config.include_dirs || []).join('\n');
     excludeDirsText.value = (cfgRes.config.exclude_dirs || []).join('\n');
     respectGitignore.value = cfgRes.config.respect_gitignore ?? true;
@@ -293,6 +522,8 @@ watch(
     if (isOpen) {
       prunePreview.value = null;
       void loadAll();
+    } else {
+      stopCompilePolling();
     }
   },
 );
@@ -483,6 +714,29 @@ function issueIcon(kind: string): string {
   color: var(--nt-text-2)
   text-align: center
   padding: 16px
+
+// 知识编译（12-08）
+.kb-compile-limit
+  width: 112px
+
+.kb-compile-progress
+  padding: 12px
+  border-radius: var(--nt-radius-md)
+  background: var(--nt-bg-2)
+  border: 1px solid var(--nt-border-0)
+
+.kb-compile-status
+  font-size: 12px
+  font-weight: 600
+  color: var(--nt-text-1)
+  &[data-state='running']
+    color: var(--nt-accent)
+  &[data-state='done']
+    color: var(--nt-success)
+  &[data-state='cancelled']
+    color: var(--nt-warn)
+  &[data-state='failed']
+    color: var(--nt-danger)
 
 .kb-lint-field
   display: flex

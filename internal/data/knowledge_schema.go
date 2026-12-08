@@ -211,6 +211,8 @@ func EnsureKnowledgeSchema(ctx context.Context, db *sql.DB, dim int, lg ...logga
 		`ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS index_tier TEXT NOT NULL DEFAULT 'alpha'`,
 		`ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS file_mtime TIMESTAMPTZ`,
 		`ALTER TABLE knowledge_chunks ADD COLUMN IF NOT EXISTS search_tokens tsvector`,
+		// A5 v2（12-08）：search_tokens 写入口径版本；低于 SearchTokensVersion 的行由启动回填重算。
+		`ALTER TABLE knowledge_chunks ADD COLUMN IF NOT EXISTS search_tokens_v SMALLINT NOT NULL DEFAULT 0`,
 		// 2026-12-07 编译层流水与版本署名（D2/D7）+ 服务端检索质量金标用例（E5）
 		`CREATE TABLE IF NOT EXISTS knowledge_wiki_log (
 			id               BIGSERIAL PRIMARY KEY,

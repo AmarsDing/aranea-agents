@@ -172,6 +172,14 @@ func (u *Usecase) ResetPendingVisionDocuments(ctx context.Context, collectionID 
 	return u.vaultGov.ResetPendingVisionDocuments(ctx, collectionID)
 }
 
+// ListPendingVisionDocIDs A4：列出待图片识别的文档 ID（retry-vision 直接入队用）。
+func (u *Usecase) ListPendingVisionDocIDs(ctx context.Context, collectionID string, limit int) ([]string, error) {
+	if u == nil || u.vaultGov == nil {
+		return nil, nil
+	}
+	return u.vaultGov.ListPendingVisionDocIDs(ctx, collectionID, limit)
+}
+
 // CountDocumentsByTier B1：按甲/乙/丙三档统计文档数。
 func (u *Usecase) CountDocumentsByTier(ctx context.Context, collectionID string) (TierCounts, error) {
 	if u == nil || u.vaultGov == nil {

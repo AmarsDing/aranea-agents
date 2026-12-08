@@ -79,6 +79,47 @@ export interface CollectionLintReport {
   missing_summary_alpha: number;
   pending_proposals: number;
   issues: LintIssueItem[];
+  /** 图片识别后台队列（进程级，跨库共享） */
+  vision_queue?: QueueInfo;
+  /** 本库最近一次知识编译任务 */
+  compile_job?: CompileJob;
+}
+
+export interface QueueInfo {
+  pending: number;
+  in_flight: number;
+  done: number;
+  failed: number;
+}
+
+/** 知识编译任务进度（POST/GET /v1/knowledge/collections/{id}/compile-jobs）。 */
+export interface CompileJob {
+  id: string;
+  collection_id: string;
+  target_collection_id: string;
+  target_name: string;
+  scope: string;
+  status: 'running' | 'done' | 'cancelled' | 'failed';
+  total: number;
+  done: number;
+  skipped: number;
+  failed: number;
+  current?: string;
+  avg_pass_rate: number;
+  repaired: number;
+  started_at: string;
+  updated_at: string;
+  finished_at?: string;
+  eta_seconds?: number;
+  message?: string;
+  recent_errors?: string[];
+}
+
+export interface CompileRequest {
+  path_prefix?: string;
+  doc_ids?: string[];
+  limit?: number;
+  force?: boolean;
 }
 
 export interface DocumentChunkView {
@@ -230,4 +271,26 @@ export async function upsertServerHitTestCase(
 
 export async function deleteServerHitTestCase(caseId: string): Promise<void> {
   await kratosApi.delete(`/v1/knowledge/hit-test-cases/${encodeURIComponent(caseId)}`);
+}
+
+export async function startCompileJob(collectionId: string, req: CompileRequest): Promise<CompileJob> {
+  const res = await kratosApi.post<{ job: CompileJob }>(
+    `/v1/knowledge/collections/${encodeURIComponent(collectionId)}/compile-jobs`,
+    req,
+  );
+  return res.data.job;
+}
+
+export async function getCompileJob(collectionId: string): Promise<CompileJob | null> {
+  const res = await kratosApi.get<{ job: CompileJob | null }>(
+    `/v1/knowledge/collections/${encodeURIComponent(collectionId)}/compile-jobs/current`,
+  );
+  return res.data.job ?? null;
+}
+
+export async function cancelCompileJob(collectionId: string): Promise<boolean> {
+  const res = await kratosApi.post<{ cancelled: boolean }>(
+    `/v1/knowledge/collections/${encodeURIComponent(collectionId)}/compile-jobs/cancel`,
+  );
+  return !!res.data.cancelled;
 }

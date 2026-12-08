@@ -93,8 +93,8 @@ func (r *knowledgeRepo) insertChunksTx(ctx context.Context, tx *sql.Tx, chunks [
 	// G-39（ADR-KN-20261021-G）：legacy embedding 列退出写路径（浸泡期列保留、
 	// 恒 NULL），向量只落 chunk_embeddings 侧表。
 	stmt, err := tx.PrepareContext(ctx,
-		`INSERT INTO knowledge_chunks (id, doc_id, collection_id, content, metadata, chunk_index, parent_chunk_id, chunk_role, search_tokens)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,to_tsvector('simple', $9))`)
+		`INSERT INTO knowledge_chunks (id, doc_id, collection_id, content, metadata, chunk_index, parent_chunk_id, chunk_role, search_tokens, search_tokens_v)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,setweight(to_tsvector('simple', $10), 'A') || to_tsvector('simple', $9),$11)`)
 	if err != nil {
 		return entErrToBizErr(err, "knowledge")
 	}
@@ -123,6 +123,11 @@ func (r *knowledgeRepo) insertChunksTx(ctx context.Context, tx *sql.Tx, chunks [
 		models[colID] = m
 		return m
 	}
+	// A5 v2：标题与路径词元以 A 权重并入每个分块的 search_tokens，排序时给标题命中加分。
+	titleTokens, err := r.searchTitleTokensTx(ctx, tx, chunks)
+	if err != nil {
+		return err
+	}
 	for _, ch := range chunks {
 		meta := ch.MetadataJSON
 		if meta == "" {
@@ -133,7 +138,8 @@ func (r *knowledgeRepo) insertChunksTx(ctx context.Context, tx *sql.Tx, chunks [
 			role = "parent"
 		}
 		tokens := bizknowledge.BuildSearchTokenString(ch.Content)
-		if _, err := stmt.ExecContext(ctx, ch.ID, ch.DocID, ch.CollectionID, ch.Content, meta, ch.ChunkIndex, ch.ParentChunkID, role, tokens); err != nil {
+		if _, err := stmt.ExecContext(ctx, ch.ID, ch.DocID, ch.CollectionID, ch.Content, meta, ch.ChunkIndex, ch.ParentChunkID, role, tokens,
+			titleTokens[ch.DocID], bizknowledge.SearchTokensVersion); err != nil {
 			r.lg.Warn("chunk insert failed", loggateway.StepID("knowledge.chunk_insert_fail"), loggateway.Err(err))
 			return entErrToBizErr(err, "knowledge")
 		}
@@ -225,6 +231,33 @@ func scanChunks(rows *sql.Rows) ([]biz.KnowledgeChunk, error) {
 			return nil, entErrToBizErr(err, "knowledge")
 		}
 		out = append(out, ch)
+	}
+	return out, entErrToBizErr(rows.Err(), "knowledge")
+}
+
+// searchTitleTokensTx 按批内文档取标题与路径，切成 search_tokens 的 A 权重词元（每篇查一次）。
+func (r *knowledgeRepo) searchTitleTokensTx(ctx context.Context, tx *sql.Tx, chunks []biz.KnowledgeChunk) (map[string]string, error) {
+	ids := make([]string, 0, 1)
+	seen := make(map[string]bool, 1)
+	for _, ch := range chunks {
+		if !seen[ch.DocID] {
+			seen[ch.DocID] = true
+			ids = append(ids, ch.DocID)
+		}
+	}
+	out := make(map[string]string, len(ids))
+	rows, err := tx.QueryContext(ctx,
+		`SELECT id, COALESCE(title, ''), COALESCE(rel_path, ''), COALESCE(source, '') FROM knowledge_documents WHERE id = ANY($1)`, pq.Array(ids))
+	if err != nil {
+		return nil, entErrToBizErr(err, "knowledge")
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, title, rel, source string
+		if err := rows.Scan(&id, &title, &rel, &source); err != nil {
+			return nil, entErrToBizErr(err, "knowledge")
+		}
+		out[id] = bizknowledge.BuildSearchTokenString(bizknowledge.SearchTitleText(title, rel, source))
 	}
 	return out, entErrToBizErr(rows.Err(), "knowledge")
 }

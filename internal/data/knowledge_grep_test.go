@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"aranea-agents/internal/biz"
@@ -136,5 +137,60 @@ func TestKnowledgeRepo_SearchTokens_ChineseLexicalAndBackfill(t *testing.T) {
 	}
 	if again, _ := BackfillKnowledgeSearchTokens(ctx, repo.data.Postgres(), 2, loggateway.NewNoop()); again != 0 {
 		t.Fatalf("backfill must be idempotent, second run filled %d", again)
+	}
+}
+
+func TestKnowledgeRepo_SearchTokens_TitleAndRarityRanking(t *testing.T) {
+	repo := setupKnowledgeSearchRepo(t)
+	ctx := context.Background()
+	if _, err := repo.CreateCollection(ctx, biz.KnowledgeCollection{ID: "r1", Name: "docs", RootPath: "/vault"}); err != nil {
+		t.Fatal(err)
+	}
+	docs := []struct{ id, rel, body string }{
+		// 标题正中问题，正文很短。
+		{"rt1", "guide/IP与端口统一规划.md", "# 说明\n本文登记各项目使用的地址。\n"},
+		// 正文反复出现常见二元组（规划、基础、共享），标题无关。
+		{"rt2", "notes/周报.md", "规划 规划 规划 基础 基础 共享 共享 设施 端口 规划 基础\n"},
+	}
+	for i := 0; i < 8; i++ { // 让「规划」「基础」成为常见词元
+		docs = append(docs, struct{ id, rel, body string }{fmt.Sprintf("noise%d", i), fmt.Sprintf("misc/n%d.md", i), "规划 基础 一般内容\n"})
+	}
+	for _, d := range docs {
+		if _, err := repo.CreateDocument(ctx, biz.KnowledgeDocument{ID: d.id, CollectionID: "r1", RelPath: d.rel, Source: d.rel, Status: "indexed", ContentText: d.body}); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.InsertChunks(ctx, []biz.KnowledgeChunk{{ID: d.id + "-ch-0", DocID: d.id, CollectionID: "r1", Content: d.body}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := repo.data.Postgres().ExecContext(ctx, `UPDATE knowledge_collections SET chunk_count = 10 WHERE id = 'r1'`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.searchChunksSearchTokens(ctx, biz.KnowledgeSearchQuery{CollectionID: "r1", TopK: 5},
+		bizknowledge.SearchQueryTokens("端口统一规划"), nil, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) == 0 || got[0].DocID != "rt1" {
+		t.Fatalf("title match should rank first, got %v", chunkIDs(got))
+	}
+
+	// 改名后标题词元随之刷新（正文词元保留）。
+	if err := repo.UpdateDocumentRelPath(ctx, "rt1", "guide/地址登记.md"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = repo.searchChunksSearchTokens(ctx, biz.KnowledgeSearchQuery{CollectionID: "r1", TopK: 5},
+		bizknowledge.SearchQueryTokens("地址登记"), nil, "", nil)
+	if len(got) == 0 || got[0].DocID != "rt1" {
+		t.Fatalf("renamed title should be searchable, got %v", chunkIDs(got))
+	}
+
+	// 旧口径行（v<2）由回填升级到当前口径。
+	if _, err := repo.data.Postgres().ExecContext(ctx, `UPDATE knowledge_chunks SET search_tokens_v = 1 WHERE collection_id = 'r1'`); err != nil {
+		t.Fatal(err)
+	}
+	n, err := BackfillKnowledgeSearchTokens(ctx, repo.data.Postgres(), 4, loggateway.NewNoop())
+	if err != nil || n != 10 {
+		t.Fatalf("backfill should upgrade 10 rows, got %d err=%v", n, err)
 	}
 }

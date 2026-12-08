@@ -252,14 +252,40 @@ func (r *knowledgeRepo) SearchChunksBM25(ctx context.Context, q biz.KnowledgeSea
 	const lexicalBranchTimeout = 1500 * time.Millisecond
 
 	var searches []func(branchCtx context.Context) ([]biz.KnowledgeChunk, error)
-	for _, query := range bizknowledge.LexicalSearchQueries(q.Query) {
+	var weights []float64
+	variants := bizknowledge.LexicalSearchQueries(q.Query)
+	// 各变体的分词路共用一次词元频率统计（12-08）：原先每个变体各数一遍，同一批常见词元
+	// （ui≈5 万块、路径里的 hotcraftflow≈2.9 万块）冷启动时被并发重复计数，拖满 1.5s 超时。
+	var unionToks []string
+	seenTok := map[string]bool{}
+	for _, v := range variants {
+		for _, tok := range bizknowledge.SearchQueryTokens(v) {
+			if !seenTok[tok] {
+				seenTok[tok] = true
+				unionToks = append(unionToks, tok)
+			}
+		}
+	}
+	var dfOnce sync.Once
+	var dfMap map[string]float64
+	var dfErr error
+	sharedDF := func(branchCtx context.Context) (map[string]float64, error) {
+		dfOnce.Do(func() { dfMap, dfErr = r.searchTokenDocFreqs(branchCtx, q.CollectionID, unionToks) })
+		return dfMap, dfErr
+	}
+	for _, query := range variants {
 		query := query
 		one := q
 		one.Query = query
-		if tsq := bizknowledge.BuildSearchTSQuery(query); tsq != "" {
+		if toks := bizknowledge.SearchQueryTokens(query); len(toks) > 0 {
 			searches = append(searches, func(branchCtx context.Context) ([]biz.KnowledgeChunk, error) {
-				return r.searchChunksSearchTokens(branchCtx, one, tsq, extraClauses, extraArgs)
+				dfs, err := sharedDF(branchCtx)
+				if err != nil {
+					return nil, err
+				}
+				return r.searchChunksSearchTokens(branchCtx, one, toks, dfs, extraClauses, extraArgs)
 			})
+			weights = append(weights, 1)
 		}
 		searches = append(searches, func(branchCtx context.Context) ([]biz.KnowledgeChunk, error) {
 			return r.searchChunksTsvector(branchCtx, one, extraClauses, extraArgs)
@@ -267,6 +293,7 @@ func (r *knowledgeRepo) SearchChunksBM25(ctx context.Context, q biz.KnowledgeSea
 		searches = append(searches, func(branchCtx context.Context) ([]biz.KnowledgeChunk, error) {
 			return r.searchChunksTrigram(branchCtx, one, extraClauses, extraArgs)
 		})
+		weights = append(weights, lexicalAuxBranchWeight, lexicalAuxBranchWeight)
 	}
 
 	results := make([][]biz.KnowledgeChunk, len(searches))
@@ -284,11 +311,13 @@ func (r *knowledgeRepo) SearchChunksBM25(ctx context.Context, q biz.KnowledgeSea
 	}
 	wg.Wait()
 
-	successful := results[:0]
+	var successful [][]biz.KnowledgeChunk
+	var okWeights []float64
 	var firstErr error
 	for i := range results {
 		if errs[i] == nil {
 			successful = append(successful, results[i])
+			okWeights = append(okWeights, weights[i])
 		} else if firstErr == nil {
 			firstErr = errs[i]
 		}
@@ -296,12 +325,98 @@ func (r *knowledgeRepo) SearchChunksBM25(ctx context.Context, q biz.KnowledgeSea
 	if len(successful) == 0 {
 		return nil, firstErr
 	}
-	return mergeBM25Rankings(successful, q.TopK), nil
+	return mergeWeightedBM25Rankings(successful, okWeights, q.TopK), nil
 }
+
+// lexicalAuxBranchWeight 全文（simple 配置不切中文）与三元组两路在融合时的权重，分词路为 1。
+// 12-08：可见性谓词修好后这两路不再超时被丢弃，但它们对中文是弱信号（三元组对「UI」这类短词
+// 几乎命中所有块），等权融合会把分词路排好的结果冲散。实测（工作区文档库，两套问题集）权重越低越好：
+// 20 题 MRR@10 1.0→0.742、0.3→0.800、0→0.875；22 题纯词法关键词题 hit@1 0.75→1.00。
+// 取 0.1 而不是 0：分词路失败或超时时，这两路仍能给出有序结果。
+const lexicalAuxBranchWeight = 0.1
 
 // searchChunksSearchTokens A5：查询应用层分词向量列 search_tokens（GIN 倒排索引），
 // 解决 PG simple 配置不切中文的问题，且全程走索引。
-func (r *knowledgeRepo) searchChunksSearchTokens(ctx context.Context, q biz.KnowledgeSearchQuery, tsQuery string, extraClauses string, extraArgs []any) ([]biz.KnowledgeChunk, error) {
+//
+// 排序（v2，12-08）：词元按稀有度（BM25 形式 IDF）加权求和，标题与路径命中（A 权重）额外
+// 加 1.5 倍；按查询词元总权重归一。原先的 ts_rank_cd 不看稀有度，长文里散落的常见二元组
+// （「规划」「基础」）会把真正对题的文档挤下去。两步走：
+//  1. 用 GIN 索引统计每个词元在本库的分块数（df），算 IDF；
+//  2. 候选过滤只用不太常见的词元（df/N ≤ searchTokenCommonRatio），全都常见时取最稀有的 3 个，
+//     避免常见词元把候选集撑到上万行；打分仍用全部词元。
+const (
+	searchTokenCommonRatio  = 0.2
+	searchTokenTitleBoost   = 1.5
+	searchTokenFallbackRare = 3
+)
+
+// dfs 为预先算好的词元频率（SearchChunksBM25 各变体共用）；nil 时本函数自己查。
+func (r *knowledgeRepo) searchChunksSearchTokens(ctx context.Context, q biz.KnowledgeSearchQuery, toks []string, dfs map[string]float64, extraClauses string, extraArgs []any) ([]biz.KnowledgeChunk, error) {
+	if len(toks) == 0 {
+		return nil, nil
+	}
+	type tokStat struct {
+		tok string
+		df  float64
+		idf float64
+	}
+	var n float64
+	if err := r.data.Postgres().QueryRowContext(ctx,
+		`SELECT GREATEST(chunk_count, 1) FROM knowledge_collections WHERE id = $1`, q.CollectionID).Scan(&n); err != nil {
+		return nil, entErrToBizErr(err, "knowledge")
+	}
+	if dfs == nil {
+		var err error
+		if dfs, err = r.searchTokenDocFreqs(ctx, q.CollectionID, toks); err != nil {
+			return nil, err
+		}
+	}
+	var stats []tokStat
+	for _, tok := range toks {
+		df := dfs[tok]
+		if df <= 0 {
+			continue // 库里没有的词元不参与打分与过滤
+		}
+		if df > n {
+			n = df
+		}
+		stats = append(stats, tokStat{tok: tok, df: df})
+	}
+	if len(stats) == 0 {
+		return nil, nil
+	}
+	scoreToks := make([]string, 0, len(stats))
+	scoreIDF := make([]float64, 0, len(stats))
+	idfSum := 0.0
+	var filter []string
+	for i := range stats {
+		stats[i].idf = bizknowledge.SearchTokenIDF(n, stats[i].df)
+		scoreToks = append(scoreToks, stats[i].tok)
+		scoreIDF = append(scoreIDF, stats[i].idf)
+		idfSum += stats[i].idf
+		if stats[i].df/n <= searchTokenCommonRatio {
+			filter = append(filter, stats[i].tok)
+		}
+	}
+	if len(filter) == 0 {
+		sort.Slice(stats, func(i, j int) bool { return stats[i].idf > stats[j].idf })
+		for i := 0; i < len(stats) && i < searchTokenFallbackRare; i++ {
+			filter = append(filter, stats[i].tok)
+		}
+	}
+	if idfSum <= 0 {
+		idfSum = 1
+	}
+
+	args := []any{strings.Join(filter, " | "), q.CollectionID}
+	args = append(args, extraArgs...)
+	toksPH, idfPH, sumPH, topKPH := len(args)+1, len(args)+2, len(args)+3, len(args)+4
+	args = append(args, pq.Array(scoreToks), pq.Array(scoreIDF), idfSum, q.TopK)
+	scoreExpr := fmt.Sprintf(`(SELECT COALESCE(SUM(qq.idf * (
+	    (c.search_tokens @@ to_tsquery('simple', qq.tok))::int
+	  + %g * (c.search_tokens @@ to_tsquery('simple', qq.tok || ':A'))::int)), 0)
+	 FROM unnest($%d::text[], $%d::float8[]) AS qq(tok, idf)) / $%d::float8`,
+		searchTokenTitleBoost, toksPH, idfPH, sumPH)
 	raw := fmt.Sprintf(`
 SELECT c.id, c.doc_id, c.collection_id, c.content, %s, c.chunk_index, c.parent_chunk_id,
        %s AS score
@@ -313,17 +428,86 @@ WHERE c.collection_id = $2
   AND c.search_tokens @@ to_tsquery('simple', $1)
   %s
 ORDER BY score DESC
-LIMIT $%d`, chunkMetaWithDocSQL, recencyScoreSQL(`ts_rank_cd(c.search_tokens, to_tsquery('simple', $1))`), recencyJoinSQL, extraClauses, 3+len(extraArgs))
+LIMIT $%d`, chunkMetaWithDocSQL, recencyScoreSQL(scoreExpr), recencyJoinSQL, extraClauses, topKPH)
 
-	args := []any{tsQuery, q.CollectionID}
-	args = append(args, extraArgs...)
-	args = append(args, q.TopK)
-	rows, err := r.data.Postgres().QueryContext(ctx, raw, args...)
+	out, err := r.data.Postgres().QueryContext(ctx, raw, args...)
+	if err != nil {
+		return nil, entErrToBizErr(err, "knowledge")
+	}
+	defer out.Close()
+	return scanChunks(out)
+}
+
+// searchTokenDFCache 词元分块频率（df）的进程内缓存，按「库 + 词元」键、5 分钟过期。
+// df 变化缓慢，而常见词元（路径里的 hotcraftflow、ui 等，df 数万）每次重新计数要扫上万行。
+// df=0 不缓存：新写入的词元要立刻可检索。
+var searchTokenDFCache = struct {
+	sync.Mutex
+	m map[string]searchTokenDFEntry
+}{m: make(map[string]searchTokenDFEntry)}
+
+type searchTokenDFEntry struct {
+	df float64
+	at time.Time
+}
+
+const (
+	searchTokenDFTTL     = 5 * time.Minute
+	searchTokenDFMaxKeys = 50000
+)
+
+// searchTokenDocFreqs 返回各词元在本库子分块中的出现块数；命中缓存的不再查库。
+func (r *knowledgeRepo) searchTokenDocFreqs(ctx context.Context, collectionID string, toks []string) (map[string]float64, error) {
+	out := make(map[string]float64, len(toks))
+	now := time.Now()
+	var missing []string
+	searchTokenDFCache.Lock()
+	for _, tok := range toks {
+		if e, ok := searchTokenDFCache.m[collectionID+"\x00"+tok]; ok && now.Sub(e.at) < searchTokenDFTTL {
+			out[tok] = e.df
+			continue
+		}
+		missing = append(missing, tok)
+	}
+	searchTokenDFCache.Unlock()
+	if len(missing) == 0 {
+		return out, nil
+	}
+	rows, err := r.data.Postgres().QueryContext(ctx, `
+SELECT t.tok,
+       (SELECT COUNT(*) FROM knowledge_chunks k
+         WHERE k.collection_id = $2 AND k.chunk_role = 'child'
+           AND k.search_tokens IS NOT NULL
+           AND k.search_tokens @@ to_tsquery('simple', t.tok))
+FROM unnest($1::text[]) AS t(tok)`, pq.Array(missing), collectionID)
 	if err != nil {
 		return nil, entErrToBizErr(err, "knowledge")
 	}
 	defer rows.Close()
-	return scanChunks(rows)
+	fresh := make(map[string]float64, len(missing))
+	for rows.Next() {
+		var tok string
+		var df float64
+		if err := rows.Scan(&tok, &df); err != nil {
+			return nil, entErrToBizErr(err, "knowledge")
+		}
+		out[tok] = df
+		if df > 0 {
+			fresh[tok] = df
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, entErrToBizErr(err, "knowledge")
+	}
+	searchTokenDFCache.Lock()
+	if len(searchTokenDFCache.m)+len(fresh) > searchTokenDFMaxKeys {
+		searchTokenDFCache.m = make(map[string]searchTokenDFEntry) // 粗粒度淘汰：满了整体清空
+	}
+	for tok, df := range fresh {
+		searchTokenDFCache.m[collectionID+"\x00"+tok] = searchTokenDFEntry{df: df, at: now}
+	}
+	searchTokenDFCache.Unlock()
+	return out, nil
 }
 
 func (r *knowledgeRepo) searchChunksTsvector(ctx context.Context, q biz.KnowledgeSearchQuery, extraClauses string, extraArgs []any) ([]biz.KnowledgeChunk, error) {
@@ -427,14 +611,22 @@ LIMIT $%d`, recencyScoreSQL(`1.0`), recencyJoinSQL, extraClauses, 3+len(extraArg
 }
 
 func mergeBM25Rankings(rankings [][]biz.KnowledgeChunk, topK int) []biz.KnowledgeChunk {
+	return mergeWeightedBM25Rankings(rankings, nil, topK)
+}
+
+// mergeWeightedBM25Rankings 按路加权的 RRF 融合；weights 为 nil 或缺项时该路按 1 计。
+func mergeWeightedBM25Rankings(rankings [][]biz.KnowledgeChunk, weights []float64, topK int) []biz.KnowledgeChunk {
 	const rrfK = 60
 	type scoredChunk struct {
 		chunk biz.KnowledgeChunk
 		score float64
 	}
 	byID := make(map[string]*scoredChunk)
-	for _, ranking := range rankings {
-
+	for bi, ranking := range rankings {
+		branchWeight := 1.0
+		if bi < len(weights) {
+			branchWeight = weights[bi]
+		}
 		branchMax := 0.0
 		for _, chunk := range ranking {
 			if s := float64(chunk.Score); s > branchMax {
@@ -452,7 +644,7 @@ func mergeBM25Rankings(rankings [][]biz.KnowledgeChunk, topK int) []biz.Knowledg
 			if branchMax > 0 {
 				weight = float64(chunk.Score) / branchMax
 			}
-			item.score += weight / float64(rrfK+rank+1)
+			item.score += branchWeight * weight / float64(rrfK+rank+1)
 		}
 	}
 	merged := make([]biz.KnowledgeChunk, 0, len(byID))

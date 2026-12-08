@@ -17,6 +17,10 @@ import (
 // 本地 CPU 视觉推理（如 Ollama qwen2.5vl 无 GPU）单张大图可达数分钟，60s 会永久超时循环。
 const visionExtractTimeout = 300 * time.Second
 
+// visionMaxOutputTokens 单张图片转录的输出上限（约 2000–3000 个汉字）。12-08 实测本机视觉模型
+// 遇到地图这类密集图会按规律无限续写条目，单张跑两分钟以上；截断后余下内容本就多为臆造。
+const visionMaxOutputTokens = 1500
+
 // VisionExtractor 使用多模态 LLM 将图片理解结果输出为结构化 Markdown。
 type VisionExtractor struct {
 	llm     biz.LLMCaller
@@ -58,7 +62,8 @@ func (v *VisionExtractor) Extract(ctx context.Context, raw []byte, source, mimeT
 
 	callCtx, cancel := context.WithTimeout(ctx, visionExtractTimeout)
 	defer cancel()
-
+	// 12-08：大图先缩到长边 1600px；关掉思考模式（转录图片不需要推理，思考只会拖慢）。
+	imgData, imgFormat := prepareVisionImage(raw, imageFormat(source, mimeType))
 	resp, _, err := v.llm.Call(callCtx, biz.LLMCallRequest{
 		Provider: provider,
 		Model:    model,
@@ -67,9 +72,12 @@ func (v *VisionExtractor) Extract(ctx context.Context, raw []byte, source, mimeT
 1. 转录图中全部可见文字（保持原有结构与顺序）；
 2. 描述图表、表格、示意图的含义与关键数据；
 3. 用合理的标题层级（#/##/###）、列表与表格组织输出；
-4. 只输出 Markdown 正文，不要任何解释、前缀或代码块包裹。`,
-		User:   "请将这张图片的内容整理为 Markdown。",
-		Images: []biz.LLMImage{{Data: raw, Format: imageFormat(source, mimeType)}},
+4. 只写图里真实出现的内容，看不清的写「（不清晰）」，不要按规律续写或补全图中没有的条目；
+5. 只输出 Markdown 正文，不要任何解释、前缀或代码块包裹。`,
+		User:            "请将这张图片的内容整理为 Markdown。",
+		Images:          []biz.LLMImage{{Data: imgData, Format: imgFormat}},
+		ThinkingEffort:  "off",
+		MaxOutputTokens: visionMaxOutputTokens,
 	})
 	if err != nil {
 		return "", fmt.Errorf("vision extract %q: %w", source, err)

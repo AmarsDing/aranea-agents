@@ -27,24 +27,28 @@ func viewerUserID(ctx context.Context) string {
 // 有身份 → +owner 腿；有组织可见域（G-08，专项 Agent runCtx 装配期注入）→
 // +shared 腿（`shared_with && $n::text[]`）。两条腿可独立出现（Agent ctx 通常
 // 无 auth uid 但带 scope）。
+//
+// 谓词写成直接比较列值（12-08）：原先的 COALESCE(NULLIF(visibility,''),'collection') = 'collection'
+// 是表达式，规划器只能按默认选择度估 0.5%（2269 篇估成 10 篇），于是改走「逐篇文档 → 逐块
+// 过滤」的嵌套循环，三元组/全文两路在大库上要 1.5–3.5 秒、超时被丢弃。语义不变。
 func docVisibilityPredicate(ctx context.Context, argIdx int) (pred string, args []any) {
 	if workspace.IsSystem(ctx) {
 		return "", nil
 	}
+	const collectionLeg = `(visibility IS NULL OR visibility IN ('', 'collection'))`
 	uid := viewerUserID(ctx)
 	scope := bizknowledge.OrgScopeFromContext(ctx)
 	if uid == "" && len(scope) == 0 {
-		return `COALESCE(NULLIF(visibility, ''), 'collection') = 'collection'`, nil
+		return collectionLeg, nil
 	}
-	legs := []string{`COALESCE(NULLIF(visibility, ''), 'collection') = 'collection'`}
+	legs := []string{collectionLeg}
 	if uid != "" {
 		legs = append(legs, fmt.Sprintf(`owner_user_id = $%d`, argIdx))
 		args = append(args, uid)
 		argIdx++
 	}
 	if len(scope) > 0 {
-		legs = append(legs, fmt.Sprintf(
-			`(COALESCE(NULLIF(visibility, ''), 'collection') = 'shared' AND shared_with && $%d::text[])`, argIdx))
+		legs = append(legs, fmt.Sprintf(`(visibility = 'shared' AND shared_with && $%d::text[])`, argIdx))
 		args = append(args, pq.Array(scope))
 	}
 	return "(" + strings.Join(legs, " OR ") + ")", args

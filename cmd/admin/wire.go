@@ -1907,6 +1907,11 @@ func provideVaultSyncSupervisor(
 		return nil
 	}, lg)
 	extractQueue.Start(appctx.Ctx())
+	// 12-08：图片识别后台队列，并发 1（本机视觉模型单张常要几十秒，不占满 Spark，也不拖住文本索引）。
+	visionQueue := knowledge.NewExtractQueue(knowledge.ExtractQueueConfig{MaxConcurrent: 1}, applier.ProcessVisionTask, lg)
+	visionQueue.Start(appctx.Ctx())
+	applier.SetVisionQueue(visionQueue)
+	knowledge.RegisterVisionQueue(visionQueue)
 
 	if entityPipeline != nil {
 		applier.SetEntityHook(func(collectionID, docID string) {

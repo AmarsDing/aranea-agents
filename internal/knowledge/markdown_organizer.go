@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"aranea-agents/internal/biz"
+	bizknowledge "aranea-agents/internal/biz/knowledge"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -118,4 +119,12 @@ func splitOrganizeWindows(text string, window int) []string {
 		out = append(out, b.String())
 	}
 	return out
+}
+
+// NewCompileRunner 用与整理器相同的模型句柄构造知识编译器（12-08；避免为它单独改依赖注入）。
+func (o *MarkdownOrganizer) NewCompileRunner(uc *bizknowledge.Usecase, lg loggateway.Logger) *CompileRunner {
+	if o == nil || uc == nil {
+		return nil
+	}
+	return NewCompileRunner(uc, o.llm, o.sys, o.catalog, lg)
 }

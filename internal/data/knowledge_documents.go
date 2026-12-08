@@ -136,8 +136,30 @@ func (r *knowledgeRepo) ListDocumentNames(ctx context.Context, ids []string) (ma
 
 // UpdateDocumentRelPath 文件移动/重命名时更新镜像路径（保留文档身份与索引）。
 func (r *knowledgeRepo) UpdateDocumentRelPath(ctx context.Context, id, newRelPath string) error {
-	_, err := r.data.Postgres().ExecContext(ctx,
-		`UPDATE knowledge_documents SET rel_path = $2, updated_at = NOW() WHERE id = $1`, id, newRelPath)
+	return r.knowledgeExecInTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE knowledge_documents SET rel_path = $2, updated_at = NOW() WHERE id = $1`, id, newRelPath); err != nil {
+			return entErrToBizErr(err, "knowledge")
+		}
+		return refreshSearchTitleTokensTx(ctx, tx, id)
+	})
+}
+
+// refreshSearchTitleTokensTx 文档改名/移动后刷新其分块 search_tokens 的标题部分（A 权重），
+// 正文部分（D 权重）用 ts_filter 原样保留，不重切正文。只处理已是当前口径的行，旧口径行交给启动回填。
+func refreshSearchTitleTokensTx(ctx context.Context, tx *sql.Tx, docID string) error {
+	var title, rel, source string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COALESCE(title, ''), COALESCE(rel_path, ''), COALESCE(source, '') FROM knowledge_documents WHERE id = $1`, docID).
+		Scan(&title, &rel, &source); err != nil {
+		return entErrToBizErr(err, "knowledge")
+	}
+	tokens := bizknowledge.BuildSearchTokenString(bizknowledge.SearchTitleText(title, rel, source))
+	_, err := tx.ExecContext(ctx,
+		`UPDATE knowledge_chunks
+		 SET search_tokens = setweight(to_tsvector('simple', $2), 'A') || ts_filter(search_tokens, '{d}')
+		 WHERE doc_id = $1 AND search_tokens IS NOT NULL AND search_tokens_v = $3`,
+		docID, tokens, bizknowledge.SearchTokensVersion)
 	return entErrToBizErr(err, "knowledge")
 }
 
@@ -168,6 +190,9 @@ func (r *knowledgeRepo) ReplaceDocumentPath(ctx context.Context, collectionID, s
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE knowledge_documents SET rel_path=$2, updated_at=NOW() WHERE id=$1`, sourceID, newRelPath); err != nil {
 			return entErrToBizErr(err, "knowledge")
+		}
+		if err := refreshSearchTitleTokensTx(ctx, tx, sourceID); err != nil {
+			return err
 		}
 		docDelta := 0
 		if targetStatus == "indexed" {

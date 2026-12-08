@@ -23,6 +23,8 @@ type LLMCallRequest struct {
 	// 由调用方按 ResolveThinkingEffort 算出）。空 = 不覆盖 provider 默认；
 	// "off" = 显式关闭 thinking（映射 ThinkingDisabled）。
 	ThinkingEffort string
+	// MaxOutputTokens 按次输出上限；<=0 = 不限制（沿用 provider 默认）。
+	MaxOutputTokens int
 }
 
 // LLMImage 承载一张待发送给视觉模型的图片。

@@ -86,6 +86,7 @@ type KnowledgeService struct {
 	embedderAdmin knowledge.EmbedderAdmin
 	search        KnowledgeSearchDeps
 	organizer     *knowledge.MarkdownOrganizer // LLM 整理为 MD（nil 时跳过整理）
+	compile       *knowledge.CompileRunner     // 12-08 知识编译（手动发起、后台执行；nil = 未配置模型）
 	extractors    *knowledge.ExtractorRegistry // 模态路由（Vision 优先于 Text；nil 时退化 TextExtractor）
 	assets        *knowledge.AssetStore        // 原图留存（nil 时跳过血缘）
 	eventBus      biz.EventBus
@@ -205,6 +206,7 @@ func NewKnowledgeService(uc *biz.KnowledgeUsecase, embedder knowledge.Embedder, 
 		writeBackGraph: writeBackGraph,
 		lg:             lg,
 	}
+	s.compile = organizer.NewCompileRunner(uc, lg)
 	// SP1-D：统一链接内存图 + WS 增量事件出口（GraphDeltaPublisher 适配器）。
 	// uc 为共享实例，构造期接线（serve 前单线程）；启动全量加载由 app 层
 	// readiness 后触发（LoadKnowledgeLinkIndex）。

@@ -60,6 +60,18 @@ type ProviderAPIConfig struct {
 	// 显式 false（Ollama qwen2.5vl 等）时不得下发 thinking key，否则 400。
 	ThinkingCapExplicit bool `json:"-"`
 	SupportsThinking    bool `json:"-"`
+	// MaxOutputTokens 按次调用的输出上限（json:"-"，由调用方设置）；<=0 不下发 max_tokens。
+	// 12-08 图片转录用它防止视觉模型陷入重复罗列、单张跑几分钟。
+	MaxOutputTokens int `json:"-"`
+}
+
+// generationMaxTokens 把按次输出上限转成请求字段；未设置时返回 nil（不下发）。
+func generationMaxTokens(cfg ProviderAPIConfig) *int {
+	if cfg.MaxOutputTokens <= 0 {
+		return nil
+	}
+	n := cfg.MaxOutputTokens
+	return &n
 }
 
 // ApplyThinkingCapability copies catalog capability_thinking onto cfg so
@@ -169,6 +181,7 @@ func CallOpenAICompatChat(ctx context.Context, hc *http.Client, cfg ProviderAPIC
 		Messages: openAICompatToTRPCMessages(messages),
 		GenerationConfig: trpcmodel.GenerationConfig{
 			Temperature:     float64Ptr(0.7),
+			MaxTokens:       generationMaxTokens(cfg),
 			ThinkingEnabled: thinkingEnabled,
 			ReasoningEffort: reasoningEffort,
 		},
@@ -208,6 +221,7 @@ func CallOpenAICompatChatStream(ctx context.Context, hc *http.Client, cfg Provid
 		GenerationConfig: trpcmodel.GenerationConfig{
 			Temperature:     float64Ptr(0.7),
 			Stream:          true,
+			MaxTokens:       generationMaxTokens(cfg),
 			ThinkingEnabled: thinkingEnabled,
 			ReasoningEffort: reasoningEffort,
 		},

@@ -28,6 +28,7 @@ type VaultSyncApplier struct {
 	relationHook  func(collectionID, docID string)                                    // nil = 不触发 typed 关系抽取
 	diffStatsHook func(collectionID, docID string, stats bizknowledge.ChunkDiffStats) // nil = 不发 diff 帧（G-32 T5）
 	compiler      BodyCompiler                                                        // nil = 二进制文件降级 error（M0）
+	visionQueue   *ExtractQueue                                                       // nil = 图片在同步循环内联识别（12-08 前行为）
 }
 
 // BodyCompiler 把需抽取的文件（office/图片）原始字节编译为 Markdown 正文（M0 摄取编译）。
@@ -189,6 +190,10 @@ func (a *VaultSyncApplier) upsertDoc(ctx context.Context, vault bizknowledge.Col
 	var body, mimeType string
 	var fm bizknowledge.DocFrontmatter
 	if bizknowledge.NeedsExtraction(ev.RelPath) {
+		// 12-08：图片交给后台识别队列，同步循环不等视觉模型（后台任务带内联标记回到这里）。
+		if a.visionQueue != nil && bizknowledge.IsImageExt(ev.RelPath) && !inlineVision(ctx) {
+			return a.queueVision(ctx, vault, ev, notFound, existing, tier)
+		}
 		raw, rerr := a.readRawBytes(vault.RootPath, ev.RelPath)
 		if rerr != nil {
 			return rerr

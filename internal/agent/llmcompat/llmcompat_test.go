@@ -349,6 +349,30 @@ func TestCallOpenAICompatChatStream_ThinkingDefault_NoInjection(t *testing.T) {
 	}
 }
 
+// 12-08：按次输出上限下发 max_tokens；未设置时不下发（保持 provider 默认）。
+func TestCallOpenAICompatChatStream_MaxOutputTokens(t *testing.T) {
+	chunks := []string{
+		`{"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}`,
+	}
+	for _, tc := range []struct {
+		max  int
+		want bool
+	}{{1500, true}, {0, false}} {
+		var body []byte
+		srv := sseServer(t, chunks, &body)
+		cfg := ProviderAPIConfig{ProviderType: "openai", APIBaseURL: srv.URL, APIKey: "test-key", MaxOutputTokens: tc.max}
+		if _, _, _, _, _, err := CallOpenAICompatChatStream(context.Background(), srv.Client(), cfg, "m",
+			[]OpenAICompatMessage{{Role: "user", Content: "hi"}}, StreamCallbacks{}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		// 框架对 openai 类型下发 max_completion_tokens，其余类型下发 max_tokens。
+		got := strings.Contains(string(body), `"max_tokens":1500`) || strings.Contains(string(body), `"max_completion_tokens":1500`)
+		if tc.want != got || (!tc.want && strings.Contains(string(body), `_tokens"`)) {
+			t.Fatalf("max=%d: max_tokens present=%v, want %v; body=%s", tc.max, got, tc.want, string(body))
+		}
+	}
+}
+
 // P1a：MergeProviderConfigJSON 必须透传 thinking_disabled。
 func TestMergeProviderConfigJSON_ThinkingDisabled(t *testing.T) {
 	var cfg ProviderAPIConfig

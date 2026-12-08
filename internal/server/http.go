@@ -476,6 +476,19 @@ func registerCustomRoutes(
 			knowledgeSvc.ServeCollectionCompile(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
 			return nil
 		})
+		// 12-08 知识编译任务：发起 / 进度 / 取消。
+		srv.Route("/").POST("/v1/knowledge/collections/{id}/compile-jobs", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCompileJobs(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"), "start")
+			return nil
+		})
+		srv.Route("/").GET("/v1/knowledge/collections/{id}/compile-jobs/current", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCompileJobs(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"), "current")
+			return nil
+		})
+		srv.Route("/").POST("/v1/knowledge/collections/{id}/compile-jobs/cancel", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCompileJobs(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"), "cancel")
+			return nil
+		})
 		srv.Route("/").POST("/v1/knowledge/collections/{id}/save-answer", func(ctx kratoshttp.Context) error {
 			knowledgeSvc.ServeSaveAnswer(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
 			return nil
