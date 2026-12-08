@@ -263,20 +263,24 @@ func (r *knowledgeRepo) SearchChunksBM25(ctx context.Context, q biz.KnowledgeSea
 		dfOnce.Do(func() { dfMap, dfErr = r.searchTokenDocFreqs(branchCtx, q.CollectionID, unionToks) })
 		return dfMap, dfErr
 	}
+	// 分词路只跑一次，词元取所有变体的并集（12-08 晚）：变体是原句的片段，它们的词元原句里
+	// 都有，原句那一次已按 IDF 对全部词元打分；原先每个变体各跑一遍分词路，整句提问约 8 个
+	// 变体 × 125ms 并发抢库，中位 0.70 秒、95 分位 1.23 秒。变体只跑全文与三元组两路（各约 1ms）。
+	if len(unionToks) > 0 {
+		one := q
+		searches = append(searches, func(branchCtx context.Context) ([]biz.KnowledgeChunk, error) {
+			dfs, err := sharedDF(branchCtx)
+			if err != nil {
+				return nil, err
+			}
+			return r.searchChunksSearchTokens(branchCtx, one, unionToks, dfs, extraClauses, extraArgs)
+		})
+		weights = append(weights, 1)
+	}
 	for _, query := range variants {
 		query := query
 		one := q
 		one.Query = query
-		if toks := bizknowledge.SearchQueryTokens(query); len(toks) > 0 {
-			searches = append(searches, func(branchCtx context.Context) ([]biz.KnowledgeChunk, error) {
-				dfs, err := sharedDF(branchCtx)
-				if err != nil {
-					return nil, err
-				}
-				return r.searchChunksSearchTokens(branchCtx, one, toks, dfs, extraClauses, extraArgs)
-			})
-			weights = append(weights, 1)
-		}
 		searches = append(searches, func(branchCtx context.Context) ([]biz.KnowledgeChunk, error) {
 			return r.searchChunksTsvector(branchCtx, one, extraClauses, extraArgs)
 		})
@@ -338,6 +342,10 @@ const (
 	searchTokenCommonRatio  = 0.2
 	searchTokenTitleBoost   = 1.5
 	searchTokenFallbackRare = 3
+	// searchTokenScoreMax 参与打分的词元上限（按 IDF 取最稀有的），见 searchChunksSearchTokens。
+	searchTokenScoreMax = 16
+	// searchTokenFilterMax 候选过滤用的词元上限（按 df 取最稀有的）。
+	searchTokenFilterMax = 12
 )
 
 // dfs 为预先算好的词元频率（SearchChunksBM25 各变体共用）；nil 时本函数自己查。
@@ -393,21 +401,56 @@ func (r *knowledgeRepo) searchChunksSearchTokens(ctx context.Context, q biz.Know
 		for i := 0; i < len(stats) && i < searchTokenFallbackRare; i++ {
 			filter = append(filter, stats[i].tok)
 		}
+	} else if len(filter) > searchTokenFilterMax {
+		// 候选过滤只用最稀有的若干词元：整句提问的词元并集可达数十个，全部「或」起来
+		// 会把候选撑到数千块，每块都要打分（12-08 实测单条 325ms）。
+		dfOf := make(map[string]float64, len(stats))
+		for _, s := range stats {
+			dfOf[s.tok] = s.df
+		}
+		sort.SliceStable(filter, func(i, j int) bool { return dfOf[filter[i]] < dfOf[filter[j]] })
+		filter = filter[:searchTokenFilterMax]
 	}
 	if idfSum <= 0 {
 		idfSum = 1
+	}
+
+	// 打分只用最稀有的若干词元：整句提问词元可达 32 个，常见词元 IDF 低、几乎不改变排序，
+	// 却让每个候选块多做一倍的匹配。
+	if len(scoreToks) > searchTokenScoreMax {
+		order := make([]int, len(scoreToks))
+		for i := range order {
+			order[i] = i
+		}
+		sort.SliceStable(order, func(a, b int) bool { return scoreIDF[order[a]] > scoreIDF[order[b]] })
+		keptToks := make([]string, 0, searchTokenScoreMax)
+		keptIDF := make([]float64, 0, searchTokenScoreMax)
+		idfSum = 0
+		for _, i := range order[:searchTokenScoreMax] {
+			keptToks = append(keptToks, scoreToks[i])
+			keptIDF = append(keptIDF, scoreIDF[i])
+			idfSum += scoreIDF[i]
+		}
+		scoreToks, scoreIDF = keptToks, keptIDF
+		if idfSum <= 0 {
+			idfSum = 1
+		}
 	}
 
 	args := []any{strings.Join(filter, " | "), q.CollectionID}
 	args = append(args, extraArgs...)
 	toksPH, idfPH, sumPH, topKPH := len(args)+1, len(args)+2, len(args)+3, len(args)+4
 	args = append(args, pq.Array(scoreToks), pq.Array(scoreIDF), idfSum, q.TopK)
-	scoreExpr := fmt.Sprintf(`(SELECT COALESCE(SUM(qq.idf * (
-	    (c.search_tokens @@ to_tsquery('simple', qq.tok))::int
-	  + %g * (c.search_tokens @@ to_tsquery('simple', qq.tok || ':A'))::int)), 0)
-	 FROM unnest($%d::text[], $%d::float8[]) AS qq(tok, idf)) / $%d::float8`,
-		searchTokenTitleBoost, toksPH, idfPH, sumPH)
+	// 每个词元的查询表达式只解析一次（MATERIALIZED 防止被内联回逐行解析）。
+	scoreExpr := fmt.Sprintf(`(SELECT COALESCE(SUM(qt.idf * (
+	    (c.search_tokens @@ qt.q)::int
+	  + %g * (c.search_tokens @@ qt.qa)::int)), 0)
+	 FROM qt) / $%d::float8`, searchTokenTitleBoost, sumPH)
 	raw := fmt.Sprintf(`
+WITH qt AS MATERIALIZED (
+  SELECT to_tsquery('simple', u.tok) AS q, to_tsquery('simple', u.tok || ':A') AS qa, u.idf
+  FROM unnest($%d::text[], $%d::float8[]) AS u(tok, idf)
+)
 SELECT c.id, c.doc_id, c.collection_id, c.content, %s, c.chunk_index, c.parent_chunk_id,
        %s AS score
 FROM knowledge_chunks c
@@ -418,7 +461,7 @@ WHERE c.collection_id = $2
   AND c.search_tokens @@ to_tsquery('simple', $1)
   %s
 ORDER BY score DESC
-LIMIT $%d`, chunkMetaWithDocSQL, recencyScoreSQL(scoreExpr), recencyJoinSQL, extraClauses, topKPH)
+LIMIT $%d`, toksPH, idfPH, chunkMetaWithDocSQL, recencyScoreSQL(scoreExpr), recencyJoinSQL, extraClauses, topKPH)
 
 	out, err := r.data.Postgres().QueryContext(ctx, raw, args...)
 	if err != nil {
