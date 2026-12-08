@@ -10,10 +10,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strconv"
 
 	bizknowledge "aranea-agents/internal/biz/knowledge"
-	"aranea-agents/pkg/loggateway"
 
 	"github.com/lib/pq"
 	"github.com/pgvector/pgvector-go"
@@ -217,23 +215,23 @@ func (r *knowledgeRepo) SearchGraphCards(ctx context.Context, collectionID, kind
 	// 不进比较桶——multi-dim 共存后 22P02 结构性不可能。ORDER BY 用 cast
 	// 表达式 `t.embedding::vector(N)`：索引建在表达式上（裸型列 pgvector
 	// 拒绝建 opclass，22023），查询侧必须同形方能命中。
+	// 外层按分数重排：迭代扫描（relaxed_order）的结果可能与严格距离序有细微出入。
 	raw := fmt.Sprintf(`
-SELECT t.kind, t.ref_id, t.text, (1 - (t.embedding <=> $3::vector)) AS score
-FROM knowledge_graph_embeddings t %s
-WHERE t.kind = $1 AND t.collection_id = $2 AND t.embedding IS NOT NULL AND t.dim = %d%s
-ORDER BY t.embedding::vector(%d) <=> $3::vector
-LIMIT $%d`, join, len(vec), whereVis, len(vec), limitPH)
+SELECT kind, ref_id, text, score FROM (
+  SELECT t.kind, t.ref_id, t.text, (1 - (t.embedding <=> $3::vector)) AS score
+  FROM knowledge_graph_embeddings t %s
+  WHERE t.kind = $1 AND t.collection_id = $2 AND t.embedding IS NOT NULL AND t.dim = %d%s
+  ORDER BY t.embedding::vector(%d) <=> $3::vector
+  LIMIT $%d
+) hits
+ORDER BY score DESC`, join, len(vec), whereVis, len(vec), limitPH)
 
 	tx, err := r.data.Postgres().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, entErrToBizErr(err, "knowledge")
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, "SET LOCAL hnsw.ef_search = "+strconv.Itoa(hnswEfSearch())); err != nil {
-		r.lg.Warn("knowledge hnsw.ef_search unavailable",
-			loggateway.StepID("data.knowledge.hnsw_ef_search"),
-			loggateway.Err(err))
-	}
+	applyKnowledgeHNSWSettings(ctx, tx, r.lg)
 	rows, err := tx.QueryContext(ctx, raw, args...)
 	if err != nil {
 		return nil, entErrToBizErr(err, "knowledge")

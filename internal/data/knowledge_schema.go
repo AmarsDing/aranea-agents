@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"aranea-agents/internal/data/vector"
 	"aranea-agents/pkg/loggateway"
 )
 
@@ -90,6 +91,22 @@ func hnswEfSearch() int {
 		n = 400
 	}
 	return n
+}
+
+// applyKnowledgeHNSWSettings 给知识库向量查询事务设 HNSW 参数：ef_search 与
+// 迭代扫描（集合、路径前缀、可见性等过滤在 HNSW 候选之后才生效，不开迭代扫描
+// 时小范围过滤会把结果筛空）。失败只告警，查询照常（老版本 pgvector 无迭代扫描）。
+func applyKnowledgeHNSWSettings(ctx context.Context, tx *sql.Tx, lg loggateway.Logger) {
+	err := vector.ApplyHNSWSearchSettings(ctx, tx, hnswEfSearch(), vector.HNSWIterativeScanMode())
+	if err == nil {
+		return
+	}
+	if lg == nil {
+		lg = loggateway.NewNoop()
+	}
+	lg.Warn("knowledge hnsw search settings unavailable",
+		loggateway.StepID("data.knowledge.hnsw_ef_search"),
+		loggateway.Err(err))
 }
 
 // EnsureKnowledgeSchema creates the knowledge tables and indexes when they do not exist.

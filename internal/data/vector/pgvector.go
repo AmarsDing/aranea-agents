@@ -134,25 +134,35 @@ func (s *PgVectorStore) SearchFiltered(ctx context.Context, embedding []float64,
 		WHERE %s
 		ORDER BY embedding <=> $1
 		LIMIT $2`, s.tableName, strings.Join(where, " AND "))
-	rows, err := s.db.QueryContext(ctx, q, args...)
+
+	// 过滤条件（meta 键、最低分）在 HNSW 候选之后才生效：开迭代扫描，避免
+	// 「索引先取 40 个近邻、过滤后凑不满 topK」。
+	var hits []VectorHit
+	err := queryWithHNSWSettings(ctx, s.db, s.lg, q, args, func(rows *sql.Rows) error {
+		for rows.Next() {
+			var id string
+			var score float64
+			var metaStr string
+			if err := rows.Scan(&id, &score, &metaStr); err != nil {
+				return err
+			}
+			var meta map[string]string
+			_ = json.Unmarshal([]byte(metaStr), &meta)
+			hits = append(hits, VectorHit{ID: id, Score: score, Meta: meta})
+		}
+		return rows.Err()
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	sortHitsByScore(hits)
+	return hits, nil
+}
 
-	var hits []VectorHit
-	for rows.Next() {
-		var id string
-		var score float64
-		var metaStr string
-		if err := rows.Scan(&id, &score, &metaStr); err != nil {
-			return nil, err
-		}
-		var meta map[string]string
-		_ = json.Unmarshal([]byte(metaStr), &meta)
-		hits = append(hits, VectorHit{ID: id, Score: score, Meta: meta})
-	}
-	return hits, rows.Err()
+// sortHitsByScore 按分数降序（relaxed_order 迭代扫描的结果可能与严格距离序
+// 有细微出入，调用方依赖分数序）。
+func sortHitsByScore(hits []VectorHit) {
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
 }
 
 // Delete removes a vector by ID.

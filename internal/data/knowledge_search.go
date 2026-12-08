@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"aranea-agents/internal/biz"
 	bizknowledge "aranea-agents/internal/biz/knowledge"
 	"aranea-agents/pkg/apierror"
-	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/safego"
 
 	"github.com/lib/pq"
@@ -189,15 +187,7 @@ func (r *knowledgeRepo) SearchChunks(ctx context.Context, q biz.KnowledgeSearchQ
 		return nil, entErrToBizErr(err, "knowledge")
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, "SET LOCAL hnsw.ef_search = "+strconv.Itoa(hnswEfSearch())); err != nil {
-		lg := r.lg
-		if lg == nil {
-			lg = loggateway.NewNoop()
-		}
-		lg.Warn("knowledge hnsw.ef_search unavailable",
-			loggateway.StepID("data.knowledge.hnsw_ef_search"),
-			loggateway.Err(err))
-	}
+	applyKnowledgeHNSWSettings(ctx, tx, r.lg)
 	rows, err := tx.QueryContext(ctx, raw, args...)
 	if err != nil {
 		return nil, entErrToBizErr(err, "knowledge")
