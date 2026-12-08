@@ -297,6 +297,10 @@ func (h *HybridRetriever) searchRRF(ctx context.Context, q biz.KnowledgeSearchQu
 	fuse := func(lists ...[]biz.KnowledgeChunk) ([]biz.KnowledgeChunk, error) {
 		merged := rrfMergeN(h.rrfK, lists...)
 		if h.reranker != nil && h.reranker.HasReranker() && len(merged) > 0 {
+			// 各腿都按重排候选数超取，合并后可达两三倍；按融合分截到同一候选数再
+			// 送重排，与单腿口径一致。2026-12-08 实测整批（~60 块）送重排使自动
+			// 模式中位延迟 0.5→1.6 秒，越过 Agent 知识预检索 2 秒超时。
+			merged = trimChunks(merged, rerankCandidateLimit(q, topK))
 			return h.reranker.RerankChunks(ctx, q, merged, topK)
 		}
 		return trimChunks(merged, topK), nil

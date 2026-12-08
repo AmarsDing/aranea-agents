@@ -122,24 +122,13 @@ func (e *GraphExpander) Expand(ctx context.Context, q biz.KnowledgeSearchQuery, 
 		return trimChunks(seeds, topK)
 	}
 
-	seedIDs := make(map[string]struct{}, len(seeds))
-	maxSeed := float32(0)
-	for _, ch := range seeds {
-		seedIDs[ch.ID] = struct{}{}
-		if ch.Score > maxSeed {
-			maxSeed = ch.Score
-		}
-	}
-	if maxSeed <= 0 {
-		maxSeed = 1
-	}
-
+	seedIDs, anchor := expansionAnchor(seeds)
 	scored := make([]biz.KnowledgeChunk, 0, len(neighborChunks))
 	for _, ch := range neighborChunks {
 		if _, dup := seedIDs[ch.ID]; dup {
 			continue
 		}
-		ch.Score = maxSeed * graphExpandNeighborDecay
+		ch.Score = anchor * graphExpandNeighborDecay
 		scored = append(scored, ch)
 	}
 	if len(scored) == 0 {
@@ -269,6 +258,41 @@ func spreadEdgeTypeWeight(linkType string) float64 {
 	}
 }
 
+// graphSpreadActivationCap 扩散激活值的上限。激活值是所有入边增益之和：一个被
+// 很多种子、很多条边（尤其是 25 万级的实体共现边）连到的枢纽文档能累到 5 以上，
+// 乘出来的扩展分远超原始命中，把真结果挤出 topK（2026-12-08 实测：22 题问题集
+// 前 5 命中率 0.50→0.14，开了向量后 0.64→0.09）。
+const graphSpreadActivationCap = 1.0
+
+// expansionAnchor 返回种子块 ID 集合与扩展分的锚点：最低的正种子分。
+//
+// 扩展分 = 锚点 × graphExpandNeighborDecay × 激活值（≤1），严格低于每一个原始
+// 命中，所以扩展结果只排在原始命中之后、只在原始命中不足 topK 时补位，不会
+// 挤掉直接命中。曾以「最高种子分」为锚：混合检索的融合分是双峰的（两路都命中
+// 的文档约为单路命中的 2 倍），最高分 × 0.72 仍高过一半的原始命中（2026-12-08
+// 绑定后实测：混合层前 5 命中 0.68，经扩展降到 0.55）。
+func expansionAnchor(seeds []biz.KnowledgeChunk) (map[string]struct{}, float32) {
+	ids := make(map[string]struct{}, len(seeds))
+	anchor := float32(0)
+	for _, ch := range seeds {
+		ids[ch.ID] = struct{}{}
+		if ch.Score > 0 && (anchor == 0 || ch.Score < anchor) {
+			anchor = ch.Score
+		}
+	}
+	if anchor <= 0 {
+		anchor = 1
+	}
+	return ids, anchor
+}
+
+func capSpreadActivation(a float64) float64 {
+	if a > graphSpreadActivationCap {
+		return graphSpreadActivationCap
+	}
+	return a
+}
+
 // spreadExpand 沿 active 边做 2 跳扩散激活：种子能量 1.0，每跳 ×0.5；
 // 节点激活值 = Σ 入边 (跳能量 × 类型权重 × weight_f)；侧抑制只保留 top-N；
 // 激活值映射为扩展 chunk 分数并入最终排序。零 LLM；失败降级为种子。
@@ -366,23 +390,13 @@ func (e *GraphExpander) spreadExpand(ctx context.Context, q biz.KnowledgeSearchQ
 		return trimChunks(seeds, topK)
 	}
 
-	seedIDs := make(map[string]struct{}, len(seeds))
-	maxSeed := float32(0)
-	for _, ch := range seeds {
-		seedIDs[ch.ID] = struct{}{}
-		if ch.Score > maxSeed {
-			maxSeed = ch.Score
-		}
-	}
-	if maxSeed <= 0 {
-		maxSeed = 1
-	}
+	seedIDs, anchor := expansionAnchor(seeds)
 	scored := make([]biz.KnowledgeChunk, 0, len(neighborChunks))
 	for _, ch := range neighborChunks {
 		if _, dup := seedIDs[ch.ID]; dup {
 			continue
 		}
-		ch.Score = maxSeed * graphExpandNeighborDecay * float32(activation[ch.DocID])
+		ch.Score = anchor * graphExpandNeighborDecay * float32(capSpreadActivation(activation[ch.DocID]))
 		scored = append(scored, ch)
 	}
 	if len(scored) == 0 {

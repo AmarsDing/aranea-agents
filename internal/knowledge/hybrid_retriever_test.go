@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -534,5 +535,27 @@ func TestRRFMergeN_CarriesCardProjectionFields(t *testing.T) {
 	}
 	if want := float32(1.0 / 61.0); !float32Near(got.Score, want) || got.RRFScore != got.Score {
 		t.Fatalf("Score=%v RRFScore=%v want %v 且两者相等（mode_used 保持 rrf）", got.Score, got.RRFScore, want)
+	}
+}
+
+// RRF 融合后按融合分截到重排候选数再送重排：两腿各超取 rerankCandidateLimit，
+// 合并可达两倍，整批送重排会让延迟翻倍（2026-12-08 实测自动模式中位 0.5→1.6 秒）。
+func TestHybridRetriever_RRFTrimsToRerankCandidatesBeforeRerank(t *testing.T) {
+	var dense, sparse []biz.KnowledgeChunk
+	for i := 0; i < 30; i++ {
+		dense = append(dense, biz.KnowledgeChunk{ID: fmt.Sprintf("dense-%02d", i), DocID: fmt.Sprintf("dd%02d", i), Content: "d"})
+		sparse = append(sparse, biz.KnowledgeChunk{ID: fmt.Sprintf("sparse-%02d", i), DocID: fmt.Sprintf("sd%02d", i), Content: "s"})
+	}
+	repo := &stubSparseRepo{stubKnowledgeRepo: stubKnowledgeRepo{chunks: dense}, bm25Chunks: sparse}
+	rr := &reverseReranker{}
+	ret := NewRetriever(stubEmbedder{}, repo, rr, loggateway.NewNoop())
+	h := NewHybridRetriever(ret, repo, loggateway.NewNoop())
+
+	q := biz.KnowledgeSearchQuery{CollectionID: "col", Query: "query", TopK: 10}
+	if _, err := h.Search(context.Background(), q, HybridRRF); err != nil {
+		t.Fatal(err)
+	}
+	if want := rerankCandidateLimit(q, 10); len(rr.lastInput) != want {
+		t.Fatalf("reranker got %d candidates, want %d (fused list trimmed first)", len(rr.lastInput), want)
 	}
 }
