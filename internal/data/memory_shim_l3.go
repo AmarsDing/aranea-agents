@@ -219,8 +219,10 @@ func (r *l3FactRepo) AggregateFactOverview(ctx context.Context, agentID, todaySt
 	todayStart = strings.TrimSpace(todayStart)
 	q := `SELECT
 		COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END), 0),
-		COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0),
-		COALESCE(SUM(use_count), 0)
+		-- 今天新增只算仍然生效的（与「N 条生效」同口径；当天就被替换或忘掉的不算）
+		COALESCE(SUM(CASE WHEN created_at >= ? AND status = 'active' THEN 1 ELSE 0 END), 0),
+		-- 回想次数取在用的 recalled_count（use_count 是旧计数器，已不再递增）
+		COALESCE(SUM(recalled_count), 0)
 		FROM memory_facts WHERE agent_id = ? AND deleted_at = ''`
 	err := queryRowScan(ctx, r.data.RWDB().ReadDB(ctx), r.data.Dialect().RenumberPlaceholders(q), []any{todayStart, agentID},
 		&agg.ActiveCount, &agg.TodayAdded, &agg.RecallHits)

@@ -37,6 +37,9 @@ const (
 	factSourceEdgeWeight = 1.0
 )
 
+// activitySummaryMaxRunes 是动态摘要的长度上限：界面按宽度省略，服务端只防超长。
+const activitySummaryMaxRunes = 240
+
 // MemoryLayerStat is one layer's card data for the memory-center panorama.
 type MemoryLayerStat struct {
 	Layer        string // L0..L4
@@ -117,7 +120,8 @@ func (uc *MemoryAdminUsecase) GetLayerOverview(ctx context.Context, agentID, ses
 		return nil, apierror.BadRequest(apierror.DomainMemory, "agent id is required")
 	}
 	sessionID = strings.TrimSpace(sessionID)
-	todayStart := time.Now().UTC().Truncate(24 * time.Hour)
+	// 「今天」按记忆时区算（与记忆里写的日期一致），不按 UTC 零点。
+	todayStart := MemoryTodayStart(time.Now())
 
 	ov := &MemoryLayerOverview{}
 
@@ -327,8 +331,9 @@ func (uc *MemoryAdminUsecase) loadL3Overview(ctx context.Context, agentID string
 		if m == nil {
 			continue
 		}
-		// 召回计数：use_count 是召回链路真实递增的计数器；hit_count 全库无递增代码（死计数器，恒 0），不再展示。
-		l3.RecallHits += jsonutil.IfaceI32(m, "use_count")
+		// 回想计数：事实的 recalled_count 由召回链路递增（IncrementFactRecalledCount）；
+		// 事实的 use_count / hit_count 没有递增代码（只有实体的 use_count 会涨），不再用。
+		l3.RecallHits += jsonutil.IfaceI32(m, "recalled_count")
 		if memCreatedToday(jsonutil.IfaceStr(m, "created_at"), todayStart) {
 			l3.TodayAdded++
 		}
@@ -374,7 +379,7 @@ func buildMemoryActivityFeed(factRows, injectedRows, episodeRows, entityRows [][
 				ts: parseMemTime(tsRaw),
 				item: MemoryActivityItem{
 					Ts: tsRaw, Kind: kind, LayerFrom: from, LayerTo: to,
-					Summary: truncateRunes(summaryFn(m), 60),
+					Summary: truncateRunes(summaryFn(m), activitySummaryMaxRunes),
 				},
 			})
 		}
@@ -399,7 +404,7 @@ func buildMemoryActivityFeed(factRows, injectedRows, episodeRows, entityRows [][
 			ts: parseMemTime(tsRaw),
 			item: MemoryActivityItem{
 				Ts: tsRaw, Kind: "fact_injected", LayerFrom: "L3", LayerTo: "L0",
-				Summary: truncateRunes(jsonutil.IfaceStr(m, "statement"), 60),
+				Summary: truncateRunes(jsonutil.IfaceStr(m, "statement"), activitySummaryMaxRunes),
 			},
 		})
 	}

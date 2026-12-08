@@ -111,6 +111,17 @@ func (uc *MemoryAdminUsecase) RejectPIIFact(ctx context.Context, factID string) 
 	return uc.admin.RejectPIIFact(ctx, factID)
 }
 
+// GetFactRowsByIDs 批量读事实行（记忆页待决定卡片要显示被改那条的现状）。
+func (uc *MemoryAdminUsecase) GetFactRowsByIDs(ctx context.Context, ids []string) ([][]byte, error) {
+	if err := uc.requireAdmin(); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return uc.admin.GetFactRowsByIDs(ctx, ids)
+}
+
 func (uc *MemoryAdminUsecase) GetFactByID(ctx context.Context, factID string) ([]byte, error) {
 	if err := uc.requireAdmin(); err != nil {
 		return nil, err

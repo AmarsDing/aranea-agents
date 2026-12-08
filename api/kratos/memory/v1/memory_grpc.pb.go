@@ -57,6 +57,12 @@ const (
 	MemoryService_GetUnifiedMemoryGraph_FullMethodName        = "/kratos.memory.v1.MemoryService/GetUnifiedMemoryGraph"
 	MemoryService_ListMemoryEpisodes_FullMethodName           = "/kratos.memory.v1.MemoryService/ListMemoryEpisodes"
 	MemoryService_ListMemoryFactPendings_FullMethodName       = "/kratos.memory.v1.MemoryService/ListMemoryFactPendings"
+	MemoryService_DecideMemoryFactPending_FullMethodName      = "/kratos.memory.v1.MemoryService/DecideMemoryFactPending"
+	MemoryService_GetMemoryProfile_FullMethodName             = "/kratos.memory.v1.MemoryService/GetMemoryProfile"
+	MemoryService_ListMemoryWriteLog_FullMethodName           = "/kratos.memory.v1.MemoryService/ListMemoryWriteLog"
+	MemoryService_ListMemoryEvidence_FullMethodName           = "/kratos.memory.v1.MemoryService/ListMemoryEvidence"
+	MemoryService_ListMemoryDuplicates_FullMethodName         = "/kratos.memory.v1.MemoryService/ListMemoryDuplicates"
+	MemoryService_MergeMemoryFacts_FullMethodName             = "/kratos.memory.v1.MemoryService/MergeMemoryFacts"
 )
 
 // MemoryServiceClient is the client API for MemoryService service.
@@ -101,6 +107,18 @@ type MemoryServiceClient interface {
 	GetUnifiedMemoryGraph(ctx context.Context, in *GetUnifiedMemoryGraphRequest, opts ...grpc.CallOption) (*GetUnifiedMemoryGraphResponse, error)
 	ListMemoryEpisodes(ctx context.Context, in *ListMemoryEpisodesRequest, opts ...grpc.CallOption) (*ListMemoryEpisodesResponse, error)
 	ListMemoryFactPendings(ctx context.Context, in *ListMemoryFactPendingsRequest, opts ...grpc.CallOption) (*ListMemoryFactPendingsResponse, error)
+	// 在记忆页直接决定一条搁置的改写（与审批中心回调共用同一个决定执行器）。
+	DecideMemoryFactPending(ctx context.Context, in *DecideMemoryFactPendingRequest, opts ...grpc.CallOption) (*DecideMemoryFactPendingResponse, error)
+	// 画像卡（每轮注入的那段话）与按主题归并的场景要点。
+	GetMemoryProfile(ctx context.Context, in *GetMemoryProfileRequest, opts ...grpc.CallOption) (*GetMemoryProfileResponse, error)
+	// 最近的写入决定（含没记、搁置及原因）。
+	ListMemoryWriteLog(ctx context.Context, in *ListMemoryWriteLogRequest, opts ...grpc.CallOption) (*ListMemoryWriteLogResponse, error)
+	// 一条记忆的出处原话（带前后文）。
+	ListMemoryEvidence(ctx context.Context, in *ListMemoryEvidenceRequest, opts ...grpc.CallOption) (*ListMemoryEvidenceResponse, error)
+	// 疑似重复的生效记忆分组（向量相似度；向量不可用时只按完全相同的说法）。
+	ListMemoryDuplicates(ctx context.Context, in *ListMemoryDuplicatesRequest, opts ...grpc.CallOption) (*ListMemoryDuplicatesResponse, error)
+	// 把几条说同一件事的记忆合成一条：其余标为被 keep_id 替换。
+	MergeMemoryFacts(ctx context.Context, in *MergeMemoryFactsRequest, opts ...grpc.CallOption) (*MergeMemoryFactsResponse, error)
 }
 
 type memoryServiceClient struct {
@@ -491,6 +509,66 @@ func (c *memoryServiceClient) ListMemoryFactPendings(ctx context.Context, in *Li
 	return out, nil
 }
 
+func (c *memoryServiceClient) DecideMemoryFactPending(ctx context.Context, in *DecideMemoryFactPendingRequest, opts ...grpc.CallOption) (*DecideMemoryFactPendingResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DecideMemoryFactPendingResponse)
+	err := c.cc.Invoke(ctx, MemoryService_DecideMemoryFactPending_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *memoryServiceClient) GetMemoryProfile(ctx context.Context, in *GetMemoryProfileRequest, opts ...grpc.CallOption) (*GetMemoryProfileResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetMemoryProfileResponse)
+	err := c.cc.Invoke(ctx, MemoryService_GetMemoryProfile_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *memoryServiceClient) ListMemoryWriteLog(ctx context.Context, in *ListMemoryWriteLogRequest, opts ...grpc.CallOption) (*ListMemoryWriteLogResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListMemoryWriteLogResponse)
+	err := c.cc.Invoke(ctx, MemoryService_ListMemoryWriteLog_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *memoryServiceClient) ListMemoryEvidence(ctx context.Context, in *ListMemoryEvidenceRequest, opts ...grpc.CallOption) (*ListMemoryEvidenceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListMemoryEvidenceResponse)
+	err := c.cc.Invoke(ctx, MemoryService_ListMemoryEvidence_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *memoryServiceClient) ListMemoryDuplicates(ctx context.Context, in *ListMemoryDuplicatesRequest, opts ...grpc.CallOption) (*ListMemoryDuplicatesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListMemoryDuplicatesResponse)
+	err := c.cc.Invoke(ctx, MemoryService_ListMemoryDuplicates_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *memoryServiceClient) MergeMemoryFacts(ctx context.Context, in *MergeMemoryFactsRequest, opts ...grpc.CallOption) (*MergeMemoryFactsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MergeMemoryFactsResponse)
+	err := c.cc.Invoke(ctx, MemoryService_MergeMemoryFacts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // MemoryServiceServer is the server API for MemoryService service.
 // All implementations must embed UnimplementedMemoryServiceServer
 // for forward compatibility.
@@ -533,6 +611,18 @@ type MemoryServiceServer interface {
 	GetUnifiedMemoryGraph(context.Context, *GetUnifiedMemoryGraphRequest) (*GetUnifiedMemoryGraphResponse, error)
 	ListMemoryEpisodes(context.Context, *ListMemoryEpisodesRequest) (*ListMemoryEpisodesResponse, error)
 	ListMemoryFactPendings(context.Context, *ListMemoryFactPendingsRequest) (*ListMemoryFactPendingsResponse, error)
+	// 在记忆页直接决定一条搁置的改写（与审批中心回调共用同一个决定执行器）。
+	DecideMemoryFactPending(context.Context, *DecideMemoryFactPendingRequest) (*DecideMemoryFactPendingResponse, error)
+	// 画像卡（每轮注入的那段话）与按主题归并的场景要点。
+	GetMemoryProfile(context.Context, *GetMemoryProfileRequest) (*GetMemoryProfileResponse, error)
+	// 最近的写入决定（含没记、搁置及原因）。
+	ListMemoryWriteLog(context.Context, *ListMemoryWriteLogRequest) (*ListMemoryWriteLogResponse, error)
+	// 一条记忆的出处原话（带前后文）。
+	ListMemoryEvidence(context.Context, *ListMemoryEvidenceRequest) (*ListMemoryEvidenceResponse, error)
+	// 疑似重复的生效记忆分组（向量相似度；向量不可用时只按完全相同的说法）。
+	ListMemoryDuplicates(context.Context, *ListMemoryDuplicatesRequest) (*ListMemoryDuplicatesResponse, error)
+	// 把几条说同一件事的记忆合成一条：其余标为被 keep_id 替换。
+	MergeMemoryFacts(context.Context, *MergeMemoryFactsRequest) (*MergeMemoryFactsResponse, error)
 	mustEmbedUnimplementedMemoryServiceServer()
 }
 
@@ -656,6 +746,24 @@ func (UnimplementedMemoryServiceServer) ListMemoryEpisodes(context.Context, *Lis
 }
 func (UnimplementedMemoryServiceServer) ListMemoryFactPendings(context.Context, *ListMemoryFactPendingsRequest) (*ListMemoryFactPendingsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListMemoryFactPendings not implemented")
+}
+func (UnimplementedMemoryServiceServer) DecideMemoryFactPending(context.Context, *DecideMemoryFactPendingRequest) (*DecideMemoryFactPendingResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DecideMemoryFactPending not implemented")
+}
+func (UnimplementedMemoryServiceServer) GetMemoryProfile(context.Context, *GetMemoryProfileRequest) (*GetMemoryProfileResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetMemoryProfile not implemented")
+}
+func (UnimplementedMemoryServiceServer) ListMemoryWriteLog(context.Context, *ListMemoryWriteLogRequest) (*ListMemoryWriteLogResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListMemoryWriteLog not implemented")
+}
+func (UnimplementedMemoryServiceServer) ListMemoryEvidence(context.Context, *ListMemoryEvidenceRequest) (*ListMemoryEvidenceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListMemoryEvidence not implemented")
+}
+func (UnimplementedMemoryServiceServer) ListMemoryDuplicates(context.Context, *ListMemoryDuplicatesRequest) (*ListMemoryDuplicatesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListMemoryDuplicates not implemented")
+}
+func (UnimplementedMemoryServiceServer) MergeMemoryFacts(context.Context, *MergeMemoryFactsRequest) (*MergeMemoryFactsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method MergeMemoryFacts not implemented")
 }
 func (UnimplementedMemoryServiceServer) mustEmbedUnimplementedMemoryServiceServer() {}
 func (UnimplementedMemoryServiceServer) testEmbeddedByValue()                       {}
@@ -1362,6 +1470,114 @@ func _MemoryService_ListMemoryFactPendings_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MemoryService_DecideMemoryFactPending_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DecideMemoryFactPendingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MemoryServiceServer).DecideMemoryFactPending(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MemoryService_DecideMemoryFactPending_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MemoryServiceServer).DecideMemoryFactPending(ctx, req.(*DecideMemoryFactPendingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MemoryService_GetMemoryProfile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetMemoryProfileRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MemoryServiceServer).GetMemoryProfile(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MemoryService_GetMemoryProfile_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MemoryServiceServer).GetMemoryProfile(ctx, req.(*GetMemoryProfileRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MemoryService_ListMemoryWriteLog_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListMemoryWriteLogRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MemoryServiceServer).ListMemoryWriteLog(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MemoryService_ListMemoryWriteLog_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MemoryServiceServer).ListMemoryWriteLog(ctx, req.(*ListMemoryWriteLogRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MemoryService_ListMemoryEvidence_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListMemoryEvidenceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MemoryServiceServer).ListMemoryEvidence(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MemoryService_ListMemoryEvidence_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MemoryServiceServer).ListMemoryEvidence(ctx, req.(*ListMemoryEvidenceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MemoryService_ListMemoryDuplicates_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListMemoryDuplicatesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MemoryServiceServer).ListMemoryDuplicates(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MemoryService_ListMemoryDuplicates_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MemoryServiceServer).ListMemoryDuplicates(ctx, req.(*ListMemoryDuplicatesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MemoryService_MergeMemoryFacts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MergeMemoryFactsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MemoryServiceServer).MergeMemoryFacts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MemoryService_MergeMemoryFacts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MemoryServiceServer).MergeMemoryFacts(ctx, req.(*MergeMemoryFactsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // MemoryService_ServiceDesc is the grpc.ServiceDesc for MemoryService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1520,6 +1736,30 @@ var MemoryService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListMemoryFactPendings",
 			Handler:    _MemoryService_ListMemoryFactPendings_Handler,
+		},
+		{
+			MethodName: "DecideMemoryFactPending",
+			Handler:    _MemoryService_DecideMemoryFactPending_Handler,
+		},
+		{
+			MethodName: "GetMemoryProfile",
+			Handler:    _MemoryService_GetMemoryProfile_Handler,
+		},
+		{
+			MethodName: "ListMemoryWriteLog",
+			Handler:    _MemoryService_ListMemoryWriteLog_Handler,
+		},
+		{
+			MethodName: "ListMemoryEvidence",
+			Handler:    _MemoryService_ListMemoryEvidence_Handler,
+		},
+		{
+			MethodName: "ListMemoryDuplicates",
+			Handler:    _MemoryService_ListMemoryDuplicates_Handler,
+		},
+		{
+			MethodName: "MergeMemoryFacts",
+			Handler:    _MemoryService_MergeMemoryFacts_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

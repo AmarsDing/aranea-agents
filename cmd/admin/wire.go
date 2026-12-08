@@ -1285,6 +1285,15 @@ func provideMemoryService(persist rt.PersistenceSet, cascade *biz.L4CascadeUseca
 		Logger:              lg,
 		AgentUC:             agentUC,
 		FactPendingStore:    data.NewMemoryFactPendingRepoFromData(d),
+		PageReader:          data.NewMemoryPageStore(d),
+		EvidenceStore:       data.NewMemoryEvidenceStore(d),
+		FactSuperseder:      data.NewL3ConflictStore(d),
+		// 决定执行器由 provideMemoryFactPendingDecider 晚于本服务创建，挂在 unifiedMemoryHooks 上
+		FactPendingDecider: func() *biz.MemoryFactPendingDecider {
+			unifiedMemoryHooks.mu.Lock()
+			defer unifiedMemoryHooks.mu.Unlock()
+			return unifiedMemoryHooks.pendingDecider
+		},
 	})
 }
 

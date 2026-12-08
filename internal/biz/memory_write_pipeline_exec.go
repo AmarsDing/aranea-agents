@@ -614,10 +614,34 @@ func (p *FactWritePipeline) audit(ctx context.Context, action string, c FactWrit
 		TargetID:      c.SourceEpisodeID,
 		Reason:        strings.TrimSpace(reason + " kind=" + c.FactKind + " stmt=" + truncateRunes(c.Statement, 80)),
 		PolicyVersion: "fact_write_pipeline_v1",
+		// 记忆页「最近变化」按 Agent 取流水（memory_action_log 没有 agent 列）。
+		MetadataJSON: factWriteAuditMetadata(c),
 	}
 	if err := p.actionLog.WriteMemoryActionLog(ctx, rec); err != nil {
 		p.lg.Debug("fact write pipeline: audit write failed", loggateway.Err(err))
 	}
+}
+
+// factWriteAuditMetadata 记下这次写入属于哪个 Agent、哪个会话，供记忆页按 Agent 取流水。
+func factWriteAuditMetadata(c FactWriteCandidate) string {
+	meta := map[string]string{}
+	if v := strings.TrimSpace(c.AgentID); v != "" {
+		meta["agent_id"] = v
+	}
+	if v := strings.TrimSpace(c.SourceSessionID); v != "" {
+		meta["session_id"] = v
+	}
+	if v := strings.TrimSpace(c.ScopeType); v != "" {
+		meta["scope_type"] = v
+	}
+	if len(meta) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(meta)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // buildFactUpsertFromCandidate maps a pipeline candidate to the storage DTO,

@@ -202,6 +202,12 @@ export type MemoryFact = {
   // multimodal artifact/mime/sha256/caption_model) and active embedder epoch.
   metadataJson: string | undefined;
   embedderEpoch: string | undefined;
+  // 记忆页 P2（2026-12-08）：有效期与替换关系，详情栏「来龙去脉 / 有效期」用。
+  validFrom: string | undefined;
+  validUntil: string | undefined;
+  supersededBy: string | undefined;
+  lastUsedAt: string | undefined;
+  archivedAt: string | undefined;
 };
 
 export type MemoryAgentFootprint = {
@@ -693,6 +699,22 @@ export type DebugMemoryRecallRequest = {
 export type DebugMemoryRecallResponse = {
   l2Hits: MemoryRecallHit[] | undefined;
   l3Hits: MemoryRecallHit[] | undefined;
+  // 记忆页 P3：命中的原话证据（带融合分）；L3 命中是否带分项明细
+  evidenceHits: MemoryEvidenceChunk[] | undefined;
+  l3Scored: boolean | undefined;
+};
+
+// 一段原话证据。
+export type MemoryEvidenceChunk = {
+  id: string | undefined;
+  sessionId: string | undefined;
+  messageId: string | undefined;
+  role: string | undefined;
+  content: string | undefined;
+  saidAt: string | undefined;
+  turnOrder: number | undefined;
+  isSource: boolean | undefined;
+  score: number | undefined;
 };
 
 export type CompositeSearchHit = {
@@ -865,10 +887,25 @@ export type MemoryActivityItem = {
   summary: string | undefined;
 };
 
+// 记忆页 P2：概览链路条与用量的合计（只算生效、非探活的记忆）。
+export type MemoryOverviewTotals = {
+  evidenceChunks: number | undefined;
+  evidenceToday: number | undefined;
+  profileVersion: number | undefined;
+  profileUpdatedAt: string | undefined;
+  pendingCount: number | undefined;
+  recalledTotal: number | undefined;
+  injectedTotal: number | undefined;
+  citedTotal: number | undefined;
+  factsUsed: number | undefined;
+  factsNeverUsed: number | undefined;
+};
+
 export type GetMemoryLayerOverviewResponse = {
   layers: MemoryLayerStat[] | undefined;
   actionItems: MemoryActionItem[] | undefined;
   activityFeed: MemoryActivityItem[] | undefined;
+  totals: MemoryOverviewTotals | undefined;
 };
 
 export type GetUnifiedMemoryGraphRequest = {
@@ -954,6 +991,125 @@ export type MemoryFactPendingItem = {
   approver: string | undefined;
   createdAt: number | undefined;
   decidedAt: number | undefined;
+  // 记忆页 P2：提议从哪来、被改的那条现在什么样。
+  sourceKind: string | undefined;
+  sourceSessionId: string | undefined;
+  sourceEpisodeId: string | undefined;
+  proposedKind: string | undefined;
+  target: MemoryFactBrief | undefined;
+};
+
+// 一条记忆的摘要（待决定卡片的「现在记着的」）。
+export type MemoryFactBrief = {
+  id: string | undefined;
+  agentId: string | undefined;
+  scopeType: string | undefined;
+  statement: string | undefined;
+  factKind: string | undefined;
+  status: string | undefined;
+  confidence: number | undefined;
+  recalledCount: number | undefined;
+  injectedCount: number | undefined;
+  createdAt: string | undefined;
+};
+
+export type DecideMemoryFactPendingRequest = {
+  id: string | undefined;
+  decision: string | undefined;
+  comment: string | undefined;
+};
+
+export type DecideMemoryFactPendingResponse = {
+  item: MemoryFactPendingItem | undefined;
+  applied: boolean | undefined;
+  replayError: string | undefined;
+};
+
+export type GetMemoryProfileRequest = {
+  agentId: string | undefined;
+};
+
+export type MemoryProfileCard = {
+  userId: string | undefined;
+  content: string | undefined;
+  factCount: number | undefined;
+  version: number | undefined;
+  updatedAt: string | undefined;
+};
+
+export type MemorySceneBullet = {
+  text: string | undefined;
+  slotKey: string | undefined;
+  sourceFactId: string | undefined;
+  confidence: number | undefined;
+  recordedAt: string | undefined;
+};
+
+export type MemorySceneView = {
+  sceneId: string | undefined;
+  topic: string | undefined;
+  domain: string | undefined;
+  bullets: MemorySceneBullet[] | undefined;
+  updatedAt: string | undefined;
+};
+
+export type GetMemoryProfileResponse = {
+  cards: MemoryProfileCard[] | undefined;
+  scenes: MemorySceneView[] | undefined;
+};
+
+export type ListMemoryWriteLogRequest = {
+  agentId: string | undefined;
+  limit: number | undefined;
+};
+
+// 一次写入决定：记住 / 合并 / 搁置 / 没记 / 无变化。
+export type MemoryWriteLogEntry = {
+  ts: string | undefined;
+  action: string | undefined;
+  reason: string | undefined;
+  targetFactId: string | undefined;
+  factKind: string | undefined;
+  statement: string | undefined;
+  episodeId: string | undefined;
+};
+
+export type ListMemoryWriteLogResponse = {
+  items: MemoryWriteLogEntry[] | undefined;
+};
+
+export type ListMemoryEvidenceRequest = {
+  factId: string | undefined;
+  radius: number | undefined;
+};
+
+export type ListMemoryEvidenceResponse = {
+  items: MemoryEvidenceChunk[] | undefined;
+  emptyReason: string | undefined;
+};
+
+export type MemoryDuplicateGroup = {
+  factIds: string[] | undefined;
+  similarity: number | undefined;
+};
+
+export type ListMemoryDuplicatesRequest = {
+  agentId: string | undefined;
+  minSimilarity: number | undefined;
+};
+
+export type ListMemoryDuplicatesResponse = {
+  groups: MemoryDuplicateGroup[] | undefined;
+  semantic: boolean | undefined;
+};
+
+export type MergeMemoryFactsRequest = {
+  keepId: string | undefined;
+  mergeIds: string[] | undefined;
+};
+
+export type MergeMemoryFactsResponse = {
+  merged: number | undefined;
 };
 
 export type ListMemoryFactPendingsRequest = {
@@ -1005,6 +1161,18 @@ export interface MemoryService {
   GetUnifiedMemoryGraph(request: GetUnifiedMemoryGraphRequest): Promise<GetUnifiedMemoryGraphResponse>;
   ListMemoryEpisodes(request: ListMemoryEpisodesRequest): Promise<ListMemoryEpisodesResponse>;
   ListMemoryFactPendings(request: ListMemoryFactPendingsRequest): Promise<ListMemoryFactPendingsResponse>;
+  // 在记忆页直接决定一条搁置的改写（与审批中心回调共用同一个决定执行器）。
+  DecideMemoryFactPending(request: DecideMemoryFactPendingRequest): Promise<DecideMemoryFactPendingResponse>;
+  // 画像卡（每轮注入的那段话）与按主题归并的场景要点。
+  GetMemoryProfile(request: GetMemoryProfileRequest): Promise<GetMemoryProfileResponse>;
+  // 最近的写入决定（含没记、搁置及原因）。
+  ListMemoryWriteLog(request: ListMemoryWriteLogRequest): Promise<ListMemoryWriteLogResponse>;
+  // 一条记忆的出处原话（带前后文）。
+  ListMemoryEvidence(request: ListMemoryEvidenceRequest): Promise<ListMemoryEvidenceResponse>;
+  // 疑似重复的生效记忆分组（向量相似度；向量不可用时只按完全相同的说法）。
+  ListMemoryDuplicates(request: ListMemoryDuplicatesRequest): Promise<ListMemoryDuplicatesResponse>;
+  // 把几条说同一件事的记忆合成一条：其余标为被 keep_id 替换。
+  MergeMemoryFacts(request: MergeMemoryFactsRequest): Promise<MergeMemoryFactsResponse>;
 }
 
 type RequestType = {
@@ -1918,6 +2086,132 @@ export function createMemoryServiceClient(
         service: "MemoryService",
         method: "ListMemoryFactPendings",
       }) as Promise<ListMemoryFactPendingsResponse>;
+    },
+    DecideMemoryFactPending(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/memory/fact-pendings/${request.id}/decide`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "MemoryService",
+        method: "DecideMemoryFactPending",
+      }) as Promise<DecideMemoryFactPendingResponse>;
+    },
+    GetMemoryProfile(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/memory/profile`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.agentId) {
+        queryParams.push(`agentId=${encodeURIComponent(request.agentId.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "MemoryService",
+        method: "GetMemoryProfile",
+      }) as Promise<GetMemoryProfileResponse>;
+    },
+    ListMemoryWriteLog(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/memory/write-log`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.agentId) {
+        queryParams.push(`agentId=${encodeURIComponent(request.agentId.toString())}`)
+      }
+      if (request.limit) {
+        queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "MemoryService",
+        method: "ListMemoryWriteLog",
+      }) as Promise<ListMemoryWriteLogResponse>;
+    },
+    ListMemoryEvidence(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/memory/evidence`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.factId) {
+        queryParams.push(`factId=${encodeURIComponent(request.factId.toString())}`)
+      }
+      if (request.radius) {
+        queryParams.push(`radius=${encodeURIComponent(request.radius.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "MemoryService",
+        method: "ListMemoryEvidence",
+      }) as Promise<ListMemoryEvidenceResponse>;
+    },
+    ListMemoryDuplicates(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/memory/duplicates`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.agentId) {
+        queryParams.push(`agentId=${encodeURIComponent(request.agentId.toString())}`)
+      }
+      if (request.minSimilarity) {
+        queryParams.push(`minSimilarity=${encodeURIComponent(request.minSimilarity.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "MemoryService",
+        method: "ListMemoryDuplicates",
+      }) as Promise<ListMemoryDuplicatesResponse>;
+    },
+    MergeMemoryFacts(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/memory/l3/facts/merge`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "MemoryService",
+        method: "MergeMemoryFacts",
+      }) as Promise<MergeMemoryFactsResponse>;
     },
   };
 }

@@ -36,6 +36,15 @@ type MemoryServiceConfig struct {
 	// FactPendingStore lists R3 withheld high-risk fact writes (79-runtime-governance
 	// Phase 3.5). Nil → ListMemoryFactPendings returns INTERNAL.
 	FactPendingStore biz.MemoryFactPendingStore
+	// PageReader 记忆页（/memory）的只读聚合：画像卡、场景、写入流水、原话计数、用量合计。
+	PageReader biz.MemoryPageReader
+	// FactPendingDecider 取搁置改写的决定执行器（与审批中心回调同一个）。用函数取是因为
+	// 执行器在依赖注入里比本服务晚建；返回 nil 时决定接口回 UNAVAILABLE。
+	FactPendingDecider func() *biz.MemoryFactPendingDecider
+	// EvidenceStore 原话证据检索（记忆页回想测试带上原话命中）。
+	EvidenceStore biz.EvidenceStore
+	// FactSuperseder 把重复记忆标成被另一条替换（记忆页「合成一条」）。
+	FactSuperseder biz.L3ConflictStore
 }
 
 type MemoryService struct {
@@ -54,6 +63,10 @@ type MemoryService struct {
 	lg                  loggateway.Logger
 	agentUC             agentCatalog
 	factPendingStore    biz.MemoryFactPendingStore
+	pageReader          biz.MemoryPageReader
+	pendingDecider      func() *biz.MemoryFactPendingDecider
+	evidenceStore       biz.EvidenceStore
+	factSuperseder      biz.L3ConflictStore
 }
 
 func NewMemoryService(cfg MemoryServiceConfig) *MemoryService {
@@ -75,6 +88,10 @@ func NewMemoryService(cfg MemoryServiceConfig) *MemoryService {
 		lg:                  lg,
 		agentUC:             cfg.AgentUC,
 		factPendingStore:    cfg.FactPendingStore,
+		pageReader:          cfg.PageReader,
+		pendingDecider:      cfg.FactPendingDecider,
+		evidenceStore:       cfg.EvidenceStore,
+		factSuperseder:      cfg.FactSuperseder,
 	}
 }
 

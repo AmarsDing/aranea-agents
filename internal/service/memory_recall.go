@@ -7,6 +7,7 @@ import (
 	v1 "aranea-agents/api/kratos/memory/v1"
 	"aranea-agents/internal/biz"
 	"aranea-agents/pkg/apierror"
+	"aranea-agents/pkg/loggateway"
 )
 
 func (s *MemoryService) DebugMemoryRecall(ctx context.Context, req *v1.DebugMemoryRecallRequest) (*v1.DebugMemoryRecallResponse, error) {
@@ -39,12 +40,41 @@ func (s *MemoryService) DebugMemoryRecall(ctx context.Context, req *v1.DebugMemo
 	if err != nil {
 		return nil, err
 	}
+	// 记忆页 P3：关于用户的记忆在 user 作用域（各 Agent 共用），也要一并查，否则大半事实查不到
+	if userID != "" {
+		userRows, uerr := s.debugRecaller.RecallL3FactsDebug(ctx, "user", userID, userID, strings.TrimSpace(req.GetQuery()), l3lim)
+		if uerr != nil {
+			return nil, uerr
+		}
+		l3rows = mergeRecallRows(l3rows, userRows, int(l3lim))
+	}
 	out := &v1.DebugMemoryRecallResponse{}
 	for _, row := range l2rows {
 		out.L2Hits = append(out.L2Hits, pbRecallHit(row))
 	}
 	for _, row := range l3rows {
 		out.L3Hits = append(out.L3Hits, pbRecallHit(row))
+		if row.Scores.Total > 0 {
+			out.L3Scored = true
+		}
+	}
+	// 原话证据（只走词面通道，不调向量模型）：带上融合分
+	if s.evidenceStore != nil && userID != "" {
+		hits, eerr := s.evidenceStore.RecallEvidence(ctx, biz.EvidenceQuery{
+			UserID:  userID,
+			AgentID: agentID,
+			Query:   strings.TrimSpace(req.GetQuery()),
+			Limit:   5,
+		})
+		if eerr != nil {
+			s.lg.Warn("memory debug recall: evidence lane failed (best-effort)", loggateway.Err(eerr))
+		}
+		for _, h := range hits {
+			if h.Neighbor {
+				continue
+			}
+			out.EvidenceHits = append(out.EvidenceHits, pbEvidenceChunk(h.EvidenceChunk, false, h.Score))
+		}
 	}
 	return out, nil
 }
@@ -161,4 +191,23 @@ func pbRecallHit(row biz.RecallDebugRow) *v1.MemoryRecallHit {
 			Total:        row.Scores.Total,
 		},
 	}
+}
+
+// mergeRecallRows 合并两路 L3 命中并去重，先到先得，最多 limit 条。
+func mergeRecallRows(a, b []biz.RecallDebugRow, limit int) []biz.RecallDebugRow {
+	seen := map[string]bool{}
+	out := make([]biz.RecallDebugRow, 0, len(a)+len(b))
+	for _, rows := range [][]biz.RecallDebugRow{a, b} {
+		for _, r := range rows {
+			if seen[r.ID] {
+				continue
+			}
+			seen[r.ID] = true
+			out = append(out, r)
+		}
+	}
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
 }

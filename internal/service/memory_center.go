@@ -50,6 +50,15 @@ func (s *MemoryService) GetMemoryLayerOverview(ctx context.Context, req *v1.GetM
 			Summary:   item.Summary,
 		})
 	}
+	// 记忆页 P2：链路条与用量合计；搁置的改写也算「需要关注」
+	out.Totals = s.overviewTotals(ctx, agentID)
+	if out.Totals.PendingCount > 0 {
+		out.ActionItems = append(out.ActionItems, &v1.MemoryActionItem{
+			Kind:      "fact_pending",
+			Count:     out.Totals.PendingCount,
+			TargetTab: "inbox",
+		})
+	}
 	return out, nil
 }
 
@@ -150,21 +159,6 @@ func (s *MemoryService) ListMemoryFactPendings(ctx context.Context, req *v1.List
 	if err != nil {
 		return nil, err
 	}
-	out := &v1.ListMemoryFactPendingsResponse{}
-	for _, r := range recs {
-		out.Items = append(out.Items, &v1.MemoryFactPendingItem{
-			Id:                r.ID,
-			AgentId:           r.AgentID,
-			FactKey:           r.FactKey,
-			Verdict:           r.Verdict,
-			ProposedBody:      r.ProposedBody,
-			PriorBody:         r.PriorBody,
-			AdjudicatorReason: r.AdjudicatorReason,
-			Status:            r.Status,
-			Approver:          r.Approver,
-			CreatedAt:         r.CreatedAt,
-			DecidedAt:         r.DecidedAt,
-		})
-	}
-	return out, nil
+	// 记忆页 P2：每条补上提议来源与被改那条记忆的现状
+	return &v1.ListMemoryFactPendingsResponse{Items: s.pendingItems(ctx, recs)}, nil
 }

@@ -112,6 +112,11 @@ func pbMemoryFact(raw []byte) (*v1.MemoryFact, error) {
 		PiiTypesJson:          jsonutil.IfaceStr(m, "pii_types"),
 		MetadataJson:          jsonutil.IfaceStr(m, "metadata_json"),
 		EmbedderEpoch:         jsonutil.IfaceStr(m, "embedder_epoch"),
+		ValidFrom:             jsonutil.IfaceStr(m, "valid_from"),
+		ValidUntil:            jsonutil.IfaceStr(m, "valid_until"),
+		SupersededBy:          jsonutil.IfaceStr(m, "superseded_by"),
+		LastUsedAt:            jsonutil.IfaceStr(m, "last_used_at"),
+		ArchivedAt:            jsonutil.IfaceStr(m, "archived_at"),
 		CreatedAt:             jsonutil.IfaceStr(m, "created_at"),
 		UpdatedAt:             jsonutil.IfaceStr(m, "updated_at"),
 	}, nil

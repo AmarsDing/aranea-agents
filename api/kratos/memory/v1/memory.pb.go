@@ -1564,6 +1564,12 @@ type MemoryFact struct {
 	// multimodal artifact/mime/sha256/caption_model) and active embedder epoch.
 	MetadataJson  string `protobuf:"bytes,33,opt,name=metadata_json,json=metadataJson,proto3" json:"metadata_json,omitempty"`
 	EmbedderEpoch string `protobuf:"bytes,34,opt,name=embedder_epoch,json=embedderEpoch,proto3" json:"embedder_epoch,omitempty"`
+	// 记忆页 P2（2026-12-08）：有效期与替换关系，详情栏「来龙去脉 / 有效期」用。
+	ValidFrom     string `protobuf:"bytes,35,opt,name=valid_from,json=validFrom,proto3" json:"valid_from,omitempty"`
+	ValidUntil    string `protobuf:"bytes,36,opt,name=valid_until,json=validUntil,proto3" json:"valid_until,omitempty"`
+	SupersededBy  string `protobuf:"bytes,37,opt,name=superseded_by,json=supersededBy,proto3" json:"superseded_by,omitempty"` // 被哪条记忆替换（status=superseded 时有值）
+	LastUsedAt    string `protobuf:"bytes,38,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"`     // 最近一次被注入上下文的时间
+	ArchivedAt    string `protobuf:"bytes,39,opt,name=archived_at,json=archivedAt,proto3" json:"archived_at,omitempty"`       // 被「忘掉」的时间
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1832,6 +1838,41 @@ func (x *MemoryFact) GetMetadataJson() string {
 func (x *MemoryFact) GetEmbedderEpoch() string {
 	if x != nil {
 		return x.EmbedderEpoch
+	}
+	return ""
+}
+
+func (x *MemoryFact) GetValidFrom() string {
+	if x != nil {
+		return x.ValidFrom
+	}
+	return ""
+}
+
+func (x *MemoryFact) GetValidUntil() string {
+	if x != nil {
+		return x.ValidUntil
+	}
+	return ""
+}
+
+func (x *MemoryFact) GetSupersededBy() string {
+	if x != nil {
+		return x.SupersededBy
+	}
+	return ""
+}
+
+func (x *MemoryFact) GetLastUsedAt() string {
+	if x != nil {
+		return x.LastUsedAt
+	}
+	return ""
+}
+
+func (x *MemoryFact) GetArchivedAt() string {
+	if x != nil {
+		return x.ArchivedAt
 	}
 	return ""
 }
@@ -5656,9 +5697,12 @@ func (x *DebugMemoryRecallRequest) GetL3Limit() int32 {
 }
 
 type DebugMemoryRecallResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	L2Hits        []*MemoryRecallHit     `protobuf:"bytes,1,rep,name=l2_hits,json=l2Hits,proto3" json:"l2_hits,omitempty"`
-	L3Hits        []*MemoryRecallHit     `protobuf:"bytes,2,rep,name=l3_hits,json=l3Hits,proto3" json:"l3_hits,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	L2Hits []*MemoryRecallHit     `protobuf:"bytes,1,rep,name=l2_hits,json=l2Hits,proto3" json:"l2_hits,omitempty"`
+	L3Hits []*MemoryRecallHit     `protobuf:"bytes,2,rep,name=l3_hits,json=l3Hits,proto3" json:"l3_hits,omitempty"`
+	// 记忆页 P3：命中的原话证据（带融合分）；L3 命中是否带分项明细
+	EvidenceHits  []*MemoryEvidenceChunk `protobuf:"bytes,3,rep,name=evidence_hits,json=evidenceHits,proto3" json:"evidence_hits,omitempty"`
+	L3Scored      bool                   `protobuf:"varint,4,opt,name=l3_scored,json=l3Scored,proto3" json:"l3_scored,omitempty"` // false = L3 只按词面排序，没有分项分数
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5705,6 +5749,20 @@ func (x *DebugMemoryRecallResponse) GetL3Hits() []*MemoryRecallHit {
 		return x.L3Hits
 	}
 	return nil
+}
+
+func (x *DebugMemoryRecallResponse) GetEvidenceHits() []*MemoryEvidenceChunk {
+	if x != nil {
+		return x.EvidenceHits
+	}
+	return nil
+}
+
+func (x *DebugMemoryRecallResponse) GetL3Scored() bool {
+	if x != nil {
+		return x.L3Scored
+	}
+	return false
 }
 
 type CompositeSearchHit struct {
@@ -7127,18 +7185,136 @@ func (x *MemoryActivityItem) GetSummary() string {
 	return ""
 }
 
+// 记忆页 P2：概览链路条与用量的合计（只算生效、非探活的记忆）。
+type MemoryOverviewTotals struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	EvidenceChunks   int32                  `protobuf:"varint,1,opt,name=evidence_chunks,json=evidenceChunks,proto3" json:"evidence_chunks,omitempty"` // 原话证据段数
+	EvidenceToday    int32                  `protobuf:"varint,2,opt,name=evidence_today,json=evidenceToday,proto3" json:"evidence_today,omitempty"`    // 今天新增的原话段（按记忆时区）
+	ProfileVersion   int32                  `protobuf:"varint,3,opt,name=profile_version,json=profileVersion,proto3" json:"profile_version,omitempty"` // 画像版本（0 = 还没有画像）
+	ProfileUpdatedAt string                 `protobuf:"bytes,4,opt,name=profile_updated_at,json=profileUpdatedAt,proto3" json:"profile_updated_at,omitempty"`
+	PendingCount     int32                  `protobuf:"varint,5,opt,name=pending_count,json=pendingCount,proto3" json:"pending_count,omitempty"` // 搁置待决定的改写
+	RecalledTotal    int64                  `protobuf:"varint,6,opt,name=recalled_total,json=recalledTotal,proto3" json:"recalled_total,omitempty"`
+	InjectedTotal    int64                  `protobuf:"varint,7,opt,name=injected_total,json=injectedTotal,proto3" json:"injected_total,omitempty"`
+	CitedTotal       int64                  `protobuf:"varint,8,opt,name=cited_total,json=citedTotal,proto3" json:"cited_total,omitempty"`
+	FactsUsed        int32                  `protobuf:"varint,9,opt,name=facts_used,json=factsUsed,proto3" json:"facts_used,omitempty"` // 被注入过至少一次的生效事实
+	FactsNeverUsed   int32                  `protobuf:"varint,10,opt,name=facts_never_used,json=factsNeverUsed,proto3" json:"facts_never_used,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *MemoryOverviewTotals) Reset() {
+	*x = MemoryOverviewTotals{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[94]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemoryOverviewTotals) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemoryOverviewTotals) ProtoMessage() {}
+
+func (x *MemoryOverviewTotals) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[94]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemoryOverviewTotals.ProtoReflect.Descriptor instead.
+func (*MemoryOverviewTotals) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{94}
+}
+
+func (x *MemoryOverviewTotals) GetEvidenceChunks() int32 {
+	if x != nil {
+		return x.EvidenceChunks
+	}
+	return 0
+}
+
+func (x *MemoryOverviewTotals) GetEvidenceToday() int32 {
+	if x != nil {
+		return x.EvidenceToday
+	}
+	return 0
+}
+
+func (x *MemoryOverviewTotals) GetProfileVersion() int32 {
+	if x != nil {
+		return x.ProfileVersion
+	}
+	return 0
+}
+
+func (x *MemoryOverviewTotals) GetProfileUpdatedAt() string {
+	if x != nil {
+		return x.ProfileUpdatedAt
+	}
+	return ""
+}
+
+func (x *MemoryOverviewTotals) GetPendingCount() int32 {
+	if x != nil {
+		return x.PendingCount
+	}
+	return 0
+}
+
+func (x *MemoryOverviewTotals) GetRecalledTotal() int64 {
+	if x != nil {
+		return x.RecalledTotal
+	}
+	return 0
+}
+
+func (x *MemoryOverviewTotals) GetInjectedTotal() int64 {
+	if x != nil {
+		return x.InjectedTotal
+	}
+	return 0
+}
+
+func (x *MemoryOverviewTotals) GetCitedTotal() int64 {
+	if x != nil {
+		return x.CitedTotal
+	}
+	return 0
+}
+
+func (x *MemoryOverviewTotals) GetFactsUsed() int32 {
+	if x != nil {
+		return x.FactsUsed
+	}
+	return 0
+}
+
+func (x *MemoryOverviewTotals) GetFactsNeverUsed() int32 {
+	if x != nil {
+		return x.FactsNeverUsed
+	}
+	return 0
+}
+
 type GetMemoryLayerOverviewResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Layers        []*MemoryLayerStat     `protobuf:"bytes,1,rep,name=layers,proto3" json:"layers,omitempty"`
 	ActionItems   []*MemoryActionItem    `protobuf:"bytes,2,rep,name=action_items,json=actionItems,proto3" json:"action_items,omitempty"`
 	ActivityFeed  []*MemoryActivityItem  `protobuf:"bytes,3,rep,name=activity_feed,json=activityFeed,proto3" json:"activity_feed,omitempty"`
+	Totals        *MemoryOverviewTotals  `protobuf:"bytes,4,opt,name=totals,proto3" json:"totals,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetMemoryLayerOverviewResponse) Reset() {
 	*x = GetMemoryLayerOverviewResponse{}
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[94]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7150,7 +7326,7 @@ func (x *GetMemoryLayerOverviewResponse) String() string {
 func (*GetMemoryLayerOverviewResponse) ProtoMessage() {}
 
 func (x *GetMemoryLayerOverviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[94]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7163,7 +7339,7 @@ func (x *GetMemoryLayerOverviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMemoryLayerOverviewResponse.ProtoReflect.Descriptor instead.
 func (*GetMemoryLayerOverviewResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{94}
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *GetMemoryLayerOverviewResponse) GetLayers() []*MemoryLayerStat {
@@ -7187,6 +7363,13 @@ func (x *GetMemoryLayerOverviewResponse) GetActivityFeed() []*MemoryActivityItem
 	return nil
 }
 
+func (x *GetMemoryLayerOverviewResponse) GetTotals() *MemoryOverviewTotals {
+	if x != nil {
+		return x.Totals
+	}
+	return nil
+}
+
 type GetUnifiedMemoryGraphRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
@@ -7200,7 +7383,7 @@ type GetUnifiedMemoryGraphRequest struct {
 
 func (x *GetUnifiedMemoryGraphRequest) Reset() {
 	*x = GetUnifiedMemoryGraphRequest{}
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[95]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7212,7 +7395,7 @@ func (x *GetUnifiedMemoryGraphRequest) String() string {
 func (*GetUnifiedMemoryGraphRequest) ProtoMessage() {}
 
 func (x *GetUnifiedMemoryGraphRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[95]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7225,7 +7408,7 @@ func (x *GetUnifiedMemoryGraphRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetUnifiedMemoryGraphRequest.ProtoReflect.Descriptor instead.
 func (*GetUnifiedMemoryGraphRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{95}
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *GetUnifiedMemoryGraphRequest) GetAgentId() string {
@@ -7277,7 +7460,7 @@ type UnifiedGraphNode struct {
 
 func (x *UnifiedGraphNode) Reset() {
 	*x = UnifiedGraphNode{}
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[96]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7289,7 +7472,7 @@ func (x *UnifiedGraphNode) String() string {
 func (*UnifiedGraphNode) ProtoMessage() {}
 
 func (x *UnifiedGraphNode) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[96]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7302,7 +7485,7 @@ func (x *UnifiedGraphNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnifiedGraphNode.ProtoReflect.Descriptor instead.
 func (*UnifiedGraphNode) Descriptor() ([]byte, []int) {
-	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{96}
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *UnifiedGraphNode) GetId() string {
@@ -7361,7 +7544,7 @@ type UnifiedGraphEdge struct {
 
 func (x *UnifiedGraphEdge) Reset() {
 	*x = UnifiedGraphEdge{}
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[97]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7373,7 +7556,7 @@ func (x *UnifiedGraphEdge) String() string {
 func (*UnifiedGraphEdge) ProtoMessage() {}
 
 func (x *UnifiedGraphEdge) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[97]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7386,7 +7569,7 @@ func (x *UnifiedGraphEdge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnifiedGraphEdge.ProtoReflect.Descriptor instead.
 func (*UnifiedGraphEdge) Descriptor() ([]byte, []int) {
-	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{97}
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *UnifiedGraphEdge) GetSource() string {
@@ -7450,7 +7633,7 @@ type GetUnifiedMemoryGraphResponse struct {
 
 func (x *GetUnifiedMemoryGraphResponse) Reset() {
 	*x = GetUnifiedMemoryGraphResponse{}
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[98]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7462,7 +7645,7 @@ func (x *GetUnifiedMemoryGraphResponse) String() string {
 func (*GetUnifiedMemoryGraphResponse) ProtoMessage() {}
 
 func (x *GetUnifiedMemoryGraphResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[98]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7475,7 +7658,7 @@ func (x *GetUnifiedMemoryGraphResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetUnifiedMemoryGraphResponse.ProtoReflect.Descriptor instead.
 func (*GetUnifiedMemoryGraphResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{98}
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *GetUnifiedMemoryGraphResponse) GetFocus() string {
@@ -7546,7 +7729,7 @@ type ListMemoryEpisodesRequest struct {
 
 func (x *ListMemoryEpisodesRequest) Reset() {
 	*x = ListMemoryEpisodesRequest{}
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[99]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7558,7 +7741,7 @@ func (x *ListMemoryEpisodesRequest) String() string {
 func (*ListMemoryEpisodesRequest) ProtoMessage() {}
 
 func (x *ListMemoryEpisodesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[99]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7571,7 +7754,7 @@ func (x *ListMemoryEpisodesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMemoryEpisodesRequest.ProtoReflect.Descriptor instead.
 func (*ListMemoryEpisodesRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{99}
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *ListMemoryEpisodesRequest) GetAgentId() string {
@@ -7621,7 +7804,7 @@ type MemoryEpisode struct {
 
 func (x *MemoryEpisode) Reset() {
 	*x = MemoryEpisode{}
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[100]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7633,7 +7816,7 @@ func (x *MemoryEpisode) String() string {
 func (*MemoryEpisode) ProtoMessage() {}
 
 func (x *MemoryEpisode) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[100]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7646,7 +7829,7 @@ func (x *MemoryEpisode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemoryEpisode.ProtoReflect.Descriptor instead.
 func (*MemoryEpisode) Descriptor() ([]byte, []int) {
-	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{100}
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *MemoryEpisode) GetId() string {
@@ -7736,7 +7919,7 @@ type ListMemoryEpisodesResponse struct {
 
 func (x *ListMemoryEpisodesResponse) Reset() {
 	*x = ListMemoryEpisodesResponse{}
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[101]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7748,7 +7931,7 @@ func (x *ListMemoryEpisodesResponse) String() string {
 func (*ListMemoryEpisodesResponse) ProtoMessage() {}
 
 func (x *ListMemoryEpisodesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[101]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7761,7 +7944,7 @@ func (x *ListMemoryEpisodesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMemoryEpisodesResponse.ProtoReflect.Descriptor instead.
 func (*ListMemoryEpisodesResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{101}
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *ListMemoryEpisodesResponse) GetItems() []*MemoryEpisode {
@@ -7794,13 +7977,19 @@ type MemoryFactPendingItem struct {
 	Approver          string                 `protobuf:"bytes,9,opt,name=approver,proto3" json:"approver,omitempty"`                                            // 决议人（未决议为空）
 	CreatedAt         int64                  `protobuf:"varint,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`                       // unix seconds
 	DecidedAt         int64                  `protobuf:"varint,11,opt,name=decided_at,json=decidedAt,proto3" json:"decided_at,omitempty"`                       // unix seconds；未决议为 0
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// 记忆页 P2：提议从哪来、被改的那条现在什么样。
+	SourceKind      string           `protobuf:"bytes,12,opt,name=source_kind,json=sourceKind,proto3" json:"source_kind,omitempty"` // auto_memory / episode / trpc_memory …
+	SourceSessionId string           `protobuf:"bytes,13,opt,name=source_session_id,json=sourceSessionId,proto3" json:"source_session_id,omitempty"`
+	SourceEpisodeId string           `protobuf:"bytes,14,opt,name=source_episode_id,json=sourceEpisodeId,proto3" json:"source_episode_id,omitempty"`
+	ProposedKind    string           `protobuf:"bytes,15,opt,name=proposed_kind,json=proposedKind,proto3" json:"proposed_kind,omitempty"` // 提议的事实类型
+	Target          *MemoryFactBrief `protobuf:"bytes,16,opt,name=target,proto3" json:"target,omitempty"`                                 // 被改的记忆现状；CONTESTED 新增或目标已不存在时为空
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *MemoryFactPendingItem) Reset() {
 	*x = MemoryFactPendingItem{}
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[102]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7812,7 +8001,7 @@ func (x *MemoryFactPendingItem) String() string {
 func (*MemoryFactPendingItem) ProtoMessage() {}
 
 func (x *MemoryFactPendingItem) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[102]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7825,7 +8014,7 @@ func (x *MemoryFactPendingItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemoryFactPendingItem.ProtoReflect.Descriptor instead.
 func (*MemoryFactPendingItem) Descriptor() ([]byte, []int) {
-	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{102}
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *MemoryFactPendingItem) GetId() string {
@@ -7905,6 +8094,1256 @@ func (x *MemoryFactPendingItem) GetDecidedAt() int64 {
 	return 0
 }
 
+func (x *MemoryFactPendingItem) GetSourceKind() string {
+	if x != nil {
+		return x.SourceKind
+	}
+	return ""
+}
+
+func (x *MemoryFactPendingItem) GetSourceSessionId() string {
+	if x != nil {
+		return x.SourceSessionId
+	}
+	return ""
+}
+
+func (x *MemoryFactPendingItem) GetSourceEpisodeId() string {
+	if x != nil {
+		return x.SourceEpisodeId
+	}
+	return ""
+}
+
+func (x *MemoryFactPendingItem) GetProposedKind() string {
+	if x != nil {
+		return x.ProposedKind
+	}
+	return ""
+}
+
+func (x *MemoryFactPendingItem) GetTarget() *MemoryFactBrief {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+// 一条记忆的摘要（待决定卡片的「现在记着的」）。
+type MemoryFactBrief struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	AgentId       string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	ScopeType     string                 `protobuf:"bytes,3,opt,name=scope_type,json=scopeType,proto3" json:"scope_type,omitempty"`
+	Statement     string                 `protobuf:"bytes,4,opt,name=statement,proto3" json:"statement,omitempty"`
+	FactKind      string                 `protobuf:"bytes,5,opt,name=fact_kind,json=factKind,proto3" json:"fact_kind,omitempty"`
+	Status        string                 `protobuf:"bytes,6,opt,name=status,proto3" json:"status,omitempty"`
+	Confidence    float64                `protobuf:"fixed64,7,opt,name=confidence,proto3" json:"confidence,omitempty"`
+	RecalledCount int32                  `protobuf:"varint,8,opt,name=recalled_count,json=recalledCount,proto3" json:"recalled_count,omitempty"`
+	InjectedCount int32                  `protobuf:"varint,9,opt,name=injected_count,json=injectedCount,proto3" json:"injected_count,omitempty"`
+	CreatedAt     string                 `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MemoryFactBrief) Reset() {
+	*x = MemoryFactBrief{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[104]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemoryFactBrief) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemoryFactBrief) ProtoMessage() {}
+
+func (x *MemoryFactBrief) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[104]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemoryFactBrief.ProtoReflect.Descriptor instead.
+func (*MemoryFactBrief) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{104}
+}
+
+func (x *MemoryFactBrief) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *MemoryFactBrief) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *MemoryFactBrief) GetScopeType() string {
+	if x != nil {
+		return x.ScopeType
+	}
+	return ""
+}
+
+func (x *MemoryFactBrief) GetStatement() string {
+	if x != nil {
+		return x.Statement
+	}
+	return ""
+}
+
+func (x *MemoryFactBrief) GetFactKind() string {
+	if x != nil {
+		return x.FactKind
+	}
+	return ""
+}
+
+func (x *MemoryFactBrief) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *MemoryFactBrief) GetConfidence() float64 {
+	if x != nil {
+		return x.Confidence
+	}
+	return 0
+}
+
+func (x *MemoryFactBrief) GetRecalledCount() int32 {
+	if x != nil {
+		return x.RecalledCount
+	}
+	return 0
+}
+
+func (x *MemoryFactBrief) GetInjectedCount() int32 {
+	if x != nil {
+		return x.InjectedCount
+	}
+	return 0
+}
+
+func (x *MemoryFactBrief) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+type DecideMemoryFactPendingRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Decision      string                 `protobuf:"bytes,2,opt,name=decision,proto3" json:"decision,omitempty"` // approve | deny | approve_session | approve_always
+	Comment       string                 `protobuf:"bytes,3,opt,name=comment,proto3" json:"comment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DecideMemoryFactPendingRequest) Reset() {
+	*x = DecideMemoryFactPendingRequest{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[105]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DecideMemoryFactPendingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DecideMemoryFactPendingRequest) ProtoMessage() {}
+
+func (x *DecideMemoryFactPendingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[105]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DecideMemoryFactPendingRequest.ProtoReflect.Descriptor instead.
+func (*DecideMemoryFactPendingRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{105}
+}
+
+func (x *DecideMemoryFactPendingRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DecideMemoryFactPendingRequest) GetDecision() string {
+	if x != nil {
+		return x.Decision
+	}
+	return ""
+}
+
+func (x *DecideMemoryFactPendingRequest) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+type DecideMemoryFactPendingResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Item          *MemoryFactPendingItem `protobuf:"bytes,1,opt,name=item,proto3" json:"item,omitempty"`
+	Applied       bool                   `protobuf:"varint,2,opt,name=applied,proto3" json:"applied,omitempty"`                           // false = 已经被别处决定过，这次没生效
+	ReplayError   string                 `protobuf:"bytes,3,opt,name=replay_error,json=replayError,proto3" json:"replay_error,omitempty"` // 批准后重放写入失败的原因（决定本身已记下）
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DecideMemoryFactPendingResponse) Reset() {
+	*x = DecideMemoryFactPendingResponse{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[106]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DecideMemoryFactPendingResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DecideMemoryFactPendingResponse) ProtoMessage() {}
+
+func (x *DecideMemoryFactPendingResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[106]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DecideMemoryFactPendingResponse.ProtoReflect.Descriptor instead.
+func (*DecideMemoryFactPendingResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{106}
+}
+
+func (x *DecideMemoryFactPendingResponse) GetItem() *MemoryFactPendingItem {
+	if x != nil {
+		return x.Item
+	}
+	return nil
+}
+
+func (x *DecideMemoryFactPendingResponse) GetApplied() bool {
+	if x != nil {
+		return x.Applied
+	}
+	return false
+}
+
+func (x *DecideMemoryFactPendingResponse) GetReplayError() string {
+	if x != nil {
+		return x.ReplayError
+	}
+	return ""
+}
+
+type GetMemoryProfileRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMemoryProfileRequest) Reset() {
+	*x = GetMemoryProfileRequest{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[107]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMemoryProfileRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMemoryProfileRequest) ProtoMessage() {}
+
+func (x *GetMemoryProfileRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[107]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMemoryProfileRequest.ProtoReflect.Descriptor instead.
+func (*GetMemoryProfileRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{107}
+}
+
+func (x *GetMemoryProfileRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+type MemoryProfileCard struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	Content       string                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	FactCount     int32                  `protobuf:"varint,3,opt,name=fact_count,json=factCount,proto3" json:"fact_count,omitempty"`
+	Version       int32                  `protobuf:"varint,4,opt,name=version,proto3" json:"version,omitempty"`
+	UpdatedAt     string                 `protobuf:"bytes,5,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MemoryProfileCard) Reset() {
+	*x = MemoryProfileCard{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[108]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemoryProfileCard) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemoryProfileCard) ProtoMessage() {}
+
+func (x *MemoryProfileCard) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[108]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemoryProfileCard.ProtoReflect.Descriptor instead.
+func (*MemoryProfileCard) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{108}
+}
+
+func (x *MemoryProfileCard) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *MemoryProfileCard) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *MemoryProfileCard) GetFactCount() int32 {
+	if x != nil {
+		return x.FactCount
+	}
+	return 0
+}
+
+func (x *MemoryProfileCard) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *MemoryProfileCard) GetUpdatedAt() string {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return ""
+}
+
+type MemorySceneBullet struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	SlotKey       string                 `protobuf:"bytes,2,opt,name=slot_key,json=slotKey,proto3" json:"slot_key,omitempty"`
+	SourceFactId  string                 `protobuf:"bytes,3,opt,name=source_fact_id,json=sourceFactId,proto3" json:"source_fact_id,omitempty"`
+	Confidence    float64                `protobuf:"fixed64,4,opt,name=confidence,proto3" json:"confidence,omitempty"`
+	RecordedAt    string                 `protobuf:"bytes,5,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MemorySceneBullet) Reset() {
+	*x = MemorySceneBullet{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[109]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemorySceneBullet) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemorySceneBullet) ProtoMessage() {}
+
+func (x *MemorySceneBullet) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[109]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemorySceneBullet.ProtoReflect.Descriptor instead.
+func (*MemorySceneBullet) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{109}
+}
+
+func (x *MemorySceneBullet) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *MemorySceneBullet) GetSlotKey() string {
+	if x != nil {
+		return x.SlotKey
+	}
+	return ""
+}
+
+func (x *MemorySceneBullet) GetSourceFactId() string {
+	if x != nil {
+		return x.SourceFactId
+	}
+	return ""
+}
+
+func (x *MemorySceneBullet) GetConfidence() float64 {
+	if x != nil {
+		return x.Confidence
+	}
+	return 0
+}
+
+func (x *MemorySceneBullet) GetRecordedAt() string {
+	if x != nil {
+		return x.RecordedAt
+	}
+	return ""
+}
+
+type MemorySceneView struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SceneId       string                 `protobuf:"bytes,1,opt,name=scene_id,json=sceneId,proto3" json:"scene_id,omitempty"`
+	Topic         string                 `protobuf:"bytes,2,opt,name=topic,proto3" json:"topic,omitempty"`
+	Domain        string                 `protobuf:"bytes,3,opt,name=domain,proto3" json:"domain,omitempty"`
+	Bullets       []*MemorySceneBullet   `protobuf:"bytes,4,rep,name=bullets,proto3" json:"bullets,omitempty"`
+	UpdatedAt     string                 `protobuf:"bytes,5,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MemorySceneView) Reset() {
+	*x = MemorySceneView{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[110]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemorySceneView) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemorySceneView) ProtoMessage() {}
+
+func (x *MemorySceneView) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[110]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemorySceneView.ProtoReflect.Descriptor instead.
+func (*MemorySceneView) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{110}
+}
+
+func (x *MemorySceneView) GetSceneId() string {
+	if x != nil {
+		return x.SceneId
+	}
+	return ""
+}
+
+func (x *MemorySceneView) GetTopic() string {
+	if x != nil {
+		return x.Topic
+	}
+	return ""
+}
+
+func (x *MemorySceneView) GetDomain() string {
+	if x != nil {
+		return x.Domain
+	}
+	return ""
+}
+
+func (x *MemorySceneView) GetBullets() []*MemorySceneBullet {
+	if x != nil {
+		return x.Bullets
+	}
+	return nil
+}
+
+func (x *MemorySceneView) GetUpdatedAt() string {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return ""
+}
+
+type GetMemoryProfileResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cards         []*MemoryProfileCard   `protobuf:"bytes,1,rep,name=cards,proto3" json:"cards,omitempty"`
+	Scenes        []*MemorySceneView     `protobuf:"bytes,2,rep,name=scenes,proto3" json:"scenes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMemoryProfileResponse) Reset() {
+	*x = GetMemoryProfileResponse{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[111]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMemoryProfileResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMemoryProfileResponse) ProtoMessage() {}
+
+func (x *GetMemoryProfileResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[111]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMemoryProfileResponse.ProtoReflect.Descriptor instead.
+func (*GetMemoryProfileResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{111}
+}
+
+func (x *GetMemoryProfileResponse) GetCards() []*MemoryProfileCard {
+	if x != nil {
+		return x.Cards
+	}
+	return nil
+}
+
+func (x *GetMemoryProfileResponse) GetScenes() []*MemorySceneView {
+	if x != nil {
+		return x.Scenes
+	}
+	return nil
+}
+
+type ListMemoryWriteLogRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"` // 默认 60，上限 200
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMemoryWriteLogRequest) Reset() {
+	*x = ListMemoryWriteLogRequest{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[112]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMemoryWriteLogRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMemoryWriteLogRequest) ProtoMessage() {}
+
+func (x *ListMemoryWriteLogRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[112]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMemoryWriteLogRequest.ProtoReflect.Descriptor instead.
+func (*ListMemoryWriteLogRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{112}
+}
+
+func (x *ListMemoryWriteLogRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *ListMemoryWriteLogRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+// 一次写入决定：记住 / 合并 / 搁置 / 没记 / 无变化。
+type MemoryWriteLogEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ts            string                 `protobuf:"bytes,1,opt,name=ts,proto3" json:"ts,omitempty"`
+	Action        string                 `protobuf:"bytes,2,opt,name=action,proto3" json:"action,omitempty"`                                   // add | merge | pending | drop | noop | other
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`                                   // 原因码：kind_whitelist / slot_supersede / adjudicated_update …
+	TargetFactId  string                 `protobuf:"bytes,4,opt,name=target_fact_id,json=targetFactId,proto3" json:"target_fact_id,omitempty"` // 合并进 / 想改的那条
+	FactKind      string                 `protobuf:"bytes,5,opt,name=fact_kind,json=factKind,proto3" json:"fact_kind,omitempty"`
+	Statement     string                 `protobuf:"bytes,6,opt,name=statement,proto3" json:"statement,omitempty"`
+	EpisodeId     string                 `protobuf:"bytes,7,opt,name=episode_id,json=episodeId,proto3" json:"episode_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MemoryWriteLogEntry) Reset() {
+	*x = MemoryWriteLogEntry{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[113]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemoryWriteLogEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemoryWriteLogEntry) ProtoMessage() {}
+
+func (x *MemoryWriteLogEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[113]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemoryWriteLogEntry.ProtoReflect.Descriptor instead.
+func (*MemoryWriteLogEntry) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{113}
+}
+
+func (x *MemoryWriteLogEntry) GetTs() string {
+	if x != nil {
+		return x.Ts
+	}
+	return ""
+}
+
+func (x *MemoryWriteLogEntry) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *MemoryWriteLogEntry) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *MemoryWriteLogEntry) GetTargetFactId() string {
+	if x != nil {
+		return x.TargetFactId
+	}
+	return ""
+}
+
+func (x *MemoryWriteLogEntry) GetFactKind() string {
+	if x != nil {
+		return x.FactKind
+	}
+	return ""
+}
+
+func (x *MemoryWriteLogEntry) GetStatement() string {
+	if x != nil {
+		return x.Statement
+	}
+	return ""
+}
+
+func (x *MemoryWriteLogEntry) GetEpisodeId() string {
+	if x != nil {
+		return x.EpisodeId
+	}
+	return ""
+}
+
+type ListMemoryWriteLogResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*MemoryWriteLogEntry `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMemoryWriteLogResponse) Reset() {
+	*x = ListMemoryWriteLogResponse{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[114]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMemoryWriteLogResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMemoryWriteLogResponse) ProtoMessage() {}
+
+func (x *ListMemoryWriteLogResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[114]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMemoryWriteLogResponse.ProtoReflect.Descriptor instead.
+func (*ListMemoryWriteLogResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{114}
+}
+
+func (x *ListMemoryWriteLogResponse) GetItems() []*MemoryWriteLogEntry {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+// 一段原话证据。
+type MemoryEvidenceChunk struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	MessageId     string                 `protobuf:"bytes,3,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	Role          string                 `protobuf:"bytes,4,opt,name=role,proto3" json:"role,omitempty"` // user | assistant
+	Content       string                 `protobuf:"bytes,5,opt,name=content,proto3" json:"content,omitempty"`
+	SaidAt        string                 `protobuf:"bytes,6,opt,name=said_at,json=saidAt,proto3" json:"said_at,omitempty"`
+	TurnOrder     int32                  `protobuf:"varint,7,opt,name=turn_order,json=turnOrder,proto3" json:"turn_order,omitempty"`
+	IsSource      bool                   `protobuf:"varint,8,opt,name=is_source,json=isSource,proto3" json:"is_source,omitempty"` // 就是这条记忆的出处（其余是前后文）
+	Score         float64                `protobuf:"fixed64,9,opt,name=score,proto3" json:"score,omitempty"`                      // 检索时的融合分（列出处时为 0）
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MemoryEvidenceChunk) Reset() {
+	*x = MemoryEvidenceChunk{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[115]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemoryEvidenceChunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemoryEvidenceChunk) ProtoMessage() {}
+
+func (x *MemoryEvidenceChunk) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[115]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemoryEvidenceChunk.ProtoReflect.Descriptor instead.
+func (*MemoryEvidenceChunk) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{115}
+}
+
+func (x *MemoryEvidenceChunk) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *MemoryEvidenceChunk) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *MemoryEvidenceChunk) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+func (x *MemoryEvidenceChunk) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *MemoryEvidenceChunk) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *MemoryEvidenceChunk) GetSaidAt() string {
+	if x != nil {
+		return x.SaidAt
+	}
+	return ""
+}
+
+func (x *MemoryEvidenceChunk) GetTurnOrder() int32 {
+	if x != nil {
+		return x.TurnOrder
+	}
+	return 0
+}
+
+func (x *MemoryEvidenceChunk) GetIsSource() bool {
+	if x != nil {
+		return x.IsSource
+	}
+	return false
+}
+
+func (x *MemoryEvidenceChunk) GetScore() float64 {
+	if x != nil {
+		return x.Score
+	}
+	return 0
+}
+
+type ListMemoryEvidenceRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FactId        string                 `protobuf:"bytes,1,opt,name=fact_id,json=factId,proto3" json:"fact_id,omitempty"`
+	Radius        int32                  `protobuf:"varint,2,opt,name=radius,proto3" json:"radius,omitempty"` // 前后各带几条消息，默认 1，上限 3
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMemoryEvidenceRequest) Reset() {
+	*x = ListMemoryEvidenceRequest{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[116]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMemoryEvidenceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMemoryEvidenceRequest) ProtoMessage() {}
+
+func (x *ListMemoryEvidenceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[116]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMemoryEvidenceRequest.ProtoReflect.Descriptor instead.
+func (*ListMemoryEvidenceRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{116}
+}
+
+func (x *ListMemoryEvidenceRequest) GetFactId() string {
+	if x != nil {
+		return x.FactId
+	}
+	return ""
+}
+
+func (x *ListMemoryEvidenceRequest) GetRadius() int32 {
+	if x != nil {
+		return x.Radius
+	}
+	return 0
+}
+
+type ListMemoryEvidenceResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*MemoryEvidenceChunk `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	EmptyReason   string                 `protobuf:"bytes,2,opt,name=empty_reason,json=emptyReason,proto3" json:"empty_reason,omitempty"` // no_source_message | no_evidence
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMemoryEvidenceResponse) Reset() {
+	*x = ListMemoryEvidenceResponse{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[117]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMemoryEvidenceResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMemoryEvidenceResponse) ProtoMessage() {}
+
+func (x *ListMemoryEvidenceResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[117]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMemoryEvidenceResponse.ProtoReflect.Descriptor instead.
+func (*ListMemoryEvidenceResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{117}
+}
+
+func (x *ListMemoryEvidenceResponse) GetItems() []*MemoryEvidenceChunk {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListMemoryEvidenceResponse) GetEmptyReason() string {
+	if x != nil {
+		return x.EmptyReason
+	}
+	return ""
+}
+
+type MemoryDuplicateGroup struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FactIds       []string               `protobuf:"bytes,1,rep,name=fact_ids,json=factIds,proto3" json:"fact_ids,omitempty"`
+	Similarity    float64                `protobuf:"fixed64,2,opt,name=similarity,proto3" json:"similarity,omitempty"` // 组内最高相似度
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MemoryDuplicateGroup) Reset() {
+	*x = MemoryDuplicateGroup{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[118]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemoryDuplicateGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemoryDuplicateGroup) ProtoMessage() {}
+
+func (x *MemoryDuplicateGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[118]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemoryDuplicateGroup.ProtoReflect.Descriptor instead.
+func (*MemoryDuplicateGroup) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{118}
+}
+
+func (x *MemoryDuplicateGroup) GetFactIds() []string {
+	if x != nil {
+		return x.FactIds
+	}
+	return nil
+}
+
+func (x *MemoryDuplicateGroup) GetSimilarity() float64 {
+	if x != nil {
+		return x.Similarity
+	}
+	return 0
+}
+
+type ListMemoryDuplicatesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	MinSimilarity float64                `protobuf:"fixed64,2,opt,name=min_similarity,json=minSimilarity,proto3" json:"min_similarity,omitempty"` // 默认 0.87
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMemoryDuplicatesRequest) Reset() {
+	*x = ListMemoryDuplicatesRequest{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[119]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMemoryDuplicatesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMemoryDuplicatesRequest) ProtoMessage() {}
+
+func (x *ListMemoryDuplicatesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[119]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMemoryDuplicatesRequest.ProtoReflect.Descriptor instead.
+func (*ListMemoryDuplicatesRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{119}
+}
+
+func (x *ListMemoryDuplicatesRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *ListMemoryDuplicatesRequest) GetMinSimilarity() float64 {
+	if x != nil {
+		return x.MinSimilarity
+	}
+	return 0
+}
+
+type ListMemoryDuplicatesResponse struct {
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Groups        []*MemoryDuplicateGroup `protobuf:"bytes,1,rep,name=groups,proto3" json:"groups,omitempty"`
+	Semantic      bool                    `protobuf:"varint,2,opt,name=semantic,proto3" json:"semantic,omitempty"` // false = 向量不可用，只按完全相同的说法归组
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMemoryDuplicatesResponse) Reset() {
+	*x = ListMemoryDuplicatesResponse{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[120]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMemoryDuplicatesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMemoryDuplicatesResponse) ProtoMessage() {}
+
+func (x *ListMemoryDuplicatesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[120]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMemoryDuplicatesResponse.ProtoReflect.Descriptor instead.
+func (*ListMemoryDuplicatesResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{120}
+}
+
+func (x *ListMemoryDuplicatesResponse) GetGroups() []*MemoryDuplicateGroup {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *ListMemoryDuplicatesResponse) GetSemantic() bool {
+	if x != nil {
+		return x.Semantic
+	}
+	return false
+}
+
+type MergeMemoryFactsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	KeepId        string                 `protobuf:"bytes,1,opt,name=keep_id,json=keepId,proto3" json:"keep_id,omitempty"`
+	MergeIds      []string               `protobuf:"bytes,2,rep,name=merge_ids,json=mergeIds,proto3" json:"merge_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MergeMemoryFactsRequest) Reset() {
+	*x = MergeMemoryFactsRequest{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[121]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MergeMemoryFactsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeMemoryFactsRequest) ProtoMessage() {}
+
+func (x *MergeMemoryFactsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[121]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeMemoryFactsRequest.ProtoReflect.Descriptor instead.
+func (*MergeMemoryFactsRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{121}
+}
+
+func (x *MergeMemoryFactsRequest) GetKeepId() string {
+	if x != nil {
+		return x.KeepId
+	}
+	return ""
+}
+
+func (x *MergeMemoryFactsRequest) GetMergeIds() []string {
+	if x != nil {
+		return x.MergeIds
+	}
+	return nil
+}
+
+type MergeMemoryFactsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Merged        int32                  `protobuf:"varint,1,opt,name=merged,proto3" json:"merged,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MergeMemoryFactsResponse) Reset() {
+	*x = MergeMemoryFactsResponse{}
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[122]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MergeMemoryFactsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeMemoryFactsResponse) ProtoMessage() {}
+
+func (x *MergeMemoryFactsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[122]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeMemoryFactsResponse.ProtoReflect.Descriptor instead.
+func (*MergeMemoryFactsResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{122}
+}
+
+func (x *MergeMemoryFactsResponse) GetMerged() int32 {
+	if x != nil {
+		return x.Merged
+	}
+	return 0
+}
+
 type ListMemoryFactPendingsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"` // 必填：工作区访问校验维度（与 l3 facts 列表一致）
@@ -7916,7 +9355,7 @@ type ListMemoryFactPendingsRequest struct {
 
 func (x *ListMemoryFactPendingsRequest) Reset() {
 	*x = ListMemoryFactPendingsRequest{}
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[103]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7928,7 +9367,7 @@ func (x *ListMemoryFactPendingsRequest) String() string {
 func (*ListMemoryFactPendingsRequest) ProtoMessage() {}
 
 func (x *ListMemoryFactPendingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[103]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7941,7 +9380,7 @@ func (x *ListMemoryFactPendingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMemoryFactPendingsRequest.ProtoReflect.Descriptor instead.
 func (*ListMemoryFactPendingsRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{103}
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *ListMemoryFactPendingsRequest) GetAgentId() string {
@@ -7974,7 +9413,7 @@ type ListMemoryFactPendingsResponse struct {
 
 func (x *ListMemoryFactPendingsResponse) Reset() {
 	*x = ListMemoryFactPendingsResponse{}
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[104]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7986,7 +9425,7 @@ func (x *ListMemoryFactPendingsResponse) String() string {
 func (*ListMemoryFactPendingsResponse) ProtoMessage() {}
 
 func (x *ListMemoryFactPendingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[104]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7999,7 +9438,7 @@ func (x *ListMemoryFactPendingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMemoryFactPendingsResponse.ProtoReflect.Descriptor instead.
 func (*ListMemoryFactPendingsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{104}
+	return file_kratos_memory_v1_memory_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *ListMemoryFactPendingsResponse) GetItems() []*MemoryFactPendingItem {
@@ -8022,7 +9461,7 @@ type MemoryWorkerStatus_QueueStats struct {
 
 func (x *MemoryWorkerStatus_QueueStats) Reset() {
 	*x = MemoryWorkerStatus_QueueStats{}
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[109]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8034,7 +9473,7 @@ func (x *MemoryWorkerStatus_QueueStats) String() string {
 func (*MemoryWorkerStatus_QueueStats) ProtoMessage() {}
 
 func (x *MemoryWorkerStatus_QueueStats) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_memory_v1_memory_proto_msgTypes[109]
+	mi := &file_kratos_memory_v1_memory_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8249,7 +9688,8 @@ const file_kratos_memory_v1_memory_proto_rawDesc = "" +
 	"\bagent_id\x18\x05 \x01(\tR\aagentId\"h\n" +
 	"\x1cListConflictingFactsResponse\x122\n" +
 	"\x05items\x18\x01 \x03(\v2\x1c.kratos.memory.v1.MemoryFactR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x05R\x05total\"\x90\t\n" +
+	"\x05total\x18\x02 \x01(\x05R\x05total\"\xb8\n" +
+	"\n" +
 	"\n" +
 	"MemoryFact\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -8295,7 +9735,16 @@ const file_kratos_memory_v1_memory_proto_rawDesc = "" +
 	"\vcited_count\x18  \x01(\x05R\n" +
 	"citedCount\x12#\n" +
 	"\rmetadata_json\x18! \x01(\tR\fmetadataJson\x12%\n" +
-	"\x0eembedder_epoch\x18\" \x01(\tR\rembedderEpoch\"\x92\x02\n" +
+	"\x0eembedder_epoch\x18\" \x01(\tR\rembedderEpoch\x12\x1d\n" +
+	"\n" +
+	"valid_from\x18# \x01(\tR\tvalidFrom\x12\x1f\n" +
+	"\vvalid_until\x18$ \x01(\tR\n" +
+	"validUntil\x12#\n" +
+	"\rsuperseded_by\x18% \x01(\tR\fsupersededBy\x12 \n" +
+	"\flast_used_at\x18& \x01(\tR\n" +
+	"lastUsedAt\x12\x1f\n" +
+	"\varchived_at\x18' \x01(\tR\n" +
+	"archivedAt\"\x92\x02\n" +
 	"\x19ListMemoryEntitiesRequest\x12\x1d\n" +
 	"\n" +
 	"scope_type\x18\x01 \x01(\tR\tscopeType\x12\x19\n" +
@@ -8646,10 +10095,12 @@ const file_kratos_memory_v1_memory_proto_rawDesc = "" +
 	"\auser_id\x18\x03 \x01(\tR\x06userId\x12\x14\n" +
 	"\x05query\x18\x04 \x01(\tR\x05query\x12\x19\n" +
 	"\bl2_limit\x18\x05 \x01(\x05R\al2Limit\x12\x19\n" +
-	"\bl3_limit\x18\x06 \x01(\x05R\al3Limit\"\x93\x01\n" +
+	"\bl3_limit\x18\x06 \x01(\x05R\al3Limit\"\xfc\x01\n" +
 	"\x19DebugMemoryRecallResponse\x12:\n" +
 	"\al2_hits\x18\x01 \x03(\v2!.kratos.memory.v1.MemoryRecallHitR\x06l2Hits\x12:\n" +
-	"\al3_hits\x18\x02 \x03(\v2!.kratos.memory.v1.MemoryRecallHitR\x06l3Hits\"d\n" +
+	"\al3_hits\x18\x02 \x03(\v2!.kratos.memory.v1.MemoryRecallHitR\x06l3Hits\x12J\n" +
+	"\revidence_hits\x18\x03 \x03(\v2%.kratos.memory.v1.MemoryEvidenceChunkR\fevidenceHits\x12\x1b\n" +
+	"\tl3_scored\x18\x04 \x01(\bR\bl3Scored\"d\n" +
 	"\x12CompositeSearchHit\x12\x14\n" +
 	"\x05layer\x18\x01 \x01(\tR\x05layer\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +
@@ -8766,11 +10217,26 @@ const file_kratos_memory_v1_memory_proto_rawDesc = "" +
 	"\n" +
 	"layer_from\x18\x03 \x01(\tR\tlayerFrom\x12\x19\n" +
 	"\blayer_to\x18\x04 \x01(\tR\alayerTo\x12\x18\n" +
-	"\asummary\x18\x05 \x01(\tR\asummary\"\xed\x01\n" +
+	"\asummary\x18\x05 \x01(\tR\asummary\"\x9a\x03\n" +
+	"\x14MemoryOverviewTotals\x12'\n" +
+	"\x0fevidence_chunks\x18\x01 \x01(\x05R\x0eevidenceChunks\x12%\n" +
+	"\x0eevidence_today\x18\x02 \x01(\x05R\revidenceToday\x12'\n" +
+	"\x0fprofile_version\x18\x03 \x01(\x05R\x0eprofileVersion\x12,\n" +
+	"\x12profile_updated_at\x18\x04 \x01(\tR\x10profileUpdatedAt\x12#\n" +
+	"\rpending_count\x18\x05 \x01(\x05R\fpendingCount\x12%\n" +
+	"\x0erecalled_total\x18\x06 \x01(\x03R\rrecalledTotal\x12%\n" +
+	"\x0einjected_total\x18\a \x01(\x03R\rinjectedTotal\x12\x1f\n" +
+	"\vcited_total\x18\b \x01(\x03R\n" +
+	"citedTotal\x12\x1d\n" +
+	"\n" +
+	"facts_used\x18\t \x01(\x05R\tfactsUsed\x12(\n" +
+	"\x10facts_never_used\x18\n" +
+	" \x01(\x05R\x0efactsNeverUsed\"\xad\x02\n" +
 	"\x1eGetMemoryLayerOverviewResponse\x129\n" +
 	"\x06layers\x18\x01 \x03(\v2!.kratos.memory.v1.MemoryLayerStatR\x06layers\x12E\n" +
 	"\faction_items\x18\x02 \x03(\v2\".kratos.memory.v1.MemoryActionItemR\vactionItems\x12I\n" +
-	"\ractivity_feed\x18\x03 \x03(\v2$.kratos.memory.v1.MemoryActivityItemR\factivityFeed\"\x9a\x01\n" +
+	"\ractivity_feed\x18\x03 \x03(\v2$.kratos.memory.v1.MemoryActivityItemR\factivityFeed\x12>\n" +
+	"\x06totals\x18\x04 \x01(\v2&.kratos.memory.v1.MemoryOverviewTotalsR\x06totals\"\x9a\x01\n" +
 	"\x1cGetUnifiedMemoryGraphRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x14\n" +
 	"\x05focus\x18\x02 \x01(\tR\x05focus\x12\x12\n" +
@@ -8828,7 +10294,7 @@ const file_kratos_memory_v1_memory_proto_rawDesc = "" +
 	"created_at\x18\v \x01(\tR\tcreatedAt\"i\n" +
 	"\x1aListMemoryEpisodesResponse\x125\n" +
 	"\x05items\x18\x01 \x03(\v2\x1f.kratos.memory.v1.MemoryEpisodeR\x05items\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x05R\x05total\"\xdc\x02\n" +
+	"\x05total\x18\x02 \x01(\x05R\x05total\"\xb5\x04\n" +
 	"\x15MemoryFactPendingItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x19\n" +
@@ -8844,13 +10310,121 @@ const file_kratos_memory_v1_memory_proto_rawDesc = "" +
 	"created_at\x18\n" +
 	" \x01(\x03R\tcreatedAt\x12\x1d\n" +
 	"\n" +
-	"decided_at\x18\v \x01(\x03R\tdecidedAt\"h\n" +
+	"decided_at\x18\v \x01(\x03R\tdecidedAt\x12\x1f\n" +
+	"\vsource_kind\x18\f \x01(\tR\n" +
+	"sourceKind\x12*\n" +
+	"\x11source_session_id\x18\r \x01(\tR\x0fsourceSessionId\x12*\n" +
+	"\x11source_episode_id\x18\x0e \x01(\tR\x0fsourceEpisodeId\x12#\n" +
+	"\rproposed_kind\x18\x0f \x01(\tR\fproposedKind\x129\n" +
+	"\x06target\x18\x10 \x01(\v2!.kratos.memory.v1.MemoryFactBriefR\x06target\"\xbb\x02\n" +
+	"\x0fMemoryFactBrief\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
+	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x1d\n" +
+	"\n" +
+	"scope_type\x18\x03 \x01(\tR\tscopeType\x12\x1c\n" +
+	"\tstatement\x18\x04 \x01(\tR\tstatement\x12\x1b\n" +
+	"\tfact_kind\x18\x05 \x01(\tR\bfactKind\x12\x16\n" +
+	"\x06status\x18\x06 \x01(\tR\x06status\x12\x1e\n" +
+	"\n" +
+	"confidence\x18\a \x01(\x01R\n" +
+	"confidence\x12%\n" +
+	"\x0erecalled_count\x18\b \x01(\x05R\rrecalledCount\x12%\n" +
+	"\x0einjected_count\x18\t \x01(\x05R\rinjectedCount\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\n" +
+	" \x01(\tR\tcreatedAt\"f\n" +
+	"\x1eDecideMemoryFactPendingRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\bdecision\x18\x02 \x01(\tR\bdecision\x12\x18\n" +
+	"\acomment\x18\x03 \x01(\tR\acomment\"\x9b\x01\n" +
+	"\x1fDecideMemoryFactPendingResponse\x12;\n" +
+	"\x04item\x18\x01 \x01(\v2'.kratos.memory.v1.MemoryFactPendingItemR\x04item\x12\x18\n" +
+	"\aapplied\x18\x02 \x01(\bR\aapplied\x12!\n" +
+	"\freplay_error\x18\x03 \x01(\tR\vreplayError\"4\n" +
+	"\x17GetMemoryProfileRequest\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\"\x9e\x01\n" +
+	"\x11MemoryProfileCard\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\tR\acontent\x12\x1d\n" +
+	"\n" +
+	"fact_count\x18\x03 \x01(\x05R\tfactCount\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\x05R\aversion\x12\x1d\n" +
+	"\n" +
+	"updated_at\x18\x05 \x01(\tR\tupdatedAt\"\xa9\x01\n" +
+	"\x11MemorySceneBullet\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x19\n" +
+	"\bslot_key\x18\x02 \x01(\tR\aslotKey\x12$\n" +
+	"\x0esource_fact_id\x18\x03 \x01(\tR\fsourceFactId\x12\x1e\n" +
+	"\n" +
+	"confidence\x18\x04 \x01(\x01R\n" +
+	"confidence\x12\x1f\n" +
+	"\vrecorded_at\x18\x05 \x01(\tR\n" +
+	"recordedAt\"\xb8\x01\n" +
+	"\x0fMemorySceneView\x12\x19\n" +
+	"\bscene_id\x18\x01 \x01(\tR\asceneId\x12\x14\n" +
+	"\x05topic\x18\x02 \x01(\tR\x05topic\x12\x16\n" +
+	"\x06domain\x18\x03 \x01(\tR\x06domain\x12=\n" +
+	"\abullets\x18\x04 \x03(\v2#.kratos.memory.v1.MemorySceneBulletR\abullets\x12\x1d\n" +
+	"\n" +
+	"updated_at\x18\x05 \x01(\tR\tupdatedAt\"\x90\x01\n" +
+	"\x18GetMemoryProfileResponse\x129\n" +
+	"\x05cards\x18\x01 \x03(\v2#.kratos.memory.v1.MemoryProfileCardR\x05cards\x129\n" +
+	"\x06scenes\x18\x02 \x03(\v2!.kratos.memory.v1.MemorySceneViewR\x06scenes\"L\n" +
+	"\x19ListMemoryWriteLogRequest\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\x05R\x05limit\"\xd5\x01\n" +
+	"\x13MemoryWriteLogEntry\x12\x0e\n" +
+	"\x02ts\x18\x01 \x01(\tR\x02ts\x12\x16\n" +
+	"\x06action\x18\x02 \x01(\tR\x06action\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12$\n" +
+	"\x0etarget_fact_id\x18\x04 \x01(\tR\ftargetFactId\x12\x1b\n" +
+	"\tfact_kind\x18\x05 \x01(\tR\bfactKind\x12\x1c\n" +
+	"\tstatement\x18\x06 \x01(\tR\tstatement\x12\x1d\n" +
+	"\n" +
+	"episode_id\x18\a \x01(\tR\tepisodeId\"Y\n" +
+	"\x1aListMemoryWriteLogResponse\x12;\n" +
+	"\x05items\x18\x01 \x03(\v2%.kratos.memory.v1.MemoryWriteLogEntryR\x05items\"\xfc\x01\n" +
+	"\x13MemoryEvidenceChunk\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x03 \x01(\tR\tmessageId\x12\x12\n" +
+	"\x04role\x18\x04 \x01(\tR\x04role\x12\x18\n" +
+	"\acontent\x18\x05 \x01(\tR\acontent\x12\x17\n" +
+	"\asaid_at\x18\x06 \x01(\tR\x06saidAt\x12\x1d\n" +
+	"\n" +
+	"turn_order\x18\a \x01(\x05R\tturnOrder\x12\x1b\n" +
+	"\tis_source\x18\b \x01(\bR\bisSource\x12\x14\n" +
+	"\x05score\x18\t \x01(\x01R\x05score\"L\n" +
+	"\x19ListMemoryEvidenceRequest\x12\x17\n" +
+	"\afact_id\x18\x01 \x01(\tR\x06factId\x12\x16\n" +
+	"\x06radius\x18\x02 \x01(\x05R\x06radius\"|\n" +
+	"\x1aListMemoryEvidenceResponse\x12;\n" +
+	"\x05items\x18\x01 \x03(\v2%.kratos.memory.v1.MemoryEvidenceChunkR\x05items\x12!\n" +
+	"\fempty_reason\x18\x02 \x01(\tR\vemptyReason\"Q\n" +
+	"\x14MemoryDuplicateGroup\x12\x19\n" +
+	"\bfact_ids\x18\x01 \x03(\tR\afactIds\x12\x1e\n" +
+	"\n" +
+	"similarity\x18\x02 \x01(\x01R\n" +
+	"similarity\"_\n" +
+	"\x1bListMemoryDuplicatesRequest\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12%\n" +
+	"\x0emin_similarity\x18\x02 \x01(\x01R\rminSimilarity\"z\n" +
+	"\x1cListMemoryDuplicatesResponse\x12>\n" +
+	"\x06groups\x18\x01 \x03(\v2&.kratos.memory.v1.MemoryDuplicateGroupR\x06groups\x12\x1a\n" +
+	"\bsemantic\x18\x02 \x01(\bR\bsemantic\"O\n" +
+	"\x17MergeMemoryFactsRequest\x12\x17\n" +
+	"\akeep_id\x18\x01 \x01(\tR\x06keepId\x12\x1b\n" +
+	"\tmerge_ids\x18\x02 \x03(\tR\bmergeIds\"2\n" +
+	"\x18MergeMemoryFactsResponse\x12\x16\n" +
+	"\x06merged\x18\x01 \x01(\x05R\x06merged\"h\n" +
 	"\x1dListMemoryFactPendingsRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\x05R\x05limit\"_\n" +
 	"\x1eListMemoryFactPendingsResponse\x12=\n" +
-	"\x05items\x18\x01 \x03(\v2'.kratos.memory.v1.MemoryFactPendingItemR\x05items2\xe7/\n" +
+	"\x05items\x18\x01 \x03(\v2'.kratos.memory.v1.MemoryFactPendingItemR\x05items2\xe96\n" +
 	"\rMemoryService\x12\x96\x01\n" +
 	"\x0fListL0Snapshots\x12(.kratos.memory.v1.ListL0SnapshotsRequest\x1a).kratos.memory.v1.ListL0SnapshotsResponse\".\x82\xd3\xe4\x93\x02(\x12&/v1/sessions/{session_id}/l0/snapshots\x12\x86\x01\n" +
 	"\vListL1Tasks\x12$.kratos.memory.v1.ListL1TasksRequest\x1a%.kratos.memory.v1.ListL1TasksResponse\"*\x82\xd3\xe4\x93\x02$\x12\"/v1/sessions/{session_id}/l1/tasks\x12\x9a\x01\n" +
@@ -8890,7 +10464,13 @@ const file_kratos_memory_v1_memory_proto_rawDesc = "" +
 	"\x16GetMemoryLayerOverview\x12/.kratos.memory.v1.GetMemoryLayerOverviewRequest\x1a0.kratos.memory.v1.GetMemoryLayerOverviewResponse\"!\x82\xd3\xe4\x93\x02\x1b\x12\x19/v1/memory/layer-overview\x12\x9a\x01\n" +
 	"\x15GetUnifiedMemoryGraph\x12..kratos.memory.v1.GetUnifiedMemoryGraphRequest\x1a/.kratos.memory.v1.GetUnifiedMemoryGraphResponse\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/memory/graph/unified\x12\x8c\x01\n" +
 	"\x12ListMemoryEpisodes\x12+.kratos.memory.v1.ListMemoryEpisodesRequest\x1a,.kratos.memory.v1.ListMemoryEpisodesResponse\"\x1b\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/memory/episodes\x12\x9d\x01\n" +
-	"\x16ListMemoryFactPendings\x12/.kratos.memory.v1.ListMemoryFactPendingsRequest\x1a0.kratos.memory.v1.ListMemoryFactPendingsResponse\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/memory/fact-pendingsB?\n" +
+	"\x16ListMemoryFactPendings\x12/.kratos.memory.v1.ListMemoryFactPendingsRequest\x1a0.kratos.memory.v1.ListMemoryFactPendingsResponse\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/memory/fact-pendings\x12\xaf\x01\n" +
+	"\x17DecideMemoryFactPending\x120.kratos.memory.v1.DecideMemoryFactPendingRequest\x1a1.kratos.memory.v1.DecideMemoryFactPendingResponse\"/\x82\xd3\xe4\x93\x02):\x01*\"$/v1/memory/fact-pendings/{id}/decide\x12\x85\x01\n" +
+	"\x10GetMemoryProfile\x12).kratos.memory.v1.GetMemoryProfileRequest\x1a*.kratos.memory.v1.GetMemoryProfileResponse\"\x1a\x82\xd3\xe4\x93\x02\x14\x12\x12/v1/memory/profile\x12\x8d\x01\n" +
+	"\x12ListMemoryWriteLog\x12+.kratos.memory.v1.ListMemoryWriteLogRequest\x1a,.kratos.memory.v1.ListMemoryWriteLogResponse\"\x1c\x82\xd3\xe4\x93\x02\x16\x12\x14/v1/memory/write-log\x12\x8c\x01\n" +
+	"\x12ListMemoryEvidence\x12+.kratos.memory.v1.ListMemoryEvidenceRequest\x1a,.kratos.memory.v1.ListMemoryEvidenceResponse\"\x1b\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/memory/evidence\x12\x94\x01\n" +
+	"\x14ListMemoryDuplicates\x12-.kratos.memory.v1.ListMemoryDuplicatesRequest\x1a..kratos.memory.v1.ListMemoryDuplicatesResponse\"\x1d\x82\xd3\xe4\x93\x02\x17\x12\x15/v1/memory/duplicates\x12\x8f\x01\n" +
+	"\x10MergeMemoryFacts\x12).kratos.memory.v1.MergeMemoryFactsRequest\x1a*.kratos.memory.v1.MergeMemoryFactsResponse\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/v1/memory/l3/facts/mergeB?\n" +
 	"\x14api.kratos.memory.v1P\x01Z%aranea-agents/api/kratos/memory/v1;v1b\x06proto3"
 
 var (
@@ -8905,7 +10485,7 @@ func file_kratos_memory_v1_memory_proto_rawDescGZIP() []byte {
 	return file_kratos_memory_v1_memory_proto_rawDescData
 }
 
-var file_kratos_memory_v1_memory_proto_msgTypes = make([]protoimpl.MessageInfo, 110)
+var file_kratos_memory_v1_memory_proto_msgTypes = make([]protoimpl.MessageInfo, 130)
 var file_kratos_memory_v1_memory_proto_goTypes = []any{
 	(*ListL0SnapshotsRequest)(nil),              // 0: kratos.memory.v1.ListL0SnapshotsRequest
 	(*ListL0SnapshotsResponse)(nil),             // 1: kratos.memory.v1.ListL0SnapshotsResponse
@@ -9001,22 +10581,42 @@ var file_kratos_memory_v1_memory_proto_goTypes = []any{
 	(*MemoryLayerStat)(nil),                     // 91: kratos.memory.v1.MemoryLayerStat
 	(*MemoryActionItem)(nil),                    // 92: kratos.memory.v1.MemoryActionItem
 	(*MemoryActivityItem)(nil),                  // 93: kratos.memory.v1.MemoryActivityItem
-	(*GetMemoryLayerOverviewResponse)(nil),      // 94: kratos.memory.v1.GetMemoryLayerOverviewResponse
-	(*GetUnifiedMemoryGraphRequest)(nil),        // 95: kratos.memory.v1.GetUnifiedMemoryGraphRequest
-	(*UnifiedGraphNode)(nil),                    // 96: kratos.memory.v1.UnifiedGraphNode
-	(*UnifiedGraphEdge)(nil),                    // 97: kratos.memory.v1.UnifiedGraphEdge
-	(*GetUnifiedMemoryGraphResponse)(nil),       // 98: kratos.memory.v1.GetUnifiedMemoryGraphResponse
-	(*ListMemoryEpisodesRequest)(nil),           // 99: kratos.memory.v1.ListMemoryEpisodesRequest
-	(*MemoryEpisode)(nil),                       // 100: kratos.memory.v1.MemoryEpisode
-	(*ListMemoryEpisodesResponse)(nil),          // 101: kratos.memory.v1.ListMemoryEpisodesResponse
-	(*MemoryFactPendingItem)(nil),               // 102: kratos.memory.v1.MemoryFactPendingItem
-	(*ListMemoryFactPendingsRequest)(nil),       // 103: kratos.memory.v1.ListMemoryFactPendingsRequest
-	(*ListMemoryFactPendingsResponse)(nil),      // 104: kratos.memory.v1.ListMemoryFactPendingsResponse
-	nil,                                         // 105: kratos.memory.v1.AgentStrategyProfile.ToolPreferenceEntry
-	nil,                                         // 106: kratos.memory.v1.AgentStrategyProfile.ProviderPreferenceEntry
-	nil,                                         // 107: kratos.memory.v1.AgentStrategyProfile.ModelPreferenceEntry
-	nil,                                         // 108: kratos.memory.v1.EvolutionMetricsReport.ProposalsByStatusEntry
-	(*MemoryWorkerStatus_QueueStats)(nil),       // 109: kratos.memory.v1.MemoryWorkerStatus.QueueStats
+	(*MemoryOverviewTotals)(nil),                // 94: kratos.memory.v1.MemoryOverviewTotals
+	(*GetMemoryLayerOverviewResponse)(nil),      // 95: kratos.memory.v1.GetMemoryLayerOverviewResponse
+	(*GetUnifiedMemoryGraphRequest)(nil),        // 96: kratos.memory.v1.GetUnifiedMemoryGraphRequest
+	(*UnifiedGraphNode)(nil),                    // 97: kratos.memory.v1.UnifiedGraphNode
+	(*UnifiedGraphEdge)(nil),                    // 98: kratos.memory.v1.UnifiedGraphEdge
+	(*GetUnifiedMemoryGraphResponse)(nil),       // 99: kratos.memory.v1.GetUnifiedMemoryGraphResponse
+	(*ListMemoryEpisodesRequest)(nil),           // 100: kratos.memory.v1.ListMemoryEpisodesRequest
+	(*MemoryEpisode)(nil),                       // 101: kratos.memory.v1.MemoryEpisode
+	(*ListMemoryEpisodesResponse)(nil),          // 102: kratos.memory.v1.ListMemoryEpisodesResponse
+	(*MemoryFactPendingItem)(nil),               // 103: kratos.memory.v1.MemoryFactPendingItem
+	(*MemoryFactBrief)(nil),                     // 104: kratos.memory.v1.MemoryFactBrief
+	(*DecideMemoryFactPendingRequest)(nil),      // 105: kratos.memory.v1.DecideMemoryFactPendingRequest
+	(*DecideMemoryFactPendingResponse)(nil),     // 106: kratos.memory.v1.DecideMemoryFactPendingResponse
+	(*GetMemoryProfileRequest)(nil),             // 107: kratos.memory.v1.GetMemoryProfileRequest
+	(*MemoryProfileCard)(nil),                   // 108: kratos.memory.v1.MemoryProfileCard
+	(*MemorySceneBullet)(nil),                   // 109: kratos.memory.v1.MemorySceneBullet
+	(*MemorySceneView)(nil),                     // 110: kratos.memory.v1.MemorySceneView
+	(*GetMemoryProfileResponse)(nil),            // 111: kratos.memory.v1.GetMemoryProfileResponse
+	(*ListMemoryWriteLogRequest)(nil),           // 112: kratos.memory.v1.ListMemoryWriteLogRequest
+	(*MemoryWriteLogEntry)(nil),                 // 113: kratos.memory.v1.MemoryWriteLogEntry
+	(*ListMemoryWriteLogResponse)(nil),          // 114: kratos.memory.v1.ListMemoryWriteLogResponse
+	(*MemoryEvidenceChunk)(nil),                 // 115: kratos.memory.v1.MemoryEvidenceChunk
+	(*ListMemoryEvidenceRequest)(nil),           // 116: kratos.memory.v1.ListMemoryEvidenceRequest
+	(*ListMemoryEvidenceResponse)(nil),          // 117: kratos.memory.v1.ListMemoryEvidenceResponse
+	(*MemoryDuplicateGroup)(nil),                // 118: kratos.memory.v1.MemoryDuplicateGroup
+	(*ListMemoryDuplicatesRequest)(nil),         // 119: kratos.memory.v1.ListMemoryDuplicatesRequest
+	(*ListMemoryDuplicatesResponse)(nil),        // 120: kratos.memory.v1.ListMemoryDuplicatesResponse
+	(*MergeMemoryFactsRequest)(nil),             // 121: kratos.memory.v1.MergeMemoryFactsRequest
+	(*MergeMemoryFactsResponse)(nil),            // 122: kratos.memory.v1.MergeMemoryFactsResponse
+	(*ListMemoryFactPendingsRequest)(nil),       // 123: kratos.memory.v1.ListMemoryFactPendingsRequest
+	(*ListMemoryFactPendingsResponse)(nil),      // 124: kratos.memory.v1.ListMemoryFactPendingsResponse
+	nil,                                         // 125: kratos.memory.v1.AgentStrategyProfile.ToolPreferenceEntry
+	nil,                                         // 126: kratos.memory.v1.AgentStrategyProfile.ProviderPreferenceEntry
+	nil,                                         // 127: kratos.memory.v1.AgentStrategyProfile.ModelPreferenceEntry
+	nil,                                         // 128: kratos.memory.v1.EvolutionMetricsReport.ProposalsByStatusEntry
+	(*MemoryWorkerStatus_QueueStats)(nil),       // 129: kratos.memory.v1.MemoryWorkerStatus.QueueStats
 }
 var file_kratos_memory_v1_memory_proto_depIdxs = []int32{
 	2,   // 0: kratos.memory.v1.ListL0SnapshotsResponse.items:type_name -> kratos.memory.v1.L0AssemblySnapshot
@@ -9032,12 +10632,12 @@ var file_kratos_memory_v1_memory_proto_depIdxs = []int32{
 	19,  // 10: kratos.memory.v1.GraphNeighborhood.relations:type_name -> kratos.memory.v1.MemoryRelation
 	23,  // 11: kratos.memory.v1.ActivationResult.activation_path:type_name -> kratos.memory.v1.ActivationPathStep
 	24,  // 12: kratos.memory.v1.SpreadingActivationResponse.items:type_name -> kratos.memory.v1.ActivationResult
-	105, // 13: kratos.memory.v1.AgentStrategyProfile.tool_preference:type_name -> kratos.memory.v1.AgentStrategyProfile.ToolPreferenceEntry
-	106, // 14: kratos.memory.v1.AgentStrategyProfile.provider_preference:type_name -> kratos.memory.v1.AgentStrategyProfile.ProviderPreferenceEntry
-	107, // 15: kratos.memory.v1.AgentStrategyProfile.model_preference:type_name -> kratos.memory.v1.AgentStrategyProfile.ModelPreferenceEntry
+	125, // 13: kratos.memory.v1.AgentStrategyProfile.tool_preference:type_name -> kratos.memory.v1.AgentStrategyProfile.ToolPreferenceEntry
+	126, // 14: kratos.memory.v1.AgentStrategyProfile.provider_preference:type_name -> kratos.memory.v1.AgentStrategyProfile.ProviderPreferenceEntry
+	127, // 15: kratos.memory.v1.AgentStrategyProfile.model_preference:type_name -> kratos.memory.v1.AgentStrategyProfile.ModelPreferenceEntry
 	32,  // 16: kratos.memory.v1.ListEvolutionProposalsResponse.items:type_name -> kratos.memory.v1.EvolutionProposal
 	35,  // 17: kratos.memory.v1.ListEvolutionEventsResponse.items:type_name -> kratos.memory.v1.EvolutionEvent
-	108, // 18: kratos.memory.v1.EvolutionMetricsReport.proposals_by_status:type_name -> kratos.memory.v1.EvolutionMetricsReport.ProposalsByStatusEntry
+	128, // 18: kratos.memory.v1.EvolutionMetricsReport.proposals_by_status:type_name -> kratos.memory.v1.EvolutionMetricsReport.ProposalsByStatusEntry
 	37,  // 19: kratos.memory.v1.EvolutionMetricsReport.skill_stats:type_name -> kratos.memory.v1.AgentSkillStat
 	15,  // 20: kratos.memory.v1.UpsertMemoryFactRequest.fact:type_name -> kratos.memory.v1.MemoryFact
 	15,  // 21: kratos.memory.v1.UpsertMemoryFactResponse.fact:type_name -> kratos.memory.v1.MemoryFact
@@ -9057,103 +10657,125 @@ var file_kratos_memory_v1_memory_proto_depIdxs = []int32{
 	67,  // 35: kratos.memory.v1.MemoryRecallHit.scores:type_name -> kratos.memory.v1.MemoryRecallScoreBreakdown
 	68,  // 36: kratos.memory.v1.DebugMemoryRecallResponse.l2_hits:type_name -> kratos.memory.v1.MemoryRecallHit
 	68,  // 37: kratos.memory.v1.DebugMemoryRecallResponse.l3_hits:type_name -> kratos.memory.v1.MemoryRecallHit
-	71,  // 38: kratos.memory.v1.CompositeSearchMemoriesResponse.items:type_name -> kratos.memory.v1.CompositeSearchHit
-	109, // 39: kratos.memory.v1.MemoryWorkerStatus.queue_high:type_name -> kratos.memory.v1.MemoryWorkerStatus.QueueStats
-	109, // 40: kratos.memory.v1.MemoryWorkerStatus.queue_normal:type_name -> kratos.memory.v1.MemoryWorkerStatus.QueueStats
-	109, // 41: kratos.memory.v1.MemoryWorkerStatus.queue_low:type_name -> kratos.memory.v1.MemoryWorkerStatus.QueueStats
-	79,  // 42: kratos.memory.v1.ListMemoryDeadLettersResponse.items:type_name -> kratos.memory.v1.MemoryDeadLetterEntry
-	79,  // 43: kratos.memory.v1.ReplayMemoryDeadLetterResponse.entry:type_name -> kratos.memory.v1.MemoryDeadLetterEntry
-	79,  // 44: kratos.memory.v1.AbandonMemoryDeadLetterResponse.entry:type_name -> kratos.memory.v1.MemoryDeadLetterEntry
-	15,  // 45: kratos.memory.v1.ListPIIFlaggedFactsResponse.items:type_name -> kratos.memory.v1.MemoryFact
-	15,  // 46: kratos.memory.v1.ReviewPIIFactResponse.fact:type_name -> kratos.memory.v1.MemoryFact
-	91,  // 47: kratos.memory.v1.GetMemoryLayerOverviewResponse.layers:type_name -> kratos.memory.v1.MemoryLayerStat
-	92,  // 48: kratos.memory.v1.GetMemoryLayerOverviewResponse.action_items:type_name -> kratos.memory.v1.MemoryActionItem
-	93,  // 49: kratos.memory.v1.GetMemoryLayerOverviewResponse.activity_feed:type_name -> kratos.memory.v1.MemoryActivityItem
-	96,  // 50: kratos.memory.v1.GetUnifiedMemoryGraphResponse.nodes:type_name -> kratos.memory.v1.UnifiedGraphNode
-	97,  // 51: kratos.memory.v1.GetUnifiedMemoryGraphResponse.edges:type_name -> kratos.memory.v1.UnifiedGraphEdge
-	100, // 52: kratos.memory.v1.ListMemoryEpisodesResponse.items:type_name -> kratos.memory.v1.MemoryEpisode
-	102, // 53: kratos.memory.v1.ListMemoryFactPendingsResponse.items:type_name -> kratos.memory.v1.MemoryFactPendingItem
-	0,   // 54: kratos.memory.v1.MemoryService.ListL0Snapshots:input_type -> kratos.memory.v1.ListL0SnapshotsRequest
-	3,   // 55: kratos.memory.v1.MemoryService.ListL1Tasks:input_type -> kratos.memory.v1.ListL1TasksRequest
-	6,   // 56: kratos.memory.v1.MemoryService.ListL1Fields:input_type -> kratos.memory.v1.ListL1FieldsRequest
-	9,   // 57: kratos.memory.v1.MemoryService.ListMemoryFacts:input_type -> kratos.memory.v1.ListMemoryFactsRequest
-	13,  // 58: kratos.memory.v1.MemoryService.ListConflictingFacts:input_type -> kratos.memory.v1.ListConflictingFactsRequest
-	16,  // 59: kratos.memory.v1.MemoryService.ListMemoryEntities:input_type -> kratos.memory.v1.ListMemoryEntitiesRequest
-	20,  // 60: kratos.memory.v1.MemoryService.GetMemoryNeighborhood:input_type -> kratos.memory.v1.GetMemoryNeighborhoodRequest
-	22,  // 61: kratos.memory.v1.MemoryService.SpreadingActivation:input_type -> kratos.memory.v1.SpreadingActivationRequest
-	26,  // 62: kratos.memory.v1.MemoryService.GetAgentIdentity:input_type -> kratos.memory.v1.GetAgentIdentityRequest
-	28,  // 63: kratos.memory.v1.MemoryService.GetAgentStrategy:input_type -> kratos.memory.v1.GetAgentStrategyRequest
-	30,  // 64: kratos.memory.v1.MemoryService.ListEvolutionProposals:input_type -> kratos.memory.v1.ListEvolutionProposalsRequest
-	33,  // 65: kratos.memory.v1.MemoryService.ListEvolutionEvents:input_type -> kratos.memory.v1.ListEvolutionEventsRequest
-	36,  // 66: kratos.memory.v1.MemoryService.GetEvolutionMetrics:input_type -> kratos.memory.v1.GetEvolutionMetricsRequest
-	39,  // 67: kratos.memory.v1.MemoryService.UpsertMemoryFact:input_type -> kratos.memory.v1.UpsertMemoryFactRequest
-	41,  // 68: kratos.memory.v1.MemoryService.CopyMemoryFact:input_type -> kratos.memory.v1.CopyMemoryFactRequest
-	43,  // 69: kratos.memory.v1.MemoryService.ReviewMemoryFact:input_type -> kratos.memory.v1.ReviewMemoryFactRequest
-	45,  // 70: kratos.memory.v1.MemoryService.AppendEvolutionEvent:input_type -> kratos.memory.v1.AppendEvolutionEventRequest
-	49,  // 71: kratos.memory.v1.MemoryService.ListCascadeProposals:input_type -> kratos.memory.v1.ListCascadeProposalsRequest
-	51,  // 72: kratos.memory.v1.MemoryService.ApproveCascadeProposal:input_type -> kratos.memory.v1.ApproveCascadeProposalRequest
-	53,  // 73: kratos.memory.v1.MemoryService.RejectCascadeProposal:input_type -> kratos.memory.v1.RejectCascadeProposalRequest
-	58,  // 74: kratos.memory.v1.MemoryService.PreviewCascadeApprove:input_type -> kratos.memory.v1.PreviewCascadeApproveRequest
-	61,  // 75: kratos.memory.v1.MemoryService.GetCascadeSagaSteps:input_type -> kratos.memory.v1.GetCascadeSagaStepsRequest
-	63,  // 76: kratos.memory.v1.MemoryService.RetryCascadeApprove:input_type -> kratos.memory.v1.RetryCascadeApproveRequest
-	65,  // 77: kratos.memory.v1.MemoryService.CompensateCascadeApprove:input_type -> kratos.memory.v1.CompensateCascadeApproveRequest
-	69,  // 78: kratos.memory.v1.MemoryService.DebugMemoryRecall:input_type -> kratos.memory.v1.DebugMemoryRecallRequest
-	72,  // 79: kratos.memory.v1.MemoryService.CompositeSearchMemories:input_type -> kratos.memory.v1.CompositeSearchMemoriesRequest
-	74,  // 80: kratos.memory.v1.MemoryService.GetMemoryWorkerStatus:input_type -> kratos.memory.v1.GetMemoryWorkerStatusRequest
-	77,  // 81: kratos.memory.v1.MemoryService.GetMemoryPlatformSettings:input_type -> kratos.memory.v1.GetMemoryPlatformSettingsRequest
-	78,  // 82: kratos.memory.v1.MemoryService.UpdateMemoryPlatformSettings:input_type -> kratos.memory.v1.UpdateMemoryPlatformSettingsRequest
-	80,  // 83: kratos.memory.v1.MemoryService.ListMemoryDeadLetters:input_type -> kratos.memory.v1.ListMemoryDeadLettersRequest
-	82,  // 84: kratos.memory.v1.MemoryService.ReplayMemoryDeadLetter:input_type -> kratos.memory.v1.ReplayMemoryDeadLetterRequest
-	84,  // 85: kratos.memory.v1.MemoryService.AbandonMemoryDeadLetter:input_type -> kratos.memory.v1.AbandonMemoryDeadLetterRequest
-	86,  // 86: kratos.memory.v1.MemoryService.ListPIIFlaggedFacts:input_type -> kratos.memory.v1.ListPIIFlaggedFactsRequest
-	88,  // 87: kratos.memory.v1.MemoryService.ReviewPIIFact:input_type -> kratos.memory.v1.ReviewPIIFactRequest
-	90,  // 88: kratos.memory.v1.MemoryService.GetMemoryLayerOverview:input_type -> kratos.memory.v1.GetMemoryLayerOverviewRequest
-	95,  // 89: kratos.memory.v1.MemoryService.GetUnifiedMemoryGraph:input_type -> kratos.memory.v1.GetUnifiedMemoryGraphRequest
-	99,  // 90: kratos.memory.v1.MemoryService.ListMemoryEpisodes:input_type -> kratos.memory.v1.ListMemoryEpisodesRequest
-	103, // 91: kratos.memory.v1.MemoryService.ListMemoryFactPendings:input_type -> kratos.memory.v1.ListMemoryFactPendingsRequest
-	1,   // 92: kratos.memory.v1.MemoryService.ListL0Snapshots:output_type -> kratos.memory.v1.ListL0SnapshotsResponse
-	4,   // 93: kratos.memory.v1.MemoryService.ListL1Tasks:output_type -> kratos.memory.v1.ListL1TasksResponse
-	7,   // 94: kratos.memory.v1.MemoryService.ListL1Fields:output_type -> kratos.memory.v1.ListL1FieldsResponse
-	10,  // 95: kratos.memory.v1.MemoryService.ListMemoryFacts:output_type -> kratos.memory.v1.ListMemoryFactsResponse
-	14,  // 96: kratos.memory.v1.MemoryService.ListConflictingFacts:output_type -> kratos.memory.v1.ListConflictingFactsResponse
-	17,  // 97: kratos.memory.v1.MemoryService.ListMemoryEntities:output_type -> kratos.memory.v1.ListMemoryEntitiesResponse
-	21,  // 98: kratos.memory.v1.MemoryService.GetMemoryNeighborhood:output_type -> kratos.memory.v1.GraphNeighborhood
-	25,  // 99: kratos.memory.v1.MemoryService.SpreadingActivation:output_type -> kratos.memory.v1.SpreadingActivationResponse
-	27,  // 100: kratos.memory.v1.MemoryService.GetAgentIdentity:output_type -> kratos.memory.v1.AgentIdentity
-	29,  // 101: kratos.memory.v1.MemoryService.GetAgentStrategy:output_type -> kratos.memory.v1.AgentStrategyProfile
-	31,  // 102: kratos.memory.v1.MemoryService.ListEvolutionProposals:output_type -> kratos.memory.v1.ListEvolutionProposalsResponse
-	34,  // 103: kratos.memory.v1.MemoryService.ListEvolutionEvents:output_type -> kratos.memory.v1.ListEvolutionEventsResponse
-	38,  // 104: kratos.memory.v1.MemoryService.GetEvolutionMetrics:output_type -> kratos.memory.v1.EvolutionMetricsReport
-	40,  // 105: kratos.memory.v1.MemoryService.UpsertMemoryFact:output_type -> kratos.memory.v1.UpsertMemoryFactResponse
-	42,  // 106: kratos.memory.v1.MemoryService.CopyMemoryFact:output_type -> kratos.memory.v1.CopyMemoryFactResponse
-	44,  // 107: kratos.memory.v1.MemoryService.ReviewMemoryFact:output_type -> kratos.memory.v1.ReviewMemoryFactResponse
-	46,  // 108: kratos.memory.v1.MemoryService.AppendEvolutionEvent:output_type -> kratos.memory.v1.AppendEvolutionEventResponse
-	50,  // 109: kratos.memory.v1.MemoryService.ListCascadeProposals:output_type -> kratos.memory.v1.ListCascadeProposalsResponse
-	52,  // 110: kratos.memory.v1.MemoryService.ApproveCascadeProposal:output_type -> kratos.memory.v1.ApproveCascadeProposalResponse
-	54,  // 111: kratos.memory.v1.MemoryService.RejectCascadeProposal:output_type -> kratos.memory.v1.RejectCascadeProposalResponse
-	59,  // 112: kratos.memory.v1.MemoryService.PreviewCascadeApprove:output_type -> kratos.memory.v1.PreviewCascadeApproveResponse
-	62,  // 113: kratos.memory.v1.MemoryService.GetCascadeSagaSteps:output_type -> kratos.memory.v1.GetCascadeSagaStepsResponse
-	64,  // 114: kratos.memory.v1.MemoryService.RetryCascadeApprove:output_type -> kratos.memory.v1.RetryCascadeApproveResponse
-	66,  // 115: kratos.memory.v1.MemoryService.CompensateCascadeApprove:output_type -> kratos.memory.v1.CompensateCascadeApproveResponse
-	70,  // 116: kratos.memory.v1.MemoryService.DebugMemoryRecall:output_type -> kratos.memory.v1.DebugMemoryRecallResponse
-	73,  // 117: kratos.memory.v1.MemoryService.CompositeSearchMemories:output_type -> kratos.memory.v1.CompositeSearchMemoriesResponse
-	75,  // 118: kratos.memory.v1.MemoryService.GetMemoryWorkerStatus:output_type -> kratos.memory.v1.MemoryWorkerStatus
-	76,  // 119: kratos.memory.v1.MemoryService.GetMemoryPlatformSettings:output_type -> kratos.memory.v1.MemoryPlatformSettings
-	76,  // 120: kratos.memory.v1.MemoryService.UpdateMemoryPlatformSettings:output_type -> kratos.memory.v1.MemoryPlatformSettings
-	81,  // 121: kratos.memory.v1.MemoryService.ListMemoryDeadLetters:output_type -> kratos.memory.v1.ListMemoryDeadLettersResponse
-	83,  // 122: kratos.memory.v1.MemoryService.ReplayMemoryDeadLetter:output_type -> kratos.memory.v1.ReplayMemoryDeadLetterResponse
-	85,  // 123: kratos.memory.v1.MemoryService.AbandonMemoryDeadLetter:output_type -> kratos.memory.v1.AbandonMemoryDeadLetterResponse
-	87,  // 124: kratos.memory.v1.MemoryService.ListPIIFlaggedFacts:output_type -> kratos.memory.v1.ListPIIFlaggedFactsResponse
-	89,  // 125: kratos.memory.v1.MemoryService.ReviewPIIFact:output_type -> kratos.memory.v1.ReviewPIIFactResponse
-	94,  // 126: kratos.memory.v1.MemoryService.GetMemoryLayerOverview:output_type -> kratos.memory.v1.GetMemoryLayerOverviewResponse
-	98,  // 127: kratos.memory.v1.MemoryService.GetUnifiedMemoryGraph:output_type -> kratos.memory.v1.GetUnifiedMemoryGraphResponse
-	101, // 128: kratos.memory.v1.MemoryService.ListMemoryEpisodes:output_type -> kratos.memory.v1.ListMemoryEpisodesResponse
-	104, // 129: kratos.memory.v1.MemoryService.ListMemoryFactPendings:output_type -> kratos.memory.v1.ListMemoryFactPendingsResponse
-	92,  // [92:130] is the sub-list for method output_type
-	54,  // [54:92] is the sub-list for method input_type
-	54,  // [54:54] is the sub-list for extension type_name
-	54,  // [54:54] is the sub-list for extension extendee
-	0,   // [0:54] is the sub-list for field type_name
+	115, // 38: kratos.memory.v1.DebugMemoryRecallResponse.evidence_hits:type_name -> kratos.memory.v1.MemoryEvidenceChunk
+	71,  // 39: kratos.memory.v1.CompositeSearchMemoriesResponse.items:type_name -> kratos.memory.v1.CompositeSearchHit
+	129, // 40: kratos.memory.v1.MemoryWorkerStatus.queue_high:type_name -> kratos.memory.v1.MemoryWorkerStatus.QueueStats
+	129, // 41: kratos.memory.v1.MemoryWorkerStatus.queue_normal:type_name -> kratos.memory.v1.MemoryWorkerStatus.QueueStats
+	129, // 42: kratos.memory.v1.MemoryWorkerStatus.queue_low:type_name -> kratos.memory.v1.MemoryWorkerStatus.QueueStats
+	79,  // 43: kratos.memory.v1.ListMemoryDeadLettersResponse.items:type_name -> kratos.memory.v1.MemoryDeadLetterEntry
+	79,  // 44: kratos.memory.v1.ReplayMemoryDeadLetterResponse.entry:type_name -> kratos.memory.v1.MemoryDeadLetterEntry
+	79,  // 45: kratos.memory.v1.AbandonMemoryDeadLetterResponse.entry:type_name -> kratos.memory.v1.MemoryDeadLetterEntry
+	15,  // 46: kratos.memory.v1.ListPIIFlaggedFactsResponse.items:type_name -> kratos.memory.v1.MemoryFact
+	15,  // 47: kratos.memory.v1.ReviewPIIFactResponse.fact:type_name -> kratos.memory.v1.MemoryFact
+	91,  // 48: kratos.memory.v1.GetMemoryLayerOverviewResponse.layers:type_name -> kratos.memory.v1.MemoryLayerStat
+	92,  // 49: kratos.memory.v1.GetMemoryLayerOverviewResponse.action_items:type_name -> kratos.memory.v1.MemoryActionItem
+	93,  // 50: kratos.memory.v1.GetMemoryLayerOverviewResponse.activity_feed:type_name -> kratos.memory.v1.MemoryActivityItem
+	94,  // 51: kratos.memory.v1.GetMemoryLayerOverviewResponse.totals:type_name -> kratos.memory.v1.MemoryOverviewTotals
+	97,  // 52: kratos.memory.v1.GetUnifiedMemoryGraphResponse.nodes:type_name -> kratos.memory.v1.UnifiedGraphNode
+	98,  // 53: kratos.memory.v1.GetUnifiedMemoryGraphResponse.edges:type_name -> kratos.memory.v1.UnifiedGraphEdge
+	101, // 54: kratos.memory.v1.ListMemoryEpisodesResponse.items:type_name -> kratos.memory.v1.MemoryEpisode
+	104, // 55: kratos.memory.v1.MemoryFactPendingItem.target:type_name -> kratos.memory.v1.MemoryFactBrief
+	103, // 56: kratos.memory.v1.DecideMemoryFactPendingResponse.item:type_name -> kratos.memory.v1.MemoryFactPendingItem
+	109, // 57: kratos.memory.v1.MemorySceneView.bullets:type_name -> kratos.memory.v1.MemorySceneBullet
+	108, // 58: kratos.memory.v1.GetMemoryProfileResponse.cards:type_name -> kratos.memory.v1.MemoryProfileCard
+	110, // 59: kratos.memory.v1.GetMemoryProfileResponse.scenes:type_name -> kratos.memory.v1.MemorySceneView
+	113, // 60: kratos.memory.v1.ListMemoryWriteLogResponse.items:type_name -> kratos.memory.v1.MemoryWriteLogEntry
+	115, // 61: kratos.memory.v1.ListMemoryEvidenceResponse.items:type_name -> kratos.memory.v1.MemoryEvidenceChunk
+	118, // 62: kratos.memory.v1.ListMemoryDuplicatesResponse.groups:type_name -> kratos.memory.v1.MemoryDuplicateGroup
+	103, // 63: kratos.memory.v1.ListMemoryFactPendingsResponse.items:type_name -> kratos.memory.v1.MemoryFactPendingItem
+	0,   // 64: kratos.memory.v1.MemoryService.ListL0Snapshots:input_type -> kratos.memory.v1.ListL0SnapshotsRequest
+	3,   // 65: kratos.memory.v1.MemoryService.ListL1Tasks:input_type -> kratos.memory.v1.ListL1TasksRequest
+	6,   // 66: kratos.memory.v1.MemoryService.ListL1Fields:input_type -> kratos.memory.v1.ListL1FieldsRequest
+	9,   // 67: kratos.memory.v1.MemoryService.ListMemoryFacts:input_type -> kratos.memory.v1.ListMemoryFactsRequest
+	13,  // 68: kratos.memory.v1.MemoryService.ListConflictingFacts:input_type -> kratos.memory.v1.ListConflictingFactsRequest
+	16,  // 69: kratos.memory.v1.MemoryService.ListMemoryEntities:input_type -> kratos.memory.v1.ListMemoryEntitiesRequest
+	20,  // 70: kratos.memory.v1.MemoryService.GetMemoryNeighborhood:input_type -> kratos.memory.v1.GetMemoryNeighborhoodRequest
+	22,  // 71: kratos.memory.v1.MemoryService.SpreadingActivation:input_type -> kratos.memory.v1.SpreadingActivationRequest
+	26,  // 72: kratos.memory.v1.MemoryService.GetAgentIdentity:input_type -> kratos.memory.v1.GetAgentIdentityRequest
+	28,  // 73: kratos.memory.v1.MemoryService.GetAgentStrategy:input_type -> kratos.memory.v1.GetAgentStrategyRequest
+	30,  // 74: kratos.memory.v1.MemoryService.ListEvolutionProposals:input_type -> kratos.memory.v1.ListEvolutionProposalsRequest
+	33,  // 75: kratos.memory.v1.MemoryService.ListEvolutionEvents:input_type -> kratos.memory.v1.ListEvolutionEventsRequest
+	36,  // 76: kratos.memory.v1.MemoryService.GetEvolutionMetrics:input_type -> kratos.memory.v1.GetEvolutionMetricsRequest
+	39,  // 77: kratos.memory.v1.MemoryService.UpsertMemoryFact:input_type -> kratos.memory.v1.UpsertMemoryFactRequest
+	41,  // 78: kratos.memory.v1.MemoryService.CopyMemoryFact:input_type -> kratos.memory.v1.CopyMemoryFactRequest
+	43,  // 79: kratos.memory.v1.MemoryService.ReviewMemoryFact:input_type -> kratos.memory.v1.ReviewMemoryFactRequest
+	45,  // 80: kratos.memory.v1.MemoryService.AppendEvolutionEvent:input_type -> kratos.memory.v1.AppendEvolutionEventRequest
+	49,  // 81: kratos.memory.v1.MemoryService.ListCascadeProposals:input_type -> kratos.memory.v1.ListCascadeProposalsRequest
+	51,  // 82: kratos.memory.v1.MemoryService.ApproveCascadeProposal:input_type -> kratos.memory.v1.ApproveCascadeProposalRequest
+	53,  // 83: kratos.memory.v1.MemoryService.RejectCascadeProposal:input_type -> kratos.memory.v1.RejectCascadeProposalRequest
+	58,  // 84: kratos.memory.v1.MemoryService.PreviewCascadeApprove:input_type -> kratos.memory.v1.PreviewCascadeApproveRequest
+	61,  // 85: kratos.memory.v1.MemoryService.GetCascadeSagaSteps:input_type -> kratos.memory.v1.GetCascadeSagaStepsRequest
+	63,  // 86: kratos.memory.v1.MemoryService.RetryCascadeApprove:input_type -> kratos.memory.v1.RetryCascadeApproveRequest
+	65,  // 87: kratos.memory.v1.MemoryService.CompensateCascadeApprove:input_type -> kratos.memory.v1.CompensateCascadeApproveRequest
+	69,  // 88: kratos.memory.v1.MemoryService.DebugMemoryRecall:input_type -> kratos.memory.v1.DebugMemoryRecallRequest
+	72,  // 89: kratos.memory.v1.MemoryService.CompositeSearchMemories:input_type -> kratos.memory.v1.CompositeSearchMemoriesRequest
+	74,  // 90: kratos.memory.v1.MemoryService.GetMemoryWorkerStatus:input_type -> kratos.memory.v1.GetMemoryWorkerStatusRequest
+	77,  // 91: kratos.memory.v1.MemoryService.GetMemoryPlatformSettings:input_type -> kratos.memory.v1.GetMemoryPlatformSettingsRequest
+	78,  // 92: kratos.memory.v1.MemoryService.UpdateMemoryPlatformSettings:input_type -> kratos.memory.v1.UpdateMemoryPlatformSettingsRequest
+	80,  // 93: kratos.memory.v1.MemoryService.ListMemoryDeadLetters:input_type -> kratos.memory.v1.ListMemoryDeadLettersRequest
+	82,  // 94: kratos.memory.v1.MemoryService.ReplayMemoryDeadLetter:input_type -> kratos.memory.v1.ReplayMemoryDeadLetterRequest
+	84,  // 95: kratos.memory.v1.MemoryService.AbandonMemoryDeadLetter:input_type -> kratos.memory.v1.AbandonMemoryDeadLetterRequest
+	86,  // 96: kratos.memory.v1.MemoryService.ListPIIFlaggedFacts:input_type -> kratos.memory.v1.ListPIIFlaggedFactsRequest
+	88,  // 97: kratos.memory.v1.MemoryService.ReviewPIIFact:input_type -> kratos.memory.v1.ReviewPIIFactRequest
+	90,  // 98: kratos.memory.v1.MemoryService.GetMemoryLayerOverview:input_type -> kratos.memory.v1.GetMemoryLayerOverviewRequest
+	96,  // 99: kratos.memory.v1.MemoryService.GetUnifiedMemoryGraph:input_type -> kratos.memory.v1.GetUnifiedMemoryGraphRequest
+	100, // 100: kratos.memory.v1.MemoryService.ListMemoryEpisodes:input_type -> kratos.memory.v1.ListMemoryEpisodesRequest
+	123, // 101: kratos.memory.v1.MemoryService.ListMemoryFactPendings:input_type -> kratos.memory.v1.ListMemoryFactPendingsRequest
+	105, // 102: kratos.memory.v1.MemoryService.DecideMemoryFactPending:input_type -> kratos.memory.v1.DecideMemoryFactPendingRequest
+	107, // 103: kratos.memory.v1.MemoryService.GetMemoryProfile:input_type -> kratos.memory.v1.GetMemoryProfileRequest
+	112, // 104: kratos.memory.v1.MemoryService.ListMemoryWriteLog:input_type -> kratos.memory.v1.ListMemoryWriteLogRequest
+	116, // 105: kratos.memory.v1.MemoryService.ListMemoryEvidence:input_type -> kratos.memory.v1.ListMemoryEvidenceRequest
+	119, // 106: kratos.memory.v1.MemoryService.ListMemoryDuplicates:input_type -> kratos.memory.v1.ListMemoryDuplicatesRequest
+	121, // 107: kratos.memory.v1.MemoryService.MergeMemoryFacts:input_type -> kratos.memory.v1.MergeMemoryFactsRequest
+	1,   // 108: kratos.memory.v1.MemoryService.ListL0Snapshots:output_type -> kratos.memory.v1.ListL0SnapshotsResponse
+	4,   // 109: kratos.memory.v1.MemoryService.ListL1Tasks:output_type -> kratos.memory.v1.ListL1TasksResponse
+	7,   // 110: kratos.memory.v1.MemoryService.ListL1Fields:output_type -> kratos.memory.v1.ListL1FieldsResponse
+	10,  // 111: kratos.memory.v1.MemoryService.ListMemoryFacts:output_type -> kratos.memory.v1.ListMemoryFactsResponse
+	14,  // 112: kratos.memory.v1.MemoryService.ListConflictingFacts:output_type -> kratos.memory.v1.ListConflictingFactsResponse
+	17,  // 113: kratos.memory.v1.MemoryService.ListMemoryEntities:output_type -> kratos.memory.v1.ListMemoryEntitiesResponse
+	21,  // 114: kratos.memory.v1.MemoryService.GetMemoryNeighborhood:output_type -> kratos.memory.v1.GraphNeighborhood
+	25,  // 115: kratos.memory.v1.MemoryService.SpreadingActivation:output_type -> kratos.memory.v1.SpreadingActivationResponse
+	27,  // 116: kratos.memory.v1.MemoryService.GetAgentIdentity:output_type -> kratos.memory.v1.AgentIdentity
+	29,  // 117: kratos.memory.v1.MemoryService.GetAgentStrategy:output_type -> kratos.memory.v1.AgentStrategyProfile
+	31,  // 118: kratos.memory.v1.MemoryService.ListEvolutionProposals:output_type -> kratos.memory.v1.ListEvolutionProposalsResponse
+	34,  // 119: kratos.memory.v1.MemoryService.ListEvolutionEvents:output_type -> kratos.memory.v1.ListEvolutionEventsResponse
+	38,  // 120: kratos.memory.v1.MemoryService.GetEvolutionMetrics:output_type -> kratos.memory.v1.EvolutionMetricsReport
+	40,  // 121: kratos.memory.v1.MemoryService.UpsertMemoryFact:output_type -> kratos.memory.v1.UpsertMemoryFactResponse
+	42,  // 122: kratos.memory.v1.MemoryService.CopyMemoryFact:output_type -> kratos.memory.v1.CopyMemoryFactResponse
+	44,  // 123: kratos.memory.v1.MemoryService.ReviewMemoryFact:output_type -> kratos.memory.v1.ReviewMemoryFactResponse
+	46,  // 124: kratos.memory.v1.MemoryService.AppendEvolutionEvent:output_type -> kratos.memory.v1.AppendEvolutionEventResponse
+	50,  // 125: kratos.memory.v1.MemoryService.ListCascadeProposals:output_type -> kratos.memory.v1.ListCascadeProposalsResponse
+	52,  // 126: kratos.memory.v1.MemoryService.ApproveCascadeProposal:output_type -> kratos.memory.v1.ApproveCascadeProposalResponse
+	54,  // 127: kratos.memory.v1.MemoryService.RejectCascadeProposal:output_type -> kratos.memory.v1.RejectCascadeProposalResponse
+	59,  // 128: kratos.memory.v1.MemoryService.PreviewCascadeApprove:output_type -> kratos.memory.v1.PreviewCascadeApproveResponse
+	62,  // 129: kratos.memory.v1.MemoryService.GetCascadeSagaSteps:output_type -> kratos.memory.v1.GetCascadeSagaStepsResponse
+	64,  // 130: kratos.memory.v1.MemoryService.RetryCascadeApprove:output_type -> kratos.memory.v1.RetryCascadeApproveResponse
+	66,  // 131: kratos.memory.v1.MemoryService.CompensateCascadeApprove:output_type -> kratos.memory.v1.CompensateCascadeApproveResponse
+	70,  // 132: kratos.memory.v1.MemoryService.DebugMemoryRecall:output_type -> kratos.memory.v1.DebugMemoryRecallResponse
+	73,  // 133: kratos.memory.v1.MemoryService.CompositeSearchMemories:output_type -> kratos.memory.v1.CompositeSearchMemoriesResponse
+	75,  // 134: kratos.memory.v1.MemoryService.GetMemoryWorkerStatus:output_type -> kratos.memory.v1.MemoryWorkerStatus
+	76,  // 135: kratos.memory.v1.MemoryService.GetMemoryPlatformSettings:output_type -> kratos.memory.v1.MemoryPlatformSettings
+	76,  // 136: kratos.memory.v1.MemoryService.UpdateMemoryPlatformSettings:output_type -> kratos.memory.v1.MemoryPlatformSettings
+	81,  // 137: kratos.memory.v1.MemoryService.ListMemoryDeadLetters:output_type -> kratos.memory.v1.ListMemoryDeadLettersResponse
+	83,  // 138: kratos.memory.v1.MemoryService.ReplayMemoryDeadLetter:output_type -> kratos.memory.v1.ReplayMemoryDeadLetterResponse
+	85,  // 139: kratos.memory.v1.MemoryService.AbandonMemoryDeadLetter:output_type -> kratos.memory.v1.AbandonMemoryDeadLetterResponse
+	87,  // 140: kratos.memory.v1.MemoryService.ListPIIFlaggedFacts:output_type -> kratos.memory.v1.ListPIIFlaggedFactsResponse
+	89,  // 141: kratos.memory.v1.MemoryService.ReviewPIIFact:output_type -> kratos.memory.v1.ReviewPIIFactResponse
+	95,  // 142: kratos.memory.v1.MemoryService.GetMemoryLayerOverview:output_type -> kratos.memory.v1.GetMemoryLayerOverviewResponse
+	99,  // 143: kratos.memory.v1.MemoryService.GetUnifiedMemoryGraph:output_type -> kratos.memory.v1.GetUnifiedMemoryGraphResponse
+	102, // 144: kratos.memory.v1.MemoryService.ListMemoryEpisodes:output_type -> kratos.memory.v1.ListMemoryEpisodesResponse
+	124, // 145: kratos.memory.v1.MemoryService.ListMemoryFactPendings:output_type -> kratos.memory.v1.ListMemoryFactPendingsResponse
+	106, // 146: kratos.memory.v1.MemoryService.DecideMemoryFactPending:output_type -> kratos.memory.v1.DecideMemoryFactPendingResponse
+	111, // 147: kratos.memory.v1.MemoryService.GetMemoryProfile:output_type -> kratos.memory.v1.GetMemoryProfileResponse
+	114, // 148: kratos.memory.v1.MemoryService.ListMemoryWriteLog:output_type -> kratos.memory.v1.ListMemoryWriteLogResponse
+	117, // 149: kratos.memory.v1.MemoryService.ListMemoryEvidence:output_type -> kratos.memory.v1.ListMemoryEvidenceResponse
+	120, // 150: kratos.memory.v1.MemoryService.ListMemoryDuplicates:output_type -> kratos.memory.v1.ListMemoryDuplicatesResponse
+	122, // 151: kratos.memory.v1.MemoryService.MergeMemoryFacts:output_type -> kratos.memory.v1.MergeMemoryFactsResponse
+	108, // [108:152] is the sub-list for method output_type
+	64,  // [64:108] is the sub-list for method input_type
+	64,  // [64:64] is the sub-list for extension type_name
+	64,  // [64:64] is the sub-list for extension extendee
+	0,   // [0:64] is the sub-list for field type_name
 }
 
 func init() { file_kratos_memory_v1_memory_proto_init() }
@@ -9167,7 +10789,7 @@ func file_kratos_memory_v1_memory_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kratos_memory_v1_memory_proto_rawDesc), len(file_kratos_memory_v1_memory_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   110,
+			NumMessages:   130,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

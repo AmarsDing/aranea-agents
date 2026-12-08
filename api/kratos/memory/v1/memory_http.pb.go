@@ -26,6 +26,7 @@ const OperationMemoryServiceCompensateCascadeApprove = "/kratos.memory.v1.Memory
 const OperationMemoryServiceCompositeSearchMemories = "/kratos.memory.v1.MemoryService/CompositeSearchMemories"
 const OperationMemoryServiceCopyMemoryFact = "/kratos.memory.v1.MemoryService/CopyMemoryFact"
 const OperationMemoryServiceDebugMemoryRecall = "/kratos.memory.v1.MemoryService/DebugMemoryRecall"
+const OperationMemoryServiceDecideMemoryFactPending = "/kratos.memory.v1.MemoryService/DecideMemoryFactPending"
 const OperationMemoryServiceGetAgentIdentity = "/kratos.memory.v1.MemoryService/GetAgentIdentity"
 const OperationMemoryServiceGetAgentStrategy = "/kratos.memory.v1.MemoryService/GetAgentStrategy"
 const OperationMemoryServiceGetCascadeSagaSteps = "/kratos.memory.v1.MemoryService/GetCascadeSagaSteps"
@@ -33,6 +34,7 @@ const OperationMemoryServiceGetEvolutionMetrics = "/kratos.memory.v1.MemoryServi
 const OperationMemoryServiceGetMemoryLayerOverview = "/kratos.memory.v1.MemoryService/GetMemoryLayerOverview"
 const OperationMemoryServiceGetMemoryNeighborhood = "/kratos.memory.v1.MemoryService/GetMemoryNeighborhood"
 const OperationMemoryServiceGetMemoryPlatformSettings = "/kratos.memory.v1.MemoryService/GetMemoryPlatformSettings"
+const OperationMemoryServiceGetMemoryProfile = "/kratos.memory.v1.MemoryService/GetMemoryProfile"
 const OperationMemoryServiceGetMemoryWorkerStatus = "/kratos.memory.v1.MemoryService/GetMemoryWorkerStatus"
 const OperationMemoryServiceGetUnifiedMemoryGraph = "/kratos.memory.v1.MemoryService/GetUnifiedMemoryGraph"
 const OperationMemoryServiceListCascadeProposals = "/kratos.memory.v1.MemoryService/ListCascadeProposals"
@@ -43,11 +45,15 @@ const OperationMemoryServiceListL0Snapshots = "/kratos.memory.v1.MemoryService/L
 const OperationMemoryServiceListL1Fields = "/kratos.memory.v1.MemoryService/ListL1Fields"
 const OperationMemoryServiceListL1Tasks = "/kratos.memory.v1.MemoryService/ListL1Tasks"
 const OperationMemoryServiceListMemoryDeadLetters = "/kratos.memory.v1.MemoryService/ListMemoryDeadLetters"
+const OperationMemoryServiceListMemoryDuplicates = "/kratos.memory.v1.MemoryService/ListMemoryDuplicates"
 const OperationMemoryServiceListMemoryEntities = "/kratos.memory.v1.MemoryService/ListMemoryEntities"
 const OperationMemoryServiceListMemoryEpisodes = "/kratos.memory.v1.MemoryService/ListMemoryEpisodes"
+const OperationMemoryServiceListMemoryEvidence = "/kratos.memory.v1.MemoryService/ListMemoryEvidence"
 const OperationMemoryServiceListMemoryFactPendings = "/kratos.memory.v1.MemoryService/ListMemoryFactPendings"
 const OperationMemoryServiceListMemoryFacts = "/kratos.memory.v1.MemoryService/ListMemoryFacts"
+const OperationMemoryServiceListMemoryWriteLog = "/kratos.memory.v1.MemoryService/ListMemoryWriteLog"
 const OperationMemoryServiceListPIIFlaggedFacts = "/kratos.memory.v1.MemoryService/ListPIIFlaggedFacts"
+const OperationMemoryServiceMergeMemoryFacts = "/kratos.memory.v1.MemoryService/MergeMemoryFacts"
 const OperationMemoryServicePreviewCascadeApprove = "/kratos.memory.v1.MemoryService/PreviewCascadeApprove"
 const OperationMemoryServiceRejectCascadeProposal = "/kratos.memory.v1.MemoryService/RejectCascadeProposal"
 const OperationMemoryServiceReplayMemoryDeadLetter = "/kratos.memory.v1.MemoryService/ReplayMemoryDeadLetter"
@@ -66,6 +72,8 @@ type MemoryServiceHTTPServer interface {
 	CompositeSearchMemories(context.Context, *CompositeSearchMemoriesRequest) (*CompositeSearchMemoriesResponse, error)
 	CopyMemoryFact(context.Context, *CopyMemoryFactRequest) (*CopyMemoryFactResponse, error)
 	DebugMemoryRecall(context.Context, *DebugMemoryRecallRequest) (*DebugMemoryRecallResponse, error)
+	// DecideMemoryFactPending 在记忆页直接决定一条搁置的改写（与审批中心回调共用同一个决定执行器）。
+	DecideMemoryFactPending(context.Context, *DecideMemoryFactPendingRequest) (*DecideMemoryFactPendingResponse, error)
 	GetAgentIdentity(context.Context, *GetAgentIdentityRequest) (*AgentIdentity, error)
 	GetAgentStrategy(context.Context, *GetAgentStrategyRequest) (*AgentStrategyProfile, error)
 	GetCascadeSagaSteps(context.Context, *GetCascadeSagaStepsRequest) (*GetCascadeSagaStepsResponse, error)
@@ -73,6 +81,8 @@ type MemoryServiceHTTPServer interface {
 	GetMemoryLayerOverview(context.Context, *GetMemoryLayerOverviewRequest) (*GetMemoryLayerOverviewResponse, error)
 	GetMemoryNeighborhood(context.Context, *GetMemoryNeighborhoodRequest) (*GraphNeighborhood, error)
 	GetMemoryPlatformSettings(context.Context, *GetMemoryPlatformSettingsRequest) (*MemoryPlatformSettings, error)
+	// GetMemoryProfile 画像卡（每轮注入的那段话）与按主题归并的场景要点。
+	GetMemoryProfile(context.Context, *GetMemoryProfileRequest) (*GetMemoryProfileResponse, error)
 	GetMemoryWorkerStatus(context.Context, *GetMemoryWorkerStatusRequest) (*MemoryWorkerStatus, error)
 	GetUnifiedMemoryGraph(context.Context, *GetUnifiedMemoryGraphRequest) (*GetUnifiedMemoryGraphResponse, error)
 	ListCascadeProposals(context.Context, *ListCascadeProposalsRequest) (*ListCascadeProposalsResponse, error)
@@ -83,11 +93,19 @@ type MemoryServiceHTTPServer interface {
 	ListL1Fields(context.Context, *ListL1FieldsRequest) (*ListL1FieldsResponse, error)
 	ListL1Tasks(context.Context, *ListL1TasksRequest) (*ListL1TasksResponse, error)
 	ListMemoryDeadLetters(context.Context, *ListMemoryDeadLettersRequest) (*ListMemoryDeadLettersResponse, error)
+	// ListMemoryDuplicates 疑似重复的生效记忆分组（向量相似度；向量不可用时只按完全相同的说法）。
+	ListMemoryDuplicates(context.Context, *ListMemoryDuplicatesRequest) (*ListMemoryDuplicatesResponse, error)
 	ListMemoryEntities(context.Context, *ListMemoryEntitiesRequest) (*ListMemoryEntitiesResponse, error)
 	ListMemoryEpisodes(context.Context, *ListMemoryEpisodesRequest) (*ListMemoryEpisodesResponse, error)
+	// ListMemoryEvidence 一条记忆的出处原话（带前后文）。
+	ListMemoryEvidence(context.Context, *ListMemoryEvidenceRequest) (*ListMemoryEvidenceResponse, error)
 	ListMemoryFactPendings(context.Context, *ListMemoryFactPendingsRequest) (*ListMemoryFactPendingsResponse, error)
 	ListMemoryFacts(context.Context, *ListMemoryFactsRequest) (*ListMemoryFactsResponse, error)
+	// ListMemoryWriteLog 最近的写入决定（含没记、搁置及原因）。
+	ListMemoryWriteLog(context.Context, *ListMemoryWriteLogRequest) (*ListMemoryWriteLogResponse, error)
 	ListPIIFlaggedFacts(context.Context, *ListPIIFlaggedFactsRequest) (*ListPIIFlaggedFactsResponse, error)
+	// MergeMemoryFacts 把几条说同一件事的记忆合成一条：其余标为被 keep_id 替换。
+	MergeMemoryFacts(context.Context, *MergeMemoryFactsRequest) (*MergeMemoryFactsResponse, error)
 	PreviewCascadeApprove(context.Context, *PreviewCascadeApproveRequest) (*PreviewCascadeApproveResponse, error)
 	RejectCascadeProposal(context.Context, *RejectCascadeProposalRequest) (*RejectCascadeProposalResponse, error)
 	ReplayMemoryDeadLetter(context.Context, *ReplayMemoryDeadLetterRequest) (*ReplayMemoryDeadLetterResponse, error)
@@ -139,6 +157,12 @@ func RegisterMemoryServiceHTTPServer(s *http.Server, srv MemoryServiceHTTPServer
 	r.GET("/v1/memory/graph/unified", _MemoryService_GetUnifiedMemoryGraph0_HTTP_Handler(srv))
 	r.GET("/v1/memory/episodes", _MemoryService_ListMemoryEpisodes0_HTTP_Handler(srv))
 	r.GET("/v1/memory/fact-pendings", _MemoryService_ListMemoryFactPendings0_HTTP_Handler(srv))
+	r.POST("/v1/memory/fact-pendings/{id}/decide", _MemoryService_DecideMemoryFactPending0_HTTP_Handler(srv))
+	r.GET("/v1/memory/profile", _MemoryService_GetMemoryProfile0_HTTP_Handler(srv))
+	r.GET("/v1/memory/write-log", _MemoryService_ListMemoryWriteLog0_HTTP_Handler(srv))
+	r.GET("/v1/memory/evidence", _MemoryService_ListMemoryEvidence0_HTTP_Handler(srv))
+	r.GET("/v1/memory/duplicates", _MemoryService_ListMemoryDuplicates0_HTTP_Handler(srv))
+	r.POST("/v1/memory/l3/facts/merge", _MemoryService_MergeMemoryFacts0_HTTP_Handler(srv))
 }
 
 func _MemoryService_ListL0Snapshots0_HTTP_Handler(srv MemoryServiceHTTPServer) func(ctx http.Context) error {
@@ -965,6 +989,129 @@ func _MemoryService_ListMemoryFactPendings0_HTTP_Handler(srv MemoryServiceHTTPSe
 	}
 }
 
+func _MemoryService_DecideMemoryFactPending0_HTTP_Handler(srv MemoryServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in DecideMemoryFactPendingRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationMemoryServiceDecideMemoryFactPending)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.DecideMemoryFactPending(ctx, req.(*DecideMemoryFactPendingRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*DecideMemoryFactPendingResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _MemoryService_GetMemoryProfile0_HTTP_Handler(srv MemoryServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in GetMemoryProfileRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationMemoryServiceGetMemoryProfile)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.GetMemoryProfile(ctx, req.(*GetMemoryProfileRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*GetMemoryProfileResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _MemoryService_ListMemoryWriteLog0_HTTP_Handler(srv MemoryServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListMemoryWriteLogRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationMemoryServiceListMemoryWriteLog)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListMemoryWriteLog(ctx, req.(*ListMemoryWriteLogRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListMemoryWriteLogResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _MemoryService_ListMemoryEvidence0_HTTP_Handler(srv MemoryServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListMemoryEvidenceRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationMemoryServiceListMemoryEvidence)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListMemoryEvidence(ctx, req.(*ListMemoryEvidenceRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListMemoryEvidenceResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _MemoryService_ListMemoryDuplicates0_HTTP_Handler(srv MemoryServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListMemoryDuplicatesRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationMemoryServiceListMemoryDuplicates)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListMemoryDuplicates(ctx, req.(*ListMemoryDuplicatesRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListMemoryDuplicatesResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _MemoryService_MergeMemoryFacts0_HTTP_Handler(srv MemoryServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in MergeMemoryFactsRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationMemoryServiceMergeMemoryFacts)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.MergeMemoryFacts(ctx, req.(*MergeMemoryFactsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*MergeMemoryFactsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type MemoryServiceHTTPClient interface {
 	AbandonMemoryDeadLetter(ctx context.Context, req *AbandonMemoryDeadLetterRequest, opts ...http.CallOption) (rsp *AbandonMemoryDeadLetterResponse, err error)
 	AppendEvolutionEvent(ctx context.Context, req *AppendEvolutionEventRequest, opts ...http.CallOption) (rsp *AppendEvolutionEventResponse, err error)
@@ -973,6 +1120,8 @@ type MemoryServiceHTTPClient interface {
 	CompositeSearchMemories(ctx context.Context, req *CompositeSearchMemoriesRequest, opts ...http.CallOption) (rsp *CompositeSearchMemoriesResponse, err error)
 	CopyMemoryFact(ctx context.Context, req *CopyMemoryFactRequest, opts ...http.CallOption) (rsp *CopyMemoryFactResponse, err error)
 	DebugMemoryRecall(ctx context.Context, req *DebugMemoryRecallRequest, opts ...http.CallOption) (rsp *DebugMemoryRecallResponse, err error)
+	// DecideMemoryFactPending 在记忆页直接决定一条搁置的改写（与审批中心回调共用同一个决定执行器）。
+	DecideMemoryFactPending(ctx context.Context, req *DecideMemoryFactPendingRequest, opts ...http.CallOption) (rsp *DecideMemoryFactPendingResponse, err error)
 	GetAgentIdentity(ctx context.Context, req *GetAgentIdentityRequest, opts ...http.CallOption) (rsp *AgentIdentity, err error)
 	GetAgentStrategy(ctx context.Context, req *GetAgentStrategyRequest, opts ...http.CallOption) (rsp *AgentStrategyProfile, err error)
 	GetCascadeSagaSteps(ctx context.Context, req *GetCascadeSagaStepsRequest, opts ...http.CallOption) (rsp *GetCascadeSagaStepsResponse, err error)
@@ -980,6 +1129,8 @@ type MemoryServiceHTTPClient interface {
 	GetMemoryLayerOverview(ctx context.Context, req *GetMemoryLayerOverviewRequest, opts ...http.CallOption) (rsp *GetMemoryLayerOverviewResponse, err error)
 	GetMemoryNeighborhood(ctx context.Context, req *GetMemoryNeighborhoodRequest, opts ...http.CallOption) (rsp *GraphNeighborhood, err error)
 	GetMemoryPlatformSettings(ctx context.Context, req *GetMemoryPlatformSettingsRequest, opts ...http.CallOption) (rsp *MemoryPlatformSettings, err error)
+	// GetMemoryProfile 画像卡（每轮注入的那段话）与按主题归并的场景要点。
+	GetMemoryProfile(ctx context.Context, req *GetMemoryProfileRequest, opts ...http.CallOption) (rsp *GetMemoryProfileResponse, err error)
 	GetMemoryWorkerStatus(ctx context.Context, req *GetMemoryWorkerStatusRequest, opts ...http.CallOption) (rsp *MemoryWorkerStatus, err error)
 	GetUnifiedMemoryGraph(ctx context.Context, req *GetUnifiedMemoryGraphRequest, opts ...http.CallOption) (rsp *GetUnifiedMemoryGraphResponse, err error)
 	ListCascadeProposals(ctx context.Context, req *ListCascadeProposalsRequest, opts ...http.CallOption) (rsp *ListCascadeProposalsResponse, err error)
@@ -990,11 +1141,19 @@ type MemoryServiceHTTPClient interface {
 	ListL1Fields(ctx context.Context, req *ListL1FieldsRequest, opts ...http.CallOption) (rsp *ListL1FieldsResponse, err error)
 	ListL1Tasks(ctx context.Context, req *ListL1TasksRequest, opts ...http.CallOption) (rsp *ListL1TasksResponse, err error)
 	ListMemoryDeadLetters(ctx context.Context, req *ListMemoryDeadLettersRequest, opts ...http.CallOption) (rsp *ListMemoryDeadLettersResponse, err error)
+	// ListMemoryDuplicates 疑似重复的生效记忆分组（向量相似度；向量不可用时只按完全相同的说法）。
+	ListMemoryDuplicates(ctx context.Context, req *ListMemoryDuplicatesRequest, opts ...http.CallOption) (rsp *ListMemoryDuplicatesResponse, err error)
 	ListMemoryEntities(ctx context.Context, req *ListMemoryEntitiesRequest, opts ...http.CallOption) (rsp *ListMemoryEntitiesResponse, err error)
 	ListMemoryEpisodes(ctx context.Context, req *ListMemoryEpisodesRequest, opts ...http.CallOption) (rsp *ListMemoryEpisodesResponse, err error)
+	// ListMemoryEvidence 一条记忆的出处原话（带前后文）。
+	ListMemoryEvidence(ctx context.Context, req *ListMemoryEvidenceRequest, opts ...http.CallOption) (rsp *ListMemoryEvidenceResponse, err error)
 	ListMemoryFactPendings(ctx context.Context, req *ListMemoryFactPendingsRequest, opts ...http.CallOption) (rsp *ListMemoryFactPendingsResponse, err error)
 	ListMemoryFacts(ctx context.Context, req *ListMemoryFactsRequest, opts ...http.CallOption) (rsp *ListMemoryFactsResponse, err error)
+	// ListMemoryWriteLog 最近的写入决定（含没记、搁置及原因）。
+	ListMemoryWriteLog(ctx context.Context, req *ListMemoryWriteLogRequest, opts ...http.CallOption) (rsp *ListMemoryWriteLogResponse, err error)
 	ListPIIFlaggedFacts(ctx context.Context, req *ListPIIFlaggedFactsRequest, opts ...http.CallOption) (rsp *ListPIIFlaggedFactsResponse, err error)
+	// MergeMemoryFacts 把几条说同一件事的记忆合成一条：其余标为被 keep_id 替换。
+	MergeMemoryFacts(ctx context.Context, req *MergeMemoryFactsRequest, opts ...http.CallOption) (rsp *MergeMemoryFactsResponse, err error)
 	PreviewCascadeApprove(ctx context.Context, req *PreviewCascadeApproveRequest, opts ...http.CallOption) (rsp *PreviewCascadeApproveResponse, err error)
 	RejectCascadeProposal(ctx context.Context, req *RejectCascadeProposalRequest, opts ...http.CallOption) (rsp *RejectCascadeProposalResponse, err error)
 	ReplayMemoryDeadLetter(ctx context.Context, req *ReplayMemoryDeadLetterRequest, opts ...http.CallOption) (rsp *ReplayMemoryDeadLetterResponse, err error)
@@ -1105,6 +1264,20 @@ func (c *MemoryServiceHTTPClientImpl) DebugMemoryRecall(ctx context.Context, in 
 	return &out, nil
 }
 
+// DecideMemoryFactPending 在记忆页直接决定一条搁置的改写（与审批中心回调共用同一个决定执行器）。
+func (c *MemoryServiceHTTPClientImpl) DecideMemoryFactPending(ctx context.Context, in *DecideMemoryFactPendingRequest, opts ...http.CallOption) (*DecideMemoryFactPendingResponse, error) {
+	var out DecideMemoryFactPendingResponse
+	pattern := "/v1/memory/fact-pendings/{id}/decide"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationMemoryServiceDecideMemoryFactPending))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *MemoryServiceHTTPClientImpl) GetAgentIdentity(ctx context.Context, in *GetAgentIdentityRequest, opts ...http.CallOption) (*AgentIdentity, error) {
 	var out AgentIdentity
 	pattern := "/v1/agents/{agent_id}/identity"
@@ -1188,6 +1361,20 @@ func (c *MemoryServiceHTTPClientImpl) GetMemoryPlatformSettings(ctx context.Cont
 	pattern := "/v1/memory/platform/settings"
 	path := binding.EncodeURL(pattern, in, true)
 	opts = append(opts, http.Operation(OperationMemoryServiceGetMemoryPlatformSettings))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetMemoryProfile 画像卡（每轮注入的那段话）与按主题归并的场景要点。
+func (c *MemoryServiceHTTPClientImpl) GetMemoryProfile(ctx context.Context, in *GetMemoryProfileRequest, opts ...http.CallOption) (*GetMemoryProfileResponse, error) {
+	var out GetMemoryProfileResponse
+	pattern := "/v1/memory/profile"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationMemoryServiceGetMemoryProfile))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {
@@ -1326,6 +1513,20 @@ func (c *MemoryServiceHTTPClientImpl) ListMemoryDeadLetters(ctx context.Context,
 	return &out, nil
 }
 
+// ListMemoryDuplicates 疑似重复的生效记忆分组（向量相似度；向量不可用时只按完全相同的说法）。
+func (c *MemoryServiceHTTPClientImpl) ListMemoryDuplicates(ctx context.Context, in *ListMemoryDuplicatesRequest, opts ...http.CallOption) (*ListMemoryDuplicatesResponse, error) {
+	var out ListMemoryDuplicatesResponse
+	pattern := "/v1/memory/duplicates"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationMemoryServiceListMemoryDuplicates))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *MemoryServiceHTTPClientImpl) ListMemoryEntities(ctx context.Context, in *ListMemoryEntitiesRequest, opts ...http.CallOption) (*ListMemoryEntitiesResponse, error) {
 	var out ListMemoryEntitiesResponse
 	pattern := "/v1/memory/l4/entities"
@@ -1344,6 +1545,20 @@ func (c *MemoryServiceHTTPClientImpl) ListMemoryEpisodes(ctx context.Context, in
 	pattern := "/v1/memory/episodes"
 	path := binding.EncodeURL(pattern, in, true)
 	opts = append(opts, http.Operation(OperationMemoryServiceListMemoryEpisodes))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListMemoryEvidence 一条记忆的出处原话（带前后文）。
+func (c *MemoryServiceHTTPClientImpl) ListMemoryEvidence(ctx context.Context, in *ListMemoryEvidenceRequest, opts ...http.CallOption) (*ListMemoryEvidenceResponse, error) {
+	var out ListMemoryEvidenceResponse
+	pattern := "/v1/memory/evidence"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationMemoryServiceListMemoryEvidence))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {
@@ -1378,6 +1593,20 @@ func (c *MemoryServiceHTTPClientImpl) ListMemoryFacts(ctx context.Context, in *L
 	return &out, nil
 }
 
+// ListMemoryWriteLog 最近的写入决定（含没记、搁置及原因）。
+func (c *MemoryServiceHTTPClientImpl) ListMemoryWriteLog(ctx context.Context, in *ListMemoryWriteLogRequest, opts ...http.CallOption) (*ListMemoryWriteLogResponse, error) {
+	var out ListMemoryWriteLogResponse
+	pattern := "/v1/memory/write-log"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationMemoryServiceListMemoryWriteLog))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *MemoryServiceHTTPClientImpl) ListPIIFlaggedFacts(ctx context.Context, in *ListPIIFlaggedFactsRequest, opts ...http.CallOption) (*ListPIIFlaggedFactsResponse, error) {
 	var out ListPIIFlaggedFactsResponse
 	pattern := "/v1/memory/l3/facts/pii"
@@ -1385,6 +1614,20 @@ func (c *MemoryServiceHTTPClientImpl) ListPIIFlaggedFacts(ctx context.Context, i
 	opts = append(opts, http.Operation(OperationMemoryServiceListPIIFlaggedFacts))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// MergeMemoryFacts 把几条说同一件事的记忆合成一条：其余标为被 keep_id 替换。
+func (c *MemoryServiceHTTPClientImpl) MergeMemoryFacts(ctx context.Context, in *MergeMemoryFactsRequest, opts ...http.CallOption) (*MergeMemoryFactsResponse, error) {
+	var out MergeMemoryFactsResponse
+	pattern := "/v1/memory/l3/facts/merge"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationMemoryServiceMergeMemoryFacts))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}
