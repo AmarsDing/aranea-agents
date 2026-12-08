@@ -333,6 +333,12 @@ switch ($Action) {
     $env:KRATOS_MEMORY_RERANKER = 'infinity'
     $env:KRATOS_MEMORY_RERANKER_BASE_URL = 'http://192.168.1.79:8101'
     $env:KRATOS_MEMORY_RERANKER_MODEL = 'BAAI/bge-reranker-v2-m3'
+    # Knowledge search rerank (2026-12-08), same Spark model as memory; see docker-compose.yaml.
+    # On: with the lexical-leg fix and the fused-list trim before rerank, auto mode is 0.86s median / 1.49s p95,
+    # under the 2s agent knowledge prefetch timeout. Set 'off' if either regresses.
+    $env:KRATOS_KNOWLEDGE_RERANKER = 'infinity'
+    $env:INFINITY_RERANK_ENDPOINT = 'http://192.168.1.79:8101/rerank'
+    $env:INFINITY_RERANK_MODEL = 'BAAI/bge-reranker-v2-m3'
     $env:ARANEA_CROSSMODAL_EMBED_URL = 'http://192.168.1.79:8101/v1/crossmodal/embeddings'
     $env:ARANEA_CROSSMODAL_EMBED_MODEL = 'google/siglip2-base-patch16-384'
     $env:ARANEA_CROSSMODAL_RERANK_URL = 'http://192.168.1.79:8101/v1/crossmodal/rerank'

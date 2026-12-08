@@ -50,6 +50,17 @@ services:
       KRATOS_MEMORY_RERANKER: "${KRATOS_MEMORY_RERANKER:-infinity}"
       KRATOS_MEMORY_RERANKER_BASE_URL: "${KRATOS_MEMORY_RERANKER_BASE_URL:-http://192.168.1.79:8101}"
       KRATOS_MEMORY_RERANKER_MODEL: "${KRATOS_MEMORY_RERANKER_MODEL:-BAAI/bge-reranker-v2-m3}"
+      # 知识库检索重排（12-08）：与记忆共用 Spark 上的 bge-reranker-v2-m3。只对已开语义层的库生效
+      # （纯词法库走降级路径不重排）。记忆重排读 KRATOS_MEMORY_RERANKER_BASE_URL，不受这里影响。
+      # 延迟前提：词法一路提速（12-08 可见性谓词修复）+ 混合模式融合后先截到重排候选数
+      # （hybrid_retriever.go）后，自动模式加重排中位 0.86 秒、95 分位 1.49 秒，低于 Agent 知识
+      # 预检索 2 秒超时（internal/agent/knowledge_inject.go）。两者任一回退都会越过 2 秒，届时改 off。
+      # 实测见 docs/aranea-agents/review/2026-12-08-知识库开向量重排与迭代扫描实测.md。
+      KRATOS_KNOWLEDGE_RERANKER: "${KRATOS_KNOWLEDGE_RERANKER:-infinity}"
+      INFINITY_RERANK_ENDPOINT: "${INFINITY_RERANK_ENDPOINT:-http://192.168.1.79:8101/rerank}"
+      INFINITY_RERANK_MODEL: "${INFINITY_RERANK_MODEL:-BAAI/bge-reranker-v2-m3}"
+      # 向量检索迭代扫描（pgvector ≥0.8）：缺省 relaxed_order；off 关闭。
+      # KRATOS_KNOWLEDGE_HNSW_ITERATIVE_SCAN: "relaxed_order"
       ARANEA_CROSSMODAL_EMBED_URL: "${ARANEA_CROSSMODAL_EMBED_URL:-http://192.168.1.79:8101/v1/crossmodal/embeddings}"
       ARANEA_CROSSMODAL_EMBED_MODEL: "${ARANEA_CROSSMODAL_EMBED_MODEL:-google/siglip2-base-patch16-384}"
       ARANEA_CROSSMODAL_RERANK_URL: "${ARANEA_CROSSMODAL_RERANK_URL:-http://192.168.1.79:8101/v1/crossmodal/rerank}"
