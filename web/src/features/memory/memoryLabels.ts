@@ -103,13 +103,18 @@ export type MemoryStatusKey =
   | 'deprecated'
   | 'redacted'
   | 'other';
+const KNOWN_STATUSES: readonly string[] = [
+  'active',
+  'superseded',
+  'archived',
+  'deleted',
+  'disputed',
+  'deprecated',
+  'redacted',
+];
 export function statusKey(status?: string): MemoryStatusKey {
   const s = (status ?? 'active').trim() || 'active';
-  return (['active', 'superseded', 'archived', 'deleted', 'disputed', 'deprecated', 'redacted'] as const).includes(
-    s as MemoryStatusKey,
-  )
-    ? (s as MemoryStatusKey)
-    : 'other';
+  return KNOWN_STATUSES.includes(s) ? (s as MemoryStatusKey) : 'other';
 }
 
 /** 搁置改写的裁决：想改成 / 想删掉 / 拿不准。 */

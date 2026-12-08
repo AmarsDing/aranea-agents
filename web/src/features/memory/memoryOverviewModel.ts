@@ -2,7 +2,7 @@
  * 记忆页的数据整理：用量汇总、按类型分组、搁置改写按目标归组、最近变化合流、改写差异高亮。
  * 全是纯函数（不碰接口、不碰 i18n），单测在 __tests__/memoryOverviewModel.spec.ts。
  */
-import type { MemoryActivityItem, MemoryFact, MemoryFactPendingItem } from './types';
+import type { MemoryActivityItem, MemoryFact, MemoryFactPendingItem, MemoryWriteLogEntry } from './types';
 import { KIND_ORDER, isCanaryFact, kindKey, type MemoryKindKey } from './memoryLabels';
 
 export type MemoryUsageSummary = {
@@ -106,20 +106,41 @@ const ACTIVITY_KIND: Record<string, MemoryChangeKind> = {
   entity_created: 'entity',
 };
 
-/** 最近变化：全景动态 + 搁置的改写，按时间倒序合成一条流。 */
+const WRITE_KIND: Record<string, MemoryChangeKind> = {
+  add: 'remember',
+  merge: 'merge',
+  pending: 'hold',
+  drop: 'skip',
+  noop: 'skip',
+};
+
+/**
+ * 最近变化，按时间倒序合成一条流。
+ * 有写入流水（P2 接口）时：记住 / 合并 / 搁置 / 没记都来自流水，再补上动态里的「用到」「情景」「实体」；
+ * 没有流水（旧后端）时：动态 + 搁置的改写。
+ */
 export function buildChangeFeed(
   activity: readonly MemoryActivityItem[],
   pendings: readonly MemoryFactPendingItem[],
   limit = 40,
+  writeLog: readonly MemoryWriteLogEntry[] = [],
 ): MemoryChangeItem[] {
   const out: MemoryChangeItem[] = [];
+  const useLog = writeLog.length > 0;
   for (const a of activity) {
     const kind = ACTIVITY_KIND[a.kind];
     const ts = Date.parse(a.ts);
     if (!kind || Number.isNaN(ts)) continue;
+    if (useLog && kind === 'remember') continue;
     out.push({ ts, kind, text: a.summary });
   }
-  for (const p of pendings) {
+  for (const w of writeLog) {
+    const kind = WRITE_KIND[w.action];
+    const ts = Date.parse(w.ts);
+    if (!kind || Number.isNaN(ts)) continue;
+    out.push({ ts, kind, text: w.statement, reason: w.action === 'noop' ? 'noop' : w.reason });
+  }
+  for (const p of useLog ? [] : pendings) {
     if (p.status && p.status !== 'pending') continue;
     out.push({
       ts: (p.created_at || 0) * 1000,
@@ -178,4 +199,103 @@ export function diffAgainst(prior: string, proposed: string): DiffPiece[] {
     else pieces.push({ text: tok, changed });
   });
   return pieces;
+}
+
+// ——— 回想视图 ———
+
+export const CONTEXT_SEGMENTS = ['system', 'memory', 'history', 'summary', 'tools', 'task', 'input', 'other'] as const;
+export type ContextSegmentKey = (typeof CONTEXT_SEGMENTS)[number];
+export type ContextSegment = { key: ContextSegmentKey; tokens: number; pct: number; facts: number; messages: number };
+
+/** 上下文快照的分段键（system.skill、memory.l2_l3、user.input …）归到界面上的几类。 */
+export function contextSegmentKey(raw: string): ContextSegmentKey {
+  const k = raw.trim().toLowerCase();
+  if (k.startsWith('system') || k.startsWith('identity') || k.startsWith('strategy')) return 'system';
+  if (k.startsWith('memory') || /^l[234]\b/.test(k)) return 'memory';
+  if (k.startsWith('user')) return 'input';
+  if (k.startsWith('history') || k.startsWith('message') || k.startsWith('recent')) return 'history';
+  if (k.startsWith('summary')) return 'summary';
+  if (k.startsWith('tool')) return 'tools';
+  if (k.startsWith('l1') || k.startsWith('task')) return 'task';
+  return 'other';
+}
+
+/** 把快照的 segments_json 汇成固定顺序的几段（占比按 token 估算）。没有内容的段不返回。 */
+export function contextSegments(segmentsJson: string | undefined | null): ContextSegment[] {
+  let parsed: Record<string, { token_estimate?: number; message_count?: number; fact_count?: number }> = {};
+  try {
+    const v = JSON.parse(segmentsJson || '{}') as unknown;
+    if (v && typeof v === 'object') parsed = v as typeof parsed;
+  } catch {
+    parsed = {};
+  }
+  const acc = new Map<ContextSegmentKey, ContextSegment>();
+  for (const [raw, stats] of Object.entries(parsed)) {
+    const key = contextSegmentKey(raw);
+    const seg = acc.get(key) ?? { key, tokens: 0, pct: 0, facts: 0, messages: 0 };
+    seg.tokens += Math.max(0, Number(stats?.token_estimate) || 0);
+    seg.facts += Math.max(0, Number(stats?.fact_count) || 0);
+    seg.messages += Math.max(0, Number(stats?.message_count) || 0);
+    acc.set(key, seg);
+  }
+  const total = [...acc.values()].reduce((n, s) => n + s.tokens, 0);
+  return CONTEXT_SEGMENTS.map((k) => acc.get(k))
+    .filter((s): s is ContextSegment => !!s && s.tokens > 0)
+    .map((s) => ({ ...s, pct: total > 0 ? (s.tokens / total) * 100 : 0 }));
+}
+
+export const SCORE_PARTS = ['keyword', 'vector', 'importance', 'recency', 'rerank', 'quality'] as const;
+export type ScorePartKey = (typeof SCORE_PARTS)[number];
+
+/**
+ * 回想分数的构成：整条宽度 = 总分（0–1 截断），各段按分项占分项之和的比例分。
+ * 返回每段占整条的百分比。
+ */
+export function scoreParts(scores: {
+  keyword?: number;
+  vector?: number;
+  importance?: number;
+  recency?: number;
+  cross_encoder?: number;
+  quality_score?: number;
+  total?: number;
+}): Array<{ key: ScorePartKey; pct: number }> {
+  const raw: Record<ScorePartKey, number> = {
+    keyword: Math.max(0, Number(scores.keyword) || 0),
+    vector: Math.max(0, Number(scores.vector) || 0),
+    importance: Math.max(0, Number(scores.importance) || 0),
+    recency: Math.max(0, Number(scores.recency) || 0),
+    rerank: Math.max(0, Number(scores.cross_encoder) || 0),
+    quality: Math.max(0, Number(scores.quality_score) || 0),
+  };
+  const sum = SCORE_PARTS.reduce((n, k) => n + raw[k], 0);
+  const width = Math.max(0, Math.min(1, Number(scores.total) || 0)) * 100;
+  if (sum <= 0) return [];
+  return SCORE_PARTS.filter((k) => raw[k] > 0).map((k) => ({ key: k, pct: (raw[k] / sum) * width }));
+}
+
+/** 文字主要用的是中文还是拉丁字母（数字和标点不算）。 */
+export function dominantScript(text: string): 'cjk' | 'latin' | 'none' {
+  const cjk = (text.match(/[\u3400-\u9fff]/g) ?? []).length;
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+  if (!cjk && !latin) return 'none';
+  // 一个汉字的信息量大约顶三四个字母
+  return cjk * 3 >= latin ? 'cjk' : 'latin';
+}
+
+/** 提议和现值是不是只换了语言（一个以中文为主、一个以英文为主）。 */
+export function switchedLanguage(prior: string, proposed: string): boolean {
+  const a = dominantScript(prior);
+  const b = dominantScript(proposed);
+  return a !== 'none' && b !== 'none' && a !== b;
+}
+
+/** 从 L0 快照的 metadata_json 取本轮注入的事实 id（P3 之前的快照没有这一项，返回空）。 */
+export function injectedFactIds(metadataJson: string | undefined | null): string[] {
+  try {
+    const meta = JSON.parse(metadataJson || '{}') as { injected_fact_ids?: unknown };
+    return Array.isArray(meta.injected_fact_ids) ? meta.injected_fact_ids.map(String).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
 }

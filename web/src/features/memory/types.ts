@@ -133,6 +133,12 @@ export type MemoryFact = {
   quality_score: number;
   metadata_json?: string;
   embedder_epoch?: string;
+  /** 记忆页 P2：有效期与替换关系 */
+  valid_from?: string;
+  valid_until?: string;
+  superseded_by?: string;
+  last_used_at?: string;
+  archived_at?: string;
   created_at: string;
   updated_at: string;
 };
@@ -463,11 +469,27 @@ export type MemoryActivityItem = {
   summary: string;
 };
 
+/** 记忆页 P2：链路条与用量合计（只算生效、非探活的记忆）。 */
+export type MemoryOverviewTotals = {
+  evidence_chunks: number;
+  evidence_today: number;
+  profile_version: number;
+  profile_updated_at: string;
+  pending_count: number;
+  recalled_total: number;
+  injected_total: number;
+  cited_total: number;
+  facts_used: number;
+  facts_never_used: number;
+};
+
 /** 层级全景响应。 */
 export type MemoryLayerOverview = {
   layers: MemoryLayerStat[];
   action_items: MemoryActionItem[];
   activity_feed: MemoryActivityItem[];
+  /** 旧后端没有这个字段 */
+  totals?: MemoryOverviewTotals;
 };
 
 /** 跨层统一图谱节点（L4 实体 / L3 事实 / L2 情景）。 */
@@ -549,4 +571,84 @@ export type MemoryFactPendingItem = {
   approver: string;
   created_at: number; // unix seconds
   decided_at: number; // unix seconds；未决议为 0
+  /** 记忆页 P2：提议从哪来、被改的那条现在什么样 */
+  source_kind?: string;
+  source_session_id?: string;
+  source_episode_id?: string;
+  proposed_kind?: string;
+  target?: MemoryFactBrief | null;
+};
+
+/** 一条记忆的摘要（待决定卡片的「现在记着的」）。 */
+export type MemoryFactBrief = {
+  id: string;
+  agent_id: string;
+  scope_type: string;
+  statement: string;
+  fact_kind: string;
+  status: string;
+  confidence: number;
+  recalled_count: number;
+  injected_count: number;
+  created_at: string;
+};
+
+/** 搁置改写的四档决定。 */
+export type MemoryFactDecision = 'approve' | 'deny' | 'approve_session' | 'approve_always';
+
+export type MemoryProfileCard = {
+  user_id: string;
+  content: string;
+  fact_count: number;
+  version: number;
+  updated_at: string;
+};
+
+export type MemorySceneBullet = {
+  text: string;
+  slot_key: string;
+  source_fact_id: string;
+  confidence: number;
+  recorded_at: string;
+};
+
+export type MemorySceneView = {
+  scene_id: string;
+  topic: string;
+  domain: string;
+  bullets: MemorySceneBullet[];
+  updated_at: string;
+};
+
+export type MemoryProfile = {
+  cards: MemoryProfileCard[];
+  scenes: MemorySceneView[];
+};
+
+/** 记忆页 P3：一段原话证据。 */
+export type MemoryEvidenceChunk = {
+  id: string;
+  session_id: string;
+  message_id: string;
+  role: string;
+  content: string;
+  said_at: string;
+  turn_order: number;
+  /** 就是这条记忆的出处（其余是前后文） */
+  is_source: boolean;
+  score: number;
+};
+
+/** 记忆页 P3：一组疑似重复的记忆。 */
+export type MemoryDuplicateGroup = { fact_ids: string[]; similarity: number };
+
+/** 一次写入决定（记住 / 合并 / 搁置 / 没记 / 无变化）。 */
+export type MemoryWriteLogEntry = {
+  ts: string;
+  action: 'add' | 'merge' | 'pending' | 'drop' | 'noop' | 'other';
+  reason: string;
+  target_fact_id: string;
+  fact_kind: string;
+  statement: string;
+  episode_id: string;
 };

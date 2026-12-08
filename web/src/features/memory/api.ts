@@ -46,6 +46,13 @@ export type {
   MemoryEpisode,
   MemoryEpisodeListResult,
   MemoryFactPendingItem,
+  MemoryFactBrief,
+  MemoryFactDecision,
+  MemoryOverviewTotals,
+  MemoryProfile,
+  MemoryWriteLogEntry,
+  MemoryEvidenceChunk,
+  MemoryDuplicateGroup,
 } from './types';
 
 export { memoryEndpoints } from './memoryEndpoints';
@@ -95,6 +102,13 @@ import type {
   MemoryEpisode,
   MemoryEpisodeListResult,
   MemoryFactPendingItem,
+  MemoryFactBrief,
+  MemoryFactDecision,
+  MemoryOverviewTotals,
+  MemoryProfile,
+  MemoryWriteLogEntry,
+  MemoryEvidenceChunk,
+  MemoryDuplicateGroup,
 } from './types';
 import {
   asRecord,
@@ -239,6 +253,11 @@ function mapFact(raw: unknown): MemoryFact {
     quality_score: pickNum(f, 'quality_score', 'qualityScore'),
     metadata_json: pickStr(f, 'metadata_json', 'metadataJson') || undefined,
     embedder_epoch: pickStr(f, 'embedder_epoch', 'embedderEpoch') || undefined,
+    valid_from: pickStr(f, 'valid_from', 'validFrom') || undefined,
+    valid_until: pickStr(f, 'valid_until', 'validUntil') || undefined,
+    superseded_by: pickStr(f, 'superseded_by', 'supersededBy') || undefined,
+    last_used_at: pickStr(f, 'last_used_at', 'lastUsedAt') || undefined,
+    archived_at: pickStr(f, 'archived_at', 'archivedAt') || undefined,
     created_at: pickStr(f, 'created_at', 'createdAt'),
     updated_at: pickStr(f, 'updated_at', 'updatedAt'),
   };
@@ -788,7 +807,12 @@ export async function debugMemoryRecall(params: {
   query: string;
   l2_limit?: number;
   l3_limit?: number;
-}): Promise<{ l2_hits: MemoryRecallHit[]; l3_hits: MemoryRecallHit[] }> {
+}): Promise<{
+  l2_hits: MemoryRecallHit[];
+  l3_hits: MemoryRecallHit[];
+  evidence_hits: MemoryEvidenceChunk[];
+  l3_scored: boolean;
+}> {
   const res = asRecord(
     await memory.DebugMemoryRecall({
       agentId: params.agent_id,
@@ -801,9 +825,12 @@ export async function debugMemoryRecall(params: {
   );
   const l2Raw = res.l2_hits ?? res.l2Hits;
   const l3Raw = res.l3_hits ?? res.l3Hits;
+  const evRaw = res.evidence_hits ?? res.evidenceHits;
   return {
     l2_hits: Array.isArray(l2Raw) ? l2Raw.map(mapRecallHit) : [],
     l3_hits: Array.isArray(l3Raw) ? l3Raw.map(mapRecallHit) : [],
+    evidence_hits: Array.isArray(evRaw) ? evRaw.map(mapEvidenceChunk) : [],
+    l3_scored: Boolean(res.l3_scored ?? res.l3Scored),
   };
 }
 
@@ -1044,10 +1071,29 @@ export async function getMemoryLayerOverview(agentID: string, sessionID = ''): P
   const layersRaw = res.layers ?? res.Layers;
   const actionsRaw = res.action_items ?? res.actionItems;
   const feedRaw = res.activity_feed ?? res.activityFeed;
+  const totalsRaw = res.totals ?? res.Totals;
   return {
     layers: Array.isArray(layersRaw) ? layersRaw.map(mapLayerStat) : [],
     action_items: Array.isArray(actionsRaw) ? actionsRaw.map(mapActionItem) : [],
     activity_feed: Array.isArray(feedRaw) ? feedRaw.map(mapActivityItem) : [],
+    totals: totalsRaw ? mapOverviewTotals(totalsRaw) : undefined,
+  };
+}
+
+function mapOverviewTotals(raw: unknown): MemoryOverviewTotals {
+  const t = asRecord(raw);
+  return {
+    evidence_chunks: pickNum(t, 'evidence_chunks', 'evidenceChunks'),
+    evidence_today: pickNum(t, 'evidence_today', 'evidenceToday'),
+    profile_version: pickNum(t, 'profile_version', 'profileVersion'),
+    profile_updated_at: pickStr(t, 'profile_updated_at', 'profileUpdatedAt'),
+    pending_count: pickNum(t, 'pending_count', 'pendingCount'),
+    // int64 在 JSON 里是字符串
+    recalled_total: Number(t.recalled_total ?? t.recalledTotal ?? 0) || 0,
+    injected_total: Number(t.injected_total ?? t.injectedTotal ?? 0) || 0,
+    cited_total: Number(t.cited_total ?? t.citedTotal ?? 0) || 0,
+    facts_used: pickNum(t, 'facts_used', 'factsUsed'),
+    facts_never_used: pickNum(t, 'facts_never_used', 'factsNeverUsed'),
   };
 }
 
@@ -1135,7 +1181,147 @@ function mapFactPending(raw: unknown): MemoryFactPendingItem {
     approver: pickStr(p, 'approver', 'approver'),
     created_at: pickI64(p, 'created_at', 'createdAt'),
     decided_at: pickI64(p, 'decided_at', 'decidedAt'),
+    source_kind: pickStr(p, 'source_kind', 'sourceKind'),
+    source_session_id: pickStr(p, 'source_session_id', 'sourceSessionId'),
+    source_episode_id: pickStr(p, 'source_episode_id', 'sourceEpisodeId'),
+    proposed_kind: pickStr(p, 'proposed_kind', 'proposedKind'),
+    target: p.target ? mapFactBrief(p.target) : null,
   };
+}
+
+function mapFactBrief(raw: unknown): MemoryFactBrief {
+  const b = asRecord(raw);
+  return {
+    id: pickStr(b, 'id', 'id'),
+    agent_id: pickStr(b, 'agent_id', 'agentId'),
+    scope_type: pickStr(b, 'scope_type', 'scopeType'),
+    statement: pickStr(b, 'statement', 'statement'),
+    fact_kind: pickStr(b, 'fact_kind', 'factKind'),
+    status: pickStr(b, 'status', 'status'),
+    confidence: pickNum(b, 'confidence', 'confidence'),
+    recalled_count: pickNum(b, 'recalled_count', 'recalledCount'),
+    injected_count: pickNum(b, 'injected_count', 'injectedCount'),
+    created_at: pickStr(b, 'created_at', 'createdAt'),
+  };
+}
+
+/** 记忆页 P2：在本页决定一条搁置的改写。applied=false 表示已经被别处决定过。 */
+export async function decideMemoryFactPending(
+  id: string,
+  decision: MemoryFactDecision,
+  comment = '',
+): Promise<{ item: MemoryFactPendingItem | null; applied: boolean; replay_error: string }> {
+  const res = asRecord(await memory.DecideMemoryFactPending({ id, decision, comment: comment || undefined }));
+  return {
+    item: res.item ? mapFactPending(res.item) : null,
+    applied: Boolean(res.applied),
+    replay_error: pickStr(res, 'replay_error', 'replayError'),
+  };
+}
+
+/** 记忆页 P2：画像卡与按主题归并的场景要点。 */
+export async function getMemoryProfile(agentID: string): Promise<MemoryProfile> {
+  const res = asRecord(await memory.GetMemoryProfile({ agentId: agentID }));
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(asRecord) : []);
+  return {
+    cards: list(res.cards).map((c) => ({
+      user_id: pickStr(c, 'user_id', 'userId'),
+      content: pickStr(c, 'content', 'content'),
+      fact_count: pickNum(c, 'fact_count', 'factCount'),
+      version: pickNum(c, 'version', 'version'),
+      updated_at: pickStr(c, 'updated_at', 'updatedAt'),
+    })),
+    scenes: list(res.scenes).map((s) => ({
+      scene_id: pickStr(s, 'scene_id', 'sceneId'),
+      topic: pickStr(s, 'topic', 'topic'),
+      domain: pickStr(s, 'domain', 'domain'),
+      updated_at: pickStr(s, 'updated_at', 'updatedAt'),
+      bullets: list(s.bullets).map((b) => ({
+        text: pickStr(b, 'text', 'text'),
+        slot_key: pickStr(b, 'slot_key', 'slotKey'),
+        source_fact_id: pickStr(b, 'source_fact_id', 'sourceFactId'),
+        confidence: pickNum(b, 'confidence', 'confidence'),
+        recorded_at: pickStr(b, 'recorded_at', 'recordedAt'),
+      })),
+    })),
+  };
+}
+
+function mapEvidenceChunk(raw: unknown): MemoryEvidenceChunk {
+  const c = asRecord(raw);
+  return {
+    id: pickStr(c, 'id', 'id'),
+    session_id: pickStr(c, 'session_id', 'sessionId'),
+    message_id: pickStr(c, 'message_id', 'messageId'),
+    role: pickStr(c, 'role', 'role'),
+    content: pickStr(c, 'content', 'content'),
+    said_at: pickStr(c, 'said_at', 'saidAt'),
+    turn_order: pickNum(c, 'turn_order', 'turnOrder'),
+    is_source: Boolean(c.is_source ?? c.isSource),
+    score: pickNum(c, 'score', 'score'),
+  };
+}
+
+/** 记忆页 P3：一条记忆的出处原话和前后文。emptyReason：no_source_message / no_evidence。 */
+export async function listMemoryEvidence(
+  factID: string,
+  radius = 1,
+): Promise<{ items: MemoryEvidenceChunk[]; empty_reason: string }> {
+  const res = asRecord(await memory.ListMemoryEvidence({ factId: factID, radius }));
+  const items = res.items ?? res.Items;
+  return {
+    items: Array.isArray(items) ? items.map(mapEvidenceChunk) : [],
+    empty_reason: pickStr(res, 'empty_reason', 'emptyReason'),
+  };
+}
+
+/** 记忆页 P3：疑似重复的生效记忆分组。semantic=false 时只按完全相同的说法。 */
+export async function listMemoryDuplicates(
+  agentID: string,
+): Promise<{ groups: MemoryDuplicateGroup[]; semantic: boolean }> {
+  const res = asRecord(await memory.ListMemoryDuplicates({ agentId: agentID, minSimilarity: undefined }));
+  const groups = res.groups ?? res.Groups;
+  return {
+    groups: Array.isArray(groups)
+      ? groups.map((g) => {
+          const r = asRecord(g);
+          const ids = r.fact_ids ?? r.factIds;
+          return {
+            fact_ids: Array.isArray(ids) ? ids.map(String) : [],
+            similarity: pickNum(r, 'similarity', 'similarity'),
+          };
+        })
+      : [],
+    semantic: Boolean(res.semantic),
+  };
+}
+
+/** 记忆页 P3：把几条说同一件事的记忆合成一条（其余标为被 keepID 替换）。 */
+export async function mergeMemoryFacts(keepID: string, mergeIDs: string[]): Promise<number> {
+  const res = asRecord(await memory.MergeMemoryFacts({ keepId: keepID, mergeIds: mergeIDs }));
+  return pickNum(res, 'merged', 'merged');
+}
+
+/** 记忆页 P2：最近的写入决定（含没记、搁置及原因）。 */
+export async function listMemoryWriteLog(agentID: string, limit = 60): Promise<MemoryWriteLogEntry[]> {
+  const res = asRecord(await memory.ListMemoryWriteLog({ agentId: agentID, limit }));
+  const items = res.items ?? res.Items;
+  const actions = ['add', 'merge', 'pending', 'drop', 'noop'];
+  return Array.isArray(items)
+    ? items.map((raw) => {
+        const it = asRecord(raw);
+        const action = pickStr(it, 'action', 'action');
+        return {
+          ts: pickStr(it, 'ts', 'ts'),
+          action: (actions.includes(action) ? action : 'other') as MemoryWriteLogEntry['action'],
+          reason: pickStr(it, 'reason', 'reason'),
+          target_fact_id: pickStr(it, 'target_fact_id', 'targetFactId'),
+          fact_kind: pickStr(it, 'fact_kind', 'factKind'),
+          statement: pickStr(it, 'statement', 'statement'),
+          episode_id: pickStr(it, 'episode_id', 'episodeId'),
+        };
+      })
+    : [];
 }
 
 /** R3 审批层扣留列表（79-runtime-governance Phase 3.5）：高风险事实写，最新优先。status 空=全部。 */

@@ -1,5 +1,11 @@
-import { computed, onMounted, ref, watch } from 'vue';
+// 记忆页（/memory）的页面级状态：看谁的记忆、当前视图、各视图的数据。
+// 2026-12-07 重设计：五个视图（概览 / 记忆库 / 待你决定 / 回想 / 运行），见 docs/aranea-agents/design/2026-12-07-记忆页重设计方案.md。
+import { computed, onMounted, reactive, ref, watch, type InjectionKey } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useQuasar } from 'quasar';
+import { confirm } from '../../composables/useAppConfirm';
+import type { FactReviewAction, MemoryFact } from './types';
+import type { NewMemoryInput } from './composables/useMemoryLibrary';
 import { useRoute } from 'vue-router';
 import type { Agent } from '../agents/types';
 import type { Session } from '../session/types';
@@ -7,17 +13,19 @@ import { useAgentsCatalogStore } from '../../stores/agents/catalog';
 import { useAuthStore } from '../../stores/auth';
 import { useSessionStore } from '../../stores/session';
 import { useMemoryStore } from '../../stores/memory';
-import { resolveMemoryCenterTab } from './memoryCenterTabs';
+import { resolveMemoryCenterTab, type MemoryCenterTab, type MemoryLibraryDisplay } from './memoryCenterTabs';
 import { parseMemoryCenterDeepLink } from './memoryCenterDeepLink';
-import { useMemoryCenterFacts } from './useMemoryCenterFacts';
 import { useMemoryCenterSessionMemory } from './useMemoryCenterSessionMemory';
 import { useMemoryCenterTrust } from './useMemoryCenterTrust';
+import { useMemoryOverview } from './composables/useMemoryOverview';
+import { useMemoryLibrary } from './composables/useMemoryLibrary';
 import { isForbiddenApiError } from '../../utils/kratosError';
 import { getMemoryFootprint } from './api';
 import { EMPTY_FOOTPRINT, pickDefaultAgent, type MemoryFootprint } from './memoryFootprint';
 
 export function useMemoryCenterPage() {
   const { t } = useI18n();
+  const $q = useQuasar();
   const route = useRoute();
   const agentsCatalog = useAgentsCatalogStore();
   const authStore = useAuthStore();
@@ -25,7 +33,8 @@ export function useMemoryCenterPage() {
   const memoryStore = useMemoryStore();
   const isPlatformAdmin = computed(() => authStore.isPlatformAdmin);
 
-  const tab = ref('panorama');
+  const tab = ref<MemoryCenterTab>('overview');
+  const libraryDisplay = ref<MemoryLibraryDisplay>('list');
   const agents = ref<Agent[]>([]);
   const sessions = ref<Session[]>([]);
   const selectedAgentId = ref<string | null>(null);
@@ -35,74 +44,83 @@ export function useMemoryCenterPage() {
   const error = ref('');
   /** 403 / PERMISSION_DENIED：页面渲染 forbidden 态，不提供重试。 */
   const forbidden = ref(false);
-  const pendingFactId = ref<string | null>(null);
   const pendingSessionId = ref<string | null>(null);
   const pendingAgentKey = ref<string | null>(null);
+  const pendingFactId = ref<string | null>(null);
+
+  const overview = reactive(useMemoryOverview(selectedAgentId));
+  const library = reactive(
+    useMemoryLibrary({
+      agentId: selectedAgentId,
+      // 记忆库里的改动会影响画像、用量和待决定数
+      onChanged: () => void overview.load(),
+    }),
+  );
+  const sessionMemory = reactive(useMemoryCenterSessionMemory({ selectedSessionId }));
+  const trust = reactive(
+    useMemoryCenterTrust({
+      selectedAgentId,
+      agents,
+      loadFacts: async () => {
+        await Promise.all([library.load(), overview.load()]);
+      },
+    }),
+  );
+
   const workerStatus = computed(() => memoryStore.workerStatus);
   const loadingWorkerStatus = computed(() => memoryStore.loadingWorkerStatus);
 
-  const factOpts = {
-    selectedAgentId,
-    pendingFactId,
-    onAfterFactsLoad: undefined as (() => Promise<void> | void) | undefined,
-  };
-  const facts = useMemoryCenterFacts(factOpts);
-  const sessionMemory = useMemoryCenterSessionMemory({ selectedSessionId });
-  const trust = useMemoryCenterTrust({
-    selectedAgentId,
-    agents,
-    loadFacts: facts.loadFacts,
-  });
-  factOpts.onAfterFactsLoad = () => trust.loadConflictingFacts();
+  const agentOptions = computed(() =>
+    agents.value.map((agent) => ({ label: agent.display_name || agent.agent_key, value: agent.id })),
+  );
+  const selectedAgentName = computed(
+    () => agentOptions.value.find((o) => o.value === selectedAgentId.value)?.label ?? '',
+  );
+
+  /** 「待你决定」的总数：搁置的改写 + 冲突 + 敏感信息 + 连带改动 + 自我调整提案。 */
+  const inboxCount = computed(
+    () =>
+      overview.pendingCount +
+      trust.conflictFacts.length +
+      trust.piiFacts.length +
+      trust.cascadeProposals.length +
+      trust.evolutionProposals.length,
+  );
 
   function applyRouteDeepLink() {
     const link = parseMemoryCenterDeepLink(route.query as Record<string, unknown>, isPlatformAdmin.value);
     tab.value = link.tab;
+    if (link.display) libraryDisplay.value = link.display;
+    if (link.kind) library.kind = link.kind;
     if (link.agentId) selectedAgentId.value = link.agentId;
     if (link.agentKey) pendingAgentKey.value = link.agentKey;
     if (link.sessionId) pendingSessionId.value = link.sessionId;
     if (link.factId) pendingFactId.value = link.factId;
-    if (link.keyword) facts.factKeyword.value = link.keyword;
-    if (link.clearFactStatus) facts.factStatus.value = null;
+    if (link.keyword) library.keyword = link.keyword;
+    if (link.clearFactStatus) library.status = 'active';
   }
-
-  const loading = computed(
-    () =>
-      loadingAgents.value ||
-      loadingSessions.value ||
-      facts.loadingFacts.value ||
-      sessionMemory.loadingSnapshots.value ||
-      sessionMemory.loadingTasks.value ||
-      trust.loadingEvolution.value ||
-      trust.loadingCascade.value,
-  );
-  const agentOptions = computed(() =>
-    agents.value.map((agent) => ({ label: agent.display_name || agent.agent_key, value: agent.id })),
-  );
-
-  const deepLinkLayer = computed(() => {
-    const layerQ = typeof route.query.layer === 'string' ? route.query.layer.trim().toUpperCase() : '';
-    if (layerQ === 'L0' || layerQ === 'L1' || layerQ === 'L2' || layerQ === 'L3') return layerQ;
-    return '';
-  });
 
   onMounted(() => {
     applyRouteDeepLink();
     void loadAll();
   });
 
+  // 带 factId 的链接：列表加载到它时选中
+  watch(
+    () => library.rows,
+    (rows) => {
+      if (!pendingFactId.value) return;
+      if (rows.some((r) => r.id === pendingFactId.value)) {
+        library.select(pendingFactId.value);
+        pendingFactId.value = null;
+      }
+    },
+  );
+
   watch(selectedAgentId, async () => {
-    if (!pendingSessionId.value) {
-      selectedSessionId.value = null;
-    }
+    if (!pendingSessionId.value) selectedSessionId.value = null;
     try {
-      await Promise.all([
-        loadSessions(),
-        facts.reloadFactsFromFirstPage(),
-        trust.loadEvolution(),
-        trust.loadCascade(),
-        trust.loadPIIFacts(),
-      ]);
+      await Promise.all([loadSessions(), loadTrust()]);
     } catch (err) {
       error.value = err instanceof Error ? err.message : t('memory.error.loadFailed');
     }
@@ -110,17 +128,19 @@ export function useMemoryCenterPage() {
 
   watch(isPlatformAdmin, (admin) => {
     if (!admin && tab.value === 'ops') {
-      tab.value = 'governance';
+      tab.value = 'inbox';
       return;
     }
     const tabQ = typeof route.query.tab === 'string' ? route.query.tab.trim() : '';
-    if (admin && tabQ === 'ops') {
-      tab.value = 'ops';
-    }
+    if (admin && tabQ === 'ops') tab.value = 'ops';
   });
 
   function selectMemoryTab(target: string) {
     tab.value = resolveMemoryCenterTab(target, isPlatformAdmin.value);
+  }
+
+  async function loadTrust() {
+    await Promise.all([trust.loadEvolution(), trust.loadCascade(), trust.loadPIIFacts(), trust.loadConflictingFacts()]);
   }
 
   async function loadAll() {
@@ -129,14 +149,9 @@ export function useMemoryCenterPage() {
     try {
       const prevAgentId = selectedAgentId.value;
       await loadAgents();
+      // 换了 Agent 的话，watch(selectedAgentId) 会接着加载；没换就在这里刷新
       if (selectedAgentId.value === prevAgentId) {
-        await Promise.all([
-          loadSessions(),
-          facts.reloadFactsFromFirstPage(),
-          trust.loadEvolution(),
-          trust.loadCascade(),
-          trust.loadPIIFacts(),
-        ]);
+        await Promise.all([loadSessions(), loadTrust(), overview.load(), library.load()]);
       }
     } catch (err) {
       error.value = err instanceof Error ? err.message : t('memory.error.loadFailed');
@@ -191,6 +206,126 @@ export function useMemoryCenterPage() {
     }
   }
 
+  // ——— 跨视图的动作：跳转、改正、忘掉、新建 ———
+  /** 待你决定里当前选中的一项：rewrite:<目标记忆 id> 或 conflict / pii / cascade / evolution */
+  const inboxSelection = ref('');
+  const editDialog = reactive({
+    open: false,
+    mode: 'refine' as 'refine' | 'create',
+    fact: null as MemoryFact | null,
+    /** 改正存好后要接着做的事（如待你决定里「自己写一条替换」要作废这一组提议） */
+    onSaved: null as null | (() => Promise<void> | void),
+  });
+
+  function goTo(target: string) {
+    if (target === 'library-timeline' || target === 'library-graph') {
+      libraryDisplay.value = target === 'library-timeline' ? 'timeline' : 'graph';
+      tab.value = 'library';
+      return;
+    }
+    if (target === 'library') libraryDisplay.value = 'list';
+    selectMemoryTab(target);
+  }
+
+  /** 在记忆库列表里打开一条记忆；它不在当前筛选里时清掉筛选再找。 */
+  async function openFact(id: string) {
+    libraryDisplay.value = 'list';
+    tab.value = 'library';
+    if (library.rows.some((r) => r.id === id)) {
+      library.select(id);
+      return;
+    }
+    pendingFactId.value = id;
+    library.kind = '';
+    library.owner = '';
+    library.keyword = '';
+    library.status = 'active';
+    await library.load();
+  }
+
+  function openKind(kind: string) {
+    libraryDisplay.value = 'list';
+    tab.value = 'library';
+    library.status = 'active';
+    library.kind = kind;
+  }
+
+  function openPending(targetId: string) {
+    inboxSelection.value = `rewrite:${targetId}`;
+    tab.value = 'inbox';
+  }
+
+  function notifyFail(e: unknown) {
+    $q.notify({
+      type: 'negative',
+      message: t('memoryPage.detail.failed', { msg: e instanceof Error ? e.message : String(e) }),
+    });
+  }
+
+  async function review(fact: MemoryFact, action: Exclude<FactReviewAction, 'refine'>) {
+    try {
+      await library.review(fact.id, action);
+      $q.notify({ type: 'positive', message: t(`memoryPage.detail.done.${action}`), timeout: 1500 });
+    } catch (e) {
+      notifyFail(e);
+    }
+  }
+
+  async function forget(fact: MemoryFact) {
+    const ok = await confirm({
+      title: t('memoryPage.detail.forgetTitle'),
+      message: `「${fact.statement}」
+
+${t('memoryPage.detail.forgetMessage')}`,
+      tone: 'danger',
+      confirmLabel: t('memoryPage.detail.forget'),
+      icon: 'delete_outline',
+    });
+    if (ok) await review(fact, 'archive');
+  }
+
+  function openRefine(fact: MemoryFact, onSaved?: () => Promise<void> | void) {
+    editDialog.fact = fact;
+    editDialog.mode = 'refine';
+    editDialog.onSaved = onSaved ?? null;
+    editDialog.open = true;
+  }
+
+  function openCreate() {
+    editDialog.fact = null;
+    editDialog.onSaved = null;
+    editDialog.mode = 'create';
+    editDialog.open = true;
+  }
+
+  async function submitRefine(statement: string) {
+    if (!editDialog.fact) return;
+    try {
+      await library.refine(editDialog.fact, statement);
+      editDialog.open = false;
+      $q.notify({ type: 'positive', message: t('memoryPage.detail.done.refine'), timeout: 1500 });
+      const after = editDialog.onSaved;
+      editDialog.onSaved = null;
+      if (after) await after();
+    } catch (e) {
+      notifyFail(e);
+    }
+  }
+
+  async function submitCreate(input: NewMemoryInput) {
+    try {
+      await library.create(input);
+      editDialog.open = false;
+      $q.notify({ type: 'positive', message: t('memoryPage.create.done'), timeout: 1500 });
+    } catch (e) {
+      notifyFail(e);
+    }
+  }
+
+  async function loadWorkerStatus() {
+    await memoryStore.loadWorkerStatus();
+  }
+
   async function handleDeadLetterReplay(id: number) {
     await memoryStore.replayDeadLetter(id);
   }
@@ -199,107 +334,52 @@ export function useMemoryCenterPage() {
     await memoryStore.abandonDeadLetter(id);
   }
 
-  async function loadWorkerStatus() {
-    await memoryStore.loadWorkerStatus();
-  }
-
   return {
     tab,
+    libraryDisplay,
     isPlatformAdmin,
     selectMemoryTab,
+    agents,
+    agentOptions,
     selectedAgentId,
+    selectedAgentName,
+    footprint,
+    sessions,
     selectedSessionId,
-    selectedSnapshot: sessionMemory.selectedSnapshot,
-    selectedFact: facts.selectedFact,
-    factKeyword: facts.factKeyword,
-    factScope: facts.factScope,
-    factStatus: facts.factStatus,
-    snapshotDrawer: sessionMemory.snapshotDrawer,
-    factDrawer: facts.factDrawer,
-    factEditOpen: facts.factEditOpen,
-    factEditMode: facts.factEditMode,
-    factReviewActing: facts.factReviewActing,
-    conflictFacts: trust.conflictFacts,
-    loadingConflicts: trust.loadingConflicts,
-    conflictActingId: trust.conflictActingId,
-    selectedTaskId: sessionMemory.selectedTaskId,
-    fieldRows: sessionMemory.fieldRows,
-    loadingFields: sessionMemory.loadingFields,
-    piiFacts: trust.piiFacts,
-    loadingPII: trust.loadingPII,
-    piiActingId: trust.piiActingId,
-    evolutionActingId: trust.evolutionActingId,
-    evolutionProposals: trust.evolutionProposals,
-    evolutionEvents: trust.evolutionEvents,
-    loadPIIFacts: trust.loadPIIFacts,
-    reviewPIIFactRow: trust.reviewPIIFactRow,
-    reviewEvolutionProposal: trust.reviewEvolutionProposal,
-    revertEvolutionEvent: trust.revertEvolutionEvent,
+    loadingAgents,
+    loadingSessions,
     error,
     forbidden,
-    loading,
-    loadingFacts: facts.loadingFacts,
-    loadingSessions,
-    loadingSnapshots: sessionMemory.loadingSnapshots,
-    loadingTasks: sessionMemory.loadingTasks,
-    agentOptions,
-    footprint,
-    sessionRows: sessions,
-    factRows: facts.facts,
-    snapshotRows: sessionMemory.snapshots,
-    taskRows: sessionMemory.tasks,
-    deepLinkLayer,
-    evolutionPanels: trust.evolutionPanels,
-    entities: trust.entities,
-    loadingEvolution: trust.loadingEvolution,
-    cascadeProposals: trust.cascadeProposals,
-    loadingCascade: trust.loadingCascade,
-    cascadeActingId: trust.cascadeActingId,
-    cascadePreviewOpen: trust.cascadePreviewOpen,
-    cascadePreviewData: trust.cascadePreviewData,
-    cascadePreviewProposalId: trust.cascadePreviewProposalId,
-    loadingCascadePreview: trust.loadingCascadePreview,
-    cascadeSagaDrawerOpen: trust.cascadeSagaDrawerOpen,
-    cascadeSagaProposalId: trust.cascadeSagaProposalId,
-    sagaSteps: trust.sagaSteps,
-    loadingCascadeSaga: trust.loadingCascadeSaga,
-    scopeOptions: facts.scopeOptions,
-    factStatusOptions: facts.factStatusOptions,
-    factColumns: facts.factColumns,
-    snapshotColumns: sessionMemory.snapshotColumns,
-    factsEndpointReady: facts.factsEndpointReady,
-    factsActiveCount: facts.factsActiveCount,
-    factsArchivedCount: facts.factsArchivedCount,
-    factsFilteredCount: facts.factsFilteredCount,
-    factPage: facts.factPage,
-    factPageSize: facts.factPageSize,
-    factPageMax: facts.factPageMax,
-    loadAll,
-    loadSessions,
-    loadFacts: facts.loadFacts,
-    reloadFactsFromFirstPage: facts.reloadFactsFromFirstPage,
-    loadSessionMemory: sessionMemory.loadSessionMemory,
-    loadCascade: trust.loadCascade,
-    approveCascade: trust.approveCascade,
-    rejectCascade: trust.rejectCascade,
-    previewCascade: trust.previewCascade,
-    openSagaDrawer: trust.openSagaDrawer,
-    retryCascade: trust.retryCascade,
-    compensateCascade: trust.compensateCascade,
-    confirmPreviewCascade: trust.confirmPreviewCascade,
-    resetFactFilters: facts.resetFactFilters,
-    openSnapshot: sessionMemory.openSnapshot,
-    openFact: facts.openFact,
-    reviewSelectedFact: facts.reviewSelectedFact,
-    openRefineFact: facts.openRefineFact,
-    openCreateFact: facts.openCreateFact,
-    submitFactEdit: facts.submitFactEdit,
-    reviewConflictFact: trust.reviewConflictFact,
-    loadEvolution: trust.loadEvolution,
-    handleDeadLetterReplay,
-    handleDeadLetterAbandon,
+    overview,
+    library,
+    sessionMemory,
+    trust,
+    inboxCount,
     workerStatus,
     loadingWorkerStatus,
+    inboxSelection,
+    editDialog,
+    goTo,
+    openFact,
+    openKind,
+    openPending,
+    review,
+    forget,
+    openRefine,
+    openCreate,
+    submitRefine,
+    submitCreate,
+    loadAll,
     loadWorkerStatus,
+    handleDeadLetterReplay,
+    handleDeadLetterAbandon,
   };
+}
+
+/** 页面把整份状态 reactive 之后 provide 给各视图（视图里直接读写，不经 props）。 */
+export type MemoryPageContext = ReturnType<typeof createMemoryPageContext>;
+export const MEMORY_PAGE_KEY: InjectionKey<MemoryPageContext> = Symbol('memoryPage');
+
+export function createMemoryPageContext() {
+  return reactive(useMemoryCenterPage());
 }

@@ -1,8 +1,8 @@
 // 记忆库：按状态 / 类型 / 归属 / 关键词筛选，服务端分页「再加载」，选中一条在右侧看详情并就地改正、确认、忘掉。
 // 不走 memory store 的 facts（那份数据别的面板也在用），列表状态留在这里。
 import { computed, ref, watch, type Ref } from 'vue';
-import { listMemoryFacts, reviewMemoryFact, upsertMemoryFact } from '../api';
-import type { FactReviewAction, MemoryFact } from '../types';
+import { listMemoryDuplicates, listMemoryFacts, mergeMemoryFacts, reviewMemoryFact, upsertMemoryFact } from '../api';
+import type { FactReviewAction, MemoryDuplicateGroup, MemoryFact } from '../types';
 import { isCanaryFact } from '../memoryLabels';
 
 export const LIBRARY_PAGE_SIZE = 50;
@@ -48,7 +48,50 @@ export function useMemoryLibrary(opts: { agentId: Ref<string | null>; onChanged?
   const error = ref('');
   const selectedId = ref<string | null>(null);
   const acting = ref(false);
+  /** 疑似重复的分组（P3）；semantic=false 时只按完全相同的说法 */
+  const duplicates = ref<MemoryDuplicateGroup[]>([]);
+  const duplicatesSemantic = ref(true);
   let seq = 0;
+  let dupSeq = 0;
+
+  /** 每条记忆所在的重复组下标 */
+  const duplicateGroupOf = computed(() => {
+    const m = new Map<string, number>();
+    duplicates.value.forEach((g, i) => g.fact_ids.forEach((id) => m.set(id, i)));
+    return m;
+  });
+
+  async function loadDuplicates() {
+    const mine = ++dupSeq;
+    const aid = opts.agentId.value;
+    if (!aid) {
+      duplicates.value = [];
+      return;
+    }
+    try {
+      const res = await listMemoryDuplicates(aid);
+      if (mine !== dupSeq) return;
+      duplicates.value = res.groups;
+      duplicatesSemantic.value = res.semantic;
+    } catch {
+      // 旧后端没有这个接口：不显示重复提示
+      if (mine === dupSeq) duplicates.value = [];
+    }
+  }
+
+  /** 合成一条：保留 keepId，其余标为被它替换。返回合并的条数。 */
+  async function merge(keepId: string, mergeIds: string[]): Promise<number> {
+    acting.value = true;
+    try {
+      const n = await mergeMemoryFacts(keepId, mergeIds);
+      opts.onChanged?.();
+      await Promise.all([load(), loadDuplicates()]);
+      selectedId.value = keepId;
+      return n;
+    } finally {
+      acting.value = false;
+    }
+  }
 
   const selected = computed(() => rows.value.find((r) => r.id === selectedId.value) ?? null);
   const hasMore = computed(() => rows.value.length < total.value);
@@ -110,6 +153,7 @@ export function useMemoryLibrary(opts: { agentId: Ref<string | null>; onChanged?
   }
 
   watch([status, kind, owner, opts.agentId], () => void load());
+  watch(opts.agentId, () => void loadDuplicates(), { immediate: true });
   let keywordTimer: ReturnType<typeof setTimeout> | undefined;
   watch(keyword, () => {
     clearTimeout(keywordTimer);
@@ -132,7 +176,8 @@ export function useMemoryLibrary(opts: { agentId: Ref<string | null>; onChanged?
       const idx = rows.value.findIndex((r) => r.id === updated.id);
       rows.value = rows.value.filter((r) => r.id !== updated.id);
       total.value = Math.max(0, total.value - 1);
-      if (selectedId.value === updated.id) selectedId.value = rows.value[Math.min(idx, rows.value.length - 1)]?.id ?? null;
+      if (selectedId.value === updated.id)
+        selectedId.value = rows.value[Math.min(idx, rows.value.length - 1)]?.id ?? null;
       return;
     }
     rows.value = rows.value.map((r) => (r.id === updated.id ? updated : r));
@@ -222,5 +267,10 @@ export function useMemoryLibrary(opts: { agentId: Ref<string | null>; onChanged?
     review,
     refine,
     create,
+    duplicates,
+    duplicatesSemantic,
+    duplicateGroupOf,
+    loadDuplicates,
+    merge,
   };
 }

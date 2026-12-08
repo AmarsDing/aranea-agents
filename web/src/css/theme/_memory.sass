@@ -1,0 +1,1625 @@
+// AI 底座 › 能力 › 记忆（/memory）2026-12-07 重设计。类名前缀 mem-。
+// 版面：一行工具栏 → 一个视图占满剩余高度，卡片内部滚动；卡片标题栏 36px（AGENTS.md §6 第 21 条）。
+// 颜色只用 --nt-*：待决定 warn、忘掉 danger、确认 success、系统判断 ai；类型色点取 --nt-line-1..6。
+
+// 选择器带 .q-page：要压过暗色主题里 body.body--dark .app-standard-page 的页边距
+html body .q-page.mem-page
+  display: grid
+  grid-template-rows: auto minmax(0, 1fr)
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-page) max(var(--nt-space-4), var(--app-dock-space, 0px))
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-body)
+
+.mem-num
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+
+.mem-muted
+  color: var(--nt-text-3)
+
+// 只给读屏的文字（aria-live 播报决定结果等）
+.mem-sr
+  position: absolute
+  width: 1px
+  height: 1px
+  margin: 0
+  overflow: hidden
+  clip-path: inset(50%)
+  white-space: nowrap
+
+// ——— 工具栏：一行、不折行 ———
+.mem-bar
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+  flex-wrap: nowrap
+
+  > .q-btn
+    flex-shrink: 0
+    white-space: nowrap
+
+.mem-bar__sp
+  flex: 1 1 auto
+
+.mem-seg
+  display: inline-flex
+  flex-shrink: 0
+  gap: var(--nt-space-1)
+  padding: calc(var(--nt-space-1) / 2)
+  background: var(--nt-tab-track-bg, var(--nt-tile-bg))
+  border: 1px solid var(--nt-tab-track-border, var(--nt-border-1))
+  border-radius: var(--nt-radius-m)
+
+  button
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-1)
+    height: 28px
+    padding: 0 var(--nt-space-3)
+    background: none
+    border: 0
+    border-radius: var(--nt-radius-s)
+    color: var(--nt-text-2)
+    font: inherit
+    font-size: var(--nt-fs-caption)
+    white-space: nowrap
+    cursor: pointer
+    transition: background-color var(--nt-transition), color var(--nt-transition)
+
+    &:hover
+      background: var(--nt-tile-hover, var(--nt-accent-soft))
+      color: var(--nt-text-0)
+
+    &.mem-seg__on
+      background: var(--nt-tab-active-bg, var(--nt-accent-soft))
+      color: var(--nt-text-0)
+      box-shadow: inset 0 0 0 1px var(--nt-tab-active-border, var(--nt-accent-border))
+
+// 文字按钮：紧凑一档，和输入框同高
+html body .mem-btn
+  min-height: 32px
+  padding: 0 var(--nt-space-3)
+
+html body .mem-pick
+  flex: 0 1 300px
+  min-width: 200px
+
+  .q-field__append
+    padding-left: var(--nt-space-1)
+
+.mem-pick__sum
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  white-space: nowrap
+
+html body .mem-find
+  flex: 0 1 220px
+  min-width: 140px
+
+.mem-kbd
+  padding: 0 var(--nt-space-1)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-3)
+  font: var(--nt-fs-micro) var(--nt-font-mono)
+
+.mem-badge
+  display: inline-block
+  min-width: 18px
+  height: 18px
+  padding: 0 var(--nt-space-1)
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-warn)
+  color: var(--nt-on-accent)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 18px
+  text-align: center
+
+// ——— 视图与卡片 ———
+.mem-view
+  min-height: 0
+  min-width: 0
+  // 视图内容再宽也不撑大页面：唯一一列按容器宽
+  grid-template-columns: minmax(0, 1fr)
+
+.mem-card
+  display: grid
+  grid-template-rows: auto minmax(0, 1fr)
+  min-width: 0
+  min-height: 0
+  background: var(--nt-glass-panel, var(--nt-bg-1))
+  border: 1px solid var(--nt-glass-border, var(--nt-border-1))
+  border-radius: var(--nt-radius-l)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight, transparent)
+
+.mem-card--auto
+  grid-template-rows: auto auto
+
+.mem-card--detail
+  grid-template-rows: auto minmax(0, 1fr) auto
+
+.mem-card__h
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  height: 36px
+  padding: 0 var(--nt-space-2) 0 var(--nt-space-4)
+  border-bottom: 1px solid var(--nt-border-1)
+
+.mem-card__t
+  margin: 0
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-panel)
+  font-weight: 600
+  line-height: 1.35
+  white-space: nowrap
+
+.mem-card__n
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+
+.mem-card__sp
+  flex: 1 1 auto
+
+.mem-card__b
+  min-height: 0
+  overflow: auto
+
+.mem-sec__t
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  margin: 0 0 var(--nt-space-2)
+  color: var(--nt-accent)
+  font-size: var(--nt-fs-caption)
+  font-weight: 400
+  line-height: 1.35
+  letter-spacing: 0.06em
+
+.mem-empty
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  margin: 0
+  padding: var(--nt-space-4)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.mem-empty--center
+  flex-direction: column
+  justify-content: center
+  text-align: center
+
+  p
+    margin: 0
+
+.mem-empty--ok .q-icon
+  color: var(--nt-success)
+
+.mem-inline-error
+  margin: var(--nt-space-3) var(--nt-space-4)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-left: 2px solid var(--nt-danger)
+  border-radius: var(--nt-radius-s)
+  background: color-mix(in srgb, var(--nt-danger) 8%, transparent)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+
+.mem-skeleton
+  padding: var(--nt-space-3) var(--nt-space-4)
+
+.mem-link
+  padding: 0
+  border: 0
+  background: none
+  color: var(--nt-accent)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  cursor: pointer
+
+  &:hover
+    text-decoration: underline
+
+// 标签与类型色点
+.mem-tag
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: var(--nt-space-1)
+  height: 20px
+  padding: 0 var(--nt-space-1)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  line-height: 20px
+  white-space: nowrap
+
+.mem-tag--ok
+  border-color: color-mix(in srgb, var(--nt-success) 40%, transparent)
+  background: color-mix(in srgb, var(--nt-success) 10%, transparent)
+  color: var(--nt-success)
+
+.mem-tag--warn
+  border-color: color-mix(in srgb, var(--nt-warn) 40%, transparent)
+  background: color-mix(in srgb, var(--nt-warn) 10%, transparent)
+  color: var(--nt-warn)
+
+.mem-tag--ai
+  border-color: color-mix(in srgb, var(--nt-ai) 40%, transparent)
+  background: color-mix(in srgb, var(--nt-ai) 10%, transparent)
+  color: var(--nt-ai)
+
+.mem-tag--danger
+  border-color: color-mix(in srgb, var(--nt-danger) 40%, transparent)
+  background: color-mix(in srgb, var(--nt-danger) 10%, transparent)
+  color: var(--nt-danger)
+
+.mem-tag--mute
+  color: var(--nt-text-3)
+
+.mem-dot
+  display: inline-block
+  flex: none
+  width: 8px
+  height: 8px
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-text-3)
+
+@for $i from 1 through 6
+  .mem-dot--#{$i}
+    background: var(--nt-line-#{$i})
+
+// 小号筛选片
+.mem-chips
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-2) var(--nt-space-3) var(--nt-space-1)
+
+.mem-chip
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  height: 24px
+  padding: 0 var(--nt-space-2)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-pill)
+  background: none
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+  cursor: pointer
+
+  &[aria-pressed='true']
+    border-color: var(--nt-accent-border)
+    background: var(--nt-accent-soft)
+    color: var(--nt-text-0)
+
+.mem-chip__n,
+.mem-seg-n
+  margin-left: calc(var(--nt-space-1) / 2)
+  color: var(--nt-text-3)
+
+// ——— 概览 ———
+.mem-ov-view
+  display: grid
+  grid-template-rows: auto minmax(0, 1fr)
+  gap: var(--nt-space-3)
+
+.mem-chain
+  display: grid
+  grid-template-columns: repeat(4, minmax(0, 1fr)) repeat(3, minmax(0, 0.9fr))
+  height: 64px
+  background: var(--nt-glass-panel, var(--nt-bg-1))
+  border: 1px solid var(--nt-glass-border, var(--nt-border-1))
+  border-radius: var(--nt-radius-l)
+
+.mem-chain__s
+  position: relative
+  display: flex
+  flex-direction: column
+  justify-content: center
+  min-width: 0
+  padding: 0 var(--nt-space-4)
+  border-right: 1px solid var(--nt-border-1)
+
+  &:last-child
+    border-right: 0
+
+  &:hover
+    background: var(--nt-tile-bg)
+
+.mem-chain__s--gap
+  border-left: 8px solid var(--nt-bg-0)
+
+// 沉淀方向的小箭头
+.mem-chain__s--flow:not(:nth-child(4))::after
+  position: absolute
+  top: 50%
+  right: -5px
+  z-index: 1
+  width: 8px
+  height: 8px
+  border-top: 1px solid var(--nt-border-2)
+  border-right: 1px solid var(--nt-border-2)
+  background: var(--nt-bg-1)
+  content: ''
+  transform: translateY(-50%) rotate(45deg)
+
+.mem-chain__hit
+  position: absolute
+  inset: 0
+  padding: 0
+  border: 0
+  background: none
+  cursor: pointer
+
+  &:focus-visible
+    outline: 2px solid var(--nt-focus-ring)
+    outline-offset: -2px
+
+.mem-chain__l
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+
+.mem-chain__tip
+  position: relative
+  z-index: 2
+
+.mem-chain__v
+  display: flex
+  align-items: baseline
+  gap: var(--nt-space-1)
+  min-width: 0
+  overflow: hidden
+  white-space: nowrap
+
+  b
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-num-lg)
+    font-weight: 600
+    line-height: 1.3
+
+.mem-chain__u
+  overflow: hidden
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  text-overflow: ellipsis
+
+.mem-chain__d
+  color: var(--nt-run, var(--nt-accent))
+  font-size: var(--nt-fs-caption)
+
+.mem-chain__s--warn b
+  color: var(--nt-warn)
+
+.mem-ov
+  display: grid
+  grid-template-columns: minmax(0, 1fr) 440px
+  gap: var(--nt-space-3)
+  min-height: 0
+
+.mem-ov__side
+  display: grid
+  grid-template-rows: auto minmax(0, 1fr) auto
+  gap: var(--nt-space-3)
+  min-height: 0
+
+// 画像
+.mem-pf
+  padding-bottom: var(--nt-space-3)
+
+.mem-pf__g
+  padding: var(--nt-space-3) var(--nt-space-4) 0
+
+.mem-pf__gt
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  margin: 0 0 var(--nt-space-1)
+  color: var(--nt-accent)
+  font-size: var(--nt-fs-caption)
+  font-weight: 400
+  line-height: 1.35
+  letter-spacing: 0.06em
+
+  &::after
+    flex: 1
+    height: 1px
+    background: var(--nt-border-1)
+    content: ''
+
+.mem-pf__gn
+  color: var(--nt-text-3)
+  letter-spacing: 0
+
+.mem-pf__r
+  display: grid
+  grid-template-columns: minmax(0, 1fr) auto
+  gap: var(--nt-space-3)
+  align-items: center
+  min-height: 36px
+  margin: 0 calc(var(--nt-space-2) * -1)
+  padding: var(--nt-space-1) var(--nt-space-2)
+  border-radius: var(--nt-radius-m)
+
+  &:hover
+    background: var(--nt-tile-bg)
+
+.mem-pf__x
+  max-width: 72ch
+  margin: 0
+  color: var(--nt-text-0)
+  line-height: 1.6
+  overflow-wrap: anywhere
+
+.mem-pf__flag
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  margin-left: var(--nt-space-2)
+  padding: 0
+  border: 0
+  background: none
+  color: var(--nt-warn)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+  cursor: pointer
+
+.mem-pf__m
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+
+.mem-pf__a
+  display: none
+
+.mem-pf__r:hover,
+.mem-pf__r:focus-within
+  .mem-pf__a
+    display: inline-flex
+
+  .mem-pf__used
+    display: none
+
+.mem-pf__more
+  margin: var(--nt-space-1) 0 0
+
+// 待你决定预览
+.mem-dq
+  padding: var(--nt-space-1) var(--nt-space-2)
+
+.mem-dq__i
+  display: grid
+  grid-template-columns: minmax(0, 1fr) auto
+  gap: calc(var(--nt-space-1) / 2) var(--nt-space-3)
+  align-items: center
+  padding: var(--nt-space-2)
+
+  & + &
+    border-top: 1px solid var(--nt-border-1)
+
+.mem-dq__t
+  overflow: hidden
+  color: var(--nt-text-0)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.mem-dq__s
+  grid-column: 1
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.mem-dq__n
+  grid-row: 1 / 3
+  grid-column: 2
+
+// 最近变化
+.mem-cg__r
+  display: grid
+  grid-template-columns: 76px 32px minmax(0, 1fr)
+  gap: var(--nt-space-2)
+  align-items: baseline
+  padding: var(--nt-space-1) var(--nt-space-4)
+
+  &:hover
+    background: var(--nt-tile-bg)
+
+.mem-cg__time
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+
+.mem-cg__v
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+
+.mem-cg__v--remember
+  color: var(--nt-success)
+
+.mem-cg__v--merge,
+.mem-cg__v--inject
+  color: var(--nt-accent)
+
+.mem-cg__v--hold
+  color: var(--nt-warn)
+
+.mem-cg__v--skip,
+.mem-cg__v--entity
+  color: var(--nt-text-3)
+
+.mem-cg__v--episode
+  color: var(--nt-run, var(--nt-accent))
+
+.mem-cg__x
+  min-width: 0
+  line-height: 1.5
+
+  small
+    display: block
+    overflow: hidden
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-caption)
+    text-overflow: ellipsis
+    white-space: nowrap
+
+.mem-cg__text
+  display: block
+  overflow: hidden
+  color: var(--nt-text-1)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+// 用量
+.mem-use
+  display: grid
+  grid-template-columns: repeat(3, minmax(0, 1fr))
+  padding: var(--nt-space-3) var(--nt-space-2)
+
+.mem-use__c
+  padding: 0 var(--nt-space-2)
+  border-right: 1px solid var(--nt-border-1)
+
+  &:nth-child(3)
+    border-right: 0
+
+  b
+    display: block
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-num-lg)
+    font-weight: 600
+    line-height: 1.3
+
+  span
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-caption)
+
+.mem-use__c--zero b
+  color: var(--nt-warn)
+
+.mem-use__note
+  grid-column: 1 / -1
+  margin: var(--nt-space-2) var(--nt-space-2) 0
+  padding-top: var(--nt-space-2)
+  border-top: 1px solid var(--nt-border-1)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.5
+
+// ——— 记忆库 ———
+.mem-lib-view
+  display: grid
+  grid-template-rows: auto minmax(0, 1fr)
+  gap: var(--nt-space-3)
+
+.mem-fbar
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-height: 32px
+  flex-wrap: nowrap
+
+  .cap-seg button
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-1)
+
+html body .mem-fsel
+  flex: 0 0 150px
+
+  .q-field__prefix
+    padding-right: var(--nt-space-2)
+    color: var(--nt-text-3)
+
+.mem-fbar__sp
+  flex: 1 1 auto
+
+.mem-fbar__count
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+
+.mem-lib
+  display: grid
+  grid-template-columns: minmax(0, 1fr) 432px
+  gap: var(--nt-space-3)
+  min-height: 0
+
+.mem-lib-alt
+  min-height: 0
+  overflow: auto
+
+.mem-card--list
+  grid-template-rows: auto minmax(0, 1fr)
+
+  .mem-card__b:focus-visible
+    outline: 2px solid var(--nt-focus-ring)
+    outline-offset: -2px
+
+$mem-row-cols: minmax(0, 1fr) 72px 48px 48px 56px
+
+.mem-lhead
+  display: grid
+  grid-template-columns: $mem-row-cols
+  gap: var(--nt-space-3)
+  align-items: center
+  height: 32px
+  padding: 0 var(--nt-space-4)
+  border-bottom: 1px solid var(--nt-border-1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+  span:nth-child(n + 3)
+    text-align: right
+
+.mem-lg__h
+  position: sticky
+  top: 0
+  z-index: 1
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  height: 28px
+  padding: 0 var(--nt-space-4)
+  border-bottom: 1px solid var(--nt-border-1)
+  background: var(--nt-data-raised, var(--nt-bg-2))
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+.mem-row
+  display: grid
+  grid-template-columns: $mem-row-cols
+  gap: var(--nt-space-3)
+  align-items: center
+  min-height: 40px
+  padding: var(--nt-space-1) var(--nt-space-4)
+  border-bottom: 1px solid var(--nt-border-1)
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-bg)
+
+.mem-row--on
+  background: var(--nt-accent-soft)
+  box-shadow: inset 2px 0 0 var(--nt-accent)
+
+.mem-row__x
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+  color: var(--nt-text-0)
+
+.mem-row__text
+  min-width: 0
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.mem-row__flag
+  flex: none
+  overflow: hidden
+  color: var(--nt-warn)
+  font-size: var(--nt-fs-caption)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.mem-row__c
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.mem-row__n
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  text-align: right
+
+.mem-row__n--0
+  color: var(--nt-text-3)
+
+.mem-more
+  display: flex
+  justify-content: center
+  padding: var(--nt-space-2)
+
+.mem-ctx-menu__danger
+  color: var(--nt-danger)
+
+// 详情栏
+.mem-dt
+  display: grid
+  align-content: start
+  gap: var(--nt-space-4)
+  padding: var(--nt-space-4)
+
+.mem-dt__x
+  margin: 0
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-title)
+  font-weight: 600
+  line-height: 1.55
+  overflow-wrap: anywhere
+
+.mem-dt__tags
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-1)
+
+.mem-note
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-2) var(--nt-space-2) var(--nt-space-3)
+  border: 1px solid color-mix(in srgb, var(--nt-warn) 35%, transparent)
+  border-radius: var(--nt-radius-m)
+  background: color-mix(in srgb, var(--nt-warn) 8%, transparent)
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+
+  > .q-icon
+    color: var(--nt-warn)
+
+.mem-note__act
+  margin-left: auto
+
+.mem-note--ai
+  border-color: color-mix(in srgb, var(--nt-ai) 35%, transparent)
+  background: color-mix(in srgb, var(--nt-ai) 8%, transparent)
+
+  > .q-icon
+    color: var(--nt-ai)
+
+.mem-row__flag--dup
+  color: var(--nt-ai)
+
+// 合并对话框
+.mem-merge__lead
+  margin: 0 0 var(--nt-space-3)
+  font-size: var(--nt-fs-caption)
+
+.mem-merge__g
+  margin-bottom: var(--nt-space-3)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+
+.mem-merge__g--focus
+  border-color: var(--nt-accent-border)
+
+.mem-merge__h
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  font-size: var(--nt-fs-caption)
+
+.mem-merge__opt
+  display: flex
+  flex-direction: column
+
+.mem-merge__x
+  color: var(--nt-text-0)
+  overflow-wrap: anywhere
+
+.mem-tl
+  position: relative
+  display: grid
+  gap: var(--nt-space-3)
+  margin: 0
+  padding: 0 0 0 var(--nt-space-5)
+  list-style: none
+
+  &::before
+    position: absolute
+    top: 6px
+    bottom: 6px
+    left: 5px
+    width: 1px
+    background: var(--nt-border-2)
+    content: ''
+
+.mem-tl__i
+  position: relative
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.55
+
+  &::before
+    position: absolute
+    top: 5px
+    left: calc(var(--nt-space-5) * -1 + 1px)
+    width: 9px
+    height: 9px
+    border: 1px solid var(--nt-border-2)
+    border-radius: var(--nt-radius-pill)
+    background: var(--nt-bg-2)
+    content: ''
+
+  time
+    margin-right: var(--nt-space-2)
+    color: var(--nt-text-3)
+
+.mem-tl__i--now::before
+  border-color: var(--nt-warn)
+  background: color-mix(in srgb, var(--nt-warn) 20%, transparent)
+
+.mem-quote
+  margin-top: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-left: 2px solid var(--nt-accent-border)
+  border-radius: 0 var(--nt-radius-s) var(--nt-radius-s) 0
+  background: var(--nt-data-inset, var(--nt-bg-2))
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.6
+  white-space: pre-wrap
+  overflow-wrap: anywhere
+
+// 出处原话
+.mem-ev
+  display: grid
+  gap: var(--nt-space-1)
+  margin-top: var(--nt-space-2)
+
+.mem-ev__c
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-left: 2px solid var(--nt-border-2)
+  border-radius: 0 var(--nt-radius-s) var(--nt-radius-s) 0
+  background: var(--nt-data-inset, var(--nt-bg-2))
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.6
+
+  p
+    margin: 0
+    white-space: pre-wrap
+    overflow-wrap: anywhere
+
+.mem-ev__c--src
+  border-left-color: var(--nt-accent)
+  color: var(--nt-text-0)
+
+// 前后文默认只露三行，点开看全文
+.mem-ev__c--clamp
+  cursor: pointer
+
+  p
+    display: -webkit-box
+    overflow: hidden
+    -webkit-box-orient: vertical
+    -webkit-line-clamp: 3
+
+.mem-ev__who
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  margin-bottom: var(--nt-space-1)
+  color: var(--nt-text-3)
+
+.mem-ev__none
+  margin: var(--nt-space-2) 0 0
+  font-size: var(--nt-fs-caption)
+
+.mem-kv
+  display: grid
+  grid-template-columns: 72px minmax(0, 1fr)
+  gap: var(--nt-space-1) var(--nt-space-3)
+  margin: 0
+  font-size: var(--nt-fs-caption)
+
+  dt
+    color: var(--nt-text-3)
+
+  dd
+    margin: 0
+    color: var(--nt-text-1)
+    overflow-wrap: anywhere
+
+.mem-media
+  margin: 0
+  padding-left: var(--nt-space-4)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+.mem-funnel
+  display: grid
+  grid-template-columns: repeat(3, minmax(0, 1fr))
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-data-inset, var(--nt-bg-2))
+
+  div
+    padding: var(--nt-space-2) var(--nt-space-3)
+    border-right: 1px solid var(--nt-border-1)
+
+    &:last-child
+      border-right: 0
+
+  b
+    display: block
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-title)
+    font-weight: 600
+
+  span
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-caption)
+
+.mem-tech
+  margin: 0 calc(var(--nt-space-2) * -1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.mem-dt__acts
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3) var(--nt-space-4)
+  border-top: 1px solid var(--nt-border-1)
+
+// 新建 / 改正对话框
+.mem-form
+  display: grid
+  gap: var(--nt-space-3)
+
+.mem-form__row
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: var(--nt-space-3)
+
+// ——— 待你决定 ———
+.mem-inbox
+  display: grid
+  grid-template-columns: 360px minmax(0, 1fr)
+  gap: var(--nt-space-3)
+  min-height: 0
+
+  .mem-card__b[role='listbox']:focus-visible
+    outline: 2px solid var(--nt-focus-ring)
+    outline-offset: -2px
+
+.mem-q__i
+  display: grid
+  grid-template-columns: minmax(0, 1fr) auto
+  gap: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  padding: var(--nt-space-3) var(--nt-space-4)
+  border-bottom: 1px solid var(--nt-border-1)
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-bg)
+
+.mem-q__i--on
+  background: var(--nt-accent-soft)
+  box-shadow: inset 2px 0 0 var(--nt-accent)
+
+.mem-q__t
+  overflow: hidden
+  color: var(--nt-text-0)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.mem-q__s
+  grid-column: 1
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.mem-q__n
+  grid-row: 1 / 3
+  grid-column: 2
+  align-self: center
+
+.mem-q__idle
+  margin: 0
+  padding: var(--nt-space-3) var(--nt-space-4)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.7
+
+.mem-dc
+  position: relative
+  display: grid
+  align-content: start
+  gap: var(--nt-space-4)
+  padding: var(--nt-space-4) var(--nt-space-5)
+
+.mem-dc__now
+  padding: var(--nt-space-3) var(--nt-space-4)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  background: var(--nt-data-inset, var(--nt-bg-2))
+
+  p
+    margin: 0
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-title)
+    line-height: 1.55
+
+.mem-dc__lab
+  display: flex
+  gap: var(--nt-space-3)
+  margin-bottom: var(--nt-space-1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.mem-dc__now .mem-dc__owner
+  margin-top: var(--nt-space-1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.mem-raw
+  max-height: 60vh
+  margin: 0
+  overflow: auto
+
+.mem-raw__meta
+  margin: 0 0 var(--nt-space-2)
+  font-size: var(--nt-fs-caption)
+
+.mem-pp
+  margin: 0
+  padding: 0
+  overflow: hidden
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  list-style: none
+
+.mem-pp__r
+  display: grid
+  grid-template-columns: 24px minmax(0, 1fr) auto
+  gap: var(--nt-space-1) var(--nt-space-3)
+  align-items: center
+  padding: var(--nt-space-3) var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-1)
+
+  &:last-child
+    border-bottom: 0
+
+  &:hover
+    background: var(--nt-tile-bg)
+
+.mem-pp__k
+  grid-row: 1 / 3
+  align-self: start
+  padding-top: calc(var(--nt-space-1) / 2)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.mem-pp__x
+  margin: 0
+  color: var(--nt-text-0)
+  line-height: 1.5
+  overflow-wrap: anywhere
+
+.mem-pp__s
+  display: flex
+  flex-wrap: wrap
+  grid-column: 2
+  gap: var(--nt-space-3)
+  margin: 0
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.mem-pp__a
+  display: flex
+  grid-row: 1 / 3
+  grid-column: 3
+  gap: var(--nt-space-1)
+
+.mem-pp__more
+  margin-top: var(--nt-space-1)
+
+.mem-mark
+  padding: 0 calc(var(--nt-space-1) / 2)
+  border-radius: 3px
+  background: color-mix(in srgb, var(--nt-warn) 20%, transparent)
+  color: var(--nt-warn)
+
+// 沿用的旧治理 / 运维面板：去掉外框，标题收紧到卡片标题档
+.mem-inbox__legacy .memory-card,
+.mem-legacy.memory-card,
+.mem-legacy .memory-card
+  border: 0
+  background: transparent
+  box-shadow: none
+
+.mem-inbox__legacy .text-h6,
+.mem-legacy .text-h6
+  font-size: var(--nt-fs-panel)
+  font-weight: 600
+  line-height: 1.35
+
+// ——— 回想 ———
+.mem-recall
+  display: grid
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr)
+  gap: var(--nt-space-3)
+  min-height: 0
+
+.mem-ask
+  display: flex
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3) var(--nt-space-4)
+  border-bottom: 1px solid var(--nt-border-1)
+
+  > .q-btn
+    flex-shrink: 0
+
+html body .mem-ask__in
+  flex: 1 1 auto
+
+html body .mem-ask__sess
+  flex: 0 0 160px
+
+.mem-rs__h
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  margin: 0
+  padding: var(--nt-space-3) var(--nt-space-4) var(--nt-space-1)
+  color: var(--nt-accent)
+  font-size: var(--nt-fs-caption)
+  font-weight: 400
+  line-height: 1.35
+  letter-spacing: 0.06em
+
+  span
+    color: var(--nt-text-3)
+    letter-spacing: 0
+
+.mem-legend
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-3)
+  padding: 0 var(--nt-space-4) var(--nt-space-1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+  i
+    display: inline-block
+    width: 8px
+    height: 8px
+    margin-right: var(--nt-space-1)
+    border-radius: 2px
+
+@for $i from 1 through 6
+  .mem-c#{$i}
+    background: var(--nt-line-#{$i})
+
+.mem-hit
+  display: grid
+  grid-template-columns: minmax(0, 1fr) 148px 40px
+  gap: var(--nt-space-3)
+  align-items: center
+  min-height: 36px
+  padding: var(--nt-space-1) var(--nt-space-4)
+
+  &:hover
+    background: var(--nt-tile-bg)
+
+.mem-hit--rank
+  grid-template-columns: minmax(0, 1fr) 56px
+
+.mem-inj
+  display: grid
+  gap: var(--nt-space-1)
+
+.mem-inj__i
+  overflow: hidden
+  padding: var(--nt-space-1) var(--nt-space-2)
+  border: 0
+  border-radius: var(--nt-radius-s)
+  background: var(--nt-tile-bg)
+  color: var(--nt-text-1)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  text-align: left
+  text-overflow: ellipsis
+  white-space: nowrap
+  cursor: pointer
+
+  &:hover:not(:disabled)
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+  &:disabled
+    color: var(--nt-text-3)
+    cursor: default
+
+.mem-inj__none
+  margin: 0
+  font-size: var(--nt-fs-caption)
+
+.mem-hit__x
+  overflow: hidden
+  color: var(--nt-text-0)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.mem-hit__b,
+.mem-stack,
+.mem-mini
+  display: flex
+  overflow: hidden
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-field-bg, var(--nt-bg-2))
+
+  i
+    display: block
+    height: 100%
+
+.mem-hit__b
+  height: 8px
+
+.mem-hit__t
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+  text-align: right
+
+.mem-seg--system
+  background: var(--nt-line-2)
+
+.mem-seg--memory
+  background: var(--nt-ai)
+
+.mem-seg--input
+  background: var(--nt-accent)
+
+.mem-seg--history
+  background: var(--nt-line-5)
+
+.mem-seg--summary
+  background: var(--nt-line-3)
+
+.mem-seg--tools
+  background: var(--nt-line-1)
+
+.mem-seg--task
+  background: var(--nt-line-4)
+
+.mem-seg--other
+  background: var(--nt-text-3)
+
+html body .mem-ctx__sess
+  max-width: 220px
+  font-size: var(--nt-fs-caption)
+
+.mem-ctx
+  display: grid
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
+
+.mem-ctx__top
+  display: flex
+  flex-wrap: wrap
+  align-items: baseline
+  gap: var(--nt-space-3)
+  font-size: var(--nt-fs-caption)
+
+  b
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-num-lg)
+    font-weight: 600
+
+.mem-stack
+  height: 16px
+  border-radius: var(--nt-radius-s)
+
+.mem-ctx__l
+  display: grid
+  grid-template-columns: 12px minmax(0, 1fr) 64px 44px
+  gap: var(--nt-space-2)
+  align-items: center
+  padding: calc(var(--nt-space-1) / 2) 0
+  font-size: var(--nt-fs-caption)
+
+  > i
+    width: 10px
+    height: 10px
+    border-radius: 2px
+
+  .mem-num
+    text-align: right
+
+.mem-turn
+  display: grid
+  grid-template-columns: 92px minmax(0, 1fr) 96px 40px
+  gap: var(--nt-space-3)
+  align-items: center
+  min-height: 36px
+  padding: 0 var(--nt-space-4)
+  border-top: 1px solid var(--nt-border-1)
+  font-size: var(--nt-fs-caption)
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-bg)
+
+  time
+    color: var(--nt-text-3)
+    white-space: nowrap
+
+  > .mem-num:last-child
+    text-align: right
+
+.mem-turn--on
+  background: var(--nt-accent-soft)
+  box-shadow: inset 2px 0 0 var(--nt-accent)
+
+.mem-turn__x
+  overflow: hidden
+  color: var(--nt-text-0)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.mem-mini
+  height: 6px
+
+// ——— 运行 ———
+.mem-ops-view
+  display: grid
+  grid-template-rows: auto minmax(0, 1fr)
+  gap: var(--nt-space-3)
+
+.mem-hs
+  display: grid
+  grid-template-columns: repeat(6, minmax(0, 1fr))
+  height: 64px
+  background: var(--nt-glass-panel, var(--nt-bg-1))
+  border: 1px solid var(--nt-glass-border, var(--nt-border-1))
+  border-radius: var(--nt-radius-l)
+
+  > div
+    display: flex
+    flex-direction: column
+    justify-content: center
+    min-width: 0
+    padding: 0 var(--nt-space-4)
+    border-right: 1px solid var(--nt-border-1)
+
+    &:last-child
+      border-right: 0
+
+  span
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-caption)
+    white-space: nowrap
+
+  b
+    overflow: hidden
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-num-lg)
+    font-weight: 600
+    line-height: 1.4
+    text-overflow: ellipsis
+    white-space: nowrap
+
+    small
+      margin-left: var(--nt-space-1)
+      color: var(--nt-text-2)
+      font-family: var(--nt-font-sans)
+      font-size: var(--nt-fs-caption)
+      font-weight: 400
+
+.mem-hs--ok b
+  color: var(--nt-success)
+
+.mem-hs--bad b
+  color: var(--nt-danger)
+
+.mem-ops
+  display: grid
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr)
+  gap: var(--nt-space-3)
+  align-items: start
+  min-height: 0
+  overflow: auto
+
+.mem-ops__side
+  display: grid
+  gap: var(--nt-space-3)
+
+.mem-set
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-height: 40px
+  padding: var(--nt-space-1) var(--nt-space-4)
+  border-bottom: 1px solid var(--nt-border-1)
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+
+  &:last-child
+    border-bottom: 0
+
+.mem-set__l
+  display: inline-flex
+  flex: 1 1 auto
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+
+.mem-set__l--stack
+  flex-direction: column
+  align-items: flex-start
+
+  > *
+    max-width: 100%
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+
+.mem-set__a
+  display: inline-flex
+  flex: none
+  gap: var(--nt-space-1)
+
+.mem-tb
+  width: 100%
+  border-collapse: collapse
+  font-size: var(--nt-fs-caption)
+
+  th
+    height: 32px
+    padding: 0 var(--nt-space-4)
+    border-bottom: 1px solid var(--nt-border-1)
+    color: var(--nt-text-3)
+    font-weight: 400
+    text-align: left
+    white-space: nowrap
+
+  td
+    height: 36px
+    padding: 0 var(--nt-space-4)
+    border-bottom: 1px solid var(--nt-border-1)
+    color: var(--nt-text-1)
+    white-space: nowrap
+
+  tbody tr
+    cursor: pointer
+
+    &:hover td
+      background: var(--nt-tile-bg)
+
+    &:focus-visible
+      outline: 2px solid var(--nt-focus-ring)
+      outline-offset: -2px
+
+.mem-tb__r
+  text-align: right !important
+
+.mem-tb__on td
+  background: var(--nt-accent-soft)
+
+// ——— 断点（方案 §4.9）———
+// 视图页签收成图标（悬停看名字和说明），选择器不带条数摘要
+@media (max-width: 1199px)
+  .mem-seg span:not(.mem-badge)
+    display: none
+
+  .mem-pick__sum
+    display: none
+
+@media (max-width: 1279px)
+  .mem-chain
+    grid-template-columns: repeat(7, minmax(128px, 1fr))
+    overflow-x: auto
+
+  .mem-ov
+    grid-template-columns: minmax(0, 1fr) 360px
+
+  .mem-fbar
+    flex-wrap: wrap
+
+  .mem-fbar__count
+    display: none
+
+  .mem-lib
+    grid-template-columns: minmax(0, 1fr) 340px
+
+  .mem-row__flag
+    flex: 0 1 auto
+    max-width: 45%
+
+  // 窄了只留内容、用到、记于
+  .mem-row,
+  .mem-lhead
+    grid-template-columns: minmax(0, 1fr) 40px 48px
+
+    > :nth-child(2),
+    > :nth-child(4)
+      display: none
+
+  .mem-inbox
+    grid-template-columns: 300px minmax(0, 1fr)
+
+@media (max-width: 1023px)
+  html body .mem-page
+    display: flex
+    flex-direction: column
+    height: auto !important
+
+  .mem-bar
+    flex-wrap: wrap
+
+  .mem-bar__sp
+    display: none
+
+  .mem-ov,
+  .mem-lib,
+  .mem-inbox,
+  .mem-recall,
+  .mem-ops
+    grid-template-columns: minmax(0, 1fr)
+
+  .mem-ov__side
+    grid-row: 1
+
+  .mem-card
+    max-height: none
+
+  // 单列时卡片不再占满一屏，长列表自己滚
+  .mem-card__b
+    max-height: 480px
+
+  .mem-hs
+    grid-template-columns: repeat(3, minmax(0, 1fr))
+    height: auto
+
+    > div
+      min-height: 56px
+
+@media (max-width: 767px)
+  .mem-fbar
+    flex-wrap: wrap
+
+  .mem-row,
+  .mem-lhead
+    grid-template-columns: minmax(0, 1fr) 40px
+
+    > :nth-child(5)
+      display: none
+
+  .mem-hs
+    grid-template-columns: repeat(2, minmax(0, 1fr))
