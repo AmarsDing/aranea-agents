@@ -559,3 +559,48 @@ func TestHybridRetriever_RRFTrimsToRerankCandidatesBeforeRerank(t *testing.T) {
 		t.Fatalf("reranker got %d candidates, want %d (fused list trimmed first)", len(rr.lastInput), want)
 	}
 }
+
+// 带权 RRF：同名次时权重高的一路排前；权重 0 的列只补位。
+func TestRRFMergeWeighted_WeightsBreakRankTies(t *testing.T) {
+	dense := []biz.KnowledgeChunk{{ID: "d1"}, {ID: "d2"}}
+	sparse := []biz.KnowledgeChunk{{ID: "s1"}}
+	cards := []biz.KnowledgeChunk{{ID: "c1"}}
+	got := rrfMergeWeighted(60, []float64{1, 0.5, hybridCardWeight}, dense, sparse, cards)
+	order := make([]string, len(got))
+	for i, ch := range got {
+		order[i] = ch.ID
+	}
+	// d1=1/61, d2=1/62, s1=0.5/61, c1=0.3/61
+	want := []string{"d1", "d2", "s1", "c1"}
+	for i := range want {
+		if order[i] != want[i] {
+			t.Fatalf("order=%v, want %v", order, want)
+		}
+	}
+	zero := rrfMergeWeighted(60, []float64{1, 0}, dense, sparse)
+	if zero[len(zero)-1].ID != "s1" || zero[len(zero)-1].Score != 0 {
+		t.Fatalf("weight-0 list must only fill the tail, got %+v", zero)
+	}
+	if eq := rrfMergeN(60, dense, sparse); eq[0].ID != "d1" || eq[1].ID != "s1" {
+		t.Fatalf("rrfMergeN must stay unweighted, got %+v", eq)
+	}
+}
+
+// 整句提问走 RRF 时，图谱卡片排第 1 的结果不得与向量排第 1 的结果同分并列。
+func TestHybridRetriever_RRFDownweightsCardsAndNLSparse(t *testing.T) {
+	repo := &stubSparseRepo{
+		stubKnowledgeRepo: stubKnowledgeRepo{chunks: []biz.KnowledgeChunk{{ID: "dense-1", DocID: "d1", Content: "d"}}},
+		bm25Chunks:        []biz.KnowledgeChunk{{ID: "sparse-1", DocID: "d2", Content: "s"}},
+	}
+	ret := NewRetriever(stubEmbedder{}, repo, nil, loggateway.NewNoop())
+	h := NewHybridRetriever(ret, repo, loggateway.NewNoop())
+	got, err := h.Search(context.Background(), biz.KnowledgeSearchQuery{
+		CollectionID: "col", Query: "第三方行情接口每分钟调用次数怎么控制", TopK: 5,
+	}, HybridRRF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) < 2 || got[0].ID != "dense-1" || !(got[0].Score > got[1].Score) {
+		t.Fatalf("dense rank-1 must strictly outrank the down-weighted sparse rank-1 for a natural-language query, got %+v", got)
+	}
+}

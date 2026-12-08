@@ -6,12 +6,24 @@ import (
 	"time"
 
 	"aranea-agents/internal/biz"
+	bizknowledge "aranea-agents/internal/biz/knowledge"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 	"aranea-agents/pkg/safego"
 )
 
 const defaultRRF_K = 60
+
+// RRF 融合各路权重（向量为 1），12-08 晚在「工作区文档」库 22 题上定：
+//   - 图谱卡片一路原为 1：排第 1 的卡片与排第 1 的向量结果同分，图片类文档（视觉描述
+//     抽出的实体卡片）交替插进前 10。降到 0.3 后自动模式 hit@5 0.64→0.73、换说法题
+//     0.50→0.64；加重排 0.77→0.86。降到 0 与 0.3 结果相同，保留 0.3 作弱补充。
+//   - 整句提问时词法一路降到 0.5（关键词式查询仍为 1）：不重排 hit@5 0.68→0.73，
+//     加重排 hit@1 0.59→0.68、MRR 0.666→0.727。
+const (
+	hybridNLSparseWeight = 0.5
+	hybridCardWeight     = 0.3
+)
 
 type HybridSearchMode string
 
@@ -294,8 +306,20 @@ func (h *HybridRetriever) searchRRF(ctx context.Context, q biz.KnowledgeSearchQu
 		sparseLeg = sparseChunks
 	}
 
+	// 整句提问时词法一路是弱信号：问句里的常见二元组到处命中，等权融合会把向量找对
+	// 的结果冲掉（12-08 实测：不重排时换说法题 hit@5 0.50，纯向量 0.71）。关键词式
+	// 查询保持等权（专名、代码标识符靠词法一路）。顺序与下方 fuse 调用一致：
+	// dense、sparse、图谱卡片。
+	weights := []float64{1, 1, hybridCardWeight}
+	if bizknowledge.LooksLikeNaturalLanguageQuery(q.Query) {
+		weights[1] = hybridNLSparseWeight
+	}
 	fuse := func(lists ...[]biz.KnowledgeChunk) ([]biz.KnowledgeChunk, error) {
-		merged := rrfMergeN(h.rrfK, lists...)
+		w := weights
+		if len(lists) == 1 {
+			w = nil // 只剩卡片腿时不加权
+		}
+		merged := rrfMergeWeighted(h.rrfK, w, lists...)
 		if h.reranker != nil && h.reranker.HasReranker() && len(merged) > 0 {
 			// 各腿都按重排候选数超取，合并后可达两三倍；按融合分截到同一候选数再
 			// 送重排，与单腿口径一致。2026-12-08 实测整批（~60 块）送重排使自动
@@ -353,6 +377,18 @@ func rrfMerge(dense, sparse []biz.KnowledgeChunk, k int) []biz.KnowledgeChunk {
 // 相似度携于 chunk.EntityScore，融合同名 ID 取最大。所有列贡献同权
 // 1/(k+rank+1)（v1 不加权，金标裁决再调）。融合键恒为 ch.ID。
 func rrfMergeN(k int, lists ...[]biz.KnowledgeChunk) []biz.KnowledgeChunk {
+	return rrfMergeWeighted(k, nil, lists...)
+}
+
+// rrfMergeWeighted 带权 RRF：第 i 列贡献 weights[i]/(k+rank+1)；weights 为 nil、
+// 缺项或为负时该列权重为 1（与 rrfMergeN 等价）。权重 0 的列只补位、不参与排序。
+func rrfMergeWeighted(k int, weights []float64, lists ...[]biz.KnowledgeChunk) []biz.KnowledgeChunk {
+	weightOf := func(li int) float64 {
+		if li < len(weights) && weights[li] >= 0 {
+			return weights[li]
+		}
+		return 1
+	}
 	scores := make(map[string]float64)
 	denseRaw := make(map[string]float32)
 	sparseRaw := make(map[string]float32)
@@ -375,8 +411,9 @@ func rrfMergeN(k int, lists ...[]biz.KnowledgeChunk) []biz.KnowledgeChunk {
 	}
 
 	for li, list := range lists {
+		w := weightOf(li)
 		for i, ch := range list {
-			scores[ch.ID] += 1.0 / float64(k+i+1)
+			scores[ch.ID] += w / float64(k+i+1)
 			switch li {
 			case 0:
 				denseRaw[ch.ID] = ch.Score
