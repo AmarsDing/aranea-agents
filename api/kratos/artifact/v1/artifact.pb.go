@@ -274,6 +274,61 @@ func (x *UploadArtifactRequest) GetDataBase64() string {
 	return ""
 }
 
+// CopyArtifactRequest copies an artifact into another session of the same
+// workspace (handing task materials to the next executor) without the browser
+// downloading and re-uploading it.
+type CopyArtifactRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CopyArtifactRequest) Reset() {
+	*x = CopyArtifactRequest{}
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CopyArtifactRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CopyArtifactRequest) ProtoMessage() {}
+
+func (x *CopyArtifactRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CopyArtifactRequest.ProtoReflect.Descriptor instead.
+func (*CopyArtifactRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *CopyArtifactRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CopyArtifactRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
 type GetArtifactRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -285,7 +340,7 @@ type GetArtifactRequest struct {
 
 func (x *GetArtifactRequest) Reset() {
 	*x = GetArtifactRequest{}
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[3]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -297,7 +352,7 @@ func (x *GetArtifactRequest) String() string {
 func (*GetArtifactRequest) ProtoMessage() {}
 
 func (x *GetArtifactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[3]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -310,7 +365,7 @@ func (x *GetArtifactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArtifactRequest.ProtoReflect.Descriptor instead.
 func (*GetArtifactRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{3}
+	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *GetArtifactRequest) GetId() string {
@@ -345,7 +400,7 @@ type ListArtifactsRequest struct {
 
 func (x *ListArtifactsRequest) Reset() {
 	*x = ListArtifactsRequest{}
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[4]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -357,7 +412,7 @@ func (x *ListArtifactsRequest) String() string {
 func (*ListArtifactsRequest) ProtoMessage() {}
 
 func (x *ListArtifactsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[4]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -370,7 +425,7 @@ func (x *ListArtifactsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArtifactsRequest.ProtoReflect.Descriptor instead.
 func (*ListArtifactsRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{4}
+	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListArtifactsRequest) GetSessionId() string {
@@ -418,7 +473,7 @@ type ListArtifactsResponse struct {
 
 func (x *ListArtifactsResponse) Reset() {
 	*x = ListArtifactsResponse{}
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[5]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -430,7 +485,7 @@ func (x *ListArtifactsResponse) String() string {
 func (*ListArtifactsResponse) ProtoMessage() {}
 
 func (x *ListArtifactsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[5]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -443,7 +498,7 @@ func (x *ListArtifactsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArtifactsResponse.ProtoReflect.Descriptor instead.
 func (*ListArtifactsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{5}
+	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListArtifactsResponse) GetItems() []*ArtifactMeta {
@@ -469,7 +524,7 @@ type DeleteArtifactRequest struct {
 
 func (x *DeleteArtifactRequest) Reset() {
 	*x = DeleteArtifactRequest{}
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[6]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -481,7 +536,7 @@ func (x *DeleteArtifactRequest) String() string {
 func (*DeleteArtifactRequest) ProtoMessage() {}
 
 func (x *DeleteArtifactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[6]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -494,7 +549,7 @@ func (x *DeleteArtifactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteArtifactRequest.ProtoReflect.Descriptor instead.
 func (*DeleteArtifactRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{6}
+	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DeleteArtifactRequest) GetId() string {
@@ -522,7 +577,7 @@ type DeleteArtifactVersionRequest struct {
 
 func (x *DeleteArtifactVersionRequest) Reset() {
 	*x = DeleteArtifactVersionRequest{}
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[7]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -534,7 +589,7 @@ func (x *DeleteArtifactVersionRequest) String() string {
 func (*DeleteArtifactVersionRequest) ProtoMessage() {}
 
 func (x *DeleteArtifactVersionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[7]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -547,7 +602,7 @@ func (x *DeleteArtifactVersionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteArtifactVersionRequest.ProtoReflect.Descriptor instead.
 func (*DeleteArtifactVersionRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{7}
+	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DeleteArtifactVersionRequest) GetId() string {
@@ -574,7 +629,7 @@ type PreviewArtifactRequest struct {
 
 func (x *PreviewArtifactRequest) Reset() {
 	*x = PreviewArtifactRequest{}
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[8]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -586,7 +641,7 @@ func (x *PreviewArtifactRequest) String() string {
 func (*PreviewArtifactRequest) ProtoMessage() {}
 
 func (x *PreviewArtifactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[8]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -599,7 +654,7 @@ func (x *PreviewArtifactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewArtifactRequest.ProtoReflect.Descriptor instead.
 func (*PreviewArtifactRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{8}
+	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PreviewArtifactRequest) GetId() string {
@@ -631,7 +686,7 @@ type PreviewArtifactResponse struct {
 
 func (x *PreviewArtifactResponse) Reset() {
 	*x = PreviewArtifactResponse{}
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[9]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -643,7 +698,7 @@ func (x *PreviewArtifactResponse) String() string {
 func (*PreviewArtifactResponse) ProtoMessage() {}
 
 func (x *PreviewArtifactResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[9]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -656,7 +711,7 @@ func (x *PreviewArtifactResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewArtifactResponse.ProtoReflect.Descriptor instead.
 func (*PreviewArtifactResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{9}
+	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PreviewArtifactResponse) GetMeta() *ArtifactMeta {
@@ -699,7 +754,7 @@ type SignDownloadUrlRequest struct {
 
 func (x *SignDownloadUrlRequest) Reset() {
 	*x = SignDownloadUrlRequest{}
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[10]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -711,7 +766,7 @@ func (x *SignDownloadUrlRequest) String() string {
 func (*SignDownloadUrlRequest) ProtoMessage() {}
 
 func (x *SignDownloadUrlRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[10]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -724,7 +779,7 @@ func (x *SignDownloadUrlRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignDownloadUrlRequest.ProtoReflect.Descriptor instead.
 func (*SignDownloadUrlRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{10}
+	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SignDownloadUrlRequest) GetId() string {
@@ -758,7 +813,7 @@ type SignDownloadUrlResponse struct {
 
 func (x *SignDownloadUrlResponse) Reset() {
 	*x = SignDownloadUrlResponse{}
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[11]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -770,7 +825,7 @@ func (x *SignDownloadUrlResponse) String() string {
 func (*SignDownloadUrlResponse) ProtoMessage() {}
 
 func (x *SignDownloadUrlResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[11]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -783,7 +838,7 @@ func (x *SignDownloadUrlResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignDownloadUrlResponse.ProtoReflect.Descriptor instead.
 func (*SignDownloadUrlResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{11}
+	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SignDownloadUrlResponse) GetUrl() string {
@@ -809,7 +864,7 @@ type ListArtifactVersionsRequest struct {
 
 func (x *ListArtifactVersionsRequest) Reset() {
 	*x = ListArtifactVersionsRequest{}
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[12]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -821,7 +876,7 @@ func (x *ListArtifactVersionsRequest) String() string {
 func (*ListArtifactVersionsRequest) ProtoMessage() {}
 
 func (x *ListArtifactVersionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[12]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -834,7 +889,7 @@ func (x *ListArtifactVersionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArtifactVersionsRequest.ProtoReflect.Descriptor instead.
 func (*ListArtifactVersionsRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{12}
+	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListArtifactVersionsRequest) GetId() string {
@@ -853,7 +908,7 @@ type ListArtifactVersionsResponse struct {
 
 func (x *ListArtifactVersionsResponse) Reset() {
 	*x = ListArtifactVersionsResponse{}
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[13]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -865,7 +920,7 @@ func (x *ListArtifactVersionsResponse) String() string {
 func (*ListArtifactVersionsResponse) ProtoMessage() {}
 
 func (x *ListArtifactVersionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[13]
+	mi := &file_kratos_artifact_v1_artifact_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -878,7 +933,7 @@ func (x *ListArtifactVersionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArtifactVersionsResponse.ProtoReflect.Descriptor instead.
 func (*ListArtifactVersionsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{13}
+	return file_kratos_artifact_v1_artifact_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListArtifactVersionsResponse) GetItems() []*ArtifactMeta {
@@ -919,7 +974,11 @@ const file_kratos_artifact_v1_artifact_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\x04name\x12\x1b\n" +
 	"\tmime_type\x18\x03 \x01(\tR\bmimeType\x12%\n" +
 	"\vdata_base64\x18\x04 \x01(\tB\x04\xe2A\x01\x02R\n" +
-	"dataBase64\"D\n" +
+	"dataBase64\"P\n" +
+	"\x13CopyArtifactRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12#\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\tsessionId\"D\n" +
 	"\x12GetArtifactRequest\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x05R\aversion\"\xa3\x01\n" +
@@ -959,7 +1018,7 @@ const file_kratos_artifact_v1_artifact_proto_rawDesc = "" +
 	"\x1bListArtifactVersionsRequest\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"V\n" +
 	"\x1cListArtifactVersionsResponse\x126\n" +
-	"\x05items\x18\x01 \x03(\v2 .kratos.artifact.v1.ArtifactMetaR\x05items2\xcc\b\n" +
+	"\x05items\x18\x01 \x03(\v2 .kratos.artifact.v1.ArtifactMetaR\x05items2\xcb\t\n" +
 	"\x0fArtifactService\x12w\n" +
 	"\x0eUploadArtifact\x12).kratos.artifact.v1.UploadArtifactRequest\x1a .kratos.artifact.v1.ArtifactMeta\"\x18\x82\xd3\xe4\x93\x02\x12:\x01*\"\r/v1/artifacts\x12s\n" +
 	"\vGetArtifact\x12&.kratos.artifact.v1.GetArtifactRequest\x1a .kratos.artifact.v1.ArtifactData\"\x1a\x82\xd3\xe4\x93\x02\x14\x12\x12/v1/artifacts/{id}\x12{\n" +
@@ -968,7 +1027,8 @@ const file_kratos_artifact_v1_artifact_proto_rawDesc = "" +
 	"\x15DeleteArtifactVersion\x120.kratos.artifact.v1.DeleteArtifactVersionRequest\x1a\x16.google.protobuf.Empty\"-\x82\xd3\xe4\x93\x02'*%/v1/artifacts/{id}/versions/{version}\x12\x8e\x01\n" +
 	"\x0fPreviewArtifact\x12*.kratos.artifact.v1.PreviewArtifactRequest\x1a+.kratos.artifact.v1.PreviewArtifactResponse\"\"\x82\xd3\xe4\x93\x02\x1c\x12\x1a/v1/artifacts/{id}/preview\x12\x97\x01\n" +
 	"\x0fSignDownloadUrl\x12*.kratos.artifact.v1.SignDownloadUrlRequest\x1a+.kratos.artifact.v1.SignDownloadUrlResponse\"+\x82\xd3\xe4\x93\x02%:\x01*\" /v1/artifacts/{id}/sign-download\x12\x9e\x01\n" +
-	"\x14ListArtifactVersions\x12/.kratos.artifact.v1.ListArtifactVersionsRequest\x1a0.kratos.artifact.v1.ListArtifactVersionsResponse\"#\x82\xd3\xe4\x93\x02\x1d\x12\x1b/v1/artifacts/{id}/versionsBC\n" +
+	"\x14ListArtifactVersions\x12/.kratos.artifact.v1.ListArtifactVersionsRequest\x1a0.kratos.artifact.v1.ListArtifactVersionsResponse\"#\x82\xd3\xe4\x93\x02\x1d\x12\x1b/v1/artifacts/{id}/versions\x12}\n" +
+	"\fCopyArtifact\x12'.kratos.artifact.v1.CopyArtifactRequest\x1a .kratos.artifact.v1.ArtifactMeta\"\"\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/v1/artifacts/{id}/copyBC\n" +
 	"\x16api.kratos.artifact.v1P\x01Z'aranea-agents/api/kratos/artifact/v1;v1b\x06proto3"
 
 var (
@@ -983,23 +1043,24 @@ func file_kratos_artifact_v1_artifact_proto_rawDescGZIP() []byte {
 	return file_kratos_artifact_v1_artifact_proto_rawDescData
 }
 
-var file_kratos_artifact_v1_artifact_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_kratos_artifact_v1_artifact_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_kratos_artifact_v1_artifact_proto_goTypes = []any{
 	(*ArtifactMeta)(nil),                 // 0: kratos.artifact.v1.ArtifactMeta
 	(*ArtifactData)(nil),                 // 1: kratos.artifact.v1.ArtifactData
 	(*UploadArtifactRequest)(nil),        // 2: kratos.artifact.v1.UploadArtifactRequest
-	(*GetArtifactRequest)(nil),           // 3: kratos.artifact.v1.GetArtifactRequest
-	(*ListArtifactsRequest)(nil),         // 4: kratos.artifact.v1.ListArtifactsRequest
-	(*ListArtifactsResponse)(nil),        // 5: kratos.artifact.v1.ListArtifactsResponse
-	(*DeleteArtifactRequest)(nil),        // 6: kratos.artifact.v1.DeleteArtifactRequest
-	(*DeleteArtifactVersionRequest)(nil), // 7: kratos.artifact.v1.DeleteArtifactVersionRequest
-	(*PreviewArtifactRequest)(nil),       // 8: kratos.artifact.v1.PreviewArtifactRequest
-	(*PreviewArtifactResponse)(nil),      // 9: kratos.artifact.v1.PreviewArtifactResponse
-	(*SignDownloadUrlRequest)(nil),       // 10: kratos.artifact.v1.SignDownloadUrlRequest
-	(*SignDownloadUrlResponse)(nil),      // 11: kratos.artifact.v1.SignDownloadUrlResponse
-	(*ListArtifactVersionsRequest)(nil),  // 12: kratos.artifact.v1.ListArtifactVersionsRequest
-	(*ListArtifactVersionsResponse)(nil), // 13: kratos.artifact.v1.ListArtifactVersionsResponse
-	(*emptypb.Empty)(nil),                // 14: google.protobuf.Empty
+	(*CopyArtifactRequest)(nil),          // 3: kratos.artifact.v1.CopyArtifactRequest
+	(*GetArtifactRequest)(nil),           // 4: kratos.artifact.v1.GetArtifactRequest
+	(*ListArtifactsRequest)(nil),         // 5: kratos.artifact.v1.ListArtifactsRequest
+	(*ListArtifactsResponse)(nil),        // 6: kratos.artifact.v1.ListArtifactsResponse
+	(*DeleteArtifactRequest)(nil),        // 7: kratos.artifact.v1.DeleteArtifactRequest
+	(*DeleteArtifactVersionRequest)(nil), // 8: kratos.artifact.v1.DeleteArtifactVersionRequest
+	(*PreviewArtifactRequest)(nil),       // 9: kratos.artifact.v1.PreviewArtifactRequest
+	(*PreviewArtifactResponse)(nil),      // 10: kratos.artifact.v1.PreviewArtifactResponse
+	(*SignDownloadUrlRequest)(nil),       // 11: kratos.artifact.v1.SignDownloadUrlRequest
+	(*SignDownloadUrlResponse)(nil),      // 12: kratos.artifact.v1.SignDownloadUrlResponse
+	(*ListArtifactVersionsRequest)(nil),  // 13: kratos.artifact.v1.ListArtifactVersionsRequest
+	(*ListArtifactVersionsResponse)(nil), // 14: kratos.artifact.v1.ListArtifactVersionsResponse
+	(*emptypb.Empty)(nil),                // 15: google.protobuf.Empty
 }
 var file_kratos_artifact_v1_artifact_proto_depIdxs = []int32{
 	0,  // 0: kratos.artifact.v1.ArtifactData.meta:type_name -> kratos.artifact.v1.ArtifactMeta
@@ -1007,23 +1068,25 @@ var file_kratos_artifact_v1_artifact_proto_depIdxs = []int32{
 	0,  // 2: kratos.artifact.v1.PreviewArtifactResponse.meta:type_name -> kratos.artifact.v1.ArtifactMeta
 	0,  // 3: kratos.artifact.v1.ListArtifactVersionsResponse.items:type_name -> kratos.artifact.v1.ArtifactMeta
 	2,  // 4: kratos.artifact.v1.ArtifactService.UploadArtifact:input_type -> kratos.artifact.v1.UploadArtifactRequest
-	3,  // 5: kratos.artifact.v1.ArtifactService.GetArtifact:input_type -> kratos.artifact.v1.GetArtifactRequest
-	4,  // 6: kratos.artifact.v1.ArtifactService.ListArtifacts:input_type -> kratos.artifact.v1.ListArtifactsRequest
-	6,  // 7: kratos.artifact.v1.ArtifactService.DeleteArtifact:input_type -> kratos.artifact.v1.DeleteArtifactRequest
-	7,  // 8: kratos.artifact.v1.ArtifactService.DeleteArtifactVersion:input_type -> kratos.artifact.v1.DeleteArtifactVersionRequest
-	8,  // 9: kratos.artifact.v1.ArtifactService.PreviewArtifact:input_type -> kratos.artifact.v1.PreviewArtifactRequest
-	10, // 10: kratos.artifact.v1.ArtifactService.SignDownloadUrl:input_type -> kratos.artifact.v1.SignDownloadUrlRequest
-	12, // 11: kratos.artifact.v1.ArtifactService.ListArtifactVersions:input_type -> kratos.artifact.v1.ListArtifactVersionsRequest
-	0,  // 12: kratos.artifact.v1.ArtifactService.UploadArtifact:output_type -> kratos.artifact.v1.ArtifactMeta
-	1,  // 13: kratos.artifact.v1.ArtifactService.GetArtifact:output_type -> kratos.artifact.v1.ArtifactData
-	5,  // 14: kratos.artifact.v1.ArtifactService.ListArtifacts:output_type -> kratos.artifact.v1.ListArtifactsResponse
-	14, // 15: kratos.artifact.v1.ArtifactService.DeleteArtifact:output_type -> google.protobuf.Empty
-	14, // 16: kratos.artifact.v1.ArtifactService.DeleteArtifactVersion:output_type -> google.protobuf.Empty
-	9,  // 17: kratos.artifact.v1.ArtifactService.PreviewArtifact:output_type -> kratos.artifact.v1.PreviewArtifactResponse
-	11, // 18: kratos.artifact.v1.ArtifactService.SignDownloadUrl:output_type -> kratos.artifact.v1.SignDownloadUrlResponse
-	13, // 19: kratos.artifact.v1.ArtifactService.ListArtifactVersions:output_type -> kratos.artifact.v1.ListArtifactVersionsResponse
-	12, // [12:20] is the sub-list for method output_type
-	4,  // [4:12] is the sub-list for method input_type
+	4,  // 5: kratos.artifact.v1.ArtifactService.GetArtifact:input_type -> kratos.artifact.v1.GetArtifactRequest
+	5,  // 6: kratos.artifact.v1.ArtifactService.ListArtifacts:input_type -> kratos.artifact.v1.ListArtifactsRequest
+	7,  // 7: kratos.artifact.v1.ArtifactService.DeleteArtifact:input_type -> kratos.artifact.v1.DeleteArtifactRequest
+	8,  // 8: kratos.artifact.v1.ArtifactService.DeleteArtifactVersion:input_type -> kratos.artifact.v1.DeleteArtifactVersionRequest
+	9,  // 9: kratos.artifact.v1.ArtifactService.PreviewArtifact:input_type -> kratos.artifact.v1.PreviewArtifactRequest
+	11, // 10: kratos.artifact.v1.ArtifactService.SignDownloadUrl:input_type -> kratos.artifact.v1.SignDownloadUrlRequest
+	13, // 11: kratos.artifact.v1.ArtifactService.ListArtifactVersions:input_type -> kratos.artifact.v1.ListArtifactVersionsRequest
+	3,  // 12: kratos.artifact.v1.ArtifactService.CopyArtifact:input_type -> kratos.artifact.v1.CopyArtifactRequest
+	0,  // 13: kratos.artifact.v1.ArtifactService.UploadArtifact:output_type -> kratos.artifact.v1.ArtifactMeta
+	1,  // 14: kratos.artifact.v1.ArtifactService.GetArtifact:output_type -> kratos.artifact.v1.ArtifactData
+	6,  // 15: kratos.artifact.v1.ArtifactService.ListArtifacts:output_type -> kratos.artifact.v1.ListArtifactsResponse
+	15, // 16: kratos.artifact.v1.ArtifactService.DeleteArtifact:output_type -> google.protobuf.Empty
+	15, // 17: kratos.artifact.v1.ArtifactService.DeleteArtifactVersion:output_type -> google.protobuf.Empty
+	10, // 18: kratos.artifact.v1.ArtifactService.PreviewArtifact:output_type -> kratos.artifact.v1.PreviewArtifactResponse
+	12, // 19: kratos.artifact.v1.ArtifactService.SignDownloadUrl:output_type -> kratos.artifact.v1.SignDownloadUrlResponse
+	14, // 20: kratos.artifact.v1.ArtifactService.ListArtifactVersions:output_type -> kratos.artifact.v1.ListArtifactVersionsResponse
+	0,  // 21: kratos.artifact.v1.ArtifactService.CopyArtifact:output_type -> kratos.artifact.v1.ArtifactMeta
+	13, // [13:22] is the sub-list for method output_type
+	4,  // [4:13] is the sub-list for method input_type
 	4,  // [4:4] is the sub-list for extension type_name
 	4,  // [4:4] is the sub-list for extension extendee
 	0,  // [0:4] is the sub-list for field type_name
@@ -1040,7 +1103,7 @@ func file_kratos_artifact_v1_artifact_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kratos_artifact_v1_artifact_proto_rawDesc), len(file_kratos_artifact_v1_artifact_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

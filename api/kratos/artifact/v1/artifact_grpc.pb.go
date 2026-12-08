@@ -28,6 +28,7 @@ const (
 	ArtifactService_PreviewArtifact_FullMethodName       = "/kratos.artifact.v1.ArtifactService/PreviewArtifact"
 	ArtifactService_SignDownloadUrl_FullMethodName       = "/kratos.artifact.v1.ArtifactService/SignDownloadUrl"
 	ArtifactService_ListArtifactVersions_FullMethodName  = "/kratos.artifact.v1.ArtifactService/ListArtifactVersions"
+	ArtifactService_CopyArtifact_FullMethodName          = "/kratos.artifact.v1.ArtifactService/CopyArtifact"
 )
 
 // ArtifactServiceClient is the client API for ArtifactService service.
@@ -44,6 +45,8 @@ type ArtifactServiceClient interface {
 	PreviewArtifact(ctx context.Context, in *PreviewArtifactRequest, opts ...grpc.CallOption) (*PreviewArtifactResponse, error)
 	SignDownloadUrl(ctx context.Context, in *SignDownloadUrlRequest, opts ...grpc.CallOption) (*SignDownloadUrlResponse, error)
 	ListArtifactVersions(ctx context.Context, in *ListArtifactVersionsRequest, opts ...grpc.CallOption) (*ListArtifactVersionsResponse, error)
+	// 交接资料：服务端把产物复制到目标会话（同名同内容；目标已是来源会话时原样返回）
+	CopyArtifact(ctx context.Context, in *CopyArtifactRequest, opts ...grpc.CallOption) (*ArtifactMeta, error)
 }
 
 type artifactServiceClient struct {
@@ -134,6 +137,16 @@ func (c *artifactServiceClient) ListArtifactVersions(ctx context.Context, in *Li
 	return out, nil
 }
 
+func (c *artifactServiceClient) CopyArtifact(ctx context.Context, in *CopyArtifactRequest, opts ...grpc.CallOption) (*ArtifactMeta, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ArtifactMeta)
+	err := c.cc.Invoke(ctx, ArtifactService_CopyArtifact_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ArtifactServiceServer is the server API for ArtifactService service.
 // All implementations must embed UnimplementedArtifactServiceServer
 // for forward compatibility.
@@ -148,6 +161,8 @@ type ArtifactServiceServer interface {
 	PreviewArtifact(context.Context, *PreviewArtifactRequest) (*PreviewArtifactResponse, error)
 	SignDownloadUrl(context.Context, *SignDownloadUrlRequest) (*SignDownloadUrlResponse, error)
 	ListArtifactVersions(context.Context, *ListArtifactVersionsRequest) (*ListArtifactVersionsResponse, error)
+	// 交接资料：服务端把产物复制到目标会话（同名同内容；目标已是来源会话时原样返回）
+	CopyArtifact(context.Context, *CopyArtifactRequest) (*ArtifactMeta, error)
 	mustEmbedUnimplementedArtifactServiceServer()
 }
 
@@ -181,6 +196,9 @@ func (UnimplementedArtifactServiceServer) SignDownloadUrl(context.Context, *Sign
 }
 func (UnimplementedArtifactServiceServer) ListArtifactVersions(context.Context, *ListArtifactVersionsRequest) (*ListArtifactVersionsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListArtifactVersions not implemented")
+}
+func (UnimplementedArtifactServiceServer) CopyArtifact(context.Context, *CopyArtifactRequest) (*ArtifactMeta, error) {
+	return nil, status.Error(codes.Unimplemented, "method CopyArtifact not implemented")
 }
 func (UnimplementedArtifactServiceServer) mustEmbedUnimplementedArtifactServiceServer() {}
 func (UnimplementedArtifactServiceServer) testEmbeddedByValue()                         {}
@@ -347,6 +365,24 @@ func _ArtifactService_ListArtifactVersions_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ArtifactService_CopyArtifact_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CopyArtifactRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ArtifactServiceServer).CopyArtifact(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ArtifactService_CopyArtifact_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ArtifactServiceServer).CopyArtifact(ctx, req.(*CopyArtifactRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ArtifactService_ServiceDesc is the grpc.ServiceDesc for ArtifactService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -385,6 +421,10 @@ var ArtifactService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListArtifactVersions",
 			Handler:    _ArtifactService_ListArtifactVersions_Handler,
+		},
+		{
+			MethodName: "CopyArtifact",
+			Handler:    _ArtifactService_CopyArtifact_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

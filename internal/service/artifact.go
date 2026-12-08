@@ -151,6 +151,48 @@ func (s *ArtifactService) UploadArtifact(ctx context.Context, req *v1.UploadArti
 	return s.protoArtifactMeta(saved), nil
 }
 
+// CopyArtifact implements POST /v1/artifacts/{id}/copy：交接资料时在服务端把产物
+// 复制到目标会话（对话页检查报告 C6）。此前前端「下载整份 base64 → 再上传」，
+// 大文件慢且经浏览器走两遍。来源产物与目标会话都须属于调用方工作区；目标就是
+// 来源会话时原样返回。复制件记为「用户交来」（它是你给下一位的资料）。
+func (s *ArtifactService) CopyArtifact(ctx context.Context, req *v1.CopyArtifactRequest) (*v1.ArtifactMeta, error) {
+	id := strings.TrimSpace(req.GetId())
+	target := strings.TrimSpace(req.GetSessionId())
+	if id == "" || target == "" {
+		return nil, apierror.BadRequest(apierror.DomainArtifact, "id and session_id are required")
+	}
+	src, err := s.assertWorkspaceOwnsArtifact(ctx, id, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.assertWorkspaceOwnsSession(ctx, target); err != nil {
+		return nil, err
+	}
+	if src.SessionID == target {
+		return s.protoArtifactMeta(src), nil
+	}
+	meta, data, err := s.uc.Load(ctx, id, 0)
+	if err != nil {
+		if apierror.IsCode(err, apierror.CodeNotFound) {
+			return nil, apierror.NotFound(apierror.DomainArtifact, "artifact not found")
+		}
+		return nil, err
+	}
+	if len(data) > artifactbiz.MaxUploadBytes {
+		return nil, apierror.BadRequest(apierror.DomainArtifact, "file exceeds 10 MB upload limit")
+	}
+	mime := strings.TrimSpace(meta.MimeType)
+	if mime == "" {
+		mime = "application/octet-stream"
+	}
+	saved, err := s.uc.Save(artifactbiz.WithOrigin(ctx, artifactbiz.OriginUserUpload), target, meta.Name, mime, data)
+	if err != nil {
+		return nil, err
+	}
+	s.refreshStorageGauge(ctx)
+	return s.protoArtifactMeta(saved), nil
+}
+
 // GetArtifact returns an artifact with its binary payload (base64-encoded).
 func (s *ArtifactService) GetArtifact(ctx context.Context, req *v1.GetArtifactRequest) (*v1.ArtifactData, error) {
 	id := strings.TrimSpace(req.GetId())

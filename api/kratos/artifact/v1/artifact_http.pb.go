@@ -20,6 +20,7 @@ var _ = binding.EncodeURL
 
 const _ = http.SupportPackageIsVersion1
 
+const OperationArtifactServiceCopyArtifact = "/kratos.artifact.v1.ArtifactService/CopyArtifact"
 const OperationArtifactServiceDeleteArtifact = "/kratos.artifact.v1.ArtifactService/DeleteArtifact"
 const OperationArtifactServiceDeleteArtifactVersion = "/kratos.artifact.v1.ArtifactService/DeleteArtifactVersion"
 const OperationArtifactServiceGetArtifact = "/kratos.artifact.v1.ArtifactService/GetArtifact"
@@ -30,6 +31,8 @@ const OperationArtifactServiceSignDownloadUrl = "/kratos.artifact.v1.ArtifactSer
 const OperationArtifactServiceUploadArtifact = "/kratos.artifact.v1.ArtifactService/UploadArtifact"
 
 type ArtifactServiceHTTPServer interface {
+	// CopyArtifact 交接资料：服务端把产物复制到目标会话（同名同内容；目标已是来源会话时原样返回）
+	CopyArtifact(context.Context, *CopyArtifactRequest) (*ArtifactMeta, error)
 	DeleteArtifact(context.Context, *DeleteArtifactRequest) (*emptypb.Empty, error)
 	// DeleteArtifactVersion DeleteArtifactVersion removes a single version of a logical artifact.
 	// DELETE /v1/artifacts/{id}/versions/{version}
@@ -52,6 +55,7 @@ func RegisterArtifactServiceHTTPServer(s *http.Server, srv ArtifactServiceHTTPSe
 	r.GET("/v1/artifacts/{id}/preview", _ArtifactService_PreviewArtifact0_HTTP_Handler(srv))
 	r.POST("/v1/artifacts/{id}/sign-download", _ArtifactService_SignDownloadUrl0_HTTP_Handler(srv))
 	r.GET("/v1/artifacts/{id}/versions", _ArtifactService_ListArtifactVersions0_HTTP_Handler(srv))
+	r.POST("/v1/artifacts/{id}/copy", _ArtifactService_CopyArtifact0_HTTP_Handler(srv))
 }
 
 func _ArtifactService_UploadArtifact0_HTTP_Handler(srv ArtifactServiceHTTPServer) func(ctx http.Context) error {
@@ -230,7 +234,34 @@ func _ArtifactService_ListArtifactVersions0_HTTP_Handler(srv ArtifactServiceHTTP
 	}
 }
 
+func _ArtifactService_CopyArtifact0_HTTP_Handler(srv ArtifactServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CopyArtifactRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationArtifactServiceCopyArtifact)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CopyArtifact(ctx, req.(*CopyArtifactRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ArtifactMeta)
+		return ctx.Result(200, reply)
+	}
+}
+
 type ArtifactServiceHTTPClient interface {
+	// CopyArtifact 交接资料：服务端把产物复制到目标会话（同名同内容；目标已是来源会话时原样返回）
+	CopyArtifact(ctx context.Context, req *CopyArtifactRequest, opts ...http.CallOption) (rsp *ArtifactMeta, err error)
 	DeleteArtifact(ctx context.Context, req *DeleteArtifactRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	// DeleteArtifactVersion DeleteArtifactVersion removes a single version of a logical artifact.
 	// DELETE /v1/artifacts/{id}/versions/{version}
@@ -249,6 +280,20 @@ type ArtifactServiceHTTPClientImpl struct {
 
 func NewArtifactServiceHTTPClient(client *http.Client) ArtifactServiceHTTPClient {
 	return &ArtifactServiceHTTPClientImpl{client}
+}
+
+// CopyArtifact 交接资料：服务端把产物复制到目标会话（同名同内容；目标已是来源会话时原样返回）
+func (c *ArtifactServiceHTTPClientImpl) CopyArtifact(ctx context.Context, in *CopyArtifactRequest, opts ...http.CallOption) (*ArtifactMeta, error) {
+	var out ArtifactMeta
+	pattern := "/v1/artifacts/{id}/copy"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationArtifactServiceCopyArtifact))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 func (c *ArtifactServiceHTTPClientImpl) DeleteArtifact(ctx context.Context, in *DeleteArtifactRequest, opts ...http.CallOption) (*emptypb.Empty, error) {

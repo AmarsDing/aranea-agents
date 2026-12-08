@@ -75,6 +75,11 @@ export async function uploadArtifact(input: UploadArtifactInput): Promise<Artifa
   return mapMeta(raw);
 }
 
+/** 服务端把产物复制到另一段会话（交接资料用；目标就是来源会话时原样返回） */
+export async function copyArtifact(id: string, sessionId: string): Promise<ArtifactMeta> {
+  return mapMeta(await svc.CopyArtifact({ id, sessionId }));
+}
+
 export async function deleteArtifact(id: string): Promise<void> {
   await svc.DeleteArtifact({ id });
 }

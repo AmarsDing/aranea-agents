@@ -4,7 +4,7 @@
 //   智能体 / 团队：新开一段会话（metadata 带 cc_task + 交接单），资料复制过去作为附件随第一句发出。
 //   编码工具 / 运行台：资料给本机绝对路径（宿主机模式下产物就在本机磁盘），交接单作为提示。
 //   流程（Graph）：交接单作为流程的输入（user_input，流程声明了 input 字段就也写进去），必填的状态字段随初始状态带上；资料只写名字。
-import { getArtifact, uploadArtifact } from '../artifact/api';
+import { copyArtifact, uploadArtifact } from '../artifact/api';
 import { readFileAsBase64 } from '../artifact/fileBase64';
 import { ARTIFACT_MAX_BYTES } from '../artifact/limits';
 import type { ArtifactMeta } from '../artifact/types';
@@ -89,16 +89,10 @@ async function upload(sessionId: string, file: File): Promise<ArtifactMeta> {
   });
 }
 
-// shortcut: 附件只认本会话的产物，跨会话要下载再上传；P2 允许引用同一任务资料袋里的文件后去掉
+// 附件只认本会话的产物：交给另一段会话的资料由服务端复制过去（C6，不再经浏览器下载再上传）
 async function copy(meta: ArtifactMeta, sessionId: string): Promise<ArtifactMeta> {
   if (meta.session_id === sessionId) return meta;
-  const data = await getArtifact(meta.id);
-  return uploadArtifact({
-    session_id: sessionId,
-    name: meta.name,
-    mime_type: meta.mime_type || undefined,
-    data_base64: data.data_base64,
-  });
+  return copyArtifact(meta.id, sessionId);
 }
 
 // 会话 metadata 里这份关系是旧口径的回落（正式口径是任务 ↔ 执行关联表）：执行已经发出去了，记不上不算派活失败。

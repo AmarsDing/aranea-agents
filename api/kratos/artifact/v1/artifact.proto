@@ -43,6 +43,14 @@ message UploadArtifactRequest {
   string data_base64 = 4 [(google.api.field_behavior) = REQUIRED];
 }
 
+// CopyArtifactRequest copies an artifact into another session of the same
+// workspace (handing task materials to the next executor) without the browser
+// downloading and re-uploading it.
+message CopyArtifactRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string session_id = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
 message GetArtifactRequest {
   string id = 1 [(google.api.field_behavior) = REQUIRED];
   // version selects a specific version; 0 or omitted means latest.
@@ -162,6 +170,13 @@ service ArtifactService {
   rpc ListArtifactVersions(ListArtifactVersionsRequest) returns (ListArtifactVersionsResponse) {
     option (google.api.http) = {
       get: "/v1/artifacts/{id}/versions"
+    };
+  }
+  // 交接资料：服务端把产物复制到目标会话（同名同内容；目标已是来源会话时原样返回）
+  rpc CopyArtifact(CopyArtifactRequest) returns (ArtifactMeta) {
+    option (google.api.http) = {
+      post: "/v1/artifacts/{id}/copy"
+      body: "*"
     };
   }
 }

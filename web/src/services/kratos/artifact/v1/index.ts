@@ -41,6 +41,18 @@ export type UploadArtifactRequest = {
   dataBase64: string | undefined;
 };
 
+// CopyArtifactRequest copies an artifact into another session of the same
+// workspace (handing task materials to the next executor) without the browser
+// downloading and re-uploading it.
+export type CopyArtifactRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+  //
+  // Behaviors: REQUIRED
+  sessionId: string | undefined;
+};
+
 export type GetArtifactRequest = {
   //
   // Behaviors: REQUIRED
@@ -140,6 +152,8 @@ export interface ArtifactService {
   PreviewArtifact(request: PreviewArtifactRequest): Promise<PreviewArtifactResponse>;
   SignDownloadUrl(request: SignDownloadUrlRequest): Promise<SignDownloadUrlResponse>;
   ListArtifactVersions(request: ListArtifactVersionsRequest): Promise<ListArtifactVersionsResponse>;
+  // 交接资料：服务端把产物复制到目标会话（同名同内容；目标已是来源会话时原样返回）
+  CopyArtifact(request: CopyArtifactRequest): Promise<ArtifactMeta>;
 }
 
 type RequestType = {
@@ -331,6 +345,26 @@ export function createArtifactServiceClient(
         service: "ArtifactService",
         method: "ListArtifactVersions",
       }) as Promise<ListArtifactVersionsResponse>;
+    },
+    CopyArtifact(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/artifacts/${request.id}/copy`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "ArtifactService",
+        method: "CopyArtifact",
+      }) as Promise<ArtifactMeta>;
     },
   };
 }
