@@ -26,6 +26,20 @@ func NormalizeRootPath(p string) (string, error) {
 	if p == "" {
 		return "", ErrRootPathRequired
 	}
+	// 容器部署（测试阶段）：库根存宿主机路径（如 E:\teamwork\docs），进程内经
+	// ARANEA_VAULT_PATH_MAPS 映射到挂载点。校验看映射后的目录，落库仍存宿主机路径，
+	// 换到桌面应用（无映射）时存量数据不用迁移。直接对宿主机 Windows 路径做
+	// filepath.Abs/Stat 在 Linux 容器里永远失败。
+	if mapped, ok := ResolveVaultRoot(p); ok {
+		info, err := os.Stat(mapped)
+		if err != nil {
+			return "", apierror.BadRequest("KNOWLEDGE", "root_path not reachable in this deployment: %s (mapped to %s)", p, mapped)
+		}
+		if !info.IsDir() {
+			return "", apierror.BadRequest("KNOWLEDGE", "root_path is not a directory: %s", p)
+		}
+		return normalizeMappedHostRoot(p), nil
+	}
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return "", apierror.BadRequest("KNOWLEDGE", "invalid root_path: %s", p)
@@ -162,4 +176,24 @@ func (u *Usecase) DeleteChunksByDocument(ctx context.Context, docID string) erro
 		return err
 	}
 	return u.chunks.DeleteChunksByDocument(ctx, docID)
+}
+
+// normalizeMappedHostRoot 规范化经映射挂载的宿主机库根：统一分隔符、去掉末尾分隔符，保留原大小写。
+// Windows 盘符路径统一成反斜杠（与桌面版 filepath.Abs 的结果一致），其余路径用正斜杠。
+func normalizeMappedHostRoot(p string) string {
+	p = strings.TrimSpace(p)
+	isWindowsDrive := len(p) >= 2 && p[1] == ':' &&
+		((p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z'))
+	if isWindowsDrive {
+		p = strings.ReplaceAll(p, "/", `\`)
+		for strings.HasSuffix(p, `\`) && len(p) > 3 {
+			p = strings.TrimSuffix(p, `\`)
+		}
+		return p
+	}
+	p = strings.ReplaceAll(p, `\`, "/")
+	for strings.HasSuffix(p, "/") && len(p) > 1 {
+		p = strings.TrimSuffix(p, "/")
+	}
+	return p
 }

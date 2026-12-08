@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
@@ -35,14 +34,17 @@ func (r *knowledgeRepo) BuildCollectionCatalog(ctx context.Context, collectionID
 	if limit <= 0 {
 		limit = 500
 	}
+	// 目录只列调用方可见的文档（私有文档不向库内其他成员暴露路径与摘要）。
+	acl, aclArgs := docRowVisibilityClause(ctx, 3)
+	args := append([]any{collectionID, limit}, aclArgs...)
 	rows, err := r.data.Postgres().QueryContext(ctx,
 		`SELECT id, COALESCE(NULLIF(rel_path, ''), source), COALESCE(NULLIF(doc_type, ''), 'note'),
 		        COALESCE(NULLIF(index_tier, ''), 'alpha'), COALESCE(summary, ''),
 		        to_char(updated_at, 'YYYY-MM-DD')
 		 FROM knowledge_documents
-		 WHERE collection_id = $1 AND status = 'indexed'
+		 WHERE collection_id = $1 AND status = 'indexed' `+acl+`
 		 ORDER BY COALESCE(NULLIF(index_tier, ''), 'alpha') ASC, updated_at DESC
-		 LIMIT $2`, collectionID, limit)
+		 LIMIT $2`, args...)
 	if err != nil {
 		return bizknowledge.CollectionCatalog{}, entErrToBizErr(err, "knowledge")
 	}
@@ -159,17 +161,20 @@ func (r *knowledgeRepo) GetCollectionLintReport(ctx context.Context, collectionI
 		collectionID).Scan(&rep.OrphanDocs)
 
 	_ = db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM knowledge_governance_proposals
+		`SELECT COUNT(*) FROM knowledge_governance_proposal
 		 WHERE collection_id = $1 AND status = 'pending'`, collectionID).Scan(&rep.PendingProposals)
 
 	// 聚合异常文档列表（失败、缺视觉模型、过期）
+	// 告警清单同样只列调用方可见的文档（计数为聚合值，不暴露路径）。
+	issueACL, issueACLArgs := docRowVisibilityClause(ctx, 3)
+	issueArgs := append([]any{collectionID, issueLimit}, issueACLArgs...)
 	rows, err := db.QueryContext(ctx,
 		`SELECT id, COALESCE(NULLIF(rel_path, ''), source), status, COALESCE(error_message, ''),
 		        to_char(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
 		 FROM knowledge_documents
-		 WHERE collection_id = $1 AND (status IN ('error', 'pending_vision') OR stale_at IS NOT NULL)
+		 WHERE collection_id = $1 AND (status IN ('error', 'pending_vision') OR stale_at IS NOT NULL) `+issueACL+`
 		 ORDER BY CASE status WHEN 'error' THEN 0 WHEN 'pending_vision' THEN 1 ELSE 2 END, updated_at DESC
-		 LIMIT $2`, collectionID, issueLimit)
+		 LIMIT $2`, issueArgs...)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
@@ -205,33 +210,6 @@ func (r *knowledgeRepo) GetCollectionLintReport(ctx context.Context, collectionI
 		}
 	}
 	return rep, nil
-}
-
-func (r *knowledgeRepo) BatchResolvePendingProposals(ctx context.Context, collectionID, kind, decision string) (int, error) {
-	targetStatus := "dismissed"
-	if strings.EqualFold(decision, "approve") || strings.EqualFold(decision, "approved") {
-		targetStatus = "approved"
-	}
-	var res sql.Result
-	var err error
-	if strings.TrimSpace(kind) != "" {
-		res, err = r.data.Postgres().ExecContext(ctx,
-			`UPDATE knowledge_governance_proposals
-			 SET status = $3, updated_at = NOW()
-			 WHERE collection_id = $1 AND status = 'pending' AND kind = $2`,
-			collectionID, kind, targetStatus)
-	} else {
-		res, err = r.data.Postgres().ExecContext(ctx,
-			`UPDATE knowledge_governance_proposals
-			 SET status = $2, updated_at = NOW()
-			 WHERE collection_id = $1 AND status = 'pending'`,
-			collectionID, targetStatus)
-	}
-	if err != nil {
-		return 0, entErrToBizErr(err, "knowledge")
-	}
-	n, _ := res.RowsAffected()
-	return int(n), nil
 }
 
 func (r *knowledgeRepo) ListDocumentChunkViews(ctx context.Context, docID string, limit int) ([]bizknowledge.DocumentChunkView, error) {
@@ -306,6 +284,8 @@ func (r *knowledgeRepo) UpsertHitTestCase(ctx context.Context, c bizknowledge.Hi
 		   note = EXCLUDED.note,
 		   last_hit_rate = EXCLUDED.last_hit_rate,
 		   last_run_at = NOW()
+		 -- 同 ID 只能在原库内更新：跨库提交同一 ID 时不改动并返回 NotFound（防止借 ID 覆盖他库用例）。
+		 WHERE knowledge_hit_test_cases.collection_id = EXCLUDED.collection_id
 		 RETURNING to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
 		c.ID, c.CollectionID, c.Query, pq.Array(c.ExpectedDocIDs), pq.Array(c.ExpectedChunks),
 		c.Kind, c.Note, c.LastHitRate,
@@ -316,4 +296,12 @@ func (r *knowledgeRepo) UpsertHitTestCase(ctx context.Context, c bizknowledge.Hi
 func (r *knowledgeRepo) DeleteHitTestCase(ctx context.Context, id string) error {
 	_, err := r.data.Postgres().ExecContext(ctx, `DELETE FROM knowledge_hit_test_cases WHERE id = $1`, id)
 	return entErrToBizErr(err, "knowledge")
+}
+
+// GetHitTestCaseCollection 返回用例所属库（服务层删除前做库级写权限校验）。
+func (r *knowledgeRepo) GetHitTestCaseCollection(ctx context.Context, id string) (string, error) {
+	var collectionID string
+	err := r.data.Postgres().QueryRowContext(ctx,
+		`SELECT collection_id FROM knowledge_hit_test_cases WHERE id = $1`, id).Scan(&collectionID)
+	return collectionID, entErrToBizErr(err, "knowledge")
 }

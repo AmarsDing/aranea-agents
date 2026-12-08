@@ -120,6 +120,9 @@ func resolve(root, rel string) (string, error) {
 
 // WriteDoc 原子写入 .md（tmp + rename）；已存在时先备份旧版本到 .aranea/trash。
 func (f *VaultFiler) WriteDoc(root, relPath string, doc *VaultDoc) error {
+	if err := assertVaultWritable(root); err != nil {
+		return err
+	}
 	rel, err := SanitizeRelPath(relPath)
 	if err != nil {
 		return err
@@ -164,6 +167,9 @@ func (f *VaultFiler) WriteDoc(root, relPath string, doc *VaultDoc) error {
 // 父目录自动创建，已存在返回 CodeConflict 且原文件保持原样。
 // 与 WriteDoc 不同：不经过 frontmatter 编组、不备份（文件本不应存在）。
 func (f *VaultFiler) WriteRaw(root, relPath string, data []byte) error {
+	if err := assertVaultWritable(root); err != nil {
+		return err
+	}
 	if trimmed := strings.TrimSpace(relPath); strings.HasSuffix(trimmed, "/") || strings.HasSuffix(trimmed, `\`) {
 		return apierror.BadRequest("knowledge", "vault: path is a directory: %q", relPath)
 	}
@@ -203,6 +209,9 @@ func (f *VaultFiler) WriteRaw(root, relPath string, data []byte) error {
 // RemoveDoc 删除文件（G1-B3 上传补偿：落盘成功但入库失败时回滚 FS）。
 // 幂等：文件不存在不报错（补偿路径允许重入）。
 func (f *VaultFiler) RemoveDoc(root, relPath string) error {
+	if err := assertVaultWritable(root); err != nil {
+		return err
+	}
 	rel, err := SanitizeRelPath(relPath)
 	if err != nil {
 		return err
@@ -293,6 +302,9 @@ func (f *VaultFiler) WriteDocCAS(root, relPath string, doc *VaultDoc, expectedHa
 
 // WriteDocCASWithHash returns the hash of these exact submitted bytes, never a later read.
 func (f *VaultFiler) WriteDocCASWithHash(root, relPath string, doc *VaultDoc, expectedHash string) (bool, string, error) {
+	if err := assertVaultWritable(root); err != nil {
+		return false, "", err
+	}
 	rel, err := SanitizeRelPath(relPath)
 	if err != nil {
 		return false, "", err
@@ -337,6 +349,9 @@ func (f *VaultFiler) WriteDocCASWithHash(root, relPath string, doc *VaultDoc, ex
 // 单个 os.Rename 在文件系统层面产生 DELETE+CREATE 两个事件，均需过滤）。
 // 返回实际落盘的 sanitized 目标相对路径（rename 策略下与 dstRel 不同）。
 func (f *VaultFiler) Move(root, srcRel, dstRel, conflictPolicy string) (string, error) {
+	if err := assertVaultWritable(root); err != nil {
+		return "", err
+	}
 	final, _, err := f.moveFile(root, srcRel, dstRel, conflictPolicy)
 	return final, err
 }
@@ -441,6 +456,9 @@ func uniqueSiblingRel(root, rel string) (string, error) {
 
 // MoveToTrash 将文件移入 .aranea/trash/（R-2：不物理删除），同名冲突加时间戳去重。
 func (f *VaultFiler) MoveToTrash(root, relPath string) (string, error) {
+	if err := assertVaultWritable(root); err != nil {
+		return "", err
+	}
 	rel, err := SanitizeRelPath(relPath)
 	if err != nil {
 		return "", err
@@ -469,6 +487,9 @@ func (f *VaultFiler) MoveToTrash(root, relPath string) (string, error) {
 
 // RestoreTrash compensates a failed DB write without overwriting a newly created file.
 func (f *VaultFiler) RestoreTrash(root, relPath, trashPath string) error {
+	if err := assertVaultWritable(root); err != nil {
+		return err
+	}
 	rel, err := SanitizeRelPath(relPath)
 	if err != nil {
 		return err
@@ -504,6 +525,9 @@ func (f *VaultFiler) RestoreTrash(root, relPath, trashPath string) error {
 // 只能从镜像重建。不写 vault 原路径（避免复活用户主动删除的文件），
 // 不打自写标记（trash 目录在 vault 事件域之外，Scan 已忽略 `.` 前缀目录）。
 func (f *VaultFiler) WriteTrashFromMirror(root, relPath string, doc *VaultDoc) (string, error) {
+	if err := assertVaultWritable(root); err != nil {
+		return "", err
+	}
 	rel, err := SanitizeRelPath(relPath)
 	if err != nil {
 		return "", err
@@ -630,6 +654,9 @@ func (f *VaultFiler) ListFiles(root, relPrefix string) ([]LocalFileInfo, error) 
 
 // Mkdir 创建嵌套目录（G1-B2 树内新建目录；幂等）。
 func (f *VaultFiler) Mkdir(root, dirPath string) error {
+	if err := assertVaultWritable(root); err != nil {
+		return err
+	}
 	rel, err := SanitizeRelPath(dirPath)
 	if err != nil {
 		return err

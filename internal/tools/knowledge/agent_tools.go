@@ -10,6 +10,7 @@ import (
 
 	"aranea-agents/internal/biz"
 	bizknowledge "aranea-agents/internal/biz/knowledge"
+	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 
@@ -75,7 +76,7 @@ func NewOpenTool(uc *biz.KnowledgeUsecase, lg loggateway.Logger) trpctool.Callab
 		if err != nil {
 			return openOutput{}, err
 		}
-		if err := ensureCollectionAllowed(ctx, doc.CollectionID); err != nil {
+		if err := ensureDocumentReadable(ctx, uc, doc); err != nil {
 			return openOutput{}, err
 		}
 
@@ -214,55 +215,73 @@ func NewFindTool(uc *biz.KnowledgeUsecase, lg loggateway.Logger) trpctool.Callab
 		scannedDocs := 0
 		truncated := false
 
-		for _, colID := range colIDs {
-			docs, _, lerr := uc.ListDocuments(ctx, colID, 500, 0)
-			if lerr != nil {
-				continue
+		// 数据库预筛「正文含关键词且可见」的文档（覆盖整库，不再只扫最新 500 篇），
+		// 不支持预筛的仓储（单测假实现）回退逐篇扫描。
+		candidates, grepErr := uc.GrepDocuments(ctx, bizknowledge.DocumentGrepQuery{
+			CollectionIDs: colIDs,
+			PathPrefix:    prefix,
+			Needle:        needle,
+			CaseSensitive: in.CaseSensitive,
+			Limit:         200,
+		})
+		if grepErr != nil {
+			candidates = nil
+			for _, colID := range colIDs {
+				docs, _, lerr := uc.ListDocuments(ctx, colID, 500, 0)
+				if lerr != nil {
+					continue
+				}
+				for _, d := range docs {
+					path := d.RelPath
+					if path == "" {
+						path = d.Source
+					}
+					if prefix != "" && !strings.HasPrefix(strings.ToLower(path), strings.ToLower(prefix)) {
+						continue
+					}
+					fullDoc, gerr := uc.GetDocument(ctx, d.ID)
+					if gerr != nil || fullDoc.ContentText == "" || !bizknowledge.DocumentVisibleTo(ctx, fullDoc) {
+						continue
+					}
+					candidates = append(candidates, fullDoc)
+				}
 			}
-			for _, d := range docs {
-				path := d.RelPath
-				if path == "" {
-					path = d.Source
+		}
+		scannedDocs = len(candidates)
+
+		for _, fullDoc := range candidates {
+			path := fullDoc.RelPath
+			if path == "" {
+				path = fullDoc.Source
+			}
+			sc := bufio.NewScanner(strings.NewReader(fullDoc.ContentText))
+			sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+			lineNo := 0
+			for sc.Scan() {
+				lineNo++
+				line := sc.Text()
+				hay := line
+				if !in.CaseSensitive {
+					hay = strings.ToLower(line)
 				}
-				if prefix != "" && !strings.HasPrefix(strings.ToLower(path), strings.ToLower(prefix)) {
+				if !strings.Contains(hay, needleCmp) {
 					continue
 				}
-				scannedDocs++
-				fullDoc, gerr := uc.GetDocument(ctx, d.ID)
-				if gerr != nil || fullDoc.ContentText == "" {
-					continue
+				snippet := strings.TrimSpace(line)
+				if runes := []rune(snippet); len(runes) > 240 {
+					snippet = string(runes[:240]) + "…"
 				}
-				sc := bufio.NewScanner(strings.NewReader(fullDoc.ContentText))
-				sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-				lineNo := 0
-				for sc.Scan() {
-					lineNo++
-					line := sc.Text()
-					hay := line
-					if !in.CaseSensitive {
-						hay = strings.ToLower(line)
-					}
-					if strings.Contains(hay, needleCmp) {
-						snippet := strings.TrimSpace(line)
-						if runes := []rune(snippet); len(runes) > 240 {
-							snippet = string(runes[:240]) + "…"
-						}
-						matches = append(matches, findMatch{
-							DocID:        fullDoc.ID,
-							CollectionID: colID,
-							RelPath:      path,
-							UpdatedAt:    fullDoc.UpdatedAt,
-							LineNumber:   lineNo,
-							LineText:     snippet,
-						})
-						docIDs = append(docIDs, fullDoc.ID)
-						if len(matches) >= maxMatches {
-							truncated = true
-							break
-						}
-					}
-				}
-				if truncated {
+				matches = append(matches, findMatch{
+					DocID:        fullDoc.ID,
+					CollectionID: fullDoc.CollectionID,
+					RelPath:      path,
+					UpdatedAt:    fullDoc.UpdatedAt,
+					LineNumber:   lineNo,
+					LineText:     snippet,
+				})
+				docIDs = append(docIDs, fullDoc.ID)
+				if len(matches) >= maxMatches {
+					truncated = true
 					break
 				}
 			}
@@ -320,7 +339,7 @@ func NewLinksTool(uc *biz.KnowledgeUsecase, lg loggateway.Logger) trpctool.Calla
 		if err != nil {
 			return linksOutput{}, err
 		}
-		if err := ensureCollectionAllowed(ctx, doc.CollectionID); err != nil {
+		if err := ensureDocumentReadable(ctx, uc, doc); err != nil {
 			return linksOutput{}, err
 		}
 
@@ -352,6 +371,8 @@ func NewLinksTool(uc *biz.KnowledgeUsecase, lg loggateway.Logger) trpctool.Calla
 				})
 			}
 		}
+		out.Outlinks = filterVisibleLinkItems(ctx, uc, out.Outlinks)
+		out.Backlinks = filterVisibleLinkItems(ctx, uc, out.Backlinks)
 		return out, nil
 	}
 
@@ -432,7 +453,7 @@ func NewListTool(uc *biz.KnowledgeUsecase, lg loggateway.Logger) trpctool.Callab
 			return out, nil
 		}
 
-		if err := ensureCollectionAllowed(ctx, colID); err != nil {
+		if err := ensureCollectionAllowed(ctx, uc, colID); err != nil {
 			return listOutput{}, err
 		}
 		docs, total, err := uc.ListDocuments(ctx, colID, limit, 0)
@@ -472,23 +493,83 @@ func NewListTool(uc *biz.KnowledgeUsecase, lg loggateway.Logger) trpctool.Callab
 	)
 }
 
-func ensureCollectionAllowed(ctx context.Context, collectionID string) error {
-	scoped := knowledgeCollectionsFromContext(ctx)
-	if len(scoped) == 0 {
-		return nil
+// ensureCollectionAllowed 校验库在 Agent 授权范围内，且库真实存在并属于调用方工作区或共享库。
+// 调用方传入的库 ID 只是请求范围，不是权限凭据（KB-01 同口径）：未配置 scope 时也要过工作区校验。
+func ensureCollectionAllowed(ctx context.Context, uc *biz.KnowledgeUsecase, collectionID string) error {
+	collectionID = strings.TrimSpace(collectionID)
+	if collectionID == "" {
+		return apierror.BadRequest(apierror.DomainKnowledge, "collection_id is required")
 	}
-	for _, id := range scoped {
-		if id == collectionID {
-			return nil
+	if scoped := knowledgeCollectionsFromContext(ctx); len(scoped) > 0 {
+		allowed := false
+		for _, id := range scoped {
+			if id == collectionID {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return apierror.Forbidden(apierror.DomainKnowledge, "collection %q is outside agent knowledge scope", collectionID)
 		}
 	}
-	return apierror.Forbidden(apierror.DomainKnowledge, "collection %q is outside agent knowledge scope", collectionID)
+	if uc == nil {
+		return apierror.Unavailable(apierror.DomainKnowledge, "knowledge usecase not configured")
+	}
+	col, err := uc.GetCollection(ctx, collectionID)
+	if err != nil {
+		return apierror.NotFound(apierror.DomainKnowledge, "knowledge collection not found")
+	}
+	if err := workspace.AssertWorkspaceOrShared(workspace.IDFromContext(ctx), col.Workspace); err != nil {
+		return apierror.NotFound(apierror.DomainKnowledge, "knowledge collection not found")
+	}
+	return nil
+}
+
+// linksMaxItems 单方向最多返回的链接条数（每条都要逐篇核对可见性）。
+const linksMaxItems = 60
+
+// filterVisibleLinkItems 只保留调用方可读的链接端点，并补上路径（悬空链接无文档 ID，原样保留上下文）。
+func filterVisibleLinkItems(ctx context.Context, uc *biz.KnowledgeUsecase, items []linkItem) []linkItem {
+	out := make([]linkItem, 0, len(items))
+	for _, it := range items {
+		if len(out) >= linksMaxItems {
+			break
+		}
+		if strings.TrimSpace(it.DocID) == "" {
+			out = append(out, it)
+			continue
+		}
+		d, err := uc.GetDocument(ctx, it.DocID)
+		if err != nil || ensureDocumentReadable(ctx, uc, d) != nil {
+			continue
+		}
+		if it.RelPath == "" {
+			it.RelPath = d.RelPath
+			if it.RelPath == "" {
+				it.RelPath = d.Source
+			}
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// ensureDocumentReadable 文档级门：所属库在授权范围内 + 文档对调用方可见（私有 / 定向共享）。
+// 不可见与不存在统一回 NotFound。
+func ensureDocumentReadable(ctx context.Context, uc *biz.KnowledgeUsecase, doc biz.KnowledgeDocument) error {
+	if err := ensureCollectionAllowed(ctx, uc, doc.CollectionID); err != nil {
+		return err
+	}
+	if !bizknowledge.DocumentVisibleTo(ctx, doc) {
+		return apierror.NotFound(apierror.DomainKnowledge, "document not found")
+	}
+	return nil
 }
 
 func resolveAccessibleCollections(ctx context.Context, uc *biz.KnowledgeUsecase, requested string) ([]string, error) {
 	requested = strings.TrimSpace(requested)
 	if requested != "" {
-		if err := ensureCollectionAllowed(ctx, requested); err != nil {
+		if err := ensureCollectionAllowed(ctx, uc, requested); err != nil {
 			return nil, err
 		}
 		return []string{requested}, nil
@@ -531,6 +612,9 @@ func TryReadSmallCollectionFullContext(ctx context.Context, uc *biz.KnowledgeUse
 	if uc == nil || strings.TrimSpace(collectionID) == "" {
 		return nil, false
 	}
+	if ensureCollectionAllowed(ctx, uc, collectionID) != nil {
+		return nil, false
+	}
 	docs, total, err := uc.ListDocuments(ctx, collectionID, SmallCollectionMaxDocs+1, 0)
 	if err != nil || total == 0 || total > SmallCollectionMaxDocs || len(docs) > SmallCollectionMaxDocs {
 		return nil, false
@@ -539,7 +623,7 @@ func TryReadSmallCollectionFullContext(ctx context.Context, uc *biz.KnowledgeUse
 	totalRunes := 0
 	for _, d := range docs {
 		full, gerr := uc.GetDocument(ctx, d.ID)
-		if gerr != nil {
+		if gerr != nil || !bizknowledge.DocumentVisibleTo(ctx, full) {
 			return nil, false
 		}
 		rc := len([]rune(full.ContentText))

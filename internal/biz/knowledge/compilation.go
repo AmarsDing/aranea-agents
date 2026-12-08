@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
+
+	"aranea-agents/pkg/apierror"
 )
 
 // DefaultCollectionGuide D1：新建或未配置库说明时的默认规约模板（Karpathy 三层结构）。
@@ -209,16 +212,16 @@ type DocumentChunkView struct {
 
 // HitTestCase E5 服务端金标问题与坏例记录。
 type HitTestCase struct {
-	ID              string   `json:"id"`
-	CollectionID    string   `json:"collection_id"`
-	Query           string   `json:"query"`
-	ExpectedDocIDs  []string `json:"expected_doc_ids"`
-	ExpectedChunks  []string `json:"expected_chunks,omitempty"`
-	Kind            string   `json:"kind"` // gold / bad_case
-	Note            string   `json:"note,omitempty"`
-	LastHitRate     float64  `json:"last_hit_rate,omitempty"`
-	LastRunAt       string   `json:"last_run_at,omitempty"`
-	CreatedAt       string   `json:"created_at,omitempty"`
+	ID             string   `json:"id"`
+	CollectionID   string   `json:"collection_id"`
+	Query          string   `json:"query"`
+	ExpectedDocIDs []string `json:"expected_doc_ids"`
+	ExpectedChunks []string `json:"expected_chunks,omitempty"`
+	Kind           string   `json:"kind"` // gold / bad_case
+	Note           string   `json:"note,omitempty"`
+	LastHitRate    float64  `json:"last_hit_rate,omitempty"`
+	LastRunAt      string   `json:"last_run_at,omitempty"`
+	CreatedAt      string   `json:"created_at,omitempty"`
 }
 
 // CompilationRepo 6.D 编译层 + E2/E3/E5 扩展仓储端口。
@@ -229,11 +232,12 @@ type CompilationRepo interface {
 	AppendWikiLog(ctx context.Context, entry WikiLogEntry) (WikiLogEntry, error)
 	ListWikiLogs(ctx context.Context, collectionID string, limit int) ([]WikiLogEntry, error)
 	GetCollectionLintReport(ctx context.Context, collectionID string, issueLimit int) (CollectionLintReport, error)
-	BatchResolvePendingProposals(ctx context.Context, collectionID, kind, decision string) (int, error)
 	ListDocumentChunkViews(ctx context.Context, docID string, limit int) ([]DocumentChunkView, error)
 	ListHitTestCases(ctx context.Context, collectionID string) ([]HitTestCase, error)
 	UpsertHitTestCase(ctx context.Context, c HitTestCase) (HitTestCase, error)
 	DeleteHitTestCase(ctx context.Context, id string) error
+	// GetHitTestCaseCollection 返回用例所属库（删除前做库级写权限校验用）。
+	GetHitTestCaseCollection(ctx context.Context, id string) (string, error)
 }
 
 // GetCollectionGuide D1：读取库说明（为空时返回默认规约模板）。
@@ -348,7 +352,19 @@ func (u *Usecase) BuildCompileChangeSet(ctx context.Context, collectionID, sourc
 }
 
 // SaveAnswerAsPage D5 + D7：将对话里的知识库答案存回为带来源与引用署名的文档页。
+//
+// 只存回团队库（数据库为准）：走 CreateTeamDocument + UpdateTeamDocumentContent，与工作台新建笔记
+// 同一路径（CAS 写入 + 块索引 + 检索索引重放），存回后立即可检索。本地文件夹库不直接插文档行——
+// 磁盘上没有对应文件，下一轮同步会把它当成外部删除；测试阶段本地库为只读挂载。
 func (u *Usecase) SaveAnswerAsPage(ctx context.Context, req SaveAnswerRequest) (Document, error) {
+	col, err := u.GetCollection(ctx, req.CollectionID)
+	if err != nil {
+		return Document{}, err
+	}
+	if strings.TrimSpace(col.RootPath) != "" {
+		return Document{}, apierror.BadRequest(apierror.DomainKnowledge,
+			"answers can only be saved to a team library; local folder libraries are read-only here")
+	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
 		title = "问答沉淀"
@@ -357,45 +373,87 @@ func (u *Usecase) SaveAnswerAsPage(ctx context.Context, req SaveAnswerRequest) (
 	b.WriteString("---\n")
 	b.WriteString("type: note\n")
 	if req.SessionID != "" {
-		b.WriteString("source_session: " + req.SessionID + "\n")
+		b.WriteString("source_session: " + sanitizeFrontmatterValue(req.SessionID) + "\n")
 	}
 	if req.ActorID != "" {
-		b.WriteString("author: " + req.ActorID + "\n")
+		b.WriteString("author: " + sanitizeFrontmatterValue(req.ActorID) + "\n")
 	}
-	b.WriteString("---\n\n# " + title + "\n\n")
+	b.WriteString("---\n\n# " + strings.ReplaceAll(title, "\n", " ") + "\n\n")
 	b.WriteString(strings.TrimSpace(req.AnswerMarkdown))
 	if len(req.Citations) > 0 {
 		b.WriteString("\n\n## 参考来源\n")
 		for _, c := range req.Citations {
-			b.WriteString("- " + c + "\n")
+			b.WriteString("- " + strings.ReplaceAll(c, "\n", " ") + "\n")
 		}
 	}
 	body := b.String()
-	doc, err := u.CreateDocument(ctx, Document{
-		CollectionID: req.CollectionID,
-		Source:       "wiki/answers/" + title + ".md",
-		RelPath:      "wiki/answers/" + title + ".md",
-		MimeType:     "text/markdown",
-		SizeBytes:    int64(len(body)),
-		ContentText:  body,
-		Organized:    true,
-		DocType:      "note",
-	})
+
+	base := "wiki/answers/" + time.Now().Format("2006-01-02") + "-" + answerFileSlug(title)
+	var doc Document
+	for attempt := 0; attempt < 3; attempt++ {
+		rel := base + ".md"
+		if attempt > 0 {
+			rel = fmt.Sprintf("%s-%d.md", base, attempt+1)
+		}
+		doc, err = u.CreateTeamDocument(ctx, col.ID, rel)
+		if err == nil || !apierror.IsCode(err, apierror.CodeConflict) {
+			break
+		}
+	}
 	if err != nil {
 		return Document{}, err
+	}
+	saved, conflicted, err := u.UpdateTeamDocumentContent(ctx, doc.ID, body, doc.ContentHash)
+	if err != nil {
+		return Document{}, err
+	}
+	if conflicted {
+		return Document{}, apierror.Conflict(apierror.DomainKnowledge, "answer page changed while saving")
 	}
 	if u.compilation != nil {
 		_, _ = u.compilation.AppendWikiLog(ctx, WikiLogEntry{
 			CollectionID:   req.CollectionID,
 			Action:         "save_answer",
 			SourceRef:      req.SessionID,
-			AffectedDocIDs: []string{doc.ID},
+			AffectedDocIDs: []string{saved.ID},
 			ActorType:      "human",
 			ActorID:        req.ActorID,
 			Summary:        "从对话存回知识页：" + title,
 		})
 	}
-	return doc, nil
+	return saved, nil
+}
+
+// answerFileSlug 把答案标题变成安全的文件名片段：路径分隔符与保留字符换成连字符，
+// 去掉控制字符，限长 60 字。
+func answerFileSlug(title string) string {
+	var b strings.Builder
+	n := 0
+	for _, r := range title {
+		if n >= 60 {
+			break
+		}
+		switch {
+		case strings.ContainsRune(`/\:*?"<>| `+"\t", r):
+			b.WriteRune('-')
+		case r < 0x20 || r == 0x7f:
+			continue
+		default:
+			b.WriteRune(r)
+		}
+		n++
+	}
+	out := strings.Trim(b.String(), ".-")
+	if out == "" {
+		return "answer"
+	}
+	return out
+}
+
+// sanitizeFrontmatterValue 保证写入 frontmatter 的值是单行、不含文档分隔符。
+func sanitizeFrontmatterValue(v string) string {
+	v = strings.NewReplacer("\n", " ", "\r", " ", "---", "-").Replace(v)
+	return strings.TrimSpace(v)
 }
 
 // GetCollectionLintReport D6 + E2：获取库级健康体检报告与告警清单。
@@ -406,16 +464,57 @@ func (u *Usecase) GetCollectionLintReport(ctx context.Context, collectionID stri
 	return u.compilation.GetCollectionLintReport(ctx, collectionID, issueLimit)
 }
 
+// batchResolveMaxProposals 单次批量处置上限（防止误操作一次性处置海量提案）。
+const batchResolveMaxProposals = 2000
+
 // BatchResolvePendingProposals D6：批量处置待审治理提案（如 41 条主题聚合一键处理）。
+// 逐条复用 ResolveGovernanceProposal：行锁、处置动作、终态与派生索引重放与单条二审同一路径，
+// 批准（applied）会真实执行治理动作，驳回（rejected）不产生副作用。不直接改状态列。
 func (u *Usecase) BatchResolvePendingProposals(ctx context.Context, collectionID, kind, decision, actorID string) (int, error) {
-	if u.compilation == nil {
-		return 0, nil
+	if strings.TrimSpace(collectionID) == "" {
+		return 0, ErrCollectionIDRequired
 	}
-	n, err := u.compilation.BatchResolvePendingProposals(ctx, collectionID, kind, decision)
-	if err != nil {
-		return 0, err
+	var target string
+	switch strings.ToLower(strings.TrimSpace(decision)) {
+	case "dismiss", "dismissed", "reject", "rejected":
+		target = ProposalStatusRejected
+	case "approve", "approved", "apply", "applied":
+		target = ProposalStatusApplied
+	default:
+		return 0, apierror.BadRequest(apierror.DomainKnowledge, fmt.Sprintf("invalid batch decision %q", decision))
 	}
-	if n > 0 {
+	kind = strings.TrimSpace(kind)
+	// 先收齐待处置 ID（处置会让提案离开 pending 集合，边翻页边处置会漏页）。
+	var ids []int64
+	for offset := 0; len(ids) < batchResolveMaxProposals; offset += 200 {
+		views, _, err := u.ListGovernanceProposals(ctx, collectionID, ProposalStatusPending, 200, offset)
+		if err != nil {
+			return 0, err
+		}
+		for _, v := range views {
+			if kind == "" || v.Kind == kind {
+				ids = append(ids, v.ID)
+			}
+		}
+		if len(views) < 200 {
+			break
+		}
+	}
+	n := 0
+	var firstErr error
+	for _, id := range ids {
+		if err := u.ResolveGovernanceProposal(ctx, id, target); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		n++
+	}
+	if n == 0 && firstErr != nil {
+		return 0, firstErr
+	}
+	if n > 0 && u.compilation != nil {
 		_, _ = u.compilation.AppendWikiLog(ctx, WikiLogEntry{
 			CollectionID: collectionID,
 			Action:       "lint_batch",
@@ -455,4 +554,12 @@ func (u *Usecase) DeleteHitTestCase(ctx context.Context, id string) error {
 		return nil
 	}
 	return u.compilation.DeleteHitTestCase(ctx, id)
+}
+
+// GetHitTestCaseCollection 返回用例所属库 ID；未接线时返回 NotFound。
+func (u *Usecase) GetHitTestCaseCollection(ctx context.Context, id string) (string, error) {
+	if u.compilation == nil {
+		return "", apierror.NotFound(apierror.DomainKnowledge, "hit test case not found")
+	}
+	return u.compilation.GetHitTestCaseCollection(ctx, id)
 }

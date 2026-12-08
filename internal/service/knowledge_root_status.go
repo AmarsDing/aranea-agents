@@ -1,19 +1,22 @@
 package service
 
 import (
-	"os"
 	"strings"
+
+	bizknowledge "aranea-agents/internal/biz/knowledge"
 )
 
 // collectionRootUnavailable reports whether a local-folder library's root path
-// is set but unreachable from this process (B4: e.g. the backend runs in a
-// container that does not mount the host folder). Empty root (team / legacy
-// libraries) is never "unavailable".
+// is set but unreachable from this process (e.g. the backend runs in a
+// container that does not mount the host folder). The check goes through the
+// same host→container path mapping (ARANEA_VAULT_PATH_MAPS) as vault sync, so a
+// mounted library is not reported unavailable just because its stored path is
+// a Windows host path. Empty root (team / legacy libraries) is never
+// "unavailable".
 func collectionRootUnavailable(rootPath string) bool {
-	rootPath = strings.TrimSpace(rootPath)
-	if rootPath == "" {
+	if strings.TrimSpace(rootPath) == "" {
 		return false
 	}
-	info, err := os.Stat(rootPath)
-	return err != nil || !info.IsDir()
+	_, reachable, _ := bizknowledge.DiagnoseVaultRoot(rootPath)
+	return !reachable
 }

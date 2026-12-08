@@ -1008,6 +1008,11 @@ func ensurePostgresSchemas(pg *sql.DB, vdim int, lg loggateway.Logger) error {
 		lg.Warn("knowledge G-32 backfill incomplete (non-blocking; retried next boot)",
 			loggateway.StepID("data.schema.knowledge_g32_backfill"), loggateway.Err(err))
 	}
+	if _, err := BackfillKnowledgeSearchTokens(ctxPG, pg, 500, lg); err != nil {
+		// A5 中文词法列回填同为富化：未回填的行仍可被原 simple 全文与三元组两路召回。
+		lg.Warn("knowledge search_tokens backfill incomplete (non-blocking; retried next boot)",
+			loggateway.StepID("data.schema.knowledge_search_tokens_backfill"), loggateway.Err(err))
+	}
 	if err := ensurePostgresPhase1Schema(ctxPG, pg, lg); err != nil {
 		lg.Error("postgres phase1 schema step failed", loggateway.StepID("data.schema.postgres_phase1"), loggateway.Err(err))
 		return fmt.Errorf("postgres phase1 schema: %w", err)

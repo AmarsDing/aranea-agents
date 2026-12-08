@@ -209,9 +209,10 @@ func (a *VaultSyncApplier) upsertDoc(ctx context.Context, vault bizknowledge.Col
 			if derr != nil {
 				return derr
 			}
-			// A4：缺视觉模型是配置状态而非文件错误——标为 pending_vision 并落 hash，不重试、不计入同步失败。
-			if isMissingVisionModelErr(cerr) {
-				if merr := a.uc.MarkDocumentPendingVision(ctx, doc.ID, ev.Snapshot.Hash, "未处理：缺视觉模型"); merr != nil {
+			// A4：视觉模型不可用（未配置，或调用被拒 401/403）是配置状态而非文件错误——标为 pending_vision
+			// 并落 hash，不重试、不计入同步失败；配好模型后经 retry-vision 一键补处理。
+			if reason, ok := visionDeferReason(cerr); ok {
+				if merr := a.uc.MarkDocumentPendingVision(ctx, doc.ID, ev.Snapshot.Hash, reason); merr != nil {
 					a.lg.Warn("vault sync: mark pending_vision failed",
 						loggateway.Str("doc_id", doc.ID),
 						loggateway.Err(merr),
@@ -429,6 +430,12 @@ func (a *VaultSyncApplier) buildChunks(ctx context.Context, vault bizknowledge.C
 }
 
 func (a *VaultSyncApplier) buildChunksWithLimit(ctx context.Context, vault bizknowledge.Collection, docID, body string, allowEmbed bool, maxChunks int) ([]bizknowledge.Chunk, embedOutcome, error) {
+	// A6 前置闸：正文字节数远超分块上限时直接拒收，不进分块器。Markdown 分块器对超长单行
+	//（如内联 base64 图片的大 HTML）近似二次复杂度，10MB 级文件能卡住同步数十分钟，
+	// 而分块后再比较块数为时已晚。按每块约 2KB 估算上限（默认 2000 块 ≈ 4MB）。
+	if maxChunks > 0 && len(body) > maxChunks*maxChunkBodyBytesPerChunk {
+		return nil, embedSkipped, fmt.Errorf("%w: body %d bytes > %d", errDocChunkLimitExceeded, len(body), maxChunks*maxChunkBodyBytesPerChunk)
+	}
 	splits, err := SplitWithStrategy(ChunkByMarkdown, body, 0, 0)
 	if err != nil {
 		return nil, embedSkipped, err
@@ -487,8 +494,14 @@ func (a *VaultSyncApplier) deleteDoc(ctx context.Context, vault bizknowledge.Col
 	if err != nil {
 		return err
 	}
+	// 文件仍在磁盘上（被收录规则排除，而非被删除）：原件还在，只删镜像，不进 trash。
+	if a.fileStillOnDisk(vault.RootPath, relPath) {
+		return a.uc.DeleteDocumentMirror(ctx, doc.ID)
+	}
 	// 抢救：文件已被外部删除，从镜像重建内容写入 trash（不写回原路径，尊重删除意图）。
-	if doc.ContentText != "" {
+	// 只读挂载（测试阶段）写不了 trash：删除发生在宿主机，原件真相源已删，记日志后照常清镜像，
+	// 否则镜像永远删不掉、每轮同步都报错。
+	if doc.ContentText != "" && bizknowledge.VaultRootWritable(vault.RootPath) {
 		if _, err := a.filer.WriteTrashFromMirror(vault.RootPath, relPath, &bizknowledge.VaultDoc{
 			Frontmatter: bizknowledge.DocFrontmatter{
 				Summary:     doc.Summary,
@@ -500,8 +513,24 @@ func (a *VaultSyncApplier) deleteDoc(ctx context.Context, vault bizknowledge.Col
 		}); err != nil {
 			return err
 		}
+	} else if doc.ContentText != "" {
+		a.lg.Warn("vault read-only; external delete mirrored without trash salvage",
+			loggateway.Str("vault_id", vault.ID),
+			loggateway.Str("rel_path", relPath),
+		)
 	}
 	return a.uc.DeleteDocumentMirror(ctx, doc.ID)
+}
+
+// fileStillOnDisk 报告库内相对路径的文件是否仍存在（用于区分「被规则排除」与「被删除」）。
+func (a *VaultSyncApplier) fileStillOnDisk(root, relPath string) bool {
+	rel, err := bizknowledge.SanitizeRelPath(relPath)
+	if err != nil {
+		return false
+	}
+	effRoot, _ := bizknowledge.ResolveVaultRoot(root)
+	info, err := os.Stat(filepath.Join(effRoot, filepath.FromSlash(rel)))
+	return err == nil && info.Mode().IsRegular()
 }
 
 // moveDoc 移动/重命名：保留文档身份与索引，仅更新镜像路径。
@@ -545,15 +574,33 @@ func isContextOverflow(err error) bool {
 
 var errDocChunkLimitExceeded = fmt.Errorf("document chunk count exceeds limit")
 
+// maxChunkBodyBytesPerChunk 分块前置闸的每块字节估算（见 buildChunksWithLimit）。
+const maxChunkBodyBytesPerChunk = 2048
+
 func isChunkLimitExceededErr(err error) bool {
 	return err != nil && strings.Contains(err.Error(), errDocChunkLimitExceeded.Error())
 }
 
 func isMissingVisionModelErr(err error) bool {
+	_, ok := visionDeferReason(err)
+	return ok
+}
+
+// visionDeferReason 判定图片抽取失败是否属于「视觉模型不可用」这类配置问题，并给出可读原因：
+// 没有可用的视觉模型，或视觉模型调用被拒（401/403，多为密钥失效）。其余错误按文件处理失败对待。
+func visionDeferReason(err error) (string, bool) {
 	if err == nil {
-		return false
+		return "", false
 	}
-	return strings.Contains(strings.ToLower(err.Error()), "no vision-capable llm available")
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "no vision-capable llm available") {
+		return "未处理：缺视觉模型", true
+	}
+	if strings.Contains(msg, "vision extract") &&
+		(strings.Contains(msg, "401 unauthorized") || strings.Contains(msg, "403 forbidden")) {
+		return "未处理：视觉模型调用被拒（401/403），请检查模型密钥", true
+	}
+	return "", false
 }
 
 // readRawBytes 读 vault 内文件的原始字节（M0：供二进制编译，绕过 parseVaultDoc）。
