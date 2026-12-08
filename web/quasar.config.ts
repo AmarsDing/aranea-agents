@@ -3,7 +3,7 @@ import { configure } from "quasar/wrappers";
 export default configure(() => {
   return {
     supportTS: true,
-    boot: ["error-handler", "pinia", "theme", "a11y", "i18n", "runtime", "heartbeat", "close-menu-on-scroll"],
+    boot: ["error-handler", "pinia", "theme", "a11y", "i18n", "runtime", "heartbeat", "close-menu-on-scroll", "version-watch"],
     css: ["style.sass"],
     extras: ["material-icons"],
     build: {
