@@ -1,6 +1,7 @@
 package validate
 
 import (
+	agentbridgev1 "aranea-agents/api/kratos/agentbridge/v1"
 	"strings"
 	"testing"
 
@@ -75,5 +76,16 @@ func TestValidateRequiredFields_ConfirmPlanOptionalBool(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("explicit false must pass: %v", err)
+	}
+}
+
+// map<string,string> 字段（编码工具登记的 env）不能当消息递归：2026-12-08 修复前带 env 的登记直接 panic → 500。
+func TestValidateRequiredFields_ScalarMapValues(t *testing.T) {
+	req := &agentbridgev1.UpsertAgentRequest{AgentKey: "fake", Command: "node", Env: map[string]string{"FAKE_AGENT_NAME": "x"}}
+	if err := ValidateRequiredFields(req); err != nil {
+		t.Fatalf("scalar map must validate cleanly: %v", err)
+	}
+	if err := ValidateRequiredFields(&agentbridgev1.UpsertAgentRequest{Env: map[string]string{"A": "b"}}); err == nil {
+		t.Fatal("missing required agent_key / command must still fail")
 	}
 }

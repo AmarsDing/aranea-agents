@@ -68,6 +68,11 @@ func validateRequiredFields(m protoreflect.Message, path string) error {
 				}
 			}
 		case field.IsMap():
+			// map 字段本身的 Kind 是 MessageKind（条目消息）；值是标量（map<string,string>）时
+			// 没有可递归的消息，取 v.Message() 会 panic（编码工具登记带 env 时 500，2026-12-08）。
+			if field.MapValue().Kind() != protoreflect.MessageKind {
+				continue
+			}
 			var mapErr error
 			value.Map().Range(func(_ protoreflect.MapKey, v protoreflect.Value) bool {
 				if v.Message().IsValid() {
