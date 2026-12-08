@@ -59,9 +59,22 @@ func (a *VaultSyncApplier) BackfillDocEmbeddings(ctx context.Context, vault bizk
 	if a.embedder == nil || strings.TrimSpace(vault.EmbeddingModel) == "" {
 		return apierror.BadRequest(apierror.DomainKnowledge, "vault embedding backfill: collection has no semantic layer")
 	}
+	// A6 单篇上限与同步链同口径：同步链拒收的超大文档，补向量也不得把它重新索引。
+	maxChunks := bizknowledge.DefaultMaxChunksPerDoc
+	if a.uc != nil {
+		if p := a.uc.GetCollectionIngestPolicy(ctx, vault.ID); p.MaxChunksPerDoc > 0 {
+			maxChunks = p.MaxChunksPerDoc
+		}
+	}
+	if len(doc.ContentText) > maxChunks*maxChunkBodyBytesPerChunk {
+		return fmt.Errorf("%w: body %d bytes > %d", errDocChunkLimitExceeded, len(doc.ContentText), maxChunks*maxChunkBodyBytesPerChunk)
+	}
 	splits, err := SplitWithStrategy(ChunkByMarkdown, doc.ContentText, 0, 0)
 	if err != nil {
 		return err
+	}
+	if len(splits) > maxChunks {
+		return fmt.Errorf("%w: %d > %d", errDocChunkLimitExceeded, len(splits), maxChunks)
 	}
 	if len(splits) != doc.ChunkCount {
 		return fmt.Errorf("%w: doc %s has %d chunks, mirror text splits into %d",

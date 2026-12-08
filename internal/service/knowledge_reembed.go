@@ -221,6 +221,10 @@ func (s *KnowledgeService) RepairPendingKnowledgeIndexes(ctx context.Context, li
 				}
 				continue
 			}
+			// 本地库里同步链判定失败的文档不归修复任务管，跳过且不占本轮配额。
+			if isLocalVaultErrorDoc(col, doc) {
+				continue
+			}
 			// 本地库里已有块、只缺向量：按同步链形状补向量，块不动（不重建块索引）。
 			// 补向量失败会加深熔断：退避窗口内跳过，不占本轮配额、不反复打嵌入服务。
 			if s.usesVaultEmbeddingBackfill(embedder, col, doc, 0, 0, "") {
@@ -303,10 +307,26 @@ func (s *KnowledgeService) usesVaultEmbeddingBackfill(embedder knowledge.Embedde
 	return ok
 }
 
+// isLocalVaultErrorDoc 本地库里同步链判定失败的文档（超单篇上限被拒收、解析失败等）。
+// 同步链是这类文档的唯一裁决方：失败时已落 hash 防重试，文件改了才会重来。
+// 修复/重嵌入若替它们重建索引，会绕过拒收规则（2026-12-08 实测：两篇 10MB 的
+// HTML 被清理旧块后，索引修复任务按 512 字符重切出 4.2 万块并算了向量）。
+func isLocalVaultErrorDoc(col biz.KnowledgeCollection, doc biz.KnowledgeDocument) bool {
+	return isLocalVaultCollection(col) && doc.Status == "error"
+}
+
 // repairOneDocument 单文档修复分派。本地库文档若走通用管线，会被按 512 字符
 // 重切、块 ID 全部换掉，与同步链产出的块形状不一致（下次文件变更又切回
-// Markdown 结构），块引用与块级链接随之失效——所以本地库只补向量。
+// Markdown 结构），块引用与块级链接随之失效——所以本地库只补向量；本地库里
+// 同步链判定失败的文档一律不碰。
 func (s *KnowledgeService) repairOneDocument(ctx context.Context, uc *biz.KnowledgeUsecase, embedder knowledge.Embedder, col biz.KnowledgeCollection, doc biz.KnowledgeDocument, chunkSize, chunkOverlap int32, chunkStrategy string, flow *event.TraceEmitter) bool {
+	if isLocalVaultErrorDoc(col, doc) {
+		s.lg.Info("skip local vault doc in error state; vault sync owns its retry",
+			loggateway.StepID("knowledge.reembed.skip_vault_error"),
+			loggateway.Str("collection_id", col.ID),
+			loggateway.Str("doc_id", doc.ID))
+		return false
+	}
 	if !s.usesVaultEmbeddingBackfill(embedder, col, doc, chunkSize, chunkOverlap, chunkStrategy) {
 		return s.reembedOneDocument(ctx, uc, embedder, col, doc, chunkSize, chunkOverlap, chunkStrategy, flow)
 	}

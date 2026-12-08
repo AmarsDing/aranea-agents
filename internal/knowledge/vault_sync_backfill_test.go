@@ -3,6 +3,7 @@ package knowledge
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	bizknowledge "aranea-agents/internal/biz/knowledge"
@@ -80,5 +81,23 @@ func TestVaultSyncApplier_BackfillDocEmbeddings_RequiresSemanticLayer(t *testing
 	doc := bizknowledge.Document{ID: "d1", ContentText: testVaultMD, ChunkCount: 1}
 	if err := applier.BackfillDocEmbeddings(context.Background(), bizknowledge.Collection{ID: "c"}, doc); err == nil {
 		t.Fatal("backfill on a lexical collection must fail")
+	}
+}
+
+// 补向量与同步链同一个单篇上限：超限正文直接拒绝，不调嵌入服务。
+func TestVaultSyncApplier_BackfillDocEmbeddings_RespectsChunkLimit(t *testing.T) {
+	repo := newVaultSyncMemRepo()
+	vault := bizknowledge.Collection{ID: "col1", RootPath: t.TempDir(), EmbeddingModel: "m", Dim: 3}
+	emb := &vaultSyncStubEmbedder{dim: 3}
+	applier := newTestApplier(repo, emb)
+	huge := strings.Repeat("x", bizknowledge.DefaultMaxChunksPerDoc*maxChunkBodyBytesPerChunk+1)
+	doc := bizknowledge.Document{ID: "d1", CollectionID: vault.ID, ContentText: huge, ChunkCount: 1}
+
+	err := applier.BackfillDocEmbeddings(context.Background(), vault, doc)
+	if !isChunkLimitExceededErr(err) {
+		t.Fatalf("err=%v, want chunk limit exceeded", err)
+	}
+	if emb.calls != 0 {
+		t.Fatalf("oversized doc must not call the embedder, calls=%d", emb.calls)
 	}
 }

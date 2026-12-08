@@ -143,3 +143,32 @@ func TestRepairOneDocument_TeamCollectionUsesGenericPipeline(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, svc.usesVaultEmbeddingBackfill(svc.embedder, col, biz.KnowledgeDocument{ChunkCount: 4}, 0, 0, ""))
 }
+
+// 本地库里同步链拒收（error）的文档：即使块被清理后「没有块、有正文」，索引修复
+// 也不得替它重建索引（2026-12-08 回归：两篇 10MB HTML 被通用管线重切出 4.2 万块）。
+func TestRepairPendingKnowledgeIndexes_SkipsLocalVaultErrorDocs(t *testing.T) {
+	repo := newReembedRepo()
+	seedLocalVault(t, repo, "c-vault")
+	_, err := repo.EnableCollectionSemantic(context.Background(), "c-vault", "BAAI/bge-m3", 3)
+	require.NoError(t, err)
+	_, err = repo.CreateDocument(context.Background(), biz.KnowledgeDocument{
+		ID: "huge", CollectionID: "c-vault", Source: "huge.html", RelPath: "huge.html",
+		ContentText: "# 超大文件\n\n正文", Status: "error", ChunkCount: 0,
+		ErrorMessage: "document chunk count exceeds limit", CreatedAt: "2026-12-08T00:00:00Z",
+	})
+	require.NoError(t, err)
+	svc, _ := newSemanticService(repo, semanticStubEmbedder{model: "BAAI/bge-m3", dim: 3, configured: true})
+	stub := newVaultBackfillStub()
+	svc.SetVaultSyncController(stub)
+
+	repaired, failed, err := svc.RepairPendingKnowledgeIndexes(context.Background(), 20)
+	require.NoError(t, err)
+	require.Zero(t, repaired)
+	require.Zero(t, failed, "a vault-rejected doc must be skipped, not counted as a failure every pass")
+	require.Empty(t, repo.insertedFor("huge"), "rejected local vault doc must not be re-chunked")
+	_, tried := stub.called("huge")
+	require.False(t, tried)
+	d, err := repo.GetDocument(context.Background(), "huge")
+	require.NoError(t, err)
+	require.Equal(t, "error", d.Status)
+}
