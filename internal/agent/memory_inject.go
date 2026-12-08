@@ -386,6 +386,9 @@ func newMemoryInjectBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callbacks.Cal
 				survivedFactIDs = result.ProfileFactIDs
 			}
 			ctx = bumpFactInjectedCounts(ctx, deps, survivedFactIDs)
+			// 记忆页「最近几轮实际带了什么」：把本轮带进上下文的事实 id 记在 invocation 上，
+			// L0 快照写 metadata 时一并落库（同一 turn 后续的模型调用复用同一批记忆）。
+			rememberInjectedFactIDs(ctx, survivedFactIDs)
 			if keptRecall {
 				// FR-10.5: trigger memory reconsolidation for the recalled L4 entities
 				// (async, once per turn — must never block the model call).

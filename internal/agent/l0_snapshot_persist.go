@@ -155,7 +155,7 @@ func persistL0AssemblySnapshot(ctx context.Context, deps TRPCBuilderDeps, ag biz
 	}
 
 	rt := memoryRuntimeContext(inv, ag)
-	metaJSON := l0SnapshotMetadataJSON(callIndex, inv.InvocationID)
+	metaJSON := l0SnapshotMetadataJSON(callIndex, inv.InvocationID, injectedFactIDsFromInvocation(inv))
 	segsJSON := buildL0SegmentsSummaryJSON(messages)
 
 	in := biz.L0AssemblySnapshotInsert{
@@ -329,6 +329,45 @@ func l0SnapshotPendingForCall(inv *trpcagent.Invocation, callIndex int) (l0Snaps
 	return p, ok && strings.TrimSpace(p.ID) != ""
 }
 
+// injectedFactIDsStateKey 存本轮注入上下文的事实 id（记忆页 P3：哪一轮带了哪几条）。
+const injectedFactIDsStateKey = "aranea.memory.injected_fact_ids"
+
+// maxSnapshotInjectedFactIDs 限制写进快照 metadata 的事实 id 数，防止 metadata 过大。
+const maxSnapshotInjectedFactIDs = 40
+
+// rememberInjectedFactIDs 把本轮注入的事实 id 记在 invocation 上（没有 invocation 时什么也不做）。
+func rememberInjectedFactIDs(ctx context.Context, factIDs []string) {
+	if len(factIDs) == 0 {
+		return
+	}
+	inv, ok := trpcagent.InvocationFromContext(ctx)
+	if !ok || inv == nil {
+		return
+	}
+	ids := make([]string, 0, len(factIDs))
+	for _, id := range factIDs {
+		if id = strings.TrimSpace(id); id != "" {
+			ids = append(ids, id)
+		}
+		if len(ids) == maxSnapshotInjectedFactIDs {
+			break
+		}
+	}
+	inv.SetState(injectedFactIDsStateKey, ids)
+}
+
+func injectedFactIDsFromInvocation(inv *trpcagent.Invocation) []string {
+	if inv == nil {
+		return nil
+	}
+	if v, ok := inv.GetState(injectedFactIDsStateKey); ok {
+		if ids, ok := v.([]string); ok {
+			return ids
+		}
+	}
+	return nil
+}
+
 func l0SnapshotPendingMap(inv *trpcagent.Invocation) map[int]l0SnapshotPending {
 	if inv == nil {
 		return map[int]l0SnapshotPending{}
@@ -374,13 +413,16 @@ func l0SpanID(ctx context.Context) string {
 	return ""
 }
 
-func l0SnapshotMetadataJSON(callIndex int, invocationID string) string {
+func l0SnapshotMetadataJSON(callIndex int, invocationID string, injectedFactIDs []string) string {
 	meta := map[string]any{
 		"phase":            biz.L0SnapshotObservePhase,
 		"model_call_index": callIndex,
 	}
 	if id := strings.TrimSpace(invocationID); id != "" {
 		meta["invocation_id"] = id
+	}
+	if len(injectedFactIDs) > 0 {
+		meta["injected_fact_ids"] = injectedFactIDs
 	}
 	b, err := json.Marshal(meta)
 	if err != nil {
