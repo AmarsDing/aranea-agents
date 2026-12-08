@@ -97,6 +97,12 @@ func (s *VaultSyncSupervisor) ReindexVault(ctx context.Context, vault bizknowled
 	return s.runner.ReindexVault(ctx, vault)
 }
 
+// BackfillVaultEmbeddings 本地库单文档补向量（按同步链分块形状，不重切块）。
+// service 层启用语义层与索引修复对本地库走这里，见 VaultSyncApplier.BackfillDocEmbeddings。
+func (s *VaultSyncSupervisor) BackfillVaultEmbeddings(ctx context.Context, vault bizknowledge.Collection, doc bizknowledge.Document) error {
+	return s.runner.applier.BackfillDocEmbeddings(ctx, vault, doc)
+}
+
 // Stop 停止全部同步循环（进程关闭时调用；幂等）。
 func (s *VaultSyncSupervisor) Stop() {
 	s.mu.Lock()

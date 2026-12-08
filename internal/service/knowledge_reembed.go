@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 
 	v1 "aranea-agents/api/kratos/knowledge/v1"
 	"aranea-agents/internal/biz"
@@ -82,7 +83,7 @@ func (s *KnowledgeService) ReembedDocuments(ctx context.Context, req *v1.Reembed
 			loggateway.StepID("knowledge.reembed.worker_exit"),
 			loggateway.Str("collection_id", col.ID))
 		for _, doc := range docs {
-			s.reembedOneDocument(reembedCtx, uc, embedder, col, doc, req.GetChunkSize(), req.GetChunkOverlap(), req.GetChunkStrategy(), flow)
+			s.repairOneDocument(reembedCtx, uc, embedder, col, doc, req.GetChunkSize(), req.GetChunkOverlap(), req.GetChunkStrategy(), flow)
 		}
 		flow.LogDone("knowledge.reembed.done", "文档重嵌入完成",
 			event.P("collection_id", col.ID),
@@ -148,6 +149,8 @@ func (s *KnowledgeService) EnableCollectionSemantic(ctx context.Context, req *v1
 
 	embedder := s.embedder
 	uc := s.uc
+	// 绑定已落库：后台补向量要看到新的模型与维度（本地库补向量按它判定语义层）。
+	col.EmbeddingModel, col.Dim = model, dim
 	reembedCtx := appctx.Ctx()
 	safego.Go(reembedCtx, "knowledge-enable-semantic", func() {
 		s.lg.Info("knowledge enable-semantic worker started", // K7 启动
@@ -158,7 +161,7 @@ func (s *KnowledgeService) EnableCollectionSemantic(ctx context.Context, req *v1
 			loggateway.StepID("knowledge.collection.enable_semantic"),
 			loggateway.Str("collection_id", col.ID))
 		for _, doc := range docs {
-			s.reembedOneDocument(reembedCtx, uc, embedder, col, doc, 0, 0, "", flow)
+			s.repairOneDocument(reembedCtx, uc, embedder, col, doc, 0, 0, "", flow)
 		}
 		flow.LogDone("knowledge.collection.enable_semantic", "集合语义层启用",
 			event.P("collection_id", col.ID),
@@ -182,6 +185,7 @@ func (s *KnowledgeService) RepairPendingKnowledgeIndexes(ctx context.Context, li
 		return 0, 0, err
 	}
 	flow := s.knowledgeFlow(ctx)
+	now := time.Now()
 	for _, col := range cols {
 		if repaired+failed >= limit {
 			break
@@ -217,7 +221,20 @@ func (s *KnowledgeService) RepairPendingKnowledgeIndexes(ctx context.Context, li
 				}
 				continue
 			}
-			if s.reembedOneDocument(ctx, s.uc, embedder, col, doc, 0, 0, "", flow) {
+			// 本地库里已有块、只缺向量：按同步链形状补向量，块不动（不重建块索引）。
+			// 补向量失败会加深熔断：退避窗口内跳过，不占本轮配额、不反复打嵌入服务。
+			if s.usesVaultEmbeddingBackfill(embedder, col, doc, 0, 0, "") {
+				if !bizknowledge.EmbedCircuitAllow(doc.EmbedFailCount, doc.EmbedLastTried, now) {
+					continue
+				}
+				if s.repairOneDocument(ctx, s.uc, embedder, col, doc, 0, 0, "", flow) {
+					repaired++
+				} else {
+					failed++
+				}
+				continue
+			}
+			if s.repairOneDocument(ctx, s.uc, embedder, col, doc, 0, 0, "", flow) {
 				if err := s.uc.RebuildCurrentBlockIndex(ctx, doc.ID); err != nil {
 					s.lg.Warn("索引修复完成，链接索引等待修复", loggateway.StepID("knowledge.index_repair"), loggateway.Str("doc_id", doc.ID), loggateway.Err(err))
 				}
@@ -259,6 +276,60 @@ func (s *KnowledgeService) currentEmbedderDim(ctx context.Context) int {
 		}
 	}
 	return s.embedder.Dim()
+}
+
+// vaultEmbeddingBackfiller 本地库补向量能力（VaultSyncSupervisor 实现；可选接口，
+// 未装配或测试替身不实现时退回通用重嵌入管线）。
+type vaultEmbeddingBackfiller interface {
+	BackfillVaultEmbeddings(ctx context.Context, vault biz.KnowledgeCollection, doc biz.KnowledgeDocument) error
+}
+
+// isLocalVaultCollection 本地文件夹库：文件系统为真相源，分块形状归同步链
+// （Markdown 结构 + 确定性块 ID「<doc>-ch-<n>」）。
+func isLocalVaultCollection(col biz.KnowledgeCollection) bool {
+	return col.VaultBackend != bizknowledge.VaultBackendTeam && strings.TrimSpace(col.RootPath) != ""
+}
+
+// usesVaultEmbeddingBackfill 本地库里已有块、只需补向量，且调用方没指定新的分块形状
+// 时走同步链补向量；否则走通用重嵌入管线（团队库、没有块的文档、显式重切块）。
+func (s *KnowledgeService) usesVaultEmbeddingBackfill(embedder knowledge.Embedder, col biz.KnowledgeCollection, doc biz.KnowledgeDocument, chunkSize, chunkOverlap int32, chunkStrategy string) bool {
+	if embedder == nil || !isLocalVaultCollection(col) || doc.ChunkCount <= 0 {
+		return false
+	}
+	if chunkSize > 0 || chunkOverlap > 0 || strings.TrimSpace(chunkStrategy) != "" {
+		return false
+	}
+	_, ok := s.vaultSync.(vaultEmbeddingBackfiller)
+	return ok
+}
+
+// repairOneDocument 单文档修复分派。本地库文档若走通用管线，会被按 512 字符
+// 重切、块 ID 全部换掉，与同步链产出的块形状不一致（下次文件变更又切回
+// Markdown 结构），块引用与块级链接随之失效——所以本地库只补向量。
+func (s *KnowledgeService) repairOneDocument(ctx context.Context, uc *biz.KnowledgeUsecase, embedder knowledge.Embedder, col biz.KnowledgeCollection, doc biz.KnowledgeDocument, chunkSize, chunkOverlap int32, chunkStrategy string, flow *event.TraceEmitter) bool {
+	if !s.usesVaultEmbeddingBackfill(embedder, col, doc, chunkSize, chunkOverlap, chunkStrategy) {
+		return s.reembedOneDocument(ctx, uc, embedder, col, doc, chunkSize, chunkOverlap, chunkStrategy, flow)
+	}
+	release, err := s.acquireJob(ctx, &s.reembedRuns, doc.ID, knowledgeReembedJobKey(doc.ID),
+		"reembed already running for document %s", doc.ID)
+	if err != nil {
+		s.lg.Warn("vault embedding backfill skipped: job lock not acquired",
+			loggateway.StepID("knowledge.reembed.lock"),
+			loggateway.Str("doc_id", doc.ID),
+			loggateway.Err(err))
+		return false
+	}
+	defer release()
+	backfiller := s.vaultSync.(vaultEmbeddingBackfiller)
+	if err := backfiller.BackfillVaultEmbeddings(ctx, col, doc); err != nil {
+		s.lg.Warn("vault embedding backfill failed",
+			loggateway.StepID("knowledge.reembed.vault_backfill"),
+			loggateway.Str("collection_id", col.ID),
+			loggateway.Str("doc_id", doc.ID),
+			loggateway.Err(err))
+		return false
+	}
+	return true
 }
 
 // reembedOneDocument 单文档串行管线：indexing+WS → BuildIndexedChunks(content_text)
