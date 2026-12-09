@@ -90,6 +90,7 @@ func (acpSessionFactory) ResumeCheckout(ctx context.Context, task *agentbridge.C
 }
 
 func (acpSessionFactory) FinishCheckout(ctx context.Context, taskID string) error {
+	fleet.RevokeTaskTokens(taskID) // 任务结束：收回 ACP 子进程的回连令牌
 	if fl := fleetBridge.Load(); fl != nil {
 		return fl.FinishCodingCheckout(ctx, taskID)
 	}
@@ -117,6 +118,33 @@ func (acpSessionFactory) Spawn(ctx context.Context, agent *agentbridge.CodingAge
 			env = fl.ToolEnvForACP(agent.Command, env) // 编码工具页存的 API Key（如 DeepSeek Harness）
 		}
 		args, env = fleet.NativeMemoryIsolationForACPMap(agent.Command, args, env)
+		if fl := fleetBridge.Load(); fl != nil && isClaudeACPCommand(agent.Command) {
+			// 编码工具页把 Claude Code 设成走 aranea 网关：注入网关地址与任务级密钥（算作 API 方式，满足 D2）
+			gwEnv, err := fl.GatewayEnvForACP("claude", agentbridge.TaskIDFromContext(ctx), env)
+			if err != nil {
+				return nil, sanitizeBridgeError(err)
+			}
+			if gwEnv != nil {
+				env = gwEnv
+			}
+		}
+		if isClaudeACPCommand(agent.Command) && !claudeACPHasAPIAuth(env) {
+			return nil, errClaudeACPNeedsKey()
+		}
+		hint := ""
+		if fl := fleetBridge.Load(); fl != nil {
+			// 让 ACP 方式运行的任务也能 fleetctl delegate：任务级令牌 + fleetctl 所在目录进 PATH
+			if extra := fl.TaskCLIEnv(agentbridge.TaskIDFromContext(ctx), os.Getenv("PATH")); extra != nil {
+				merged := make(map[string]string, len(env)+len(extra))
+				for k, v := range env {
+					merged[k] = v
+				}
+				for k, v := range extra {
+					merged[k] = v
+				}
+				env, hint = merged, delegateHint
+			}
+		}
 		client, err := acp.Start(ctx, acp.SpawnOptions{
 			Command: resolveLaunchCommand(agent.Command),
 			Args:    args,
@@ -125,7 +153,7 @@ func (acpSessionFactory) Spawn(ctx context.Context, agent *agentbridge.CodingAge
 		if err != nil {
 			return nil, sanitizeBridgeError(err)
 		}
-		session = &acpSession{client: client}
+		session = &acpSession{client: client, firstPromptSuffix: hint}
 	}
 	return sanitizedBridgeSession{ACPSession: session}, nil
 }
@@ -218,6 +246,8 @@ type acpSession struct {
 	mu        sync.Mutex
 	sessID    string // session/new 或 session/load 返回的真实 ACP 会话 ID
 	collector *acpEventCollector
+	// firstPromptSuffix 只在第一次提示后面附上（转派说明）
+	firstPromptSuffix string
 }
 
 // Prepare 创建真实 ACP 会话；Prompt 复用此会话，不重复调用 session/new。
@@ -287,6 +317,12 @@ func (s *acpSession) Prompt(ctx context.Context, cwd, prompt string, h agentbrid
 		collector.setHandler(h)
 	}
 
+	s.mu.Lock()
+	if s.firstPromptSuffix != "" {
+		prompt += s.firstPromptSuffix
+		s.firstPromptSuffix = ""
+	}
+	s.mu.Unlock()
 	stopReason, err := s.client.Prompt(ctx, sessID, prompt)
 	if err != nil {
 		return "", err

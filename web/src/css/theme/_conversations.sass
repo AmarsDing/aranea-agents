@@ -439,6 +439,18 @@
 .cc-sel--on
   color: var(--nt-accent)
 
+// 工具行里的图标按钮（与筛选同形）
+button.cc-sel
+  padding: 0
+  background: none
+  border: 0
+  font: inherit
+  cursor: pointer
+
+  &:focus-visible
+    outline: 2px solid var(--nt-focus-ring)
+    outline-offset: 2px
+
 .cc-chips
   display: flex
   flex-wrap: wrap

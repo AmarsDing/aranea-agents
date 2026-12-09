@@ -77,6 +77,24 @@ export interface AgentPreset {
   keyName: string;
   hostEnv: string;
   host: string;
+  /** 能改走 aranea 网关；gatewayTarget 空 = 官方订阅，gatewaySmall 空 = 同 gatewayTarget */
+  supportsGateway: boolean;
+  gatewayTarget: string;
+  gatewaySmall: string;
+}
+
+/** 编码工具能接的一个网关模型（成员或路由组）。remainingPct -1 = 额度未知。 */
+export interface GatewayChoice {
+  id: string;
+  kind: 'member' | 'group';
+  label: string;
+  authKind: string;
+  plan: boolean;
+  remainingPct: number;
+  resetAt: string;
+  tokens5h: number;
+  members: string[];
+  strategy: string;
 }
 
 /** 一个可选模型：名称与版本、说明、支持的思考强度（空 = 用工具级档位）。 */
@@ -475,6 +493,9 @@ const presetOf = (r: Raw): AgentPreset => ({
   keyName: s(r.keyName),
   hostEnv: s(r.hostEnv),
   host: s(r.host),
+  supportsGateway: b(r.supportsGateway),
+  gatewayTarget: s(r.gatewayTarget),
+  gatewaySmall: s(r.gatewaySmall),
 });
 
 const loginOf = (r: Raw): ToolLoginState => ({
@@ -550,6 +571,31 @@ export async function updateAgentSetting(
   effort: string,
 ): Promise<AgentPreset> {
   return presetOf(raw(await api.UpdateAgentSetting({ id, mode, args, autoUpdate, model, effort })));
+}
+
+/** 设某工具「用什么」：网关成员或路由组；target 空 = 改回官方订阅。 */
+export async function setAgentGateway(id: string, target: string, small = ''): Promise<AgentPreset> {
+  return presetOf(raw(await api.SetAgentGateway({ id, target, small })));
+}
+
+/** 编码工具能接的网关模型（含编码套餐额度读数与网关自记用量）。 */
+export async function listGatewayChoices(): Promise<{ items: GatewayChoice[]; ready: boolean }> {
+  const r = raw(await api.ListGatewayChoices({}));
+  return {
+    ready: b(r.gatewayReady),
+    items: raws(r.items as unknown[] | undefined).map((c) => ({
+      id: s(c.id),
+      kind: (s(c.kind) || 'member') as 'member' | 'group',
+      label: s(c.label),
+      authKind: s(c.authKind),
+      plan: b(c.plan),
+      remainingPct: typeof c.remainingPct === 'number' ? c.remainingPct : -1,
+      resetAt: s(c.resetAt),
+      tokens5h: Number(c.tokens5h ?? 0) || 0,
+      members: arr(c.members as string[] | undefined).map(s),
+      strategy: s(c.strategy),
+    })),
+  };
 }
 
 /** 工具可选的模型，每次实时取：source 是 api（厂商接口）/ tool（工具自己的列表命令）/ static（常用别名）。 */

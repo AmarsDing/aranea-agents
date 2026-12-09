@@ -237,7 +237,7 @@ func upstreamEndpointURL(m UpstreamMember, stream bool) string {
 		if strings.HasSuffix(base, "/chat/completions") {
 			return base
 		}
-		if strings.HasSuffix(base, "/v1") {
+		if hasAPIVersionSuffix(base) {
 			return base + "/chat/completions"
 		}
 		return base + "/v1/chat/completions"
@@ -245,7 +245,7 @@ func upstreamEndpointURL(m UpstreamMember, stream bool) string {
 		if strings.HasSuffix(base, "/responses") {
 			return base
 		}
-		if strings.HasSuffix(base, "/v1") {
+		if hasAPIVersionSuffix(base) {
 			return base + "/responses"
 		}
 		return base + "/v1/responses"
@@ -266,6 +266,20 @@ func upstreamEndpointURL(m UpstreamMember, stream bool) string {
 	default:
 		return base
 	}
+}
+
+// hasAPIVersionSuffix：地址已带版本段（/v1、智谱编码的 /v4、方舟的 /v3），只补资源路径。
+func hasAPIVersionSuffix(base string) bool {
+	i := strings.LastIndex(base, "/v")
+	if i < 0 || i+2 >= len(base) {
+		return false
+	}
+	for _, c := range base[i+2:] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func applyUpstreamAuthHeaders(req *http.Request, m UpstreamMember) {

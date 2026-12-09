@@ -332,6 +332,17 @@ func (g *Gateway) handleInference(w http.ResponseWriter, r *http.Request, protoI
 		writeGatewayError(w, protoIn, code, "routing_error", err.Error())
 		return
 	}
+	// 用途闸（D1/D4）：编码套餐只给编码命令行的密钥用，个人套餐不给局域网共享。
+	if kept, refused := filterForPurpose(routeRes.Candidates, vk.Purpose); refused > 0 {
+		if len(kept) == 0 {
+			g.lg.Warn("gateway request refused by plan scope",
+				loggateway.Str("model", requestedModel),
+				loggateway.Str("key_purpose", string(vk.Purpose)))
+			writeGatewayError(w, protoIn, http.StatusForbidden, "plan_scope", ErrPlanScope.Error())
+			return
+		}
+		routeRes.Candidates = kept
+	}
 
 	scopeKey := vk.WorkspaceID + "|" + req.SessionID + "|" + requestedModel
 	routeReq, redactedCount, redirectBlocked := g.applyRedaction(w, protoIn, vk.WorkspaceID, scopeKey, req, &routeRes)

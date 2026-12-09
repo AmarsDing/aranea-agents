@@ -31,6 +31,7 @@ type PersistedVirtualKey struct {
 	ExpiresAt      time.Time
 	Revoked        bool
 	RevokedAt      time.Time
+	Purpose        KeyPurpose
 }
 
 // PersistenceStore persists llmgateway routing state, virtual keys, and HMAC key material.
@@ -93,6 +94,12 @@ func (r *Router) HydrateFromStore(ctx context.Context) error {
 		if validateUpstreamBaseURL(m.BaseURL, allowLocal) != nil {
 			continue
 		}
+		// 用途与个人专属不落库，按凭据类型重新推出；地址配错的旧成员不再加载。
+		policed, perr := applyMemberPolicy(m)
+		if perr != nil {
+			continue
+		}
+		m = policed
 		key := memberStorageKey(m)
 		r.members[key] = m
 		if r.health[key] == nil {
@@ -249,6 +256,7 @@ func (ks *KeyStore) HydrateFromStore(ctx context.Context) error {
 			ExpiresAt:        rec.ExpiresAt,
 			Revoked:          rec.Revoked,
 			RevokedAt:        rec.RevokedAt,
+			Purpose:          rec.Purpose,
 			tokenHash:        rec.TokenHash,
 		}
 		ks.byID[rec.ID] = vk
@@ -279,6 +287,7 @@ func (ks *KeyStore) persistKey(vk *VirtualKey) error {
 		ExpiresAt:      vk.ExpiresAt,
 		Revoked:        vk.Revoked,
 		RevokedAt:      vk.RevokedAt,
+		Purpose:        vk.Purpose,
 	}); err != nil {
 		return fmt.Errorf("%w: %v", ErrPersistenceFailed, err)
 	}

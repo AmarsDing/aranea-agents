@@ -22,6 +22,7 @@ const _ = http.SupportPackageIsVersion1
 
 const OperationAgentBridgeServiceCancelTask = "/kratos.agentbridge.v1.AgentBridgeService/CancelTask"
 const OperationAgentBridgeServiceConfirmTaskPermission = "/kratos.agentbridge.v1.AgentBridgeService/ConfirmTaskPermission"
+const OperationAgentBridgeServiceContinueLocalSession = "/kratos.agentbridge.v1.AgentBridgeService/ContinueLocalSession"
 const OperationAgentBridgeServiceContinueTask = "/kratos.agentbridge.v1.AgentBridgeService/ContinueTask"
 const OperationAgentBridgeServiceCreateDraftPullRequest = "/kratos.agentbridge.v1.AgentBridgeService/CreateDraftPullRequest"
 const OperationAgentBridgeServiceDeleteAgent = "/kratos.agentbridge.v1.AgentBridgeService/DeleteAgent"
@@ -31,6 +32,7 @@ const OperationAgentBridgeServiceGetDraftPullRequestStatus = "/kratos.agentbridg
 const OperationAgentBridgeServiceGetTask = "/kratos.agentbridge.v1.AgentBridgeService/GetTask"
 const OperationAgentBridgeServiceListAgents = "/kratos.agentbridge.v1.AgentBridgeService/ListAgents"
 const OperationAgentBridgeServiceListDispatchTargets = "/kratos.agentbridge.v1.AgentBridgeService/ListDispatchTargets"
+const OperationAgentBridgeServiceListLocalSessions = "/kratos.agentbridge.v1.AgentBridgeService/ListLocalSessions"
 const OperationAgentBridgeServiceListProjects = "/kratos.agentbridge.v1.AgentBridgeService/ListProjects"
 const OperationAgentBridgeServiceListTaskCheckpoints = "/kratos.agentbridge.v1.AgentBridgeService/ListTaskCheckpoints"
 const OperationAgentBridgeServiceListTaskEvents = "/kratos.agentbridge.v1.AgentBridgeService/ListTaskEvents"
@@ -47,6 +49,8 @@ type AgentBridgeServiceHTTPServer interface {
 	CancelTask(context.Context, *CancelTaskRequest) (*CodingTask, error)
 	// ConfirmTaskPermission ConfirmTaskPermission 回答挂起的确认请求；没有挂起的请求时返回冲突（已经被别处回答过）。
 	ConfirmTaskPermission(context.Context, *ConfirmTaskPermissionRequest) (*CodingTask, error)
+	// ContinueLocalSession 把本机一段会话交给编码工具接着做
+	ContinueLocalSession(context.Context, *ContinueLocalSessionRequest) (*DispatchTaskResponse, error)
 	// ContinueTask 接着做：同工具继续 / 换工具接手 / 从检查点重来
 	ContinueTask(context.Context, *ContinueTaskRequest) (*DispatchTaskResponse, error)
 	CreateDraftPullRequest(context.Context, *CreateDraftPullRequestRequest) (*DraftPullRequest, error)
@@ -59,6 +63,8 @@ type AgentBridgeServiceHTTPServer interface {
 	ListAgents(context.Context, *emptypb.Empty) (*ListAgentsResponse, error)
 	// ListDispatchTargets 可派的编码工具与项目，附系统推荐
 	ListDispatchTargets(context.Context, *emptypb.Empty) (*ListDispatchTargetsResponse, error)
+	// ListLocalSessions 本机命令行会话：列出最近的（读本机文件，需管理权限）
+	ListLocalSessions(context.Context, *emptypb.Empty) (*ListLocalSessionsResponse, error)
 	ListProjects(context.Context, *emptypb.Empty) (*ListProjectsResponse, error)
 	ListTaskCheckpoints(context.Context, *GetTaskRequest) (*ListTaskCheckpointsResponse, error)
 	ListTaskEvents(context.Context, *ListTaskEventsRequest) (*ListTaskEventsResponse, error)
@@ -101,6 +107,8 @@ func RegisterAgentBridgeServiceHTTPServer(s *http.Server, srv AgentBridgeService
 	r.POST("/v1/agentbridge/dispatch-choice", _AgentBridgeService_SetDispatchChoice0_HTTP_Handler(srv))
 	r.GET("/v1/agentbridge/tasks/{id}/checkpoints", _AgentBridgeService_ListTaskCheckpoints0_HTTP_Handler(srv))
 	r.POST("/v1/agentbridge/tasks/{id}/continue", _AgentBridgeService_ContinueTask0_HTTP_Handler(srv))
+	r.GET("/v1/agentbridge/local-sessions", _AgentBridgeService_ListLocalSessions0_HTTP_Handler(srv))
+	r.POST("/v1/agentbridge/local-sessions/continue", _AgentBridgeService_ContinueLocalSession0_HTTP_Handler(srv))
 }
 
 func _AgentBridgeService_UpsertAgent0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
@@ -590,10 +598,53 @@ func _AgentBridgeService_ContinueTask0_HTTP_Handler(srv AgentBridgeServiceHTTPSe
 	}
 }
 
+func _AgentBridgeService_ListLocalSessions0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in emptypb.Empty
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAgentBridgeServiceListLocalSessions)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListLocalSessions(ctx, req.(*emptypb.Empty))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListLocalSessionsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _AgentBridgeService_ContinueLocalSession0_HTTP_Handler(srv AgentBridgeServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ContinueLocalSessionRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAgentBridgeServiceContinueLocalSession)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ContinueLocalSession(ctx, req.(*ContinueLocalSessionRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*DispatchTaskResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type AgentBridgeServiceHTTPClient interface {
 	CancelTask(ctx context.Context, req *CancelTaskRequest, opts ...http.CallOption) (rsp *CodingTask, err error)
 	// ConfirmTaskPermission ConfirmTaskPermission 回答挂起的确认请求；没有挂起的请求时返回冲突（已经被别处回答过）。
 	ConfirmTaskPermission(ctx context.Context, req *ConfirmTaskPermissionRequest, opts ...http.CallOption) (rsp *CodingTask, err error)
+	// ContinueLocalSession 把本机一段会话交给编码工具接着做
+	ContinueLocalSession(ctx context.Context, req *ContinueLocalSessionRequest, opts ...http.CallOption) (rsp *DispatchTaskResponse, err error)
 	// ContinueTask 接着做：同工具继续 / 换工具接手 / 从检查点重来
 	ContinueTask(ctx context.Context, req *ContinueTaskRequest, opts ...http.CallOption) (rsp *DispatchTaskResponse, err error)
 	CreateDraftPullRequest(ctx context.Context, req *CreateDraftPullRequestRequest, opts ...http.CallOption) (rsp *DraftPullRequest, err error)
@@ -606,6 +657,8 @@ type AgentBridgeServiceHTTPClient interface {
 	ListAgents(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListAgentsResponse, err error)
 	// ListDispatchTargets 可派的编码工具与项目，附系统推荐
 	ListDispatchTargets(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListDispatchTargetsResponse, err error)
+	// ListLocalSessions 本机命令行会话：列出最近的（读本机文件，需管理权限）
+	ListLocalSessions(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListLocalSessionsResponse, err error)
 	ListProjects(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListProjectsResponse, err error)
 	ListTaskCheckpoints(ctx context.Context, req *GetTaskRequest, opts ...http.CallOption) (rsp *ListTaskCheckpointsResponse, err error)
 	ListTaskEvents(ctx context.Context, req *ListTaskEventsRequest, opts ...http.CallOption) (rsp *ListTaskEventsResponse, err error)
@@ -651,6 +704,20 @@ func (c *AgentBridgeServiceHTTPClientImpl) ConfirmTaskPermission(ctx context.Con
 	pattern := "/v1/agentbridge/tasks/{id}/permission"
 	path := binding.EncodeURL(pattern, in, false)
 	opts = append(opts, http.Operation(OperationAgentBridgeServiceConfirmTaskPermission))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ContinueLocalSession 把本机一段会话交给编码工具接着做
+func (c *AgentBridgeServiceHTTPClientImpl) ContinueLocalSession(ctx context.Context, in *ContinueLocalSessionRequest, opts ...http.CallOption) (*DispatchTaskResponse, error) {
+	var out DispatchTaskResponse
+	pattern := "/v1/agentbridge/local-sessions/continue"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationAgentBridgeServiceContinueLocalSession))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
@@ -771,6 +838,20 @@ func (c *AgentBridgeServiceHTTPClientImpl) ListDispatchTargets(ctx context.Conte
 	pattern := "/v1/agentbridge/dispatch-targets"
 	path := binding.EncodeURL(pattern, in, true)
 	opts = append(opts, http.Operation(OperationAgentBridgeServiceListDispatchTargets))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListLocalSessions 本机命令行会话：列出最近的（读本机文件，需管理权限）
+func (c *AgentBridgeServiceHTTPClientImpl) ListLocalSessions(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*ListLocalSessionsResponse, error) {
+	var out ListLocalSessionsResponse
+	pattern := "/v1/agentbridge/local-sessions"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationAgentBridgeServiceListLocalSessions))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {

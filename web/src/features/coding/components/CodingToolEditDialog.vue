@@ -35,8 +35,15 @@
             </span>
           </label>
         </div>
+        <CodingToolGatewayPicker
+          v-if="preset.supportsGateway && open"
+          v-model:target="form.gatewayTarget"
+          v-model:small="form.gatewaySmall"
+          :tool="preset.id"
+        />
+        <!-- 走网关时模型由网关成员 / 路由组决定，不再选工具自己的模型 -->
         <CodingToolModelPicker
-          v-if="preset.supportsModel && open"
+          v-if="preset.supportsModel && open && !form.gatewayTarget"
           v-model:model="form.model"
           v-model:effort="form.effort"
           :preset="preset"
@@ -101,8 +108,9 @@ import AppDialog from '../../../components/common/AppDialog.vue';
 import type { CodingAgent } from '../api';
 import { upsertCodingAgent } from '../api';
 import type { AgentPreset, PermissionMode } from '../../fleet/api';
-import { errText, loginKind, toolIcon, updateAgentSetting } from '../../fleet/api';
+import { errText, loginKind, setAgentGateway, toolIcon, updateAgentSetting } from '../../fleet/api';
 import CodingToolModelPicker from './CodingToolModelPicker.vue';
+import CodingToolGatewayPicker from './CodingToolGatewayPicker.vue';
 
 // 运行台接入的工具的编辑页：只放用户真会改的四组，命令、协议等由运行台清单决定
 const open = defineModel<boolean>({ default: false });
@@ -125,6 +133,8 @@ const form = reactive({
   autoUpdate: false,
   model: '',
   effort: '',
+  gatewayTarget: '',
+  gatewaySmall: '',
 });
 const saving = ref(false);
 const error = ref('');
@@ -155,6 +165,8 @@ watch(open, (v) => {
     autoUpdate: props.preset.autoUpdate,
     model: props.preset.model,
     effort: props.preset.effort,
+    gatewayTarget: props.preset.gatewayTarget,
+    gatewaySmall: props.preset.gatewaySmall,
   });
 });
 
@@ -180,6 +192,9 @@ async function save() {
     });
     const args = form.args.trim() ? form.args.trim().split(/\s+/) : [];
     await updateAgentSetting(p.id, form.mode, args, form.autoUpdate, form.model.trim(), form.effort);
+    if (p.supportsGateway && (form.gatewayTarget !== p.gatewayTarget || form.gatewaySmall !== p.gatewaySmall)) {
+      await setAgentGateway(p.id, form.gatewayTarget, form.gatewaySmall);
+    }
     emit('saved');
     open.value = false;
   } catch (e) {

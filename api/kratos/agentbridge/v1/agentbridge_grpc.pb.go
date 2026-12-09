@@ -42,6 +42,8 @@ const (
 	AgentBridgeService_SetDispatchChoice_FullMethodName         = "/kratos.agentbridge.v1.AgentBridgeService/SetDispatchChoice"
 	AgentBridgeService_ListTaskCheckpoints_FullMethodName       = "/kratos.agentbridge.v1.AgentBridgeService/ListTaskCheckpoints"
 	AgentBridgeService_ContinueTask_FullMethodName              = "/kratos.agentbridge.v1.AgentBridgeService/ContinueTask"
+	AgentBridgeService_ListLocalSessions_FullMethodName         = "/kratos.agentbridge.v1.AgentBridgeService/ListLocalSessions"
+	AgentBridgeService_ContinueLocalSession_FullMethodName      = "/kratos.agentbridge.v1.AgentBridgeService/ContinueLocalSession"
 )
 
 // AgentBridgeServiceClient is the client API for AgentBridgeService service.
@@ -84,6 +86,10 @@ type AgentBridgeServiceClient interface {
 	ListTaskCheckpoints(ctx context.Context, in *GetTaskRequest, opts ...grpc.CallOption) (*ListTaskCheckpointsResponse, error)
 	// 接着做：同工具继续 / 换工具接手 / 从检查点重来
 	ContinueTask(ctx context.Context, in *ContinueTaskRequest, opts ...grpc.CallOption) (*DispatchTaskResponse, error)
+	// 本机命令行会话：列出最近的（读本机文件，需管理权限）
+	ListLocalSessions(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListLocalSessionsResponse, error)
+	// 把本机一段会话交给编码工具接着做
+	ContinueLocalSession(ctx context.Context, in *ContinueLocalSessionRequest, opts ...grpc.CallOption) (*DispatchTaskResponse, error)
 }
 
 type agentBridgeServiceClient struct {
@@ -314,6 +320,26 @@ func (c *agentBridgeServiceClient) ContinueTask(ctx context.Context, in *Continu
 	return out, nil
 }
 
+func (c *agentBridgeServiceClient) ListLocalSessions(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListLocalSessionsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListLocalSessionsResponse)
+	err := c.cc.Invoke(ctx, AgentBridgeService_ListLocalSessions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentBridgeServiceClient) ContinueLocalSession(ctx context.Context, in *ContinueLocalSessionRequest, opts ...grpc.CallOption) (*DispatchTaskResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DispatchTaskResponse)
+	err := c.cc.Invoke(ctx, AgentBridgeService_ContinueLocalSession_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentBridgeServiceServer is the server API for AgentBridgeService service.
 // All implementations must embed UnimplementedAgentBridgeServiceServer
 // for forward compatibility.
@@ -354,6 +380,10 @@ type AgentBridgeServiceServer interface {
 	ListTaskCheckpoints(context.Context, *GetTaskRequest) (*ListTaskCheckpointsResponse, error)
 	// 接着做：同工具继续 / 换工具接手 / 从检查点重来
 	ContinueTask(context.Context, *ContinueTaskRequest) (*DispatchTaskResponse, error)
+	// 本机命令行会话：列出最近的（读本机文件，需管理权限）
+	ListLocalSessions(context.Context, *emptypb.Empty) (*ListLocalSessionsResponse, error)
+	// 把本机一段会话交给编码工具接着做
+	ContinueLocalSession(context.Context, *ContinueLocalSessionRequest) (*DispatchTaskResponse, error)
 	mustEmbedUnimplementedAgentBridgeServiceServer()
 }
 
@@ -429,6 +459,12 @@ func (UnimplementedAgentBridgeServiceServer) ListTaskCheckpoints(context.Context
 }
 func (UnimplementedAgentBridgeServiceServer) ContinueTask(context.Context, *ContinueTaskRequest) (*DispatchTaskResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ContinueTask not implemented")
+}
+func (UnimplementedAgentBridgeServiceServer) ListLocalSessions(context.Context, *emptypb.Empty) (*ListLocalSessionsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListLocalSessions not implemented")
+}
+func (UnimplementedAgentBridgeServiceServer) ContinueLocalSession(context.Context, *ContinueLocalSessionRequest) (*DispatchTaskResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ContinueLocalSession not implemented")
 }
 func (UnimplementedAgentBridgeServiceServer) mustEmbedUnimplementedAgentBridgeServiceServer() {}
 func (UnimplementedAgentBridgeServiceServer) testEmbeddedByValue()                            {}
@@ -847,6 +883,42 @@ func _AgentBridgeService_ContinueTask_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentBridgeService_ListLocalSessions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBridgeServiceServer).ListLocalSessions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBridgeService_ListLocalSessions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBridgeServiceServer).ListLocalSessions(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentBridgeService_ContinueLocalSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ContinueLocalSessionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBridgeServiceServer).ContinueLocalSession(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBridgeService_ContinueLocalSession_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBridgeServiceServer).ContinueLocalSession(ctx, req.(*ContinueLocalSessionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentBridgeService_ServiceDesc is the grpc.ServiceDesc for AgentBridgeService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -941,6 +1013,14 @@ var AgentBridgeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ContinueTask",
 			Handler:    _AgentBridgeService_ContinueTask_Handler,
+		},
+		{
+			MethodName: "ListLocalSessions",
+			Handler:    _AgentBridgeService_ListLocalSessions_Handler,
+		},
+		{
+			MethodName: "ContinueLocalSession",
+			Handler:    _AgentBridgeService_ContinueLocalSession_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

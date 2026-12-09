@@ -28,6 +28,8 @@ const (
 	FleetService_StartToolLogin_FullMethodName     = "/kratos.fleet.v1.FleetService/StartToolLogin"
 	FleetService_GetToolLogin_FullMethodName       = "/kratos.fleet.v1.FleetService/GetToolLogin"
 	FleetService_CheckToolUpdate_FullMethodName    = "/kratos.fleet.v1.FleetService/CheckToolUpdate"
+	FleetService_SetAgentGateway_FullMethodName    = "/kratos.fleet.v1.FleetService/SetAgentGateway"
+	FleetService_ListGatewayChoices_FullMethodName = "/kratos.fleet.v1.FleetService/ListGatewayChoices"
 	FleetService_ListToolModels_FullMethodName     = "/kratos.fleet.v1.FleetService/ListToolModels"
 	FleetService_InstallAgent_FullMethodName       = "/kratos.fleet.v1.FleetService/InstallAgent"
 	FleetService_ListProjects_FullMethodName       = "/kratos.fleet.v1.FleetService/ListProjects"
@@ -91,6 +93,10 @@ type FleetServiceClient interface {
 	GetToolLogin(ctx context.Context, in *InstallAgentRequest, opts ...grpc.CallOption) (*ToolLoginState, error)
 	// 检查更新：查安装来源上的最新版本，与本机版本对比（结果看 latest_version / update_available）。
 	CheckToolUpdate(ctx context.Context, in *InstallAgentRequest, opts ...grpc.CallOption) (*AgentPreset, error)
+	// 编码工具改走 aranea 网关：设「用什么」（成员 / 路由组；空 = 官方订阅）。
+	SetAgentGateway(ctx context.Context, in *SetAgentGatewayRequest, opts ...grpc.CallOption) (*AgentPreset, error)
+	// 编码工具能接的网关模型（含编码套餐的额度读数与网关自记用量）。
+	ListGatewayChoices(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListGatewayChoicesResponse, error)
 	// 工具可选的模型：跑工具自己的模型列表命令。
 	ListToolModels(ctx context.Context, in *InstallAgentRequest, opts ...grpc.CallOption) (*ListToolModelsResponse, error)
 	InstallAgent(ctx context.Context, in *InstallAgentRequest, opts ...grpc.CallOption) (*AgentPreset, error)
@@ -219,6 +225,26 @@ func (c *fleetServiceClient) CheckToolUpdate(ctx context.Context, in *InstallAge
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AgentPreset)
 	err := c.cc.Invoke(ctx, FleetService_CheckToolUpdate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *fleetServiceClient) SetAgentGateway(ctx context.Context, in *SetAgentGatewayRequest, opts ...grpc.CallOption) (*AgentPreset, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AgentPreset)
+	err := c.cc.Invoke(ctx, FleetService_SetAgentGateway_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *fleetServiceClient) ListGatewayChoices(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListGatewayChoicesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListGatewayChoicesResponse)
+	err := c.cc.Invoke(ctx, FleetService_ListGatewayChoices_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -673,6 +699,10 @@ type FleetServiceServer interface {
 	GetToolLogin(context.Context, *InstallAgentRequest) (*ToolLoginState, error)
 	// 检查更新：查安装来源上的最新版本，与本机版本对比（结果看 latest_version / update_available）。
 	CheckToolUpdate(context.Context, *InstallAgentRequest) (*AgentPreset, error)
+	// 编码工具改走 aranea 网关：设「用什么」（成员 / 路由组；空 = 官方订阅）。
+	SetAgentGateway(context.Context, *SetAgentGatewayRequest) (*AgentPreset, error)
+	// 编码工具能接的网关模型（含编码套餐的额度读数与网关自记用量）。
+	ListGatewayChoices(context.Context, *emptypb.Empty) (*ListGatewayChoicesResponse, error)
 	// 工具可选的模型：跑工具自己的模型列表命令。
 	ListToolModels(context.Context, *InstallAgentRequest) (*ListToolModelsResponse, error)
 	InstallAgent(context.Context, *InstallAgentRequest) (*AgentPreset, error)
@@ -750,6 +780,12 @@ func (UnimplementedFleetServiceServer) GetToolLogin(context.Context, *InstallAge
 }
 func (UnimplementedFleetServiceServer) CheckToolUpdate(context.Context, *InstallAgentRequest) (*AgentPreset, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckToolUpdate not implemented")
+}
+func (UnimplementedFleetServiceServer) SetAgentGateway(context.Context, *SetAgentGatewayRequest) (*AgentPreset, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetAgentGateway not implemented")
+}
+func (UnimplementedFleetServiceServer) ListGatewayChoices(context.Context, *emptypb.Empty) (*ListGatewayChoicesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListGatewayChoices not implemented")
 }
 func (UnimplementedFleetServiceServer) ListToolModels(context.Context, *InstallAgentRequest) (*ListToolModelsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListToolModels not implemented")
@@ -1041,6 +1077,42 @@ func _FleetService_CheckToolUpdate_Handler(srv interface{}, ctx context.Context,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(FleetServiceServer).CheckToolUpdate(ctx, req.(*InstallAgentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _FleetService_SetAgentGateway_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetAgentGatewayRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FleetServiceServer).SetAgentGateway(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FleetService_SetAgentGateway_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FleetServiceServer).SetAgentGateway(ctx, req.(*SetAgentGatewayRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _FleetService_ListGatewayChoices_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FleetServiceServer).ListGatewayChoices(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FleetService_ListGatewayChoices_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FleetServiceServer).ListGatewayChoices(ctx, req.(*emptypb.Empty))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1857,6 +1929,14 @@ var FleetService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CheckToolUpdate",
 			Handler:    _FleetService_CheckToolUpdate_Handler,
+		},
+		{
+			MethodName: "SetAgentGateway",
+			Handler:    _FleetService_SetAgentGateway_Handler,
+		},
+		{
+			MethodName: "ListGatewayChoices",
+			Handler:    _FleetService_ListGatewayChoices_Handler,
 		},
 		{
 			MethodName: "ListToolModels",

@@ -34,7 +34,40 @@ const (
 	StrategyRotate RoutingStrategy = "rotate"
 	StrategyUsage  RoutingStrategy = "usage"
 	StrategyPace   RoutingStrategy = "pace"
+	// StrategySmart 先用额度最快重置的套餐（过期作废的先花），额度未知的其次，按量计费的放最后。
+	StrategySmart RoutingStrategy = "smart"
 )
+
+// UsageScope 说一个上游成员能给谁用（由条款决定，调用方不能放宽）。
+type UsageScope string
+
+const (
+	// ScopeAny：API Key 与本地模型，平台 Agent 与编码工具都能用。
+	ScopeAny UsageScope = ""
+	// ScopeCodingCLI：编码套餐，条款只允许在编码工具里用（aranea 自己的 Agent 不能用）。
+	ScopeCodingCLI UsageScope = "coding_cli"
+)
+
+// KeyPurpose 说一把虚拟密钥替谁调用模型。
+type KeyPurpose string
+
+const (
+	// PurposePlatform：aranea 自己的 Agent 与后台（默认；加这一列之前发的旧密钥也按它算）。
+	PurposePlatform KeyPurpose = ""
+	// PurposeCodingCLI：运行台/派活里启动的编码命令行（Claude Code、Codex、Gemini CLI）。
+	PurposeCodingCLI KeyPurpose = "coding_cli"
+	// PurposeLAN：分享给局域网里的其他人或设备。
+	PurposeLAN KeyPurpose = "lan"
+)
+
+// MemberPolicy 收拢一个成员的合规与额度事实（让 UpstreamMember 不超过 15 个字段）。
+// Scope 与 Personal 在登记时由 AuthKind 推出，调用方传什么都会被覆盖。
+type MemberPolicy struct {
+	Scope          UsageScope `json:"scope,omitempty"`
+	Personal       bool       `json:"personal,omitempty"`         // 个人套餐：不对局域网共享
+	QuotaSource    string     `json:"quota_source,omitempty"`     // zhipu = 官方额度接口；self = 网关自己记
+	QuotaUpdatedAt time.Time  `json:"quota_updated_at,omitempty"` // 零值 = 额度未知
+}
 
 // CanonicalToolCall represents a single model-invoked tool call across protocols.
 type CanonicalToolCall struct {
@@ -132,6 +165,7 @@ type UpstreamMember struct {
 	RemainingRatio float64        `json:"remaining_ratio,omitempty"`
 	WindowResetAt  time.Time      `json:"window_reset_at,omitempty"`
 	Pricing        MemberPricing  `json:"pricing,omitempty"`
+	Policy         MemberPolicy   `json:"policy,omitempty"`
 }
 
 // RoutingGroup pools multiple compliant UpstreamMembers behind one logical model ID.

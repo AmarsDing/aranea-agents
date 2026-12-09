@@ -279,7 +279,8 @@ func TestGatewayEndToEndCrossProtocolRedactFailoverAndSecurity(t *testing.T) {
 	gw := New(router, redactor, mw, keys, loggateway.NewNoop())
 	gw.allowLoopback = true
 
-	vk, err := keys.Issue("ws-1", "task-42", "claude", []string{"alias-dev", "redir"}, 9000, time.Hour)
+	// 组里 p2 是编码套餐：只有编码命令行用途的密钥能用（多套餐汇聚 P0 用途闸）。
+	vk, err := keys.IssueFor(PurposeCodingCLI, "ws-1", "task-42", "claude", []string{"alias-dev", "redir"}, 9000, time.Hour)
 	if err != nil {
 		t.Fatalf("issue key: %v", err)
 	}

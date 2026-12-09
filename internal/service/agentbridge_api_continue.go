@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 
 	v1 "aranea-agents/api/kratos/agentbridge/v1"
 	"aranea-agents/internal/biz/agentbridge"
@@ -18,6 +19,7 @@ func dispatchTargetToProto(t DispatchTarget) *v1.DispatchTarget {
 		AgentKey: t.AgentKey, DisplayName: t.DisplayName, Enabled: t.Enabled, Readiness: t.Readiness,
 		Quota: t.Quota, QuotaUsedPct: t.QuotaUsed, QuotaWindow: t.QuotaWindow, Structured: t.Structured,
 		ActiveTasks: int32(t.Active), PermissionMode: t.PermissionMode, Model: t.Model,
+		PermissionModes: t.PermissionModes,
 	}
 }
 
@@ -89,7 +91,9 @@ func (a *AgentBridgeAPI) SetDispatchChoice(ctx context.Context, req *v1.SetDispa
 			return nil, apierror.NotFound(apierror.DomainAgentBridge, "session not found")
 		}
 	}
-	if err := a.svc.SetDispatchChoice(ctx, req.GetSessionId(), req.GetToolCallId(), req.GetAgentKey(), req.GetProject()); err != nil {
+	if err := a.svc.SetDispatchChoice(ctx, req.GetSessionId(), req.GetToolCallId(), DispatchChoice{
+		AgentKey: req.GetAgentKey(), Project: req.GetProject(), WorkspaceMode: req.GetWorkspaceMode(), Permission: req.GetPermission(),
+	}); err != nil {
 		return nil, err
 	}
 	return &emptypb.Empty{}, nil
@@ -140,6 +144,46 @@ func (a *AgentBridgeAPI) ContinueTask(ctx context.Context, req *v1.ContinueTaskR
 	for _, c := range res.Candidates {
 		out.Candidates = append(out.Candidates, &v1.ProjectCandidate{Id: c.ID, Name: c.Name, Path: c.Path, Description: c.Description})
 	}
+	if res.Task != nil {
+		out.Task = a.taskToProto(res.Task)
+	}
+	return out, nil
+}
+
+// ListLocalSessions 列出本机最近的 Claude Code / Codex 会话。
+func (a *AgentBridgeAPI) ListLocalSessions(ctx context.Context, _ *emptypb.Empty) (*v1.ListLocalSessionsResponse, error) {
+	items, err := a.svc.ListLocalSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &v1.ListLocalSessionsResponse{Items: make([]*v1.LocalSession, 0, len(items))}
+	for _, it := range items {
+		out.Items = append(out.Items, &v1.LocalSession{
+			Tool: it.Tool, NativeId: it.NativeID, Title: it.Title, Cwd: it.CWD, Turns: int32(it.Turns),
+			UpdatedAt: it.UpdatedAt.UTC().Format(time.RFC3339), ProjectName: it.ProjectName,
+		})
+	}
+	return out, nil
+}
+
+// ContinueLocalSession 把本机一段会话交给编码工具接着做。
+func (a *AgentBridgeAPI) ContinueLocalSession(ctx context.Context, req *v1.ContinueLocalSessionRequest) (*v1.DispatchTaskResponse, error) {
+	in := LocalContinueInput{
+		Tool: req.GetTool(), NativeID: req.GetNativeId(), AgentKey: req.GetAgentKey(), Prompt: req.GetPrompt(),
+		WorkspaceMode: req.GetWorkspaceMode(), Permission: req.GetPermission(), RequestID: strings.TrimSpace(req.GetRequestId()),
+	}
+	if in.RequestID != "" {
+		actor, _, err := officeSubject(ctx)
+		if err != nil {
+			return nil, err
+		}
+		in.Actor = actor
+	}
+	res, err := a.svc.ContinueLocalSession(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	out := &v1.DispatchTaskResponse{RouteReason: res.RouteReason}
 	if res.Task != nil {
 		out.Task = a.taskToProto(res.Task)
 	}

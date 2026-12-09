@@ -1,4 +1,4 @@
-// 精灵派编码任务的确认卡：显示交给谁 / 为什么 / 项目 / 在哪做 / 权限；批准前把改选（或系统挑的工具）记到后端。
+// 精灵派编码任务的确认卡：显示交给谁 / 为什么 / 项目 / 在哪做 / 权限，每项可改；批准前把改选（或系统挑的工具）记到后端。
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia, createPinia } from 'pinia';
@@ -44,26 +44,35 @@ const step = (args: Record<string, unknown>): Step =>
     CompletedAt: null,
   }) as Step;
 
+const codex = {
+  agentKey: 'codex',
+  displayName: 'Codex',
+  enabled: true,
+  readiness: 'ready',
+  permissionMode: 'manual',
+  permissionModes: ['manual', 'full'],
+};
 const preview = {
-  agent: { agentKey: 'codex', displayName: 'Codex', enabled: true, readiness: 'ready', permissionMode: 'manual' },
+  agent: codex,
   reason: '选了 Codex：已登录，能直接干活',
   autoRouted: true,
   project: { name: 'aranea' },
   workspaceMode: 'isolated_worktree',
   problem: '',
-  agents: [
-    { agentKey: 'codex', displayName: 'Codex', enabled: true, readiness: 'ready' },
-    { agentKey: 'claude_code', displayName: 'Claude Code', enabled: true, readiness: 'need_login' },
-  ],
+  agents: [codex, { agentKey: 'claude_code', displayName: 'Claude Code', enabled: true, readiness: 'need_login' }],
   projects: [{ name: 'aranea' }, { name: 'web' }],
 };
 
-function mountCard(args: Record<string, unknown>) {
+function mountCard(args: Record<string, unknown>, toolName = 'coding_dispatch_task') {
   return mount(ConfirmBlock, {
     global: { plugins: [i18n], stubs: quasarStubs },
-    props: { step: step(args) },
+    props: { step: { ...step(args), ToolName: toolName } as Step },
   });
 }
+
+type SetupState = Record<string, unknown>;
+const cardState = (w: ReturnType<typeof mountCard>) =>
+  (w.findComponent({ name: 'CodingDispatchConfirm' }).vm as unknown as { $: { setupState: SetupState } }).$.setupState;
 
 describe('ConfirmBlock · coding dispatch', () => {
   beforeEach(() => {
@@ -72,25 +81,60 @@ describe('ConfirmBlock · coding dispatch', () => {
     setDispatchChoice.mockReset().mockResolvedValue(undefined);
   });
 
-  it('shows who, why, where and permissions instead of raw JSON', async () => {
+  it('shows who, why, project, where and permission instead of raw JSON', async () => {
     const w = mountCard({ project_name: 'aranea', task: '修样式' });
     await flushPromises();
     expect(previewDispatch).toHaveBeenCalledWith('', 'aranea');
     const text = w.text();
     expect(text).toContain('选了 Codex：已登录，能直接干活');
     expect(text).toContain('系统挑选');
-    expect(text).toContain('隔离工作树，不碰主检出');
-    expect(text).toContain('每步确认');
+    expect(text).toContain('在哪做');
+    expect(text).toContain('权限');
+    expect(w.findAll('.cdc__select')).toHaveLength(4);
     expect(w.find('.confirm-block__args').exists()).toBe(false);
+    expect(w.find('.cdc__warn').exists()).toBe(false);
   });
 
-  it('pins the system pick before approving, then emits the confirm', async () => {
+  it('pins the system pick (tool and its default permission) before approving', async () => {
     const w = mountCard({ project_name: 'aranea', task: '修样式' });
     await flushPromises();
     await w.find('.confirm-block__btn--approve').trigger('click');
     await flushPromises();
-    expect(setDispatchChoice).toHaveBeenCalledWith('sess-1', 'call-9', 'codex', '');
+    expect(setDispatchChoice).toHaveBeenCalledWith('sess-1', 'call-9', {
+      agentKey: 'codex',
+      project: '',
+      workspaceMode: '',
+      permission: 'manual',
+    });
     expect(w.emitted('confirm')?.[0]?.[0]).toMatchObject({ sessionId: 'sess-1', reply: expect.anything() });
+  });
+
+  it('sends the chosen workspace mode and permission, and states their consequences', async () => {
+    const w = mountCard({ agent_key: 'codex', project_name: 'aranea', task: '修样式' });
+    await flushPromises();
+    const state = cardState(w);
+    state.workspaceMode = 'project_dir';
+    state.permission = 'full';
+    await flushPromises();
+    expect(w.text()).toContain('直接改主检出');
+    expect(w.text()).toContain('完全放权');
+    await w.find('.confirm-block__btn--approve').trigger('click');
+    await flushPromises();
+    expect(setDispatchChoice).toHaveBeenCalledWith('sess-1', 'call-9', {
+      agentKey: '',
+      project: '',
+      workspaceMode: 'project_dir',
+      permission: 'full',
+    });
+  });
+
+  it('records nothing when the tool was named and nothing changed', async () => {
+    const w = mountCard({ agent_key: 'codex', project_name: 'aranea', task: '修样式' });
+    await flushPromises();
+    await w.find('.confirm-block__btn--approve').trigger('click');
+    await flushPromises();
+    expect(setDispatchChoice).not.toHaveBeenCalled();
+    expect(w.emitted('confirm')).toHaveLength(1);
   });
 
   it('does not record a choice when the user denies', async () => {
@@ -113,10 +157,7 @@ describe('ConfirmBlock · coding dispatch', () => {
   });
 
   it('leaves other tools on the generic card', async () => {
-    const w = mount(ConfirmBlock, {
-      global: { plugins: [i18n], stubs: quasarStubs },
-      props: { step: { ...step({ a: 1 }), ToolName: 'shell_exec' } as Step },
-    });
+    const w = mountCard({ a: 1 }, 'shell_exec');
     await flushPromises();
     expect(previewDispatch).not.toHaveBeenCalled();
     expect(w.find('.confirm-block__args').exists()).toBe(true);

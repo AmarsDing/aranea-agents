@@ -1,6 +1,7 @@
 package agentbridge
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -18,6 +19,8 @@ const (
 	ReadinessReady     = "ready"
 	ReadinessNeedLogin = "need_login"
 	ReadinessNeedTrust = "need_trust"
+	// ReadinessNeedAPIKey：Claude 的 ACP 方式没配 API Key（个人订阅只能在 Claude Code 自己的命令行里用，D2）。
+	ReadinessNeedAPIKey = "need_api_key"
 )
 
 // 额度节奏（与运行台 fleet.Verdict* 同值）。
@@ -164,6 +167,8 @@ func ReadinessPhrase(r string) string {
 		return "需要先登录"
 	case ReadinessNeedTrust:
 		return "需要先信任项目目录"
+	case ReadinessNeedAPIKey:
+		return "ACP 方式要配 API Key（个人订阅请用运行台里的 Claude Code）"
 	}
 	return "登录状态未知"
 }
@@ -209,4 +214,20 @@ func routeReason(best RouteCandidate, all []RouteCandidate) string {
 		reason += "。没选：" + strings.Join(skipped, "，")
 	}
 	return reason
+}
+
+type taskIDKey struct{}
+
+// WithTaskID 把正在启动的任务 ID 带给会话工厂（工厂据此给子进程发任务级的回连令牌）。
+func WithTaskID(ctx context.Context, taskID string) context.Context {
+	return context.WithValue(ctx, taskIDKey{}, taskID)
+}
+
+// TaskIDFromContext 取 WithTaskID 带的任务 ID（没有 = 空）。
+func TaskIDFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	id, _ := ctx.Value(taskIDKey{}).(string)
+	return id
 }

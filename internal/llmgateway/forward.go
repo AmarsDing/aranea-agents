@@ -44,7 +44,16 @@ func (g *Gateway) dispatchCandidates(
 				loggateway.Str("member_id", member.ID),
 				loggateway.Int("status", statusCode),
 				loggateway.Err(callErr))
-			g.router.RecordFailureForWorkspace(member.WorkspaceID, member.ID, statusCode, 0)
+			if f, ok := classifyUpstreamFailure(member, callErr); ok {
+				// 认得出的上游错误：额度用完写读数并冷却到重置，余额不足长冷却，都不走指数退避。
+				lastPublicMsg = f.publicMsg
+				if f.exhausted {
+					g.router.UpdateQuota(member.WorkspaceID, member.ID, 0, f.resetAt)
+				}
+				g.router.coolDownFor(member.WorkspaceID, member.ID, f.cooldown)
+			} else {
+				g.router.RecordFailureForWorkspace(member.WorkspaceID, member.ID, statusCode, 0)
+			}
 			if wroteStream {
 				cost := int64(0)
 				if resp != nil {
@@ -63,6 +72,7 @@ func (g *Gateway) dispatchCandidates(
 		g.router.RecordSuccess(vk.WorkspaceID, routeRes.GroupID, routeReq, member)
 		cost := computeCostMicroUSD(member, resp.Usage)
 		g.keys.SettleBudget(vk.ID, reservedMicro, cost)
+		g.router.recordMemberUsage(member, resp.Usage, cost)
 		ev := UsageEvent{
 			Timestamp:    time.Now().UTC(),
 			WorkspaceID:  vk.WorkspaceID,

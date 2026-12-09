@@ -331,6 +331,10 @@ func (s *AgentBridgeService) dispatchCodingInput(ctx context.Context, input agen
 	}
 	agentKeyResolved, projectName := s.resolveNames(res.Task.Workspace, res.Task.AgentID, res.Task.ProjectID)
 	if !res.Replayed {
+		// 用户给这个任务选了完全放权：工具的确认请求一律按「这个任务里都允许」答（确认请求要等绑定后才处理，这里先记上不会漏）
+		if input.Permission == agentbridge.PermissionFull {
+			s.always.Store(res.Task.ID, true)
+		}
 		if res.RouteReason != "" {
 			notes = append(notes, res.RouteReason)
 		}

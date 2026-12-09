@@ -559,6 +559,10 @@ func (u *Usecase) onWorkerExit(info TerminalInfo) {
 func (u *Usecase) HandleCLI(ctx context.Context, token, cmd string, args map[string]string) (string, error) {
 	s, ok := u.sessionByToken(token)
 	if !ok {
+		// ACP 方式运行的编码任务：只认转派两条命令
+		if taskID, isTask := taskOfToken(token); isTask && (cmd == "delegate" || cmd == "delegate-status") {
+			return u.cliDelegate(ctx, TerminalInfo{Role: "coding", TaskID: taskID}, cmd, args)
+		}
 		return "", apierror.Unauthorized(domain, "invalid fleet token")
 	}
 	info := s.Info()

@@ -58,6 +58,7 @@ type memberHealth struct {
 	cooldownUntil time.Time
 	consecutive   int
 	usedCount     int64
+	hours         []hourBucket // 网关自记用量（按小时，留 7 天）
 }
 
 // Router resolves models and routing groups into ordered compliant upstream candidates.
@@ -126,6 +127,10 @@ func (r *Router) RegisterMember(m UpstreamMember) error {
 	case AuthAPIKey, AuthCodingPlan, AuthLocalModel:
 	default:
 		return fmt.Errorf("%w: %q", ErrNonCompliantAuthSource, m.AuthKind)
+	}
+	m, err := applyMemberPolicy(m)
+	if err != nil {
+		return err
 	}
 	r.mu.Lock()
 	allowLocal := m.AuthKind == AuthLocalModel || r.allowLoopback
@@ -329,6 +334,8 @@ func (r *Router) ResolveForWorkspace(ctx context.Context, workspaceID string, re
 		sort.SliceStable(candidates, func(i, j int) bool {
 			return paceScore(candidates[i], now) > paceScore(candidates[j], now)
 		})
+	case StrategySmart:
+		sortSmart(candidates, now)
 	}
 	if preferredID != "" {
 		candidates = promoteMember(candidates, preferredID)
@@ -426,5 +433,6 @@ func (r *Router) isCoolingDownLocked(m UpstreamMember, now time.Time) bool {
 	if h := r.health[memberStorageKey(m)]; h != nil && now.Before(h.cooldownUntil) {
 		return true
 	}
-	return false
+	// 额度读数说用完了：冷却到窗口重置（读数过期后自动放开，等读取器刷新）。
+	return quotaExhausted(m, now)
 }

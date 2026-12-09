@@ -48,6 +48,9 @@ export type AgentPreset = {
   keyName: string | undefined;
   hostEnv: string | undefined;
   host: string | undefined;
+  supportsGateway: boolean | undefined;
+  gatewayTarget: string | undefined;
+  gatewaySmall: string | undefined;
 };
 
 // ToolModel 是一个可选模型：名称与版本、说明、支持的思考强度。
@@ -58,6 +61,32 @@ export type ToolModel = {
   efforts: string[] | undefined;
   defaultEffort: string | undefined;
   isDefault: boolean | undefined;
+};
+
+// SetAgentGatewayRequest 设某工具「用什么」：target 空 = 改回官方订阅。
+export type SetAgentGatewayRequest = {
+  id: string | undefined;
+  target: string | undefined;
+  small: string | undefined;
+};
+
+// GatewayChoice 是编码工具能接的一个网关模型（成员或路由组）及其额度事实。
+export type GatewayChoice = {
+  id: string | undefined;
+  kind: string | undefined;
+  label: string | undefined;
+  authKind: string | undefined;
+  plan: boolean | undefined;
+  remainingPct: number | undefined;
+  resetAt: string | undefined;
+  tokens5h: number | undefined;
+  members: string[] | undefined;
+  strategy: string | undefined;
+};
+
+export type ListGatewayChoicesResponse = {
+  items: GatewayChoice[] | undefined;
+  gatewayReady: boolean | undefined;
 };
 
 export type ListToolModelsResponse = {
@@ -613,6 +642,10 @@ export interface FleetService {
   GetToolLogin(request: InstallAgentRequest): Promise<ToolLoginState>;
   // 检查更新：查安装来源上的最新版本，与本机版本对比（结果看 latest_version / update_available）。
   CheckToolUpdate(request: InstallAgentRequest): Promise<AgentPreset>;
+  // 编码工具改走 aranea 网关：设「用什么」（成员 / 路由组；空 = 官方订阅）。
+  SetAgentGateway(request: SetAgentGatewayRequest): Promise<AgentPreset>;
+  // 编码工具能接的网关模型（含编码套餐的额度读数与网关自记用量）。
+  ListGatewayChoices(request: wellKnownEmpty): Promise<ListGatewayChoicesResponse>;
   // 工具可选的模型：跑工具自己的模型列表命令。
   ListToolModels(request: InstallAgentRequest): Promise<ListToolModelsResponse>;
   InstallAgent(request: InstallAgentRequest): Promise<AgentPreset>;
@@ -827,6 +860,43 @@ export function createFleetServiceClient(
         service: "FleetService",
         method: "CheckToolUpdate",
       }) as Promise<AgentPreset>;
+    },
+    SetAgentGateway(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/fleet/agents/${request.id}/gateway`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "FleetService",
+        method: "SetAgentGateway",
+      }) as Promise<AgentPreset>;
+    },
+    ListGatewayChoices(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/fleet/gateway/choices`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "FleetService",
+        method: "ListGatewayChoices",
+      }) as Promise<ListGatewayChoicesResponse>;
     },
     ListToolModels(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.id) {

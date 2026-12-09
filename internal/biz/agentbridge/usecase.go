@@ -54,6 +54,15 @@ type CheckoutFromRuntime interface {
 	PrepareCheckoutFrom(context.Context, *CodingTask, *CodingProject, CheckoutStart) (string, error)
 }
 
+// 派单的工作位置与权限档位（用户在确认卡上明确选的）。
+const (
+	WorkspaceIsolated   = "isolated_worktree"
+	WorkspaceProjectDir = "project_dir"
+	PermissionManual    = "manual"
+	PermissionAutoEdit  = "auto_edit"
+	PermissionFull      = "full"
+)
+
 // 检查点种类：每次运行前后各记一个工作树快照。
 const (
 	CheckpointRunStart = "run_start"
@@ -151,6 +160,11 @@ type DispatchInput struct {
 	// CheckpointLabel 是这次运行的检查点说明（给人看的那句要求）；空 = RawPrompt，再空 = Prompt。
 	// Prompt 可能已补了编码记忆或是一整份交接说明，不适合拿来当「从这里重来」的预填。
 	CheckpointLabel string
+	// WorkspaceMode：空 / isolated_worktree = Git 项目建隔离工作树（默认）；project_dir = 直接在项目目录里改。
+	// 只接受用户在确认卡或表单上明确选的值，模型给的参数不进这里。
+	WorkspaceMode string
+	// Permission：空 = 工具默认档位；manual / auto_edit / full 只对这一个任务生效。同上，只来自用户的选择。
+	Permission string
 }
 
 // DispatchResult 是派发出参。Candidates 非空表示项目名歧义（未落任务）。
@@ -215,8 +229,25 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 		if c := in.ContinueFrom; c != nil {
 			fields = append(fields, c.FromTaskID, c.Kind, c.Checkpoint)
 		}
+		if in.WorkspaceMode != "" || in.Permission != "" {
+			fields = append(fields, "ws="+in.WorkspaceMode, "perm="+in.Permission)
+		}
 		payload, _ := json.Marshal(fields)
 		request = DispatchIdentity{Fingerprint: fmt.Sprintf("%x", sha256.Sum256(payload)), Actor: in.RequestActor, OfficeTaskID: in.OfficeTaskID}
+	}
+	switch in.WorkspaceMode {
+	case "", WorkspaceIsolated:
+	case WorkspaceProjectDir:
+		if in.ContinueFrom != nil {
+			return nil, apierror.BadRequest(apierror.DomainAgentBridge, "接着做只能在隔离工作树里进行")
+		}
+	default:
+		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "unknown workspace mode: %s", in.WorkspaceMode)
+	}
+	switch in.Permission {
+	case "", PermissionManual, PermissionAutoEdit, PermissionFull:
+	default:
+		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "unknown permission: %s", in.Permission)
 	}
 	var repository DispatchRepo
 	if request.Fingerprint != "" {
@@ -288,7 +319,9 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 	cwd := project.Path
 	prepareCtx, cancelPrepare := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancelPrepare()
-	if from, ok := u.sessions.(CheckoutFromRuntime); ok && in.ContinueFrom != nil {
+	if in.WorkspaceMode == WorkspaceProjectDir {
+		// 用户明确选了直接在项目目录里改：不建隔离工作树
+	} else if from, ok := u.sessions.(CheckoutFromRuntime); ok && in.ContinueFrom != nil {
 		cwd, err = from.PrepareCheckoutFrom(prepareCtx, task, project, *in.ContinueFrom)
 		if err != nil {
 			u.failTaskFrom(StatusDispatched, task.ID, fmt.Sprintf("workspace preparation failed: %v", err))
@@ -320,7 +353,7 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 
 	// 子进程活到任务结束（Close / Kill 收尾），不能挂在调用方 ctx 上：ACP 会话用 exec.CommandContext 起进程，
 	// 派发请求一返回 ctx 就取消，适配器随即被杀，session/new 读到「管道已关闭」（2026-11-20 实测 claude-agent-acp）。
-	sess, err := u.sessions.Spawn(context.WithoutCancel(ctx), agent)
+	sess, err := u.sessions.Spawn(WithTaskID(context.WithoutCancel(ctx), task.ID), agentWithPermission(agent, in.Permission))
 	if err != nil {
 		u.failTaskFrom(StatusDispatched, task.ID, fmt.Sprintf("spawn failed: %v", err))
 		u.finishCheckout(task.ID)
@@ -409,6 +442,23 @@ func (u *AgentBridgeUsecase) checkpoint(taskID, kind, label string) {
 		u.lg.Warn("agentbridge checkpoint failed", loggateway.Str("task_id", taskID),
 			loggateway.Str("kind", kind), loggateway.Err(err))
 	}
+}
+
+// agentWithPermission 把这次任务的权限档位写进启动用的工具登记副本（运行台终端按它选启动参数）；空 = 工具默认。
+func agentWithPermission(agent *CodingAgent, permission string) *CodingAgent {
+	if permission == "" || agent == nil {
+		return agent
+	}
+	cp := *agent
+	switch permission {
+	case PermissionFull:
+		cp.DefaultAutonomy = "full"
+	case PermissionAutoEdit:
+		cp.DefaultAutonomy = "workspace"
+	case PermissionManual:
+		cp.DefaultAutonomy = "manual"
+	}
+	return &cp
 }
 
 // A durable request can return its recorded failure. A caller can inspect it
@@ -977,7 +1027,7 @@ func (u *AgentBridgeUsecase) ResumeTask(ctx context.Context, taskID, continuatio
 	}
 	taskResumeCtx, cancelResume := context.WithTimeout(ctx, 30*time.Second)
 	defer cancelResume()
-	sess, err := u.sessions.Spawn(taskResumeCtx, agent)
+	sess, err := u.sessions.Spawn(WithTaskID(taskResumeCtx, taskID), agent)
 	if err != nil {
 		u.failTaskFrom(StatusRunning, taskID, "acp resume provider unavailable")
 		u.notifyTerminal(taskID)

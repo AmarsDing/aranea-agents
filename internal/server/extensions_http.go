@@ -218,6 +218,10 @@ func (e *ExtensionsEndpoints) handleOverview(w http.ResponseWriter, r *http.Requ
 }
 
 func (e *ExtensionsEndpoints) handleRegisterMember(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		e.handleListMembers(w, r)
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeExtError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -341,11 +345,12 @@ func (e *ExtensionsEndpoints) handleIssueVirtualKey(w http.ResponseWriter, r *ht
 		return
 	}
 	var in struct {
-		TaskID         string   `json:"task_id"`
-		AgentKey       string   `json:"agent_key"`
-		AllowedModels  []string `json:"allowed_models"`
-		BudgetMicroUSD int64    `json:"budget_micro_usd"`
-		TTLMinutes     int      `json:"ttl_minutes"`
+		TaskID         string                `json:"task_id"`
+		AgentKey       string                `json:"agent_key"`
+		AllowedModels  []string              `json:"allowed_models"`
+		BudgetMicroUSD int64                 `json:"budget_micro_usd"`
+		TTLMinutes     int                   `json:"ttl_minutes"`
+		Purpose        llmgateway.KeyPurpose `json:"purpose"` // "" 平台 / coding_cli / lan
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
 		writeExtError(w, http.StatusBadRequest, "invalid json payload")
@@ -355,7 +360,7 @@ func (e *ExtensionsEndpoints) handleIssueVirtualKey(w http.ResponseWriter, r *ht
 	if ttl <= 0 {
 		ttl = 24 * time.Hour
 	}
-	vk, err := gw.Keys().Issue(wsID, strings.TrimSpace(in.TaskID), strings.TrimSpace(in.AgentKey), in.AllowedModels, in.BudgetMicroUSD, ttl)
+	vk, err := gw.Keys().IssueFor(in.Purpose, wsID, strings.TrimSpace(in.TaskID), strings.TrimSpace(in.AgentKey), in.AllowedModels, in.BudgetMicroUSD, ttl)
 	if err != nil {
 		writeGatewayMutationError(w, err)
 		return
@@ -375,6 +380,7 @@ func (e *ExtensionsEndpoints) handleIssueVirtualKey(w http.ResponseWriter, r *ht
 		"workspace_id":     vk.WorkspaceID,
 		"budget_micro_usd": vk.BudgetMicroUSD,
 		"expires_at":       vk.ExpiresAt,
+		"purpose":          vk.Purpose,
 		"fleet_env":        llmgateway.FleetGatewayEnv(baseURL, vk.Token),
 	})
 }
@@ -412,4 +418,51 @@ func writeGatewayMutationError(w http.ResponseWriter, err error) {
 
 func writeExtError(w http.ResponseWriter, status int, msg string) {
 	writeExtJSON(w, status, map[string]any{"error": msg})
+}
+
+// gatewayMemberView 是网关成员的只读视图（不含 Key）：用途、个人专属、额度读数与网关自记用量。
+type gatewayMemberView struct {
+	ID             string                    `json:"id"`
+	ProviderName   string                    `json:"provider_name"`
+	Model          string                    `json:"model"`
+	Protocol       llmgateway.Protocol       `json:"protocol"`
+	AuthKind       llmgateway.AuthSourceKind `json:"auth_kind"`
+	Shared         bool                      `json:"shared"` // 平台共享（非本工作区登记）
+	Policy         llmgateway.MemberPolicy   `json:"policy"`
+	RemainingRatio *float64                  `json:"remaining_ratio,omitempty"` // 读数新鲜时才给
+	WindowResetAt  *time.Time                `json:"window_reset_at,omitempty"`
+	Usage          llmgateway.MemberUsage    `json:"usage"`
+}
+
+func (e *ExtensionsEndpoints) handleListMembers(w http.ResponseWriter, r *http.Request) {
+	_, wsID, ok := e.requireAuthenticatedAdmin(w, r)
+	if !ok {
+		return
+	}
+	gw := ActiveLLMGateway()
+	if gw == nil {
+		writeExtError(w, http.StatusServiceUnavailable, "llm gateway not initialized")
+		return
+	}
+	rt := gw.Router()
+	members := rt.MembersForWorkspace(wsID)
+	out := make([]gatewayMemberView, 0, len(members))
+	now := time.Now()
+	for _, m := range members {
+		v := gatewayMemberView{
+			ID: m.ID, ProviderName: m.ProviderName, Model: m.Model, Protocol: m.Protocol,
+			AuthKind: m.AuthKind, Shared: m.WorkspaceID == "", Policy: m.Policy,
+			Usage: rt.MemberUsage(m.WorkspaceID, m.ID),
+		}
+		if !m.Policy.QuotaUpdatedAt.IsZero() && now.Sub(m.Policy.QuotaUpdatedAt) < 30*time.Minute {
+			ratio := m.RemainingRatio
+			v.RemainingRatio = &ratio
+			if !m.WindowResetAt.IsZero() {
+				at := m.WindowResetAt
+				v.WindowResetAt = &at
+			}
+		}
+		out = append(out, v)
+	}
+	writeExtJSON(w, http.StatusOK, map[string]any{"members": out})
 }

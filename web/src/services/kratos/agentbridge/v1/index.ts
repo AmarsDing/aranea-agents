@@ -247,6 +247,7 @@ export type DispatchTarget = {
   activeTasks: number | undefined;
   permissionMode: string | undefined;
   model: string | undefined;
+  permissionModes: string[] | undefined;
 };
 
 export type ListDispatchTargetsResponse = {
@@ -285,6 +286,8 @@ export type SetDispatchChoiceRequest = {
   toolCallId: string | undefined;
   agentKey: string | undefined;
   project: string | undefined;
+  workspaceMode: string | undefined;
+  permission: string | undefined;
 };
 
 // CodingCheckpoint 是任务隔离工作树的一个快照（每次运行前后各一个）。
@@ -298,6 +301,36 @@ export type CodingCheckpoint = {
   filesChanged: number | undefined;
   insertions: number | undefined;
   deletions: number | undefined;
+};
+
+// LocalSession 是本机命令行（Claude Code / Codex）的一段会话摘要（只读扫描对话记录，不读登录凭据）。
+export type LocalSession = {
+  tool: string | undefined;
+  nativeId: string | undefined;
+  title: string | undefined;
+  cwd: string | undefined;
+  turns: number | undefined;
+  updatedAt: string | undefined;
+  projectName: string | undefined;
+};
+
+export type ListLocalSessionsResponse = {
+  items: LocalSession[] | undefined;
+};
+
+// ContinueLocalSessionRequest：把本机一段会话交给登记的编码工具接着做。
+export type ContinueLocalSessionRequest = {
+  //
+  // Behaviors: REQUIRED
+  tool: string | undefined;
+  //
+  // Behaviors: REQUIRED
+  nativeId: string | undefined;
+  agentKey: string | undefined;
+  prompt: string | undefined;
+  workspaceMode: string | undefined;
+  permission: string | undefined;
+  requestId: string | undefined;
 };
 
 export type ListTaskCheckpointsResponse = {
@@ -403,6 +436,10 @@ export interface AgentBridgeService {
   ListTaskCheckpoints(request: GetTaskRequest): Promise<ListTaskCheckpointsResponse>;
   // 接着做：同工具继续 / 换工具接手 / 从检查点重来
   ContinueTask(request: ContinueTaskRequest): Promise<DispatchTaskResponse>;
+  // 本机命令行会话：列出最近的（读本机文件，需管理权限）
+  ListLocalSessions(request: wellKnownEmpty): Promise<ListLocalSessionsResponse>;
+  // 把本机一段会话交给编码工具接着做
+  ContinueLocalSession(request: ContinueLocalSessionRequest): Promise<DispatchTaskResponse>;
 }
 
 type RequestType = {
@@ -846,6 +883,40 @@ export function createAgentBridgeServiceClient(
       }, {
         service: "AgentBridgeService",
         method: "ContinueTask",
+      }) as Promise<DispatchTaskResponse>;
+    },
+    ListLocalSessions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/agentbridge/local-sessions`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AgentBridgeService",
+        method: "ListLocalSessions",
+      }) as Promise<ListLocalSessionsResponse>;
+    },
+    ContinueLocalSession(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/agentbridge/local-sessions/continue`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AgentBridgeService",
+        method: "ContinueLocalSession",
       }) as Promise<DispatchTaskResponse>;
     },
   };

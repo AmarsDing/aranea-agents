@@ -108,6 +108,10 @@
                 <option v-for="s in SORTS" :key="s" :value="s">{{ t(`cc.sort.${s}`) }}</option>
               </select>
             </label>
+            <button type="button" class="cc-sel" :aria-label="t('cc.import.open')" @click="importOpen = true">
+              <q-icon name="move_down" size="18px" aria-hidden="true" />
+              <q-tooltip>{{ t('cc.import.open') }}</q-tooltip>
+            </button>
           </span>
         </div>
         <div v-if="chips.length" class="cc-chips">
@@ -470,6 +474,7 @@
       @select="onContextMenuAction"
       @close="closeContextMenu"
     />
+    <CcImportDialog v-model="importOpen" @continued="cc.refresh" />
   </q-page>
 </template>
 
@@ -483,6 +488,7 @@ import { Notify } from 'quasar';
 import ChatWorkspace from '../features/chat/ChatWorkspace.vue';
 import { useProMode } from '../features/prefs/proMode';
 import CcBridgeView from '../features/conversations/components/CcBridgeView.vue';
+import CcImportDialog from '../features/conversations/components/CcImportDialog.vue';
 import CcFlowView from '../features/conversations/components/CcFlowView.vue';
 import CcComposer, { type ComposerPick } from '../features/conversations/components/CcComposer.vue';
 import CcFilesView from '../features/conversations/components/CcFilesView.vue';
@@ -535,6 +541,8 @@ const router = useRouter();
 const cc = useConversationCenter();
 
 const view = ref<View>('now');
+// 从本机 Claude Code / Codex 会话接着做
+const importOpen = ref(false);
 const q = ref('');
 const executor = ref('');
 const project = ref('');

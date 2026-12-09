@@ -136,6 +136,7 @@ export async function confirmCodingPermission(
 export type {
   CodingCheckpoint,
   DispatchTarget,
+  LocalSession,
   PreviewDispatchResponse,
 } from '../../services/kratos/agentbridge/v1/index';
 
@@ -152,13 +153,19 @@ export async function previewDispatch(agentKey: string, projectQuery: string) {
   });
 }
 
-/** 精灵派单确认卡上改选了工具 / 项目：批准前先记下，批准时按改选执行 */
-export async function setDispatchChoice(sessionId: string, toolCallId: string, agentKey: string, project: string) {
+/** 精灵派单确认卡上的改选（工具 / 项目 / 在哪做 / 权限）：批准前先记下，批准时按改选执行；空字段 = 不改 */
+export async function setDispatchChoice(
+  sessionId: string,
+  toolCallId: string,
+  choice: { agentKey?: string; project?: string; workspaceMode?: string; permission?: string },
+) {
   await createAgentBridgeService({ skipErrorNotify: true }).SetDispatchChoice({
     sessionId,
     toolCallId,
-    agentKey: agentKey || undefined,
-    project: project || undefined,
+    agentKey: choice.agentKey || undefined,
+    project: choice.project || undefined,
+    workspaceMode: choice.workspaceMode || undefined,
+    permission: choice.permission || undefined,
   });
 }
 
@@ -183,6 +190,32 @@ export async function continueCodingTask(req: {
     prompt: req.prompt,
     agentKey: req.agentKey || undefined,
     checkpoint: req.checkpoint || undefined,
+    requestId: req.requestId,
+  });
+}
+
+/** 本机最近的 Claude Code / Codex 会话（只读对话记录；需管理权限） */
+export async function listLocalSessions() {
+  const res = await createAgentBridgeService({ skipErrorNotify: true }).ListLocalSessions({});
+  return res.items ?? [];
+}
+
+/** 把本机一段会话交给登记的编码工具接着做 */
+export async function continueLocalSession(req: {
+  tool: string;
+  nativeId: string;
+  agentKey: string;
+  prompt: string;
+  workspaceMode: string;
+  requestId: string;
+}): Promise<DispatchTaskResponse> {
+  return createAgentBridgeService({ skipErrorNotify: true }).ContinueLocalSession({
+    tool: req.tool,
+    nativeId: req.nativeId,
+    agentKey: req.agentKey || undefined,
+    prompt: req.prompt || undefined,
+    workspaceMode: req.workspaceMode || undefined,
+    permission: undefined,
     requestId: req.requestId,
   });
 }

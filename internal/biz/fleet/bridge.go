@@ -78,6 +78,8 @@ func (u *Usecase) NewBridgeSession(agent *agentbridge.CodingAgent) (*BridgeSessi
 		if p.AutoEditFlag != "" {
 			b.mode = PermAutoEdit
 		}
+	case "manual": // 这次任务明确要逐项确认：不沿用工具设置里的放权档位
+		b.mode = PermManual
 	}
 	if len(agent.Args) > 0 {
 		b.args = agent.Args

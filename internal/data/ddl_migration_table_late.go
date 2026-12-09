@@ -797,4 +797,7 @@ var ddlMigrationsLate = []ddlMigration{
 	// 摘要模板标题（"# 0. Handoff Card"）的会话列表摘要。20261362–20261370 留给并行会话。幂等。
 	{Version: 20261371, Name: "session_summary_heading_backfill", SQL: "sql/migrations/20261371_session_summary_heading_backfill.sql"},
 	{Version: 20261372, Name: "office_event_occurrences", SQL: "sql/migrations/20261372_office_event_occurrences.sql"},
+	// 20261380 llmgateway_key_purpose（多套餐汇聚 P0）：虚拟密钥加用途列，编码套餐只给
+	// 编码命令行的密钥用；空值 = 平台自己的 Agent。20261373–20261379 留给并行会话。幂等。
+	{Version: 20261380, Name: "llmgateway_key_purpose", SQL: "sql/migrations/20261380_llmgateway_key_purpose.sql"},
 }

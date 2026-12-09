@@ -43,6 +43,7 @@ const OperationFleetServiceListAgentPresets = "/kratos.fleet.v1.FleetService/Lis
 const OperationFleetServiceListAutomations = "/kratos.fleet.v1.FleetService/ListAutomations"
 const OperationFleetServiceListCredits = "/kratos.fleet.v1.FleetService/ListCredits"
 const OperationFleetServiceListEvents = "/kratos.fleet.v1.FleetService/ListEvents"
+const OperationFleetServiceListGatewayChoices = "/kratos.fleet.v1.FleetService/ListGatewayChoices"
 const OperationFleetServiceListNotes = "/kratos.fleet.v1.FleetService/ListNotes"
 const OperationFleetServiceListProjects = "/kratos.fleet.v1.FleetService/ListProjects"
 const OperationFleetServiceListRefs = "/kratos.fleet.v1.FleetService/ListRefs"
@@ -60,6 +61,7 @@ const OperationFleetServiceRunAutomationNow = "/kratos.fleet.v1.FleetService/Run
 const OperationFleetServiceSaveToolKey = "/kratos.fleet.v1.FleetService/SaveToolKey"
 const OperationFleetServiceSendInput = "/kratos.fleet.v1.FleetService/SendInput"
 const OperationFleetServiceSendNotes = "/kratos.fleet.v1.FleetService/SendNotes"
+const OperationFleetServiceSetAgentGateway = "/kratos.fleet.v1.FleetService/SetAgentGateway"
 const OperationFleetServiceSetCredit = "/kratos.fleet.v1.FleetService/SetCredit"
 const OperationFleetServiceStageFiles = "/kratos.fleet.v1.FleetService/StageFiles"
 const OperationFleetServiceStartToolLogin = "/kratos.fleet.v1.FleetService/StartToolLogin"
@@ -97,6 +99,8 @@ type FleetServiceHTTPServer interface {
 	ListAutomations(context.Context, *emptypb.Empty) (*ListAutomationsResponse, error)
 	ListCredits(context.Context, *emptypb.Empty) (*ListCreditsResponse, error)
 	ListEvents(context.Context, *ListEventsRequest) (*ListEventsResponse, error)
+	// ListGatewayChoices 编码工具能接的网关模型（含编码套餐的额度读数与网关自记用量）。
+	ListGatewayChoices(context.Context, *emptypb.Empty) (*ListGatewayChoicesResponse, error)
 	ListNotes(context.Context, *ListNotesRequest) (*ListNotesResponse, error)
 	ListProjects(context.Context, *emptypb.Empty) (*ListProjectsResponse, error)
 	ListRefs(context.Context, *ListRefsRequest) (*ListRefsResponse, error)
@@ -116,6 +120,8 @@ type FleetServiceHTTPServer interface {
 	SaveToolKey(context.Context, *SaveToolKeyRequest) (*AgentPreset, error)
 	SendInput(context.Context, *SendInputRequest) (*emptypb.Empty, error)
 	SendNotes(context.Context, *SendNotesRequest) (*SendNotesResponse, error)
+	// SetAgentGateway 编码工具改走 aranea 网关：设「用什么」（成员 / 路由组；空 = 官方订阅）。
+	SetAgentGateway(context.Context, *SetAgentGatewayRequest) (*AgentPreset, error)
 	SetCredit(context.Context, *SetCreditRequest) (*PlatformCredit, error)
 	StageFiles(context.Context, *GitPathsRequest) (*GitOpResponse, error)
 	// StartToolLogin 一键账号登录：跑工具自己的登录命令，页面显示登录页链接 / 设备码 / 二维码，结束后自动确认。
@@ -143,9 +149,11 @@ func RegisterFleetServiceHTTPServer(s *http.Server, srv FleetServiceHTTPServer) 
 	r.POST("/v1/fleet/agents/{id}/login", _FleetService_StartToolLogin0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/agents/{id}/login", _FleetService_GetToolLogin0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/agents/{id}/check-update", _FleetService_CheckToolUpdate0_HTTP_Handler(srv))
+	r.POST("/v1/fleet/agents/{id}/gateway", _FleetService_SetAgentGateway0_HTTP_Handler(srv))
+	r.GET("/v1/fleet/gateway/choices", _FleetService_ListGatewayChoices0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/agents/{id}/models", _FleetService_ListToolModels0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/agents/{id}/install", _FleetService_InstallAgent0_HTTP_Handler(srv))
-	r.GET("/v1/fleet/projects", _FleetService_ListProjects1_HTTP_Handler(srv))
+	r.GET("/v1/fleet/projects", _FleetService_ListProjects0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/projects", _FleetService_AddProject0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/projects/{project_id}/refs", _FleetService_ListRefs0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/workspaces", _FleetService_ListWorkspaces0_HTTP_Handler(srv))
@@ -171,14 +179,14 @@ func RegisterFleetServiceHTTPServer(s *http.Server, srv FleetServiceHTTPServer) 
 	r.POST("/v1/fleet/workspaces/{workspace_id}/git/unstage", _FleetService_UnstageFiles0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/workspaces/{workspace_id}/git/commit", _FleetService_Commit0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/workspaces/{workspace_id}/git/push", _FleetService_Push0_HTTP_Handler(srv))
-	r.GET("/v1/fleet/events", _FleetService_ListEvents1_HTTP_Handler(srv))
+	r.GET("/v1/fleet/events", _FleetService_ListEvents0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/events/read", _FleetService_MarkEventsRead0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/usage", _FleetService_GetUsage0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/credits", _FleetService_ListCredits0_HTTP_Handler(srv))
 	r.PUT("/v1/fleet/credits/{platform}", _FleetService_SetCredit0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/runs", _FleetService_CreateRun0_HTTP_Handler(srv))
-	r.GET("/v1/fleet/runs", _FleetService_ListRuns1_HTTP_Handler(srv))
-	r.GET("/v1/fleet/runs/{id}", _FleetService_GetRun1_HTTP_Handler(srv))
+	r.GET("/v1/fleet/runs", _FleetService_ListRuns0_HTTP_Handler(srv))
+	r.GET("/v1/fleet/runs/{id}", _FleetService_GetRun0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/runs/{id}/stop", _FleetService_StopRun0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/runs/{id}/resume", _FleetService_ResumeRun0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/messages/{message_id}/answer", _FleetService_AnswerQuestion0_HTTP_Handler(srv))
@@ -376,6 +384,50 @@ func _FleetService_CheckToolUpdate0_HTTP_Handler(srv FleetServiceHTTPServer) fun
 	}
 }
 
+func _FleetService_SetAgentGateway0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in SetAgentGatewayRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationFleetServiceSetAgentGateway)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.SetAgentGateway(ctx, req.(*SetAgentGatewayRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*AgentPreset)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _FleetService_ListGatewayChoices0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in emptypb.Empty
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationFleetServiceListGatewayChoices)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListGatewayChoices(ctx, req.(*emptypb.Empty))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListGatewayChoicesResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _FleetService_ListToolModels0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in InstallAgentRequest
@@ -423,7 +475,7 @@ func _FleetService_InstallAgent0_HTTP_Handler(srv FleetServiceHTTPServer) func(c
 	}
 }
 
-func _FleetService_ListProjects1_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+func _FleetService_ListProjects0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in emptypb.Empty
 		if err := ctx.BindQuery(&in); err != nil {
@@ -1022,7 +1074,7 @@ func _FleetService_Push0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.
 	}
 }
 
-func _FleetService_ListEvents1_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+func _FleetService_ListEvents0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in ListEventsRequest
 		if err := ctx.BindQuery(&in); err != nil {
@@ -1148,7 +1200,7 @@ func _FleetService_CreateRun0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx 
 	}
 }
 
-func _FleetService_ListRuns1_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+func _FleetService_ListRuns0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in emptypb.Empty
 		if err := ctx.BindQuery(&in); err != nil {
@@ -1167,7 +1219,7 @@ func _FleetService_ListRuns1_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx h
 	}
 }
 
-func _FleetService_GetRun1_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+func _FleetService_GetRun0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in RunIdRequest
 		if err := ctx.BindQuery(&in); err != nil {
@@ -1377,6 +1429,8 @@ type FleetServiceHTTPClient interface {
 	ListAutomations(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListAutomationsResponse, err error)
 	ListCredits(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListCreditsResponse, err error)
 	ListEvents(ctx context.Context, req *ListEventsRequest, opts ...http.CallOption) (rsp *ListEventsResponse, err error)
+	// ListGatewayChoices 编码工具能接的网关模型（含编码套餐的额度读数与网关自记用量）。
+	ListGatewayChoices(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListGatewayChoicesResponse, err error)
 	ListNotes(ctx context.Context, req *ListNotesRequest, opts ...http.CallOption) (rsp *ListNotesResponse, err error)
 	ListProjects(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListProjectsResponse, err error)
 	ListRefs(ctx context.Context, req *ListRefsRequest, opts ...http.CallOption) (rsp *ListRefsResponse, err error)
@@ -1396,6 +1450,8 @@ type FleetServiceHTTPClient interface {
 	SaveToolKey(ctx context.Context, req *SaveToolKeyRequest, opts ...http.CallOption) (rsp *AgentPreset, err error)
 	SendInput(ctx context.Context, req *SendInputRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	SendNotes(ctx context.Context, req *SendNotesRequest, opts ...http.CallOption) (rsp *SendNotesResponse, err error)
+	// SetAgentGateway 编码工具改走 aranea 网关：设「用什么」（成员 / 路由组；空 = 官方订阅）。
+	SetAgentGateway(ctx context.Context, req *SetAgentGatewayRequest, opts ...http.CallOption) (rsp *AgentPreset, err error)
 	SetCredit(ctx context.Context, req *SetCreditRequest, opts ...http.CallOption) (rsp *PlatformCredit, err error)
 	StageFiles(ctx context.Context, req *GitPathsRequest, opts ...http.CallOption) (rsp *GitOpResponse, err error)
 	// StartToolLogin 一键账号登录：跑工具自己的登录命令，页面显示登录页链接 / 设备码 / 二维码，结束后自动确认。
@@ -1721,6 +1777,20 @@ func (c *FleetServiceHTTPClientImpl) ListEvents(ctx context.Context, in *ListEve
 	return &out, nil
 }
 
+// ListGatewayChoices 编码工具能接的网关模型（含编码套餐的额度读数与网关自记用量）。
+func (c *FleetServiceHTTPClientImpl) ListGatewayChoices(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*ListGatewayChoicesResponse, error) {
+	var out ListGatewayChoicesResponse
+	pattern := "/v1/fleet/gateway/choices"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationFleetServiceListGatewayChoices))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *FleetServiceHTTPClientImpl) ListNotes(ctx context.Context, in *ListNotesRequest, opts ...http.CallOption) (*ListNotesResponse, error) {
 	var out ListNotesResponse
 	pattern := "/v1/fleet/workspaces/{workspace_id}/notes"
@@ -1936,6 +2006,20 @@ func (c *FleetServiceHTTPClientImpl) SendNotes(ctx context.Context, in *SendNote
 	pattern := "/v1/fleet/workspaces/{workspace_id}/notes/send"
 	path := binding.EncodeURL(pattern, in, false)
 	opts = append(opts, http.Operation(OperationFleetServiceSendNotes))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SetAgentGateway 编码工具改走 aranea 网关：设「用什么」（成员 / 路由组；空 = 官方订阅）。
+func (c *FleetServiceHTTPClientImpl) SetAgentGateway(ctx context.Context, in *SetAgentGatewayRequest, opts ...http.CallOption) (*AgentPreset, error) {
+	var out AgentPreset
+	pattern := "/v1/fleet/agents/{id}/gateway"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationFleetServiceSetAgentGateway))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {

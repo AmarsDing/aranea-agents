@@ -170,6 +170,8 @@ func (r *phase3Runtime) bootstrapBridges(ctx context.Context) {
 				loggateway.StepID("phase3.llmgateway_bootstrap"),
 				loggateway.Err(lastErr))
 		}
+		// 编码套餐额度：后台定时读智谱官方额度接口，写给 pace / smart 选路与额度冷却。
+		gw.StartQuotaRefresher(ctx, 5*time.Minute)
 	}
 
 	if hub := server.ActiveMCPHub(); hub != nil && r.mcpReader != nil {

@@ -327,7 +327,7 @@ func (s *llmGatewayStore) ListVirtualKeys(ctx context.Context) ([]llmgateway.Per
 	rows, err := db.QueryContext(ctx, `
 		SELECT "id", "token_hash", "key_prefix", "workspace_id", "task_id", "agent_key",
 		       "allowed_models_json", "budget_micro_usd", "spent_micro_usd",
-		       "expires_at", "revoked", "revoked_at"
+		       "expires_at", "revoked", "revoked_at", "purpose"
 		FROM llmgateway_virtual_keys ORDER BY "created_at" ASC`)
 	if err != nil {
 		return nil, entErrToBizErr(err, "LLMGATEWAY")
@@ -337,14 +337,15 @@ func (s *llmGatewayStore) ListVirtualKeys(ctx context.Context) ([]llmgateway.Per
 	var out []llmgateway.PersistedVirtualKey
 	for rows.Next() {
 		var rec llmgateway.PersistedVirtualKey
-		var allowedJSON string
+		var allowedJSON, purpose string
 		var expiresAt, revokedAt sql.NullTime
 		if err := rows.Scan(
 			&rec.ID, &rec.TokenHash, &rec.KeyPrefix, &rec.WorkspaceID, &rec.TaskID, &rec.AgentKey,
-			&allowedJSON, &rec.BudgetMicroUSD, &rec.SpentMicroUSD, &expiresAt, &rec.Revoked, &revokedAt,
+			&allowedJSON, &rec.BudgetMicroUSD, &rec.SpentMicroUSD, &expiresAt, &rec.Revoked, &revokedAt, &purpose,
 		); err != nil {
 			return nil, entErrToBizErr(err, "LLMGATEWAY")
 		}
+		rec.Purpose = llmgateway.KeyPurpose(purpose)
 		if expiresAt.Valid {
 			rec.ExpiresAt = expiresAt.Time
 		}
@@ -379,8 +380,8 @@ func (s *llmGatewayStore) UpsertVirtualKey(ctx context.Context, k llmgateway.Per
 		INSERT INTO llmgateway_virtual_keys (
 			"id", "token_hash", "key_prefix", "workspace_id", "task_id", "agent_key",
 			"allowed_models_json", "budget_micro_usd", "spent_micro_usd",
-			"expires_at", "revoked", "revoked_at", "created_at", "updated_at"
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+			"expires_at", "revoked", "revoked_at", "purpose", "created_at", "updated_at"
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
 		ON CONFLICT ("id") DO UPDATE SET
 			"allowed_models_json" = EXCLUDED."allowed_models_json",
 			"budget_micro_usd" = EXCLUDED."budget_micro_usd",
@@ -390,7 +391,7 @@ func (s *llmGatewayStore) UpsertVirtualKey(ctx context.Context, k llmgateway.Per
 			"revoked_at" = EXCLUDED."revoked_at",
 			"updated_at" = NOW()`),
 		k.ID, k.TokenHash, k.KeyPrefix, k.WorkspaceID, k.TaskID, k.AgentKey,
-		string(allowedBytes), k.BudgetMicroUSD, k.SpentMicroUSD, expiresAt, k.Revoked, revokedAt)
+		string(allowedBytes), k.BudgetMicroUSD, k.SpentMicroUSD, expiresAt, k.Revoked, revokedAt, string(k.Purpose))
 	return entErrToBizErr(err, "LLMGATEWAY")
 }
 

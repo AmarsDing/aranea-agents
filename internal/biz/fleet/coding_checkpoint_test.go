@@ -273,3 +273,41 @@ func TestPresetIDForCodingCommand(t *testing.T) {
 		}
 	}
 }
+
+type fakeDelegator struct{ got []string }
+
+func (f *fakeDelegator) Delegate(_ context.Context, parent, agent, prompt string) (string, error) {
+	f.got = append(f.got, parent+"|"+agent+"|"+prompt)
+	return "child-1", nil
+}
+func (f *fakeDelegator) DelegateStatus(_ context.Context, parent, child string) (string, error) {
+	return "状态：done", nil
+}
+
+// ACP 方式运行的任务拿任务级令牌回连：只能 delegate / delegate-status，任务结束收回。
+func TestTaskCLIEnvAllowsOnlyDelegate(t *testing.T) {
+	u := newTestUsecase(t, gitInit(t))
+	if env := u.TaskCLIEnv("task-1", "C:/Windows"); env != nil {
+		t.Fatalf("no delegator registered: no env, got %v", env)
+	}
+	fd := &fakeDelegator{}
+	SetCodingDelegator(fd)
+	t.Cleanup(func() { SetCodingDelegator(nil) })
+	env := u.TaskCLIEnv("task-1", "C:/Windows")
+	token := env["ARANEA_FLEET_TOKEN"]
+	if token == "" || !strings.HasSuffix(env["ARANEA_FLEET_URL"], "/v1/fleet/cli") || !strings.HasPrefix(env["PATH"], u.opts.CLIDir) {
+		t.Fatalf("env = %v", env)
+	}
+	ctx := context.Background()
+	out, err := u.HandleCLI(ctx, token, "delegate", map[string]string{"agent": "codex", "task": "复核一下"})
+	if err != nil || !strings.Contains(out, "child-1") || len(fd.got) != 1 || fd.got[0] != "task-1|codex|复核一下" {
+		t.Fatalf("delegate via task token: %q %v %v", out, err, fd.got)
+	}
+	if _, err := u.HandleCLI(ctx, token, "report", map[string]string{"outcome": "succeeded"}); err == nil {
+		t.Fatal("task token must not report")
+	}
+	RevokeTaskTokens("task-1")
+	if _, err := u.HandleCLI(ctx, token, "delegate-status", map[string]string{"task": "child-1"}); err == nil {
+		t.Fatal("revoked token still accepted")
+	}
+}

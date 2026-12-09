@@ -667,6 +667,13 @@ func (u *Usecase) startTerminal(w Workspace, spec sessionSpec) (TerminalInfo, er
 		return TerminalInfo{}, apierror.FailedPrecondition(domain, preset.Label+" 未安装（找不到 "+preset.Command+"），可在「CLI 工具」里一键安装")
 	}
 	spec.Dir = w.Path
+	id := spec.ReservedID
+	spec.ReservedID = ""
+	if id == "" {
+		id = uuid.NewString()
+	}
+	keyEnv := u.toolKeyEnv(preset)
+	var gw gatewayLaunch
 	if spec.Agent != "shell" {
 		setting := u.GetAgentSetting(context.Background(), spec.Agent)
 		spec.Mode = launchMode(spec, setting)
@@ -674,19 +681,23 @@ func (u *Usecase) startTerminal(w Workspace, spec sessionSpec) (TerminalInfo, er
 			spec.Args = setting.Args
 		}
 		if len(spec.Argv) == 0 {
-			spec.Args = withModel(preset, setting.Model, setting.Effort, spec.Args)
+			// 工具设成走 aranea 网关：发每终端一把密钥，模型由网关决定，不再注入工具自己的 Key
+			l, bound, err := u.planGatewayLaunch(spec.Agent, id, spec.TaskID)
+			if err != nil {
+				return TerminalInfo{}, err
+			}
+			model := setting.Model
+			if bound {
+				gw, keyEnv, model = l, nil, ""
+			}
+			spec.Args = append(withModel(preset, model, setting.Effort, spec.Args), gw.args...)
 		}
 		if w.Kind == KindWorktree { // 运行台自己建的 worktree：目录信任框自动过
 			spec.TrustKey = preset.TrustKey
 		}
 	}
-	id := spec.ReservedID
-	spec.ReservedID = ""
-	if id == "" {
-		id = uuid.NewString()
-	}
 	token := randomToken()
-	spec.Env = append(u.terminalEnv(id, token), u.toolKeyEnv(preset)...)
+	spec.Env = applyEnv(append(u.terminalEnv(id, token), keyEnv...), gw.env, gw.drop)
 	if spec.Agent != "shell" && (spec.RunID != "" || spec.TaskID != "" || spec.Role != "") && len(spec.Argv) == 0 {
 		spec.Args, spec.Env = NativeMemoryIsolation(spec.Agent, spec.Args, spec.Env)
 	}
@@ -700,6 +711,7 @@ func (u *Usecase) startTerminal(w Workspace, spec sessionSpec) (TerminalInfo, er
 	}
 	s := newSession(id, token, spec, u.onStatus)
 	if err := s.start(argv); err != nil {
+		revokeGatewayKeys(id)
 		return TerminalInfo{}, apierror.Internal(domain, "启动失败："+err.Error())
 	}
 	u.mu.Lock()
@@ -889,6 +901,7 @@ func (u *Usecase) CloseTerminal(id string) error {
 		return apierror.NotFound(domain, "terminal not found")
 	}
 	s.Kill()
+	revokeGatewayKeys(id) // 终端关掉：它的网关密钥作废
 	return nil
 }
 

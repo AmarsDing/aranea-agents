@@ -380,6 +380,16 @@ func providerModelToMember(ctx context.Context, pm biz.ProviderModel, crypto *bi
 		}
 	}
 
+	// 智谱 / Z.ai 编码专用地址只认编码套餐的 Key：按编码套餐登记，网关只给编码命令行用（D1）。
+	if _, path, isZhipu := zhipuEndpoint(baseURL); isZhipu && isZhipuCodingPath(path) && authKind != AuthCodingPlan {
+		authKind = AuthCodingPlan
+		if lg != nil {
+			lg.Warn("llmgateway catalog model points at a coding-plan endpoint; gateway restricts it to coding CLIs, platform agents should use a pay-as-you-go key",
+				loggateway.Str("model_key", pm.Key),
+				loggateway.Str("provider", pm.Provider))
+		}
+	}
+
 	pricing := MemberPricing{
 		InputMicroUSD:  cfg.InputPriceMicroUSDPer1K * 1000,
 		OutputMicroUSD: cfg.OutputPriceMicroUSDPer1K * 1000,

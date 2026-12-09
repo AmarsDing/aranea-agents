@@ -5,6 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"runtime"
+	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +18,7 @@ import (
 	"aranea-agents/internal/biz/agentbridge"
 	"aranea-agents/internal/biz/fleet"
 	"aranea-agents/internal/biz/office"
+	"aranea-agents/internal/biz/sessionimport"
 	"aranea-agents/internal/tools/codingbridge"
 	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
@@ -43,6 +48,8 @@ type DispatchTarget struct {
 	PresetID       string
 	Model          string
 	PermissionMode string // manual / auto_edit / full
+	// PermissionModes 是这个工具这次能选的档位
+	PermissionModes []string
 }
 
 // dispatchTargets 汇总可派对象。只读缓存与登记，不现跑 CLI。
@@ -73,7 +80,7 @@ func (s *AgentBridgeService) dispatchTargets(ctx context.Context, ws string) ([]
 			AgentKey: a.AgentKey, DisplayName: a.DisplayName, Enabled: a.Enabled,
 			Structured: !fleet.IsBridgeCommand(a.Command), Active: counts[a.ID], QuotaUsed: -1,
 			Quota: agentbridge.QuotaUnknown,
-		}, PresetID: preset, PermissionMode: fleet.PermManual}
+		}, PresetID: preset, PermissionMode: fleet.PermManual, PermissionModes: permissionModesFor(a)}
 		if preset != "" {
 			t.Readiness = fleet.AgentReadiness(preset)
 			verdict, used, window := fleet.AgentQuotaPace(usage, preset, now)
@@ -88,6 +95,9 @@ func (s *AgentBridgeService) dispatchTargets(ctx context.Context, ws string) ([]
 		}
 		if t.Readiness == "" && a.LastProbeOK {
 			t.Readiness = agentbridge.ReadinessReady
+		}
+		if isClaudeACPCommand(a.Command) && !claudeACPHasAPIAuth(a.Env) {
+			t.Readiness = agentbridge.ReadinessNeedAPIKey // D2：没有 API 凭据就不能用 ACP 方式
 		}
 		out = append(out, t)
 	}
@@ -237,8 +247,13 @@ func (s *AgentBridgeService) PreviewDispatch(ctx context.Context, agentKey, proj
 // ---------- 确认卡上的改选 ----------
 
 type dispatchChoice struct {
-	agentKey, project string
-	expires           time.Time
+	agentKey, project, workspaceMode, permission string
+	expires                                      time.Time
+}
+
+// DispatchChoice 是用户在派单确认卡上的改选（空字段 = 不改）。
+type DispatchChoice struct {
+	AgentKey, Project, WorkspaceMode, Permission string
 }
 
 const (
@@ -249,56 +264,101 @@ const (
 var (
 	dispatchChoicesMu sync.Mutex
 	dispatchChoices   = map[string]dispatchChoice{}
+	// approvedExtras 是批准时从改选里拿出来的工作位置与权限档位：不写进工具参数（模型不能自己给自己放权），
+	// 由派单入口按同一个会话 + 工具调用取走。
+	approvedExtras = map[string]dispatchChoice{}
 )
 
 func dispatchChoiceKey(sessionID, toolCallID string) string { return sessionID + "\x00" + toolCallID }
 
-// SetDispatchChoice 记下用户在派单确认卡上的改选；批准时按它执行。工具与项目必须是已登记、已启用的。
-func (s *AgentBridgeService) SetDispatchChoice(ctx context.Context, sessionID, toolCallID, agentKey, project string) error {
+// permissionModesFor 返回这个工具这次能选的权限档位：ACP 方式只有逐项确认 / 完全放权（确认卡在对话里答）；
+// 运行台终端里跑的按命令行有没有对应参数。
+func permissionModesFor(a *agentbridge.CodingAgent) []string {
+	modes := []string{agentbridge.PermissionManual}
+	if a == nil {
+		return modes
+	}
+	if !fleet.IsBridgeCommand(a.Command) {
+		return append(modes, agentbridge.PermissionFull)
+	}
+	if p, ok := fleet.FindPreset(fleet.PresetIDForCodingCommand(a.Command)); ok {
+		if p.AutoEditFlag != "" {
+			modes = append(modes, agentbridge.PermissionAutoEdit)
+		}
+		if p.FullAccessFlag != "" {
+			modes = append(modes, agentbridge.PermissionFull)
+		}
+	}
+	return modes
+}
+
+// SetDispatchChoice 记下用户在派单确认卡上的改选；批准时按它执行。工具与项目必须是已登记、已启用的，
+// 权限档位必须是该工具支持的。
+func (s *AgentBridgeService) SetDispatchChoice(ctx context.Context, sessionID, toolCallID string, c DispatchChoice) error {
 	sessionID, toolCallID = strings.TrimSpace(sessionID), strings.TrimSpace(toolCallID)
-	agentKey, project = strings.TrimSpace(agentKey), strings.TrimSpace(project)
-	if sessionID == "" || toolCallID == "" || (agentKey == "" && project == "") {
+	c.AgentKey, c.Project = strings.TrimSpace(c.AgentKey), strings.TrimSpace(c.Project)
+	c.WorkspaceMode, c.Permission = strings.TrimSpace(c.WorkspaceMode), strings.TrimSpace(c.Permission)
+	if sessionID == "" || toolCallID == "" || (c.AgentKey == "" && c.Project == "" && c.WorkspaceMode == "" && c.Permission == "") {
 		return apierror.BadRequest(apierror.DomainAgentBridge, "session_id, tool_call_id and a choice are required")
+	}
+	switch c.WorkspaceMode {
+	case "", agentbridge.WorkspaceIsolated, agentbridge.WorkspaceProjectDir:
+	default:
+		return apierror.BadRequest(apierror.DomainAgentBridge, "unknown workspace mode: %s", c.WorkspaceMode)
 	}
 	ctx = withAgentBridgeWorkspace(ctx)
 	ws := workspace.IDFromContext(ctx)
-	if agentKey != "" {
-		a, err := s.agents.GetByKey(ctx, ws, agentKey)
+	if c.AgentKey != "" {
+		a, err := s.agents.GetByKey(ctx, ws, c.AgentKey)
 		if err != nil {
 			return err
 		}
 		if !a.Enabled {
-			return apierror.BadRequest(apierror.DomainAgentBridge, "agent %s is disabled", agentKey)
+			return apierror.BadRequest(apierror.DomainAgentBridge, "agent %s is disabled", c.AgentKey)
 		}
+		if c.Permission != "" && !slices.Contains(permissionModesFor(a), c.Permission) {
+			return apierror.BadRequest(apierror.DomainAgentBridge, "%s 不支持这个权限档位：%s", a.DisplayName, c.Permission)
+		}
+	} else if c.Permission != "" && !slices.Contains([]string{agentbridge.PermissionManual, agentbridge.PermissionAutoEdit, agentbridge.PermissionFull}, c.Permission) {
+		return apierror.BadRequest(apierror.DomainAgentBridge, "unknown permission: %s", c.Permission)
 	}
-	if project != "" {
-		if _, err := s.projects.GetByName(ctx, ws, project); err != nil {
+	if c.Project != "" {
+		if _, err := s.projects.GetByName(ctx, ws, c.Project); err != nil {
 			return err
 		}
 	}
 	now := time.Now()
 	dispatchChoicesMu.Lock()
 	defer dispatchChoicesMu.Unlock()
-	for k, c := range dispatchChoices {
-		if now.After(c.expires) {
-			delete(dispatchChoices, k)
+	for _, m := range []map[string]dispatchChoice{dispatchChoices, approvedExtras} {
+		for k, v := range m {
+			if now.After(v.expires) {
+				delete(m, k)
+			}
 		}
 	}
 	if len(dispatchChoices) >= dispatchChoiceCap {
 		return apierror.Unavailable(apierror.DomainAgentBridge, "too many pending dispatch choices")
 	}
-	dispatchChoices[dispatchChoiceKey(sessionID, toolCallID)] = dispatchChoice{agentKey: agentKey, project: project, expires: now.Add(dispatchChoiceTTL)}
+	dispatchChoices[dispatchChoiceKey(sessionID, toolCallID)] = dispatchChoice{
+		agentKey: c.AgentKey, project: c.Project, workspaceMode: c.WorkspaceMode, permission: c.Permission,
+		expires: now.Add(dispatchChoiceTTL),
+	}
 	return nil
 }
 
-// applyDispatchChoice 是 coding_dispatch_task 的确认卡改写函数：有改选就重写 agent_key / project_name。
+// applyDispatchChoice 是 coding_dispatch_task 的确认卡改写函数：有改选就重写 agent_key / project_name；
+// 工作位置与权限档位另存，交给派单入口取（不进参数）。
 func applyDispatchChoice(_ context.Context, sessionID, toolCallID string, args []byte) []byte {
 	key := dispatchChoiceKey(sessionID, toolCallID)
 	dispatchChoicesMu.Lock()
 	choice, ok := dispatchChoices[key]
 	delete(dispatchChoices, key)
+	if ok && !time.Now().After(choice.expires) && (choice.workspaceMode != "" || choice.permission != "") {
+		approvedExtras[key] = dispatchChoice{workspaceMode: choice.workspaceMode, permission: choice.permission, expires: time.Now().Add(dispatchChoiceTTL)}
+	}
 	dispatchChoicesMu.Unlock()
-	if !ok || time.Now().After(choice.expires) {
+	if !ok || time.Now().After(choice.expires) || (choice.agentKey == "" && choice.project == "") {
 		return nil
 	}
 	m := map[string]any{}
@@ -318,6 +378,19 @@ func applyDispatchChoice(_ context.Context, sessionID, toolCallID string, args [
 		return nil
 	}
 	return out
+}
+
+// takeApprovedExtras 取走批准时记下的工作位置与权限档位（取一次即删）。
+func takeApprovedExtras(sessionID, toolCallID string) (workspaceMode, permission string) {
+	key := dispatchChoiceKey(sessionID, toolCallID)
+	dispatchChoicesMu.Lock()
+	defer dispatchChoicesMu.Unlock()
+	e, ok := approvedExtras[key]
+	delete(approvedExtras, key)
+	if !ok || time.Now().After(e.expires) {
+		return "", ""
+	}
+	return e.workspaceMode, e.permission
 }
 
 func init() {
@@ -401,6 +474,7 @@ func (s *AgentBridgeService) DispatchFromChat(ctx context.Context, sessionID, to
 		return nil, err
 	}
 	requestID := chatRequestID(sessionID, toolCallID)
+	wsMode, perm := takeApprovedExtras(sessionID, toolCallID) // 用户在确认卡上选的工作位置与权限档位
 	if prior, err := uc.LookupDispatch(ctx, ws, userID, requestID); err != nil {
 		return nil, err
 	} else if prior != nil {
@@ -426,6 +500,7 @@ func (s *AgentBridgeService) DispatchFromChat(ctx context.Context, sessionID, to
 	res, err := s.dispatchCodingInput(ctx, agentbridge.DispatchInput{
 		SessionID: sessionID, AgentKey: agentKey, ProjectQuery: projectQuery, Prompt: prompt, Origin: "chat",
 		RequestID: requestID, RequestActor: userID, OfficeTaskID: officeID,
+		WorkspaceMode: wsMode, Permission: perm,
 	}, reason)
 	if res != nil && res.RouteReason == "" {
 		res.RouteReason = reason
@@ -850,3 +925,193 @@ var (
 	_ agentbridge.CheckoutFromRuntime = acpSessionFactory{}
 	_ agentbridge.CheckpointRuntime   = acpSessionFactory{}
 )
+
+// ---------- D2：Claude 的 ACP 方式只配 API Key ----------
+
+// isClaudeACPCommand 报告编码工具登记是不是 Claude 的 ACP 适配器（基于 Claude Agent SDK）。
+func isClaudeACPCommand(command string) bool {
+	base := strings.ToLower(filepath.Base(strings.TrimSpace(command)))
+	for _, ext := range []string{".exe", ".cmd", ".bat", ".ps1"} {
+		base = strings.TrimSuffix(base, ext)
+	}
+	return base == "claude-agent-acp" || base == "claude-code-acp"
+}
+
+// claudeSettingsPath 是 Claude Code 的用户设置文件（CLAUDE_CONFIG_DIR 可改目录）。
+var claudeSettingsPath = func() string {
+	if dir := strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR")); dir != "" {
+		return filepath.Join(dir, "settings.json")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".claude", "settings.json")
+}
+
+// claudeACPHasAPIAuth 报告 Claude 的 ACP 方式有没有按 API 计费的凭据：登记里的环境变量，
+// 或 Claude Code 设置文件里的 env / apiKeyHelper（第三方网关、按量 Key 都写在这里）。
+// 只读设置文件，不读登录凭据文件。Anthropic 2026-02 的说法：个人订阅只能用于 Claude Code
+// 与 claude.ai，经 Agent SDK 不行——所以没有 API 凭据时不启动 ACP 适配器（D2）。
+func claudeACPHasAPIAuth(env map[string]string) bool {
+	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"} {
+		if strings.TrimSpace(env[k]) != "" {
+			return true
+		}
+	}
+	path := claudeSettingsPath()
+	if path == "" {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var settings struct {
+		Env          map[string]string `json:"env"`
+		APIKeyHelper string            `json:"apiKeyHelper"`
+	}
+	if json.Unmarshal(raw, &settings) != nil {
+		return false
+	}
+	if strings.TrimSpace(settings.APIKeyHelper) != "" {
+		return true
+	}
+	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"} {
+		if strings.TrimSpace(settings.Env[k]) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// errClaudeACPNeedsKey 是 D2 拦下时给人的话。
+func errClaudeACPNeedsKey() error {
+	return apierror.FailedPrecondition(apierror.DomainAgentBridge,
+		"Claude Code 的 ACP 方式需要 API Key（Anthropic 规定个人订阅只能在 Claude Code 自己的命令行里用）。"+
+			"请在编码工具页给它配 API Key，或改用运行台里的 Claude Code")
+}
+
+// delegateHint 告诉 ACP 方式运行的工具可以转派（与运行台终端里给的说明同义）。
+const delegateHint = "\n\n需要另一个编码工具帮忙（换个模型复核、并行调研一块）时，可在终端运行 fleetctl delegate --agent <工具 key> --task \"<要它做的事>\"：" +
+	"它在你当前进度的副本上单独做，不会改你的工作树；之后用 fleetctl delegate-status --task <返回的任务 id> 看结果。"
+
+// ---------- 本机命令行会话：接着做 ----------
+
+// localSessionRoots 测试里可换成临时目录。
+var localSessionRoots = sessionimport.DefaultLocalRoots
+
+// LocalSessionView 是带上对应项目的本机会话。
+type LocalSessionView struct {
+	sessionimport.LocalSession
+	ProjectName string
+}
+
+func normPath(p string) string {
+	p = filepath.Clean(strings.TrimSpace(p))
+	if runtime.GOOS == "windows" {
+		p = strings.ToLower(p)
+	}
+	return p
+}
+
+// projectForDir 找包含该目录的已登记项目（最深的那个）。
+func projectForDir(projects []*agentbridge.CodingProject, dir string) *agentbridge.CodingProject {
+	d := normPath(dir)
+	var best *agentbridge.CodingProject
+	for _, p := range projects {
+		if p == nil || strings.TrimSpace(p.Path) == "" {
+			continue
+		}
+		root := normPath(p.Path)
+		if d == root || strings.HasPrefix(d, root+string(filepath.Separator)) {
+			if best == nil || len(normPath(best.Path)) < len(root) {
+				best = p
+			}
+		}
+	}
+	return best
+}
+
+// ListLocalSessions 列出本机最近的 Claude Code / Codex 会话，并对上已登记的项目。
+func (s *AgentBridgeService) ListLocalSessions(ctx context.Context) ([]LocalSessionView, error) {
+	ctx = withAgentBridgeWorkspace(ctx)
+	projects, err := s.projects.List(ctx, workspace.IDFromContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	items := sessionimport.ListLocalSessions(localSessionRoots(), 30)
+	out := make([]LocalSessionView, 0, len(items))
+	for _, it := range items {
+		v := LocalSessionView{LocalSession: it}
+		if p := projectForDir(projects, it.CWD); p != nil {
+			v.ProjectName = p.Name
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// LocalContinueInput 是「接着本机会话做」的入参。
+type LocalContinueInput struct {
+	Tool, NativeID, AgentKey, Prompt, WorkspaceMode, Permission, RequestID, Actor string
+}
+
+var localToolLabel = map[string]string{"claude": "Claude Code", "codex": "Codex"}
+
+// ContinueLocalSession 把本机一段会话整理成交接说明，交给登记的编码工具在对应项目里接着做。
+func (s *AgentBridgeService) ContinueLocalSession(ctx context.Context, in LocalContinueInput) (*agentbridge.DispatchResult, error) {
+	ctx = withAgentBridgeWorkspace(ctx)
+	ws := workspace.IDFromContext(ctx)
+	ls, sess, err := sessionimport.FindLocalSession(localSessionRoots(), in.Tool, in.NativeID)
+	if err != nil {
+		return nil, apierror.NotFound(apierror.DomainAgentBridge, "找不到这段本机会话")
+	}
+	projects, err := s.projects.List(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	project := projectForDir(projects, sess.CWD)
+	if project == nil {
+		return nil, apierror.FailedPrecondition(apierror.DomainAgentBridge, "这段会话所在的目录（%s）还没登记成项目，先在编码工具页登记", sess.CWD)
+	}
+	agentKey := strings.TrimSpace(in.AgentKey)
+	reason := ""
+	if agentKey == "" {
+		d, err := s.RouteAgent(ctx, ws)
+		if err != nil {
+			return nil, err
+		}
+		agentKey, reason = d.AgentKey, d.Reason
+	}
+	agentRow, err := s.agents.GetByKey(ctx, ws, agentKey)
+	if err != nil {
+		return nil, err
+	}
+	from := localToolLabel[in.Tool]
+	turns := sessionimport.BudgetTurns(sess.Turns, 12000)
+	perm := in.Permission
+	if perm == "" {
+		perm = agentbridge.PermissionManual
+	}
+	bundle := sessionimport.BuildHandoffBundle(from, agentRow.DisplayName, perm, permissionModesFor(agentRow), sess.CWD, "", "", turns)
+	var b strings.Builder
+	b.WriteString("这是接着本机 " + from + " 里的一段会话做。")
+	if in.WorkspaceMode == agentbridge.WorkspaceProjectDir {
+		b.WriteString("工作目录就是那段会话所在的项目，之前的改动（包括没提交的）都在。")
+	} else {
+		b.WriteString("你在一份隔离工作树里，起点是项目的默认分支；那段会话里没提交的改动不在这里，需要时先核对。")
+	}
+	b.WriteString("\n\n" + bundle.MarkdownPrompt)
+	prompt := strings.TrimSpace(in.Prompt)
+	if prompt == "" {
+		prompt = "先核对当前目录与 git status，再接着把这件事做完。"
+	}
+	b.WriteString("\n## 这次要做的\n" + clip(prompt, continueBriefMax))
+	note := fmt.Sprintf("从本机 %s 会话接着做（%d 轮对话：%s）", from, ls.Turns, ls.Title)
+	return s.dispatchCodingInput(ctx, agentbridge.DispatchInput{
+		AgentKey: agentKey, ProjectQuery: project.Name, Prompt: b.String(), Origin: "import",
+		RequestID: in.RequestID, RequestActor: in.Actor, CheckpointLabel: prompt,
+		WorkspaceMode: in.WorkspaceMode, Permission: in.Permission,
+	}, note, reason)
+}

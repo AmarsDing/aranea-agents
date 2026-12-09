@@ -3,7 +3,7 @@ import type { DispatchTarget } from '../../services/kratos/agentbridge/v1';
 
 type Translate = (key: string, named?: Record<string, unknown>) => string;
 
-const READY = ['ready', 'need_login', 'need_trust'];
+const READY = ['ready', 'need_login', 'need_trust', 'need_api_key'];
 const QUOTA = ['underused', 'on_track', 'fast', 'exhausted'];
 
 /** 能否直接干活（没看到过 = 状态未知） */

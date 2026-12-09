@@ -72,6 +72,9 @@ message AgentPreset {
   string key_name = 43;  // 这家对 Key 的叫法（空 = API Key），如 TRAE / Qoder 的「访问令牌」
   string host_env = 44;  // 支持企业自定义 API 域名时的环境变量名（TRAE 的 TRAECLI_HOST）；空 = 不支持
   string host = 45;      // 已保存的企业自定义 API 域名
+  bool supports_gateway = 46; // 支持自定义模型地址，能改走 aranea 网关（Claude Code / Codex / Gemini）
+  string gateway_target = 47; // 「用什么」：网关成员或路由组；空 = 官方订阅
+  string gateway_small = 48;  // Claude Code 的轻量模型；空 = 同 gateway_target
 }
 
 // ToolModel 是一个可选模型：名称与版本、说明、支持的思考强度。
@@ -82,6 +85,32 @@ message ToolModel {
   repeated string efforts = 4;   // 支持的思考强度；空 = 用工具级档位
   string default_effort = 5;
   bool is_default = 6;           // 工具自己的默认模型
+}
+
+// SetAgentGatewayRequest 设某工具「用什么」：target 空 = 改回官方订阅。
+message SetAgentGatewayRequest {
+  string id = 1;
+  string target = 2;
+  string small = 3;
+}
+
+// GatewayChoice 是编码工具能接的一个网关模型（成员或路由组）及其额度事实。
+message GatewayChoice {
+  string id = 1;
+  string kind = 2;            // member | group
+  string label = 3;           // 提供方 · 模型
+  string auth_kind = 4;       // api_key | coding_plan | local_model；路由组为空
+  bool plan = 5;              // 编码套餐（只给编码工具用）
+  int32 remaining_pct = 6;    // 额度余量百分比；-1 = 不知道
+  string reset_at = 7;        // 额度重置时间（RFC3339）；空 = 不知道
+  int64 tokens_5h = 8;        // 网关自记：最近 5 小时用了多少 Token
+  repeated string members = 9; // 路由组的成员
+  string strategy = 10;       // 路由组策略
+}
+
+message ListGatewayChoicesResponse {
+  repeated GatewayChoice items = 1;
+  bool gateway_ready = 2; // 网关是否在运行
 }
 
 message ListToolModelsResponse {
@@ -687,6 +716,18 @@ service FleetService {
   rpc CheckToolUpdate(InstallAgentRequest) returns (AgentPreset) {
     option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
     option (google.api.http) = {post: "/v1/fleet/agents/{id}/check-update" body: "*"};
+  }
+
+  // 编码工具改走 aranea 网关：设「用什么」（成员 / 路由组；空 = 官方订阅）。
+  rpc SetAgentGateway(SetAgentGatewayRequest) returns (AgentPreset) {
+    option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
+    option (google.api.http) = {post: "/v1/fleet/agents/{id}/gateway" body: "*"};
+  }
+
+  // 编码工具能接的网关模型（含编码套餐的额度读数与网关自记用量）。
+  rpc ListGatewayChoices(google.protobuf.Empty) returns (ListGatewayChoicesResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
+    option (google.api.http) = {get: "/v1/fleet/gateway/choices"};
   }
 
   // 工具可选的模型：跑工具自己的模型列表命令。

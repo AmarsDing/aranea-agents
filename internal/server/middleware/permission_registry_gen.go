@@ -52,6 +52,7 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	// ── agentbridge ──
 	requireRPC(r, "agentbridge", "AgentBridgeService", "CancelTask", "POST", "/v1/agentbridge/tasks/{id}/cancel", "coding.dispatch")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "ConfirmTaskPermission", "POST", "/v1/agentbridge/tasks/{id}/permission", "coding.dispatch")
+	requireRPC(r, "agentbridge", "AgentBridgeService", "ContinueLocalSession", "POST", "/v1/agentbridge/local-sessions/continue", "coding.manage")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "ContinueTask", "POST", "/v1/agentbridge/tasks/{id}/continue", "coding.dispatch")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "CreateDraftPullRequest", "POST", "/v1/agentbridge/tasks/{id}/draft-pull-request", "coding.manage")
 	requireRPC(r, "agentbridge", "AgentBridgeService", "DeleteAgent", "DELETE", "/v1/agentbridge/agents/{agent_key}", "coding.manage")
@@ -61,6 +62,7 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "GetTask", "GET", "/v1/agentbridge/tasks/{id}")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListAgents", "GET", "/v1/agentbridge/agents")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListDispatchTargets", "GET", "/v1/agentbridge/dispatch-targets")
+	requireRPC(r, "agentbridge", "AgentBridgeService", "ListLocalSessions", "GET", "/v1/agentbridge/local-sessions", "coding.manage")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListProjects", "GET", "/v1/agentbridge/projects")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListTaskCheckpoints", "GET", "/v1/agentbridge/tasks/{id}/checkpoints")
 	requireAuthenticatedRPC(r, "agentbridge", "AgentBridgeService", "ListTaskEvents", "GET", "/v1/agentbridge/tasks/{task_id}/events")
@@ -163,6 +165,7 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	requireRPC(r, "fleet", "FleetService", "ListAutomations", "GET", "/v1/fleet/automations", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "ListCredits", "GET", "/v1/fleet/credits", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "ListEvents", "GET", "/v1/fleet/events", "coding.manage")
+	requireRPC(r, "fleet", "FleetService", "ListGatewayChoices", "GET", "/v1/fleet/gateway/choices", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "ListNotes", "GET", "/v1/fleet/workspaces/{workspace_id}/notes", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "ListProjects", "GET", "/v1/fleet/projects", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "ListRefs", "GET", "/v1/fleet/projects/{project_id}/refs", "coding.manage")
@@ -180,6 +183,7 @@ func registerGeneratedPermissions(r *PermissionRegistry) {
 	requireRPC(r, "fleet", "FleetService", "SaveToolKey", "POST", "/v1/fleet/agents/{id}/key", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "SendInput", "POST", "/v1/fleet/terminals/{id}/input", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "SendNotes", "POST", "/v1/fleet/workspaces/{workspace_id}/notes/send", "coding.manage")
+	requireRPC(r, "fleet", "FleetService", "SetAgentGateway", "POST", "/v1/fleet/agents/{id}/gateway", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "SetCredit", "PUT", "/v1/fleet/credits/{platform}", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "StageFiles", "POST", "/v1/fleet/workspaces/{workspace_id}/git/stage", "coding.manage")
 	requireRPC(r, "fleet", "FleetService", "StartToolLogin", "POST", "/v1/fleet/agents/{id}/login", "coding.manage")
@@ -436,4 +440,4 @@ var generatedPublicRPCs = []string{
 	"/kratos.office.v1.OfficeScheduleService/GetICalFeed",
 }
 
-// 统计:permission=294 authenticated=71 public=4
+// 统计:permission=298 authenticated=71 public=4

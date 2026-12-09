@@ -224,6 +224,7 @@ message DispatchTarget {
   int32 active_tasks = 9;
   string permission_mode = 10; // manual / auto_edit / full
   string model = 11;
+  repeated string permission_modes = 12; // 这个工具这次能选的权限档位
 }
 
 message ListDispatchTargetsResponse {
@@ -258,6 +259,8 @@ message SetDispatchChoiceRequest {
   string tool_call_id = 2 [(google.api.field_behavior) = REQUIRED];
   string agent_key = 3;
   string project = 4;
+  string workspace_mode = 5; // isolated_worktree / project_dir；只来自用户在卡上的选择
+  string permission = 6; // manual / auto_edit / full，只对这一个任务生效
 }
 
 // CodingCheckpoint 是任务隔离工作树的一个快照（每次运行前后各一个）。
@@ -271,6 +274,32 @@ message CodingCheckpoint {
   int32 files_changed = 7;
   int32 insertions = 8;
   int32 deletions = 9;
+}
+
+// LocalSession 是本机命令行（Claude Code / Codex）的一段会话摘要（只读扫描对话记录，不读登录凭据）。
+message LocalSession {
+  string tool = 1; // claude | codex
+  string native_id = 2;
+  string title = 3; // 第一句用户输入
+  string cwd = 4;
+  int32 turns = 5;
+  string updated_at = 6;
+  string project_name = 7; // 对上的已登记项目；空 = 目录没登记，不能接着做
+}
+
+message ListLocalSessionsResponse {
+  repeated LocalSession items = 1;
+}
+
+// ContinueLocalSessionRequest：把本机一段会话交给登记的编码工具接着做。
+message ContinueLocalSessionRequest {
+  string tool = 1 [(google.api.field_behavior) = REQUIRED];
+  string native_id = 2 [(google.api.field_behavior) = REQUIRED];
+  string agent_key = 3;
+  string prompt = 4;
+  string workspace_mode = 5; // project_dir = 接着原目录里的改动；空 / isolated_worktree = 隔离工作树
+  string permission = 6;
+  string request_id = 7;
 }
 
 message ListTaskCheckpointsResponse {
@@ -463,6 +492,21 @@ service AgentBridgeService {
     option (aranea.auth.v1.requirement) = {permission: "coding.dispatch"};
     option (google.api.http) = {
       post: "/v1/agentbridge/tasks/{id}/continue"
+      body: "*"
+    };
+  }
+
+  // 本机命令行会话：列出最近的（读本机文件，需管理权限）
+  rpc ListLocalSessions(google.protobuf.Empty) returns (ListLocalSessionsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
+    option (google.api.http) = {get: "/v1/agentbridge/local-sessions"};
+  }
+
+  // 把本机一段会话交给编码工具接着做
+  rpc ContinueLocalSession(ContinueLocalSessionRequest) returns (DispatchTaskResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "coding.manage"};
+    option (google.api.http) = {
+      post: "/v1/agentbridge/local-sessions/continue"
       body: "*"
     };
   }

@@ -1,7 +1,8 @@
 <template>
   <!--
     精灵派编码任务的确认卡正文：交给谁、为什么、哪个项目、在哪做、什么权限，一眼看清；
-    工具和项目可以下拉改选，批准时按改选执行（先把改选记到后端，再发批准）。
+    每一项都能下拉改选，批准时按改选执行（先把改选记到后端，再发批准）。
+    工作位置与权限档位只能在这里由人选，模型自己给的参数不算。
   -->
   <div class="cdc" :aria-busy="loading">
     <p v-if="loading" class="cdc__muted" aria-live="polite">{{ t('cc.dispatch.loading') }}</p>
@@ -19,7 +20,7 @@
           :options="agentOptions"
           :disable="disabled"
           :aria-label="t('cc.dispatch.to')"
-          @update:model-value="refresh"
+          @update:model-value="onAgentChange"
         >
           <template #option="{ itemProps, opt }">
             <q-item v-bind="itemProps">
@@ -52,16 +53,45 @@
           @update:model-value="refresh"
         />
       </div>
-      <div v-if="workspaceMode" class="cdc__row">
+      <div v-if="gitProject" class="cdc__row">
         <span class="cdc__k">{{ t('cc.dispatch.where') }}</span>
-        <span class="cdc__v">{{
-          workspaceMode === 'isolated_worktree' ? t('cc.dispatch.isolated') : t('cc.dispatch.projectDir')
-        }}</span>
+        <q-select
+          v-model="workspaceMode"
+          class="cdc__select"
+          dense
+          outlined
+          emit-value
+          map-options
+          options-dense
+          :options="workspaceOptions"
+          :disable="disabled"
+          :aria-label="t('cc.dispatch.where')"
+        />
       </div>
-      <div v-if="permission" class="cdc__row">
+      <div v-else-if="workspaceMode" class="cdc__row">
+        <span class="cdc__k">{{ t('cc.dispatch.where') }}</span>
+        <span class="cdc__v">{{ t('cc.dispatch.projectDir') }}</span>
+      </div>
+      <div v-if="permissionOptions.length" class="cdc__row">
         <span class="cdc__k">{{ t('cc.dispatch.perm') }}</span>
-        <span class="cdc__v">{{ t(`cc.dispatch.perms.${permission}`) }}</span>
+        <q-select
+          v-model="permission"
+          class="cdc__select"
+          dense
+          outlined
+          emit-value
+          map-options
+          options-dense
+          :options="permissionOptions"
+          :disable="disabled"
+          :aria-label="t('cc.dispatch.perm')"
+        />
       </div>
+      <!-- 有后果的选择当场说清（不可逆 / 放权，属于可常驻的危险提示） -->
+      <p v-if="gitProject && workspaceMode === 'project_dir'" class="cdc__warn">
+        {{ t('cc.dispatch.warnProjectDir') }}
+      </p>
+      <p v-if="permission === 'full'" class="cdc__warn">{{ t('cc.dispatch.warnFull') }}</p>
       <p v-if="problem" class="cdc__problem" role="alert">{{ t('cc.dispatch.problem', { msg: problem }) }}</p>
       <p v-if="changed" class="cdc__muted">{{ t('cc.dispatch.changed') }}</p>
     </template>
@@ -107,19 +137,36 @@ const agentKey = ref('');
 const project = ref('');
 const initialAgent = ref('');
 const initialProject = ref('');
+const workspaceMode = ref('');
+const initialWorkspace = ref('');
+const gitProject = ref(false);
+const permission = ref('');
+const initialPermission = ref('');
 const reason = ref('');
 const autoRouted = ref(false);
-const workspaceMode = ref('');
-const permission = ref('');
 const problem = ref('');
 
+const currentAgent = computed(() => agents.value.find((a) => a.agentKey === agentKey.value));
 const agentOptions = computed(() =>
   agents.value
     .filter((a) => a.enabled)
     .map((a) => ({ value: a.agentKey ?? '', label: a.displayName || a.agentKey || '', caption: targetCaption(a, t) })),
 );
 const projectOptions = computed(() => projects.value.map((p) => ({ value: p.name ?? '', label: p.name ?? '' })));
-const changed = computed(() => agentKey.value !== initialAgent.value || project.value !== initialProject.value);
+const workspaceOptions = computed(() => [
+  { value: 'isolated_worktree', label: t('cc.dispatch.isolated') },
+  { value: 'project_dir', label: t('cc.dispatch.projectDir') },
+]);
+const permissionOptions = computed(() =>
+  (currentAgent.value?.permissionModes ?? []).map((m) => ({ value: m, label: t(`cc.dispatch.perms.${m}`) })),
+);
+const changed = computed(
+  () =>
+    agentKey.value !== initialAgent.value ||
+    project.value !== initialProject.value ||
+    workspaceMode.value !== initialWorkspace.value ||
+    permission.value !== initialPermission.value,
+);
 
 async function load(agent: string, proj: string, first: boolean) {
   try {
@@ -128,12 +175,17 @@ async function load(agent: string, proj: string, first: boolean) {
     projects.value = p.projects ?? [];
     reason.value = p.reason ?? '';
     autoRouted.value = Boolean(p.autoRouted);
-    workspaceMode.value = p.workspaceMode ?? '';
-    permission.value = p.agent?.permissionMode ?? '';
     problem.value = p.problem ?? '';
+    gitProject.value = p.workspaceMode === 'isolated_worktree';
     if (first) {
       agentKey.value = initialAgent.value = p.agent?.agentKey ?? agent;
       project.value = initialProject.value = p.project?.name ?? proj;
+      workspaceMode.value = initialWorkspace.value = p.workspaceMode ?? '';
+      permission.value = initialPermission.value = p.agent?.permissionMode ?? '';
+    } else if (!gitProject.value) {
+      workspaceMode.value = p.workspaceMode ?? '';
+    } else if (!workspaceMode.value) {
+      workspaceMode.value = 'isolated_worktree';
     }
   } catch (err) {
     problem.value = parseKratosApiError(err).message;
@@ -143,6 +195,11 @@ async function load(agent: string, proj: string, first: boolean) {
 }
 onMounted(() => void load(parsed.value.agentKey, parsed.value.project, true));
 const refresh = () => void load(agentKey.value, project.value, false);
+async function onAgentChange() {
+  await load(agentKey.value, project.value, false);
+  // 换了工具：权限回到它自己的默认档位（不同工具支持的档位不同）
+  permission.value = currentAgent.value?.permissionMode ?? '';
+}
 
 /**
  * 批准前调用：改选过就先记到后端（批准时按它执行）。
@@ -152,14 +209,16 @@ async function commitChoice(): Promise<true | string> {
   // 系统挑的工具也钉住：批准后执行的就是卡片上看到的这个，不会因为此刻状态变了又换一个
   const pinAgent = Boolean(agentKey.value) && (agentKey.value !== initialAgent.value || !parsed.value.agentKey);
   const pinProject = project.value !== initialProject.value;
-  if (!pinAgent && !pinProject) return true;
+  const pinWorkspace = gitProject.value && workspaceMode.value !== initialWorkspace.value;
+  const pinPermission = Boolean(permission.value) && (permission.value !== initialPermission.value || pinAgent);
+  if (!pinAgent && !pinProject && !pinWorkspace && !pinPermission) return true;
   try {
-    await setDispatchChoice(
-      props.sessionId,
-      props.toolCallId,
-      pinAgent ? agentKey.value : '',
-      pinProject ? project.value : '',
-    );
+    await setDispatchChoice(props.sessionId, props.toolCallId, {
+      agentKey: pinAgent ? agentKey.value : '',
+      project: pinProject ? project.value : '',
+      workspaceMode: pinWorkspace ? workspaceMode.value : '',
+      permission: pinPermission ? permission.value : '',
+    });
     return true;
   } catch (err) {
     return t('cc.dispatch.choiceFailed', { msg: parseKratosApiError(err).message });
@@ -207,6 +266,11 @@ defineExpose({ commitChoice });
 .cdc__muted
   margin: 0
   color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.cdc__warn
+  margin: 0
+  color: var(--nt-warn)
   font-size: var(--nt-fs-caption)
 
 .cdc__problem

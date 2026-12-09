@@ -31,19 +31,20 @@ const (
 // VirtualKey binds a short-lived scoped API token to an Aranea workspace, task,
 // or coding CLI session with model ACL and micro-USD hard budget ceiling (<=15 fields).
 type VirtualKey struct {
-	ID               string    `json:"id"`
-	KeyPrefix        string    `json:"key_prefix,omitempty"`
-	Token            string    `json:"-"` // issued once; never echoed back after creation
-	WorkspaceID      string    `json:"workspace_id"`
-	TaskID           string    `json:"task_id,omitempty"`
-	AgentKey         string    `json:"agent_key,omitempty"`
-	AllowedModels    []string  `json:"allowed_models,omitempty"` // empty = all registered models
-	BudgetMicroUSD   int64     `json:"budget_micro_usd,omitempty"`
-	SpentMicroUSD    int64     `json:"spent_micro_usd"`
-	ReservedMicroUSD int64     `json:"reserved_micro_usd,omitempty"`
-	ExpiresAt        time.Time `json:"expires_at,omitempty"`
-	Revoked          bool      `json:"revoked"`
-	RevokedAt        time.Time `json:"revoked_at,omitempty"`
+	ID               string     `json:"id"`
+	KeyPrefix        string     `json:"key_prefix,omitempty"`
+	Token            string     `json:"-"` // issued once; never echoed back after creation
+	WorkspaceID      string     `json:"workspace_id"`
+	TaskID           string     `json:"task_id,omitempty"`
+	AgentKey         string     `json:"agent_key,omitempty"`
+	AllowedModels    []string   `json:"allowed_models,omitempty"` // empty = all registered models
+	BudgetMicroUSD   int64      `json:"budget_micro_usd,omitempty"`
+	SpentMicroUSD    int64      `json:"spent_micro_usd"`
+	ReservedMicroUSD int64      `json:"reserved_micro_usd,omitempty"`
+	ExpiresAt        time.Time  `json:"expires_at,omitempty"`
+	Revoked          bool       `json:"revoked"`
+	RevokedAt        time.Time  `json:"revoked_at,omitempty"`
+	Purpose          KeyPurpose `json:"purpose,omitempty"` // 替谁调用：平台 / 编码工具 / 局域网（决定能用哪些成员）
 	tokenHash        string
 }
 
@@ -86,8 +87,18 @@ func (ks *KeyStore) SetLogger(lg loggateway.Logger) {
 	ks.mu.Unlock()
 }
 
-// Issue creates a scoped virtual gateway key (`arn-gw-<id>-<mac>`).
+// Issue creates a scoped virtual gateway key (`arn-gw-<id>-<mac>`) for aranea's own agents.
 func (ks *KeyStore) Issue(workspaceID, taskID, agentKey string, allowedModels []string, budgetMicroUSD int64, ttl time.Duration) (*VirtualKey, error) {
+	return ks.IssueFor(PurposePlatform, workspaceID, taskID, agentKey, allowedModels, budgetMicroUSD, ttl)
+}
+
+// IssueFor 发一把带用途的虚拟密钥：用途决定能不能用编码套餐与个人套餐（见 memberAllowedFor）。
+func (ks *KeyStore) IssueFor(purpose KeyPurpose, workspaceID, taskID, agentKey string, allowedModels []string, budgetMicroUSD int64, ttl time.Duration) (*VirtualKey, error) {
+	switch purpose {
+	case PurposePlatform, PurposeCodingCLI, PurposeLAN:
+	default:
+		return nil, fmt.Errorf("unknown key purpose %q", purpose)
+	}
 	if strings.TrimSpace(workspaceID) == "" {
 		return nil, errors.New("workspace_id is required")
 	}
@@ -118,6 +129,7 @@ func (ks *KeyStore) Issue(workspaceID, taskID, agentKey string, allowedModels []
 		AllowedModels:  append([]string(nil), allowedModels...),
 		BudgetMicroUSD: budgetMicroUSD,
 		ExpiresAt:      exp,
+		Purpose:        purpose,
 		tokenHash:      hash,
 	}
 	if err := ks.persistKey(vk); err != nil {

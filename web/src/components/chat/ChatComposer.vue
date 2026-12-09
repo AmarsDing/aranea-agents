@@ -418,6 +418,8 @@ import type { ChatProviderOption } from '../../features/chat/composables/useChat
 import type { ConversationPermissionMode } from '../../features/chat/composables/useSessionApprovalPosture';
 import { isImageFileRef } from '../../features/chat/imageAnnotator';
 import { artifactMaxSizeHint } from '../../features/artifact/limits';
+import { evaluateLargePaste } from '../../features/chat/largePasteAttachment';
+import { Notify } from 'quasar';
 
 type Option = { label: string; value: string; caption?: string };
 
@@ -587,8 +589,22 @@ const contextPressureLevel = computed<'warning' | 'critical' | null>(() => {
   return null;
 });
 
+// 大段粘贴（报错日志、堆栈、JSON）自动转成 .txt 附件，输入框保持清爽；Ctrl/⌘+Shift+V 仍原样贴进输入框
+let pasteSeq = 0;
+let pasteInline = false;
+function acceptsText() {
+  if (!props.fileAccept) return true;
+  // 逐项看：image/* 这类只收图片的不算；*、*/*、text/*、text/plain、.txt 算
+  return props.fileAccept
+    .split(',')
+    .map((x) => x.trim().toLowerCase())
+    .some((x) => x === '*' || x === '*/*' || x.startsWith('text/') || x === '.txt');
+}
+
 function handlePaste(event: ClipboardEvent) {
   const items = event.clipboardData?.items;
+  const inline = pasteInline;
+  pasteInline = false;
   if (!items || props.fileSupported === false) return;
 
   for (const item of Array.from(items)) {
@@ -607,9 +623,28 @@ function handlePaste(event: ClipboardEvent) {
       return;
     }
   }
+  const text = event.clipboardData?.getData('text/plain') ?? '';
+  if (inline || !text || !acceptsText()) return;
+  const result = evaluateLargePaste(text, undefined, pasteSeq + 1);
+  if (!result.converted || !result.filename) return;
+  event.preventDefault();
+  pasteSeq += 1;
+  emit('paste-file', new File([result.content], result.filename, { type: 'text/plain' }));
+  Notify.create({
+    type: 'info',
+    message: t('chat.paste.converted', { n: result.charLength, name: result.filename }),
+    caption: t('chat.paste.keepInline'),
+    timeout: 4000,
+  });
+}
+
+function onPasteShortcut(event: KeyboardEvent) {
+  // 浏览器里 Ctrl/⌘+Shift+V 是「粘贴为纯文本」，照样触发 paste：记下来，这一次不转附件
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'v') pasteInline = true;
 }
 
 function onInputKeydown(event: KeyboardEvent) {
+  onPasteShortcut(event);
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   if (!submitDisabled.value) emit('send');

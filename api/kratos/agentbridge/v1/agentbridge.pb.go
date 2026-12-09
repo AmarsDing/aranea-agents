@@ -1776,20 +1776,21 @@ func (x *DispatchTaskResponse) GetRouteReason() string {
 
 // DispatchTarget 是一个可派的编码工具此刻的状况（交给谁之前看得见的事实）。
 type DispatchTarget struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	AgentKey       string                 `protobuf:"bytes,1,opt,name=agent_key,json=agentKey,proto3" json:"agent_key,omitempty"`
-	DisplayName    string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	Enabled        bool                   `protobuf:"varint,3,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	Readiness      string                 `protobuf:"bytes,4,opt,name=readiness,proto3" json:"readiness,omitempty"`                               // ready / need_login / need_trust / 空（没看到过）
-	Quota          string                 `protobuf:"bytes,5,opt,name=quota,proto3" json:"quota,omitempty"`                                       // underused / on_track / unknown / fast / exhausted
-	QuotaUsedPct   float64                `protobuf:"fixed64,6,opt,name=quota_used_pct,json=quotaUsedPct,proto3" json:"quota_used_pct,omitempty"` // 最紧窗口已用百分比；<0 未知
-	QuotaWindow    string                 `protobuf:"bytes,7,opt,name=quota_window,json=quotaWindow,proto3" json:"quota_window,omitempty"`        // 5h / 7d …
-	Structured     bool                   `protobuf:"varint,8,opt,name=structured,proto3" json:"structured,omitempty"`                            // 走 ACP 结构化协议
-	ActiveTasks    int32                  `protobuf:"varint,9,opt,name=active_tasks,json=activeTasks,proto3" json:"active_tasks,omitempty"`
-	PermissionMode string                 `protobuf:"bytes,10,opt,name=permission_mode,json=permissionMode,proto3" json:"permission_mode,omitempty"` // manual / auto_edit / full
-	Model          string                 `protobuf:"bytes,11,opt,name=model,proto3" json:"model,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	AgentKey        string                 `protobuf:"bytes,1,opt,name=agent_key,json=agentKey,proto3" json:"agent_key,omitempty"`
+	DisplayName     string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	Enabled         bool                   `protobuf:"varint,3,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Readiness       string                 `protobuf:"bytes,4,opt,name=readiness,proto3" json:"readiness,omitempty"`                               // ready / need_login / need_trust / 空（没看到过）
+	Quota           string                 `protobuf:"bytes,5,opt,name=quota,proto3" json:"quota,omitempty"`                                       // underused / on_track / unknown / fast / exhausted
+	QuotaUsedPct    float64                `protobuf:"fixed64,6,opt,name=quota_used_pct,json=quotaUsedPct,proto3" json:"quota_used_pct,omitempty"` // 最紧窗口已用百分比；<0 未知
+	QuotaWindow     string                 `protobuf:"bytes,7,opt,name=quota_window,json=quotaWindow,proto3" json:"quota_window,omitempty"`        // 5h / 7d …
+	Structured      bool                   `protobuf:"varint,8,opt,name=structured,proto3" json:"structured,omitempty"`                            // 走 ACP 结构化协议
+	ActiveTasks     int32                  `protobuf:"varint,9,opt,name=active_tasks,json=activeTasks,proto3" json:"active_tasks,omitempty"`
+	PermissionMode  string                 `protobuf:"bytes,10,opt,name=permission_mode,json=permissionMode,proto3" json:"permission_mode,omitempty"` // manual / auto_edit / full
+	Model           string                 `protobuf:"bytes,11,opt,name=model,proto3" json:"model,omitempty"`
+	PermissionModes []string               `protobuf:"bytes,12,rep,name=permission_modes,json=permissionModes,proto3" json:"permission_modes,omitempty"` // 这个工具这次能选的权限档位
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *DispatchTarget) Reset() {
@@ -1897,6 +1898,13 @@ func (x *DispatchTarget) GetModel() string {
 		return x.Model
 	}
 	return ""
+}
+
+func (x *DispatchTarget) GetPermissionModes() []string {
+	if x != nil {
+		return x.PermissionModes
+	}
+	return nil
 }
 
 type ListDispatchTargetsResponse struct {
@@ -2143,6 +2151,8 @@ type SetDispatchChoiceRequest struct {
 	ToolCallId    string                 `protobuf:"bytes,2,opt,name=tool_call_id,json=toolCallId,proto3" json:"tool_call_id,omitempty"`
 	AgentKey      string                 `protobuf:"bytes,3,opt,name=agent_key,json=agentKey,proto3" json:"agent_key,omitempty"`
 	Project       string                 `protobuf:"bytes,4,opt,name=project,proto3" json:"project,omitempty"`
+	WorkspaceMode string                 `protobuf:"bytes,5,opt,name=workspace_mode,json=workspaceMode,proto3" json:"workspace_mode,omitempty"` // isolated_worktree / project_dir；只来自用户在卡上的选择
+	Permission    string                 `protobuf:"bytes,6,opt,name=permission,proto3" json:"permission,omitempty"`                            // manual / auto_edit / full，只对这一个任务生效
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2201,6 +2211,20 @@ func (x *SetDispatchChoiceRequest) GetAgentKey() string {
 func (x *SetDispatchChoiceRequest) GetProject() string {
 	if x != nil {
 		return x.Project
+	}
+	return ""
+}
+
+func (x *SetDispatchChoiceRequest) GetWorkspaceMode() string {
+	if x != nil {
+		return x.WorkspaceMode
+	}
+	return ""
+}
+
+func (x *SetDispatchChoiceRequest) GetPermission() string {
+	if x != nil {
+		return x.Permission
 	}
 	return ""
 }
@@ -2314,6 +2338,236 @@ func (x *CodingCheckpoint) GetDeletions() int32 {
 	return 0
 }
 
+// LocalSession 是本机命令行（Claude Code / Codex）的一段会话摘要（只读扫描对话记录，不读登录凭据）。
+type LocalSession struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tool          string                 `protobuf:"bytes,1,opt,name=tool,proto3" json:"tool,omitempty"` // claude | codex
+	NativeId      string                 `protobuf:"bytes,2,opt,name=native_id,json=nativeId,proto3" json:"native_id,omitempty"`
+	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"` // 第一句用户输入
+	Cwd           string                 `protobuf:"bytes,4,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	Turns         int32                  `protobuf:"varint,5,opt,name=turns,proto3" json:"turns,omitempty"`
+	UpdatedAt     string                 `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	ProjectName   string                 `protobuf:"bytes,7,opt,name=project_name,json=projectName,proto3" json:"project_name,omitempty"` // 对上的已登记项目；空 = 目录没登记，不能接着做
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LocalSession) Reset() {
+	*x = LocalSession{}
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LocalSession) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LocalSession) ProtoMessage() {}
+
+func (x *LocalSession) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LocalSession.ProtoReflect.Descriptor instead.
+func (*LocalSession) Descriptor() ([]byte, []int) {
+	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *LocalSession) GetTool() string {
+	if x != nil {
+		return x.Tool
+	}
+	return ""
+}
+
+func (x *LocalSession) GetNativeId() string {
+	if x != nil {
+		return x.NativeId
+	}
+	return ""
+}
+
+func (x *LocalSession) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *LocalSession) GetCwd() string {
+	if x != nil {
+		return x.Cwd
+	}
+	return ""
+}
+
+func (x *LocalSession) GetTurns() int32 {
+	if x != nil {
+		return x.Turns
+	}
+	return 0
+}
+
+func (x *LocalSession) GetUpdatedAt() string {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return ""
+}
+
+func (x *LocalSession) GetProjectName() string {
+	if x != nil {
+		return x.ProjectName
+	}
+	return ""
+}
+
+type ListLocalSessionsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*LocalSession        `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListLocalSessionsResponse) Reset() {
+	*x = ListLocalSessionsResponse{}
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListLocalSessionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListLocalSessionsResponse) ProtoMessage() {}
+
+func (x *ListLocalSessionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListLocalSessionsResponse.ProtoReflect.Descriptor instead.
+func (*ListLocalSessionsResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ListLocalSessionsResponse) GetItems() []*LocalSession {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+// ContinueLocalSessionRequest：把本机一段会话交给登记的编码工具接着做。
+type ContinueLocalSessionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tool          string                 `protobuf:"bytes,1,opt,name=tool,proto3" json:"tool,omitempty"`
+	NativeId      string                 `protobuf:"bytes,2,opt,name=native_id,json=nativeId,proto3" json:"native_id,omitempty"`
+	AgentKey      string                 `protobuf:"bytes,3,opt,name=agent_key,json=agentKey,proto3" json:"agent_key,omitempty"`
+	Prompt        string                 `protobuf:"bytes,4,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	WorkspaceMode string                 `protobuf:"bytes,5,opt,name=workspace_mode,json=workspaceMode,proto3" json:"workspace_mode,omitempty"` // project_dir = 接着原目录里的改动；空 / isolated_worktree = 隔离工作树
+	Permission    string                 `protobuf:"bytes,6,opt,name=permission,proto3" json:"permission,omitempty"`
+	RequestId     string                 `protobuf:"bytes,7,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ContinueLocalSessionRequest) Reset() {
+	*x = ContinueLocalSessionRequest{}
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ContinueLocalSessionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ContinueLocalSessionRequest) ProtoMessage() {}
+
+func (x *ContinueLocalSessionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ContinueLocalSessionRequest.ProtoReflect.Descriptor instead.
+func (*ContinueLocalSessionRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ContinueLocalSessionRequest) GetTool() string {
+	if x != nil {
+		return x.Tool
+	}
+	return ""
+}
+
+func (x *ContinueLocalSessionRequest) GetNativeId() string {
+	if x != nil {
+		return x.NativeId
+	}
+	return ""
+}
+
+func (x *ContinueLocalSessionRequest) GetAgentKey() string {
+	if x != nil {
+		return x.AgentKey
+	}
+	return ""
+}
+
+func (x *ContinueLocalSessionRequest) GetPrompt() string {
+	if x != nil {
+		return x.Prompt
+	}
+	return ""
+}
+
+func (x *ContinueLocalSessionRequest) GetWorkspaceMode() string {
+	if x != nil {
+		return x.WorkspaceMode
+	}
+	return ""
+}
+
+func (x *ContinueLocalSessionRequest) GetPermission() string {
+	if x != nil {
+		return x.Permission
+	}
+	return ""
+}
+
+func (x *ContinueLocalSessionRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
 type ListTaskCheckpointsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Items         []*CodingCheckpoint    `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
@@ -2323,7 +2577,7 @@ type ListTaskCheckpointsResponse struct {
 
 func (x *ListTaskCheckpointsResponse) Reset() {
 	*x = ListTaskCheckpointsResponse{}
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[29]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2335,7 +2589,7 @@ func (x *ListTaskCheckpointsResponse) String() string {
 func (*ListTaskCheckpointsResponse) ProtoMessage() {}
 
 func (x *ListTaskCheckpointsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[29]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2348,7 +2602,7 @@ func (x *ListTaskCheckpointsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTaskCheckpointsResponse.ProtoReflect.Descriptor instead.
 func (*ListTaskCheckpointsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{29}
+	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListTaskCheckpointsResponse) GetItems() []*CodingCheckpoint {
@@ -2373,7 +2627,7 @@ type ContinueTaskRequest struct {
 
 func (x *ContinueTaskRequest) Reset() {
 	*x = ContinueTaskRequest{}
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[30]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2385,7 +2639,7 @@ func (x *ContinueTaskRequest) String() string {
 func (*ContinueTaskRequest) ProtoMessage() {}
 
 func (x *ContinueTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[30]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2398,7 +2652,7 @@ func (x *ContinueTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContinueTaskRequest.ProtoReflect.Descriptor instead.
 func (*ContinueTaskRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{30}
+	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ContinueTaskRequest) GetId() string {
@@ -2460,7 +2714,7 @@ type CodingTaskEvent struct {
 
 func (x *CodingTaskEvent) Reset() {
 	*x = CodingTaskEvent{}
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[31]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2472,7 +2726,7 @@ func (x *CodingTaskEvent) String() string {
 func (*CodingTaskEvent) ProtoMessage() {}
 
 func (x *CodingTaskEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[31]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2485,7 +2739,7 @@ func (x *CodingTaskEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CodingTaskEvent.ProtoReflect.Descriptor instead.
 func (*CodingTaskEvent) Descriptor() ([]byte, []int) {
-	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{31}
+	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *CodingTaskEvent) GetId() string {
@@ -2548,7 +2802,7 @@ type ListTaskEventsRequest struct {
 
 func (x *ListTaskEventsRequest) Reset() {
 	*x = ListTaskEventsRequest{}
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[32]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2560,7 +2814,7 @@ func (x *ListTaskEventsRequest) String() string {
 func (*ListTaskEventsRequest) ProtoMessage() {}
 
 func (x *ListTaskEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[32]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2573,7 +2827,7 @@ func (x *ListTaskEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTaskEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListTaskEventsRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{32}
+	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ListTaskEventsRequest) GetTaskId() string {
@@ -2606,7 +2860,7 @@ type ListTaskEventsResponse struct {
 
 func (x *ListTaskEventsResponse) Reset() {
 	*x = ListTaskEventsResponse{}
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[33]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2618,7 +2872,7 @@ func (x *ListTaskEventsResponse) String() string {
 func (*ListTaskEventsResponse) ProtoMessage() {}
 
 func (x *ListTaskEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[33]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2631,7 +2885,7 @@ func (x *ListTaskEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTaskEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListTaskEventsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{33}
+	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ListTaskEventsResponse) GetItems() []*CodingTaskEvent {
@@ -2656,7 +2910,7 @@ type ConfirmTaskPermissionRequest struct {
 
 func (x *ConfirmTaskPermissionRequest) Reset() {
 	*x = ConfirmTaskPermissionRequest{}
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[34]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2668,7 +2922,7 @@ func (x *ConfirmTaskPermissionRequest) String() string {
 func (*ConfirmTaskPermissionRequest) ProtoMessage() {}
 
 func (x *ConfirmTaskPermissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[34]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2681,7 +2935,7 @@ func (x *ConfirmTaskPermissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmTaskPermissionRequest.ProtoReflect.Descriptor instead.
 func (*ConfirmTaskPermissionRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{34}
+	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ConfirmTaskPermissionRequest) GetId() string {
@@ -2717,7 +2971,7 @@ type ReviewTaskRequest struct {
 
 func (x *ReviewTaskRequest) Reset() {
 	*x = ReviewTaskRequest{}
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[35]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2729,7 +2983,7 @@ func (x *ReviewTaskRequest) String() string {
 func (*ReviewTaskRequest) ProtoMessage() {}
 
 func (x *ReviewTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[35]
+	mi := &file_kratos_agentbridge_v1_agentbridge_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2742,7 +2996,7 @@ func (x *ReviewTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewTaskRequest.ProtoReflect.Descriptor instead.
 func (*ReviewTaskRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{35}
+	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ReviewTaskRequest) GetId() string {
@@ -2941,7 +3195,7 @@ const file_kratos_agentbridge_v1_agentbridge_proto_rawDesc = "" +
 	"\n" +
 	"candidates\x18\x02 \x03(\v2'.kratos.agentbridge.v1.ProjectCandidateR\n" +
 	"candidates\x12!\n" +
-	"\froute_reason\x18\x03 \x01(\tR\vrouteReason\"\xe9\x02\n" +
+	"\froute_reason\x18\x03 \x01(\tR\vrouteReason\"\x94\x03\n" +
 	"\x0eDispatchTarget\x12\x1b\n" +
 	"\tagent_key\x18\x01 \x01(\tR\bagentKey\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12\x18\n" +
@@ -2956,7 +3210,8 @@ const file_kratos_agentbridge_v1_agentbridge_proto_rawDesc = "" +
 	"\factive_tasks\x18\t \x01(\x05R\vactiveTasks\x12'\n" +
 	"\x0fpermission_mode\x18\n" +
 	" \x01(\tR\x0epermissionMode\x12\x14\n" +
-	"\x05model\x18\v \x01(\tR\x05model\"\x9e\x02\n" +
+	"\x05model\x18\v \x01(\tR\x05model\x12)\n" +
+	"\x10permission_modes\x18\f \x03(\tR\x0fpermissionModes\"\x9e\x02\n" +
 	"\x1bListDispatchTargetsResponse\x12=\n" +
 	"\x06agents\x18\x01 \x03(\v2%.kratos.agentbridge.v1.DispatchTargetR\x06agents\x12@\n" +
 	"\bprojects\x18\x02 \x03(\v2$.kratos.agentbridge.v1.CodingProjectR\bprojects\x122\n" +
@@ -2979,14 +3234,18 @@ const file_kratos_agentbridge_v1_agentbridge_proto_rawDesc = "" +
 	"\x0eworkspace_mode\x18\x06 \x01(\tR\rworkspaceMode\x12\x18\n" +
 	"\aproblem\x18\a \x01(\tR\aproblem\x12=\n" +
 	"\x06agents\x18\b \x03(\v2%.kratos.agentbridge.v1.DispatchTargetR\x06agents\x12@\n" +
-	"\bprojects\x18\t \x03(\v2$.kratos.agentbridge.v1.CodingProjectR\bprojects\"\x9e\x01\n" +
+	"\bprojects\x18\t \x03(\v2$.kratos.agentbridge.v1.CodingProjectR\bprojects\"\xe5\x01\n" +
 	"\x18SetDispatchChoiceRequest\x12#\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\tsessionId\x12&\n" +
 	"\ftool_call_id\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\n" +
 	"toolCallId\x12\x1b\n" +
 	"\tagent_key\x18\x03 \x01(\tR\bagentKey\x12\x18\n" +
-	"\aproject\x18\x04 \x01(\tR\aproject\"\xf4\x01\n" +
+	"\aproject\x18\x04 \x01(\tR\aproject\x12%\n" +
+	"\x0eworkspace_mode\x18\x05 \x01(\tR\rworkspaceMode\x12\x1e\n" +
+	"\n" +
+	"permission\x18\x06 \x01(\tR\n" +
+	"permission\"\xf4\x01\n" +
 	"\x10CodingCheckpoint\x12\x10\n" +
 	"\x03ref\x18\x01 \x01(\tR\x03ref\x12\x10\n" +
 	"\x03sha\x18\x02 \x01(\tR\x03sha\x12\x10\n" +
@@ -2999,7 +3258,29 @@ const file_kratos_agentbridge_v1_agentbridge_proto_rawDesc = "" +
 	"\n" +
 	"insertions\x18\b \x01(\x05R\n" +
 	"insertions\x12\x1c\n" +
-	"\tdeletions\x18\t \x01(\x05R\tdeletions\"\\\n" +
+	"\tdeletions\x18\t \x01(\x05R\tdeletions\"\xbf\x01\n" +
+	"\fLocalSession\x12\x12\n" +
+	"\x04tool\x18\x01 \x01(\tR\x04tool\x12\x1b\n" +
+	"\tnative_id\x18\x02 \x01(\tR\bnativeId\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12\x10\n" +
+	"\x03cwd\x18\x04 \x01(\tR\x03cwd\x12\x14\n" +
+	"\x05turns\x18\x05 \x01(\x05R\x05turns\x12\x1d\n" +
+	"\n" +
+	"updated_at\x18\x06 \x01(\tR\tupdatedAt\x12!\n" +
+	"\fproject_name\x18\a \x01(\tR\vprojectName\"V\n" +
+	"\x19ListLocalSessionsResponse\x129\n" +
+	"\x05items\x18\x01 \x03(\v2#.kratos.agentbridge.v1.LocalSessionR\x05items\"\xf5\x01\n" +
+	"\x1bContinueLocalSessionRequest\x12\x18\n" +
+	"\x04tool\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x04tool\x12!\n" +
+	"\tnative_id\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\bnativeId\x12\x1b\n" +
+	"\tagent_key\x18\x03 \x01(\tR\bagentKey\x12\x16\n" +
+	"\x06prompt\x18\x04 \x01(\tR\x06prompt\x12%\n" +
+	"\x0eworkspace_mode\x18\x05 \x01(\tR\rworkspaceMode\x12\x1e\n" +
+	"\n" +
+	"permission\x18\x06 \x01(\tR\n" +
+	"permission\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\a \x01(\tR\trequestId\"\\\n" +
 	"\x1bListTaskCheckpointsResponse\x12=\n" +
 	"\x05items\x18\x01 \x03(\v2'.kratos.agentbridge.v1.CodingCheckpointR\x05items\"\xb3\x01\n" +
 	"\x13ContinueTaskRequest\x12\x14\n" +
@@ -3037,7 +3318,7 @@ const file_kratos_agentbridge_v1_agentbridge_proto_rawDesc = "" +
 	"\x06action\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\x06action\x12\x18\n" +
 	"\acomment\x18\x03 \x01(\tR\acomment\x12\x1f\n" +
 	"\vevidence_id\x18\x04 \x01(\tR\n" +
-	"evidenceId2\xab\x1b\n" +
+	"evidenceId2\x87\x1e\n" +
 	"\x12AgentBridgeService\x12\x92\x01\n" +
 	"\vUpsertAgent\x12).kratos.agentbridge.v1.UpsertAgentRequest\x1a\".kratos.agentbridge.v1.CodingAgent\"4\xca\xf3\x18\x0f\n" +
 	"\rcoding.manage\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/v1/agentbridge/agents\x12u\n" +
@@ -3078,7 +3359,11 @@ const file_kratos_agentbridge_v1_agentbridge_proto_rawDesc = "" +
 	"\x0fcoding.dispatch\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/agentbridge/dispatch-choice\x12\xa6\x01\n" +
 	"\x13ListTaskCheckpoints\x12%.kratos.agentbridge.v1.GetTaskRequest\x1a2.kratos.agentbridge.v1.ListTaskCheckpointsResponse\"4\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02(\x12&/v1/agentbridge/tasks/{id}/checkpoints\x12\xac\x01\n" +
 	"\fContinueTask\x12*.kratos.agentbridge.v1.ContinueTaskRequest\x1a+.kratos.agentbridge.v1.DispatchTaskResponse\"C\xca\xf3\x18\x11\n" +
-	"\x0fcoding.dispatch\x82\xd3\xe4\x93\x02(:\x01*\"#/v1/agentbridge/tasks/{id}/continueBI\n" +
+	"\x0fcoding.dispatch\x82\xd3\xe4\x93\x02(:\x01*\"#/v1/agentbridge/tasks/{id}/continue\x12\x98\x01\n" +
+	"\x11ListLocalSessions\x12\x16.google.protobuf.Empty\x1a0.kratos.agentbridge.v1.ListLocalSessionsResponse\"9\xca\xf3\x18\x0f\n" +
+	"\rcoding.manage\x82\xd3\xe4\x93\x02 \x12\x1e/v1/agentbridge/local-sessions\x12\xbe\x01\n" +
+	"\x14ContinueLocalSession\x122.kratos.agentbridge.v1.ContinueLocalSessionRequest\x1a+.kratos.agentbridge.v1.DispatchTaskResponse\"E\xca\xf3\x18\x0f\n" +
+	"\rcoding.manage\x82\xd3\xe4\x93\x02,:\x01*\"'/v1/agentbridge/local-sessions/continueBI\n" +
 	"\x19api.kratos.agentbridge.v1P\x01Z*aranea-agents/api/kratos/agentbridge/v1;v1b\x06proto3"
 
 var (
@@ -3093,7 +3378,7 @@ func file_kratos_agentbridge_v1_agentbridge_proto_rawDescGZIP() []byte {
 	return file_kratos_agentbridge_v1_agentbridge_proto_rawDescData
 }
 
-var file_kratos_agentbridge_v1_agentbridge_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
+var file_kratos_agentbridge_v1_agentbridge_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_kratos_agentbridge_v1_agentbridge_proto_goTypes = []any{
 	(*CodingAgent)(nil),                   // 0: kratos.agentbridge.v1.CodingAgent
 	(*UpsertAgentRequest)(nil),            // 1: kratos.agentbridge.v1.UpsertAgentRequest
@@ -3124,20 +3409,23 @@ var file_kratos_agentbridge_v1_agentbridge_proto_goTypes = []any{
 	(*PreviewDispatchResponse)(nil),       // 26: kratos.agentbridge.v1.PreviewDispatchResponse
 	(*SetDispatchChoiceRequest)(nil),      // 27: kratos.agentbridge.v1.SetDispatchChoiceRequest
 	(*CodingCheckpoint)(nil),              // 28: kratos.agentbridge.v1.CodingCheckpoint
-	(*ListTaskCheckpointsResponse)(nil),   // 29: kratos.agentbridge.v1.ListTaskCheckpointsResponse
-	(*ContinueTaskRequest)(nil),           // 30: kratos.agentbridge.v1.ContinueTaskRequest
-	(*CodingTaskEvent)(nil),               // 31: kratos.agentbridge.v1.CodingTaskEvent
-	(*ListTaskEventsRequest)(nil),         // 32: kratos.agentbridge.v1.ListTaskEventsRequest
-	(*ListTaskEventsResponse)(nil),        // 33: kratos.agentbridge.v1.ListTaskEventsResponse
-	(*ConfirmTaskPermissionRequest)(nil),  // 34: kratos.agentbridge.v1.ConfirmTaskPermissionRequest
-	(*ReviewTaskRequest)(nil),             // 35: kratos.agentbridge.v1.ReviewTaskRequest
-	nil,                                   // 36: kratos.agentbridge.v1.CodingAgent.EnvEntry
-	nil,                                   // 37: kratos.agentbridge.v1.UpsertAgentRequest.EnvEntry
-	(*emptypb.Empty)(nil),                 // 38: google.protobuf.Empty
+	(*LocalSession)(nil),                  // 29: kratos.agentbridge.v1.LocalSession
+	(*ListLocalSessionsResponse)(nil),     // 30: kratos.agentbridge.v1.ListLocalSessionsResponse
+	(*ContinueLocalSessionRequest)(nil),   // 31: kratos.agentbridge.v1.ContinueLocalSessionRequest
+	(*ListTaskCheckpointsResponse)(nil),   // 32: kratos.agentbridge.v1.ListTaskCheckpointsResponse
+	(*ContinueTaskRequest)(nil),           // 33: kratos.agentbridge.v1.ContinueTaskRequest
+	(*CodingTaskEvent)(nil),               // 34: kratos.agentbridge.v1.CodingTaskEvent
+	(*ListTaskEventsRequest)(nil),         // 35: kratos.agentbridge.v1.ListTaskEventsRequest
+	(*ListTaskEventsResponse)(nil),        // 36: kratos.agentbridge.v1.ListTaskEventsResponse
+	(*ConfirmTaskPermissionRequest)(nil),  // 37: kratos.agentbridge.v1.ConfirmTaskPermissionRequest
+	(*ReviewTaskRequest)(nil),             // 38: kratos.agentbridge.v1.ReviewTaskRequest
+	nil,                                   // 39: kratos.agentbridge.v1.CodingAgent.EnvEntry
+	nil,                                   // 40: kratos.agentbridge.v1.UpsertAgentRequest.EnvEntry
+	(*emptypb.Empty)(nil),                 // 41: google.protobuf.Empty
 }
 var file_kratos_agentbridge_v1_agentbridge_proto_depIdxs = []int32{
-	36, // 0: kratos.agentbridge.v1.CodingAgent.env:type_name -> kratos.agentbridge.v1.CodingAgent.EnvEntry
-	37, // 1: kratos.agentbridge.v1.UpsertAgentRequest.env:type_name -> kratos.agentbridge.v1.UpsertAgentRequest.EnvEntry
+	39, // 0: kratos.agentbridge.v1.CodingAgent.env:type_name -> kratos.agentbridge.v1.CodingAgent.EnvEntry
+	40, // 1: kratos.agentbridge.v1.UpsertAgentRequest.env:type_name -> kratos.agentbridge.v1.UpsertAgentRequest.EnvEntry
 	0,  // 2: kratos.agentbridge.v1.ListAgentsResponse.items:type_name -> kratos.agentbridge.v1.CodingAgent
 	6,  // 3: kratos.agentbridge.v1.ListProjectsResponse.items:type_name -> kratos.agentbridge.v1.CodingProject
 	11, // 4: kratos.agentbridge.v1.CodingTask.review_progress:type_name -> kratos.agentbridge.v1.CodingReviewProgress
@@ -3151,57 +3439,62 @@ var file_kratos_agentbridge_v1_agentbridge_proto_depIdxs = []int32{
 	21, // 12: kratos.agentbridge.v1.PreviewDispatchResponse.candidates:type_name -> kratos.agentbridge.v1.ProjectCandidate
 	23, // 13: kratos.agentbridge.v1.PreviewDispatchResponse.agents:type_name -> kratos.agentbridge.v1.DispatchTarget
 	6,  // 14: kratos.agentbridge.v1.PreviewDispatchResponse.projects:type_name -> kratos.agentbridge.v1.CodingProject
-	28, // 15: kratos.agentbridge.v1.ListTaskCheckpointsResponse.items:type_name -> kratos.agentbridge.v1.CodingCheckpoint
-	31, // 16: kratos.agentbridge.v1.ListTaskEventsResponse.items:type_name -> kratos.agentbridge.v1.CodingTaskEvent
-	1,  // 17: kratos.agentbridge.v1.AgentBridgeService.UpsertAgent:input_type -> kratos.agentbridge.v1.UpsertAgentRequest
-	38, // 18: kratos.agentbridge.v1.AgentBridgeService.ListAgents:input_type -> google.protobuf.Empty
-	2,  // 19: kratos.agentbridge.v1.AgentBridgeService.DeleteAgent:input_type -> kratos.agentbridge.v1.DeleteAgentRequest
-	4,  // 20: kratos.agentbridge.v1.AgentBridgeService.ProbeAgent:input_type -> kratos.agentbridge.v1.ProbeAgentRequest
-	7,  // 21: kratos.agentbridge.v1.AgentBridgeService.UpsertProject:input_type -> kratos.agentbridge.v1.UpsertProjectRequest
-	38, // 22: kratos.agentbridge.v1.AgentBridgeService.ListProjects:input_type -> google.protobuf.Empty
-	9,  // 23: kratos.agentbridge.v1.AgentBridgeService.DeleteProject:input_type -> kratos.agentbridge.v1.DeleteProjectRequest
-	12, // 24: kratos.agentbridge.v1.AgentBridgeService.ListTasks:input_type -> kratos.agentbridge.v1.ListTasksRequest
-	14, // 25: kratos.agentbridge.v1.AgentBridgeService.GetTask:input_type -> kratos.agentbridge.v1.GetTaskRequest
-	19, // 26: kratos.agentbridge.v1.AgentBridgeService.CancelTask:input_type -> kratos.agentbridge.v1.CancelTaskRequest
-	20, // 27: kratos.agentbridge.v1.AgentBridgeService.DispatchTask:input_type -> kratos.agentbridge.v1.DispatchTaskRequest
-	32, // 28: kratos.agentbridge.v1.AgentBridgeService.ListTaskEvents:input_type -> kratos.agentbridge.v1.ListTaskEventsRequest
-	34, // 29: kratos.agentbridge.v1.AgentBridgeService.ConfirmTaskPermission:input_type -> kratos.agentbridge.v1.ConfirmTaskPermissionRequest
-	35, // 30: kratos.agentbridge.v1.AgentBridgeService.ReviewTask:input_type -> kratos.agentbridge.v1.ReviewTaskRequest
-	16, // 31: kratos.agentbridge.v1.AgentBridgeService.CreateDraftPullRequest:input_type -> kratos.agentbridge.v1.CreateDraftPullRequestRequest
-	14, // 32: kratos.agentbridge.v1.AgentBridgeService.GetDraftPullRequestStatus:input_type -> kratos.agentbridge.v1.GetTaskRequest
-	15, // 33: kratos.agentbridge.v1.AgentBridgeService.ResumeCodingSession:input_type -> kratos.agentbridge.v1.ResumeCodingSessionRequest
-	38, // 34: kratos.agentbridge.v1.AgentBridgeService.ListDispatchTargets:input_type -> google.protobuf.Empty
-	25, // 35: kratos.agentbridge.v1.AgentBridgeService.PreviewDispatch:input_type -> kratos.agentbridge.v1.PreviewDispatchRequest
-	27, // 36: kratos.agentbridge.v1.AgentBridgeService.SetDispatchChoice:input_type -> kratos.agentbridge.v1.SetDispatchChoiceRequest
-	14, // 37: kratos.agentbridge.v1.AgentBridgeService.ListTaskCheckpoints:input_type -> kratos.agentbridge.v1.GetTaskRequest
-	30, // 38: kratos.agentbridge.v1.AgentBridgeService.ContinueTask:input_type -> kratos.agentbridge.v1.ContinueTaskRequest
-	0,  // 39: kratos.agentbridge.v1.AgentBridgeService.UpsertAgent:output_type -> kratos.agentbridge.v1.CodingAgent
-	3,  // 40: kratos.agentbridge.v1.AgentBridgeService.ListAgents:output_type -> kratos.agentbridge.v1.ListAgentsResponse
-	38, // 41: kratos.agentbridge.v1.AgentBridgeService.DeleteAgent:output_type -> google.protobuf.Empty
-	5,  // 42: kratos.agentbridge.v1.AgentBridgeService.ProbeAgent:output_type -> kratos.agentbridge.v1.ProbeAgentResponse
-	6,  // 43: kratos.agentbridge.v1.AgentBridgeService.UpsertProject:output_type -> kratos.agentbridge.v1.CodingProject
-	8,  // 44: kratos.agentbridge.v1.AgentBridgeService.ListProjects:output_type -> kratos.agentbridge.v1.ListProjectsResponse
-	38, // 45: kratos.agentbridge.v1.AgentBridgeService.DeleteProject:output_type -> google.protobuf.Empty
-	13, // 46: kratos.agentbridge.v1.AgentBridgeService.ListTasks:output_type -> kratos.agentbridge.v1.ListTasksResponse
-	10, // 47: kratos.agentbridge.v1.AgentBridgeService.GetTask:output_type -> kratos.agentbridge.v1.CodingTask
-	10, // 48: kratos.agentbridge.v1.AgentBridgeService.CancelTask:output_type -> kratos.agentbridge.v1.CodingTask
-	22, // 49: kratos.agentbridge.v1.AgentBridgeService.DispatchTask:output_type -> kratos.agentbridge.v1.DispatchTaskResponse
-	33, // 50: kratos.agentbridge.v1.AgentBridgeService.ListTaskEvents:output_type -> kratos.agentbridge.v1.ListTaskEventsResponse
-	10, // 51: kratos.agentbridge.v1.AgentBridgeService.ConfirmTaskPermission:output_type -> kratos.agentbridge.v1.CodingTask
-	10, // 52: kratos.agentbridge.v1.AgentBridgeService.ReviewTask:output_type -> kratos.agentbridge.v1.CodingTask
-	17, // 53: kratos.agentbridge.v1.AgentBridgeService.CreateDraftPullRequest:output_type -> kratos.agentbridge.v1.DraftPullRequest
-	18, // 54: kratos.agentbridge.v1.AgentBridgeService.GetDraftPullRequestStatus:output_type -> kratos.agentbridge.v1.DraftPullRequestStatus
-	10, // 55: kratos.agentbridge.v1.AgentBridgeService.ResumeCodingSession:output_type -> kratos.agentbridge.v1.CodingTask
-	24, // 56: kratos.agentbridge.v1.AgentBridgeService.ListDispatchTargets:output_type -> kratos.agentbridge.v1.ListDispatchTargetsResponse
-	26, // 57: kratos.agentbridge.v1.AgentBridgeService.PreviewDispatch:output_type -> kratos.agentbridge.v1.PreviewDispatchResponse
-	38, // 58: kratos.agentbridge.v1.AgentBridgeService.SetDispatchChoice:output_type -> google.protobuf.Empty
-	29, // 59: kratos.agentbridge.v1.AgentBridgeService.ListTaskCheckpoints:output_type -> kratos.agentbridge.v1.ListTaskCheckpointsResponse
-	22, // 60: kratos.agentbridge.v1.AgentBridgeService.ContinueTask:output_type -> kratos.agentbridge.v1.DispatchTaskResponse
-	39, // [39:61] is the sub-list for method output_type
-	17, // [17:39] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	29, // 15: kratos.agentbridge.v1.ListLocalSessionsResponse.items:type_name -> kratos.agentbridge.v1.LocalSession
+	28, // 16: kratos.agentbridge.v1.ListTaskCheckpointsResponse.items:type_name -> kratos.agentbridge.v1.CodingCheckpoint
+	34, // 17: kratos.agentbridge.v1.ListTaskEventsResponse.items:type_name -> kratos.agentbridge.v1.CodingTaskEvent
+	1,  // 18: kratos.agentbridge.v1.AgentBridgeService.UpsertAgent:input_type -> kratos.agentbridge.v1.UpsertAgentRequest
+	41, // 19: kratos.agentbridge.v1.AgentBridgeService.ListAgents:input_type -> google.protobuf.Empty
+	2,  // 20: kratos.agentbridge.v1.AgentBridgeService.DeleteAgent:input_type -> kratos.agentbridge.v1.DeleteAgentRequest
+	4,  // 21: kratos.agentbridge.v1.AgentBridgeService.ProbeAgent:input_type -> kratos.agentbridge.v1.ProbeAgentRequest
+	7,  // 22: kratos.agentbridge.v1.AgentBridgeService.UpsertProject:input_type -> kratos.agentbridge.v1.UpsertProjectRequest
+	41, // 23: kratos.agentbridge.v1.AgentBridgeService.ListProjects:input_type -> google.protobuf.Empty
+	9,  // 24: kratos.agentbridge.v1.AgentBridgeService.DeleteProject:input_type -> kratos.agentbridge.v1.DeleteProjectRequest
+	12, // 25: kratos.agentbridge.v1.AgentBridgeService.ListTasks:input_type -> kratos.agentbridge.v1.ListTasksRequest
+	14, // 26: kratos.agentbridge.v1.AgentBridgeService.GetTask:input_type -> kratos.agentbridge.v1.GetTaskRequest
+	19, // 27: kratos.agentbridge.v1.AgentBridgeService.CancelTask:input_type -> kratos.agentbridge.v1.CancelTaskRequest
+	20, // 28: kratos.agentbridge.v1.AgentBridgeService.DispatchTask:input_type -> kratos.agentbridge.v1.DispatchTaskRequest
+	35, // 29: kratos.agentbridge.v1.AgentBridgeService.ListTaskEvents:input_type -> kratos.agentbridge.v1.ListTaskEventsRequest
+	37, // 30: kratos.agentbridge.v1.AgentBridgeService.ConfirmTaskPermission:input_type -> kratos.agentbridge.v1.ConfirmTaskPermissionRequest
+	38, // 31: kratos.agentbridge.v1.AgentBridgeService.ReviewTask:input_type -> kratos.agentbridge.v1.ReviewTaskRequest
+	16, // 32: kratos.agentbridge.v1.AgentBridgeService.CreateDraftPullRequest:input_type -> kratos.agentbridge.v1.CreateDraftPullRequestRequest
+	14, // 33: kratos.agentbridge.v1.AgentBridgeService.GetDraftPullRequestStatus:input_type -> kratos.agentbridge.v1.GetTaskRequest
+	15, // 34: kratos.agentbridge.v1.AgentBridgeService.ResumeCodingSession:input_type -> kratos.agentbridge.v1.ResumeCodingSessionRequest
+	41, // 35: kratos.agentbridge.v1.AgentBridgeService.ListDispatchTargets:input_type -> google.protobuf.Empty
+	25, // 36: kratos.agentbridge.v1.AgentBridgeService.PreviewDispatch:input_type -> kratos.agentbridge.v1.PreviewDispatchRequest
+	27, // 37: kratos.agentbridge.v1.AgentBridgeService.SetDispatchChoice:input_type -> kratos.agentbridge.v1.SetDispatchChoiceRequest
+	14, // 38: kratos.agentbridge.v1.AgentBridgeService.ListTaskCheckpoints:input_type -> kratos.agentbridge.v1.GetTaskRequest
+	33, // 39: kratos.agentbridge.v1.AgentBridgeService.ContinueTask:input_type -> kratos.agentbridge.v1.ContinueTaskRequest
+	41, // 40: kratos.agentbridge.v1.AgentBridgeService.ListLocalSessions:input_type -> google.protobuf.Empty
+	31, // 41: kratos.agentbridge.v1.AgentBridgeService.ContinueLocalSession:input_type -> kratos.agentbridge.v1.ContinueLocalSessionRequest
+	0,  // 42: kratos.agentbridge.v1.AgentBridgeService.UpsertAgent:output_type -> kratos.agentbridge.v1.CodingAgent
+	3,  // 43: kratos.agentbridge.v1.AgentBridgeService.ListAgents:output_type -> kratos.agentbridge.v1.ListAgentsResponse
+	41, // 44: kratos.agentbridge.v1.AgentBridgeService.DeleteAgent:output_type -> google.protobuf.Empty
+	5,  // 45: kratos.agentbridge.v1.AgentBridgeService.ProbeAgent:output_type -> kratos.agentbridge.v1.ProbeAgentResponse
+	6,  // 46: kratos.agentbridge.v1.AgentBridgeService.UpsertProject:output_type -> kratos.agentbridge.v1.CodingProject
+	8,  // 47: kratos.agentbridge.v1.AgentBridgeService.ListProjects:output_type -> kratos.agentbridge.v1.ListProjectsResponse
+	41, // 48: kratos.agentbridge.v1.AgentBridgeService.DeleteProject:output_type -> google.protobuf.Empty
+	13, // 49: kratos.agentbridge.v1.AgentBridgeService.ListTasks:output_type -> kratos.agentbridge.v1.ListTasksResponse
+	10, // 50: kratos.agentbridge.v1.AgentBridgeService.GetTask:output_type -> kratos.agentbridge.v1.CodingTask
+	10, // 51: kratos.agentbridge.v1.AgentBridgeService.CancelTask:output_type -> kratos.agentbridge.v1.CodingTask
+	22, // 52: kratos.agentbridge.v1.AgentBridgeService.DispatchTask:output_type -> kratos.agentbridge.v1.DispatchTaskResponse
+	36, // 53: kratos.agentbridge.v1.AgentBridgeService.ListTaskEvents:output_type -> kratos.agentbridge.v1.ListTaskEventsResponse
+	10, // 54: kratos.agentbridge.v1.AgentBridgeService.ConfirmTaskPermission:output_type -> kratos.agentbridge.v1.CodingTask
+	10, // 55: kratos.agentbridge.v1.AgentBridgeService.ReviewTask:output_type -> kratos.agentbridge.v1.CodingTask
+	17, // 56: kratos.agentbridge.v1.AgentBridgeService.CreateDraftPullRequest:output_type -> kratos.agentbridge.v1.DraftPullRequest
+	18, // 57: kratos.agentbridge.v1.AgentBridgeService.GetDraftPullRequestStatus:output_type -> kratos.agentbridge.v1.DraftPullRequestStatus
+	10, // 58: kratos.agentbridge.v1.AgentBridgeService.ResumeCodingSession:output_type -> kratos.agentbridge.v1.CodingTask
+	24, // 59: kratos.agentbridge.v1.AgentBridgeService.ListDispatchTargets:output_type -> kratos.agentbridge.v1.ListDispatchTargetsResponse
+	26, // 60: kratos.agentbridge.v1.AgentBridgeService.PreviewDispatch:output_type -> kratos.agentbridge.v1.PreviewDispatchResponse
+	41, // 61: kratos.agentbridge.v1.AgentBridgeService.SetDispatchChoice:output_type -> google.protobuf.Empty
+	32, // 62: kratos.agentbridge.v1.AgentBridgeService.ListTaskCheckpoints:output_type -> kratos.agentbridge.v1.ListTaskCheckpointsResponse
+	22, // 63: kratos.agentbridge.v1.AgentBridgeService.ContinueTask:output_type -> kratos.agentbridge.v1.DispatchTaskResponse
+	30, // 64: kratos.agentbridge.v1.AgentBridgeService.ListLocalSessions:output_type -> kratos.agentbridge.v1.ListLocalSessionsResponse
+	22, // 65: kratos.agentbridge.v1.AgentBridgeService.ContinueLocalSession:output_type -> kratos.agentbridge.v1.DispatchTaskResponse
+	42, // [42:66] is the sub-list for method output_type
+	18, // [18:42] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_kratos_agentbridge_v1_agentbridge_proto_init() }
@@ -3215,7 +3508,7 @@ func file_kratos_agentbridge_v1_agentbridge_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kratos_agentbridge_v1_agentbridge_proto_rawDesc), len(file_kratos_agentbridge_v1_agentbridge_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   38,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

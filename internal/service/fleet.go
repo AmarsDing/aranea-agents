@@ -1,6 +1,7 @@
 package service
 
 import (
+	"aranea-agents/internal/workspace"
 	"context"
 	"strings"
 	"time"
@@ -99,6 +100,7 @@ func (s *FleetService) presetPB(ctx context.Context, p fleet.AgentPreset) *v1.Ag
 	state, log := fleet.InstallStatus(p.ID)
 	tState, tLog, tRes := fleet.TestStatus(p.ID)
 	set := s.uc.GetAgentSetting(ctx, p.ID)
+	gw := s.uc.GetAgentGateway(ctx, p.ID)
 	return &v1.AgentPreset{
 		Id: p.ID, Label: p.Label, Command: p.Command, Available: p.Available,
 		SupportsFullAccess: p.FullAccessFlag != "", FullAccessFlag: p.FullAccessFlag, ResolvedPath: p.ResolvedPath,
@@ -112,6 +114,7 @@ func (s *FleetService) presetPB(ctx context.Context, p fleet.AgentPreset) *v1.Ag
 		Effort: set.Effort, SupportsEffort: len(p.EffortArgs) > 0, Efforts: p.Efforts,
 		LatestVersion: set.LatestVersion, UpdateAvailable: fleet.NewerVersion(set.Version, set.LatestVersion), LatestCheckedAt: set.LatestCheckedAt,
 		AcpArgs: p.ACPArgs, KeyName: p.KeyName, HostEnv: p.HostEnv, Host: set.Host,
+		SupportsGateway: fleet.SupportsGateway(p.ID), GatewayTarget: gw.Target, GatewaySmall: gw.Small,
 	}
 }
 
@@ -871,4 +874,35 @@ func (s *FleetService) RunAutomationNow(ctx context.Context, req *v1.AutomationI
 		return nil, err
 	}
 	return automationPB(a), nil
+}
+
+// SetAgentGateway 设某编码工具「用什么」：网关成员 / 路由组，空 = 官方订阅。
+// 发密钥用的工作区取当前调用者的工作区（与网关成员登记处一致）。
+func (s *FleetService) SetAgentGateway(ctx context.Context, req *v1.SetAgentGatewayRequest) (*v1.AgentPreset, error) {
+	if err := s.guard(ctx); err != nil {
+		return nil, err
+	}
+	if _, err := s.uc.SetAgentGateway(ctx, fleet.AgentGateway{
+		ID: req.GetId(), Target: req.GetTarget(), Small: req.GetSmall(), Workspace: workspace.IDFromContext(ctx),
+	}); err != nil {
+		return nil, err
+	}
+	return s.presetByID(ctx, req.GetId()), nil
+}
+
+// ListGatewayChoices 列出编码工具能接的网关模型（成员与路由组，含套餐额度读数与网关自记用量）。
+func (s *FleetService) ListGatewayChoices(ctx context.Context, _ *emptypb.Empty) (*v1.ListGatewayChoicesResponse, error) {
+	if err := s.guard(ctx); err != nil {
+		return nil, err
+	}
+	items, ready := fleet.GatewayChoices(workspace.IDFromContext(ctx))
+	out := &v1.ListGatewayChoicesResponse{GatewayReady: ready}
+	for _, c := range items {
+		out.Items = append(out.Items, &v1.GatewayChoice{
+			Id: c.ID, Kind: c.Kind, Label: c.Label, AuthKind: c.AuthKind, Plan: c.Plan,
+			RemainingPct: int32(c.RemainingPct), ResetAt: c.ResetAt, Tokens_5H: c.Tokens5h,
+			Members: c.Members, Strategy: c.Strategy,
+		})
+	}
+	return out, nil
 }

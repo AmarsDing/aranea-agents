@@ -151,3 +151,48 @@ func TestDispatch_AutoRouteCarriesReason(t *testing.T) {
 	}
 	waitStatus(t, e.tasks, res.Task.ID, StatusDone)
 }
+
+func TestDispatch_ProjectDirAndPermissionChoices(t *testing.T) {
+	e := newTestEnv()
+	rec := &checkoutRecorder{mockSessionFactory: e.factory}
+	e.uc = NewAgentBridgeUsecase(UsecaseDeps{Agents: e.agents, Projects: e.projects, Tasks: e.tasks, Sessions: rec})
+	e.seedAgent("codex", true)
+	e.seedProject("demo", "/repo")
+	var gotCwd string
+	e.factory.sessions = []*mockACPSession{{promptFn: func(_ context.Context, cwd, _ string, _ EventHandler) (string, error) {
+		gotCwd = cwd
+		return "ok", nil
+	}}}
+	res, err := e.uc.Dispatch(context.Background(), DispatchInput{SessionID: "s1", AgentKey: "codex", ProjectQuery: "demo",
+		Prompt: "x", Handler: noopHandler(), WorkspaceMode: WorkspaceProjectDir, Permission: PermissionFull})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, e.tasks, res.Task.ID, StatusDone)
+	if gotCwd != "/repo" {
+		t.Fatalf("project_dir must run in the project itself, got %q", gotCwd)
+	}
+	for _, bad := range []DispatchInput{
+		{AgentKey: "codex", ProjectQuery: "demo", Prompt: "x", Permission: "root"},
+		{AgentKey: "codex", ProjectQuery: "demo", Prompt: "x", WorkspaceMode: "elsewhere"},
+		{AgentKey: "codex", ProjectQuery: "demo", Prompt: "x", WorkspaceMode: WorkspaceProjectDir, ContinueFrom: &CheckoutStart{FromTaskID: "t", CommitSHA: "c"}},
+	} {
+		bad.Handler = noopHandler()
+		if _, err := e.uc.Dispatch(context.Background(), bad); !apierror.IsCode(err, apierror.CodeBadRequest) {
+			t.Fatalf("%+v: want bad request, got %v", bad, err)
+		}
+	}
+}
+
+func TestAgentWithPermission(t *testing.T) {
+	base := &CodingAgent{AgentKey: "codex", DefaultAutonomy: "full"}
+	if got := agentWithPermission(base, ""); got != base {
+		t.Fatal("no choice must keep the registration as is")
+	}
+	if got := agentWithPermission(base, PermissionManual); got.DefaultAutonomy != "manual" || base.DefaultAutonomy != "full" {
+		t.Fatalf("manual must override a full-access default on a copy, got %q (base %q)", got.DefaultAutonomy, base.DefaultAutonomy)
+	}
+	if got := agentWithPermission(base, PermissionAutoEdit); got.DefaultAutonomy != "workspace" {
+		t.Fatalf("auto_edit → workspace, got %q", got.DefaultAutonomy)
+	}
+}
