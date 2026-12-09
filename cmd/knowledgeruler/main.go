@@ -57,6 +57,8 @@ type queryResult struct {
 	LatencyMS float64  `json:"latency_ms"`
 	TopDocs   []string `json:"top_docs"`
 	Error     string   `json:"error,omitempty"`
+	// Agentic 多轮模式的步数与 token（-agentic）。
+	Agentic *agenticTrace `json:"agentic,omitempty"`
 }
 
 type summary struct {
@@ -114,7 +116,16 @@ func main() {
 		"router (production: AdaptiveRouter + graph expansion) | hybrid (HybridRetriever only) | retriever (dense leg + rerank only); for locating where quality is lost")
 	flag.BoolVar(&opts.noExpander, "no-expander", false, "do not wire graph expansion into the router")
 	flag.StringVar(&opts.debugQID, "debug", "", "print every hit with its score breakdown for this question id")
+	agenticOn := flag.Bool("agentic", false,
+		"multi-round mode: an LLM drives search/open/answer over the router and its cited docs are scored (key from KNOWLEDGE_RULER_LLM_KEY)")
+	llmURL := flag.String("llm-url", "http://192.168.1.79:8102/v1", "OpenAI-compatible chat endpoint for -agentic")
+	llmModel := flag.String("llm-model", "qwen3.5-35b-a3b", "chat model for -agentic")
+	agenticSteps := flag.Int("agentic-steps", 4, "max LLM steps per question for -agentic")
 	flag.Parse()
+	if *agenticOn {
+		cfg := agenticConfigFromFlags(*llmURL, *llmModel, *agenticSteps)
+		opts.agentic = &cfg
+	}
 	switch opts.layer {
 	case "router", "hybrid", "retriever":
 	default:
@@ -152,6 +163,7 @@ var opts struct {
 	layer      string
 	noExpander bool
 	debugQID   string
+	agentic    *agenticConfig
 }
 
 func readOnlyDSN(dsn string) string {
@@ -285,10 +297,23 @@ func run(ctx context.Context, dsn, collectionID, queriesPath, modeList string, t
 		if opts.noExpander {
 			name += "/no-expander"
 		}
+		if opts.agentic != nil {
+			name = "agentic/" + name
+		}
 		mr := modeReport{Mode: name, ByKind: map[string]summary{}}
 		for _, qu := range questions {
 			q := biz.KnowledgeSearchQuery{CollectionID: collectionID, Query: qu.Q, TopK: topK, PathPrefix: pathPrefix}
 			start := time.Now()
+			if opts.agentic != nil {
+				cited, tr, err := runAgentic(ctx, *opts.agentic, router, db, docPath, collectionID, qu.Q, topK)
+				res := queryResult{ID: qu.ID, Kind: qu.Kind, LatencyMS: float64(time.Since(start).Microseconds()) / 1000,
+					Results: len(cited), TopDocs: cited, Rank: rankOf(cited, qu.Expect), Agentic: &tr}
+				if err != nil {
+					res.Error = err.Error()
+				}
+				mr.Queries = append(mr.Queries, res)
+				continue
+			}
 			var hits []biz.KnowledgeChunk
 			var err error
 			switch opts.layer {
@@ -395,6 +420,19 @@ func printMode(rep report, mr modeReport) {
 	line := func(name string, s summary) {
 		fmt.Printf("  %-10s n=%2d hit@1=%.2f hit@5=%.2f hit@10=%.2f mrr@10=%.3f avg_results=%.1f p50=%.0fms p95=%.0fms errors=%d\n",
 			name, s.Questions, s.Hit1, s.Hit5, s.Hit10, s.MRR10, s.AvgResults, s.P50MS, s.P95MS, s.Errors)
+	}
+	if steps, n, tok, fb := 0, 0, 0, 0; len(mr.Queries) > 0 && mr.Queries[0].Agentic != nil {
+		for _, q := range mr.Queries {
+			if q.Agentic != nil {
+				n++
+				steps += q.Agentic.Steps
+				tok += q.Agentic.PromptTokens + q.Agentic.CompletionTokens
+				if q.Agentic.Fallback {
+					fb++
+				}
+			}
+		}
+		fmt.Printf("  agentic    avg_steps=%.1f avg_tokens=%.0f fallback=%d/%d\n", float64(steps)/float64(n), float64(tok)/float64(n), fb, n)
 	}
 	line("all", mr.All)
 	kinds := make([]string, 0, len(mr.ByKind))
