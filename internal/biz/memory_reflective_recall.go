@@ -52,6 +52,11 @@ type EvidenceSufficiencyEvaluator interface {
 	EvaluateSufficiency(ctx context.Context, state EvidenceGapState) SufficiencyVerdict
 }
 
+// HeuristicSufficiencyTopScore is the top-evidence score at which the
+// production recall path stops after hop 1. The JEV evidence_enough shadow
+// records the same threshold as its incumbent verdict.
+const HeuristicSufficiencyTopScore = 0.55
+
 // HeuristicSufficiencyEvaluator provides a zero-latency deterministic router
 // when JEV is not yet live: stops at Hop 1 whenever top evidence is strong
 // (>= 0.55) or sufficient hits cover the query; triggers Hop 2 when evidence

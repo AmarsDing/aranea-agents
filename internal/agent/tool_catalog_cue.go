@@ -139,6 +139,15 @@ func emitToolRelevanceShadow(ctx context.Context, deps TRPCBuilderDeps, task str
 	if os.Getenv("ARANEA_JEV_SHADOW") != "on" || deps.DecisionCollector == nil || len(recommended) == 0 {
 		return
 	}
+	// The catalog cue runs before every model call of a turn; record the
+	// recommendation once per invocation.
+	inv, hasInv := trpcagent.InvocationFromContext(ctx)
+	if hasInv && inv != nil {
+		if _, done := inv.GetState(toolShadowEmittedKey); done {
+			return
+		}
+		inv.SetState(toolShadowEmittedKey, true)
+	}
 	names := make([]string, 0, len(recommended))
 	scores := make(map[string]float64, len(recommended))
 	for i, e := range recommended {
@@ -146,9 +155,13 @@ func emitToolRelevanceShadow(ctx context.Context, deps TRPCBuilderDeps, task str
 		// Rank order as a soft score stand-in (BM25 raw scores stay inside RankCatalogEntries).
 		scores[e.Name] = float64(len(recommended) - i)
 	}
-	rec := decide.NewRecorder(deps.DecisionCollector, deps.Logger())
+	corrID := toolShadowCorrID(task, names[0])
+	if hasInv && inv != nil {
+		appendToolShadowCorrID(inv, corrID)
+	}
+	rec := decide.SharedRecorder(deps.DecisionCollector, deps.Logger())
 	rec.Emit(ctx, decide.ShadowEvent{
-		CorrelationID: toolShadowCorrID(task, names[0]),
+		CorrelationID: corrID,
 		QuestionID:    "tool_relevance",
 		State: map[string]any{
 			"task":            task,

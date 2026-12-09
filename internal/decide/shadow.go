@@ -35,8 +35,13 @@ type ShadowEvent struct {
 	// (vir | lexical | ...).
 	Incumbent Incumbent
 	// JEV is the decision-model answer when a backend is wired; nil in
-	// Phase 0 (incumbent-only collection).
+	// Phase 0 (incumbent-only collection). It is asked in the primary option
+	// order (sorted keys).
 	JEV *Answer
+	// JEVReversed is the answer to the same question with the option order
+	// reversed. Recording both lets shuffle consistency be measured on
+	// production traffic. The recorder fills it together with JEV.
+	JEVReversed *Answer
 	// Live optionally records what a live gate actually did with this
 	// occurrence (who decided, the final option, the gate's reason). It is
 	// audit-only: stored beside the pair, never fed to the model, and ignored
@@ -63,8 +68,9 @@ type Incumbent struct {
 const defaultAsyncShadowQueue = 256
 
 type shadowTask struct {
-	ev   ShadowEvent
-	done chan struct{} // non-nil only for Flush barrier sentinels
+	ev    ShadowEvent
+	batch *BatchShadowEvent // non-nil for batch events (batch.go)
+	done  chan struct{}     // non-nil only for Flush barrier sentinels
 }
 
 // Recorder emits shadow records into the M80 decision layer. A nil Recorder
@@ -144,6 +150,10 @@ func (r *Recorder) runAsyncWorker(ch <-chan shadowTask) {
 	for task := range ch {
 		if task.done != nil {
 			close(task.done)
+			continue
+		}
+		if task.batch != nil {
+			r.emitBatchSync(context.Background(), *task.batch)
 			continue
 		}
 		r.emitSync(context.Background(), task.ev)
@@ -234,9 +244,7 @@ func (r *Recorder) Emit(ctx context.Context, ev ShadowEvent) {
 
 func (r *Recorder) emitSync(ctx context.Context, ev ShadowEvent) {
 	if ev.JEV == nil && r.decider != nil {
-		if ans := r.fillJEV(ctx, ev); ans != nil {
-			ev.JEV = ans
-		}
+		ev.JEV, ev.JEVReversed = r.fillJEV(ctx, ev)
 	}
 	rec, err := r.build(ev)
 	if err != nil {
@@ -246,31 +254,55 @@ func (r *Recorder) emitSync(ctx context.Context, ev ShadowEvent) {
 	r.c.Emit(ctx, rec)
 }
 
-// fillJEV asks the Decider for one question; returns nil on any failure.
-func (r *Recorder) fillJEV(ctx context.Context, ev ShadowEvent) *Answer {
+// fillJEV asks the Decider one question under the primary (sorted) option
+// order and under the reversed order, concurrently. Either side is nil when
+// its call fails; a failure never blocks the record.
+func (r *Recorder) fillJEV(ctx context.Context, ev ShadowEvent) (primary, reversed *Answer) {
 	qdef, ok := QuestionDef(ev.QuestionID)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	q := qdef
 	if len(q.Criteria) == 0 {
 		q.Criteria = criteriaFromState(q, ev.State)
 	}
 	if len(q.Criteria) == 0 {
-		return nil
+		return nil, nil
+	}
+	order := sortedKeys(q.Criteria)
+	rev := make([]string, len(order))
+	for i, k := range order {
+		rev[len(order)-1-i] = k
 	}
 	dctx, cancel := context.WithTimeout(ctx, jevFillTimeout)
 	defer cancel()
-	answers, err := r.decider.Decide(dctx, ev.State, []Question{q})
-	if err != nil {
-		r.lg.Warn("jev fill skipped", loggateway.Err(err), loggateway.StepID("jev.shadow_fill"))
+	ask := func(opts []string) *Answer {
+		qq := q
+		qq.OptionOrder = opts
+		answers, err := r.decider.Decide(dctx, ev.State, []Question{qq})
+		if err != nil {
+			r.lg.Warn("jev fill skipped", loggateway.Err(err), loggateway.StepID("jev.shadow_fill"),
+				loggateway.Str("question", q.ID))
+			return nil
+		}
+		if a, ok := answers[q.ID]; ok {
+			cp := a
+			return &cp
+		}
 		return nil
 	}
-	if a, ok := answers[q.ID]; ok {
-		cp := a
-		return &cp
+	if len(order) < 2 {
+		return ask(order), nil
 	}
-	return nil
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		reversed = ask(rev)
+	}()
+	primary = ask(order)
+	wg.Wait()
+	return primary, reversed
 }
 
 // build maps one event to a decision.Record. The shadow payload lives in
@@ -306,8 +338,16 @@ func (r *Recorder) build(ev ShadowEvent) (decision.Record, error) {
 	if ev.JEV != nil {
 		shadow["jev"] = *ev.JEV
 	}
+	if ev.JEVReversed != nil {
+		shadow["jev_reversed"] = *ev.JEVReversed
+	}
 	if len(ev.Live) > 0 {
 		shadow["live"] = ev.Live
+	}
+	// Cumulative events this recorder dropped on backpressure before this
+	// one; `jevtool report` reads the maximum per day.
+	if n := r.dropped.Load(); n > 0 {
+		shadow["recorder_dropped"] = n
 	}
 	reasoning := "incumbent=" + ev.Incumbent.Method
 	if ev.Incumbent.Threshold > 0 {

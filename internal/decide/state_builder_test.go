@@ -193,10 +193,14 @@ func TestFactAdjudicationShadowObserver_EmitsValidConsolidationRecord(t *testing
 		Operation:   biz.FactWriteOpUpdate,
 		Adjudicated: true,
 	})
-	if c.len() != 1 {
-		t.Fatalf("want 1 shadow record, got %d", c.len())
+	// One consolidation_adjudicate record plus one pairwise batch (plan B3).
+	if c.len() != 2 {
+		t.Fatalf("want 2 shadow records, got %d", c.len())
 	}
 	rec := c.recs[0]
+	if !strings.HasPrefix(c.recs[1].Outcome, "b=pair_batch") {
+		t.Fatalf("second record must be the pair batch, got %q", c.recs[1].Outcome)
+	}
 	if err := rec.Validate(); err != nil {
 		t.Fatalf("record invalid: %v", err)
 	}

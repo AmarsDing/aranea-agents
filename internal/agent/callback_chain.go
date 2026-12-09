@@ -97,6 +97,18 @@ func productCallbackChainWithRegistry(ctx context.Context, ag biz.Agent, deps TR
 	if hook := newMemoryInjectBeforeHook(ag, deps); hook != nil {
 		entries = append(entries, hook)
 	}
+	// JEV outcome labels (A7): after the run, record which injected memories
+	// the answer drew on and which tools were actually called, keyed to this
+	// turn's shadow pairs. No-ops unless ARANEA_MEM_SHADOW / ARANEA_JEV_SHADOW.
+	if hook := newMemoryUseOutcomeAfterHook(deps); hook != nil {
+		entries = append(entries, hook)
+	}
+	if hook := newCalledToolsCaptureAfterHook(deps); hook != nil {
+		entries = append(entries, hook)
+	}
+	if hook := newToolCallOutcomeAfterAgentHook(deps); hook != nil {
+		entries = append(entries, hook)
+	}
 	// 包A（session-eval-20260825 A1）：管理层装配预算硬闸。priority 8 = 全量
 	// 注入（memory 5 / knowledge 6 / 各 cue ≤6）之后、终审压缩闸（9）与 L0
 	// 快照（10）之前。失败工具结果去重（7）始终注册；装配闸：Spirit/chat

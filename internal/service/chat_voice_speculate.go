@@ -245,8 +245,14 @@ func (s *VoiceIntentSpeculator) defaultRunIntent(ctx context.Context, ag biz.Age
 	prov, mod := resolveAgentTurnProviderModel("", "", ag, sess)
 	prov, mod = s.orch.resolveProviderModelFallback(ctx, prov, mod)
 	prov, mod = resolveIntentPassProviderModel(ctx, s.orch.td().ReadDeps.LLM, prov, mod, s.lg)
+	// Same slow-model breaker as the turn path: a model that cannot answer
+	// within the turn fuse would only burn the shared GPU here.
+	if !defaultIntentPassBreaker.Allow(prov, mod) {
+		return nil
+	}
 	res := intent.RunForAgent(ctx, ag, s.orch.td().ReadDeps.LLM, s.orch.td().LLMHTTP,
 		prov, mod, text, s.orch.recentIntentHistory(ctx, sessionID, text), s.lg)
+	defaultIntentPassBreaker.Record(prov, mod, classifyIntentPass(res.Outcome, ctx.Err() != nil, res.Duration))
 	// P1-2 (2026-08-19): 记录语音预推测 intent pass 旁路用量（与 Turn 侧同源）。
 	s.orch.turnMetrics().RecordAuxUsage(ctx, biz.AuxLLMUsageInput{
 		Kind:          biz.UsageKindAuxIntent,

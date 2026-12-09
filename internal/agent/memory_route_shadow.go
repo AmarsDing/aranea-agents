@@ -71,32 +71,33 @@ func prodRouteModeFromQuery(userMsg string, chitchat bool) (key string, scores m
 // into M80 memory_shadow when ARANEA_MEM_SHADOW=on. This closes the production
 // vs cmd/memoryeval shadow collection gap (2026-11-09 audit) without affecting
 // live recall or blocking the turn (Recorder is bounded-async when ARANEA_JEV_URL
-// is configured).
+// is configured). It returns the correlation id, or "" when nothing was emitted.
+//
+// State carries only the model input (user_message). The incumbent's own
+// intermediate results (lexical modes, chit-chat gate) ride in the audit-only
+// Live field: in State they would show the model the rule's answer and teach
+// any model trained on these rows to copy the rule.
 func emitProdMemoryRouteShadow(
 	ctx context.Context,
 	rec *decide.Recorder,
 	rt biz.MemoryRuntimeContext,
 	sessionID, userMsg string,
 	chitchat bool,
-) {
+) string {
 	if rec == nil || !rec.Enabled() || os.Getenv("ARANEA_MEM_SHADOW") != "on" {
-		return
+		return ""
 	}
 	msg := strings.TrimSpace(userMsg)
 	if msg == "" {
-		return
+		return ""
 	}
 	key, scores, modes := prodRouteModeFromQuery(msg, chitchat)
 	sb := decide.NewStateBuilder(decide.DefaultStateMaxTokens)
-	state := sb.BuildSlotState(map[string]any{
-		"user_message":  msg,
-		"lexical_modes": modes,
-		"chitchat_gate": chitchat,
-	}, []string{"user_message", "lexical_modes", "chitchat_gate"})
+	state := sb.BuildSlotState(map[string]any{"user_message": msg}, []string{"user_message"})
 
-	sum := sha1.Sum([]byte("prod_route_mode|" + sessionID + "|" + msg))
+	corrID := routeModeCorrID(sessionID, msg)
 	rec.Emit(ctx, decide.ShadowEvent{
-		CorrelationID: "rm-" + hex.EncodeToString(sum[:12]),
+		CorrelationID: corrID,
 		QuestionID:    "route_mode",
 		State:         state,
 		Incumbent: decide.Incumbent{
@@ -105,10 +106,20 @@ func emitProdMemoryRouteShadow(
 			Method:  "prod_lexical",
 			Matched: key != "direct_lookup",
 		},
+		Live: map[string]any{
+			"lexical_modes": modes,
+			"chitchat_gate": chitchat,
+		},
 		SessionID:   sessionID,
 		UserID:      rt.UserID,
 		WorkspaceID: rt.Workspace,
 	})
+	return corrID
+}
+
+func routeModeCorrID(sessionID, msg string) string {
+	sum := sha1.Sum([]byte("prod_route_mode|" + sessionID + "|" + msg))
+	return "rm-" + hex.EncodeToString(sum[:12])
 }
 
 // ExtractMultimodalMemoryCue extracts any recalled multimodal memories

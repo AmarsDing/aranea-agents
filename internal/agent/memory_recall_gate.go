@@ -34,8 +34,10 @@ type recallGateVerdict struct {
 	// reason is the live gate's reason code (also set when it failed open).
 	reason string
 	// jev is the model's primary-order answer when it was consulted.
-	jev       *decide.Answer
-	latencyMS int64
+	jev *decide.Answer
+	// jevReversed is the reversed-order answer when it was consulted.
+	jevReversed *decide.Answer
+	latencyMS   int64
 }
 
 // explicitMemoryCues mark turns that point at the user's own past or
@@ -90,14 +92,28 @@ func resolveRecallGate(ctx context.Context, gate *decide.LiveRecallGate, userMsg
 		v.reason = "live_gate_inactive"
 		return v
 	}
+	// add_only can only turn a rule skip into recall; when the rule already
+	// recalls, asking the model would only add latency to this turn (the
+	// shadow recorder still fills its answers asynchronously).
+	if !incumbent && decide.RecallGateModeFromEnv() != decide.RecallGateModeBoth {
+		v.reason = "add_only_rule_recalls"
+		return v
+	}
 	dec := gate.Evaluate(ctx, msg)
 	v.reason = dec.Reason
 	v.jev = dec.Answer
+	v.jevReversed = dec.Reversed
 	v.latencyMS = dec.LatencyMS
 	if !dec.UseJEV {
 		return v
 	}
 	if !dec.Recall {
+		// add_only (default): the model may add recall to a turn the rule
+		// skips, never take it away (ARANEA_JEV_RECALL_GATE_MODE=both lifts this).
+		if decide.RecallGateModeFromEnv() != decide.RecallGateModeBoth {
+			v.reason = "add_only_mode"
+			return v
+		}
 		if biz.HasTaskActionSignal(msg) || intent.LooksLikeUnderspecifiedTask(msg) {
 			v.reason = "task_signal_guard"
 			return v
@@ -128,12 +144,13 @@ func resolveTurnRecallGate(ctx context.Context, deps TRPCBuilderDeps, userMsg st
 // the model's shadow answer and into training rows. When the live gate already
 // asked the model, that answer is recorded as-is; otherwise the recorder fills
 // it asynchronously. The live outcome rides in the audit-only Live field.
-func emitRecallNeedShadow(ctx context.Context, rec *decide.Recorder, rt biz.MemoryRuntimeContext, sessionID string, v *recallGateVerdict) {
+// It returns the correlation id, or "" when nothing was emitted.
+func emitRecallNeedShadow(ctx context.Context, rec *decide.Recorder, rt biz.MemoryRuntimeContext, sessionID string, v *recallGateVerdict) string {
 	if v == nil || rec == nil || !rec.Enabled() || os.Getenv("ARANEA_MEM_SHADOW") != "on" {
-		return
+		return ""
 	}
 	if v.message == "" {
-		return
+		return ""
 	}
 	incumbentKey := decide.RecallKeyRecall
 	if v.incumbent {
@@ -146,8 +163,9 @@ func emitRecallNeedShadow(ctx context.Context, rec *decide.Recorder, rt biz.Memo
 	state := decide.NewStateBuilder(decide.DefaultStateMaxTokens).BuildSlotState(
 		map[string]any{"user_message": v.message}, []string{"user_message"})
 	sum := sha1.Sum([]byte("prod_recall_need|" + sessionID + "|" + v.message))
+	corrID := "rn-" + hex.EncodeToString(sum[:12])
 	rec.Emit(ctx, decide.ShadowEvent{
-		CorrelationID: "rn-" + hex.EncodeToString(sum[:12]),
+		CorrelationID: corrID,
 		QuestionID:    decide.RecallNeedQuestionID,
 		State:         state,
 		Incumbent: decide.Incumbent{
@@ -156,7 +174,8 @@ func emitRecallNeedShadow(ctx context.Context, rec *decide.Recorder, rt biz.Memo
 			Method:  "prod_direct_reply_rule",
 			Matched: v.incumbent,
 		},
-		JEV: v.jev,
+		JEV:         v.jev,
+		JEVReversed: v.jevReversed,
 		Live: map[string]any{
 			"source":     v.source,
 			"final":      finalKey,
@@ -167,4 +186,5 @@ func emitRecallNeedShadow(ctx context.Context, rec *decide.Recorder, rt biz.Memo
 		UserID:      rt.UserID,
 		WorkspaceID: rt.Workspace,
 	})
+	return corrID
 }

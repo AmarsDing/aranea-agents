@@ -279,7 +279,7 @@ func resolveAndWriteSkillState(ctx context.Context, ag biz.Agent, deps TRPCBuild
 	// JEV Phase-1 skill_intent shadow (ARANEA_JEV_SHADOW=on). Nil recorder
 	// path is byte-identical; Emit never changes the returned slug set.
 	if os.Getenv("ARANEA_JEV_SHADOW") == "on" && deps.DecisionCollector != nil {
-		opts.Shadow = decide.NewRecorder(deps.DecisionCollector, deps.Logger())
+		opts.Shadow = decide.SharedRecorder(deps.DecisionCollector, deps.Logger())
 	}
 	// Avoid typed-nil interface: only set Runtime if runtime is non-nil,
 	// otherwise the nil *biz.AgentRuntimeSettings creates a non-nil interface

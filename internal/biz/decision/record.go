@@ -32,6 +32,11 @@ const (
 	// 工具 / 技能 / MCP 决策点同样零行为影响双记；与 memory_shadow 分桶，
 	// 方便 harvest 按平面过滤。ARANEA_JEV_SHADOW=on 点亮（缺省 off）。
 	CategoryJEVShadow Category = "jev_shadow"
+	// CategoryJEVOutcome 是 JEV 影子决策的事后结果标签（2026-12-08）：
+	// 同一 correlation_id 事后追加一条记录，说明这次决策之后实际发生了什么
+	// （注入的记忆是否被回答用到、本轮实际调用了哪些工具、编程任务成败），
+	// 供样本导出时并入训练与评估行。同样只进审计面，任何模块不得读它做业务判断。
+	CategoryJEVOutcome Category = "jev_outcome"
 )
 
 // validCategories is the Emit-time whitelist (application-layer constraint per
@@ -44,6 +49,7 @@ var validCategories = map[Category]bool{
 	CategoryEvolutionApplied:     true,
 	CategoryMemoryShadow:         true,
 	CategoryJEVShadow:            true,
+	CategoryJEVOutcome:           true,
 }
 
 // ActorType identifies who made the decision.

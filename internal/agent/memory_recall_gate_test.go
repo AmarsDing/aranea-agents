@@ -29,7 +29,7 @@ func (s *recallStubDecider) Decide(_ context.Context, _ map[string]any, qs []dec
 	for _, q := range qs {
 		probs := map[string]float64{decide.RecallKeyRecall: s.recall, decide.RecallKeyNoRecall: 1 - s.recall}
 		p, conf := decide.ApplyTemperatureCalibration(probs, 1.0)
-		out[q.ID] = decide.Answer{Probabilities: p, Confidence: conf, Source: decide.AnswerSourceSystemOne, Backend: "stub"}
+		out[q.ID] = decide.Answer{Probabilities: p, Confidence: conf, Source: decide.AnswerSourceSystemOne, Backend: "stub", Calibrated: true}
 	}
 	return out, nil
 }
@@ -63,6 +63,7 @@ func TestResolveRecallGate_InactiveGateKeepsRuleAndCallsNothing(t *testing.T) {
 }
 
 func TestResolveRecallGate_JEVSkipsChitchatTheRuleMisses(t *testing.T) {
+	t.Setenv(decide.EnvJEVRecallGateMode, decide.RecallGateModeBoth)
 	stub := &recallStubDecider{recall: 0.001}
 	v := resolveRecallGate(context.Background(), activeRecallGate(stub), "哈哈好的，辛苦了")
 	if v.incumbent {
@@ -74,6 +75,7 @@ func TestResolveRecallGate_JEVSkipsChitchatTheRuleMisses(t *testing.T) {
 }
 
 func TestResolveRecallGate_JEVMayNotSkipTaskOrExplicitMemoryTurns(t *testing.T) {
+	t.Setenv(decide.EnvJEVRecallGateMode, decide.RecallGateModeBoth)
 	stub := &recallStubDecider{recall: 0.001} // model insists on no_recall
 	gate := activeRecallGate(stub)
 
@@ -99,6 +101,7 @@ func TestResolveRecallGate_JEVRecallsOnTurnTheRuleSkips(t *testing.T) {
 }
 
 func TestResolveRecallGate_LowConfidenceKeepsRule(t *testing.T) {
+	t.Setenv(decide.EnvJEVRecallGateMode, decide.RecallGateModeBoth)
 	stub := &recallStubDecider{recall: 0.3} // no_recall but far below the skip floor
 	v := resolveRecallGate(context.Background(), activeRecallGate(stub), "哈哈好的，辛苦了")
 	if v.skip || v.source != recallGateSourceRule || v.reason != "below_confidence_floor" {
@@ -137,6 +140,7 @@ func recallGateTestCtx() context.Context {
 }
 
 func TestBuildRuntimeMemoryCue_LiveRecallGateSuppressesRecallOnChitchat(t *testing.T) {
+	t.Setenv(decide.EnvJEVRecallGateMode, decide.RecallGateModeBoth)
 	msgs := []trpcmodel.Message{trpcmodel.NewUserMessage("哈哈好的，辛苦了")}
 
 	// Control: without the live gate the rule recalls on this turn.
@@ -168,6 +172,7 @@ func TestBuildRuntimeMemoryCue_LiveRecallGateSuppressesRecallOnChitchat(t *testi
 }
 
 func TestPrefetchRecallVerdictIsReusedByInject(t *testing.T) {
+	t.Setenv(decide.EnvJEVRecallGateMode, decide.RecallGateModeBoth)
 	stub := &recallStubDecider{recall: 0.001}
 	deps, ag := recallGateTestDeps(activeRecallGate(stub))
 	const msg = "哈哈好的，辛苦了"
@@ -245,5 +250,22 @@ func TestHasExplicitMemoryCue(t *testing.T) {
 		if got := hasExplicitMemoryCue(msg); got != want {
 			t.Errorf("hasExplicitMemoryCue(%q) = %v, want %v", msg, got, want)
 		}
+	}
+}
+
+func TestResolveRecallGate_AddOnlyModeNeverSkips(t *testing.T) {
+	t.Setenv(decide.EnvJEVRecallGateMode, "")
+	stub := &recallStubDecider{recall: 0.004}
+	v := resolveRecallGate(context.Background(), activeRecallGate(stub), "哈哈好的，辛苦了")
+	if v.skip || v.source != recallGateSourceRule || v.reason != "add_only_rule_recalls" {
+		t.Fatalf("default add_only mode must keep recall: %+v", v)
+	}
+	if stub.calls.Load() != 0 {
+		t.Fatal("when the rule already recalls, add_only must not ask the model")
+	}
+	// The model may still add recall where the rule skips.
+	add := resolveRecallGate(context.Background(), activeRecallGate(&recallStubDecider{recall: 0.99}), "我刚才提到的那个客户叫什么")
+	if add.skip || add.source != recallGateSourceJEV {
+		t.Fatalf("add direction must stay available: %+v", add)
 	}
 }

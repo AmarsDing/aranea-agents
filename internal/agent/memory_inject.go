@@ -316,11 +316,11 @@ func newMemoryInjectBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callbacks.Cal
 	if !hasDep {
 		return nil
 	}
-	// Construct the route_mode shadow recorder once per hook (not per turn) so
-	// async worker queues and HTTPDecider pools are reused cleanly.
+	// The shadow recorder is process-wide: a hook is built per agent build, and
+	// a recorder per build would leak one worker goroutine per build.
 	var routeShadowRec *decide.Recorder
 	if deps.DecisionCollector != nil {
-		routeShadowRec = decide.NewRecorder(deps.DecisionCollector, deps.Logger())
+		routeShadowRec = decide.SharedRecorder(deps.DecisionCollector, deps.Logger())
 	}
 	return callbacks.NewBeforeModelHook(5, callbacks.LayerDynamic, func(ctx context.Context, args *trpcmodel.BeforeModelArgs) (*trpcmodel.BeforeModelResult, error) {
 		if args == nil || args.Request == nil {
@@ -341,8 +341,13 @@ func newMemoryInjectBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callbacks.Cal
 		}
 		if fresh && routeShadowRec != nil {
 			userMsg := lastUserMessageText(args.Request.Messages)
-			emitProdMemoryRouteShadow(ctx, routeShadowRec, rt, sessionID, userMsg, intent.SkipForDirectReply(userMsg))
-			emitRecallNeedShadow(ctx, routeShadowRec, rt, sessionID, result.recallGate)
+			rmID := emitProdMemoryRouteShadow(ctx, routeShadowRec, rt, sessionID, userMsg, intent.SkipForDirectReply(userMsg))
+			rnID := emitRecallNeedShadow(ctx, routeShadowRec, rt, sessionID, result.recallGate)
+			rememberMemoryShadowCorrIDs(ctx, rmID, rnID)
+			if result.IsEmpty() {
+				// Nothing recalled: the batch carries the retrieval-mode questions only.
+				rememberMemoryShadowCorrIDs(ctx, emitRecallBatchShadow(ctx, routeShadowRec, rt, sessionID, invocationIDFromContext(ctx), userMsg, nil, nil))
+			}
 		}
 		gateSource, gateReason := "", ""
 		if result.recallGate != nil {
@@ -389,6 +394,30 @@ func newMemoryInjectBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callbacks.Cal
 			// 记忆页「最近几轮实际带了什么」：把本轮带进上下文的事实 id 记在 invocation 上，
 			// L0 快照写 metadata 时一并落库（同一 turn 后续的模型调用复用同一批记忆）。
 			rememberInjectedFactIDs(ctx, survivedFactIDs)
+			// Label source for the memory shadow pairs: which injected facts the
+			// final answer drew on (newMemoryUseOutcomeAfterHook).
+			rememberInjectedFactLines(ctx, result.RecallHits, survivedFactIDs)
+			if routeShadowRec != nil {
+				// After the budget, so only hits that reached the model count as
+				// the incumbent's relevant selection.
+				survived := make(map[string]struct{}, len(survivedFactIDs))
+				for _, id := range survivedFactIDs {
+					survived[strings.TrimSpace(id)] = struct{}{}
+				}
+				injected := func(h biz.CompositeRecallHit) bool {
+					if !keptRecall {
+						return false
+					}
+					id := strings.TrimSpace(h.FactID)
+					if id == "" {
+						return true // L2 episode line inside a kept recall block
+					}
+					_, ok := survived[id]
+					return ok
+				}
+				rememberMemoryShadowCorrIDs(ctx, emitRecallBatchShadow(ctx, routeShadowRec, rt, sessionID, invocationIDFromContext(ctx),
+					lastUserMessageText(args.Request.Messages), result.RecallHits, injected))
+			}
 			if keptRecall {
 				// FR-10.5: trigger memory reconsolidation for the recalled L4 entities
 				// (async, once per turn — must never block the model call).

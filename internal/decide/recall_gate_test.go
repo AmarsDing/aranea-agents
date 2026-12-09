@@ -46,6 +46,7 @@ func realAnswer(recall, conf float64) Answer {
 		Probabilities: map[string]float64{RecallKeyRecall: recall, RecallKeyNoRecall: 1 - recall},
 		Confidence:    conf,
 		Source:        AnswerSourceSystemOne,
+		Calibrated:    true,
 	}
 }
 
@@ -208,12 +209,13 @@ func TestNewLiveRecallGateFromEnv_RequiresPerQuestionCalibration(t *testing.T) {
 	stub := &orderStubDecider{}
 
 	t.Setenv(EnvJEVLiveRecallGate, "on")
-	t.Setenv(envJEVTempsJSON, `{"choice:2":1.3}`)
+	t.Setenv(envJEVEpoch, "gen-a")
+	t.Setenv(envJEVTempsJSON, `{"epoch":"gen-a","temperatures":{"choice:2":1.3}}`)
 	if g := NewLiveRecallGateFromEnv(stub); !g.Enabled || g.HasCalibration {
 		t.Fatalf("bucket-only temperature must not count as recall_need calibration: %+v", g)
 	}
 
-	t.Setenv(envJEVTempsJSON, `{"q:recall_need":1.8}`)
+	t.Setenv(envJEVTempsJSON, `{"epoch":"gen-a","temperatures":{"q:recall_need":1.8}}`)
 	g := NewLiveRecallGateFromEnv(stub)
 	if !g.Enabled || !g.HasCalibration {
 		t.Fatalf("per-question temperature must enable the gate: %+v", g)
@@ -249,5 +251,70 @@ func TestLiveRecallGate_BreakerOpensAfterConsecutiveFailures(t *testing.T) {
 	g.breakerMu.Unlock()
 	if dec := g.Evaluate(context.Background(), "你好"); dec.Reason != "decider_error" {
 		t.Fatalf("half-open retry expected, got %+v", dec)
+	}
+}
+
+func TestLiveRecallGate_UncalibratedAnswersFailOpen(t *testing.T) {
+	raw := realAnswer(0.004, 0.96)
+	raw.Calibrated = false
+	stub := &orderStubDecider{byFirst: bothOrders(raw)}
+	dec := liveGate(stub).Evaluate(context.Background(), "哈哈好的，辛苦了")
+	if dec.UseJEV || dec.Reason != "uncalibrated_answer" {
+		t.Fatalf("answers without a bound temperature must not decide, got %+v", dec)
+	}
+	if dec.Answer == nil || dec.Reversed == nil {
+		t.Fatalf("both answers must be kept for the shadow record: %+v", dec)
+	}
+}
+
+func TestLiveMonitor_TripsOnFlipsAndStaysOff(t *testing.T) {
+	m := &LiveMonitor{}
+	for i := 0; i < liveMonitorMinEvents-1; i++ {
+		if now, _ := m.Record(true, false); now {
+			t.Fatal("must not trip before the minimum window")
+		}
+	}
+	now, reason := m.Record(true, false)
+	if !now || reason != "shuffle_disagreement_rate" || !m.Tripped() {
+		t.Fatalf("all-flip window must trip, got now=%v reason=%q", now, reason)
+	}
+	if again, _ := m.Record(false, false); again {
+		t.Fatal("trip is reported once")
+	}
+
+	fails := &LiveMonitor{}
+	for i := 0; i < liveMonitorMinEvents; i++ {
+		fails.Record(false, i%3 == 0) // 34% failures
+	}
+	if !fails.Tripped() {
+		t.Fatal("a 1-in-3 failure rate must trip")
+	}
+	healthy := &LiveMonitor{}
+	for i := 0; i < 300; i++ {
+		healthy.Record(i%20 == 0, i%25 == 0)
+	}
+	if healthy.Tripped() {
+		t.Fatal("low flip and failure rates must not trip")
+	}
+}
+
+func TestLiveRecallGate_MonitorSwitchesGateOff(t *testing.T) {
+	flip := &orderStubDecider{byFirst: map[string]Answer{
+		RecallKeyRecall:   realAnswer(0.99, 0.93),
+		RecallKeyNoRecall: realAnswer(0.01, 0.93),
+	}}
+	g := liveGate(flip)
+	g.Monitor = &LiveMonitor{}
+	var tripped string
+	g.OnTrip = func(r string) { tripped = r }
+	for i := 0; i < liveMonitorMinEvents; i++ {
+		g.Evaluate(context.Background(), "张三是谁")
+	}
+	if tripped == "" {
+		t.Fatal("persistent order flips must trip the monitor")
+	}
+	before := flip.calls.Load()
+	if dec := g.Evaluate(context.Background(), "张三是谁"); dec.Reason != "monitor_tripped" || flip.calls.Load() != before {
+		t.Fatalf("a tripped gate must not call the model: %+v", dec)
 	}
 }

@@ -47,9 +47,13 @@ type HTTPDecider struct {
 	model   string
 	backend string
 	epoch   string
-	temps   map[string]float64 // optional per-bucket calibration temperature (TempBucketKey -> T)
-	client  *http.Client
-	lg      loggateway.Logger
+	temps   map[string]float64 // optional calibration temperatures (TempQuestionKey / TempBucketKey -> T)
+	// tempsEpoch is the model generation the temperatures were fitted on.
+	// Empty = unbound (legacy flat file): applied, but never marks an answer
+	// Calibrated.
+	tempsEpoch string
+	client     *http.Client
+	lg         loggateway.Logger
 	// systemOneProbe overrides systemOneProbeTimeout in tests.
 	systemOneProbe time.Duration
 }
@@ -62,15 +66,24 @@ func (d *HTTPDecider) WithEpoch(epoch string) *HTTPDecider {
 	return d
 }
 
-// WithTemperatures attaches per-bucket calibration temperatures keyed by
-// TempBucketKey (e.g. "choice:2", "choice:3-5", "choice:6-10", "choice:11+").
+// WithTemperatures attaches unbound calibration temperatures keyed by
+// TempQuestionKey or TempBucketKey (e.g. "q:recall_need", "choice:2"). They
+// rescale probabilities but never mark an answer Calibrated; use
+// WithCalibration to bind them to a model generation.
 func (d *HTTPDecider) WithTemperatures(temps map[string]float64) *HTTPDecider {
+	return d.WithCalibration("", temps)
+}
+
+// WithCalibration attaches temperatures fitted on the model generation epoch.
+// They are applied only to answers served by that generation.
+func (d *HTTPDecider) WithCalibration(epoch string, temps map[string]float64) *HTTPDecider {
 	if d != nil && len(temps) > 0 {
 		cp := make(map[string]float64, len(temps))
 		for k, v := range temps {
 			cp[k] = v
 		}
 		d.temps = cp
+		d.tempsEpoch = strings.TrimSpace(epoch)
 	}
 	return d
 }
@@ -115,14 +128,16 @@ func DeciderFromEnv(lg loggateway.Logger) Decider {
 	if envDeciderCache.val != nil && envDeciderCache.key == cacheKey {
 		return envDeciderCache.val
 	}
+	cal := parseCalibrationSpec(tempsSpec)
 	dec := &HTTPDecider{
-		base:    base,
-		model:   model,
-		backend: backend,
-		epoch:   epoch,
-		temps:   parseTempsFromEnvSpec(tempsSpec),
-		client:  outboundguard.NewClient(timeout),
-		lg:      lg.With(loggateway.Domain("jev_http")),
+		base:       base,
+		model:      model,
+		backend:    backend,
+		epoch:      epoch,
+		temps:      cal.temps,
+		tempsEpoch: cal.epoch,
+		client:     outboundguard.NewClient(timeout),
+		lg:         lg.With(loggateway.Domain("jev_http")),
 	}
 	envDeciderCache.key = cacheKey
 	envDeciderCache.val = dec
@@ -153,34 +168,75 @@ func NewHTTPDecider(base, model string, timeout time.Duration, lg loggateway.Log
 }
 
 // CalibrationConfiguredFor reports whether ARANEA_JEV_TEMPS_JSON carries a
-// per-question temperature (TempQuestionKey) for questionID. Live gates require
-// it: a shared option-count bucket fitted on other questions is not evidence
-// that this question's confidence is calibrated.
+// per-question temperature (TempQuestionKey) for questionID that was fitted on
+// the configured model generation (ARANEA_JEV_EPOCH). Live gates require it: a
+// shared option-count bucket fitted on other questions, or a temperature
+// fitted on another generation, is not evidence that this question's
+// confidence is calibrated.
 func CalibrationConfiguredFor(questionID string) bool {
-	temps := parseTempsFromEnvSpec(strings.TrimSpace(os.Getenv(envJEVTempsJSON)))
-	t, ok := temps[TempQuestionKey(questionID)]
+	cal := parseCalibrationSpec(strings.TrimSpace(os.Getenv(envJEVTempsJSON)))
+	epoch := strings.TrimSpace(os.Getenv(envJEVEpoch))
+	if cal.epoch == "" || epoch == "" || cal.epoch != epoch {
+		return false
+	}
+	t, ok := cal.temps[TempQuestionKey(questionID)]
 	return ok && t > 0
 }
 
-// parseTempsFromEnvSpec parses ARANEA_JEV_TEMPS_JSON as either inline JSON
-// (`{"choice:2":1.4}`) or a file path produced by `cmd/jevtool calibrate`.
-func parseTempsFromEnvSpec(spec string) map[string]float64 {
+// CalibrationFile is the on-disk temperature format written by `jevtool`.
+// Epoch binds the temperatures to the model generation they were fitted on.
+type CalibrationFile struct {
+	Epoch        string             `json:"epoch"`
+	Temperatures map[string]float64 `json:"temperatures"`
+}
+
+type calibrationSpec struct {
+	epoch string
+	temps map[string]float64
+}
+
+// ParseCalibration decodes a temperature file: the bound format
+// ({"epoch": ..., "temperatures": {...}}) or the legacy flat map
+// ({"q:recall_need": 1.4}), which comes back with an empty epoch.
+func ParseCalibration(raw []byte) (CalibrationFile, error) {
+	var bound struct {
+		Epoch        *string            `json:"epoch"`
+		Temperatures map[string]float64 `json:"temperatures"`
+	}
+	if err := json.Unmarshal(raw, &bound); err == nil && (bound.Epoch != nil || bound.Temperatures != nil) {
+		out := CalibrationFile{Temperatures: bound.Temperatures}
+		if bound.Epoch != nil {
+			out.Epoch = strings.TrimSpace(*bound.Epoch)
+		}
+		return out, nil
+	}
+	var flat map[string]float64
+	if err := json.Unmarshal(raw, &flat); err != nil {
+		return CalibrationFile{}, err
+	}
+	return CalibrationFile{Temperatures: flat}, nil
+}
+
+// parseCalibrationSpec parses ARANEA_JEV_TEMPS_JSON as either inline JSON or a
+// file path produced by `cmd/jevtool`. Unreadable or empty specs yield no
+// temperatures.
+func parseCalibrationSpec(spec string) calibrationSpec {
 	if spec == "" {
-		return nil
+		return calibrationSpec{}
 	}
 	raw := []byte(spec)
 	if !strings.HasPrefix(spec, "{") {
 		b, err := os.ReadFile(spec)
 		if err != nil {
-			return nil
+			return calibrationSpec{}
 		}
 		raw = b
 	}
-	var m map[string]float64
-	if err := json.Unmarshal(raw, &m); err != nil || len(m) == 0 {
-		return nil
+	cf, err := ParseCalibration(raw)
+	if err != nil || len(cf.Temperatures) == 0 {
+		return calibrationSpec{}
 	}
-	return m
+	return calibrationSpec{epoch: cf.Epoch, temps: cf.Temperatures}
 }
 
 type preparedQuestion struct {
@@ -227,7 +283,7 @@ func (d *HTTPDecider) Decide(ctx context.Context, state map[string]any, question
 			elapsed := time.Since(start).Milliseconds()
 			out := make(map[string]Answer, len(prepared))
 			for _, pq := range prepared {
-				ans := d.finalizeAnswer(batchAns[pq.q.ID], pq.q, len(pq.keys), elapsed)
+				ans := d.finalizeAnswer(batchAns[pq.q.ID], pq.q, pq.keys, elapsed)
 				out[pq.q.ID] = ans
 			}
 			return out, nil
@@ -251,27 +307,41 @@ func (d *HTTPDecider) Decide(ctx context.Context, state map[string]any, question
 		if err != nil {
 			return nil, err
 		}
-		out[pq.q.ID] = d.finalizeAnswer(ans, pq.q, len(pq.keys), time.Since(start).Milliseconds())
+		out[pq.q.ID] = d.finalizeAnswer(ans, pq.q, pq.keys, time.Since(start).Milliseconds())
 	}
 	return out, nil
 }
 
-func (d *HTTPDecider) finalizeAnswer(ans Answer, q Question, optCount int, latencyMS int64) Answer {
-	if len(d.temps) > 0 && len(ans.Probabilities) > 0 {
+// finalizeAnswer stamps latency, backend, served epoch and option order onto
+// an answer and applies calibration. Temperatures are applied only when they
+// belong to the generation that served the answer; an answer is marked
+// Calibrated only by a per-question temperature bound to that generation.
+// When the server reports a generation other than the configured one (weights
+// swapped without updating ARANEA_JEV_EPOCH), no temperature is applied.
+func (d *HTTPDecider) finalizeAnswer(ans Answer, q Question, keys []string, latencyMS int64) Answer {
+	served := strings.TrimSpace(ans.Epoch)
+	if served == "" {
+		served = d.epoch
+	}
+	sameGeneration := d.epoch == "" || served == d.epoch
+	tempsMatch := d.tempsEpoch == "" || d.tempsEpoch == served
+	ans.Calibrated = false
+	if len(d.temps) > 0 && len(ans.Probabilities) > 0 && sameGeneration && tempsMatch {
 		// A per-question temperature wins over the shared option-count bucket.
-		temp, ok := d.temps[TempQuestionKey(q.ID)]
+		temp, perQuestion := d.temps[TempQuestionKey(q.ID)]
+		ok := perQuestion
 		if !ok {
-			temp, ok = d.temps[TempBucketKey(q.Type, optCount)]
+			temp, ok = d.temps[TempBucketKey(q.Type, len(keys))]
 		}
 		if ok && temp > 0 {
 			ans.Probabilities, ans.Confidence = ApplyTemperatureCalibration(ans.Probabilities, temp)
+			ans.Calibrated = perQuestion && d.tempsEpoch != "" && ans.Source == AnswerSourceSystemOne
 		}
 	}
 	ans.LatencyMS = latencyMS
 	ans.Backend = d.backend
-	if d.epoch != "" {
-		ans.Epoch = d.epoch
-	}
+	ans.Epoch = served
+	ans.OptionOrder = append([]string(nil), keys...)
 	return ans
 }
 
@@ -409,6 +479,8 @@ type systemOneResp struct {
 		Probabilities map[string]float64 `json:"probabilities"`
 		Confidence    float64            `json:"confidence"`
 	} `json:"answers"`
+	// Epoch is the model generation the server reports it is serving.
+	Epoch string `json:"epoch"`
 }
 
 func (d *HTTPDecider) systemOneBatch(ctx context.Context, state map[string]any, prepared []preparedQuestion) (map[string]Answer, error) {
@@ -451,7 +523,12 @@ func (d *HTTPDecider) systemOneBatch(ctx context.Context, state map[string]any, 
 		if conf <= 0 {
 			conf = maxProb(slot.Probabilities)
 		}
-		out[pq.q.ID] = Answer{Probabilities: slot.Probabilities, Confidence: conf, Source: AnswerSourceSystemOne}
+		out[pq.q.ID] = Answer{
+			Probabilities: slot.Probabilities,
+			Confidence:    conf,
+			Source:        AnswerSourceSystemOne,
+			Epoch:         strings.TrimSpace(resp.Epoch),
+		}
 	}
 	return out, nil
 }
@@ -528,7 +605,7 @@ func (d *HTTPDecider) post(ctx context.Context, url string, body []byte) ([]byte
 func buildLetteredPrompt(state map[string]any, q Question, keys []string, criteria map[string]string) string {
 	var b strings.Builder
 	b.WriteString("State:\n")
-	for _, slot := range q.Slots {
+	for _, slot := range expandSlots(q.Slots, state) {
 		if v, ok := state[slot]; ok {
 			fmt.Fprintf(&b, "%s: %v\n", slot, v)
 		}

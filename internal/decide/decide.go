@@ -16,6 +16,7 @@ import (
 	"context"
 	"math"
 	"strings"
+	"sync"
 )
 
 // Question is one systemone-style decision question, mirroring the
@@ -63,6 +64,14 @@ type Answer struct {
 	// Source is AnswerSourceSystemOne or AnswerSourceLettered; empty for
 	// backends that predate the field (treated as unverified by live gates).
 	Source string `json:"source,omitempty"`
+	// OptionOrder is the order the option keys were presented in. Shadow
+	// records keep it so shuffle consistency can be measured from production
+	// data (arXiv 2610.35826).
+	OptionOrder []string `json:"option_order,omitempty"`
+	// Calibrated reports that a temperature fitted for this very question and
+	// bound to the model generation that answered was applied. Live gates
+	// refuse answers without it; shared option-count buckets never set it.
+	Calibrated bool `json:"calibrated,omitempty"`
 }
 
 // Decider is the narrow backend contract (systemone request shape): one state
@@ -214,11 +223,41 @@ func shadowQuestions() map[string]Question {
 	}
 }
 
-// QuestionDef returns the shadow question definition for one question id,
-// or false when the id is not a registered shadow question.
+var (
+	registryOnce   sync.Once
+	singleRegistry map[string]Question
+	batchRegistry  map[string]Question
+)
+
+// questionRegistries builds both question registries once. Returned
+// questions share their Criteria maps; callers must not mutate them.
+func questionRegistries() (single, batch map[string]Question) {
+	registryOnce.Do(func() {
+		singleRegistry = shadowQuestions()
+		batchRegistry = batchQuestions()
+	})
+	return singleRegistry, batchRegistry
+}
+
+// QuestionDef returns the question definition for one id, or false when the
+// id is not registered. Besides the single-question registry it resolves the
+// batch question bases (batch.go), including per-candidate instance ids such
+// as "evidence_relevant#3".
 func QuestionDef(id string) (Question, bool) {
-	q, ok := shadowQuestions()[id]
-	return q, ok
+	single, bq := questionRegistries()
+	if q, ok := single[id]; ok {
+		return q, true
+	}
+	if base, idx, ok := splitInstanceID(id); ok {
+		if q, ok := bq[base]; ok && isTemplated(q) {
+			return instantiate(q, idx), true
+		}
+		return Question{}, false
+	}
+	if q, ok := bq[id]; ok && !isTemplated(q) {
+		return q, true
+	}
+	return Question{}, false
 }
 
 // TempQuestionKey returns the per-question calibration key. A temperature

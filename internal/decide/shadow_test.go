@@ -215,3 +215,110 @@ func TestQuestionDef_TranscriptionMatchesContract(t *testing.T) {
 		t.Fatalf("mcp_server_choice Phase-1 def missing: %+v ok=%v", q, ok)
 	}
 }
+
+// bothOrderStub answers with the presented option order recorded, so tests can
+// tell the primary and reversed asks apart.
+type bothOrderStub struct{}
+
+func (bothOrderStub) Decide(_ context.Context, _ map[string]any, qs []Question) (map[string]Answer, error) {
+	out := make(map[string]Answer, len(qs))
+	for _, q := range qs {
+		order := q.OptionOrder
+		probs := map[string]float64{}
+		for i, k := range order {
+			if i == 0 {
+				probs[k] = 0.7
+			} else {
+				probs[k] = 0.3 / float64(len(order)-1)
+			}
+		}
+		out[q.ID] = Answer{Probabilities: probs, Source: AnswerSourceSystemOne, OptionOrder: append([]string(nil), order...)}
+	}
+	return out, nil
+}
+
+func TestRecorder_FillsBothOptionOrders(t *testing.T) {
+	c := &captureCollector{}
+	r := NewRecorder(c, loggateway.NewNoop()).WithDecider(bothOrderStub{})
+	r.Emit(context.Background(), ShadowEvent{
+		CorrelationID: "o-1", QuestionID: RecallNeedQuestionID,
+		State:     map[string]any{"user_message": "谢谢"},
+		Incumbent: Incumbent{Key: RecallKeyRecall, Method: "rule"},
+	})
+	if len(c.recs) != 1 {
+		t.Fatalf("want 1 record, got %d", len(c.recs))
+	}
+	shadow := c.recs[0].Metadata["shadow"].(map[string]any)
+	primary, ok1 := shadow["jev"].(Answer)
+	reversed, ok2 := shadow["jev_reversed"].(Answer)
+	if !ok1 || !ok2 {
+		t.Fatalf("both orders must be recorded: %v", shadow)
+	}
+	if primary.OptionOrder[0] != RecallKeyNoRecall || reversed.OptionOrder[0] != RecallKeyRecall {
+		t.Fatalf("primary must be sorted order and reversed its mirror: %v / %v", primary.OptionOrder, reversed.OptionOrder)
+	}
+}
+
+func TestSharedRecorder_ReusesOnePerCollector(t *testing.T) {
+	t.Setenv(envJEVURL, "")
+	a := &captureCollector{}
+	b := &captureCollector{}
+	if SharedRecorder(a, nil) != SharedRecorder(a, nil) {
+		t.Fatal("same collector must share one recorder")
+	}
+	if SharedRecorder(a, nil) == SharedRecorder(b, nil) {
+		t.Fatal("different collectors must not share a recorder")
+	}
+	if SharedRecorder(nil, nil).Enabled() {
+		t.Fatal("nil collector must give a disabled recorder")
+	}
+	first := SharedRecorder(a, nil)
+	t.Setenv(envJEVEpoch, "gen-z")
+	if SharedRecorder(a, nil) == first {
+		t.Fatal("a changed decision-model environment must yield a new recorder")
+	}
+}
+
+func TestEmitOutcome_BuildsValidRecordAndDropsInvalid(t *testing.T) {
+	r, c := newTestRecorder()
+	r.EmitOutcome(context.Background(), OutcomeEvent{Kind: OutcomeToolCalls})
+	r.EmitOutcome(context.Background(), OutcomeEvent{CorrelationIDs: []string{"x"}})
+	if len(c.recs) != 0 {
+		t.Fatalf("missing ids or kind must drop, got %d", len(c.recs))
+	}
+	r.EmitOutcome(context.Background(), OutcomeEvent{
+		CorrelationIDs: []string{"a", " ", "a", "b"},
+		Kind:           OutcomeMemoryUse,
+		Detail:         map[string]any{"facts": []any{}},
+		SessionID:      "s-1",
+	})
+	if len(c.recs) != 1 {
+		t.Fatalf("want 1 outcome, got %d", len(c.recs))
+	}
+	rec := c.recs[0]
+	if err := rec.Validate(); err != nil || rec.Category != decision.CategoryJEVOutcome || rec.Outcome != "o=memory_use" {
+		t.Fatalf("bad outcome record: %+v err=%v", rec, err)
+	}
+	ids := rec.Metadata["outcome"].(map[string]any)["correlation_ids"].([]string)
+	if len(ids) != 2 {
+		t.Fatalf("ids must be trimmed and de-duplicated, got %v", ids)
+	}
+
+	// Harvest joins the outcome onto the matching shadow row and drops
+	// non-slot keys from old route_mode records.
+	shadowRec := decision.Record{
+		Category: decision.CategoryMemoryShadow,
+		Metadata: map[string]any{"shadow": map[string]any{
+			"correlation_id": "a", "question": "route_mode",
+			"state":     map[string]any{"user_message": "m", "lexical_modes": []string{"chronological"}},
+			"incumbent": map[string]any{"key": "chronological", "method": "prod_lexical"},
+		}},
+	}
+	rows, stats := HarvestFromShadowRecords([]decision.Record{shadowRec, rec})
+	if len(rows) != 1 || stats.OutcomeRecords != 1 || stats.RowsWithOutcome != 1 {
+		t.Fatalf("harvest join failed: rows=%d stats=%+v", len(rows), stats)
+	}
+	if _, leaked := rows[0].State["lexical_modes"]; leaked || rows[0].State["user_message"] != "m" {
+		t.Fatalf("harvest must keep only question slots, got %v", rows[0].State)
+	}
+}

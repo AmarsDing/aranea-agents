@@ -431,7 +431,7 @@ func (uc *MemoryCompositeRecallUsecase) recallCompositeLayered(ctx context.Conte
 	if query != "" {
 		temporalPlan := ParseTemporalQueryIntent(query, time.Now().UTC())
 		hop := 0
-		ctrl := NewReflectiveRecallController(HeuristicSufficiencyEvaluator{MinTopScore: 0.55}, 2)
+		ctrl := NewReflectiveRecallController(HeuristicSufficiencyEvaluator{MinTopScore: HeuristicSufficiencyTopScore}, 2)
 		_, _ = ctrl.Recall(ctx, query, int(limit), func(rctx context.Context, hopQuery string, hopLimit int) ([]ReflectiveEvidence, error) {
 			hop++
 			fq := L3FusedRecallQuery{

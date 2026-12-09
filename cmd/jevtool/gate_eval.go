@@ -72,6 +72,7 @@ func runGateEval(args []string) error {
 	reportPath := fs.String("report", "", "Write the JSON report here (empty = stdout)")
 	predsPath := fs.String("out-preds", "", "Write per-message raw predictions JSONL here")
 	tempsPath := fs.String("out-temps", "", "Merge the fitted q:recall_need temperature into this JSON file")
+	epoch := fs.String("epoch", os.Getenv("ARANEA_JEV_EPOCH"), "Model generation being evaluated (default ARANEA_JEV_EPOCH); required with -out-temps")
 	trainPath := fs.String("out-train", "", "Write the fit split as training rows ({state, questions, gold}) here")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -81,6 +82,9 @@ func runGateEval(args []string) error {
 	}
 	if strings.TrimSpace(*url) == "" {
 		return fmt.Errorf("decision model URL required (-url or ARANEA_JEV_URL)")
+	}
+	if strings.TrimSpace(*tempsPath) != "" && strings.TrimSpace(*epoch) == "" {
+		return fmt.Errorf("-epoch required with -out-temps: temperatures are only valid for the generation they were fitted on")
 	}
 	rows, err := readGateEvalRows(*inPath)
 	if err != nil {
@@ -197,7 +201,7 @@ func runGateEval(args []string) error {
 		}
 	}
 	if p := strings.TrimSpace(*tempsPath); p != "" {
-		if err := mergeTemperature(p, decide.TempQuestionKey(decide.RecallNeedQuestionID), temp); err != nil {
+		if err := mergeTemperature(p, strings.TrimSpace(*epoch), decide.TempQuestionKey(decide.RecallNeedQuestionID), temp); err != nil {
 			return err
 		}
 	}
@@ -295,16 +299,24 @@ func writeGateTrainRows(path string, fit []decide.RecallGateSample) error {
 	return writeJSONL(path, rows)
 }
 
-// mergeTemperature writes key=temp into a temperatures JSON file, keeping any
-// other buckets already there.
-func mergeTemperature(path, key string, temp float64) error {
-	temps := map[string]float64{}
+// mergeTemperature writes key=temp into a bound temperature file for epoch,
+// keeping the other temperatures already there. A file fitted on another
+// generation is refused rather than mixed; a legacy unbound file is upgraded.
+func mergeTemperature(path, epoch, key string, temp float64) error {
+	cf := decide.CalibrationFile{Epoch: epoch, Temperatures: map[string]float64{}}
 	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) > 0 {
-		if err := json.Unmarshal(b, &temps); err != nil {
-			return fmt.Errorf("existing %s is not a temperature map: %w", path, err)
+		existing, err := decide.ParseCalibration(b)
+		if err != nil {
+			return fmt.Errorf("existing %s is not a temperature file: %w", path, err)
+		}
+		if existing.Epoch != "" && existing.Epoch != epoch {
+			return fmt.Errorf("existing %s was fitted on %q, not %q; write a new file", path, existing.Epoch, epoch)
+		}
+		for k, v := range existing.Temperatures {
+			cf.Temperatures[k] = v
 		}
 	}
-	temps[key] = temp
-	body, _ := json.MarshalIndent(temps, "", "  ")
+	cf.Temperatures[key] = temp
+	body, _ := json.MarshalIndent(cf, "", "  ")
 	return os.WriteFile(path, body, 0o644)
 }

@@ -55,9 +55,10 @@ func newMCPChoiceShadowBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callbacks.
 				loggateway.Err(err))
 			return &trpcmodel.BeforeModelResult{Context: ctx}, nil
 		}
-		emitMCPServerChoiceShadow(ctx, decide.NewRecorder(deps.DecisionCollector, deps.Logger()), task, servers)
+		corrID := emitMCPServerChoiceShadow(ctx, decide.SharedRecorder(deps.DecisionCollector, deps.Logger()), task, servers)
 		if inv, ok := trpcagent.InvocationFromContext(ctx); ok && inv != nil {
 			inv.SetState(mcpShadowEmittedKey, true)
+			appendToolShadowCorrID(inv, corrID)
 		}
 		return &trpcmodel.BeforeModelResult{Context: ctx}, nil
 	})
@@ -69,9 +70,9 @@ func newMCPChoiceShadowBeforeHook(ag biz.Agent, deps TRPCBuilderDeps) callbacks.
 // Several servers → key mount_all: the live path mounts the whole filtered
 // set and does not pick one server. Names live in state.mcp_servers and
 // Incumbent.Scores; ConfigJSON is never copied.
-func emitMCPServerChoiceShadow(ctx context.Context, rec *decide.Recorder, task string, servers []biz.EffectiveMCPServer) {
+func emitMCPServerChoiceShadow(ctx context.Context, rec *decide.Recorder, task string, servers []biz.EffectiveMCPServer) string {
 	if rec == nil || !rec.Enabled() || strings.TrimSpace(task) == "" {
-		return
+		return ""
 	}
 	names := make([]string, 0, len(servers))
 	scores := make(map[string]float64, len(servers))
@@ -103,8 +104,9 @@ func emitMCPServerChoiceShadow(ctx context.Context, rec *decide.Recorder, task s
 	if len("q=mcp_server_choice;k="+key) > 64 {
 		key = "mount_all"
 	}
+	corrID := mcpShadowCorrID(task, key)
 	rec.Emit(ctx, decide.ShadowEvent{
-		CorrelationID: mcpShadowCorrID(task, key),
+		CorrelationID: corrID,
 		QuestionID:    "mcp_server_choice",
 		State: map[string]any{
 			"task":        task,
@@ -117,6 +119,7 @@ func emitMCPServerChoiceShadow(ctx context.Context, rec *decide.Recorder, task s
 			Matched: matched,
 		},
 	})
+	return corrID
 }
 
 func mcpShadowCorrID(task, key string) string {

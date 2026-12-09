@@ -249,16 +249,25 @@ func (o *ChatOrchestrator) runSingleAgentViaTRPC(
 	} else if skipIntent {
 		emitter.LogSkip("chat.intent.pass", "闲聊/简单轮次跳过意图识别", event.P("reason", "direct_reply_or_simple"))
 	} else if !biz.IsA2AProxyAgent(ag) && intent.ShouldRun(ag, content) {
+		iprov, imod := resolveIntentPassProviderModel(ctx, o.td().ReadDeps.LLM, prov, mod, o.lg())
+		if !defaultIntentPassBreaker.Allow(iprov, imod) {
+			// The model kept hitting the fuse: waiting would cost this turn the
+			// full fuse for an artifact that never arrives.
+			intentOutcome = "breaker_open"
+			skipReason = "slow_model_breaker"
+			emitter.LogSkip("chat.intent.pass", "意图识别跳过：该模型最近多次超时",
+				event.P("reason", "slow_model_breaker"), event.P("provider", iprov), event.P("model", imod))
+		} else {
+			intentCh = make(chan *intent.Artifact, 1)
+			intentCtx, intentCancel = context.WithTimeout(ctx, intentPassFuse)
+			intentOutcome = "running"
+			safego.Go(intentCtx, "chat.intent.pass", func() {
+				o.publishTurnProgress(ctx, sessionID, "understanding", nil)
+				intentCh <- o.runIntentPass(intentCtx, ag, sessionID, content, iprov, imod, emitter)
+			})
 
-		intentCh = make(chan *intent.Artifact, 1)
-		intentCtx, intentCancel = context.WithTimeout(ctx, 2*time.Second+500*time.Millisecond)
-		intentOutcome = "running"
-		safego.Go(intentCtx, "chat.intent.pass", func() {
-			o.publishTurnProgress(ctx, sessionID, "understanding", nil)
-			intentCh <- o.runIntentPass(intentCtx, ag, sessionID, content, prov, mod, emitter)
-		})
-
-		defer func() { intentCancel() }()
+			defer func() { intentCancel() }()
+		}
 	} else if biz.IsA2AProxyAgent(ag) {
 		emitter.LogSkip("chat.intent.pass", "A2A Proxy Agent 跳过意图识别", event.P("agent_kind", ag.Kind))
 	} else {

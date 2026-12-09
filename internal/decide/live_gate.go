@@ -41,10 +41,16 @@ type LiveAdjudicationGate struct {
 	StateBuilder   *StateBuilder
 }
 
+// AdjudicationQuestionID is the question the write-adjudication gate asks.
+const AdjudicationQuestionID = "consolidation_adjudicate"
+
 // NewLiveAdjudicationGateFromEnv constructs a live gate honoring env kill switches.
+// Calibration counts only when ARANEA_JEV_TEMPS_JSON carries a temperature for
+// this question fitted on the configured model generation: a file that merely
+// exists (for example one written for recall_need) does not qualify.
 func NewLiveAdjudicationGateFromEnv(dec Decider) *LiveAdjudicationGate {
 	enabled := strings.EqualFold(strings.TrimSpace(os.Getenv(EnvJEVLiveAdjudicate)), "on")
-	hasCal := strings.TrimSpace(os.Getenv(envJEVTempsJSON)) != ""
+	hasCal := CalibrationConfiguredFor(AdjudicationQuestionID)
 	return &LiveAdjudicationGate{
 		Enabled:        enabled,
 		HasCalibration: hasCal,
@@ -72,7 +78,7 @@ func (g *LiveAdjudicationGate) Evaluate(
 	if g.Decider == nil {
 		return LiveAdjudicationDecision{UseJEV: false, Reason: "decider_unavailable"}
 	}
-	qdef, ok := QuestionDef("consolidation_adjudicate")
+	qdef, ok := QuestionDef(AdjudicationQuestionID)
 	if !ok {
 		return LiveAdjudicationDecision{UseJEV: false, Reason: "question_unregistered"}
 	}
@@ -94,6 +100,12 @@ func (g *LiveAdjudicationGate) Evaluate(
 	// probability, so it must never take a live write decision.
 	if ans.Source == AnswerSourceLettered {
 		return LiveAdjudicationDecision{UseJEV: false, Reason: "no_real_probabilities"}
+	}
+	// The temperature must have been applied to this answer by the generation
+	// it was fitted on; an env flag alone proves nothing about the weights
+	// actually serving.
+	if !ans.Calibrated {
+		return LiveAdjudicationDecision{UseJEV: false, Reason: "uncalibrated_answer"}
 	}
 	winKey, winProb := argmaxProb(ans.Probabilities)
 	if strings.TrimSpace(winKey) == "" {

@@ -62,6 +62,9 @@ type LiveRecallDecision struct {
 	// Answer is the primary-order answer, kept for shadow pairing so the
 	// audit record does not need a second model call. Nil when not asked.
 	Answer *Answer
+	// Reversed is the answer under the reversed option order, kept for the
+	// same reason. Nil when not asked.
+	Reversed *Answer
 }
 
 // LiveRecallGate lets a local System-One decision model decide, per turn,
@@ -83,6 +86,10 @@ type LiveRecallGate struct {
 	MinRecallConfidence float64
 	Timeout             time.Duration
 	Decider             Decider
+	// Monitor switches the gate off when the model drifts (plan G1); nil
+	// disables monitoring. OnTrip is told once, with the reason.
+	Monitor *LiveMonitor
+	OnTrip  func(reason string)
 
 	// breaker stops consulting the model for a cooldown after consecutive
 	// failures, so a model host that is down costs one timeout per cooldown
@@ -146,6 +153,8 @@ func LiveRecallGateFromEnv(lg loggateway.Logger) *LiveRecallGate {
 		os.Getenv(envJEVURL),
 		os.Getenv(envJEVModel),
 		os.Getenv(envJEVTimeout),
+		os.Getenv(envJEVBackend),
+		os.Getenv(envJEVEpoch),
 	}, "|")
 	envRecallGateCache.mu.Lock()
 	defer envRecallGateCache.mu.Unlock()
@@ -153,6 +162,14 @@ func LiveRecallGateFromEnv(lg loggateway.Logger) *LiveRecallGate {
 		return envRecallGateCache.val
 	}
 	g := NewLiveRecallGateFromEnv(DeciderFromEnv(lg))
+	g.Monitor = &LiveMonitor{}
+	if lg != nil {
+		glg := lg.With(loggateway.Domain("jev_recall_gate"))
+		g.OnTrip = func(reason string) {
+			glg.Warn("live recall gate switched off by its monitor; restart to re-enable",
+				loggateway.StepID("jev.live_monitor.tripped"), loggateway.Str("reason", reason))
+		}
+	}
 	envRecallGateCache.key = key
 	envRecallGateCache.val = g
 	return g
@@ -183,12 +200,27 @@ func (g *LiveRecallGate) Evaluate(ctx context.Context, userMessage string) LiveR
 	if g.breakerIsOpen(time.Now()) {
 		return LiveRecallDecision{Reason: "breaker_open"}
 	}
+	if g.Monitor.Tripped() {
+		return LiveRecallDecision{Reason: "monitor_tripped"}
+	}
 	timeout := g.Timeout
 	if timeout <= 0 {
 		timeout = DefaultRecallGateTimeout
 	}
 	primaryAns, reversedAns, latency, err := AskRecallNeed(ctx, g.Decider, msg, timeout)
-	g.recordOutcome(err != nil && ctx.Err() == nil, time.Now())
+	failed := err != nil && ctx.Err() == nil
+	g.recordOutcome(failed, time.Now())
+	if failed || err == nil {
+		flip := false
+		if err == nil {
+			ka, _ := argmaxProb(primaryAns.Probabilities)
+			kb, _ := argmaxProb(reversedAns.Probabilities)
+			flip = ka != kb
+		}
+		if now, reason := g.Monitor.Record(flip, failed); now && g.OnTrip != nil {
+			g.OnTrip(reason)
+		}
+	}
 	if err != nil {
 		reason := "decider_error"
 		switch {
@@ -204,6 +236,15 @@ func (g *LiveRecallGate) Evaluate(ctx context.Context, userMessage string) LiveR
 	dec := JudgeRecallAnswers(primaryAns, reversedAns, RecallGateThresholds{MinSkip: g.MinSkipConfidence, MinRecall: g.MinRecallConfidence})
 	dec.LatencyMS = latency
 	dec.Answer = &primaryAns
+	dec.Reversed = &reversedAns
+	// The env flag says a temperature exists; the answers must show it was
+	// applied by the generation it was fitted on (weights swapped on the model
+	// host without refitting leave answers uncalibrated).
+	if dec.UseJEV && (!primaryAns.Calibrated || !reversedAns.Calibrated) {
+		dec.UseJEV = false
+		dec.Recall = false
+		dec.Reason = "uncalibrated_answer"
+	}
 	return dec
 }
 

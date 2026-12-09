@@ -13,6 +13,7 @@ import (
 	"aranea-agents/internal/biz/decision"
 	"aranea-agents/internal/conf"
 	"aranea-agents/internal/data"
+	"aranea-agents/internal/decide"
 	"aranea-agents/internal/event"
 	"aranea-agents/internal/event/contract"
 	"aranea-agents/internal/knowledge"
@@ -398,6 +399,13 @@ func newApp(
 				)
 				codingMemUC.SetGitInspector(service.NewLocalGitRepoInspector())
 				codingMemUC.SetOutcomeStore(data.NewCodingMemoryOutcomeStore(d))
+				// JEV shadow (plan C1/A7): record the applicability gate's verdicts and
+				// task outcomes for coding memories; observation only.
+				if decisions != nil && strings.EqualFold(strings.TrimSpace(os.Getenv("ARANEA_MEM_SHADOW")), "on") {
+					if obs := decide.NewCodingShadowObserver(decide.SharedRecorder(decisions, lg)); obs != nil {
+						codingMemUC.SetRecallObserver(obs)
+					}
+				}
 				if agentBridgeSvc != nil {
 					agentBridgeSvc.SetCodingMemory(codingMemUC)
 				}

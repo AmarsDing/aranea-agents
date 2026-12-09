@@ -53,6 +53,7 @@ type CodingMemoryUsecase struct {
 	indexSync    MemoryFactIndexSyncer
 	gitInspector RepoGitInspector
 	outcomes     CodingMemoryOutcomeStore
+	observer     CodingRecallObserver
 	lg           loggateway.Logger
 
 	graphMu        sync.RWMutex
@@ -123,6 +124,26 @@ type CodingMemoryOutcomeStore interface {
 	RecordMemoryOutcome(ctx context.Context, factIDs []string, succeeded bool) error
 }
 
+// CodingRecallObserver receives each coding recall's candidates together with
+// the subset the applicability gate kept, and later the result of a task that
+// received coding memories. It feeds the JEV shadow (code_applicable batch
+// and coding_result outcome); it must never block or change the recall.
+// Stability:evolving
+type CodingRecallObserver interface {
+	// cue is the coding guide actually injected; its [fact_id=...] pointers are
+	// what a later outcome can see (InjectedCodingFactIDs).
+	ObserveCodingRecall(ctx context.Context, req CodingRecallRequest, candidates, kept []CodingMemoryHit, cue string)
+	ObserveCodingOutcome(ctx context.Context, injectedFactIDs []string, succeeded bool)
+}
+
+// SetRecallObserver wires an optional coding recall observer.
+func (uc *CodingMemoryUsecase) SetRecallObserver(o CodingRecallObserver) {
+	if uc == nil {
+		return
+	}
+	uc.observer = o
+}
+
 // SetOutcomeStore wires the injected-memory outcome ledger (optional).
 func (uc *CodingMemoryUsecase) SetOutcomeStore(s CodingMemoryOutcomeStore) {
 	if uc == nil {
@@ -162,11 +183,17 @@ func InjectedCodingFactIDs(prompt string) []string {
 // prompt with the task's result, so memories that keep accompanying failed
 // tasks sink and ones that accompany successes rise (FilterAndRankHits).
 func (uc *CodingMemoryUsecase) RecordInjectedOutcome(ctx context.Context, prompt string, succeeded bool) error {
-	if uc == nil || uc.outcomes == nil {
+	if uc == nil {
 		return nil
 	}
 	ids := InjectedCodingFactIDs(prompt)
 	if len(ids) == 0 {
+		return nil
+	}
+	if uc.observer != nil {
+		uc.observer.ObserveCodingOutcome(ctx, ids, succeeded)
+	}
+	if uc.outcomes == nil {
 		return nil
 	}
 	return uc.outcomes.RecordMemoryOutcome(ctx, ids, succeeded)
@@ -443,6 +470,9 @@ func (uc *CodingMemoryUsecase) RecallTaskCue(ctx context.Context, in CodingTaskR
 	cue := uc.bridge.CompileCodingGuide(ranked, req, in.MaxRunes)
 	if cue == "" {
 		cue = uc.bridge.FormatCodingMemoryCue(ranked, in.MaxRunes)
+	}
+	if uc.observer != nil {
+		uc.observer.ObserveCodingRecall(ctx, req, hits, ranked, cue)
 	}
 	return CodingTaskRecallResult{Cue: cue, Hits: ranked}, nil
 }

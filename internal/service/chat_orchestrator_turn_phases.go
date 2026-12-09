@@ -136,13 +136,14 @@ func (o *ChatOrchestrator) runIntentPass(
 	sessionID, content, prov, mod string,
 	emitter *event.TraceEmitter,
 ) *intent.Artifact {
-	// P0 性能：允许运维通过 ARANEA_INTENT_PASS_MODEL 指定轻量模型加速意图识别；
-	// 覆盖对必须存在于 LLM catalog，否则回退 turn 模型保证 Intent Pass 仍可运行。
-	prov, mod = resolveIntentPassProviderModel(ctx, o.td().ReadDeps.LLM, prov, mod, o.lg())
+	// prov/mod 已由调用方经 resolveIntentPassProviderModel 解析（含 ARANEA_INTENT_PASS_MODEL
+	// 轻量模型覆盖）；只解析一次，保证熔断器 Allow 与 Record 落在同一个模型键上。
 	emitter.LogStart("chat.intent.pass", "意图识别开始", event.P("provider", prov), event.P("model", mod), event.P("content_len", len(content)))
 	// P3 aux 缓存：注入 sessionID 供缓存键隔离。
 	ctx = intent.WithSessionID(ctx, sessionID)
 	intRes := intent.RunForAgent(ctx, ag, o.td().ReadDeps.LLM, o.td().LLMHTTP, prov, mod, content, o.recentIntentHistory(ctx, sessionID, content), o.lg())
+	// 慢模型熔断：连续撞上保险丝的模型暂停意图识别（chat_intent_breaker.go）。
+	defaultIntentPassBreaker.Record(prov, mod, classifyIntentPass(intRes.Outcome, ctx.Err() != nil, intRes.Duration))
 	// P1-2 (2026-08-19): 记录 intent pass 旁路用量（此前完全漏记）。
 	o.turnMetrics().RecordAuxUsage(ctx, biz.AuxLLMUsageInput{
 		Kind:          biz.UsageKindAuxIntent,

@@ -25,15 +25,20 @@ type HarvestRow struct {
 	Questions     []Question                    `json:"questions"`
 	Gold          map[string]map[string]float64 `json:"gold"`
 	PseudoGold    bool                          `json:"pseudo_gold"`
+	// Outcomes are the jev_outcome observations recorded later for this
+	// correlation id (kind + detail). They are label evidence, not model input.
+	Outcomes []map[string]any `json:"outcomes,omitempty"`
 }
 
 // HarvestStats summarizes harvested shadow sample counts and readiness per question.
 type HarvestStats struct {
-	TotalRecords      int            `json:"total_records"`
-	HarvestedRows     int            `json:"harvested_rows"`
-	SkippedRecords    int            `json:"skipped_records"`
-	CountsByQuestion  map[string]int `json:"counts_by_question"`
-	ReadyForGroupA    map[string]bool `json:"ready_for_group_a"`
+	TotalRecords     int             `json:"total_records"`
+	HarvestedRows    int             `json:"harvested_rows"`
+	SkippedRecords   int             `json:"skipped_records"`
+	OutcomeRecords   int             `json:"outcome_records"`
+	RowsWithOutcome  int             `json:"rows_with_outcome"`
+	CountsByQuestion map[string]int  `json:"counts_by_question"`
+	ReadyForGroupA   map[string]bool `json:"ready_for_group_a"`
 }
 
 // HarvestFromShadowRecords converts M80 decision_records (memory_shadow /
@@ -52,66 +57,67 @@ func HarvestFromShadowRecords(records []decision.Record) ([]HarvestRow, HarvestS
 		state     map[string]any
 		questions map[string]Question
 		gold      map[string]map[string]float64
+		// alias is a coding batch's injected-set key (outcomes join through it).
+		alias string
 	}
 	groups := map[string]*group{}
 	var order []string
+	outcomes := map[string][]map[string]any{}
 
 	for _, rec := range records {
+		if rec.Category == decision.CategoryJEVOutcome {
+			if ids, item, ok := outcomePayload(rec); ok {
+				stats.OutcomeRecords++
+				for _, id := range ids {
+					outcomes[id] = append(outcomes[id], item)
+				}
+			} else {
+				stats.SkippedRecords++
+			}
+			continue
+		}
 		if rec.Category != decision.CategoryMemoryShadow && rec.Category != decision.CategoryJEVShadow {
 			stats.SkippedRecords++
 			continue
 		}
-		shadowRaw, ok := rec.Metadata["shadow"]
-		if !ok || shadowRaw == nil {
-			stats.SkippedRecords++
-			continue
-		}
-		b, err := json.Marshal(shadowRaw)
-		if err != nil {
-			stats.SkippedRecords++
-			continue
-		}
-		var payload struct {
-			CorrelationID string         `json:"correlation_id"`
-			Plane         string         `json:"plane"`
-			Question      string         `json:"question"`
-			QuestionDef   Question       `json:"question_def"`
-			State         map[string]any `json:"state"`
-			Incumbent     Incumbent      `json:"incumbent"`
-		}
-		if err := json.Unmarshal(b, &payload); err != nil || strings.TrimSpace(payload.CorrelationID) == "" || strings.TrimSpace(payload.Question) == "" {
-			stats.SkippedRecords++
-			continue
-		}
-		qdef := payload.QuestionDef
-		if qdef.ID == "" {
-			if def, found := QuestionDef(payload.Question); found {
-				qdef = def
-			} else {
-				qdef.ID = payload.Question
-				qdef.Plane = payload.Plane
-				qdef.Type = "choice"
+		items := decodeShadowItems(rec)
+		used := 0
+		for _, it := range items {
+			if it.Incumbent == nil {
+				// Batch questions without an incumbent verdict carry no gold yet;
+				// teacher labels and outcomes supply it later.
+				continue
 			}
-		}
-		dist := normalizeIncumbentPseudoGold(qdef, payload.Incumbent)
-		if len(dist) == 0 {
-			stats.SkippedRecords++
-			continue
-		}
-		g, exists := groups[payload.CorrelationID]
-		if !exists {
-			g = &group{
-				corrID:    payload.CorrelationID,
-				plane:     qdef.Plane,
-				state:     payload.State,
-				questions: map[string]Question{},
-				gold:      map[string]map[string]float64{},
+			qdef := it.Question
+			dist := normalizeIncumbentPseudoGold(qdef, *it.Incumbent)
+			if len(dist) == 0 {
+				continue
 			}
-			groups[payload.CorrelationID] = g
-			order = append(order, payload.CorrelationID)
+			g, exists := groups[it.CorrelationID]
+			if !exists {
+				g = &group{
+					corrID:    it.CorrelationID,
+					plane:     qdef.Plane,
+					state:     map[string]any{},
+					questions: map[string]Question{},
+					gold:      map[string]map[string]float64{},
+				}
+				groups[it.CorrelationID] = g
+				order = append(order, it.CorrelationID)
+			}
+			for k, v := range slotState(it.State, qdef.Slots) {
+				g.state[k] = v
+			}
+			if a, ok := it.Live[LiveInjectedSetKey].(string); ok && a != "" {
+				g.alias = a
+			}
+			g.questions[qdef.ID] = qdef
+			g.gold[qdef.ID] = dist
+			used++
 		}
-		g.questions[qdef.ID] = qdef
-		g.gold[qdef.ID] = dist
+		if used == 0 {
+			stats.SkippedRecords++
+		}
 	}
 
 	rows := make([]HarvestRow, 0, len(order))
@@ -125,22 +131,78 @@ func HarvestFromShadowRecords(records []decision.Record) ([]HarvestRow, HarvestS
 		qs := make([]Question, 0, len(qids))
 		for _, qid := range qids {
 			qs = append(qs, g.questions[qid])
-			stats.CountsByQuestion[qid]++
+			stats.CountsByQuestion[BaseQuestionID(qid)]++
 		}
-		rows = append(rows, HarvestRow{
+		row := HarvestRow{
 			CorrelationID: g.corrID,
 			Plane:         g.plane,
 			State:         g.state,
 			Questions:     qs,
 			Gold:          g.gold,
 			PseudoGold:    true,
-		})
+			Outcomes:      append(append([]map[string]any(nil), outcomes[g.corrID]...), aliasOutcomes(outcomes, g.alias)...),
+		}
+		if len(row.Outcomes) > 0 {
+			stats.RowsWithOutcome++
+		}
+		rows = append(rows, row)
 	}
 	stats.HarvestedRows = len(rows)
 	for qid, n := range stats.CountsByQuestion {
 		stats.ReadyForGroupA[qid] = n >= KillCriteriaMinSamplesPerQuestion
 	}
 	return rows, stats
+}
+
+// aliasOutcomes returns the outcomes recorded under alias (empty alias: none).
+func aliasOutcomes(outcomes map[string][]map[string]any, alias string) []map[string]any {
+	if alias == "" {
+		return nil
+	}
+	return outcomes[alias]
+}
+
+// slotState keeps only the question's declared input slots. Records written
+// before 2026-12-08 put incumbent hints (lexical_modes, chitchat_gate) into
+// route_mode state; training on them would teach the model to copy the rule.
+// Questions without declared slots keep their state as recorded.
+func slotState(state map[string]any, slots []string) map[string]any {
+	if len(slots) == 0 || len(state) == 0 {
+		return state
+	}
+	out := make(map[string]any, len(slots))
+	for _, s := range expandSlots(slots, state) {
+		if v, ok := state[s]; ok {
+			out[s] = v
+		}
+	}
+	return out
+}
+
+// outcomePayload decodes one jev_outcome record into its correlation ids and
+// a {kind, detail} item.
+func outcomePayload(rec decision.Record) ([]string, map[string]any, bool) {
+	raw, ok := rec.Metadata["outcome"]
+	if !ok || raw == nil {
+		return nil, nil, false
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return nil, nil, false
+	}
+	var p struct {
+		Kind           string         `json:"kind"`
+		CorrelationIDs []string       `json:"correlation_ids"`
+		Detail         map[string]any `json:"detail"`
+	}
+	if err := json.Unmarshal(b, &p); err != nil || strings.TrimSpace(p.Kind) == "" || len(p.CorrelationIDs) == 0 {
+		return nil, nil, false
+	}
+	item := map[string]any{"kind": p.Kind}
+	if len(p.Detail) > 0 {
+		item["detail"] = p.Detail
+	}
+	return p.CorrelationIDs, item, true
 }
 
 func normalizeIncumbentPseudoGold(q Question, inc Incumbent) map[string]float64 {
