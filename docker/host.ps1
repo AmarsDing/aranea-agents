@@ -332,17 +332,17 @@ switch ($Action) {
     $env:ARANEA_EMBEDDER_EPOCH = 'spark:bge-m3:1024:v1'
     $env:KRATOS_MEMORY_RERANKER = 'infinity'
     $env:KRATOS_MEMORY_RERANKER_BASE_URL = 'http://192.168.1.79:8101'
-    $env:KRATOS_MEMORY_RERANKER_MODEL = 'BAAI/bge-reranker-v2-m3'
+    $env:KRATOS_MEMORY_RERANKER_MODEL = 'Qwen/Qwen3-Reranker-0.6B'
     # Knowledge search rerank (2026-12-08), same Spark model as memory; see docker-compose.yaml.
     # On: with the lexical-leg fix and the fused-list trim before rerank, auto mode is 0.86s median / 1.49s p95,
     # under the 2s agent knowledge prefetch timeout. Set 'off' if either regresses.
     $env:KRATOS_KNOWLEDGE_RERANKER = 'infinity'
     $env:INFINITY_RERANK_ENDPOINT = 'http://192.168.1.79:8101/rerank'
-    $env:INFINITY_RERANK_MODEL = 'BAAI/bge-reranker-v2-m3'
+    $env:INFINITY_RERANK_MODEL = 'Qwen/Qwen3-Reranker-0.6B'
     $env:ARANEA_CROSSMODAL_EMBED_URL = 'http://192.168.1.79:8101/v1/crossmodal/embeddings'
     $env:ARANEA_CROSSMODAL_EMBED_MODEL = 'google/siglip2-base-patch16-384'
     $env:ARANEA_CROSSMODAL_RERANK_URL = 'http://192.168.1.79:8101/v1/crossmodal/rerank'
-    $env:ARANEA_CROSSMODAL_RERANK_MODEL = 'hybrid:crossmodal+bge-reranker'
+    $env:ARANEA_CROSSMODAL_RERANK_MODEL = 'hybrid:crossmodal+text-reranker'
     $env:ARANEA_GRAPHIFY_ROOT = 'E:\teamwork\temp'
     $env:ARANEA_MEM_SHADOW = 'on'
     $env:ARANEA_JEV_URL = 'http://192.168.1.79:8101'
