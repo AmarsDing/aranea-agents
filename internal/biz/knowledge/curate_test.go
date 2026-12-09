@@ -1066,3 +1066,42 @@ func TestCurateAllTeamKnowledge_Unwired(t *testing.T) {
 		t.Fatal("unwired curate repo must error")
 	}
 }
+
+// moc_emerge 同簇只提一条：同一稠密簇里多个中心词条、或已有待审提案的同一中心词条
+// （成员变动后签名变化）都不再重复提案（2026-12-08：一个簇积压了 50 条近乎相同的提案）。
+func TestCurateKnowledge_MOCSameClusterProposedOnce(t *testing.T) {
+	members := []HubMember{
+		{DocID: "d1", RelPath: "entries/a.md"},
+		{DocID: "d2", RelPath: "entries/b.md"},
+		{DocID: "d3", RelPath: "entries/c.md"},
+		{DocID: "d4", RelPath: "entries/d.md"},
+	}
+	hubA := HubClusterStat{HubDocID: "d-a", HubRelPath: "entries/hub-a.md", Degree: 5, Neighbors: members}
+	// hubB 的邻居与 hubA 几乎相同（同一稠密簇的另一个中心词条）。
+	hubB := HubClusterStat{HubDocID: "d-b", HubRelPath: "entries/hub-b.md", Degree: 5,
+		Neighbors: append([]HubMember{{DocID: "d-a", RelPath: "entries/hub-a.md"}}, members[:3]...)}
+	curate := &stubCurateRepo{hubs: []HubClusterStat{hubA, hubB}, edgesWithin: 9}
+	proposals := &stubProposalRepo{}
+	u := newCurateUsecase(curate, proposals)
+	if _, err := u.CurateKnowledge(context.Background(), CurateOptions{CollectionID: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(proposals.items) != 1 {
+		t.Fatalf("one dense cluster must yield one proposal, got %d", len(proposals.items))
+	}
+
+	// 下一轮：hubA 已有待审提案，成员多了一个（签名变化）也不再提。
+	hubA2 := hubA
+	hubA2.Neighbors = append(append([]HubMember{}, members...), HubMember{DocID: "d5", RelPath: "entries/e.md"})
+	curate2 := &stubCurateRepo{hubs: []HubClusterStat{hubA2}, edgesWithin: 12,
+		proposalViews: []GovernanceProposalView{{ID: 1, Kind: ProposalKindMOCEmerge, Status: ProposalStatusPending,
+			Payload: proposals.items[0].Payload}}}
+	proposals2 := &stubProposalRepo{}
+	u2 := newCurateUsecase(curate2, proposals2)
+	if _, err := u2.CurateKnowledge(context.Background(), CurateOptions{CollectionID: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(proposals2.items) != 0 {
+		t.Fatalf("pending proposal for the same hub must block re-proposal, got %+v", proposals2.items)
+	}
+}

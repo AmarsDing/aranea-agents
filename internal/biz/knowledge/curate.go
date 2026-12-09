@@ -829,6 +829,7 @@ func (u *Usecase) runMOCEmergeTask(ctx context.Context, colID string, opts Curat
 		return 0
 	}
 	produced := 0
+	open := u.openMOCClusters(ctx, colID)
 	for _, h := range hubs {
 		n := len(h.Neighbors) + 1
 		if n < opts.MOCMinMember {
@@ -858,6 +859,14 @@ func (u *Usecase) runMOCEmergeTask(ctx context.Context, colID string, opts Curat
 			[]string{ProposalStatusPending, ProposalStatusApplied, ProposalStatusRejected}) {
 			continue
 		}
+		// 已有待审的同簇提案时不再提：同一中心词条成员一变签名就变，同一稠密簇里每个
+		// 中心词条又各提一条（2026-12-08：一个簇 17 个中心词条、role.md 一个就提了 7 次，
+		// 积压 50 条几乎相同的提案）。
+		cluster := append([]string{h.HubRelPath}, members...)
+		if open.covers(h.HubDocID, cluster) {
+			continue
+		}
+		open.add(h.HubDocID, cluster)
 		title := mocSuggestedTitle(h.HubRelPath)
 		p := GovernanceProposal{
 			CollectionID: colID, Kind: ProposalKindMOCEmerge, Risk: ProposalRiskHigh, Status: ProposalStatusPending,
@@ -878,6 +887,88 @@ func (u *Usecase) runMOCEmergeTask(ctx context.Context, colID string, opts Curat
 		rep.Actions = append(rep.Actions, "moc_emerge")
 	}
 	return len(hubs)
+}
+
+// mocClusterOverlap 待审 MOC 提案与新簇的成员重合度（Jaccard）达到它即视为同簇。
+const mocClusterOverlap = 0.6
+
+// openMOCClusterSet 本库待审 moc_emerge 提案的中心词条与成员集合（本轮新提的也加入）。
+type openMOCClusterSet struct {
+	hubs     map[string]bool
+	clusters []map[string]bool
+}
+
+// openMOCClusters 读取本库待审的 moc_emerge 提案。读取失败时返回空集（只退回到
+// 原有的签名去重，不阻断整理）。
+func (u *Usecase) openMOCClusters(ctx context.Context, colID string) *openMOCClusterSet {
+	set := &openMOCClusterSet{hubs: map[string]bool{}}
+	if u.curate == nil {
+		return set
+	}
+	for offset := 0; offset < 2000; offset += 200 {
+		views, _, err := u.curate.ListGovernanceProposals(ctx, colID, ProposalStatusPending, 200, offset)
+		if err != nil {
+			u.lg.Warn("治理：读取待审 MOC 提案失败（仅按签名去重）", loggateway.StepID("knowledge.curate.moc"), loggateway.Err(err))
+			return set
+		}
+		for _, v := range views {
+			if v.Kind != ProposalKindMOCEmerge {
+				continue
+			}
+			hub, _ := v.Payload["hub_doc_id"].(string)
+			var cluster []string
+			if p, ok := v.Payload["hub_rel_path"].(string); ok && p != "" {
+				cluster = append(cluster, p)
+			}
+			switch m := v.Payload["members"].(type) {
+			case []string:
+				cluster = append(cluster, m...)
+			case []any:
+				for _, x := range m {
+					if s, ok := x.(string); ok {
+						cluster = append(cluster, s)
+					}
+				}
+			}
+			set.add(hub, cluster)
+		}
+		if len(views) < 200 {
+			break
+		}
+	}
+	return set
+}
+
+func (s *openMOCClusterSet) add(hub string, cluster []string) {
+	if hub != "" {
+		s.hubs[hub] = true
+	}
+	m := make(map[string]bool, len(cluster))
+	for _, c := range cluster {
+		m[c] = true
+	}
+	s.clusters = append(s.clusters, m)
+}
+
+// covers 同一中心词条已有待审提案，或某条待审提案与新簇成员重合度 ≥ mocClusterOverlap。
+func (s *openMOCClusterSet) covers(hub string, cluster []string) bool {
+	if s.hubs[hub] {
+		return true
+	}
+	for _, open := range s.clusters {
+		inter, union := 0, len(open)
+		for _, c := range cluster {
+			if open[c] {
+				inter++
+			} else {
+				union++
+			}
+		}
+		if union > 0 && float64(inter)/float64(union) >= mocClusterOverlap {
+			return true
+		}
+	}
+	return false
 }
 
 // mocSuggestedTitle 取词条 rel_path 的 basename（去 .md）作 MOC 建议标题。
