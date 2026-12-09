@@ -36,6 +36,8 @@ type BridgeSession struct {
 	preset AgentPreset
 	mode   string
 	args   []string
+	// model / effort 是这次任务指定的模型与思考强度（空 = 工具设置里的）
+	model, effort string
 
 	// effective 是这次派活实际生效的档位（派活指定的，否则是工具设置里的）
 	effective string
@@ -87,6 +89,23 @@ func (u *Usecase) NewBridgeSession(agent *agentbridge.CodingAgent) (*BridgeSessi
 	return b, nil
 }
 
+// SetTaskModel 记下这次任务指定的模型与思考强度；启动终端时放进启动参数（工具不支持选模型时忽略）。
+func (b *BridgeSession) SetTaskModel(model, effort string) {
+	b.model, b.effort = strings.TrimSpace(model), strings.TrimSpace(effort)
+}
+
+// launchArgs 是这次启动的附加参数：任务指定了模型时放在最前（工具设置里的附加参数照带）。
+func (b *BridgeSession) launchArgs(ctx context.Context) []string {
+	if b.model == "" && b.effort == "" {
+		return b.args
+	}
+	base := b.args
+	if base == nil {
+		base = b.u.GetAgentSetting(ctx, b.preset.ID).Args
+	}
+	return withModel(b.preset, b.model, b.effort, base)
+}
+
 // 平台自己的信号（不算 agent 的一轮进展）：启动说明、画面快照。
 const (
 	bridgeNoteKind   = "_aranea/note"
@@ -121,7 +140,7 @@ func (b *BridgeSession) Prompt(ctx context.Context, cwd, prompt string, h agentb
 				"它在你当前进度的副本上单独做，不会改你的工作树；之后用 fleetctl delegate-status --task <返回的任务 id> 看结果。最多同时转派 %d 个。", MaxDelegatesPerTask)
 		}
 	}
-	info, err := b.u.startTerminal(w, sessionSpec{WorkspaceID: w.ID, Agent: b.preset.ID, Prompt: prompt, Mode: b.mode, Args: b.args,
+	info, err := b.u.startTerminal(w, sessionSpec{WorkspaceID: w.ID, Agent: b.preset.ID, Prompt: prompt, Mode: b.mode, Args: b.launchArgs(ctx),
 		TrustKey: b.preset.TrustKey, Title: title, TaskID: w.CodingTaskID, Role: "coding"})
 	if err != nil {
 		return "", err

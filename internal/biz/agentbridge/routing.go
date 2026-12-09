@@ -3,6 +3,7 @@ package agentbridge
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -221,6 +222,34 @@ type taskIDKey struct{}
 // WithTaskID 把正在启动的任务 ID 带给会话工厂（工厂据此给子进程发任务级的回连令牌）。
 func WithTaskID(ctx context.Context, taskID string) context.Context {
 	return context.WithValue(ctx, taskIDKey{}, taskID)
+}
+
+// 模型名 / 思考强度只能是这些字符：会进启动参数或 ACP 会话配置，不能带 shell 元字符。
+var (
+	modelNameRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/\-\[\]=,]{0,99}$`)
+	effortNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,19}$`)
+)
+
+type taskModelKey struct{}
+
+// TaskModel 是这次任务指定的模型与思考强度（空 = 工具默认）。
+type TaskModel struct{ Model, Effort string }
+
+// WithTaskModel 把这次任务的模型选择带给会话工厂。
+func WithTaskModel(ctx context.Context, model, effort string) context.Context {
+	if model == "" && effort == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, taskModelKey{}, TaskModel{Model: model, Effort: effort})
+}
+
+// TaskModelFromContext 取 WithTaskModel 带的选择（没有 = 零值）。
+func TaskModelFromContext(ctx context.Context) TaskModel {
+	if ctx == nil {
+		return TaskModel{}
+	}
+	m, _ := ctx.Value(taskModelKey{}).(TaskModel)
+	return m
 }
 
 // TaskIDFromContext 取 WithTaskID 带的任务 ID（没有 = 空）。

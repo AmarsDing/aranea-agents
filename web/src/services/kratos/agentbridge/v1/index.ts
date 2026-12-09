@@ -219,6 +219,11 @@ export type DispatchTaskRequest = {
   origin: string | undefined;
   requestId: string | undefined;
   officeTaskId: string | undefined;
+  // 以下只来自用户在输入框 / 表单上的选择，只对这一个任务生效；空 = 工具默认
+  workspaceMode: string | undefined;
+  permission: string | undefined;
+  model: string | undefined;
+  effort: string | undefined;
 };
 
 export type ProjectCandidate = {
@@ -248,6 +253,8 @@ export type DispatchTarget = {
   permissionMode: string | undefined;
   model: string | undefined;
   permissionModes: string[] | undefined;
+  effort: string | undefined;
+  presetId: string | undefined;
 };
 
 export type ListDispatchTargetsResponse = {

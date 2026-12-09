@@ -206,6 +206,10 @@
           :selected-skill-slugs="selectedSkillSlugs"
           :workspace-mode="workspaceMode"
           :draft-save-failed="draftSaveFailed"
+          :dispatch-target="dispatchTarget"
+          :dispatch-busy="dispatchBusy"
+          @update:dispatch-target="(v: ComposerTarget) => emit('update:dispatchTarget', v)"
+          @dispatch="emit('dispatch')"
           @update:model-value="emit('update:modelValue', $event)"
           @update:dialog-mode="emit('update:dialogMode', $event)"
           @update:model-provider="emit('update:modelProvider', $event)"
@@ -314,6 +318,7 @@ import { useSessionUsageTelemetry } from '../../features/chat/composables/useSes
 import { useSessionApprovalPosture } from '../../features/chat/composables/useSessionApprovalPosture';
 import type { ArtifactMeta } from '../../features/artifact/types';
 import type { ChatAttachment } from './types';
+import type { ComposerTarget } from '../../features/chat/composerTarget';
 import type { SpiritTeam, SpiritMember } from '../../features/spirit/types';
 import type { ContextualMessage } from '../../features/chat/composables/useContextualLoadingMessage';
 import { EXECUTION_COLLAPSE_CONTROL_KEY } from '../../features/chat/executionCardHelpers';
@@ -391,9 +396,13 @@ const props = withDefaults(
     workspaceMode?: boolean;
     draftSaveFailed?: boolean;
     initialScrollTop?: number | null;
+    /** 输入框「交给谁」（只在精灵对话里传） */
+    dispatchTarget?: ComposerTarget;
+    dispatchBusy?: boolean;
   }>(),
   {
     composerVisible: true,
+    dispatchTarget: undefined,
     panelMode: undefined,
     spiritTeam: undefined,
     activeMember: undefined,
@@ -500,6 +509,8 @@ const emit = defineEmits<{
   // Skill picker: toggle / clear selected skills (composer chips + panel).
   'toggle-skill': [slug: string];
   'clear-skills': [];
+  'update:dispatchTarget': [value: ComposerTarget];
+  dispatch: [];
   // T5.2/T5.3 / §B.7.2: Forward team-card / agent-card expand events upstream
   // so ChatPage can lazy-load member/child session activities.
   expand: [sessionIds: string[]];

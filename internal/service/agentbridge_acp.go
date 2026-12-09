@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -110,6 +112,9 @@ func (acpSessionFactory) Spawn(ctx context.Context, agent *agentbridge.CodingAge
 		if err != nil {
 			return nil, sanitizeBridgeError(err)
 		}
+		if m := agentbridge.TaskModelFromContext(ctx); m != (agentbridge.TaskModel{}) {
+			bridge.SetTaskModel(m.Model, m.Effort) // 这次任务指定的模型：放进启动参数
+		}
 		session = bridge
 	} else {
 		env := agent.Env
@@ -153,7 +158,7 @@ func (acpSessionFactory) Spawn(ctx context.Context, agent *agentbridge.CodingAge
 		if err != nil {
 			return nil, sanitizeBridgeError(err)
 		}
-		session = &acpSession{client: client, firstPromptSuffix: hint}
+		session = &acpSession{client: client, firstPromptSuffix: hint, want: agentbridge.TaskModelFromContext(ctx)}
 	}
 	return sanitizedBridgeSession{ACPSession: session}, nil
 }
@@ -248,6 +253,8 @@ type acpSession struct {
 	collector *acpEventCollector
 	// firstPromptSuffix 只在第一次提示后面附上（转派说明）
 	firstPromptSuffix string
+	// want 是这次任务指定的模型与思考强度：建会话后按适配器列出的配置项设上
+	want agentbridge.TaskModel
 }
 
 // Prepare 创建真实 ACP 会话；Prompt 复用此会话，不重复调用 session/new。
@@ -265,13 +272,54 @@ func (s *acpSession) Prepare(ctx context.Context, cwd string, h agentbridge.Even
 	}
 	collector := &acpEventCollector{h: h}
 	s.client.SetHandler(collector)
-	sessID, err := s.client.NewSession(ctx, cwd)
+	created, err := s.client.NewSessionDetailed(ctx, cwd)
 	if err != nil {
 		return "", err
 	}
-	s.sessID = sessID
+	s.sessID = created.SessionID
 	s.collector = collector
-	return sessID, nil
+	for _, note := range applyTaskModel(ctx, s.client, created.SessionID, created.ConfigOptions, s.want) {
+		if h != nil {
+			h.OnUpdate(araneaNoteKind, note)
+		}
+	}
+	return created.SessionID, nil
+}
+
+// configSetter 是能设会话配置项的 ACP 客户端（测试可替换）。
+type configSetter interface {
+	SetConfigOption(ctx context.Context, sessionID, configID, value string) error
+}
+
+// applyTaskModel 按适配器在 session/new 里列出的配置项，设上这次任务指定的模型（category=model）与
+// 思考强度（category=thought_level）。适配器没列出这个值就不设，返回一句说明，按工具默认做。
+func applyTaskModel(ctx context.Context, c configSetter, sessionID string, opts []acp.SessionConfigOption, want agentbridge.TaskModel) []string {
+	var notes []string
+	for _, pick := range []struct{ category, value, what string }{
+		{"model", want.Model, "模型"},
+		{"thought_level", want.Effort, "思考强度"},
+	} {
+		if pick.value == "" {
+			continue
+		}
+		var opt *acp.SessionConfigOption
+		for i := range opts {
+			if opts[i].Category == pick.category {
+				opt = &opts[i]
+				break
+			}
+		}
+		if opt == nil || !slices.Contains(opt.Values(), pick.value) {
+			notes = append(notes, fmt.Sprintf("这个工具这次不认%s「%s」，按它的默认%s做", pick.what, pick.value, pick.what))
+			continue
+		}
+		if err := c.SetConfigOption(ctx, sessionID, opt.ID, pick.value); err != nil {
+			notes = append(notes, fmt.Sprintf("没能把%s设成「%s」，按默认做", pick.what, pick.value))
+			continue
+		}
+		notes = append(notes, fmt.Sprintf("这次用%s「%s」", pick.what, pick.value))
+	}
+	return notes
 }
 
 // Load 显式加载既有 ACP 会话，不发送 prompt。

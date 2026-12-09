@@ -160,11 +160,19 @@ type DispatchInput struct {
 	// CheckpointLabel 是这次运行的检查点说明（给人看的那句要求）；空 = RawPrompt，再空 = Prompt。
 	// Prompt 可能已补了编码记忆或是一整份交接说明，不适合拿来当「从这里重来」的预填。
 	CheckpointLabel string
+	// TaskChoice 是用户给这一个任务选的在哪做 / 权限 / 模型（确认卡、输入框或表单），模型给的参数不进这里。
+	TaskChoice
+}
+
+// TaskChoice 是只对这一个任务生效的用户选择；空 = 工具默认。
+type TaskChoice struct {
 	// WorkspaceMode：空 / isolated_worktree = Git 项目建隔离工作树（默认）；project_dir = 直接在项目目录里改。
-	// 只接受用户在确认卡或表单上明确选的值，模型给的参数不进这里。
 	WorkspaceMode string
-	// Permission：空 = 工具默认档位；manual / auto_edit / full 只对这一个任务生效。同上，只来自用户的选择。
+	// Permission：manual / auto_edit / full。
 	Permission string
+	// Model / Effort：这次用的模型与思考强度（运行台终端按启动参数，ACP 按会话配置项）。
+	Model  string
+	Effort string
 }
 
 // DispatchResult 是派发出参。Candidates 非空表示项目名歧义（未落任务）。
@@ -232,6 +240,9 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 		if in.WorkspaceMode != "" || in.Permission != "" {
 			fields = append(fields, "ws="+in.WorkspaceMode, "perm="+in.Permission)
 		}
+		if in.Model != "" || in.Effort != "" {
+			fields = append(fields, "model="+in.Model, "effort="+in.Effort)
+		}
 		payload, _ := json.Marshal(fields)
 		request = DispatchIdentity{Fingerprint: fmt.Sprintf("%x", sha256.Sum256(payload)), Actor: in.RequestActor, OfficeTaskID: in.OfficeTaskID}
 	}
@@ -248,6 +259,9 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 	case "", PermissionManual, PermissionAutoEdit, PermissionFull:
 	default:
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "unknown permission: %s", in.Permission)
+	}
+	if (in.Model != "" && !modelNameRe.MatchString(in.Model)) || (in.Effort != "" && !effortNameRe.MatchString(in.Effort)) {
+		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "模型名或思考强度不对")
 	}
 	var repository DispatchRepo
 	if request.Fingerprint != "" {
@@ -353,7 +367,8 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 
 	// 子进程活到任务结束（Close / Kill 收尾），不能挂在调用方 ctx 上：ACP 会话用 exec.CommandContext 起进程，
 	// 派发请求一返回 ctx 就取消，适配器随即被杀，session/new 读到「管道已关闭」（2026-11-20 实测 claude-agent-acp）。
-	sess, err := u.sessions.Spawn(WithTaskID(context.WithoutCancel(ctx), task.ID), agentWithPermission(agent, in.Permission))
+	spawnCtx := WithTaskModel(WithTaskID(context.WithoutCancel(ctx), task.ID), in.Model, in.Effort)
+	sess, err := u.sessions.Spawn(spawnCtx, agentWithPermission(agent, in.Permission))
 	if err != nil {
 		u.failTaskFrom(StatusDispatched, task.ID, fmt.Sprintf("spawn failed: %v", err))
 		u.finishCheckout(task.ID)

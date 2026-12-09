@@ -1555,14 +1555,19 @@ func (x *CancelTaskRequest) GetId() string {
 // 03 P0（实施与交互设计）：工作台表单直发任务（不经 LLM）。
 // agent_key 空=自动路由（服务端写死的分工表按序挑首个 enabled 工具）。
 type DispatchTaskRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"` // 可选：留痕会话（前端先建会话传入，进度/终态通知路由目标）
-	AgentKey      string                 `protobuf:"bytes,2,opt,name=agent_key,json=agentKey,proto3" json:"agent_key,omitempty"`
-	ProjectQuery  string                 `protobuf:"bytes,3,opt,name=project_query,json=projectQuery,proto3" json:"project_query,omitempty"` // 项目名（消歧同 LLM 路径）
-	Prompt        string                 `protobuf:"bytes,4,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	Origin        string                 `protobuf:"bytes,5,opt,name=origin,proto3" json:"origin,omitempty"`                                   // 空=workbench；chat 由 LLM 工具路径使用
-	RequestId     string                 `protobuf:"bytes,6,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`            // 同一调用人下的提交去重键
-	OfficeTaskId  string                 `protobuf:"bytes,7,opt,name=office_task_id,json=officeTaskId,proto3" json:"office_task_id,omitempty"` // 可选，已有交办任务；校验属主后与执行记录同事务绑定
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	SessionId    string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"` // 可选：留痕会话（前端先建会话传入，进度/终态通知路由目标）
+	AgentKey     string                 `protobuf:"bytes,2,opt,name=agent_key,json=agentKey,proto3" json:"agent_key,omitempty"`
+	ProjectQuery string                 `protobuf:"bytes,3,opt,name=project_query,json=projectQuery,proto3" json:"project_query,omitempty"` // 项目名（消歧同 LLM 路径）
+	Prompt       string                 `protobuf:"bytes,4,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	Origin       string                 `protobuf:"bytes,5,opt,name=origin,proto3" json:"origin,omitempty"`                                   // 空=workbench；chat 由 LLM 工具路径使用
+	RequestId    string                 `protobuf:"bytes,6,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`            // 同一调用人下的提交去重键
+	OfficeTaskId string                 `protobuf:"bytes,7,opt,name=office_task_id,json=officeTaskId,proto3" json:"office_task_id,omitempty"` // 可选，已有交办任务；校验属主后与执行记录同事务绑定
+	// 以下只来自用户在输入框 / 表单上的选择，只对这一个任务生效；空 = 工具默认
+	WorkspaceMode string `protobuf:"bytes,8,opt,name=workspace_mode,json=workspaceMode,proto3" json:"workspace_mode,omitempty"` // isolated_worktree / project_dir
+	Permission    string `protobuf:"bytes,9,opt,name=permission,proto3" json:"permission,omitempty"`                            // manual / auto_edit / full（须是该工具支持的档位）
+	Model         string `protobuf:"bytes,10,opt,name=model,proto3" json:"model,omitempty"`                                     // 这次用的模型
+	Effort        string `protobuf:"bytes,11,opt,name=effort,proto3" json:"effort,omitempty"`                                   // 这次的思考强度
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1642,6 +1647,34 @@ func (x *DispatchTaskRequest) GetRequestId() string {
 func (x *DispatchTaskRequest) GetOfficeTaskId() string {
 	if x != nil {
 		return x.OfficeTaskId
+	}
+	return ""
+}
+
+func (x *DispatchTaskRequest) GetWorkspaceMode() string {
+	if x != nil {
+		return x.WorkspaceMode
+	}
+	return ""
+}
+
+func (x *DispatchTaskRequest) GetPermission() string {
+	if x != nil {
+		return x.Permission
+	}
+	return ""
+}
+
+func (x *DispatchTaskRequest) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *DispatchTaskRequest) GetEffort() string {
+	if x != nil {
+		return x.Effort
 	}
 	return ""
 }
@@ -1789,6 +1822,8 @@ type DispatchTarget struct {
 	PermissionMode  string                 `protobuf:"bytes,10,opt,name=permission_mode,json=permissionMode,proto3" json:"permission_mode,omitempty"` // manual / auto_edit / full
 	Model           string                 `protobuf:"bytes,11,opt,name=model,proto3" json:"model,omitempty"`
 	PermissionModes []string               `protobuf:"bytes,12,rep,name=permission_modes,json=permissionModes,proto3" json:"permission_modes,omitempty"` // 这个工具这次能选的权限档位
+	Effort          string                 `protobuf:"bytes,13,opt,name=effort,proto3" json:"effort,omitempty"`                                          // 编码工具页设的思考强度（空 = 工具默认）
+	PresetId        string                 `protobuf:"bytes,14,opt,name=preset_id,json=presetId,proto3" json:"preset_id,omitempty"`                      // 对应运行台的工具（取可选模型用）；空 = 不是运行台认得的工具
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -1905,6 +1940,20 @@ func (x *DispatchTarget) GetPermissionModes() []string {
 		return x.PermissionModes
 	}
 	return nil
+}
+
+func (x *DispatchTarget) GetEffort() string {
+	if x != nil {
+		return x.Effort
+	}
+	return ""
+}
+
+func (x *DispatchTarget) GetPresetId() string {
+	if x != nil {
+		return x.PresetId
+	}
+	return ""
 }
 
 type ListDispatchTargetsResponse struct {
@@ -3174,7 +3223,7 @@ const file_kratos_agentbridge_v1_agentbridge_proto_rawDesc = "" +
 	"\x0efailing_checks\x18\x03 \x03(\tR\rfailingChecks\x12!\n" +
 	"\ftotal_checks\x18\x04 \x01(\x05R\vtotalChecks\")\n" +
 	"\x11CancelTaskRequest\x12\x14\n" +
-	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"\xf7\x01\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"\xec\x02\n" +
 	"\x13DispatchTaskRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1b\n" +
@@ -3184,7 +3233,14 @@ const file_kratos_agentbridge_v1_agentbridge_proto_rawDesc = "" +
 	"\x06origin\x18\x05 \x01(\tR\x06origin\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x06 \x01(\tR\trequestId\x12$\n" +
-	"\x0eoffice_task_id\x18\a \x01(\tR\fofficeTaskId\"l\n" +
+	"\x0eoffice_task_id\x18\a \x01(\tR\fofficeTaskId\x12%\n" +
+	"\x0eworkspace_mode\x18\b \x01(\tR\rworkspaceMode\x12\x1e\n" +
+	"\n" +
+	"permission\x18\t \x01(\tR\n" +
+	"permission\x12\x14\n" +
+	"\x05model\x18\n" +
+	" \x01(\tR\x05model\x12\x16\n" +
+	"\x06effort\x18\v \x01(\tR\x06effort\"l\n" +
 	"\x10ProjectCandidate\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -3195,7 +3251,7 @@ const file_kratos_agentbridge_v1_agentbridge_proto_rawDesc = "" +
 	"\n" +
 	"candidates\x18\x02 \x03(\v2'.kratos.agentbridge.v1.ProjectCandidateR\n" +
 	"candidates\x12!\n" +
-	"\froute_reason\x18\x03 \x01(\tR\vrouteReason\"\x94\x03\n" +
+	"\froute_reason\x18\x03 \x01(\tR\vrouteReason\"\xc9\x03\n" +
 	"\x0eDispatchTarget\x12\x1b\n" +
 	"\tagent_key\x18\x01 \x01(\tR\bagentKey\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12\x18\n" +
@@ -3211,7 +3267,9 @@ const file_kratos_agentbridge_v1_agentbridge_proto_rawDesc = "" +
 	"\x0fpermission_mode\x18\n" +
 	" \x01(\tR\x0epermissionMode\x12\x14\n" +
 	"\x05model\x18\v \x01(\tR\x05model\x12)\n" +
-	"\x10permission_modes\x18\f \x03(\tR\x0fpermissionModes\"\x9e\x02\n" +
+	"\x10permission_modes\x18\f \x03(\tR\x0fpermissionModes\x12\x16\n" +
+	"\x06effort\x18\r \x01(\tR\x06effort\x12\x1b\n" +
+	"\tpreset_id\x18\x0e \x01(\tR\bpresetId\"\x9e\x02\n" +
 	"\x1bListDispatchTargetsResponse\x12=\n" +
 	"\x06agents\x18\x01 \x03(\v2%.kratos.agentbridge.v1.DispatchTargetR\x06agents\x12@\n" +
 	"\bprojects\x18\x02 \x03(\v2$.kratos.agentbridge.v1.CodingProjectR\bprojects\x122\n" +

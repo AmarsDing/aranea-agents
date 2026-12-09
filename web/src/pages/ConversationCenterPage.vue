@@ -486,6 +486,7 @@ import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { Notify } from 'quasar';
 import ChatWorkspace from '../features/chat/ChatWorkspace.vue';
+import { CC_REFRESH_EVENT } from '../features/chat/composables/useComposerDispatch';
 import { useProMode } from '../features/prefs/proMode';
 import CcBridgeView from '../features/conversations/components/CcBridgeView.vue';
 import CcImportDialog from '../features/conversations/components/CcImportDialog.vue';
@@ -1331,12 +1332,18 @@ watch(
   { immediate: true },
 );
 
+// 输入框直接派给编码工具 / 同事后：刷新，让新执行出现在这段对话下
+function onComposerDispatched() {
+  void cc.refresh();
+}
+
 onMounted(() => {
   listMaxW.value = computeListMaxW();
   if (listWidth.value != null) listWidth.value = clampListW(listWidth.value);
   window.addEventListener('keydown', onKey);
   window.addEventListener('resize', onViewportResize);
   window.addEventListener(COMMAND_DONE_EVENT, onCommandDone);
+  window.addEventListener(CC_REFRESH_EVENT, onComposerDispatched);
   clockTimer = setInterval(() => (now.value = new Date()), 60_000);
 });
 onUnmounted(() => {
@@ -1344,6 +1351,7 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onKey);
   window.removeEventListener('resize', onViewportResize);
   window.removeEventListener(COMMAND_DONE_EVENT, onCommandDone);
+  window.removeEventListener(CC_REFRESH_EVENT, onComposerDispatched);
   if (clockTimer) clearInterval(clockTimer);
 });
 

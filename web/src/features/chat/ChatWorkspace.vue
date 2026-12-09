@@ -212,6 +212,10 @@
         :skill-catalog="skillCatalog"
         :selected-skill-slugs="composer.selectedSkillSlugs"
         :workspace-mode="taskMode"
+        :dispatch-target="spiritConversation ? composerTarget : undefined"
+        :dispatch-busy="composerDispatchBusy"
+        @update:dispatch-target="setComposerTarget"
+        @dispatch="dispatchFromComposer"
         @retry-sync="session.retryReconnect"
         @scroll-position="chatScrollTop = $event"
         @toggle-skill="composer.toggleSkill"
@@ -488,7 +492,7 @@ import LlmRetryBanner from '../../components/chat/LlmRetryBanner.vue';
 import MemberSessionDialog from '../../components/chat/v2/MemberSessionDialog.vue';
 import SessionTimelineDialog from '../../components/chat/SessionTimelineDialog.vue';
 import SessionTreeSidebar from '../../components/chat/SessionTreeSidebar.vue';
-import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, toRef, watch } from 'vue';
 import TaskWorkspaceActivityPanel from '../../components/chat/TaskWorkspaceActivityPanel.vue';
 import { useTaskWorkspaceActivity } from './composables/useTaskWorkspaceActivity';
 import { useTaskWorkspaceProcess } from './composables/useTaskWorkspaceProcess';
@@ -498,6 +502,7 @@ import { CHAT_WORKSPACE_KEY } from './composables/chatWorkspaceInjection';
 import { useTaskWorkspaceLocation } from './composables/useTaskWorkspaceLocation';
 import { SPIRIT_AGENT_KEY } from '../spirit/types';
 import { useChatWorkspace } from './composables/useChatWorkspace';
+import { useComposerDispatch } from './composables/useComposerDispatch';
 import { useChatSpiritPanel } from './composables/useChatSpiritPanel';
 import { useBlockedStatus } from './composables/useBlockedStatus';
 import { useTaskWorkspaceView } from './composables/useTaskWorkspaceView';
@@ -677,6 +682,26 @@ const {
   sidebarActiveMember,
 } = spirit;
 const spiritStore = useSpiritTeamStore();
+// 输入框「交给谁」：只在和精灵的对话里出现（和同事 / 团队直接对话时不出现）
+const spiritConversation = computed(
+  () =>
+    spiritStore.activePanelMode === 'spirit' &&
+    entity.selectedEntityKind !== 'team' &&
+    (entity.store.selectedAgent?.agent_key ?? SPIRIT_AGENT_KEY) === SPIRIT_AGENT_KEY,
+);
+const {
+  target: composerTarget,
+  busy: composerDispatchBusy,
+  setTarget: setComposerTarget,
+  dispatch: dispatchFromComposer,
+} = useComposerDispatch({
+  sessionId: computed(() => session.selectedSessionForUi?.id),
+  inputText: toRef(composer, 'inputText'),
+  attachments: toRef(composer, 'attachments'),
+  removeAttachment: (id: string) => composer.removeAttachment(id),
+  spiritId: () => entity.store.agents.find((a: Agent) => a.agent_key === SPIRIT_AGENT_KEY)?.id ?? '',
+  t: (key, named) => layout.t(key, named ?? {}),
+});
 const runtimeStore = useChatRuntimeStore();
 const llmRetryStore = useLlmRetryStore();
 /** Active LLM retry state for the current session — drives the reconnect banner. */

@@ -82,6 +82,11 @@ export async function dispatchCodingTask(req: {
   origin?: string;
   requestId?: string;
   officeTaskId?: string;
+  /** 以下只来自用户的选择，只对这一个任务生效；空 = 工具默认 */
+  workspaceMode?: string;
+  permission?: string;
+  model?: string;
+  effort?: string;
 }): Promise<DispatchTaskResponse> {
   return bridge.DispatchTask({
     sessionId: req.sessionId || undefined,
@@ -91,6 +96,10 @@ export async function dispatchCodingTask(req: {
     origin: req.origin || 'workbench',
     requestId: req.requestId,
     officeTaskId: req.officeTaskId,
+    workspaceMode: req.workspaceMode || undefined,
+    permission: req.permission || undefined,
+    model: req.model || undefined,
+    effort: req.effort || undefined,
   });
 }
 

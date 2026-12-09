@@ -164,7 +164,7 @@ func TestDispatch_ProjectDirAndPermissionChoices(t *testing.T) {
 		return "ok", nil
 	}}}
 	res, err := e.uc.Dispatch(context.Background(), DispatchInput{SessionID: "s1", AgentKey: "codex", ProjectQuery: "demo",
-		Prompt: "x", Handler: noopHandler(), WorkspaceMode: WorkspaceProjectDir, Permission: PermissionFull})
+		Prompt: "x", Handler: noopHandler(), TaskChoice: TaskChoice{WorkspaceMode: WorkspaceProjectDir, Permission: PermissionFull}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,9 +173,9 @@ func TestDispatch_ProjectDirAndPermissionChoices(t *testing.T) {
 		t.Fatalf("project_dir must run in the project itself, got %q", gotCwd)
 	}
 	for _, bad := range []DispatchInput{
-		{AgentKey: "codex", ProjectQuery: "demo", Prompt: "x", Permission: "root"},
-		{AgentKey: "codex", ProjectQuery: "demo", Prompt: "x", WorkspaceMode: "elsewhere"},
-		{AgentKey: "codex", ProjectQuery: "demo", Prompt: "x", WorkspaceMode: WorkspaceProjectDir, ContinueFrom: &CheckoutStart{FromTaskID: "t", CommitSHA: "c"}},
+		{AgentKey: "codex", ProjectQuery: "demo", Prompt: "x", TaskChoice: TaskChoice{Permission: "root"}},
+		{AgentKey: "codex", ProjectQuery: "demo", Prompt: "x", TaskChoice: TaskChoice{WorkspaceMode: "elsewhere"}},
+		{AgentKey: "codex", ProjectQuery: "demo", Prompt: "x", TaskChoice: TaskChoice{WorkspaceMode: WorkspaceProjectDir}, ContinueFrom: &CheckoutStart{FromTaskID: "t", CommitSHA: "c"}},
 	} {
 		bad.Handler = noopHandler()
 		if _, err := e.uc.Dispatch(context.Background(), bad); !apierror.IsCode(err, apierror.CodeBadRequest) {
@@ -194,5 +194,33 @@ func TestAgentWithPermission(t *testing.T) {
 	}
 	if got := agentWithPermission(base, PermissionAutoEdit); got.DefaultAutonomy != "workspace" {
 		t.Fatalf("auto_edit → workspace, got %q", got.DefaultAutonomy)
+	}
+}
+
+func TestDispatch_TaskModelReachesSessionFactory(t *testing.T) {
+	e := newTestEnv()
+	e.seedAgent("codex", true)
+	e.seedProject("demo", "/repo")
+	e.factory.sessions = []*mockACPSession{{promptFn: func(context.Context, string, string, EventHandler) (string, error) { return "ok", nil }}}
+	res, err := e.uc.Dispatch(context.Background(), DispatchInput{SessionID: "s1", AgentKey: "codex", ProjectQuery: "demo",
+		Prompt: "x", Handler: noopHandler(), TaskChoice: TaskChoice{Model: "gpt-6-luna", Effort: "medium"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, e.tasks, res.Task.ID, StatusDone)
+	e.factory.mu.Lock()
+	got := TaskModelFromContext(e.factory.spawnCtx)
+	e.factory.mu.Unlock()
+	if got != (TaskModel{Model: "gpt-6-luna", Effort: "medium"}) {
+		t.Fatalf("task model = %+v", got)
+	}
+	for _, bad := range []TaskChoice{{Model: "gpt; rm -rf /"}, {Effort: "High Effort"}, {Model: "-x"}} {
+		if _, err := e.uc.Dispatch(context.Background(), DispatchInput{AgentKey: "codex", ProjectQuery: "demo", Prompt: "x",
+			Handler: noopHandler(), TaskChoice: bad}); !apierror.IsCode(err, apierror.CodeBadRequest) {
+			t.Fatalf("%+v: want bad request, got %v", bad, err)
+		}
+	}
+	if m := TaskModelFromContext(WithTaskModel(context.Background(), "", "")); m != (TaskModel{}) {
+		t.Fatalf("empty choice must not be carried: %+v", m)
 	}
 }

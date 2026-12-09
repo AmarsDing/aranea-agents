@@ -19,7 +19,7 @@ func dispatchTargetToProto(t DispatchTarget) *v1.DispatchTarget {
 		AgentKey: t.AgentKey, DisplayName: t.DisplayName, Enabled: t.Enabled, Readiness: t.Readiness,
 		Quota: t.Quota, QuotaUsedPct: t.QuotaUsed, QuotaWindow: t.QuotaWindow, Structured: t.Structured,
 		ActiveTasks: int32(t.Active), PermissionMode: t.PermissionMode, Model: t.Model,
-		PermissionModes: t.PermissionModes,
+		PermissionModes: t.PermissionModes, Effort: t.Effort, PresetId: t.PresetID,
 	}
 }
 

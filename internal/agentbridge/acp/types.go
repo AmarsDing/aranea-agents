@@ -19,6 +19,8 @@ const (
 	MethodSessionCancel     = "session/cancel"
 	MethodSessionUpdate     = "session/update"
 	MethodRequestPermission = "session/request_permission"
+	// MethodSessionSetConfigOption 设会话配置项（模型、思考强度等；适配器在 session/new 里列出可选项）。
+	MethodSessionSetConfigOption = "session/set_config_option"
 	// MethodAraneaPing M4 活跃性监管私有探测方法：对端回任何合法 JSON-RPC
 	// 响应（含 -32601 Method not found）即计为存活。
 	MethodAraneaPing = "_aranea/ping"
@@ -79,7 +81,48 @@ type NewSessionParams struct {
 
 // NewSessionResult 是 session/new 响应。
 type NewSessionResult struct {
+	SessionID     string                `json:"sessionId"`
+	ConfigOptions []SessionConfigOption `json:"configOptions,omitempty"`
+}
+
+// SessionConfigOption 是适配器列出的一个会话配置项（category：model / thought_level / mode …）。
+type SessionConfigOption struct {
+	ID           string              `json:"id"`
+	Name         string              `json:"name,omitempty"`
+	Category     string              `json:"category,omitempty"`
+	Type         string              `json:"type,omitempty"`
+	CurrentValue json.RawMessage     `json:"currentValue,omitempty"`
+	Options      []ConfigOptionValue `json:"options,omitempty"`
+}
+
+// ConfigOptionValue 是可选值；分组时 Options 里是组内的值。
+type ConfigOptionValue struct {
+	Value   string              `json:"value,omitempty"`
+	Name    string              `json:"name,omitempty"`
+	Options []ConfigOptionValue `json:"options,omitempty"`
+}
+
+// Values 展开全部可选值（含分组里的）。
+func (o SessionConfigOption) Values() []string {
+	var out []string
+	var walk func([]ConfigOptionValue)
+	walk = func(vs []ConfigOptionValue) {
+		for _, v := range vs {
+			if v.Value != "" {
+				out = append(out, v.Value)
+			}
+			walk(v.Options)
+		}
+	}
+	walk(o.Options)
+	return out
+}
+
+// SetConfigOptionParams 是 session/set_config_option 请求参数。
+type SetConfigOptionParams struct {
 	SessionID string `json:"sessionId"`
+	ConfigID  string `json:"configId"`
+	Value     string `json:"value"`
 }
 
 // LoadSessionParams 是 session/load 请求参数。

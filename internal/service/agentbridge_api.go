@@ -284,7 +284,14 @@ func (a *AgentBridgeAPI) DispatchTask(ctx context.Context, req *v1.DispatchTaskR
 		origin = "workbench"
 	}
 	input := agentbridge.DispatchInput{SessionID: req.SessionId, AgentKey: strings.TrimSpace(req.AgentKey), AutoRouteAgent: a.svc.RouteAgent, ProjectQuery: req.ProjectQuery,
-		Prompt: req.Prompt, Origin: origin, RequestID: strings.TrimSpace(req.GetRequestId()), OfficeTaskID: strings.TrimSpace(req.GetOfficeTaskId())}
+		Prompt: req.Prompt, Origin: origin, RequestID: strings.TrimSpace(req.GetRequestId()), OfficeTaskID: strings.TrimSpace(req.GetOfficeTaskId()),
+		TaskChoice: agentbridge.TaskChoice{
+			WorkspaceMode: strings.TrimSpace(req.GetWorkspaceMode()), Permission: strings.TrimSpace(req.GetPermission()),
+			Model: strings.TrimSpace(req.GetModel()), Effort: strings.TrimSpace(req.GetEffort()),
+		}}
+	if err := a.svc.checkTaskChoice(ctx, input.AgentKey, input.TaskChoice); err != nil {
+		return nil, err
+	}
 	if input.OfficeTaskID != "" && input.RequestID == "" {
 		return nil, apierror.BadRequest(apierror.DomainAgentBridge, "office_task_id requires request_id")
 	}

@@ -170,8 +170,14 @@
                     : artifactMaxSizeHint()
               }}</q-tooltip>
             </q-btn>
+            <!-- 交给谁：精灵（默认）/ 编码工具 / 同事与团队；只在精灵对话里出现 -->
+            <ChatComposerTarget
+              v-if="dispatchTarget"
+              :target="dispatchTarget"
+              @update:target="(v: ComposerTarget) => $emit('update:dispatchTarget', v)"
+            />
             <ChatSkillPicker
-              v-if="skillCatalog?.length"
+              v-if="skillCatalog?.length && spiritTarget"
               :skills="skillCatalog"
               :selected-slugs="selectedSkillSlugs ?? []"
               @toggle="(slug: string) => $emit('toggle-skill', slug)"
@@ -180,7 +186,7 @@
 
             <!-- 模型选择：平时无底色无边框仅显名称，悬停浮现两头圆形底色；点开时若模型支持思考则顶部提供思考强度 -->
             <button
-              v-if="providerOptions.length"
+              v-if="providerOptions.length && spiritTarget"
               type="button"
               class="composer-model-btn"
               :class="{ 'composer-model-btn--open': modelMenuOpen }"
@@ -262,7 +268,7 @@
 
             <!-- 对话执行权限选择（对齐图二：逐项确认 / 默认 / 智能 / 全自动） -->
             <button
-              v-if="permissionMode"
+              v-if="permissionMode && spiritTarget"
               type="button"
               class="composer-model-btn composer-perm-btn"
               :class="[{ 'composer-model-btn--open': permMenuOpen }, `composer-perm-btn--${permissionMode}`]"
@@ -336,6 +342,11 @@
                 </div>
               </q-menu>
             </button>
+            <ChatComposerToolPills
+              v-if="dispatchTarget?.kind === 'tool'"
+              :target="dispatchTarget"
+              @update:target="(v: ToolTarget) => $emit('update:dispatchTarget', v)"
+            />
           </div>
 
           <span class="composer-toolbar__gap" />
@@ -376,15 +387,17 @@
               flat
               dense
               class="composer-send"
-              :class="{ 'composer-send--ready': !submitDisabled }"
-              :disable="submitDisabled"
-              :loading="submitPending"
-              :aria-label="t(isRunnerActive ? 'taskWorkspace.followUp' : 'chat.send')"
-              @click="$emit('send')"
+              :class="{ 'composer-send--ready': !sendDisabled }"
+              :disable="sendDisabled"
+              :loading="spiritTarget ? submitPending : dispatchBusy"
+              :aria-label="t(followUp ? 'taskWorkspace.followUp' : 'chat.send')"
+              @click="submit"
             >
-              <q-icon :name="isRunnerActive ? 'playlist_add' : 'arrow_upward'" size="15px" aria-hidden="true" />
+              <q-icon :name="followUp ? 'playlist_add' : 'arrow_upward'" size="15px" aria-hidden="true" />
               <q-tooltip>{{
-                t(isRunnerActive ? 'taskWorkspace.followUpKeyboardHint' : 'taskWorkspace.keyboardHint')
+                spiritTarget
+                  ? t(followUp ? 'taskWorkspace.followUpKeyboardHint' : 'taskWorkspace.keyboardHint')
+                  : t('chat.to.sendTo', { who: dispatchTarget?.kind === 'spirit' ? '' : dispatchTarget?.name })
               }}</q-tooltip>
             </q-btn>
           </div>
@@ -411,6 +424,9 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ChatEnqueueMessage from './ChatEnqueueMessage.vue';
 import ChatSkillPicker from './ChatSkillPicker.vue';
+import ChatComposerTarget from './ChatComposerTarget.vue';
+import ChatComposerToolPills from './ChatComposerToolPills.vue';
+import type { ComposerTarget, ToolTarget } from '../../features/chat/composerTarget';
 import ChatImageAnnotatorDialog from './ChatImageAnnotatorDialog.vue';
 import type { ChatAttachment } from './types';
 import type { SkillCatalogEntry } from '../../features/skills/types';
@@ -453,6 +469,10 @@ const props = defineProps<{
   selectedSkillSlugs?: string[];
   workspaceMode?: boolean;
   draftSaveFailed?: boolean;
+  /** 交给谁；不传 = 不显示（只有精灵对话里才有这一项） */
+  dispatchTarget?: ComposerTarget;
+  /** 正在直接派给编码工具 / 同事 */
+  dispatchBusy?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -473,6 +493,9 @@ const emit = defineEmits<{
   'new-session': [];
   'toggle-skill': [slug: string];
   'clear-skills': [];
+  'update:dispatchTarget': [value: ComposerTarget];
+  /** 不交给精灵时，发送 = 直接派给选中的编码工具 / 同事 / 团队 */
+  dispatch: [];
 }>();
 
 const { t } = useI18n();
@@ -581,6 +604,25 @@ const submitDisabled = computed(
     (!props.isRunnerActive && Boolean(props.inputDisabled ?? props.sending)),
 );
 
+/** 交给精灵（默认）：沿用原来的模型 / 权限 / 技能与发送 */
+const spiritTarget = computed(() => !props.dispatchTarget || props.dispatchTarget.kind === 'spirit');
+const followUp = computed(() => spiritTarget.value && Boolean(props.isRunnerActive));
+/** 直接派：有话、附件传完、没在派就能发（不受精灵正在回复的影响） */
+const sendDisabled = computed(() =>
+  spiritTarget.value
+    ? submitDisabled.value
+    : Boolean(props.dispatchBusy) ||
+      !props.modelValue.trim() ||
+      uploading.value ||
+      (props.dispatchTarget?.kind === 'tool' && !props.dispatchTarget.project),
+);
+
+function submit() {
+  if (sendDisabled.value) return;
+  if (spiritTarget.value) emit('send');
+  else emit('dispatch');
+}
+
 const contextPressureLevel = computed<'warning' | 'critical' | null>(() => {
   const ratio = props.contextRatio ?? 0;
   const status = props.contextStatus?.trim();
@@ -647,7 +689,7 @@ function onInputKeydown(event: KeyboardEvent) {
   onPasteShortcut(event);
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
-  if (!submitDisabled.value) emit('send');
+  submit();
 }
 </script>
 
@@ -847,6 +889,9 @@ function onInputKeydown(event: KeyboardEvent) {
   gap: var(--nt-space-2)
   min-width: 0
   padding-top: 0
+  // 子组件（交给谁 / 工具胶囊）按工具行宽度收起次要文字
+  container-type: inline-size
+  container-name: composer-toolbar
 
 .composer-toolbar__left,
 .composer-toolbar__telemetry,
@@ -900,55 +945,6 @@ function onInputKeydown(event: KeyboardEvent) {
 
 .composer-perm-btn--trusted .composer-perm-btn__ico
   color: var(--nt-warn)
-
-// 模型选择按钮：默认无底色无边框仅显名称，悬停/展开浮现两头圆形柔和背景
-.composer-model-btn
-  display: inline-flex
-  align-items: center
-  gap: 4px
-  min-width: 0
-  max-width: 220px
-  height: 28px
-  padding: 0 var(--nt-space-2)
-  border: none
-  border-radius: var(--nt-radius-pill)
-  background: transparent
-  color: var(--nt-text-1)
-  font-size: var(--nt-fs-caption)
-  font-weight: 500
-  line-height: 1
-  cursor: pointer
-  transition: background-color var(--nt-transition), color var(--nt-transition)
-
-  &:hover,
-  &:focus-visible,
-  &--open
-    background: var(--nt-tile-hover)
-    color: var(--nt-text-0)
-    outline: none
-
-  &:focus-visible
-    box-shadow: 0 0 0 2px var(--nt-focus-ring)
-
-.composer-model-btn__name
-  overflow: hidden
-  text-overflow: ellipsis
-  white-space: nowrap
-
-.composer-model-btn__effort
-  flex: none
-  color: var(--nt-ai)
-  font-size: var(--nt-fs-micro)
-  white-space: nowrap
-
-.composer-model-btn__arrow
-  flex: none
-  color: var(--nt-text-3)
-  transition: transform var(--nt-transition), color var(--nt-transition)
-
-.composer-model-btn--open .composer-model-btn__arrow
-  transform: rotate(180deg)
-  color: var(--nt-text-1)
 
 // 同心收尾发送圆钮（视觉 26×26px 与观测/语音图标等大，透明外扩热区 ≥44px）
 .composer-send
@@ -1009,6 +1005,56 @@ function onInputKeydown(event: KeyboardEvent) {
 </style>
 
 <style lang="sass">
+// 胶囊按钮（模型 / 权限 / 交给谁 / 项目共用，子组件也用，所以放在非 scoped 块）
+// 模型选择按钮：默认无底色无边框仅显名称，悬停/展开浮现两头圆形柔和背景
+.composer-model-btn
+  display: inline-flex
+  align-items: center
+  gap: 4px
+  min-width: 0
+  max-width: 220px
+  height: 28px
+  padding: 0 var(--nt-space-2)
+  border: none
+  border-radius: var(--nt-radius-pill)
+  background: transparent
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  font-weight: 500
+  line-height: 1
+  cursor: pointer
+  transition: background-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover,
+  &:focus-visible,
+  &--open
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+    outline: none
+
+  &:focus-visible
+    box-shadow: 0 0 0 2px var(--nt-focus-ring)
+
+.composer-model-btn__name
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.composer-model-btn__effort
+  flex: none
+  color: var(--nt-ai)
+  font-size: var(--nt-fs-micro)
+  white-space: nowrap
+
+.composer-model-btn__arrow
+  flex: none
+  color: var(--nt-text-3)
+  transition: transform var(--nt-transition), color var(--nt-transition)
+
+.composer-model-btn--open .composer-model-btn__arrow
+  transform: rotate(180deg)
+  color: var(--nt-text-1)
+
 .composer-model-menu
   background: transparent !important
   box-shadow: none !important

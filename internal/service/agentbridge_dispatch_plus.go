@@ -5,9 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -47,6 +47,7 @@ type DispatchTarget struct {
 	agentbridge.RouteCandidate
 	PresetID       string
 	Model          string
+	Effort         string
 	PermissionMode string // manual / auto_edit / full
 	// PermissionModes 是这个工具这次能选的档位
 	PermissionModes []string
@@ -87,7 +88,7 @@ func (s *AgentBridgeService) dispatchTargets(ctx context.Context, ws string) ([]
 			t.Quota, t.QuotaUsed, t.QuotaWindow = string(verdict), used, window
 			if fl != nil {
 				setting := fl.GetAgentSetting(ctx, preset)
-				t.Model = setting.Model
+				t.Model, t.Effort = setting.Model, setting.Effort
 				if !t.Structured { // 运行台终端里跑：按该工具的权限档位；ACP 走确认卡，逐项确认
 					t.PermissionMode = setting.Mode
 				}
@@ -290,6 +291,21 @@ func permissionModesFor(a *agentbridge.CodingAgent) []string {
 		}
 	}
 	return modes
+}
+
+// checkTaskChoice 校验用户直接派单（输入框 / 表单）时选的权限档位：必须是该工具支持的。
+func (s *AgentBridgeService) checkTaskChoice(ctx context.Context, agentKey string, c agentbridge.TaskChoice) error {
+	if c.Permission == "" || agentKey == "" {
+		return nil
+	}
+	a, err := s.agents.GetByKey(ctx, workspace.IDFromContext(ctx), agentKey)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(permissionModesFor(a), c.Permission) {
+		return apierror.BadRequest(apierror.DomainAgentBridge, "%s 不支持这个权限档位：%s", a.DisplayName, c.Permission)
+	}
+	return nil
 }
 
 // SetDispatchChoice 记下用户在派单确认卡上的改选；批准时按它执行。工具与项目必须是已登记、已启用的，
@@ -500,7 +516,7 @@ func (s *AgentBridgeService) DispatchFromChat(ctx context.Context, sessionID, to
 	res, err := s.dispatchCodingInput(ctx, agentbridge.DispatchInput{
 		SessionID: sessionID, AgentKey: agentKey, ProjectQuery: projectQuery, Prompt: prompt, Origin: "chat",
 		RequestID: requestID, RequestActor: userID, OfficeTaskID: officeID,
-		WorkspaceMode: wsMode, Permission: perm,
+		TaskChoice: agentbridge.TaskChoice{WorkspaceMode: wsMode, Permission: perm},
 	}, reason)
 	if res != nil && res.RouteReason == "" {
 		res.RouteReason = reason
@@ -1112,6 +1128,6 @@ func (s *AgentBridgeService) ContinueLocalSession(ctx context.Context, in LocalC
 	return s.dispatchCodingInput(ctx, agentbridge.DispatchInput{
 		AgentKey: agentKey, ProjectQuery: project.Name, Prompt: b.String(), Origin: "import",
 		RequestID: in.RequestID, RequestActor: in.Actor, CheckpointLabel: prompt,
-		WorkspaceMode: in.WorkspaceMode, Permission: in.Permission,
+		TaskChoice: agentbridge.TaskChoice{WorkspaceMode: in.WorkspaceMode, Permission: in.Permission},
 	}, note, reason)
 }

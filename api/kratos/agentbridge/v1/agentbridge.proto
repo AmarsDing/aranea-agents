@@ -196,6 +196,11 @@ message DispatchTaskRequest {
   string origin = 5; // 空=workbench；chat 由 LLM 工具路径使用
   string request_id = 6; // 同一调用人下的提交去重键
   string office_task_id = 7; // 可选，已有交办任务；校验属主后与执行记录同事务绑定
+  // 以下只来自用户在输入框 / 表单上的选择，只对这一个任务生效；空 = 工具默认
+  string workspace_mode = 8; // isolated_worktree / project_dir
+  string permission = 9; // manual / auto_edit / full（须是该工具支持的档位）
+  string model = 10; // 这次用的模型
+  string effort = 11; // 这次的思考强度
 }
 
 message ProjectCandidate {
@@ -225,6 +230,8 @@ message DispatchTarget {
   string permission_mode = 10; // manual / auto_edit / full
   string model = 11;
   repeated string permission_modes = 12; // 这个工具这次能选的权限档位
+  string effort = 13; // 编码工具页设的思考强度（空 = 工具默认）
+  string preset_id = 14; // 对应运行台的工具（取可选模型用）；空 = 不是运行台认得的工具
 }
 
 message ListDispatchTargetsResponse {

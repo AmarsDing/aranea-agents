@@ -137,3 +137,27 @@ func TestAgentGatewayBindingIssueAndRevoke(t *testing.T) {
 		t.Fatal("issue failure must stop the launch instead of silently using the subscription")
 	}
 }
+
+func TestBridgeLaunchArgsCarryTaskModel(t *testing.T) {
+	u := newTestUsecase(t, gitInit(t))
+	p, _ := findPreset("claude")
+	if p.ModelFlag == "" {
+		t.Skip("claude preset has no model flag")
+	}
+	if _, err := u.SetAgentSetting(context.Background(), AgentSetting{ID: "claude", Args: []string{"--verbose"}}); err != nil {
+		t.Fatal(err)
+	}
+	b := &BridgeSession{u: u, preset: p}
+	if got := b.launchArgs(context.Background()); got != nil {
+		t.Fatalf("no task model: keep tool settings (nil args), got %v", got)
+	}
+	b.SetTaskModel("opus", "")
+	got := b.launchArgs(context.Background())
+	if len(got) < 3 || got[0] != p.ModelFlag || got[1] != "opus" || got[len(got)-1] != "--verbose" {
+		t.Fatalf("task model must lead and tool args stay: %v", got)
+	}
+	b.args = []string{p.ModelFlag, "sonnet"}
+	if got := b.launchArgs(context.Background()); slices.Contains(got, "opus") {
+		t.Fatalf("explicit registration args win over the task model: %v", got)
+	}
+}

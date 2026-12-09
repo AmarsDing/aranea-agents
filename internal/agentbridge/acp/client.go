@@ -137,19 +137,33 @@ func (c *Client) SetHandler(h SessionHandler) {
 
 // NewSession 建立 ACP 会话，cwd 为 agent 工作目录。
 func (c *Client) NewSession(ctx context.Context, cwd string) (string, error) {
+	r, err := c.NewSessionDetailed(ctx, cwd)
+	return r.SessionID, err
+}
+
+// NewSessionDetailed 同 NewSession，另带回适配器列出的会话配置项（模型、思考强度等）。
+func (c *Client) NewSessionDetailed(ctx context.Context, cwd string) (NewSessionResult, error) {
 	res, err := c.conn.Call(ctx, MethodSessionNew, NewSessionParams{CWD: cwd, MCPServers: []any{}})
 	if err != nil {
 		// 适配器在建会话时退出最常见（缺登录、配置错）：带上 stderr 尾部，否则只看得到「管道已关闭」
-		return "", fmt.Errorf("acp: session/new: %w%s", err, stderrHint(c.proc.StderrTail()))
+		return NewSessionResult{}, fmt.Errorf("acp: session/new: %w%s", err, stderrHint(c.proc.StderrTail()))
 	}
 	var r NewSessionResult
 	if err := json.Unmarshal(res, &r); err != nil {
-		return "", fmt.Errorf("acp: session/new result: %w", err)
+		return NewSessionResult{}, fmt.Errorf("acp: session/new result: %w", err)
 	}
 	if r.SessionID == "" {
-		return "", errors.New("acp: empty sessionId")
+		return NewSessionResult{}, errors.New("acp: empty sessionId")
 	}
-	return r.SessionID, nil
+	return r, nil
+}
+
+// SetConfigOption 设一个会话配置项（session/set_config_option）。
+func (c *Client) SetConfigOption(ctx context.Context, sessionID, configID, value string) error {
+	if _, err := c.conn.Call(ctx, MethodSessionSetConfigOption, SetConfigOptionParams{SessionID: sessionID, ConfigID: configID, Value: value}); err != nil {
+		return fmt.Errorf("acp: session/set_config_option: %w", err)
+	}
+	return nil
 }
 
 // Capabilities 返回 initialize 协商结果；未声明能力保持 false。
