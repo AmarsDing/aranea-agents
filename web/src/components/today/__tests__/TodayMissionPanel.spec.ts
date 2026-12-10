@@ -350,7 +350,7 @@ describe('工作台 · 实时动态任务与多 Agent 检视面板', () => {
     expect(codingSnap.tools?.[1]?.kind).toBe('gate');
     expect(codingSnap.tools?.[1]?.status).toBe('watch');
 
-    // 同项目并行 Claude Code + Codex 自动聚合为一张多 Agent 协同卡片并透传实时 tok/s
+    // 同一父会话派出的并行 Claude Code + Codex 聚合为一张多 Agent 协同卡片并透传实时 tok/s（仅同项目但互不相干的线程不再合并）
     const missions = buildMissionList({
       inboxRows: [],
       delegatedRows: [
@@ -362,6 +362,7 @@ describe('工作台 · 实时动态任务与多 Agent 检视面板', () => {
           at: '2026-12-09T08:39:00Z',
           to: '/tasks?focus=ct-cc',
           officeTaskId: '',
+          sessionId: 'sess-parallel',
           detail: 'go test -race',
         },
         {
@@ -373,6 +374,7 @@ describe('工作台 · 实时动态任务与多 Agent 检视面板', () => {
           at: '2026-12-09T08:39:10Z',
           to: '/tasks?focus=ct-cx',
           officeTaskId: '',
+          sessionId: 'sess-parallel',
           detail: 'permission_gate: make api',
         },
       ],
@@ -422,7 +424,8 @@ describe('工作台 · 实时动态任务与多 Agent 检视面板', () => {
     // 左卡仅汇总遥测（Tokens、花费 $0.157 与实时状态），不再在左侧平铺具体工具过程；具体过程收敛在右侧聊天框折叠轨迹中
     expect(wrapper.find('.tm-group .tm-tool-list').exists()).toBe(false);
     expect(wrapper.find('.tm-group').text()).toContain('$0.157');
-    expect(wrapper.find('.tm-group').text()).toContain('55 tok/s');
+    // Codex 挂起权限门：整卡状态按统一优先级显示「待拍板」（高于运行中），文字与颜色同源
+    expect(wrapper.find('.tm-group').text()).toContain('待拍板');
     await wrapper.get('[data-test="tm-chat-proc-toggle"]').trigger('click');
     expect(wrapper.find('.tm-chat-proc').text()).toContain('permission_gate("make api")');
     const approveBtn = wrapper.get('[data-test="tm-approve-gate"]');

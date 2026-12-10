@@ -57,6 +57,7 @@ import {
   buildBaseMissionList,
   codingEventsToTrace,
   estimateTextTokens,
+  humanizeAgentKey,
   sessionTreeToAgents,
   timelineToTrace,
   v2StepToToolSpan,
@@ -294,6 +295,34 @@ export function useLiveMission(opts: {
     return missionAgentTraceKey(mission, agent);
   }
 
+  /**
+   * 拉取一个编码对话线程的完整快照：当前轮次的过程与回复 + 前几轮「要求 / 结论」（由旧到新）。
+   * 点选检视与运行中轮询共用，保证任何路径写入的快照都含全部轮次。
+   */
+  async function fetchCodingThreadSnap(
+    codingTaskId: string,
+    threadTaskIds: readonly string[],
+    speaker: string,
+    fallbackTask: CodingTask | null = null,
+  ): Promise<AgentTraceSnapshot> {
+    const priorIds = threadTaskIds.filter((id) => id && id !== codingTaskId).slice(-8);
+    const known = (id: string) => codingTasks.value.find((c) => c.id === id) ?? null;
+    const [detail, events, priorTasks] = await Promise.all([
+      getCodingTask(codingTaskId, { skipErrorNotify: true }).catch(() => fallbackTask),
+      listCodingTaskEvents(codingTaskId, 0, 80).catch(() => []),
+      Promise.all(
+        priorIds.map((id) => known(id) ?? getCodingTask(id, { skipErrorNotify: true }).catch(() => null)),
+      ),
+    ]);
+    const snap = codingEventsToTrace(detail, events);
+    const earlier = threadRoundTurns(
+      priorTasks.filter((t): t is CodingTask => Boolean(t)),
+      speaker,
+    );
+    if (earlier.length > 0) snap.messages = [...earlier, ...(snap.messages ?? [])];
+    return snap;
+  }
+
   async function fetchSessionMessages(sessionId: string, fallbackSpeaker: string): Promise<MissionChatTurn[]> {
     if (!sessionId) return [];
     try {
@@ -344,24 +373,11 @@ export function useLiveMission(opts: {
       inflightKeys.add(key);
       beginTraceLoading(key, seq, traces.value.has(key));
       try {
-        const priorIds = (target.threadTaskIds ?? []).filter((id) => id && id !== target.codingTaskId).slice(-8);
-        const [detail, events, priorTasks] = await Promise.all([
-          getCodingTask(target.codingTaskId, { skipErrorNotify: true }).catch(() => null),
-          listCodingTaskEvents(target.codingTaskId, 0, 80).catch(() => []),
-          Promise.all(
-            priorIds.map((id) =>
-              codingTasks.value.find((c) => c.id === id)
-                ? Promise.resolve(codingTasks.value.find((c) => c.id === id)!)
-                : getCodingTask(id, { skipErrorNotify: true }).catch(() => null),
-            ),
-          ),
-        ]);
+        putTrace(
+          key,
+          await fetchCodingThreadSnap(target.codingTaskId, target.threadTaskIds ?? [], target.displayName),
+        );
         traceFetchedAt.set(key, Date.now());
-        const snap = codingEventsToTrace(detail, events);
-        // 同一对话线程的前几轮：按时间顺序把「我的要求 + 工具的结论」接在当前轮之前，同一个聊天框里连续阅读
-        const earlier = threadRoundTurns(priorTasks.filter((t): t is CodingTask => Boolean(t)), target.displayName);
-        if (earlier.length > 0) snap.messages = [...earlier, ...(snap.messages ?? [])];
-        putTrace(key, snap);
       } finally {
         inflightKeys.delete(key);
         endTraceLoading(key);
@@ -634,10 +650,10 @@ export function useLiveMission(opts: {
     };
 
     if (agent.codingTaskId) {
-      putTrace(tKey, {
-        status: 'running',
-        messages: [...prevMessages, optimisticUser, optimisticPending],
-      });
+      // 本地 mission-agent 键只放对话消息；运行态写到服务端数据的 coding:<id> 键，下一次拉取真实状态时自然覆盖，绝不残留
+      const clearLocal = { status: undefined, activity: undefined, tokensPerSec: undefined } as const;
+      putTrace(tKey, { ...clearLocal, messages: [...prevMessages, optimisticUser, optimisticPending] });
+      putTrace(`coding:${agent.codingTaskId}`, { status: 'running', activity: content });
       const knownCt = codingTasks.value.find((c) => c.id === agent.codingTaskId) ?? null;
       const canTryResume = !knownCt || Boolean(knownCt.sessionResumeAvailable) || !isTerminalStatus(knownCt.status);
       if (canTryResume) {
@@ -648,11 +664,7 @@ export function useLiveMission(opts: {
             content: opts.t('today.mission.codingResumedReply'),
             pending: false,
           };
-          putTrace(tKey, {
-            status: 'running',
-            activity: content,
-            messages: [...prevMessages, optimisticUser, ackTurn],
-          });
+          putTrace(tKey, { ...clearLocal, messages: [...prevMessages, optimisticUser, ackTurn] });
           setTimeout(() => {
             traceFetchedAt.delete(`coding:${agent.codingTaskId}`);
             void loadCodingTasksOnly();
@@ -671,11 +683,10 @@ export function useLiveMission(opts: {
           content: opts.t('today.mission.codingRedispatchedReply'),
           pending: false,
         };
-        putTrace(tKey, {
-          status: 'running',
-          activity: content,
-          messages: [...prevMessages, optimisticUser, ackTurn],
-        });
+        putTrace(tKey, { ...clearLocal, messages: [...prevMessages, optimisticUser, ackTurn] });
+        if (fallback.newTask?.id) {
+          putTrace(`coding:${fallback.newTask.id}`, { status: 'running', activity: content });
+        }
         void Promise.all([loadCodingTasksOnly(), opts.refreshUpstream()]);
         return { ok: true, message: '' };
       }
@@ -685,10 +696,10 @@ export function useLiveMission(opts: {
         content: `⚠️ ${fallback.message}`,
         pending: false,
       };
-      putTrace(tKey, {
-        status: 'alert',
-        messages: [...prevMessages, optimisticUser, errTurn],
-      });
+      putTrace(tKey, { ...clearLocal, messages: [...prevMessages, optimisticUser, errTurn] });
+      // 恢复为服务端真实状态（让下次拉取重新判定）
+      traceFetchedAt.delete(`coding:${agent.codingTaskId}`);
+      void inspectNode(mission, agent);
       return { ok: false, message: fallback.message };
     }
 
@@ -1308,15 +1319,15 @@ export function useLiveMission(opts: {
       const known =
         codingTasks.value.find((c) => c.id === codingId) ??
         (await getCodingTask(codingId, { skipErrorNotify: true }).catch(() => null));
-      const basePrompt = (known?.prompt ?? '').trim() || mission.title;
-      const tKey = traceKeyForAgent(mission, target);
-      putTrace(tKey, { status: 'running', activity: opts.t('today.mission.retryingAct') });
+      const basePrompt = extractUserPrompt(known?.prompt ?? '').userText.trim() || mission.title;
+      putTrace(`coding:${codingId}`, { status: 'running', activity: opts.t('today.mission.retryingAct') });
       const res = await continueOrRedispatchCodingTask(mission, target, codingId, basePrompt, true);
       if (res.ok) {
+        if (res.newTask?.id) putTrace(`coding:${res.newTask.id}`, { status: 'running' });
         await Promise.all([loadCodingTasksOnly(), opts.refreshUpstream()]);
         return { ok: true, message: opts.t('today.mission.retryDispatched') };
       }
-      putTrace(tKey, { status: 'alert', activity: res.message });
+      putTrace(`coding:${codingId}`, { status: 'alert', activity: res.message });
       return { ok: false, message: res.message };
     }
 
@@ -1563,21 +1574,25 @@ export function useLiveMission(opts: {
     scheduleWsRefresh();
   }
 
-  // 对当前处于「运行中」的真实任务自动预热一次工具链与子会话拓扑，使左卡无需点击即可直接浮现真实工具列表
+  // 对当前处于「运行中」的真实任务自动预热一次工具链与子会话拓扑；按「任务 + 当前轮次」去重，线程进入新一轮时重新预热
   watch(
     baseMissions,
     (records) => {
+      const liveKeys = new Set<string>();
       let prefetched = 0;
       for (const rec of records) {
         if (rec.mission.status !== 'running') continue;
-        if (prefetched >= 4) break;
+        const pk = `${rec.mission.id}|${rec.mission.agents.map((a) => a.codingTaskId || a.sessionId).join(',')}`;
+        liveKeys.add(pk);
+        if (prefetchedRunningIds.has(pk)) continue;
+        if (prefetched >= 4) continue;
         prefetched += 1;
-        if (prefetchedRunningIds.has(rec.mission.id)) continue;
-        prefetchedRunningIds.add(rec.mission.id);
+        prefetchedRunningIds.add(pk);
         for (const ag of rec.mission.agents) {
           void runInspectNode(rec.mission, ag, inspectSeq);
         }
       }
+      for (const k of prefetchedRunningIds) if (!liveKeys.has(k)) prefetchedRunningIds.delete(k);
     },
     { immediate: true },
   );
@@ -1593,19 +1608,10 @@ export function useLiveMission(opts: {
         if (inflightKeys.has(key)) return;
         inflightKeys.add(key);
         try {
-          const [detail, events] = await Promise.all([
-            getCodingTask(ct.id, { skipErrorNotify: true }).catch(() => ct),
-            listCodingTaskEvents(ct.id, 0, 80).catch(() => []),
-          ]);
+          const threadIds = opts.delegatedRows.value.find((r) => r.codingTaskId === ct.id)?.threadTaskIds ?? [];
+          const speaker = humanizeAgentKey(ct.agentKey ?? '', agentByKey.value).name;
+          putTrace(key, await fetchCodingThreadSnap(ct.id, threadIds, speaker, ct));
           traceFetchedAt.set(key, Date.now());
-          const snap = codingEventsToTrace(detail, events);
-          // 保留同一线程前几轮已拼好的对话（只刷新当前轮次的过程与回复）
-          const curRoundIds = new Set([`ct-prompt:${ct.id}`, `ct-reply:${ct.id}`]);
-          const earlier = (traces.value.get(key)?.messages ?? []).filter(
-            (m) => (m.id.startsWith('ct-prompt:') || m.id.startsWith('ct-reply:')) && !curRoundIds.has(m.id),
-          );
-          if (earlier.length > 0) snap.messages = [...earlier, ...(snap.messages ?? [])];
-          putTrace(key, snap);
         } finally {
           inflightKeys.delete(key);
         }
@@ -1636,7 +1642,7 @@ export function useLiveMission(opts: {
     if (codingId) {
       try {
         await cancelCodingTask(codingId);
-        putTrace(`coding:${codingId}`, { status: 'alert', tokensPerSec: null });
+        putTrace(`coding:${codingId}`, { status: 'idle', tokensPerSec: null });
         await refreshNow();
         return { ok: true };
       } catch (err: unknown) {
@@ -1660,15 +1666,16 @@ export function useLiveMission(opts: {
   async function dismissCodingDelegated(row: DelegatedRow): Promise<string> {
     const ids = [...new Set([...(row.threadTaskIds ?? []), row.codingTaskId ?? ''].filter(Boolean))];
     if (ids.length === 0) return '';
-    // 验收整条对话线程：最新一轮验收失败才报错，前几轮（可能已验收过）失败忽略
+    // 验收整条对话线程：做完的按「通过」，卡住（失败/停止）的按「归档」丢弃，绝不把失败的活记成验收通过
+    const action = row.state === 'review' ? 'approve' : 'archive';
     const latest = row.codingTaskId || ids[ids.length - 1]!;
     try {
-      await reviewCodingTask(latest, 'approve');
+      await reviewCodingTask(latest, action);
     } catch (err: unknown) {
       return parseKratosApiError(err).message;
     }
     await Promise.all(
-      ids.filter((id) => id !== latest).map((id) => reviewCodingTask(id, 'approve').catch(() => undefined)),
+      ids.filter((id) => id !== latest).map((id) => reviewCodingTask(id, action).catch(() => undefined)),
     );
     await refreshNow();
     return '';

@@ -19,6 +19,7 @@ import {
 import { toolIcon } from '../fleet/toolIcons';
 import type { Session, SessionTimelineItem, SessionTreeNode } from '../session/types';
 import type { DelegatedRow } from './logic';
+import { codingThreadRoots } from './logic';
 
 export type { InboxAction, InboxItemRow };
 
@@ -965,20 +966,39 @@ function resolveMergedTrace(
 
 function mergeTurnLists(base: readonly MissionChatTurn[], overlay: readonly MissionChatTurn[]): MissionChatTurn[] {
   const out = [...base];
-  const persistedUser = new Set(base.filter((m) => m.role === 'user').map((m) => m.content.trim()));
+  const ids = new Set(base.map((m) => m.id));
+  // 按「内容出现次数」对账已落库的用户提问：第 3 轮再说一次「继续」不会被第 2 轮的同名提问吞掉
+  const persistedLeft = new Map<string, number>();
+  for (const m of base) {
+    if (m.role !== 'user') continue;
+    const k = m.content.trim();
+    persistedLeft.set(k, (persistedLeft.get(k) ?? 0) + 1);
+  }
   let afterPersistedUser = false;
   for (const turn of overlay) {
-    if (turn.role === 'user') afterPersistedUser = persistedUser.has(turn.content.trim());
-    // 这一轮已经由服务端落库（真实提问 + 过程 + 回复都在），本地乐观占位/回执不再追加
-    if (afterPersistedUser && turn.role === 'assistant' && turn.id.startsWith('p-')) continue;
-    const dup = out.some(
-      (existing) =>
-        existing.id === turn.id ||
-        (existing.role === turn.role && existing.content.trim() === turn.content.trim() && !turn.pending),
-    );
-    if (!dup) out.push(turn);
+    if (ids.has(turn.id)) continue;
+    if (turn.role === 'user') {
+      const k = turn.content.trim();
+      const left = persistedLeft.get(k) ?? 0;
+      afterPersistedUser = left > 0;
+      if (afterPersistedUser) {
+        persistedLeft.set(k, left - 1);
+        continue; // 这一轮的提问服务端已落库
+      }
+    } else if (afterPersistedUser && turn.id.startsWith('p-')) {
+      continue; // 已落库轮次的本地乐观占位 / 回执不再追加
+    }
+    out.push(turn);
+    ids.add(turn.id);
   }
-  return out.slice(-24);
+  // 按时间稳定排序（同时间保持原顺序），保证多轮对话从旧到新
+  const ts = (m: MissionChatTurn) => {
+    const v = Date.parse(m.createdAt);
+    return Number.isFinite(v) ? v : Number.NaN;
+  };
+  const indexed = out.map((m, i) => ({ m, i, t: ts(m) }));
+  indexed.sort((a, b) => (Number.isNaN(a.t) || Number.isNaN(b.t) || a.t === b.t ? a.i - b.i : a.t - b.t));
+  return indexed.map((x) => x.m).slice(-80);
 }
 
 function applyTraceToAgent(
@@ -1074,11 +1094,7 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
   const codingParentGroupKey = (del: DelegatedRow): string => {
     if (del.officeTaskId) return `office:${del.officeTaskId}`;
     if (del.sessionId) return `session:${del.sessionId}`;
-    const cTask = codingById.get(del.codingTaskId || del.id);
-    const proj = cTask?.projectName?.trim() || '';
-    if (proj && cTask?.worktreeBranch?.trim() && (del.state === 'running' || Boolean(del.waiting))) {
-      return `wt-proj:${proj}`;
-    }
+    // 同项目但互不相干的独立对话线程绝不合并：一个线程一张卡
     return '';
   };
   for (const del of input.delegatedRows) {
@@ -1089,17 +1105,25 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
   for (const del of input.delegatedRows) {
     const missionId = `del:${del.id}`;
     const coding = codingById.get(del.codingTaskId || del.id) ?? null;
-    const needsHumanGate = Boolean(del.waiting) || Boolean(coding?.pendingApprovalId);
-    const status: MissionStatus =
-      del.state === 'running'
+    const needsHumanGate =
+      Boolean(del.waiting) || Boolean(coding?.pendingApprovalId) || coding?.status === 'awaiting_approval';
+    // 挂起权限门优先判「待拍板」：后端 awaiting_approval 也归在活动态，不能当成「运行中」
+    const status: MissionStatus = needsHumanGate
+      ? 'watch'
+      : del.state === 'running'
         ? 'running'
         : del.state === 'stuck'
-          ? needsHumanGate
-            ? 'watch'
+          ? coding?.status === 'cancelled'
+            ? 'idle' // 用户主动停止：中性「待命」，不渲染成红色异常
             : 'alert'
-          : needsHumanGate
-            ? 'watch'
-            : 'ok';
+          : 'ok';
+    // 同一交办 / 同一父会话下的并行 Agent 会并入同一张卡：本地对话键必须用卡片（宿主任务）的 id，与发送指令时写入的键一致
+    const groupKeyEarly = codingParentGroupKey(del);
+    const hostIdx =
+      groupKeyEarly && (parentCodingCounts.get(groupKeyEarly) ?? 0) > 1
+        ? groupedCodingIdxByParent.get(groupKeyEarly)
+        : undefined;
+    const ownerMissionId = hostIdx !== undefined ? out[hostIdx]!.mission.id : missionId;
 
     const rawKey =
       coding?.agentKey || (del.assigneeKind === 'tool' ? del.assigneeId || '' : '') || del.agentKey || '';
@@ -1141,9 +1165,11 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
     const rawAct = isPlaceholderStepLabel(rawActCandidate) ? '' : rawActCandidate;
     const activeSid = del.sessionId || coding?.sessionId || '';
     const agentNodeId = `${missionId}:ag:0`;
-    const localTurnKey = `mission-agent:${missionId}:${resolved.id || agentNodeId}`;
+    const localTurnKey = `mission-agent:${ownerMissionId}:${resolved.id || agentNodeId}`;
     const agentTraceKeys: string[] = [localTurnKey];
-    if (coding?.id) agentTraceKeys.push(`coding:${coding.id}`);
+    // 线程最新一轮可能还不在本地编码任务列表里（两个来源轮询节奏不同），仍按交办行上的 id 监听其实时数据
+    const ctTraceId = coding?.id || del.codingTaskId || '';
+    if (ctTraceId) agentTraceKeys.push(`coding:${ctTraceId}`);
     if (activeSid) agentTraceKeys.push(`session:${activeSid}`);
     if (resolved.id) agentTraceKeys.push(`agent:${resolved.id}`);
 
@@ -1209,7 +1235,13 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
     const rawSummary = coding?.error || coding?.summary || del.detail || '';
     const { errorCode, cleanText } = extractSummaryParts(rawSummary !== del.title ? rawSummary : '');
     const diagKind: MissionDiagnosisKind =
-      del.state === 'running' ? 'delegated_running' : del.state === 'review' ? 'delegated_review' : 'delegated_stuck';
+      status === 'watch'
+        ? 'approval_gate'
+        : status === 'running'
+          ? 'delegated_running'
+          : status === 'ok'
+            ? 'delegated_review'
+            : 'delegated_stuck';
     const treeKey = del.sessionId ? `tree:${del.sessionId}` : '';
     const missionTraceKey = `mission:${missionId}`;
     const watchKeys = [missionTraceKey, ...(treeKey ? [treeKey] : []), ...agentTraceKeys];
@@ -1265,10 +1297,23 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
     if (del.codingTaskId) threadOwnedCodingIds.add(del.codingTaskId);
     for (const tid of del.threadTaskIds ?? []) threadOwnedCodingIds.add(tid);
   }
+  // 同一线程的多轮「任务验收」按线程根归并：线程已有卡则全部隐藏，否则只保留最新一轮
+  const reviewRoots = codingThreadRoots(input.codingTasks);
+  const ownedRoots = new Set([...threadOwnedCodingIds].map((id) => reviewRoots.get(id) ?? id));
+  const newestReviewByRoot = new Map<string, { id: string; at: string }>();
+  for (const row of input.inboxRows) {
+    if (row.source !== 'task_review') continue;
+    const nid = row.id.startsWith(`${row.source}:`) ? row.id.slice(row.source.length + 1) : row.id;
+    const root = reviewRoots.get(nid) ?? nid;
+    const prev = newestReviewByRoot.get(root);
+    if (!prev || (row.created_at || '') > prev.at) newestReviewByRoot.set(root, { id: row.id, at: row.created_at || '' });
+  }
   for (const row of input.inboxRows) {
     if (row.source === 'task_review') {
       const nativeId = row.id.startsWith(`${row.source}:`) ? row.id.slice(row.source.length + 1) : row.id;
-      if (threadOwnedCodingIds.has(nativeId)) continue;
+      const root = reviewRoots.get(nativeId) ?? nativeId;
+      if (threadOwnedCodingIds.has(nativeId) || ownedRoots.has(root)) continue;
+      if (newestReviewByRoot.get(root)?.id !== row.id) continue;
     }
     const missionId = `inbox:${row.id}`;
     const ctx = parseInboxContext(row.context_json);
@@ -1571,12 +1616,13 @@ export function applyMissionTraces(
         agents: nextAgents,
       };
     } else if (nextAgents !== rec.mission.agents) {
-      const derivedStatus: MissionStatus = nextAgents.some((a) => a.status === 'running')
-        ? 'running'
+      // 统一优先级（左卡、表头、拓扑汇总门三处一致）：待拍板 > 异常 > 运行中 > 已完成
+      const derivedStatus: MissionStatus = nextAgents.some((a) => a.status === 'watch')
+        ? 'watch'
         : nextAgents.some((a) => a.status === 'alert')
           ? 'alert'
-          : nextAgents.some((a) => a.status === 'watch')
-            ? 'watch'
+          : nextAgents.some((a) => a.status === 'running')
+            ? 'running'
             : nextAgents.length > 0 && nextAgents.every((a) => a.status === 'ok')
               ? 'ok'
               : rec.mission.status;

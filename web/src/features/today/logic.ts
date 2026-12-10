@@ -256,13 +256,11 @@ export function rememberCodingThreadLink(childTaskId: string, parentTaskId: stri
 /** 每个任务所属线程的根任务 id（沿来历链向上追溯到已加载范围内最早的一轮）。 */
 export function codingThreadRoots(tasks: readonly DelegatedTaskInput[]): Map<string, string> {
   const links = loadThreadLinks();
-  const known = new Set(tasks.map((t) => t.id ?? '').filter(Boolean));
-  const parentOf = (id: string): string => {
-    const t = tasks.find((x) => x.id === id);
-    return (t?.continuedFromTaskId ?? '').trim() || links[id] || '';
-  };
+  const byId = new Map<string, DelegatedTaskInput>();
+  for (const t of tasks) if (t.id) byId.set(t.id, t);
+  const parentOf = (id: string): string => (byId.get(id)?.continuedFromTaskId ?? '').trim() || links[id] || '';
   const out = new Map<string, string>();
-  for (const id of known) {
+  for (const id of byId.keys()) {
     let cur = id;
     const seen = new Set<string>([cur]);
     for (let depth = 0; depth < 32; depth += 1) {
@@ -343,11 +341,12 @@ export function classifyDelegated(tasks: readonly DelegatedTaskInput[], now: Dat
     if (ACTIVE.has(status)) {
       state = 'running';
       at = task.lastActiveAt || task.createdAt || '';
-    } else if (!reviewed && (status === 'failed' || status === 'done')) {
-      at = task.completedAt || task.createdAt || '';
+    } else if (!reviewed && (status === 'failed' || status === 'done' || status === 'cancelled')) {
+      // 被用户停止（cancelled）的线程不能直接消失：否则点「停止」后整段对话连同卡片一起不见
+      at = task.completedAt || task.lastActiveAt || task.createdAt || '';
       const ms = parseMs(at);
       if (Number.isFinite(ms) && nowMs - ms > DELEGATED_WINDOW_MS) continue;
-      state = status === 'failed' ? 'stuck' : 'review';
+      state = status === 'done' ? 'review' : 'stuck';
     }
     if (!state) continue;
     out.push({
@@ -447,7 +446,8 @@ export function classifyOfficeDelegated(
       officeTaskId: task.id,
       detail: state === 'review' ? '' : firstLine(situation?.current_step_summary || over?.detail),
       sessionId,
-      codingTaskId: over?.codingTaskId,
+      // 执行记录里的编码任务与「状态取自哪里」无关：会话有态势时也要保留，否则实时流/停止/权限门全部失联
+      codingTaskId: overrides?.get(task.id)?.codingTaskId,
       assigneeKind: task.assignee_kind,
       assigneeId: task.assignee_id,
       waiting: situation?.status === 'waiting' || Boolean(over?.waiting),

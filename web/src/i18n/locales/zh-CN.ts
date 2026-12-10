@@ -11051,6 +11051,7 @@ export default {
       gateApproved: '已批准执行命令并继续推进',
       gateDenied: '已拒绝该权限请求',
       stopRun: '停止',
+      chatMe: '我',
       stopSent: '已停止 {name} 的当前执行',
       procRunning: '正在执行过程步骤',
       procDone: '已执行思考与工具过程',

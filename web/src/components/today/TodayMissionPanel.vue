@@ -127,11 +127,9 @@
             :is-selected-task="sel.missionId === m.id && sel.kind === 'task'"
             :is-active-parent="sel.missionId === m.id && sel.kind !== 'task'"
             :selected-agent-id="sel.missionId === m.id ? sel.agentId : ''"
-            :selected-tool-id="sel.missionId === m.id && sel.kind === 'tool' ? sel.toolId : ''"
             :elapsed-tick="m.status === 'running' || m.origin === 'sim' ? pulseTick : 0"
             @pick-task="pickTask"
             @pick-agent="pickAgent"
-            @pick-tool="pickTool"
             @contextmenu.prevent.stop="emit('itemContextmenu', $event, m)"
           />
         </div>
@@ -357,9 +355,35 @@ watch(
       sel.toolId = '';
       sel.kind = 'task';
       emit('inspect', first, first.agents[0] ?? null);
+      return;
+    }
+    // 仍在列表里的任务：选中的 Agent / 工具消失时回落，避免右侧静默显示别的 Agent、左侧无高亮
+    const cur = filteredMissionMap.value.get(sel.missionId)!;
+    const agentAlive = cur.agents.find((a) => a.id === sel.agentId);
+    if (!agentAlive) {
+      sel.agentId = cur.agents[0]?.id ?? '';
+      sel.toolId = '';
+      if (sel.kind !== 'task') sel.kind = cur.agents.length > 0 ? 'agent' : 'task';
+    } else if (sel.kind === 'tool' && !agentAlive.tools.some((tl) => tl.id === sel.toolId)) {
+      sel.toolId = '';
+      sel.kind = 'agent';
     }
   },
   { immediate: true },
+);
+
+// 对话线程进入新一轮（卡片 id 不变、当前轮次的编码任务换了）时，自动重新拉取右侧对话与过程
+watch(
+  () => {
+    const m = filteredMissionMap.value.get(sel.missionId);
+    return m ? `${m.id}|${m.agents.map((a) => a.codingTaskId || a.sessionId).join(',')}` : '';
+  },
+  (sig, prev) => {
+    if (!sig || !prev || sig.split('|')[0] !== prev.split('|')[0]) return;
+    const m = filteredMissionMap.value.get(sel.missionId);
+    if (!m) return;
+    emit('inspect', m, m.agents.find((a) => a.id === sel.agentId) ?? m.agents[0] ?? null);
+  },
 );
 
 const currentMission = computed(() => filteredMissionMap.value.get(sel.missionId) ?? filteredMissions.value[0] ?? null);
@@ -476,6 +500,10 @@ function sourceLabel(source: string): string {
 function onTreeKeydown(event: KeyboardEvent) {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  // 焦点在卡片内的按钮上时，Enter / Space 交给按钮自身（切换任务 / Agent），绝不误触「批准」「暂停」「驳回」
+  const onChildControl =
+    event.target !== listEl.value && Boolean((event.target as HTMLElement | null)?.closest('button'));
+  if (onChildControl && (key === 'Enter' || key === ' ' || key === 'r' || key === 'o')) return;
 
   if (key === '/') {
     event.preventDefault();
@@ -491,13 +519,10 @@ function onTreeKeydown(event: KeyboardEvent) {
     event.preventDefault();
     const nodes = Array.from(listEl.value?.querySelectorAll<HTMLButtonElement>('[data-mission-node]') ?? []);
     if (!nodes.length) return;
-    const activeToken =
-      sel.kind === 'tool'
-        ? `tool:${sel.missionId}:${sel.agentId}:${sel.toolId}`
-        : sel.kind === 'agent'
-          ? `agent:${sel.missionId}:${sel.agentId}`
-          : `task:${sel.missionId}`;
-    const idx = nodes.findIndex((el) => el.dataset.missionNode === activeToken);
+    // 左栏只有任务与 Agent 两级节点；工具选中态按所属 Agent 定位
+    const activeToken = sel.kind === 'task' ? `task:${sel.missionId}` : `agent:${sel.missionId}:${sel.agentId}`;
+    let idx = nodes.findIndex((el) => el.dataset.missionNode === activeToken);
+    if (idx < 0) idx = nodes.findIndex((el) => el.dataset.missionNode === `task:${sel.missionId}`);
     const delta = key === 'ArrowDown' || key === 'j' ? 1 : -1;
     const next = nodes[Math.max(0, Math.min(nodes.length - 1, (idx < 0 ? 0 : idx) + delta))];
     next?.click();

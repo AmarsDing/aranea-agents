@@ -330,7 +330,14 @@ const detailRun = computed(
   () => side.delegated.value.find((row) => row.officeTaskId && row.officeTaskId === detailId.value) ?? null,
 );
 const codingDetailRun = computed(
-  () => side.delegated.value.find((row) => !row.officeTaskId && row.id === codingDetailId.value) ?? null,
+  () =>
+    side.delegated.value.find(
+      (row) =>
+        !row.officeTaskId &&
+        (row.codingTaskId === codingDetailId.value ||
+          row.id === codingDetailId.value ||
+          Boolean(row.threadTaskIds?.includes(codingDetailId.value))),
+    ) ?? null,
 );
 
 function findOfficeTaskId(id: string): string {
@@ -364,7 +371,7 @@ function openItem(item: BoardItem) {
     codingDetailId.value = '';
   } else if (item.run) {
     detailId.value = '';
-    codingDetailId.value = item.run.id;
+    codingDetailId.value = item.run.codingTaskId || item.run.id;
   }
 }
 

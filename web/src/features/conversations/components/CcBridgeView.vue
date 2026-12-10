@@ -504,7 +504,7 @@ async function loadMore() {
   ]);
   if (more.length) events.value = [...events.value, ...more];
   pendingApprovalId.value = task.pendingApprovalId ?? '';
-  canResumeSession.value = Boolean(task.sessionCanResume);
+  canResumeSession.value = Boolean(task.sessionResumeAvailable);
   excerpt.value = (task.lastExcerpt ?? '').split('\n').filter(Boolean).pop() ?? '';
   if (task.status !== taskStatus.value) {
     taskStatus.value = task.status ?? '';
@@ -525,7 +525,7 @@ async function load(id: string) {
     prompt.value = task.prompt ?? '';
     taskStatus.value = task.status ?? '';
     agentKey.value = task.agentKey ?? '';
-    canResumeSession.value = Boolean(task.sessionCanResume);
+    canResumeSession.value = Boolean(task.sessionResumeAvailable);
   } catch (err) {
     Notify.create({ type: 'negative', message: parseKratosApiError(err).message });
   } finally {
@@ -618,7 +618,7 @@ async function submitInput() {
         localInputs.value.push(raw);
         inputText.value = '';
         taskStatus.value = resumed.status ?? 'running';
-        canResumeSession.value = Boolean(resumed.sessionCanResume);
+        canResumeSession.value = Boolean(resumed.sessionResumeAvailable);
         emit('changed');
         await loadMore().catch(() => undefined);
         return;

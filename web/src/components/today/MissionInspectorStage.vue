@@ -151,24 +151,24 @@
                 </button>
 
                 <button
-                  v-if="hasFailedAgent || mission.status === 'alert'"
+                  v-if="canRetry"
                   type="button"
                   class="tm-quick-chip tm-quick-chip--accent"
                   :disabled="busy || steerBusy"
                   data-test="tm-retry-mission"
-                  @click="mission.origin === 'sim' ? emit('retrySim', mission.id) : emit('retryMission', activeAgent)"
+                  @click="mission.origin === 'sim' ? emit('retrySim', mission.id) : emit('retryMission', failedAgent)"
                 >
                   <q-icon name="refresh" size="13px" />
                   <span>{{ t('today.mission.retryFailed') }}</span>
                 </button>
 
                 <button
-                  v-if="mission.origin !== 'sim' && (hasFailedAgent || mission.status === 'alert')"
+                  v-if="mission.origin !== 'sim' && canRetry"
                   type="button"
                   class="tm-quick-chip"
                   :disabled="busy"
                   data-test="tm-reassign-mission"
-                  @click="emit('reassignMission', activeAgent)"
+                  @click="emit('reassignMission', failedAgent)"
                 >
                   <q-icon name="swap_horiz" size="13px" />
                   <span>{{ t('today.mission.reassignBtn') }}</span>
@@ -209,7 +209,14 @@
 
           <div class="tm-wf-grid">
             <div v-for="ag in mission.agents" :key="ag.id" class="tm-wf-card" :class="`tm-wf-card--${ag.status}`">
-              <div class="tm-wf-card__main" role="button" tabindex="0" @click="emit('selectAgent', ag.id)">
+              <div
+                class="tm-wf-card__main"
+                role="button"
+                tabindex="0"
+                @click="emit('selectAgent', ag.id)"
+                @keydown.enter.prevent="emit('selectAgent', ag.id)"
+                @keydown.space.prevent="emit('selectAgent', ag.id)"
+              >
                 <div class="tm-wf-card__top">
                   <img
                     v-if="ag.toolLogoSrc"
@@ -376,28 +383,24 @@
           </button>
         </header>
 
-        <div class="tm-chat-list">
-          <template v-for="(turn, tIdx) in activeChatTurns" :key="turn.id">
-            <div class="tm-bubble" :class="`tm-bubble--${turn.role}`">
+        <div class="tm-chat-list" @click="onChatListClick">
+          <template v-for="row in chatRows" :key="row.key">
+            <div v-if="row.turn" class="tm-bubble" :class="`tm-bubble--${row.turn.role === 'user' ? 'user' : 'assistant'}`">
               <div class="tm-bubble__meta">
-                <strong>{{ turn.role === 'user' ? 'Me' : turn.speaker }}</strong>
+                <strong>{{ row.turn.role === 'user' ? t('today.mission.chatMe') : row.turn.speaker }}</strong>
               </div>
-              <p v-if="turn.pending" class="tm-bubble__text">{{ t('today.mission.thinking') }}</p>
-              <p v-else-if="turn.role === 'user'" class="tm-bubble__text">{{ turn.content }}</p>
+              <p v-if="row.turn.pending" class="tm-bubble__text">{{ t('today.mission.thinking') }}</p>
+              <p v-else-if="row.turn.role === 'user'" class="tm-bubble__text">{{ row.turn.content }}</p>
               <!-- eslint-disable-next-line vue/no-v-html -- sanitized via DOMPurify in renderChatMarkdown -->
               <div
                 v-else
                 class="tm-bubble__md chat-message-prose"
-                v-html="renderBubbleMarkdown(turn.content)"
+                v-html="renderBubbleMarkdown(row.turn.id, row.turn.content)"
               />
             </div>
 
-            <!-- 执行过程收纳在首条用户提问与最终回复之间，默认折叠、展开后内部限高滚动 -->
-            <div
-              v-if="tIdx === 0 && turn.role === 'user' && activeProcessTools.length > 0"
-              class="tm-chat-proc"
-              :class="{ 'tm-chat-proc--live': isTargetRunning }"
-            >
+            <!-- 当前轮次的执行过程：紧跟最新一条用户提问（多轮线程时不会卡在第一问下方），默认折叠、展开后内部限高滚动 -->
+            <div v-else class="tm-chat-proc" :class="{ 'tm-chat-proc--live': isTargetRunning }">
               <button
                 type="button"
                 class="tm-chat-proc__bar"
@@ -429,63 +432,22 @@
                 </span>
               </button>
               <ul v-if="chatProcOpen" class="tm-chat-proc__list">
-                <li
-                  v-for="sp in activeProcessTools"
-                  :key="sp.id"
-                  class="tm-chat-proc__item"
-                  @click="chatTargetAgent && emit('selectTool', chatTargetAgent.id, sp.id)"
-                >
-                  <span class="tm-chat-proc__kind today-mono" translate="no">{{ sp.kind.toUpperCase() }}</span>
-                  <span class="tm-chat-proc__name today-mono" translate="no">{{ sp.name }}</span>
-                  <span class="tm-chat-proc__dur today-mono" :class="`tm-text--${sp.status}`">
-                    {{ formatSpanDuration(sp) }}
-                  </span>
+                <li v-for="sp in activeProcessTools" :key="sp.id">
+                  <button
+                    type="button"
+                    class="tm-chat-proc__item"
+                    @click="chatTargetAgent && emit('selectTool', chatTargetAgent.id, sp.id)"
+                  >
+                    <span class="tm-chat-proc__kind today-mono" translate="no">{{ sp.kind.toUpperCase() }}</span>
+                    <span class="tm-chat-proc__name today-mono" translate="no">{{ sp.name }}</span>
+                    <span class="tm-chat-proc__dur today-mono" :class="`tm-text--${sp.status}`">
+                      {{ formatSpanDuration(sp) }}
+                    </span>
+                  </button>
                 </li>
               </ul>
             </div>
           </template>
-
-          <!-- 无用户气泡但已有执行步骤时（如定时巡检/后台子 Agent），同样在聊天框展示折叠执行过程 -->
-          <div
-            v-if="(activeChatTurns.length === 0 || activeChatTurns[0]?.role !== 'user') && activeProcessTools.length > 0"
-            class="tm-chat-proc"
-            :class="{ 'tm-chat-proc--live': isTargetRunning }"
-          >
-            <button
-              type="button"
-              class="tm-chat-proc__bar"
-              :aria-expanded="chatProcOpen"
-              data-test="tm-chat-proc-toggle"
-              @click="chatProcOpen = !chatProcOpen"
-            >
-              <span v-if="isTargetRunning" class="tm-chat-proc__spin" aria-hidden="true" />
-              <q-icon v-else name="check_circle_outline" size="14px" class="tm-chat-proc__ico" aria-hidden="true" />
-              <span class="tm-chat-proc__title">
-                {{ isTargetRunning ? t('today.mission.procRunning') : t('today.mission.procDone') }}
-              </span>
-              <span class="tm-chat-proc__badge today-mono">
-                {{ t('today.mission.stepsCount', { n: activeProcessTools.length }) }}
-              </span>
-              <span class="tm-chat-proc__chev">
-                {{ chatProcOpen ? t('today.mission.procCollapse') : t('today.mission.procExpand') }}
-                <q-icon :name="chatProcOpen ? 'expand_less' : 'expand_more'" size="15px" />
-              </span>
-            </button>
-            <ul v-if="chatProcOpen" class="tm-chat-proc__list">
-              <li
-                v-for="sp in activeProcessTools"
-                :key="sp.id"
-                class="tm-chat-proc__item"
-                @click="chatTargetAgent && emit('selectTool', chatTargetAgent.id, sp.id)"
-              >
-                <span class="tm-chat-proc__kind today-mono" translate="no">{{ sp.kind.toUpperCase() }}</span>
-                <span class="tm-chat-proc__name today-mono" translate="no">{{ sp.name }}</span>
-                <span class="tm-chat-proc__dur today-mono" :class="`tm-text--${sp.status}`">
-                  {{ formatSpanDuration(sp) }}
-                </span>
-              </li>
-            </ul>
-          </div>
         </div>
       </section>
     </div>
@@ -565,6 +527,7 @@
         v-model="steerText"
         type="text"
         class="tm-chat-bar__input"
+        :aria-label="t('today.mission.steerPlaceholder', { name: chatTargetAgent.displayName })"
         :placeholder="t('today.mission.steerPlaceholder', { name: chatTargetAgent.displayName })"
       />
 
@@ -575,7 +538,7 @@
         data-test="tm-stop-mission"
         :disabled="busy"
         :aria-label="t('today.mission.stopRun')"
-        @click="emit('stopMission', chatTargetAgent)"
+        @click="emit('stopMission', runningAgent)"
       >
         <q-icon name="stop" size="15px" />
         <span>{{ t('today.mission.stopRun') }}</span>
@@ -688,31 +651,7 @@
       </div>
 
       <div class="tm-icon-actions">
-        <button
-          v-if="isMissionRunning"
-          type="button"
-          class="tm-icon-btn tm-icon-btn--danger"
-          data-test="tm-stop-icon"
-          :disabled="busy"
-          :aria-label="t('today.mission.stopRun')"
-          @click="emit('stopMission', chatTargetAgent)"
-        >
-          <q-icon name="stop" size="16px" />
-          <q-tooltip>{{ t('today.mission.stopRun') }}</q-tooltip>
-        </button>
-
-        <button
-          v-if="hasFailedAgent || mission.status === 'alert'"
-          type="button"
-          class="tm-icon-btn"
-          :disabled="busy || steerBusy"
-          :aria-label="t('today.mission.retryFailed')"
-          @click="mission.origin === 'sim' ? emit('retrySim', mission.id) : emit('retryMission', activeAgent)"
-        >
-          <q-icon name="refresh" size="16px" />
-          <q-tooltip>{{ t('today.mission.retryFailed') }}</q-tooltip>
-        </button>
-
+        <!-- 停止 / 重跑 / 权限门放行各只在一处出现（对话栏与处理方式区），底栏只保留收件箱裁决与交办验收 -->
         <button
           v-if="mission.origin !== 'sim'"
           type="button"
@@ -737,66 +676,42 @@
           <q-tooltip>{{ t('today.inbox.batchApprove', { n: batchCount }) }}</q-tooltip>
         </button>
 
-        <button
-          v-if="canReject"
-          type="button"
-          class="tm-icon-btn tm-icon-btn--danger"
-          :disabled="busy"
-          :aria-label="t('today.action.reject')"
-          @click="openReject"
-        >
-          <q-icon name="close" size="16px" />
-          <q-tooltip>{{ t('today.action.reject') }}</q-tooltip>
-        </button>
+        <template v-if="mission.inboxRow">
+          <button
+            v-if="canReject"
+            type="button"
+            class="tm-icon-btn tm-icon-btn--danger"
+            :disabled="busy"
+            :aria-label="t('today.action.reject')"
+            @click="openReject"
+          >
+            <q-icon name="close" size="16px" />
+            <q-tooltip>{{ t('today.action.reject') }}</q-tooltip>
+          </button>
+          <button
+            v-if="inboxPrimary"
+            type="button"
+            class="tm-icon-btn tm-icon-btn--primary"
+            :disabled="busy"
+            :aria-label="t(`today.action.${inboxPrimary}`)"
+            @click="emit('decide', inboxPrimary, '')"
+          >
+            <q-icon name="check" size="17px" />
+            <q-tooltip>{{ t(`today.action.${inboxPrimary}`) }}</q-tooltip>
+          </button>
+        </template>
 
         <button
-          v-else-if="pendingGateAgent"
+          v-else-if="canSettleDelegated && mission.delegatedRow"
           type="button"
-          class="tm-icon-btn tm-icon-btn--danger"
-          :disabled="busy"
-          :aria-label="t('today.mission.denyGate')"
-          @click="emit('confirmGate', pendingGateAgent, 'deny')"
-        >
-          <q-icon name="close" size="16px" />
-          <q-tooltip>{{ `${t('today.mission.denyGate')} · ${pendingGateAgent.displayName}` }}</q-tooltip>
-        </button>
-
-        <button
-          v-if="inboxPrimary"
-          type="button"
-          class="tm-icon-btn tm-icon-btn--primary"
-          :disabled="busy"
-          :aria-label="t(`today.action.${inboxPrimary}`)"
-          @click="emit('decide', inboxPrimary, '')"
-        >
-          <q-icon name="check" size="17px" />
-          <q-tooltip>{{ t(`today.action.${inboxPrimary}`) }}</q-tooltip>
-        </button>
-
-        <button
-          v-else-if="pendingGateAgent"
-          type="button"
-          class="tm-icon-btn tm-icon-btn--primary"
-          :disabled="busy"
-          :aria-label="t('today.mission.approveGate')"
-          @click="emit('confirmGate', pendingGateAgent, 'approve')"
-        >
-          <q-icon name="check" size="17px" />
-          <q-tooltip>{{ `${t('today.mission.approveGate')} · ${pendingGateAgent.displayName}` }}</q-tooltip>
-        </button>
-
-        <button
-          v-else-if="
-            (mission.delegatedRow?.officeTaskId || mission.delegatedRow?.codingTaskId) &&
-            mission.delegatedRow.state !== 'running'
-          "
-          type="button"
-          class="tm-icon-btn tm-icon-btn--primary"
+          class="tm-icon-btn"
+          :class="mission.delegatedRow.state === 'review' ? 'tm-icon-btn--primary' : 'tm-icon-btn--danger'"
+          data-test="tm-settle-delegated"
           :disabled="busy"
           :aria-label="t(mission.delegatedRow.state === 'review' ? 'today.delegated.accept' : 'today.delegated.drop')"
           @click="emit('acceptDelegated', mission.delegatedRow)"
         >
-          <q-icon name="task_alt" size="17px" />
+          <q-icon :name="mission.delegatedRow.state === 'review' ? 'task_alt' : 'delete_outline'" size="17px" />
           <q-tooltip>{{
             t(mission.delegatedRow.state === 'review' ? 'today.delegated.accept' : 'today.delegated.drop')
           }}</q-tooltip>
@@ -822,11 +737,12 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AgentAvatarQ from '../avatar/AgentAvatarQ.vue';
-import { renderChatMarkdown } from '../../features/chat/chatMessageMarkdown';
+import { renderChatMarkdownForMessage } from '../../features/chat/chatMessageMarkdown';
 import { clock, dayBounds, primaryAction, type DelegatedRow } from '../../features/today/logic';
 import type {
   InboxAction,
   MissionAgentNode,
+  MissionChatTurn,
   MissionItem,
   MissionStatus,
   MissionToolSpan,
@@ -918,9 +834,40 @@ const showIssueRow = computed(() => {
   return true;
 });
 
-function renderBubbleMarkdown(raw: string): string {
-  return renderChatMarkdown(raw || '');
+function renderBubbleMarkdown(id: string, raw: string): string {
+  return renderChatMarkdownForMessage(`tm:${id}`, raw || '');
 }
+
+/** 对话区渲染序列：气泡按时间排列，当前轮次的过程框插在最新一条用户提问之后（没有提问时放在最前） */
+const chatRows = computed<Array<{ key: string; turn: MissionChatTurn | null }>>(() => {
+  const turns = activeChatTurns.value;
+  const rows: Array<{ key: string; turn: MissionChatTurn | null }> = turns.map((turn) => ({ key: turn.id, turn }));
+  if (activeProcessTools.value.length === 0) return rows;
+  let anchor = -1;
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    if (turns[i]!.role === 'user') {
+      anchor = i;
+      break;
+    }
+  }
+  rows.splice(anchor + 1, 0, { key: '__proc__', turn: null });
+  return rows;
+});
+
+/** 面板内代码块复制（渲染器自带的复制按钮仅在对话页有处理器，这里用事件委托接上） */
+function onChatListClick(event: MouseEvent) {
+  const btn = (event.target as HTMLElement | null)?.closest<HTMLElement>('.code-block__copy');
+  if (!btn) return;
+  const code = btn.closest('.code-block')?.querySelector('code')?.textContent ?? '';
+  if (code) navigator.clipboard?.writeText(code).catch(() => {});
+}
+
+const runningAgent = computed<MissionAgentNode | null>(
+  () => props.mission.agents.find((a) => a.status === 'running') ?? chatTargetAgent.value,
+);
+const failedAgent = computed<MissionAgentNode | null>(
+  () => props.mission.agents.find((a) => a.status === 'alert') ?? activeAgent.value,
+);
 
 const draftSlotKey = computed(() => `${props.mission.id}::${chatTargetAgent.value?.id ?? 'default'}`);
 const steerText = computed({
@@ -931,26 +878,21 @@ const steerText = computed({
 });
 
 watch(
-  () => activeChatTurns.value.length,
-  (len, prevLen) => {
-    if (len > (prevLen ?? 0)) {
-      void nextTick(() => {
-        if (bodyEl.value) {
-          bodyEl.value.scrollTop = bodyEl.value.scrollHeight;
-        }
-      });
-    }
-  },
-);
-
-watch(
-  () => activeChatTurns.value.length,
-  (len, prev) => {
-    if (len > (prev ?? 0)) {
-      void nextTick(() => {
-        if (bodyEl.value) bodyEl.value.scrollTop = bodyEl.value.scrollHeight;
-      });
-    }
+  [
+    () => chatTargetAgent.value?.id ?? '',
+    () => activeChatTurns.value.length,
+    () => activeChatTurns.value.at(-1)?.content.length ?? 0,
+    () => activeProcessTools.value.length,
+  ],
+  ([agentId], [prevAgentId]) => {
+    const el = bodyEl.value;
+    if (!el) return;
+    // 只在本来就贴底或切换了对话对象时自动滚到底，用户上翻阅读时不强行拉回
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    if (!nearBottom && agentId === prevAgentId) return;
+    void nextTick(() => {
+      if (bodyEl.value) bodyEl.value.scrollTop = bodyEl.value.scrollHeight;
+    });
   },
 );
 
@@ -1108,6 +1050,16 @@ const inboxPrimary = computed<InboxAction | ''>(() =>
 
 const canReject = computed(() => Boolean(props.mission.inboxRow?.actions.includes('reject')));
 const hasFailedAgent = computed(() => props.mission.agents.some((a) => a.status === 'alert'));
+/** 重跑 / 换人重派只对真正已经停下的失败任务出现，绝不与「停止」同时可见 */
+const canRetry = computed(
+  () => !isMissionRunning.value && (hasFailedAgent.value || props.mission.status === 'alert'),
+);
+/** 交办验收 / 丢弃：只在执行已结束且没有挂起权限门时提供 */
+const canSettleDelegated = computed(() => {
+  const row = props.mission.delegatedRow;
+  if (!row || (!row.officeTaskId && !row.codingTaskId)) return false;
+  return row.state !== 'running' && !isMissionRunning.value && !pendingGateAgent.value;
+});
 
 function agentStatusLabel(ag: MissionAgentNode): string {
   if (ag.status === 'running' && ag.tokensPerSec !== null) {
@@ -1533,14 +1485,6 @@ defineExpose({ openReject });
   font-size: var(--nt-fs-micro);
 }
 
-.tm-diag__guide {
-  margin: 0;
-  max-width: 72ch;
-  color: var(--nt-text-1);
-  font-size: var(--nt-fs-caption);
-  line-height: 1.5;
-}
-
 .tm-quick-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1601,11 +1545,6 @@ defineExpose({ openReject });
   color: var(--nt-text-2);
   font-size: var(--nt-fs-caption);
   font-weight: 600;
-}
-
-.tm-sec-head__sub {
-  color: var(--nt-text-3);
-  font-size: var(--nt-fs-micro);
 }
 
 .tm-wf-grid {
@@ -2040,6 +1979,18 @@ defineExpose({ openReject });
   font-size: var(--nt-fs-micro);
 }
 
+/* 面板内代码块始终展开（渲染器的「展开 / 收起」提示只在对话页有处理器），内部限高滚动 */
+.tm-bubble__md :deep(.code-block__body) {
+  display: block !important;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.tm-bubble__md :deep(.code-block__collapsed-hint),
+.tm-bubble__md :deep(.code-block__collapse-hint) {
+  display: none !important;
+}
+
 .tm-diag__summary--clamp {
   display: -webkit-box;
   overflow: hidden;
@@ -2135,12 +2086,18 @@ defineExpose({ openReject });
   display: flex;
   align-items: center;
   gap: var(--nt-space-2);
+  width: 100%;
   padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   font-size: var(--nt-fs-micro);
+  text-align: left;
   cursor: pointer;
 }
 
-.tm-chat-proc__item + .tm-chat-proc__item {
+.tm-chat-proc__list > li + li {
   border-top: 1px dashed var(--nt-border-0);
 }
 
@@ -2304,6 +2261,13 @@ defineExpose({ openReject });
 
 .tm-chat-bar__input:focus {
   border-color: var(--nt-accent-border);
+}
+
+.tm-chat-bar__input:focus-visible,
+.tm-chat-proc__item:focus-visible,
+.tm-wf-card__main:focus-visible {
+  outline: 2px solid var(--nt-accent);
+  outline-offset: 2px;
 }
 
 .tm-chat-bar__input::placeholder {

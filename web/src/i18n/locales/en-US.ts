@@ -11271,6 +11271,7 @@ export default {
       gateApproved: 'Permission approved; continuing execution',
       gateDenied: 'Permission request denied',
       stopRun: 'Stop',
+      chatMe: 'Me',
       stopSent: 'Stopped execution for {name}',
       procRunning: 'Executing process steps',
       procDone: 'Executed reasoning & tool steps',

@@ -188,7 +188,7 @@ describe('classifyDelegated', () => {
     expect(rows[1]?.title).toBe('竞品周报已完成');
   });
 
-  it('drops reviewed, cancelled and long-finished tasks', () => {
+  it('drops reviewed and long-finished tasks, but keeps a user-stopped thread visible', () => {
     const old = new Date(NOW.getTime() - DELEGATED_WINDOW_MS - 60_000).toISOString();
     const rows = classifyDelegated(
       [
@@ -200,7 +200,8 @@ describe('classifyDelegated', () => {
       ],
       NOW,
     );
-    expect(rows).toEqual([]);
+    // 点了「停止」的对话不能直接消失（否则整段对话连同卡片一起不见），以「卡住」态保留待重跑或丢弃
+    expect(rows.map((r) => [r.id, r.state])).toEqual([['cancelled', 'stuck']]);
   });
 
   it('uses the first line of the prompt and clips long titles', () => {

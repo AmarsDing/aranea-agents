@@ -197,6 +197,18 @@ export function useTodaySide(scope: 'all' | 'tasks' = 'all') {
       // 已挂在工作台交办下的编码任务：它所在的整个对话线程（含后续追问轮次）都归交办卡，不再单独成卡
       const roots = codingThreadRoots(coding.value);
       const linkedRoots = new Set([...linkedCodingIds].map((id) => roots.get(id) ?? id));
+      // 交办卡也带上整条线程：右侧对话显示全部轮次，验收时一并处理，旧轮次的「任务验收」不再单独成卡
+      for (const row of rows) {
+        if (!row.officeTaskId || !row.codingTaskId) continue;
+        const root = roots.get(row.codingTaskId) ?? row.codingTaskId;
+        const thread = coding.value
+          .filter((c) => c.id && (roots.get(c.id) ?? c.id) === root)
+          .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
+        if (thread.length > 0) {
+          row.threadTaskIds = thread.map((c) => c.id!);
+          row.codingTaskId = row.threadTaskIds[row.threadTaskIds.length - 1];
+        }
+      }
       const standaloneCoding =
         linkedRoots.size > 0
           ? coding.value.filter((ct) => !ct.id || !linkedRoots.has(roots.get(ct.id) ?? ct.id))

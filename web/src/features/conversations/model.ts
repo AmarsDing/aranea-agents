@@ -276,6 +276,13 @@ export function extractUserPrompt(rawPrompt: string): ParsedCodingPrompt {
     }
   }
 
+  // 1b. 前端兜底重派时拼成的「原要求\n\n[Follow-up]\n新要求」：只把最后一段当本轮提问，前文作为上一轮要求
+  const followIdx = body.lastIndexOf('\n[Follow-up]\n');
+  if (followIdx >= 0) {
+    if (!previousAsk) previousAsk = cleanHeadline(body.slice(0, followIdx));
+    body = body.slice(followIdx + '\n[Follow-up]\n'.length).trim();
+  }
+
   // 2. 拆解会话中心结构化派单外壳（【任务】… / 【补充】… / 【做完交回】…）
   if (body.startsWith('【任务】')) {
     const delivIdx = body.indexOf('\n【做完交回】');

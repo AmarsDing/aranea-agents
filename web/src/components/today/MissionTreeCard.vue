@@ -61,7 +61,7 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AgentAvatarQ from '../avatar/AgentAvatarQ.vue';
 import { clock } from '../../features/today/logic';
-import type { MissionAgentNode, MissionItem, MissionToolSpan } from '../../features/today/liveMission';
+import type { MissionAgentNode, MissionItem } from '../../features/today/liveMission';
 import { formatUsdCompact } from '../../features/usage/moneyFormat';
 
 const props = defineProps<{
@@ -70,8 +70,6 @@ const props = defineProps<{
   isActiveParent: boolean;
   /** 仅当前卡片被选中时传入有效 agentId，未选中卡片恒定为空串，避免切换时全表重渲染 */
   selectedAgentId: string;
-  /** 仅当前卡片处于 tool 选中态时传入有效 toolId，其余恒定为空串 */
-  selectedToolId: string;
   /** 仅运行中/演练任务接收真实秒级时钟，静态历史任务恒定传 0 */
   elapsedTick: number;
 }>();
@@ -79,7 +77,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   pickTask: [mission: MissionItem];
   pickAgent: [mission: MissionItem, agent: MissionAgentNode];
-  pickTool: [mission: MissionItem, agent: MissionAgentNode, tool: MissionToolSpan];
 }>();
 
 const { t } = useI18n();
@@ -106,7 +103,8 @@ const costLabel = computed(() => {
 
 const statusMetaLabel = computed(() => {
   const m = props.mission;
-  const runner = m.agents.find((a) => a.status === 'running' && a.tokensPerSec !== null);
+  // 文字与颜色同源：只有任务整体处于运行中时才追加实时速率
+  const runner = m.status === 'running' ? m.agents.find((a) => a.status === 'running' && a.tokensPerSec !== null) : null;
   if (runner) return `${t('today.mission.status.running')} · ${runner.tokensPerSec} tok/s`;
   return t(`today.mission.status.${m.status}`);
 });
@@ -267,6 +265,10 @@ function agentTipText(ag: MissionAgentNode): string {
 
 .tm-avatar-chip--running {
   border-color: var(--nt-run);
+}
+
+.tm-avatar-chip--watch {
+  border-color: var(--nt-warn);
 }
 
 .tm-avatar-chip--alert {
