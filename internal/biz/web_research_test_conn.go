@@ -39,7 +39,11 @@ type WebResearchTester interface {
 	TestConnection(ctx context.Context, cfg WebResearchTestConfig) (WebResearchTestProbeResult, error)
 }
 
-// TestWebResearch probes Tavily/SerpAPI using form values, falling back to stored settings and env.
+type webResearchProviderKeyFallback interface {
+	ResolveProviderAPIKey(ctx context.Context, provider string) string
+}
+
+// TestWebResearch probes DeepSeek/Tavily/SerpAPI using form values, falling back to stored settings and env.
 func (u *SystemSettingUsecase) TestWebResearch(ctx context.Context, patch WebResearchSetting, formAPIKey string) (WebResearchTestResult, error) {
 	if u.webResearchTester == nil {
 		return WebResearchTestResult{}, apierror.BadRequest("WEB_RESEARCH", "web research tester not configured")
@@ -50,6 +54,14 @@ func (u *SystemSettingUsecase) TestWebResearch(ctx context.Context, patch WebRes
 	}
 	merged := ApplyWebResearchPatch(stored, patch, false)
 	apiKey := strings.TrimSpace(formAPIKey)
+	if apiKey == "" && strings.EqualFold(strings.TrimSpace(merged.Provider), strings.TrimSpace(stored.Provider)) {
+		apiKey = strings.TrimSpace(stored.APIKey)
+	}
+	if apiKey == "" && strings.EqualFold(strings.TrimSpace(merged.Provider), "deepseek") {
+		if fb, ok := u.repo.(webResearchProviderKeyFallback); ok {
+			apiKey = strings.TrimSpace(fb.ResolveProviderAPIKey(ctx, "deepseek"))
+		}
+	}
 	if apiKey == "" {
 		apiKey = strings.TrimSpace(stored.APIKey)
 	}

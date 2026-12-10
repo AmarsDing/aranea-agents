@@ -26,10 +26,11 @@ const testPrompt = "Reply with exactly OK and nothing else"
 
 // defaultTestArgs 是各家非交互模式（打印一次回复就退出）的参数，2026-11-20 实测或取自各家文档。
 var defaultTestArgs = map[string][]string{
-	"claude":    {"-p", "{prompt}"},
-	"codex":     {"exec", "--skip-git-repo-check", "{prompt}"},
-	"gemini":    {"-p", "{prompt}"},
-	"grok":      {"-p", "{prompt}"},
+	"claude":      {"-p", "{prompt}"},
+	"codex":       {"exec", "--skip-git-repo-check", "{prompt}"},
+	"gemini":      {"-p", "{prompt}"},
+	"antigravity": {"-p", "{prompt}"},
+	"grok":        {"-p", "{prompt}"},
 	"cursor":    {"-p", "--trust", "{prompt}"},
 	"trae":      {"exec", "{prompt}"},
 	"codebuddy": {"-p", "{prompt}"},

@@ -159,6 +159,8 @@ export interface BuildMissionTreeInput {
 }
 
 const CODING_TOOL_META: Record<string, { name: string; iconId: string }> = {
+  antigravity: { name: 'Antigravity', iconId: 'antigravity' },
+  agy: { name: 'Antigravity', iconId: 'antigravity' },
   claude: { name: 'Claude Code', iconId: 'claude' },
   claude_code: { name: 'Claude Code', iconId: 'claude' },
   cc: { name: 'Claude Code', iconId: 'claude' },
@@ -169,23 +171,30 @@ const CODING_TOOL_META: Record<string, { name: string; iconId: string }> = {
   wb: { name: 'WorkBuddy', iconId: 'codebuddy' },
   cursor: { name: 'Cursor CLI', iconId: 'cursor' },
   doubao: { name: '豆包 CLI', iconId: 'doubao' },
-  deepseek: { name: 'DeepSeek', iconId: 'deepseek' },
-  ds: { name: 'DeepSeek', iconId: 'deepseek' },
+  deepseek: { name: 'DeepSeek Harness', iconId: 'deepseek' },
+  deepseek_harness: { name: 'DeepSeek Harness', iconId: 'deepseek' },
+  dsh: { name: 'DeepSeek Harness', iconId: 'deepseek' },
+  ds: { name: 'DeepSeek Harness', iconId: 'deepseek' },
   gemini: { name: 'Gemini CLI', iconId: 'gemini' },
   grok: { name: 'Grok', iconId: 'grok' },
   gk: { name: 'Grok', iconId: 'grok' },
+  qoder: { name: 'Qoder CLI', iconId: 'qoder' },
   qwen: { name: 'Qwen CLI', iconId: 'qwen' },
   trae: { name: 'Trae', iconId: 'trae' },
   kimi: { name: 'Kimi CLI', iconId: 'kimi' },
   copilot: { name: 'Copilot CLI', iconId: 'copilot' },
+  opencode: { name: 'OpenCode', iconId: 'opencode' },
+  amp: { name: 'Amp', iconId: 'amp' },
+  droid: { name: 'Droid', iconId: 'droid' },
 };
 
-/** 识别不可读的内部 Agent ID / 键名（如 __company_lead_xxx__、UUID、下划线编码键），绝不向界面直出 */
+/** 识别不可读的内部 Agent ID / 键名（如 __company_lead_xxx__、UUID、cli_xxx、下划线编码键），绝不向界面直出 */
 export function isRawAgentIdentifier(value: string): boolean {
   const v = value.trim();
   if (!v) return true;
   if (v.startsWith('__') || v.endsWith('__')) return true;
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(v)) return true;
+  if (/^(cli|fleet)[_:-][a-z0-9_-]+$/i.test(v)) return true;
   if (/^(ag|agent|usr|node|pos|dept|comp)[_-][a-z0-9_-]{3,}$/i.test(v)) return true;
   if (/^[a-z0-9]+([_.:-][a-z0-9]+){2,}$/i.test(v)) return true;
   return false;
@@ -232,13 +241,26 @@ export function humanizeAgentKey(
 } {
   const trimmed = rawKey.trim();
   const lower = trimmed.toLowerCase();
-  const toolHit = CODING_TOOL_META[lower];
+  const strippedToolKey = lower.replace(/^(fleet:|cli[_:-])/, '');
+  const toolHit = CODING_TOOL_META[lower] ?? CODING_TOOL_META[strippedToolKey];
   if (toolHit) {
     return {
       id: '',
       name: toolHit.name,
       avatarIcon: '',
       toolLogoSrc: toolIcon(toolHit.iconId),
+      model: 'ACP CLI',
+      contextWindow: null,
+      isCodingTool: true,
+    };
+  }
+  if (/^(fleet:|cli[_:-])/i.test(trimmed) && strippedToolKey) {
+    const label = `${strippedToolKey.charAt(0).toUpperCase()}${strippedToolKey.slice(1)} CLI`;
+    return {
+      id: '',
+      name: label,
+      avatarIcon: '',
+      toolLogoSrc: toolIcon(strippedToolKey),
       model: 'ACP CLI',
       contextWindow: null,
       isCodingTool: true,
@@ -791,6 +813,33 @@ export function codingEventsToTrace(task: CodingTask | null, events: readonly Co
     tokensPerSec = Math.max(1, Math.min(160, Math.round(recentTokens / windowSec)));
   }
 
+  const messages: MissionChatTurn[] = [];
+  if (task?.prompt?.trim()) {
+    const cleanPrompt = task.prompt
+      .trim()
+      .replace(/^【任务】\s*/, '')
+      .slice(0, 600);
+    if (cleanPrompt) {
+      messages.push({
+        id: `ct-prompt:${task.id ?? '0'}`,
+        role: 'user',
+        speaker: 'Me',
+        content: cleanPrompt,
+        createdAt: task.createdAt ?? '',
+      });
+    }
+  }
+  const replyText = (task?.summary || task?.error || '').trim();
+  if (replyText) {
+    messages.push({
+      id: `ct-reply:${task?.id ?? '0'}`,
+      role: 'assistant',
+      speaker: task?.agentKey ? humanizeAgentKey(task.agentKey, new Map()).name : 'CLI',
+      content: replyText.slice(0, 900),
+      createdAt: task?.completedAt || task?.lastActiveAt || task?.createdAt || '',
+    });
+  }
+
   return {
     status: mappedStatus,
     tokensPerSec,
@@ -799,6 +848,7 @@ export function codingEventsToTrace(task: CodingTask | null, events: readonly Co
     reasoning,
     streamLines: streamLines.slice(-10),
     tools: tools.slice(-12),
+    ...(messages.length > 0 ? { messages } : {}),
   };
 }
 
@@ -836,15 +886,46 @@ export type MissionTraceApplyCache = Map<string, MissionTraceCacheEntry>;
 
 const EMPTY_TRACES: ReadonlyMap<string, AgentTraceSnapshot> = new Map();
 
-function resolveFirstTrace(
+function resolveMergedTrace(
   keys: readonly string[],
   traces: ReadonlyMap<string, AgentTraceSnapshot>,
 ): AgentTraceSnapshot | undefined {
-  for (const k of keys) {
-    const hit = traces.get(k);
-    if (hit) return hit;
+  let merged: AgentTraceSnapshot | undefined;
+  // keys 按优先级从高到低排列；从低到高叠加以保证高优先级（如 mission-agent 局部对话态）覆盖低优先级
+  for (let idx = keys.length - 1; idx >= 0; idx -= 1) {
+    const hit = traces.get(keys[idx]!);
+    if (!hit) continue;
+    if (!merged) {
+      merged = hit;
+    } else {
+      merged = {
+        ...merged,
+        ...hit,
+        tools: hit.tools && hit.tools.length > 0 ? hit.tools : merged.tools,
+        streamLines: hit.streamLines && hit.streamLines.length > 0 ? hit.streamLines : merged.streamLines,
+        messages:
+          hit.messages && hit.messages.length > 0
+            ? merged.messages && merged.messages.length > 0 && hit.messages !== merged.messages
+              ? mergeTurnLists(merged.messages, hit.messages)
+              : hit.messages
+            : merged.messages,
+      };
+    }
   }
-  return undefined;
+  return merged;
+}
+
+function mergeTurnLists(base: readonly MissionChatTurn[], overlay: readonly MissionChatTurn[]): MissionChatTurn[] {
+  const out = [...base];
+  for (const turn of overlay) {
+    const dup = out.some(
+      (existing) =>
+        existing.id === turn.id ||
+        (existing.role === turn.role && existing.content.trim() === turn.content.trim() && !turn.pending),
+    );
+    if (!dup) out.push(turn);
+  }
+  return out.slice(-16);
 }
 
 function applyTraceToAgent(
@@ -933,13 +1014,22 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
     return normAgentsCache;
   };
 
-  // 1. 实时交办与编码运行任务（同项目并行多路编码 Agent 自动聚合为一张多 Agent 协同任务卡）
-  const groupedCodingIdxByProject = new Map<string, number>();
-  const projectCodingCounts = new Map<string, number>();
-  for (const del of input.delegatedRows) {
+  // 1. 实时交办与编码运行任务（仅同一 officeTaskId 或同一父会话下的多路并行编码 Agent 才聚合，绝不把同目录的不同独立任务混成一张卡）
+  const groupedCodingIdxByParent = new Map<string, number>();
+  const parentCodingCounts = new Map<string, number>();
+  const codingParentGroupKey = (del: DelegatedRow): string => {
+    if (del.officeTaskId) return `office:${del.officeTaskId}`;
+    if (del.sessionId) return `session:${del.sessionId}`;
     const cTask = codingById.get(del.codingTaskId || del.id);
     const proj = cTask?.projectName?.trim() || '';
-    if (proj) projectCodingCounts.set(proj, (projectCodingCounts.get(proj) ?? 0) + 1);
+    if (proj && cTask?.worktreeBranch?.trim() && (del.state === 'running' || Boolean(del.waiting))) {
+      return `wt-proj:${proj}`;
+    }
+    return '';
+  };
+  for (const del of input.delegatedRows) {
+    const gKey = codingParentGroupKey(del);
+    if (gKey) parentCodingCounts.set(gKey, (parentCodingCounts.get(gKey) ?? 0) + 1);
   }
 
   for (const del of input.delegatedRows) {
@@ -962,13 +1052,18 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
           contextWindow: byIdHit.contextWindow,
           isCodingTool: false,
         }
-      : humanizeAgentKey(rawKey.replace(/^fleet:/, ''), input.agentByKey, del.agentKey);
+      : humanizeAgentKey(rawKey, input.agentByKey, del.agentKey);
 
     const fallbackTools: MissionToolSpan[] = [];
     if (coding && (coding.worktreeBranch || coding.lastExcerpt || coding.error)) {
+      const spanName = coding.worktreeBranch
+        ? `worktree:${coding.worktreeBranch}`
+        : (coding.error ?? '').startsWith('spawn failed')
+          ? 'acp_spawn'
+          : 'acp_exec';
       fallbackTools.push({
         id: `${missionId}:pty:0`,
-        name: coding.worktreeBranch || coding.projectName || resolved.name,
+        name: spanName,
         kind: 'pty',
         status,
         durationMs: null,
@@ -981,13 +1076,15 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
 
     const rawAct = coding?.lastExcerpt || coding?.error || del.detail || '';
     const activeSid = del.sessionId || coding?.sessionId || '';
-    const agentTraceKeys: string[] = [];
+    const agentNodeId = `${missionId}:ag:0`;
+    const localTurnKey = `mission-agent:${missionId}:${resolved.id || agentNodeId}`;
+    const agentTraceKeys: string[] = [localTurnKey];
     if (coding?.id) agentTraceKeys.push(`coding:${coding.id}`);
     if (activeSid) agentTraceKeys.push(`session:${activeSid}`);
     if (resolved.id) agentTraceKeys.push(`agent:${resolved.id}`);
 
     const agentNode: MissionAgentNode = {
-      id: `${missionId}:ag:0`,
+      id: agentNodeId,
       agentId: resolved.id,
       sessionId: activeSid,
       codingTaskId: coding?.id ?? '',
@@ -1015,11 +1112,11 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
     };
 
     const projName = coding?.projectName?.trim() || '';
-    if (projName && (projectCodingCounts.get(projName) ?? 0) > 1) {
-      const existingIdx = groupedCodingIdxByProject.get(projName);
+    const parentGroupKey = codingParentGroupKey(del);
+    if (parentGroupKey && (parentCodingCounts.get(parentGroupKey) ?? 0) > 1) {
+      const existingIdx = groupedCodingIdxByParent.get(parentGroupKey);
       if (existingIdx !== undefined) {
         const targetRec = out[existingIdx]!;
-        // 若同名编码工具多 worktree 并行，补充分支后缀区分
         if (
           coding?.worktreeBranch &&
           targetRec.mission.agents.some((existing) => existing.displayName === agentNode.displayName)
@@ -1037,7 +1134,7 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
         }
         continue;
       }
-      groupedCodingIdxByProject.set(projName, out.length);
+      groupedCodingIdxByParent.set(parentGroupKey, out.length);
     }
 
     const agents: MissionAgentNode[] = [agentNode];
@@ -1046,17 +1143,23 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
     const diagKind: MissionDiagnosisKind =
       del.state === 'running' ? 'delegated_running' : del.state === 'review' ? 'delegated_review' : 'delegated_stuck';
     const treeKey = del.sessionId ? `tree:${del.sessionId}` : '';
-    const watchKeys = treeKey ? [treeKey, ...agentTraceKeys] : [...agentTraceKeys];
-    const displayTitle =
-      projName && (projectCodingCounts.get(projName) ?? 0) > 1 && !del.title.includes(projName)
-        ? `${del.title} · ${projName}`
-        : del.title;
+    const missionTraceKey = `mission:${missionId}`;
+    const watchKeys = [missionTraceKey, ...(treeKey ? [treeKey] : []), ...agentTraceKeys];
+    const chatDeepLink = del.to.startsWith('/chat')
+      ? del.to
+      : activeSid
+        ? `/chat?session=${encodeURIComponent(activeSid)}`
+        : del.officeTaskId
+          ? `/chat?task=${encodeURIComponent(`office:${del.officeTaskId}`)}`
+          : coding?.id
+            ? `/chat?task=${encodeURIComponent(`auto:bridge:${coding.id}`)}`
+            : '';
 
     out.push({
       mission: {
         id: missionId,
         origin: 'delegated',
-        title: displayTitle,
+        title: del.title,
         summary: cleanText,
         errorCode,
         diagnosisKind: diagKind,
@@ -1070,7 +1173,7 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
         dueAt: '',
         activeSince: coding?.createdAt || del.at,
         link: del.to,
-        sessionLink: del.to.startsWith('/chat') ? del.to : '',
+        sessionLink: chatDeepLink,
         inboxRow: null,
         delegatedRow: del,
         reasons: [],
@@ -1079,7 +1182,7 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
         agents,
       },
       treeKey,
-      missionTraceKey: '',
+      missionTraceKey,
       isException: false,
       cleanText,
       agentMetas: [{ traceKeys: agentTraceKeys, fallbackTools, dedupTitle: del.title }],
@@ -1125,10 +1228,11 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
           ceoNode.activity = ceoReason ? stripRedundantCompany(ceoReason, effectiveCompany) : cleanText;
         }
         if (!ceoNode.reasoning) ceoNode.reasoning = cleanText || row.summary;
+        const localKey = `mission-agent:${missionId}:${company.ceo.id}`;
         const tKey = `agent:${company.ceo.id}`;
-        watchKeys.push(tKey);
+        watchKeys.push(localKey, tKey);
         agents.push(ceoNode);
-        agentMetas.push({ traceKeys: [tKey], isCeoLead: true });
+        agentMetas.push({ traceKeys: [localKey, tKey], isCeoLead: true });
       }
 
       // 将各部门负责人（dept.lead 或首名代表）纳入协同拓扑，使多个 Agent 的执行/在岗情况一目了然
@@ -1166,10 +1270,11 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
         if (!node.activity && mentionedReason) {
           node.activity = dept.name ? mentionedReason.replace(dept.name, '').trim() : mentionedReason;
         }
+        const localKey = `mission-agent:${missionId}:${rep.id}`;
         const tKey = `agent:${rep.id}`;
-        watchKeys.push(tKey);
+        watchKeys.push(localKey, tKey);
         agents.push(node);
-        agentMetas.push({ traceKeys: [tKey] });
+        agentMetas.push({ traceKeys: [localKey, tKey] });
       }
     }
 
@@ -1195,11 +1300,13 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
         }
       }
       const cleanName = stripRedundantCompany(resolved.name, effectiveCompany, fallbackRole);
-      const tKeys = resolved.id ? [`agent:${resolved.id}`] : [];
-      if (resolved.id) watchKeys.push(`agent:${resolved.id}`);
+      const primaryNodeId = `${missionId}:ag:primary`;
+      const localKey = `mission-agent:${missionId}:${resolved.id || primaryNodeId}`;
+      const tKeys = resolved.id ? [localKey, `agent:${resolved.id}`] : [localKey];
+      watchKeys.push(...tKeys);
 
       agents.push({
-        id: `${missionId}:ag:primary`,
+        id: primaryNodeId,
         agentId: resolved.id,
         sessionId: '',
         codingTaskId: '',
@@ -1351,8 +1458,8 @@ export function applyMissionTraces(
       let changedAgent = false;
       nextAgents = rec.mission.agents.map((ag, idx) => {
         const meta = rec.agentMetas[idx] ?? { traceKeys: [] };
-        const t = resolveFirstTrace(meta.traceKeys, traces);
-        const mTraceForAg = idx === 0 && rec.mission.origin === 'inbox' ? missionTrace : undefined;
+        const t = resolveMergedTrace(meta.traceKeys, traces);
+        const mTraceForAg = idx === 0 ? missionTrace : undefined;
         if (!t && !mTraceForAg) return ag;
         changedAgent = true;
         return applyTraceToAgent(ag, t, mTraceForAg, meta, rec.isException);
@@ -1374,10 +1481,11 @@ export function applyMissionTraces(
             : 'approval_gate';
       const linkedSid = missionTrace?.sessionId || nextAgents[0]?.sessionId || '';
       const linkedAid = nextAgents[0]?.agentId || '';
-      const sessionLink =
-        linkedSid && linkedAid
+      const sessionLink = linkedSid
+        ? linkedAid
           ? `/chat?session=${encodeURIComponent(linkedSid)}&agent=${encodeURIComponent(linkedAid)}`
-          : '';
+          : `/chat?session=${encodeURIComponent(linkedSid)}`
+        : '';
       nextMission = {
         ...rec.mission,
         diagnosisKind: diagKind,

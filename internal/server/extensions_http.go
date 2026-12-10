@@ -56,6 +56,7 @@ func (e *ExtensionsEndpoints) RegisterOnKratos(srv *kratoshttp.Server) {
 	srv.HandleFunc("/v1/extensions/mcphub/search", e.handleMCPHubSearch)
 	srv.HandleFunc("/v1/extensions/fleet/checkpoints", e.handleCheckpoints)
 	srv.HandleFunc("/v1/extensions/fleet/quota-pace", e.handleQuotaPace)
+	srv.HandleFunc("/v1/extensions/fleet/presets", e.handleFleetPresets)
 	srv.HandleFunc("/v1/extensions/discussion/recommend", e.handleDiscussionRecommend)
 	srv.HandleFunc("/v1/extensions/handoff/preview", e.handleHandoffPreview)
 	srv.HandleFunc("/v1/extensions/sourceauto/simulate", e.handleSourceAutoSimulate)
@@ -465,4 +466,44 @@ func (e *ExtensionsEndpoints) handleListMembers(w http.ResponseWriter, r *http.R
 		out = append(out, v)
 	}
 	writeExtJSON(w, http.StatusOK, map[string]any{"members": out})
+}
+
+func (e *ExtensionsEndpoints) handleFleetPresets(w http.ResponseWriter, r *http.Request) {
+	principal, _, ok := e.requireAuthenticatedAdmin(w, r)
+	if !ok {
+		return
+	}
+	if !principal.HasPermission("coding.manage") {
+		writeExtError(w, http.StatusForbidden, "coding.manage permission required")
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		writeExtJSON(w, http.StatusOK, map[string]any{
+			"cli_root": fleet.CLIRoot(),
+			"items":    fleet.ListPresetConfigs(),
+		})
+	case http.MethodPost, http.MethodPut:
+		var body fleet.AgentPreset
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
+			writeExtError(w, http.StatusBadRequest, "invalid preset JSON: "+err.Error())
+			return
+		}
+		saved, err := fleet.UpsertCustomPreset(body)
+		if err != nil {
+			writeExtError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeExtJSON(w, http.StatusOK, map[string]any{"preset": saved})
+	case http.MethodDelete:
+		id := strings.TrimSpace(r.URL.Query().Get("id"))
+		if err := fleet.DeleteCustomPreset(id); err != nil {
+			writeExtError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeExtJSON(w, http.StatusOK, map[string]any{"deleted": id})
+	default:
+		writeExtError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
 }

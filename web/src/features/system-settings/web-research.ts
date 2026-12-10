@@ -11,7 +11,7 @@ export type WebResearchFormState = {
 };
 
 export const DEFAULT_WEB_RESEARCH_FORM: WebResearchFormState = {
-  provider: 'tavily',
+  provider: 'deepseek',
   api_key: '',
   max_results: 8,
   fetch_top: 5,
@@ -21,6 +21,7 @@ export const DEFAULT_WEB_RESEARCH_FORM: WebResearchFormState = {
 };
 
 export const WEB_RESEARCH_PROVIDER_OPTIONS = [
+  { label: 'DeepSeek Search', value: 'deepseek' },
   { label: 'Tavily', value: 'tavily' },
   { label: 'SerpAPI', value: 'serpapi' },
 ] as const;

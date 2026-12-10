@@ -84,6 +84,9 @@ func remoteVersion(ctx context.Context, p AgentPreset) (string, error) {
 	if pkgs, ok := strings.CutPrefix(p.Install, "npm:"); ok {
 		return npmLatest(ctx, strings.Fields(pkgs)[0])
 	}
+	if cmdLine, ok := strings.CutPrefix(p.Install, "cmd:"); ok {
+		return "", fmt.Errorf("该工具通过自带命令（%s）自更新，直接点「更新」执行即可", strings.TrimSpace(cmdLine))
+	}
 	switch p.Install {
 	case "cursor":
 		script, err := httpText(ctx, cursorScriptURL)
@@ -130,7 +133,7 @@ func npmLatest(ctx context.Context, pkg string) (string, error) {
 // checkUpdatesDue 给满 24 小时没查过的一键安装工具查一次更新（启动时与每小时一次）。
 func (u *Usecase) checkUpdatesDue() {
 	for _, p := range ListPresets() {
-		if p.ID == "shell" || !p.Available || p.Install == "" || u.ctx.Err() != nil {
+		if p.ID == "shell" || !p.Available || p.Install == "" || strings.HasPrefix(p.Install, "cmd:") || u.ctx.Err() != nil {
 			continue
 		}
 		if set := u.GetAgentSetting(u.ctx, p.ID); updateDue(set.LatestCheckedAt, time.Now()) {

@@ -81,6 +81,10 @@
         @toggle-demo="onToggleMissionDemo"
         @toggle-focus="onToggleMissionFocus"
         @retry-sim="onRetryMissionSim"
+        @retry-mission="onRetryMission"
+        @reassign-mission="onReassignMission"
+        @open-chat="onOpenMissionChat"
+        @open-detail="onOpenMissionDetail"
         @confirm-gate="onConfirmMissionGate"
         @item-contextmenu="openMissionContextMenu"
       />
@@ -151,6 +155,15 @@
       @say="say"
     />
 
+    <CodingTaskDetailDrawer
+      :open="Boolean(codingDetailId)"
+      :task-id="codingDetailId"
+      :run="codingDetailRun"
+      @close="codingDetailId = ''"
+      @changed="onTaskChangedInDrawer"
+      @say="say"
+    />
+
     <ProjectFormDialog
       :open="projectFormOpen"
       :project="editingProject"
@@ -197,6 +210,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { Notify } from 'quasar';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import ProjectDetailDrawer from '../components/today/ProjectDetailDrawer.vue';
@@ -208,6 +222,7 @@ import TodayWeekSchedule from '../components/today/TodayWeekSchedule.vue';
 import TaskCreateDialog from '../components/tasks/TaskCreateDialog.vue';
 import AppContextMenu, { type AppContextMenuItem } from '../components/common/AppContextMenu.vue';
 import { shouldAllowNativeContextMenu } from '../composables/useContextMenuGuard';
+import CodingTaskDetailDrawer from '../features/tasks/components/CodingTaskDetailDrawer.vue';
 import TaskDetailDrawer from '../features/tasks/components/TaskDetailDrawer.vue';
 import { openAssign } from '../features/conversations/assign';
 import type { InboxAction, InboxItemRow } from '../features/approval/api';
@@ -527,6 +542,7 @@ const taskProps = computed(() => ({
 
 // ——— 任务详情抽屉 ———
 const detailId = ref('');
+const codingDetailId = ref('');
 const lastDetail = ref<OfficeTaskRow | null>(null);
 const detailTask = computed(() => {
   const hit = [...side.tasks.value, ...side.aiTasks.value].find((task) => task.id === detailId.value);
@@ -538,8 +554,17 @@ watch(detailTask, (task) => {
 const detailRun = computed(
   () => side.delegated.value.find((row) => row.officeTaskId && row.officeTaskId === detailId.value) ?? null,
 );
+const codingDetailRun = computed(
+  () =>
+    side.delegated.value.find(
+      (row) => !row.officeTaskId && (row.codingTaskId === codingDetailId.value || row.id === codingDetailId.value),
+    ) ?? null,
+);
 function openTask(task: OfficeTaskRow | null) {
-  if (task) detailId.value = task.id;
+  if (task) {
+    codingDetailId.value = '';
+    detailId.value = task.id;
+  }
 }
 
 function onTaskCreated(payload: { task: OfficeTaskRow; dispatched: boolean; link?: string; warning?: string }) {
@@ -602,15 +627,82 @@ async function onConfirmMissionGate(mission: MissionItem, agent: MissionAgentNod
   if (res.message) say(res.message, !res.ok);
 }
 
-async function onMissionSteer(mission: MissionItem, agent: MissionAgentNode, text: string) {
+async function onMissionSteer(
+  mission: MissionItem,
+  agent: MissionAgentNode,
+  text: string,
+  done?: (ok: boolean) => void,
+) {
   if (steerBusy.value) return;
   steerBusy.value = true;
   try {
     const res = await liveMission.steerAgent(mission, agent, text);
-    if (res.ok) say(t('today.mission.steerSent', { name: agent.displayName }));
-    else if (res.message) say(res.message, true);
+    done?.(res.ok);
+    if (res.ok) {
+      say(t('today.mission.steerSent', { name: agent.displayName }));
+    } else if (res.message) {
+      say(res.message, true);
+      Notify.create({ type: 'negative', message: res.message });
+    }
   } finally {
     steerBusy.value = false;
+  }
+}
+
+async function onRetryMission(mission: MissionItem, agent: MissionAgentNode | null) {
+  if (steerBusy.value) return;
+  steerBusy.value = true;
+  try {
+    const res = await liveMission.retryMission(mission, agent);
+    if (res.ok) {
+      const msg = res.message || t('today.mission.retryDispatched');
+      say(msg);
+      Notify.create({ type: 'positive', message: msg });
+    } else if (res.message) {
+      say(res.message, true);
+      Notify.create({ type: 'negative', message: res.message });
+    }
+  } finally {
+    steerBusy.value = false;
+  }
+}
+
+function onReassignMission(mission: MissionItem, agent: MissionAgentNode | null) {
+  const target = agent ?? mission.agents[0] ?? null;
+  openAssign({
+    text: mission.title,
+    to: target?.role === 'coding_worker' ? 'tool' : undefined,
+  });
+}
+
+async function onOpenMissionChat(mission: MissionItem, agent: MissionAgentNode | null) {
+  const res = await liveMission.resolveConversationRoute(mission, agent);
+  if (res.ok && res.to) {
+    void router.push(res.to);
+  } else if (res.message) {
+    say(res.message, true);
+    Notify.create({ type: 'negative', message: res.message });
+  }
+}
+
+function onOpenMissionDetail(mission: MissionItem) {
+  const officeId = mission.delegatedRow?.officeTaskId || '';
+  if (officeId) {
+    codingDetailId.value = '';
+    detailId.value = officeId;
+    return;
+  }
+  const codingId =
+    mission.delegatedRow?.codingTaskId ||
+    mission.agents.find((a) => a.codingTaskId)?.codingTaskId ||
+    '';
+  if (codingId) {
+    detailId.value = '';
+    codingDetailId.value = codingId;
+    return;
+  }
+  if (mission.link) {
+    void router.push(mission.link);
   }
 }
 
@@ -1040,7 +1132,13 @@ function onContextMenuAction(action: string) {
   }
 
   if (tgt.kind === 'run') {
-    if (action === 'openRun') openTask(tgt.task);
+    if (action === 'openRun') {
+      if (tgt.task) openTask(tgt.task);
+      else if (tgt.run.codingTaskId || tgt.run.id) {
+        detailId.value = '';
+        codingDetailId.value = tgt.run.codingTaskId || tgt.run.id;
+      }
+    }
     else if (action === 'acceptRun') void onAccept(tgt.run);
     else if (action === 'openRunSession' && tgt.run.sessionId) {
       const owner = tgt.run.assigneeKind === 'team' ? 'team' : 'agent';

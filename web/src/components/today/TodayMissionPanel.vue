@@ -173,6 +173,10 @@
         @accept-delegated="emit('acceptDelegated', $event)"
         @steer="onStageSteer"
         @retry-sim="emit('retrySim', $event)"
+        @retry-mission="onStageRetryMission"
+        @reassign-mission="onStageReassignMission"
+        @open-chat="onStageOpenChat"
+        @open-detail="onStageOpenDetail"
         @confirm-gate="onStageConfirmGate"
       />
       <p v-else class="today-empty">{{ t('today.inbox.selectHint') }}</p>
@@ -218,11 +222,15 @@ const emit = defineEmits<{
   batch: [source: string];
   acceptDelegated: [row: DelegatedRow];
   inspect: [mission: MissionItem, agent: MissionAgentNode | null];
-  steer: [mission: MissionItem, agent: MissionAgentNode, text: string];
+  steer: [mission: MissionItem, agent: MissionAgentNode, text: string, done?: (ok: boolean) => void];
   togglePause: [];
   toggleDemo: [];
   toggleFocus: [];
   retrySim: [missionId: string];
+  retryMission: [mission: MissionItem, agent: MissionAgentNode | null];
+  reassignMission: [mission: MissionItem, agent: MissionAgentNode | null];
+  openChat: [mission: MissionItem, agent: MissionAgentNode | null];
+  openDetail: [mission: MissionItem];
   confirmGate: [mission: MissionItem, agent: MissionAgentNode, decision: 'approve' | 'deny'];
   itemContextmenu: [event: MouseEvent, mission: MissionItem];
 }>();
@@ -414,9 +422,29 @@ function onStageDecide(action: InboxAction, note: string) {
   if (row) emit('decide', row, action, note);
 }
 
-function onStageSteer(agent: MissionAgentNode, text: string) {
+function onStageSteer(agent: MissionAgentNode, text: string, done?: (ok: boolean) => void) {
   const m = currentMission.value;
-  if (m) emit('steer', m, agent, text);
+  if (m) emit('steer', m, agent, text, done);
+}
+
+function onStageRetryMission(agent: MissionAgentNode | null) {
+  const m = currentMission.value;
+  if (m) emit('retryMission', m, agent);
+}
+
+function onStageReassignMission(agent: MissionAgentNode | null) {
+  const m = currentMission.value;
+  if (m) emit('reassignMission', m, agent);
+}
+
+function onStageOpenChat(agent: MissionAgentNode | null) {
+  const m = currentMission.value;
+  if (m) emit('openChat', m, agent);
+}
+
+function onStageOpenDetail() {
+  const m = currentMission.value;
+  if (m) emit('openDetail', m);
 }
 
 function onStageConfirmGate(agent: MissionAgentNode, decision: 'approve' | 'deny') {

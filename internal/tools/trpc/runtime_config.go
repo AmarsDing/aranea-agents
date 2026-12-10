@@ -109,6 +109,10 @@ func parsePlaywrightMCPConfig(m map[string]any) *browser.PlaywrightMCPConfig {
 		cfg.TimeoutSec = v
 		hasCustom = true
 	}
+	if v := tools.ConfigString(m, "output_dir"); v != "" {
+		cfg.OutputDir = v
+		hasCustom = true
+	}
 	if !hasCustom {
 		return nil
 	}

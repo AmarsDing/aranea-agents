@@ -147,8 +147,10 @@ const depthOptions = WEB_RESEARCH_DEPTH_OPTIONS;
 const showApiKey = ref(false);
 
 const apiKeyLabel = computed(() =>
-  form.value.provider === 'serpapi'
-    ? t('settingsPage.webResearch.serpApiKey')
-    : t('settingsPage.webResearch.tavilyApiKey'),
+  form.value.provider === 'deepseek'
+    ? t('settingsPage.webResearch.deepseekApiKey')
+    : form.value.provider === 'serpapi'
+      ? t('settingsPage.webResearch.serpApiKey')
+      : t('settingsPage.webResearch.tavilyApiKey'),
 );
 </script>

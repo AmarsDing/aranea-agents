@@ -10,6 +10,7 @@ import (
 	"aranea-agents/internal/biz"
 	mcpconfig "aranea-agents/internal/mcp/config"
 	"aranea-agents/internal/tools"
+	"aranea-agents/internal/tools/browser"
 	tooltrpc "aranea-agents/internal/tools/trpc"
 	"aranea-agents/pkg/loggateway"
 
@@ -113,10 +114,16 @@ func buildToolsetsForAgent(ctx context.Context, ag biz.Agent, deps TRPCBuilderDe
 // base + agent override) into the toolset config, reading from the per-build
 // snapshot. Nil catalog (no ToolUC / nothing enabled) skips the merge.
 func applyRuntimeToolConfigs(cfg *tooltrpc.ToolsetConfig, eff map[string]bool, catalog *toolBuildCatalog) {
-	if cfg == nil || catalog == nil || len(eff) == 0 {
+	if cfg == nil {
 		return
 	}
-	tooltrpc.ApplyRuntimeConfigMaps(cfg, catalog.mergedConfigMaps(eff))
+	if catalog != nil && len(eff) > 0 {
+		tooltrpc.ApplyRuntimeConfigMaps(cfg, catalog.mergedConfigMaps(eff))
+	}
+	if cfg.BrowserEnabled && cfg.Browser == nil {
+		def := browser.DefaultPlaywrightMCPConfig()
+		cfg.Browser = &def
+	}
 }
 
 func applyWebResearchPlatformDefaults(ctx context.Context, deps TRPCBuilderDeps, cfg *tooltrpc.ToolsetConfig) {

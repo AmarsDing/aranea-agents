@@ -51,6 +51,15 @@
 
     <template #actions>
       <q-btn flat rounded no-caps :disable="running" :label="t('cap.coding.tool.add.custom')" @click="emit('custom')" />
+      <q-btn
+        flat
+        rounded
+        no-caps
+        icon="tune"
+        :disable="running"
+        :label="t('cap.coding.tool.add.presetConfig')"
+        @click="emit('presetConfig')"
+      />
       <q-space />
       <q-btn flat rounded no-caps :disable="running" :label="t('cap.coding.form.cancel')" @click="open = false" />
       <q-btn
@@ -79,7 +88,7 @@ import { addToCodingTools, errText, installAgent, listAgents, presetOfAgent, too
 
 const open = defineModel<boolean>({ default: false });
 const props = defineProps<{ agents: CodingAgent[] }>();
-const emit = defineEmits<{ changed: []; custom: [] }>();
+const emit = defineEmits<{ changed: []; custom: []; presetConfig: [] }>();
 const { t } = useI18n();
 
 type Step = 'queued' | 'install' | 'register' | 'probe' | 'done' | 'failed';

@@ -113,7 +113,7 @@ func NewTool(cfg Config, lg loggateway.Logger) (trpctool.CallableTool, error) {
 		function.WithName("web_research"),
 		function.WithDescription(
 			"Search the web and return ranked sources with snippets and page excerpts in one call. "+
-				"Uses Tavily or SerpAPI (platform-configured). Best for current events, documentation, comparisons, and fact-finding. "+
+				"Uses DeepSeek, Tavily, or SerpAPI (platform-configured). Best for current events, documentation, comparisons, and fact-finding. "+
 				"Prefer this over duckduckgo_search for general web queries.",
 		),
 	), nil

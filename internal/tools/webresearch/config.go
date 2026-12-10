@@ -20,13 +20,16 @@ type Config struct {
 	Timeout           time.Duration
 	HTTPProxy         string
 	// TavilySearchURL overrides the Tavily API endpoint (tests only).
-	TavilySearchURL string
-	SerpAPIBaseURL  string
+	TavilySearchURL   string
+	SerpAPIBaseURL    string
+	DeepSeekSearchURL string
+	DeepSeekFetchURL  string
 }
 
 const (
-	ProviderTavily  = "tavily"
-	ProviderSerpAPI = "serpapi"
+	ProviderTavily   = "tavily"
+	ProviderSerpAPI  = "serpapi"
+	ProviderDeepSeek = "deepseek"
 
 	defaultMaxResults = 8
 	defaultFetchTop   = 2
@@ -53,7 +56,7 @@ func ConfigFromMap(m map[string]any) Config {
 	if v := tools.ConfigString(m, "provider", "search_provider"); v != "" {
 		cfg.Provider = strings.ToLower(v)
 	}
-	cfg.APIKey = tools.ConfigString(m, "api_key", "tavily_api_key", "serpapi_api_key")
+	cfg.APIKey = tools.ConfigString(m, "api_key", "tavily_api_key", "serpapi_api_key", "deepseek_api_key")
 	if cfg.APIKey == "" {
 		cfg.APIKey = resolveAPIKeyFromEnv(cfg.Provider)
 	}
@@ -88,6 +91,8 @@ func (c Config) Ready() bool {
 
 func resolveAPIKeyFromEnv(provider string) string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case ProviderDeepSeek:
+		return strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY"))
 	case ProviderSerpAPI:
 		return strings.TrimSpace(os.Getenv("SERPAPI_API_KEY"))
 	case ProviderTavily, "":

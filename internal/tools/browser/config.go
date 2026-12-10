@@ -1,5 +1,11 @@
 package browser
 
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
 // PlaywrightMCPConfig configures the Playwright MCP Server connection and
 // the SSRF protection policy applied to browser navigation tools.
 type PlaywrightMCPConfig struct {
@@ -11,6 +17,7 @@ type PlaywrightMCPConfig struct {
 	Headless   *bool
 	Vision     *bool
 	Isolated   *bool
+	OutputDir  string
 
 	// SSRF protection policy. When non-nil, the assembled browser ToolSet
 	// is wrapped with a NavigationGuardedToolSet that validates direct URL
@@ -36,6 +43,15 @@ type PlaywrightMCPConfig struct {
 
 func BoolPtr(b bool) *bool { return &b }
 
+// DefaultOutputDir resolves an external directory for Playwright MCP artifacts (.playwright-mcp)
+// so browser sessions never write intermediate files into the repository or workspace root.
+func DefaultOutputDir() string {
+	if dir := strings.TrimSpace(os.Getenv("ARANEA_BROWSER_OUTPUT_DIR")); dir != "" {
+		return dir
+	}
+	return filepath.Join(os.TempDir(), "aranea-playwright-mcp")
+}
+
 func DefaultPlaywrightMCPConfig() PlaywrightMCPConfig {
 	return PlaywrightMCPConfig{
 		Command:   "npx",
@@ -44,6 +60,7 @@ func DefaultPlaywrightMCPConfig() PlaywrightMCPConfig {
 		Headless:  BoolPtr(true),
 		Vision:    BoolPtr(false),
 		Isolated:  BoolPtr(true),
+		OutputDir: DefaultOutputDir(),
 	}
 }
 
@@ -79,6 +96,9 @@ func (c PlaywrightMCPConfig) BuildArgs() []string {
 	}
 	if c.EffectiveVision() {
 		args = append(args, "--caps", "vision")
+	}
+	if outDir := strings.TrimSpace(c.OutputDir); outDir != "" {
+		args = append(args, "--output-dir", outDir)
 	}
 	return args
 }

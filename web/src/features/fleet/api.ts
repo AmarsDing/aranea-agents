@@ -1,6 +1,7 @@
 // Harness 多任务运行台的接口封装：生成客户端要求请求字段齐全、返回字段可能缺省，
 // 这里统一补齐并把返回值规整为不含 undefined 的类型，组件里不再逐处判空。
 import { createAgentBridgeService, createFleetService } from '../../services';
+import { kratosApi } from '../../services/axiosHandler';
 
 const api = createFleetService();
 const fleetActions = createFleetService({ skipErrorNotify: true });
@@ -1104,6 +1105,50 @@ export async function deleteAutomation(id: string): Promise<void> {
 }
 export async function runAutomationNow(id: string): Promise<Automation> {
   return toAutomation(raw(await api.RunAutomationNow({ id })));
+}
+
+export interface PresetConfigRecord {
+  id: string;
+  label: string;
+  command: string;
+  full_access_flag: string;
+  auto_edit_flag: string;
+  install: string;
+  login_hint: string;
+  test_args: string[];
+  login_args: string[];
+  status_args: string[];
+  key_env: string;
+  key_url: string;
+  model_flag: string;
+  models_args: string[];
+  launch_args: string[];
+  acp_args: string[];
+  effort_args: string[];
+  efforts: string[];
+  icon_url?: string;
+  builtin: boolean;
+  overridden: boolean;
+  available: boolean;
+}
+
+export async function listPresetConfigs(): Promise<{ cliRoot: string; items: PresetConfigRecord[] }> {
+  const res = await kratosApi.get<{ cli_root?: string; items?: PresetConfigRecord[] }>('/v1/extensions/fleet/presets');
+  return {
+    cliRoot: s(res.data?.cli_root),
+    items: Array.isArray(res.data?.items) ? res.data.items : [],
+  };
+}
+
+export async function upsertPresetConfig(
+  preset: Partial<PresetConfigRecord> & { id: string; command: string },
+): Promise<PresetConfigRecord> {
+  const res = await kratosApi.post<{ preset: PresetConfigRecord }>('/v1/extensions/fleet/presets', preset);
+  return res.data.preset;
+}
+
+export async function deletePresetConfig(id: string): Promise<void> {
+  await kratosApi.delete(`/v1/extensions/fleet/presets?id=${encodeURIComponent(id)}`);
 }
 
 /** 从后端错误里取一句给人看的话。 */

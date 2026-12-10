@@ -47,6 +47,30 @@ func enrichHits(ctx context.Context, hits []Hit, fetchTop int, cfg Config, lg lo
 		return nil, nil
 	}
 
+	var warnings []string
+	// DeepSeek provider: prefer DeepSeek official cloud /v1/tools/fetch for clean Markdown extraction,
+	// falling back to direct HTTP fetch only for URLs that remain empty.
+	if strings.EqualFold(strings.TrimSpace(cfg.Provider), ProviderDeepSeek) && cfg.Ready() {
+		dsClient := buildHTTPClient(cfg, lg)
+		var remaining []string
+		for _, u := range urls {
+			content, ferr := deepseekFetchPage(ctx, dsClient, cfg, u)
+			if ferr == nil && strings.TrimSpace(content) != "" {
+				for i := range hits {
+					if strings.TrimSpace(hits[i].URL) == u && strings.TrimSpace(hits[i].Content) == "" {
+						hits[i].Content = content
+					}
+				}
+			} else {
+				remaining = append(remaining, u)
+			}
+		}
+		urls = remaining
+		if len(urls) == 0 {
+			return nil, nil
+		}
+	}
+
 	fetchTool := trpchttpfetch.NewTool(trpchttpfetch.WithHTTPClient(buildHTTPClient(cfg, lg)))
 	ct, ok := fetchTool.(interface {
 		Call(context.Context, []byte) (any, error)
@@ -77,7 +101,6 @@ func enrichHits(ctx context.Context, hits []Hit, fetchTop int, cfg Config, lg lo
 		return nil, apierror.Internal(apierror.DomainTool, "web_research: unmarshal fetch result: %v", err)
 	}
 	byURL := make(map[string]string, len(parsed.Results))
-	var warnings []string
 	for _, r := range parsed.Results {
 		u := strings.TrimSpace(r.RetrievedURL)
 		if strings.TrimSpace(r.Error) != "" {

@@ -32,11 +32,13 @@ type searchProvider interface {
 
 func newSearchProvider(cfg Config, lg loggateway.Logger) (searchProvider, error) {
 	switch strings.ToLower(strings.TrimSpace(cfg.Provider)) {
+	case ProviderDeepSeek:
+		return newDeepSeekProvider(cfg, lg)
 	case ProviderSerpAPI:
 		return newSerpAPIProvider(cfg, lg)
 	case ProviderTavily, "":
 		return newTavilyProvider(cfg, lg)
 	default:
-		return nil, apierror.BadRequest(apierror.DomainTool, "web_research: unsupported provider %q (use tavily or serpapi)", cfg.Provider)
+		return nil, apierror.BadRequest(apierror.DomainTool, "web_research: unsupported provider %q (use deepseek, tavily, or serpapi)", cfg.Provider)
 	}
 }

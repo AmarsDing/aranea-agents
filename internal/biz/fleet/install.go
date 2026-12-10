@@ -133,6 +133,22 @@ func preflightInstall(p AgentPreset, root string) error {
 		}
 		return nil
 	}
+	if rawCmd, ok := strings.CutPrefix(p.Install, "cmd:"); ok {
+		fields := strings.Fields(rawCmd)
+		if len(fields) == 0 || unsafeCmdMetaRe.MatchString(rawCmd) {
+			return fmt.Errorf("%s 的自定义安装/更新命令格式无效", p.Label)
+		}
+		if isDockerContainer() {
+			return fmt.Errorf("当前后端运行在精简容器内，无法执行宿主机命令（%s），请切换到宿主机模式（docker/host.ps1 -Action up）", fields[0])
+		}
+		if _, err := lookCommand(fields[0]); err != nil {
+			return fmt.Errorf("本机未找到命令 %s（请先按官方说明完成首次安装并加入 PATH，之后即可在此一键更新）", fields[0])
+		}
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			return fmt.Errorf("无法创建 CLI 安装目录 %s：%w", root, err)
+		}
+		return nil
+	}
 	fn := archiveInstallers[p.Install]
 	if fn == nil {
 		return fmt.Errorf("未知安装方式 %q", p.Install)
@@ -183,6 +199,9 @@ func runInstall(ctx context.Context, p AgentPreset, root string, out io.Writer) 
 	if pkgs, ok := strings.CutPrefix(p.Install, "npm:"); ok { // 可写多个包，空格分隔
 		return npmInstall(ctx, strings.Fields(pkgs), filepath.Join(root, "npm"), out)
 	}
+	if rawCmd, ok := strings.CutPrefix(p.Install, "cmd:"); ok {
+		return runCustomInstallCmd(ctx, strings.Fields(rawCmd), root, out)
+	}
 	fn := archiveInstallers[p.Install]
 	if fn == nil {
 		return fmt.Errorf("未知安装方式 %q", p.Install)
@@ -191,6 +210,28 @@ func runInstall(ctx context.Context, p AgentPreset, root string, out io.Writer) 
 		return fmt.Errorf("%s 的下载器只支持 Windows，其他系统请用官方安装脚本", p.Label)
 	}
 	return fn(ctx, filepath.Join(root, p.ID), out)
+}
+
+func runCustomInstallCmd(ctx context.Context, argv []string, root string, out io.Writer) error {
+	if len(argv) == 0 {
+		return fmt.Errorf("empty custom install command")
+	}
+	exe, err := lookCommand(argv[0])
+	if err != nil {
+		return fmt.Errorf("找不到命令 %s：%w", argv[0], err)
+	}
+	var cmd *exec.Cmd
+	lower := strings.ToLower(exe)
+	if runtime.GOOS == "windows" && (strings.HasSuffix(lower, ".cmd") || strings.HasSuffix(lower, ".bat")) {
+		cmd = exec.CommandContext(ctx, comspec(), append([]string{"/d", "/c", exe}, argv[1:]...)...)
+	} else {
+		cmd = exec.CommandContext(ctx, exe, argv[1:]...)
+	}
+	cmd.Dir = root
+	pathParts := append(cliDirs(), os.Getenv("PATH"))
+	cmd.Env = append(os.Environ(), "PATH="+strings.Join(pathParts, string(os.PathListSeparator)), "CI=1")
+	cmd.Stdout, cmd.Stderr = out, out
+	return cmd.Run()
 }
 
 // cleanStaleNpmTempDirs 清理 Windows 上中断升级遗留的 node_modules/.pkg-xxxx 临时目录，避免下次更新触发 ENOTEMPTY。

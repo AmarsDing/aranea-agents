@@ -9,6 +9,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch, type Ref } fr
 import { listAgentsPaged } from '../agents/api';
 import { fetchOrgGraph } from '../ceoboard/company';
 import { sendMessage } from '../chat/api';
+import { lastProject, loadDispatchData } from '../chat/composerTarget';
 import type {
   MemberSessionEventPayload,
   StepCreatedPayload,
@@ -19,14 +20,21 @@ import type {
 } from '../chat/v2Types';
 import {
   confirmCodingPermission,
+  continueCodingTask,
+  dispatchCodingTask,
   getCodingTask,
+  isTerminalStatus,
   listCodingTaskEvents,
   listCodingTasks,
   resumeCodingSession,
+  reviewCodingTask,
   type CodingTask,
 } from '../coding/api';
 import type { Board } from '../company/tree';
+import { toolKey } from '../conversations/model';
 import { toolIcon } from '../fleet/toolIcons';
+import { addOfficeTaskExecution } from '../office/api';
+import { SPIRIT_AGENT_KEY } from '../spirit/types';
 import {
   createSession,
   getSession,
@@ -245,11 +253,12 @@ export function useLiveMission(opts: {
     lastSyncIso.value = new Date().toISOString();
   }
 
+  function missionAgentTraceKey(mission: MissionItem, agent: MissionAgentNode): string {
+    return `mission-agent:${mission.id}:${agent.agentId || agent.id}`;
+  }
+
   function traceKeyForAgent(mission: MissionItem, agent: MissionAgentNode): string {
-    if (agent.codingTaskId) return `coding:${agent.codingTaskId}`;
-    if (agent.sessionId) return `session:${agent.sessionId}`;
-    if (agent.agentId) return `agent:${agent.agentId}`;
-    return `mission:${mission.id}`;
+    return missionAgentTraceKey(mission, agent);
   }
 
   async function fetchSessionMessages(sessionId: string, fallbackSpeaker: string): Promise<MissionChatTurn[]> {
@@ -353,16 +362,12 @@ export function useLiveMission(opts: {
         const latest = page.items[0] ?? null;
         traceFetchedAt.set(key, Date.now());
         if (latest?.id) {
-          // timeline 与 messages 并发拉取，合并为单次 putTrace
-          const [tl, turns] = await Promise.all([
-            getSessionTimeline(latest.id, { limit: 30 }).catch(() => null),
-            fetchSessionMessages(latest.id, target.displayName),
-          ]);
-          putTrace(key, {
-            sessionId: latest.id,
-            ...timelineToTrace(latest, tl?.items ?? []),
-            ...(turns.length > 0 ? { messages: turns } : {}),
-          });
+          // 仅同步该 Agent 最近一次运行的工具遥测/上下文占比，绝不把历史无关会话的 sessionId 与聊天记录污染到当前待办事项上
+          const tl = await getSessionTimeline(latest.id, { limit: 30 }).catch(() => null);
+          const snap = timelineToTrace(latest, tl?.items ?? []);
+          delete snap.sessionId;
+          delete snap.messages;
+          putTrace(key, snap);
         }
       } catch (err) {
         console.warn('[live-mission] agent session trace load failed', err);
@@ -411,7 +416,111 @@ export function useLiveMission(opts: {
         }
       }
     }
+    const spirit = agentByKey.value.get(SPIRIT_AGENT_KEY);
+    if (spirit) return spirit;
     return agentById.value.values().next().value ?? null;
+  }
+
+  async function resolveCodingFallbackProject(ct: CodingTask | null): Promise<string> {
+    const direct = (ct?.projectName ?? '').trim() || lastProject().trim();
+    if (direct) return direct;
+    try {
+      const data = await loadDispatchData();
+      return (data.projects?.[0]?.name ?? '').trim();
+    } catch {
+      return '';
+    }
+  }
+
+  async function continueOrRedispatchCodingTask(
+    mission: MissionItem,
+    agent: MissionAgentNode,
+    codingTaskId: string,
+    promptText: string,
+    archiveOldOnStandalone = false,
+  ): Promise<{ ok: boolean; newTask: CodingTask | null; message: string }> {
+    const known =
+      codingTasks.value.find((c) => c.id === codingTaskId) ??
+      (await getCodingTask(codingTaskId, { skipErrorNotify: true }).catch(() => null));
+
+    // 优先走 ContinueTask（保留既有检查点 / 工作树快照上下文）
+    try {
+      const contRes = await continueCodingTask({
+        id: codingTaskId,
+        prompt: promptText,
+        agentKey: known?.agentKey || agent.rawKey || undefined,
+        requestId: randomUUID(),
+      });
+      if (contRes.task?.id) {
+        if (contRes.task.status === 'failed' || contRes.task.status === 'cancelled') {
+          return {
+            ok: false,
+            newTask: contRes.task,
+            message: contRes.task.error || contRes.task.status || 'failed',
+          };
+        }
+        if (mission.delegatedRow?.officeTaskId) {
+          const rk = known?.agentKey || agent.rawKey || '';
+          await addOfficeTaskExecution(mission.delegatedRow.officeTaskId, {
+            kind: 'coding_task',
+            ref_id: contRes.task.id,
+            executor: toolKey(rk),
+            executor_name: agent.displayName,
+            hand: promptText,
+          }).catch(() => undefined);
+        } else if (archiveOldOnStandalone && known?.status === 'failed') {
+          await reviewCodingTask(codingTaskId, 'archive').catch(() => undefined);
+        }
+        return { ok: true, newTask: contRes.task, message: '' };
+      }
+    } catch {
+      // 例如原任务在 spawn 阶段即失败、尚无工作树快照时，降级走全新派单重跑
+    }
+
+    const projectQuery = await resolveCodingFallbackProject(known);
+    if (!projectQuery) {
+      return { ok: false, newTask: null, message: opts.t('today.mission.noCodingProject') };
+    }
+    try {
+      const mergedPrompt =
+        known?.prompt && known.prompt.trim() !== promptText.trim()
+          ? `${known.prompt.trim()}\n\n[Follow-up]\n${promptText}`
+          : promptText;
+      const dispRes = await dispatchCodingTask({
+        sessionId: agent.sessionId || mission.delegatedRow?.sessionId || known?.sessionId || undefined,
+        agentKey: known?.agentKey || agent.rawKey || undefined,
+        projectQuery,
+        prompt: mergedPrompt,
+        origin: 'workbench',
+        requestId: randomUUID(),
+        officeTaskId: mission.delegatedRow?.officeTaskId || undefined,
+      });
+      if (!dispRes.task?.id) {
+        return { ok: false, newTask: null, message: opts.t('today.mission.noCodingProject') };
+      }
+      if (dispRes.task.status === 'failed' || dispRes.task.status === 'cancelled') {
+        return {
+          ok: false,
+          newTask: dispRes.task,
+          message: dispRes.task.error || dispRes.task.status || 'failed',
+        };
+      }
+      if (mission.delegatedRow?.officeTaskId) {
+        const rk = known?.agentKey || agent.rawKey || '';
+        await addOfficeTaskExecution(mission.delegatedRow.officeTaskId, {
+          kind: 'coding_task',
+          ref_id: dispRes.task.id,
+          executor: toolKey(rk),
+          executor_name: agent.displayName,
+          hand: mergedPrompt,
+        }).catch(() => undefined);
+      } else if (archiveOldOnStandalone && known?.status === 'failed') {
+        await reviewCodingTask(codingTaskId, 'archive').catch(() => undefined);
+      }
+      return { ok: true, newTask: dispRes.task, message: '' };
+    } catch (err) {
+      return { ok: false, newTask: null, message: parseKratosApiError(err).message || 'error' };
+    }
   }
 
   /** 支持对任意任务下的任意 Agent 原位发起/继续中间对话（无活跃会话时自动建会话并注入任务上下文） */
@@ -460,7 +569,7 @@ export function useLiveMission(opts: {
     }
 
     const tKey = traceKeyForAgent(mission, agent);
-    const prevMessages = traces.value.get(tKey)?.messages ?? agent.messages ?? [];
+    const prevMessages = (traces.value.get(tKey)?.messages ?? agent.messages ?? []).filter((m) => !m.pending);
     const optimisticUser: MissionChatTurn = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -478,26 +587,68 @@ export function useLiveMission(opts: {
     };
 
     if (agent.codingTaskId) {
-      try {
-        putTrace(tKey, { messages: [...prevMessages, optimisticUser] });
-        await resumeCodingSession(agent.codingTaskId, content);
-        setTimeout(() => {
-          traceFetchedAt.delete(`coding:${agent.codingTaskId}`);
-          const next = new Map(traces.value);
-          next.delete(`coding:${agent.codingTaskId}`);
-          traces.value = next;
-          void inspectNode(mission, agent);
-        }, 1_500);
-        return { ok: true, message: '' };
-      } catch (err) {
-        return { ok: false, message: parseKratosApiError(err).message || 'error' };
+      putTrace(tKey, {
+        status: 'running',
+        messages: [...prevMessages, optimisticUser, optimisticPending],
+      });
+      const knownCt = codingTasks.value.find((c) => c.id === agent.codingTaskId) ?? null;
+      const canTryResume = !knownCt || Boolean(knownCt.sessionResumeAvailable) || !isTerminalStatus(knownCt.status);
+      if (canTryResume) {
+        try {
+          await resumeCodingSession(agent.codingTaskId, content);
+          const ackTurn: MissionChatTurn = {
+            ...optimisticPending,
+            content: opts.t('today.mission.codingResumedReply'),
+            pending: false,
+          };
+          putTrace(tKey, {
+            status: 'running',
+            activity: content,
+            messages: [...prevMessages, optimisticUser, ackTurn],
+          });
+          setTimeout(() => {
+            traceFetchedAt.delete(`coding:${agent.codingTaskId}`);
+            void loadCodingTasksOnly();
+            void inspectNode(mission, agent);
+          }, 1_500);
+          return { ok: true, message: '' };
+        } catch {
+          // 会话已结束或未建立 ACP 会话（如前次 spawn failed），自动转为续航/重派新编码任务
+        }
       }
+
+      const fallback = await continueOrRedispatchCodingTask(mission, agent, agent.codingTaskId, content, true);
+      if (fallback.ok) {
+        const ackTurn: MissionChatTurn = {
+          ...optimisticPending,
+          content: opts.t('today.mission.codingRedispatchedReply'),
+          pending: false,
+        };
+        putTrace(tKey, {
+          status: 'running',
+          activity: content,
+          messages: [...prevMessages, optimisticUser, ackTurn],
+        });
+        void Promise.all([loadCodingTasksOnly(), opts.refreshUpstream()]);
+        return { ok: true, message: '' };
+      }
+
+      const errTurn: MissionChatTurn = {
+        ...optimisticPending,
+        content: `⚠️ ${fallback.message}`,
+        pending: false,
+      };
+      putTrace(tKey, {
+        status: 'alert',
+        messages: [...prevMessages, optimisticUser, errTurn],
+      });
+      return { ok: false, message: fallback.message };
     }
 
     let sessionId =
+      traces.value.get(tKey)?.sessionId ||
       agent.sessionId ||
       mission.delegatedRow?.sessionId ||
-      traces.value.get(tKey)?.sessionId ||
       traces.value.get(`mission:${mission.id}`)?.sessionId ||
       '';
     let targetKey = agent.rawKey || '';
@@ -515,10 +666,20 @@ export function useLiveMission(opts: {
           title: mission.title.slice(0, 60),
         });
         sessionId = created.id;
-        targetKey = targetKey || dirEntry.key;
+        targetKey = (!targetKey || targetKey.startsWith('cli_') || targetKey.startsWith('fleet:'))
+          ? dirEntry.key
+          : targetKey;
         createdFreshSession = true;
       } catch (err) {
-        return { ok: false, message: parseKratosApiError(err).message || 'error' };
+        const errMsg = parseKratosApiError(err).message || 'error';
+        putTrace(tKey, {
+          messages: [
+            ...prevMessages,
+            optimisticUser,
+            { ...optimisticPending, content: `⚠️ ${errMsg}`, pending: false },
+          ],
+        });
+        return { ok: false, message: errMsg };
       }
     }
 
@@ -542,25 +703,42 @@ export function useLiveMission(opts: {
         content: promptBody,
         request_id: `pending-user-${randomUUID()}`,
       });
-      for (const delay of [1_800, 4_200, 8_000]) {
+      for (const delay of [1_600, 3_800, 7_500]) {
         setTimeout(() => {
           void Promise.all([
             fetchSessionMessages(sessionId, agent.displayName),
             getSessionTimeline(sessionId, { limit: 30 }).catch(() => null),
           ]).then(([turns, tl]) => {
             if (!tl && turns.length === 0) return;
+            const hasAssistantAfterUser =
+              turns.length > 0 && turns[turns.length - 1]?.role === 'assistant';
+            const nextMsgs =
+              turns.length > 0
+                ? hasAssistantAfterUser
+                  ? turns
+                  : [...turns, optimisticPending]
+                : undefined;
             putTrace(tKey, {
               sessionId,
               ...(tl ? timelineToTrace(null, tl.items ?? []) : {}),
-              ...(turns.length > 0 ? { messages: turns } : {}),
+              ...(nextMsgs ? { messages: nextMsgs } : {}),
             });
           });
         }, delay);
       }
       return { ok: true, message: '' };
     } catch (err) {
-      putTrace(tKey, { sessionId, messages: prevMessages });
-      return { ok: false, message: parseKratosApiError(err).message || 'error' };
+      const errMsg = parseKratosApiError(err).message || 'error';
+      putTrace(tKey, {
+        sessionId,
+        status: 'alert',
+        messages: [
+          ...prevMessages,
+          optimisticUser,
+          { ...optimisticPending, content: `⚠️ ${errMsg}`, pending: false },
+        ],
+      });
+      return { ok: false, message: errMsg };
     }
   }
 
@@ -993,6 +1171,111 @@ export function useLiveMission(opts: {
     }
   }
 
+  /** 解析并打开目标事项/Agent 在「工作台 › 对话」页的完整会话入口（无会话时自动建好携带上下文的会话） */
+  async function resolveConversationRoute(
+    mission: MissionItem,
+    agent: MissionAgentNode | null,
+  ): Promise<{ ok: boolean; to: string; message: string }> {
+    const target = agent ?? mission.agents[0] ?? null;
+    const tKey = target ? traceKeyForAgent(mission, target) : '';
+    const existingSid =
+      (tKey ? traces.value.get(tKey)?.sessionId : '') ||
+      target?.sessionId ||
+      mission.delegatedRow?.sessionId ||
+      traces.value.get(`mission:${mission.id}`)?.sessionId ||
+      '';
+    if (existingSid) {
+      const aid = target?.agentId || '';
+      const to = aid
+        ? `/chat?session=${encodeURIComponent(existingSid)}&agent=${encodeURIComponent(aid)}`
+        : `/chat?session=${encodeURIComponent(existingSid)}`;
+      return { ok: true, to, message: '' };
+    }
+
+    if (mission.delegatedRow?.officeTaskId) {
+      return {
+        ok: true,
+        to: `/chat?task=${encodeURIComponent(`office:${mission.delegatedRow.officeTaskId}`)}`,
+        message: '',
+      };
+    }
+
+    const codingId = target?.codingTaskId || mission.delegatedRow?.codingTaskId || '';
+    if (codingId) {
+      return {
+        ok: true,
+        to: `/chat?task=${encodeURIComponent(`auto:bridge:${codingId}`)}`,
+        message: '',
+      };
+    }
+
+    if (mission.sessionLink) {
+      return { ok: true, to: mission.sessionLink, message: '' };
+    }
+
+    if (!target) {
+      return { ok: false, to: '/chat', message: '' };
+    }
+
+    const dirEntry = resolveFallbackAgentEntry(mission, target);
+    if (!dirEntry?.id) {
+      return { ok: true, to: '/chat', message: '' };
+    }
+
+    try {
+      const created = await createSession({
+        owner_type: 'agent',
+        agent_id: dirEntry.id,
+        title: mission.title.slice(0, 60),
+      });
+      if (tKey) putTrace(tKey, { sessionId: created.id });
+      putTrace(`mission:${mission.id}`, { sessionId: created.id });
+      return {
+        ok: true,
+        to: `/chat?session=${encodeURIComponent(created.id)}&agent=${encodeURIComponent(dirEntry.id)}`,
+        message: '',
+      };
+    } catch (err) {
+      return { ok: false, to: '', message: parseKratosApiError(err).message || 'error' };
+    }
+  }
+
+  /** 对真实失败/卡住的任务执行一键重跑（编码任务重派、会话跟进重试、异常待办现场补跑） */
+  async function retryMission(
+    mission: MissionItem,
+    agent: MissionAgentNode | null,
+  ): Promise<{ ok: boolean; message: string }> {
+    if (mission.origin === 'sim') {
+      retrySimNode(mission.id);
+      return { ok: true, message: '' };
+    }
+    const target =
+      agent ??
+      mission.agents.find((a) => a.status === 'alert' || a.status === 'watch') ??
+      mission.agents[0] ??
+      null;
+    if (!target) return { ok: false, message: opts.t('today.mission.steerUnsupported') };
+
+    const codingId = target.codingTaskId || mission.delegatedRow?.codingTaskId || '';
+    if (codingId) {
+      const known =
+        codingTasks.value.find((c) => c.id === codingId) ??
+        (await getCodingTask(codingId, { skipErrorNotify: true }).catch(() => null));
+      const basePrompt = (known?.prompt ?? '').trim() || mission.title;
+      const tKey = traceKeyForAgent(mission, target);
+      putTrace(tKey, { status: 'running', activity: opts.t('today.mission.retryingAct') });
+      const res = await continueOrRedispatchCodingTask(mission, target, codingId, basePrompt, true);
+      if (res.ok) {
+        await Promise.all([loadCodingTasksOnly(), opts.refreshUpstream()]);
+        return { ok: true, message: opts.t('today.mission.retryDispatched') };
+      }
+      putTrace(tKey, { status: 'alert', activity: res.message });
+      return { ok: false, message: res.message };
+    }
+
+    return steerAgent(mission, target, opts.t('today.mission.quickAsk.diagnoseAndRetry'));
+  }
+
   function retrySimNode(missionId: string) {
     const m = simItems.value.find((x) => x.id === missionId);
     if (!m) return;
@@ -1368,6 +1651,8 @@ export function useLiveMission(opts: {
     confirmGateDecision,
     toggleDemoMode,
     retrySimNode,
+    retryMission,
+    resolveConversationRoute,
     refreshNow,
   };
 }

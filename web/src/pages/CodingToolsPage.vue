@@ -25,6 +25,15 @@
         @click="updateAllTools"
       />
       <q-btn
+        outline
+        rounded
+        dense
+        no-caps
+        icon="tune"
+        :label="t('cap.coding.tool.add.presetConfig')"
+        @click="presetDialogOpen = true"
+      />
+      <q-btn
         unelevated
         rounded
         dense
@@ -90,7 +99,14 @@
       </section>
     </template>
 
-    <CodingToolAddDialog v-model="addOpen" :agents="agents" @changed="loadAll()" @custom="openCustomCreate" />
+    <CodingToolAddDialog
+      v-model="addOpen"
+      :agents="agents"
+      @changed="loadAll()"
+      @custom="openCustomCreate"
+      @preset-config="openPresetManagerFromAdd"
+    />
+    <CodingToolPresetDialog v-model="presetDialogOpen" @changed="loadAll()" />
     <CodingToolTestDialog
       v-model="testOpen"
       :agent="current"
@@ -276,6 +292,7 @@ import CapStats from '../components/capability/CapStats.vue';
 import type { CapTone } from '../components/capability/capTypes';
 import CodingToolCard from '../features/coding/components/CodingToolCard.vue';
 import CodingToolAddDialog from '../features/coding/components/CodingToolAddDialog.vue';
+import CodingToolPresetDialog from '../features/coding/components/CodingToolPresetDialog.vue';
 import CodingToolTestDialog from '../features/coding/components/CodingToolTestDialog.vue';
 import CodingToolLoginDialog from '../features/coding/components/CodingToolLoginDialog.vue';
 import CodingToolEditDialog from '../features/coding/components/CodingToolEditDialog.vue';
@@ -395,11 +412,17 @@ const stats = computed(() => {
 
 // ——— 卡片动作：测试 / 登录 / 编辑都开弹窗 ———
 const addOpen = ref(false);
+const presetDialogOpen = ref(false);
 const testOpen = ref(false);
 const loginOpen = ref(false);
 const toolEditOpen = ref(false);
 const current = ref<CodingAgent | null>(null);
 const currentPreset = computed(() => (current.value ? presetFor(current.value) : undefined));
+
+function openPresetManagerFromAdd() {
+  addOpen.value = false;
+  presetDialogOpen.value = true;
+}
 
 function openTest(agent: CodingAgent) {
   current.value = agent;
@@ -516,7 +539,7 @@ async function update(agent: CodingAgent) {
   updatingId.value = p.id;
   try {
     let cur = p;
-    if (!p.updateAvailable) {
+    if (!p.updateAvailable && !p.install.startsWith('cmd:')) {
       cur = await checkToolUpdate(p.id);
       presets.value = presets.value.map((x) => (x.id === cur.id ? cur : x));
       if (!cur.updateAvailable) {

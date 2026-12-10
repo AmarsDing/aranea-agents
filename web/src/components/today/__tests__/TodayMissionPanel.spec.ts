@@ -43,6 +43,7 @@ const stubs = {
     template: '<span class="avatar-stub" :data-alt="alt">{{ icon || "🤖" }}</span>',
   },
   'q-input': true,
+  'q-spinner-dots': { template: '<span class="spinner-stub" />' },
   'router-link': { template: '<a><slot /></a>' },
 };
 
@@ -423,5 +424,130 @@ describe('工作台 · 实时动态任务与多 Agent 检视面板', () => {
     expect(approveBtn.text()).toContain('Codex');
     await approveBtn.trigger('click');
     expect(wrapper.emitted('confirmGate')?.[0]?.[2]).toBe('approve');
+  });
+
+  it('清洗 cli_* 编码工具裸键名，支持失败任务一键重跑/换人重派/跳转对话/原位详情，且内嵌对话与草稿跨任务不丢失', async () => {
+    const map = new Map<string, AgentDirectoryEntry>();
+    expect(humanizeAgentKey('cli_doubao', map).name).toBe('豆包 CLI');
+    expect(humanizeAgentKey('cli_antigravity', map).name).toBe('Antigravity');
+    expect(humanizeAgentKey('cli_deepseek', map).name).toBe('DeepSeek Harness');
+
+    const traces = new Map<string, AgentTraceSnapshot>([
+      [
+        'coding:ct-fail',
+        codingEventsToTrace(
+          {
+            id: 'ct-fail',
+            agentKey: 'cli_doubao',
+            projectName: '大荒志文档',
+            prompt: '查看一下今天的邮件',
+            status: 'failed',
+            error: 'spawn failed: host CLI unavailable in container',
+          } as never,
+          [],
+        ),
+      ],
+      [
+        'mission-agent:del:ct-fail:del:ct-fail:ag:0',
+        {
+          messages: [
+            {
+              id: 'u-1',
+              role: 'user',
+              speaker: 'Me',
+              content: '现在已切到宿主机模式，重新跑一下',
+              createdAt: '2026-12-10T08:00:00Z',
+            },
+          ],
+        },
+      ],
+    ]);
+
+    const missions = buildMissionList({
+      inboxRows: [sampleInboxRow],
+      delegatedRows: [
+        {
+          id: 'ct-fail',
+          title: '查看一下今天的邮件',
+          agentKey: 'cli_doubao',
+          codingTaskId: 'ct-fail',
+          state: 'stuck',
+          at: '2026-12-10T04:13:00Z',
+          to: '/tasks?focus=ct-fail',
+          officeTaskId: '',
+          detail: 'spawn failed',
+        },
+      ],
+      codingTasks: [
+        {
+          id: 'ct-fail',
+          agentKey: 'cli_doubao',
+          projectName: '大荒志文档',
+          prompt: '查看一下今天的邮件',
+          status: 'failed',
+          error: 'spawn failed: host CLI unavailable in container',
+        } as never,
+      ],
+      orgBoard: null,
+      agentByKey: map,
+      agentById: new Map(),
+      traces,
+    });
+
+    expect(missions).toHaveLength(2);
+    expect(missions[0]!.agents[0]!.displayName).toBe('豆包 CLI');
+    // 绝不把项目目录名「大荒志文档」伪造为工具调用节点，且合并保留 coding trace 与局部追加对话消息
+    expect(missions[0]!.agents[0]!.tools[0]?.name).not.toBe('大荒志文档');
+    expect(missions[0]!.agents[0]!.messages.some((m) => m.content.includes('重新跑一下'))).toBe(true);
+
+    const wrapper = mount(TodayMissionPanel, {
+      props: {
+        missions,
+        inboxRows: [sampleInboxRow],
+        inboxTotal: 1,
+        loaded: true,
+        failed: false,
+        degraded: [],
+        busyIds: new Set<string>(),
+        taskBusyIds: new Set<string>(),
+        wsConnected: true,
+        paused: false,
+        demoMode: false,
+        focusMode: false,
+        pulseTick: 1,
+        loadingTraceKey: '',
+        steerBusy: false,
+      },
+      global: {
+        plugins: [i18n],
+        stubs: { ...stubs, 'q-spinner-dots': { template: '<span class="spinner-stub" />' } },
+        directives: { 'close-popup': {} },
+      },
+    });
+
+    expect(wrapper.text()).toContain('豆包 CLI');
+    expect(wrapper.text()).not.toContain('cli_doubao');
+    expect(wrapper.text()).toContain('现在已切到宿主机模式，重新跑一下');
+
+    // 草稿跨任务保留
+    const input = wrapper.get('.tm-chat-bar__input');
+    await input.setValue('给豆包的未发草稿');
+    await wrapper.get('[data-mission-node="task:inbox:gm_report:run-1"]').trigger('click');
+    expect((wrapper.get('.tm-chat-bar__input').element as HTMLInputElement).value).toBe('');
+    await wrapper.get('[data-mission-node="task:del:ct-fail"]').trigger('click');
+    expect((wrapper.get('.tm-chat-bar__input').element as HTMLInputElement).value).toBe('给豆包的未发草稿');
+
+    // 点击「对话 ↗」「重新执行」「换人重派」「打开详情」均发射对应语义事件
+    await wrapper.get('[data-test="tm-open-chat"]').trigger('click');
+    expect(wrapper.emitted('openChat')).toHaveLength(1);
+
+    await wrapper.get('[data-test="tm-retry-mission"]').trigger('click');
+    expect(wrapper.emitted('retryMission')).toHaveLength(1);
+
+    await wrapper.get('[data-test="tm-reassign-mission"]').trigger('click');
+    expect(wrapper.emitted('reassignMission')).toHaveLength(1);
+
+    await wrapper.get('[data-test="tm-open-detail"]').trigger('click');
+    expect(wrapper.emitted('openDetail')).toHaveLength(1);
   });
 });

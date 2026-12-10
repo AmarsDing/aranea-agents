@@ -2,11 +2,16 @@ package fleet
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
+	"sync"
+
+	"aranea-agents/pkg/apierror"
 )
 
 // AgentPreset 是一种可在终端里启动的编码 agent 命令行。
@@ -53,6 +58,7 @@ type AgentPreset struct {
 	// EffortArgs 是思考强度参数模板（{effort} 换成档位）；Efforts 是模型没写时可选的档位
 	EffortArgs   []string `json:"effort_args"`
 	Efforts      []string `json:"efforts"`
+	IconURL      string   `json:"icon_url,omitempty"`
 	Available    bool     `json:"-"`
 	ResolvedPath string   `json:"-"`
 }
@@ -79,6 +85,9 @@ var builtinPresets = []AgentPreset{
 		Install: "npm:@openai/codex", ApproveKey: "y", TrustKey: "\r", LoginHint: "首次启动选「Sign in with ChatGPT」或在终端运行 codex login"},
 	{ID: "gemini", Label: "Gemini", Command: "gemini", FullAccessFlag: "--yolo", AutoEditFlag: "--approval-mode auto_edit",
 		ACPArgs: []string{"--acp"}, Install: "npm:@google/gemini-cli", LoginHint: "首次启动选「Sign in with Google」，或设置 GEMINI_API_KEY"},
+	// Google Antigravity CLI（agy 2.0）：支持原生 agy acp、非交互 -p、模型列表 agy models、额度查询 agy usage --json 与自带升级 agy update
+	{ID: "antigravity", Label: "Antigravity", Command: "agy", FullAccessFlag: "--dangerously-skip-permissions", AutoEditFlag: "--mode accept-edits",
+		ACPArgs: []string{"acp"}, Install: "cmd:agy update", LoginHint: "首次在终端运行 agy 按引导使用 Google 账号完成登录"},
 	{ID: "grok", Label: "Grok", Command: "grok", FullAccessFlag: "--permission-mode bypassPermissions", AutoEditFlag: "--permission-mode acceptEdits", Install: "npm:@xai-official/grok", LoginHint: "首次启动会打开浏览器登录 x.ai，或设置 XAI_API_KEY"},
 	{ID: "cursor", Label: "Cursor", Command: "cursor-agent", FullAccessFlag: "--force", AutoEditFlag: "--auto-review", Install: "cursor",
 		ApproveKey: "y", TrustKey: "a", LoginHint: "首次启动按任意键，在浏览器里登录 Cursor 账号"}, // 拒绝用默认 Esc：确认框和随后的「改做什么」输入框都认 Esc，按 n 会被当成输入
@@ -93,9 +102,10 @@ var builtinPresets = []AgentPreset{
 	{ID: "qwen", Label: "Qwen Code", Command: "qwen", FullAccessFlag: "--yolo", Install: "npm:@qwen-code/qwen-code"},
 	{ID: "copilot", Label: "GitHub Copilot", Command: "copilot", FullAccessFlag: "--allow-all-tools", Install: "npm:@github/copilot"},
 	{ID: "opencode", Label: "OpenCode", Command: "opencode", FullAccessFlag: "--auto", ACPArgs: []string{"acp"}, Install: "npm:opencode-ai"},
-	// DeepSeek 官方 DeepSeek Harness（2026-11-21 核对 0.2.2-rc.5）：没有终端界面，交互走本机 Web 界面（dsh web，
+	// DeepSeek 官方 DeepSeek Harness（2026-11-21 核对 0.2.2-rc.5）：交互走本机 Web 界面（dsh web，
 	// 登录 DeepSeek 账号、填 API Key、选模型都在那里）；派活走 ACP（dsh --profile acp），连通测试用 headless。
 	{ID: "deepseek", Label: "DeepSeek Harness", Command: "dsh", Install: "npm:@deepseek-ai/dsh",
+		FullAccessFlag: "--approval-policy never", AutoEditFlag: "--permission-mode workspace-write",
 		LaunchArgs: []string{"web"}, ACPArgs: []string{"--profile", "acp"},
 		LoginHint: "在它的 Web 界面里登录 DeepSeek 账号，或在「设置 → 模型」填 API Key"},
 	{ID: "kimi", Label: "Kimi Code", Command: "kimi"},
@@ -271,3 +281,177 @@ func comspec() string {
 
 // FindPreset 按 id 找工具（含本机可用性）。
 func FindPreset(id string) (AgentPreset, bool) { return findPreset(id) }
+
+// CustomPresetView 描述一条 CLI 预设（含是否来自内置与是否已在 agents.json 中覆写/自定义）。
+type CustomPresetView struct {
+	AgentPreset
+	Builtin    bool `json:"builtin"`
+	Overridden bool `json:"overridden"`
+	Available  bool `json:"available"`
+}
+
+var (
+	customPresetsMu sync.Mutex
+	presetIDRe      = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	unsafeCmdMetaRe = regexp.MustCompile(`[;&|><` + "`" + `$]`)
+)
+
+// IsBuiltinPreset 判断 id 是否为内置 CLI 工具预设。
+func IsBuiltinPreset(id string) bool {
+	for _, p := range builtinPresets {
+		if p.ID == id && p.ID != "shell" {
+			return true
+		}
+	}
+	return false
+}
+
+// ListPresetConfigs 返回全部可配置 CLI 预设（含内置与 agents.json 自定义/覆写标记）。
+func ListPresetConfigs() []CustomPresetView {
+	customPresetsMu.Lock()
+	extras := extraPresets()
+	customPresetsMu.Unlock()
+
+	overMap := make(map[string]bool, len(extras))
+	for _, x := range extras {
+		if x.ID != "" {
+			overMap[x.ID] = true
+		}
+	}
+	all := ListPresets()
+	out := make([]CustomPresetView, 0, len(all))
+	for _, p := range all {
+		if p.ID == "shell" {
+			continue
+		}
+		out = append(out, CustomPresetView{
+			AgentPreset: p,
+			Builtin:     IsBuiltinPreset(p.ID),
+			Overridden:  overMap[p.ID],
+			Available:   p.Available,
+		})
+	}
+	return out
+}
+
+func validateCustomPreset(p *AgentPreset) error {
+	p.ID = strings.ToLower(strings.TrimSpace(p.ID))
+	p.Label = strings.TrimSpace(p.Label)
+	p.Command = strings.TrimSpace(p.Command)
+	p.Install = strings.TrimSpace(p.Install)
+	p.IconURL = strings.TrimSpace(p.IconURL)
+	if !presetIDRe.MatchString(p.ID) || p.ID == "shell" {
+		return apierror.BadRequest(domain, "预设标识（id）须为 1-32 位小写字母、数字、下划线或连字符，且不能为 shell")
+	}
+	if p.Command == "" || unsafeCmdMetaRe.MatchString(p.Command) {
+		return apierror.BadRequest(domain, "可执行命令（command）不能为空且不能包含 shell 元字符")
+	}
+	if p.Install != "" {
+		switch {
+		case strings.HasPrefix(p.Install, "npm:"):
+			pkgs := strings.TrimSpace(strings.TrimPrefix(p.Install, "npm:"))
+			if pkgs == "" || unsafeCmdMetaRe.MatchString(pkgs) {
+				return apierror.BadRequest(domain, "npm 安装包名格式无效")
+			}
+		case strings.HasPrefix(p.Install, "cmd:"):
+			raw := strings.TrimSpace(strings.TrimPrefix(p.Install, "cmd:"))
+			if raw == "" || unsafeCmdMetaRe.MatchString(raw) {
+				return apierror.BadRequest(domain, "cmd 安装/更新命令不能为空且不能包含 shell 元字符")
+			}
+		default:
+			if archiveInstallers[p.Install] == nil {
+				return apierror.BadRequest(domain, fmt.Sprintf("不支持的安装方式 %q（支持 npm:<包名> 或 cmd:<更新命令>）", p.Install))
+			}
+		}
+	}
+	if p.Label == "" {
+		p.Label = p.ID
+	}
+	return nil
+}
+
+func writeExtraPresetsLocked(root string, list []AgentPreset) error {
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return fmt.Errorf("创建 CLI 配置目录失败：%w", err)
+	}
+	data, err := json.MarshalIndent(list, "", "  ")
+	if err != nil {
+		return err
+	}
+	target := filepath.Join(root, "agents.json")
+	tmp := target + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return fmt.Errorf("写入 agents.json 失败：%w", err)
+	}
+	return os.Rename(tmp, target)
+}
+
+// UpsertCustomPreset 新增或更新 <CLIRoot>/agents.json 中的 CLI 工具预设（立即对 ListPresets 生效，无需重启或改代码）。
+func UpsertCustomPreset(p AgentPreset) (CustomPresetView, error) {
+	if err := validateCustomPreset(&p); err != nil {
+		return CustomPresetView{}, err
+	}
+	root := CLIRoot()
+	if root == "" {
+		return CustomPresetView{}, apierror.FailedPrecondition(domain, "未配置 ARANEA_FLEET_CLI_ROOT")
+	}
+	customPresetsMu.Lock()
+	list := extraPresets()
+	replaced := false
+	for i := range list {
+		if list[i].ID == p.ID {
+			list[i] = p
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		list = append(list, p)
+	}
+	err := writeExtraPresetsLocked(root, list)
+	customPresetsMu.Unlock()
+	if err != nil {
+		return CustomPresetView{}, apierror.Internal(domain, err.Error())
+	}
+	resolved, _ := findPreset(p.ID)
+	return CustomPresetView{
+		AgentPreset: resolved,
+		Builtin:     IsBuiltinPreset(p.ID),
+		Overridden:  true,
+		Available:   resolved.Available,
+	}, nil
+}
+
+// DeleteCustomPreset 从 <CLIRoot>/agents.json 移除一条自定义或覆写预设（若为内置工具则自动恢复内置默认配置）。
+func DeleteCustomPreset(id string) error {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if id == "" || id == "shell" {
+		return apierror.BadRequest(domain, "invalid preset id")
+	}
+	root := CLIRoot()
+	if root == "" {
+		return apierror.FailedPrecondition(domain, "未配置 ARANEA_FLEET_CLI_ROOT")
+	}
+	customPresetsMu.Lock()
+	defer customPresetsMu.Unlock()
+	list := extraPresets()
+	next := make([]AgentPreset, 0, len(list))
+	found := false
+	for _, x := range list {
+		if x.ID == id {
+			found = true
+			continue
+		}
+		next = append(next, x)
+	}
+	if !found {
+		if IsBuiltinPreset(id) {
+			return apierror.BadRequest(domain, "该内置预设当前未被自定义覆写，无需重置")
+		}
+		return apierror.NotFound(domain, "未找到自定义预设："+id)
+	}
+	if err := writeExtraPresetsLocked(root, next); err != nil {
+		return apierror.Internal(domain, err.Error())
+	}
+	return nil
+}

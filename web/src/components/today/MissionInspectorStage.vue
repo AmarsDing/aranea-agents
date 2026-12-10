@@ -152,17 +152,51 @@
                 </button>
 
                 <button
-                  v-if="mission.origin === 'sim' && hasFailedAgent"
+                  v-if="hasFailedAgent || mission.status === 'alert'"
                   type="button"
                   class="tm-quick-chip tm-quick-chip--accent"
-                  @click="emit('retrySim', mission.id)"
+                  :disabled="busy || steerBusy"
+                  data-test="tm-retry-mission"
+                  @click="mission.origin === 'sim' ? emit('retrySim', mission.id) : emit('retryMission', activeAgent)"
                 >
+                  <q-icon name="refresh" size="13px" />
                   <span>{{ t('today.mission.retryFailed') }}</span>
                 </button>
 
-                <router-link v-if="mission.link && mission.status === 'alert'" :to="mission.link" class="tm-quick-chip">
-                  <span>{{ t('today.mission.openSourceFix') }}</span>
-                </router-link>
+                <button
+                  v-if="mission.origin !== 'sim' && (hasFailedAgent || mission.status === 'alert')"
+                  type="button"
+                  class="tm-quick-chip"
+                  :disabled="busy"
+                  data-test="tm-reassign-mission"
+                  @click="emit('reassignMission', activeAgent)"
+                >
+                  <q-icon name="swap_horiz" size="13px" />
+                  <span>{{ t('today.mission.reassignBtn') }}</span>
+                </button>
+
+                <button
+                  v-if="mission.origin !== 'sim'"
+                  type="button"
+                  class="tm-quick-chip"
+                  :disabled="busy"
+                  data-test="tm-open-chat-chip"
+                  @click="emit('openChat', chatTargetAgent)"
+                >
+                  <q-icon name="open_in_new" size="12px" />
+                  <span>{{ t('today.mission.continueInChat') }}</span>
+                </button>
+
+                <button
+                  v-if="(mission.link || mission.delegatedRow) && mission.status === 'alert'"
+                  type="button"
+                  class="tm-quick-chip"
+                  @click="emit('openDetail')"
+                >
+                  <span>{{
+                    mission.delegatedRow ? t('today.inbox.openDetail') : t('today.mission.openSourceFix')
+                  }}</span>
+                </button>
               </div>
             </div>
           </div>
@@ -217,10 +251,26 @@
                       : t('today.mission.inspectSteps')
                   }}
                 </button>
-                <button type="button" class="tm-card-link tm-card-link--chat" @click="focusChatForAgent(ag)">
-                  <q-icon name="chat_bubble_outline" size="12px" />
-                  <span>{{ t('today.mission.talkBtn') }}</span>
-                </button>
+                <div class="tm-wf-card__actions">
+                  <button
+                    type="button"
+                    class="tm-card-link"
+                    data-test="tm-inline-ask"
+                    @click="focusChatForAgent(ag)"
+                  >
+                    <q-icon name="edit_note" size="13px" />
+                    <span>{{ t('today.mission.inlineAskBtn') }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="tm-card-link tm-card-link--chat"
+                    data-test="tm-open-chat"
+                    @click="emit('openChat', ag)"
+                  >
+                    <q-icon name="chat_bubble_outline" size="12px" />
+                    <span>{{ t('today.mission.talkBtn') }}</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -317,9 +367,14 @@
           <span class="tm-sec-head__title">
             {{ `${t('today.mission.chatThreadTitle')} · ${chatTargetAgent?.displayName ?? ''}` }}
           </span>
-          <router-link v-if="mission.sessionLink" :to="mission.sessionLink" class="today-link">
+          <button
+            v-if="mission.origin !== 'sim'"
+            type="button"
+            class="today-link tm-link-btn"
+            @click="emit('openChat', chatTargetAgent)"
+          >
             {{ t('today.mission.openFullChat') }}
-          </router-link>
+          </button>
         </header>
 
         <div class="tm-chat-list">
@@ -418,9 +473,11 @@
         type="submit"
         class="tm-send-btn"
         :disabled="steerBusy || !steerText.trim()"
+        :aria-busy="steerBusy"
         :aria-label="t('today.mission.steerSend')"
       >
-        <q-icon name="send" size="15px" />
+        <q-spinner-dots v-if="steerBusy" size="14px" />
+        <q-icon v-else name="send" size="15px" />
         <q-tooltip>{{ t('today.mission.steerSend') }}</q-tooltip>
       </button>
     </form>
@@ -519,14 +576,27 @@
 
       <div class="tm-icon-actions">
         <button
-          v-if="mission.origin === 'sim' && hasFailedAgent"
+          v-if="hasFailedAgent || mission.status === 'alert'"
           type="button"
           class="tm-icon-btn"
+          :disabled="busy || steerBusy"
           :aria-label="t('today.mission.retryFailed')"
-          @click="emit('retrySim', mission.id)"
+          @click="mission.origin === 'sim' ? emit('retrySim', mission.id) : emit('retryMission', activeAgent)"
         >
           <q-icon name="refresh" size="16px" />
           <q-tooltip>{{ t('today.mission.retryFailed') }}</q-tooltip>
+        </button>
+
+        <button
+          v-if="mission.origin !== 'sim'"
+          type="button"
+          class="tm-icon-btn"
+          :disabled="busy"
+          :aria-label="t('today.mission.continueInChat')"
+          @click="emit('openChat', chatTargetAgent)"
+        >
+          <q-icon name="chat_bubble_outline" size="15px" />
+          <q-tooltip>{{ t('today.mission.continueInChat') }}</q-tooltip>
         </button>
 
         <button
@@ -603,22 +673,24 @@
           }}</q-tooltip>
         </button>
 
-        <router-link
-          v-if="mission.link"
-          :to="mission.link"
+        <button
+          v-if="mission.link || mission.delegatedRow"
+          type="button"
           class="tm-icon-btn"
+          data-test="tm-open-detail"
           :aria-label="t('today.inbox.openDetail')"
+          @click="emit('openDetail')"
         >
           <q-icon name="open_in_new" size="15px" />
           <q-tooltip>{{ t('today.inbox.openDetail') }}</q-tooltip>
-        </router-link>
+        </button>
       </div>
     </footer>
   </article>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AgentAvatarQ from '../avatar/AgentAvatarQ.vue';
 import { clock, dayBounds, primaryAction, type DelegatedRow } from '../../features/today/logic';
@@ -651,15 +723,19 @@ const emit = defineEmits<{
   decide: [action: InboxAction, note: string];
   batch: [source: string];
   acceptDelegated: [row: DelegatedRow];
-  steer: [agent: MissionAgentNode, text: string];
+  steer: [agent: MissionAgentNode, text: string, done?: (ok: boolean) => void];
   retrySim: [missionId: string];
+  retryMission: [agent: MissionAgentNode | null];
+  reassignMission: [agent: MissionAgentNode | null];
+  openChat: [agent: MissionAgentNode | null];
+  openDetail: [];
   confirmGate: [agent: MissionAgentNode, decision: 'approve' | 'deny'];
 }>();
 
 const { t, te } = useI18n();
 
 const bodyEl = ref<HTMLElement | null>(null);
-const steerText = ref('');
+const draftsByTarget = reactive<Record<string, string>>({});
 const steerInputEl = ref<HTMLInputElement | null>(null);
 const chatAgentOverrideId = ref('');
 const rejecting = ref(false);
@@ -697,6 +773,27 @@ const chatTargetAgent = computed<MissionAgentNode | null>(() => {
 });
 
 const activeChatTurns = computed(() => chatTargetAgent.value?.messages ?? []);
+
+const draftSlotKey = computed(() => `${props.mission.id}::${chatTargetAgent.value?.id ?? 'default'}`);
+const steerText = computed({
+  get: () => draftsByTarget[draftSlotKey.value] ?? '',
+  set: (val: string) => {
+    draftsByTarget[draftSlotKey.value] = val;
+  },
+});
+
+watch(
+  () => activeChatTurns.value.length,
+  (len, prevLen) => {
+    if (len > (prevLen ?? 0)) {
+      void nextTick(() => {
+        if (bodyEl.value) {
+          bodyEl.value.scrollTop = bodyEl.value.scrollHeight;
+        }
+      });
+    }
+  },
+);
 
 watch(
   () => activeChatTurns.value.length,
@@ -919,8 +1016,13 @@ function submitSteer() {
   const val = steerText.value.trim();
   const target = chatTargetAgent.value;
   if (!val || !target || props.steerBusy) return;
-  emit('steer', target, val);
-  steerText.value = '';
+  const slot = draftSlotKey.value;
+  draftsByTarget[slot] = '';
+  emit('steer', target, val, (ok: boolean) => {
+    if (!ok && !draftsByTarget[slot]) {
+      draftsByTarget[slot] = val;
+    }
+  });
 }
 
 function openReject() {
@@ -1459,8 +1561,22 @@ defineExpose({ openReject });
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--nt-space-2);
   padding-top: var(--nt-space-1);
   border-top: 1px solid var(--nt-border-0);
+}
+
+.tm-wf-card__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nt-space-3);
+}
+
+.tm-link-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
 }
 
 .tm-card-link {
@@ -1472,6 +1588,7 @@ defineExpose({ openReject });
   background: transparent;
   color: var(--nt-text-3);
   font-size: var(--nt-fs-micro);
+  cursor: pointer;
 }
 
 .tm-card-link:hover {

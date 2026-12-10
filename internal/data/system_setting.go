@@ -3,11 +3,15 @@ package data
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/data/ent"
+	"aranea-agents/internal/data/ent/llmprovidermodel"
 	"aranea-agents/pkg/apierror"
+
+	entsql "entgo.io/ent/dialect/sql"
 )
 
 type systemSettingRepo struct {
@@ -118,6 +122,11 @@ func (r *systemSettingRepo) overlayRawColumns(ctx context.Context, out *biz.Syst
 	if sp, serr := r.GetSpeech(ctx); serr == nil {
 		out.Speech = sp
 	}
+	if strings.EqualFold(strings.TrimSpace(out.WebResearch.Provider), "deepseek") && !out.WebResearch.HasAPIKey {
+		if r.ResolveProviderAPIKey(ctx, "deepseek") != "" {
+			out.WebResearch.HasAPIKey = true
+		}
+	}
 }
 
 // getRefineLLMRedacted loads refine_llm_* columns without the api_key field.
@@ -209,7 +218,64 @@ func (r *systemSettingRepo) GetWebResearch(ctx context.Context) (biz.WebResearch
 	}
 	out := entToWebResearch(row)
 	out.APIKey = row.WebResearchAPIKey
+	if strings.TrimSpace(out.APIKey) == "" && strings.EqualFold(strings.TrimSpace(out.Provider), "deepseek") {
+		if fallbackKey := r.ResolveProviderAPIKey(ctx, "deepseek"); fallbackKey != "" {
+			out.APIKey = fallbackKey
+			out.HasAPIKey = true
+		}
+	}
 	return out, nil
+}
+
+// ResolveProviderAPIKey extracts the decrypted API key from the highest-priority enabled
+// llm_provider_models entry for the given provider (e.g. "deepseek"), allowing platform
+// tools like web_research to reuse already-configured provider credentials automatically.
+func (r *systemSettingRepo) ResolveProviderAPIKey(ctx context.Context, provider string) string {
+	p := strings.ToLower(strings.TrimSpace(provider))
+	if p == "" || r == nil || r.data == nil {
+		return ""
+	}
+	rows, err := r.data.RW().Read(ctx).LlmProviderModel.Query().
+		Where(
+			llmprovidermodel.DeletedAtEQ(""),
+			llmprovidermodel.EnabledEQ(true),
+			llmprovidermodel.ProviderEqualFold(p),
+		).
+		Order(
+			llmprovidermodel.BySortOrder(),
+			llmprovidermodel.ByCreatedAt(entsql.OrderDesc()),
+		).
+		Limit(5).
+		All(ctx)
+	if err != nil || len(rows) == 0 {
+		return ""
+	}
+	crypto := biz.NewCredentialCrypto(func(c context.Context) ([]byte, error) {
+		return biz.ResolveCredentialAESKey(c, r)
+	}, r.data.lg)
+	for _, row := range rows {
+		decJSON, derr := crypto.DecryptConfigJSONForRuntime(ctx, row.ConfigJSON)
+		if derr != nil || strings.TrimSpace(decJSON) == "" {
+			continue
+		}
+		var m map[string]any
+		if json.Unmarshal([]byte(decJSON), &m) != nil {
+			continue
+		}
+		if k, _ := m["api_key"].(string); strings.TrimSpace(k) != "" {
+			return strings.TrimSpace(k)
+		}
+		if cands, ok := m["ha_candidates"].([]any); ok {
+			for _, item := range cands {
+				if cm, ok := item.(map[string]any); ok {
+					if k, _ := cm["api_key"].(string); strings.TrimSpace(k) != "" {
+						return strings.TrimSpace(k)
+					}
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func (r *systemSettingRepo) UpdateWebResearch(ctx context.Context, patch biz.WebResearchSetting, updateAPIKey bool) (biz.WebResearchSetting, error) {

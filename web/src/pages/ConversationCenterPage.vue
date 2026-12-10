@@ -956,19 +956,28 @@ async function locateSessionDeepLink(cleanId: string, seq: number) {
   }
 }
 
-// 从任务页、看板带着 ?task= 进来（没有承载会话的任务，如派给流程 / 运行台的）：持续监听并选中这条任务
+// 从任务页、看板、动态任务舱带着 ?task= 进来（没有承载会话的任务，如派给流程 / 编码桥 / 运行台的）：持续监听并选中这条任务
 watch(
   [() => route.query.task, () => cc.loaded.value],
   async ([rawTask, loaded]) => {
     const targetTask = typeof rawTask === 'string' ? rawTask.trim() : '';
     if (!loaded || !targetTask) return;
-    if (!allTasks.value.some((x) => x.id === targetTask)) {
+    const findMatch = () =>
+      allTasks.value.find(
+        (x) =>
+          x.id === targetTask ||
+          x.id === `auto:${targetTask}` ||
+          flat(x).some((e) => e.id === targetTask || `auto:${e.id}` === targetTask || e.refId === targetTask),
+      );
+    let matched = findMatch();
+    if (!matched) {
       await cc.refresh();
+      matched = findMatch();
     }
-    if (!allTasks.value.some((x) => x.id === targetTask)) return;
-    if (!visible.value.some((x) => x.id === targetTask)) view.value = 'all';
+    if (!matched) return;
+    if (!visible.value.some((x) => x.id === matched!.id)) view.value = 'all';
     await nextTick();
-    selectTask(targetTask);
+    selectTask(matched.id);
   },
   { immediate: true },
 );

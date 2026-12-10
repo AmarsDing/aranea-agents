@@ -110,7 +110,9 @@ const TOOL_KEYS: Record<string, string> = {
   codebuddy: 'wb',
   workbuddy: 'wb',
   deepseek: 'ds',
+  dsh: 'ds',
   grok: 'gk',
+  agy: 'antigravity',
 };
 const TOOL_NAMES: Record<string, string> = {
   cc: 'Claude Code',
@@ -118,6 +120,7 @@ const TOOL_NAMES: Record<string, string> = {
   wb: 'WorkBuddy',
   ds: 'DeepSeek Harness',
   gk: 'Grok',
+  antigravity: 'Antigravity',
   doubao: '豆包 CLI',
   gemini: 'Gemini CLI',
   qoder: 'Qoder CLI',
