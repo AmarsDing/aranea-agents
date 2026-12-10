@@ -536,10 +536,6 @@ function submitReject() {
 <style scoped lang="sass">
 .kb-preview-insp
   --attention-accent: var(--nt-accent)
-  background: var(--nt-glass-panel)
-  backdrop-filter: var(--nt-glass-filter)
-  border: 1px solid var(--nt-glass-border)
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
   &[data-lane='waiting']
     --attention-accent: var(--nt-warn)
   &[data-lane='running']
@@ -555,12 +551,19 @@ function submitReject() {
       padding-inline: var(--nt-space-2)
 
 .kb-attention-head
+  position: relative
   display: grid
   justify-items: start
   gap: var(--nt-space-2)
   padding: var(--nt-space-3) var(--nt-space-4)
-  border-bottom: 1px solid var(--nt-border-1)
-  background: var(--nt-glass-panel)
+  &::after
+    position: absolute
+    bottom: 0
+    left: var(--nt-space-3)
+    right: var(--nt-space-3)
+    height: 1px
+    background: linear-gradient(90deg, transparent, var(--nt-border-2), transparent)
+    content: ''
 
 .kb-attention-head__tools, .kb-attention-head__queue
   display: flex
@@ -580,7 +583,7 @@ function submitReject() {
   min-width: 0
   margin: 0
   color: var(--nt-text-0)
-  font-size: var(--nt-fs-hero)
+  font-size: var(--nt-fs-title)
   font-weight: 600
   line-height: 1.35
   overflow-wrap: anywhere
@@ -589,12 +592,13 @@ function submitReject() {
   display: grid
   flex: none
   place-items: center
-  inline-size: var(--nt-space-10)
-  block-size: var(--nt-space-10)
+  inline-size: 32px
+  block-size: 32px
   color: var(--attention-accent)
-  background: color-mix(in srgb, var(--attention-accent) 10%, var(--nt-data-bg))
-  border: 1px solid color-mix(in srgb, var(--attention-accent) 38%, var(--nt-border-1))
-  border-radius: var(--nt-radius-m)
+  background: linear-gradient(180deg, color-mix(in srgb, var(--attention-accent) 24%, transparent), color-mix(in srgb, var(--attention-accent) 8%, transparent))
+  border: 1px solid color-mix(in srgb, var(--attention-accent) 45%, var(--nt-border-1))
+  border-radius: var(--nt-radius-pill)
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--attention-accent) 32%, var(--nt-glass-highlight))
   font-size: var(--nt-fs-title)
 
 .kb-attention-context
@@ -612,10 +616,10 @@ function submitReject() {
   flex: none
   align-items: center
   gap: var(--nt-space-1)
-  padding: var(--nt-space-1) var(--nt-space-2)
+  padding: 2px var(--nt-space-2)
   color: var(--attention-accent)
-  background: color-mix(in srgb, var(--attention-accent) 9%, var(--nt-data-bg))
-  border: 1px solid color-mix(in srgb, var(--attention-accent) 30%, var(--nt-border-1))
+  background: linear-gradient(180deg, color-mix(in srgb, var(--attention-accent) 20%, transparent), color-mix(in srgb, var(--attention-accent) 7%, transparent))
+  border: 1px solid color-mix(in srgb, var(--attention-accent) 42%, var(--nt-border-1))
   border-radius: var(--nt-radius-pill)
   font-size: var(--nt-fs-caption)
   white-space: nowrap
@@ -631,12 +635,12 @@ function submitReject() {
   .q-btn
     flex: 1
     padding-inline: var(--nt-space-2)
-    background: var(--nt-data-bg)
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 8%, transparent), color-mix(in srgb, var(--nt-text-0) 2%, transparent))
     border: 1px solid var(--nt-border-1)
-    border-radius: var(--nt-radius-m)
+    border-radius: var(--nt-radius-pill)
     color: var(--nt-text-2)
   .q-btn[aria-pressed='true']
-    background: var(--nt-bg-2)
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 24%, transparent), var(--nt-accent-soft))
     border-color: var(--nt-accent-border)
     color: var(--nt-accent)
     font-weight: 600
@@ -669,14 +673,16 @@ function submitReject() {
   padding: var(--nt-space-3)
   color: var(--nt-text-1)
   text-align: left
-  background: var(--nt-data-bg)
-  border: 1px solid var(--nt-border-1)
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 8%, transparent), color-mix(in srgb, var(--nt-text-0) 2%, transparent))
+  border: 1px solid color-mix(in srgb, var(--nt-border-1) 84%, transparent)
   border-radius: var(--nt-radius-l)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
   cursor: pointer
-  transition: background-color var(--nt-transition), border-color var(--nt-transition)
+  transition: background var(--nt-transition), border-color var(--nt-transition), transform var(--nt-transition)
   &:hover, &:active
-    background: var(--nt-bg-2)
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 18%, transparent), var(--nt-accent-soft))
     border-color: var(--nt-accent-border)
+    transform: translateY(-1px)
   &:focus-visible
     outline: var(--focus-ring)
     outline-offset: 4px
@@ -707,9 +713,10 @@ function submitReject() {
   display: grid
   gap: var(--nt-space-3)
   padding: var(--nt-space-3)
-  background: var(--nt-data-bg)
-  border: 1px solid var(--nt-border-1)
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 7.5%, transparent), color-mix(in srgb, var(--nt-text-0) 2%, transparent))
+  border: 1px solid color-mix(in srgb, var(--nt-border-1) 84%, transparent)
   border-radius: var(--nt-radius-l)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
   dd, p
     min-width: 0
     overflow-wrap: anywhere

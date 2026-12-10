@@ -10,8 +10,12 @@
       class="kb-overview__panel"
     >
       <template #actions>
-        <router-link class="kb-card-link" :to="{ name: 'workbench' }" :aria-label="t('menu.cockpit')">
-          <q-icon name="open_in_new" size="15px" />
+        <router-link
+          class="kb-dock-btn kb-dock-btn--xs"
+          :to="{ name: 'workbench' }"
+          :aria-label="t('menu.cockpit')"
+        >
+          <BoardIcon name="open_in_new" :size="14" />
           <q-tooltip>{{ t('menu.cockpit') }}</q-tooltip>
         </router-link>
       </template>
@@ -206,11 +210,11 @@
     >
       <template #actions>
         <router-link
-          class="kb-card-link"
+          class="kb-dock-btn kb-dock-btn--xs"
           :to="{ name: 'usage-events' }"
           :aria-label="t('company.overview.openUsage')"
         >
-          <q-icon name="open_in_new" size="15px" />
+          <BoardIcon name="open_in_new" :size="14" />
           <q-tooltip>{{ t('company.overview.openUsage') }}</q-tooltip>
         </router-link>
       </template>
@@ -270,6 +274,7 @@ import { useI18n } from 'vue-i18n';
 import type { RouteLocationRaw } from 'vue-router';
 import OverviewSparkline from '../overview/OverviewSparkline.vue';
 import BoardGlassCard from './BoardGlassCard.vue';
+import BoardIcon from './BoardIcon.vue';
 import type {
   AiDiagnosticInsight,
   CommandPerspective,

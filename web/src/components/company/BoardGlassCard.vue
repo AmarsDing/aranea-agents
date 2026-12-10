@@ -9,7 +9,9 @@
   >
     <header v-if="title || $slots.header || $slots.actions" class="kb-glass__head">
       <div class="kb-glass__title-wrap">
-        <q-icon v-if="icon" :name="icon" size="18px" class="kb-glass__icon" aria-hidden="true" />
+        <span v-if="icon" class="kb-medallion" aria-hidden="true">
+          <BoardIcon :name="icon" :size="15" />
+        </span>
         <h2 v-if="title" :id="headingId" class="kb-glass__title">{{ title }}</h2>
         <slot name="header" />
         <AppHintTip v-if="hint" :text="hint" />
@@ -24,6 +26,7 @@
 
 <script setup lang="ts">
 import AppHintTip from '../common/AppHintTip.vue';
+import BoardIcon from './BoardIcon.vue';
 
 withDefaults(
   defineProps<{

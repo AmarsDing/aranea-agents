@@ -1,10 +1,10 @@
 <template>
   <div class="kb-command-summary">
-    <!-- 单行玻璃指挥工具栏（AGENTS.md §6 #19/#20：操作同排右对齐不折行，说明收敛为 18px 感叹号 Tooltip） -->
-    <header class="kb-toolbar kb-glass">
+    <!-- 单行磨砂玻璃胶囊指挥栏（AGENTS.md §6 #19/#20：操作同排右对齐不折行，说明收敛为 18px 感叹号 Tooltip） -->
+    <header class="kb-toolbar kb-glass kb-glass--pill">
       <div class="kb-toolbar__brand">
         <span class="kb-toolbar__orb" aria-hidden="true">
-          <img src="/assets/board-command-core.png" alt="" width="24" height="24" />
+          <img src="/assets/board-command-core.png" alt="" width="22" height="22" />
         </span>
         <h1 class="kb-toolbar__title">{{ t('company.command.title') }}</h1>
         <AppHintTip :text="t('company.command.titleHint')" />
@@ -25,7 +25,7 @@
           :aria-checked="perspective === lens.id"
           @click="emit('update:perspective', lens.id)"
         >
-          <q-icon :name="lens.icon" size="16px" aria-hidden="true" />
+          <BoardIcon :name="lens.icon" :size="15" />
           <span>{{ t(`company.command.perspectives.${lens.id}`) }}</span>
           <q-tooltip :delay="350">{{ t(`company.command.perspectiveHints.${lens.id}`) }}</q-tooltip>
         </button>
@@ -39,7 +39,7 @@
           :aria-label="t('company.overview.openRisks')"
           @click="emit('risks', $event)"
         >
-          <q-icon name="warning_amber" size="16px" aria-hidden="true" />
+          <BoardIcon name="warning_amber" :size="15" />
           <span>{{ t('company.command.quickRisks') }}</span>
           <b class="kb-mono">{{ riskValue }}</b>
         </button>
@@ -50,7 +50,7 @@
           :aria-label="t('company.overview.openProjects')"
           @click="emit('projects', '', $event)"
         >
-          <q-icon name="folder_open" size="16px" aria-hidden="true" />
+          <BoardIcon name="folder_open" :size="15" />
           <span>{{ t('company.command.quickProjects') }}</span>
           <b class="kb-mono">{{ projectValue(rows.length) }}</b>
         </button>
@@ -60,24 +60,22 @@
           class="kb-act-pill kb-act-pill--primary"
           @click="emit('assign')"
         >
-          <q-icon name="send" size="16px" aria-hidden="true" />
+          <BoardIcon name="send" :size="15" />
           <span>{{ t('company.command.quickAssign') }}</span>
         </button>
 
-        <q-btn
-          flat
-          round
-          dense
-          icon="refresh"
-          class="kb-toolbar__icon-btn"
-          :loading="refreshing"
+        <button
+          type="button"
+          class="kb-dock-btn kb-dock-btn--sm"
+          :disabled="refreshing"
           :aria-label="t('company.overview.refresh')"
           @click="emit('refresh')"
         >
+          <BoardIcon name="refresh" :size="16" :spin="refreshing" />
           <q-tooltip>{{
             updatedAt ? t('company.overview.updated', { at: updatedAt }) : t('company.overview.refresh')
           }}</q-tooltip>
-        </q-btn>
+        </button>
       </div>
     </header>
 
@@ -85,7 +83,7 @@
       {{ t(projects ? 'company.overview.previousProjects' : 'company.overview.projectUnavailable') }}
     </p>
 
-    <!-- 五维经营与 AI 核心指标矩阵（每面板标题栏 34px 水平齐平，--nt-text-0 主指标 ≤ 1 组） -->
+    <!-- 五维经营与 AI 核心指标矩阵（每面板标题栏 34px 水平齐平，圆润徽章图标座，--nt-text-0 主指标 ≤ 1 组） -->
     <div class="kb-bento">
       <!-- 1. 老板视角：经营、成本与预算 -->
       <BoardGlassCard
@@ -99,11 +97,12 @@
       >
         <template #actions>
           <router-link
-            class="kb-card-link"
+            class="kb-dock-btn kb-dock-btn--xs"
             :to="{ name: 'usage-events' }"
             :aria-label="t('company.overview.openUsage')"
           >
-            <q-icon name="open_in_new" size="15px" />
+            <BoardIcon name="open_in_new" :size="14" />
+            <q-tooltip>{{ t('company.overview.openUsage') }}</q-tooltip>
           </router-link>
         </template>
         <div class="kb-metric-hero">
@@ -232,11 +231,13 @@
         <template #actions>
           <button
             type="button"
-            class="kb-card-link"
+            class="kb-dock-btn kb-dock-btn--xs"
+            :class="{ 'kb-dock-btn--on': perspective === 'manager' }"
             :aria-label="t('company.command.managerView')"
             @click="emit('update:perspective', 'manager')"
           >
-            <q-icon name="tune" size="15px" />
+            <BoardIcon name="tune" :size="14" />
+            <q-tooltip>{{ t('company.command.managerView') }}</q-tooltip>
           </button>
         </template>
         <div class="kb-metric-hero">
@@ -278,11 +279,12 @@
       >
         <template #actions>
           <router-link
-            class="kb-card-link"
+            class="kb-dock-btn kb-dock-btn--xs"
             :to="{ name: 'usage-events' }"
             :aria-label="t('company.overview.openUsage')"
           >
-            <q-icon name="open_in_new" size="15px" />
+            <BoardIcon name="open_in_new" :size="14" />
+            <q-tooltip>{{ t('company.overview.openUsage') }}</q-tooltip>
           </router-link>
         </template>
         <div class="kb-metric-hero">
@@ -315,6 +317,7 @@ import { useI18n } from 'vue-i18n';
 import AppHintTip from '../common/AppHintTip.vue';
 import OverviewSparkline from '../overview/OverviewSparkline.vue';
 import BoardGlassCard from './BoardGlassCard.vue';
+import BoardIcon from './BoardIcon.vue';
 import {
   COMMAND_PERSPECTIVES,
   type CommandPerspective,
