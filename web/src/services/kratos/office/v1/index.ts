@@ -1038,6 +1038,7 @@ export type ListOfficeProjectsRequest = {
   companyId: string | undefined;
   category: string | undefined;
   limit: number | undefined;
+  companyAssignedOnly: boolean | undefined;
 };
 
 export type ListOfficeProjectsResponse = {
@@ -2237,6 +2238,9 @@ export function createOfficeMailServiceClient(
       }
       if (request.limit) {
         queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      if (request.companyAssignedOnly) {
+        queryParams.push(`companyAssignedOnly=${encodeURIComponent(request.companyAssignedOnly.toString())}`)
       }
       let uri = path;
       if (queryParams.length > 0) {

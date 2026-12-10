@@ -702,6 +702,7 @@ message ListOfficeProjectsRequest {
   string company_id = 3; // 空 = 全部归属
   string category = 4;   // 空 = 全部类型
   int32 limit = 5;
+  bool company_assigned_only = 6; // 只读当前工作区已归属公司的项目，不初始化示例台账
 }
 
 message ListOfficeProjectsResponse {

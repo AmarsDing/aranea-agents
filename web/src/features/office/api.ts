@@ -1298,19 +1298,24 @@ function wireToProject(raw: Record<string, unknown>): OfficeProjectRow {
   };
 }
 
-export async function listOfficeProjects(filter?: {
-  stage?: OfficeProjectStage | '';
-  health?: OfficeProjectHealth | '';
-  companyId?: string;
-  category?: OfficeProjectCategory | '';
-  limit?: number;
-}): Promise<OfficeProjectRow[]> {
-  const res = await createOfficeMailService().ListOfficeProjects({
+export async function listOfficeProjects(
+  filter?: {
+    stage?: OfficeProjectStage | '';
+    health?: OfficeProjectHealth | '';
+    companyId?: string;
+    category?: OfficeProjectCategory | '';
+    limit?: number;
+    companyAssignedOnly?: boolean;
+  },
+  options?: { skipErrorNotify?: boolean },
+): Promise<OfficeProjectRow[]> {
+  const res = await createOfficeMailService(options).ListOfficeProjects({
     stage: filter?.stage || undefined,
     health: filter?.health || undefined,
     companyId: filter?.companyId || undefined,
     category: filter?.category || undefined,
     limit: filter?.limit,
+    companyAssignedOnly: filter?.companyAssignedOnly || undefined,
   });
   return (res.items ?? []).map((row) => wireToProject(row as Record<string, unknown>));
 }

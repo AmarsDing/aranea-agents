@@ -269,6 +269,10 @@ func (r *OfficeMailRepo) ListOfficeProjects(ctx context.Context, userID string, 
 		where = append(where, "company_id=?")
 		args = append(args, f.CompanyID)
 	}
+	if f.CompanyWorkspaceID != "" {
+		where = append(where, "workspace_id=?", "company_id<>''")
+		args = append(args, f.CompanyWorkspaceID)
+	}
 	if f.Category != "" {
 		where = append(where, "category=?")
 		args = append(args, f.Category)

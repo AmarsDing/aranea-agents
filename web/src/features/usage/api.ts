@@ -438,8 +438,12 @@ function usageTokenEventIngestBody(e: ModelTokenUsageEvent): Record<string, unkn
   return out;
 }
 
-export async function getModelUsageOverview(query: ModelUsageQuery = {}): Promise<ModelUsageOverview> {
-  const raw = await usage.GetUsageOverview(queryToKratos(query));
+export async function getModelUsageOverview(
+  query: ModelUsageQuery = {},
+  options?: { skipErrorNotify?: boolean },
+): Promise<ModelUsageOverview> {
+  const client = options?.skipErrorNotify ? createUsageService(options) : usage;
+  const raw = await client.GetUsageOverview(queryToKratos(query));
   return overviewToLegacy(raw);
 }
 

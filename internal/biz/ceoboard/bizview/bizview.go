@@ -117,15 +117,23 @@ type Module struct {
 }
 
 // Anomaly 是业务异常，供 CEO 决策区直接展示。
+type RiskRecord struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Status    string `json:"status"`
+	UpdatedAt string `json:"updated_at"`
+}
+
 type Anomaly struct {
-	ID     string         `json:"id"`
-	Code   string         `json:"code"`
-	Level  string         `json:"level"`
-	Module string         `json:"module"`
-	Text   string         `json:"text"`
-	Params map[string]any `json:"params,omitempty"`
-	Since  string         `json:"since,omitempty"`
-	Drill  *Drill         `json:"drill,omitempty"`
+	Records []RiskRecord   `json:"records,omitempty"`
+	ID      string         `json:"id"`
+	Code    string         `json:"code"`
+	Level   string         `json:"level"`
+	Module  string         `json:"module"`
+	Text    string         `json:"text"`
+	Params  map[string]any `json:"params,omitempty"`
+	Since   string         `json:"since,omitempty"`
+	Drill   *Drill         `json:"drill,omitempty"`
 }
 
 // Coverage 声明尚未接入的经营域。
@@ -615,6 +623,32 @@ func (b *Builder) build(ctx context.Context, scope snapshotScope, now time.Time)
 		runFailed24h:     runFailed24h,
 	})
 
+	// Only fetch evidence for active signals, under the same workspace predicate as the count.
+	for i := range anomalies {
+		a := &anomalies[i]
+		switch a.ID {
+		case "publish_stuck":
+			jobs, err := scope.publishJobs(client).Where(publishjob.StatusEQ("packaging"), publishjob.UpdatedAtNEQ(""), publishjob.UpdatedAtLT(packagingCut)).
+				Select(publishjob.FieldID, publishjob.FieldTitle, publishjob.FieldStatus, publishjob.FieldUpdatedAt).
+				Order(ent.Asc(publishjob.FieldUpdatedAt, publishjob.FieldID)).Limit(5).All(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("stalled package evidence: %w", err)
+			}
+			for _, j := range jobs {
+				a.Records = append(a.Records, RiskRecord{ID: j.ID, Title: j.Title, Status: j.Status, UpdatedAt: j.UpdatedAt})
+			}
+		case "content_stall":
+			pool, err := client.ContentItem.Query().Where(scope.whereOwned).
+				Select(contentitem.FieldID, contentitem.FieldTitle, contentitem.FieldStatus, contentitem.FieldUpdatedAt).
+				Order(ent.Desc(contentitem.FieldUpdatedAt), ent.Asc(contentitem.FieldID)).Limit(5).All(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("content pool evidence: %w", err)
+			}
+			for _, c := range pool {
+				a.Records = append(a.Records, RiskRecord{ID: c.ID, Title: c.Title, Status: c.Status, UpdatedAt: c.UpdatedAt})
+			}
+		}
+	}
 	// 模块状态点与异常口径对齐：同一模块最严重的异常决定其健康度。
 	for _, a := range anomalies {
 		for i := range modules {

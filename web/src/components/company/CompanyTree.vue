@@ -1,29 +1,10 @@
 <template>
-  <!--
-    看板总览：一张图管全部公司。
-      顶栏：左侧科技感动态核心图标，正中闭环四格卡片居中，右侧总花费
-      公司卡：点击展开/收起下属部门并检视；右上角展示 Token 计数 + 花费 + 最严重状态指示灯
-      下属层级：宽度收窄为公司卡一半并居中悬挂；全层级采用半透明毛玻璃与边缘流光
-  -->
   <section ref="treeEl" class="kb-tree" :aria-label="t('company.treeLabel')">
     <svg class="kb-wires" aria-hidden="true">
-      <template v-for="wire in wires" :key="wire.key">
-        <path :d="wire.d" :style="{ stroke: wire.color }" />
-        <circle v-for="dot in wire.dots" :key="dot.key" r="2.6" :style="{ fill: dot.color }">
-          <animateMotion
-            :dur="`${dot.dur}s`"
-            :begin="`-${dot.delay}s`"
-            repeatCount="indefinite"
-            :keyPoints="dot.up ? '1;0' : '0;1'"
-            keyTimes="0;1"
-            calcMode="linear"
-            :path="wire.d"
-          />
-        </circle>
-      </template>
+      <path v-for="wire in wires" :key="wire.key" :d="wire.d" :style="{ stroke: wire.color }" />
     </svg>
 
-    <div class="kb-node kb-me kb-preview-root kb-glass-flow">
+    <div class="kb-node kb-me kb-preview-root">
       <button
         type="button"
         class="kb-preview-identity"
@@ -33,8 +14,9 @@
         @click="emit('select', 'me')"
       >
         <span class="kb-cyber-core" aria-hidden="true">
-          <img src="/assets/board-command-core.png" alt="" class="kb-cyber-core__img" decoding="async" />
+          <img src="/assets/board-command-core.png" alt="" width="48" height="48" />
         </span>
+        <span>{{ t('company.overview.myDesk') }}</span>
       </button>
 
       <div class="kb-loop kb-preview-root-loop" role="group" :aria-label="t('company.attention.queueFilters')">
@@ -44,17 +26,18 @@
           type="button"
           class="kb-loop__cell kb-preview-cell"
           :class="`kb-loop__cell--${entry}`"
-          :aria-label="t(`company.loop.${entry}`) + ' ' + queueCounts[entry]"
+          :aria-label="t(`company.loop.${entry}`) + ' ' + queueValue(entry)"
+          :title="isIncompleteLane(entry, partial) ? t('company.overview.queueIncomplete') : undefined"
           :aria-pressed="activeQueue === entry"
           @click="emit('queue', entry)"
         >
+          <b class="kb-mono">{{ queueValue(entry) }}</b>
           <span class="kb-preview-cell-label">{{ t(`company.loop.${entry}`) }}</span>
-          <b class="kb-mono">{{ queueCounts[entry] }}</b>
         </button>
       </div>
-
-      <span class="kb-me__cost kb-mono" :title="t('company.costToday')">
-        <b>{{ money(board.me.costMicro) }}</b>
+      <span class="kb-command-root-spend" :title="t('company.costToday')">
+        <strong class="kb-mono">{{ partial.includes('usage') ? '—' : money(board.me.costMicro) }}</strong>
+        <span>{{ t('company.command.organizationSpend') }}</span>
       </span>
     </div>
 
@@ -63,37 +46,66 @@
       <router-link class="kb-link" to="/settings/organization">{{ t('company.goOrg') }}</router-link>
     </p>
 
-    <div v-else class="kb-cols" :style="{ '--kb-cols': board.companies.length }">
+    <nav v-if="board.companies.length > PAGE_SIZE" class="kb-tree-pages" :aria-label="t('company.command.orgPages')">
+      <button
+        type="button"
+        :disabled="start === 0"
+        :aria-label="t('company.command.prevCompanies')"
+        @click="pageBy(-1)"
+      >
+        <q-icon name="chevron_left" size="16px" />
+      </button>
+      <span class="kb-mono" aria-live="polite"
+        >{{ start + 1 }}–{{ start + visibleCompanies.length }} / {{ board.companies.length }}</span
+      >
+      <button
+        type="button"
+        :disabled="start >= lastStart"
+        :aria-label="t('company.command.nextCompanies')"
+        @click="pageBy(1)"
+      >
+        <q-icon name="chevron_right" size="16px" />
+      </button>
+    </nav>
+    <div v-if="board.companies.length" class="kb-cols" :style="{ '--kb-cols': visibleCompanies.length }">
       <div
-        v-for="(co, ci) in board.companies"
+        v-for="(co, ci) in visibleCompanies"
         :key="co.id"
         class="kb-col"
-        :style="{ '--kb-c': lineColor(ci) }"
+        :style="{ '--kb-c': lineColor(start + ci) }"
         :data-company="co.id"
       >
         <div class="kb-lab kb-mono">
-          <span>↓ {{ t('company.edge.work', { n: inFlight(co.loop) }) }}</span>
+          <span>↓ {{ t('company.edge.work', { n: partial.includes('delegated') ? '—' : inFlight(co.loop) }) }}</span>
           <span :class="{ 'kb-lab__hot': co.loop.waiting > 0 }">
             ↑
-            {{ co.loop.waiting > 0 ? t('company.edge.waiting', { n: co.loop.waiting }) : t('company.edge.noWaiting') }}
+            {{
+              partial.includes('inbox')
+                ? '—'
+                : co.loop.waiting > 0
+                  ? t('company.edge.waiting', { n: co.loop.waiting })
+                  : t('company.edge.noWaiting')
+            }}
           </span>
         </div>
 
         <article class="kb-co" :class="[`kb-co--${co.state}`, { 'kb-co--folded': folded.has(co.id) }]">
           <button
             type="button"
-            class="kb-node kb-co__body kb-glass-flow"
+            class="kb-node kb-co__body"
             :aria-pressed="selected === `co:${co.id}`"
-            :aria-expanded="!folded.has(co.id)"
-            @click="onClickCompany(co.id)"
+            @click="emit('select', `co:${co.id}`)"
           >
             <span class="kb-row kb-co__head">
               <span class="kb-co__mark" aria-hidden="true" />
               <span class="kb-node__name" :title="co.name">{{ co.name }}</span>
-              <span class="kb-co__top-stats kb-mono">
-                <span class="kb-co__top-tokens">{{ compactTokens(co.tokens) }}</span>
+              <span
+                class="kb-co__top-stats kb-mono"
+                :title="t(partial.includes('usage') ? 'company.overview.usageUnavailable' : 'company.costToday')"
+              >
+                <span class="kb-co__top-tokens">{{ partial.includes('usage') ? '—' : compactTokens(co.tokens) }}</span>
                 <span class="kb-co__top-sep" aria-hidden="true">·</span>
-                <span class="kb-co__top-spend" :title="t('company.costToday')">{{ money(co.costMicro) }}</span>
+                <span class="kb-co__top-spend">{{ partial.includes('usage') ? '—' : money(co.costMicro) }}</span>
               </span>
               <span
                 class="kb-status-lamp"
@@ -103,89 +115,149 @@
                 :aria-label="companySeverityLabel(co)"
               />
             </span>
-            <BoardLoop :loop="co.loop" small />
+            <BoardLoop :loop="co.loop" :partial="partial" small />
           </button>
-        </article>
 
-        <button
-          v-if="folded.has(co.id)"
-          type="button"
-          class="kb-folded kb-glass-flow"
-          :aria-label="t('company.unfoldCompany', { name: co.name })"
-          @click="emit('toggleCompany', co.id)"
-        >
-          {{
-            t('company.foldedNote', { n: co.depts.length, hot: co.depts.filter((d) => d.state === 'attention').length })
-          }}
-        </button>
-        <ul v-else class="kb-spine">
-          <li v-if="co.depts.length === 0" class="kb-branch kb-empty">{{ t('company.noDepts') }}</li>
-          <li v-for="dept in co.depts" :key="dept.id" class="kb-branch">
-            <div
-              class="kb-dept kb-glass-flow"
-              :class="[`kb-dept--${dept.state}`, { 'kb-dept--opened': opened.has(dept.id) }]"
+          <button
+            type="button"
+            class="kb-company-fold"
+            :aria-expanded="!folded.has(co.id)"
+            :aria-label="
+              t(folded.has(co.id) ? 'company.unfoldCompany' : 'company.command.foldCompany', { name: co.name })
+            "
+            @click="emit('toggleCompany', co.id)"
+          >
+            <q-icon :name="folded.has(co.id) ? 'chevron_right' : 'expand_more'" size="16px" />
+          </button>
+          <div
+            v-if="projectsByCompany && (projectsByCompany.get(co.id)?.length || projectsCapped) && !folded.has(co.id)"
+            class="kb-co-projects"
+          >
+            <button
+              type="button"
+              class="kb-co-projects__count"
+              :aria-label="t('company.command.companyProjects', { name: co.name })"
+              @click="emit('projects', co.id, $event)"
             >
-              <button
-                type="button"
-                class="kb-dept__body"
-                :aria-pressed="selected === `dept:${co.id}:${dept.id}`"
-                :aria-expanded="dept.agents.length ? opened.has(dept.id) : undefined"
-                @click="onClickDept(co.id, dept)"
-              >
-                <span class="kb-dot" :class="`kb-dot--${dept.state}`" aria-hidden="true" />
-                <span class="kb-dept__name" :title="dept.name">{{ dept.name }}</span>
-                <span class="kb-sr">{{ t(`company.state.${dept.state}`) }}</span>
-                <span class="kb-dept__badges"
-                  ><span
-                    v-for="badge in badges(dept)"
-                    :key="badge.key"
-                    class="kb-badge"
-                    :class="`kb-badge--${badge.key}`"
-                  >
-                    {{ t(`company.badge.${badge.key}`, { n: badge.n }) }}
-                  </span></span
-                >
-                <span class="kb-dept__fig kb-mono" :title="t('company.activeLabel')">
-                  {{ dept.agentCount ? `${dept.activeToday}/${dept.agentCount}` : t('company.leaf.empty') }}
-                </span>
-              </button>
-            </div>
-            <ul v-if="opened.has(dept.id)" class="kb-spine kb-spine--agents">
-              <li v-for="agent in dept.agents" :key="agent.id" class="kb-branch">
+              <q-icon name="folder_open" size="16px" />{{
+                t('company.command.projectsCount', {
+                  n: String(projectsByCompany.get(co.id)?.length ?? 0) + (projectsCapped ? '+' : ''),
+                })
+              }}
+              <q-icon name="chevron_right" size="16px" />
+            </button>
+            <router-link
+              v-for="project in projectsByCompany.get(co.id)?.slice(0, 1)"
+              :key="project.id"
+              class="kb-co-projects__lead"
+              :class="`kb-co-projects__lead--${project.effective_health}`"
+              :title="project.name"
+              :to="{ name: 'projects', query: { project: project.id } }"
+            >
+              <span>{{ project.name }}</span
+              ><small>{{ t(`projects.health.${project.effective_health}`) }}</small>
+            </router-link>
+          </div>
+          <button
+            v-if="folded.has(co.id)"
+            type="button"
+            class="kb-folded"
+            :aria-label="t('company.unfoldCompany', { name: co.name })"
+            @click="unfoldCompany(co.id, $event)"
+          >
+            {{
+              t('company.foldedNote', {
+                n: co.depts.length,
+                hot: co.depts.filter((d) => d.state === 'attention').length,
+              })
+            }}
+          </button>
+          <ul v-else class="kb-spine">
+            <li v-if="co.depts.length === 0" class="kb-branch kb-empty">{{ t('company.noDepts') }}</li>
+            <li v-for="dept in co.depts" :key="dept.id" class="kb-branch">
+              <div class="kb-dept" :class="[`kb-dept--${dept.state}`, { 'kb-dept--opened': opened.has(dept.id) }]">
                 <button
                   type="button"
-                  class="kb-agent kb-glass-flow"
-                  :class="`kb-agent--${agent.state}`"
-                  :aria-pressed="selected === `agent:${co.id}:${dept.id}:${agent.id}`"
-                  @click="emit('select', `agent:${co.id}:${dept.id}:${agent.id}`)"
+                  class="kb-dept__body"
+                  :aria-pressed="selected === `dept:${co.id}:${dept.id}`"
+                  :aria-expanded="dept.agents.length ? opened.has(dept.id) : undefined"
+                  @click="onClickDept(co.id, dept)"
                 >
-                  <span class="kb-dot" :class="`kb-dot--${agent.state}`" aria-hidden="true" />
-                  <span class="kb-agent__main">
-                    <span class="kb-agent__name" :title="agent.name">{{ agent.name }}</span>
-                    <span v-if="agent.id === dept.lead?.id" class="kb-agent__pos">{{ t('company.deptLead') }}</span>
-                    <span v-else-if="agent.position && agent.position !== agent.name" class="kb-agent__pos">{{
-                      agent.position
-                    }}</span>
+                  <q-icon
+                    class="kb-dept__icon"
+                    :class="`kb-dept__icon--${dept.state}`"
+                    :name="dept.state === 'attention' ? 'flag' : departmentIcon(dept.name)"
+                    size="16px"
+                    aria-hidden="true"
+                  />
+                  <span class="kb-dept__summary">
+                    <span class="kb-dept__name" :title="dept.name">{{ dept.name }}</span>
+                    <span
+                      v-for="badge in badges(dept).slice(0, 1)"
+                      :key="badge.key"
+                      class="kb-badge"
+                      :class="`kb-badge--${badge.key}`"
+                    >
+                      {{ t(`company.badge.${badge.key}`, { n: badge.n }) }}
+                    </span>
                   </span>
-                  <span class="kb-agent__val kb-mono" :class="{ 'kb-agent__val--hot': agent.state === 'attention' }">
-                    {{ agentValue(agent) }}
+                  <span class="kb-sr">{{ t(`company.state.${dept.state}`) }}</span>
+                  <span class="kb-dept__meter kb-command-track" aria-hidden="true"
+                    ><i
+                      :style="{
+                        width: dept.agentCount ? `${Math.min(100, (100 * dept.activeToday) / dept.agentCount)}%` : '0%',
+                      }"
+                  /></span>
+                  <span class="kb-dept__fig kb-mono" :title="t('company.activeLabel')">
+                    {{ dept.agentCount ? `${dept.activeToday}/${dept.agentCount}` : t('company.leaf.empty') }}
                   </span>
+                  <q-icon
+                    v-if="dept.agents.length"
+                    class="kb-dept__chevron"
+                    :name="opened.has(dept.id) ? 'expand_more' : 'keyboard_arrow_right'"
+                    size="16px"
+                    aria-hidden="true"
+                  />
                 </button>
-              </li>
-            </ul>
-          </li>
-        </ul>
+              </div>
+              <ul v-if="opened.has(dept.id)" class="kb-spine kb-spine--agents">
+                <li v-for="agent in dept.agents" :key="agent.id" class="kb-branch">
+                  <button
+                    type="button"
+                    class="kb-agent"
+                    :class="`kb-agent--${agent.state}`"
+                    :aria-pressed="selected === `agent:${co.id}:${dept.id}:${agent.id}`"
+                    @click="emit('select', `agent:${co.id}:${dept.id}:${agent.id}`)"
+                  >
+                    <span class="kb-dot" :class="`kb-dot--${agent.state}`" aria-hidden="true" />
+                    <span class="kb-agent__main">
+                      <span class="kb-agent__name" :title="agent.name">{{ agent.name }}</span>
+                      <span v-if="agent.id === dept.lead?.id" class="kb-agent__pos">{{ t('company.deptLead') }}</span>
+                      <span v-else-if="agent.position && agent.position !== agent.name" class="kb-agent__pos">{{
+                        agent.position
+                      }}</span>
+                    </span>
+                    <span class="kb-agent__val kb-mono" :class="{ 'kb-agent__val--hot': agent.state === 'attention' }">
+                      {{ agentValue(agent) }}
+                    </span>
+                  </button>
+                </li>
+              </ul>
+            </li>
+          </ul>
+        </article>
       </div>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import BoardLoop from './BoardLoop.vue';
 import {
   compactTokens,
+  isIncompleteLane,
   money,
   shortTime,
   type Board,
@@ -193,9 +265,30 @@ import {
   type CompanyNode,
   type DeptNode,
   type Loop,
+  type PartialSource,
 } from '../../features/company/tree';
 
-const LINE_COLORS = 6;
+import type { OfficeProjectRow } from '../../features/office/types';
+
+const departments: [RegExp, string][] = [
+  [/总经|综合|office/i, 'work_outline'],
+  [/策划|创意/, 'lightbulb_outline'],
+  [/美术|品牌|设计/, 'palette'],
+  [/音频|声音/, 'graphic_eq'],
+  [/内容|创作/, 'layers'],
+  [/电商|销售/, 'shopping_cart'],
+  [/媒介|媒体|推广|投放/, 'campaign'],
+  [/财务/, 'account_balance_wallet'],
+  [/客服|支持/, 'headset_mic'],
+  [/社区|运营/, 'groups'],
+  [/Godot|Unity|Unreal|引擎|工程|技术/i, 'code'],
+  [/数据/, 'storage'],
+  [/创新|研究/, 'science'],
+  [/医学|医疗|临床|健康/, 'health_and_safety'],
+];
+const departmentIcon = (name: string) => departments.find(([pattern]) => pattern.test(name))?.[1] ?? 'account_tree';
+
+const LINE_COLORS = [1, 2, 5, 6, 3, 4];
 
 type QueueLane = 'waiting' | 'running' | 'stuck' | 'review';
 type SeverityLamp = 'danger' | 'warn' | 'run' | 'ok' | 'idle';
@@ -203,6 +296,8 @@ const queueModes: QueueLane[] = ['waiting', 'running', 'stuck', 'review'];
 
 const props = withDefaults(
   defineProps<{
+    projectsByCompany?: ReadonlyMap<string, OfficeProjectRow[]>;
+    projectsCapped?: boolean;
     activeQueue?: QueueLane | null;
     queueCounts?: Record<QueueLane, number>;
     board: Board;
@@ -213,28 +308,62 @@ const props = withDefaults(
     folded: ReadonlySet<string>;
     /** 展开了 Agent 的部门 id */
     opened: ReadonlySet<string>;
+    partial?: readonly PartialSource[];
   }>(),
-  { activeQueue: null, queueCounts: () => ({ waiting: 0, running: 0, stuck: 0, review: 0 }) },
+  {
+    projectsByCompany: undefined,
+    activeQueue: null,
+    queueCounts: () => ({ waiting: 0, running: 0, stuck: 0, review: 0 }),
+    partial: () => [],
+  },
 );
 const emit = defineEmits<{
   select: [id: string];
+  projects: [company: string, event: MouseEvent];
   toggleCompany: [id: string];
   toggleDept: [id: string];
   queue: [lane: QueueLane];
 }>();
 
 const { t } = useI18n();
+const PAGE_SIZE = 3;
+const start = ref(0);
+const lastStart = computed(() => Math.max(0, props.board.companies.length - PAGE_SIZE));
+const visibleCompanies = computed(() => props.board.companies.slice(start.value, start.value + PAGE_SIZE));
+function pageBy(direction: number) {
+  start.value = Math.min(lastStart.value, Math.max(0, start.value + direction * PAGE_SIZE));
+}
+watch(lastStart, (end) => {
+  start.value = Math.min(start.value, end);
+});
+watch(
+  () => [props.selected, props.board.companies] as const,
+  ([selected, companies]) => {
+    const id = selected.split(':')[1];
+    if (!id) return;
+    const index = companies.findIndex((co) => co.id === id);
+    if (index >= 0 && (index < start.value || index >= start.value + PAGE_SIZE)) {
+      start.value = Math.min(index, lastStart.value);
+    }
+  },
+  { immediate: true },
+);
+
+function queueValue(lane: QueueLane): string | number {
+  const count = props.queueCounts[lane];
+  return isIncompleteLane(lane, props.partial) ? (count ? `${count}+` : '—') : count;
+}
 
 function lineColor(index: number): string {
-  return `var(--nt-line-${(index % LINE_COLORS) + 1})`;
+  return `var(--nt-line-${LINE_COLORS[index % LINE_COLORS.length]})`;
 }
 
 const inFlight = (loop: Loop) => loop.running + loop.stuck + loop.review;
 
-/** 点击公司卡：单击切换展开/折叠并同步在右侧检视 */
-function onClickCompany(companyId: string) {
-  emit('select', `co:${companyId}`);
+function unfoldCompany(companyId: string, event: MouseEvent) {
+  const column = (event.currentTarget as HTMLElement).closest('.kb-col');
   emit('toggleCompany', companyId);
+  void nextTick(() => column?.querySelector<HTMLElement>('.kb-co__body')?.focus());
 }
 
 /** 点击部门卡：单击切换下属 Agent 展开/折叠并同步在右侧检视 */
@@ -260,10 +389,10 @@ function companySeverityLabel(co: CompanyNode): string {
 
 function badges(dept: DeptNode): { key: string; n: number }[] {
   const list = [
-    { key: 'waiting', n: dept.loop.waiting },
-    { key: 'review', n: dept.loop.review },
     { key: 'stuck', n: dept.loop.stuck },
     { key: 'failed', n: dept.failed },
+    { key: 'waiting', n: dept.loop.waiting },
+    { key: 'review', n: dept.loop.review },
     { key: 'running', n: dept.loop.running },
   ];
   return list.filter((b) => b.n > 0 && (!props.activeQueue || b.key === props.activeQueue));
@@ -281,11 +410,9 @@ function agentValue(agent: BoardAgent): string {
 }
 
 // ——— 我 → 各公司的连线 ———
-type Dot = { key: string; color: string; up: boolean; dur: number; delay: number };
-type Wire = { key: string; d: string; color: string; dots: Dot[] };
+type Wire = { key: string; d: string; color: string };
 const treeEl = ref<HTMLElement | null>(null);
 const wires = ref<Wire[]>([]);
-const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function draw() {
   const el = treeEl.value;
@@ -307,9 +434,9 @@ function draw() {
   cols.forEach((col, i) => {
     const lab = at(col.querySelector('.kb-lab'));
     const card = at(col.querySelector('.kb-co'));
-    const co = props.board.companies[i];
+    const co = visibleCompanies.value[i];
     if (!lab || !card || !co) return;
-    const color = lineColor(i);
+    const color = lineColor(start.value + i);
     const sx = me.cx + (i - mid) * gap;
     const dir = Math.sign(lab.cx - sx) || 1;
     const k = Math.floor(mid - Math.abs(i - mid));
@@ -320,12 +447,8 @@ function draw() {
       Math.abs(lab.cx - sx) < 1
         ? `M${sx},${me.b} L${lab.cx},${lab.t}`
         : `M${sx},${me.b} L${sx},${level - r} Q${sx},${level} ${sx + dir * r},${level} L${lab.cx - dir * r},${level} Q${lab.cx},${level} ${lab.cx},${level + r} L${lab.cx},${lab.t}`;
-    const dots: Dot[] = [];
-    if (!calm && inFlight(co.loop) > 0) dots.push({ key: 'down', color, up: false, dur: 3.4, delay: i * 0.7 });
-    if (!calm && co.loop.waiting > 0)
-      dots.push({ key: 'up', color: 'var(--nt-warn)', up: true, dur: 3.8, delay: i * 0.9 });
-    out.push({ key: `co-${co.id}`, d, color, dots });
-    out.push({ key: `lab-${co.id}`, d: `M${lab.cx},${lab.b} L${lab.cx},${card.t}`, color, dots: [] });
+    out.push({ key: `co-${co.id}`, d, color });
+    out.push({ key: `lab-${co.id}`, d: `M${lab.cx},${lab.b} L${lab.cx},${card.t}`, color });
   });
   wires.value = out;
 }
@@ -341,7 +464,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => observer?.disconnect());
 watch(
-  () => [props.board, props.folded, props.opened],
+  () => [props.board, props.folded, props.opened, start.value],
   () => void nextTick(draw),
 );
 </script>

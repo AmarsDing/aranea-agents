@@ -701,7 +701,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import AppDialog from '../components/common/AppDialog.vue';
@@ -773,8 +774,33 @@ const {
   formatLatency,
 } = useUsageEventsPage();
 
+const route = useRoute();
 const activeTab = ref<UsageDetailTab>('models');
+function readBoardLink() {
+  if (route.query.tab !== 'models' && route.query.tab !== 'failures') return;
+  activeTab.value = route.query.tab;
+  if (route.query.range === 'today') {
+    filters.value.range = 'today';
+    filters.value.start_date = undefined;
+    filters.value.end_date = undefined;
+  }
+}
+readBoardLink();
+watch(
+  () => [route.query.tab, route.query.range],
+  () => {
+    readBoardLink();
+    reloadAll({ refreshHeatmap: false });
+  },
+);
 const breakdownRef = ref<HTMLElement | null>(null);
+watch(
+  [breakdownRef, () => route.query.tab],
+  ([element, tab]) => {
+    if (element && (tab === 'failures' || tab === 'models')) element.scrollIntoView({ block: 'start' });
+  },
+  { flush: 'post' },
+);
 
 const isForbidden = computed(() => forbidden.value || summaryForbidden.value);
 const hasCustomDates = computed(() => Boolean(filters.value.start_date && filters.value.end_date));

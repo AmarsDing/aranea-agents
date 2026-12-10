@@ -297,7 +297,7 @@ func (s *BoardService) loadInbox(ctx context.Context) ([]orggraph.InboxItem, int
 		if !it.DueAt.IsZero() {
 			due = it.DueAt.Format(time.RFC3339)
 		}
-		items = append(items, orggraph.InboxItem{ID: it.ID, Title: it.Title, AgentKey: it.AgentKey, DueAt: due, RiskLevel: it.Risk, Link: it.Link, Kind: string(it.Kind)})
+		items = append(items, orggraph.InboxItem{ID: it.ID, Title: it.Title, Summary: it.Summary, Source: it.Source, Actions: it.Actions, RejectRequiresNote: it.RejectRequiresNote, AgentKey: it.AgentKey, DueAt: due, RiskLevel: it.Risk, Link: it.Link, Kind: string(it.Kind)})
 	}
 	total := int(res.Total - res.Counts[inboxSourceGMReport])
 	return items, total, len(res.Degraded) == 0 && total <= len(items)

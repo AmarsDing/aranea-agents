@@ -1,6 +1,5 @@
 // 看板 › 总览（/ceo/company）：一张图管全部公司。类名 kb- 前缀，取值只走 --nt-* 令牌。
-// 版面：画布占满整页（没有结论行、没有底部详情条）；我 → 各公司横排（总经理在公司卡里）→ 部门竖排 → Agent 竖排。
-// 点节点时右侧出检视栏，画布让出位置；宽度不够时画布自己横向滚动，页面不出横向滚动条。
+// 组织拓扑是主面，经营摘要与节点检视共用右侧位置。窄屏改为上下排列。
 
 .kb-page
   display: flex
@@ -58,7 +57,7 @@
 .kb-insp__item:focus-visible,
 .kb-link:focus-visible
   outline: var(--focus-ring)
-  outline-offset: 2px
+  outline-offset: 4px
 
 // ——— 画布与树 ———
 .kb-canvas
@@ -68,6 +67,8 @@
   overflow: auto
   scrollbar-width: thin
   scrollbar-color: var(--nt-border-2) transparent
+  padding: var(--nt-space-3)
+  min-height: 0
 
 .kb-tree
   position: relative
@@ -77,15 +78,7 @@
   width: 100%
   // 公司多到放不下时，树按每列最窄宽度撑开，由画布横向滚动
   min-width: min-content
-  padding-bottom: var(--nt-space-6)
-
-  // 环境光底座：给半透明水晶玻璃提供可折射的柔和冷暖光晕，告别死黑底色
-  &::before
-    content: ''
-    position: absolute
-    inset: 0
-    background: radial-gradient(ellipse 680px 260px at 50% 4%, color-mix(in srgb, var(--nt-accent) 14%, transparent), transparent 72%), radial-gradient(ellipse 520px 340px at 20% 36%, color-mix(in srgb, var(--nt-ai) 11%, transparent), transparent 70%), radial-gradient(ellipse 540px 340px at 80% 40%, color-mix(in srgb, var(--nt-run) 10%, transparent), transparent 70%)
-    pointer-events: none
+  padding: var(--nt-space-2) var(--nt-space-2) var(--nt-space-4)
 
 .kb-wires
   position: absolute
@@ -97,10 +90,10 @@
 
   path
     fill: none
-    stroke-width: 1.6
+    stroke-width: 1.25
     stroke-linecap: round
     stroke-linejoin: round
-    opacity: 0.82
+    opacity: 0.64
 
 .kb-tree > :not(svg)
   position: relative
@@ -166,128 +159,6 @@
   text-overflow: ellipsis
   white-space: nowrap
 
-// ——— 半透明毛玻璃 + 边缘流光（全层级卡片统一视觉） ———
-@property --kb-flow-angle
-  syntax: '<angle>'
-  initial-value: 0deg
-  inherits: false
-
-@keyframes kb-border-flow
-  to
-    --kb-flow-angle: 360deg
-
-@keyframes kb-orb-spin
-  to
-    transform: rotate(360deg)
-
-@keyframes kb-holo-float
-  0%, 100%
-    transform: translateY(0) scale(1)
-    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--nt-accent) 45%, transparent)) hue-rotate(0deg)
-  50%
-    transform: translateY(-2.5px) scale(1.05)
-    filter: drop-shadow(0 0 14px color-mix(in srgb, var(--nt-ai) 55%, transparent)) hue-rotate(16deg)
-
-@keyframes kb-lamp-pulse
-  0%, 100%
-    box-shadow: 0 0 6px var(--kb-lamp-c), 0 0 12px color-mix(in srgb, var(--kb-lamp-c) 45%, transparent)
-  50%
-    box-shadow: 0 0 10px var(--kb-lamp-c), 0 0 20px color-mix(in srgb, var(--kb-lamp-c) 75%, transparent)
-
-.kb-glass-flow
-  position: relative
-  // 注意：--nt-glass-panel 本身是 linear-gradient，不可放进 color-mix；这里直接用纯色令牌调配高通透光学玻璃层
-  background: linear-gradient(135deg, color-mix(in srgb, var(--nt-text-0) 13%, transparent) 0%, color-mix(in srgb, var(--nt-text-0) 4.5%, transparent) 46%, color-mix(in srgb, var(--nt-accent) 6%, transparent) 100%) !important
-  backdrop-filter: blur(18px) saturate(165%)
-  border: 1px solid color-mix(in srgb, var(--nt-text-0) 17%, transparent) !important
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-text-0) 30%, transparent), inset 1px 0 0 color-mix(in srgb, var(--nt-text-0) 11%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--nt-ai) 12%, transparent), 0 8px 24px color-mix(in srgb, var(--nt-shell) 28%, transparent)
-
-  // 玻璃棱镜微弱彩色折射光（色散流光）：柔和冰白→青→紫→粉金微光缓流，增强水晶切边质感而不抢眼
-  &::after
-    content: ''
-    position: absolute
-    inset: -1px
-    padding: 1px
-    border-radius: inherit
-    background: conic-gradient(from var(--kb-flow-angle), transparent 0%, color-mix(in srgb, var(--nt-text-0) 46%, transparent) 7%, color-mix(in srgb, var(--nt-accent) 42%, transparent) 15%, color-mix(in srgb, var(--nt-accent-2) 38%, transparent) 22%, color-mix(in srgb, var(--nt-ai) 40%, transparent) 29%, color-mix(in srgb, var(--nt-line-4) 30%, transparent) 36%, color-mix(in srgb, var(--nt-warn) 30%, transparent) 42%, transparent 52%, transparent 74%, color-mix(in srgb, var(--nt-text-0) 34%, transparent) 82%, color-mix(in srgb, var(--nt-run) 34%, transparent) 90%, transparent 100%)
-    mask: linear-gradient(var(--nt-text-0) 0 0) content-box, linear-gradient(var(--nt-text-0) 0 0)
-    mask-composite: exclude
-    pointer-events: none
-    opacity: 0.42
-    animation: kb-border-flow 14s linear infinite
-
-  &:hover
-    background: linear-gradient(135deg, color-mix(in srgb, var(--nt-text-0) 17%, transparent) 0%, color-mix(in srgb, var(--nt-text-0) 6.5%, transparent) 46%, color-mix(in srgb, var(--nt-accent) 9%, transparent) 100%) !important
-
-    &::after
-      opacity: 0.68
-      animation-duration: 9s
-
-// ——— 我：顶栏三列居中网格 + 科技感动态核心图标 ———
-.kb-me
-  --kb-flow-c: var(--nt-accent)
-  display: grid
-  grid-template-columns: 1fr auto 1fr
-  align-items: center
-  gap: var(--nt-space-4)
-  width: min(820px, 100%)
-  margin-top: var(--nt-space-2)
-  &:hover
-    border-color: var(--nt-accent-border)
-  &:has(.kb-preview-identity[aria-pressed='true'])
-    border-color: var(--nt-accent)
-
-  .kb-loop
-    justify-self: center
-    width: 340px
-
-.kb-cyber-core
-  position: relative
-  display: grid
-  place-items: center
-  width: 54px
-  height: 54px
-  border-radius: var(--nt-radius-pill)
-
-  // 背后微弱旋转的彩色棱镜光晕，与 3D 水晶球呼应
-  &::before
-    content: ''
-    position: absolute
-    inset: 2px
-    border-radius: inherit
-    background: conic-gradient(from 0deg, color-mix(in srgb, var(--nt-accent) 26%, transparent), color-mix(in srgb, var(--nt-ai) 24%, transparent), color-mix(in srgb, var(--nt-line-4) 18%, transparent), color-mix(in srgb, var(--nt-run) 22%, transparent), color-mix(in srgb, var(--nt-accent) 26%, transparent))
-    filter: blur(8px)
-    animation: kb-orb-spin 10s linear infinite
-    pointer-events: none
-
-.kb-cyber-core__img
-  position: relative
-  width: 54px
-  height: 54px
-  object-fit: contain
-  user-select: none
-  pointer-events: none
-  animation: kb-holo-float 4.2s ease-in-out infinite
-
-.kb-cyber-core:hover .kb-cyber-core__img
-  transform: scale(1.08)
-
-.kb-me__cost
-  display: grid
-  justify-self: end
-  justify-items: end
-  padding-inline: var(--nt-space-2)
-
-  b
-    color: var(--nt-text-0)
-    font-size: var(--nt-fs-hero)
-    font-weight: 700
-    line-height: 1.1
-
-  small
-    color: var(--nt-text-3)
-    font-size: var(--nt-fs-micro)
-
 // ——— 闭环四格（数字与描述一律居中对齐；内部同样保持轻透玻璃质感，不堵死底光） ———
 .kb-loop
   display: grid
@@ -295,8 +166,8 @@
   gap: 1px
   margin: 0
   overflow: hidden
-  background: color-mix(in srgb, var(--nt-text-0) 10%, transparent)
-  border: 1px solid color-mix(in srgb, var(--nt-text-0) 14%, transparent)
+  background: var(--nt-data-inset)
+  border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-m)
 
 .kb-loop__cell
@@ -311,14 +182,14 @@
 
   dt
     overflow: hidden
-    color: var(--nt-text-3)
+    color: var(--nt-text-2)
     font-size: var(--nt-fs-micro)
     text-overflow: ellipsis
     white-space: nowrap
 
   dd
     margin: 0
-    color: var(--nt-text-3)
+    color: var(--nt-text-2)
     font-size: var(--nt-fs-title)
     font-weight: 600
     line-height: 1.3
@@ -329,6 +200,9 @@
 .kb-co__body .kb-loop__cell dt
   overflow-wrap: anywhere
   white-space: normal
+
+.kb-co__body .kb-loop__cell
+  padding-inline: var(--nt-space-1)
 
 .kb-loop__cell--waiting dd
   color: var(--nt-warn)
@@ -345,9 +219,8 @@
 // ——— 公司列：标签、公司卡、部门竖排，共用一列，所以标签正好在卡片正上方 ———
 .kb-cols
   display: grid
-  // 每列最窄 240px：右侧检视栏打开时四家公司在 1440 宽下仍放得下，不出横向滚动条
-  grid-template-columns: repeat(var(--kb-cols), minmax(240px, 1fr))
-  gap: 0 var(--nt-space-5)
+  grid-template-columns: repeat(var(--kb-cols), minmax(184px, 1fr))
+  gap: 0 var(--nt-space-3)
   align-items: start
   width: 100%
 
@@ -361,11 +234,10 @@
   display: grid
   align-self: center
   justify-items: center
-  margin-top: var(--nt-space-12)
-  padding: var(--nt-space-1) var(--nt-space-3)
-  background: color-mix(in srgb, var(--nt-bg-0) 52%, transparent)
-  backdrop-filter: blur(12px)
-  border: 1px solid color-mix(in srgb, var(--nt-text-0) 16%, transparent)
+  margin-top: var(--nt-space-8)
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: var(--nt-data-inset)
+  border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-s)
   color: var(--nt-run)
   font-size: var(--nt-fs-micro)
@@ -380,29 +252,34 @@
 
 .kb-co
   position: relative
-  margin-top: var(--nt-space-4)
+  margin-top: var(--nt-space-2)
 
 .kb-co__body
   width: 100%
-  background: linear-gradient(145deg, color-mix(in srgb, var(--kb-c) 10%, transparent), transparent 38%), var(--nt-glass-panel)
-  border-top-color: color-mix(in srgb, var(--kb-c) 50%, var(--nt-border-1))
+  padding: var(--nt-space-2)
+  background: var(--nt-glass-panel)
+  border-color: var(--nt-glass-border)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
 
   > .kb-row:first-child
     align-items: center
-    min-height: 34px
+    min-height: 36px
     padding-right: 0
 
   .kb-node__name
-    overflow: hidden
-    text-overflow: ellipsis
-    white-space: nowrap
+    display: -webkit-box
+    -webkit-box-orient: vertical
+    -webkit-line-clamp: 2
+    overflow-wrap: anywhere
+    white-space: normal
+    font-size: var(--nt-fs-panel)
 
   &:hover
     border-color: color-mix(in srgb, var(--kb-c) 65%, var(--nt-border-1))
 
   &[aria-pressed='true']
     border-color: var(--kb-c)
-    box-shadow: var(--nt-glow-accent)
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
 
 .kb-co--attention .kb-co__body:not([aria-pressed='true'])
   border-bottom-color: color-mix(in srgb, var(--nt-warn) 35%, var(--nt-border-1))
@@ -410,21 +287,17 @@
 .kb-co__mark
   flex: none
   align-self: center
-  width: 10px
-  height: 10px
+  width: var(--nt-space-2)
+  height: var(--nt-space-2)
   border-radius: var(--nt-radius-pill)
   background: var(--kb-c)
 
 .kb-co__top-stats
   display: inline-flex
   align-items: center
-  gap: 4px
+  gap: var(--nt-space-1)
   flex: none
-  margin-left: auto
-  padding: 2px var(--nt-space-2)
-  background: color-mix(in srgb, var(--nt-text-0) 6%, transparent)
-  border: 1px solid color-mix(in srgb, var(--nt-text-0) 14%, transparent)
-  border-radius: var(--nt-radius-pill)
+  padding-inline: var(--nt-space-1)
 
 .kb-co__top-tokens
   color: var(--nt-text-2)
@@ -435,7 +308,7 @@
   font-size: var(--nt-fs-micro)
 
 .kb-co__top-spend
-  color: var(--nt-text-0)
+  color: var(--nt-text-1)
   font-size: var(--nt-fs-caption)
   font-weight: 600
 
@@ -448,22 +321,18 @@
   margin-left: var(--nt-space-1)
   border-radius: var(--nt-radius-pill)
   background: var(--kb-lamp-c)
-  box-shadow: 0 0 6px color-mix(in srgb, var(--kb-lamp-c) 60%, transparent)
 
 .kb-status-lamp--ok
   --kb-lamp-c: var(--nt-success)
 
 .kb-status-lamp--run
   --kb-lamp-c: var(--nt-run)
-  animation: kb-lamp-pulse 2.4s ease-in-out infinite
 
 .kb-status-lamp--warn
   --kb-lamp-c: var(--nt-warn)
-  animation: kb-lamp-pulse 2s ease-in-out infinite
 
 .kb-status-lamp--danger
   --kb-lamp-c: var(--nt-danger)
-  animation: kb-lamp-pulse 1.4s ease-in-out infinite
 
 .kb-co__body .kb-row--figure
   align-items: start
@@ -615,7 +484,7 @@
 // ——— 竖线串起部门 / Agent：公司下方子层级收窄为公司卡宽度的一半并居中悬挂 ———
 .kb-col > .kb-spine
   align-self: center
-  width: max(52%, 210px)
+  width: min(100%, 360px)
 
 .kb-spine
   margin: 0
@@ -669,8 +538,7 @@
 .kb-dept
   display: flex
   align-items: center
-  min-height: 40px
-  background: var(--nt-data-bg)
+  background: var(--nt-glass-panel)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-m)
   transition: border-color var(--nt-transition), background-color var(--nt-transition)
@@ -696,17 +564,20 @@
 .kb-dept__body
   display: grid
   flex: 1
-  grid-template-columns: auto minmax(0, 1fr) auto
+  grid-template-columns: auto minmax(0, 1fr) auto 16px
   align-content: center
   align-items: center
   column-gap: var(--nt-space-2)
   min-width: 0
-  min-height: 38px
-  padding: var(--nt-space-1) var(--nt-space-2) var(--nt-space-1) var(--nt-space-3)
+  min-height: 44px
+  padding: var(--nt-space-1) var(--nt-space-2)
   .kb-dept__name
     grid-area: 1 / 2
   .kb-dept__fig
     grid-area: 1 / 3
+  .kb-dept__chevron
+    grid-area: 1 / 4
+    color: var(--nt-text-2)
   background: none
   border: 0
   border-radius: var(--nt-radius-m)
@@ -727,7 +598,6 @@
 
 .kb-dept__fig
   flex: none
-  min-width: 40px
   color: var(--nt-text-2)
   font-size: var(--nt-fs-caption)
   text-align: right
@@ -747,7 +617,7 @@
   align-items: center
   gap: var(--nt-space-2)
   width: 100%
-  min-height: 34px
+  min-height: 44px
   padding: 0 var(--nt-space-2)
   background: var(--nt-data-inset)
   border: 1px solid transparent
@@ -862,7 +732,7 @@
   display: flex
   flex: none
   flex-direction: column
-  width: min(400px, 38vw)
+  width: 100%
   min-height: 0
   overflow: hidden
   background: var(--nt-glass-panel)
@@ -1101,28 +971,1318 @@
   color: var(--nt-text-3)
   font-size: var(--nt-fs-micro)
 
+.kb-board-glass
+  background: var(--nt-glass-panel)
+  backdrop-filter: var(--nt-glass-filter)
+  border: 1px solid var(--nt-glass-border)
+  border-radius: var(--nt-radius-l)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+
+[data-visual-quality='eco'] .kb-board-glass
+  background: var(--nt-bg-1)
+  backdrop-filter: none
+
+html body .app-standard-page.kb-preview-page
+  flex-direction: column
+  padding-block-start: var(--nt-space-1)
+  padding-block-end: var(--nt-space-4)
+  padding-inline-end: var(--nt-space-4)
+
+.kb-overview__head,
+.kb-overview__head h2
+  display: flex
+  align-items: center
+  min-width: 0
+  gap: var(--nt-space-2)
+
+.kb-overview__head
+  justify-content: space-between
+
+.kb-overview__head .q-btn
+  flex-shrink: 0
+  min-width: 44px
+  min-height: 44px
+  white-space: nowrap
+
+.kb-risk-dialog h2 .q-icon
+  color: var(--nt-warn)
+
+.kb-preview-layout
+  display: grid
+  flex: 1 1 auto
+  grid-template-columns: minmax(0, 1fr) clamp(272px, 17vw, 336px)
+  min-width: 0
+  min-height: 0
+  gap: var(--nt-space-4)
+
+.kb-board-side
+  display: flex
+  min-width: 0
+  min-height: 0
+  > .kb-preview-insp
+    width: 100%
+    max-width: none
+
+.kb-overview__head
+  min-height: 36px
+  padding-bottom: var(--nt-space-2)
+
+.kb-overview__head h2,
+.kb-risk-dialog h3
+  margin: 0
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-title)
+  font-weight: 600
+  line-height: 1.35
+
+.kb-overview__head .q-btn
+  position: relative
+  height: 28px
+  min-height: 28px
+  margin-block: -8px
+
+  &::after
+    position: absolute
+    inset: -8px 0
+    content: ''
+
+.kb-overview__head .q-icon
+  flex: none
+  color: var(--nt-text-2)
+
+.kb-overview__head .kb-overview__ai
+  color: var(--nt-ai)
+
+.kb-me
+  display: grid
+  grid-template-columns: max-content minmax(0, 1fr)
+  align-items: center
+  gap: var(--nt-space-3)
+  width: min(624px, 100%)
+  padding: var(--nt-space-2)
+  border-color: var(--nt-glass-border)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+  cursor: default
+
+.kb-preview-identity
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-height: 44px
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-m)
+  color: inherit
+  font: inherit
+  font-weight: 600
+  text-align: start
+  cursor: pointer
+
+.kb-cyber-core
+  display: grid
+  flex: none
+  place-items: center
+  width: 32px
+  height: 32px
+  background: var(--nt-accent-soft)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-accent)
+
+.kb-preview-root .kb-preview-root-loop
+  overflow: visible
+  background: transparent
+  border: 0
+
+.kb-preview-cell
+  position: relative
+  flex-direction: column
+  min-height: 48px
+  padding: var(--nt-space-1) 0
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  cursor: pointer
+
+  b
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-num-lg)
+
+  &.kb-loop__cell--waiting b
+    color: var(--nt-warn)
+
+  &.kb-loop__cell--stuck b
+    color: var(--nt-danger)
+
+.kb-preview-cell-label
+  max-width: 100%
+  font-size: var(--nt-fs-caption)
+  line-height: 1.35
+  overflow-wrap: anywhere
+
+.kb-preview-cell:hover,
+.kb-preview-identity:hover,
+.kb-overview__project:hover,
+.kb-risk-dialog__item:hover
+  background: var(--nt-data-raised)
+
+.kb-preview-cell[aria-pressed='true'],
+.kb-preview-identity[aria-pressed='true']
+  background: var(--nt-bg-2)
+  border-color: var(--nt-accent-border)
+  color: var(--nt-accent)
+
+.kb-preview-identity:focus-visible,
+.kb-preview-cell:focus-visible,
+.kb-overview a:focus-visible,
+.kb-risk-dialog__item:focus-visible
+  z-index: 1
+  outline: var(--focus-ring)
+  outline-offset: 4px
+
+.kb-board-main
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+  min-width: 0
+  min-height: 0
+
+.kb-command-top,
+.kb-command-analysis
+  display: grid
+  gap: var(--nt-space-3)
+
+.kb-command-top
+  grid-template-columns: minmax(204px, 1.3fr) minmax(0, 2.15fr) minmax(112px, .55fr)
+  align-items: stretch
+  margin-bottom: var(--nt-space-3)
+
+.kb-command-brand
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+  min-height: 80px
+  padding-inline: var(--nt-space-2)
+
+  h1
+    margin: 0
+    color: var(--nt-text-0)
+    font-size: calc(var(--nt-fs-hero) - var(--nt-space-1))
+    font-weight: 600
+    line-height: 1.25
+
+  div
+    min-width: 0
+
+  span
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-caption)
+
+  .q-btn
+    flex: none
+    margin-left: auto
+    min-width: 44px
+    min-height: 44px
+
+.kb-command-orb
+  flex: none
+  width: 80px
+  height: 80px
+  object-fit: contain
+
+.kb-command-kpis
+  display: grid
+  grid-template-columns: repeat(4, minmax(0, 1fr))
+
+.kb-tone--accent
+  --kb-tone: var(--nt-accent)
+.kb-tone--run
+  --kb-tone: var(--nt-run)
+.kb-tone--warn
+  --kb-tone: var(--nt-warn)
+.kb-tone--success
+  --kb-tone: var(--nt-success)
+.kb-tone--danger
+  --kb-tone: var(--nt-danger)
+.kb-tone--ai
+  --kb-tone: var(--nt-ai)
+
+.kb-command-kpi
+  display: flex
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-2)
+  min-width: 0
+  padding: var(--nt-space-2)
+  background: color-mix(in srgb, var(--kb-tone) 4%, transparent)
+  border: 0
+  color: var(--nt-text-2)
+  font: inherit
+  text-align: start
+  cursor: pointer
+
+  + .kb-command-kpi
+    border-left: 1px solid var(--nt-glass-border)
+
+  &:first-child
+    border-radius: var(--nt-radius-l) 0 0 var(--nt-radius-l)
+
+  &:last-child
+    border-radius: 0 var(--nt-radius-l) var(--nt-radius-l) 0
+
+  &:hover
+    background: color-mix(in srgb, var(--kb-tone) 11%, transparent)
+
+  &:focus-visible
+    position: relative
+    z-index: 1
+    outline: var(--focus-ring)
+    outline-offset: 4px
+
+.kb-command-kpi__copy
+  display: grid
+  min-width: 0
+  white-space: nowrap
+  font-size: var(--nt-fs-caption)
+
+  strong
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-hero)
+    line-height: 1.25
+
+.kb-command-kpi.kb-tone--danger strong
+  color: var(--kb-tone)
+
+.kb-command-icon
+  display: grid
+  flex: none
+  place-items: center
+  width: 32px
+  height: 32px
+  background: color-mix(in srgb, var(--kb-tone) 11%, transparent)
+  border-radius: var(--nt-radius-m)
+  color: var(--kb-tone)
+
+.kb-command-quota
+  display: block
+  align-content: center
+  min-width: 0
+  padding: var(--nt-space-3)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  text-decoration: none
+  overflow-wrap: anywhere
+
+  strong
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-panel)
+
+.kb-command-quota__title
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+
+.kb-command-error
+  margin: 0 0 var(--nt-space-2)
+  color: var(--nt-danger)
+
+.kb-command-analysis
+  grid-template-columns: 1.06fr 1.08fr 1.1fr .94fr .68fr
+
+.kb-command-card
+  min-width: 0
+  min-height: 124px
+  padding: var(--nt-space-2) var(--nt-space-3)
+  color: var(--nt-text-2)
+
+  h2
+    display: flex
+    align-items: flex-start
+    min-height: 32px
+    margin: 0
+    color: var(--nt-text-1)
+    font-size: var(--nt-fs-panel)
+    font-weight: 600
+    line-height: 1.35
+
+.kb-command-health
+  display: flex
+  align-items: center
+  gap: var(--nt-space-3)
+
+.kb-command-donut
+  display: grid
+  flex: 0 0 68px
+  place-items: center
+  width: 68px
+  height: 68px
+  padding: var(--nt-space-2)
+  background: var(--nt-data-inset)
+  border-radius: var(--nt-radius-pill)
+
+  &[style]
+    background: conic-gradient(from 5deg, var(--nt-success) 0, var(--nt-run) var(--kb-healthy), var(--nt-warn) var(--kb-healthy) var(--kb-concern), var(--nt-danger) var(--kb-concern) 100%)
+
+  .kb-command-donut__center
+    display: flex
+    flex-direction: column
+    justify-content: center
+    align-items: center
+    width: 100%
+    height: 100%
+    background: var(--nt-data-inset)
+    border-radius: inherit
+    strong
+      color: var(--nt-text-0)
+      font-size: var(--nt-fs-num-lg)
+      line-height: 1.2
+    small
+      color: var(--nt-text-2)
+      font-size: var(--nt-fs-micro)
+
+.kb-command-legend,
+.kb-command-resources
+  flex: 1
+  margin: 0
+
+  div
+    display: flex
+    align-items: center
+    justify-content: space-between
+    gap: var(--nt-space-1)
+    min-height: 24px
+
+  dd
+    margin: 0
+    color: var(--nt-text-1)
+
+.kb-command-legend button
+  display: grid
+  grid-template-columns: 8px minmax(0, 1fr) auto auto
+  align-items: center
+  gap: var(--nt-space-1)
+  width: 100%
+  min-height: 22px
+  padding: 0 var(--nt-space-1)
+  background: transparent
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  text-align: start
+  cursor: pointer
+  i
+    width: 7px
+    height: 7px
+    background: var(--kb-tone)
+    border-radius: var(--nt-radius-pill)
+  small
+    min-width: 4ch
+    color: var(--nt-text-2)
+    text-align: end
+  &:hover
+    background: var(--nt-tile-hover)
+
+.kb-command-resources dt
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  font-size: var(--nt-fs-caption)
+
+.kb-command-primary
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-hero)
+  line-height: 1.25
+
+.kb-command-track
+  display: block
+  height: 8px
+  margin-block: var(--nt-space-2)
+  overflow: hidden
+  background: var(--nt-data-inset)
+  border-radius: var(--nt-radius-pill)
+
+  i
+    display: block
+    height: 100%
+    background: linear-gradient(90deg, var(--nt-accent-2), var(--nt-run))
+    border-radius: inherit
+
+.kb-command-quota .kb-command-track
+  height: 4px
+
+.kb-command-quota .kb-command-track i
+  background: var(--nt-accent-2)
+
+.kb-command-track--resource
+  height: 4px
+
+.kb-command-caption
+  margin: 0 var(--nt-space-1) 0 0
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+.kb-command-trend__legend
+  display: flex
+  gap: var(--nt-space-2)
+  font-size: var(--nt-fs-caption)
+
+  span:first-child
+    color: var(--nt-accent-2)
+
+  span:last-child
+    color: var(--nt-run)
+
+.kb-command-trend
+  position: relative
+  height: 40px
+  margin-top: var(--nt-space-1)
+
+  svg
+    position: absolute
+    inset: 0
+    width: 100%
+    height: 100%
+    color: var(--nt-accent-2)
+
+  svg:last-child
+    color: var(--nt-run)
+
+.kb-command-value > .q-icon
+  margin-right: var(--nt-space-2)
+  color: var(--nt-ai)
+
+.kb-overview
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-4)
+  width: 100%
+  overflow: auto
+  padding: 0 var(--nt-space-1) var(--nt-space-1) 0
+  scrollbar-width: thin
+
+.kb-overview__panel
+  flex: none
+  min-width: 0
+  padding: var(--nt-space-3)
+
+.kb-overview__head [aria-hidden],
+.kb-overview__head .q-icon
+  color: var(--kb-tone, var(--nt-text-2))
+
+.kb-overview__line
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  min-height: 32px
+  padding: var(--nt-space-1)
+  background: transparent
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font: inherit
+  text-align: start
+  text-decoration: none
+
+  > span:first-of-type
+    flex: 1
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+
+  strong
+    font-weight: 600
+
+a.kb-overview__line:hover,
+button.kb-overview__line:hover
+  background: var(--nt-tile-hover)
+  cursor: pointer
+
+.kb-overview__line:focus-visible,
+.kb-command-quota:focus-visible
+  outline: var(--focus-ring)
+  outline-offset: 4px
+
+.kb-overview__risk-row
+  font-size: var(--nt-fs-caption)
+
+  .q-icon
+    flex: none
+
+  .q-icon:first-child,
+  span:nth-of-type(2)
+    color: var(--kb-tone, var(--nt-text-2))
+
+.kb-overview__risk-count
+  color: var(--nt-danger)
+  font-family: var(--nt-font-mono)
+
+.kb-overview__ai-metrics
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: var(--nt-space-2)
+  margin: 0
+  padding-inline: var(--nt-space-1)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+  > div
+    display: flex
+    align-items: baseline
+    justify-content: space-between
+    gap: var(--nt-space-1)
+    min-height: 24px
+
+  dd
+    margin: 0
+    color: var(--nt-text-1)
+    font-size: var(--nt-fs-caption)
+    font-weight: 600
+    white-space: nowrap
+
+.kb-project-dialog .kb-overview__head
+  justify-content: flex-start
+  h2
+    flex: 1
+
+.kb-project-dialog .kb-overview__list
+  max-height: 48vh
+  overflow: auto
+  overscroll-behavior: contain
+
+.kb-board-main .kb-canvas
+  padding-block-start: var(--nt-space-1)
+  border-color: var(--nt-border-0)
+
+  .kb-tree
+    padding-block-start: var(--nt-space-1)
+
+  .kb-lab
+    margin-top: var(--nt-space-4)
+
+[data-visual-quality='eco'] .kb-board-main .kb-canvas
+  background: var(--nt-bg-1)
+
+.kb-cols
+  align-items: stretch
+  width: 94%
+  gap: 0 clamp(12px, 1.8vw, 36px)
+
+.kb-co
+  flex: 1
+  background: var(--nt-glass-panel)
+  border: 1px solid var(--nt-glass-border)
+  border-radius: var(--nt-radius-l)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
+
+.kb-co .kb-co__body
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: linear-gradient(120deg, color-mix(in srgb, var(--kb-c) 8%, transparent), transparent 64%)
+  box-shadow: none
+
+.kb-co__top-stats
+  margin-left: auto
+  white-space: nowrap
+
+.kb-co > .kb-spine
+  padding: 0 var(--nt-space-3) var(--nt-space-3)
+  border-top: 1px solid var(--nt-border-1)
+
+.kb-co > .kb-spine > .kb-branch
+  padding-top: 0
+  &::before, &::after
+    display: none
+  + .kb-branch
+    border-top: 1px solid var(--nt-border-0)
+
+.kb-co .kb-dept
+  background: transparent
+  border-color: transparent
+  border-radius: var(--nt-radius-s)
+  &:hover
+    background: var(--nt-tile-hover)
+  &:has(.kb-dept__body[aria-pressed='true'])
+    background: var(--nt-bg-2)
+    border-color: var(--kb-c)
+
+.kb-dept .kb-dept__body
+  grid-template-columns: auto minmax(0, 1fr) minmax(32px, .7fr) auto 16px
+  min-height: 32px
+  padding-inline: var(--nt-space-1)
+  .kb-dept__fig
+    grid-area: 1 / 4
+  .kb-dept__meter
+    grid-area: 1 / 3
+    height: 6px
+    margin: 0
+  .kb-dept__chevron
+    grid-area: 1 / 5
+  .kb-dept__badges
+    grid-column: 2 / 5
+
+.kb-preview-root.kb-me
+  grid-template-columns: max-content minmax(0, 1fr) minmax(88px, .3fr)
+  width: min(720px, 100%)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
+
+.kb-preview-identity .kb-cyber-core
+  width: 48px
+  height: 48px
+  background: transparent
+  img
+    width: 48px
+    height: 48px
+    object-fit: contain
+
+.kb-command-root-spend
+  display: grid
+  padding-inline: var(--nt-space-2)
+  border-left: 1px solid var(--nt-glass-border)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  strong
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-num-lg)
+    font-weight: 600
+
+@media (max-width: 1439px)
+  .kb-command-top
+    grid-template-columns: minmax(214px, .98fr) minmax(0, 2fr) minmax(100px, .5fr)
+
+  .kb-command-brand h1
+    font-size: var(--nt-fs-title)
+
+  .kb-command-orb
+    width: 40px
+    height: 40px
+
+  .kb-command-kpi
+    gap: var(--nt-space-1)
+
+  .kb-command-icon
+    width: 24px
+    height: 24px
+
+  .kb-co .kb-co__body,
+  .kb-co > .kb-spine
+    padding-inline: var(--nt-space-2)
+
+  .kb-co__body > .kb-co__head
+    display: grid
+    grid-template-columns: auto minmax(0, 1fr) auto 16px
+    gap: 0 var(--nt-space-1)
+    > .kb-node__name
+      grid-area: 1 / 2
+    > .kb-status-lamp
+      grid-area: 1 / 3
+    > .q-icon
+      grid-area: 1 / 4
+    > .kb-co__top-stats
+      grid-area: 2 / 2 / 3 / 5
+      margin-left: 0
+      padding: 0
+
+  .kb-dept .kb-dept__body
+    grid-template-columns: auto minmax(0, 1fr) auto 16px
+    column-gap: var(--nt-space-1)
+    .kb-dept__meter
+      display: none
+    .kb-dept__fig
+      grid-area: 1 / 3
+    .kb-dept__chevron
+      grid-area: 1 / 4
+    .kb-dept__badges
+      grid-column: 2 / 5
+
+.kb-trend-bucket
+  margin-inline-start: auto
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+.kb-command-trend__legend span:nth-child(2)
+  color: var(--nt-run)
+.kb-ai-detail
+  margin-top: var(--nt-space-2)
+  padding-inline: var(--nt-space-1)
+  font-size: var(--nt-fs-caption)
+  summary
+    width: fit-content
+    color: var(--nt-text-2)
+    cursor: pointer
+    &:focus-visible
+      outline: var(--focus-ring)
+  dl
+    padding-block-start: var(--nt-space-2)
+.kb-overview a.kb-overview__recommendation
+  min-height: 32px
+  border-radius: var(--nt-radius-s)
+.kb-tree > .kb-tree-pages
+  position: absolute
+  z-index: 1
+  top: var(--nt-space-3)
+  right: var(--nt-space-2)
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  button
+    display: grid
+    place-items: center
+    width: 24px
+    height: 28px
+    padding: 0
+    background: var(--nt-tile-bg)
+    border: 1px solid var(--nt-border-0)
+    border-radius: var(--nt-radius-s)
+    color: var(--nt-text-1)
+    cursor: pointer
+    &:hover:not(:disabled)
+      background: var(--nt-tile-hover)
+    &:focus-visible
+      outline: var(--focus-ring)
+    &:disabled
+      opacity: .45
+      cursor: default
+.kb-tree:has(.kb-tree-pages) .kb-preview-root
+  width: min(720px, calc(100% - 240px))
+.kb-cols:has(> .kb-col:only-child)
+  width: min(94%, 460px)
+.kb-cols:has(> .kb-col:nth-child(2):last-child)
+  width: min(94%, 1000px)
+
+.kb-dept__summary
+  display: flex
+  grid-area: 1 / 2
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+  .kb-dept__name
+    flex: 0 1 auto
+  .kb-badge
+    flex: none
+.kb-dept .kb-dept__body
+  min-height: 26px
+  padding-block: 0
+.kb-dept__meter.kb-command-track
+  background: var(--nt-tab-track-bg)
+  box-shadow: inset 0 0 0 1px var(--nt-border-1)
+
+// The operating surface has three levels: readings, the organization hub, and company nodes.
+.kb-brand-shortcuts
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  margin-top: var(--nt-space-1)
+  gap: 0 var(--nt-space-2)
+  a, button
+    position: relative
+    padding: 0
+    background: transparent
+    border: 0
+    color: var(--nt-text-2)
+    font: inherit
+    font-size: var(--nt-fs-caption)
+    text-decoration: none
+    white-space: nowrap
+    cursor: pointer
+    &:hover
+      color: var(--nt-accent)
+      text-decoration: underline
+    + *
+      padding-left: var(--nt-space-2)
+      border-left: 1px solid var(--nt-glass-border)
+
+.kb-command-legend button:focus-visible,
+.kb-company-fold:focus-visible,
+.kb-co-projects :focus-visible,
+.kb-commercial-main:focus-visible,
+.kb-brand-shortcuts :focus-visible,
+.kb-next-row:focus-visible
+  outline: var(--focus-ring)
+  outline-offset: 2px
+
+.kb-commercial-main
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-height: 44px
+  color: var(--nt-ai)
+  text-decoration: none
+  .q-icon:last-child:not(:first-child)
+    margin-left: auto
+    color: var(--nt-text-2)
+a.kb-commercial-main:hover strong
+  color: var(--nt-accent)
+
+.kb-next-row
+  display: grid
+  grid-template-columns: max-content minmax(0, 1fr) 16px
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  min-height: 32px
+  padding: var(--nt-space-1)
+  background: transparent
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  text-align: start
+  cursor: pointer
+  strong
+    overflow: hidden
+    color: var(--nt-text-1)
+    font-size: var(--nt-fs-caption)
+    text-align: end
+    text-overflow: ellipsis
+    white-space: nowrap
+  &:hover
+    background: var(--nt-tile-hover)
+
+.kb-next-row--priority
+  color: var(--nt-warn)
+  strong
+    color: inherit
+
+.kb-company-fold
+  position: absolute
+  top: var(--nt-space-3)
+  right: var(--nt-space-2)
+  display: grid
+  place-items: center
+  width: 24px
+  height: 24px
+  padding: 0
+  background: transparent
+  border: none
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  cursor: pointer
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.kb-co .kb-co__body > .kb-co__head
+  padding-right: var(--nt-space-6)
+.kb-co__head .kb-status-lamp
+  width: 6px
+  height: 6px
+.kb-co .kb-co__body
+  gap: 0
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-l) var(--nt-radius-l) 0 0
+  background: linear-gradient(112deg, color-mix(in srgb, var(--kb-c) 9%, transparent), transparent 48%), var(--nt-glass-panel)
+  .kb-loop
+    background: transparent
+    border: 0
+    border-radius: 0
+  .kb-loop__cell
+    padding-block: var(--nt-space-1)
+    background: transparent
+  .kb-loop__cell + .kb-loop__cell
+    border-left: 1px solid var(--nt-border-0)
+
+.kb-co
+  display: flex
+  flex-direction: column
+.kb-co > .kb-spine
+  flex: 1
+  padding-block: var(--nt-space-1)
+.kb-co > .kb-spine > .kb-branch + .kb-branch
+  border-top-color: transparent
+.kb-dept__icon
+  color: var(--nt-text-2)
+.kb-dept__icon--attention
+  color: var(--nt-warn)
+.kb-dept__name
+  color: var(--nt-text-1)
+.kb-co-projects
+  display: flex
+  align-items: center
+  flex-wrap: wrap
+  gap: var(--nt-space-1) var(--nt-space-2)
+  padding: var(--nt-space-1) var(--nt-space-3)
+  background: var(--nt-field-bg)
+  border-top: 1px solid var(--nt-border-0)
+  font-size: var(--nt-fs-caption)
+.kb-co-projects__count, .kb-co-projects__lead
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-height: 24px
+  padding: 0
+  background: transparent
+  border: 0
+  color: var(--nt-text-2)
+  font: inherit
+  text-decoration: none
+  cursor: pointer
+  &:hover
+    color: var(--nt-accent)
+    text-decoration: underline
+.kb-co-projects__lead
+  flex: 1 1 90px
+  min-width: 0
+  justify-content: flex-end
+  span
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+  small
+    flex: none
+    font-size: var(--nt-fs-micro)
+.kb-co-projects__lead--delayed small
+  color: var(--nt-danger)
+.kb-co-projects__lead--at_risk small
+  color: var(--nt-warn)
+
+html:not([data-visual-quality='eco']) body.body--dark .kb-preview-page
+  .kb-board-glass
+    border-color: var(--nt-border-0)
+  .kb-command-card, .kb-overview__panel
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
+  .kb-overview__head .q-btn .q-icon
+    color: var(--nt-text-2)
+  .kb-command-kpis
+    background: var(--nt-glass-panel), linear-gradient(108deg, var(--nt-ambient-a), var(--nt-ambient-b))
+  .kb-command-kpi
+    background: radial-gradient(ellipse at 27% 55%, color-mix(in srgb, var(--kb-tone) 18%, transparent), transparent 75%)
+    &:hover
+      background-color: var(--nt-tile-hover)
+    + .kb-command-kpi
+      border-color: var(--nt-border-0)
+  .kb-command-icon
+    background: transparent
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--kb-tone) 48%, transparent))
+  .kb-command-orb, .kb-cyber-core img
+    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--nt-line-6) 55%, transparent))
+  .kb-canvas
+    background: linear-gradient(160deg, color-mix(in srgb, var(--nt-shell) 48%, transparent), color-mix(in srgb, var(--nt-shell) 38%, transparent)), var(--nt-glass-panel)
+  .kb-co
+    backdrop-filter: var(--nt-glass-filter)
+    border-color: color-mix(in srgb, var(--kb-c) 18%, var(--nt-glass-border))
+    background: radial-gradient(ellipse at 92% 100%, color-mix(in srgb, var(--nt-line-6) 19%, transparent), transparent 68%), linear-gradient(148deg, color-mix(in srgb, var(--nt-shell) 32%, transparent), color-mix(in srgb, var(--nt-shell) 52%, transparent) 70%, var(--nt-glass-bg)), var(--nt-glass-panel)
+  .kb-co .kb-co__body
+    position: relative
+    isolation: isolate
+    overflow: hidden
+    background: radial-gradient(ellipse at 92% 84%, color-mix(in srgb, var(--kb-c) 22%, transparent), transparent 44%), linear-gradient(160deg, var(--nt-glass-highlight), transparent 60%)
+    &::before
+      position: absolute
+      z-index: -1
+      inset: 0
+      pointer-events: none
+      background: radial-gradient(ellipse 28% 18% at 91% 78%, color-mix(in srgb, var(--kb-c) 27%, transparent), transparent 92%), radial-gradient(ellipse 34% 20% at 96% 69%, transparent 32%, color-mix(in srgb, var(--kb-c) 9%, transparent) 58%, transparent 86%)
+      content: ''
+  .kb-command-brand
+    background: radial-gradient(ellipse at 13% 55%, color-mix(in srgb, var(--nt-ai) 18%, transparent), transparent 51%)
+  .kb-overview__panel
+    background: linear-gradient(125deg, var(--nt-tile-bg), transparent 62%), var(--nt-glass-panel)
+  .kb-preview-identity .kb-cyber-core
+    display: flex
+    justify-content: center
+    align-items: center
+    flex-shrink: 0
+  .kb-preview-identity .kb-cyber-core img
+    width: 60px
+    height: 60px
+    place-self: center
+    max-width: none
+  .kb-preview-root
+    border-color: var(--nt-border-2)
+    backdrop-filter: var(--nt-glass-filter)
+    background: radial-gradient(ellipse at 4% 60%, color-mix(in srgb, var(--nt-accent) 22%, transparent), transparent 24%), linear-gradient(115deg, var(--nt-glass-highlight), transparent 50%, var(--nt-ambient-b)), var(--nt-glass-panel)
+  .kb-lab
+    background: var(--nt-glass-panel)
+    backdrop-filter: var(--nt-glass-filter)
+  .kb-overview__risk-count
+    background: color-mix(in srgb, var(--nt-danger) 16%, transparent)
+    color: var(--nt-danger)
+  .kb-overview__recommendation
+    background: var(--nt-tile-bg)
+
+@media (min-width: 1440px)
+  .kb-command-donut
+    flex-basis: 80px
+    width: 80px
+    height: 80px
+  .kb-command-card
+    padding-inline: var(--nt-space-4)
+  .kb-command-brand
+    gap: var(--nt-space-4)
+
+@media (max-width: 1439px)
+  .kb-cols
+    width: 100%
+  .kb-command-health
+    gap: var(--nt-space-1)
+  .kb-command-legend button small
+    display: none
+  .kb-brand-shortcuts
+    gap: 0 var(--nt-space-1)
+  .kb-co .kb-co__body > .kb-co__head
+    padding-right: var(--nt-space-5)
+
+.kb-overview__filters
+  display: grid
+  grid-template-columns: repeat(3, minmax(0, 1fr))
+  gap: var(--nt-space-2)
+
+.kb-overview__filters .app-select
+  min-width: 0
+  min-height: 44px
+
+.kb-overview__list
+  margin: var(--nt-space-2) 0 0
+  padding: 0
+  list-style: none
+
+.kb-overview__project,
+.kb-risk-dialog__item
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  width: 100%
+  min-height: 44px
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: transparent
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font: inherit
+  text-align: start
+  text-decoration: none
+
+.kb-overview__list li + li
+  border-top: 1px solid var(--nt-border-0)
+
+.kb-overview__project-main
+  display: grid
+  min-width: 0
+
+  strong
+    overflow: hidden
+    font-weight: 600
+    text-overflow: ellipsis
+    white-space: nowrap
+
+  small
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-caption)
+
+.kb-overview__progress
+  display: grid
+  flex: 0 0 48px
+  gap: var(--nt-space-1)
+  justify-items: end
+
+  progress
+    width: 100%
+    height: 4px
+    appearance: none
+    overflow: hidden
+    background: var(--nt-data-inset)
+    border: 0
+    border-radius: var(--nt-radius-pill)
+    accent-color: var(--nt-accent)
+
+  progress::-webkit-progress-bar
+    background: var(--nt-data-inset)
+
+  progress::-webkit-progress-value
+    background: var(--nt-accent)
+
+  progress::-moz-progress-bar
+    background: var(--nt-accent)
+
+.kb-overview__state
+  margin: var(--nt-space-2) 0
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+.kb-overview__at_risk
+  color: var(--nt-warn)
+
+.kb-overview__delayed,
+.kb-overview__state--error
+  color: var(--nt-danger)
+
+.kb-overview__recommendation
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-height: 44px
+  margin-top: var(--nt-space-1)
+  padding: var(--nt-space-1) var(--nt-space-2)
+  color: var(--nt-text-1)
+  text-decoration: none
+
+  .q-icon
+    flex: none
+    color: var(--nt-ai)
+
+  span
+    flex: 1
+    min-width: 0
+
+  &:hover
+    text-decoration: underline
+
+.kb-risk-dialog
+  width: min(480px, 100%)
+  padding: var(--nt-space-4)
+  color: var(--nt-text-1)
+
+.kb-risk-dialog__body
+  max-height: 65svh
+  overflow: auto
+  padding: var(--nt-space-2)
+  background: var(--nt-data-bg)
+  border-radius: var(--nt-radius-s)
+  overscroll-behavior: contain
+
+  section + section
+    margin-top: var(--nt-space-3)
+    padding-top: var(--nt-space-3)
+    border-top: 1px solid var(--nt-border-1)
+
+.kb-risk-dialog__item
+  cursor: pointer
+  > span:first-of-type
+    flex: 1
+    overflow-wrap: anywhere
+
+@media (max-width: 1099px)
+  .kb-preview-page
+    height: auto
+
+  .kb-preview-layout
+    grid-template-columns: minmax(0, 1fr)
+
+  .kb-preview-layout .kb-canvas
+    max-height: min(58svh, 540px)
+    overflow: auto
+
 @media (max-width: 799px)
   .kb-page
     flex-direction: column
     height: auto
 
-  .kb-canvas
-    overflow-x: auto
-    overflow-y: visible
-
-  .kb-me
-    flex-wrap: wrap
-
-    .kb-loop
-      width: 100%
-
   .kb-insp
-    width: auto
+    width: 100%
 
 @media (prefers-reduced-motion: reduce)
-  .kb-radar--on::before,
-  .kb-glass-flow::after,
-  .kb-cyber-core::before,
-  .kb-cyber-core__img,
-  .kb-status-lamp
+  .kb-radar--on::before
     animation: none
+
+// At desktop height the connectors stay in view while each company's roster scrolls independently.
+@media (min-width: 1100px)
+  .kb-board-main .kb-canvas .kb-tree
+    height: 100%
+    min-height: 380px
+    padding-bottom: var(--nt-space-1)
+  .kb-tree > .kb-cols
+    flex: 1 1 0
+    min-height: 0
+  .kb-col, .kb-col .kb-co
+    min-height: 0
+  .kb-col .kb-co
+    position: relative
+    overflow: hidden
+  .kb-co > .kb-spine
+    overflow: auto
+    min-height: 0
+    scrollbar-width: thin
+    scrollbar-color: var(--nt-border-2) transparent
+    overscroll-behavior: contain
+  .kb-co > .kb-co__body, .kb-co > .kb-co-projects, .kb-col > .kb-lab
+    flex-shrink: 0
+
+.kb-co .kb-co__head .kb-node__name
+  flex: 1 1 auto
+  min-width: 0
+  white-space: nowrap
+  text-overflow: ellipsis
+  overflow: hidden
+.kb-co .kb-co__head .kb-co__top-stats
+  flex: none
+  gap: var(--nt-space-1)
+.kb-inbox-pick
+  display: grid
+  grid-template-columns: 16px minmax(0, 1fr) 16px
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  padding: var(--nt-space-1) var(--nt-space-2)
+  margin-top: var(--nt-space-1)
+  color: var(--nt-text-1)
+  text-align: start
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-s)
+  cursor: pointer
+  span
+    display: grid
+  strong, small
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+  strong
+    font-size: var(--nt-fs-caption)
+  small, .q-icon
+    color: var(--nt-text-2)
+  &:hover
+    background: var(--nt-tile-hover)
+  &:focus-visible
+    outline: var(--focus-ring)
+.kb-overview__risk-row > span:first-of-type
+  overflow: visible
+  font-size: var(--nt-fs-caption)
+  white-space: normal
+  line-height: 1.45
+.kb-overview__risk-row + .kb-overview__risk-row
+  border-top: 1px solid var(--nt-border-0)
+.kb-business-meter
+  width: 42px
+  height: 4px
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-tab-track-bg)
+  i
+    display: block
+    height: 100%
+    border-radius: inherit
+    background: var(--nt-run)
+.kb-risk-action
+  width: min(520px, 95vw)
+.kb-risk-action__summary
+  margin: var(--nt-space-3) 0
+  font-weight: 600
+.kb-risk-action__records
+  padding: var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border-radius: var(--nt-radius-m)
+  ul
+    margin: var(--nt-space-1) 0 0
+    padding: 0
+    list-style: none
+  li
+    display: grid
+    padding-block: var(--nt-space-1)
+  small
+    color: var(--nt-text-2)
+.kb-risk-action__form
+  display: grid
+  gap: var(--nt-space-3)
+  margin-top: var(--nt-space-3)
+  footer
+    display: flex
+    justify-content: flex-end
+    gap: var(--nt-space-2)
+  [role=alert]
+    color: var(--nt-danger)

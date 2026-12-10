@@ -64,13 +64,17 @@ type Agent struct {
 
 // InboxItem 是一条等我拍板的事（字段名同 tree.ts 的 InboxInput）。
 type InboxItem struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	AgentKey  string `json:"agent_key"`
-	DueAt     string `json:"due_at"`
-	RiskLevel string `json:"risk_level"`
-	Kind      string `json:"kind,omitempty"`
-	Link      string `json:"link,omitempty"`
+	Summary            string   `json:"summary,omitempty"`
+	Source             string   `json:"source,omitempty"`
+	Actions            []string `json:"actions"`
+	RejectRequiresNote bool     `json:"reject_requires_note,omitempty"`
+	ID                 string   `json:"id"`
+	Title              string   `json:"title"`
+	AgentKey           string   `json:"agent_key"`
+	DueAt              string   `json:"due_at"`
+	RiskLevel          string   `json:"risk_level"`
+	Kind               string   `json:"kind,omitempty"`
+	Link               string   `json:"link,omitempty"`
 }
 
 // WorkItem 是一条已归成三态的交办（字段名同 tree.ts 的 WorkInput）。

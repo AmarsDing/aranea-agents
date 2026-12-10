@@ -3,17 +3,21 @@
   <dl class="kb-loop" :class="{ 'kb-loop--sm': small }">
     <div v-for="key in KEYS" :key="key" class="kb-loop__cell" :class="{ [`kb-loop__cell--${key}`]: loop[key] > 0 }">
       <dt>{{ t(`company.loop.${key}`) }}</dt>
-      <dd class="kb-mono">{{ loop[key] }}</dd>
+      <dd class="kb-mono" :title="isIncompleteLane(key, partial) ? t('company.overview.queueIncomplete') : undefined">
+        {{ isIncompleteLane(key, partial) ? (loop[key] ? `${loop[key]}+` : '—') : loop[key] }}
+      </dd>
     </div>
   </dl>
 </template>
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-import type { Loop } from '../../features/company/tree';
+import { isIncompleteLane, type Loop, type PartialSource } from '../../features/company/tree';
 
 const KEYS = ['waiting', 'running', 'stuck', 'review'] as const;
 
-defineProps<{ loop: Loop; small?: boolean }>();
+withDefaults(defineProps<{ loop: Loop; small?: boolean; partial?: readonly PartialSource[] }>(), {
+  partial: () => [],
+});
 const { t } = useI18n();
 </script>

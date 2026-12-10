@@ -6024,14 +6024,15 @@ func (x *OfficeProject) GetUpdatedAt() *timestamppb.Timestamp {
 }
 
 type ListOfficeProjectsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Stage         string                 `protobuf:"bytes,1,opt,name=stage,proto3" json:"stage,omitempty"`                          // 空 = 全部阶段
-	Health        string                 `protobuf:"bytes,2,opt,name=health,proto3" json:"health,omitempty"`                        // 空 = 全部健康度（按 effective_health 过滤）
-	CompanyId     string                 `protobuf:"bytes,3,opt,name=company_id,json=companyId,proto3" json:"company_id,omitempty"` // 空 = 全部归属
-	Category      string                 `protobuf:"bytes,4,opt,name=category,proto3" json:"category,omitempty"`                    // 空 = 全部类型
-	Limit         int32                  `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Stage               string                 `protobuf:"bytes,1,opt,name=stage,proto3" json:"stage,omitempty"`                          // 空 = 全部阶段
+	Health              string                 `protobuf:"bytes,2,opt,name=health,proto3" json:"health,omitempty"`                        // 空 = 全部健康度（按 effective_health 过滤）
+	CompanyId           string                 `protobuf:"bytes,3,opt,name=company_id,json=companyId,proto3" json:"company_id,omitempty"` // 空 = 全部归属
+	Category            string                 `protobuf:"bytes,4,opt,name=category,proto3" json:"category,omitempty"`                    // 空 = 全部类型
+	Limit               int32                  `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	CompanyAssignedOnly bool                   `protobuf:"varint,6,opt,name=company_assigned_only,json=companyAssignedOnly,proto3" json:"company_assigned_only,omitempty"` // 只读当前工作区已归属公司的项目，不初始化示例台账
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ListOfficeProjectsRequest) Reset() {
@@ -6097,6 +6098,13 @@ func (x *ListOfficeProjectsRequest) GetLimit() int32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *ListOfficeProjectsRequest) GetCompanyAssignedOnly() bool {
+	if x != nil {
+		return x.CompanyAssignedOnly
+	}
+	return false
 }
 
 type ListOfficeProjectsResponse struct {
@@ -7568,14 +7576,15 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\x1f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\x9a\x01\n" +
+	"updated_at\x18\x1f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\xce\x01\n" +
 	"\x19ListOfficeProjectsRequest\x12\x14\n" +
 	"\x05stage\x18\x01 \x01(\tR\x05stage\x12\x16\n" +
 	"\x06health\x18\x02 \x01(\tR\x06health\x12\x1d\n" +
 	"\n" +
 	"company_id\x18\x03 \x01(\tR\tcompanyId\x12\x1a\n" +
 	"\bcategory\x18\x04 \x01(\tR\bcategory\x12\x14\n" +
-	"\x05limit\x18\x05 \x01(\x05R\x05limit\"S\n" +
+	"\x05limit\x18\x05 \x01(\x05R\x05limit\x122\n" +
+	"\x15company_assigned_only\x18\x06 \x01(\bR\x13companyAssignedOnly\"S\n" +
 	"\x1aListOfficeProjectsResponse\x125\n" +
 	"\x05items\x18\x01 \x03(\v2\x1f.kratos.office.v1.OfficeProjectR\x05items\"/\n" +
 	"\x17GetOfficeProjectRequest\x12\x14\n" +

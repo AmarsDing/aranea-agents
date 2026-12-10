@@ -14,6 +14,8 @@ export interface AttentionItem {
   company: string;
   department: string;
   node: string;
+  agent?: string;
+  actions?: string[];
   hot?: boolean;
   fromInbox?: boolean;
   rejectRequiresNote?: boolean;
@@ -68,11 +70,13 @@ const tabs = [
   { id: 'runtime', icon: 'timeline' },
   { id: 'evidence', icon: 'fact_check' },
 ] as const;
-const availableTabs = computed(() => (props.business ? tabs.filter(({ id }) => id !== 'runtime') : tabs));
+const availableTabs = computed(() =>
+  props.business ? tabs.filter(({ id }) => id !== 'runtime') : props.codingId ? tabs : tabs.slice(0, 1),
+);
 
 const localTab = ref<AttentionTab>('summary');
 const tab = computed({
-  get: () => props.detailTab ?? localTab.value,
+  get: () => (availableTabs.value.length === 1 ? 'summary' : (props.detailTab ?? localTab.value)),
   set: (value: AttentionTab) => {
     if (props.detailTab) emit('tab', value);
     else localTab.value = value;
@@ -156,12 +160,16 @@ function time(value: string) {
   }).format(date);
 }
 
-const canDecideInline = computed(
-  () =>
+function allows(action: 'approve' | 'reject') {
+  return (
     !props.business &&
     Boolean(props.active) &&
-    (props.lane === 'waiting' || Boolean(props.codingId) || Boolean(props.active?.fromInbox)),
-);
+    (props.active?.fromInbox
+      ? Boolean(props.active.actions?.includes(action))
+      : Boolean(props.codingId && props.lane === 'review' && taskReady.value))
+  );
+}
+const canDecideInline = computed(() => allows('approve') || allows('reject'));
 
 const rejecting = ref(false);
 const rejectNote = ref('');
@@ -295,7 +303,7 @@ function submitReject() {
           <button type="button" class="kb-preview-row" :data-preview-item="item.id" @click="select(item)">
             <span class="kb-attention-row-title">{{ item.title }}</span>
             <q-icon name="chevron_right" class="kb-attention-row-arrow" aria-hidden="true" />
-            <span class="kb-attention-row-place">{{ item.company }} / {{ item.department }}</span>
+            <span class="kb-attention-row-place">{{ item.agent || item.company + ' / ' + item.department }}</span>
             <span class="kb-attention-row-time kb-mono">{{ time(item.at) }}</span>
             <span v-if="item.hot" class="kb-attention-risk">{{ t('company.attention.highRisk') }}</span>
           </button>
@@ -358,7 +366,12 @@ function submitReject() {
             />
           </div>
         </div>
-        <div class="kb-attention-tabbar" role="group" :aria-label="t('company.attention.inspect')">
+        <div
+          v-if="availableTabs.length > 1"
+          class="kb-attention-tabbar"
+          role="group"
+          :aria-label="t('company.attention.inspect')"
+        >
           <q-btn
             v-for="{ id, icon } in availableTabs"
             :key="id"
@@ -372,8 +385,14 @@ function submitReject() {
         </div>
         <div class="kb-insp__body kb-attention-scroll">
           <section v-if="tab === 'summary'" class="kb-attention-block">
-            <p v-if="business || task?.summary" class="kb-insp__now">{{ business?.description || task?.summary }}</p>
+            <p v-if="business || active.summary || task?.summary" class="kb-insp__now">
+              {{ business?.description || active.summary || task?.summary }}
+            </p>
             <dl class="kb-insp__facts">
+              <template v-if="active.agent"
+                ><dt>Agent</dt>
+                <dd>{{ active.agent }}</dd></template
+              >
               <dt>{{ t('company.attention.owner') }}</dt>
               <dd>{{ business && active.company ? active.company + ' / ' + active.department : active.department }}</dd>
               <dt>{{ t(lane === 'waiting' ? 'company.attention.deadline' : 'company.attention.updated') }}</dt>
@@ -438,6 +457,7 @@ function submitReject() {
                 no-caps
                 color="positive"
                 icon="check_circle"
+                v-if="allows('approve')"
                 data-test="board-attention-approve"
                 :loading="deciding && pendingAction === 'approve'"
                 :disable="deciding"
@@ -449,6 +469,7 @@ function submitReject() {
                 no-caps
                 color="negative"
                 icon="cancel"
+                v-if="allows('reject')"
                 data-test="board-attention-reject"
                 :disable="deciding"
                 :label="t('domains.boardLoop.rejectBtn')"

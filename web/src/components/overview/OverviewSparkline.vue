@@ -7,9 +7,9 @@
       </linearGradient>
     </defs>
     <path v-if="area" :d="area" :fill="`url(#${gradientId})`" stroke="none" />
-    <polyline
-      v-if="polyline"
-      :points="polyline"
+    <path
+      v-if="line"
+      :d="line"
       fill="none"
       stroke="currentColor"
       stroke-width="1.6"
@@ -28,15 +28,15 @@ const W = 100;
 const H = 28;
 const PAD = 2;
 
-const props = defineProps<{ points: number[] }>();
+const props = defineProps<{ points: number[]; scaleMax?: number; smooth?: boolean }>();
 const gradientId = `ov-spark-${useId()}`;
 
 /** 归一化到 viewBox；全相等画中线，空序列不渲染。 */
 const coords = computed(() => {
   const pts = props.points;
   if (!pts || pts.length < 2) return [];
-  const min = Math.min(...pts);
-  const max = Math.max(...pts);
+  const min = props.scaleMax === undefined ? Math.min(...pts) : 0;
+  const max = props.scaleMax ?? Math.max(...pts);
   const span = max - min;
   const stepX = (W - PAD * 2) / (pts.length - 1);
   return pts.map((v, i) => ({
@@ -45,13 +45,25 @@ const coords = computed(() => {
   }));
 });
 
-const polyline = computed(() => coords.value.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' '));
+const line = computed(() => {
+  const [first, ...rest] = coords.value;
+  if (!first) return '';
+  let path = `M${first.x},${first.y}`;
+  let last = first;
+  for (const point of rest) {
+    const middle = (last.x + point.x) / 2;
+    path += props.smooth
+      ? ` C${middle},${last.y} ${middle},${point.y} ${point.x},${point.y}`
+      : ` L${point.x},${point.y}`;
+    last = point;
+  }
+  return path;
+});
 
 const area = computed(() => {
   const pts = coords.value;
   if (!pts.length) return '';
-  const line = pts.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' L');
-  return `M${line} L${pts[pts.length - 1].x.toFixed(2)},${H} L${pts[0].x.toFixed(2)},${H} Z`;
+  return `${line.value} L${pts[pts.length - 1].x},${H} L${pts[0].x},${H} Z`;
 });
 
 const lastPoint = computed(() => coords.value[coords.value.length - 1] ?? null);

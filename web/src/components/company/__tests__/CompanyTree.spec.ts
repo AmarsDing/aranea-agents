@@ -64,13 +64,15 @@ describe('看板总览（一张图管全部公司）', () => {
     expect(folded.emitted('toggleCompany')).toEqual([['电商公司']]);
   });
 
-  it('部门展开后列出 Agent；点公司、部门均同时触发选中与展开/收起切换，不再渲染独立折叠按钮', async () => {
+  it('公司详情与收放独立；点部门显示 Agent 与检视', async () => {
     const wrapper = mountTree([], ['运营部']);
     expect(wrapper.find('.kb-fold').exists()).toBe(false);
     expect(wrapper.find('.kb-cyber-core').exists()).toBe(true);
     expect(wrapper.findAll('.kb-agent__name').map((el) => el.text())).toEqual(['店长甲']);
     expect(wrapper.find('.kb-agent__val').text()).toBe('拍板 1');
     await wrapper.get('.kb-co__body').trigger('click');
+    expect(wrapper.emitted('toggleCompany')).toBeUndefined();
+    await wrapper.get('.kb-company-fold').trigger('click');
     await wrapper.get('.kb-dept__body').trigger('click');
     await wrapper.get('.kb-agent').trigger('click');
     await wrapper.get('.kb-preview-identity').trigger('click');

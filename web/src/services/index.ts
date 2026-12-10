@@ -116,8 +116,10 @@ export function createOfficeAppsService() {
 
 // E 阶段 W1d：邮件聚合（/v1/office/mail*；账号密码仅创建/轮换时上行，
 // 列表与详情永不含密码）。
-export function createOfficeMailService() {
-  return createOfficeMailServiceClient(requestHandler);
+export function createOfficeMailService({ skipErrorNotify }: { skipErrorNotify?: boolean } = {}) {
+  return createOfficeMailServiceClient(
+    skipErrorNotify ? (request, meta) => requestHandler(request, { ...meta, skipErrorNotify }) : requestHandler,
+  );
 }
 
 export function createDecisionService() {
@@ -164,8 +166,10 @@ export function createToolService() {
   return createToolServiceClient(requestHandler);
 }
 
-export function createUsageService() {
-  return createUsageServiceClient(requestHandler);
+export function createUsageService({ skipErrorNotify }: { skipErrorNotify?: boolean } = {}) {
+  return createUsageServiceClient(
+    skipErrorNotify ? (request, meta) => requestHandler(request, { ...meta, skipErrorNotify }) : requestHandler,
+  );
 }
 
 export function createMonitorService() {

@@ -318,6 +318,61 @@
       </q-tab-panels>
     </section>
 
+    <section class="ui-preview-section" aria-labelledby="preview-company-board">
+      <div class="ui-preview-section__head">
+        <h2 id="preview-company-board">{{ t('company.overview.title') }}</h2>
+        <q-btn flat icon="warning_amber" :label="t('company.overview.risks')" @click="boardRisksOpen = true" />
+      </div>
+      <BoardCommandSummary
+        :board="emptyBoard"
+        :tree-ready="true"
+        :projects="[]"
+        project-status="ok"
+        :risk-value="0"
+        :now="boardPreviewDate"
+        :refreshing="false"
+        @risks="boardRisksOpen = true"
+      />
+      <div class="ui-preview-columns">
+        <BoardOverview
+          :board="emptyBoard"
+          tree-status="ok"
+          business-status="loading"
+          :partial="[]"
+          :now="boardPreviewDate"
+          :waiting="[]"
+          :review-count="0"
+          :stuck="[]"
+          :risk-value="0"
+          :risk-projects="[]"
+          telemetry-status="loading"
+          @risks="boardRisksOpen = true"
+        />
+        <BoardOverview
+          :board="emptyBoard"
+          tree-status="error"
+          business-status="error"
+          :partial="[]"
+          :now="boardPreviewDate"
+          :waiting="[]"
+          :review-count="0"
+          :stuck="[]"
+          risk-value="—"
+          :risk-projects="[]"
+          telemetry-status="error"
+        />
+      </div>
+      <BoardRisks
+        v-model="boardRisksOpen"
+        :stuck="0"
+        :queue-partial="false"
+        :projects="[]"
+        project-status="ok"
+        :signals="[]"
+        business-status="ok"
+      />
+    </section>
+
     <AppDialog
       v-model="dialogOpen"
       :title="t('uiSystem.preview.confirmTitle')"
@@ -353,6 +408,10 @@ import AppWorkspaceLaunchpad from '../components/layout/AppWorkspaceLaunchpad.vu
 import AppRegistryTable from '../components/layout/AppRegistryTable.vue';
 import AppDialog from '../components/common/AppDialog.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
+import BoardCommandSummary from '../components/company/BoardCommandSummary.vue';
+import BoardOverview from '../components/company/BoardOverview.vue';
+import BoardRisks from '../components/company/BoardRisks.vue';
+import { buildBoard } from '../features/company/tree';
 import { workspaceShortcuts } from '../config/workspaceShortcuts';
 import { createThemePreviewUi, type ThemePreviewRow } from '../features/ui/themePreviewUi';
 import { useA11yPrefs } from '../composables/useA11yPrefs';
@@ -371,6 +430,18 @@ const checked = ref(true);
 const enabled = ref(true);
 const radio = ref('standard');
 const dialogOpen = ref(false);
+const boardRisksOpen = ref(false);
+const boardPreviewDate = new Date();
+const emptyBoard = buildBoard({
+  orgTree: [],
+  agents: [],
+  inbox: [],
+  inboxTotal: 0,
+  work: [],
+  cron: [],
+  usage: [],
+  now: boardPreviewDate,
+});
 const dialogLoading = ref(false);
 const showEmpty = ref(false);
 const tableLoading = ref(false);

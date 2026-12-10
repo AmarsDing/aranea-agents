@@ -15,6 +15,16 @@ func TestOfficeProjectRepo_LifecycleSeedAndTaskLink(t *testing.T) {
 	uc := office.NewMailMessageUsecase(repo, repo, repo, nil, nil)
 	ctx := context.Background()
 
+	boardFilter := office.OfficeProjectFilter{CompanyAssignedOnly: true}
+	boardRows, err := uc.ListProjects(ctx, "u-proj-1", "ws-1", boardFilter, 50)
+	if err != nil || len(boardRows) != 0 {
+		t.Fatalf("first board read must omit sample projects: len=%d err=%v", len(boardRows), err)
+	}
+	unseeded, err := repo.ListOfficeProjects(ctx, "u-proj-1", office.OfficeProjectFilter{}, 50)
+	if err != nil || len(unseeded) != 0 {
+		t.Fatalf("board read must not initialize the project register: len=%d err=%v", len(unseeded), err)
+	}
+
 	// 1. 首次查询自动预置 8 条覆盖全部五阶段与三态健康度的模拟项目
 	initial, err := uc.ListProjects(ctx, "u-proj-1", "ws-1", office.OfficeProjectFilter{}, 50)
 	if err != nil {
@@ -22,6 +32,10 @@ func TestOfficeProjectRepo_LifecycleSeedAndTaskLink(t *testing.T) {
 	}
 	if len(initial) != 8 {
 		t.Fatalf("expected 8 seeded sample projects, got %d", len(initial))
+	}
+	boardRows, err = uc.ListProjects(ctx, "u-proj-1", "ws-1", boardFilter, 50)
+	if err != nil || len(boardRows) != 0 {
+		t.Fatalf("existing samples must stay out of the board: len=%d err=%v", len(boardRows), err)
 	}
 	// 排序首项必须是已延期项目
 	if initial[0].EffectiveHealth != office.ProjectHealthDelayed || initial[0].OverdueDays <= 0 {
@@ -61,6 +75,15 @@ func TestOfficeProjectRepo_LifecycleSeedAndTaskLink(t *testing.T) {
 	}
 	if created.Code != "NT-01" || len(created.Milestones) != 2 || created.MilestoneDone != 1 {
 		t.Fatalf("created project mismatch: %+v", created)
+	}
+
+	boardRows, err = uc.ListProjects(ctx, "u-proj-1", "ws-1", boardFilter, 50)
+	if err != nil || len(boardRows) != 1 || boardRows[0].ID != created.ID {
+		t.Fatalf("board must include the assigned project: rows=%v err=%v", boardRows, err)
+	}
+	boardRows, err = uc.ListProjects(ctx, "u-proj-1", "ws-2", boardFilter, 50)
+	if err != nil || len(boardRows) != 0 {
+		t.Fatalf("board must isolate workspaces: len=%d err=%v", len(boardRows), err)
 	}
 
 	// 属主隔离：其他用户不可读写

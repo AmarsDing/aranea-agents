@@ -1,35 +1,55 @@
 <template>
-  <!--
-    看板 › 总览：一张图管全部公司（我 → 公司 → 部门 → Agent），画布占满整页。
-    点节点在右侧看详情；公司可收起部门、部门可展开 Agent，收放状态记在本机。
-    数据只用已有的：组织、名册、收件箱、交办与执行态、定时任务、今日用量、经营信号；每 60 秒和切回页面时刷新。
-  -->
-  <q-page
-    class="app-standard-page kb-page kb-preview-page"
-    :class="{ 'kb-page--insp': selected || previewLane }"
-    @keydown.esc="previewLane && closePreview()"
-  >
-    <p v-if="status === 'error'" class="kb-note kb-note--danger" role="alert">{{ t('company.loadFailed') }}</p>
-    <p v-else-if="status === 'loading'" class="kb-note" role="status">{{ t('company.loading') }}</p>
-    <template v-else>
-      <div class="kb-preview-layout" :class="{ 'kb-preview-layout--focus': previewLane }">
-        <div class="kb-canvas">
-          <CompanyTree
-            :board="board"
-            :now="now"
-            :selected="previewItem?.node ?? selected"
-            :folded="folded"
-            :opened="opened"
-            :active-queue="previewLane"
-            :queue-counts="queueCounts"
-            @select="onSelect"
-            @queue="togglePreview"
-            @toggle-company="folded = flip(folded, $event)"
-            @toggle-dept="opened = flip(opened, $event)"
-          />
-        </div>
+  <q-page class="app-standard-page kb-page kb-preview-page" @keydown.esc="onEscape" @contextmenu="onContextMenu">
+    <div class="kb-preview-layout">
+      <div class="kb-board-main">
+        <BoardCommandSummary
+          :board="board"
+          :tree-ready="status === 'ok'"
+          :updated-at="status === 'ok' ? updatedAt : undefined"
+          :projects="projectRows"
+          :project-status="projects.status.value"
+          :risk-value="riskCountLabel"
+          :now="now"
+          :quota="quota"
+          :business="business.data.value"
+          :refreshing="refreshing"
+          @refresh="refresh"
+          @waiting="togglePreview('waiting', $event)"
+          @organization="focusOrganization"
+          @risks="openRisks"
+          @projects="(stage, event, health) => openProjects(stage, event, '', health)"
+        />
+        <section class="kb-canvas kb-board-glass" :aria-label="t('company.overview.organization')">
+          <p v-if="status === 'error'" class="kb-note kb-note--danger" role="alert">{{ t('company.loadFailed') }}</p>
+          <p v-else-if="status === 'loading'" class="kb-note" role="status">{{ t('company.loading') }}</p>
+          <template v-else>
+            <p v-if="treeStale" class="kb-note kb-note--danger" role="alert">
+              {{ t('company.overview.previousTree') }}
+            </p>
+            <CompanyTree
+              :board="board"
+              :now="now"
+              :selected="previewItem?.node ?? selected"
+              :folded="folded"
+              :opened="opened"
+              :active-queue="previewLane"
+              :projects-by-company="companyProjects"
+              :projects-capped="(projectRows?.length ?? 0) >= BOARD_PROJECT_LIMIT"
+              :queue-counts="queueCounts"
+              :partial="partial"
+              @projects="(id, event) => openProjects('', event, id)"
+              @select="onSelect"
+              @queue="togglePreview"
+              @toggle-company="folded = flip(folded, $event)"
+              @toggle-dept="opened = flip(opened, $event)"
+            />
+          </template>
+        </section>
+      </div>
+      <div class="kb-board-side">
         <BoardAttention
-          v-if="previewLane"
+          v-if="status === 'ok' && previewLane"
+          class="kb-board-glass"
           :lane="previewLane"
           :items="queueItems[previewLane]"
           :active="previewItem"
@@ -38,7 +58,7 @@
           :task-state="attentionTaskState"
           :detail-tab="attentionLocation.tab"
           :diff-target="attentionDiffTarget"
-          :partial="partial.length > 0"
+          :partial="treeStale || partial.includes('inbox') || partial.includes('delegated')"
           :deciding="decidingAttention"
           @close="closePreview"
           @back="backToQueue"
@@ -48,7 +68,8 @@
           @decide="onDecideAttention"
         />
         <BoardInspector
-          v-else-if="selected"
+          v-else-if="status === 'ok' && selected"
+          class="kb-board-glass"
           :board="board"
           :selected="selected"
           :now="now"
@@ -57,8 +78,52 @@
           @close="close"
           @select="onSelect"
         />
+        <BoardOverview
+          v-show="status !== 'ok' || (!selected && !previewLane)"
+          :board="board"
+          :tree-status="status"
+          :business="business.data.value"
+          :business-status="business.status.value"
+          :partial="partial"
+          :now="now"
+          :waiting="queueItems.waiting"
+          :review-count="queueCounts.review"
+          :stuck="queueItems.stuck"
+          :risk-value="riskCountLabel"
+          :risk-projects="riskProjects"
+          :telemetry="telemetry.data.value"
+          :telemetry-status="telemetry.status.value"
+          @risks="openRisks"
+          @queue="togglePreview"
+          @signal="showSignal"
+          @item="openAttentionItem"
+        />
       </div>
-    </template>
+    </div>
+    <BoardProjects
+      v-model="projectsOpen"
+      :companies="board.companies"
+      :projects="projectRows"
+      :project-status="projects.status.value"
+      :month="now"
+      :initial-stage="projectStage"
+      :initial-company="projectCompany"
+      :initial-health="projectHealth"
+      @close="restoreProjectFocus"
+    />
+    <BoardRisks
+      v-model="riskOpen"
+      :stuck="status === 'ok' ? queueCounts.stuck : undefined"
+      :queue-partial="treeStale || partial.includes('delegated')"
+      :projects="riskProjects"
+      :project-status="projects.status.value"
+      :signals="signals"
+      :business-status="business.status.value"
+      @close="restoreRiskFocus"
+      @queue="openRiskQueue"
+      @signal="showSignal"
+    />
+    <BoardRiskAction v-if="actionSignal" :signal="actionSignal" @close="closeSignal" />
   </q-page>
 </template>
 
@@ -73,19 +138,117 @@ import { createAgentBridgeService } from '../services';
 import BoardInspector from '../components/company/BoardInspector.vue';
 import BoardAttention from '../components/company/BoardAttention.vue';
 import type { AttentionItem, AttentionTaskState, Lane } from '../components/company/BoardAttention.vue';
+import BoardCommandSummary from '../components/company/BoardCommandSummary.vue';
+import BoardProjects from '../components/company/BoardProjects.vue';
+import { groupCompanyProjects } from '../features/company/commandFacts';
+import type { OfficeProjectHealth, OfficeProjectStage } from '../features/office/types';
+import BoardOverview from '../components/company/BoardOverview.vue';
+import BoardRiskAction from '../components/company/BoardRiskAction.vue';
+import type { OpsAnomaly } from '../features/ceoboard/types';
+import BoardRisks from '../components/company/BoardRisks.vue';
 import CompanyTree from '../components/company/CompanyTree.vue';
+import { shouldAllowNativeContextMenu } from '../composables/useContextMenuGuard';
 import { attentionQuery, readAttentionLocation, type AttentionTab } from '../features/company/attentionLocation';
-import { useCompanyTree } from '../features/company/useCompanyTree';
+import { BOARD_PROJECT_LIMIT, useCompanyTree } from '../features/company/useCompanyTree';
+import { evaluateProjectView } from '../features/projects/model';
 import { isForbiddenApiError, parseKratosApiError } from '../utils/kratosError';
 
 const FOLD_KEY = 'aranea:board:fold:v1';
 
 const $q = useQuasar();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const router = useRouter();
 const route = useRoute();
-const { status, partial, nowIso, board, signals, refresh } = useCompanyTree();
+const { status, partial, nowIso, board, signals, refresh, refreshing, treeStale, business, projects, telemetry } =
+  useCompanyTree();
 const now = computed(() => new Date(nowIso.value));
+const updatedAt = computed(() =>
+  new Intl.DateTimeFormat(locale.value, { dateStyle: 'short', timeStyle: 'short' }).format(now.value),
+);
+const riskOpen = ref(false);
+let riskTrigger: HTMLElement | null = null;
+let projectTrigger: HTMLElement | null = null;
+const projectsOpen = ref(false);
+const projectStage = ref<OfficeProjectStage | ''>('');
+const projectCompany = ref('');
+const projectHealth = ref<OfficeProjectHealth | ''>('');
+const quota = computed(() => {
+  const data = telemetry.data.value?.quota_dashboard;
+  return data && data.total_cap_micro_usd > 0 ? data : undefined;
+});
+const projectRows = computed(() =>
+  projects.data.value
+    ?.filter((project) => project.company_id)
+    .map((project) => evaluateProjectView(project, now.value)),
+);
+const companyProjects = computed(() => groupCompanyProjects(projectRows.value));
+const riskProjects = computed(() =>
+  (projectRows.value ?? []).filter(
+    (project) => project.stage !== 'completed' && project.effective_health !== 'on_track',
+  ),
+);
+const riskCount = computed(() => queueCounts.value.stuck + riskProjects.value.length + signals.value.length);
+const riskCountLabel = computed(() => {
+  const incomplete =
+    status.value !== 'ok' ||
+    treeStale.value ||
+    partial.value.includes('delegated') ||
+    business.status.value !== 'ok' ||
+    projects.status.value !== 'ok' ||
+    (projects.data.value?.length ?? 0) >= BOARD_PROJECT_LIMIT;
+  return incomplete ? (riskCount.value ? `${riskCount.value}+` : '—') : riskCount.value;
+});
+
+function focusOrganization() {
+  document.querySelector<HTMLElement>('.kb-preview-identity')?.focus();
+}
+
+function onContextMenu(event: MouseEvent) {
+  if (!shouldAllowNativeContextMenu(event)) event.preventDefault();
+}
+
+function onEscape(event: KeyboardEvent) {
+  if (event.defaultPrevented) return;
+  if (previewLane.value) void closePreview();
+  else if (selected.value) close();
+}
+
+const actionSignal = ref<OpsAnomaly>();
+let signalTrigger: HTMLElement | null = null;
+function showSignal(signal: OpsAnomaly, event?: Event) {
+  signalTrigger = (event?.currentTarget as HTMLElement | null) ?? riskTrigger;
+  actionSignal.value = signal;
+}
+function closeSignal() {
+  actionSignal.value = undefined;
+  void nextTick(() => signalTrigger?.focus());
+}
+
+function openRisks(event: Event) {
+  riskTrigger = event.currentTarget as HTMLElement;
+  riskOpen.value = true;
+}
+
+function openProjects(
+  stage: OfficeProjectStage | '',
+  event: MouseEvent,
+  company = '',
+  health: OfficeProjectHealth | '' = '',
+) {
+  projectCompany.value = company;
+  projectHealth.value = health;
+  projectTrigger = event.currentTarget as HTMLElement;
+  projectStage.value = stage;
+  projectsOpen.value = true;
+}
+
+function restoreRiskFocus() {
+  riskTrigger?.focus();
+}
+
+function restoreProjectFocus() {
+  projectTrigger?.focus();
+}
 
 /** '' = 右侧检视关着；me / co:<id> / dept:<coId>:<deptId> / agent:<coId>:<deptId>:<agentId> */
 const selected = ref('');
@@ -151,6 +314,8 @@ const queueItems = computed(() => {
         fromInbox: true,
         rejectRequiresNote: item.reject_requires_note,
         summary: item.summary,
+        agent: item.agent_key,
+        actions: item.actions,
       });
     }
     for (const item of data.workItems ?? []) {
@@ -238,13 +403,27 @@ async function closePreview() {
   if (back?.isConnected) back.focus();
 }
 
-function togglePreview(lane: Lane) {
+function togglePreview(lane: Lane, event?: Event) {
   if (previewLane.value === lane) {
     closePreview();
     return;
   }
-  previewTrigger = document.activeElement as HTMLElement | null;
+  previewTrigger = (event?.currentTarget ?? document.activeElement) as HTMLElement | null;
   void navigatePreview(lane);
+}
+
+async function openAttentionItem(lane: Lane, id: string, event: Event) {
+  previewTrigger = event.currentTarget as HTMLElement;
+  await navigatePreview(lane, id);
+  await nextTick();
+  document.querySelector<HTMLElement>('[data-preview-back]')?.focus();
+}
+
+async function openRiskQueue() {
+  previewTrigger = riskTrigger;
+  await navigatePreview('stuck');
+  await nextTick();
+  document.querySelector<HTMLElement>('[data-queue-close]')?.focus();
 }
 
 async function pickPreview(item: AttentionItem) {
@@ -271,9 +450,10 @@ function setPreviewTab(tab: AttentionTab) {
 async function onDecideAttention({ action, note }: { action: 'approve' | 'reject'; note: string }) {
   const item = previewItem.value;
   if (!item || decidingAttention.value) return;
+  if (item.fromInbox && !item.actions?.includes(action)) return;
   decidingAttention.value = true;
   try {
-    if (codingId.value) {
+    if (!item.fromInbox && codingId.value) {
       await createAgentBridgeService().ReviewTask({
         id: codingId.value,
         action,
@@ -370,94 +550,3 @@ watch([folded, opened], () => {
   }
 });
 </script>
-
-<style scoped lang="sass">
-.kb-preview-page
-  :deep(.kb-preview-root)
-    cursor: default
-  :deep(.kb-preview-identity)
-    display: inline-flex
-    justify-self: start
-    align-items: center
-    min-width: 0
-    padding: 0
-    background: none
-    border: 0
-    border-radius: var(--nt-radius-pill)
-    color: inherit
-    cursor: pointer
-  :deep(.kb-preview-root-loop)
-    overflow: visible
-  :deep(.kb-preview-cell)
-    position: relative
-    align-items: center
-    justify-content: center
-    height: auto
-    min-height: 54px
-    border: 1px solid transparent
-    color: var(--nt-text-1)
-    text-align: center
-    font: inherit
-    cursor: pointer
-    &:first-child
-      border-start-start-radius: var(--nt-radius-m)
-      border-end-start-radius: var(--nt-radius-m)
-    &:last-child
-      border-start-end-radius: var(--nt-radius-m)
-      border-end-end-radius: var(--nt-radius-m)
-    &:focus-visible
-      z-index: 1
-    &:hover
-      border-color: var(--nt-border-2)
-      background: var(--nt-data-raised)
-    &[aria-pressed='true']
-      border-color: var(--nt-accent-border)
-      background: var(--nt-bg-2)
-    b
-      color: var(--nt-accent)
-      font-size: var(--nt-fs-title)
-      font-weight: 600
-    &.kb-loop__cell--waiting b
-      color: var(--nt-warn)
-    &.kb-loop__cell--running b
-      color: var(--nt-run)
-    &.kb-loop__cell--stuck b
-      color: var(--nt-danger)
-  :deep(.kb-preview-identity:focus-visible), :deep(.kb-preview-cell:focus-visible)
-    outline: var(--focus-ring)
-    outline-offset: 4px
-  :deep(.kb-preview-cell-label)
-    font-size: var(--nt-fs-micro)
-    text-align: center
-
-.kb-preview-layout
-  display: flex
-  flex: 1 1 auto
-  min-width: 0
-  min-height: 0
-  gap: var(--nt-space-4)
-  .kb-canvas
-    min-height: 0
-
-@media (min-width: 1100px)
-  .kb-preview-layout--focus
-    :deep(.kb-preview-insp)
-      width: min(360px, 34vw)
-    :deep(.kb-cols)
-      grid-template-columns: repeat(var(--kb-cols), minmax(188px, 1fr))
-      column-gap: var(--nt-space-3)
-    :deep(.kb-node.kb-co__body)
-      padding-inline: var(--nt-space-2)
-    :deep(.kb-co__body > .kb-row:first-child .kb-state)
-      display: none
-    :deep(.kb-co__body .kb-loop__cell)
-      padding-inline: var(--nt-space-1)
-
-@media (max-width: 799px)
-  .kb-preview-page
-    height: auto
-  .kb-preview-layout
-    flex-direction: column
-  .kb-preview-layout--focus .kb-preview-insp
-    order: -1
-</style>

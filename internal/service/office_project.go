@@ -82,10 +82,11 @@ func (s *OfficeMailService) ListOfficeProjects(ctx context.Context, req *v1.List
 		return nil, mailErr(err)
 	}
 	rows, err := s.messages.ListProjects(ctx, userID, workspaceID, office.OfficeProjectFilter{
-		Stage:     req.GetStage(),
-		Health:    req.GetHealth(),
-		CompanyID: req.GetCompanyId(),
-		Category:  req.GetCategory(),
+		Stage:               req.GetStage(),
+		Health:              req.GetHealth(),
+		CompanyID:           req.GetCompanyId(),
+		Category:            req.GetCategory(),
+		CompanyAssignedOnly: req.GetCompanyAssignedOnly(),
 	}, int(req.GetLimit()))
 	if err != nil {
 		return nil, mailErr(err)

@@ -124,10 +124,12 @@ type OfficeProject struct {
 
 // OfficeProjectFilter 项目列表查询过滤。
 type OfficeProjectFilter struct {
-	Stage     string // 生命周期阶段精确过滤
-	Health    string // 有效健康度过滤（on_track | at_risk | delayed）
-	CompanyID string
-	Category  string
+	Stage               string // 生命周期阶段精确过滤
+	Health              string // 有效健康度过滤（on_track | at_risk | delayed）
+	CompanyID           string
+	Category            string
+	CompanyAssignedOnly bool
+	CompanyWorkspaceID  string // 由用例设置，范围取已鉴权的工作区
 }
 
 // OfficeProjectRepo 项目与里程碑仓储接口（属主隔离在 SQL 内按 user_id 硬判）。
@@ -693,7 +695,11 @@ func (u *MailMessageUsecase) ListProjects(ctx context.Context, userID, workspace
 	if workspaceID == "" {
 		workspaceID = "default"
 	}
-	_ = repo.EnsureSampleProjectsTx(ctx, userID, workspaceID, buildDefaultSampleProjects(userID, workspaceID, now), now)
+	if filter.CompanyAssignedOnly {
+		normFilter.CompanyWorkspaceID = workspaceID
+	} else {
+		_ = repo.EnsureSampleProjectsTx(ctx, userID, workspaceID, buildDefaultSampleProjects(userID, workspaceID, now), now)
+	}
 
 	if limit <= 0 {
 		limit = projectDefaultLimit

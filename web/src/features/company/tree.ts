@@ -79,6 +79,13 @@ export type UsageInput = { agentId: string; calls: number; tokens?: number; cost
 
 export type Loop = { waiting: number; running: number; stuck: number; review: number };
 
+export function isIncompleteLane(lane: keyof Loop, partial: readonly PartialSource[]): boolean {
+  return (
+    ((lane === 'waiting' || lane === 'review') && partial.includes('inbox')) ||
+    (lane !== 'waiting' && partial.includes('delegated'))
+  );
+}
+
 export type BoardAgent = {
   id: string;
   key: string;

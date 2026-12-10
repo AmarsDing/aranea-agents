@@ -212,6 +212,7 @@ export interface OpsModule {
 }
 
 export interface OpsAnomaly {
+  records?: { id: string; title: string; status: string; updated_at: string }[];
   id: string;
   code: string;
   level: string;
