@@ -6,6 +6,7 @@ import type { Session } from '../../session/types';
 import {
   buildTasks,
   defaultExecution,
+  extractUserPrompt,
   groupBridgeEvents,
   flat,
   inView,
@@ -240,6 +241,85 @@ describe('buildTasks', () => {
     expect(taskBucket(task!)).toBe('archived');
     expect(inView(task!, 'archived', new Date('2026-11-19T08:00:00Z'))).toBe(true);
     expect(inView(task!, 'all', new Date('2026-11-19T08:00:00Z'))).toBe(false);
+  });
+
+  it('normalizes cli_* agent keys and deduplicates role=coding backing fleet terminals from standalone rows', () => {
+    const tasks = buildTasks(
+      src({
+        codingTasks: [
+          coding({
+            id: 'codingtask_1',
+            agentKey: 'cli_doubao',
+            projectName: '工作区文档',
+            prompt: '帮我起草一份执行方案提纲',
+            status: 'running',
+          }),
+        ],
+        terminals: [
+          terminal({
+            id: 'term_backing',
+            agent: 'doubao',
+            role: 'coding',
+            taskId: 'codingtask_1',
+            title: '编码任务 · 帮我起草一份执行方案提纲',
+            status: 'working',
+          }),
+        ],
+      }),
+    );
+    expect(tasks).toHaveLength(1);
+    expect(flat(tasks[0]!)).toHaveLength(1);
+    expect(flat(tasks[0]!)[0]).toMatchObject({
+      id: 'bridge:codingtask_1',
+      executor: 'doubao',
+      executorName: '豆包 CLI',
+      project: '工作区文档',
+    });
+  });
+
+  it('strips injected <coding_memory>, continueBrief wrappers, and structured handoff tags from user prompt and list titles', () => {
+    const dirtyContinue = `<coding_memory>
+<!-- repo=工作区文档 -->
+### Anti-Patterns & Pitfalls
+- [工作区文档] code_pitfall: Failed task: 是否现在更新？[Y/N]
+</coding_memory>
+
+这是接着上一轮的编码任务继续做。
+
+## 上一轮的要求
+总结一下当前异常与应对建议
+
+## 上一轮的结果（豆包 CLI）
+豆包 已退出（0）
+
+## 这次要做的
+继续完善第三部分并按列表输出`;
+
+    const parsed = extractUserPrompt(dirtyContinue);
+    expect(parsed.hasMemoryCue).toBe(true);
+    expect(parsed.previousAsk).toBe('总结一下当前异常与应对建议');
+    expect(parsed.userText).toBe('继续完善第三部分并按列表输出');
+    expect(parsed.headline).toBe('继续完善第三部分并按列表输出');
+
+    const [task] = buildTasks(
+      src({
+        codingTasks: [
+          coding({
+            id: 'codingtask_dirty',
+            agentKey: 'cli_doubao',
+            projectName: '工作区文档',
+            prompt: dirtyContinue,
+            status: 'done',
+          }),
+        ],
+      }),
+    );
+    expect(task!.title).toBe('继续完善第三部分并按列表输出');
+    expect(flat(task!)[0]!.what).toBe('继续完善第三部分并按列表输出');
+
+    const handoffParsed = extractUserPrompt('【任务】帮我起草一份执行方案提纲\n\n【补充】分成三个阶段并用列表展示\n\n【做完交回】一段结构化提纲');
+    expect(handoffParsed.userText).toBe('帮我起草一份执行方案提纲\n\n分成三个阶段并用列表展示');
+    expect(handoffParsed.deliverable).toBe('一段结构化提纲');
   });
 });
 

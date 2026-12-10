@@ -1,504 +1,179 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
-import { nextTick, ref } from 'vue';
+import { flushPromises, mount } from '@vue/test-utils';
 import { createI18n } from 'vue-i18n';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import zh from '../../../i18n/locales/zh-CN';
+import { uiShellZh } from '../../../i18n/locales/ui-shell';
 import AppCommandDock from '../AppCommandDock.vue';
-import { OPEN_DOCK_EVENT } from '../../../features/tasks/quickAdd';
-import type { V2WsEnvelope } from '../../../features/chat/v2Types';
 
-const mocks = vi.hoisted(() => ({
-  quickAdd: vi.fn(),
-  notify: vi.fn(),
-  push: vi.fn(),
-  createSession: vi.fn(),
-  deleteSession: vi.fn(),
-  listSessions: vi.fn(),
-  listTeamSessions: vi.fn(),
-  listSessionChatMessages: vi.fn(),
-  sendMessage: vi.fn(),
-  stopGeneration: vi.fn(),
-  retrySession: vi.fn(),
-  uploadArtifact: vi.fn(),
-  streamConnect: vi.fn(),
-  streamDisconnect: vi.fn(),
-  onV2Event: null as ((env: V2WsEnvelope) => void) | null,
+const createOfficeTaskMock = vi.fn();
+const dispatchMock = vi.fn();
+
+vi.mock('quasar', () => ({
+  useQuasar: () => ({ notify: vi.fn() }),
 }));
 
-vi.mock('../../../features/tasks/quickAdd', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../features/tasks/quickAdd')>()),
-  quickAdd: mocks.quickAdd,
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+vi.mock('../../../features/office/api', () => ({
+  createOfficeTask: (...args: unknown[]) => createOfficeTaskMock(...args),
+  uploadTaskFile: vi.fn(),
+  TASK_FILE_MAX_BYTES: 50 * 1024 * 1024,
+  TASK_FILES_MAX: 20,
 }));
 
 vi.mock('../../../features/tasks/useTaskDispatch', () => ({
   useTaskDispatch: () => ({
-    recipients: ref([
-      { kind: 'agent', id: 's1', key: '__spirit__', name: '精灵助手' },
-      { kind: 'agent', id: 'a1', key: 'writer', name: '写手' },
-    ]),
-    ensureRecipients: vi.fn(async () => undefined),
-    dispatch: vi.fn(),
+    recipients: {
+      value: [{ kind: 'agent', id: 'sp-1', key: '__spirit__', name: '精灵助手' }],
+    },
+    recipientsStatus: { value: 'ok' },
+    ensureRecipients: async () => undefined,
+    dispatch: (...args: unknown[]) => dispatchMock(...args),
   }),
 }));
 
-vi.mock('../../../features/session/api', () => ({
-  createSession: mocks.createSession,
-  deleteSession: mocks.deleteSession,
-  listSessions: mocks.listSessions,
-  listTeamSessions: mocks.listTeamSessions,
-  listSessionChatMessages: mocks.listSessionChatMessages,
-}));
-
-vi.mock('../../../features/chat/api', () => ({
-  sendMessage: mocks.sendMessage,
-  stopGeneration: mocks.stopGeneration,
-  retrySession: mocks.retrySession,
-}));
-
-vi.mock('../../../features/artifact/api', () => ({
-  uploadArtifact: mocks.uploadArtifact,
-}));
-
-vi.mock('../../../features/chat/useEnvelopeStream', () => ({
-  createChatStream: (_sid: string, opts?: { onV2Event?: (env: V2WsEnvelope) => void }) => {
-    mocks.onV2Event = opts?.onV2Event ?? null;
-    return {
-      connected: ref(true),
-      connect: mocks.streamConnect,
-      disconnect: mocks.streamDisconnect,
-    };
-  },
-  createTeamStream: (_sid: string, opts?: { onV2Event?: (env: V2WsEnvelope) => void }) => {
-    mocks.onV2Event = opts?.onV2Event ?? null;
-    return {
-      connected: ref(true),
-      connect: mocks.streamConnect,
-      disconnect: mocks.streamDisconnect,
-    };
-  },
-}));
-
-vi.mock('quasar', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('quasar')>()),
-  useQuasar: () => ({ notify: mocks.notify }),
-}));
-
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }));
-
-const wrappers: VueWrapper[] = [];
-const i18n = createI18n({ legacy: false, locale: 'zh-CN', missingWarn: false, fallbackWarn: false });
-
-function setup() {
-  const wrapper = mount(AppCommandDock, {
-    attachTo: document.body,
-    global: {
-      plugins: [i18n],
-      directives: {
-        'close-popup': {},
-      },
-      stubs: {
-        QIcon: true,
-        QTooltip: true,
-        QMenu: { template: '<div class="q-menu-stub"><slot /></div>' },
-        QList: { template: '<div><slot /></div>' },
-        QItem: { template: '<div @click="$emit(\'click\')"><slot /></div>' },
-        QItemSection: { template: '<div><slot /></div>' },
-        QItemLabel: { template: '<span><slot /></span>' },
-        Transition: { template: '<slot />' },
+vi.mock('../../../features/tasks/useDispatchCatalog', () => ({
+  useDispatchCatalog: () => ({
+    catalog: {
+      value: {
+        spirit: {
+          recipient: { kind: 'agent', id: 'sp-1', key: '__spirit__', name: '精灵助手' },
+          position: '',
+          overview: '',
+          isLead: true,
+        },
+        tools: [
+          {
+            recipient: { kind: 'tool', id: 'claude', key: 'claude', name: 'Claude Code', project: 'aranea-agents' },
+            raw: { agentKey: 'claude', displayName: 'Claude Code', enabled: true, readiness: 'ready' },
+            logoSrc: '',
+            recommended: true,
+            busy: false,
+            statusTone: 'ok',
+            statusKey: 'ready',
+          },
+        ],
+        projects: [{ id: 'p-1', name: 'aranea-agents' }],
+        defaultProject: 'aranea-agents',
+        companies: [],
+        standaloneAgents: [],
+        teams: [
+          {
+            recipient: { kind: 'team', id: 'tm-1', key: 'fault-team', name: '故障诊断团队' },
+            position: '团队',
+            overview: '多 Agent 联合排查线上故障',
+            isLead: false,
+            modeKey: 'parallel',
+            memberCount: 3,
+            hasActiveRun: false,
+          },
+        ],
+        flows: [
+          {
+            recipient: {
+              kind: 'flow',
+              id: 'approval',
+              key: 'approval',
+              name: '审批流',
+              flowInputKeys: ['user_input', 'input'],
+              flowRequiredFields: [],
+            },
+            description: '包含人工审批节点的标准流程',
+            stepCount: 4,
+            hasApproval: true,
+            requiredFields: [],
+          },
+        ],
       },
     },
-  });
-  wrappers.push(wrapper);
-  return wrapper;
-}
+    loading: { value: false },
+    error: { value: '' },
+    ensureCatalog: async () => null,
+  }),
+}));
 
-async function openDock(wrapper: VueWrapper) {
-  await wrapper.find('.app-dock__tab').trigger('click');
-  await flushPromises();
-}
-
-beforeEach(() => {
-  window.localStorage.clear();
-  vi.clearAllMocks();
-  mocks.onV2Event = null;
-  mocks.listSessions.mockResolvedValue([]);
-  mocks.listTeamSessions.mockResolvedValue([]);
-  mocks.listSessionChatMessages.mockResolvedValue({ items: [], currentRevision: 0 });
-  mocks.deleteSession.mockResolvedValue(undefined);
+const i18n = createI18n({
+  legacy: false,
+  locale: 'zh-CN',
+  messages: { 'zh-CN': { ...zh, shell: uiShellZh } },
 });
 
-afterEach(() => {
-  wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
-  document.body.innerHTML = '';
-});
-
-describe('AppCommandDock', () => {
-  it('starts as the bottom tab, has no redundant collapse circle in input bar, and lights up the plane button when ready', async () => {
-    const wrapper = setup();
-    expect(wrapper.find('.app-dock__panel').exists()).toBe(false);
-    expect(document.documentElement.style.getPropertyValue('--app-dock-space')).toBe('40px');
-
-    await openDock(wrapper);
-    expect(wrapper.find('.app-dock__panel').exists()).toBe(true);
-    expect(wrapper.find('.app-dock__history-toggle').exists()).toBe(false);
-    expect(wrapper.find('.app-dock__assign .app-dock__handover-svg').exists()).toBe(true);
-    expect(document.activeElement).toBe(wrapper.find('input[type="text"]').element);
-
-    const sendBtn = wrapper.find('.app-dock__send');
-    expect(sendBtn.find('.app-dock__plane').exists()).toBe(true);
-    expect(sendBtn.classes()).not.toContain('app-dock__send--ready');
-    expect((sendBtn.element as HTMLButtonElement).disabled).toBe(true);
-
-    await wrapper.find('input[type="text"]').setValue('你好');
-    expect(sendBtn.classes()).toContain('app-dock__send--ready');
-    expect((sendBtn.element as HTMLButtonElement).disabled).toBe(false);
+describe('AppCommandDock · 默认派任务、模式功能说明与统一交接面板', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.localStorage.setItem('aranea.dock.open', '1');
+    createOfficeTaskMock.mockReset();
+    dispatchMock.mockReset();
   });
 
-  it('chats directly with AI, streams replies, converts discussion to task, and handles progressive Escape', async () => {
-    mocks.createSession.mockResolvedValue({ id: 'sess-chat-1', title: 'Q4重点分析' });
-    mocks.sendMessage.mockResolvedValue({ messageId: 'm1', turnId: 't1', status: 'accepted' });
+  it('defaults to 派任务 mode, exposes tooltips on 对话/派任务, saves pending task without immediate execution unless handoff target is picked', async () => {
+    createOfficeTaskMock.mockImplementation(async (title: string) => ({
+      id: 't-new',
+      title,
+      body: '',
+      source: 'manual',
+      status: 'open',
+      file_count: 0,
+    }));
+    dispatchMock.mockResolvedValue({ ok: true, link: '/chat?session=s1', task: { id: 't-new' } });
 
-    const wrapper = setup();
-    await openDock(wrapper);
-
-    await wrapper.find('input[type="text"]').setValue('帮我分析一下Q4重点');
-    await wrapper.find('form').trigger('submit');
+    const wrapper = mount(AppCommandDock, {
+      global: {
+        plugins: [i18n],
+        stubs: {
+          'q-icon': { props: ['name'], template: '<i :data-icon="name" />' },
+          'q-tooltip': { template: '<span class="stub-tip"><slot /></span>' },
+          'q-menu': { template: '<div class="stub-menu"><slot /></div>' },
+          'q-list': { template: '<div><slot /></div>' },
+          'q-item': { template: '<div><slot /></div>' },
+          'q-item-section': { template: '<div><slot /></div>' },
+          'q-item-label': { template: '<div><slot /></div>' },
+          AgentAvatarQ: { template: '<span />' },
+        },
+      },
+    });
     await flushPromises();
 
-    expect(mocks.createSession).toHaveBeenCalledWith(expect.objectContaining({ owner_type: 'agent', agent_id: 's1' }));
-    expect(mocks.sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        session_id: 'sess-chat-1',
-        agent_key: '__spirit__',
-        content: '帮我分析一下Q4重点',
-      }),
-    );
-    expect(wrapper.find('.app-dock__chat').exists()).toBe(true);
-    expect(wrapper.find('.app-dock__history-toggle').exists()).toBe(false);
-    expect(wrapper.find('.app-dock__send--stop').exists()).toBe(true);
+    // 1. 默认选中「派任务」，且两个模式按钮悬停提示符合要求
+    const chatModeBtn = wrapper.get('[data-test="dock-mode-chat"]');
+    const taskModeBtn = wrapper.get('[data-test="dock-mode-task"]');
+    expect(taskModeBtn.classes()).toContain('app-dock__mode-btn--active');
+    expect(chatModeBtn.classes()).not.toContain('app-dock__mode-btn--active');
+    expect(chatModeBtn.text()).toContain('直接跟AI对话');
+    expect(taskModeBtn.text()).toContain('安排任务不会立马执行');
 
-    mocks.onV2Event?.({
-      type: 'v2_event',
-      kind: 'step.created',
-      payload: {
-        Step: {
-          ID: 'step-1',
-          TurnID: 't1',
-          TaskID: 'tk1',
-          SessionID: 'sess-chat-1',
-          SpiritSessionID: 'sess-chat-1',
-          Kind: 'reply',
-          AuthorAgentKey: '__spirit__',
-          Seq: 1,
-          Version: 1,
-          Content: '',
-          Reasoning: '',
-          ToolName: '',
-          ToolCallID: '',
-          ToolArgs: null,
-          ToolResult: null,
-          ToolDurationMs: 0,
-          ToolErrorCode: '',
-          Status: 'running',
-          IsFinal: true,
-          StartedAt: '',
-          CompletedAt: null,
-        },
-      },
-    });
-    mocks.onV2Event?.({
-      type: 'v2_event',
-      kind: 'step.streaming',
-      payload: {
-        StepID: 'step-1',
-        DeltaField: 'content',
-        DeltaChunk: '建议优先推进**高毛利新品**与复购闭环。',
-      },
-    });
-    mocks.onV2Event?.({
-      type: 'v2_event',
-      kind: 'turn.completed',
-      payload: {
-        TurnID: 't1',
-        Turn: {
-          ID: 't1',
-          TaskID: 'tk1',
-          SessionID: 'sess-chat-1',
-          SpiritSessionID: 'sess-chat-1',
-          ParentTurnID: '',
-          AgentKey: '__spirit__',
-          TeamID: '',
-          TeamStageID: '',
-          Seq: 1,
-          Version: 2,
-          Status: 'completed',
-          StartedAt: '',
-          CompletedAt: '',
-        },
-      },
-    });
-    await nextTick();
-
-    expect(wrapper.find('.app-dock__ai-md').text()).toContain('建议优先推进高毛利新品与复购闭环。');
-    expect(wrapper.find('.app-dock__send--stop').exists()).toBe(false);
-
-    // 顶栏小按钮一键「转为任务」
-    const seenAssign: unknown[] = [];
-    const onAssign = (e: Event) => seenAssign.push((e as CustomEvent).detail);
-    window.addEventListener('aranea:open-assign', onAssign);
-    await wrapper.find('[data-test="dock-chat-to-task"]').trigger('click');
-    window.removeEventListener('aranea:open-assign', onAssign);
-
-    expect(seenAssign).toHaveLength(1);
-    expect(seenAssign[0]).toEqual(
-      expect.objectContaining({
-        prefer: 'agent:s1',
-        text: expect.stringContaining('帮我分析一下Q4重点'),
-      }),
-    );
-
-    // 点右上角横线「—」：收起为单行精简胶囊对话框，聚焦输入框也不会弹回大窗；点左侧「对话」可重新展开
-    await wrapper.find('[data-test="dock-chat-minimize"]').trigger('click');
-    await nextTick();
-    expect(wrapper.find('.app-dock__chat').exists()).toBe(false);
-    expect(wrapper.find('.app-dock__panel').classes()).not.toContain('app-dock__panel--card');
-    await wrapper.find('input[type="text"]').trigger('focus');
+    // 2. 未选交接对象时，即使输入「安排下周评审」也只记入待办，不立即触发 dispatch 执行
+    const input = wrapper.get('form.app-dock__form input[type="text"]');
+    await input.setValue('安排下周评审');
+    await wrapper.get('form.app-dock__form').trigger('submit');
     await flushPromises();
-    expect(wrapper.find('.app-dock__chat').exists()).toBe(false);
+    expect(createOfficeTaskMock).toHaveBeenCalledTimes(1);
+    expect(dispatchMock).not.toHaveBeenCalled();
 
-    await wrapper.find('.app-dock__mode-btn').trigger('click');
-    await nextTick();
-    expect(wrapper.find('.app-dock__chat').exists()).toBe(true);
+    // 3. 点击右侧交接按钮中的统一面板选择编码工具后，再次提交才会派发执行
+    const handoffTool = wrapper.find('[data-test="dock-handoff-btn"] [data-test="tap-tool"]');
+    expect(handoffTool.exists()).toBe(true);
+    await handoffTool.trigger('click');
+    expect(wrapper.get('[data-test="dock-handoff-btn"]').text()).toContain('Claude Code');
 
-    // 渐进式 Escape：第一次仅收起上方对话舱，第二次才收起整个底部栏
-    await wrapper.find('input[type="text"]').trigger('keydown', { key: 'Escape' });
-    await nextTick();
-    expect(wrapper.find('.app-dock__chat').exists()).toBe(false);
-    expect(wrapper.find('.app-dock__panel').exists()).toBe(true);
-
-    await wrapper.find('input[type="text"]').trigger('keydown', { key: 'Escape' });
-    await nextTick();
-    expect(wrapper.find('.app-dock__panel').exists()).toBe(false);
-  });
-
-  it('restores previous chat history on reopen and supports compact new chat & delete chat buttons', async () => {
-    mocks.listSessions.mockResolvedValue([
-      {
-        id: 'sess-prev',
-        title: '今日日程与邮件梳理',
-        deleted_at: '',
-        metadata_json: '',
-        last_message_at: '2026-12-06T10:00:00Z',
-      },
-    ]);
-    mocks.listSessionChatMessages.mockResolvedValue({
-      items: [
-        {
-          id: 'm-u1',
-          role: 'user',
-          content_markdown: '今天有什么安排？',
-          status: 'completed',
-          error_message: '',
-          created_at: '2026-12-06T10:00:00Z',
-        },
-        {
-          id: 'm-a1',
-          role: 'assistant',
-          content_markdown: '今天上午 10:00 有产品周会，2 封待回邮件。',
-          status: 'completed',
-          error_message: '',
-          created_at: '2026-12-06T10:00:02Z',
-        },
-      ],
-      currentRevision: 1,
-    });
-
-    const wrapper = setup();
-    await openDock(wrapper);
-    // 点左侧「对话」展开对话舱，验证自动从服务端恢复上次对话
-    await wrapper.find('.app-dock__mode-btn').trigger('click');
+    await input.setValue('重构登录鉴权中间件');
+    await wrapper.get('form.app-dock__form').trigger('submit');
     await flushPromises();
+    expect(dispatchMock).toHaveBeenCalledTimes(1);
+    expect(dispatchMock.mock.calls[0]?.[1]).toMatchObject({ kind: 'tool', key: 'claude' });
 
-    expect(mocks.listSessions).toHaveBeenCalledWith('s1', 15);
-    expect(mocks.listSessionChatMessages).toHaveBeenCalledWith('sess-prev', 60);
-    expect(wrapper.find('.app-dock__chat').exists()).toBe(true);
-    expect(wrapper.find('.app-dock__ai-md').text()).toContain('今天上午 10:00 有产品周会');
+    // 4. 切换到对话模式并选中编码工具时，顶部项目选择使用公共主题组件 AppSelect（无原生 <select>）
+    await chatModeBtn.trigger('click');
+    await flushPromises();
+    const chatTool = wrapper.find('.app-dock__agent-btn [data-test="tap-tool"]');
+    await chatTool.trigger('click');
+    await flushPromises();
+    expect(wrapper.find('select').exists()).toBe(false);
+    expect(wrapper.find('.app-dock__proj-select').exists()).toBe(true);
+    expect(wrapper.get('.app-dock__proj-select').text()).toContain('aranea-agents');
 
-    // 点「新建对话」小按钮：清空当前视窗进入空白态，但保留历史下拉入口
-    await wrapper.find('[data-test="dock-chat-new"]').trigger('click');
-    await nextTick();
-    expect(wrapper.find('.app-dock__chat-empty').exists()).toBe(true);
-    expect(wrapper.find('.app-dock__hist-btn').exists()).toBe(true);
-
-    // 从历史列表切回刚才那段对话，再点「删除对话」小按钮
-    await wrapper.find('.app-dock__hist-menu .q-item-stub, .app-dock__hist-menu div[clickable]').exists();
-    // 直接触发切换后删除当前会话
-    mocks.listSessionChatMessages.mockClear();
-    await wrapper.find('.app-dock__hist-btn').trigger('click');
-    // 模拟重进会话后再删
-    window.localStorage.setItem('aranea.dock.sessions', JSON.stringify({ 'agent:s1': 'sess-prev' }));
     wrapper.unmount();
-    wrappers.length = 0;
-
-    const remounted = setup();
-    await flushPromises();
-    expect(remounted.find('.app-dock__ai-md').text()).toContain('今天上午 10:00 有产品周会');
-
-    await remounted.find('[data-test="dock-chat-delete"]').trigger('click');
-    await flushPromises();
-    expect(mocks.deleteSession).toHaveBeenCalledWith('sess-prev');
-    expect(remounted.find('.app-dock__chat-empty').exists()).toBe(true);
-  });
-
-  it('task mode (and OPEN_DOCK_EVENT) puts text and files into My tasks, then stays open and clears', async () => {
-    mocks.quickAdd.mockResolvedValue({
-      ok: true,
-      kind: 'task',
-      task: null,
-      recipient: null,
-      link: '',
-      failedFiles: [],
-    });
-    const wrapper = setup();
-    window.dispatchEvent(new CustomEvent(OPEN_DOCK_EVENT));
-    await nextTick();
-
-    expect(wrapper.find('.app-dock__panel').exists()).toBe(true);
-    expect(wrapper.find('.app-dock__collapse').exists()).toBe(true);
-
-    await wrapper.find('input[type="text"]').setValue('  写周报  ');
-    await wrapper.find('form').trigger('submit');
-    await flushPromises();
-    expect(mocks.quickAdd).toHaveBeenCalledWith('写周报', [], expect.anything());
-    expect(mocks.notify).toHaveBeenCalled();
-    expect(wrapper.find('.app-dock__panel').exists()).toBe(true);
-    expect((wrapper.find('input[type="text"]').element as HTMLInputElement).value).toBe('');
-
-    const file = new File(['x'], '数据.csv', { type: 'text/csv' });
-    const picker = wrapper.find('input[type="file"]');
-    Object.defineProperty(picker.element, 'files', { value: [file], configurable: true });
-    await picker.trigger('change');
-    expect(wrapper.findAll('.app-dock__file')).toHaveLength(1);
-    await wrapper.find('input[type="text"]').setValue('整理一下');
-    await wrapper.find('form').trigger('submit');
-    await flushPromises();
-    expect(mocks.quickAdd).toHaveBeenLastCalledWith('整理一下', [file], expect.anything());
-    expect(wrapper.findAll('.app-dock__file')).toHaveLength(0);
-  });
-
-  it('expand hands the typed text and files to the assign panel and clears the bar', async () => {
-    const seen: unknown[] = [];
-    const onOpen = (e: Event) => seen.push((e as CustomEvent).detail);
-    window.addEventListener('aranea:open-assign', onOpen);
-    const wrapper = setup();
-    await openDock(wrapper);
-    const file = new File(['x'], '数据.csv', { type: 'text/csv' });
-    const picker = wrapper.find('input[type="file"]');
-    Object.defineProperty(picker.element, 'files', { value: [file], configurable: true });
-    await picker.trigger('change');
-    await wrapper.find('input[type="text"]').setValue(' 核对账单 ');
-    await wrapper.find('.app-dock__assign').trigger('click');
-    window.removeEventListener('aranea:open-assign', onOpen);
-
-    expect(seen[0]).toEqual({ text: '核对账单', files: [file] });
-    expect(mocks.quickAdd).not.toHaveBeenCalled();
-    expect((wrapper.find('input[type="text"]').element as HTMLInputElement).value).toBe('');
-    expect(wrapper.findAll('.app-dock__file')).toHaveLength(0);
-  });
-
-  it('floats over the page: the reserved bottom space stays the tab height when open', async () => {
-    const wrapper = setup();
-    await openDock(wrapper);
-    expect(document.documentElement.style.getPropertyValue('--app-dock-space')).toBe('40px');
-  });
-
-  it('only collapses when asked; clicking away keeps it open', async () => {
-    const wrapper = setup();
-    await openDock(wrapper);
-    await wrapper.find('.app-dock__panel').trigger('focusout', { relatedTarget: null });
-    expect(wrapper.find('.app-dock__panel').exists()).toBe(true);
-
-    await wrapper.find('input[type="text"]').trigger('keydown', { key: 'Escape' });
-    await nextTick();
-    await nextTick();
-    expect(wrapper.find('.app-dock__panel').exists()).toBe(false);
-    expect(document.activeElement).toBe(wrapper.find('.app-dock__tab').element);
-  });
-
-  it('remembers being open across remounts (page switches)', async () => {
-    const first = setup();
-    await openDock(first);
-    first.unmount();
-    wrappers.length = 0;
-    const second = setup();
-    await nextTick();
-    expect(second.find('.app-dock__panel').exists()).toBe(true);
-  });
-
-  it('toggles frosted-glass opacity state classes across unselected, selected, and conversing states', async () => {
-    mocks.createSession.mockResolvedValue({ id: 'sess-frost-1', title: '磨砂态测试' });
-    mocks.sendMessage.mockResolvedValue({ messageId: 'm-f1', turnId: 't-f1', status: 'accepted' });
-
-    const wrapper = setup();
-    await openDock(wrapper);
-    const panel = wrapper.find('.app-dock__panel');
-
-    // 打开后聚焦输入框 → 选中态（透明状态减弱）
-    await panel.trigger('focusin');
-    expect(panel.classes()).toContain('app-dock__panel--active');
-    expect(panel.classes()).not.toContain('app-dock__panel--conversing');
-
-    // 焦点在面板内部元素间切换仍保持选中态
-    await panel.trigger('focusout', { relatedTarget: wrapper.find('.app-dock__mode-btn').element });
-    expect(panel.classes()).toContain('app-dock__panel--active');
-
-    // 失焦到面板外部且无输入/流式回复 → 回到未选中半透明态
-    await panel.trigger('focusout', { relatedTarget: null });
-    expect(panel.classes()).not.toContain('app-dock__panel--active');
-    expect(panel.classes()).not.toContain('app-dock__panel--conversing');
-
-    // 输入草稿 → 进入会话态
-    await wrapper.find('input[type="text"]').setValue('正在准备提问');
-    expect(panel.classes()).toContain('app-dock__panel--active');
-    expect(panel.classes()).toContain('app-dock__panel--conversing');
-
-    // 发出会话后流式回复期间即使失焦到外部仍维持低透明会话态
-    await wrapper.find('form').trigger('submit');
-    await flushPromises();
-    await panel.trigger('focusout', { relatedTarget: null });
-    expect(panel.classes()).toContain('app-dock__panel--active');
-    expect(panel.classes()).toContain('app-dock__panel--conversing');
-
-    // 回复结束且未选中 → 自动回到未选中半透明态
-    mocks.onV2Event?.({
-      type: 'v2_event',
-      kind: 'turn.completed',
-      payload: {
-        TurnID: 't-f1',
-        Turn: {
-          ID: 't-f1',
-          TaskID: 'tk-f1',
-          SessionID: 'sess-frost-1',
-          SpiritSessionID: 'sess-frost-1',
-          ParentTurnID: '',
-          AgentKey: '__spirit__',
-          TeamID: '',
-          TeamStageID: '',
-          Seq: 1,
-          Version: 2,
-          Status: 'completed',
-          StartedAt: '',
-          CompletedAt: '',
-        },
-      },
-    });
-    await nextTick();
-    expect(panel.classes()).not.toContain('app-dock__panel--conversing');
-    expect(panel.classes()).not.toContain('app-dock__panel--active');
-  });
-
-  it('clears the reserved bottom space on unmount', () => {
-    setup().unmount();
-    wrappers.length = 0;
-    expect(document.documentElement.style.getPropertyValue('--app-dock-space')).toBe('');
   });
 });

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/loggateway"
 )
@@ -193,7 +195,7 @@ func (u *MailSyncUsecase) SendDueDrafts(ctx context.Context) {
 	}
 	for _, d := range due {
 		_, err := u.Send(ctx, d.UserID, &MailOutgoing{
-			AccountID: d.AccountID, To: d.To, Cc: d.Cc, Subject: d.Subject, Body: d.Body, BodyHTML: d.BodyHTML,
+			AccountID: d.AccountID, To: d.To, Cc: d.Cc, Bcc: d.Bcc, Subject: d.Subject, Body: d.Body, BodyHTML: d.BodyHTML,
 			DraftID: d.ID, References: d.ReferencesHdr,
 		})
 		if err != nil {
@@ -260,61 +262,278 @@ func (u *MailMessageUsecase) Thread(ctx context.Context, userID, id string) ([]*
 	return u.messages.ListThread(ctx, userID, m.AccountID, key, 50)
 }
 
-// MailContactHit 联想结果。
+// 联系人来源标识。
+const (
+	MailContactSourceSaved     = "saved"
+	MailContactSourceWorkspace = "workspace"
+	MailContactSourceFrequent  = "frequent"
+	MailContactSourceAccount   = "account"
+)
+
+// MailContactHit 联想或通讯录结果。
 type MailContactHit struct {
-	Name    string
-	Address string
-	Count   int
+	ID        string
+	Name      string
+	Address   string
+	Count     int
+	Source    string
+	Company   string
+	GroupName string
+	Note      string
+	Starred   bool
 }
 
-// SuggestContacts 从最近 2000 封来往里统计地址，按出现次数排；q 匹配名字或地址。
+func contactSourceRank(src string) int {
+	switch src {
+	case MailContactSourceSaved:
+		return 0
+	case MailContactSourceWorkspace:
+		return 1
+	case MailContactSourceFrequent:
+		return 2
+	default:
+		return 3
+	}
+}
+
+func matchesContactQuery(h *MailContactHit, q string) bool {
+	if q == "" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(h.Address), q) ||
+		strings.Contains(strings.ToLower(h.Name), q) ||
+		strings.Contains(strings.ToLower(h.Company), q) ||
+		strings.Contains(strings.ToLower(h.GroupName), q) ||
+		strings.Contains(strings.ToLower(h.Note), q)
+}
+
+// SuggestContacts 兼容无 workspaceID 调用口（工具层 / 旧单测）。
 func (u *MailMessageUsecase) SuggestContacts(ctx context.Context, userID, q string, limit int) ([]MailContactHit, error) {
+	return u.SuggestContactsInWorkspace(ctx, userID, "", q, limit)
+}
+
+// SuggestContactsInWorkspace 多源联系人联想：
+//  1. 个人通讯录（saved，星标优先）；
+//  2. 同工作区团队成员（workspace，含部门）；
+//  3. 最近 2000 封往来邮件头（frequent，宽容解析、自动过滤已拒收地址）；
+//  4. 本人已接入邮箱账户（account）。
+func (u *MailMessageUsecase) SuggestContactsInWorkspace(ctx context.Context, userID, workspaceID, q string, limit int) ([]MailContactHit, error) {
 	if limit <= 0 {
-		limit = 8
+		limit = 12
 	}
-	if limit > 20 {
-		limit = 20
+	if limit > 100 {
+		limit = 100
 	}
-	fields, err := u.messages.ListRecentAddressFields(ctx, userID, 2000)
-	if err != nil {
-		return nil, err
-	}
+	return u.collectContacts(ctx, userID, workspaceID, q, "", true, limit)
+}
+
+// ListContacts 通讯录列表：includeSuggested=false 仅返回已保存通讯录；true 合并同工作区成员与往来邮件联系人。
+func (u *MailMessageUsecase) ListContacts(ctx context.Context, userID, workspaceID, q, groupName string, includeSuggested bool) ([]MailContactHit, error) {
+	return u.collectContacts(ctx, userID, workspaceID, q, strings.TrimSpace(groupName), includeSuggested, 500)
+}
+
+func (u *MailMessageUsecase) collectContacts(ctx context.Context, userID, workspaceID, q, groupName string, includeSuggested bool, limit int) ([]MailContactHit, error) {
 	q = strings.ToLower(strings.TrimSpace(q))
 	byAddr := map[string]*MailContactHit{}
-	for _, f := range fields {
-		addrs, err := parseMailAddrs(f)
+
+	// 1. 已保存通讯录
+	if u.contacts != nil {
+		saved, err := u.contacts.ListSavedContacts(ctx, userID, groupName)
 		if err != nil {
-			continue
+			return nil, err
 		}
-		for _, a := range addrs {
-			key := strings.ToLower(a.Address)
-			h := byAddr[key]
-			if h == nil {
-				h = &MailContactHit{Address: a.Address}
-				byAddr[key] = h
+		for _, c := range saved {
+			key := strings.ToLower(strings.TrimSpace(c.Address))
+			if key == "" {
+				continue
 			}
-			if h.Name == "" && a.Name != "" {
-				h.Name = a.Name
+			byAddr[key] = &MailContactHit{
+				ID:        c.ID,
+				Name:      c.Name,
+				Address:   c.Address,
+				Source:    MailContactSourceSaved,
+				Company:   c.Company,
+				GroupName: c.GroupName,
+				Note:      c.Note,
+				Starred:   c.Starred,
 			}
-			h.Count++
 		}
 	}
+
+	if includeSuggested && groupName == "" {
+		blocked := map[string]bool{}
+		if list, err := u.messages.ListBlockedSenders(ctx, userID); err == nil {
+			for _, b := range list {
+				blocked[strings.ToLower(strings.TrimSpace(b))] = true
+			}
+		}
+
+		// 2. 同工作区活跃成员（admins 表）
+		if u.contacts != nil && workspaceID != "" {
+			if members, err := u.contacts.ListWorkspaceMemberContacts(ctx, workspaceID); err == nil {
+				for _, m := range members {
+					key := strings.ToLower(strings.TrimSpace(m.Address))
+					if key == "" || blocked[key] {
+						continue
+					}
+					if cur := byAddr[key]; cur != nil {
+						if cur.Name == "" && m.Name != "" {
+							cur.Name = m.Name
+						}
+						if cur.Company == "" && m.Company != "" {
+							cur.Company = m.Company
+						}
+						continue
+					}
+					byAddr[key] = &MailContactHit{
+						Name:    m.Name,
+						Address: m.Address,
+						Source:  MailContactSourceWorkspace,
+						Company: m.Company,
+					}
+				}
+			}
+		}
+
+		// 3. 历史往来邮件地址（宽容解析）
+		fields, err := u.messages.ListRecentAddressFields(ctx, userID, 2000)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range fields {
+			for _, a := range parseMailAddrsTolerant(f) {
+				key := strings.ToLower(strings.TrimSpace(a.Address))
+				if key == "" || blocked[key] {
+					continue
+				}
+				h := byAddr[key]
+				if h == nil {
+					h = &MailContactHit{
+						Address: a.Address,
+						Source:  MailContactSourceFrequent,
+					}
+					byAddr[key] = h
+				}
+				if h.Name == "" && a.Name != "" {
+					h.Name = a.Name
+				}
+				h.Count++
+			}
+		}
+
+		// 4. 本人已接入邮箱账户
+		if u.accounts != nil {
+			if accs, err := u.accounts.ListMailAccounts(ctx, userID); err == nil {
+				for _, acc := range accs {
+					addr := strings.TrimSpace(acc.Email)
+					if addr == "" && strings.Contains(acc.Username, "@") {
+						addr = strings.TrimSpace(acc.Username)
+					}
+					key := strings.ToLower(addr)
+					if key == "" || blocked[key] {
+						continue
+					}
+					if cur := byAddr[key]; cur != nil {
+						if cur.Name == "" && acc.Name != "" {
+							cur.Name = acc.Name
+						}
+						continue
+					}
+					byAddr[key] = &MailContactHit{
+						Name:    acc.Name,
+						Address: addr,
+						Count:   1,
+						Source:  MailContactSourceAccount,
+					}
+				}
+			}
+		}
+	}
+
 	out := make([]MailContactHit, 0, len(byAddr))
 	for _, h := range byAddr {
-		if q == "" || strings.Contains(strings.ToLower(h.Address), q) || strings.Contains(strings.ToLower(h.Name), q) {
+		if matchesContactQuery(h, q) {
 			out = append(out, *h)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].Starred != out[j].Starred {
+			return out[i].Starred
+		}
+		ri, rj := contactSourceRank(out[i].Source), contactSourceRank(out[j].Source)
+		if ri != rj {
+			return ri < rj
+		}
 		if out[i].Count != out[j].Count {
 			return out[i].Count > out[j].Count
 		}
-		return out[i].Address < out[j].Address
+		return strings.ToLower(out[i].Address) < strings.ToLower(out[j].Address)
 	})
-	if len(out) > limit {
+	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+// UpsertContact 新增或更新通讯录联系人（邮箱地址校验并归一为小写）。
+func (u *MailMessageUsecase) UpsertContact(ctx context.Context, in *MailContact) (*MailContactHit, error) {
+	if u.contacts == nil {
+		return nil, apierror.Unavailable(DomainOffice, "contacts repository not configured")
+	}
+	parsed, err := mail.ParseAddress(strings.TrimSpace(in.Address))
+	if err != nil || parsed.Address == "" {
+		return nil, ErrMailAddressInvalid
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" && parsed.Name != "" {
+		name = strings.TrimSpace(parsed.Name)
+	}
+	if len([]rune(name)) > 80 {
+		name = string([]rune(name)[:80])
+	}
+	now := u.now()
+	rec := &MailContact{
+		ID:          strings.TrimSpace(in.ID),
+		WorkspaceID: in.WorkspaceID,
+		UserID:      in.UserID,
+		Name:        name,
+		Address:     strings.ToLower(strings.TrimSpace(parsed.Address)),
+		Company:     strings.TrimSpace(in.Company),
+		GroupName:   strings.TrimSpace(in.GroupName),
+		Note:        strings.TrimSpace(in.Note),
+		Starred:     in.Starred,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if rec.ID == "" {
+		rec.ID = "omc_" + uuid.NewString()
+	}
+	saved, err := u.contacts.UpsertMailContact(ctx, rec)
+	if err != nil {
+		return nil, err
+	}
+	return &MailContactHit{
+		ID:        saved.ID,
+		Name:      saved.Name,
+		Address:   saved.Address,
+		Source:    MailContactSourceSaved,
+		Company:   saved.Company,
+		GroupName: saved.GroupName,
+		Note:      saved.Note,
+		Starred:   saved.Starred,
+	}, nil
+}
+
+// DeleteContact 删除通讯录中的联系人。
+func (u *MailMessageUsecase) DeleteContact(ctx context.Context, id, userID string) error {
+	if u.contacts == nil {
+		return apierror.Unavailable(DomainOffice, "contacts repository not configured")
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ErrMailContactNotFound
+	}
+	return u.contacts.DeleteMailContact(ctx, id, userID)
 }
 
 // MarkAllRead 视图（可限定账户和标签）里的未读全部标已读，返回改到的 id（调用方回写服务器）。

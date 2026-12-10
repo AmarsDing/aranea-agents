@@ -141,16 +141,17 @@ func (a *smtpLoginAuth) Next(fromServer []byte, more bool) ([]byte, error) {
 
 // MailOutgoing 一封要发出的信（或要存的草稿）。
 type MailOutgoing struct {
-	AccountID   string
-	To          string // 逗号 / 分号分隔，可带名字：王敏 <wm@x.cn>
-	Cc          string
-	Subject     string
-	Body        string // 纯文本
-	ReplyToID   string // 回复的本地邮件 id（带 In-Reply-To / References）
-	ForwardOfID string // 转发的本地邮件 id（带上原附件）
-	DraftID     string // 从草稿发出时，发完删掉草稿
-	Attachments []MailOutgoingAttachment
-	BodyHTML    string     // 带格式的正文（同时发纯文本 Body）；空 = 纯文本
+	AccountID            string
+	To                   string // 逗号 / 分号分隔，可带名字：王敏 <wm@x.cn>
+	Cc                   string
+	Bcc                  string // 密送（仅进入 SMTP RCPT TO 与发件人本地记录，不进外发 MIME 头）
+	Subject              string
+	Body                 string // 纯文本
+	ReplyToID            string // 回复的本地邮件 id（带 In-Reply-To / References）
+	ForwardOfID          string // 转发的本地邮件 id（带上原附件）
+	DraftID              string // 从草稿发出时，发完删掉草稿
+	Attachments          []MailOutgoingAttachment
+	BodyHTML             string     // 带格式的正文（同时发纯文本 Body）；空 = 纯文本
 	SendAt               *time.Time // 晚于现在 = 存成定时草稿
 	References           string     // 定时草稿到点发出时：草稿里存的 References（原信可能已删）
 	ExcludeAttachmentIDs []string   // 从草稿 / 转发原信中排除的已有附件 id
@@ -174,15 +175,38 @@ var (
 	ErrMailSMTPNotConfigured = apierror.BadRequest(DomainOffice, "account has no SMTP server configured")
 )
 
-// parseMailAddrs 解析收件人列表（允许中文逗号 / 分号）。
-func parseMailAddrs(list string) ([]*mail.Address, error) {
-	list = strings.NewReplacer("；", ",", ";", ",", "，", ",").Replace(list)
-	var parts []string
-	for _, p := range strings.Split(list, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			parts = append(parts, p)
+// splitMailAddrTokens 按逗号 / 分号（含全角）或换行切分收件人片段，引号与尖括号内不切分。
+func splitMailAddrTokens(list string) []string {
+	var out []string
+	var cur strings.Builder
+	quote := false
+	angle := false
+	for _, r := range list {
+		switch {
+		case r == '"':
+			quote = !quote
+		case !quote && r == '<':
+			angle = true
+		case !quote && r == '>':
+			angle = false
+		case !quote && !angle && (r == ',' || r == ';' || r == '，' || r == '；' || r == '\n' || r == '\r'):
+			if tok := strings.TrimSpace(cur.String()); tok != "" {
+				out = append(out, tok)
+			}
+			cur.Reset()
+			continue
 		}
+		cur.WriteRune(r)
 	}
+	if tok := strings.TrimSpace(cur.String()); tok != "" {
+		out = append(out, tok)
+	}
+	return out
+}
+
+// parseMailAddrs 解析收件人列表（允许中文逗号 / 分号及引号内逗号）。
+func parseMailAddrs(list string) ([]*mail.Address, error) {
+	parts := splitMailAddrTokens(list)
 	if len(parts) == 0 {
 		return nil, nil
 	}
@@ -195,6 +219,26 @@ func parseMailAddrs(list string) ([]*mail.Address, error) {
 		out = append(out, a)
 	}
 	return out, nil
+}
+
+// parseMailAddrsTolerant 历史邮件头宽容解析（单个畸形地址不连累同头其他联系人）。
+func parseMailAddrsTolerant(list string) []*mail.Address {
+	parts := splitMailAddrTokens(list)
+	out := make([]*mail.Address, 0, len(parts))
+	for _, p := range parts {
+		if a, err := mail.ParseAddress(p); err == nil && a.Address != "" {
+			out = append(out, a)
+			continue
+		}
+		if i, j := strings.LastIndex(p, "<"), strings.LastIndex(p, ">"); i >= 0 && j > i {
+			rawAddr := strings.TrimSpace(p[i+1 : j])
+			if a, err := mail.ParseAddress(rawAddr); err == nil && a.Address != "" {
+				name := strings.Trim(strings.TrimSpace(p[:i]), `"'`)
+				out = append(out, &mail.Address{Name: name, Address: a.Address})
+			}
+		}
+	}
+	return out
 }
 
 func joinMailAddrs(addrs []*mail.Address) string {

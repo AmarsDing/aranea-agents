@@ -8,6 +8,7 @@
         'tm-group--active-parent': isActiveParent,
       },
     ]"
+    @click="onCardClick"
   >
     <!-- Card 左侧 3px 色条直接表示任务状态；任务下只摆 Agent 头像，悬停看名称、点击看该 Agent 执行内容 -->
     <button
@@ -54,24 +55,24 @@
       </span>
     </div>
 
-    <!-- 第 3 层：仅当选中/运行中的 Agent 有真实工具调用时展示紧凑工具列表 -->
-    <ul v-if="toolsOwner" class="tm-tool-list" role="group">
-      <li v-for="tl in visibleTools" :key="tl.id">
+    <!-- 第 3 层：展示选中 Agent 或各并行 Agent 当前运行中 / 待拍板 / 异常的真实工具调用 -->
+    <ul v-if="visibleToolEntries.length > 0" class="tm-tool-list" role="group">
+      <li v-for="entry in visibleToolEntries" :key="`${entry.owner.id}:${entry.tool.id}`">
         <button
           type="button"
           class="tm-tool-btn"
           :class="[
-            `tm-tool-btn--${tl.status}`,
+            `tm-tool-btn--${entry.tool.status}`,
             {
-              'tm-tool-btn--selected': selectedToolId === tl.id && selectedAgentId === toolsOwner.id,
+              'tm-tool-btn--selected': selectedToolId === entry.tool.id && selectedAgentId === entry.owner.id,
             },
           ]"
-          :data-mission-node="`tool:${mission.id}:${toolsOwner.id}:${tl.id}`"
-          @click="emit('pickTool', mission, toolsOwner, tl)"
+          :data-mission-node="`tool:${mission.id}:${entry.owner.id}:${entry.tool.id}`"
+          @click="emit('pickTool', mission, entry.owner, entry.tool)"
         >
-          <span class="tm-tool-btn__name today-mono" translate="no">{{ tl.name }}</span>
-          <span class="tm-tool-btn__dur today-mono" :class="`tm-text--${tl.status}`">
-            {{ toolRightTag(tl) }}
+          <span class="tm-tool-btn__name today-mono" translate="no">{{ entry.tool.name }}</span>
+          <span class="tm-tool-btn__dur today-mono" :class="`tm-text--${entry.tool.status}`">
+            {{ toolRightTag(entry.tool) }}
           </span>
         </button>
       </li>
@@ -108,17 +109,42 @@ const { t } = useI18n();
 
 const isCardCurrent = computed(() => props.isSelectedTask || props.isActiveParent);
 
-const toolsOwner = computed<MissionAgentNode | null>(() => {
-  const m = props.mission;
-  if (!isCardCurrent.value && m.status !== 'running') return null;
-  const target =
-    (isCardCurrent.value && props.selectedAgentId ? m.agents.find((a) => a.id === props.selectedAgentId) : undefined) ??
-    m.agents.find((a) => a.status === 'running' && a.tools.length > 0) ??
-    m.agents[0];
-  return target && target.tools.length > 0 ? target : null;
-});
+const TOOL_STATUS_PRIORITY: Record<string, number> = {
+  alert: 0,
+  watch: 1,
+  running: 2,
+  ok: 3,
+  idle: 4,
+};
 
-const visibleTools = computed(() => (toolsOwner.value ? toolsOwner.value.tools.slice(0, 4) : []));
+const visibleToolEntries = computed<Array<{ owner: MissionAgentNode; tool: MissionToolSpan }>>(() => {
+  const m = props.mission;
+  const hasUrgentAgent = m.agents.some((a) => a.status === 'running' || a.status === 'watch' || a.status === 'alert');
+  if (!isCardCurrent.value && m.status !== 'running' && !hasUrgentAgent) return [];
+
+  // 若已显式点选某个子 Agent，仅聚焦展示该子 Agent 的工具栈
+  if (props.isActiveParent && props.selectedAgentId) {
+    const focused = m.agents.find((a) => a.id === props.selectedAgentId);
+    if (focused && focused.tools.length > 0) {
+      return focused.tools.slice(0, 4).map((tool) => ({ owner: focused, tool }));
+    }
+  }
+
+  // 任务全景或未选中运行卡：汇总各参战 Agent 的关键工具（优先卡点权限门/报错/运行中，确保多路并行时不漏掉待拍板项）
+  if (m.agents.length > 1) {
+    const all: Array<{ owner: MissionAgentNode; tool: MissionToolSpan; prio: number }> = [];
+    for (const ag of m.agents) {
+      for (const tool of ag.tools) {
+        all.push({ owner: ag, tool, prio: TOOL_STATUS_PRIORITY[tool.status] ?? 4 });
+      }
+    }
+    all.sort((a, b) => a.prio - b.prio);
+    return all.slice(0, 4).map(({ owner, tool }) => ({ owner, tool }));
+  }
+
+  const single = m.agents[0];
+  return single && single.tools.length > 0 ? single.tools.slice(0, 4).map((tool) => ({ owner: single, tool })) : [];
+});
 
 const cardMeta = computed(() => {
   const m = props.mission;
@@ -150,6 +176,15 @@ const elapsedText = computed(() => {
   return staticClockText.value;
 });
 
+function onCardClick(event: MouseEvent) {
+  const target = event.target as HTMLElement | null;
+  // 卡片内部的子按钮（标题按钮 / Agent 头像 / 工具行）各自已有独立 click，其余整卡空白与元信息区统一触发切换任务
+  if (target?.closest('button')) return;
+  emit('pickTask', missionForEmit.value);
+}
+
+const missionForEmit = computed(() => props.mission);
+
 function agentTipText(ag: MissionAgentNode): string {
   const tag =
     ag.status === 'running' && ag.tokensPerSec !== null
@@ -174,6 +209,7 @@ function toolRightTag(tl: MissionToolSpan): string {
   border-left: 3px solid var(--nt-border-2);
   border-radius: var(--nt-radius-m);
   background: var(--nt-tile-bg);
+  cursor: pointer;
   contain: layout style paint;
   content-visibility: auto;
   contain-intrinsic-size: auto 74px;
@@ -199,8 +235,12 @@ function toolRightTag(tl: MissionToolSpan): string {
 }
 
 .tm-group:hover {
-  border-color: var(--nt-border-1);
+  border-color: var(--nt-accent-border);
   border-left-width: 3px;
+}
+
+.tm-group:not(.tm-group--selected):hover {
+  background: var(--nt-tile-hover);
 }
 
 .tm-group--selected {

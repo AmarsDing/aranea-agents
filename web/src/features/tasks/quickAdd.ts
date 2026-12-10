@@ -30,11 +30,19 @@ export function quickAddPlan(
   recipients: readonly Recipient[],
   hasFiles: boolean,
   defaultRecipient: Recipient | null = null,
+  opts?: { explicitRecipient?: Recipient | null; requireAtForInlineDelegate?: boolean },
 ) {
   const parsed = parseCommand(raw, recipients);
-  const recipient = recipients.find((r) => recipientRef(r) === parsed.recipientRef) ?? null;
-  if (parsed.intent === 'note' && !hasFiles)
+  if (parsed.intent === 'note' && !hasFiles && !opts?.explicitRecipient)
     return { kind: 'note' as const, title: parsed.text || raw.trim(), recipient: null };
+  if (opts?.explicitRecipient) {
+    const cleanTitle = parsed.intent === 'delegate' && parsed.text ? parsed.text : raw.trim();
+    return { kind: 'delegate' as const, title: cleanTitle, recipient: opts.explicitRecipient };
+  }
+  const allowInlineDelegate = !opts?.requireAtForInlineDelegate || raw.trim().startsWith('@');
+  const recipient = allowInlineDelegate
+    ? (recipients.find((r) => recipientRef(r) === parsed.recipientRef) ?? null)
+    : null;
   if (recipient) return { kind: 'delegate' as const, title: parsed.text || raw.trim(), recipient };
   if (defaultRecipient) return { kind: 'delegate' as const, title: raw.trim(), recipient: defaultRecipient };
   return { kind: 'task' as const, title: raw.trim(), recipient: null };
@@ -69,10 +77,15 @@ export async function quickAdd(
   deps: {
     recipients: readonly Recipient[];
     defaultRecipient?: Recipient | null;
+    explicitRecipient?: Recipient | null;
+    requireAtForInlineDelegate?: boolean;
     dispatch: (task: OfficeTaskRow, recipient: Recipient) => Promise<DelegateOutcome>;
   },
 ): Promise<QuickAddOutcome> {
-  const plan = quickAddPlan(raw, deps.recipients, files.length > 0, deps.defaultRecipient ?? null);
+  const plan = quickAddPlan(raw, deps.recipients, files.length > 0, deps.defaultRecipient ?? null, {
+    explicitRecipient: deps.explicitRecipient,
+    requireAtForInlineDelegate: deps.requireAtForInlineDelegate,
+  });
   if (!plan.title) return { ok: false, message: 'empty', link: '' };
   let task: OfficeTaskRow;
   try {

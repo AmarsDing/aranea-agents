@@ -52,6 +52,12 @@ type TaskRepo interface {
 	UpdateReview(ctx context.Context, id, status, comment, reviewedAt string) error
 }
 
+// TaskDeleter 可选删除扩展：清理单条编码任务及其事件和交办关联行。
+// Stability:internal
+type TaskDeleter interface {
+	DeleteTask(ctx context.Context, workspace, id string) error
+}
+
 type DispatchIdentity struct {
 	Fingerprint  string
 	Actor        string

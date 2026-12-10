@@ -53,6 +53,9 @@ type MailMessageUsecase struct {
 	messages    MailMessageRepo
 	attachments MailAttachmentRepo
 	tasks       OfficeTaskRepo
+	projects    OfficeProjectRepo
+	contacts    MailContactRepo
+	accounts    MailAccountRepo
 	knowledge   MailKnowledgeSink // nil=入知识库不可用（503）
 	lg          loggateway.Logger
 	now         func() time.Time
@@ -64,7 +67,35 @@ func NewMailMessageUsecase(messages MailMessageRepo, attachments MailAttachmentR
 	if lg == nil {
 		lg = loggateway.NewNoop()
 	}
-	return &MailMessageUsecase{messages: messages, attachments: attachments, tasks: tasks, knowledge: knowledge, lg: lg, now: time.Now}
+	u := &MailMessageUsecase{messages: messages, attachments: attachments, tasks: tasks, knowledge: knowledge, lg: lg, now: time.Now}
+	if pr, ok := any(tasks).(OfficeProjectRepo); ok {
+		u.projects = pr
+	}
+	if cr, ok := any(messages).(MailContactRepo); ok {
+		u.contacts = cr
+	}
+	if ar, ok := any(messages).(MailAccountRepo); ok {
+		u.accounts = ar
+	}
+	return u
+}
+
+// WithContacts 显式注入通讯录仓储（单测替身或组合根显式装配）。
+func (u *MailMessageUsecase) WithContacts(contacts MailContactRepo) *MailMessageUsecase {
+	u.contacts = contacts
+	return u
+}
+
+// WithAccounts 显式注入邮箱账号仓储（用于联系人联想补充本人邮箱）。
+func (u *MailMessageUsecase) WithAccounts(accounts MailAccountRepo) *MailMessageUsecase {
+	u.accounts = accounts
+	return u
+}
+
+// WithProjects 显式注入项目仓储（单测替身或组合根显式装配）。
+func (u *MailMessageUsecase) WithProjects(projects OfficeProjectRepo) *MailMessageUsecase {
+	u.projects = projects
+	return u
 }
 
 // List 本人邮件分页（accountID 空=全账号聚合）。

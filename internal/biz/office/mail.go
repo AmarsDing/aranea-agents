@@ -134,6 +134,7 @@ type MailMessage struct {
 	// 邮件 P1
 	To         string // 收件人（解码后的地址列表原文，逗号分隔）
 	Cc         string
+	Bcc        string // 密送（仅本地草稿与已发送记录保存，外发 MIME 头不写入）
 	Seen       bool
 	Flagged    bool
 	ArchivedAt *time.Time
@@ -178,6 +179,7 @@ type OfficeTask struct {
 	AssigneeID   string
 	AssigneeName string // 交办当时的显示名快照
 	SessionID    string // AI 执行的承载会话；没派给 AI 为空
+	ProjectID    string // 归属项目 id（office_projects.id）；空 = 未归属项目
 	DueAt        *time.Time
 	FileCount    int // 附件数（读路径物化，写路径忽略）
 	CreatedAt    time.Time
@@ -213,9 +215,10 @@ type OfficeTaskExecution struct {
 // OfficeTaskFilter 任务列表过滤：Statuses / Sources 非空才过滤；Assigned 为 1 只要
 // 交办出去的（有执行对象），-1 只要本人负责的，0 不限。
 type OfficeTaskFilter struct {
-	Statuses []string
-	Sources  []string
-	Assigned int
+	Statuses  []string
+	Sources   []string
+	Assigned  int
+	ProjectID string
 }
 
 // ============================================================================
@@ -364,6 +367,33 @@ type MailAttachmentRepo interface {
 	// GetMailAttachment 装载含 Content；属主隔离经 JOIN messages(user_id)。
 	GetMailAttachment(ctx context.Context, id, userID string) (*MailAttachment, error)
 	SetMailAttachmentKnowledgeDoc(ctx context.Context, id, docID string) error
+}
+
+// MailContact 通讯录联系人记录（属主隔离 user_id）。
+type MailContact struct {
+	ID          string
+	WorkspaceID string
+	UserID      string
+	Name        string
+	Address     string // 存小写标准邮箱地址
+	Company     string
+	GroupName   string
+	Note        string
+	Starred     bool
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// ErrMailContactNotFound 联系人不存在或不属于调用者。
+var ErrMailContactNotFound = apierror.NotFound(DomainOffice, "mail contact not found")
+
+// MailContactRepo 通讯录与同空间成员联系人仓储（窄接口，由 OfficeMailRepo 实现）。
+// Stability:evolving
+type MailContactRepo interface {
+	ListSavedContacts(ctx context.Context, userID, groupName string) ([]*MailContact, error)
+	UpsertMailContact(ctx context.Context, c *MailContact) (*MailContact, error)
+	DeleteMailContact(ctx context.Context, id, userID string) error
+	ListWorkspaceMemberContacts(ctx context.Context, workspaceID string) ([]*MailContact, error)
 }
 
 // OfficeTaskRepo 个人任务仓储（F1 仅邮件转任务写路径 + 直查；列表页随

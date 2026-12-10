@@ -628,11 +628,20 @@ func (s *KnowledgeService) IngestDocument(ctx context.Context, req *v1.IngestDoc
 	// 带 rel_path + content_hash（同步链视为已应用，不重复处理）。同名冲突
 	// CodeConflict；CreateDocument 失败补偿删除已落盘文件（防孤儿）。
 	if dir := strings.TrimSpace(req.GetTargetDir()); dir != "" {
-		rel, uploadErr := s.uc.WriteVaultUpload(ctx, col.ID, dir, req.GetSource(), vaultBytes)
-		if uploadErr != nil {
-			return nil, uploadErr
+		if col.RootPath != "" {
+			rel, uploadErr := s.uc.WriteVaultUpload(ctx, col.ID, dir, req.GetSource(), vaultBytes)
+			if uploadErr != nil {
+				return nil, uploadErr
+			}
+			vaultRel = rel
+		} else if dir != "/" {
+			if cleanDir, sanErr := bizknowledge.SanitizeRelPath(dir); sanErr == nil {
+				base := filepath.Base(strings.ReplaceAll(strings.TrimSpace(req.GetSource()), `\`, `/`))
+				if base != "" && base != "." && base != "/" {
+					vaultRel = cleanDir + "/" + base
+				}
+			}
 		}
-		vaultRel = rel
 	}
 
 	doc := biz.KnowledgeDocument{

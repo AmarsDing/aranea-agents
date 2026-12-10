@@ -19,8 +19,21 @@ func NativeMemoryIsolation(agentID string, existingArgs []string, existingEnv []
 		env = setOrReplaceEnv(env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
 	case "codex", "trae":
 		args = appendCodexMemoryDisableFlags(args)
+	case "grok":
+		if !containsString(args, "--no-memory") {
+			args = append(args, "--no-memory")
+		}
 	}
 	return args, env
+}
+
+func containsString(items []string, target string) bool {
+	for _, s := range items {
+		if s == target {
+			return true
+		}
+	}
+	return false
 }
 
 // NativeMemoryIsolationForCommand applies NativeMemoryIsolation by inferring
@@ -41,6 +54,8 @@ func NativeMemoryIsolationForCommand(command string, existingArgs []string, exis
 		return NativeMemoryIsolation("codex", existingArgs, existingEnv)
 	case base == "traecli" || base == "trae":
 		return NativeMemoryIsolation("trae", existingArgs, existingEnv)
+	case base == "grok":
+		return NativeMemoryIsolation("grok", existingArgs, existingEnv)
 	default:
 		return append([]string(nil), existingArgs...), append([]string(nil), existingEnv...)
 	}

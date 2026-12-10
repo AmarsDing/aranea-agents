@@ -238,7 +238,7 @@ func (s *AgentBridgeService) PreviewDispatch(ctx context.Context, agentKey, proj
 	}
 	if p.Project != nil {
 		p.WorkspaceMode = workspaceProjectDir
-		if fleet.IsGitRepo(ctx, p.Project.Path) {
+		if fleet.IsGitRepo(ctx, resolveCodingProjectPath(p.Project.Path)) {
 			p.WorkspaceMode = workspaceIsolated
 		}
 	}
@@ -916,14 +916,15 @@ func (acpSessionFactory) PrepareCheckoutFrom(ctx context.Context, task *agentbri
 	if fl == nil {
 		return "", apierror.Unavailable(apierror.DomainAgentBridge, "编码工作区服务未就绪")
 	}
-	w, err := fl.PrepareCodingCheckoutFrom(ctx, task.ID, project.ID, project.Path, fleet.CodingLineage{
+	projPath := resolveCodingProjectPath(project.Path)
+	w, err := fl.PrepareCodingCheckoutFrom(ctx, task.ID, project.ID, projPath, fleet.CodingLineage{
 		FromTaskID: start.FromTaskID, Kind: start.Kind, CommitSHA: start.CommitSHA, Checkpoint: start.Checkpoint,
 	})
 	if err != nil {
 		return "", err
 	}
 	if w.ID == "" {
-		return project.Path, nil
+		return projPath, nil
 	}
 	return w.Path, nil
 }

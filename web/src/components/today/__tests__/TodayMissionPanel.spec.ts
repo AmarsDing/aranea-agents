@@ -7,7 +7,9 @@ import {
   applyMissionTraces,
   buildBaseMissionList,
   buildMissionList,
+  codingEventsToTrace,
   humanizeAgentKey,
+  v2StepToToolSpan,
   type AgentDirectoryEntry,
   type AgentTraceSnapshot,
   type MissionTraceApplyCache,
@@ -298,7 +300,128 @@ describe('工作台 · 实时动态任务与多 Agent 检视面板', () => {
     });
 
     expect(wrapper.findAll('.tm-tree-scroll .q-tooltip-stub')).toHaveLength(0);
-    await wrapper.get('[data-mission-node="task:inbox:gm_report:run-b"]').trigger('click');
+    // 点击整张卡片任意非标题区（如卡片容器本身或头像栏空白区）均可直接切换任务
+    const allCards = wrapper.findAll('.tm-group');
+    await allCards[1]!.find('.tm-avatar-bar').trigger('click');
     expect(wrapper.get('.tm-stage__title').text()).toBe('任务 B');
+    await allCards[0]!.trigger('click');
+    expect(wrapper.get('.tm-stage__title').text()).toBe('任务 A');
+  });
+
+  it('真实流能力：支持 WS v2 Step 转工具节点、实时 tok/s 透传及同项目并行编码 Agent 自动聚合', async () => {
+    const span = v2StepToToolSpan({
+      ID: 'st-1',
+      TurnID: 'turn-1',
+      TaskID: 'task-1',
+      SessionID: 'sess-live',
+      SpiritSessionID: 'sess-live',
+      Kind: 'action',
+      AuthorAgentKey: 'spirit',
+      Seq: 2,
+      Version: 1,
+      Content: '',
+      Reasoning: '',
+      ToolName: 'mcp:mail.send',
+      ToolCallID: 'call-1',
+      ToolArgs: { to: ['dingsheng@example.com'] },
+      ToolResult: { ok: true },
+      ToolDurationMs: 430,
+      ToolErrorCode: '',
+      Status: 'completed',
+      IsFinal: false,
+      StartedAt: '2026-12-09T08:00:00Z',
+      CompletedAt: '2026-12-09T08:00:01Z',
+    });
+    expect(span).not.toBeNull();
+    expect(span?.kind).toBe('mcp');
+    expect(span?.status).toBe('ok');
+    expect(span?.durationMs).toBe(430);
+
+    const codingSnap = codingEventsToTrace(
+      { id: 'ct-a', status: 'running', summary: 'race test' } as never,
+      [
+        { id: 'ev-1', seq: 1, kind: 'tool_call', title: 'acp:edit_file("auth_test.go")', text: 'patched', createdAt: '2026-12-09T08:00:00.000Z' },
+        { id: 'ev-2', seq: 2, kind: 'perm_request', title: 'permission_gate("make api")', text: 'awaiting approval', createdAt: '2026-12-09T08:00:00.430Z' },
+      ] as never,
+    );
+    expect(codingSnap.tools?.[0]?.durationMs).toBe(430);
+    expect(codingSnap.tools?.[1]?.kind).toBe('gate');
+    expect(codingSnap.tools?.[1]?.status).toBe('watch');
+
+    // 同项目并行 Claude Code + Codex 自动聚合为一张多 Agent 协同卡片并透传实时 tok/s
+    const missions = buildMissionList({
+      inboxRows: [],
+      delegatedRows: [
+        {
+          id: 'ct-cc',
+          title: '网关鉴权回归巡检与单测补齐',
+          agentKey: 'claude_code',
+          state: 'running',
+          at: '2026-12-09T08:39:00Z',
+          to: '/tasks?focus=ct-cc',
+          officeTaskId: '',
+          detail: 'go test -race',
+        },
+        {
+          id: 'ct-cx',
+          title: '补齐权限登记表生成校验',
+          agentKey: 'codex',
+          state: 'stuck',
+          waiting: true,
+          at: '2026-12-09T08:39:10Z',
+          to: '/tasks?focus=ct-cx',
+          officeTaskId: '',
+          detail: 'permission_gate: make api',
+        },
+      ],
+      codingTasks: [
+        { id: 'ct-cc', agentKey: 'claude_code', projectName: 'aranea-agents', status: 'running', worktreeBranch: 'wt/auth' } as never,
+        { id: 'ct-cx', agentKey: 'codex', projectName: 'aranea-agents', status: 'awaiting_approval', worktreeBranch: 'wt/api' } as never,
+      ],
+      orgBoard: null,
+      agentByKey: new Map(),
+      agentById: new Map(),
+      traces: new Map<string, AgentTraceSnapshot>([
+        ['coding:ct-cc', { status: 'running', tokensPerSec: 55, tools: codingSnap.tools }],
+      ]),
+    });
+
+    expect(missions).toHaveLength(1);
+    expect(missions[0]!.agents.map((a) => a.displayName)).toEqual(['Claude Code', 'Codex']);
+    expect(missions[0]!.agents[0]!.tokensPerSec).toBe(55);
+
+    // 挂载面板检验第 2 个任务：左卡同时透出 Codex 的 permission_gate 待拍板，右栏提供「✓ 批准执行 · Codex」按钮并触发 confirmGate
+    missions[0]!.agents[0]!.costMicroUsd = 126_000;
+    missions[0]!.agents[1]!.costMicroUsd = 31_000;
+    missions[0]!.agents[1]!.pendingApprovalId = 'perm-make-api';
+    missions[0]!.agents[1]!.tools = [codingSnap.tools![1]!];
+
+    const wrapper = mount(TodayMissionPanel, {
+      props: {
+        missions,
+        inboxRows: [],
+        inboxTotal: 0,
+        loaded: true,
+        failed: false,
+        degraded: [],
+        busyIds: new Set<string>(),
+        taskBusyIds: new Set<string>(),
+        wsConnected: true,
+        paused: false,
+        demoMode: false,
+        focusMode: false,
+        pulseTick: 1,
+        loadingTraceKey: '',
+        steerBusy: false,
+      },
+      global: { plugins: [i18n], stubs, directives: { 'close-popup': {} } },
+    });
+
+    // 左卡同时展示 Codex 的卡点工具与 Claude Code 的工具，底部汇总两路花费 $0.16 ($0.157)
+    expect(wrapper.find('.tm-group').text()).toContain('permission_gate("make api")');
+    const approveBtn = wrapper.get('[data-test="tm-approve-gate"]');
+    expect(approveBtn.text()).toContain('Codex');
+    await approveBtn.trigger('click');
+    expect(wrapper.emitted('confirmGate')?.[0]?.[2]).toBe('approve');
   });
 });

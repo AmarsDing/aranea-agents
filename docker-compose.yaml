@@ -38,8 +38,16 @@ services:
       TWIN_API_KEY: "${TWIN_API_KEY:?缺少 TWIN_API_KEY，请写入仓库根 .env}"
       GNS3_AGENT_URL: "http://host.docker.internal:18081"
       # outboundguard 精确主机放行（AR-SSRF 例外）：容器→宿主机合法私网目标 +
-      # DGX Spark 离线记忆模型机（192.168.1.79:8101）。精确匹配无通配，新增须逐个登记。
-      ARANEA_OUTBOUND_ALLOW_HOSTS: "host.docker.internal,192.168.1.79"
+      # DGX Spark 离线记忆模型机（192.168.1.79:8101）+ 离线文档容器。精确匹配无通配，新增须逐个登记。
+      ARANEA_OUTBOUND_ALLOW_HOSTS: "host.docker.internal,192.168.1.79,aranea-onlyoffice,aranea-collabora"
+      # 离线桌面级 Office 双引擎（ONLYOFFICE Docs + Collabora Online WOPI，auto 自动按存活探测）
+      ARANEA_OFFICE_PROVIDER: "${ARANEA_OFFICE_PROVIDER:-auto}"
+      ARANEA_ONLYOFFICE_PUBLIC_URL: "${ARANEA_ONLYOFFICE_PUBLIC_URL:-http://127.0.0.1:9324}"
+      ARANEA_ONLYOFFICE_INTERNAL_URL: "${ARANEA_ONLYOFFICE_INTERNAL_URL:-http://aranea-onlyoffice:80}"
+      ARANEA_COLLABORA_PUBLIC_URL: "${ARANEA_COLLABORA_PUBLIC_URL:-http://127.0.0.1:9325}"
+      ARANEA_COLLABORA_INTERNAL_URL: "${ARANEA_COLLABORA_INTERNAL_URL:-http://aranea-collabora:9980}"
+      ARANEA_OFFICE_CALLBACK_BASE_URL: "${ARANEA_OFFICE_CALLBACK_BASE_URL:-http://aranea-admin:8810}"
+      ARANEA_OFFICE_JWT_SECRET: "${ARANEA_OFFICE_JWT_SECRET:?缺少 ARANEA_OFFICE_JWT_SECRET，请写入仓库根 .env}"
       # DGX Spark 离线统一记忆模型底座（BGE-M3 + BGE-Reranker-v2-M3 + SigLIP2 + Laya 影子采集）
       KRATOS_KNOWLEDGE_EMBED_PROVIDER: "${KRATOS_KNOWLEDGE_EMBED_PROVIDER:-openai}"
       KRATOS_KNOWLEDGE_EMBED_BASE_URL: "${KRATOS_KNOWLEDGE_EMBED_BASE_URL:-http://192.168.1.79:8101}"
@@ -66,12 +74,15 @@ services:
       ARANEA_CROSSMODAL_RERANK_URL: "${ARANEA_CROSSMODAL_RERANK_URL:-http://192.168.1.79:8101/v1/crossmodal/rerank}"
       ARANEA_CROSSMODAL_RERANK_MODEL: "${ARANEA_CROSSMODAL_RERANK_MODEL:-hybrid:crossmodal+text-reranker}"
       ARANEA_MEM_SHADOW: "${ARANEA_MEM_SHADOW:-on}"
-      ARANEA_JEV_URL: "${ARANEA_JEV_URL:-http://192.168.1.79:8101}"
-      ARANEA_JEV_MODEL: "${ARANEA_JEV_MODEL:-convaiinnovations/laya:multilingual}"
-      ARANEA_JEV_EPOCH: "${ARANEA_JEV_EPOCH:-spark:laya-multilingual:v1}"
+      # JEV 决策模型（12-09 起）：影子改问 Spark :8103 上本项目微调的 laya v2（容器 aranea-jev-v2）。
+      # 只记录、不影响行为（实时闸默认关）。回到原版：URL 改回 :8101、EPOCH 改回 spark:laya-multilingual:v1。
+      # 见 docs/aranea-agents/plan/2026-12-08-JEV决策模型从影子到实控实施方案.md 12.5 节。
+      ARANEA_JEV_URL: "${ARANEA_JEV_URL:-http://192.168.1.79:8103}"
+      ARANEA_JEV_MODEL: "${ARANEA_JEV_MODEL:-aranea-laya-ml:v2}"
+      ARANEA_JEV_EPOCH: "${ARANEA_JEV_EPOCH:-spark:aranea-laya-ml:v2}"
       # WebSocket Origin 放行：Docker 部署下前端可能通过宿主机 IP 或 dev server 访问，
       # 这些 Origin 不在默认 localhost/127.0.0.1 白名单内，必须显式配置。
-      KRATOS_HTTP_EXTRA_CORS_ORIGINS: "http://127.0.0.1:9310,http://localhost:9310,http://127.0.0.1:9311,http://localhost:9311,http://127.0.0.1:9320"
+      KRATOS_HTTP_EXTRA_CORS_ORIGINS: "http://127.0.0.1:9310,http://localhost:9310,http://127.0.0.1:9311,http://localhost:9311,http://127.0.0.1:9320,http://127.0.0.1:9324,http://127.0.0.1:9325"
       # 登录限流 XFF 可信代理白名单（逗号分隔 CIDR/IP）。默认仅回环对端可供给
       # X-Forwarded-For（同机 frps/Caddy 拓扑开箱即对）。若登录流量经【离机】
       # frps/反代进入，必须在此登记其出口地址，否则 XFF 被忽略、全站登录限流
@@ -191,6 +202,72 @@ services:
         max-size: "20m"
         max-file: "3"
 
+  # 离线桌面级 Office 引擎 1：ONLYOFFICE Document Server（默认启用，仅绑回环 127.0.0.1:9324）
+  # 镜像声明的 4 个 VOLUME 全部显式映射（AGENTS.md §8.11-6 禁匿名卷），中文字体从 docker/volumes/onlyoffice/fonts 只读注入。
+  onlyoffice:
+    image: onlyoffice/documentserver:latest
+    container_name: aranea-onlyoffice
+    environment:
+      TZ: "Asia/Shanghai"
+      JWT_ENABLED: "true"
+      JWT_SECRET: "${ARANEA_OFFICE_JWT_SECRET:?缺少 ARANEA_OFFICE_JWT_SECRET，请写入仓库根 .env}"
+      JWT_HEADER: "Authorization"
+      JWT_IN_BODY: "true"
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+      USE_UNAUTHORIZED_STORAGE: "true"
+    ports:
+      - "127.0.0.1:9324:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./docker/volumes/onlyoffice/fonts:/usr/share/fonts/truetype/custom:ro
+      - onlyoffice-data:/var/www/onlyoffice/Data
+      - onlyoffice-lib:/var/lib/onlyoffice
+      - onlyoffice-logs:/var/log/onlyoffice
+    networks:
+      - araneanet
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:80/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "2"
+
+  # 离线桌面级 Office 引擎 2：Collabora Online CODE（MPL 2.0 商业闭源友好备选，profile: collabora，仅绑回环 127.0.0.1:9325）
+  # 启用方式：docker compose --profile collabora up -d collabora
+  collabora:
+    image: collabora/code:latest
+    container_name: aranea-collabora
+    profiles: ["collabora"]
+    environment:
+      TZ: "Asia/Shanghai"
+      aliasgroup1: "http://host.docker.internal:9320,http://aranea-admin:8810"
+      extra_params: "--o:ssl.enable=false --o:net.proto=IPv4"
+    ports:
+      - "127.0.0.1:9325:9980"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - araneanet
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9980/hosting/discovery"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "2"
+
   # G3 压测执行器（agent-eval-20260818）：常驻容器，内网打 http://aranea-admin:8810，
   # 消除宿主机 PowerShell Start-Job 进程开销导致的客户端口径失真（realmachine-20260817 PERF-02 教训）。
   # 用法：docker compose --profile perf up -d k6 && docker exec aranea-k6 k6 run /scripts/baseline.js
@@ -217,3 +294,10 @@ networks:
   #
   # 数据卷：原 postgres-data / redis-data 已随中间件上收移除声明；
   # 历史卷 aranea_postgres-data / aranea_redis-data 保留不删，仅不再挂载。
+volumes:
+  onlyoffice-data:
+    name: aranea_onlyoffice_data
+  onlyoffice-lib:
+    name: aranea_onlyoffice_lib
+  onlyoffice-logs:
+    name: aranea_onlyoffice_logs

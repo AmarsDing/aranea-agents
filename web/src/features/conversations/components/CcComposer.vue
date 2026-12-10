@@ -119,10 +119,14 @@
                 :placeholder="t('cc.compose.searchPeople', { n: people.length })"
               />
             </label>
-            <select v-if="depts.length" v-model="dept" class="cc-np__sel" :aria-label="t('cc.compose.dept')">
-              <option value="">{{ t('cc.compose.deptAll') }}</option>
-              <option v-for="d in depts" :key="d.value" :value="d.value">{{ d.label }}</option>
-            </select>
+            <AppSelect
+              v-if="depts.length"
+              v-model="dept"
+              size="sm"
+              block
+              :options="deptSelectOptions"
+              :aria-label="t('cc.compose.dept')"
+            />
             <span class="cc-sub__k">{{ t(who || dept ? 'cc.compose.matches' : 'cc.compose.recent') }}</span>
             <button
               v-for="p in shownPeople"
@@ -140,9 +144,15 @@
 
           <div v-if="pick === 'flow'" class="cc-sub">
             <span class="cc-sub__k">{{ t('cc.compose.flow') }}</span>
-            <select v-if="flows.length" v-model="flowSel" class="cc-np__sel" :aria-label="t('cc.compose.flow')">
-              <option v-for="g in flows" :key="g.id" :value="g.id" :title="g.description">{{ g.name }}</option>
-            </select>
+            <AppSelect
+              v-if="flows.length"
+              v-model="flowSel"
+              size="sm"
+              block
+              icon="account_tree"
+              :options="flowSelectOptions"
+              :aria-label="t('cc.compose.flow')"
+            />
             <span v-if="!flows.length" class="cc-sub__k">{{ t('cc.compose.noFlows') }}</span>
             <small v-else-if="flow?.description" class="cc-sub__k">{{ flow.description }}</small>
             <template v-if="flowFields.length">
@@ -179,9 +189,14 @@
             <span v-if="!toolOptions.length" class="cc-sub__k">{{ t('cc.compose.noTools') }}</span>
             <hr />
             <span class="cc-sub__k">{{ t('cc.compose.workdir') }}</span>
-            <select v-model="where" class="cc-np__sel" :aria-label="t('cc.compose.workdir')">
-              <option v-for="o in whereOptions" :key="o.value" :value="o.value" :title="o.title">{{ o.label }}</option>
-            </select>
+            <AppSelect
+              v-model="where"
+              size="sm"
+              block
+              icon="folder_open"
+              :options="whereSelectOptions"
+              :aria-label="t('cc.compose.workdir')"
+            />
             <span v-if="!whereOptions.length" class="cc-sub__k">{{ t('cc.compose.noProjects') }}</span>
             <code v-else-if="wherePick" class="cc-sub__path cc-num" :title="wherePick.title">{{
               wherePick.title
@@ -211,9 +226,14 @@
 
           <div v-if="pick === 'run'" class="cc-sub">
             <span class="cc-sub__k">{{ t('cc.compose.workdir') }}</span>
-            <select v-model="where" class="cc-np__sel" :aria-label="t('cc.compose.workdir')">
-              <option v-for="o in whereOptions" :key="o.value" :value="o.value" :title="o.title">{{ o.label }}</option>
-            </select>
+            <AppSelect
+              v-model="where"
+              size="sm"
+              block
+              icon="folder_open"
+              :options="whereSelectOptions"
+              :aria-label="t('cc.compose.workdir')"
+            />
             <code v-if="wherePick" class="cc-sub__path cc-num" :title="wherePick.title">{{ wherePick.title }}</code>
             <span class="cc-sub__k cc-sub__gap">{{ t('cc.compose.coordinator') }}</span>
             <button
@@ -308,6 +328,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Notify } from 'quasar';
+import AppSelect, { type AppSelectOption } from '../../../components/common/AppSelect.vue';
 import CcGlyph from '../../../components/conversations/CcGlyph.vue';
 import { listAgents } from '../../agents/api';
 import type { Agent } from '../../agents/types';
@@ -450,6 +471,10 @@ const people = computed<Person[]>(() => [
 const who = ref('');
 // 按组织找人：公司 › 部门（组织树读不到就只剩搜索）
 const depts = computed(() => deptOptions(orgTree.value));
+const deptSelectOptions = computed<AppSelectOption[]>(() => [
+  { value: '', label: t('cc.compose.deptAll') },
+  ...depts.value.map((d) => ({ value: d.value, label: d.label })),
+]);
 const dept = ref('');
 const shownPeople = computed(() => {
   const q = who.value.toLowerCase();
@@ -500,6 +525,14 @@ const toolMode = ref<'direct' | 'terminal'>('direct');
 const toolSel = ref('');
 // 流程：模板不能直接执行，只列正式的流程
 const flows = computed(() => graphs.value.filter((g) => g.id && !g.isTemplate));
+const flowSelectOptions = computed<AppSelectOption[]>(() =>
+  flows.value.map((g) => ({
+    value: g.id,
+    label: g.name,
+    caption: g.description || undefined,
+    icon: 'account_tree',
+  })),
+);
 const flowSel = ref('');
 const flowState = ref<Record<string, string>>({});
 const flow = computed(() => flows.value.find((g) => g.id === flowSel.value));
@@ -561,6 +594,14 @@ const whereOptions = computed(() => {
     }));
   return [...known, ...fresh];
 });
+const whereSelectOptions = computed<AppSelectOption[]>(() =>
+  whereOptions.value.map((o) => ({
+    value: o.value,
+    label: o.label,
+    caption: o.title || undefined,
+    icon: 'folder_open',
+  })),
+);
 const wherePick = computed(() => whereOptions.value.find((o) => o.value === where.value));
 watch(
   toolOptions,

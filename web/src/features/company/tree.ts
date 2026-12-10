@@ -1,4 +1,4 @@
-import { formatUsdCompact } from '../usage/moneyFormat';
+import { formatCompactCount, formatUsdCompact } from '../usage/moneyFormat';
 
 /**
  * 看板总览（一张图管全部公司）的纯函数：把组织树、Agent 名册、收件箱、交办登记、
@@ -75,7 +75,7 @@ export type WorkInput = {
   to: string;
 };
 export type CronInput = { agentId: string; nextRunAt: string };
-export type UsageInput = { agentId: string; calls: number; costMicro: number };
+export type UsageInput = { agentId: string; calls: number; tokens?: number; costMicro: number };
 
 export type Loop = { waiting: number; running: number; stuck: number; review: number };
 
@@ -90,6 +90,7 @@ export type BoardAgent = {
   lastRunAt: string;
   nextRunAt: string;
   calls: number;
+  tokens: number;
   costMicro: number;
   state: NodeState;
   loop: Loop;
@@ -102,6 +103,7 @@ type Rollup = {
   activeToday: number;
   failed: number;
   calls: number;
+  tokens: number;
   costMicro: number;
   loop: Loop;
   state: NodeState;
@@ -170,6 +172,7 @@ export type Board = {
     agentCount: number;
     activeToday: number;
     calls: number;
+    tokens: number;
     costMicro: number;
   };
 };
@@ -249,6 +252,7 @@ function rollup(members: readonly BoardAgent[]): Rollup {
   let activeToday = 0;
   let failed = 0;
   let calls = 0;
+  let tokens = 0;
   let costMicro = 0;
   let lastRunAt = '';
   let nextRunAt = '';
@@ -262,6 +266,7 @@ function rollup(members: readonly BoardAgent[]): Rollup {
     if (a.ranToday) activeToday += 1;
     if (a.failed) failed += 1;
     calls += a.calls;
+    tokens += a.tokens ?? 0;
     costMicro += a.costMicro;
     lastRunAt = later(lastRunAt, a.lastRunAt);
     nextRunAt = earlier(nextRunAt, a.nextRunAt);
@@ -271,6 +276,7 @@ function rollup(members: readonly BoardAgent[]): Rollup {
     activeToday,
     failed,
     calls,
+    tokens,
     costMicro,
     loop,
     state: stateOf(members.length, activeToday, failed, loop),
@@ -353,6 +359,7 @@ export function buildBoard(input: {
       lastRunAt: a.last_run_at ?? '',
       nextRunAt: nextRunById.get(a.id) ?? '',
       calls: use?.calls ?? 0,
+      tokens: use?.tokens ?? 0,
       costMicro: use?.costMicro ?? 0,
       state: stateOf(1, ranToday ? 1 : 0, failed ? 1 : 0, loop),
       loop,
@@ -424,6 +431,7 @@ export function buildBoard(input: {
       agentCount: all.agentCount,
       activeToday: all.activeToday,
       calls: all.calls,
+      tokens: all.tokens,
       costMicro: all.costMicro,
     },
   };
@@ -432,6 +440,11 @@ export function buildBoard(input: {
 /** 今日花费：0 就写 $0，不写一串零；其余同用量页的紧凑美元格式。 */
 export function money(micro: number): string {
   return micro > 0 ? formatUsdCompact(micro) : '$0';
+}
+
+/** 今日 Token 消耗紧凑格式：0 tok / 1.4k tok / 2.5w tok。 */
+export function compactTokens(tokens?: number | null): string {
+  return `${formatCompactCount(tokens ?? 0)} tok`;
 }
 
 /** HH:mm；不是今天则带上月-日。无效时间返回空串。 */

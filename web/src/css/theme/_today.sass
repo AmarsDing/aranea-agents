@@ -129,12 +129,15 @@ html body .app-standard-page.today-page
   border-top: 1px solid var(--nt-border-1)
 
 .today-panel__title
+  display: inline-flex
+  align-items: baseline
+  flex-shrink: 0
   margin: 0
   color: var(--nt-text-1)
   font-size: var(--nt-fs-title)
   font-weight: 600
   line-height: 1.4
-  text-wrap: balance
+  white-space: nowrap
 
 .today-panel__count
   margin-left: var(--nt-space-2)
@@ -144,6 +147,7 @@ html body .app-standard-page.today-page
   font-weight: 400
 
 .today-link
+  flex-shrink: 0
   padding: 0
   background: none
   border: 0
@@ -151,6 +155,7 @@ html body .app-standard-page.today-page
   font: inherit
   font-size: var(--nt-fs-caption)
   text-decoration: none
+  white-space: nowrap
   cursor: pointer
 
   &:hover
@@ -531,6 +536,8 @@ html body .app-standard-page.today-page
 .today-panel__acts
   display: inline-flex
   align-items: center
+  flex-wrap: nowrap
+  min-width: 0
   gap: var(--nt-space-2)
 
 .tk-list
@@ -575,12 +582,17 @@ html body .app-standard-page.today-page
   border-left-color: var(--nt-warn)
 
 .tk-card--done
-  border-left-color: var(--nt-border-1)
+  border-left-color: color-mix(in srgb, var(--nt-success) 45%, var(--nt-border-1))
 
   .tk-card__title
-    color: var(--nt-text-2)
-    text-decoration: line-through
-    text-decoration-color: var(--nt-text-3)
+    color: var(--nt-text-1)
+
+.tk-card__done-icon
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  color: var(--nt-success)
 
 .tk-card--busy
   opacity: .6
@@ -799,12 +811,22 @@ html body .app-standard-page.today-page
 .tk-detail__title-wrap
   position: relative
   display: flex
-  align-items: center
+  align-items: baseline
+  gap: 2px
+
+.tk-detail__title-prefix
+  flex: none
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-num-lg)
+  font-weight: 600
+  line-height: 1.3
+  white-space: nowrap
 
 .tk-detail__title
+  flex: 1
+  min-width: 0
   width: 100%
-  padding: var(--nt-space-1) var(--nt-space-8) var(--nt-space-1) var(--nt-space-2)
-  margin-left: calc(var(--nt-space-2) * -1)
+  padding: var(--nt-space-1) var(--nt-space-8) var(--nt-space-1) var(--nt-space-1)
   background: transparent
   border: 1px solid transparent
   border-radius: var(--nt-radius-m)
@@ -1749,3 +1771,1781 @@ li:first-child > .today-mail__row
   font-size: var(--nt-fs-panel)
   text-overflow: ellipsis
   white-space: nowrap
+
+
+// ——— 一周日程面板（TodayWeekSchedule） ———
+.today-week
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+
+.today-week__head
+  margin-bottom: 0
+
+.today-week__nav
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+
+.today-week__pager
+  display: inline-flex
+  align-items: center
+  gap: 2px
+
+.today-week__date-btn
+  padding: 2px var(--nt-space-2)
+  background: none
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-title)
+  font-weight: 600
+  white-space: nowrap
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-bg-2)
+
+.today-week__more
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 24px
+  height: 24px
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-3)
+  text-decoration: none
+
+  &:hover
+    background: var(--nt-bg-2)
+    color: var(--nt-text-0)
+
+.today-week__strip
+  display: grid
+  grid-template-columns: repeat(7, minmax(0, 1fr))
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-1) 0 var(--nt-space-2)
+  border-bottom: 1px solid var(--nt-border-0)
+
+.today-week__day
+  position: relative
+  display: flex
+  flex-direction: column
+  align-items: center
+  gap: 2px
+  padding: var(--nt-space-1) 2px
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-2)
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-bg-2)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+.today-week__day--selected
+  background: var(--nt-bg-2)
+  border-color: var(--nt-accent)
+
+.today-week__day--today
+  .today-week__wd,
+  .today-week__num,
+  .today-week__lunar
+    color: var(--nt-danger)
+
+.today-week__wd
+  font-size: 11px
+  line-height: 1.2
+  color: var(--nt-text-3)
+
+.today-week__num
+  font-size: var(--nt-fs-title)
+  font-weight: 600
+  line-height: 1.25
+  color: var(--nt-text-0)
+
+.today-week__lunar
+  font-size: 11px
+  line-height: 1.2
+  color: var(--nt-text-3)
+  white-space: nowrap
+
+.today-week__dot
+  width: 4px
+  height: 4px
+  border-radius: 999px
+  background: var(--nt-accent)
+
+.today-week__add
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+
+.today-week__add-input
+  width: 100%
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: var(--nt-bg-1)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-0)
+  font: inherit
+  font-size: var(--nt-fs-panel)
+
+  &:focus
+    outline: var(--focus-ring)
+    border-color: var(--nt-accent)
+
+.today-week__add-row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+
+.today-week__add-time
+  padding: 2px var(--nt-space-1)
+  background: var(--nt-bg-1)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+
+.today-week__add-sep
+  color: var(--nt-text-3)
+
+.today-week__add-spacer
+  flex: 1
+
+.today-week__body
+  flex: 1
+  min-height: 0
+  overflow-y: auto
+
+.today-week__empty
+  display: flex
+  flex-direction: column
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-5) var(--nt-space-3)
+  color: var(--nt-text-3)
+
+.today-week__empty-icon
+  opacity: 0.55
+
+.today-week__empty-text
+  font-size: var(--nt-fs-panel)
+
+.today-week__list
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  margin: 0
+  padding: 0
+  list-style: none
+
+.today-week__item
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  transition: border-color var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-border-1)
+
+.today-week__item--done
+  opacity: 0.65
+
+  .today-week__title
+    text-decoration: line-through
+
+.today-week__item-main
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  flex: 1
+  min-width: 0
+  padding: 2px 0
+  background: none
+  border: 0
+  color: inherit
+  text-align: left
+  cursor: pointer
+
+.today-week__time
+  flex-shrink: 0
+  color: var(--nt-accent)
+  font-size: var(--nt-fs-caption)
+
+.today-week__title
+  overflow: hidden
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-panel)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.today-week__loc
+  margin-left: auto
+  flex-shrink: 0
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+// ——— 项目面板（TodayProjects）与详情抽屉（ProjectDetailDrawer） ———
+.today-projects
+  display: flex
+  flex-direction: column
+  min-height: 0
+
+  .today-panel__head
+    gap: var(--nt-space-2)
+
+  .today-panel__acts
+    gap: var(--nt-space-1)
+
+.today-projects__tabs,
+.today-tasks__filters
+  display: inline-flex
+  align-items: center
+  min-width: 0
+  max-width: 100%
+  overflow-x: auto
+  scrollbar-width: none
+  gap: 2px
+  padding: 2px
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-s)
+
+  &::-webkit-scrollbar
+    display: none
+
+.today-projects__tab
+  flex-shrink: 0
+  padding: 1px 6px
+  background: transparent
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-3)
+  font-size: 11px
+  line-height: 1.4
+  white-space: nowrap
+  cursor: pointer
+
+  &:hover
+    color: var(--nt-text-1)
+
+.today-projects__tab--on
+  background: var(--nt-bg-2)
+  color: var(--nt-text-0)
+  font-weight: 600
+
+.today-projects__tab--danger
+  color: var(--nt-danger)
+
+.today-projects__empty,
+.today-tasks__empty
+  display: flex
+  flex-direction: column
+  align-items: flex-start
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3) 0
+
+.today-projects__list
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  margin: 0
+  padding: 0
+  list-style: none
+
+.today-proj
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  color: inherit
+  text-align: left
+  cursor: pointer
+  transition: border-color var(--nt-transition), background var(--nt-transition)
+
+  &:hover
+    background: var(--nt-bg-2)
+    border-color: var(--nt-border-1)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+.today-proj__dot
+  flex-shrink: 0
+  width: 8px
+  height: 8px
+  border-radius: 999px
+  background: var(--nt-text-3)
+
+.today-proj__dot--running
+  background: var(--nt-accent)
+
+.today-proj__dot--attention
+  background: var(--nt-danger)
+
+.today-proj__main
+  display: flex
+  flex-direction: column
+  gap: 2px
+  flex: 1
+  min-width: 0
+
+.today-proj__top
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+
+.today-proj__name
+  overflow: hidden
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-panel)
+  font-weight: 600
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.today-proj__kind
+  flex-shrink: 0
+
+.today-proj__sub
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.today-proj__badges
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  flex-shrink: 0
+
+.today-proj__metric
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+.proj-detail
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-4)
+
+.proj-detail__cell-full
+  grid-column: 1 / -1
+
+.proj-detail__path
+  overflow: hidden
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.proj-detail__muted
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.proj-detail__desc
+  margin: 0
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-panel)
+  line-height: 1.55
+
+.proj-detail__quote
+  margin: 0
+  padding: var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border-left: 3px solid var(--nt-accent)
+  border-radius: var(--nt-radius-m)
+
+.proj-detail__quote-label
+  display: block
+  margin-bottom: var(--nt-space-1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.proj-detail__quote-text
+  margin: 0
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-panel)
+  line-height: 1.55
+
+.proj-detail__acts
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-2)
+
+.proj-detail__sec
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+
+.proj-detail__sec-title
+  margin: 0
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  text-transform: uppercase
+  letter-spacing: 0.04em
+
+.proj-detail__list
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  margin: 0
+  padding: 0
+  list-style: none
+
+.proj-detail__row-link
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  color: inherit
+  text-decoration: none
+
+  &:hover
+    border-color: var(--nt-border-1)
+
+.proj-detail__row-title
+  overflow: hidden
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-panel)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.proj-detail__row-meta
+  flex-shrink: 0
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+// ——— 工作台 › 项目（TodayProjects / ProjectsPage / ProjectFormDialog / ProjectDetailDrawer） ———
+.today-projects__tab-num
+  margin-left: var(--nt-space-1)
+  opacity: 0.85
+
+.today-proj--card
+  flex-direction: column
+  align-items: stretch
+  gap: var(--nt-space-2)
+
+.today-proj__row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+
+.today-proj__dot--active
+  background: var(--nt-accent)
+
+.today-proj__dot--delayed
+  background: var(--nt-danger)
+
+.today-proj__dot--at_risk
+  background: var(--nt-warn)
+
+.today-proj__dot--review
+  background: var(--nt-ai)
+
+.today-proj__dot--completed
+  background: var(--nt-success)
+
+.today-proj__dot--paused
+  background: var(--nt-text-3)
+
+.today-proj__pct
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  font-variant-numeric: tabular-nums
+
+.proj-code
+  flex-shrink: 0
+  padding: 0 var(--nt-space-1)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font-size: 11px
+  line-height: 1.4
+
+.proj-health-pill
+  display: inline-flex
+  align-items: center
+  flex-shrink: 0
+  padding: 0 var(--nt-space-2)
+  border-radius: 999px
+  border: 1px solid var(--nt-border-1)
+  font-size: 11px
+  font-weight: 600
+  line-height: 1.5
+  font-variant-numeric: tabular-nums
+  white-space: nowrap
+
+.proj-health-pill--on_track
+  color: var(--nt-success)
+  border-color: color-mix(in srgb, var(--nt-success) 36%, transparent)
+  background: color-mix(in srgb, var(--nt-success) 10%, transparent)
+
+.proj-health-pill--at_risk
+  color: var(--nt-warn)
+  border-color: color-mix(in srgb, var(--nt-warn) 40%, transparent)
+  background: color-mix(in srgb, var(--nt-warn) 12%, transparent)
+
+.proj-health-pill--delayed
+  color: var(--nt-danger)
+  border-color: color-mix(in srgb, var(--nt-danger) 42%, transparent)
+  background: color-mix(in srgb, var(--nt-danger) 14%, transparent)
+
+.proj-bar
+  display: block
+  width: 100%
+  height: 5px
+  overflow: hidden
+  background: var(--nt-bg-0)
+  border-radius: 999px
+
+.proj-bar--thin
+  height: 3px
+
+.proj-bar--table
+  width: 64px
+  flex-shrink: 0
+
+.proj-bar__fill
+  display: block
+  height: 100%
+  border-radius: 999px
+  background: var(--nt-accent)
+  transition: width var(--nt-transition)
+
+.proj-bar__fill--delayed
+  background: var(--nt-danger)
+
+.proj-bar__fill--at_risk
+  background: var(--nt-warn)
+
+.proj-bar__fill--review
+  background: var(--nt-ai)
+
+.proj-bar__fill--completed
+  background: var(--nt-success)
+
+.proj-bar__fill--paused
+  background: var(--nt-text-3)
+
+.proj-sum-card
+  border: 1px solid var(--nt-glass-border)
+  text-align: left
+  cursor: pointer
+
+.proj-sum-card--active
+  border-color: var(--nt-accent-border)
+  background: var(--nt-accent-soft)
+
+.proj-board
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+  flex: 1
+  min-height: 0
+
+.proj-toolbar
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  flex-wrap: nowrap
+  overflow-x: auto
+
+.proj-toolbar__left
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  flex: 1
+  min-width: 0
+  flex-wrap: nowrap
+
+.proj-toolbar__right
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  margin-left: auto
+  flex-shrink: 0
+  flex-wrap: nowrap
+
+.proj-toolbar__select
+  height: 30px
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-field-bg)
+  border: 1px solid var(--nt-field-border)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+
+  &:focus-visible
+    outline: var(--focus-ring)
+
+.proj-toolbar__search
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 180px
+  max-width: 280px
+  flex: 1
+  height: 30px
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-field-bg)
+  border: 1px solid var(--nt-field-border)
+  border-radius: var(--nt-radius-s)
+
+  &:focus-within
+    outline: var(--focus-ring)
+
+.proj-toolbar__search-icon
+  color: var(--nt-text-3)
+  flex-shrink: 0
+
+.proj-toolbar__search-input
+  width: 100%
+  min-width: 0
+  background: transparent
+  border: 0
+  outline: 0
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+
+.proj-toolbar__new-btn
+  white-space: nowrap
+  flex-shrink: 0
+
+.proj-alert-btn
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  height: 30px
+  padding: 0 var(--nt-space-2)
+  background: color-mix(in srgb, var(--nt-danger) 14%, transparent)
+  border: 1px solid color-mix(in srgb, var(--nt-danger) 42%, transparent)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-danger)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  white-space: nowrap
+  flex-shrink: 0
+  cursor: pointer
+
+  &:hover
+    background: color-mix(in srgb, var(--nt-danger) 22%, transparent)
+
+.proj-empty-box
+  display: flex
+  flex-direction: column
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-6) var(--nt-space-4)
+
+.proj-cards-grid
+  display: grid
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr))
+  gap: var(--nt-space-3)
+
+.proj-bento
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3) var(--nt-space-4)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-l)
+  cursor: pointer
+  transition: border-color var(--nt-transition), background var(--nt-transition)
+
+  &:hover
+    background: var(--nt-bg-2)
+    border-color: var(--nt-border-1)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+.proj-bento--delayed
+  border-left: 3px solid var(--nt-danger)
+
+.proj-bento--at_risk
+  border-left: 3px solid var(--nt-warn)
+
+.proj-bento__head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  min-height: 32px
+
+.proj-bento__title-row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+  flex: 1
+
+.proj-bento__name
+  margin: 0
+  overflow: hidden
+  color: var(--nt-text-0)
+  font-size: 14px
+  font-weight: 600
+  line-height: 1.35
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.proj-bento__badges
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  flex-shrink: 0
+
+.proj-bento__goal
+  margin: 0
+  display: -webkit-box
+  -webkit-line-clamp: 2
+  -webkit-box-orient: vertical
+  overflow: hidden
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.5
+
+.proj-bento__risk
+  margin: 0
+  display: flex
+  align-items: flex-start
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: color-mix(in srgb, var(--nt-danger) 10%, transparent)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-danger)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.45
+
+.proj-bento__progress
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+
+.proj-bento__progress-top
+  display: flex
+  align-items: center
+  justify-content: space-between
+  font-size: var(--nt-fs-caption)
+  color: var(--nt-text-2)
+
+.proj-bento__foot
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  margin-top: auto
+  padding-top: var(--nt-space-2)
+  border-top: 1px solid var(--nt-border-0)
+  color: var(--nt-text-3)
+  font-size: 11px
+
+.proj-bento__affil
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.proj-bento__stats
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
+  flex-shrink: 0
+  font-variant-numeric: tabular-nums
+
+.proj-text-danger
+  color: var(--nt-danger)
+  font-weight: 600
+
+.proj-table-wrap
+  overflow-x: auto
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+
+.proj-table
+  width: 100%
+  border-collapse: collapse
+  font-size: var(--nt-fs-panel)
+
+  th
+    padding: var(--nt-space-2) var(--nt-space-3)
+    border-bottom: 1px solid var(--nt-border-1)
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-caption)
+    font-weight: 600
+    text-align: left
+    white-space: nowrap
+
+  td
+    padding: var(--nt-space-2) var(--nt-space-3)
+    border-bottom: 1px solid var(--nt-border-0)
+    vertical-align: middle
+
+  th.proj-table__num,
+  td.proj-table__num
+    text-align: right
+    font-variant-numeric: tabular-nums
+    white-space: nowrap
+
+.proj-table__row
+  cursor: pointer
+  transition: background var(--nt-transition)
+
+  &:hover
+    background: var(--nt-bg-2)
+
+.proj-table__title-cell
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+
+.proj-table__name
+  color: var(--nt-text-0)
+  font-weight: 600
+
+.proj-table__sub
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+.proj-table__pct-cell
+  display: inline-flex
+  align-items: center
+  justify-content: flex-end
+  gap: var(--nt-space-2)
+
+.proj-form__samples
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px dashed var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+
+.proj-form__samples-label
+  flex-shrink: 0
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+
+.proj-form__samples-list
+  display: flex
+  align-items: center
+  flex-wrap: wrap
+  justify-content: flex-end
+  gap: var(--nt-space-1)
+
+.proj-form__grid
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  align-items: start
+  gap: var(--nt-space-3)
+
+.proj-form__label-row
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  height: 24px
+  min-height: 24px
+
+.proj-form__label-inline
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+
+  .app-hint-btn
+    display: inline-grid
+    place-items: center
+    width: 18px
+    height: 18px
+    padding: 0
+    background: transparent
+    border: 0
+    border-radius: var(--nt-radius-pill)
+    color: var(--nt-text-3)
+    cursor: pointer
+
+    &:hover
+      color: var(--nt-accent)
+      background: var(--nt-tile-hover)
+
+.proj-form__preset
+  height: 20px
+  line-height: 18px
+
+.proj-form__range-box
+  box-sizing: border-box
+  display: flex
+  align-items: center
+  gap: var(--nt-space-3)
+  width: 100%
+  height: 38px
+  padding: 0 var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+
+.proj-form__pct-val
+  flex-shrink: 0
+  min-width: 36px
+  text-align: right
+  color: var(--nt-accent)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  font-variant-numeric: tabular-nums
+
+.proj-form__range
+  flex: 1
+  width: 100%
+  margin: 0
+  accent-color: var(--nt-accent)
+
+.proj-form
+  min-width: 0
+  max-width: 100%
+  overflow-x: hidden
+
+.proj-form__ms-list
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  width: 100%
+  min-width: 0
+
+.proj-form__ms-row
+  display: grid
+  grid-template-columns: auto minmax(0, 1fr) 156px auto
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  min-width: 0
+
+.proj-form__ms-idx
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  height: 24px
+  min-width: 28px
+  padding: 0 var(--nt-space-1)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+
+.tk-create__input.proj-form__ms-title,
+.tk-create__input.proj-form__ms-date
+  width: 100%
+  min-width: 0
+
+.proj-seg
+  box-sizing: border-box
+  display: inline-flex
+  align-items: center
+  gap: 2px
+  padding: 3px
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+
+.proj-seg--field
+  display: flex
+  width: 100%
+  height: 38px
+
+  .proj-seg__btn
+    flex: 1 1 0
+    height: 100%
+    padding: 0 var(--nt-space-1)
+
+.proj-seg__btn
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: transparent
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+  cursor: pointer
+  transition: background var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    color: var(--nt-text-0)
+
+.proj-seg__btn--on
+  background: var(--nt-tab-active-bg)
+  color: var(--nt-text-0)
+  font-weight: 600
+
+.proj-seg__btn--delayed
+  color: var(--nt-danger)
+
+.proj-seg__btn--at_risk
+  color: var(--nt-warn)
+
+.proj-seg__btn--on_track
+  color: var(--nt-success)
+
+.proj-detail__sec-head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  min-height: 32px
+
+.proj-detail__label-wrap
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+
+.proj-stage-bar
+  display: grid
+  grid-template-columns: repeat(5, minmax(0, 1fr))
+  gap: var(--nt-space-1)
+
+.proj-stage-bar__step
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  text-align: center
+  white-space: nowrap
+  cursor: pointer
+
+  &:hover
+    border-color: var(--nt-border-1)
+    color: var(--nt-text-0)
+
+.proj-stage-bar__step--on
+  background: var(--nt-tab-active-bg)
+  border-color: var(--nt-tab-active-border)
+  color: var(--nt-accent)
+  font-weight: 600
+
+.proj-risk-box
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+
+.proj-risk-box--delayed
+  border-color: color-mix(in srgb, var(--nt-danger) 42%, transparent)
+
+.proj-risk-box--at_risk
+  border-color: color-mix(in srgb, var(--nt-warn) 42%, transparent)
+
+.proj-risk-box__head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+
+.proj-risk-box__acts
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
+
+.proj-risk-box__form
+  display: grid
+  grid-template-columns: minmax(0, 1fr) auto auto
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  min-width: 0
+
+  .tk-create__input
+    min-width: 0
+
+.proj-risk-box__text
+  margin: 0
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.5
+
+.proj-progress-inline
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+
+.proj-ms-list
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  margin: 0
+  padding: 0
+  list-style: none
+
+.proj-ms-row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-s)
+
+.proj-ms-row__check
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  flex: 1
+  min-width: 0
+  cursor: pointer
+
+.proj-ms-row__title
+  overflow: hidden
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-panel)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.proj-ms-row__title--done
+  color: var(--nt-text-3)
+  text-decoration: line-through
+
+.proj-ms-row__date
+  flex-shrink: 0
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  font-variant-numeric: tabular-nums
+
+.proj-ms-row__date--overdue
+  color: var(--nt-danger)
+  font-weight: 600
+
+.proj-ms-add
+  display: grid
+  grid-template-columns: minmax(0, 1fr) 144px auto
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  min-width: 0
+
+.tk-create__input.proj-ms-add__date
+  width: 100%
+  min-width: 0
+
+.proj-detail__row-btn
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  width: 100%
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  color: inherit
+  text-align: left
+  cursor: pointer
+
+  &:hover
+    border-color: var(--nt-border-1)
+
+.proj-detail__danger
+  padding-top: var(--nt-space-2)
+  border-top: 1px solid var(--nt-border-0)
+
+.proj-detail__confirm
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  color: var(--nt-danger)
+  font-size: var(--nt-fs-caption)
+
+.proj-risk-list
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  margin: 0
+  padding: 0
+  list-style: none
+
+.proj-risk-row
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+
+.proj-risk-row__main
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  min-width: 0
+  flex: 1
+
+.proj-risk-row__top
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  flex-wrap: wrap
+
+.proj-risk-row__name
+  color: var(--nt-text-0)
+
+.proj-risk-row__note
+  margin: 0
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+.proj-risk-row__meta
+  color: var(--nt-text-3)
+  font-size: 11px
+
+.proj-risk-row__acts
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  flex-shrink: 0
+
+@media (max-width: 720px)
+  .proj-form__grid,
+  .proj-form__grid--name
+    grid-template-columns: 1fr
+
+  .proj-form__ms-row
+    grid-template-columns: auto minmax(0, 1fr) 128px auto
+
+// ——— 我的任务：卡片视觉优化 + 新建任务弹框（TaskCreateDialog） ———
+.today-tasks__body
+  flex: 1
+  min-height: 0
+
+.tk-card--due-overdue
+  border-left: 3px solid var(--nt-danger)
+
+.tk-card--due-today
+  border-left: 3px solid var(--nt-warn)
+
+.tk-card__snippet
+  display: block
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.4
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.tk-create
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+
+.tk-create__field
+  display: flex
+  flex-direction: column
+  gap: 6px
+  min-width: 0
+
+.tk-create__label-row
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  min-height: 24px
+
+.tk-create__label
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  line-height: 1.35
+  white-space: nowrap
+
+.tk-create__req
+  color: var(--nt-danger)
+
+.tk-create__input,
+.tk-create__select,
+.tk-create__textarea
+  box-sizing: border-box
+  width: 100%
+  padding: 0 var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-0)
+  font: inherit
+  font-size: var(--nt-fs-panel)
+  color-scheme: dark
+  transition: border-color var(--nt-transition)
+
+  &:focus
+    outline: var(--focus-ring)
+    border-color: var(--nt-accent)
+
+.tk-create__input,
+.tk-create__select
+  height: 38px
+
+.tk-create__textarea
+  resize: vertical
+  min-height: 80px
+  padding: var(--nt-space-2) var(--nt-space-3)
+
+.tk-create__grid
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  align-items: start
+  gap: var(--nt-space-3)
+
+.tk-create__due-row
+  position: relative
+  display: flex
+  align-items: center
+  width: 100%
+
+.tk-create__input--due
+  padding-right: 34px
+  font-size: var(--nt-fs-caption)
+
+.tk-create__due-clear
+  position: absolute
+  right: 28px
+  display: inline-grid
+  place-items: center
+  width: 22px
+  height: 22px
+  padding: 0
+  border: 0
+  border-radius: var(--nt-radius-pill)
+  background: transparent
+  color: var(--nt-text-3)
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.tk-create__presets
+  display: flex
+  flex-wrap: nowrap
+  align-items: center
+  gap: 4px
+
+.tk-create__chip
+  height: 22px
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  white-space: nowrap
+  cursor: pointer
+  transition: border-color var(--nt-transition), color var(--nt-transition), background var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-accent-border)
+    color: var(--nt-text-0)
+
+.tk-create__chip--on
+  border-color: var(--nt-accent)
+  background: var(--nt-accent-soft)
+  color: var(--nt-accent)
+
+.tk-create__modes
+  display: grid
+  grid-template-columns: repeat(3, minmax(0, 1fr))
+  gap: var(--nt-space-2)
+
+.tk-create__mode
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  gap: 6px
+  height: 36px
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+  cursor: pointer
+  transition: border-color var(--nt-transition), background var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-border-1)
+    color: var(--nt-text-0)
+
+.tk-create__mode--on
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent)
+  color: var(--nt-text-0)
+  font-weight: 600
+
+// 派给谁（图4同款触发卡片 + 编码项目双列联动）
+.tk-create__dispatch-row
+  display: grid
+  grid-template-columns: minmax(0, 1fr)
+  gap: var(--nt-space-3)
+
+.tk-create__dispatch-row--split
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr)
+
+.tk-create__target-btn
+  box-sizing: border-box
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  height: 38px
+  padding: 0 var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-0)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  text-align: left
+  cursor: pointer
+  transition: border-color var(--nt-transition), background var(--nt-transition)
+
+  &:hover,
+  &.tk-create__target-btn--open
+    border-color: var(--nt-accent)
+    background: var(--nt-tile-hover)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+
+.tk-create__target-logo
+  flex: none
+  width: 22px
+  height: 22px
+  border-radius: var(--nt-radius-s)
+  object-fit: cover
+
+.tk-create__target-badge-icon
+  display: inline-grid
+  flex: none
+  place-items: center
+  width: 22px
+  height: 22px
+  border-radius: var(--nt-radius-s)
+  background: var(--nt-accent-soft)
+  color: var(--nt-accent)
+
+.tk-create__target-name
+  overflow: hidden
+  color: var(--nt-text-0)
+  font-weight: 600
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.tk-create__target-tag
+  flex: none
+  padding: 1px var(--nt-space-2)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-data-inset)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+
+.tk-create__target-ready
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: 5px
+  margin-left: auto
+  color: var(--nt-success)
+  font-size: var(--nt-fs-micro)
+
+.tk-create__target-dot
+  width: 6px
+  height: 6px
+  border-radius: var(--nt-radius-pill)
+  background: currentcolor
+
+.tk-create__target-placeholder
+  flex: 1
+  color: var(--nt-text-3)
+
+.tk-create__target-arrow
+  flex: none
+  color: var(--nt-text-3)
+
+.tk-create__hint
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.tk-create__files
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  margin: 0
+  padding: 0
+  list-style: none
+
+.tk-create__file
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-s)
+  font-size: var(--nt-fs-caption)
+
+.tk-create__file-name
+  overflow: hidden
+  flex: 1
+  color: var(--nt-text-1)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.tk-create__file-size
+  color: var(--nt-text-3)
+
+
+// ——— 进行中卡片：常驻对话按钮 + 任务详情 AI 执行回执与弹框优化 ———
+.tk-card--ai .tk-card__acts
+  opacity: 1
+
+.tk-card__act--chat
+  color: var(--nt-accent)
+
+.tk-due-box
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+
+.tk-facts__date--empty
+  opacity: 0.72
+
+.tk-due-presets
+  display: flex
+  flex-wrap: wrap
+  gap: 4px
+  margin-top: 4px
+
+.tk-due-chip
+  padding: 1px var(--nt-space-2)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-2)
+  font-size: 11px
+  cursor: pointer
+
+  &:hover
+    border-color: var(--nt-accent)
+    color: var(--nt-text-0)
+
+.tk-receipt
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  margin-top: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+
+.tk-receipt__head
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+
+.tk-receipt__title
+  display: inline-flex
+  align-items: center
+  gap: 4px
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+
+.tk-receipt__count
+  color: var(--nt-success)
+  font-size: var(--nt-fs-micro)
+
+.tk-receipt__warn
+  display: inline-flex
+  align-items: center
+  gap: 4px
+  color: var(--nt-warn)
+  font-size: var(--nt-fs-micro)
+
+.tk-receipt__tools
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-1)
+
+.tk-receipt__pill
+  display: inline-flex
+  align-items: center
+  gap: 4px
+  padding: 2px var(--nt-space-2)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-pill)
+  font-size: 11px
+
+.tk-receipt__pill--ok
+  background: color-mix(in srgb, var(--nt-success) 10%, var(--nt-data-bg))
+  border-color: color-mix(in srgb, var(--nt-success) 40%, var(--nt-border-1))
+  color: var(--nt-success)
+
+.tk-receipt__pill--fail
+  background: color-mix(in srgb, var(--nt-danger) 10%, var(--nt-data-bg))
+  border-color: color-mix(in srgb, var(--nt-danger) 40%, var(--nt-border-1))
+  color: var(--nt-danger)
+
+.tk-receipt__pill-note
+  color: var(--nt-text-1)
+
+.tk-receipt__reply
+  padding-top: var(--nt-space-1)
+  border-top: 1px solid var(--nt-border-0)
+
+.tk-receipt__reply-label
+  display: block
+  margin-bottom: 2px
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.tk-receipt__reply-text
+  max-height: 110px
+  margin: 0
+  overflow-y: auto
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.5
+  white-space: pre-line
+
+.tk-file__thumb-link
+  display: inline-flex
+  flex-shrink: 0
+  border-radius: var(--nt-radius-s)
+  overflow: hidden
+
+.tk-create__ai-box
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+
+.tk-create__rec-search
+  width: 170px
+  padding: 2px var(--nt-space-2)
+  background: var(--nt-bg-1)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+
+  &:focus
+    outline: var(--focus-ring)
+    border-color: var(--nt-accent)
+
+.tk-create__upload-btn
+  box-sizing: border-box
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-1)
+  width: 100%
+  height: 38px
+  padding: 0 var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border: 1px dashed var(--nt-border-2)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  cursor: pointer
+  transition: border-color var(--nt-transition), color var(--nt-transition), background var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-accent)
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.tk-create__file-count
+  color: var(--nt-accent)
+  font-size: var(--nt-fs-micro)
+
+.today-projects__err
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+
+.proj-detail__row-btn
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  width: 100%
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  color: inherit
+  font: inherit
+  text-align: left
+  cursor: pointer
+
+  &:hover
+    border-color: var(--nt-border-1)
+
+.tk-steps--bottom
+  margin-top: auto
+  padding-top: var(--nt-space-4)
+  border-top: 1px solid var(--nt-border-0)
+
+.proj-detail__chat-inline
+  margin-left: var(--nt-space-2)

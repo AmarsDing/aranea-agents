@@ -80,6 +80,7 @@ func Probe(ctx context.Context, opt SpawnOptions, warmTimeout time.Duration) (Pr
 	started := time.Now()
 	res, err := conn.Call(hsCtx, MethodInitialize, InitializeParams{
 		ProtocolVersion: ProtocolVersion,
+		ClientInfo:      &ClientInfo{Name: "aranea-agents", Version: "1.0.0"},
 		ClientCapabilities: ClientCapabilities{
 			FS:       FileSystemCapabilities{ReadTextFile: false, WriteTextFile: false},
 			Terminal: false,

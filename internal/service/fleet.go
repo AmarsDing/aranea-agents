@@ -343,10 +343,14 @@ func (s *FleetService) DeleteWorkspace(ctx context.Context, req *v1.DeleteWorksp
 // ---------- 终端 ----------
 
 func terminalPB(t fleet.TerminalInfo) *v1.Terminal {
+	taskID := t.TaskID
+	if taskID == "" {
+		taskID = t.DispatchID
+	}
 	return &v1.Terminal{
 		Id: t.ID, WorkspaceId: t.WorkspaceID, Agent: t.Agent, Title: t.Title, Status: t.Status, FullAccess: t.FullAccess, Mode: t.Mode,
 		Pid: int32(t.PID), StartedAt: ts(t.StartedAt), ExitCode: int32(t.ExitCode), LastActivityAt: ts(t.LastActivityAt),
-		Preview: t.Preview, RunId: t.RunID, TaskId: t.TaskID, Role: t.Role, StatusChangedAt: ts(t.StatusChangedAt),
+		Preview: t.Preview, RunId: t.RunID, TaskId: taskID, Role: t.Role, StatusChangedAt: ts(t.StatusChangedAt),
 	}
 }
 

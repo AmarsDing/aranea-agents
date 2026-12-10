@@ -90,46 +90,50 @@ func (u *MailSyncUsecase) TestSaved(ctx context.Context, id, userID string) (*Ma
 }
 
 // prepareOutgoing 校验收件人、取发件地址、把回复 / 转发的上下文带上。
-func (u *MailSyncUsecase) prepareOutgoing(ctx context.Context, userID string, out *MailOutgoing, requireTo bool) (*MailAccount, *mail.Address, []*mail.Address, []*mail.Address, *MailMessage, error) {
+func (u *MailSyncUsecase) prepareOutgoing(ctx context.Context, userID string, out *MailOutgoing, requireTo bool) (*MailAccount, *mail.Address, []*mail.Address, []*mail.Address, []*mail.Address, *MailMessage, error) {
 	acc, err := u.accounts.GetMailAccount(ctx, out.AccountID, userID)
 	if err != nil {
-		return nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	fromAddr := strings.TrimSpace(acc.Email)
 	if fromAddr == "" && strings.Contains(acc.Username, "@") {
 		fromAddr = acc.Username
 	}
 	if fromAddr == "" {
-		return nil, nil, nil, nil, nil, ErrMailNoFromAddress
+		return nil, nil, nil, nil, nil, nil, ErrMailNoFromAddress
 	}
 	to, err := parseMailAddrs(out.To)
 	if err != nil {
-		return nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	cc, err := parseMailAddrs(out.Cc)
 	if err != nil {
-		return nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, err
+	}
+	bcc, err := parseMailAddrs(out.Bcc)
+	if err != nil {
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	if requireTo && len(to) == 0 {
-		return nil, nil, nil, nil, nil, ErrMailRecipientRequired
+		return nil, nil, nil, nil, nil, nil, ErrMailRecipientRequired
 	}
 	var orig *MailMessage
 	if id := out.ReplyToID; id != "" {
 		if orig, err = u.messages.GetMailMessage(ctx, id, userID); err != nil {
-			return nil, nil, nil, nil, nil, err
+			return nil, nil, nil, nil, nil, nil, err
 		}
 	}
 	total := len(out.Body)
 	for _, a := range out.Attachments {
 		if len(a.Content) > MailAttachmentMaxBytes {
-			return nil, nil, nil, nil, nil, ErrMailAttachmentTooLarge
+			return nil, nil, nil, nil, nil, nil, ErrMailAttachmentTooLarge
 		}
 		total += len(a.Content)
 	}
 	if total > mailOutgoingMaxBytes {
-		return nil, nil, nil, nil, nil, ErrMailOutgoingTooLarge
+		return nil, nil, nil, nil, nil, nil, ErrMailOutgoingTooLarge
 	}
-	return acc, &mail.Address{Name: acc.Name, Address: fromAddr}, to, cc, orig, nil
+	return acc, &mail.Address{Name: acc.Name, Address: fromAddr}, to, cc, bcc, orig, nil
 }
 
 // carryAttachments 把已有的附件带上：从草稿继续（草稿里存过的附件，含当初转发带上的），
@@ -180,7 +184,7 @@ func (u *MailSyncUsecase) Send(ctx context.Context, userID string, out *MailOutg
 	if err := u.carryAttachments(ctx, userID, out); err != nil {
 		return "", err
 	}
-	acc, from, to, cc, orig, err := u.prepareOutgoing(ctx, userID, out, true)
+	acc, from, to, cc, bcc, orig, err := u.prepareOutgoing(ctx, userID, out, true)
 	if err != nil {
 		return "", err
 	}
@@ -200,10 +204,17 @@ func (u *MailSyncUsecase) Send(ctx context.Context, userID string, out *MailOutg
 		refs := strings.Fields(references)
 		inReplyTo = refs[len(refs)-1]
 	}
+	// RFC 5322：密送 Bcc 绝不写入外发 MIME 头，仅加入 SMTP 信封 RCPT TO
 	raw := buildOutgoingMail(from, to, cc, out.Subject, out.Body, out.BodyHTML, messageID, inReplyTo, references, out.Attachments, now)
 
-	rcpts := make([]string, 0, len(to)+len(cc))
-	for _, a := range append(append([]*mail.Address{}, to...), cc...) {
+	rcpts := make([]string, 0, len(to)+len(cc)+len(bcc))
+	seenRcpt := make(map[string]bool, len(to)+len(cc)+len(bcc))
+	for _, a := range append(append(append([]*mail.Address{}, to...), cc...), bcc...) {
+		key := strings.ToLower(strings.TrimSpace(a.Address))
+		if key == "" || seenRcpt[key] {
+			continue
+		}
+		seenRcpt[key] = true
 		rcpts = append(rcpts, a.Address)
 	}
 	sendErr := func() error {
@@ -221,6 +232,9 @@ func (u *MailSyncUsecase) Send(ctx context.Context, userID string, out *MailOutg
 		return nil
 	}()
 	summary := fmt.Sprintf("to=%d cc=%d attachments=%d", len(to), len(cc), len(out.Attachments))
+	if len(bcc) > 0 {
+		summary = fmt.Sprintf("to=%d cc=%d bcc=%d attachments=%d", len(to), len(cc), len(bcc), len(out.Attachments))
+	}
 	if sendErr != nil {
 		kind := MailErrKindProtocol
 		if ke, ok := sendErr.(mailKindErr); ok {
@@ -233,7 +247,7 @@ func (u *MailSyncUsecase) Send(ctx context.Context, userID string, out *MailOutg
 	if acc.SaveSent {
 		u.appendSentCopy(ctx, acc, password, raw)
 	}
-	sent := u.outgoingRow(acc, userID, from, to, cc, out, now)
+	sent := u.outgoingRow(acc, userID, from, to, cc, bcc, out, now)
 	sent.Folder = MailFolderSent
 	sent.MessageIDHdr = messageID
 	sent.ReferencesHdr = references
@@ -255,11 +269,11 @@ func (u *MailSyncUsecase) SaveDraft(ctx context.Context, userID string, out *Mai
 	if err := u.carryAttachments(ctx, userID, out); err != nil {
 		return "", err
 	}
-	acc, from, to, cc, orig, err := u.prepareOutgoing(ctx, userID, out, false)
+	acc, from, to, cc, bcc, orig, err := u.prepareOutgoing(ctx, userID, out, false)
 	if err != nil {
 		return "", err
 	}
-	draft := u.outgoingRow(acc, userID, from, to, cc, out, u.now())
+	draft := u.outgoingRow(acc, userID, from, to, cc, bcc, out, u.now())
 	draft.Folder = MailFolderDrafts
 	_, draft.ReferencesHdr = replyHeaders(orig)
 	if draft.ReferencesHdr == "" {
@@ -278,7 +292,7 @@ func (u *MailSyncUsecase) SaveDraft(ctx context.Context, userID string, out *Mai
 	return draft.ID, nil
 }
 
-func (u *MailSyncUsecase) outgoingRow(acc *MailAccount, userID string, from *mail.Address, to, cc []*mail.Address, out *MailOutgoing, now time.Time) *MailMessage {
+func (u *MailSyncUsecase) outgoingRow(acc *MailAccount, userID string, from *mail.Address, to, cc, bcc []*mail.Address, out *MailOutgoing, now time.Time) *MailMessage {
 	body := strings.TrimSpace(out.Body)
 	m := &MailMessage{
 		ID:          "omm_" + uuid.NewString(),
@@ -293,6 +307,7 @@ func (u *MailSyncUsecase) outgoingRow(acc *MailAccount, userID string, from *mai
 		CreatedAt:   now,
 		To:          displayMailAddrs(to),
 		Cc:          displayMailAddrs(cc),
+		Bcc:         displayMailAddrs(bcc),
 		Seen:        true,
 	}
 	if strings.TrimSpace(out.BodyHTML) != "" {

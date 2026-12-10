@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	nethttp "net/http"
 	"strings"
 
 	v1 "aranea-agents/api/kratos/agentbridge/v1"
@@ -11,6 +12,7 @@ import (
 	"aranea-agents/pkg/auth"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
+	kratoshttp "github.com/go-kratos/kratos/v2/transport/http"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -229,6 +231,43 @@ func (a *AgentBridgeAPI) GetTask(ctx context.Context, req *v1.GetTaskRequest) (*
 		}
 	}
 	return out, nil
+}
+
+// DeleteTaskHTTP 提供 DELETE /v1/agentbridge/tasks/{id}，用于会话中心清理编码任务记录。
+func (a *AgentBridgeAPI) DeleteTaskHTTP() kratoshttp.HandlerFunc {
+	return func(ctx kratoshttp.Context) error {
+		w := ctx.Response()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		reqCtx := ctx.Request().Context()
+		principal, ok := auth.FromContext(reqCtx)
+		if !ok || principal == nil {
+			w.WriteHeader(nethttp.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 401, "reason": "UNAUTHORIZED", "message": "authentication required"})
+			return nil
+		}
+		if !principal.HasAdminAccess() && !principal.HasPermission("coding.dispatch") && !principal.HasPermission("coding.manage") {
+			w.WriteHeader(nethttp.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 403, "reason": "AUTH_FORBIDDEN", "message": "permission denied"})
+			return nil
+		}
+		taskID := strings.TrimSpace(ctx.Vars().Get("id"))
+		if taskID == "" {
+			w.WriteHeader(nethttp.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 400, "reason": "BAD_REQUEST", "message": "id is required"})
+			return nil
+		}
+		if err := a.svc.DeleteTask(reqCtx, principal.EffectiveWorkspaceID(), taskID); err != nil {
+			if apierror.IsCode(err, apierror.CodeNotFound) {
+				w.WriteHeader(nethttp.StatusNotFound)
+			} else {
+				w.WriteHeader(nethttp.StatusInternalServerError)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": err.Error()})
+			return nil
+		}
+		w.WriteHeader(nethttp.StatusOK)
+		return json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	}
 }
 
 // ConfirmTaskPermission 对话里的确认卡：和审批中心、聊天确认卡走同一个 ConfirmBridgePermission。

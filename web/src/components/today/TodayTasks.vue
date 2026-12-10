@@ -12,21 +12,57 @@
           <span class="today-panel__count">{{ todo.length }}</span>
         </h2>
         <span class="today-panel__acts">
-          <q-btn flat dense round size="sm" icon="add" :aria-label="t('taskBoard.addInDock')" @click="openDock">
-            <q-tooltip>{{ t('taskBoard.addInDock') }}</q-tooltip>
+          <div v-if="todo.length > 0" class="today-tasks__filters" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              class="today-projects__tab"
+              :class="{ 'today-projects__tab--on': taskFilter === 'all' }"
+              :aria-selected="taskFilter === 'all'"
+              @click="taskFilter = 'all'"
+            >
+              {{ t('today.tasks.filterAll') }}
+            </button>
+            <button
+              v-if="dueTodayCount > 0"
+              type="button"
+              role="tab"
+              class="today-projects__tab"
+              :class="{ 'today-projects__tab--on': taskFilter === 'today' }"
+              :aria-selected="taskFilter === 'today'"
+              @click="taskFilter = 'today'"
+            >
+              {{ t('today.tasks.filterToday') }} {{ dueTodayCount }}
+            </button>
+            <button
+              v-if="overdueCount > 0"
+              type="button"
+              role="tab"
+              class="today-projects__tab today-projects__tab--danger"
+              :class="{ 'today-projects__tab--on': taskFilter === 'overdue' }"
+              :aria-selected="taskFilter === 'overdue'"
+              @click="taskFilter = 'overdue'"
+            >
+              {{ t('today.tasks.filterOverdue') }} {{ overdueCount }}
+            </button>
+          </div>
+          <q-btn flat dense round size="sm" icon="add" :aria-label="t('taskBoard.newTask')" @click="emit('create')">
+            <q-tooltip>{{ t('taskBoard.newTask') }}</q-tooltip>
           </q-btn>
           <router-link class="today-link" to="/tasks">{{ t('today.delegated.viewAll') }}</router-link>
         </span>
       </header>
 
-      <div>
+      <div class="today-tasks__body" @contextmenu.prevent.stop="emit('panelContextmenu', $event)">
         <p v-if="tasksStatus === 'error'" class="today-note today-note--danger" role="alert">
           {{ t('today.tasks.failed') }}
         </p>
-        <p v-else-if="tasksStatus === 'ok' && todo.length === 0" class="today-empty">{{ t('today.tasks.empty') }}</p>
+        <p v-else-if="tasksStatus === 'ok' && visibleTodo.length === 0" class="today-empty">
+          {{ t('today.tasks.empty') }}
+        </p>
         <ul v-else class="tk-list">
           <li
-            v-for="task in todo"
+            v-for="task in visibleTodo"
             :key="task.id"
             @contextmenu.prevent.stop="emit('itemContextmenu', $event, { kind: 'task', task })"
           >
@@ -121,12 +157,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import TaskCard from '../tasks/TaskCard.vue';
 import type { OfficeTaskRow } from '../../features/office/types';
-import { sortMyTasks, type BoardColumn } from '../../features/tasks/board';
-import { OPEN_DOCK_EVENT } from '../../features/tasks/quickAdd';
+import { dueState, sortMyTasks, type BoardColumn } from '../../features/tasks/board';
 import type { Recipient } from '../../features/today/command';
 import type { DelegatedRow } from '../../features/today/logic';
 import type { BlockStatus } from '../../features/today/useTodaySide';
@@ -158,6 +193,7 @@ export type TodayTaskContextTarget =
   | { kind: 'note'; note: OfficeTaskRow };
 
 const emit = defineEmits<{
+  create: [];
   open: [task: OfficeTaskRow | null, run: DelegatedRow | null];
   complete: [task: OfficeTaskRow];
   move: [task: OfficeTaskRow, to: BoardColumn];
@@ -167,20 +203,24 @@ const emit = defineEmits<{
   /** 待验收的验收通过 */
   accept: [row: DelegatedRow];
   itemContextmenu: [event: MouseEvent, target: TodayTaskContextTarget];
+  panelContextmenu: [event: MouseEvent];
 }>();
 
 const { t } = useI18n();
 
+const taskFilter = ref<'all' | 'today' | 'overdue'>('all');
 const sorted = computed(() => sortMyTasks(props.tasks));
 const todo = computed(() => sorted.value.filter((task) => task.status !== 'doing'));
+const dueTodayCount = computed(() => todo.value.filter((tk) => dueState(tk.due_at, props.now) === 'today').length);
+const overdueCount = computed(() => todo.value.filter((tk) => dueState(tk.due_at, props.now) === 'overdue').length);
+const visibleTodo = computed(() => {
+  if (taskFilter.value === 'today') return todo.value.filter((tk) => dueState(tk.due_at, props.now) === 'today');
+  if (taskFilter.value === 'overdue') return todo.value.filter((tk) => dueState(tk.due_at, props.now) === 'overdue');
+  return todo.value;
+});
 const doing = computed(() => sorted.value.filter((task) => task.status === 'doing'));
 const visibleRuns = computed(() => props.delegated.slice(0, MAX_RUN_ROWS));
 const running = computed(() => props.delegated.some((row) => row.state === 'running'));
-
-/** 新任务在底部指令窗里写：+ 只负责把它展开并聚焦 */
-function openDock() {
-  window.dispatchEvent(new CustomEvent(OPEN_DOCK_EVENT));
-}
 
 const byId = computed(() => new Map(props.aiTasks.map((task) => [task.id, task])));
 function aiTask(row: DelegatedRow): OfficeTaskRow | null {

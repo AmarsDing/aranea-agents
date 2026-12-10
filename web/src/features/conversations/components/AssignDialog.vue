@@ -1,71 +1,77 @@
 <template>
   <!--
-    全局交办面板：从指令条、任务页、看板节点等处打开的都是这一个（会话中心页内用的是同一个 CcComposer）。
-    设计：docs/aranea-agents/plan/2026-11-21-任务入口与执行统筹方案.md §4
+    全局统一新建与交办任务弹框：
+    从任务页、今日页、看板节点、底部指令窗「转为任务」等任意入口触发 openAssign 时，
+    统一打开居中模态框 TaskCreateDialog（内置公共级联对象选择面板 AppTargetPickerPopover），不再弹出旧版右侧抽屉。
   -->
-  <!-- 点到面板外面不关：写了一半的要求不该因为手滑丢掉；关闭用右上角的 × 或 Esc -->
-  <q-dialog v-model="open" position="right" full-height no-backdrop-dismiss @hide="req = null">
-    <div class="cc-assign">
-      <CcComposer
-        v-if="req"
-        :key="seq"
-        mode="new"
-        :text="req.text"
-        :files="req.files"
-        :to="req.to"
-        :prefer="req.prefer"
-        :recent="recent"
-        :inputs="[]"
-        :outputs="[]"
-        :can-fleet="canFleet"
-        :presets="fleet.state.presets"
-        :workspaces="fleet.state.workspaces"
-        @close="open = false"
-        @sent="onSent"
-      />
-    </div>
-  </q-dialog>
+  <TaskCreateDialog
+    :open="open"
+    :initial-prefix="req?.text || ''"
+    :initial-files="req?.files || []"
+    :initial-mode="resolvedMode"
+    :initial-to="req?.to || ''"
+    :initial-prefer="req?.prefer || ''"
+    @close="onClose"
+    @created="onCreated"
+  />
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { useFleet } from '../../fleet/useFleet';
+import TaskCreateDialog from '../../../components/tasks/TaskCreateDialog.vue';
+import { CC_REFRESH_EVENT } from '../../chat/composables/useComposerDispatch';
+import type { OfficeTaskRow } from '../../office/types';
+import type { Recipient } from '../../today/command';
 import { COMMAND_DONE_EVENT, type CommandDoneDetail } from '../../today/useCommandRunner';
-import { useNavStore } from '../../../stores/nav';
-import { OPEN_ASSIGN_EVENT, pushRecent, readRecent, type AssignRequest } from '../assign';
-import CcComposer from './CcComposer.vue';
+import { OPEN_ASSIGN_EVENT, pushRecent, type AssignRequest } from '../assign';
 
 const router = useRouter();
-const nav = useNavStore();
-const fleet = useFleet();
-const canFleet = computed(() => nav.permissions.includes('*') || nav.permissions.includes('coding.manage'));
-
 const open = ref(false);
 const req = ref<AssignRequest | null>(null);
-const recent = ref<string[]>([]);
-let seq = 0;
+
+const resolvedMode = computed<'todo' | 'ai'>(() => {
+  if (req.value?.to || req.value?.prefer) return 'ai';
+  return 'todo';
+});
 
 function onOpen(event: Event) {
   req.value = (event as CustomEvent<AssignRequest>).detail ?? {};
-  recent.value = readRecent();
-  seq++;
   open.value = true;
-  // 「几个工具一起做」要运行台的工具和工作区；读不到就只是少这一项
-  if (canFleet.value && !fleet.state.presets.length) void fleet.refreshAll().catch(() => undefined);
 }
 
-async function onSent(r: { anchorId?: string; sessionId?: string; executor: string }) {
-  if (r.executor.startsWith('agent:') || r.executor.startsWith('team:')) pushRecent(r.executor);
+function onClose() {
   open.value = false;
-  // 任务页、今日页、会话中心听这个事件刷新
+  req.value = null;
+}
+
+async function onCreated(payload: {
+  task: OfficeTaskRow;
+  dispatched: boolean;
+  link?: string;
+  warning?: string;
+  recipient?: Recipient | null;
+}) {
+  if (payload.recipient && (payload.recipient.kind === 'agent' || payload.recipient.kind === 'team')) {
+    pushRecent(`${payload.recipient.kind}:${payload.recipient.id}`);
+  }
+  open.value = false;
+  req.value = null;
+
   window.dispatchEvent(
-    new CustomEvent<CommandDoneDetail>(COMMAND_DONE_EVENT, { detail: { intent: 'delegate', task: null } }),
+    new CustomEvent<CommandDoneDetail>(COMMAND_DONE_EVENT, {
+      detail: { intent: payload.dispatched ? 'delegate' : 'task', task: payload.task },
+    }),
   );
-  const targetSession = r.sessionId || r.anchorId || '';
-  const isConversational = Boolean(r.sessionId) || r.executor.startsWith('agent:') || r.executor.startsWith('team:');
-  if (targetSession && isConversational) {
-    await router.push({ name: 'chat', query: { session: targetSession } });
+  window.dispatchEvent(new CustomEvent(CC_REFRESH_EVENT));
+
+  if (payload.dispatched && payload.link && payload.recipient?.kind !== 'tool') {
+    const qIndex = payload.link.indexOf('?');
+    const params = new URLSearchParams(qIndex >= 0 ? payload.link.slice(qIndex + 1) : '');
+    const sid = params.get('session');
+    if (sid) {
+      await router.push({ name: 'chat', query: { session: sid } });
+    }
   }
 }
 

@@ -110,9 +110,10 @@ func launchMode(spec sessionSpec, setting AgentSetting) string {
 // 就绪状态。
 const (
 	ReadyUnknown   = ""
-	ReadyNeedLogin = "need_login"
-	ReadyNeedTrust = "need_trust"
-	ReadyOK        = "ready"
+	ReadyNeedLogin  = "need_login"
+	ReadyNeedTrust  = "need_trust"
+	ReadySelfUpdate = "self_update"
+	ReadyOK         = "ready"
 )
 
 var (
@@ -134,11 +135,12 @@ func setReadiness(id, state string) {
 }
 
 var (
-	loginPatterns = []string{"log in", "login", "sign in", "signing in", "authenticat", "扫码", "二维码", "api key", "not logged in"}
-	trustPatterns = []string{"trust this", "trust the", "trust folder", "trust and continue", "workspace trust"}
+	loginPatterns  = []string{"log in", "login", "sign in", "signing in", "authenticat", "扫码", "二维码", "api key", "not logged in"}
+	trustPatterns  = []string{"trust this", "trust the", "trust folder", "trust and continue", "workspace trust"}
+	updatePatterns = []string{"是否现在更新", "有可用的新版本", "输入 n 跳过并继续", "跳过并继续", "update available", "new version available", "upgrade now"}
 )
 
-// classifyWaiting 判断「等你」的画面是登录、目录信任，还是普通确认框（返回空串）。
+// classifyWaiting 判断「等你」的画面是登录、目录信任、CLI 自更新提示，还是普通确认框（返回空串）。
 func classifyWaiting(screen string) string {
 	s := strings.ToLower(strings.Join(strings.Fields(screen), " "))
 	// 先看目录信任：信任框的说明文字里常带着 login、authenticate 这类字（Qoder 的信任框，2026-11-22 实测被当成了要登录）；
@@ -146,6 +148,11 @@ func classifyWaiting(screen string) string {
 	for _, p := range trustPatterns {
 		if strings.Contains(s, p) {
 			return ReadyNeedTrust
+		}
+	}
+	for _, p := range updatePatterns {
+		if strings.Contains(s, p) {
+			return ReadySelfUpdate
 		}
 	}
 	for _, p := range loginPatterns {

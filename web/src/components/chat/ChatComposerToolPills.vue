@@ -405,6 +405,22 @@ watch(
 .ctp-path
   font-family: var(--nt-font-mono)
 
+.ctp-pop .cct-group
+  padding: var(--nt-space-2) var(--nt-space-3) calc(var(--nt-space-1) / 2)
+  min-height: 0
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.ctp-pop .cct-badge
+  flex: none
+  margin-left: calc(var(--nt-space-1) * 1.5)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  font-weight: 400
+
+.ctp-pop .cct-badge--rec
+  color: var(--nt-accent)
+
 @media (max-width: 640px)
   .ctp-proj__where
     display: none

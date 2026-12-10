@@ -65,8 +65,16 @@ export type KnowledgeWorkbench = ReturnType<typeof createKnowledgeWorkbench>;
 
 export type WorkbenchDraftOptions = { storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>; key: string };
 
-export function createKnowledgeWorkbench(deps?: WorkbenchDeps, drafts?: WorkbenchDraftOptions) {
+/** defaultMode：可编辑文档新开时先进哪个模式。默认 edit（原行为）；知识库页传 preview——那里主要是读。 */
+export type WorkbenchOptions = { defaultMode?: 'edit' | 'preview' };
+
+export function createKnowledgeWorkbench(
+  deps?: WorkbenchDeps,
+  drafts?: WorkbenchDraftOptions,
+  opts?: WorkbenchOptions,
+) {
   const resolved = deps ?? storeWorkbenchDeps();
+  const defaultMode = opts?.defaultMode ?? 'edit';
   const tabs: Ref<WorkbenchTab[]> = ref([]);
   const activeTabId: Ref<string> = ref('');
   /** 待确认的脏关闭（UI 层弹「保存/放弃/取消」） */
@@ -185,7 +193,8 @@ export function createKnowledgeWorkbench(deps?: WorkbenchDeps, drafts?: Workbenc
       sourceMime: d.mime_type,
       relPath: d.rel_path,
       title: baseName(d.rel_path) || d.source,
-      mode: editable ? 'edit' : 'preview',
+      // 恢复未保存草稿时一定进编辑态（有没存的内容要让人看见）；其余按 defaultMode。
+      mode: editable ? (restoring ? 'edit' : defaultMode) : 'preview',
       editable,
       dirty: false,
       saving: false,

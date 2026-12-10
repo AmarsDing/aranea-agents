@@ -21,50 +21,65 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	OfficeMailService_ListAccounts_FullMethodName              = "/kratos.office.v1.OfficeMailService/ListAccounts"
-	OfficeMailService_CreateAccount_FullMethodName             = "/kratos.office.v1.OfficeMailService/CreateAccount"
-	OfficeMailService_UpdateAccount_FullMethodName             = "/kratos.office.v1.OfficeMailService/UpdateAccount"
-	OfficeMailService_DeleteAccount_FullMethodName             = "/kratos.office.v1.OfficeMailService/DeleteAccount"
-	OfficeMailService_SyncAccount_FullMethodName               = "/kratos.office.v1.OfficeMailService/SyncAccount"
-	OfficeMailService_ListMessages_FullMethodName              = "/kratos.office.v1.OfficeMailService/ListMessages"
-	OfficeMailService_GetMessage_FullMethodName                = "/kratos.office.v1.OfficeMailService/GetMessage"
-	OfficeMailService_DeleteMessage_FullMethodName             = "/kratos.office.v1.OfficeMailService/DeleteMessage"
-	OfficeMailService_ListAttachments_FullMethodName           = "/kratos.office.v1.OfficeMailService/ListAttachments"
-	OfficeMailService_GetAttachment_FullMethodName             = "/kratos.office.v1.OfficeMailService/GetAttachment"
-	OfficeMailService_ImportEml_FullMethodName                 = "/kratos.office.v1.OfficeMailService/ImportEml"
-	OfficeMailService_ExportEml_FullMethodName                 = "/kratos.office.v1.OfficeMailService/ExportEml"
-	OfficeMailService_MailToTask_FullMethodName                = "/kratos.office.v1.OfficeMailService/MailToTask"
-	OfficeMailService_AttachmentToKnowledge_FullMethodName     = "/kratos.office.v1.OfficeMailService/AttachmentToKnowledge"
-	OfficeMailService_SendMail_FullMethodName                  = "/kratos.office.v1.OfficeMailService/SendMail"
-	OfficeMailService_SaveDraft_FullMethodName                 = "/kratos.office.v1.OfficeMailService/SaveDraft"
-	OfficeMailService_GetMailboxSummary_FullMethodName         = "/kratos.office.v1.OfficeMailService/GetMailboxSummary"
-	OfficeMailService_MarkMessages_FullMethodName              = "/kratos.office.v1.OfficeMailService/MarkMessages"
-	OfficeMailService_MarkAllRead_FullMethodName               = "/kratos.office.v1.OfficeMailService/MarkAllRead"
-	OfficeMailService_ListThread_FullMethodName                = "/kratos.office.v1.OfficeMailService/ListThread"
-	OfficeMailService_SuggestContacts_FullMethodName           = "/kratos.office.v1.OfficeMailService/SuggestContacts"
-	OfficeMailService_ListBlockedSenders_FullMethodName        = "/kratos.office.v1.OfficeMailService/ListBlockedSenders"
-	OfficeMailService_BlockSender_FullMethodName               = "/kratos.office.v1.OfficeMailService/BlockSender"
-	OfficeMailService_UnblockSender_FullMethodName             = "/kratos.office.v1.OfficeMailService/UnblockSender"
-	OfficeMailService_PurgeMessages_FullMethodName             = "/kratos.office.v1.OfficeMailService/PurgeMessages"
-	OfficeMailService_DetectProvider_FullMethodName            = "/kratos.office.v1.OfficeMailService/DetectProvider"
-	OfficeMailService_ListProviders_FullMethodName             = "/kratos.office.v1.OfficeMailService/ListProviders"
-	OfficeMailService_TestAccount_FullMethodName               = "/kratos.office.v1.OfficeMailService/TestAccount"
-	OfficeMailService_TriggerDigest_FullMethodName             = "/kratos.office.v1.OfficeMailService/TriggerDigest"
-	OfficeMailService_ClassifyMessage_FullMethodName           = "/kratos.office.v1.OfficeMailService/ClassifyMessage"
-	OfficeMailService_GenerateReplyDraft_FullMethodName        = "/kratos.office.v1.OfficeMailService/GenerateReplyDraft"
-	OfficeMailService_ListOfficeTasks_FullMethodName           = "/kratos.office.v1.OfficeMailService/ListOfficeTasks"
-	OfficeMailService_CreateOfficeTask_FullMethodName          = "/kratos.office.v1.OfficeMailService/CreateOfficeTask"
-	OfficeMailService_SetOfficeTaskStatus_FullMethodName       = "/kratos.office.v1.OfficeMailService/SetOfficeTaskStatus"
-	OfficeMailService_UpdateOfficeTask_FullMethodName          = "/kratos.office.v1.OfficeMailService/UpdateOfficeTask"
-	OfficeMailService_AssignOfficeTask_FullMethodName          = "/kratos.office.v1.OfficeMailService/AssignOfficeTask"
-	OfficeMailService_DeleteOfficeTask_FullMethodName          = "/kratos.office.v1.OfficeMailService/DeleteOfficeTask"
-	OfficeMailService_ListOfficeTaskFiles_FullMethodName       = "/kratos.office.v1.OfficeMailService/ListOfficeTaskFiles"
-	OfficeMailService_UploadOfficeTaskFile_FullMethodName      = "/kratos.office.v1.OfficeMailService/UploadOfficeTaskFile"
-	OfficeMailService_DownloadOfficeTaskFile_FullMethodName    = "/kratos.office.v1.OfficeMailService/DownloadOfficeTaskFile"
-	OfficeMailService_DeleteOfficeTaskFile_FullMethodName      = "/kratos.office.v1.OfficeMailService/DeleteOfficeTaskFile"
-	OfficeMailService_ListOfficeTaskExecutions_FullMethodName  = "/kratos.office.v1.OfficeMailService/ListOfficeTaskExecutions"
-	OfficeMailService_AddOfficeTaskExecution_FullMethodName    = "/kratos.office.v1.OfficeMailService/AddOfficeTaskExecution"
-	OfficeMailService_RemoveOfficeTaskExecution_FullMethodName = "/kratos.office.v1.OfficeMailService/RemoveOfficeTaskExecution"
+	OfficeMailService_ListAccounts_FullMethodName                 = "/kratos.office.v1.OfficeMailService/ListAccounts"
+	OfficeMailService_CreateAccount_FullMethodName                = "/kratos.office.v1.OfficeMailService/CreateAccount"
+	OfficeMailService_UpdateAccount_FullMethodName                = "/kratos.office.v1.OfficeMailService/UpdateAccount"
+	OfficeMailService_DeleteAccount_FullMethodName                = "/kratos.office.v1.OfficeMailService/DeleteAccount"
+	OfficeMailService_SyncAccount_FullMethodName                  = "/kratos.office.v1.OfficeMailService/SyncAccount"
+	OfficeMailService_ListMessages_FullMethodName                 = "/kratos.office.v1.OfficeMailService/ListMessages"
+	OfficeMailService_GetMessage_FullMethodName                   = "/kratos.office.v1.OfficeMailService/GetMessage"
+	OfficeMailService_DeleteMessage_FullMethodName                = "/kratos.office.v1.OfficeMailService/DeleteMessage"
+	OfficeMailService_ListAttachments_FullMethodName              = "/kratos.office.v1.OfficeMailService/ListAttachments"
+	OfficeMailService_GetAttachment_FullMethodName                = "/kratos.office.v1.OfficeMailService/GetAttachment"
+	OfficeMailService_ImportEml_FullMethodName                    = "/kratos.office.v1.OfficeMailService/ImportEml"
+	OfficeMailService_ExportEml_FullMethodName                    = "/kratos.office.v1.OfficeMailService/ExportEml"
+	OfficeMailService_MailToTask_FullMethodName                   = "/kratos.office.v1.OfficeMailService/MailToTask"
+	OfficeMailService_AttachmentToKnowledge_FullMethodName        = "/kratos.office.v1.OfficeMailService/AttachmentToKnowledge"
+	OfficeMailService_SendMail_FullMethodName                     = "/kratos.office.v1.OfficeMailService/SendMail"
+	OfficeMailService_SaveDraft_FullMethodName                    = "/kratos.office.v1.OfficeMailService/SaveDraft"
+	OfficeMailService_GetMailboxSummary_FullMethodName            = "/kratos.office.v1.OfficeMailService/GetMailboxSummary"
+	OfficeMailService_MarkMessages_FullMethodName                 = "/kratos.office.v1.OfficeMailService/MarkMessages"
+	OfficeMailService_MarkAllRead_FullMethodName                  = "/kratos.office.v1.OfficeMailService/MarkAllRead"
+	OfficeMailService_ListThread_FullMethodName                   = "/kratos.office.v1.OfficeMailService/ListThread"
+	OfficeMailService_SuggestContacts_FullMethodName              = "/kratos.office.v1.OfficeMailService/SuggestContacts"
+	OfficeMailService_ListBlockedSenders_FullMethodName           = "/kratos.office.v1.OfficeMailService/ListBlockedSenders"
+	OfficeMailService_BlockSender_FullMethodName                  = "/kratos.office.v1.OfficeMailService/BlockSender"
+	OfficeMailService_UnblockSender_FullMethodName                = "/kratos.office.v1.OfficeMailService/UnblockSender"
+	OfficeMailService_PurgeMessages_FullMethodName                = "/kratos.office.v1.OfficeMailService/PurgeMessages"
+	OfficeMailService_DetectProvider_FullMethodName               = "/kratos.office.v1.OfficeMailService/DetectProvider"
+	OfficeMailService_ListProviders_FullMethodName                = "/kratos.office.v1.OfficeMailService/ListProviders"
+	OfficeMailService_TestAccount_FullMethodName                  = "/kratos.office.v1.OfficeMailService/TestAccount"
+	OfficeMailService_TriggerDigest_FullMethodName                = "/kratos.office.v1.OfficeMailService/TriggerDigest"
+	OfficeMailService_ClassifyMessage_FullMethodName              = "/kratos.office.v1.OfficeMailService/ClassifyMessage"
+	OfficeMailService_GenerateReplyDraft_FullMethodName           = "/kratos.office.v1.OfficeMailService/GenerateReplyDraft"
+	OfficeMailService_ComposeAssist_FullMethodName                = "/kratos.office.v1.OfficeMailService/ComposeAssist"
+	OfficeMailService_ListContacts_FullMethodName                 = "/kratos.office.v1.OfficeMailService/ListContacts"
+	OfficeMailService_UpsertContact_FullMethodName                = "/kratos.office.v1.OfficeMailService/UpsertContact"
+	OfficeMailService_DeleteContact_FullMethodName                = "/kratos.office.v1.OfficeMailService/DeleteContact"
+	OfficeMailService_SyncContacts_FullMethodName                 = "/kratos.office.v1.OfficeMailService/SyncContacts"
+	OfficeMailService_ImportContacts_FullMethodName               = "/kratos.office.v1.OfficeMailService/ImportContacts"
+	OfficeMailService_ListOfficeTasks_FullMethodName              = "/kratos.office.v1.OfficeMailService/ListOfficeTasks"
+	OfficeMailService_CreateOfficeTask_FullMethodName             = "/kratos.office.v1.OfficeMailService/CreateOfficeTask"
+	OfficeMailService_SetOfficeTaskStatus_FullMethodName          = "/kratos.office.v1.OfficeMailService/SetOfficeTaskStatus"
+	OfficeMailService_UpdateOfficeTask_FullMethodName             = "/kratos.office.v1.OfficeMailService/UpdateOfficeTask"
+	OfficeMailService_AssignOfficeTask_FullMethodName             = "/kratos.office.v1.OfficeMailService/AssignOfficeTask"
+	OfficeMailService_DeleteOfficeTask_FullMethodName             = "/kratos.office.v1.OfficeMailService/DeleteOfficeTask"
+	OfficeMailService_ListOfficeTaskFiles_FullMethodName          = "/kratos.office.v1.OfficeMailService/ListOfficeTaskFiles"
+	OfficeMailService_UploadOfficeTaskFile_FullMethodName         = "/kratos.office.v1.OfficeMailService/UploadOfficeTaskFile"
+	OfficeMailService_DownloadOfficeTaskFile_FullMethodName       = "/kratos.office.v1.OfficeMailService/DownloadOfficeTaskFile"
+	OfficeMailService_DeleteOfficeTaskFile_FullMethodName         = "/kratos.office.v1.OfficeMailService/DeleteOfficeTaskFile"
+	OfficeMailService_ListOfficeTaskExecutions_FullMethodName     = "/kratos.office.v1.OfficeMailService/ListOfficeTaskExecutions"
+	OfficeMailService_AddOfficeTaskExecution_FullMethodName       = "/kratos.office.v1.OfficeMailService/AddOfficeTaskExecution"
+	OfficeMailService_RemoveOfficeTaskExecution_FullMethodName    = "/kratos.office.v1.OfficeMailService/RemoveOfficeTaskExecution"
+	OfficeMailService_ListOfficeProjects_FullMethodName           = "/kratos.office.v1.OfficeMailService/ListOfficeProjects"
+	OfficeMailService_GetOfficeProject_FullMethodName             = "/kratos.office.v1.OfficeMailService/GetOfficeProject"
+	OfficeMailService_CreateOfficeProject_FullMethodName          = "/kratos.office.v1.OfficeMailService/CreateOfficeProject"
+	OfficeMailService_UpdateOfficeProject_FullMethodName          = "/kratos.office.v1.OfficeMailService/UpdateOfficeProject"
+	OfficeMailService_SetOfficeProjectStage_FullMethodName        = "/kratos.office.v1.OfficeMailService/SetOfficeProjectStage"
+	OfficeMailService_DeleteOfficeProject_FullMethodName          = "/kratos.office.v1.OfficeMailService/DeleteOfficeProject"
+	OfficeMailService_AddOfficeProjectMilestone_FullMethodName    = "/kratos.office.v1.OfficeMailService/AddOfficeProjectMilestone"
+	OfficeMailService_UpdateOfficeProjectMilestone_FullMethodName = "/kratos.office.v1.OfficeMailService/UpdateOfficeProjectMilestone"
+	OfficeMailService_DeleteOfficeProjectMilestone_FullMethodName = "/kratos.office.v1.OfficeMailService/DeleteOfficeProjectMilestone"
 )
 
 // OfficeMailServiceClient is the client API for OfficeMailService service.
@@ -110,6 +125,12 @@ type OfficeMailServiceClient interface {
 	TriggerDigest(ctx context.Context, in *TriggerDigestRequest, opts ...grpc.CallOption) (*TriggerDigestResponse, error)
 	ClassifyMessage(ctx context.Context, in *ClassifyMessageRequest, opts ...grpc.CallOption) (*ClassifyMessageResponse, error)
 	GenerateReplyDraft(ctx context.Context, in *GenerateReplyDraftRequest, opts ...grpc.CallOption) (*GenerateReplyDraftResponse, error)
+	ComposeAssist(ctx context.Context, in *ComposeAssistRequest, opts ...grpc.CallOption) (*ComposeAssistResponse, error)
+	ListContacts(ctx context.Context, in *ListContactsRequest, opts ...grpc.CallOption) (*ListContactsResponse, error)
+	UpsertContact(ctx context.Context, in *UpsertContactRequest, opts ...grpc.CallOption) (*MailContact, error)
+	DeleteContact(ctx context.Context, in *DeleteContactRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	SyncContacts(ctx context.Context, in *SyncContactsRequest, opts ...grpc.CallOption) (*SyncContactsResponse, error)
+	ImportContacts(ctx context.Context, in *ImportContactsRequest, opts ...grpc.CallOption) (*ImportContactsResponse, error)
 	// 个人任务（工作台「我的任务」）：只读写调用者本人的任务，仅需登录。
 	ListOfficeTasks(ctx context.Context, in *ListOfficeTasksRequest, opts ...grpc.CallOption) (*ListOfficeTasksResponse, error)
 	CreateOfficeTask(ctx context.Context, in *CreateOfficeTaskRequest, opts ...grpc.CallOption) (*OfficeTask, error)
@@ -129,6 +150,16 @@ type OfficeMailServiceClient interface {
 	// AddOfficeTaskExecution 把一条执行记录挂到任务下；重复挂同一条是幂等的。
 	AddOfficeTaskExecution(ctx context.Context, in *AddOfficeTaskExecutionRequest, opts ...grpc.CallOption) (*OfficeTaskExecution, error)
 	RemoveOfficeTaskExecution(ctx context.Context, in *OfficeTaskExecutionRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// 工作台 › 项目（五阶段生命周期 + 三态健康度 + 里程碑）：只读写调用者本人项目，仅需登录。
+	ListOfficeProjects(ctx context.Context, in *ListOfficeProjectsRequest, opts ...grpc.CallOption) (*ListOfficeProjectsResponse, error)
+	GetOfficeProject(ctx context.Context, in *GetOfficeProjectRequest, opts ...grpc.CallOption) (*OfficeProject, error)
+	CreateOfficeProject(ctx context.Context, in *CreateOfficeProjectRequest, opts ...grpc.CallOption) (*OfficeProject, error)
+	UpdateOfficeProject(ctx context.Context, in *UpdateOfficeProjectRequest, opts ...grpc.CallOption) (*OfficeProject, error)
+	SetOfficeProjectStage(ctx context.Context, in *SetOfficeProjectStageRequest, opts ...grpc.CallOption) (*OfficeProject, error)
+	DeleteOfficeProject(ctx context.Context, in *DeleteOfficeProjectRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	AddOfficeProjectMilestone(ctx context.Context, in *AddOfficeProjectMilestoneRequest, opts ...grpc.CallOption) (*OfficeProjectMilestone, error)
+	UpdateOfficeProjectMilestone(ctx context.Context, in *UpdateOfficeProjectMilestoneRequest, opts ...grpc.CallOption) (*OfficeProjectMilestone, error)
+	DeleteOfficeProjectMilestone(ctx context.Context, in *DeleteOfficeProjectMilestoneRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type officeMailServiceClient struct {
@@ -449,6 +480,66 @@ func (c *officeMailServiceClient) GenerateReplyDraft(ctx context.Context, in *Ge
 	return out, nil
 }
 
+func (c *officeMailServiceClient) ComposeAssist(ctx context.Context, in *ComposeAssistRequest, opts ...grpc.CallOption) (*ComposeAssistResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ComposeAssistResponse)
+	err := c.cc.Invoke(ctx, OfficeMailService_ComposeAssist_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *officeMailServiceClient) ListContacts(ctx context.Context, in *ListContactsRequest, opts ...grpc.CallOption) (*ListContactsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListContactsResponse)
+	err := c.cc.Invoke(ctx, OfficeMailService_ListContacts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *officeMailServiceClient) UpsertContact(ctx context.Context, in *UpsertContactRequest, opts ...grpc.CallOption) (*MailContact, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MailContact)
+	err := c.cc.Invoke(ctx, OfficeMailService_UpsertContact_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *officeMailServiceClient) DeleteContact(ctx context.Context, in *DeleteContactRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, OfficeMailService_DeleteContact_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *officeMailServiceClient) SyncContacts(ctx context.Context, in *SyncContactsRequest, opts ...grpc.CallOption) (*SyncContactsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SyncContactsResponse)
+	err := c.cc.Invoke(ctx, OfficeMailService_SyncContacts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *officeMailServiceClient) ImportContacts(ctx context.Context, in *ImportContactsRequest, opts ...grpc.CallOption) (*ImportContactsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ImportContactsResponse)
+	err := c.cc.Invoke(ctx, OfficeMailService_ImportContacts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *officeMailServiceClient) ListOfficeTasks(ctx context.Context, in *ListOfficeTasksRequest, opts ...grpc.CallOption) (*ListOfficeTasksResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListOfficeTasksResponse)
@@ -579,6 +670,96 @@ func (c *officeMailServiceClient) RemoveOfficeTaskExecution(ctx context.Context,
 	return out, nil
 }
 
+func (c *officeMailServiceClient) ListOfficeProjects(ctx context.Context, in *ListOfficeProjectsRequest, opts ...grpc.CallOption) (*ListOfficeProjectsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListOfficeProjectsResponse)
+	err := c.cc.Invoke(ctx, OfficeMailService_ListOfficeProjects_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *officeMailServiceClient) GetOfficeProject(ctx context.Context, in *GetOfficeProjectRequest, opts ...grpc.CallOption) (*OfficeProject, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OfficeProject)
+	err := c.cc.Invoke(ctx, OfficeMailService_GetOfficeProject_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *officeMailServiceClient) CreateOfficeProject(ctx context.Context, in *CreateOfficeProjectRequest, opts ...grpc.CallOption) (*OfficeProject, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OfficeProject)
+	err := c.cc.Invoke(ctx, OfficeMailService_CreateOfficeProject_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *officeMailServiceClient) UpdateOfficeProject(ctx context.Context, in *UpdateOfficeProjectRequest, opts ...grpc.CallOption) (*OfficeProject, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OfficeProject)
+	err := c.cc.Invoke(ctx, OfficeMailService_UpdateOfficeProject_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *officeMailServiceClient) SetOfficeProjectStage(ctx context.Context, in *SetOfficeProjectStageRequest, opts ...grpc.CallOption) (*OfficeProject, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OfficeProject)
+	err := c.cc.Invoke(ctx, OfficeMailService_SetOfficeProjectStage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *officeMailServiceClient) DeleteOfficeProject(ctx context.Context, in *DeleteOfficeProjectRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, OfficeMailService_DeleteOfficeProject_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *officeMailServiceClient) AddOfficeProjectMilestone(ctx context.Context, in *AddOfficeProjectMilestoneRequest, opts ...grpc.CallOption) (*OfficeProjectMilestone, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OfficeProjectMilestone)
+	err := c.cc.Invoke(ctx, OfficeMailService_AddOfficeProjectMilestone_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *officeMailServiceClient) UpdateOfficeProjectMilestone(ctx context.Context, in *UpdateOfficeProjectMilestoneRequest, opts ...grpc.CallOption) (*OfficeProjectMilestone, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OfficeProjectMilestone)
+	err := c.cc.Invoke(ctx, OfficeMailService_UpdateOfficeProjectMilestone_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *officeMailServiceClient) DeleteOfficeProjectMilestone(ctx context.Context, in *DeleteOfficeProjectMilestoneRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, OfficeMailService_DeleteOfficeProjectMilestone_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // OfficeMailServiceServer is the server API for OfficeMailService service.
 // All implementations must embed UnimplementedOfficeMailServiceServer
 // for forward compatibility.
@@ -622,6 +803,12 @@ type OfficeMailServiceServer interface {
 	TriggerDigest(context.Context, *TriggerDigestRequest) (*TriggerDigestResponse, error)
 	ClassifyMessage(context.Context, *ClassifyMessageRequest) (*ClassifyMessageResponse, error)
 	GenerateReplyDraft(context.Context, *GenerateReplyDraftRequest) (*GenerateReplyDraftResponse, error)
+	ComposeAssist(context.Context, *ComposeAssistRequest) (*ComposeAssistResponse, error)
+	ListContacts(context.Context, *ListContactsRequest) (*ListContactsResponse, error)
+	UpsertContact(context.Context, *UpsertContactRequest) (*MailContact, error)
+	DeleteContact(context.Context, *DeleteContactRequest) (*emptypb.Empty, error)
+	SyncContacts(context.Context, *SyncContactsRequest) (*SyncContactsResponse, error)
+	ImportContacts(context.Context, *ImportContactsRequest) (*ImportContactsResponse, error)
 	// 个人任务（工作台「我的任务」）：只读写调用者本人的任务，仅需登录。
 	ListOfficeTasks(context.Context, *ListOfficeTasksRequest) (*ListOfficeTasksResponse, error)
 	CreateOfficeTask(context.Context, *CreateOfficeTaskRequest) (*OfficeTask, error)
@@ -641,6 +828,16 @@ type OfficeMailServiceServer interface {
 	// AddOfficeTaskExecution 把一条执行记录挂到任务下；重复挂同一条是幂等的。
 	AddOfficeTaskExecution(context.Context, *AddOfficeTaskExecutionRequest) (*OfficeTaskExecution, error)
 	RemoveOfficeTaskExecution(context.Context, *OfficeTaskExecutionRequest) (*emptypb.Empty, error)
+	// 工作台 › 项目（五阶段生命周期 + 三态健康度 + 里程碑）：只读写调用者本人项目，仅需登录。
+	ListOfficeProjects(context.Context, *ListOfficeProjectsRequest) (*ListOfficeProjectsResponse, error)
+	GetOfficeProject(context.Context, *GetOfficeProjectRequest) (*OfficeProject, error)
+	CreateOfficeProject(context.Context, *CreateOfficeProjectRequest) (*OfficeProject, error)
+	UpdateOfficeProject(context.Context, *UpdateOfficeProjectRequest) (*OfficeProject, error)
+	SetOfficeProjectStage(context.Context, *SetOfficeProjectStageRequest) (*OfficeProject, error)
+	DeleteOfficeProject(context.Context, *DeleteOfficeProjectRequest) (*emptypb.Empty, error)
+	AddOfficeProjectMilestone(context.Context, *AddOfficeProjectMilestoneRequest) (*OfficeProjectMilestone, error)
+	UpdateOfficeProjectMilestone(context.Context, *UpdateOfficeProjectMilestoneRequest) (*OfficeProjectMilestone, error)
+	DeleteOfficeProjectMilestone(context.Context, *DeleteOfficeProjectMilestoneRequest) (*emptypb.Empty, error)
 	mustEmbedUnimplementedOfficeMailServiceServer()
 }
 
@@ -744,6 +941,24 @@ func (UnimplementedOfficeMailServiceServer) ClassifyMessage(context.Context, *Cl
 func (UnimplementedOfficeMailServiceServer) GenerateReplyDraft(context.Context, *GenerateReplyDraftRequest) (*GenerateReplyDraftResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GenerateReplyDraft not implemented")
 }
+func (UnimplementedOfficeMailServiceServer) ComposeAssist(context.Context, *ComposeAssistRequest) (*ComposeAssistResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ComposeAssist not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) ListContacts(context.Context, *ListContactsRequest) (*ListContactsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListContacts not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) UpsertContact(context.Context, *UpsertContactRequest) (*MailContact, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpsertContact not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) DeleteContact(context.Context, *DeleteContactRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteContact not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) SyncContacts(context.Context, *SyncContactsRequest) (*SyncContactsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SyncContacts not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) ImportContacts(context.Context, *ImportContactsRequest) (*ImportContactsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ImportContacts not implemented")
+}
 func (UnimplementedOfficeMailServiceServer) ListOfficeTasks(context.Context, *ListOfficeTasksRequest) (*ListOfficeTasksResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListOfficeTasks not implemented")
 }
@@ -782,6 +997,33 @@ func (UnimplementedOfficeMailServiceServer) AddOfficeTaskExecution(context.Conte
 }
 func (UnimplementedOfficeMailServiceServer) RemoveOfficeTaskExecution(context.Context, *OfficeTaskExecutionRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveOfficeTaskExecution not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) ListOfficeProjects(context.Context, *ListOfficeProjectsRequest) (*ListOfficeProjectsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListOfficeProjects not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) GetOfficeProject(context.Context, *GetOfficeProjectRequest) (*OfficeProject, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetOfficeProject not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) CreateOfficeProject(context.Context, *CreateOfficeProjectRequest) (*OfficeProject, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateOfficeProject not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) UpdateOfficeProject(context.Context, *UpdateOfficeProjectRequest) (*OfficeProject, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateOfficeProject not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) SetOfficeProjectStage(context.Context, *SetOfficeProjectStageRequest) (*OfficeProject, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetOfficeProjectStage not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) DeleteOfficeProject(context.Context, *DeleteOfficeProjectRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteOfficeProject not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) AddOfficeProjectMilestone(context.Context, *AddOfficeProjectMilestoneRequest) (*OfficeProjectMilestone, error) {
+	return nil, status.Error(codes.Unimplemented, "method AddOfficeProjectMilestone not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) UpdateOfficeProjectMilestone(context.Context, *UpdateOfficeProjectMilestoneRequest) (*OfficeProjectMilestone, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateOfficeProjectMilestone not implemented")
+}
+func (UnimplementedOfficeMailServiceServer) DeleteOfficeProjectMilestone(context.Context, *DeleteOfficeProjectMilestoneRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteOfficeProjectMilestone not implemented")
 }
 func (UnimplementedOfficeMailServiceServer) mustEmbedUnimplementedOfficeMailServiceServer() {}
 func (UnimplementedOfficeMailServiceServer) testEmbeddedByValue()                           {}
@@ -1362,6 +1604,114 @@ func _OfficeMailService_GenerateReplyDraft_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _OfficeMailService_ComposeAssist_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ComposeAssistRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).ComposeAssist(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_ComposeAssist_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).ComposeAssist(ctx, req.(*ComposeAssistRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OfficeMailService_ListContacts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListContactsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).ListContacts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_ListContacts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).ListContacts(ctx, req.(*ListContactsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OfficeMailService_UpsertContact_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpsertContactRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).UpsertContact(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_UpsertContact_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).UpsertContact(ctx, req.(*UpsertContactRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OfficeMailService_DeleteContact_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteContactRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).DeleteContact(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_DeleteContact_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).DeleteContact(ctx, req.(*DeleteContactRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OfficeMailService_SyncContacts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SyncContactsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).SyncContacts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_SyncContacts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).SyncContacts(ctx, req.(*SyncContactsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OfficeMailService_ImportContacts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ImportContactsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).ImportContacts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_ImportContacts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).ImportContacts(ctx, req.(*ImportContactsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _OfficeMailService_ListOfficeTasks_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListOfficeTasksRequest)
 	if err := dec(in); err != nil {
@@ -1596,6 +1946,168 @@ func _OfficeMailService_RemoveOfficeTaskExecution_Handler(srv interface{}, ctx c
 	return interceptor(ctx, in, info, handler)
 }
 
+func _OfficeMailService_ListOfficeProjects_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListOfficeProjectsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).ListOfficeProjects(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_ListOfficeProjects_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).ListOfficeProjects(ctx, req.(*ListOfficeProjectsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OfficeMailService_GetOfficeProject_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetOfficeProjectRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).GetOfficeProject(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_GetOfficeProject_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).GetOfficeProject(ctx, req.(*GetOfficeProjectRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OfficeMailService_CreateOfficeProject_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateOfficeProjectRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).CreateOfficeProject(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_CreateOfficeProject_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).CreateOfficeProject(ctx, req.(*CreateOfficeProjectRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OfficeMailService_UpdateOfficeProject_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateOfficeProjectRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).UpdateOfficeProject(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_UpdateOfficeProject_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).UpdateOfficeProject(ctx, req.(*UpdateOfficeProjectRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OfficeMailService_SetOfficeProjectStage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetOfficeProjectStageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).SetOfficeProjectStage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_SetOfficeProjectStage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).SetOfficeProjectStage(ctx, req.(*SetOfficeProjectStageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OfficeMailService_DeleteOfficeProject_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteOfficeProjectRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).DeleteOfficeProject(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_DeleteOfficeProject_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).DeleteOfficeProject(ctx, req.(*DeleteOfficeProjectRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OfficeMailService_AddOfficeProjectMilestone_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AddOfficeProjectMilestoneRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).AddOfficeProjectMilestone(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_AddOfficeProjectMilestone_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).AddOfficeProjectMilestone(ctx, req.(*AddOfficeProjectMilestoneRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OfficeMailService_UpdateOfficeProjectMilestone_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateOfficeProjectMilestoneRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).UpdateOfficeProjectMilestone(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_UpdateOfficeProjectMilestone_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).UpdateOfficeProjectMilestone(ctx, req.(*UpdateOfficeProjectMilestoneRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OfficeMailService_DeleteOfficeProjectMilestone_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteOfficeProjectMilestoneRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OfficeMailServiceServer).DeleteOfficeProjectMilestone(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OfficeMailService_DeleteOfficeProjectMilestone_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OfficeMailServiceServer).DeleteOfficeProjectMilestone(ctx, req.(*DeleteOfficeProjectMilestoneRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // OfficeMailService_ServiceDesc is the grpc.ServiceDesc for OfficeMailService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1728,6 +2240,30 @@ var OfficeMailService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _OfficeMailService_GenerateReplyDraft_Handler,
 		},
 		{
+			MethodName: "ComposeAssist",
+			Handler:    _OfficeMailService_ComposeAssist_Handler,
+		},
+		{
+			MethodName: "ListContacts",
+			Handler:    _OfficeMailService_ListContacts_Handler,
+		},
+		{
+			MethodName: "UpsertContact",
+			Handler:    _OfficeMailService_UpsertContact_Handler,
+		},
+		{
+			MethodName: "DeleteContact",
+			Handler:    _OfficeMailService_DeleteContact_Handler,
+		},
+		{
+			MethodName: "SyncContacts",
+			Handler:    _OfficeMailService_SyncContacts_Handler,
+		},
+		{
+			MethodName: "ImportContacts",
+			Handler:    _OfficeMailService_ImportContacts_Handler,
+		},
+		{
 			MethodName: "ListOfficeTasks",
 			Handler:    _OfficeMailService_ListOfficeTasks_Handler,
 		},
@@ -1778,6 +2314,42 @@ var OfficeMailService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RemoveOfficeTaskExecution",
 			Handler:    _OfficeMailService_RemoveOfficeTaskExecution_Handler,
+		},
+		{
+			MethodName: "ListOfficeProjects",
+			Handler:    _OfficeMailService_ListOfficeProjects_Handler,
+		},
+		{
+			MethodName: "GetOfficeProject",
+			Handler:    _OfficeMailService_GetOfficeProject_Handler,
+		},
+		{
+			MethodName: "CreateOfficeProject",
+			Handler:    _OfficeMailService_CreateOfficeProject_Handler,
+		},
+		{
+			MethodName: "UpdateOfficeProject",
+			Handler:    _OfficeMailService_UpdateOfficeProject_Handler,
+		},
+		{
+			MethodName: "SetOfficeProjectStage",
+			Handler:    _OfficeMailService_SetOfficeProjectStage_Handler,
+		},
+		{
+			MethodName: "DeleteOfficeProject",
+			Handler:    _OfficeMailService_DeleteOfficeProject_Handler,
+		},
+		{
+			MethodName: "AddOfficeProjectMilestone",
+			Handler:    _OfficeMailService_AddOfficeProjectMilestone_Handler,
+		},
+		{
+			MethodName: "UpdateOfficeProjectMilestone",
+			Handler:    _OfficeMailService_UpdateOfficeProjectMilestone_Handler,
+		},
+		{
+			MethodName: "DeleteOfficeProjectMilestone",
+			Handler:    _OfficeMailService_DeleteOfficeProjectMilestone_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

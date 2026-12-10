@@ -530,7 +530,12 @@ func (s *BoardService) loadUsage(ctx context.Context) ([]orggraph.Usage, error) 
 	out := make([]orggraph.Usage, 0, len(res.GetItems()))
 	for _, row := range res.GetItems() {
 		if row.GetAgentId() != "" {
-			out = append(out, orggraph.Usage{AgentID: row.GetAgentId(), Calls: int64(row.GetCallCount()), CostMicro: row.GetTotalCostMicroUsd()})
+			out = append(out, orggraph.Usage{
+				AgentID:   row.GetAgentId(),
+				Calls:     int64(row.GetCallCount()),
+				Tokens:    row.GetTotalTokens(),
+				CostMicro: row.GetTotalCostMicroUsd(),
+			})
 		}
 	}
 	return out, nil

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -318,5 +319,83 @@ func TestIngestDocument_AssetCompensatedOnCreateFailure(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("asset must be compensated on create failure, found %d orphan(s)", len(entries))
+	}
+}
+
+func TestKnowledgeService_ServeUpdateDocumentAsset_VaultBacksUpToTrash(t *testing.T) {
+	root := t.TempDir()
+	svc, repo := newAssetService(t, t.TempDir())
+	if _, err := repo.CreateCollection(context.Background(), biz.KnowledgeCollection{
+		ID: "c1", Name: "vault", RootPath: root, VaultBackend: "local", Workspace: workspace.DefaultWorkspaceID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	origZip := []byte("PK\x03\x04orig-docx-bytes")
+	if err := os.WriteFile(filepath.Join(root, "plan.docx"), origZip, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.CreateDocument(context.Background(), biz.KnowledgeDocument{
+		ID: "d1", CollectionID: "c1", RelPath: "plan.docx", Source: "plan.docx",
+		MimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", Status: "indexed",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	nextZip := []byte("PK\x03\x04edited-docx-bytes-v2")
+	req := httptest.NewRequest(http.MethodPut, "/v1/knowledge/documents/d1/asset", bytes.NewReader(nextZip))
+	req.Header.Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+	rec := httptest.NewRecorder()
+	svc.ServeUpdateDocumentAsset(rec, req, "d1")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	diskBytes, err := os.ReadFile(filepath.Join(root, "plan.docx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(diskBytes, nextZip) {
+		t.Fatalf("disk content = %q, want %q", string(diskBytes), string(nextZip))
+	}
+	trashEntries, err := os.ReadDir(filepath.Join(root, ".aranea", "trash"))
+	if err != nil || len(trashEntries) == 0 {
+		t.Fatalf("expected previous version backed up in .aranea/trash, err=%v count=%d", err, len(trashEntries))
+	}
+}
+
+func TestKnowledgeService_ServeUpdateDocumentAsset_TeamAssetStore(t *testing.T) {
+	assetRoot := t.TempDir()
+	svc, repo := newAssetService(t, assetRoot)
+	if _, err := repo.CreateCollection(context.Background(), biz.KnowledgeCollection{
+		ID: "ct1", Name: "team-col", VaultBackend: "team", Workspace: workspace.DefaultWorkspaceID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	origZip := []byte("PK\x03\x04orig-xlsx")
+	uri, err := knowledge.NewAssetStore(assetRoot).Save("dt1", "sheet.xlsx", origZip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.CreateDocument(context.Background(), biz.KnowledgeDocument{
+		ID: "dt1", CollectionID: "ct1", Source: "sheet.xlsx", AssetURI: uri,
+		MimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Status: "indexed",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	nextZip := []byte("PK\x03\x04updated-xlsx-v2")
+	req := httptest.NewRequest(http.MethodPut, "/v1/knowledge/documents/dt1/asset", bytes.NewReader(nextZip))
+	req.Header.Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	rec := httptest.NewRecorder()
+	svc.ServeUpdateDocumentAsset(rec, req, "dt1")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	getReq := httptest.NewRequest(http.MethodGet, "/v1/knowledge/documents/dt1/asset", nil)
+	getRec := httptest.NewRecorder()
+	svc.ServeDocumentAsset(getRec, getReq, "dt1")
+	if getRec.Code != http.StatusOK || !bytes.Equal(getRec.Body.Bytes(), nextZip) {
+		t.Fatalf("re-fetched asset mismatch: code=%d got=%q", getRec.Code, getRec.Body.String())
 	}
 }

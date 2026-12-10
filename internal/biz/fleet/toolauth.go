@@ -533,11 +533,28 @@ func pickLoginURL(text string, allowLocal bool) string {
 	return cs[0].u
 }
 
-// ToolEnvForACP 给走 ACP 接入的工具（DeepSeek Harness 的 dsh --profile acp）补上在这里存的 API Key；
-// 编码工具登记里自己写了同名变量的以登记为准。
+// trimCLIExt 去掉 Windows 可执行/垫片后缀，统一比对命令基名。
+func trimCLIExt(cmd string) string {
+	base := strings.ToLower(filepath.Base(strings.TrimSpace(cmd)))
+	for _, ext := range []string{".exe", ".cmd", ".bat", ".ps1"} {
+		base = strings.TrimSuffix(base, ext)
+	}
+	return base
+}
+
+// ToolEnvForACP 给走 ACP 接入的工具（如 Gemini、CodeBuddy、DeepSeek Harness、TRAE 等）补上在这里存的 API Key 与配置目录；
+// 支持同时匹配裸命令名（gemini）与已解析的绝对路径（D:\...\gemini.cmd）；编码工具登记里写了同名变量的以登记为准。
 func (u *Usecase) ToolEnvForACP(command string, env map[string]string) map[string]string {
+	want := strings.TrimSpace(command)
+	wantBase := trimCLIExt(want)
 	for _, p := range ListPresets() {
-		if p.Command != command || len(p.ACPArgs) == 0 {
+		if len(p.ACPArgs) == 0 {
+			continue
+		}
+		match := strings.EqualFold(p.Command, want) ||
+			(p.ResolvedPath != "" && strings.EqualFold(p.ResolvedPath, want)) ||
+			(wantBase != "" && trimCLIExt(p.Command) == wantBase)
+		if !match {
 			continue
 		}
 		out := map[string]string{}

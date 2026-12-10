@@ -8,7 +8,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { listCodingTasks } from '../coding/api';
 import { listRuns, listTerminals } from '../fleet/api';
 import { getGraphExecution } from '../graph/api';
-import { listOfficeTaskExecutions } from '../office/api';
+import { deleteOfficeTask, listOfficeTaskExecutions, updateOfficeTask } from '../office/api';
+import { getModelUsageOverview } from '../usage/api';
 import { executionOverrides, pendingRefs, type ExecOverride } from '../tasks/execState';
 import type { CodingTask } from '../../services/kratos/agentbridge/v1';
 import { listCronTasks, parseCronMetadata } from '../cron/api';
@@ -35,6 +36,15 @@ import {
 
 /** ok = 读取成功；denied = 无权限（不发请求）；error = 读取失败（保留旧数据） */
 export type BlockStatus = 'loading' | 'ok' | 'denied' | 'error';
+
+export type TodayDoneSummary = {
+  total: number;
+  ai: number;
+  me: number;
+  costMicroUsd: number;
+  costReady: boolean;
+  status: BlockStatus;
+};
 
 const POLL_INTERVAL_MS = 60_000;
 /** 有 AI 任务在跑时，进行中这一块每 10 秒对一次账（页面隐藏时不读）。 */
@@ -63,6 +73,14 @@ export function useTodaySide(scope: 'all' | 'tasks' = 'all') {
   const mails = ref<MailMessageRow[]>([]);
   const mailTotal = ref(0);
   const mailsStatus = ref<BlockStatus>('loading');
+  const doneToday = ref<TodayDoneSummary>({
+    total: 0,
+    ai: 0,
+    me: 0,
+    costMicroUsd: 0,
+    costReady: false,
+    status: 'loading',
+  });
 
   let timer: ReturnType<typeof setInterval> | null = null;
   let liveTimer: ReturnType<typeof setInterval> | null = null;
@@ -160,7 +178,7 @@ export function useTodaySide(scope: 'all' | 'tasks' = 'all') {
       return;
     }
     const rows: DelegatedRow[] = [];
-    if (coding.status === 'fulfilled') rows.push(...classifyDelegated(coding.value, new Date()));
+    const linkedCodingIds = new Set<string>();
     if (office.status === 'fulfilled') {
       aiTasks.value = office.value;
       if (office.value.length > 0) {
@@ -168,8 +186,16 @@ export function useTodaySide(scope: 'all' | 'tasks' = 'all') {
           loadSituations(),
           loadExecOverrides(office.value, coding.status === 'fulfilled' ? coding.value : []),
         ]);
+        for (const ov of overrides.values()) {
+          if (ov.codingTaskId) linkedCodingIds.add(ov.codingTaskId);
+        }
         rows.push(...classifyOfficeDelegated(office.value, situations, overrides));
       }
+    }
+    if (coding.status === 'fulfilled') {
+      const standaloneCoding =
+        linkedCodingIds.size > 0 ? coding.value.filter((ct) => !ct.id || !linkedCodingIds.has(ct.id)) : coding.value;
+      rows.push(...classifyDelegated(standaloneCoding, new Date()));
     }
     delegated.value = sortDelegated(rows);
     delegatedStatus.value = 'ok';
@@ -201,9 +227,43 @@ export function useTodaySide(scope: 'all' | 'tasks' = 'all') {
     }
   }
 
+  async function loadDoneToday() {
+    const { start, end } = dayBounds(new Date());
+    const startMs = start.getTime();
+    const endMs = end.getTime();
+    const [doneRes, usageRes] = await Promise.allSettled([
+      listOfficeTasks('done', TASKS_FETCH_LIMIT),
+      getModelUsageOverview({ range: '1d' }),
+    ]);
+    if (doneRes.status === 'rejected') {
+      console.warn('[today] doneToday load failed', doneRes.reason);
+      doneToday.value = { ...doneToday.value, status: 'error' };
+      return;
+    }
+    let ai = 0;
+    let me = 0;
+    for (const task of doneRes.value) {
+      if (task.source === 'note') continue;
+      const updatedMs = new Date(task.updated_at).getTime();
+      if (Number.isNaN(updatedMs) || updatedMs < startMs || updatedMs >= endMs) continue;
+      if (task.assignee_kind || task.session_id) ai += 1;
+      else me += 1;
+    }
+    const costReady = usageRes.status === 'fulfilled';
+    const costMicroUsd = costReady ? usageRes.value.today.total_cost_micro_usd : 0;
+    doneToday.value = {
+      total: ai + me,
+      ai,
+      me,
+      costMicroUsd,
+      costReady,
+      status: 'ok',
+    };
+  }
+
   async function refresh(): Promise<void> {
     const taskBlocks = [loadTasks(), loadDelegated(), loadNotes()];
-    await Promise.all(scope === 'tasks' ? taskBlocks : [...taskBlocks, loadEvents(), loadCron(), loadMails()]);
+    await Promise.all(scope === 'tasks' ? taskBlocks : [...taskBlocks, loadEvents(), loadCron(), loadDoneToday()]);
   }
 
   /** 记一笔；失败时返回错误文案，成功返回空串。 */
@@ -268,15 +328,52 @@ export function useTodaySide(scope: 'all' | 'tasks' = 'all') {
   }
 
   /** 新建一条我的任务；失败时 error 是错误文案。 */
-  async function addTask(title: string, dueAt = ''): Promise<{ error: string; task: OfficeTaskRow | null }> {
+  async function addTask(title: string, dueAt = '', body = ''): Promise<{ error: string; task: OfficeTaskRow | null }> {
     const trimmed = title.trim();
     if (!trimmed) return { error: '', task: null };
     try {
-      const created = await createOfficeTask(trimmed, '', 'manual', dueAt);
+      const created = await createOfficeTask(trimmed, body.trim(), 'manual', dueAt);
       tasks.value = [created, ...tasks.value];
       return { error: '', task: created };
     } catch (err) {
       return { error: parseKratosApiError(err).message || 'error', task: null };
+    }
+  }
+
+  /** 更新任务（如截止时间 / 标题 / 说明）。 */
+  async function patchTask(
+    id: string,
+    patch: { title?: string; body?: string; dueAt?: string },
+  ): Promise<string> {
+    if (taskBusy.value.has(id)) return '';
+    taskBusy.value = new Set(taskBusy.value).add(id);
+    try {
+      const updated = await updateOfficeTask(id, patch);
+      tasks.value = tasks.value.map((t) => (t.id === id ? updated : t));
+      return '';
+    } catch (err) {
+      return parseKratosApiError(err).message || 'error';
+    } finally {
+      const next = new Set(taskBusy.value);
+      next.delete(id);
+      taskBusy.value = next;
+    }
+  }
+
+  /** 删除一条任务。 */
+  async function removeTask(id: string): Promise<string> {
+    if (taskBusy.value.has(id)) return '';
+    taskBusy.value = new Set(taskBusy.value).add(id);
+    try {
+      await deleteOfficeTask(id);
+      tasks.value = tasks.value.filter((t) => t.id !== id);
+      return '';
+    } catch (err) {
+      return parseKratosApiError(err).message || 'error';
+    } finally {
+      const next = new Set(taskBusy.value);
+      next.delete(id);
+      taskBusy.value = next;
     }
   }
 
@@ -301,8 +398,10 @@ export function useTodaySide(scope: 'all' | 'tasks' = 'all') {
   }
 
   /** 勾选完成：成功后从列表移除；失败时保留并返回错误文案。 */
-  function completeTask(id: string): Promise<string> {
-    return setTaskStatus(id, 'done');
+  async function completeTask(id: string): Promise<string> {
+    const err = await setTaskStatus(id, 'done');
+    if (!err && scope === 'all') void loadDoneToday();
+    return err;
   }
 
   /** 撤销刚才的完成（重开任务）。 */
@@ -365,8 +464,12 @@ export function useTodaySide(scope: 'all' | 'tasks' = 'all') {
     mails,
     mailTotal,
     mailsStatus,
+    doneToday,
+    loadDoneToday,
     refresh,
     addTask,
+    patchTask,
+    removeTask,
     addNote,
     dismissNote,
     trackDelegation,

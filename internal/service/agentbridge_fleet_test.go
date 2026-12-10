@@ -43,3 +43,18 @@ func TestACPSessionFactoryRoutesFleetAgents(t *testing.T) {
 		t.Fatalf("want Unavailable without fleet bridge, got %v", err)
 	}
 }
+
+func TestResolveCodingProjectPath_VaultPathMapFallback(t *testing.T) {
+	mounted := t.TempDir()
+	fakeHostPath := `Z:\nonexistent-aranea-host\teamwork\docs`
+	t.Setenv("ARANEA_VAULT_PATH_MAPS", fakeHostPath+"="+mounted)
+
+	if got := resolveCodingProjectPath(fakeHostPath); got != mounted {
+		t.Fatalf("resolveCodingProjectPath(%q) = %q, want mapped %q", fakeHostPath, got, mounted)
+	}
+	// 本机已存在的目录优先原样返回
+	direct := t.TempDir()
+	if got := resolveCodingProjectPath(direct); got != direct {
+		t.Fatalf("resolveCodingProjectPath(%q) = %q, want direct %q", direct, got, direct)
+	}
+}

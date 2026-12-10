@@ -21,15 +21,21 @@ var _ = binding.EncodeURL
 
 const _ = http.SupportPackageIsVersion1
 
+const OperationOfficeMailServiceAddOfficeProjectMilestone = "/kratos.office.v1.OfficeMailService/AddOfficeProjectMilestone"
 const OperationOfficeMailServiceAddOfficeTaskExecution = "/kratos.office.v1.OfficeMailService/AddOfficeTaskExecution"
 const OperationOfficeMailServiceAssignOfficeTask = "/kratos.office.v1.OfficeMailService/AssignOfficeTask"
 const OperationOfficeMailServiceAttachmentToKnowledge = "/kratos.office.v1.OfficeMailService/AttachmentToKnowledge"
 const OperationOfficeMailServiceBlockSender = "/kratos.office.v1.OfficeMailService/BlockSender"
 const OperationOfficeMailServiceClassifyMessage = "/kratos.office.v1.OfficeMailService/ClassifyMessage"
+const OperationOfficeMailServiceComposeAssist = "/kratos.office.v1.OfficeMailService/ComposeAssist"
 const OperationOfficeMailServiceCreateAccount = "/kratos.office.v1.OfficeMailService/CreateAccount"
+const OperationOfficeMailServiceCreateOfficeProject = "/kratos.office.v1.OfficeMailService/CreateOfficeProject"
 const OperationOfficeMailServiceCreateOfficeTask = "/kratos.office.v1.OfficeMailService/CreateOfficeTask"
 const OperationOfficeMailServiceDeleteAccount = "/kratos.office.v1.OfficeMailService/DeleteAccount"
+const OperationOfficeMailServiceDeleteContact = "/kratos.office.v1.OfficeMailService/DeleteContact"
 const OperationOfficeMailServiceDeleteMessage = "/kratos.office.v1.OfficeMailService/DeleteMessage"
+const OperationOfficeMailServiceDeleteOfficeProject = "/kratos.office.v1.OfficeMailService/DeleteOfficeProject"
+const OperationOfficeMailServiceDeleteOfficeProjectMilestone = "/kratos.office.v1.OfficeMailService/DeleteOfficeProjectMilestone"
 const OperationOfficeMailServiceDeleteOfficeTask = "/kratos.office.v1.OfficeMailService/DeleteOfficeTask"
 const OperationOfficeMailServiceDeleteOfficeTaskFile = "/kratos.office.v1.OfficeMailService/DeleteOfficeTaskFile"
 const OperationOfficeMailServiceDetectProvider = "/kratos.office.v1.OfficeMailService/DetectProvider"
@@ -39,11 +45,15 @@ const OperationOfficeMailServiceGenerateReplyDraft = "/kratos.office.v1.OfficeMa
 const OperationOfficeMailServiceGetAttachment = "/kratos.office.v1.OfficeMailService/GetAttachment"
 const OperationOfficeMailServiceGetMailboxSummary = "/kratos.office.v1.OfficeMailService/GetMailboxSummary"
 const OperationOfficeMailServiceGetMessage = "/kratos.office.v1.OfficeMailService/GetMessage"
+const OperationOfficeMailServiceGetOfficeProject = "/kratos.office.v1.OfficeMailService/GetOfficeProject"
+const OperationOfficeMailServiceImportContacts = "/kratos.office.v1.OfficeMailService/ImportContacts"
 const OperationOfficeMailServiceImportEml = "/kratos.office.v1.OfficeMailService/ImportEml"
 const OperationOfficeMailServiceListAccounts = "/kratos.office.v1.OfficeMailService/ListAccounts"
 const OperationOfficeMailServiceListAttachments = "/kratos.office.v1.OfficeMailService/ListAttachments"
 const OperationOfficeMailServiceListBlockedSenders = "/kratos.office.v1.OfficeMailService/ListBlockedSenders"
+const OperationOfficeMailServiceListContacts = "/kratos.office.v1.OfficeMailService/ListContacts"
 const OperationOfficeMailServiceListMessages = "/kratos.office.v1.OfficeMailService/ListMessages"
+const OperationOfficeMailServiceListOfficeProjects = "/kratos.office.v1.OfficeMailService/ListOfficeProjects"
 const OperationOfficeMailServiceListOfficeTaskExecutions = "/kratos.office.v1.OfficeMailService/ListOfficeTaskExecutions"
 const OperationOfficeMailServiceListOfficeTaskFiles = "/kratos.office.v1.OfficeMailService/ListOfficeTaskFiles"
 const OperationOfficeMailServiceListOfficeTasks = "/kratos.office.v1.OfficeMailService/ListOfficeTasks"
@@ -56,17 +66,23 @@ const OperationOfficeMailServicePurgeMessages = "/kratos.office.v1.OfficeMailSer
 const OperationOfficeMailServiceRemoveOfficeTaskExecution = "/kratos.office.v1.OfficeMailService/RemoveOfficeTaskExecution"
 const OperationOfficeMailServiceSaveDraft = "/kratos.office.v1.OfficeMailService/SaveDraft"
 const OperationOfficeMailServiceSendMail = "/kratos.office.v1.OfficeMailService/SendMail"
+const OperationOfficeMailServiceSetOfficeProjectStage = "/kratos.office.v1.OfficeMailService/SetOfficeProjectStage"
 const OperationOfficeMailServiceSetOfficeTaskStatus = "/kratos.office.v1.OfficeMailService/SetOfficeTaskStatus"
 const OperationOfficeMailServiceSuggestContacts = "/kratos.office.v1.OfficeMailService/SuggestContacts"
 const OperationOfficeMailServiceSyncAccount = "/kratos.office.v1.OfficeMailService/SyncAccount"
+const OperationOfficeMailServiceSyncContacts = "/kratos.office.v1.OfficeMailService/SyncContacts"
 const OperationOfficeMailServiceTestAccount = "/kratos.office.v1.OfficeMailService/TestAccount"
 const OperationOfficeMailServiceTriggerDigest = "/kratos.office.v1.OfficeMailService/TriggerDigest"
 const OperationOfficeMailServiceUnblockSender = "/kratos.office.v1.OfficeMailService/UnblockSender"
 const OperationOfficeMailServiceUpdateAccount = "/kratos.office.v1.OfficeMailService/UpdateAccount"
+const OperationOfficeMailServiceUpdateOfficeProject = "/kratos.office.v1.OfficeMailService/UpdateOfficeProject"
+const OperationOfficeMailServiceUpdateOfficeProjectMilestone = "/kratos.office.v1.OfficeMailService/UpdateOfficeProjectMilestone"
 const OperationOfficeMailServiceUpdateOfficeTask = "/kratos.office.v1.OfficeMailService/UpdateOfficeTask"
 const OperationOfficeMailServiceUploadOfficeTaskFile = "/kratos.office.v1.OfficeMailService/UploadOfficeTaskFile"
+const OperationOfficeMailServiceUpsertContact = "/kratos.office.v1.OfficeMailService/UpsertContact"
 
 type OfficeMailServiceHTTPServer interface {
+	AddOfficeProjectMilestone(context.Context, *AddOfficeProjectMilestoneRequest) (*OfficeProjectMilestone, error)
 	// AddOfficeTaskExecution AddOfficeTaskExecution 把一条执行记录挂到任务下；重复挂同一条是幂等的。
 	AddOfficeTaskExecution(context.Context, *AddOfficeTaskExecutionRequest) (*OfficeTaskExecution, error)
 	// AssignOfficeTask AssignOfficeTask 派给 AI（会话由页面先建好）或收回自己做。
@@ -74,10 +90,15 @@ type OfficeMailServiceHTTPServer interface {
 	AttachmentToKnowledge(context.Context, *AttachmentToKnowledgeRequest) (*AttachmentToKnowledgeResponse, error)
 	BlockSender(context.Context, *BlockSenderRequest) (*BlockSenderResponse, error)
 	ClassifyMessage(context.Context, *ClassifyMessageRequest) (*ClassifyMessageResponse, error)
+	ComposeAssist(context.Context, *ComposeAssistRequest) (*ComposeAssistResponse, error)
 	CreateAccount(context.Context, *CreateAccountRequest) (*MailAccount, error)
+	CreateOfficeProject(context.Context, *CreateOfficeProjectRequest) (*OfficeProject, error)
 	CreateOfficeTask(context.Context, *CreateOfficeTaskRequest) (*OfficeTask, error)
 	DeleteAccount(context.Context, *DeleteAccountRequest) (*emptypb.Empty, error)
+	DeleteContact(context.Context, *DeleteContactRequest) (*emptypb.Empty, error)
 	DeleteMessage(context.Context, *DeleteMessageRequest) (*emptypb.Empty, error)
+	DeleteOfficeProject(context.Context, *DeleteOfficeProjectRequest) (*emptypb.Empty, error)
+	DeleteOfficeProjectMilestone(context.Context, *DeleteOfficeProjectMilestoneRequest) (*emptypb.Empty, error)
 	// DeleteOfficeTask DeleteOfficeTask 删任务（附件一并删除，邮件上的转任务回链清掉）。
 	DeleteOfficeTask(context.Context, *DeleteOfficeTaskRequest) (*emptypb.Empty, error)
 	DeleteOfficeTaskFile(context.Context, *OfficeTaskFileRequest) (*emptypb.Empty, error)
@@ -92,12 +113,17 @@ type OfficeMailServiceHTTPServer interface {
 	GetAttachment(context.Context, *GetAttachmentRequest) (*httpbody.HttpBody, error)
 	GetMailboxSummary(context.Context, *emptypb.Empty) (*MailboxSummary, error)
 	GetMessage(context.Context, *GetMessageRequest) (*MailMessageDetail, error)
+	GetOfficeProject(context.Context, *GetOfficeProjectRequest) (*OfficeProject, error)
+	ImportContacts(context.Context, *ImportContactsRequest) (*ImportContactsResponse, error)
 	ImportEml(context.Context, *ImportEmlRequest) (*MailMessage, error)
 	ListAccounts(context.Context, *emptypb.Empty) (*ListAccountsResponse, error)
 	ListAttachments(context.Context, *ListAttachmentsRequest) (*ListAttachmentsResponse, error)
 	// ListBlockedSenders 拒收名单：名单里的发件人来信直接进垃圾邮件。
 	ListBlockedSenders(context.Context, *emptypb.Empty) (*ListBlockedSendersResponse, error)
+	ListContacts(context.Context, *ListContactsRequest) (*ListContactsResponse, error)
 	ListMessages(context.Context, *ListMessagesRequest) (*ListMessagesResponse, error)
+	// ListOfficeProjects 工作台 › 项目（五阶段生命周期 + 三态健康度 + 里程碑）：只读写调用者本人项目，仅需登录。
+	ListOfficeProjects(context.Context, *ListOfficeProjectsRequest) (*ListOfficeProjectsResponse, error)
 	// ListOfficeTaskExecutions ListOfficeTaskExecutions 任务的执行；不带 task_id 时取本人全部任务的。
 	ListOfficeTaskExecutions(context.Context, *ListOfficeTaskExecutionsRequest) (*ListOfficeTaskExecutionsResponse, error)
 	ListOfficeTaskFiles(context.Context, *ListOfficeTaskFilesRequest) (*ListOfficeTaskFilesResponse, error)
@@ -115,16 +141,21 @@ type OfficeMailServiceHTTPServer interface {
 	SaveDraft(context.Context, *SaveDraftRequest) (*SaveDraftResponse, error)
 	// SendMail SendMail 发信（邮件 P1）：只给登录用户在页面上用；智能体没有发信工具。
 	SendMail(context.Context, *SendMailRequest) (*SendMailResponse, error)
+	SetOfficeProjectStage(context.Context, *SetOfficeProjectStageRequest) (*OfficeProject, error)
 	SetOfficeTaskStatus(context.Context, *SetOfficeTaskStatusRequest) (*OfficeTask, error)
 	// SuggestContacts SuggestContacts 写信时的收件人联想（从来往邮件里统计）。
 	SuggestContacts(context.Context, *SuggestContactsRequest) (*SuggestContactsResponse, error)
 	SyncAccount(context.Context, *SyncAccountRequest) (*SyncAccountResponse, error)
+	SyncContacts(context.Context, *SyncContactsRequest) (*SyncContactsResponse, error)
 	TestAccount(context.Context, *TestAccountRequest) (*TestAccountResponse, error)
 	TriggerDigest(context.Context, *TriggerDigestRequest) (*TriggerDigestResponse, error)
 	UnblockSender(context.Context, *BlockSenderRequest) (*emptypb.Empty, error)
 	UpdateAccount(context.Context, *UpdateAccountRequest) (*MailAccount, error)
+	UpdateOfficeProject(context.Context, *UpdateOfficeProjectRequest) (*OfficeProject, error)
+	UpdateOfficeProjectMilestone(context.Context, *UpdateOfficeProjectMilestoneRequest) (*OfficeProjectMilestone, error)
 	UpdateOfficeTask(context.Context, *UpdateOfficeTaskRequest) (*OfficeTask, error)
 	UploadOfficeTaskFile(context.Context, *UploadOfficeTaskFileRequest) (*OfficeTaskFile, error)
+	UpsertContact(context.Context, *UpsertContactRequest) (*MailContact, error)
 }
 
 func RegisterOfficeMailServiceHTTPServer(s *http.Server, srv OfficeMailServiceHTTPServer) {
@@ -160,6 +191,12 @@ func RegisterOfficeMailServiceHTTPServer(s *http.Server, srv OfficeMailServiceHT
 	r.POST("/v1/office/mail/digest:trigger", _OfficeMailService_TriggerDigest0_HTTP_Handler(srv))
 	r.POST("/v1/office/mail/messages/{id}:classify", _OfficeMailService_ClassifyMessage0_HTTP_Handler(srv))
 	r.POST("/v1/office/mail/messages/{id}:draftReply", _OfficeMailService_GenerateReplyDraft0_HTTP_Handler(srv))
+	r.POST("/v1/office/mail:composeAssist", _OfficeMailService_ComposeAssist0_HTTP_Handler(srv))
+	r.GET("/v1/office/mail/address-book", _OfficeMailService_ListContacts0_HTTP_Handler(srv))
+	r.POST("/v1/office/mail/address-book", _OfficeMailService_UpsertContact0_HTTP_Handler(srv))
+	r.DELETE("/v1/office/mail/address-book/{id}", _OfficeMailService_DeleteContact0_HTTP_Handler(srv))
+	r.POST("/v1/office/mail/address-book:sync", _OfficeMailService_SyncContacts0_HTTP_Handler(srv))
+	r.POST("/v1/office/mail/address-book:import", _OfficeMailService_ImportContacts0_HTTP_Handler(srv))
 	r.GET("/v1/office/tasks", _OfficeMailService_ListOfficeTasks0_HTTP_Handler(srv))
 	r.POST("/v1/office/tasks", _OfficeMailService_CreateOfficeTask0_HTTP_Handler(srv))
 	r.POST("/v1/office/tasks/{id}:setStatus", _OfficeMailService_SetOfficeTaskStatus0_HTTP_Handler(srv))
@@ -173,6 +210,15 @@ func RegisterOfficeMailServiceHTTPServer(s *http.Server, srv OfficeMailServiceHT
 	r.GET("/v1/office/task-executions", _OfficeMailService_ListOfficeTaskExecutions0_HTTP_Handler(srv))
 	r.POST("/v1/office/tasks/{task_id}/executions", _OfficeMailService_AddOfficeTaskExecution0_HTTP_Handler(srv))
 	r.DELETE("/v1/office/task-executions/{id}", _OfficeMailService_RemoveOfficeTaskExecution0_HTTP_Handler(srv))
+	r.GET("/v1/office/projects", _OfficeMailService_ListOfficeProjects0_HTTP_Handler(srv))
+	r.GET("/v1/office/projects/{id}", _OfficeMailService_GetOfficeProject0_HTTP_Handler(srv))
+	r.POST("/v1/office/projects", _OfficeMailService_CreateOfficeProject0_HTTP_Handler(srv))
+	r.PATCH("/v1/office/projects/{id}", _OfficeMailService_UpdateOfficeProject0_HTTP_Handler(srv))
+	r.POST("/v1/office/projects/{id}:setStage", _OfficeMailService_SetOfficeProjectStage0_HTTP_Handler(srv))
+	r.DELETE("/v1/office/projects/{id}", _OfficeMailService_DeleteOfficeProject0_HTTP_Handler(srv))
+	r.POST("/v1/office/projects/{project_id}/milestones", _OfficeMailService_AddOfficeProjectMilestone0_HTTP_Handler(srv))
+	r.PATCH("/v1/office/project-milestones/{id}", _OfficeMailService_UpdateOfficeProjectMilestone0_HTTP_Handler(srv))
+	r.DELETE("/v1/office/project-milestones/{id}", _OfficeMailService_DeleteOfficeProjectMilestone0_HTTP_Handler(srv))
 }
 
 func _OfficeMailService_ListAccounts0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
@@ -851,6 +897,135 @@ func _OfficeMailService_GenerateReplyDraft0_HTTP_Handler(srv OfficeMailServiceHT
 	}
 }
 
+func _OfficeMailService_ComposeAssist0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ComposeAssistRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceComposeAssist)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ComposeAssist(ctx, req.(*ComposeAssistRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ComposeAssistResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_ListContacts0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListContactsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceListContacts)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListContacts(ctx, req.(*ListContactsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListContactsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_UpsertContact0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in UpsertContactRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceUpsertContact)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpsertContact(ctx, req.(*UpsertContactRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*MailContact)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_DeleteContact0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in DeleteContactRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceDeleteContact)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.DeleteContact(ctx, req.(*DeleteContactRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*emptypb.Empty)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_SyncContacts0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in SyncContactsRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceSyncContacts)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.SyncContacts(ctx, req.(*SyncContactsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*SyncContactsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_ImportContacts0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ImportContactsRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceImportContacts)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ImportContacts(ctx, req.(*ImportContactsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ImportContactsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _OfficeMailService_ListOfficeTasks0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in ListOfficeTasksRequest
@@ -1146,7 +1321,215 @@ func _OfficeMailService_RemoveOfficeTaskExecution0_HTTP_Handler(srv OfficeMailSe
 	}
 }
 
+func _OfficeMailService_ListOfficeProjects0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListOfficeProjectsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceListOfficeProjects)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListOfficeProjects(ctx, req.(*ListOfficeProjectsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListOfficeProjectsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_GetOfficeProject0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in GetOfficeProjectRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceGetOfficeProject)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.GetOfficeProject(ctx, req.(*GetOfficeProjectRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*OfficeProject)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_CreateOfficeProject0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CreateOfficeProjectRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceCreateOfficeProject)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CreateOfficeProject(ctx, req.(*CreateOfficeProjectRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*OfficeProject)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_UpdateOfficeProject0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in UpdateOfficeProjectRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceUpdateOfficeProject)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpdateOfficeProject(ctx, req.(*UpdateOfficeProjectRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*OfficeProject)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_SetOfficeProjectStage0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in SetOfficeProjectStageRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceSetOfficeProjectStage)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.SetOfficeProjectStage(ctx, req.(*SetOfficeProjectStageRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*OfficeProject)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_DeleteOfficeProject0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in DeleteOfficeProjectRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceDeleteOfficeProject)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.DeleteOfficeProject(ctx, req.(*DeleteOfficeProjectRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*emptypb.Empty)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_AddOfficeProjectMilestone0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in AddOfficeProjectMilestoneRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceAddOfficeProjectMilestone)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.AddOfficeProjectMilestone(ctx, req.(*AddOfficeProjectMilestoneRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*OfficeProjectMilestone)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_UpdateOfficeProjectMilestone0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in UpdateOfficeProjectMilestoneRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceUpdateOfficeProjectMilestone)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpdateOfficeProjectMilestone(ctx, req.(*UpdateOfficeProjectMilestoneRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*OfficeProjectMilestone)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _OfficeMailService_DeleteOfficeProjectMilestone0_HTTP_Handler(srv OfficeMailServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in DeleteOfficeProjectMilestoneRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOfficeMailServiceDeleteOfficeProjectMilestone)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.DeleteOfficeProjectMilestone(ctx, req.(*DeleteOfficeProjectMilestoneRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*emptypb.Empty)
+		return ctx.Result(200, reply)
+	}
+}
+
 type OfficeMailServiceHTTPClient interface {
+	AddOfficeProjectMilestone(ctx context.Context, req *AddOfficeProjectMilestoneRequest, opts ...http.CallOption) (rsp *OfficeProjectMilestone, err error)
 	// AddOfficeTaskExecution AddOfficeTaskExecution 把一条执行记录挂到任务下；重复挂同一条是幂等的。
 	AddOfficeTaskExecution(ctx context.Context, req *AddOfficeTaskExecutionRequest, opts ...http.CallOption) (rsp *OfficeTaskExecution, err error)
 	// AssignOfficeTask AssignOfficeTask 派给 AI（会话由页面先建好）或收回自己做。
@@ -1154,10 +1537,15 @@ type OfficeMailServiceHTTPClient interface {
 	AttachmentToKnowledge(ctx context.Context, req *AttachmentToKnowledgeRequest, opts ...http.CallOption) (rsp *AttachmentToKnowledgeResponse, err error)
 	BlockSender(ctx context.Context, req *BlockSenderRequest, opts ...http.CallOption) (rsp *BlockSenderResponse, err error)
 	ClassifyMessage(ctx context.Context, req *ClassifyMessageRequest, opts ...http.CallOption) (rsp *ClassifyMessageResponse, err error)
+	ComposeAssist(ctx context.Context, req *ComposeAssistRequest, opts ...http.CallOption) (rsp *ComposeAssistResponse, err error)
 	CreateAccount(ctx context.Context, req *CreateAccountRequest, opts ...http.CallOption) (rsp *MailAccount, err error)
+	CreateOfficeProject(ctx context.Context, req *CreateOfficeProjectRequest, opts ...http.CallOption) (rsp *OfficeProject, err error)
 	CreateOfficeTask(ctx context.Context, req *CreateOfficeTaskRequest, opts ...http.CallOption) (rsp *OfficeTask, err error)
 	DeleteAccount(ctx context.Context, req *DeleteAccountRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
+	DeleteContact(ctx context.Context, req *DeleteContactRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	DeleteMessage(ctx context.Context, req *DeleteMessageRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
+	DeleteOfficeProject(ctx context.Context, req *DeleteOfficeProjectRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
+	DeleteOfficeProjectMilestone(ctx context.Context, req *DeleteOfficeProjectMilestoneRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	// DeleteOfficeTask DeleteOfficeTask 删任务（附件一并删除，邮件上的转任务回链清掉）。
 	DeleteOfficeTask(ctx context.Context, req *DeleteOfficeTaskRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	DeleteOfficeTaskFile(ctx context.Context, req *OfficeTaskFileRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
@@ -1172,12 +1560,17 @@ type OfficeMailServiceHTTPClient interface {
 	GetAttachment(ctx context.Context, req *GetAttachmentRequest, opts ...http.CallOption) (rsp *httpbody.HttpBody, err error)
 	GetMailboxSummary(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *MailboxSummary, err error)
 	GetMessage(ctx context.Context, req *GetMessageRequest, opts ...http.CallOption) (rsp *MailMessageDetail, err error)
+	GetOfficeProject(ctx context.Context, req *GetOfficeProjectRequest, opts ...http.CallOption) (rsp *OfficeProject, err error)
+	ImportContacts(ctx context.Context, req *ImportContactsRequest, opts ...http.CallOption) (rsp *ImportContactsResponse, err error)
 	ImportEml(ctx context.Context, req *ImportEmlRequest, opts ...http.CallOption) (rsp *MailMessage, err error)
 	ListAccounts(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListAccountsResponse, err error)
 	ListAttachments(ctx context.Context, req *ListAttachmentsRequest, opts ...http.CallOption) (rsp *ListAttachmentsResponse, err error)
 	// ListBlockedSenders 拒收名单：名单里的发件人来信直接进垃圾邮件。
 	ListBlockedSenders(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListBlockedSendersResponse, err error)
+	ListContacts(ctx context.Context, req *ListContactsRequest, opts ...http.CallOption) (rsp *ListContactsResponse, err error)
 	ListMessages(ctx context.Context, req *ListMessagesRequest, opts ...http.CallOption) (rsp *ListMessagesResponse, err error)
+	// ListOfficeProjects 工作台 › 项目（五阶段生命周期 + 三态健康度 + 里程碑）：只读写调用者本人项目，仅需登录。
+	ListOfficeProjects(ctx context.Context, req *ListOfficeProjectsRequest, opts ...http.CallOption) (rsp *ListOfficeProjectsResponse, err error)
 	// ListOfficeTaskExecutions ListOfficeTaskExecutions 任务的执行；不带 task_id 时取本人全部任务的。
 	ListOfficeTaskExecutions(ctx context.Context, req *ListOfficeTaskExecutionsRequest, opts ...http.CallOption) (rsp *ListOfficeTaskExecutionsResponse, err error)
 	ListOfficeTaskFiles(ctx context.Context, req *ListOfficeTaskFilesRequest, opts ...http.CallOption) (rsp *ListOfficeTaskFilesResponse, err error)
@@ -1195,16 +1588,21 @@ type OfficeMailServiceHTTPClient interface {
 	SaveDraft(ctx context.Context, req *SaveDraftRequest, opts ...http.CallOption) (rsp *SaveDraftResponse, err error)
 	// SendMail SendMail 发信（邮件 P1）：只给登录用户在页面上用；智能体没有发信工具。
 	SendMail(ctx context.Context, req *SendMailRequest, opts ...http.CallOption) (rsp *SendMailResponse, err error)
+	SetOfficeProjectStage(ctx context.Context, req *SetOfficeProjectStageRequest, opts ...http.CallOption) (rsp *OfficeProject, err error)
 	SetOfficeTaskStatus(ctx context.Context, req *SetOfficeTaskStatusRequest, opts ...http.CallOption) (rsp *OfficeTask, err error)
 	// SuggestContacts SuggestContacts 写信时的收件人联想（从来往邮件里统计）。
 	SuggestContacts(ctx context.Context, req *SuggestContactsRequest, opts ...http.CallOption) (rsp *SuggestContactsResponse, err error)
 	SyncAccount(ctx context.Context, req *SyncAccountRequest, opts ...http.CallOption) (rsp *SyncAccountResponse, err error)
+	SyncContacts(ctx context.Context, req *SyncContactsRequest, opts ...http.CallOption) (rsp *SyncContactsResponse, err error)
 	TestAccount(ctx context.Context, req *TestAccountRequest, opts ...http.CallOption) (rsp *TestAccountResponse, err error)
 	TriggerDigest(ctx context.Context, req *TriggerDigestRequest, opts ...http.CallOption) (rsp *TriggerDigestResponse, err error)
 	UnblockSender(ctx context.Context, req *BlockSenderRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	UpdateAccount(ctx context.Context, req *UpdateAccountRequest, opts ...http.CallOption) (rsp *MailAccount, err error)
+	UpdateOfficeProject(ctx context.Context, req *UpdateOfficeProjectRequest, opts ...http.CallOption) (rsp *OfficeProject, err error)
+	UpdateOfficeProjectMilestone(ctx context.Context, req *UpdateOfficeProjectMilestoneRequest, opts ...http.CallOption) (rsp *OfficeProjectMilestone, err error)
 	UpdateOfficeTask(ctx context.Context, req *UpdateOfficeTaskRequest, opts ...http.CallOption) (rsp *OfficeTask, err error)
 	UploadOfficeTaskFile(ctx context.Context, req *UploadOfficeTaskFileRequest, opts ...http.CallOption) (rsp *OfficeTaskFile, err error)
+	UpsertContact(ctx context.Context, req *UpsertContactRequest, opts ...http.CallOption) (rsp *MailContact, err error)
 }
 
 type OfficeMailServiceHTTPClientImpl struct {
@@ -1213,6 +1611,19 @@ type OfficeMailServiceHTTPClientImpl struct {
 
 func NewOfficeMailServiceHTTPClient(client *http.Client) OfficeMailServiceHTTPClient {
 	return &OfficeMailServiceHTTPClientImpl{client}
+}
+
+func (c *OfficeMailServiceHTTPClientImpl) AddOfficeProjectMilestone(ctx context.Context, in *AddOfficeProjectMilestoneRequest, opts ...http.CallOption) (*OfficeProjectMilestone, error) {
+	var out OfficeProjectMilestone
+	pattern := "/v1/office/projects/{project_id}/milestones"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceAddOfficeProjectMilestone))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // AddOfficeTaskExecution AddOfficeTaskExecution 把一条执行记录挂到任务下；重复挂同一条是幂等的。
@@ -1282,11 +1693,37 @@ func (c *OfficeMailServiceHTTPClientImpl) ClassifyMessage(ctx context.Context, i
 	return &out, nil
 }
 
+func (c *OfficeMailServiceHTTPClientImpl) ComposeAssist(ctx context.Context, in *ComposeAssistRequest, opts ...http.CallOption) (*ComposeAssistResponse, error) {
+	var out ComposeAssistResponse
+	pattern := "/v1/office/mail:composeAssist"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceComposeAssist))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *OfficeMailServiceHTTPClientImpl) CreateAccount(ctx context.Context, in *CreateAccountRequest, opts ...http.CallOption) (*MailAccount, error) {
 	var out MailAccount
 	pattern := "/v1/office/mail/accounts"
 	path := binding.EncodeURL(pattern, in, false)
 	opts = append(opts, http.Operation(OperationOfficeMailServiceCreateAccount))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *OfficeMailServiceHTTPClientImpl) CreateOfficeProject(ctx context.Context, in *CreateOfficeProjectRequest, opts ...http.CallOption) (*OfficeProject, error) {
+	var out OfficeProject
+	pattern := "/v1/office/projects"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceCreateOfficeProject))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
@@ -1321,11 +1758,50 @@ func (c *OfficeMailServiceHTTPClientImpl) DeleteAccount(ctx context.Context, in 
 	return &out, nil
 }
 
+func (c *OfficeMailServiceHTTPClientImpl) DeleteContact(ctx context.Context, in *DeleteContactRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
+	var out emptypb.Empty
+	pattern := "/v1/office/mail/address-book/{id}"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceDeleteContact))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *OfficeMailServiceHTTPClientImpl) DeleteMessage(ctx context.Context, in *DeleteMessageRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
 	var out emptypb.Empty
 	pattern := "/v1/office/mail/messages/{id}"
 	path := binding.EncodeURL(pattern, in, true)
 	opts = append(opts, http.Operation(OperationOfficeMailServiceDeleteMessage))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *OfficeMailServiceHTTPClientImpl) DeleteOfficeProject(ctx context.Context, in *DeleteOfficeProjectRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
+	var out emptypb.Empty
+	pattern := "/v1/office/projects/{id}"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceDeleteOfficeProject))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *OfficeMailServiceHTTPClientImpl) DeleteOfficeProjectMilestone(ctx context.Context, in *DeleteOfficeProjectMilestoneRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
+	var out emptypb.Empty
+	pattern := "/v1/office/project-milestones/{id}"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceDeleteOfficeProjectMilestone))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
 	if err != nil {
@@ -1456,6 +1932,32 @@ func (c *OfficeMailServiceHTTPClientImpl) GetMessage(ctx context.Context, in *Ge
 	return &out, nil
 }
 
+func (c *OfficeMailServiceHTTPClientImpl) GetOfficeProject(ctx context.Context, in *GetOfficeProjectRequest, opts ...http.CallOption) (*OfficeProject, error) {
+	var out OfficeProject
+	pattern := "/v1/office/projects/{id}"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceGetOfficeProject))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *OfficeMailServiceHTTPClientImpl) ImportContacts(ctx context.Context, in *ImportContactsRequest, opts ...http.CallOption) (*ImportContactsResponse, error) {
+	var out ImportContactsResponse
+	pattern := "/v1/office/mail/address-book:import"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceImportContacts))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *OfficeMailServiceHTTPClientImpl) ImportEml(ctx context.Context, in *ImportEmlRequest, opts ...http.CallOption) (*MailMessage, error) {
 	var out MailMessage
 	pattern := "/v1/office/mail:importEml"
@@ -1509,11 +2011,38 @@ func (c *OfficeMailServiceHTTPClientImpl) ListBlockedSenders(ctx context.Context
 	return &out, nil
 }
 
+func (c *OfficeMailServiceHTTPClientImpl) ListContacts(ctx context.Context, in *ListContactsRequest, opts ...http.CallOption) (*ListContactsResponse, error) {
+	var out ListContactsResponse
+	pattern := "/v1/office/mail/address-book"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceListContacts))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *OfficeMailServiceHTTPClientImpl) ListMessages(ctx context.Context, in *ListMessagesRequest, opts ...http.CallOption) (*ListMessagesResponse, error) {
 	var out ListMessagesResponse
 	pattern := "/v1/office/mail/messages"
 	path := binding.EncodeURL(pattern, in, true)
 	opts = append(opts, http.Operation(OperationOfficeMailServiceListMessages))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListOfficeProjects 工作台 › 项目（五阶段生命周期 + 三态健康度 + 里程碑）：只读写调用者本人项目，仅需登录。
+func (c *OfficeMailServiceHTTPClientImpl) ListOfficeProjects(ctx context.Context, in *ListOfficeProjectsRequest, opts ...http.CallOption) (*ListOfficeProjectsResponse, error) {
+	var out ListOfficeProjectsResponse
+	pattern := "/v1/office/projects"
+	path := binding.EncodeURL(pattern, in, true)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceListOfficeProjects))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {
@@ -1683,6 +2212,19 @@ func (c *OfficeMailServiceHTTPClientImpl) SendMail(ctx context.Context, in *Send
 	return &out, nil
 }
 
+func (c *OfficeMailServiceHTTPClientImpl) SetOfficeProjectStage(ctx context.Context, in *SetOfficeProjectStageRequest, opts ...http.CallOption) (*OfficeProject, error) {
+	var out OfficeProject
+	pattern := "/v1/office/projects/{id}:setStage"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceSetOfficeProjectStage))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *OfficeMailServiceHTTPClientImpl) SetOfficeTaskStatus(ctx context.Context, in *SetOfficeTaskStatusRequest, opts ...http.CallOption) (*OfficeTask, error) {
 	var out OfficeTask
 	pattern := "/v1/office/tasks/{id}:setStatus"
@@ -1715,6 +2257,19 @@ func (c *OfficeMailServiceHTTPClientImpl) SyncAccount(ctx context.Context, in *S
 	pattern := "/v1/office/mail/accounts/{id}/sync"
 	path := binding.EncodeURL(pattern, in, false)
 	opts = append(opts, http.Operation(OperationOfficeMailServiceSyncAccount))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *OfficeMailServiceHTTPClientImpl) SyncContacts(ctx context.Context, in *SyncContactsRequest, opts ...http.CallOption) (*SyncContactsResponse, error) {
+	var out SyncContactsResponse
+	pattern := "/v1/office/mail/address-book:sync"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceSyncContacts))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
@@ -1775,6 +2330,32 @@ func (c *OfficeMailServiceHTTPClientImpl) UpdateAccount(ctx context.Context, in 
 	return &out, nil
 }
 
+func (c *OfficeMailServiceHTTPClientImpl) UpdateOfficeProject(ctx context.Context, in *UpdateOfficeProjectRequest, opts ...http.CallOption) (*OfficeProject, error) {
+	var out OfficeProject
+	pattern := "/v1/office/projects/{id}"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceUpdateOfficeProject))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "PATCH", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *OfficeMailServiceHTTPClientImpl) UpdateOfficeProjectMilestone(ctx context.Context, in *UpdateOfficeProjectMilestoneRequest, opts ...http.CallOption) (*OfficeProjectMilestone, error) {
+	var out OfficeProjectMilestone
+	pattern := "/v1/office/project-milestones/{id}"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceUpdateOfficeProjectMilestone))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "PATCH", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *OfficeMailServiceHTTPClientImpl) UpdateOfficeTask(ctx context.Context, in *UpdateOfficeTaskRequest, opts ...http.CallOption) (*OfficeTask, error) {
 	var out OfficeTask
 	pattern := "/v1/office/tasks/{id}"
@@ -1793,6 +2374,19 @@ func (c *OfficeMailServiceHTTPClientImpl) UploadOfficeTaskFile(ctx context.Conte
 	pattern := "/v1/office/tasks/{task_id}/files"
 	path := binding.EncodeURL(pattern, in, false)
 	opts = append(opts, http.Operation(OperationOfficeMailServiceUploadOfficeTaskFile))
+	opts = append(opts, http.PathTemplate(pattern))
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *OfficeMailServiceHTTPClientImpl) UpsertContact(ctx context.Context, in *UpsertContactRequest, opts ...http.CallOption) (*MailContact, error) {
+	var out MailContact
+	pattern := "/v1/office/mail/address-book"
+	path := binding.EncodeURL(pattern, in, false)
+	opts = append(opts, http.Operation(OperationOfficeMailServiceUpsertContact))
 	opts = append(opts, http.PathTemplate(pattern))
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {

@@ -295,12 +295,21 @@ func (u *AgentBridgeUsecase) Dispatch(ctx context.Context, in DispatchInput) (*D
 			return nil, apierror.FailedPrecondition(apierror.DomainAgentBridge, "接着做需要运行台的工作树服务")
 		}
 	}
+	// 落库保存用户实际输入的干净提示词（CheckpointLabel / RawPrompt），不在 UI 和后续接力里暴露内部注入的 <coding_memory> 或长交接模板；
+	// 真正发给编码工具进程的完整提示词仍使用下方 u.run(..., in.Prompt, ...)。
+	displayPrompt := strings.TrimSpace(in.CheckpointLabel)
+	if displayPrompt == "" {
+		displayPrompt = strings.TrimSpace(in.RawPrompt)
+	}
+	if displayPrompt == "" {
+		displayPrompt = in.Prompt
+	}
 	task := &CodingTask{
 		Workspace: in.Workspace,
 		SessionID: in.SessionID,
 		AgentID:   agent.ID,
 		ProjectID: project.ID,
-		Prompt:    in.Prompt,
+		Prompt:    displayPrompt,
 		Status:    StatusDispatched,
 		Origin:    in.Origin,
 	}
@@ -797,6 +806,32 @@ func (u *AgentBridgeUsecase) Cancel(ctx context.Context, taskID string) error {
 	err = u.transition(taskID, StatusCancelling, StatusCancelled, TaskPatch{CompletedAt: &now})
 	u.notifyTerminal(taskID)
 	return err
+}
+
+// DeleteTask 删除编码任务；若任务仍在运行或等待审批，先终止底层会话与工作树占用再清理记录。
+func (u *AgentBridgeUsecase) DeleteTask(ctx context.Context, workspaceID, taskID string) error {
+	deleter, ok := u.tasks.(TaskDeleter)
+	if !ok {
+		return apierror.Internal(apierror.DomainAgentBridge, "task deletion not supported by repository")
+	}
+	task, err := u.tasks.Get(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if workspaceID != "" && task.Workspace != "" && task.Workspace != workspaceID {
+		return apierror.NotFound(apierror.DomainAgentBridge, "coding task %s not found", taskID)
+	}
+	if !task.Status.IsTerminal() {
+		if sess := u.sessionOf(taskID); sess != nil {
+			killCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			_ = sess.Cancel(killCtx)
+			_ = sess.Kill(killCtx)
+			_ = sess.Close()
+			cancel()
+		}
+		u.finishCheckout(taskID)
+	}
+	return deleter.DeleteTask(ctx, task.Workspace, taskID)
 }
 
 // GetTask 查询单个任务。

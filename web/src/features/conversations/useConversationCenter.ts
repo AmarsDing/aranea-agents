@@ -2,12 +2,13 @@
 // 只用现成接口（P1）。读不到的来源不拦整页，只在 errors 里记一笔。
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { listAgents } from '../agents/api';
-import { cancelCodingTask, listCodingTasks, reviewCodingTask } from '../coding/api';
+import { cancelCodingTask, deleteCodingTask, listCodingTasks, reviewCodingTask } from '../coding/api';
 import { closeTerminal, getRun, listRuns, type RunDetail } from '../fleet/api';
 import { useFleet } from '../fleet/useFleet';
 import { cancelGraphExecution, getGraphExecution } from '../graph/api';
 import type { GraphExecution } from '../graph/types';
 import {
+  deleteOfficeTask,
   listOfficeTaskExecutions,
   listOfficeTasks,
   setOfficeTaskStatus,
@@ -310,14 +311,52 @@ export function useConversationCenter() {
     return result;
   }
 
-  /** 删除：本平台会话进回收站；运行台终端关闭（在跑的会被结束）；编码任务没有删除接口，跳过 */
-  const remove = (list: ConvTask[]) =>
-    each(list, async (e) => {
-      if (e.kind === 'session' && e.bucket !== 'deleted') await deleteSession(e.refId);
-      else if (e.kind === 'terminal') await closeTerminal(e.refId);
-      else return false;
-      return true;
-    });
+  /** 删除：本平台会话进回收站；编码工具桥任务停止并物理清理；运行台终端关闭；流程停止并解绑；关联资料袋/交办壳一并清理 */
+  async function remove(list: ConvTask[]): Promise<ActionResult> {
+    const result: ActionResult = { done: 0, skipped: 0, failed: 0 };
+    for (const task of list) {
+      let taskCleared = true;
+      for (const e of flat(task)) {
+        try {
+          if (e.kind === 'session') {
+            if (e.bucket !== 'deleted') await deleteSession(e.refId);
+            result.done++;
+          } else if (e.kind === 'bridge') {
+            await deleteCodingTask(e.refId);
+            result.done++;
+          } else if (e.kind === 'terminal') {
+            await closeTerminal(e.refId);
+            result.done++;
+          } else if (e.kind === 'flow') {
+            if (live(e)) {
+              await cancelGraphExecution(e.refId).catch(() => undefined);
+            }
+            const carrierId = e.parentSessionId || task.recordId || task.anchorId || '';
+            if (carrierId) {
+              await deleteSession(carrierId).catch(() => undefined);
+            }
+            result.done++;
+          } else {
+            taskCleared = false;
+            result.skipped++;
+          }
+        } catch {
+          taskCleared = false;
+          result.failed++;
+        }
+      }
+      if (taskCleared) {
+        if (task.recordId) {
+          await deleteSession(task.recordId).catch(() => undefined);
+        }
+        if (task.officeId) {
+          await deleteOfficeTask(task.officeId).catch(() => undefined);
+        }
+      }
+    }
+    await refresh();
+    return result;
+  }
 
   /** 收藏跟着任务里第一段本平台会话走（其他来源没有收藏字段） */
   async function togglePin(task: ConvTask): Promise<boolean> {

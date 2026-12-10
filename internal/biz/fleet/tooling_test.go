@@ -55,10 +55,13 @@ func TestAgentSmokeTest(t *testing.T) {
 	write("nologin.cmd", "@echo off\r\necho Not logged in · Please run /login\r\nexit /b 1\r\n")
 	// Gemini 没配认证时的原话
 	write("noauth.cmd", "@echo off\r\necho Please set an Auth method in your settings.json or specify GEMINI_API_KEY\r\nexit /b 41\r\n")
+	// Gemini 401 + 堆栈行号带 529（防止 :352933:28 误命中 HTTP 529 过载）
+	write("badkey401.cmd", "@echo off\r\necho at GeminiChat.streamWithRetries (chunk.js:352933:28)\r\necho status: 401\r\necho API key not valid. Please pass a valid API key.\r\nexit /b 1\r\n")
 	if err := os.WriteFile(filepath.Join(root, "agents.json"), []byte(`[
 		{"id":"okcli","command":"okcli","test_args":["-p","{prompt}"]},
 		{"id":"nologin","command":"nologin","test_args":["-p","{prompt}"]},
-		{"id":"noauth","command":"noauth","test_args":["-p","{prompt}"]}]`), 0o644); err != nil {
+		{"id":"noauth","command":"noauth","test_args":["-p","{prompt}"]},
+		{"id":"badkey401","command":"badkey401","test_args":["-p","{prompt}"]}]`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	u := newTestUsecase(t, t.TempDir())
@@ -87,6 +90,9 @@ func TestAgentSmokeTest(t *testing.T) {
 	}
 	if _, _, res = wait("noauth"); !strings.Contains(res.Verdict, "登录") || AgentReadiness("noauth") != ReadyNeedLogin {
 		t.Fatalf("auth-method case: res=%+v", res)
+	}
+	if _, _, res = wait("badkey401"); !strings.Contains(res.Verdict, "登录") || AgentReadiness("badkey401") != ReadyNeedLogin {
+		t.Fatalf("badkey401 stack-529 case: res=%+v readiness=%q", res, AgentReadiness("badkey401"))
 	}
 }
 

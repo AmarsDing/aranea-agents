@@ -60,17 +60,68 @@ type Service interface {
 	ToTask(ctx context.Context, sessionID, messageID, titleOverride string) (string, error)
 }
 
-// NewToolset 构造只读三动词工具集；svc 为 nil 返回 nil（未装配邮件模块时
-// 不暴露）。
+// ContactView 邮件往来联系人（供发信前按姓名/前缀查真实邮箱地址）。
+type ContactView struct {
+	Name    string `json:"name,omitempty"`
+	Address string `json:"address"`
+	Count   int    `json:"count"`
+}
+
+// AccountView 当前用户已配置的发信/收信邮箱账号摘要（不含任何凭据）。
+type AccountView struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Email   string `json:"email"`
+	CanSend bool   `json:"can_send"`
+}
+
+// SendMailInput 发信入参（支持直接附带当前会话上传的图片/文件产物）。
+type SendMailInput struct {
+	AccountID          string   `json:"account_id"`
+	To                 string   `json:"to"`
+	Cc                 string   `json:"cc"`
+	Subject            string   `json:"subject"`
+	Body               string   `json:"body"`
+	ArtifactIDs        []string `json:"artifact_ids"`
+	AttachSessionFiles bool     `json:"attach_session_files"`
+}
+
+// SendMailReceipt 发信真实回执（明确标识是否已通过 SMTP 发出、发件箱、收件人、附件及本地已发送消息 ID）。
+type SendMailReceipt struct {
+	Status          string   `json:"status"`
+	Sent            bool     `json:"sent"`
+	SentMessageID   string   `json:"sent_message_id"`
+	AccountID       string   `json:"account_id"`
+	From            string   `json:"from"`
+	To              string   `json:"to"`
+	Cc              string   `json:"cc,omitempty"`
+	Subject         string   `json:"subject"`
+	AttachedFiles   []string `json:"attached_files,omitempty"`
+	AttachmentCount int      `json:"attachment_count"`
+	SentAt          string   `json:"sent_at"`
+}
+
+// SendService 可选扩展窄口：支持查联系人/发件账号与真实 SMTP 发信（含会话附件）。
+type SendService interface {
+	LookupContacts(ctx context.Context, sessionID, query string, limit int) ([]ContactView, []AccountView, error)
+	SendMyMail(ctx context.Context, sessionID string, in SendMailInput) (*SendMailReceipt, error)
+}
+
+// NewToolset 构造邮件工具集；svc 为 nil 返回 nil（未装配邮件模块时不暴露）。
+// 若 svc 同时实现 SendService，则一并暴露 mail_contacts 与 mail_send。
 func NewToolset(svc Service) []trpctool.CallableTool {
 	if svc == nil {
 		return nil
 	}
-	return []trpctool.CallableTool{
+	tools := []trpctool.CallableTool{
 		&listTool{svc: svc},
 		&readTool{svc: svc},
 		&searchTool{svc: svc},
 	}
+	if sender, ok := svc.(SendService); ok {
+		tools = append(tools, &contactsTool{svc: sender}, &sendTool{svc: sender})
+	}
+	return tools
 }
 
 // NewTaskToolset 构造转任务动词工具集（中风险，独立授权键 mail_task）；
@@ -134,10 +185,6 @@ func (t *listTool) Call(ctx context.Context, args []byte) (any, error) {
 	return map[string]any{"messages": items, "total": total}, nil
 }
 
-func (t *listTool) StreamableCall(ctx context.Context, _ []byte) (*trpctool.StreamReader, error) {
-	return nil, apierror.BadRequest(apierror.DomainTool, "mail_list: not streamable")
-}
-
 // ---------- mail_read ----------
 
 type readTool struct{ svc Service }
@@ -177,10 +224,6 @@ func (t *readTool) Call(ctx context.Context, args []byte) (any, error) {
 		return nil, err
 	}
 	return msg, nil
-}
-
-func (t *readTool) StreamableCall(ctx context.Context, _ []byte) (*trpctool.StreamReader, error) {
-	return nil, apierror.BadRequest(apierror.DomainTool, "mail_read: not streamable")
 }
 
 // ---------- mail_search ----------
@@ -232,10 +275,6 @@ func (t *searchTool) Call(ctx context.Context, args []byte) (any, error) {
 	return map[string]any{"messages": items, "count": len(items)}, nil
 }
 
-func (t *searchTool) StreamableCall(ctx context.Context, _ []byte) (*trpctool.StreamReader, error) {
-	return nil, apierror.BadRequest(apierror.DomainTool, "mail_search: not streamable")
-}
-
 // ---------- mail_to_task ----------
 
 type toTaskTool struct{ svc Service }
@@ -284,6 +323,101 @@ func (t *toTaskTool) Call(ctx context.Context, args []byte) (any, error) {
 	}, nil
 }
 
-func (t *toTaskTool) StreamableCall(ctx context.Context, _ []byte) (*trpctool.StreamReader, error) {
-	return nil, apierror.BadRequest(apierror.DomainTool, "mail_to_task: not streamable")
+// ---------- mail_contacts ----------
+
+type contactsTool struct{ svc SendService }
+
+func (t *contactsTool) Declaration() *trpctool.Declaration {
+	return &trpctool.Declaration{
+		Name: "mail_contacts",
+		Description: "Look up email contacts by name or email prefix from the current user's mailbox history, " +
+			"and list the user's configured mail accounts. Always call this before mail_send when the user only " +
+			"gives a person's name (e.g. 'dingsheng') instead of a full email address.",
+		InputSchema: &trpctool.Schema{
+			Type:        "object",
+			Description: "Search contacts and configured mail accounts",
+			Properties: map[string]*trpctool.Schema{
+				"query": {Type: "string", Description: "Optional contact name or email substring (empty lists top contacts)"},
+				"limit": {Type: "integer", Description: "Max contacts to return (default 10, max 20)"},
+			},
+		},
+	}
+}
+
+func (t *contactsTool) Call(ctx context.Context, args []byte) (any, error) {
+	var in struct {
+		Query string `json:"query"`
+		Limit int    `json:"limit"`
+	}
+	if len(args) > 0 {
+		if err := json.Unmarshal(args, &in); err != nil {
+			return nil, apierror.BadRequest(apierror.DomainTool, "mail_contacts: invalid args: "+err.Error())
+		}
+	}
+	if in.Limit <= 0 {
+		in.Limit = 10
+	}
+	if in.Limit > 20 {
+		in.Limit = 20
+	}
+	sessionID := decision.GateSessionIDFromContext(ctx)
+	if sessionID == "" {
+		return nil, apierror.BadRequest(apierror.DomainTool, "mail_contacts: session context unavailable")
+	}
+	contacts, accounts, err := t.svc.LookupContacts(ctx, sessionID, strings.TrimSpace(in.Query), in.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"contacts": contacts,
+		"accounts": accounts,
+	}, nil
+}
+
+// ---------- mail_send ----------
+
+type sendTool struct{ svc SendService }
+
+func (t *sendTool) Declaration() *trpctool.Declaration {
+	return &trpctool.Declaration{
+		Name: "mail_send",
+		Description: "Send an email via SMTP using the current user's configured office mail account and return a " +
+			"verifiable delivery receipt (sent_message_id, from, to, attached_files, sent_at). " +
+			"Set attach_session_files=true to attach images/files uploaded in the current task/session. " +
+			"Never claim an email was sent unless this tool succeeds and returns sent=true.",
+		InputSchema: &trpctool.Schema{
+			Type:        "object",
+			Description: "Send an email with optional session attachments",
+			Properties: map[string]*trpctool.Schema{
+				"to":                   {Type: "string", Description: "Recipient email address(es), comma-separated (must contain '@'; call mail_contacts first if only a name is known)"},
+				"cc":                   {Type: "string", Description: "Optional CC email address(es), comma-separated"},
+				"subject":              {Type: "string", Description: "Email subject line (required)"},
+				"body":                 {Type: "string", Description: "Plain-text email body (required)"},
+				"account_id":           {Type: "string", Description: "Optional sender mail account id (defaults to user's primary SMTP-enabled account)"},
+				"attach_session_files": {Type: "boolean", Description: "Set true to attach all files/images uploaded in this session"},
+				"artifact_ids": {
+					Type:        "array",
+					Description: "Optional specific session artifact IDs to attach",
+					Items:       &trpctool.Schema{Type: "string"},
+				},
+			},
+			Required: []string{"to", "subject", "body"},
+		},
+	}
+}
+
+func (t *sendTool) Call(ctx context.Context, args []byte) (any, error) {
+	var in SendMailInput
+	if err := json.Unmarshal(args, &in); err != nil {
+		return nil, apierror.BadRequest(apierror.DomainTool, "mail_send: invalid args: "+err.Error())
+	}
+	sessionID := decision.GateSessionIDFromContext(ctx)
+	if sessionID == "" {
+		return nil, apierror.BadRequest(apierror.DomainTool, "mail_send: session context unavailable")
+	}
+	receipt, err := t.svc.SendMyMail(ctx, sessionID, in)
+	if err != nil {
+		return nil, err
+	}
+	return receipt, nil
 }

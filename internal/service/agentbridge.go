@@ -375,6 +375,19 @@ func (s *AgentBridgeService) GetTask(ctx context.Context, id string) (*agentbrid
 	return redactCodingTask(task), nil
 }
 
+// DeleteTask 删除一条编码任务（若在运行则先终止进程与工作树关联）。
+func (s *AgentBridgeService) DeleteTask(ctx context.Context, workspaceID, id string) error {
+	if err := s.waitForRecovery(ctx); err != nil {
+		return err
+	}
+	ctx = withAgentBridgeWorkspace(ctx)
+	uc, err := s.usecase()
+	if err != nil {
+		return err
+	}
+	return uc.DeleteTask(ctx, workspaceID, strings.TrimSpace(id))
+}
+
 func (s *AgentBridgeService) resumeCodingSession(ctx context.Context, id, continuation string) error {
 	if err := s.waitForRecovery(ctx); err != nil {
 		return err

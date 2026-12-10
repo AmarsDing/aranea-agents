@@ -142,6 +142,7 @@ message MailMessage {
   bool spam = 19;       // 垃圾邮件
   repeated string labels = 20; // 自己加的标签
   google.protobuf.Timestamp send_at = 21; // 定时发送的草稿：到点自动发出；空 = 普通草稿
+  string bcc = 22; // 密送（仅保存在发件人本地草稿与已发送记录，不写入发出的 MIME 头）
 }
 
 message ListMessagesRequest {
@@ -221,18 +222,69 @@ message ListThreadRequest {
 }
 
 message SuggestContactsRequest {
-  string q = 1;     // 名字或地址里的片段；空 = 最常联系的
-  int32 limit = 2;  // <=0 默认 8，>20 截 20
+  string q = 1;     // 名字、地址、公司或分组片段；空 = 星标/已存联系人 + 团队成员 + 常联系往来
+  int32 limit = 2;  // <=0 默认 12，>100 截 100
 }
 
 message MailContact {
   string name = 1;
   string address = 2;
   int32 count = 3; // 来往次数
+  string id = 4; // 通讯录持久化记录 id（未保存的聚合联系人为 ""）
+  string source = 5; // saved（通讯录）| workspace（同空间成员）| frequent（往来邮件）| account（本人邮箱）
+  string company = 6; // 公司 / 部门
+  string group_name = 7; // 分组（如：客户、团队、合作伙伴）
+  string note = 8; // 备注
+  bool starred = 9; // 星标常用联系人
 }
 
 message SuggestContactsResponse {
   repeated MailContact items = 1;
+}
+
+message ListContactsRequest {
+  string q = 1;
+  string group_name = 2;
+  bool include_suggested = 3; // true = 同时合并同工作区成员与历史往来联系人
+}
+
+message ListContactsResponse {
+  repeated MailContact items = 1;
+}
+
+message UpsertContactRequest {
+  string id = 1; // 空 = 新增（若同邮箱已存在则按邮箱幂等更新）
+  string name = 2;
+  string address = 3 [(google.api.field_behavior) = REQUIRED];
+  string company = 4;
+  string group_name = 5;
+  string note = 6;
+  bool starred = 7;
+}
+
+message DeleteContactRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message SyncContactsRequest {
+  string account_id = 1; // 空 = 同步全部已接入邮箱；非空 = 仅同步指定邮箱
+}
+
+message SyncContactsResponse {
+  int32 imported_count = 1;  // 新增或更新入通讯录的总人数
+  int32 carddav_count = 2;   // 从邮箱服务器 CardDAV 云端通讯录拉取的人数
+  int32 imap_sent_count = 3; // 从邮箱服务器「已发送」及往来邮件提取的人数
+  repeated string warnings = 4; // 部分邮箱未开 CardDAV 等非致命提示
+}
+
+message ImportContactsRequest {
+  string filename = 1;
+  string content = 2 [(google.api.field_behavior) = REQUIRED]; // .vcf 或 .csv 文本内容（UTF-8）
+  string group_name = 3; // 可选默认分组
+}
+
+message ImportContactsResponse {
+  int32 imported_count = 1;
 }
 
 message BlockSenderRequest {
@@ -325,6 +377,7 @@ message SaveDraftRequest {
   repeated OutgoingAttachment attachments = 9;
   string body_html = 10;
   repeated string exclude_attachment_ids = 11; // 从旧草稿 / 原信中移除的已有附件 id
+  string bcc = 12; // 密送
 }
 
 message SaveDraftResponse {
@@ -399,6 +452,7 @@ message SendMailRequest {
   string body_html = 10; // 带格式的正文（同时发 body 纯文本）；空 = 纯文本
   google.protobuf.Timestamp send_at = 11; // 定时发送：晚于现在就存成定时草稿，到点自动发
   repeated string exclude_attachment_ids = 12; // 从草稿 / 转发原信中排除的已有附件 id
+  string bcc = 13; // 密送（仅进入 SMTP RCPT TO 与本地已发送/草稿记录，不进 MIME 头）
 }
 
 message SendMailResponse {
@@ -428,6 +482,20 @@ message GenerateReplyDraftResponse {
   string source = 4; // llm | template
 }
 
+message ComposeAssistRequest {
+  string mode = 1; // draft | formal | concise | polite | translate_en | translate_zh
+  string instruction = 2; // 写信意图或修改指令
+  string subject = 3; // 当前主题
+  string body = 4; // 当前草稿正文（不含签名与引用块）
+  string reply_to_id = 5; // 可选：关联的原邮件 id（受 L3+ 本地脱敏保护）
+}
+
+message ComposeAssistResponse {
+  string subject = 1;
+  string body = 2;
+  string source = 3; // llm | template
+}
+
 // OfficeTask 个人任务（负责人是调用者本人；邮件转任务与手工新建同表）。
 message OfficeTask {
   string id = 1;
@@ -446,6 +514,7 @@ message OfficeTask {
   string session_id = 12; // AI 执行的承载会话；没派给 AI 为空
   google.protobuf.Timestamp due_at = 13; // 到期时间；空 = 没设
   int32 file_count = 14; // 附件数
+  string project_id = 15; // 归属项目 id（office_projects.id）；空 = 未归属项目
 }
 
 message ListOfficeTasksRequest {
@@ -453,6 +522,7 @@ message ListOfficeTasksRequest {
   int32 limit = 2; // 缺省 50，上限 200
   // 空 = 我的任务（manual + mail，且没派给 AI）；delegate = 派给了 AI 的；note = 随手记录
   string source = 3;
+  string project_id = 4; // 非空 = 仅筛归属该项目的任务
 }
 
 message ListOfficeTasksResponse {
@@ -470,6 +540,7 @@ message CreateOfficeTaskRequest {
   string assignee_id = 6;
   string assignee_name = 7;
   google.protobuf.Timestamp due_at = 8;
+  string project_id = 9;
 }
 
 message SetOfficeTaskStatusRequest {
@@ -484,6 +555,7 @@ message UpdateOfficeTaskRequest {
   optional string body = 3;
   google.protobuf.Timestamp due_at = 4;
   bool clear_due = 5; // true = 清掉到期时间（优先于 due_at）
+  optional string project_id = 6; // 传空串 = 解除项目归属；不传 = 不改
 }
 
 // AssignOfficeTaskRequest 派给 AI：assignee_kind 为 agent / team，带上承载会话；
@@ -566,6 +638,159 @@ message AddOfficeTaskExecutionRequest {
 }
 
 message OfficeTaskExecutionRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// ============================================================================
+// 工作台 › 项目（五阶段生命周期 + 独立三态健康度 + 里程碑）
+// ============================================================================
+
+message OfficeProjectMilestone {
+  string id = 1;
+  string project_id = 2;
+  string title = 3;
+  google.protobuf.Timestamp target_date = 4;
+  bool done = 5;
+  google.protobuf.Timestamp done_at = 6;
+  int32 sort_order = 7;
+  google.protobuf.Timestamp created_at = 8;
+}
+
+message OfficeProject {
+  string id = 1;
+  string code = 2;
+  string name = 3;
+  // 项目类型：product_rd（产品研发）| business_ops（业务经营）| infra_internal（基建与内部专项）
+  string category = 4;
+  // 生命周期五阶段：planning（规划中）| active（进行中）| review（待验收）| paused（已暂停）| completed（已完成）
+  string stage = 5;
+  // 登记健康度：on_track（正常）| at_risk（有风险）| delayed（已延期）
+  string health = 6;
+  // 有效健康度（服务端叠加自动逾期判定后的最终健康状态：on_track | at_risk | delayed）
+  string effective_health = 7;
+  // 逾期天数（未逾期或已暂停/已完成时为 0）
+  int32 overdue_days = 8;
+  // 优先级：urgent | high | normal
+  string priority = 9;
+  string goal = 10;
+  string risk_note = 11;
+  string company_id = 12;
+  string company_name = 13;
+  string owner_kind = 14; // me | agent | team
+  string owner_id = 15;
+  string owner_name = 16;
+  string coding_project_name = 17;
+  string repo_path = 18;
+  int32 progress_pct = 19; // 手动基准进度 0..100
+  int32 effective_progress_pct = 20; // 结合里程碑与关联任务推算的有效进度 0..100
+  google.protobuf.Timestamp start_date = 21;
+  google.protobuf.Timestamp target_date = 22;
+  google.protobuf.Timestamp completed_at = 23;
+  int32 task_total = 24;
+  int32 task_done = 25;
+  int32 task_doing = 26;
+  int32 milestone_total = 27;
+  int32 milestone_done = 28;
+  repeated OfficeProjectMilestone milestones = 29;
+  google.protobuf.Timestamp created_at = 30;
+  google.protobuf.Timestamp updated_at = 31;
+}
+
+message ListOfficeProjectsRequest {
+  string stage = 1;      // 空 = 全部阶段
+  string health = 2;     // 空 = 全部健康度（按 effective_health 过滤）
+  string company_id = 3; // 空 = 全部归属
+  string category = 4;   // 空 = 全部类型
+  int32 limit = 5;
+}
+
+message ListOfficeProjectsResponse {
+  repeated OfficeProject items = 1;
+}
+
+message GetOfficeProjectRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message CreateOfficeProjectMilestoneInput {
+  string title = 1 [(google.api.field_behavior) = REQUIRED];
+  google.protobuf.Timestamp target_date = 2;
+  bool done = 3;
+}
+
+message CreateOfficeProjectRequest {
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+  string code = 2;
+  string category = 3;
+  string stage = 4;
+  string health = 5;
+  string priority = 6;
+  string goal = 7;
+  string risk_note = 8;
+  string company_id = 9;
+  string company_name = 10;
+  string owner_kind = 11;
+  string owner_id = 12;
+  string owner_name = 13;
+  string coding_project_name = 14;
+  string repo_path = 15;
+  int32 progress_pct = 16;
+  google.protobuf.Timestamp start_date = 17;
+  google.protobuf.Timestamp target_date = 18;
+  repeated CreateOfficeProjectMilestoneInput milestones = 19;
+}
+
+message UpdateOfficeProjectRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  optional string name = 2;
+  optional string code = 3;
+  optional string category = 4;
+  optional string stage = 5;
+  optional string health = 6;
+  optional string priority = 7;
+  optional string goal = 8;
+  optional string risk_note = 9;
+  optional string company_id = 10;
+  optional string company_name = 11;
+  optional string owner_kind = 12;
+  optional string owner_id = 13;
+  optional string owner_name = 14;
+  optional string coding_project_name = 15;
+  optional string repo_path = 16;
+  optional int32 progress_pct = 17;
+  google.protobuf.Timestamp start_date = 18;
+  bool clear_start_date = 19;
+  google.protobuf.Timestamp target_date = 20;
+  bool clear_target_date = 21;
+}
+
+message SetOfficeProjectStageRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string stage = 2; // 空 = 不改阶段（仅改健康度）
+  optional string health = 3;
+  optional string risk_note = 4;
+  google.protobuf.Timestamp target_date = 5;
+}
+
+message DeleteOfficeProjectRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message AddOfficeProjectMilestoneRequest {
+  string project_id = 1 [(google.api.field_behavior) = REQUIRED];
+  string title = 2 [(google.api.field_behavior) = REQUIRED];
+  google.protobuf.Timestamp target_date = 3;
+}
+
+message UpdateOfficeProjectMilestoneRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  optional string title = 2;
+  optional bool done = 3;
+  google.protobuf.Timestamp target_date = 4;
+  bool clear_target_date = 5;
+}
+
+message DeleteOfficeProjectMilestoneRequest {
   string id = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
@@ -762,6 +987,42 @@ service OfficeMailService {
       body: "*"
     };
   }
+  rpc ComposeAssist(ComposeAssistRequest) returns (ComposeAssistResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "office.mail"};
+    option (google.api.http) = {
+      post: "/v1/office/mail:composeAssist"
+      body: "*"
+    };
+  }
+  rpc ListContacts(ListContactsRequest) returns (ListContactsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "office.mail"};
+    option (google.api.http) = {get: "/v1/office/mail/address-book"};
+  }
+  rpc UpsertContact(UpsertContactRequest) returns (MailContact) {
+    option (aranea.auth.v1.requirement) = {permission: "office.mail"};
+    option (google.api.http) = {
+      post: "/v1/office/mail/address-book"
+      body: "*"
+    };
+  }
+  rpc DeleteContact(DeleteContactRequest) returns (google.protobuf.Empty) {
+    option (aranea.auth.v1.requirement) = {permission: "office.mail"};
+    option (google.api.http) = {delete: "/v1/office/mail/address-book/{id}"};
+  }
+  rpc SyncContacts(SyncContactsRequest) returns (SyncContactsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "office.mail"};
+    option (google.api.http) = {
+      post: "/v1/office/mail/address-book:sync"
+      body: "*"
+    };
+  }
+  rpc ImportContacts(ImportContactsRequest) returns (ImportContactsResponse) {
+    option (aranea.auth.v1.requirement) = {permission: "office.mail"};
+    option (google.api.http) = {
+      post: "/v1/office/mail/address-book:import"
+      body: "*"
+    };
+  }
   // 个人任务（工作台「我的任务」）：只读写调用者本人的任务，仅需登录。
   rpc ListOfficeTasks(ListOfficeTasksRequest) returns (ListOfficeTasksResponse) {
     option (aranea.auth.v1.requirement) = {authenticated: true};
@@ -837,5 +1098,57 @@ service OfficeMailService {
   rpc RemoveOfficeTaskExecution(OfficeTaskExecutionRequest) returns (google.protobuf.Empty) {
     option (aranea.auth.v1.requirement) = {authenticated: true};
     option (google.api.http) = {delete: "/v1/office/task-executions/{id}"};
+  }
+  // 工作台 › 项目（五阶段生命周期 + 三态健康度 + 里程碑）：只读写调用者本人项目，仅需登录。
+  rpc ListOfficeProjects(ListOfficeProjectsRequest) returns (ListOfficeProjectsResponse) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
+    option (google.api.http) = {get: "/v1/office/projects"};
+  }
+  rpc GetOfficeProject(GetOfficeProjectRequest) returns (OfficeProject) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
+    option (google.api.http) = {get: "/v1/office/projects/{id}"};
+  }
+  rpc CreateOfficeProject(CreateOfficeProjectRequest) returns (OfficeProject) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
+    option (google.api.http) = {
+      post: "/v1/office/projects"
+      body: "*"
+    };
+  }
+  rpc UpdateOfficeProject(UpdateOfficeProjectRequest) returns (OfficeProject) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
+    option (google.api.http) = {
+      patch: "/v1/office/projects/{id}"
+      body: "*"
+    };
+  }
+  rpc SetOfficeProjectStage(SetOfficeProjectStageRequest) returns (OfficeProject) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
+    option (google.api.http) = {
+      post: "/v1/office/projects/{id}:setStage"
+      body: "*"
+    };
+  }
+  rpc DeleteOfficeProject(DeleteOfficeProjectRequest) returns (google.protobuf.Empty) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
+    option (google.api.http) = {delete: "/v1/office/projects/{id}"};
+  }
+  rpc AddOfficeProjectMilestone(AddOfficeProjectMilestoneRequest) returns (OfficeProjectMilestone) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
+    option (google.api.http) = {
+      post: "/v1/office/projects/{project_id}/milestones"
+      body: "*"
+    };
+  }
+  rpc UpdateOfficeProjectMilestone(UpdateOfficeProjectMilestoneRequest) returns (OfficeProjectMilestone) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
+    option (google.api.http) = {
+      patch: "/v1/office/project-milestones/{id}"
+      body: "*"
+    };
+  }
+  rpc DeleteOfficeProjectMilestone(DeleteOfficeProjectMilestoneRequest) returns (google.protobuf.Empty) {
+    option (aranea.auth.v1.requirement) = {authenticated: true};
+    option (google.api.http) = {delete: "/v1/office/project-milestones/{id}"};
   }
 }

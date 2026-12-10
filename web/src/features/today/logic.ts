@@ -188,7 +188,9 @@ export type DelegatedRow = {
   detail: string;
   /** 承载会话 id（停止、追加指令用）；编程任务为空串 */
   sessionId?: string;
-  /** 执行对象（追加指令时要带上 agent / team） */
+  /** 关联的 ACP 编程任务 id（工作台任务派给编码工具时通过执行记录表关联，避免双行重复并透传实时流） */
+  codingTaskId?: string;
+  /** 执行对象（追加指令时要带上 agent / team / tool） */
   assigneeKind?: string;
   assigneeId?: string;
   /** 卡住的原因是「等我回复」（不是失败） */
@@ -223,6 +225,22 @@ function firstLine(text: string | undefined, max = 60): string {
   return line.length > max ? `${line.slice(0, max)}…` : line;
 }
 
+/** 清洗 PTY 编码工具产出的裸框线/单字符噪声摘要，优先提取人类可读任务标题 */
+function cleanCodingTitle(task: DelegatedTaskInput): string {
+  const promptHead = (task.prompt ?? '')
+    .trim()
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^【任务】\s*/, '').trim())
+    .find(Boolean);
+  const summaryHead = (task.summary ?? '')
+    .trim()
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l.length >= 3 && !/^[\\/|┌┐└┘─│>0-9\s[\]]+$/.test(l) && !/^help improve /i.test(l));
+  const best = promptHead || summaryHead || task.projectName || task.id || '';
+  return best.length > 60 ? `${best.slice(0, 60)}…` : best;
+}
+
 /**
  * 派出去的任务归成三态：卡住了（失败未验收）、待验收（完成未验收）、进行中。
  * 排序：卡住的最前，其次待验收，再进行中；同态按时间新到旧。
@@ -249,13 +267,14 @@ export function classifyDelegated(tasks: readonly DelegatedTaskInput[], now: Dat
     if (!state) continue;
     out.push({
       id,
-      title: firstLine(task.summary) || firstLine(task.prompt) || task.projectName || id,
+      title: cleanCodingTitle(task),
       agentKey: task.agentKey ?? '',
       state,
       at,
       to: `/tasks?focus=${encodeURIComponent(id)}`,
       officeTaskId: '',
       detail: '',
+      codingTaskId: id,
     });
   }
   return sortDelegated(out);
@@ -302,7 +321,7 @@ export function classifyOfficeDelegated(
   tasks: readonly OfficeDelegatedInput[],
   situations: readonly SituationInput[],
   /** 派给流程 / 编码工具 / 运行台的任务：承载会话没有态势时，用它最近一次执行的状态（features/tasks/execState.ts） */
-  overrides?: ReadonlyMap<string, { state: DelegatedState; waiting: boolean; detail: string; at: string }>,
+  overrides?: ReadonlyMap<string, { state: DelegatedState; waiting: boolean; detail: string; at: string; codingTaskId?: string }>,
 ): DelegatedRow[] {
   const latest = new Map<string, SituationInput>();
   for (const row of situations) {
@@ -318,6 +337,7 @@ export function classifyOfficeDelegated(
     let state: DelegatedState = over?.state ?? 'running';
     if (situation && SITUATION_STUCK.has(situation.status)) state = 'stuck';
     else if (situation?.status === 'completed') state = 'review';
+    const isConversationalAssignee = task.assignee_kind === 'agent' || task.assignee_kind === 'team';
     const owner = task.assignee_kind === 'team' ? 'team' : 'agent';
     out.push({
       id: `office:${task.id}`,
@@ -326,11 +346,14 @@ export function classifyOfficeDelegated(
       state,
       at: situation?.updated_at || over?.at || task.created_at,
       to: sessionId
-        ? `/chat?session=${encodeURIComponent(sessionId)}&${owner}=${encodeURIComponent(task.assignee_id)}`
+        ? isConversationalAssignee
+          ? `/chat?session=${encodeURIComponent(sessionId)}&${owner}=${encodeURIComponent(task.assignee_id)}`
+          : `/chat?session=${encodeURIComponent(sessionId)}`
         : `/chat?task=${encodeURIComponent(`office:${task.id}`)}`,
       officeTaskId: task.id,
       detail: state === 'review' ? '' : firstLine(situation?.current_step_summary || over?.detail),
       sessionId,
+      codingTaskId: over?.codingTaskId,
       assigneeKind: task.assignee_kind,
       assigneeId: task.assignee_id,
       waiting: situation?.status === 'waiting' || Boolean(over?.waiting),

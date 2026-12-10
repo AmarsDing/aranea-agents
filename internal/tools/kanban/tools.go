@@ -47,10 +47,6 @@ func (t *tool) Call(ctx context.Context, args []byte) (any, error) {
 	return t.fn(ctx, t.bridge, args)
 }
 
-func (t *tool) StreamableCall(ctx context.Context, jsonArgs []byte) (*trpctool.StreamReader, error) {
-	return nil, apierror.BadRequest(apierror.DomainKanban, t.name+": kanban tools are not streamable")
-}
-
 const strType = "string"
 const intType = "integer"
 const arrType = "array"

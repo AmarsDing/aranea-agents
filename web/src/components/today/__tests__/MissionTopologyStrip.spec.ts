@@ -7,7 +7,12 @@ import MissionTopologyStrip from '../MissionTopologyStrip.vue';
 
 const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } });
 
-function makeAgent(id: string, displayName: string, status: MissionAgentNode['status']): MissionAgentNode {
+function makeAgent(
+  id: string,
+  displayName: string,
+  status: MissionAgentNode['status'],
+  role: MissionAgentNode['role'] = 'dept_lead',
+): MissionAgentNode {
   return {
     id,
     agentId: id,
@@ -18,7 +23,7 @@ function makeAgent(id: string, displayName: string, status: MissionAgentNode['st
     deptName: '',
     avatarIcon: '',
     toolLogoSrc: '',
-    role: 'dept_lead',
+    role,
     model: 'gemini-2.5-pro',
     status,
     tokensPerSec: status === 'running' ? 42 : null,
@@ -67,7 +72,7 @@ function makeMission(agents: MissionAgentNode[], status: MissionItem['status'] =
 describe('MissionTopologyStrip · 拟态玻璃卡片拓扑流程图', () => {
   it('多 Agent 模式下渲染无角标的玻璃卡片与圆点状态灯，选中子 Agent 时点亮顶底折射光丝与双向光缆', async () => {
     const mission = makeMission([
-      makeAgent('gm', '总经理', 'ok'),
+      makeAgent('gm', '总经理', 'ok', 'lead'),
       makeAgent('d1', '部门主管-创意设计', 'idle'),
       makeAgent('d2', '部门主管-品牌策略', 'running'),
       makeAgent('d3', '部门主管-内容研发', 'idle'),
@@ -130,5 +135,37 @@ describe('MissionTopologyStrip · 拟态玻璃卡片拓扑流程图', () => {
     expect(wrapper.findAll('.tm-topo__dot')).toHaveLength(3);
     expect(wrapper.find('.tm-topo__card--gate.tm-topo__card--selected').exists()).toBe(true);
     expect(wrapper.findAll('.tm-topo__wire-pulse')).toHaveLength(0);
+  });
+
+  it('无主脑对等并行编码工具（Claude Code + Codex）按双路并联拓扑绘制，不误画为上下级串联', () => {
+    const mission: MissionItem = {
+      ...makeMission(
+        [
+          makeAgent('cc', 'Claude Code', 'running', 'coding_worker'),
+          makeAgent('cx', 'Codex', 'watch', 'coding_worker'),
+        ],
+        'running',
+      ),
+      origin: 'delegated',
+      source: 'coding_task',
+    };
+
+    const wrapper = mount(MissionTopologyStrip, {
+      props: {
+        mission,
+        selectionKind: 'task',
+        selectedAgentId: 'cc',
+        paused: false,
+      },
+      global: { plugins: [i18n] },
+    });
+
+    // 中段并列渲染 2 张对等 worker 卡片（Claude Code 与 Codex 并联），左右各 1 张锚点卡，共 4 张
+    const workerCards = wrapper.findAll('.tm-topo__col--workers button.tm-topo__card--worker');
+    expect(workerCards).toHaveLength(2);
+    expect(workerCards[0]!.text()).toContain('Claude Code');
+    expect(workerCards[1]!.text()).toContain('Codex');
+    // 汇总门自动感知 Codex 待拍板状态
+    expect(wrapper.find('.tm-topo__card--gate.tm-topo__card--watch').exists()).toBe(true);
   });
 });

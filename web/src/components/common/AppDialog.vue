@@ -16,7 +16,7 @@
           <slot name="header-prefix" />
           <div class="app-dialog__heading">
             <q-icon v-if="icon" :name="icon" size="20px" aria-hidden="true" />
-            <div class="app-dialog__heading-copy">
+            <div class="app-dialog__heading-copy" :class="{ 'app-dialog__heading-copy--inline': inlineSubtitle }">
               <h2 :id="titleId" class="app-dialog__title">{{ title }}</h2>
               <p v-if="subtitle" class="app-dialog__subtitle">{{ subtitle }}</p>
             </div>
@@ -57,6 +57,8 @@ const props = withDefaults(
     title: string;
     /** 标题下的单行补充说明（如对象名、统计信息）；不传则不渲染。 */
     subtitle?: string;
+    /** 为 true 时将 subtitle 与 title 放在同一行并排显示。 */
+    inlineSubtitle?: boolean;
     size?: 'sm' | 'md' | 'lg' | 'xl';
     icon?: string;
     loading?: boolean;
@@ -76,6 +78,7 @@ const props = withDefaults(
     size: 'md',
     icon: '',
     subtitle: '',
+    inlineSubtitle: false,
     loading: false,
     persistent: false,
     position: 'auto',

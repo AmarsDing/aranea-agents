@@ -233,6 +233,13 @@ export const routes: RouteRecordRaw[] = [
         redirect: (to) => ({ path: Screen.lt.sm ? '/mobile/task-workspace' : '/chat', query: to.query }),
       },
       {
+        // 工作台 · 项目：五阶段生命周期 + 独立三态健康度 + 里程碑（数据与今日页项目面板同源）
+        path: 'projects',
+        name: 'projects',
+        component: () => import('../pages/ProjectsPage.vue'),
+        meta: { titleKey: 'shell.nav.tab.projects', breadcrumb: false, uiVisual: 'deck' },
+      },
+      {
         // 工作台 · 任务：我的任务、交办中、待验收、最近完成（数据与今日页同源）
         path: 'tasks',
         name: 'tasks',

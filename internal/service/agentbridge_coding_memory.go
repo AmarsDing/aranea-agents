@@ -271,6 +271,31 @@ func (s *AgentBridgeService) enrichPromptWithCodingMemory(ctx context.Context, w
 //
 // Unverified StatusDone runs without real test evidence are NOT fabricated as
 // passed (anti-noise gate); they can still be promoted upon human ReviewTask(approve).
+// isHarnessInfrastructureFailure 过滤调度框架自身的基础设施或启动中断错误（工作区挂载、后端重启、
+// CLI 自更新询问、超时取消等），防止将其误写入仓库的 code_pitfall 经验记忆而污染后续提示词。
+func isHarnessInfrastructureFailure(errText string) bool {
+	s := strings.ToLower(strings.TrimSpace(errText))
+	if s == "" {
+		return false
+	}
+	for _, pat := range []string{
+		"workspace preparation failed",
+		"service_restart",
+		"provider session unavailable",
+		"是否现在更新",
+		"approval_timeout",
+		"start agent ",
+		"已取消",
+		"运行台终端已被关闭",
+		"需要先登录",
+	} {
+		if strings.Contains(s, pat) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *AgentBridgeService) recordTerminalCodingMemory(ctx context.Context, t *agentbridge.CodingTask, projectName string) {
 	uc := s.codingMemoryUsecase()
 	if uc == nil || t == nil {
@@ -282,8 +307,13 @@ func (s *AgentBridgeService) recordTerminalCodingMemory(ctx context.Context, t *
 	if t.Status == agentbridge.StatusDone && strings.TrimSpace(t.Summary) == "" {
 		return
 	}
-	if t.Status == agentbridge.StatusFailed && strings.TrimSpace(t.Error) == "" && strings.TrimSpace(t.Summary) == "" {
-		return
+	if t.Status == agentbridge.StatusFailed {
+		if strings.TrimSpace(t.Error) == "" && strings.TrimSpace(t.Summary) == "" {
+			return
+		}
+		if isHarnessInfrastructureFailure(t.Error) {
+			return
+		}
 	}
 	taskCopy := *t
 	safego.Go(context.Background(), "agentbridge.coding_memory.record", func() {

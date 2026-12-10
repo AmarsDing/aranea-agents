@@ -212,7 +212,8 @@
         :skill-catalog="skillCatalog"
         :selected-skill-slugs="composer.selectedSkillSlugs"
         :workspace-mode="taskMode"
-        :dispatch-target="spiritConversation ? composerTarget : undefined"
+        :dispatch-target="composerTarget"
+        :current-owner="currentConversationOwner"
         :dispatch-busy="composerDispatchBusy"
         @update:dispatch-target="setComposerTarget"
         @dispatch="dispatchFromComposer"
@@ -500,6 +501,8 @@ import { useScrollToActivity } from './composables/useScrollToActivity';
 import { useRoute, useRouter } from 'vue-router';
 import { CHAT_WORKSPACE_KEY } from './composables/chatWorkspaceInjection';
 import { useTaskWorkspaceLocation } from './composables/useTaskWorkspaceLocation';
+import type { CurrentConversationOwner } from '../../components/chat/ChatComposerTarget.vue';
+import { createSession } from '../session/api';
 import { SPIRIT_AGENT_KEY } from '../spirit/types';
 import { useChatWorkspace } from './composables/useChatWorkspace';
 import { useComposerDispatch } from './composables/useComposerDispatch';
@@ -682,13 +685,30 @@ const {
   sidebarActiveMember,
 } = spirit;
 const spiritStore = useSpiritTeamStore();
-// 输入框「交给谁」：只在和精灵的对话里出现（和同事 / 团队直接对话时不出现）
-const spiritConversation = computed(
-  () =>
-    spiritStore.activePanelMode === 'spirit' &&
-    entity.selectedEntityKind !== 'team' &&
-    (entity.store.selectedAgent?.agent_key ?? SPIRIT_AGENT_KEY) === SPIRIT_AGENT_KEY,
-);
+// 输入框「交给谁」：全会话常驻统一对象选择面板；回显当前会话对象，并支持随时切换/交办给精灵、编码工具、部门主管或具体成员
+const currentConversationOwner = computed<CurrentConversationOwner | null>(() => {
+  if (entity.selectedEntityKind === 'team') {
+    const tm = entity.displayTeams.find((item) => item.id === spiritStore.activeTeamId) ?? entity.displayTeams[0];
+    if (tm?.id) {
+      return {
+        kind: 'team',
+        id: tm.id,
+        key: tm.team_key || '',
+        name: tm.display_name || tm.team_key || tm.id,
+      };
+    }
+  }
+  const ag = entity.store.selectedAgent;
+  if (ag?.id && ag.agent_key !== SPIRIT_AGENT_KEY) {
+    return {
+      kind: 'agent',
+      id: ag.id,
+      key: ag.agent_key,
+      name: ag.display_name || ag.agent_key,
+    };
+  }
+  return null;
+});
 const {
   target: composerTarget,
   busy: composerDispatchBusy,
@@ -700,6 +720,26 @@ const {
   attachments: toRef(composer, 'attachments'),
   removeAttachment: (id: string) => composer.removeAttachment(id),
   spiritId: () => entity.store.agents.find((a: Agent) => a.agent_key === SPIRIT_AGENT_KEY)?.id ?? '',
+  createAnchorSession: async (title: string) => {
+    const spId =
+      entity.store.agents.find((a: Agent) => a.agent_key === SPIRIT_AGENT_KEY)?.id ??
+      entity.store.agents[0]?.id ??
+      '';
+    if (!spId) return '';
+    const created = await createSession({
+      owner_type: 'agent',
+      agent_id: spId,
+      title,
+      metadata_json: JSON.stringify({ cc_role: 'task_record' }),
+    });
+    return created.id;
+  },
+  onDispatched: (info) => {
+    const targetSession = info.sessionId || info.anchorId || '';
+    if (targetSession && targetSession !== session.selectedSessionForUi?.id) {
+      void router.push({ path: '/chat', query: { session: targetSession } });
+    }
+  },
   t: (key, named) => layout.t(key, named ?? {}),
 });
 const runtimeStore = useChatRuntimeStore();

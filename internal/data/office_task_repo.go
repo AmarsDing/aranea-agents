@@ -15,7 +15,7 @@ import (
 
 // officeTaskColumns 任务表的可写列序（INSERT 用）。
 const officeTaskColumns = `id, workspace_id, user_id, title, body, source, source_ref, status,
-		 assignee_kind, assignee_id, assignee_name, session_id, due_at, created_at, updated_at`
+		 assignee_kind, assignee_id, assignee_name, session_id, project_id, due_at, created_at, updated_at`
 
 // officeTaskSelect 读路径列序：可写列 + 物化的附件数，与 scanOfficeTask 一一对应。
 const officeTaskSelect = officeTaskColumns +
@@ -26,7 +26,7 @@ type officeTaskScanner interface{ Scan(dest ...any) error }
 func scanOfficeTask(row officeTaskScanner, t *office.OfficeTask) error {
 	var due sql.NullTime
 	if err := row.Scan(&t.ID, &t.WorkspaceID, &t.UserID, &t.Title, &t.Body, &t.Source, &t.SourceRef, &t.Status,
-		&t.AssigneeKind, &t.AssigneeID, &t.AssigneeName, &t.SessionID, &due, &t.CreatedAt, &t.UpdatedAt,
+		&t.AssigneeKind, &t.AssigneeID, &t.AssigneeName, &t.SessionID, &t.ProjectID, &due, &t.CreatedAt, &t.UpdatedAt,
 		&t.FileCount); err != nil {
 		return err
 	}
@@ -63,6 +63,10 @@ func (r *OfficeMailRepo) ListOfficeTasks(ctx context.Context, userID string, f o
 		where = append(where, "assignee_kind <> ''")
 	case f.Assigned < 0:
 		where = append(where, "assignee_kind = ''")
+	}
+	if f.ProjectID != "" {
+		where = append(where, "project_id=?")
+		args = append(args, f.ProjectID)
 	}
 	args = append(args, limit)
 	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(
@@ -107,10 +111,10 @@ func (r *OfficeMailRepo) UpdateOfficeTask(ctx context.Context, t *office.OfficeT
 	}
 	res, err := db.ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(
 		`UPDATE office_tasks SET title=?, body=?, source=?, source_ref=?, status=?,
-		 assignee_kind=?, assignee_id=?, assignee_name=?, session_id=?, due_at=?, updated_at=?
+		 assignee_kind=?, assignee_id=?, assignee_name=?, session_id=?, project_id=?, due_at=?, updated_at=?
 		 WHERE id=? AND user_id=?`),
 		t.Title, t.Body, t.Source, t.SourceRef, t.Status,
-		t.AssigneeKind, t.AssigneeID, t.AssigneeName, t.SessionID, t.DueAt, t.UpdatedAt,
+		t.AssigneeKind, t.AssigneeID, t.AssigneeName, t.SessionID, t.ProjectID, t.DueAt, t.UpdatedAt,
 		t.ID, t.UserID)
 	if err != nil {
 		return err

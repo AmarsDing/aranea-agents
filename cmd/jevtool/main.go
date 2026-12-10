@@ -66,6 +66,11 @@ func main() {
 			fmt.Fprintf(os.Stderr, "jevtool label: %v\n", err)
 			os.Exit(1)
 		}
+	case "train-rows":
+		if err := runTrainRows(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "jevtool train-rows:", err)
+			os.Exit(1)
+		}
 	case "prune":
 		if err := runPrune(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "jevtool prune:", err)
@@ -83,7 +88,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: jevtool <harvest|report|eval|label|prune|calibrate|gate-eval> [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: jevtool <harvest|report|eval|label|train-rows|prune|calibrate|gate-eval> [flags]")
 }
 
 // recordWindow is the -since / -until filter shared by harvest and report.

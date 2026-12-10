@@ -166,22 +166,34 @@ func (u *Usecase) runSmokeTest(p AgentPreset, set AgentSetting, dir string, j *i
 	env := append(append(u.terminalEnv("tooltest", ""), u.toolKeyEnv(p)...), extraEnv...)
 	err := runTool(ctx, p, args, dir, env, io.MultiWriter(j, &buf))
 	res := TestResult{DurationMS: time.Since(start).Milliseconds()}
-	out := StripANSI(buf.String())
+	out := stripNodeTeardownNoise(StripANSI(buf.String()))
 	res.Reply = lastLines(out, 6)
 	low := strings.ToLower(out)
-	// 额度与网络问题先判：不少工具遇到 429 / 断网会静默重试到超时，只报超时看不出原因
+	// Node/libuv 在 Windows 退出阶段偶发 UV_HANDLE_CLOSING 断言（如 qodercli），已正常打出 OK 时不算失败
+	cleanOK := strings.Contains(out, "OK") && (err == nil || isOnlyLibuvExitNoise(buf.String()))
+	// 先判认证失效（401 / invalid api key / 未登录），避免堆栈行号（如 :352933:28）误命中过载状态码
+	authFailed := classifyWaiting(out) == ReadyNeedLogin || containsAny(low,
+		"not logged in", "/login", "auth method", "not authenticated",
+		"api key not valid", "api_key_invalid", "invalid api key", "invalid x-api-key",
+		"status: 401", "status 401", "\"code\":401", "unauthorized", "authentication_error",
+		"no trae auth token", "cli-authenticate",
+	)
 	switch {
-	case err == nil && strings.Contains(out, "OK"):
+	case cleanOK:
 		res.OK, res.Verdict = true, "能对话"
+	case authFailed:
+		res.Verdict = "要登录：点「登录」完成登录（或重新配置有效 API Key）后再测"
+	case containsAny(low, "model unavailable", "switch to an included model"):
+		res.Verdict = "模型不可用：当前选定的模型不在账号可用范围内，请在工具设置里切换可用模型"
 	case quotaHit(low):
-		res.Verdict = "模型服务拒绝：额度用完或被限流"
-	case containsAny(low, "high demand", "overloaded", "status 503", "\"code\":503", "status: 503", "529"):
+		res.Verdict = "模型服务拒绝：额度用完、当前模型限额已满或需付费订阅（可尝试切换其他可用模型）"
+	case containsAny(low, "high demand", "overloaded", "status 503", "\"code\":503", "status: 503", "status 529", "\"code\":529", "status: 529", "http 529"):
 		res.Verdict = "模型服务繁忙（厂商临时过载）：换个模型或稍后再试"
 	case containsAny(low, "etimedout", "econnreset", "econnrefused", "enotfound", "eai_again", "fetch failed", "socket hang up"):
 		res.Verdict = "连不上模型服务（检查网络或代理）：" + failLine(out, "")
 	case ctx.Err() == context.DeadlineExceeded:
 		res.Verdict = "超时：120 秒内没有回复（模型服务慢或卡在交互界面）"
-	case classifyWaiting(out) == ReadyNeedLogin || containsAny(low, "not logged in", "/login", "auth method", "not authenticated", "api_key", "api key", "x-api-key", "unauthorized", "authentication_error"):
+	case containsAny(low, "api_key", "api key", "x-api-key"):
 		res.Verdict = "要登录：点「登录」完成登录（或配好 API Key）后再测"
 	case strings.Contains(low, "no longer supported"):
 		res.Verdict = "厂商已停用这种登录方式：" + failLine(out, "")
@@ -192,6 +204,21 @@ func (u *Usecase) runSmokeTest(p AgentPreset, set AgentSetting, dir string, j *i
 	}
 	j.logf("── %s（%.1f 秒）", res.Verdict, float64(res.DurationMS)/1000)
 	return res
+}
+
+func stripNodeTeardownNoise(s string) string {
+	var kept []string
+	for _, line := range strings.Split(s, "\n") {
+		if strings.Contains(line, "UV_HANDLE_CLOSING") && strings.Contains(line, "Assertion failed:") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
+func isOnlyLibuvExitNoise(raw string) bool {
+	return strings.Contains(raw, "UV_HANDLE_CLOSING") && strings.Contains(raw, "Assertion failed:")
 }
 
 // failLine 取输出里最能说明原因的一行（含 error / not supported 等的最后一行），没有就用 fallback。
@@ -208,9 +235,9 @@ func failLine(out, fallback string) string {
 	return fallback
 }
 
-// quotaHit：输出里有额度用完 / 限流的迹象（s 已转小写）。
+// quotaHit：输出里有额度用完 / 限流 / 付费墙的迹象（s 已转小写）。
 func quotaHit(s string) bool {
-	return containsAny(s, "429", "rate limit", "quota", "credit", "resource_exhausted", "resource exhausted")
+	return containsAny(s, "429", "rate limit", "quota", "credit", "resource_exhausted", "resource exhausted", "hit your", "pricingurl")
 }
 
 func containsAny(s string, subs ...string) bool {

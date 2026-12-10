@@ -1,6 +1,6 @@
 // 输入框「交给谁」：默认交给精灵（原来的模型 / 权限 / 发送不变）；选了编码工具后模型 / 权限换成工具自己的，
 // 多出项目，回车与发送改成直接派单；没选项目不能发。
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { defineComponent } from 'vue';
 import { createI18n } from 'vue-i18n';
@@ -50,7 +50,7 @@ function setup(overrides: Record<string, unknown> = {}) {
         createI18n({ legacy: false, locale: 'en', missingWarn: false, fallbackWarn: false, messages: { en: {} } }),
       ],
       stubs: {
-        ChatSkillPicker: true,
+        ChatSkillPicker: { name: 'ChatSkillPicker', template: '<i class="stub-skill-picker" />' },
         ChatEnqueueMessage: true,
         ChatImageAnnotatorDialog: true,
         ChatComposerTarget: { name: 'ChatComposerTarget', props: ['target'], template: '<i class="stub-target" />' },
@@ -60,7 +60,11 @@ function setup(overrides: Record<string, unknown> = {}) {
           template: '<i class="stub-pills" />',
         },
         QInput: input,
-        QBtn: { template: '<button class="q-btn" @click="$emit(\'click\')"><slot /></button>', emits: ['click'] },
+        QBtn: {
+          template:
+            '<button class="q-btn" @pointerdown="$emit(\'pointerdown\', $event)" @click="$emit(\'click\', $event)"><slot /></button>',
+          emits: ['pointerdown', 'click'],
+        },
         QCardSection: box,
         QBanner: box,
         QIcon: box,
@@ -129,5 +133,43 @@ describe('ChatComposer dispatch target', () => {
     expect(w.find('.composer-perm-btn').exists()).toBe(false);
     await enter(w);
     expect(w.emitted('dispatch')).toHaveLength(1);
+  });
+
+  it('renders skill picker right after the + add button and before target picker', () => {
+    const w = setup({
+      dispatchTarget: { kind: 'spirit' },
+      skillCatalog: [{ slug: 'mail-summary', name: '邮件摘要', description: '', tags: [] }],
+    });
+    const toolsHtml = w.find('.composer-toolbar__left').html();
+    const addIdx = toolsHtml.indexOf('class="q-btn composer-tool"');
+    const skillIdx = toolsHtml.indexOf('stub-skill-picker');
+    const targetIdx = toolsHtml.indexOf('stub-target');
+    expect(addIdx).toBeGreaterThanOrEqual(0);
+    expect(skillIdx).toBeGreaterThan(addIdx);
+    expect(targetIdx).toBeGreaterThan(skillIdx);
+  });
+
+  it('supports press-and-hold on voice button (starts on pointerdown, stops on pointerup without double-toggling on click)', async () => {
+    vi.useFakeTimers();
+    try {
+      const w = setup();
+      const voiceBtn = w.find('[data-test="composer-voice-btn"]');
+      expect(voiceBtn.exists()).toBe(true);
+
+      await voiceBtn.trigger('pointerdown', { button: 0 });
+      expect(w.emitted('voice')).toHaveLength(1);
+
+      // 父级响应第一次 voice 事件进入 dictating=true
+      await w.setProps({ dictating: true });
+      vi.advanceTimersByTime(450);
+
+      window.dispatchEvent(new Event('pointerup'));
+      await voiceBtn.trigger('click');
+
+      // 松开时触发第二次 voice 停止并填入，紧随其后的合成 click 被抑制不重开第三次
+      expect(w.emitted('voice')).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

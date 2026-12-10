@@ -200,6 +200,9 @@ func registerProtoServices(srv *kratoshttp.Server, s *ServiceRegistry) {
 	chatv1.RegisterChatServiceHTTPServer(srv, s.Chat)
 	computerusev1.RegisterComputerUseServiceHTTPServer(srv, s.ComputerUse)
 	agentbridgev1.RegisterAgentBridgeServiceHTTPServer(srv, s.AgentBridge)
+	if s.AgentBridge != nil {
+		srv.Route("/").DELETE("/v1/agentbridge/tasks/{id}", s.AgentBridge.DeleteTaskHTTP())
+	}
 	graphv1.RegisterGraphServiceHTTPServer(srv, s.Graph)
 	artifactv1.RegisterArtifactServiceHTTPServer(srv, s.Artifact)
 	knowledgev1.RegisterKnowledgeServiceHTTPServer(srv, s.Knowledge)
@@ -260,7 +263,13 @@ func registerProtoServices(srv *kratoshttp.Server, s *ServiceRegistry) {
 // impractical:
 //   - /webhooks/{channel_key}: third-party webhook callbacks with varying path segments
 //   - /v1/artifacts/download: signed download with direct response writer access
-//   - /v1/knowledge/documents/{id}/asset: raw file streaming (G2-B6, Range/inline media)
+//   - /v1/knowledge/documents/{id}/asset (GET/PUT): raw file streaming & binary save-back (G2-B6, Range/inline media + Office online edit save)
+//   - /v1/knowledge/office-config (GET) + /v1/knowledge/documents/{id}/office-session (GET/POST):
+//     ONLYOFFICE / Collabora Online 双引擎状态探测与编辑器会话签发（走标准用户 JWT 鉴权）
+//   - /v1/knowledge/office-gateway/onlyoffice/{files,callback}/{id} +
+//     /v1/knowledge/office-gateway/wopi/files/{id}[/contents]:
+//     ONLYOFFICE 与 Collabora Online (WOPI) 容器回源机器网关；no-auth 前缀放行，handler 内强校验
+//     HMAC-SHA256 短期文档会话令牌（绑定 doc_id/workspace_id/uid/can_write）及 ONLYOFFICE JWT / SSRF 白名单
 //   - /v1/knowledge/local-dirs (GET/POST) + /v1/knowledge/documents/{id}/open-local:
 //     工作台 › 资料 P1 的本机动作（列 / 建本机文件夹、用默认程序打开），只在
 //     FEATURES_LOCAL_REVEAL_ENABLED 时注册，handler 内只放管理员；打开只放文档类扩展名
@@ -370,6 +379,52 @@ func registerCustomRoutes(
 		// 鉴权走标准 auth 过滤器（前端 fetch 带 JWT → blob/object URL 渲染）。
 		srv.Route("/").GET("/v1/knowledge/documents/{id}/asset", func(ctx kratoshttp.Context) error {
 			knowledgeSvc.ServeDocumentAsset(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").PUT("/v1/knowledge/documents/{id}/asset", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeUpdateDocumentAsset(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		// ONLYOFFICE & Collabora Online (WOPI) 双协议支持：用户态配置探测/会话签发 + 机器回源网关。
+		srv.Route("/").GET("/v1/knowledge/office-config", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeOfficeConfig(ctx.Response(), ctx.Request())
+			return nil
+		})
+		srv.Route("/").GET("/v1/knowledge/documents/{id}/office-session", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeDocumentOfficeSession(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").POST("/v1/knowledge/documents/{id}/office-session", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeDocumentOfficeSession(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		auth.RegisterNoAuthPathPrefix(service.OfficeGatewayPrefix)
+		srv.Route("/").GET("/v1/knowledge/office-gateway/onlyoffice/files/{id}", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeOnlyOfficeFile(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").HEAD("/v1/knowledge/office-gateway/onlyoffice/files/{id}", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeOnlyOfficeFile(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").POST("/v1/knowledge/office-gateway/onlyoffice/callback/{id}", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeOnlyOfficeCallback(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").GET("/v1/knowledge/office-gateway/wopi/files/{id}", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeWOPICheckOrLock(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").POST("/v1/knowledge/office-gateway/wopi/files/{id}", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeWOPICheckOrLock(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").GET("/v1/knowledge/office-gateway/wopi/files/{id}/contents", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeWOPIFileContents(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").POST("/v1/knowledge/office-gateway/wopi/files/{id}/contents", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeWOPIFileContents(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
 			return nil
 		})
 		// 工作台 › 资料 P1：建库向导列 / 建本机文件夹、用本机程序打开。和 /v1/system/reveal
@@ -495,6 +550,19 @@ func registerCustomRoutes(
 		})
 		srv.Route("/").GET("/v1/knowledge/documents/{id}/chunks", func(ctx kratoshttp.Context) error {
 			knowledgeSvc.ServeDocumentChunks(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		// 2026-12-08 知识库界面重设计：分层拓扑、文档表数字、文档实体（只读聚合）。
+		srv.Route("/").GET("/v1/knowledge/collections/{id}/topology", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCollectionTopology(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").GET("/v1/knowledge/collections/{id}/doc-stats", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCollectionDocStats(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
+			return nil
+		})
+		srv.Route("/").POST("/v1/knowledge/collections/{id}/doc-entities", func(ctx kratoshttp.Context) error {
+			knowledgeSvc.ServeCollectionDocEntities(ctx.Response(), ctx.Request(), ctx.Vars().Get("id"))
 			return nil
 		})
 		srv.Route("/").GET("/v1/knowledge/collections/{id}/hit-test-cases", func(ctx kratoshttp.Context) error {

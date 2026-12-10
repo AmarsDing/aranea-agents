@@ -12,27 +12,14 @@
       </button>
     </div>
     <div class="cc-next__row">
-      <q-select
+      <AppSelect
         v-model="agentKey"
+        size="md"
         class="cc-next__to"
-        dense
-        outlined
-        emit-value
-        map-options
-        options-dense
-        :label="t('cc.bridge.next.to')"
         :options="agentOptions"
-        :disable="busy"
-      >
-        <template #option="{ itemProps, opt }">
-          <q-item v-bind="itemProps">
-            <q-item-section>
-              <q-item-label>{{ opt.label }}</q-item-label>
-              <q-item-label caption>{{ opt.caption }}</q-item-label>
-            </q-item-section>
-          </q-item>
-        </template>
-      </q-select>
+        :aria-label="t('cc.bridge.next.to')"
+        :disabled="busy"
+      />
       <q-input
         ref="promptEl"
         v-model="prompt"
@@ -85,6 +72,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Notify, type QInput } from 'quasar';
 import AppHintTip from '../../../components/common/AppHintTip.vue';
+import AppSelect, { type AppSelectOption } from '../../../components/common/AppSelect.vue';
 import {
   continueCodingTask,
   listDispatchTargets,
@@ -113,7 +101,7 @@ watch([agentKey, prompt, redoFrom], () => {
   requestId = randomUUID();
 });
 
-const agentOptions = computed(() =>
+const agentOptions = computed<AppSelectOption[]>(() =>
   targets.value
     .filter((a) => a.enabled || a.agentKey === props.agentKey)
     .map((a) => ({
@@ -122,7 +110,7 @@ const agentOptions = computed(() =>
         a.agentKey === props.agentKey
           ? t('cc.bridge.next.same', { name: a.displayName || a.agentKey })
           : a.displayName || a.agentKey || '',
-      caption: targetCaption(a, t),
+      caption: targetCaption(a, t) || undefined,
     })),
 );
 const canSend = computed(

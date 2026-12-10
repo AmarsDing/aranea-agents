@@ -50,9 +50,16 @@ type FileSystemCapabilities struct {
 	WriteTextFile bool `json:"writeTextFile"`
 }
 
+// ClientInfo 声明 ACP 客户端产品标识（豆包 CLI 等严格 ACP v1 实现要求非空 name）。
+type ClientInfo struct {
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+}
+
 // InitializeParams 是 initialize 请求参数。
 type InitializeParams struct {
 	ProtocolVersion    int                `json:"protocolVersion"`
+	ClientInfo         *ClientInfo        `json:"clientInfo,omitempty"`
 	ClientCapabilities ClientCapabilities `json:"clientCapabilities"`
 }
 

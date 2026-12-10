@@ -77,7 +77,7 @@ function Import-DotEnv {
   # 只取后端要用的键，值不打印。缺 KRATOS_AUTH_SECRET 时后端会悄悄改用本机开发密钥，
   # 已签发的会话全部失效，所以缺了必须硬失败。
   $need = 'KRATOS_AUTH_SECRET', 'ARANEA_TWINOPENAPI_TOKEN', 'TWIN_API_KEY'
-  $want = $need + 'ARANEA_ARTIFACT_PUBLIC_BASE'
+  $want = $need + 'ARANEA_ARTIFACT_PUBLIC_BASE', 'ARANEA_OFFICE_JWT_SECRET', 'ARANEA_OFFICE_PROVIDER'
   foreach ($line in [IO.File]::ReadAllLines((Join-Path $repo '.env'), [Text.Encoding]::UTF8)) {
     if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$' -and $want -contains $Matches[1]) {
       $k = $Matches[1]
@@ -235,9 +235,9 @@ function Start-Backend {
 
 function Wait-Stack {
   Write-Host '等待 /healthz（含启动迁移，最长 180s）...' -ForegroundColor Cyan
-  if (-not (Wait-Healthy 'http://127.0.0.1:8810/healthz' 180)) { throw '后端 /healthz 180s 未就绪' }
+  if (-not (Wait-Healthy 'http://127.0.0.1:9320/healthz' 180)) { throw '后端 /healthz (9320) 180s 未就绪' }
   if (-not (Wait-Healthy 'http://127.0.0.1:9310/healthz' 60)) { throw '后端已就绪，但经 aranea-web（9310）访问不通' }
-  Write-Host '8810 与 9310 的 /healthz 都已就绪' -ForegroundColor Green
+  Write-Host '9320 与 9310 的 /healthz 都已就绪' -ForegroundColor Green
 }
 
 switch ($Action) {
@@ -256,6 +256,16 @@ switch ($Action) {
     # 容器期间新写的数据文件补到仓库根 data\（只增不删；robocopy 退出码 <8 为成功）
     robocopy (Join-Path $PSScriptRoot 'volumes\data') (Join-Path $repo 'data') /E /XO /NFL /NDL /NJH /NJS | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "data 同步失败（robocopy $LASTEXITCODE）" }
+    # 为离线 ONLYOFFICE 容器准备常用中文字体目录（挂载到 /usr/share/fonts/truetype/custom:ro）
+    $ooFontDir = Join-Path $PSScriptRoot 'volumes\onlyoffice\fonts'
+    New-Item -ItemType Directory -Force $ooFontDir | Out-Null
+    foreach ($fn in 'msyh.ttc','msyhbd.ttc','msyhl.ttc','simsun.ttc','simhei.ttf','simkai.ttf','simfang.ttf','Deng.ttf','Dengb.ttf','calibri.ttf','calibrib.ttf','arial.ttf','arialbd.ttf','times.ttf','timesbd.ttf') {
+      $srcFont = Join-Path $env:WINDIR "Fonts\$fn"
+      $dstFont = Join-Path $ooFontDir $fn
+      if ((Test-Path $srcFont) -and -not (Test-Path $dstFont)) {
+        Copy-Item -Path $srcFont -Destination $dstFont -Force -ErrorAction SilentlyContinue
+      }
+    }
 
     # ---- 从这里起后端中断，到 /healthz 就绪为止 ----
     Stop-Admin
@@ -274,7 +284,7 @@ switch ($Action) {
 
   'rollback' {
     Stop-Admin
-    # 不禁用的话下次登录计划任务又会来抢 8810
+    # 不禁用的话下次登录计划任务又会来抢 9320
     if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) { Disable-ScheduledTask -TaskName $taskName | Out-Null }
     $rc = Invoke-Native docker @composeBase up -d
     if ($rc -ne 0) { throw "compose up 失败（$rc）" }
@@ -287,7 +297,7 @@ switch ($Action) {
     "容器 aranea-admin：$(cmd /c 'docker inspect -f {{.State.Status}} aranea-admin 2>nul')"
     $t = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
     if ($t) { "登录自启任务 ${taskName}：$($t.State)" } else { "登录自启任务 ${taskName}：未注册" }
-    "8810 /healthz：$(Test-Http 'http://127.0.0.1:8810/healthz')    9310 /healthz：$(Test-Http 'http://127.0.0.1:9310/healthz')"
+    "9320 /healthz：$(Test-Http 'http://127.0.0.1:9320/healthz')    9310 /healthz：$(Test-Http 'http://127.0.0.1:9310/healthz')"
   }
 
   'autostart' {
@@ -312,8 +322,8 @@ switch ($Action) {
     # 登录自启时 Docker 可能还没起来（2026-12-07：注销后重新登录，Docker 27 分钟后
     # 才被手动打开，原来的 10 分钟上限直接放弃，计划任务对非零退出又不重试）。
     Wait-SharedStack
-    if (Get-NetTCPConnection -LocalPort 8810 -State Listen -ErrorAction SilentlyContinue) {
-      throw '8810 已被占用（容器后端还在跑？用 -Action up 切换）'
+    if (Get-NetTCPConnection -LocalPort 9320 -State Listen -ErrorAction SilentlyContinue) {
+      throw '9320 已被占用（容器后端还在跑？用 -Action up 切换）'
     }
     Import-DotEnv
     # 以下与 docker-compose.yaml 的 admin.environment 保持一致。有意的差异只有三处：
@@ -322,7 +332,13 @@ switch ($Action) {
     $env:DAO_VECTOR_PGVECTOR = '1'
     $env:TWIN_GATEWAY_URL = 'http://127.0.0.1:8000'
     $env:GNS3_AGENT_URL = 'http://127.0.0.1:18081'
-    $env:ARANEA_OUTBOUND_ALLOW_HOSTS = 'host.docker.internal,127.0.0.1,localhost,192.168.1.79'
+    $env:ARANEA_OUTBOUND_ALLOW_HOSTS = 'host.docker.internal,127.0.0.1,localhost,192.168.1.79,aranea-onlyoffice,aranea-collabora'
+    if (-not $env:ARANEA_OFFICE_PROVIDER) { $env:ARANEA_OFFICE_PROVIDER = 'auto' }
+    $env:ARANEA_ONLYOFFICE_PUBLIC_URL = 'http://127.0.0.1:9324'
+    $env:ARANEA_ONLYOFFICE_INTERNAL_URL = 'http://127.0.0.1:9324'
+    $env:ARANEA_COLLABORA_PUBLIC_URL = 'http://127.0.0.1:9325'
+    $env:ARANEA_COLLABORA_INTERNAL_URL = 'http://127.0.0.1:9325'
+    $env:ARANEA_OFFICE_CALLBACK_BASE_URL = 'http://host.docker.internal:9320'
     # DGX Spark (192.168.1.79:8101) 离线统一记忆模型底座（BGE-M3 + BGE-Reranker-v2-M3 + SigLIP2 + Laya 影子采集）
     $env:KRATOS_KNOWLEDGE_EMBED_PROVIDER = 'openai'
     $env:KRATOS_KNOWLEDGE_EMBED_BASE_URL = 'http://192.168.1.79:8101'
@@ -345,10 +361,11 @@ switch ($Action) {
     $env:ARANEA_CROSSMODAL_RERANK_MODEL = 'hybrid:crossmodal+text-reranker'
     $env:ARANEA_GRAPHIFY_ROOT = 'E:\teamwork\temp'
     $env:ARANEA_MEM_SHADOW = 'on'
-    $env:ARANEA_JEV_URL = 'http://192.168.1.79:8101'
-    $env:ARANEA_JEV_MODEL = 'convaiinnovations/laya:multilingual'
-    $env:ARANEA_JEV_EPOCH = 'spark:laya-multilingual:v1'
-    $env:KRATOS_HTTP_EXTRA_CORS_ORIGINS = 'http://127.0.0.1:9310,http://localhost:9310,http://127.0.0.1:9311,http://localhost:9311,http://127.0.0.1:9320'
+    # JEV 影子问 Spark :8103 上的微调版 laya v2（12-09）；回到原版把 URL 改回 :8101、EPOCH 改回 spark:laya-multilingual:v1
+    $env:ARANEA_JEV_URL = 'http://192.168.1.79:8103'
+    $env:ARANEA_JEV_MODEL = 'aranea-laya-ml:v2'
+    $env:ARANEA_JEV_EPOCH = 'spark:aranea-laya-ml:v2'
+    $env:KRATOS_HTTP_EXTRA_CORS_ORIGINS = 'http://127.0.0.1:9310,http://localhost:9310,http://127.0.0.1:9311,http://localhost:9311,http://127.0.0.1:9320,http://127.0.0.1:9324,http://127.0.0.1:9325'
     $env:ARANEA_PPROF_ADDR = '127.0.0.1:8813'
     $env:ARANEA_L0_SNAPSHOT = 'force'
     $env:CODE_EXECUTOR_BACKEND = 'docker'
@@ -383,8 +400,8 @@ switch ($Action) {
       Start-Sleep -Seconds $pause
       Wait-SharedStack
       if (Get-Admin) { Write-AutostartLog '已有 admin.exe 在运行，监护退出'; exit 0 }
-      while (Get-NetTCPConnection -LocalPort 8810 -State Listen -ErrorAction SilentlyContinue) {
-        Write-AutostartLog '8810 被别的进程占用，30 秒后再看'
+      while (Get-NetTCPConnection -LocalPort 9320 -State Listen -ErrorAction SilentlyContinue) {
+        Write-AutostartLog '9320 被别的进程占用，30 秒后再看'
         Start-Sleep -Seconds 30
         if (Get-Admin) { exit 0 }
       }

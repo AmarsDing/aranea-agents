@@ -49,6 +49,13 @@
               {{ scope.node.docCount }}
               <q-tooltip>{{ t('knowledgePage.treeDocCount', { count: scope.node.docCount }) }}</q-tooltip>
             </span>
+            <!-- 目录节点右侧的篇数（含子目录；只有当前库有，别的库没载入文档列表） -->
+            <span
+              v-if="scope.node.kind === 'dir' && dirCountOf(scope.node) != null"
+              class="knowledge-vault-tree__count"
+            >
+              {{ dirCountOf(scope.node) }}
+            </span>
             <!-- SP1-F/I-2：team 库「团队」徽标（local 库不显示，保持默认视觉安静） -->
             <span
               v-if="scope.node.kind === 'vault' && scope.node.vaultBackend === 'team'"
@@ -157,6 +164,7 @@ import {
   type VaultNodeVisual,
 } from '../../features/knowledge/vaultTreeUi';
 import type { VaultLazyLoadPayload, VaultQTreeNode } from '../../features/knowledge/useVaultExplorer';
+import { normalizePrefix } from '../../features/knowledge/kbViewUi';
 
 const props = withDefaults(
   defineProps<{
@@ -170,9 +178,19 @@ const props = withDefaults(
     dragFile: DragFileRef | null;
     /** B2：词法库（embedding_model 空）vault id 集——根菜单「启用语义检索」可见性（单一事实源在 collections）。 */
     lexicalVaultIds?: string[];
+    /** 目录篇数：键是带尾斜杠的目录前缀（见 kbViewUi.dirDocCounts）；只对 dirCountsVaultId 这个库的目录生效。 */
+    dirCounts?: Map<string, number> | null;
+    dirCountsVaultId?: string;
   }>(),
-  { lexicalVaultIds: () => [] },
+  { lexicalVaultIds: () => [], dirCounts: null, dirCountsVaultId: '' },
 );
+
+function dirCountOf(node: VaultQTreeNode): number | null {
+  if (!props.dirCounts || node.vaultId !== props.dirCountsVaultId) return null;
+  const pre = normalizePrefix(node.prefix || '');
+  const n = props.dirCounts.get(pre);
+  return n == null ? null : n;
+}
 
 const emit = defineEmits<{
   'select-node': [key: string];

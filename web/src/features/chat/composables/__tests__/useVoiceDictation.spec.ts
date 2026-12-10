@@ -7,9 +7,10 @@
  * - 再次 toggle / voice.error / 通道关闭 → 资源回收 + 错误上报
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { VoiceError } from '../../../companion/types';
+import * as voiceStatus from '../../../companion/voiceStatus';
 import type { AudioCapture, AudioCaptureOptions } from '../../../companion/voice/audioCapture';
 import type {
   VoiceSessionClient,
@@ -18,8 +19,11 @@ import type {
 } from '../../../companion/voice/useVoiceSession';
 import {
   joinDictationText,
+  resetVoiceStatusProbeCache,
   useVoiceDictation,
   VOICE_MODE_DICTATION,
+  type BrowserSpeechRecognitionEventLike,
+  type BrowserSpeechRecognitionLike,
   type VoiceDictationDeps,
 } from '../useVoiceDictation';
 
@@ -324,5 +328,92 @@ describe('joinDictationText', () => {
 
   it('新增为空时返回原文', () => {
     expect(joinDictationText('你好', '')).toBe('你好');
+  });
+});
+
+class FakeSpeechRecognition implements BrowserSpeechRecognitionLike {
+  static instances: FakeSpeechRecognition[] = [];
+  continuous = false;
+  interimResults = false;
+  lang = '';
+  started = false;
+  stopped = false;
+  onresult: ((ev: BrowserSpeechRecognitionEventLike) => void) | null = null;
+  onerror: ((ev: { error?: string; message?: string }) => void) | null = null;
+  onend: (() => void) | null = null;
+
+  constructor() {
+    FakeSpeechRecognition.instances.push(this);
+  }
+  start(): void {
+    this.started = true;
+  }
+  stop(): void {
+    this.stopped = true;
+    this.onend?.();
+  }
+  abort(): void {
+    this.stopped = true;
+    this.onend?.();
+  }
+}
+
+describe('useVoiceDictation — 浏览器原生 Web Speech 自动回退与按住松手冲刷', () => {
+  it('无 sessionId（新建空白对话）且浏览器支持 SpeechRecognition 时直接启动听写，松手时将未转正字幕兜底填入', async () => {
+    FakeSpeechRecognition.instances = [];
+    const finals: string[] = [];
+    const errors: VoiceError[] = [];
+    const d = useVoiceDictation({
+      sessionId: () => null,
+      onFinalText: (t) => finals.push(t),
+      onError: (e) => errors.push(e),
+      speechRecognitionFactory: FakeSpeechRecognition,
+    });
+
+    await d.toggle();
+    expect(d.dictating.value).toBe(true);
+    expect(FakeSpeechRecognition.instances).toHaveLength(1);
+    const rec = FakeSpeechRecognition.instances[0]!;
+    expect(rec.started).toBe(true);
+
+    // 用户按住说话产生流式 interim 字幕
+    rec.onresult?.({
+      resultIndex: 0,
+      results: [{ isFinal: false, 0: { transcript: '今天什么天气' } }],
+    });
+    expect(d.partial.value).toBe('今天什么天气');
+
+    // 用户松开按钮（toggle 停止），即使底层只触发 onend 未补发 isFinal，也应把 interim 冲刷进终稿
+    await d.toggle();
+    expect(d.dictating.value).toBe(false);
+    expect(finals).toEqual(['今天什么天气']);
+    expect(errors).toEqual([]);
+  });
+
+  it('已有 sessionId 但后端 /v1/voice/status 未配置云端 ASR 时自动回退到浏览器 SpeechRecognition', async () => {
+    resetVoiceStatusProbeCache();
+    FakeSpeechRecognition.instances = [];
+    const spy = vi.spyOn(voiceStatus, 'fetchAsrAvailability').mockResolvedValueOnce(false);
+    const finals: string[] = [];
+    const errors: VoiceError[] = [];
+    const d = useVoiceDictation({
+      sessionId: () => 'sess-fallback',
+      onFinalText: (t) => finals.push(t),
+      onError: (e) => errors.push(e),
+      speechRecognitionFactory: FakeSpeechRecognition,
+    });
+
+    await d.toggle();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(d.dictating.value).toBe(true);
+    const rec = FakeSpeechRecognition.instances[0]!;
+    rec.onresult?.({
+      resultIndex: 0,
+      results: [{ isFinal: true, 0: { transcript: '帮我整理本周日程' } }],
+    });
+    expect(finals).toEqual(['帮我整理本周日程']);
+    d.stop();
+    spy.mockRestore();
+    resetVoiceStatusProbeCache();
   });
 });

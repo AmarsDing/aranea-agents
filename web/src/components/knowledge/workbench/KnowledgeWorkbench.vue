@@ -4,24 +4,23 @@
       <WorkbenchTopBar
         :collections="collections"
         :current-vault-id="currentVaultId"
-        :can-configure="isAdmin"
+        :view="view"
         :issue-count="issueCount"
         @switch-vault="$emit('switch-vault', $event)"
+        @update:view="setView"
+        @create-vault="$emit('create-vault')"
         @open-quick-switcher="openQuickSwitcher"
         @open-command-palette="openCommandPalette"
         @open-search="openSearch"
-        @open-graph="$emit('open-graph')"
-        @open-settings="$emit('open-settings')"
         @upload="$emit('upload')"
-        @open-hit-test="$emit('open-hit-test')"
-        @open-lint="$emit('open-lint')"
         @ask-vault="$emit('ask-vault')"
+        @new-note="createNote"
+        @ingest-text="$emit('ingest-text')"
         @toggle-right-drawer="rightDrawerOpen = !rightDrawerOpen"
-        @open-review-governance="runCommand('review-governance')"
-        @open-review-writeback="runCommand('review-writeback')"
       />
 
-      <div class="kb-workbench__grid">
+      <!-- ① 文档：左目录、中间文档表 / 文档内容、右侧检视（打开文档时才有） -->
+      <div v-show="view === 'docs'" class="kb-workbench__docs" :class="{ 'kb-workbench__docs--insp': !!inspectorTab }">
         <WorkbenchSidebar
           class="kb-workbench__left"
           :nodes="nodes"
@@ -31,30 +30,17 @@
           :error="treeError"
           :load-error="loadError"
           :drag-file="dragFile"
-          :files="files"
-          :active-doc-id="workbench.activeTabId.value"
           :current-vault-id="currentVaultId"
-          :current-prefix="currentPrefix"
           :collections="collections"
-          :document-info="documents"
-          :viewer-id="viewerId"
-          :is-admin="isAdmin"
-          @select-node="$emit('select-node', $event)"
+          :dir-counts="dirCounts"
+          @select-node="onSelectTreeNode"
           @update:expanded-keys="$emit('update:expanded-keys', $event)"
           @lazy-load="$emit('lazy-load', $event)"
           @node-action="(a, n) => $emit('node-action', a, n)"
           @create-vault="$emit('create-vault')"
           @drop-node="$emit('drop-node', $event)"
           @retry="$emit('retry')"
-          @open-file="openFile"
-          @new-note="createNote"
-          @new-folder="createFolder"
-          @file-action="(a, n) => $emit('file-action', a, n)"
-          @file-drag-start="$emit('file-drag-start', $event)"
-          @file-drag-end="$emit('file-drag-end')"
-          @drop-current-dir="$emit('drop-current-dir')"
         >
-          <!-- SP2-8：上传队列收纳位（页面注入 KnowledgeUploadQueue） -->
           <template #footer>
             <slot name="left-footer" />
           </template>
@@ -65,11 +51,12 @@
           class="kb-workbench__center"
           :tabs="workbench.tabs.value"
           :active-tab-id="workbench.activeTabId.value"
+          :list-active="listActive"
           :candidates="candidates"
-          :recent-docs="recentDocs"
           :get-headings="getHeadingsFor"
           :link-recency-rank="linkRecencyRank"
-          @activate="workbench.activateTab"
+          @activate="onActivateTab"
+          @activate-list="listActive = true"
           @close="workbench.closeTab"
           @reorder="workbench.reorderTabs"
           @save="saveDoc"
@@ -78,16 +65,43 @@
           @update-content="workbench.updateContent"
           @open-doc="openDocByName"
           @create-doc="createDocByName"
-          @open-doc-id="openDocById"
           @pick-link="onPickLink"
-          @create-note="createNote"
-          @upload="$emit('upload')"
-        />
+          @locate="(docId: string) => openGraphView(docId)"
+        >
+          <template #list>
+            <DocTable
+              :documents="vaultDocs"
+              :current-vault-id="currentVaultId"
+              :current-prefix="currentPrefix"
+              :collections="collections"
+              :stats="docStats ?? null"
+              :active-doc-id="workbench.activeTabId.value"
+              :drag-file="dragFile"
+              :viewer-id="viewerId"
+              :is-admin="isAdmin"
+              :loading="docsLoading"
+              :load-error="loadError"
+              :truncated="documentsTruncated"
+              @open-file="openFile"
+              @file-action="(a, n) => $emit('file-action', a, n)"
+              @file-drag-start="$emit('file-drag-start', $event)"
+              @file-drag-end="$emit('file-drag-end')"
+              @drop-current-dir="$emit('drop-current-dir')"
+              @select-prefix="onSelectPrefix"
+              @new-note="createNote"
+              @new-folder="createFolder"
+              @refresh="$emit('refresh-docs')"
+              @load-more="$emit('load-more')"
+              @upload="$emit('upload')"
+              @locate="(docId: string) => openGraphView(docId)"
+              @open-chunks="openChunks"
+            />
+          </template>
+        </WorkbenchTabs>
 
-        <!-- 右栏：五面板联动（SP2-5） -->
         <WorkbenchSidePanels
           class="kb-workbench__right"
-          :active-tab="workbench.activeTab.value"
+          :active-tab="inspectorTab"
           :collection-id="contextVaultId"
           :refresh-nonce="panelsRefreshNonce"
           :summary="activeDocument?.summary"
@@ -95,18 +109,70 @@
           :doc-type="activeDocument?.doc_type"
           @open-doc-id="openDocById"
           @open-doc-at="openDocAtAnchor"
-          @expand-graph="(docId: string) => $emit('open-graph', docId)"
+          @expand-graph="(docId: string) => openGraphView(docId)"
           @jump-outline="jumpOutline"
           @apply-autolink="onApplyAutolinkFromPanel"
         />
       </div>
+
+      <!-- ② 图谱：第一次进来才挂载，之后切走只是隐藏（保留选中和视角） -->
+      <KnowledgeGraphView
+        v-if="graphVisited"
+        v-show="view === 'graph'"
+        ref="graphRef"
+        class="kb-workbench__view"
+        :collection-id="currentVaultId"
+        :documents="vaultDocs"
+        @open-doc="onGraphOpenDoc"
+        @open-dir="onGraphOpenDir"
+        @go-gov="(s: string) => setView('gov', { gov: s })"
+        @go-hit="setView('hit')"
+        @ask="$emit('ask-vault')"
+        @reembed="(docId: string) => $emit('reembed', docId)"
+      />
+
+      <!-- ③ 检索测试 -->
+      <KnowledgeHitTestView
+        v-if="hitVisited"
+        v-show="view === 'hit'"
+        class="kb-workbench__view"
+        :collection-id="currentVaultId"
+        :documents="vaultDocs"
+        @open-doc="onHitOpenDoc"
+        @open-chunks="onHitOpenChunks"
+        @trace="onHitTrace"
+      />
+
+      <!-- ④ 治理 -->
+      <KnowledgeGovernanceView
+        v-if="govVisited"
+        v-show="view === 'gov'"
+        class="kb-workbench__view"
+        :collection-id="currentVaultId"
+        :section="govSection"
+        :active="view === 'gov'"
+        :is-admin="isAdmin"
+        :chunk-count="currentVault?.chunk_count"
+        @update:section="(s: GovSection) => (govSection = s)"
+        @open-doc="onGovOpenDoc"
+        @switch-vault="(id: string) => $emit('switch-vault', id)"
+        @refreshed="onGovRefreshed"
+        @review="
+          (kind: 'governance' | 'writeback') =>
+            runCommand(kind === 'governance' ? 'review-governance' : 'review-writeback')
+        "
+      >
+        <template #model>
+          <slot name="gov-model" />
+        </template>
+      </KnowledgeGovernanceView>
     </div>
 
-    <!-- E1 响应式：1100px 以下右栏改为可切换侧滑抽屉，不再直接隐藏丢失 -->
+    <!-- 窄屏：右侧检视改成侧滑抽屉 -->
     <q-dialog v-model="rightDrawerOpen" position="right" full-height>
       <div class="kb-workbench__right-drawer">
         <WorkbenchSidePanels
-          :active-tab="workbench.activeTab.value"
+          :active-tab="inspectorTab"
           :collection-id="contextVaultId"
           :refresh-nonce="panelsRefreshNonce"
           :summary="activeDocument?.summary"
@@ -114,14 +180,15 @@
           :doc-type="activeDocument?.doc_type"
           @open-doc-id="openDocById"
           @open-doc-at="openDocAtAnchor"
-          @expand-graph="(docId: string) => $emit('open-graph', docId)"
+          @expand-graph="(docId: string) => openGraphView(docId)"
           @jump-outline="jumpOutline"
           @apply-autolink="onApplyAutolinkFromPanel"
         />
+        <div v-if="!inspectorTab" class="kbv-empty">{{ t('kbView.inspector.empty') }}</div>
       </div>
     </q-dialog>
 
-    <!-- ⌘O 快速切换 / ⌘K 命令面板（SP2-6） -->
+    <!-- Ctrl+O 快速切换 / Ctrl+K 命令面板 -->
     <QuickSwitcher
       :open="quickSwitcherOpen"
       :documents="vaultDocs"
@@ -129,7 +196,7 @@
       :vault-name="currentVaultName"
       :truncated="documentsTruncated"
       @update:open="quickSwitcherOpen = $event"
-      @open="(d: KnowledgeDocument) => workbench.openDoc(d)"
+      @open="(d: KnowledgeDocument) => openDocument(d)"
     />
     <CommandPalette
       :open="commandPaletteOpen"
@@ -142,7 +209,7 @@
       @switch-vault="(id: string) => $emit('switch-vault', id)"
     />
 
-    <!-- Ctrl+Shift+F 全库搜索（P1-3）；@open-hit-test 桥接空态/弱相关引导入口 -->
+    <!-- Ctrl+Shift+F 全库搜索；没搜到时引导去检索测试 -->
     <SearchPanel
       :open="searchOpen"
       :query="searchQuery"
@@ -152,8 +219,8 @@
       :semantic-lexical-only="currentVaultLexicalOnly"
       @update:open="searchOpen = $event"
       @update:query="searchQuery = $event"
-      @pick="onSearchPick"
-      @open-hit-test="$emit('open-hit-test')"
+      @pick="onSearchPickAndShow"
+      @open-hit-test="setView('hit')"
     />
 
     <WritebackReviewDialog
@@ -182,7 +249,7 @@
       @curate="onCurateGovernance"
     />
 
-    <!-- 脏关闭确认（SP3：全站标准玻璃对话框） -->
+    <!-- 有未保存修改时关标签：先问 -->
     <AppDialog
       :model-value="!!confirmCloseTab"
       :title="t('knowledgePage.workbench.closeConfirmTitle')"
@@ -216,10 +283,10 @@
 </template>
 
 <script setup lang="ts">
-// SP2 §SP2-1 工作台根：装配 TopBar + 三栏（树 / 标签页 / 联动面板）+ 浮层状态。
-// 数据流纪律：命令编排（命令面板/搜索/新建/写回/治理/落链 recency）收口于 useWorkbenchCommands；
-// 本组件只做布局、wikilink/大纲导航与脏关闭确认，状态经 props 注入的 workbench 状态机与 explorer。
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef } from 'vue';
+// 知识库工作台根（2026-12-08 界面重设计）：一条工具栏 + 四个视图（文档 / 图谱 / 检索测试 / 治理）。
+// 数据流纪律不变：命令编排（命令面板、搜索、新建、写回、治理）收口于 useWorkbenchCommands；
+// 本组件做视图切换、布局、跨视图跳转，以及脏关闭确认。
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { confirm } from '../../../composables/useAppConfirm';
@@ -228,16 +295,31 @@ import WorkbenchTopBar from './WorkbenchTopBar.vue';
 import WorkbenchSidebar from './WorkbenchSidebar.vue';
 import WorkbenchTabs from './WorkbenchTabs.vue';
 import WorkbenchSidePanels from './WorkbenchSidePanels.vue';
+import DocTable from './DocTable.vue';
 import QuickSwitcher from './QuickSwitcher.vue';
 import CommandPalette from './CommandPalette.vue';
 import SearchPanel from './SearchPanel.vue';
 import WritebackReviewDialog from '../WritebackReviewDialog.vue';
 import GovernanceReviewDialog from '../GovernanceReviewDialog.vue';
+import KnowledgeGraphView from '../graph/KnowledgeGraphView.vue';
+import KnowledgeHitTestView from '../hit/KnowledgeHitTestView.vue';
+import KnowledgeGovernanceView from '../governance/KnowledgeGovernanceView.vue';
 import { useWorkbenchCommands } from '../../../features/knowledge/useWorkbenchCommands';
 import { normalizeTargetName } from '../../../features/knowledge/wikilink';
 import { parseOutline } from '../../../features/knowledge/outline';
 import { findBacklinkOffset } from '../../../features/knowledge/backlinkAnchor';
 import { findCitationOffset } from '../../../features/knowledge/citationAnchor';
+import { dirNodeKey, vaultNodeKey } from '../../../features/knowledge/vaultTreeUi';
+import {
+  dirDocCounts,
+  normalizePrefix,
+  parseGovSection,
+  parseKbView,
+  type GovSection,
+  type KbView,
+} from '../../../features/knowledge/kbViewUi';
+import type { TraceState } from '../../../features/knowledge/topology/useKnowledgeTopology';
+import type { DocStat } from '../../../features/knowledge/topology/types';
 import type { KnowledgeWorkbench as Workbench } from '../../../features/knowledge/useKnowledgeWorkbench';
 import type { DragFileRef } from '../../../features/knowledge/vaultTreeUi';
 import type { VaultLazyLoadPayload, VaultQTreeNode } from '../../../features/knowledge/useVaultExplorer';
@@ -246,7 +328,7 @@ import type { KnowledgeCollection, KnowledgeDocument, VaultTreeNode } from '../.
 const props = defineProps<{
   workbench: Workbench;
   collections: KnowledgeCollection[];
-  /** 完整文档列表（openFile 时解析 mime_type 判定可编辑性） */
+  /** 当前库的文档列表（文档表、快速切换、图谱搜索都用它）。 */
   documents: KnowledgeDocument[];
   viewerId?: string;
   isAdmin?: boolean;
@@ -257,18 +339,22 @@ const props = defineProps<{
   treeLoading: boolean;
   treeError: string;
   dragFile: DragFileRef | null;
-  /** 当前目录文件（explorer.currentFiles） */
-  files: VaultTreeNode[];
-  /** 当前目录 prefix（wikilink 新建文档落点） */
+  /** 当前目录 prefix（文档表的范围；新建文档的落点）。 */
   currentPrefix: string;
-  /** SP2-8：图谱增量刷新信号（+1 → 右栏五面板重拉，缓存已被页面失效） */
+  /** 图谱增量刷新信号（+1 → 右侧检视重拉，缓存已被页面失效）。 */
   panelsRefreshNonce?: number;
-  /** 文档列表被分页截断（⌘O / 图谱索引不完整）。 */
+  /** 文档列表被分页截断（库里还有没载入的）。 */
   documentsTruncated?: boolean;
-  /** 页面级加载失败（collections 等）：透传给左栏以抑制空态（五态契约）。 */
+  docsLoading?: boolean;
+  /** 页面级加载失败（库列表等）：出错时不显示空态。 */
   loadError?: string;
-  /** E2/D6 工具栏告警徽章计数。 */
+  /** 体检告警数，显示在工具栏「治理」上。 */
   issueCount?: number;
+  /** 文档表上的入链 / 出链 / 实体数；null = 后端没给。 */
+  docStats?: Record<string, DocStat> | null;
+  /** 进页面时先显示哪个视图（来自地址参数）。 */
+  initialView?: string;
+  initialGov?: string;
 }>();
 
 const emit = defineEmits<{
@@ -281,31 +367,89 @@ const emit = defineEmits<{
   'drop-node': [node: VaultQTreeNode];
   retry: [];
   'refresh-tree': [];
-  'open-graph': [focusDocId?: string];
-  'open-settings': [];
+  /** 重拉当前库的文档列表。 */
+  'refresh-docs': [];
+  'load-more': [];
   upload: [];
-  /** G-19：顶栏 hit-test 入口（页面打开检索排查面板） */
-  'open-hit-test': [];
-  /** E2/D6：打开知识库体检与告警弹框 */
-  'open-lint': [];
-  /** E6：就当前知识库在全局对话中提问 */
+  /** 就当前库在全局对话里提问。 */
   'ask-vault': [];
-  /** 命令面板「晋升到团队库」（SP2-8 由页面接入既有 PromoteDialog） */
+  /** 命令面板「晋升到团队库」。 */
   'promote-active': [docId: string];
-  /** SP2-8：命令面板「粘贴文本入库」（页面打开既有 IngestDialog） */
+  /** 粘贴文本入库。 */
   'ingest-text': [];
-  /** SP2-8：文件行操作（move/download/delete）与拖拽，透传页面既有逻辑 */
+  /** 文件行操作（移动 / 下载 / 重嵌入 / 删除 / 可见范围）与拖拽，透传页面既有逻辑。 */
   'file-action': [action: string, node: VaultTreeNode];
   'file-drag-start': [node: VaultTreeNode];
   'file-drag-end': [];
   'drop-current-dir': [];
+  /** 图谱右键「重新向量化」。 */
+  reembed: [docId: string];
+  /** 视图变了（页面据此同步地址参数）。 */
+  'view-change': [view: KbView, gov: GovSection];
 }>();
 
 const { t } = useI18n();
-
-/** 右栏大纲跳转（SP2-5）：透传到活动 NoteEditor 滚动定位。 */
-const tabsRef = ref<InstanceType<typeof WorkbenchTabs> | null>(null);
 const $q = useQuasar();
+
+// ───────── 视图 ─────────
+const view = ref<KbView>(parseKbView(props.initialView));
+const govSection = ref<GovSection>(parseGovSection(props.initialGov));
+const graphVisited = ref(view.value === 'graph');
+const hitVisited = ref(view.value === 'hit');
+const govVisited = ref(view.value === 'gov');
+const graphRef = ref<InstanceType<typeof KnowledgeGraphView> | null>(null);
+
+function setView(v: KbView, opts?: { gov?: string }) {
+  if (opts?.gov) govSection.value = parseGovSection(opts.gov);
+  if (v === 'graph') graphVisited.value = true;
+  if (v === 'hit') hitVisited.value = true;
+  if (v === 'gov') govVisited.value = true;
+  view.value = v;
+}
+watch([view, govSection], () => emit('view-change', view.value, govSection.value));
+
+/** 打开图谱；带文档 id 时定位到它。 */
+async function openGraphView(focusDocId?: string) {
+  setView('graph');
+  if (!focusDocId) return;
+  await nextTick(); // 第一次进图谱：等组件挂载
+  await graphRef.value?.locate(`d:${focusDocId}`);
+}
+
+// ───────── 文档视图：列表 / 文档标签 ─────────
+/** 中栏当前显示的是文档列表（而不是某个文档标签）。 */
+const listActive = ref(true);
+
+const tabsRef = ref<InstanceType<typeof WorkbenchTabs> | null>(null);
+
+function onActivateTab(docId: string) {
+  props.workbench.activateTab(docId);
+  listActive.value = false;
+}
+
+// 打开文档（任何入口）：切到那个标签。全部关掉后回到列表。
+watch(
+  () => props.workbench.activeTabId.value,
+  (id, prev) => {
+    if (id && id !== prev) listActive.value = false;
+    if (!id) listActive.value = true;
+  },
+);
+
+/** 右侧检视跟着「正在看的文档」走；在看列表时不显示。 */
+const inspectorTab = computed(() => (listActive.value ? null : props.workbench.activeTab.value));
+
+function onSelectTreeNode(key: string) {
+  listActive.value = true;
+  emit('select-node', key);
+}
+
+/** 文档表路径上点上级目录：等同于在树上选它。 */
+function onSelectPrefix(prefix: string) {
+  listActive.value = true;
+  const pre = normalizePrefix(prefix);
+  emit('select-node', pre ? dirNodeKey(props.currentVaultId, pre) : vaultNodeKey(props.currentVaultId));
+}
 
 /** C6：外部保存入口——先 flush 编辑器防抖写回再 CAS 保存（冲突提示由 commands 层统一发）。 */
 async function flushAndSave(docId: string): Promise<boolean> {
@@ -388,7 +532,7 @@ const {
     createVault: () => emit('create-vault'),
     flushEditor: () => tabsRef.value?.flushPendingContent(),
     switchVault: (id) => emit('switch-vault', id),
-    openGraph: (focusDocId) => emit('open-graph', focusDocId),
+    openGraph: (focusDocId) => void openGraphView(focusDocId),
     promoteActive: (docId) => emit('promote-active', docId),
     ingestText: () => emit('ingest-text'),
     saveDoc: flushAndSave,
@@ -398,38 +542,52 @@ const {
 /** wikilink 候选：当前库全部文档 relPath（补全 + 存在性判定同口径）。 */
 const candidates = computed(() => contextDocuments.value.map((d) => d.rel_path || d.source));
 
-/** 当前库文档（快速切换数据源）。 */
+/** 当前库文档（文档表 / 快速切换 / 图谱搜索的数据源）。 */
 const vaultDocs = computed(() => props.documents.filter((d) => d.collection_id === props.currentVaultId));
 
-/** 空态近期文档列表：近期更新文档前 8 条（SP3）。 */
-const recentDocs = computed(() =>
-  [...vaultDocs.value].sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || '')).slice(0, 8),
-);
+/** 目录树每一行右侧的篇数。 */
+const dirCounts = computed(() => dirDocCounts(vaultDocs.value));
 
-const currentVaultName = computed(
-  () => props.collections.find((c) => c.id === props.currentVaultId)?.name ?? props.currentVaultId,
-);
+const currentVault = computed(() => props.collections.find((c) => c.id === props.currentVaultId) ?? null);
+const currentVaultName = computed(() => currentVault.value?.name ?? props.currentVaultId);
 
-/** U1-6 空态引导：当前库为词法库（未绑 embedder，dim=0）时搜索面板提示可启用语义检索。 */
-const currentVaultLexicalOnly = computed(() => {
-  const c = props.collections.find((x) => x.id === props.currentVaultId);
-  return !!c && !c.dim;
-});
+/** 当前库没绑向量模型时，搜索面板提示可以启用语义检索。 */
+const currentVaultLexicalOnly = computed(() => !!currentVault.value && !currentVault.value.dim);
 
 const activeDocument = computed(
   () => contextDocuments.value.find((d) => d.id === props.workbench.activeTabId.value) ?? null,
 );
 
-// ---------- 全局快捷键注册（处理器在 commands 层） ----------
-
+// ───────── 全局快捷键注册（处理器在 commands 层） ─────────
 onMounted(() => window.addEventListener('keydown', onGlobalKeydown, { capture: true }));
 onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKeydown, { capture: true }));
 
-function openFile(node: VaultTreeNode) {
-  if (node.doc_id) void openDocumentById(node.doc_id);
+/** 打开文档并回到文档视图（从别的视图跳过来时）。 */
+async function openDocument(doc: KnowledgeDocument) {
+  setView('docs');
+  await props.workbench.openDoc(doc);
+  listActive.value = false;
 }
 
-/** wikilink 跳链：按名归一化匹配当前库文档后 openDoc；带 #heading 时打开后滚动定位（P2-5）。 */
+function openFile(node: VaultTreeNode) {
+  if (!node.doc_id) return;
+  setView('docs');
+  listActive.value = false;
+  void openDocumentById(node.doc_id);
+}
+
+/** 文档表右键「检查分段」：打开文档并切到分段对照。 */
+async function openChunks(node: VaultTreeNode) {
+  if (!node.doc_id) return;
+  setView('docs');
+  const doc = await openDocumentById(node.doc_id);
+  if (!doc) return;
+  listActive.value = false;
+  await nextTick();
+  tabsRef.value?.showChunks(node.doc_id);
+}
+
+/** wikilink 跳链：按名归一化匹配当前库文档后 openDoc；带 #heading 时打开后滚动定位。 */
 async function openDocByName(target: string, heading?: string) {
   const want = normalizeTargetName(target);
   const doc = contextDocuments.value.find(
@@ -445,7 +603,7 @@ async function openDocByName(target: string, heading?: string) {
   if (hit) tabsRef.value?.scrollToOffset(hit.offset);
 }
 
-/** `[[target#` 标题补全数据源（P2-5）：已打开 tab 的大纲标题（未打开文档不拉取，保持补全零网络）。 */
+/** `[[target#` 标题补全数据源：已打开 tab 的大纲标题（未打开文档不拉取，保持补全零网络）。 */
 function getHeadingsFor(target: string): string[] {
   const want = normalizeTargetName(target);
   const tab = props.workbench.tabs.value.find(
@@ -454,33 +612,33 @@ function getHeadingsFor(target: string): string[] {
   return tab ? parseOutline(tab.content).map((h) => h.text) : [];
 }
 
-/** 右栏面板跳链（SP2-5）：按 docId 直接打开；不在当前文档列表时提示（跨库反链目标）。 */
+/** 右侧检视跳链：按 docId 直接打开。 */
 function openDocById(docId: string) {
   void openDocumentById(docId);
 }
 
-/** G-18 反链「点回引用现场」：打开来源文档后按 context/rawTarget 计算锚点并滚动定位。 */
+/** 反链「点回引用现场」：打开来源文档后按 context / rawTarget 计算锚点并滚动定位。 */
 async function openDocAtAnchor(docId: string, context: string, rawTarget: string) {
   const doc = await openDocumentById(docId);
   if (!doc) return;
-  await nextTick(); // 等 NoteEditor 按新 activeTab 挂载
+  await nextTick();
   const content = props.workbench.activeTab.value?.content ?? '';
   const offset = findBacklinkOffset(content, context, rawTarget);
   if (offset >= 0) tabsRef.value?.scrollToOffset(offset);
 }
 
-/** G-17 chat 引用锚定：打开文档后把 notice line（chunk 开头前缀）换算成锚点，
- *  精确块级滚动 + 闪烁。doc 由调用方解析（documents 命中或合成为 stub）。 */
+/** 引用锚定：打开文档后把 line（分段开头的一行）换算成锚点，精确滚动 + 闪烁。 */
 async function openDocAtCitation(doc: KnowledgeDocument, line: string) {
+  setView('docs');
   await props.workbench.openDoc(doc);
+  listActive.value = false;
   await nextTick();
   const content = props.workbench.activeTab.value?.content ?? '';
   const offset = findCitationOffset(content, line);
   if (offset >= 0) {
     tabsRef.value?.scrollToOffsetExact(offset);
   } else {
-    // 锚点失效时落文档头（click 至少到达目的地），但 F9：引用点击是读意图，
-    // 编辑态 tab 不能动选区/抢焦点——用被动定位。
+    // 锚点失效时落文档头；引用点击是读意图，编辑态不能动选区 / 抢焦点。
     tabsRef.value?.scrollToOffsetPassive(0);
   }
 }
@@ -489,9 +647,72 @@ function jumpOutline(offset: number) {
   tabsRef.value?.scrollToOffset(offset);
 }
 
-defineExpose({ openDocAtCitation, flushPendingContent: () => tabsRef.value?.flushPendingContent() });
+function onSearchPickAndShow(...args: Parameters<typeof onSearchPick>) {
+  setView('docs');
+  return onSearchPick(...args);
+}
 
-// ---------- 脏关闭确认 & E1 窄屏右栏抽屉 ----------
+// ───────── 跨视图跳转 ─────────
+function docOrStub(docId: string, relPath = ''): KnowledgeDocument {
+  return (
+    props.documents.find((d) => d.id === docId) ??
+    ({
+      id: docId,
+      source: relPath || docId,
+      rel_path: relPath,
+      collection_id: props.currentVaultId,
+      mime_type: '',
+    } as KnowledgeDocument)
+  );
+}
+
+function onGraphOpenDoc(payload: { docId: string; relPath: string }) {
+  void openDocument(docOrStub(payload.docId, payload.relPath));
+}
+
+/** 图谱里的目录簇 →「看文档列表」：切到文档视图并选中那个目录。 */
+function onGraphOpenDir(prefix: string) {
+  setView('docs');
+  onSelectPrefix(prefix);
+}
+
+function onHitOpenDoc(payload: { docId: string; line: string }) {
+  const doc = docOrStub(payload.docId);
+  if (payload.line) void openDocAtCitation(doc, payload.line);
+  else void openDocument(doc);
+}
+
+function onHitOpenChunks(docId: string) {
+  const doc = docOrStub(docId);
+  void openChunks({ doc_id: doc.id, name: doc.source, path: doc.rel_path } as VaultTreeNode);
+}
+
+async function onHitTrace(trace: TraceState) {
+  setView('graph');
+  await nextTick();
+  await graphRef.value?.playTrace(trace);
+}
+
+function onGovOpenDoc(docId: string) {
+  void openDocument(docOrStub(docId));
+}
+
+/** 治理里改了库内容（清理、合并、批量处置）：文档列表、目录树、图谱都重拉。 */
+function onGovRefreshed() {
+  emit('refresh-tree');
+  emit('refresh-docs');
+  void graphRef.value?.reload();
+}
+
+defineExpose({
+  openDocAtCitation,
+  openDocument,
+  setView,
+  openGraphView,
+  flushPendingContent: () => tabsRef.value?.flushPendingContent(),
+});
+
+// ───────── 脏关闭确认 & 窄屏右栏抽屉 ─────────
 const rightDrawerOpen = ref(false);
 const confirmSaving = ref(false);
 const confirmCloseTab = computed(() => {
@@ -517,7 +738,7 @@ async function onSaveAndClose() {
     if (ok) {
       props.workbench.closeTab(id, { discard: true });
     } else {
-      // CAS 冲突：保留 tab 让用户决策（内容/冲突标记已由状态机刷新）
+      // CAS 冲突：保留 tab 让用户决策（内容 / 冲突标记已由状态机刷新）
       props.workbench.dismissCloseConfirm();
     }
   } finally {
@@ -533,23 +754,31 @@ async function onSaveAndClose() {
   min-height: 0
   overflow: hidden
   background: var(--gradient-page)
-  color: var(--kb-text-primary)
+  color: var(--nt-text-1)
 
   &__frame
     position: relative
     display: flex
     flex-direction: column
-    gap: var(--nt-space-3)
+    gap: var(--nt-space-2)
     height: 100%
     min-height: 0
-    padding: var(--nt-space-3)
+    // 底部让出全局对话框的位置，内容不被它盖住
+    padding: var(--nt-space-2) var(--nt-space-3) max(var(--nt-space-3), var(--app-dock-space, 0px))
 
-  &__grid
+  &__docs
     flex: 1
     min-height: 0
     display: grid
-    grid-template-columns: 280px minmax(0, 1fr) 320px
-    gap: var(--nt-space-3)
+    grid-template-columns: 264px minmax(0, 1fr)
+    gap: var(--nt-space-2)
+
+    &--insp
+      grid-template-columns: 264px minmax(0, 1fr) 300px
+
+  &__view
+    flex: 1
+    min-height: 0
 
   &__left,
   &__center,
@@ -559,7 +788,7 @@ async function onSaveAndClose() {
 
   &__confirm-hint
     font-size: var(--nt-fs-panel)
-    color: var(--color-text-primary)
+    color: var(--nt-text-1)
     margin-bottom: var(--nt-space-4)
 
   &__right-drawer
@@ -567,13 +796,24 @@ async function onSaveAndClose() {
     height: 100%
     background: var(--nt-bg-1)
     border-left: 1px solid var(--nt-border-0)
-    padding: 8px
+    padding: var(--nt-space-2)
     overflow-y: auto
 
 @media (max-width: 1100px)
-  .kb-workbench__grid
+  .kb-workbench__docs--insp
+    grid-template-columns: 240px minmax(0, 1fr)
+
+  .kb-workbench__docs
     grid-template-columns: 240px minmax(0, 1fr)
 
   .kb-workbench__right
+    display: none
+
+@media (max-width: 760px)
+  .kb-workbench__docs,
+  .kb-workbench__docs--insp
+    grid-template-columns: minmax(0, 1fr)
+
+  .kb-workbench__left
     display: none
 </style>

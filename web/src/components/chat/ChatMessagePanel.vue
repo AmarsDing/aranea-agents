@@ -207,6 +207,7 @@
           :workspace-mode="workspaceMode"
           :draft-save-failed="draftSaveFailed"
           :dispatch-target="dispatchTarget"
+          :current-owner="currentOwner"
           :dispatch-busy="dispatchBusy"
           @update:dispatch-target="(v: ComposerTarget) => emit('update:dispatchTarget', v)"
           @dispatch="emit('dispatch')"
@@ -292,6 +293,7 @@ import ChatRunnerStatus from './ChatRunnerStatus.vue';
 import ChatTeamMemberStrip from './ChatTeamMemberStrip.vue';
 import type { TeamMemberLane } from './ChatTeamMemberStrip.vue';
 import ChatMessageList from './ChatMessageList.vue';
+import type { CurrentConversationOwner } from './ChatComposerTarget.vue';
 import ChatComposer from './ChatComposer.vue';
 import ChatComposerTelemetry from './ChatComposerTelemetry.vue';
 import { useScrollToActivity } from '../../features/chat/composables/useScrollToActivity';
@@ -398,6 +400,7 @@ const props = withDefaults(
     initialScrollTop?: number | null;
     /** 输入框「交给谁」（只在精灵对话里传） */
     dispatchTarget?: ComposerTarget;
+    currentOwner?: CurrentConversationOwner | null;
     dispatchBusy?: boolean;
   }>(),
   {

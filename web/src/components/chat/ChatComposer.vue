@@ -170,18 +170,19 @@
                     : artifactMaxSizeHint()
               }}</q-tooltip>
             </q-btn>
-            <!-- 交给谁：精灵（默认）/ 编码工具 / 同事与团队；只在精灵对话里出现 -->
-            <ChatComposerTarget
-              v-if="dispatchTarget"
-              :target="dispatchTarget"
-              @update:target="(v: ComposerTarget) => $emit('update:dispatchTarget', v)"
-            />
             <ChatSkillPicker
               v-if="skillCatalog?.length && spiritTarget"
               :skills="skillCatalog"
               :selected-slugs="selectedSkillSlugs ?? []"
               @toggle="(slug: string) => $emit('toggle-skill', slug)"
               @clear="$emit('clear-skills')"
+            />
+            <!-- 交给谁：精灵（默认）/ 编码工具 / 同事与团队；只在精灵对话里出现 -->
+            <ChatComposerTarget
+              v-if="dispatchTarget"
+              :target="dispatchTarget"
+              :current-owner="currentOwner"
+              @update:target="(v: ComposerTarget) => $emit('update:dispatchTarget', v)"
             />
 
             <!-- 模型选择：平时无底色无边框仅显名称，悬停浮现两头圆形底色；点开时若模型支持思考则顶部提供思考强度 -->
@@ -364,8 +365,10 @@
               dense
               class="composer-tool"
               :class="{ 'composer-tool--recording': dictating }"
+              data-test="composer-voice-btn"
               :aria-label="dictating ? t('chat.voiceDictationStop') : t('chat.voiceInput')"
-              @click="$emit('voice')"
+              @pointerdown="onVoicePointerDown"
+              @click="onVoiceButtonClick"
             >
               <q-icon :name="dictating ? 'stop_circle' : 'mic_none'" size="15px" aria-hidden="true" />
               <q-tooltip>{{ dictating ? t('chat.voiceDictationStop') : t('chat.voiceInput') }}</q-tooltip>
@@ -420,11 +423,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ChatEnqueueMessage from './ChatEnqueueMessage.vue';
 import ChatSkillPicker from './ChatSkillPicker.vue';
-import ChatComposerTarget from './ChatComposerTarget.vue';
+import ChatComposerTarget, { type CurrentConversationOwner } from './ChatComposerTarget.vue';
 import ChatComposerToolPills from './ChatComposerToolPills.vue';
 import type { ComposerTarget, ToolTarget } from '../../features/chat/composerTarget';
 import ChatImageAnnotatorDialog from './ChatImageAnnotatorDialog.vue';
@@ -469,8 +472,10 @@ const props = defineProps<{
   selectedSkillSlugs?: string[];
   workspaceMode?: boolean;
   draftSaveFailed?: boolean;
-  /** 交给谁；不传 = 不显示（只有精灵对话里才有这一项） */
+  /** 交给谁；不传 = 不显示 */
   dispatchTarget?: ComposerTarget;
+  /** 当前会话归属对象（在非精灵直聊会话中用于回显当前对话者并支持平滑切换其他对象） */
+  currentOwner?: CurrentConversationOwner | null;
   /** 正在直接派给编码工具 / 同事 */
   dispatchBusy?: boolean;
 }>();
@@ -691,6 +696,68 @@ function onInputKeydown(event: KeyboardEvent) {
   event.preventDefault();
   submit();
 }
+
+// 语音按钮双交互：既支持「按住说话，松开即停并填入」（>= 320ms），也支持「轻点一下连续听写，再点停止」（< 320ms）
+const VOICE_HOLD_THRESHOLD_MS = 320;
+let voicePressAt = 0;
+let suppressNextVoiceClick = false;
+let voiceClickResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearVoiceClickResetTimer() {
+  if (voiceClickResetTimer !== null) {
+    clearTimeout(voiceClickResetTimer);
+    voiceClickResetTimer = null;
+  }
+}
+
+function removeVoiceWindowListeners() {
+  if (typeof window === 'undefined') return;
+  window.removeEventListener('pointerup', finishVoiceHold);
+  window.removeEventListener('pointercancel', finishVoiceHold);
+}
+
+function finishVoiceHold() {
+  removeVoiceWindowListeners();
+  if (!voicePressAt) return;
+  const heldMs = Date.now() - voicePressAt;
+  voicePressAt = 0;
+  clearVoiceClickResetTimer();
+  voiceClickResetTimer = setTimeout(() => {
+    suppressNextVoiceClick = false;
+    voiceClickResetTimer = null;
+  }, 120);
+  if (heldMs >= VOICE_HOLD_THRESHOLD_MS && props.dictating) {
+    emit('voice');
+  }
+}
+
+function onVoicePointerDown(event: PointerEvent) {
+  if (event.button !== 0) return;
+  // 已处于连续听写态时，交由 click 停止录音即可
+  if (props.dictating) return;
+  clearVoiceClickResetTimer();
+  voicePressAt = Date.now();
+  suppressNextVoiceClick = true;
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pointerup', finishVoiceHold);
+    window.addEventListener('pointercancel', finishVoiceHold);
+  }
+  emit('voice');
+}
+
+function onVoiceButtonClick() {
+  if (suppressNextVoiceClick) {
+    suppressNextVoiceClick = false;
+    clearVoiceClickResetTimer();
+    return;
+  }
+  emit('voice');
+}
+
+onBeforeUnmount(() => {
+  clearVoiceClickResetTimer();
+  removeVoiceWindowListeners();
+});
 </script>
 
 <style scoped lang="sass">

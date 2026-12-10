@@ -7,10 +7,13 @@
   grid-template-columns: 212px 408px minmax(0, 1fr)
   gap: var(--nt-space-3)
   height: 0
-  padding: var(--nt-space-3) var(--nt-space-4) var(--nt-space-4)
   color: var(--nt-text-1)
   font-family: var(--nt-font-sans)
   font-size: var(--nt-fs-body)
+
+// 外边距与工作台「今日」「任务」统一：上 8 / 左右 12 / 底留指令窗安全区；权重 (0,2,2) 压过壳层 .app-standard-page 默认页边距
+html body .app-standard-page.ml-page
+  padding: var(--nt-space-2) var(--nt-space-3) max(var(--nt-space-2), calc(var(--app-dock-space, 0px) - var(--nt-space-3)))
 
 .ml-forbidden
   grid-column: 1 / -1
@@ -88,68 +91,111 @@
   .ml-av--#{$i}
     background: color-mix(in srgb, var(--nt-line-#{$i}) 26%, var(--nt-bg-1))
 
-// ——— 左：视图与账户 ———
+// ——— 左：写信·收信 / 视图 / 邮箱账户下拉 / 底部工具栏 ———
+.ml-svg-ic
+  flex: none
+  display: block
+
+@keyframes ml-spin
+  to
+    transform: rotate(360deg)
+
+.ml-svg-ic--spin
+  animation: ml-spin 0.9s linear infinite
+
+html[data-motion='reduced'] .ml-svg-ic--spin
+  animation: none
+
 .ml-nav
-  gap: calc(var(--nt-space-1) / 2)
-  padding: var(--nt-space-3) var(--nt-space-2)
-  overflow-y: auto
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3) var(--nt-space-2) var(--nt-space-2)
+  overflow: hidden
 
 .ml-nav__top
-  display: flex
-  align-items: stretch
+  display: grid
+  flex: none
+  grid-template-columns: repeat(2, minmax(0, 1fr))
   gap: var(--nt-space-2)
-  margin-bottom: var(--nt-space-3)
+  padding-bottom: var(--nt-space-1)
 
-.ml-nav__compose,
-.ml-nav__fetch
-  min-height: var(--control-height)
-  padding: 0 var(--nt-space-3) 0 var(--nt-space-2)
+.ml-nav__btn
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-1)
+  width: 100%
+  min-width: 0
+  height: var(--control-height-dense)
+  min-height: var(--control-height-dense)
+  padding: 0 var(--nt-space-2)
   border-radius: var(--nt-radius-m)
+  font: inherit
   font-size: var(--nt-fs-body)
   font-weight: 600
+  line-height: 1
   white-space: nowrap
-  transition: background var(--nt-transition), border-color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
 
-  &:active:not(.disabled)
+  span
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+
+  &:active:not(:disabled)
     transform: translateY(1px)
 
   &:focus-visible
     outline: 2px solid var(--nt-warn)
     outline-offset: 2px
 
-  .q-btn__content
-    flex-wrap: nowrap
-    gap: var(--nt-space-1)
-    white-space: nowrap
-
-  .q-icon.on-left
-    margin-right: 0
-    font-size: 16px
+  &:disabled
+    opacity: 0.55
+    cursor: not-allowed
 
 .ml-nav__compose
-  flex: 1 1 auto
-  min-width: 0
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 22%, transparent), var(--button-primary-bg))
+  border: 1px solid var(--button-primary-border, var(--nt-accent-border))
   box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+  color: var(--button-primary-text, var(--nt-accent))
 
-  &:hover:not(.disabled)
-    box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-glow-accent)
+  &:hover:not(:disabled)
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 30%, transparent), var(--button-primary-hover))
+    border-color: var(--button-primary-border-hover, var(--nt-accent))
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-glow-soft)
+
+  &:active:not(:disabled)
+    background: var(--button-primary-active, var(--button-primary-hover))
 
 .ml-nav__fetch
-  flex: 0 0 auto
-  background: var(--nt-tile-bg)
-  color: var(--nt-accent)
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 9%, transparent), var(--nt-tile-bg))
+  border: 1px solid var(--nt-border-2)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+  color: var(--nt-text-1)
 
-  &::before
-    border-color: var(--nt-accent-border)
+  .ml-svg-ic
+    color: var(--nt-accent)
 
-  &:hover:not(.disabled)
+  &:hover:not(:disabled)
     background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+    color: var(--nt-text-0)
 
-    &::before
-      border-color: var(--nt-accent)
+  &:active:not(:disabled)
+    background: var(--nt-accent-hover)
+
+.ml-nav__body
+  display: flex
+  flex: 1
+  flex-direction: column
+  gap: calc(var(--nt-space-1) / 2)
+  min-height: 0
+  overflow-y: auto
 
 .ml-nv
   display: flex
+  flex: none
   align-items: center
   gap: var(--nt-space-2)
   width: 100%
@@ -162,10 +208,14 @@
   font: inherit
   text-align: left
   cursor: pointer
-  transition: background var(--nt-transition), border-color var(--nt-transition)
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
 
   &:hover
     background: var(--nt-tile-hover)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
 
 .ml-nv--on,
 .ml-nv--on:hover
@@ -173,15 +223,13 @@
   border-color: var(--nt-accent-border)
   color: var(--nt-text-0)
 
-.ml-nv--add
-  color: var(--nt-accent)
-
 .ml-nv__name
   overflow: hidden
   text-overflow: ellipsis
   white-space: nowrap
 
 .ml-nv__n
+  flex: none
   margin-left: auto
   color: var(--nt-text-3)
   font-size: var(--nt-fs-caption)
@@ -189,24 +237,6 @@
 .ml-nv__n--bad
   color: var(--nt-danger)
   white-space: nowrap
-
-.ml-acct
-  position: relative
-  display: flex
-  align-items: center
-
-  .ml-nv
-    padding-right: var(--nt-space-8)
-
-.ml-acct__more
-  position: absolute
-  right: 2px
-  opacity: 0
-  transition: opacity var(--nt-transition)
-
-.ml-acct:hover .ml-acct__more,
-.ml-acct:focus-within .ml-acct__more
-  opacity: 1
 
 .ml-dot
   flex: none
@@ -224,16 +254,225 @@
   box-shadow: inset 0 0 0 1.5px var(--nt-text-3)
 
 .ml-sect
-  margin: var(--nt-space-3) 10px 4px
+  margin: var(--nt-space-3) var(--nt-space-2) var(--nt-space-1)
   color: var(--nt-text-3)
   font-size: var(--nt-fs-micro)
   letter-spacing: 0.04em
 
-.ml-nav__hint
-  margin: 0 var(--nt-space-3) var(--nt-space-2)
+.ml-sect--acct
+  display: flex
+  align-items: center
+  justify-content: space-between
 
-.ml-nav__import
-  align-self: flex-start
+// ——— 邮箱账户下拉选择器 ———
+.ml-acct-box
+  flex: none
+
+.ml-acct-sel
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  min-height: 36px
+  padding: var(--nt-space-1) var(--nt-space-2) var(--nt-space-1) var(--nt-space-3)
+  background: var(--nt-field-bg)
+  border: 1px solid var(--nt-field-border)
+  border-radius: var(--nt-radius-m)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+  color: var(--nt-text-1)
+  font: inherit
+  text-align: left
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    border-color: var(--nt-border-2)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
+
+.ml-acct-sel--filtered
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+  color: var(--nt-text-0)
+
+  &:hover
+    background: var(--nt-accent-hover)
+    border-color: var(--nt-accent)
+
+.ml-acct-sel--open
+  border-color: var(--nt-accent-border)
+
+  .ml-acct-sel__chev
+    transform: rotate(180deg)
+    color: var(--nt-accent)
+
+.ml-acct-sel__ic
+  color: var(--nt-accent)
+
+.ml-acct-sel__text
+  flex: 1
+  min-width: 0
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ml-acct-sel__text--addr
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-caption)
+
+.ml-acct-sel__chev
+  color: var(--nt-text-3)
+  transition: transform var(--nt-transition), color var(--nt-transition)
+
+.ml-acct-pop
+  min-width: 248px
+  max-width: 320px
+  padding: var(--nt-space-1)
+  background: var(--nt-glass-bg)
+  border: 1px solid var(--nt-glass-border)
+  border-radius: var(--nt-radius-m)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
+  backdrop-filter: var(--nt-glass-filter)
+
+html[data-visual-quality='eco'] .ml-acct-pop
+  background: var(--nt-bg-2)
+  backdrop-filter: none
+
+.ml-acct-list
+  display: flex
+  flex-direction: column
+  gap: 2px
+
+.ml-acct-sep
+  height: 1px
+  margin: var(--nt-space-1) var(--nt-space-2)
+  background: var(--nt-border-1)
+
+.ml-acct-row
+  position: relative
+  display: flex
+  align-items: center
+  border-radius: var(--nt-radius-s)
+
+  .ml-acct-opt
+    padding-right: var(--nt-space-8)
+
+.ml-acct-row__more
+  position: absolute
+  right: 2px
+  color: var(--nt-text-3)
+  opacity: 0.72
+  transition: opacity var(--nt-transition), color var(--nt-transition)
+
+.ml-acct-row:hover .ml-acct-row__more,
+.ml-acct-row:focus-within .ml-acct-row__more
+  opacity: 1
+  color: var(--nt-text-0)
+
+.ml-acct-opt
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  min-height: 36px
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font: inherit
+  text-align: left
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: -2px
+
+.ml-acct-opt--on,
+.ml-acct-opt--on:hover
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+  color: var(--nt-text-0)
+
+.ml-acct-opt__ic
+  color: var(--nt-accent)
+
+.ml-acct-opt__info
+  display: flex
+  flex: 1
+  flex-direction: column
+  min-width: 0
+
+.ml-acct-opt__title
+  font-weight: 500
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ml-acct-opt__addr
+  overflow: hidden
+  color: var(--nt-text-0)
+  font-family: var(--nt-font-mono)
+  font-size: var(--nt-fs-caption)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ml-acct-opt__sub
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.25
+  text-overflow: ellipsis
+  white-space: nowrap
+
+// ——— 左栏最下方精细图标工具栏 ———
+.ml-nav__tools
+  display: grid
+  flex: none
+  grid-template-columns: repeat(4, minmax(0, 1fr))
+  gap: var(--nt-space-1)
+  margin-top: auto
+  padding-top: var(--nt-space-2)
+  border-top: 1px solid var(--nt-border-1)
+
+.ml-tool-btn
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 100%
+  height: 36px
+  min-height: 36px
+  padding: 0
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 7%, transparent), var(--nt-tile-bg))
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+  color: var(--nt-text-2)
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
+
+  &:hover
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-glow-soft)
+    color: var(--nt-accent)
+
+  &:active
+    transform: translateY(1px)
+    background: var(--nt-accent-hover)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
 
 // ——— 中：列表 ———
 .ml-list--drop
@@ -399,7 +638,21 @@
 .ml-msg:focus-within .ml-msg__acts
   display: flex
 
-// 触屏没有悬停：一直显示复选框
+// 触屏没有悬停：一直显示复选框，左栏与右侧悬浮栏控件热区扩至 ≥44px
+@media (hover: none), (pointer: coarse)
+  .ml-nav__btn,
+  .ml-nv,
+  .ml-acct-sel,
+  .ml-acct-opt,
+  .ml-tool-btn,
+  .ml-dock-btn
+    min-height: var(--control-height-touch)
+    height: auto
+
+  .ml-dock-btn
+    width: var(--control-height-touch)
+    height: var(--control-height-touch)
+
 @media (hover: none)
   .ml-msg__ck
     opacity: 1
@@ -545,6 +798,14 @@
   color: var(--nt-text-3)
   font-size: var(--nt-fs-caption)
 
+.ml-read__save-contact
+  margin-left: var(--nt-space-1)
+  vertical-align: middle
+  color: var(--nt-text-3)
+
+  &:hover
+    color: var(--nt-accent)
+
 .ml-read__time
   color: var(--nt-text-3)
   font-size: var(--nt-fs-caption)
@@ -560,7 +821,7 @@
 .ml-read__body
   flex: 1
   min-height: 0
-  padding: var(--nt-space-4) 22px
+  padding: var(--nt-space-4) 104px var(--nt-space-4) 22px
   overflow-y: auto
 
 .ml-read__in
@@ -572,14 +833,143 @@
   white-space: pre-wrap
   overflow-wrap: anywhere
 
-.ml-read__bar
+// ——— 阅读面板右侧悬浮竖向磨砂玻璃胶囊工具栏（两头全圆角、通透磨砂、纯图标） ———
+.ml-read__dock
+  position: absolute
+  top: 56%
+  right: var(--nt-space-8)
+  z-index: 22
   display: flex
-  flex: none
-  flex-wrap: wrap
+  flex-direction: column
   align-items: center
-  gap: var(--nt-space-2)
-  padding: 10px 22px var(--nt-space-3)
-  border-top: 1px solid var(--nt-border-1)
+  gap: var(--nt-space-3)
+  max-height: calc(88% - var(--nt-space-4))
+  padding: var(--nt-space-6) var(--nt-space-3)
+  overflow-y: auto
+  scrollbar-width: none
+  background: linear-gradient(165deg, color-mix(in srgb, var(--nt-shell) 56%, var(--nt-glass-highlight)), color-mix(in srgb, var(--nt-shell) 68%, transparent) 52%, color-mix(in srgb, var(--nt-bg-0) 74%, transparent))
+  border: 1px solid color-mix(in srgb, var(--nt-glass-border) 86%, var(--nt-text-0))
+  border-radius: var(--nt-radius-pill)
+  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--nt-glass-highlight) 82%, var(--nt-text-0)), inset 0 -1px 1px color-mix(in srgb, var(--nt-shell) 55%, transparent), var(--nt-shadow-depth)
+  backdrop-filter: var(--nt-glass-filter)
+  transform: translateY(-50%)
+
+  &::-webkit-scrollbar
+    display: none
+
+html body:not(.body--dark) .ml-read__dock
+  background: linear-gradient(165deg, color-mix(in srgb, var(--nt-bg-2) 62%, var(--nt-glass-highlight)), color-mix(in srgb, var(--nt-bg-3) 74%, transparent))
+  border-color: var(--nt-border-2)
+  box-shadow: inset 0 1px 1px var(--nt-glass-highlight), var(--nt-shadow-depth)
+
+html[data-visual-quality='eco'] .ml-read__dock
+  background: var(--nt-shell)
+  backdrop-filter: none
+
+html[data-visual-quality='eco'] body:not(.body--dark) .ml-read__dock
+  background: var(--nt-bg-2)
+
+.ml-dock-sep
+  flex: none
+  width: 24px
+  height: 1px
+  margin: 0
+  background: linear-gradient(90deg, transparent, var(--nt-border-2), transparent)
+
+.ml-dock-btn
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 36px
+  height: 36px
+  min-height: 36px
+  padding: 0
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 10%, transparent), color-mix(in srgb, var(--nt-text-0) 3%, transparent))
+  border: 1px solid color-mix(in srgb, var(--nt-border-1) 90%, transparent)
+  border-radius: var(--nt-radius-pill)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+  color: var(--nt-text-1)
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
+
+  &:hover:not(:disabled)
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 24%, transparent), var(--nt-accent-soft))
+    border-color: var(--nt-accent-border)
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 32%, var(--nt-glass-highlight)), var(--nt-glow-soft)
+    color: var(--nt-accent)
+    transform: translateY(-1px)
+
+  &:active:not(:disabled)
+    transform: translateY(1px) scale(0.96)
+    background: var(--nt-accent-hover)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
+
+  &:disabled
+    opacity: 0.45
+    cursor: not-allowed
+
+html[data-motion='reduced'] .ml-dock-btn
+  transition: none
+
+  &:hover:not(:disabled),
+  &:active:not(:disabled)
+    transform: none
+
+.ml-dock-btn--primary
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 28%, transparent), color-mix(in srgb, var(--nt-accent) 12%, transparent))
+  border-color: var(--nt-accent-border)
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 36%, var(--nt-glass-highlight)), var(--nt-glow-soft)
+  color: var(--button-primary-text, var(--nt-accent))
+
+  &:hover:not(:disabled)
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 36%, transparent), var(--button-primary-hover))
+    border-color: var(--button-primary-border-hover, var(--nt-accent))
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 44%, var(--nt-glass-highlight)), var(--nt-glow-accent)
+
+.ml-dock-btn--on
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 22%, transparent), var(--nt-accent-soft))
+  border-color: var(--nt-accent-border)
+  color: var(--nt-accent)
+
+.ml-dock-btn--linked
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-success) 20%, transparent), color-mix(in srgb, var(--nt-success) 10%, transparent))
+  border-color: color-mix(in srgb, var(--nt-success) 46%, transparent)
+  color: var(--nt-success)
+
+  &:disabled
+    opacity: 0.85
+
+.ml-dock-btn--star
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 22%, transparent), color-mix(in srgb, var(--nt-warn) 10%, transparent))
+  border-color: color-mix(in srgb, var(--nt-warn) 48%, transparent)
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-warn) 30%, var(--nt-glass-highlight))
+  color: var(--nt-warn)
+
+  &:hover:not(:disabled)
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 30%, transparent), color-mix(in srgb, var(--nt-warn) 16%, transparent))
+    border-color: var(--nt-warn)
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-warn) 38%, var(--nt-glass-highlight)), var(--nt-glow-warn)
+    color: var(--nt-warn)
+
+.ml-dock-btn--warn
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 20%, transparent), color-mix(in srgb, var(--nt-warn) 10%, transparent))
+  border-color: color-mix(in srgb, var(--nt-warn) 46%, transparent)
+  color: var(--nt-warn)
+
+.ml-dock-btn--danger
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-danger) 12%, transparent), color-mix(in srgb, var(--nt-danger) 4%, transparent))
+  border-color: color-mix(in srgb, var(--nt-danger) 28%, var(--nt-border-1))
+  color: var(--nt-danger)
+
+  &:hover:not(:disabled)
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-danger) 24%, transparent), color-mix(in srgb, var(--nt-danger) 12%, transparent))
+    border-color: color-mix(in srgb, var(--nt-danger) 56%, transparent)
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-danger) 30%, var(--nt-glass-highlight)), var(--nt-glow-danger)
+    color: var(--nt-danger)
 
 // HTML 正文：白纸放在 iframe 里，外面只管圆角与提示条
 .ml-html__bar
@@ -712,52 +1102,129 @@
   white-space: pre-wrap
   word-break: break-word
 
-// ——— 写信浮层 ———
+// ——— 写信浮层（标准停靠 / 最小化折叠 / 放大全屏三态） ———
 .ml-cmp
   position: absolute
-  right: var(--nt-space-4)
+  right: 104px
   bottom: var(--nt-space-4)
   z-index: 20
   display: flex
   flex-direction: column
-  width: min(640px, calc(100% - 32px))
-  height: min(600px, calc(100% - 32px))
+  width: min(680px, calc(100% - 120px))
+  height: min(640px, calc(100% - 24px))
   background: var(--nt-glass-bg)
   border: 1px solid var(--nt-accent-border)
   border-radius: var(--nt-radius-l)
-  box-shadow: var(--nt-shadow-depth)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
   backdrop-filter: var(--nt-glass-filter)
+  transition: width var(--nt-transition), height var(--nt-transition), border-color var(--nt-transition)
+
+html[data-visual-quality='eco'] .ml-cmp
+  background: var(--nt-bg-1)
+  backdrop-filter: none
+
+.ml-cmp--min
+  width: min(320px, calc(100% - 32px))
+  height: auto
+
+  .ml-cmp__head
+    border-bottom: 0
+
+.ml-cmp--max
+  right: var(--nt-space-3)
+  bottom: var(--nt-space-3)
+  z-index: 26
+  width: min(960px, calc(100% - 24px))
+  height: calc(100% - 24px)
+
+.ml-cmp--drop
+  border-color: var(--nt-accent)
+  box-shadow: inset 0 0 0 2px var(--nt-accent-soft), var(--nt-shadow-depth)
+
+.ml-cmp__drop-mask
+  position: absolute
+  inset: var(--nt-space-10) var(--nt-space-3) var(--nt-space-3)
+  z-index: 5
+  display: flex
+  flex-direction: column
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-2)
+  background: color-mix(in srgb, var(--nt-bg-1) 86%, transparent)
+  border: 1.5px dashed var(--nt-accent-border)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-accent)
+  font-weight: 600
+  pointer-events: none
 
 .ml-cmp__head
   display: flex
   flex: none
   align-items: center
   gap: var(--nt-space-2)
-  padding: 8px 10px 8px var(--nt-space-4)
+  min-height: 38px
+  padding: var(--nt-space-1) var(--nt-space-2) var(--nt-space-1) var(--nt-space-4)
   border-bottom: 1px solid var(--nt-border-1)
   color: var(--nt-text-0)
   font-weight: 600
+  user-select: none
+
+.ml-cmp__kind-ic
+  color: var(--nt-accent)
 
 .ml-cmp__title
   overflow: hidden
   text-overflow: ellipsis
   white-space: nowrap
 
+.ml-cmp__title-btn
+  flex: 1
+  min-width: 0
+  padding: 0
+  overflow: hidden
+  background: none
+  border: 0
+  color: inherit
+  font: inherit
+  text-align: left
+  text-overflow: ellipsis
+  white-space: nowrap
+  cursor: pointer
+
+  &:hover
+    color: var(--nt-accent)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
+
 .ml-cmp__saved
+  flex: none
   color: var(--nt-text-3)
   font-size: var(--nt-fs-micro)
   font-weight: 400
+  white-space: nowrap
 
 .ml-cmp__rows
   flex: none
-  padding: 2px var(--nt-space-4)
+  padding: 0 var(--nt-space-4)
 
 .ml-cmp__row
   display: flex
   align-items: center
   gap: var(--nt-space-3)
-  min-height: 40px
+  min-height: 38px
   border-bottom: 1px solid var(--nt-border-1)
+
+.ml-cmp__row--addr
+  align-items: flex-start
+  padding: var(--nt-space-1) 0
+
+  .ml-cmp__lab
+    padding-top: var(--nt-space-1)
+
+  .ml-cmp__cc-toggles
+    padding-top: 2px
 
 .ml-cmp__lab
   flex: none
@@ -768,6 +1235,115 @@
 .ml-cmp__field
   flex: 1
   min-width: 0
+
+.ml-cmp__cc-toggles
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: var(--nt-space-1)
+
+.ml-cmp__cc-btn
+  height: 24px
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-micro)
+  white-space: nowrap
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
+
+// ——— AI 写信与润色内联栏 ———
+.ml-cmp__aibar
+  display: flex
+  flex: none
+  flex-direction: column
+  gap: var(--nt-space-1)
+  margin: var(--nt-space-2) var(--nt-space-4) 0
+  padding: var(--nt-space-2)
+  background: color-mix(in srgb, var(--nt-ai) 9%, var(--nt-tile-bg))
+  border: 1px solid color-mix(in srgb, var(--nt-ai) 28%, transparent)
+  border-radius: var(--nt-radius-m)
+
+.ml-cmp__aibar-top
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+
+.ml-cmp__ai-in
+  flex: 1
+  min-width: 0
+  height: 28px
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-field-bg)
+  border: 1px solid var(--nt-field-border)
+  border-radius: var(--nt-radius-s)
+  outline: 0
+  color: var(--nt-text-0)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+
+  &:focus
+    border-color: var(--nt-accent-border)
+
+.ml-cmp__aibar-modes
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-1)
+
+.ml-cmp__ai-chip
+  height: 24px
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-micro)
+  white-space: nowrap
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover:not(:disabled)
+    background: color-mix(in srgb, var(--nt-ai) 18%, transparent)
+    border-color: color-mix(in srgb, var(--nt-ai) 46%, transparent)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
+
+  &:disabled
+    opacity: 0.55
+    cursor: not-allowed
+
+.ml-cmp__ai-trigger
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-ai) 16%, transparent), color-mix(in srgb, var(--nt-ai) 6%, transparent))
+  border: 1px solid color-mix(in srgb, var(--nt-ai) 34%, transparent)
+  color: var(--nt-text-0)
+
+  .ml-svg-ic
+    color: var(--nt-ai)
+
+  &:hover:not(:disabled)
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-ai) 24%, transparent), color-mix(in srgb, var(--nt-ai) 12%, transparent))
+    border-color: color-mix(in srgb, var(--nt-ai) 58%, transparent)
+
+.ml-cmp__ai-trigger--on
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-ai) 28%, transparent), color-mix(in srgb, var(--nt-ai) 14%, transparent))
+  border-color: color-mix(in srgb, var(--nt-ai) 66%, transparent)
+  color: var(--nt-ai)
 
 .ml-cmp__body
   flex: 1
@@ -785,22 +1361,249 @@
 .ml-cmp__atts
   display: flex
   flex: none
+  flex-direction: column
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-2) var(--nt-space-4)
+  border-top: 1px solid var(--nt-border-0)
+
+.ml-cmp__atts-head
+  display: flex
+  align-items: center
+  justify-content: space-between
+
+.ml-cmp__atts-list
+  display: flex
   flex-wrap: wrap
   gap: var(--nt-space-2)
-  padding: 0 var(--nt-space-4) var(--nt-space-2)
+  max-height: 92px
+  overflow-y: auto
+
+.ml-cmp__att
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  max-width: 240px
+  height: 28px
+  padding: 0 var(--nt-space-1) 0 var(--nt-space-2)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  font-size: var(--nt-fs-caption)
+
+.ml-cmp__att-badge
+  padding: 1px var(--nt-space-1)
+  border-radius: var(--nt-radius-s)
+  background: var(--nt-tile-hover)
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-micro)
+  font-weight: 700
+  line-height: 1.2
+
+.ml-cmp__att-name
+  flex: 1
+  min-width: 0
+  overflow: hidden
+  color: var(--nt-text-1)
+  text-overflow: ellipsis
+  white-space: nowrap
 
 .ml-cmp__foot
   display: flex
   flex: none
-  flex-wrap: wrap
+  flex-wrap: nowrap
   align-items: center
   gap: var(--nt-space-2)
-  padding: 10px var(--nt-space-3) var(--nt-space-3) var(--nt-space-4)
+  padding: var(--nt-space-2) var(--nt-space-4) var(--nt-space-3)
   border-top: 1px solid var(--nt-border-1)
 
-  .q-btn
-    flex: none
-    white-space: nowrap
+.ml-cmp__foot-left,
+.ml-cmp__foot-right
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: var(--nt-space-2)
+
+.ml-cmp__btn
+  box-sizing: border-box
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  gap: 6px
+  height: 34px
+  min-height: 34px
+  padding: 0 var(--nt-space-3)
+  border-radius: var(--nt-radius-m)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  line-height: 1
+  white-space: nowrap
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
+
+  &:active:not(:disabled)
+    transform: translateY(1px)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
+
+  &:disabled
+    opacity: 0.48
+    cursor: not-allowed
+
+.ml-cmp__draft-btn
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 9%, transparent), var(--nt-tile-bg))
+  border: 1px solid var(--nt-border-2)
+  color: var(--nt-text-1)
+
+  &:hover:not(:disabled)
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-text-0)
+
+.ml-cmp__tools
+  box-sizing: border-box
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: 2px
+  height: 34px
+  min-height: 34px
+  padding: 2px
+  background: var(--nt-tab-track-bg)
+  border: 1px solid var(--nt-tab-track-border)
+  border-radius: var(--nt-radius-m)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+
+.ml-cmp__tool
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 30px
+  height: 28px
+  padding: 0
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover:not(:disabled)
+    background: var(--nt-accent-soft)
+    border-color: color-mix(in srgb, var(--nt-accent-border) 60%, transparent)
+    color: var(--nt-accent)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
+
+  &:disabled
+    opacity: 0.45
+    cursor: not-allowed
+
+.ml-cmp__tool--on
+  background: var(--nt-tab-active-bg)
+  border-color: var(--nt-tab-active-border)
+  color: var(--nt-accent)
+
+.ml-cmp__icon-danger
+  box-sizing: border-box
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 34px
+  height: 34px
+  min-height: 34px
+  padding: 0
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-danger) 10%, transparent), transparent)
+  border: 1px solid color-mix(in srgb, var(--nt-danger) 28%, var(--nt-border-1))
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-danger)
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), box-shadow var(--nt-transition)
+
+  &:hover:not(:disabled)
+    background: color-mix(in srgb, var(--nt-danger) 18%, transparent)
+    border-color: color-mix(in srgb, var(--nt-danger) 54%, transparent)
+    box-shadow: var(--nt-glow-danger)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
+
+  &:disabled
+    opacity: 0.45
+    cursor: not-allowed
+
+.ml-cmp__send
+  box-sizing: border-box
+  display: inline-flex
+  flex: none
+  align-items: stretch
+  height: 34px
+  min-height: 34px
+  overflow: hidden
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 22%, transparent), var(--button-primary-bg))
+  border: 1px solid var(--button-primary-border, var(--nt-accent-border))
+  border-radius: var(--nt-radius-m)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+  transition: background var(--nt-transition), border-color var(--nt-transition), box-shadow var(--nt-transition)
+
+  &:hover:not(.ml-cmp__send--disabled)
+    border-color: var(--button-primary-border-hover, var(--nt-accent))
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-glow-soft)
+
+.ml-cmp__send--disabled
+  opacity: 0.48
+
+.ml-cmp__send-main,
+.ml-cmp__send-more
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  height: 100%
+  background: transparent
+  border: 0
+  color: var(--button-primary-text, var(--nt-accent))
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  line-height: 1
+  white-space: nowrap
+  cursor: pointer
+  transition: background var(--nt-transition), color var(--nt-transition)
+
+  &:hover:not(:disabled)
+    background: color-mix(in srgb, var(--nt-accent) 16%, transparent)
+
+  &:active:not(:disabled)
+    background: var(--button-primary-active, var(--button-primary-hover))
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: -2px
+
+  &:disabled
+    cursor: not-allowed
+
+.ml-cmp__send-main
+  gap: 6px
+  padding: 0 var(--nt-space-3)
+
+.ml-cmp__send-more
+  width: 28px
+  padding: 0
+  border-left: 1px solid color-mix(in srgb, var(--nt-accent-border) 60%, transparent)
+
+@media (max-width: 639px)
+  .ml-cmp__foot
+    flex-wrap: wrap
 
 // ——— 添加邮箱向导 ———
 .ml-wiz
@@ -897,16 +1700,20 @@
 // ——— 断点（AGENTS.md §6-10） ———
 @media (max-width: 1399px)
   .ml-page
-    grid-template-columns: 190px 360px minmax(0, 1fr)
+    grid-template-columns: 196px 360px minmax(0, 1fr)
 
-  .ml-nav__compose,
-  .ml-nav__fetch
-    padding: 0 var(--nt-space-2)
+  .ml-nav__btn
+    padding: 0 var(--nt-space-1)
 
-// 1099 以下：左栏收起，视图改成列表头上的下拉
+// 1099 以下：左栏收起，视图改成列表头上的下拉；写信浮层恢复靠右对齐并盖在悬浮工具栏上方
 @media (max-width: 1099px)
   .ml-page
     grid-template-columns: 340px minmax(0, 1fr)
+
+  .ml-cmp:not(.ml-cmp--max)
+    right: var(--nt-space-4)
+    z-index: 26
+    width: min(680px, calc(100% - 32px))
 
   .ml-nav
     display: none
@@ -924,6 +1731,8 @@
 @media (max-width: 799px)
   .ml-page
     grid-template-columns: minmax(0, 1fr)
+
+  html body .app-standard-page.ml-page
     padding: var(--nt-space-2)
 
   .ml-read
@@ -940,11 +1749,18 @@
     display: inline-flex
     margin: -6px 0 6px -6px
 
-  .ml-read__head,
-  .ml-read__body,
-  .ml-read__bar
+  .ml-read__head
     padding-right: var(--nt-space-3)
     padding-left: var(--nt-space-3)
+
+  .ml-read__body
+    padding-right: 76px
+    padding-left: var(--nt-space-3)
+
+  .ml-read__dock
+    right: var(--nt-space-4)
+    gap: var(--nt-space-2)
+    padding: var(--nt-space-4) var(--nt-space-2)
 
   .ml-cmp
     right: 0
@@ -1061,70 +1877,685 @@
 .ml-thread__who
   color: var(--nt-text-1)
 
+// ——— 胶囊收件人输入与多源联系人联想下拉 ———
 .ml-addr
   position: relative
+  display: flex
   flex: 1
+  align-items: flex-start
+  gap: var(--nt-space-1)
   min-width: 0
+  min-height: 28px
+  cursor: text
+
+.ml-addr__chips
+  display: flex
+  flex: 1
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+
+.ml-rcpt
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  max-width: 240px
+  height: 24px
+  padding: 0 var(--nt-space-1)
+  background: var(--nt-tile-hover)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+  cursor: default
+  transition: background var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-accent-border)
+
+.ml-rcpt--bad
+  background: color-mix(in srgb, var(--nt-danger) 14%, transparent)
+  border-color: color-mix(in srgb, var(--nt-danger) 55%, transparent)
+  color: var(--nt-danger)
+
+.ml-rcpt__av
+  display: grid
+  flex: none
+  place-items: center
+  width: 18px
+  height: 18px
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-micro)
+  font-weight: 700
+
+.ml-rcpt__err
+  color: var(--nt-danger)
+
+.ml-rcpt__label
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ml-rcpt__rm
+  display: inline-grid
+  flex: none
+  place-items: center
+  width: 16px
+  height: 16px
+  padding: 0
+  background: none
+  border: 0
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-3)
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.ml-addr__in
+  flex: 1 1 140px
+  min-width: 96px
+  height: 26px
+  padding: 0 var(--nt-space-1)
+  background: none
+  border: 0
+  outline: 0
+  color: var(--nt-text-0)
+  font: inherit
+
+  &::placeholder
+    color: var(--nt-text-3)
+
+.ml-addr__pick
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 26px
+  height: 26px
+  padding: 0
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
 
 .ml-addr__list
   position: absolute
-  top: 100%
+  top: calc(100% + 4px)
   right: 0
   left: 0
-  z-index: 3
-  margin: calc(var(--nt-space-1) / 2) 0 0
+  z-index: 25
+  max-height: 280px
+  margin: 0
   padding: var(--nt-space-1)
+  overflow-y: auto
   list-style: none
-  background: var(--nt-data-bg)
-  border: 1px solid var(--nt-border-1)
+  background: var(--nt-glass-bg)
+  border: 1px solid var(--nt-glass-border)
   border-radius: var(--nt-radius-m)
-  box-shadow: var(--nt-shadow-depth)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
+  backdrop-filter: var(--nt-glass-filter)
+
+html[data-visual-quality='eco'] .ml-addr__list
+  background: var(--nt-data-bg)
+  backdrop-filter: none
 
 .ml-addr__opt
   display: flex
-  align-items: baseline
+  align-items: center
   gap: var(--nt-space-2)
   padding: var(--nt-space-1) var(--nt-space-2)
   border-radius: var(--nt-radius-s)
   color: var(--nt-text-1)
   cursor: pointer
 
-  b
-    color: var(--nt-text-0)
-    font-weight: 600
-
-  span
-    color: var(--nt-text-3)
-    font-size: var(--nt-fs-caption)
-
 .ml-addr__opt--on,
 .ml-addr__opt:hover
   background: var(--nt-accent-soft)
 
-.ml-cmp__rich
-  flex: 1
-  min-height: 0
-  overflow-y: auto
-  background: transparent
-  border-top: 1px solid var(--nt-border-1)
+.ml-addr__av
+  width: 28px
+  height: 28px
 
-.ml-cmp__undo,
-.ml-cmp__sched
+.ml-addr__meta
+  display: flex
+  flex: 1
+  flex-direction: column
+  min-width: 0
+
+.ml-addr__main
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+
+  b
+    overflow: hidden
+    color: var(--nt-text-0)
+    font-weight: 600
+    text-overflow: ellipsis
+    white-space: nowrap
+
+.ml-addr__org
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ml-addr__sub
+  overflow: hidden
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ml-addr__tag--saved
+  background: var(--nt-accent-soft)
+  color: var(--nt-accent)
+
+.ml-addr__tag--workspace
+  background: color-mix(in srgb, var(--nt-run) 15%, transparent)
+  color: var(--nt-run)
+
+// ——— 通讯录与选人弹窗 ———
+.ml-ab
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+
+.ml-ab__bar
+  display: flex
+  flex-wrap: nowrap
+  align-items: center
+  gap: var(--nt-space-2)
+
+.ml-ab__search
+  flex: 1 1 220px
+  min-width: 140px
+
+.ml-ab__tabs
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: 2px
+  padding: 2px
+  background: var(--nt-tab-track-bg)
+  border: 1px solid var(--nt-tab-track-border)
+  border-radius: var(--nt-radius-m)
+
+.ml-ab__tab
+  height: 28px
+  padding: 0 var(--nt-space-2)
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
+
+.ml-ab__tab--on
+  background: var(--nt-tab-active-bg)
+  border-color: var(--nt-tab-active-border)
+  color: var(--nt-text-0)
+  font-weight: 600
+
+.ml-ab__form
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-m)
+
+.ml-ab__form-head
+  display: flex
+  align-items: center
+  gap: var(--nt-space-3)
+  color: var(--nt-text-0)
+
+.ml-ab__grid
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: var(--nt-space-2)
+
+.ml-ab__form-foot
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+
+.ml-ab__note
+  flex: 1
+  min-width: 0
+
+.ml-ab__list
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  max-height: 48vh
+  overflow-y: auto
+
+.ml-ab__empty
+  padding: var(--nt-space-6) var(--nt-space-4)
+
+.ml-ab__row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  transition: background var(--nt-transition), border-color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-tile-hover)
+    border-color: var(--nt-border-1)
+
+.ml-ab__star
+  display: inline-grid
+  flex: none
+  place-items: center
+  width: 24px
+  height: 24px
+  padding: 0
+  background: none
+  border: 0
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-3)
+  cursor: pointer
+
+  &:hover
+    color: var(--nt-warn)
+
+.ml-ab__info
+  display: flex
+  flex: 1
+  flex-direction: column
+  gap: 2px
+  min-width: 0
+
+.ml-ab__top
   display: flex
   flex-wrap: wrap
   align-items: center
   gap: var(--nt-space-2)
-  padding: 6px var(--nt-space-3)
+
+  b
+    color: var(--nt-text-0)
+    font-weight: 600
+
+.ml-ab__addr
+  overflow: hidden
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ml-ab__memo
+  color: var(--nt-text-3)
+  font-family: var(--nt-font-sans)
+
+.ml-ab__acts
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: var(--nt-space-1)
+
+.ml-ab__pick-btn
+  height: 26px
+  padding: 0 var(--nt-space-2)
+  background: transparent
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-micro)
+  white-space: nowrap
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-accent-border)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
+
+.ml-ab__pick-btn--on
   background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+  color: var(--nt-accent)
+  font-weight: 600
+
+@media (max-width: 799px)
+  .ml-ab__bar
+    flex-wrap: wrap
+
+  .ml-ab__grid
+    grid-template-columns: minmax(0, 1fr)
+
+.ml-cmp__rich.q-editor
+  display: flex
+  flex: 1 1 0
+  flex-direction: column
+  min-height: 0
+  overflow: hidden
+  background: transparent
+  border-top: 1px solid var(--nt-border-1)
+
+  .q-editor__toolbars-container
+    position: sticky
+    top: 0
+    z-index: 2
+    flex: none
+    background: var(--nt-data-inset)
+    border-bottom: 1px solid var(--nt-border-1)
+
+  .q-editor__content
+    flex: 1 1 0
+    min-height: 0 !important
+    padding: var(--nt-space-3) var(--nt-space-4)
+    overflow-y: auto
+    color: var(--nt-text-0)
+    line-height: 1.7
+
+// ——— 快捷模板弹出面板（支持增删改 + 存当前草稿为模板） ———
+.ml-tpl-pop
+  min-width: 248px
+  max-width: 320px
+  padding: var(--nt-space-1)
+  background: var(--nt-glass-bg)
+  border: 1px solid var(--nt-glass-border)
+  border-radius: var(--nt-radius-m)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
+  backdrop-filter: var(--nt-glass-filter)
+
+html[data-visual-quality='eco'] .ml-tpl-pop
+  background: var(--nt-bg-2)
+  backdrop-filter: none
+
+.ml-tpl-pop__head
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  height: 32px
+  padding: 0 var(--nt-space-1) var(--nt-space-1) var(--nt-space-2)
+  border-bottom: 1px solid var(--nt-border-1)
+
+.ml-tpl-pop__title
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  line-height: 1.35
+
+.ml-tpl-pop__head-acts
+  display: inline-flex
+  align-items: center
+  gap: 2px
+
+.ml-tpl-pop__act
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 26px
+  height: 26px
+  padding: 0
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
+
+.ml-tpl-pop__act--add
+  background: color-mix(in srgb, var(--nt-accent) 12%, transparent)
+  border-color: color-mix(in srgb, var(--nt-accent) 36%, transparent)
+  color: var(--nt-accent)
+
+.ml-tpl-pop__empty
+  padding: var(--nt-space-4) var(--nt-space-3)
+  text-align: center
+
+.ml-tpl-pop__list
+  display: flex
+  flex-direction: column
+  gap: 2px
+  max-height: 260px
+  margin-top: var(--nt-space-1)
+  overflow-y: auto
+
+.ml-tpl-row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  padding-right: 2px
+  border-radius: var(--nt-radius-s)
+  transition: background var(--nt-transition)
+
+  &:hover,
+  &:focus-within
+    background: var(--nt-tile-hover)
+
+    .ml-tpl-row__acts
+      opacity: 1
+
+.ml-tpl-row__pick
+  display: flex
+  flex: 1
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+  min-height: 32px
+  padding: var(--nt-space-1) var(--nt-space-2)
+  background: transparent
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font: inherit
+  font-size: var(--nt-fs-body)
+  text-align: left
+  cursor: pointer
+
+  &:hover
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: -2px
+
+.ml-tpl-row__ic
+  flex: none
+  color: var(--nt-text-2)
+
+.ml-tpl-row:hover .ml-tpl-row__ic
+  color: var(--nt-accent)
+
+.ml-tpl-row__name
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ml-tpl-row__acts
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: 2px
+  opacity: 0.72
+  transition: opacity var(--nt-transition)
+
+.ml-tpl-row__btn
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 24px
+  height: 24px
+  padding: 0
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-3)
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
+
+.ml-tpl-row__btn--danger:hover
+  background: color-mix(in srgb, var(--nt-danger) 16%, transparent)
+  border-color: color-mix(in srgb, var(--nt-danger) 48%, transparent)
+  color: var(--nt-danger)
+
+.ml-tpl-form
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-3)
+  width: 100%
+
+.ml-tpl-form__meta
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: var(--nt-space-3)
+
+@media (max-width: 639px)
+  .ml-tpl-form__meta
+    grid-template-columns: minmax(0, 1fr)
+
+.ml-tpl-form__body
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+
+.ml-tpl-form__lab
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+
+.ml-tpl-editor.q-editor
+  display: flex
+  flex-direction: column
+  height: 300px
+  min-height: 240px
+  overflow: hidden
+  background: var(--nt-field-bg)
+  border: 1px solid var(--nt-field-border)
+  border-radius: var(--nt-radius-m)
+  transition: border-color var(--nt-transition), box-shadow var(--nt-transition)
+
+  &:focus-within
+    border-color: var(--nt-accent-border)
+    box-shadow: var(--nt-glow-soft)
+
+  .q-editor__toolbars-container
+    position: sticky
+    top: 0
+    z-index: 2
+    flex: none
+    background: var(--nt-data-inset)
+    border-bottom: 1px solid var(--nt-border-1)
+
+  .q-editor__content
+    flex: 1 1 0
+    min-height: 0 !important
+    padding: var(--nt-space-3)
+    overflow-y: auto
+    outline: none
+    color: var(--nt-text-0)
+    line-height: 1.7
+
+.ml-cmp__undo,
+.ml-cmp__sched
+  display: flex
+  flex: none
+  flex-wrap: wrap
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-4)
+  background: color-mix(in srgb, var(--nt-accent) 7%, var(--nt-tile-bg))
+  border-top: 1px solid var(--nt-border-1)
   color: var(--nt-text-0)
   font-size: var(--nt-fs-caption)
 
-.ml-cmp__dt
-  height: 28px
+.ml-cmp__sched-lab
+  white-space: nowrap
+
+.ml-cmp__sched-presets
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+
+.ml-cmp__preset
+  height: 26px
   padding: 0 var(--nt-space-2)
-  background: var(--nt-field-bg)
-  border: 1px solid var(--nt-field-border)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-micro)
+  white-space: nowrap
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-accent-border)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: 2px solid var(--nt-warn)
+    outline-offset: 2px
+
+.ml-cmp__preset--on
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+  color: var(--nt-accent)
+  font-weight: 600
+
+.ml-cmp__dt
+  flex: 0 1 210px
+  min-width: 176px
   color: var(--nt-text-0)
   font: inherit
   font-family: var(--nt-font-mono)

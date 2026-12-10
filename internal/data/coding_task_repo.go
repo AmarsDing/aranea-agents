@@ -170,6 +170,40 @@ func (r *codingTaskRepo) CreateDispatch(ctx context.Context, t *bridge.CodingTas
 }
 
 var _ bridge.OfficeLinkRepo = (*codingTaskRepo)(nil)
+var _ bridge.TaskDeleter = (*codingTaskRepo)(nil)
+
+// DeleteTask 删除指定租户下的编码任务记录及其步骤事件和交办执行关联。
+func (r *codingTaskRepo) DeleteTask(ctx context.Context, workspaceID, id string) error {
+	if workspaceID == "" {
+		workspaceID = "default"
+	}
+	return r.data.ExecInTx(ctx, func(txCtx context.Context) error {
+		exec := r.data.RWDB().WriteDB(txCtx)
+		if exec == nil {
+			return apierror.Internal(apierror.DomainAgentBridge, "repository unavailable")
+		}
+		dialect := r.data.Dialect()
+		res, err := exec.ExecContext(txCtx, dialect.RenumberPlaceholders(
+			`DELETE FROM coding_tasks WHERE id=? AND workspace=?`), id, workspaceID)
+		if err != nil {
+			return err
+		}
+		if affected, rerr := res.RowsAffected(); rerr != nil {
+			return rerr
+		} else if affected == 0 {
+			return apierror.NotFound(apierror.DomainAgentBridge, "coding task %s not found", id)
+		}
+		if _, err := exec.ExecContext(txCtx, dialect.RenumberPlaceholders(
+			`DELETE FROM coding_task_events WHERE task_id=?`), id); err != nil {
+			return err
+		}
+		if _, err := exec.ExecContext(txCtx, dialect.RenumberPlaceholders(
+			`DELETE FROM office_task_executions WHERE kind='coding_task' AND ref_id=?`), id); err != nil {
+			return err
+		}
+		return nil
+	})
+}
 
 // OfficeTaskOfCodingTask 找编码任务登记在哪条工作台任务下（任务 ↔ 执行关联表）。
 func (r *codingTaskRepo) OfficeTaskOfCodingTask(ctx context.Context, codingTaskID string) (string, error) {

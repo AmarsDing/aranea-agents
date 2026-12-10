@@ -2,9 +2,12 @@ package service
 
 import (
 	"context"
+	"strings"
+	"sync"
 	"time"
 
 	"aranea-agents/internal/biz"
+	"aranea-agents/internal/biz/artifact"
 	"aranea-agents/internal/biz/office"
 	"aranea-agents/internal/tools/mail"
 	"aranea-agents/pkg/apierror"
@@ -26,7 +29,36 @@ type officeMailTool struct {
 var (
 	_ mail.Service     = (*officeMailTool)(nil)
 	_ mail.TaskService = (*officeMailTool)(nil)
+	_ mail.SendService = (*officeMailTool)(nil)
 )
+
+var officeMailExtra struct {
+	mu        sync.RWMutex
+	accounts  *office.MailAccountUsecase
+	syncer    *office.MailSyncUsecase
+	artifacts *artifact.Usecase
+}
+
+// BindOfficeMailSender 在组合根装配发信依赖（遵循 INV-ADMIN-1，无需改动 wire_gen.go）。
+func BindOfficeMailSender(accounts *office.MailAccountUsecase, syncer *office.MailSyncUsecase) {
+	officeMailExtra.mu.Lock()
+	if accounts != nil {
+		officeMailExtra.accounts = accounts
+	}
+	if syncer != nil {
+		officeMailExtra.syncer = syncer
+	}
+	officeMailExtra.mu.Unlock()
+}
+
+// BindOfficeMailArtifacts 在组合根装配会话产物读口，使 mail_send 可附带用户在任务/会话中上传的图片与文件。
+func BindOfficeMailArtifacts(arts *artifact.Usecase) {
+	officeMailExtra.mu.Lock()
+	if arts != nil {
+		officeMailExtra.artifacts = arts
+	}
+	officeMailExtra.mu.Unlock()
+}
 
 // ProvideOfficeMailTool 装配邮件与个人任务工具窄口（wire 注入 ToolBridges.Mail）。
 // 任一为 nil → nil（工具被裁剪，诚实降级）。
@@ -191,4 +223,211 @@ func (a *officeMailTool) UpdateMyTaskStatus(ctx context.Context, sessionID, task
 	}
 	view := officeTaskToView(updated)
 	return &view, nil
+}
+
+func (a *officeMailTool) LookupContacts(ctx context.Context, sessionID, query string, limit int) ([]mail.ContactView, []mail.AccountView, error) {
+	userID, err := a.resolveUser(ctx, sessionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	hits, err := a.messages.SuggestContacts(ctx, userID, query, limit)
+	if err != nil {
+		return nil, nil, err
+	}
+	contacts := make([]mail.ContactView, 0, len(hits))
+	for _, h := range hits {
+		contacts = append(contacts, mail.ContactView{
+			Name:    h.Name,
+			Address: h.Address,
+			Count:   h.Count,
+		})
+	}
+	officeMailExtra.mu.RLock()
+	accUC := officeMailExtra.accounts
+	officeMailExtra.mu.RUnlock()
+
+	var accounts []mail.AccountView
+	if accUC != nil {
+		rows, accErr := accUC.List(ctx, userID)
+		if accErr == nil {
+			qLower := strings.ToLower(strings.TrimSpace(query))
+			for _, row := range rows {
+				email := strings.TrimSpace(row.Email)
+				if email == "" && strings.Contains(row.Username, "@") {
+					email = strings.TrimSpace(row.Username)
+				}
+				accounts = append(accounts, mail.AccountView{
+					ID:      row.ID,
+					Name:    row.Name,
+					Email:   email,
+					CanSend: strings.TrimSpace(row.SMTPHost) != "" && row.SMTPPort > 0,
+				})
+				// 若用户按自己名字/邮箱前缀找人（例如发给自己另一个邮箱 dingsheng），一并补入候选联系人
+				if email != "" && (qLower == "" || strings.Contains(strings.ToLower(email), qLower) || strings.Contains(strings.ToLower(row.Name), qLower)) {
+					dup := false
+					for _, c := range contacts {
+						if strings.EqualFold(c.Address, email) {
+							dup = true
+							break
+						}
+					}
+					if !dup {
+						contacts = append(contacts, mail.ContactView{
+							Name:    row.Name,
+							Address: email,
+							Count:   1,
+						})
+					}
+				}
+			}
+		}
+	}
+	return contacts, accounts, nil
+}
+
+func (a *officeMailTool) SendMyMail(ctx context.Context, sessionID string, in mail.SendMailInput) (*mail.SendMailReceipt, error) {
+	userID, err := a.resolveUser(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	to := strings.TrimSpace(in.To)
+	if to == "" || !strings.Contains(to, "@") {
+		return nil, apierror.BadRequest(apierror.DomainTool, "mail_send: 'to' must be a valid email address containing '@' (call mail_contacts first to resolve a name to an email address)")
+	}
+	subject := strings.TrimSpace(in.Subject)
+	if subject == "" {
+		return nil, apierror.BadRequest(apierror.DomainTool, "mail_send: subject is required")
+	}
+	body := strings.TrimSpace(in.Body)
+	if body == "" {
+		return nil, apierror.BadRequest(apierror.DomainTool, "mail_send: body is required")
+	}
+
+	officeMailExtra.mu.RLock()
+	accUC := officeMailExtra.accounts
+	syncer := officeMailExtra.syncer
+	artsUC := officeMailExtra.artifacts
+	officeMailExtra.mu.RUnlock()
+
+	if accUC == nil || syncer == nil {
+		return nil, apierror.Unavailable(office.DomainOffice, "mail_send: mail sender service is not configured")
+	}
+
+	accountID := strings.TrimSpace(in.AccountID)
+	var fromEmail string
+	accounts, err := accUC.List(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if len(accounts) == 0 {
+		return nil, apierror.BadRequest(office.DomainOffice, "no mail account configured for current user")
+	}
+	var chosen *office.MailAccount
+	if accountID != "" {
+		for _, acc := range accounts {
+			if acc.ID == accountID {
+				chosen = acc
+				break
+			}
+		}
+		if chosen == nil {
+			return nil, office.ErrMailAccountNotFound
+		}
+	} else {
+		for _, acc := range accounts {
+			if strings.TrimSpace(acc.SMTPHost) != "" && acc.SMTPPort > 0 && acc.Status == "ok" {
+				chosen = acc
+				break
+			}
+		}
+		if chosen == nil {
+			for _, acc := range accounts {
+				if strings.TrimSpace(acc.SMTPHost) != "" && acc.SMTPPort > 0 {
+					chosen = acc
+					break
+				}
+			}
+		}
+		if chosen == nil {
+			return nil, apierror.BadRequest(office.DomainOffice, "no SMTP-enabled mail account available")
+		}
+		accountID = chosen.ID
+	}
+	fromEmail = strings.TrimSpace(chosen.Email)
+	if fromEmail == "" && strings.Contains(chosen.Username, "@") {
+		fromEmail = strings.TrimSpace(chosen.Username)
+	}
+
+	var attachments []office.MailOutgoingAttachment
+	var attachedNames []string
+	seenArt := map[string]bool{}
+
+	if artsUC != nil {
+		targetIDs := make([]string, 0, len(in.ArtifactIDs))
+		for _, id := range in.ArtifactIDs {
+			if clean := strings.TrimSpace(id); clean != "" && !seenArt[clean] {
+				seenArt[clean] = true
+				targetIDs = append(targetIDs, clean)
+			}
+		}
+		if in.AttachSessionFiles {
+			sessionArts, _, listErr := artsUC.List(ctx, sessionID, 20, 0, "", "")
+			if listErr == nil {
+				for _, art := range sessionArts {
+					if art.ID != "" && !seenArt[art.ID] {
+						seenArt[art.ID] = true
+						targetIDs = append(targetIDs, art.ID)
+					}
+				}
+			}
+		}
+		for _, artID := range targetIDs {
+			meta, raw, loadErr := artsUC.Load(ctx, artID, 0)
+			if loadErr != nil {
+				return nil, apierror.BadRequest(apierror.DomainTool, "mail_send: failed to load attachment "+artID+": "+loadErr.Error())
+			}
+			if meta.SessionID != sessionID {
+				return nil, apierror.Forbidden(apierror.DomainTool, "mail_send: artifact does not belong to current session")
+			}
+			name := strings.TrimSpace(meta.Name)
+			if name == "" {
+				name = artID
+			}
+			ct := strings.TrimSpace(meta.MimeType)
+			if ct == "" {
+				ct = "application/octet-stream"
+			}
+			attachments = append(attachments, office.MailOutgoingAttachment{
+				Filename:    name,
+				ContentType: ct,
+				Content:     raw,
+			})
+			attachedNames = append(attachedNames, name)
+		}
+	}
+
+	sentID, err := syncer.Send(ctx, userID, &office.MailOutgoing{
+		AccountID:   accountID,
+		To:          to,
+		Cc:          strings.TrimSpace(in.Cc),
+		Subject:     subject,
+		Body:        body,
+		Attachments: attachments,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &mail.SendMailReceipt{
+		Status:          "sent",
+		Sent:            true,
+		SentMessageID:   sentID,
+		AccountID:       accountID,
+		From:            fromEmail,
+		To:              to,
+		Cc:              strings.TrimSpace(in.Cc),
+		Subject:         subject,
+		AttachedFiles:   attachedNames,
+		AttachmentCount: len(attachedNames),
+		SentAt:          time.Now().UTC().Format(time.RFC3339),
+	}, nil
 }

@@ -22,6 +22,8 @@ export interface ExecOverride {
   /** 失败原因、走到哪一步等原文 */
   detail: string;
   at: string;
+  /** 若关联的是 ACP 编码任务，记录其 coding_task.id 以便去重并直连实时编码流 */
+  codingTaskId?: string;
 }
 
 type Seen = { status: ExecStatus; detail: string; at: string };
@@ -73,7 +75,13 @@ export function executionOverrides(
         : seen.status === 'waiting' || seen.status === 'failed'
           ? 'stuck'
           : 'review';
-    out.set(row.task_id, { state, waiting: seen.status === 'waiting', detail: seen.detail, at: seen.at });
+    out.set(row.task_id, {
+      state,
+      waiting: seen.status === 'waiting',
+      detail: seen.detail,
+      at: seen.at,
+      ...(row.kind === 'coding_task' && row.ref_id ? { codingTaskId: row.ref_id } : {}),
+    });
   }
   return out;
 }

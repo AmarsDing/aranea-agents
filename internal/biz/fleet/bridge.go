@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,9 +41,14 @@ type BridgeSession struct {
 	args   []string
 	// model / effort 是这次任务指定的模型与思考强度（空 = 工具设置里的）
 	model, effort string
+	// bridgeTaskID 是 agentbridge 编码任务 ID（非 Git 目录没有 worktree 时也靠它把终端与编码任务关联起来）
+	bridgeTaskID string
 
 	// effective 是这次派活实际生效的档位（派活指定的，否则是工具设置里的）
 	effective string
+	// lastAutoSig / autoAskCount 防止同一确认框对自动按键无响应时陷入每秒刷屏死循环
+	lastAutoSig  string
+	autoAskCount int
 	// seen 是提示发出时、每次确认时屏幕上已有的行（启动画面、确认菜单）：最后的回复不要它们
 	seen map[string]bool
 	// promptHead 是提示的开头：屏幕上回显提示的行不算回复
@@ -57,6 +65,97 @@ type BridgeSession struct {
 
 var _ agentbridge.ACPSession = (*BridgeSession)(nil)
 
+// ResolveBridgeACP 检查 fleet:<id> 登记的编码工具是否具备原生 ACP v1 协议支持（如豆包 CLI 2.40+ 的 --acp）。
+// 若具备且已安装，返回其可执行文件路径、ACP 启动参数及工具级默认模型/推理强度，由 agentbridge 直接走原生 ACP 流式协议，
+// 避免伪终端 TUI 屏幕抓取、逐字打字及自更新弹窗干扰，同时保留原生多轮会话恢复与无损 Markdown 列表输出。
+func (u *Usecase) ResolveBridgeACP(agent *agentbridge.CodingAgent, overrideModel, overrideEffort string) (command string, args []string, acpModel, acpEffort string, ok bool) {
+	if u == nil || agent == nil || !IsBridgeCommand(agent.Command) {
+		return "", nil, "", "", false
+	}
+	id := strings.TrimPrefix(strings.TrimSpace(agent.Command), BridgeCommandPrefix)
+	p, found := findPreset(id)
+	if !found || !p.Available || len(p.ACPArgs) == 0 {
+		return "", nil, "", "", false
+	}
+	setting := u.GetAgentSetting(u.ctx, p.ID)
+	effectiveMode := setting.Mode
+	switch agent.DefaultAutonomy {
+	case "full":
+		effectiveMode = PermFull
+	case "workspace":
+		effectiveMode = PermAutoEdit
+	case "manual":
+		effectiveMode = PermManual
+	}
+	chosenModel := strings.TrimSpace(overrideModel)
+	if chosenModel == "" {
+		chosenModel = strings.TrimSpace(setting.Model)
+	}
+	chosenEffort := strings.TrimSpace(overrideEffort)
+	if chosenEffort == "" {
+		chosenEffort = strings.TrimSpace(setting.Effort)
+	}
+	outArgs := append([]string(nil), p.ACPArgs...)
+	switch p.ID {
+	case "doubao":
+		switch effectiveMode {
+		case PermFull:
+			outArgs = append(outArgs, "-y")
+		case PermAutoEdit:
+			outArgs = append(outArgs, "--permission-mode", "auto")
+		case PermManual:
+			outArgs = append(outArgs, "--permission-mode", "default")
+		}
+		acpModel, acpEffort = chosenModel, chosenEffort
+	case "codebuddy":
+		switch effectiveMode {
+		case PermFull:
+			outArgs = append(outArgs, "--permission-mode", "bypassPermissions")
+		case PermAutoEdit:
+			outArgs = append(outArgs, "--permission-mode", "acceptEdits")
+		case PermManual:
+			outArgs = append(outArgs, "--permission-mode", "default")
+		}
+		outArgs = append(outArgs, withModel(p, chosenModel, chosenEffort, setting.Args)...)
+	case "gemini":
+		outArgs = append(outArgs, "--skip-trust")
+		switch effectiveMode {
+		case PermFull:
+			outArgs = append(outArgs, "--yolo")
+		case PermAutoEdit:
+			outArgs = append(outArgs, "--approval-mode", "auto_edit")
+		case PermManual:
+			outArgs = append(outArgs, "--approval-mode", "default")
+		}
+		outArgs = append(outArgs, withModel(p, chosenModel, chosenEffort, setting.Args)...)
+	case "trae":
+		switch effectiveMode {
+		case PermFull:
+			outArgs = append(outArgs, "-y")
+		case PermAutoEdit:
+			outArgs = append(outArgs, "--permission-mode", "auto")
+		case PermManual:
+			outArgs = append(outArgs, "--permission-mode", "default")
+		}
+		outArgs = append(outArgs, withModel(p, chosenModel, chosenEffort, setting.Args)...)
+	case "opencode":
+		if effectiveMode == PermFull && p.FullAccessFlag != "" {
+			outArgs = append(outArgs, strings.Fields(p.FullAccessFlag)...)
+		}
+		outArgs = append(outArgs, setting.Args...)
+		acpModel, acpEffort = chosenModel, chosenEffort
+	default:
+		outArgs = append(outArgs, setting.Args...)
+		acpModel, acpEffort = chosenModel, chosenEffort
+	}
+	outArgs = append(outArgs, agent.Args...)
+	cmdPath := p.ResolvedPath
+	if cmdPath == "" {
+		cmdPath = p.Command
+	}
+	return cmdPath, outArgs, acpModel, acpEffort, true
+}
+
 // NewBridgeSession 按编码 agent 的登记建会话。autonomy：full = 完全放权，workspace = 自动改文件，其余用工具默认设置。
 func (u *Usecase) NewBridgeSession(agent *agentbridge.CodingAgent) (*BridgeSession, error) {
 	id := strings.TrimPrefix(strings.TrimSpace(agent.Command), BridgeCommandPrefix)
@@ -65,6 +164,9 @@ func (u *Usecase) NewBridgeSession(agent *agentbridge.CodingAgent) (*BridgeSessi
 		return nil, apierror.BadRequest(domain, "运行台没有这个工具："+id)
 	}
 	if !p.Available {
+		if runtime.GOOS != "windows" && strings.TrimSpace(os.Getenv("ARANEA_VAULT_PATH_MAPS")) != "" {
+			return nil, apierror.FailedPrecondition(domain, p.Label+" 安装在宿主机环境，当前后端处于容器模式无法拉起本机 CLI（请执行 docker\\host.ps1 -Action up 切换宿主机后端）")
+		}
 		return nil, apierror.FailedPrecondition(domain, p.Label+" 未安装，可在运行台「CLI 工具」里一键安装")
 	}
 	if err := validateArgs(agent.Args); err != nil {
@@ -94,16 +196,30 @@ func (b *BridgeSession) SetTaskModel(model, effort string) {
 	b.model, b.effort = strings.TrimSpace(model), strings.TrimSpace(effort)
 }
 
-// launchArgs 是这次启动的附加参数：任务指定了模型时放在最前（工具设置里的附加参数照带）。
+// SetBridgeTaskID 记下所属的编码任务 ID，供前端会话中心将运行台底层终端归并到同一编码任务视图。
+func (b *BridgeSession) SetBridgeTaskID(taskID string) {
+	b.bridgeTaskID = strings.TrimSpace(taskID)
+}
+
+// launchArgs 是这次启动的附加参数：任务指定了模型时放在最前（工具设置里的附加参数照带）；
+// Codex 与 Grok 在编码桥接终端禁用备用屏（--no-alt-screen），保留完整滚出历史，避免长列表回复被 32 行备用屏截断。
 func (b *BridgeSession) launchArgs(ctx context.Context) []string {
-	if b.model == "" && b.effort == "" {
+	needInline := b.preset.ID == "codex" || b.preset.ID == "grok"
+	if b.model == "" && b.effort == "" && !needInline {
 		return b.args
 	}
 	base := b.args
 	if base == nil {
 		base = b.u.GetAgentSetting(ctx, b.preset.ID).Args
 	}
-	return withModel(b.preset, b.model, b.effort, base)
+	out := append([]string(nil), base...)
+	if needInline && !slices.Contains(out, "--no-alt-screen") {
+		out = append(out, "--no-alt-screen")
+	}
+	if b.model != "" || b.effort != "" {
+		out = withModel(b.preset, b.model, b.effort, out)
+	}
+	return out
 }
 
 // 平台自己的信号（不算 agent 的一轮进展）：启动说明、画面快照。
@@ -140,8 +256,12 @@ func (b *BridgeSession) Prompt(ctx context.Context, cwd, prompt string, h agentb
 				"它在你当前进度的副本上单独做，不会改你的工作树；之后用 fleetctl delegate-status --task <返回的任务 id> 看结果。最多同时转派 %d 个。", MaxDelegatesPerTask)
 		}
 	}
+	dispatchID := w.CodingTaskID
+	if dispatchID == "" {
+		dispatchID = b.bridgeTaskID
+	}
 	info, err := b.u.startTerminal(w, sessionSpec{WorkspaceID: w.ID, Agent: b.preset.ID, Prompt: prompt, Mode: b.mode, Args: b.launchArgs(ctx),
-		TrustKey: b.preset.TrustKey, Title: title, TaskID: w.CodingTaskID, Role: "coding"})
+		TrustKey: b.preset.TrustKey, Title: title, TaskID: w.CodingTaskID, DispatchID: dispatchID, Role: "coding"})
 	if err != nil {
 		return "", err
 	}
@@ -246,6 +366,12 @@ func (b *BridgeSession) watch(ctx context.Context, id string, h agentbridge.Even
 	}
 }
 
+// wantsYesNoLine 识别需要整行输入 y/n + 回车的行缓冲确认提示（如豆包 CLI 的「是否现在更新？ [Y/N]」）。
+func wantsYesNoLine(screen string) bool {
+	s := strings.ToLower(strings.Join(strings.Fields(screen), " "))
+	return strings.Contains(s, "[y/n]") || strings.Contains(s, "(y/n)") || strings.Contains(s, "请输入 y") || strings.Contains(s, "输入 n 跳过")
+}
+
 // ask 把确认框交给人，按人的决定按键，再等确认框消失（免得同一个框问两次）。
 func (b *BridgeSession) ask(ctx context.Context, s *Session, h agentbridge.EventHandler) error {
 	screen := s.ReadText(14)
@@ -253,15 +379,31 @@ func (b *BridgeSession) ask(ctx context.Context, s *Session, h agentbridge.Event
 	if kind == ReadyNeedLogin {
 		return fmt.Errorf("%s 需要先登录（%s）。在运行台「CLI 工具」里打开它完成登录后再派活", b.preset.Label, b.preset.LoginHint)
 	}
+	sig := strings.TrimSpace(transcriptTail(screen, 3))
+	if sig == b.lastAutoSig {
+		b.autoAskCount++
+	} else {
+		b.lastAutoSig = sig
+		b.autoAskCount = 0
+	}
+
 	opt := ""
 	switch {
-	case kind == ReadyNeedTrust:
+	case kind == ReadySelfUpdate && b.autoAskCount < 2:
+		// CLI 启动时的自更新询问（如豆包 CLI「是否现在更新？ [Y/N]」）：派活期间自动选 N 跳过并继续执行任务
+		opt = "reject"
+		if b.autoAskCount == 0 {
+			h.OnUpdate(bridgeNoteKind, "检测到 "+b.preset.Label+" 版本更新提示，已自动跳过以继续当前任务")
+		}
+	case kind == ReadyNeedTrust && b.autoAskCount < 2:
 		// 用户登记的工作目录：信任框不问人
 		opt = "approve"
-	case b.effective == PermFull:
-		// 工具设置成「完全放权」：它仍弹出的确认框按用户的设置直接允许
+	case b.effective == PermFull && b.autoAskCount < 2:
+		// 工具设置成「完全放权」：它仍弹出的确认框按用户的设置直接允许；若连续两次仍卡在同一画面则转交人工
 		opt = "approve"
-		h.OnUpdate(bridgeNoteKind, "已按「完全放权」自动确认："+transcriptTail(screen, 2))
+		if b.autoAskCount == 0 {
+			h.OnUpdate(bridgeNoteKind, "已按「完全放权」自动确认："+transcriptTail(screen, 2))
+		}
 	default:
 		var err error
 		opt, err = h.OnPermission(ctx, b.preset.Label+" 请求确认：\n"+transcriptTail(screen, 10), bridgeOptions)
@@ -269,9 +411,16 @@ func (b *BridgeSession) ask(ctx context.Context, s *Session, h agentbridge.Event
 			return err
 		}
 	}
+	ynLine := wantsYesNoLine(screen)
 	key := orDefault(b.preset.RejectKey, "\x1b")
+	if ynLine {
+		key = "n\r"
+	}
 	if opt == "approve" {
 		key = orDefault(b.preset.ApproveKey, "\r")
+		if ynLine {
+			key = "y\r"
+		}
 		if kind == ReadyNeedTrust && b.preset.TrustKey != "" {
 			key = b.preset.TrustKey
 		}
@@ -343,12 +492,47 @@ func (b *BridgeSession) answer(text string) string {
 		if l == "" || b.seen[l] || b.isEcho(l) || isStepLine(l) {
 			continue
 		}
-		fresh = append(fresh, l)
+		// 输入框折行留下的提示词残尾（如末 2~5 个字「复。」）只出现在正式回复第一行之前
+		if len(fresh) == 0 && b.isPromptTailFragment(l) {
+			continue
+		}
+		// Qoder 在正式回复前会输出「Thinking ...」推理块，正式回复首行以「▪ 」开头：遇到「▪ 」时丢弃前面的思考草稿
+		if strings.HasPrefix(l, "▪ ") && len(fresh) > 0 && strings.EqualFold(fresh[0], "Thinking") {
+			fresh = fresh[:0]
+		}
+		fresh = append(fresh, normalizeTUIBullet(l))
 	}
 	if len(fresh) == 0 {
 		return all
 	}
 	return strings.Join(fresh, "\n")
+}
+
+// normalizeTUIBullet 将各家 TUI 渲染列表时的圆点符号（「• • 」「● - 」「▪ - 」「• 」）还原为标准 Markdown 列表「- 」，
+// 让前端 Markdown 渲染器直接生成清晰的 <ul><li> 列表结构（保留单行「● DONE」之类普通前缀不动）。
+func normalizeTUIBullet(l string) string {
+	for _, dup := range []string{"• • ", "● • ", "• - ", "● - ", "▪ - ", "▪ • "} {
+		if strings.HasPrefix(l, dup) {
+			return "- " + strings.TrimSpace(strings.TrimPrefix(l, dup))
+		}
+	}
+	if strings.HasPrefix(l, "• ") {
+		return "- " + strings.TrimSpace(strings.TrimPrefix(l, "• "))
+	}
+	if strings.HasPrefix(l, "▪ ") {
+		return strings.TrimSpace(strings.TrimPrefix(l, "▪ "))
+	}
+	return l
+}
+
+// isPromptTailFragment 识别窄输入框折行后残留在首行的提示词末尾短碎片（2~5 字）。
+func (b *BridgeSession) isPromptTailFragment(l string) bool {
+	if b.promptText == "" {
+		return false
+	}
+	n := strings.Join(strings.Fields(l), " ")
+	rl := len([]rune(n))
+	return rl >= 2 && rl < 6 && strings.HasSuffix(b.promptText, n)
 }
 
 // answerMaxLines 是回复最多取的行数（屏幕一行算一行）。
@@ -383,6 +567,9 @@ func isStepLine(l string) bool {
 			return true
 		}
 	}
+	if strings.Contains(l, "ERROR rmcp::") || strings.Contains(l, "WARN rmcp::") {
+		return true
+	}
 	return toolCallLine.MatchString(l)
 }
 
@@ -407,8 +594,9 @@ var uiChrome = []string{
 	"to toggle", "↵ send", "tip:",
 	// 想 / 答的过程行和空输入框的占位字（Grok、Codex、CodeBuddy、豆包，2026-11-21 实测）
 	"thinking…", "thinking...", "responding…", "thought for", "worked for", "to do anything", "for the next task",
-	// 状态栏（Grok、Codex，2026-11-22 实测）
+	// 状态栏（Grok、Codex、Cursor、Claude，实测）
 	"[dashboard]", "click here to upgrade", "help improve grok", "/status",
+	"add a follow-up", "run everything", "of your weekly limit",
 }
 
 // progressLine 是「Waking… (2s · streaming)」「Responding… (0s • esc…)」这类进度行（CodeBuddy、豆包，2026-11-21 实测）。

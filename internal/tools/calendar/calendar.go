@@ -125,10 +125,6 @@ func (t *listTool) Call(ctx context.Context, args []byte) (any, error) {
 	return map[string]any{"events": events, "count": len(events)}, nil
 }
 
-func (t *listTool) StreamableCall(ctx context.Context, _ []byte) (*trpctool.StreamReader, error) {
-	return nil, apierror.BadRequest(apierror.DomainTool, "calendar_list: not streamable")
-}
-
 // ---------- calendar_create_draft ----------
 
 type draftTool struct{ svc Service }
@@ -217,10 +213,6 @@ func (t *draftTool) Call(ctx context.Context, args []byte) (any, error) {
 		"draft_id": draftID,
 		"detail":   "draft submitted to the approval center (kind=schedule_draft); events are created only after a human approves",
 	}, nil
-}
-
-func (t *draftTool) StreamableCall(ctx context.Context, _ []byte) (*trpctool.StreamReader, error) {
-	return nil, apierror.BadRequest(apierror.DomainTool, "calendar_create_draft: not streamable")
 }
 
 // ---------- helpers ----------

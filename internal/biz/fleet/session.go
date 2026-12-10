@@ -332,8 +332,13 @@ func (s *Session) Paste(text string, submit bool) error {
 		return err
 	}
 	if submit {
+		delay := 250 * time.Millisecond
+		if s.spec.Agent == "cursor" {
+			// Cursor TUI 在高负载并发启动时粘贴缓冲消化较慢，留足 500ms 再发回车避免回车被吞
+			delay = 500 * time.Millisecond
+		}
 		go func() {
-			time.Sleep(250 * time.Millisecond)
+			time.Sleep(delay)
 			_ = s.Write([]byte("\r"))
 		}()
 	}
@@ -533,7 +538,7 @@ func (s *Session) tick(now time.Time) {
 	if needs && s.spec.TrustKey != "" && !s.trustSent && classifyWaiting(strings.Join(lines, "\n")) == ReadyNeedTrust {
 		s.trustSent, trustKey = true, s.spec.TrustKey
 	}
-	spinning := titleSpinning(s.title)
+	spinning := titleSpinning(s.title) || (screenSpinning(s.previewLocked(6)) && quiet < 90*time.Second)
 	echoOnly := now.Sub(s.lastInput) < 600*time.Millisecond && recent < 2000
 	if sig := strings.Join(lines, "\n"); sig != s.tailSig {
 		s.tailSig, s.tailSigSince = sig, now
@@ -671,6 +676,14 @@ func parseOSCTitle(data []byte) string {
 
 func isSpinner(r rune) bool {
 	return (r >= 0x2800 && r <= 0x28FF) || strings.ContainsRune("◐◓◑◒⣾⣽⣻⢿⡿⣟⣯⣷", r)
+}
+
+var screenWorkRe = regexp.MustCompile(`(?im)(?:[\x{2800}-\x{28ff}|/\\\-]\s*working\b|^working(?:\.{3}|…)?\s*$|·\s*propagating…|ctrl\+c to stop)`)
+
+// screenSpinning：部分 CLI（如 Cursor 的「⠰⠳ Working / ctrl+c to stop」、Qoder 的「| Working」、Claude 的「· Propagating…」）
+// 不用终端标题转圈，而在状态区转圈；此时文字签名不变，需按状态字样保持 Working 状态直至回复输出完毕。
+func screenSpinning(lastLines string) bool {
+	return screenWorkRe.MatchString(strings.TrimSpace(lastLines))
 }
 
 // titleSpinning：Claude Code 等会在终端标题前放转圈字符表示在干活。

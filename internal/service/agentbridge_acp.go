@@ -12,6 +12,7 @@ import (
 	"aranea-agents/internal/agentbridge/acp"
 	"aranea-agents/internal/biz/agentbridge"
 	"aranea-agents/internal/biz/fleet"
+	"aranea-agents/internal/biz/knowledge"
 	"aranea-agents/internal/tools/preview"
 	"aranea-agents/pkg/apierror"
 	"aranea-agents/pkg/safego"
@@ -61,17 +62,36 @@ func NewACPSessionFactory() agentbridge.SessionFactory {
 	return acpSessionFactory{}
 }
 
+// resolveCodingProjectPath 优先使用当前进程可直接访问的路径；在容器部署模式下，
+// 若数据库登记的是宿主机路径（如 E:\teamwork\docs），则复用 ARANEA_VAULT_PATH_MAPS 解析为容器内挂载点。
+func resolveCodingProjectPath(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if info, err := os.Stat(trimmed); err == nil && info.IsDir() {
+		return trimmed
+	}
+	if mapped, ok := knowledge.ResolveVaultRoot(trimmed); ok {
+		if info, err := os.Stat(mapped); err == nil && info.IsDir() {
+			return mapped
+		}
+	}
+	return trimmed
+}
+
 func (acpSessionFactory) PrepareCheckout(ctx context.Context, task *agentbridge.CodingTask, project *agentbridge.CodingProject) (string, error) {
 	fl := fleetBridge.Load()
 	if fl == nil {
 		return "", apierror.Unavailable(apierror.DomainAgentBridge, "编码工作区服务未就绪")
 	}
-	w, err := fl.PrepareCodingCheckout(ctx, task.ID, project.ID, project.Path)
+	projPath := resolveCodingProjectPath(project.Path)
+	w, err := fl.PrepareCodingCheckout(ctx, task.ID, project.ID, projPath)
 	if err != nil {
 		return "", err
 	}
 	if w.ID == "" {
-		return project.Path, nil
+		return projPath, nil
 	}
 	return w.Path, nil
 }
@@ -81,12 +101,13 @@ func (acpSessionFactory) ResumeCheckout(ctx context.Context, task *agentbridge.C
 	if fl == nil {
 		return "", apierror.Unavailable(apierror.DomainAgentBridge, "编码工作区服务未就绪")
 	}
-	w, err := fl.CodingCheckout(ctx, task.ID, project.ID, project.Path)
+	projPath := resolveCodingProjectPath(project.Path)
+	w, err := fl.CodingCheckout(ctx, task.ID, project.ID, projPath)
 	if err != nil {
 		return "", err
 	}
 	if w.ID == "" {
-		return project.Path, nil
+		return projPath, nil
 	}
 	return w.Path, nil
 }
@@ -103,7 +124,23 @@ func (acpSessionFactory) FinishCheckout(ctx context.Context, taskID string) erro
 // Prompt 时建立——cwd 在派发解析项目后才确定。
 func (acpSessionFactory) Spawn(ctx context.Context, agent *agentbridge.CodingAgent) (agentbridge.ACPSession, error) {
 	var session agentbridge.ACPSession
-	if fleet.IsBridgeCommand(agent.Command) {
+	wantModel := agentbridge.TaskModelFromContext(ctx)
+	useBridgeTUI := fleet.IsBridgeCommand(agent.Command)
+	launchCmd := agent.Command
+	launchArgs := agent.Args
+	if useBridgeTUI {
+		if fl := fleetBridge.Load(); fl != nil {
+			if acpCmd, acpArgs, acpModel, acpEffort, ok := fl.ResolveBridgeACP(agent, wantModel.Model, wantModel.Effort); ok {
+				useBridgeTUI = false
+				launchCmd = acpCmd
+				launchArgs = acpArgs
+				wantModel.Model = acpModel
+				wantModel.Effort = acpEffort
+			}
+		}
+	}
+
+	if useBridgeTUI {
 		fl := fleetBridge.Load()
 		if fl == nil {
 			return nil, apierror.Unavailable(apierror.DomainAgentBridge, "运行台不可用（数据层未就绪）")
@@ -112,18 +149,19 @@ func (acpSessionFactory) Spawn(ctx context.Context, agent *agentbridge.CodingAge
 		if err != nil {
 			return nil, sanitizeBridgeError(err)
 		}
-		if m := agentbridge.TaskModelFromContext(ctx); m != (agentbridge.TaskModel{}) {
-			bridge.SetTaskModel(m.Model, m.Effort) // 这次任务指定的模型：放进启动参数
+		bridge.SetBridgeTaskID(agentbridge.TaskIDFromContext(ctx))
+		if wantModel != (agentbridge.TaskModel{}) {
+			bridge.SetTaskModel(wantModel.Model, wantModel.Effort) // 这次任务指定的模型：放进启动参数
 		}
 		session = bridge
 	} else {
 		env := agent.Env
-		args := agent.Args
+		args := launchArgs
 		if fl := fleetBridge.Load(); fl != nil {
-			env = fl.ToolEnvForACP(agent.Command, env) // 编码工具页存的 API Key（如 DeepSeek Harness）
+			env = fl.ToolEnvForACP(launchCmd, env) // 编码工具页存的 API Key（如 DeepSeek Harness）
 		}
-		args, env = fleet.NativeMemoryIsolationForACPMap(agent.Command, args, env)
-		if fl := fleetBridge.Load(); fl != nil && isClaudeACPCommand(agent.Command) {
+		args, env = fleet.NativeMemoryIsolationForACPMap(launchCmd, args, env)
+		if fl := fleetBridge.Load(); fl != nil && isClaudeACPCommand(launchCmd) {
 			// 编码工具页把 Claude Code 设成走 aranea 网关：注入网关地址与任务级密钥（算作 API 方式，满足 D2）
 			gwEnv, err := fl.GatewayEnvForACP("claude", agentbridge.TaskIDFromContext(ctx), env)
 			if err != nil {
@@ -133,7 +171,7 @@ func (acpSessionFactory) Spawn(ctx context.Context, agent *agentbridge.CodingAge
 				env = gwEnv
 			}
 		}
-		if isClaudeACPCommand(agent.Command) && !claudeACPHasAPIAuth(env) {
+		if isClaudeACPCommand(launchCmd) && !claudeACPHasAPIAuth(env) {
 			return nil, errClaudeACPNeedsKey()
 		}
 		hint := ""
@@ -151,14 +189,14 @@ func (acpSessionFactory) Spawn(ctx context.Context, agent *agentbridge.CodingAge
 			}
 		}
 		client, err := acp.Start(ctx, acp.SpawnOptions{
-			Command: resolveLaunchCommand(agent.Command),
+			Command: resolveLaunchCommand(launchCmd),
 			Args:    args,
 			Env:     env,
 		}, nil)
 		if err != nil {
 			return nil, sanitizeBridgeError(err)
 		}
-		session = &acpSession{client: client, firstPromptSuffix: hint, want: agentbridge.TaskModelFromContext(ctx)}
+		session = &acpSession{client: client, firstPromptSuffix: hint, want: wantModel}
 	}
 	return sanitizedBridgeSession{ACPSession: session}, nil
 }

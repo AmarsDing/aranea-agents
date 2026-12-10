@@ -200,6 +200,16 @@ export type MailReplyDraftResult = {
   source: string;
 };
 
+export type MailComposeAssistMode = 'draft' | 'formal' | 'concise' | 'polite' | 'translate_en' | 'translate_zh';
+
+export type MailComposeAssistResult = {
+  subject: string;
+  body: string;
+  source: string;
+};
+
+export type MailContactSource = 'saved' | 'workspace' | 'frequent' | 'account' | string;
+
 export type MailMessageRow = {
   id: string;
   account_id: string;
@@ -212,9 +222,10 @@ export type MailMessageRow = {
   /** 四象限分拣（Q1/Q2/Q3/Q4），未分拣为空 */
   quadrant?: string;
   has_attachments: boolean;
-  /** 收件人 / 抄送（解码后原文） */
+  /** 收件人 / 抄送 / 密送（解码后原文） */
   to: string;
   cc: string;
+  bcc?: string;
   seen: boolean;
   flagged: boolean;
   archived: boolean;
@@ -253,6 +264,8 @@ export type OfficeTaskRow = {
   assignee_name: string;
   /** AI 执行的承载会话；没派给 AI 为空 */
   session_id: string;
+  /** 归属项目 id（office_projects.id）；空 = 未归属项目 */
+  project_id?: string;
   /** RFC3339；空串 = 没设到期 */
   due_at: string;
   file_count: number;
@@ -270,4 +283,57 @@ export type OfficeTaskFileRow = {
   content_type: string;
   size: number;
   created_at: string;
+};
+
+// ---------- 工作台 › 项目（五阶段生命周期 + 独立三态健康度 + 里程碑） ----------
+
+export type OfficeProjectStage = 'planning' | 'active' | 'review' | 'paused' | 'completed';
+export type OfficeProjectHealth = 'on_track' | 'at_risk' | 'delayed';
+export type OfficeProjectCategory = 'product_rd' | 'business_ops' | 'infra_internal';
+export type OfficeProjectPriority = 'urgent' | 'high' | 'normal';
+export type OfficeProjectOwnerKind = 'me' | 'agent' | 'team';
+
+export type OfficeProjectMilestoneRow = {
+  id: string;
+  project_id: string;
+  title: string;
+  target_date: string;
+  done: boolean;
+  done_at: string;
+  sort_order: number;
+  created_at: string;
+};
+
+export type OfficeProjectRow = {
+  id: string;
+  code: string;
+  name: string;
+  category: OfficeProjectCategory;
+  stage: OfficeProjectStage;
+  health: OfficeProjectHealth;
+  effective_health: OfficeProjectHealth;
+  overdue_days: number;
+  priority: OfficeProjectPriority;
+  goal: string;
+  risk_note: string;
+  company_id: string;
+  company_name: string;
+  owner_kind: OfficeProjectOwnerKind;
+  owner_id: string;
+  owner_name: string;
+  coding_project_name: string;
+  repo_path: string;
+  progress_pct: number;
+  effective_progress_pct: number;
+  start_date: string;
+  target_date: string;
+  completed_at: string;
+  task_total: number;
+  task_done: number;
+  task_doing: number;
+  milestone_total: number;
+  milestone_done: number;
+  milestones: OfficeProjectMilestoneRow[];
+  created_at: string;
+  updated_at: string;
 };

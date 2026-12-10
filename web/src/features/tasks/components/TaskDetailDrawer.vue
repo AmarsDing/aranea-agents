@@ -12,9 +12,10 @@
     :model-value="open"
     position="right"
     size="md"
-    icon="task_alt"
+    icon="pending_actions"
     :title="t('taskBoard.detail.title')"
-    :subtitle="updatedAt ? t('taskBoard.detail.updatedAt', { time: updatedAt }) : ''"
+    :subtitle="assignedAtText ? t('taskBoard.detail.assignedAt', { time: assignedAtText }) : ''"
+    inline-subtitle
     @update:model-value="!$event && emit('close')"
   >
     <div
@@ -27,9 +28,10 @@
       @drop.prevent="onDrop"
       @paste="onPaste"
     >
-      <!-- 1. 任务档案头：标题 + 2×2 精密属性网格 + 极简阶段进度轨 -->
+      <!-- 1. 任务档案头：「任务：具体名称」 + 2×2 精密属性网格 -->
       <section class="tk-brief">
         <div class="tk-detail__title-wrap">
+          <span class="tk-detail__title-prefix">{{ t('taskBoard.detail.titlePrefix') }}</span>
           <label class="tk-sr" for="tk-detail-title">{{ t('taskBoard.detail.titleLabel') }}</label>
           <input
             id="tk-detail-title"
@@ -74,22 +76,12 @@
               <label for="tk-detail-due">{{ t('taskBoard.detail.propDue') }}</label>
             </dt>
             <dd class="tk-facts__val tk-facts__val--due" :class="due ? `tk-due--${due}` : ''">
-              <input
-                id="tk-detail-due"
+              <AppDateTimePicker
                 v-model="form.due"
-                class="tk-facts__date today-mono"
-                type="datetime-local"
-                @change="saveDue"
-              />
-              <q-btn
-                v-if="form.due"
-                flat
+                input-id="tk-detail-due"
                 dense
-                round
-                size="xs"
-                icon="close"
-                :aria-label="t('taskBoard.detail.clearDue')"
-                @click="clearDue"
+                clearable
+                @change="onDueChange"
               />
             </dd>
           </div>
@@ -115,32 +107,201 @@
             </dd>
           </div>
         </dl>
-
-        <ol
-          class="tk-steps"
-          :class="{ 'tk-steps--three': lifecycleColumns.length === 3 }"
-          :aria-label="t('taskBoard.detail.lifecycle')"
-        >
-          <li
-            v-for="(col, index) in lifecycleColumns"
-            :key="col"
-            class="tk-steps__item"
-            :class="{
-              'tk-steps__item--done': index < stepIndex,
-              'tk-steps__item--on': index === stepIndex,
-            }"
-            :aria-current="index === stepIndex ? 'step' : undefined"
-          >
-            <span class="tk-steps__node" aria-hidden="true">
-              <q-icon v-if="index < stepIndex" name="check" size="12px" />
-              <span v-else class="today-mono">{{ index + 1 }}</span>
-            </span>
-            <span class="tk-steps__label">{{ t(`taskBoard.col.${col}`) }}</span>
-          </li>
-        </ol>
       </section>
 
-      <!-- 2. 核心行动指挥卡（全页唯一卡片焦点） -->
+      <!-- 2. 任务说明（文档式去框化正文区） -->
+      <section class="tk-detail__block" aria-labelledby="tk-detail-basic">
+        <div class="tk-detail__block-head">
+          <h3 id="tk-detail-basic" class="tk-detail__h">
+            <q-icon name="notes" size="16px" aria-hidden="true" />
+            <label for="tk-detail-body">{{ t('taskBoard.detail.body') }}</label>
+          </h3>
+          <span class="tk-detail__head-hint">{{ t('taskBoard.detail.autoSaveHint') }}</span>
+        </div>
+
+        <q-input
+          id="tk-detail-body"
+          v-model="form.body"
+          dense
+          outlined
+          autogrow
+          type="textarea"
+          class="tk-textarea tk-textarea--doc"
+          :input-style="{ minHeight: '88px' }"
+          maxlength="8000"
+          :placeholder="t('taskBoard.detail.bodyPlaceholder')"
+          @blur="saveField('body')"
+        />
+      </section>
+
+      <!-- 4. 附件资料 -->
+      <section class="tk-detail__block" aria-labelledby="tk-detail-files">
+        <div class="tk-detail__block-head">
+          <h3 id="tk-detail-files" class="tk-detail__h">
+            <q-icon name="attach_file" size="16px" aria-hidden="true" />{{ t('taskBoard.detail.files') }}
+            <span v-if="files.length" class="tk-detail__badge today-mono">{{ files.length }}</span>
+          </h3>
+          <q-btn
+            v-if="files.length > 0 || uploads.length > 0"
+            flat
+            dense
+            no-caps
+            size="sm"
+            icon="add"
+            class="tk-detail__h-act"
+            :label="t('taskBoard.detail.upload')"
+            @click="fileEl?.click()"
+          />
+        </div>
+
+        <button
+          v-if="files.length === 0 && uploads.length === 0"
+          type="button"
+          class="tk-drop"
+          :class="{ 'tk-drop--on': dragging }"
+          @click="fileEl?.click()"
+        >
+          <span class="tk-drop__icon" aria-hidden="true">
+            <q-icon name="cloud_upload" size="16px" />
+          </span>
+          <span class="tk-drop__copy">
+            <span class="tk-drop__title">{{ t('taskBoard.detail.filesHint') }}</span>
+            <span class="tk-drop__sub">{{ t('taskBoard.detail.filesSubHint') }}</span>
+          </span>
+        </button>
+
+        <ul v-else class="tk-files">
+          <li v-for="f in files" :key="f.id" class="tk-file">
+            <a
+              v-if="thumbs[f.id]"
+              class="tk-file__thumb-link"
+              :href="thumbs[f.id]"
+              target="_blank"
+              rel="noopener"
+              :title="f.filename"
+            >
+              <img class="tk-file__thumb" :src="thumbs[f.id]" :alt="f.filename" />
+            </a>
+            <span v-else class="tk-file__seat" aria-hidden="true">
+              <q-icon :name="fileIcon(f.filename, f.content_type)" size="16px" />
+            </span>
+            <span class="tk-file__name" :title="f.filename">{{ f.filename }}</span>
+            <span class="tk-file__meta today-mono">{{ fileSize(f.size) }}</span>
+            <q-btn
+              flat
+              dense
+              round
+              size="sm"
+              icon="download"
+              :aria-label="t('taskBoard.detail.download', { name: f.filename })"
+              @click="download(f)"
+            />
+            <q-btn
+              flat
+              dense
+              round
+              size="sm"
+              icon="delete_outline"
+              :aria-label="t('taskBoard.detail.removeFile', { name: f.filename })"
+              @click="removeFile(f)"
+            />
+          </li>
+          <li v-for="u in uploads" :key="u.key" class="tk-file tk-file--pending">
+            <span class="tk-file__seat" aria-hidden="true">
+              <q-icon name="upload" size="16px" />
+            </span>
+            <span class="tk-file__name">{{ u.name }}</span>
+            <span class="tk-file__meta today-mono" aria-live="polite">
+              {{ t('taskBoard.detail.uploading', { pct: u.pct }) }}
+            </span>
+          </li>
+        </ul>
+
+        <p v-if="assigned && state !== 'done'" class="tk-detail__muted">{{ t('taskBoard.detail.filesForward') }}</p>
+        <input
+          ref="fileEl"
+          type="file"
+          multiple
+          class="tk-hidden-input"
+          tabindex="-1"
+          aria-hidden="true"
+          @change="onPick"
+        />
+        <p v-if="fileError" class="today-note today-note--danger" role="alert">{{ fileError }}</p>
+      </section>
+
+      <!-- 5. 日程安排（扁平化排期区） -->
+      <section class="tk-detail__block" aria-labelledby="tk-detail-schedule">
+        <div class="tk-detail__block-head">
+          <h3 id="tk-detail-schedule" class="tk-detail__h">
+            <q-icon name="event_note" size="16px" aria-hidden="true" />{{ t('taskBoard.detail.schedule') }}
+            <span v-if="events.length" class="tk-detail__badge today-mono">{{ events.length }}</span>
+          </h3>
+          <q-btn
+            v-if="!schedOpen"
+            flat
+            dense
+            no-caps
+            size="sm"
+            icon="event_available"
+            class="tk-detail__h-act"
+            :label="t('taskBoard.detail.scheduleAdd')"
+            @click="schedOpen = true"
+          />
+        </div>
+
+        <p v-if="eventsFailed" class="today-note">{{ t('taskBoard.detail.scheduleFailed') }}</p>
+        <p v-else-if="events.length === 0 && !schedOpen" class="tk-detail__muted">
+          {{ t('taskBoard.detail.scheduleNone') }}
+        </p>
+
+        <ul v-if="events.length" class="tk-events">
+          <li v-for="ev in events" :key="ev.id" class="tk-events__item">
+            <q-icon name="schedule" size="16px" class="tk-events__icon" aria-hidden="true" />
+            <span class="tk-events__time today-mono">{{ dayOrClock(ev.start_at, now) }} – {{ clock(ev.end_at) }}</span>
+            <span class="tk-events__title">{{ ev.title }}</span>
+          </li>
+        </ul>
+
+        <form v-if="schedOpen" class="tk-sched-form" @submit.prevent="addSchedule">
+          <div class="tk-sched-form__grid">
+            <div class="tk-field">
+              <label class="tk-field__label" for="tk-sched-start">{{ t('taskBoard.detail.scheduleStart') }}</label>
+              <AppDateTimePicker
+                v-model="sched.start"
+                input-id="tk-sched-start"
+                :clearable="false"
+                :default-hour="9"
+              />
+            </div>
+            <div class="tk-field">
+              <label class="tk-field__label" for="tk-sched-end">{{ t('taskBoard.detail.scheduleEnd') }}</label>
+              <AppDateTimePicker
+                v-model="sched.end"
+                input-id="tk-sched-end"
+                :clearable="false"
+                :default-hour="10"
+              />
+            </div>
+          </div>
+          <div class="tk-sched-form__acts">
+            <q-btn
+              type="submit"
+              unelevated
+              dense
+              no-caps
+              size="sm"
+              color="primary"
+              text-color="dark"
+              :label="t('taskBoard.detail.scheduleOk')"
+              :loading="busy === 'schedule'"
+            />
+            <q-btn flat dense no-caps size="sm" :label="t('taskBoard.detail.cancel')" @click="schedOpen = false" />
+          </div>
+        </form>
+      </section>
+
+      <!-- 5. 倒数第二行：核心行动指挥卡（任务尚未开始 / AI 执行中 / 成果待验收） -->
       <section class="tk-exec" :class="`tk-exec--${badge}`" aria-labelledby="tk-detail-exec">
         <div class="tk-exec__head">
           <span class="tk-exec__icon" :class="`tk-exec__icon--${badge}`" aria-hidden="true">
@@ -160,6 +321,45 @@
           <span class="tk-exec__step-label">{{ t('taskBoard.detail.step') }}</span>
           <span class="tk-exec__step-text">{{ run.detail }}</span>
         </blockquote>
+
+        <!-- AI 真实执行回执与最新回复摘要 -->
+        <div v-if="assigned && task.session_id && receiptLoaded" class="tk-receipt">
+          <div class="tk-receipt__head">
+            <span class="tk-receipt__title">
+              <q-icon name="receipt_long" size="14px" aria-hidden="true" />
+              {{ t('taskBoard.detail.receiptTitle') }}
+            </span>
+            <span
+              v-if="receiptTools.length > 0"
+              class="tk-receipt__count today-mono"
+            >
+              {{ t('taskBoard.detail.receiptToolCount', { n: receiptTools.length }) }}
+            </span>
+            <span v-else-if="state === 'review'" class="tk-receipt__warn">
+              <q-icon name="warning_amber" size="13px" aria-hidden="true" />
+              {{ t('taskBoard.detail.receiptNoTools') }}
+            </span>
+          </div>
+
+          <div v-if="receiptTools.length > 0" class="tk-receipt__tools">
+            <span
+              v-for="tool in receiptTools"
+              :key="tool.id"
+              class="tk-receipt__pill today-mono"
+              :class="tool.ok ? 'tk-receipt__pill--ok' : 'tk-receipt__pill--fail'"
+              :title="tool.summary"
+            >
+              <q-icon :name="tool.ok ? 'check_circle' : 'cancel'" size="13px" aria-hidden="true" />
+              <span>{{ tool.name }}</span>
+              <span v-if="tool.note" class="tk-receipt__pill-note">· {{ tool.note }}</span>
+            </span>
+          </div>
+
+          <div v-if="latestReply" class="tk-receipt__reply">
+            <span class="tk-receipt__reply-label">{{ t('taskBoard.detail.latestReply') }}</span>
+            <p class="tk-receipt__reply-text">{{ latestReply }}</p>
+          </div>
+        </div>
 
         <!-- 已完成操作 -->
         <template v-if="state === 'done'">
@@ -390,178 +590,29 @@
         </template>
       </section>
 
-      <!-- 3. 任务说明（文档式去框化正文区） -->
-      <section class="tk-detail__block" aria-labelledby="tk-detail-basic">
-        <div class="tk-detail__block-head">
-          <h3 id="tk-detail-basic" class="tk-detail__h">
-            <q-icon name="notes" size="16px" aria-hidden="true" />
-            <label for="tk-detail-body">{{ t('taskBoard.detail.body') }}</label>
-          </h3>
-          <span class="tk-detail__head-hint">{{ t('taskBoard.detail.autoSaveHint') }}</span>
-        </div>
-
-        <q-input
-          id="tk-detail-body"
-          v-model="form.body"
-          dense
-          outlined
-          autogrow
-          type="textarea"
-          class="tk-textarea tk-textarea--doc"
-          :input-style="{ minHeight: '88px' }"
-          maxlength="8000"
-          :placeholder="t('taskBoard.detail.bodyPlaceholder')"
-          @blur="saveField('body')"
-        />
-      </section>
-
-      <!-- 4. 附件资料 -->
-      <section class="tk-detail__block" aria-labelledby="tk-detail-files">
-        <div class="tk-detail__block-head">
-          <h3 id="tk-detail-files" class="tk-detail__h">
-            <q-icon name="attach_file" size="16px" aria-hidden="true" />{{ t('taskBoard.detail.files') }}
-            <span v-if="files.length" class="tk-detail__badge today-mono">{{ files.length }}</span>
-          </h3>
-          <q-btn
-            v-if="files.length > 0 || uploads.length > 0"
-            flat
-            dense
-            no-caps
-            size="sm"
-            icon="add"
-            class="tk-detail__h-act"
-            :label="t('taskBoard.detail.upload')"
-            @click="fileEl?.click()"
-          />
-        </div>
-
-        <button
-          v-if="files.length === 0 && uploads.length === 0"
-          type="button"
-          class="tk-drop"
-          :class="{ 'tk-drop--on': dragging }"
-          @click="fileEl?.click()"
+      <!-- 6. 最底部：阶段进度轨 -->
+      <ol
+        class="tk-steps tk-steps--bottom"
+        :class="{ 'tk-steps--three': lifecycleColumns.length === 3 }"
+        :aria-label="t('taskBoard.detail.lifecycle')"
+      >
+        <li
+          v-for="(col, index) in lifecycleColumns"
+          :key="col"
+          class="tk-steps__item"
+          :class="{
+            'tk-steps__item--done': index < stepIndex,
+            'tk-steps__item--on': index === stepIndex,
+          }"
+          :aria-current="index === stepIndex ? 'step' : undefined"
         >
-          <span class="tk-drop__icon" aria-hidden="true">
-            <q-icon name="cloud_upload" size="16px" />
+          <span class="tk-steps__node" aria-hidden="true">
+            <q-icon v-if="index < stepIndex" name="check" size="12px" />
+            <span v-else class="today-mono">{{ index + 1 }}</span>
           </span>
-          <span class="tk-drop__copy">
-            <span class="tk-drop__title">{{ t('taskBoard.detail.filesHint') }}</span>
-            <span class="tk-drop__sub">{{ t('taskBoard.detail.filesSubHint') }}</span>
-          </span>
-        </button>
-
-        <ul v-else class="tk-files">
-          <li v-for="f in files" :key="f.id" class="tk-file">
-            <img v-if="thumbs[f.id]" class="tk-file__thumb" :src="thumbs[f.id]" alt="" />
-            <span v-else class="tk-file__seat" aria-hidden="true">
-              <q-icon :name="fileIcon(f.filename, f.content_type)" size="16px" />
-            </span>
-            <span class="tk-file__name" :title="f.filename">{{ f.filename }}</span>
-            <span class="tk-file__meta today-mono">{{ fileSize(f.size) }}</span>
-            <q-btn
-              flat
-              dense
-              round
-              size="sm"
-              icon="download"
-              :aria-label="t('taskBoard.detail.download', { name: f.filename })"
-              @click="download(f)"
-            />
-            <q-btn
-              flat
-              dense
-              round
-              size="sm"
-              icon="delete_outline"
-              :aria-label="t('taskBoard.detail.removeFile', { name: f.filename })"
-              @click="removeFile(f)"
-            />
-          </li>
-          <li v-for="u in uploads" :key="u.key" class="tk-file tk-file--pending">
-            <span class="tk-file__seat" aria-hidden="true">
-              <q-icon name="upload" size="16px" />
-            </span>
-            <span class="tk-file__name">{{ u.name }}</span>
-            <span class="tk-file__meta today-mono" aria-live="polite">
-              {{ t('taskBoard.detail.uploading', { pct: u.pct }) }}
-            </span>
-          </li>
-        </ul>
-
-        <p v-if="assigned && state !== 'done'" class="tk-detail__muted">{{ t('taskBoard.detail.filesForward') }}</p>
-        <input
-          ref="fileEl"
-          type="file"
-          multiple
-          class="tk-hidden-input"
-          tabindex="-1"
-          aria-hidden="true"
-          @change="onPick"
-        />
-        <p v-if="fileError" class="today-note today-note--danger" role="alert">{{ fileError }}</p>
-      </section>
-
-      <!-- 5. 日程安排（扁平化排期区） -->
-      <section class="tk-detail__block" aria-labelledby="tk-detail-schedule">
-        <div class="tk-detail__block-head">
-          <h3 id="tk-detail-schedule" class="tk-detail__h">
-            <q-icon name="event_note" size="16px" aria-hidden="true" />{{ t('taskBoard.detail.schedule') }}
-            <span v-if="events.length" class="tk-detail__badge today-mono">{{ events.length }}</span>
-          </h3>
-          <q-btn
-            v-if="!schedOpen"
-            flat
-            dense
-            no-caps
-            size="sm"
-            icon="event_available"
-            class="tk-detail__h-act"
-            :label="t('taskBoard.detail.scheduleAdd')"
-            @click="schedOpen = true"
-          />
-        </div>
-
-        <p v-if="eventsFailed" class="today-note">{{ t('taskBoard.detail.scheduleFailed') }}</p>
-        <p v-else-if="events.length === 0 && !schedOpen" class="tk-detail__muted">
-          {{ t('taskBoard.detail.scheduleNone') }}
-        </p>
-
-        <ul v-if="events.length" class="tk-events">
-          <li v-for="ev in events" :key="ev.id" class="tk-events__item">
-            <q-icon name="schedule" size="16px" class="tk-events__icon" aria-hidden="true" />
-            <span class="tk-events__time today-mono">{{ dayOrClock(ev.start_at, now) }} – {{ clock(ev.end_at) }}</span>
-            <span class="tk-events__title">{{ ev.title }}</span>
-          </li>
-        </ul>
-
-        <form v-if="schedOpen" class="tk-sched-form" @submit.prevent="addSchedule">
-          <div class="tk-sched-form__grid">
-            <div class="tk-field">
-              <label class="tk-field__label" for="tk-sched-start">{{ t('taskBoard.detail.scheduleStart') }}</label>
-              <input id="tk-sched-start" v-model="sched.start" class="tk-input" type="datetime-local" required />
-            </div>
-            <div class="tk-field">
-              <label class="tk-field__label" for="tk-sched-end">{{ t('taskBoard.detail.scheduleEnd') }}</label>
-              <input id="tk-sched-end" v-model="sched.end" class="tk-input" type="datetime-local" required />
-            </div>
-          </div>
-          <div class="tk-sched-form__acts">
-            <q-btn
-              type="submit"
-              unelevated
-              dense
-              no-caps
-              size="sm"
-              color="primary"
-              text-color="dark"
-              :label="t('taskBoard.detail.scheduleOk')"
-              :loading="busy === 'schedule'"
-            />
-            <q-btn flat dense no-caps size="sm" :label="t('taskBoard.detail.cancel')" @click="schedOpen = false" />
-          </div>
-        </form>
-      </section>
+          <span class="tk-steps__label">{{ t(`taskBoard.col.${col}`) }}</span>
+        </li>
+      </ol>
 
       <p v-if="dragging" class="tk-detail__drop" aria-hidden="true">{{ t('taskBoard.composer.dropHint') }}</p>
     </div>
@@ -588,11 +639,13 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import AppDateTimePicker from '../../../components/common/AppDateTimePicker.vue';
 import AppDialog from '../../../components/common/AppDialog.vue';
 import TaskRecipientMenu from '../../../components/tasks/TaskRecipientMenu.vue';
 import { confirm } from '../../../composables/useAppConfirm';
 import { parseKratosApiError } from '../../../utils/kratosError';
 import { retrySession, stopGeneration } from '../../chat/api';
+import { getSessionTimeline } from '../../session/api';
 import {
   assignOfficeTask,
   deleteOfficeTask,
@@ -631,7 +684,7 @@ const emit = defineEmits<{
   updated: [task: OfficeTaskRow];
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const { dispatch, sendFollowUp, sendFiles, ensureRecipients } = useTaskDispatch();
 
 type Busy = '' | 'status' | 'dispatch' | 'assign' | 'stop' | 'retry' | 'follow' | 'schedule' | 'delete';
@@ -652,6 +705,60 @@ const fileEl = ref<HTMLInputElement | null>(null);
 const sched = reactive({ start: '', end: '' });
 const schedOpen = ref(false);
 let dragDepth = 0;
+
+type ReceiptToolItem = { id: string; name: string; ok: boolean; note: string; summary: string };
+const receiptLoaded = ref(false);
+const receiptTools = ref<ReceiptToolItem[]>([]);
+const latestReply = ref('');
+
+async function loadSessionReceipt(sessionId: string) {
+  if (!sessionId) {
+    receiptLoaded.value = false;
+    receiptTools.value = [];
+    latestReply.value = '';
+    return;
+  }
+  try {
+    const tl = await getSessionTimeline(sessionId, { limit: 30, sort_order: 'desc' });
+    if (props.task?.session_id !== sessionId) return;
+    const tools: ReceiptToolItem[] = [];
+    let reply = '';
+    for (const item of tl.items) {
+      if (item.kind === 'tool' && tools.length < 6) {
+        const ok = item.status === 'success' || item.status === 'ok' || item.status === 'completed';
+        let note = '';
+        const raw = item.detail_json || item.preview || '';
+        if (item.title === 'mail_send' && ok) {
+          try {
+            const parsed = JSON.parse(raw) as { to?: string; sent?: boolean; attachment_count?: number };
+            if (parsed.to) {
+              note = `已发至 ${parsed.to}${parsed.attachment_count ? ` (${parsed.attachment_count}附件)` : ''}`;
+            }
+          } catch {
+            note = '已发送';
+          }
+        } else if (!ok) {
+          note = '失败';
+        }
+        tools.push({
+          id: item.id,
+          name: item.title || 'tool',
+          ok,
+          note,
+          summary: (item.preview || '').slice(0, 160),
+        });
+      } else if (!reply && item.kind === 'message' && item.side !== 'right') {
+        const txt = (item.content_markdown || item.preview || '').trim();
+        if (txt) reply = txt.length > 260 ? `${txt.slice(0, 260)}…` : txt;
+      }
+    }
+    receiptTools.value = tools.reverse();
+    latestReply.value = reply;
+    receiptLoaded.value = true;
+  } catch {
+    receiptLoaded.value = false;
+  }
+}
 
 const assigned = computed(() => Boolean(props.task?.assignee_kind));
 const talks = computed(() => talksInSession(props.task?.assignee_kind));
@@ -760,9 +867,26 @@ const due = computed(() => (props.task && state.value !== 'done' ? dueState(prop
 
 const updatedAt = computed(() => dayOrClock(props.run?.at || props.task?.updated_at || '', props.now));
 
+/** 顶栏「下达任务 月日 时分」格式（如 12月09日 18:07） */
+const assignedAtText = computed(() => {
+  const raw = props.task?.created_at || props.task?.updated_at || '';
+  if (!raw) return '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const mm = pad(d.getMonth() + 1);
+  const dd = pad(d.getDate());
+  const hh = pad(d.getHours());
+  const min = pad(d.getMinutes());
+  return locale.value.startsWith('zh') ? `${mm}月${dd}日 ${hh}:${min}` : `${mm}-${dd} ${hh}:${min}`;
+});
+
 const sessionTo = computed(() => {
   const task = props.task;
   if (!task?.session_id) return task ? { path: '/chat', query: { task: `office:${task.id}` } } : '/chat';
+  if (task.assignee_kind !== 'agent' && task.assignee_kind !== 'team') {
+    return { path: '/chat', query: { session: task.session_id } };
+  }
   const owner = task.assignee_kind === 'team' ? 'team' : 'agent';
   return { path: '/chat', query: { session: task.session_id, [owner]: task.assignee_id } };
 });
@@ -850,6 +974,7 @@ watch(
     }
     void loadFiles(id);
     void loadEvents(id);
+    void loadSessionReceipt(task.session_id);
     void ensureRecipients();
   },
   { immediate: true },
@@ -908,6 +1033,11 @@ async function clearDue() {
   } catch (err) {
     emit('say', t('today.tasks.saveFailed', { message: errText(err) }), true);
   }
+}
+
+async function onDueChange(val: string) {
+  if (val) await saveDue();
+  else await clearDue();
 }
 
 // ——— 附件（派给 AI 后新加的，同时转给执行者）———

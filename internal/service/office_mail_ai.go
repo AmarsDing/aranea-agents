@@ -69,3 +69,26 @@ func (s *OfficeMailService) GenerateReplyDraft(ctx context.Context, req *v1.Gene
 		Source:  draft.Source,
 	}, nil
 }
+
+// ComposeAssist RPC: 全场景写信辅助（新建起草、回复、商务正式、精炼、委婉、中英互译；仅返回草稿文本，不直接发信）。
+func (s *OfficeMailService) ComposeAssist(ctx context.Context, req *v1.ComposeAssistRequest) (*v1.ComposeAssistResponse, error) {
+	userID, _, err := officeSubject(ctx)
+	if err != nil {
+		return nil, mailErr(err)
+	}
+	res, err := s.messages.ComposeAssist(ctx, userID, office.MailComposeAssistInput{
+		Mode:        req.GetMode(),
+		Instruction: req.GetInstruction(),
+		Subject:     req.GetSubject(),
+		Body:        req.GetBody(),
+		ReplyToID:   req.GetReplyToId(),
+	})
+	if err != nil {
+		return nil, mailErr(err)
+	}
+	return &v1.ComposeAssistResponse{
+		Subject: res.Subject,
+		Body:    res.Body,
+		Source:  res.Source,
+	}, nil
+}

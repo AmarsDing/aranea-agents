@@ -32,6 +32,7 @@ func officeTaskToProto(t *office.OfficeTask) *v1.OfficeTask {
 		AssigneeId:   t.AssigneeID,
 		AssigneeName: t.AssigneeName,
 		SessionId:    t.SessionID,
+		ProjectId:    t.ProjectID,
 		FileCount:    int32(t.FileCount),
 		CreatedAt:    timestamppb.New(t.CreatedAt),
 		UpdatedAt:    timestamppb.New(t.UpdatedAt),
@@ -67,7 +68,7 @@ func (s *OfficeMailService) ListOfficeTasks(ctx context.Context, req *v1.ListOff
 	if err != nil {
 		return nil, mailErr(err)
 	}
-	rows, err := s.messages.ListTasks(ctx, userID, req.GetStatus(), req.GetSource(), int(req.GetLimit()))
+	rows, err := s.messages.ListTasks(ctx, userID, req.GetStatus(), req.GetSource(), int(req.GetLimit()), req.GetProjectId())
 	if err != nil {
 		return nil, mailErr(err)
 	}
@@ -92,6 +93,7 @@ func (s *OfficeMailService) CreateOfficeTask(ctx context.Context, req *v1.Create
 		AssigneeID:   req.GetAssigneeId(),
 		AssigneeName: req.GetAssigneeName(),
 		DueAt:        dueFromProto(req.GetDueAt()),
+		ProjectID:    req.GetProjectId(),
 	})
 	if err != nil {
 		return nil, mailErr(err)
@@ -117,10 +119,11 @@ func (s *OfficeMailService) UpdateOfficeTask(ctx context.Context, req *v1.Update
 		return nil, mailErr(err)
 	}
 	task, err := s.messages.UpdateTask(ctx, req.GetId(), userID, office.UpdateOfficeTaskInput{
-		Title:    req.Title,
-		Body:     req.Body,
-		DueAt:    dueFromProto(req.GetDueAt()),
-		ClearDue: req.GetClearDue(),
+		Title:     req.Title,
+		Body:      req.Body,
+		DueAt:     dueFromProto(req.GetDueAt()),
+		ClearDue:  req.GetClearDue(),
+		ProjectID: req.ProjectId,
 	})
 	if err != nil {
 		return nil, mailErr(err)

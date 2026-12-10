@@ -1,4 +1,5 @@
-// SP2-3 工作台骨架 smoke：TopBar/Tabs/Sidebar 渲染与事件 + Workbench 装配（开文件→tab）。
+// 工作台骨架 smoke（2026-12-08 界面重设计后）：工具栏切视图、标签条（固定的文档列表 + 文档标签）、
+// 目录栏、以及 Workbench 装配（文档表点行 → 打开成标签）。
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { createI18n } from 'vue-i18n';
@@ -9,7 +10,7 @@ import WorkbenchSidebar from '../workbench/WorkbenchSidebar.vue';
 import KnowledgeWorkbench from '../workbench/KnowledgeWorkbench.vue';
 import { createKnowledgeWorkbench, type WorkbenchTab } from '../../../features/knowledge/useKnowledgeWorkbench';
 import { useKnowledgeStore } from '../../../stores/knowledge';
-import type { KnowledgeCollection, KnowledgeDocument, VaultTreeNode } from '../../../features/knowledge/types';
+import type { KnowledgeCollection, KnowledgeDocument } from '../../../features/knowledge/types';
 
 vi.mock('quasar', () => ({
   useQuasar: () => ({ notify: vi.fn(), dialog: vi.fn() }),
@@ -49,6 +50,9 @@ const quasarStubs = {
   'q-slider': { template: '<div />' },
   'q-menu': { template: '<div><slot /></div>' },
   'q-separator': { template: '<hr />' },
+  'q-input': { template: '<input />' },
+  'q-toggle': { template: '<span />' },
+  'q-select': { template: '<span />' },
 };
 
 function globalOpts() {
@@ -60,14 +64,6 @@ const vault: KnowledgeCollection = {
   name: '主库',
   document_count: 3,
 } as KnowledgeCollection;
-
-const fileNode: VaultTreeNode = {
-  name: 'note.md',
-  path: 'docs/note.md',
-  kind: 'file',
-  doc_id: 'd1',
-  tags: [],
-} as unknown as VaultTreeNode;
 
 function makeTab(partial: Partial<WorkbenchTab> = {}): WorkbenchTab {
   return {
@@ -89,69 +85,68 @@ describe('workbench skeleton', () => {
   beforeEach(() => vi.restoreAllMocks());
   afterEach(() => vi.unstubAllGlobals());
 
-  it('WorkbenchTopBar renders vault name and emits actions', async () => {
+  it('WorkbenchTopBar 显示库名，点视图切换发 update:view', async () => {
     const w = mount(WorkbenchTopBar, {
-      props: { collections: [vault], currentVaultId: 'v1' },
+      props: { collections: [vault], currentVaultId: 'v1', view: 'docs' },
       ...globalOpts(),
     });
     expect(w.text()).toContain('主库');
-    const btns = w.findAll('button');
-    // 动作按钮存在（快速切换/命令面板）
-    expect(btns.length).toBeGreaterThanOrEqual(2);
+    expect(w.find('[data-test="kb-view-docs"]').classes()).toContain('kbv-seg__on');
+    await w.find('[data-test="kb-view-graph"]').trigger('click');
+    expect(w.emitted('update:view')?.[0]).toEqual(['graph']);
   });
 
-  it('WorkbenchTabs renders tabs and emits activate/close', async () => {
+  it('WorkbenchTabs：第一个标签固定是文档列表，点文档标签发 activate', async () => {
     const w = mount(WorkbenchTabs, {
-      props: { tabs: [makeTab()], activeTabId: 'd1', candidates: [] },
+      props: { tabs: [makeTab()], activeTabId: 'd1', listActive: false, candidates: [] },
       ...globalOpts(),
     });
-    expect(w.text()).toContain('note.md');
-    await w.find('.kb-tabs__tab').trigger('click');
+    const tabs = w.findAll('.kb-tabs__tab');
+    expect(tabs.length).toBe(2);
+    expect(tabs[0].attributes('data-test')).toBe('tab-list');
+    expect(tabs[1].text()).toContain('note.md');
+    await tabs[1].trigger('click');
     expect(w.emitted('activate')?.[0]).toEqual(['d1']);
+    await tabs[0].trigger('click');
+    expect(w.emitted('activate-list')).toHaveLength(1);
   });
 
-  it('WorkbenchTabs shows empty state without tabs', () => {
+  it('WorkbenchTabs：没有打开的文档时显示列表插槽，不再有空态', () => {
     const w = mount(WorkbenchTabs, {
-      props: { tabs: [], activeTabId: '', candidates: [] },
+      props: { tabs: [], activeTabId: '', listActive: false, candidates: [] },
+      slots: { list: '<div class="the-list">LIST</div>' },
       ...globalOpts(),
     });
-    expect(w.find('.kb-tabs__empty').exists()).toBe(true);
+    expect(w.find('.the-list').isVisible()).toBe(true);
+    expect(w.find('.kb-tabs__empty').exists()).toBe(false);
+    expect(w.find('.kb-tabs__head').exists()).toBe(false);
   });
 
-  // SP3：空态主 CTA（新建笔记），点击冒泡 create-note
-  it('WorkbenchTabs empty state CTA emits create-note', async () => {
+  it('WorkbenchTabs：阅读 / 编辑 / 分段；只读文档没有「编辑」', async () => {
     const w = mount(WorkbenchTabs, {
-      props: { tabs: [], activeTabId: '', candidates: [] },
+      props: { tabs: [makeTab({ mode: 'preview' })], activeTabId: 'd1', listActive: false, candidates: [] },
       ...globalOpts(),
     });
-    const cta = w.find('.kb-tabs__empty-cta');
-    expect(cta.exists()).toBe(true);
-    await cta.trigger('click');
-    expect(w.emitted('create-note')).toHaveLength(1);
-  });
+    expect(w.find('[data-test="doc-mode-read"]').classes()).toContain('kbv-seg__on');
+    await w.find('[data-test="doc-mode-edit"]').trigger('click');
+    expect(w.emitted('toggle-mode')?.[0]).toEqual(['d1']);
+    await w.find('[data-test="doc-mode-chunk"]').trigger('click');
+    expect(w.find('.kb-tabs__split').exists()).toBe(true);
+    expect(w.find('[data-test="doc-mode-chunk"]').classes()).toContain('kbv-seg__on');
 
-  // SP3：空态近期文档平铺列表（RingCarousel 已退役），点击打开文档
-  it('WorkbenchTabs empty state lists recent docs and opens on click', async () => {
-    const w = mount(WorkbenchTabs, {
+    const ro = mount(WorkbenchTabs, {
       props: {
-        tabs: [],
-        activeTabId: '',
+        tabs: [makeTab({ mode: 'preview', editable: false })],
+        activeTabId: 'd1',
+        listActive: false,
         candidates: [],
-        recentDocs: [
-          { id: 'd9', source: 'a/b.md', rel_path: 'a/b.md' },
-          { id: 'd8', source: 'c.md', rel_path: 'c.md' },
-        ] as never,
       },
       ...globalOpts(),
     });
-    const items = w.findAll('.kb-tabs__recent-item');
-    expect(items.length).toBe(2);
-    expect(items[0].text()).toContain('b.md');
-    await items[0].trigger('click');
-    expect(w.emitted('open-doc-id')?.[0]).toEqual(['d9']);
+    expect(ro.find('[data-test="doc-mode-edit"]').exists()).toBe(false);
   });
 
-  it('WorkbenchSidebar emits open-file on file click', async () => {
+  it('WorkbenchSidebar 只放库和目录：显示库的个数，不再有文件行', () => {
     const w = mount(WorkbenchSidebar, {
       props: {
         nodes: [],
@@ -160,19 +155,16 @@ describe('workbench skeleton', () => {
         loading: false,
         error: '',
         dragFile: null,
-        files: [fileNode],
-        activeDocId: '',
         currentVaultId: 'v1',
-        currentPrefix: 'docs/',
+        collections: [vault],
       },
       ...globalOpts(),
     });
-    expect(w.text()).toContain('note.md');
-    await w.find('.kb-sidebar__file').trigger('click');
-    expect(w.emitted('open-file')?.[0]).toEqual([fileNode]);
+    expect(w.find('.kbv-panel__count').text()).toBe('1');
+    expect(w.find('.kb-sidebar__file').exists()).toBe(false);
   });
 
-  it('KnowledgeWorkbench opens file into tab via sidebar event', async () => {
+  it('KnowledgeWorkbench：文档表点行 → 打开成标签，并从列表切到文档', async () => {
     // A3/B4 后右栏面板经 store 缓存取数：挂 Pinia 并桩掉异步加载，避免真实网络。
     const pinia = createPinia();
     setActivePinia(pinia);
@@ -203,7 +195,15 @@ describe('workbench skeleton', () => {
       props: {
         workbench: wb,
         collections: [vault],
-        documents: [],
+        documents: [
+          {
+            id: 'd1',
+            collection_id: 'v1',
+            rel_path: 'docs/note.md',
+            source: 'note.md',
+            status: 'indexed',
+          } as KnowledgeDocument,
+        ],
         currentVaultId: 'v1',
         nodes: [],
         selectedKey: null,
@@ -211,14 +211,18 @@ describe('workbench skeleton', () => {
         treeLoading: false,
         treeError: '',
         dragFile: null,
-        files: [fileNode],
         currentPrefix: 'docs/',
       },
       ...globalOpts(),
     });
-    await w.find('.kb-sidebar__file').trigger('click');
+    // 一进来是文档列表，右侧检视不出现。
+    expect(w.find('[data-test="tab-list"]').classes()).toContain('kb-tabs__tab--active');
+    expect(w.find('.kb-side-panels').exists()).toBe(false);
+    await w.find('tr[data-doc="d1"]').trigger('click');
     await vi.waitFor(() => expect(wb.tabs.value.length).toBe(1));
     expect(wb.tabs.value[0].docId).toBe('d1');
     expect(wb.activeTabId.value).toBe('d1');
+    await vi.waitFor(() => expect(w.find('[data-test="tab-list"]').classes()).not.toContain('kb-tabs__tab--active'));
+    expect(w.find('.kb-side-panels').exists()).toBe(true);
   });
 });

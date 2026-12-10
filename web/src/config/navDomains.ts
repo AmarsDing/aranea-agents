@@ -69,7 +69,7 @@ function childTooltipKey(child: ChildDef): string | undefined {
 }
 
 export const NAV_DOMAIN_DEFS: DomainDef[] = [
-  // ——— 工作台：顶部 6 个页签 ———
+  // ——— 工作台：顶部 7 个页签（今日 / 任务 / 对话 / 日程 / 项目 / 邮件 / 资料） ———
   {
     key: 'workbench',
     module: 'workbench',
@@ -79,6 +79,7 @@ export const NAV_DOMAIN_DEFS: DomainDef[] = [
       { path: '/tasks' },
       { path: '/chat', labelKey: 'shell.nav.tab.chat', children: [{ path: '/companion', proOnly: true }] },
       { path: '/schedule' },
+      { path: '/projects' },
       { path: '/mail' },
       { path: '/knowledge', labelKey: 'shell.nav.tab.library', children: ['/artifacts'] },
     ],

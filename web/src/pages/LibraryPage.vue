@@ -132,16 +132,24 @@
                   <q-item-section avatar><q-icon name="folder_open" size="18px" /></q-item-section>
                   <q-item-section>{{ t('library.list.open') }}</q-item-section>
                 </q-item>
-                <template v-if="isLocalId(row.libId)">
-                  <q-item v-close-popup clickable @click="createInDir(row.libId, row.path, 'folder')">
-                    <q-item-section avatar><q-icon name="create_new_folder" size="18px" /></q-item-section>
-                    <q-item-section>{{ t('library.ctx.newFolderHere') }}</q-item-section>
-                  </q-item>
-                  <q-item v-close-popup clickable @click="createInDir(row.libId, row.path, 'md')">
-                    <q-item-section avatar><q-icon name="note_add" size="18px" /></q-item-section>
-                    <q-item-section>{{ t('library.ctx.newMdHere') }}</q-item-section>
-                  </q-item>
-                </template>
+                <q-item
+                  v-if="canCreateFolderIn(row.libId)"
+                  v-close-popup
+                  clickable
+                  @click="createInDir(row.libId, row.path, 'folder')"
+                >
+                  <q-item-section avatar><q-icon name="create_new_folder" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('library.ctx.newFolderHere') }}</q-item-section>
+                </q-item>
+                <q-item
+                  v-if="canWriteIn(row.libId)"
+                  v-close-popup
+                  clickable
+                  @click="createInDir(row.libId, row.path, 'md')"
+                >
+                  <q-item-section avatar><q-icon name="note_add" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('library.ctx.newMdHere') }}</q-item-section>
+                </q-item>
                 <template v-if="row.depth === 0">
                   <q-separator />
                   <q-item v-if="isLocalId(row.libId)" v-close-popup clickable @click="reindexLibrary(row.libId)">
@@ -295,6 +303,7 @@
             <q-tooltip>{{ t('library.list.select') }}</q-tooltip>
           </q-btn>
           <q-btn
+            v-if="canWriteCurrentLib"
             unelevated
             dense
             round
@@ -303,30 +312,56 @@
             icon="add"
             class="lb-fl__new"
             :aria-label="t('library.list.new')"
-            :disable="!currentLib"
           >
             <q-tooltip>{{ t('library.list.newHint') }}</q-tooltip>
             <q-menu anchor="bottom right" self="top right">
               <q-list dense>
-                <q-item v-close-popup clickable :disable="!localLib" @click="openNameDialog('folder')">
+                <q-item v-if="canCreateFolder" v-close-popup clickable @click="openNameDialog('folder')">
                   <q-item-section avatar><q-icon name="create_new_folder" size="18px" /></q-item-section>
-                  <q-item-section>
-                    <q-item-label>{{ t('library.list.newFolder') }}</q-item-label>
-                    <q-item-label v-if="!localLib" caption>{{ t('library.list.teamNoFolder') }}</q-item-label>
-                  </q-item-section>
+                  <q-item-section>{{ t('library.list.newFolder') }}</q-item-section>
                 </q-item>
-                <q-item v-close-popup clickable :disable="!localLib" @click="openNameDialog('md')">
+                <q-item v-close-popup clickable @click="openNameDialog('docx')">
+                  <q-item-section avatar><q-icon name="description" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('library.list.newDocx') }}</q-item-section>
+                </q-item>
+                <q-item v-close-popup clickable @click="openNameDialog('xlsx')">
+                  <q-item-section avatar><q-icon name="table_chart" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('library.list.newXlsx') }}</q-item-section>
+                </q-item>
+                <q-item v-close-popup clickable @click="openNameDialog('pptx')">
+                  <q-item-section avatar><q-icon name="slideshow" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('library.list.newPptx') }}</q-item-section>
+                </q-item>
+                <q-item v-close-popup clickable @click="openNameDialog('md')">
                   <q-item-section avatar><q-icon name="note_add" size="18px" /></q-item-section>
                   <q-item-section>{{ t('library.list.newMd') }}</q-item-section>
                 </q-item>
+                <q-item v-close-popup clickable @click="openNameDialog('txt')">
+                  <q-item-section avatar><q-icon name="subject" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('library.list.newTxt') }}</q-item-section>
+                </q-item>
+                <q-separator />
                 <q-item v-close-popup clickable @click="fileInput?.click()">
                   <q-item-section avatar><q-icon name="upload_file" size="18px" /></q-item-section>
                   <q-item-section>{{ t('library.list.upload') }}</q-item-section>
+                </q-item>
+                <q-item v-if="canCreateFolder" v-close-popup clickable @click="folderInput?.click()">
+                  <q-item-section avatar><q-icon name="drive_folder_upload" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('library.list.uploadFolder') }}</q-item-section>
                 </q-item>
               </q-list>
             </q-menu>
           </q-btn>
           <input ref="fileInput" type="file" multiple class="lb-sr" tabindex="-1" @change="onPickFiles" />
+          <input
+            ref="folderInput"
+            type="file"
+            webkitdirectory
+            multiple
+            class="lb-sr"
+            tabindex="-1"
+            @change="onPickFiles"
+          />
         </div>
         <!-- 选择模式：点行勾选，批量下载 / 移动 / 删除 -->
         <div v-if="selectMode" class="lb-bulk" role="toolbar" :aria-label="t('library.list.select')">
@@ -540,7 +575,9 @@
                   <q-separator />
                   <q-item v-close-popup clickable @click="copyNodePath(n)">
                     <q-item-section avatar><q-icon name="content_copy" size="18px" /></q-item-section>
-                    <q-item-section>{{ t('library.preview.copyPath') }}</q-item-section>
+                    <q-item-section>{{
+                      localLib ? t('library.preview.copyPath') : t('library.preview.copyHostedPath')
+                    }}</q-item-section>
                   </q-item>
                 </template>
                 <template v-else>
@@ -570,7 +607,7 @@
                     <q-item-section>{{ t('library.ctx.openGraph') }}</q-item-section>
                   </q-item>
                   <q-item
-                    v-if="localLib && !isEditableKind(n.name)"
+                    v-if="localLib && ['doc', 'xls', 'ppt', 'pdf'].includes(fileKind(n.name))"
                     v-close-popup
                     clickable
                     @click="convertNodeToMarkdown(n)"
@@ -597,7 +634,9 @@
                   </q-item>
                   <q-item v-close-popup clickable @click="copyNodePath(n)">
                     <q-item-section avatar><q-icon name="content_copy" size="18px" /></q-item-section>
-                    <q-item-section>{{ t('library.preview.copyPath') }}</q-item-section>
+                    <q-item-section>{{
+                      localLib ? t('library.preview.copyPath') : t('library.preview.copyHostedPath')
+                    }}</q-item-section>
                   </q-item>
                   <q-item v-close-popup clickable @click="copyNodeLink(n)">
                     <q-item-section avatar><q-icon name="link" size="18px" /></q-item-section>
@@ -695,10 +734,10 @@
       @created="onLibraryCreated"
     />
 
-    <!-- 新建文件夹 / Markdown -->
+    <!-- 新建文件夹 / Office / Markdown / 文本 -->
     <AppDialog
       v-model="nameDlg.open"
-      :title="nameDlg.kind === 'folder' ? t('library.dialog.newFolder') : t('library.dialog.newMd')"
+      :title="createDialogTitle"
       :subtitle="t('library.dialog.inDir', { dir: dirLabel })"
       size="sm"
       :loading="nameDlg.busy"
@@ -709,7 +748,7 @@
         outlined
         autofocus
         :label="t('library.dialog.name')"
-        :suffix="nameDlg.kind === 'md' ? '.md' : undefined"
+        :suffix="createDialogSuffix"
         :error="!!nameDlg.error"
         :error-message="nameDlg.error"
         @keydown.enter.prevent="submitName"
@@ -816,16 +855,23 @@ import { prompt } from '../composables/useAppPrompt';
 import { renameDocument, updateDocumentVisibility, fetchDocumentAsset } from '../features/knowledge/api';
 import LibraryWizard from '../features/library/components/LibraryWizard.vue';
 import { fileSize, listTime } from '../features/mail/model';
+import { getBackendOrigin } from '../config/runtime';
+import { fetchBackendConfig } from '../services/backendConfig';
+import { officeKindOf } from '../features/library/office';
+import { createBlankOfficeBlob, OFFICE_MIME } from '../features/library/officeSuite';
 import {
   baseName,
+  buildLibraryDeepLink,
   crumbsOf,
   dirOf,
   fileKind,
+  hostedPathOf,
   isLocalLibrary,
   KIND_LABEL,
   localPathOf,
   mergeSearchHits,
   nameMatches,
+  sortLibraries,
   sortNodes,
   spaceOf,
   SPACES,
@@ -868,6 +914,7 @@ const treeKids = reactive<Record<string, VaultTreeNode[]>>({});
 const expanded = reactive<Record<string, boolean>>({});
 const wizardOpen = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
+const folderInput = ref<HTMLInputElement | null>(null);
 const searchInputRef = ref<QInput | null>(null);
 const previewRef = ref<InstanceType<typeof LibraryPreview> | null>(null);
 const dragDepth = ref(0);
@@ -880,7 +927,8 @@ const searchError = ref('');
 const hits = ref<SearchHit[]>([]);
 const docCache = new Map<string, KnowledgeDocument[]>();
 
-const nameDlg = reactive({ open: false, kind: 'folder' as 'folder' | 'md', name: '', busy: false, error: '' });
+type CreateItemKind = 'folder' | 'md' | 'docx' | 'xlsx' | 'pptx' | 'txt';
+const nameDlg = reactive({ open: false, kind: 'folder' as CreateItemKind, name: '', busy: false, error: '' });
 const moveDlg = reactive({
   bulk: false,
   open: false,
@@ -892,9 +940,16 @@ const moveDlg = reactive({
 });
 
 const otherSpace = computed<LibrarySpace>(() => (space.value === 'mine' ? 'company' : 'mine'));
-const spaceLibs = computed(() => collections.value.filter((c) => spaceOf(c) === space.value));
+const orderedCollections = computed(() => sortLibraries(collections.value));
+const spaceLibs = computed(() => orderedCollections.value.filter((c) => spaceOf(c) === space.value));
 const currentLib = computed(() => collections.value.find((c) => c.id === libId.value) ?? null);
 const localLib = computed(() => !!currentLib.value && isLocalLibrary(currentLib.value));
+const canWriteCurrentLib = computed(
+  () => !!currentLib.value && (!isLocalLibrary(currentLib.value) || !currentLib.value.root_path_unavailable),
+);
+const canCreateFolder = computed(
+  () => !!currentLib.value && isLocalLibrary(currentLib.value) && !currentLib.value.root_path_unavailable,
+);
 // ——— 排序：点表头切换（文件夹始终在前） ———
 const SORT_COLS = ['name', 'modified', 'size'] as const;
 type SortKey = (typeof SORT_COLS)[number];
@@ -971,6 +1026,7 @@ const treeRows = computed<TreeRow[]>(() => {
   };
   for (const lib of spaceLibs.value) {
     const key = `${lib.id}|`;
+    const hasSubdirs = (treeKids[key]?.length ?? 0) > 0;
     rows.push({
       key,
       libId: lib.id,
@@ -978,7 +1034,7 @@ const treeRows = computed<TreeRow[]>(() => {
       label: lib.name,
       title: isLocalLibrary(lib) ? lib.root_path : t('library.nav.teamStore'),
       depth: 0,
-      expandable: isLocalLibrary(lib),
+      expandable: isLocalLibrary(lib) || hasSubdirs,
     });
     if (expanded[key]) walk(lib, '', 1);
   }
@@ -1004,12 +1060,16 @@ function hitWhere(h: SearchHit): string {
 }
 
 // ——— 地址栏：?space=&lib=&dir=&file=（file 是 doc id），刷新和分享都能回到同一处 ———
+let syncingQuery = false;
 function syncQuery() {
   const query: Record<string, string> = { space: space.value };
   if (libId.value) query.lib = libId.value;
   if (prefix.value) query.dir = prefix.value;
   if (selectedDocId.value) query.file = selectedDocId.value;
-  void router.replace({ query });
+  syncingQuery = true;
+  void router.replace({ query }).finally(() => {
+    syncingQuery = false;
+  });
 }
 
 async function guardLeave(): Promise<boolean> {
@@ -1122,7 +1182,7 @@ async function openNode(n: VaultTreeNode) {
 
 async function switchSpace(s: LibrarySpace) {
   if (s === space.value) return;
-  const first = collections.value.find((c) => spaceOf(c) === s);
+  const first = orderedCollections.value.find((c) => spaceOf(c) === s);
   if (first) {
     space.value = s;
     await selectLibrary(first.id);
@@ -1238,34 +1298,76 @@ async function openHit(h: SearchHit) {
   await selectLibrary(h.collectionId, dirOf(h.relPath), h.docId);
 }
 
-// ——— 新建文件夹 / Markdown ———
-function openNameDialog(kind: 'folder' | 'md') {
+// ——— 新建文件夹 / Office / Markdown / 文本 ———
+const CREATE_TITLE_KEYS: Record<CreateItemKind, string> = {
+  folder: 'library.dialog.newFolder',
+  docx: 'library.dialog.newDocx',
+  xlsx: 'library.dialog.newXlsx',
+  pptx: 'library.dialog.newPptx',
+  md: 'library.dialog.newMd',
+  txt: 'library.dialog.newTxt',
+};
+
+const createDialogTitle = computed(() => t(CREATE_TITLE_KEYS[nameDlg.kind]));
+const createDialogSuffix = computed(() => (nameDlg.kind === 'folder' ? undefined : `.${nameDlg.kind}`));
+
+function openNameDialog(kind: CreateItemKind) {
   Object.assign(nameDlg, { open: true, kind, name: '', busy: false, error: '' });
 }
 
 async function submitName() {
   const raw = nameDlg.name.trim();
-  const name = nameDlg.kind === 'md' ? raw.replace(/\.md$/i, '') : raw;
+  const ext = nameDlg.kind === 'folder' ? '' : `.${nameDlg.kind}`;
+  const name = ext && raw.toLowerCase().endsWith(ext) ? raw.slice(0, -ext.length).trim() : raw;
   if (!validFileName(name)) {
     nameDlg.error = t('library.dialog.invalidName');
     return;
   }
-  if (!currentLib.value) return;
+  const lib = currentLib.value;
+  if (!lib) return;
+  const fullFileName = `${name}${ext}`;
+  if (nameDlg.kind !== 'folder' && nodes.value.some((n) => n.name.toLowerCase() === fullFileName.toLowerCase())) {
+    nameDlg.error = t('library.dialog.exists');
+    return;
+  }
   nameDlg.busy = true;
   nameDlg.error = '';
   try {
+    let createdDocId = '';
     if (nameDlg.kind === 'folder') {
-      await createVaultDir(currentLib.value.id, prefix.value + name);
-      delete treeKids[`${currentLib.value.id}|${prefix.value}`];
+      await createVaultDir(lib.id, prefix.value + name);
+      delete treeKids[`${lib.id}|${prefix.value}`];
+    } else if (nameDlg.kind === 'md') {
+      const doc = await createVaultDocument(lib.id, `${prefix.value}${fullFileName}`);
+      createdDocId = doc.id;
     } else {
-      const doc = await createVaultDocument(currentLib.value.id, `${prefix.value}${name}.md`);
-      selectedDocId.value = doc.id;
+      const blob =
+        nameDlg.kind === 'txt'
+          ? new Blob([`${name}\n`], { type: 'text/plain' })
+          : await createBlankOfficeBlob(nameDlg.kind, name);
+      const mimeType = nameDlg.kind === 'txt' ? 'text/plain' : OFFICE_MIME[nameDlg.kind];
+      const fileObj = new File([blob], fullFileName, { type: mimeType });
+      const targetDir = isLocalLibrary(lib) ? prefix.value || '/' : prefix.value;
+      const doc = await ingestDocument({
+        collection_id: lib.id,
+        source: fullFileName,
+        mime_type: mimeType,
+        content_base64: await readFileAsBase64(fileObj),
+        organize_to_markdown: false,
+        target_dir: targetDir || undefined,
+      });
+      createdDocId = doc.id;
     }
     nameDlg.open = false;
-    $q.notify({ type: 'positive', message: t('library.dialog.created', { name }) });
-    docCache.delete(currentLib.value.id);
+    $q.notify({ type: 'positive', message: t('library.dialog.created', { name: fullFileName }) });
+    docCache.delete(lib.id);
+    if (createdDocId) selectedDocId.value = createdDocId;
     await loadNodes();
     syncQuery();
+    if (createdDocId) {
+      await nextTick();
+      previewRef.value?.startEdit();
+    }
   } catch (e) {
     nameDlg.error = parseKratosApiError(e).status === 409 ? t('library.dialog.exists') : t('library.dialog.failed');
   } finally {
@@ -1273,16 +1375,16 @@ async function submitName() {
   }
 }
 
-// ——— 上传：拖进列表或从「新建」里选；本机资料库写进当前文件夹 ———
+// ——— 上传：拖进列表或从「新建」里选；支持单文件、多文件与文件夹目录结构 ———
 function onDragEnter(e: DragEvent) {
-  if (currentLib.value && e.dataTransfer?.types.includes('Files')) dragDepth.value += 1;
+  if (canWriteCurrentLib.value && e.dataTransfer?.types.includes('Files')) dragDepth.value += 1;
 }
 function onDragLeave() {
   dragDepth.value = Math.max(0, dragDepth.value - 1);
 }
 function onDrop(e: DragEvent) {
   dragDepth.value = 0;
-  if (e.dataTransfer?.files.length) void uploadFiles(Array.from(e.dataTransfer.files));
+  if (canWriteCurrentLib.value && e.dataTransfer?.files.length) void uploadFiles(Array.from(e.dataTransfer.files));
 }
 function onPickFiles(e: Event) {
   const input = e.target as HTMLInputElement;
@@ -1292,8 +1394,8 @@ function onPickFiles(e: Event) {
 
 async function uploadFiles(files: File[]) {
   const lib = currentLib.value;
-  if (!lib) return;
-  const targetDir = isLocalLibrary(lib) ? prefix.value || '/' : '';
+  if (!lib || !canWriteCurrentLib.value) return;
+  const baseDir = prefix.value;
   const dismiss = $q.notify({
     type: 'ongoing',
     message: t('library.upload.uploading', { n: files.length }),
@@ -1312,6 +1414,9 @@ async function uploadFiles(files: File[]) {
       continue;
     }
     try {
+      const relSubdir = f.webkitRelativePath ? dirOf(f.webkitRelativePath.replace(/\\/g, '/')) : '';
+      const combinedDir = `${baseDir}${relSubdir}`;
+      const targetDir = isLocalLibrary(lib) ? combinedDir || '/' : combinedDir;
       await ingestDocument({
         collection_id: lib.id,
         source: f.name,
@@ -1642,19 +1747,37 @@ async function setVisibility() {
   }
 }
 
-async function copyLink() {
-  const query: Record<string, string> = { space: space.value };
-  if (libId.value) query.lib = libId.value;
-  if (prefix.value) query.dir = prefix.value;
-  if (selectedDocId.value) query.file = selectedDocId.value;
-  const href = router.resolve({ path: '/knowledge', query }).href;
-  const url = new URL(href, window.location.href).toString();
+async function resolveShareableOrigin(): Promise<string> {
+  const pageOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const tauriCfg = await fetchBackendConfig();
+  if (tauriCfg) {
+    return tauriCfg.url || getBackendOrigin() || pageOrigin;
+  }
+  return pageOrigin;
+}
+
+async function copyDeepLinkForDoc(docId: string) {
+  const preferredOrigin = await resolveShareableOrigin();
+  const hashMode = router.options.history.base.includes('#');
+  const url = buildLibraryDeepLink({
+    pageOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+    preferredOrigin,
+    hashMode,
+    space: space.value,
+    lib: libId.value || undefined,
+    dir: prefix.value || undefined,
+    file: docId || undefined,
+  });
   try {
     await copyToClipboard(url);
-    $q.notify({ type: 'positive', message: t('library.preview.linkCopied') });
+    $q.notify({ type: 'positive', message: t('library.preview.linkCopiedDetail', { url }) });
   } catch {
     $q.notify({ type: 'negative', message: t('library.preview.copyFailed') });
   }
+}
+
+async function copyLink() {
+  await copyDeepLinkForDoc(selectedDocId.value);
 }
 
 const trashDlg = reactive({
@@ -1666,6 +1789,16 @@ const trashDlg = reactive({
 function isLocalId(id: string): boolean {
   const c = collections.value.find((x) => x.id === id);
   return !!c && isLocalLibrary(c);
+}
+
+function canWriteIn(id: string): boolean {
+  const c = collections.value.find((x) => x.id === id);
+  return !!c && (!isLocalLibrary(c) || !c.root_path_unavailable);
+}
+
+function canCreateFolderIn(id: string): boolean {
+  const c = collections.value.find((x) => x.id === id);
+  return !!c && isLocalLibrary(c) && !c.root_path_unavailable;
 }
 
 function openTrash(lib: string) {
@@ -1690,6 +1823,7 @@ async function afterTrashChange() {
 
 // ——— 右键菜单与 Aranea 特色联动（AI 交办、知识图谱、转可编辑 Markdown、重索引） ———
 function isEditableKind(name: string): boolean {
+  if (officeKindOf(name)) return true;
   const k = fileKind(name);
   return k === 'md' || k === 'txt' || /\.(csv|tsv)$/i.test(name);
 }
@@ -1705,7 +1839,7 @@ function toggleNodeFavorite(n: VaultTreeNode) {
   writeList(FAV_KEY, favs.value);
 }
 
-async function createInDir(id: string, dir: string, kind: 'folder' | 'md') {
+async function createInDir(id: string, dir: string, kind: CreateItemKind) {
   await selectLibrary(id, dir);
   openNameDialog(kind);
 }
@@ -1730,28 +1864,17 @@ async function copyNodePath(n: VaultTreeNode) {
   if (!currentLib.value) return;
   const text = isLocalLibrary(currentLib.value)
     ? localPathOf(currentLib.value.root_path, n.path)
-    : [currentLib.value.name, n.path.replace(/^\/+/, '')].filter(Boolean).join(' / ');
+    : hostedPathOf(currentLib.value.name, n.path || n.name);
   try {
     await copyToClipboard(text);
-    $q.notify({ type: 'positive', message: t('library.preview.copied') });
+    $q.notify({ type: 'positive', message: t('library.preview.copiedPathDetail', { path: text }) });
   } catch {
     $q.notify({ type: 'negative', message: t('library.preview.copyFailed') });
   }
 }
 
 async function copyNodeLink(n: VaultTreeNode) {
-  const query: Record<string, string> = { space: space.value };
-  if (libId.value) query.lib = libId.value;
-  if (prefix.value) query.dir = prefix.value;
-  if (n.doc_id) query.file = n.doc_id;
-  const href = router.resolve({ path: '/knowledge', query }).href;
-  const url = new URL(href, window.location.href).toString();
-  try {
-    await copyToClipboard(url);
-    $q.notify({ type: 'positive', message: t('library.preview.linkCopied') });
-  } catch {
-    $q.notify({ type: 'negative', message: t('library.preview.copyFailed') });
-  }
+  await copyDeepLinkForDoc(n.doc_id);
 }
 
 async function downloadNode(n: VaultTreeNode) {
@@ -1861,7 +1984,10 @@ async function convertNodeToMarkdown(n: VaultTreeNode) {
     await selectLibrary(currentLib.value.id, dir, doc.id);
     await nextTick();
     previewRef.value?.startEdit();
-    $q.notify({ type: 'positive', message: t('library.ctx.convertedDone', { name: baseName(doc.rel_path || `${stem}.md`) }) });
+    $q.notify({
+      type: 'positive',
+      message: t('library.ctx.convertedDone', { name: baseName(doc.rel_path || `${stem}.md`) }),
+    });
   } catch (e) {
     $q.notify({ type: 'negative', message: parseKratosApiError(e).message });
   } finally {
@@ -1939,7 +2065,7 @@ async function removeSelected() {
   }
 }
 
-// ——— 进页 ———
+// ——— 进页与同页粘贴深链响应 ———
 async function applyRoute() {
   const query = route.query;
   // 对话里的引用跳链带 line / evidence_kind：要精确定位到段落，交给 Harness 的知识库页
@@ -1947,7 +2073,7 @@ async function applyRoute() {
     void router.replace({ path: '/knowledge/notes', query });
     return;
   }
-  if (typeof query.doc === 'string') {
+  if (typeof query.doc === 'string' && query.doc) {
     try {
       const d = await getDocument(query.doc);
       await selectLibrary(d.collection_id, dirOf(d.rel_path), d.id);
@@ -1956,22 +2082,60 @@ async function applyRoute() {
       // 文档没了或没权限：落到默认位置
     }
   }
+  const fileId = typeof query.file === 'string' ? query.file : '';
   const lib = typeof query.lib === 'string' ? collections.value.find((c) => c.id === query.lib) : undefined;
   if (lib) {
-    await selectLibrary(
-      lib.id,
-      typeof query.dir === 'string' ? query.dir : '',
-      typeof query.file === 'string' ? query.file : '',
-    );
+    await selectLibrary(lib.id, typeof query.dir === 'string' ? query.dir : '', fileId);
+    // 若该目录里找不到对应文档（例如文档已被移动到其它文件夹或资料库），按文档 ID 兜底定位
+    if (fileId && !selectedNode.value) {
+      try {
+        const d = await getDocument(fileId);
+        await selectLibrary(d.collection_id, dirOf(d.rel_path), d.id);
+      } catch {
+        // 文档已删除则留在目标目录
+      }
+    }
     return;
   }
-  // 地址里点名了空间就停在那（哪怕是空的）；没点名时，「我的资料」空着就落到有资料库的空间
+  if (fileId) {
+    try {
+      const d = await getDocument(fileId);
+      await selectLibrary(d.collection_id, dirOf(d.rel_path), d.id);
+      return;
+    } catch {
+      // 文档不存在时继续走空间默认
+    }
+  }
+  // 地址里点名了空间就停在那（哪怕是空的）；没点名时，「我的资料」空着就落到有资料库的空间（优先本机库，而非编译派生库）
   const named = query.space === 'company' || query.space === 'mine' ? query.space : '';
   const wanted = named || space.value;
-  const first = collections.value.find((c) => spaceOf(c) === wanted) ?? (named ? undefined : collections.value[0]);
+  const first =
+    orderedCollections.value.find((c) => spaceOf(c) === wanted) ?? (named ? undefined : orderedCollections.value[0]);
   if (first) await selectLibrary(first.id);
   else space.value = wanted;
 }
+
+watch(
+  () => [route.query.space, route.query.lib, route.query.dir, route.query.file, route.query.doc],
+  () => {
+    if (syncingQuery || pageState.value !== 'ready') return;
+    const qFile = typeof route.query.file === 'string' ? route.query.file : '';
+    const qLib = typeof route.query.lib === 'string' ? route.query.lib : '';
+    const qDir = typeof route.query.dir === 'string' ? route.query.dir : '';
+    const qSpace = typeof route.query.space === 'string' ? route.query.space : '';
+    const qDoc = typeof route.query.doc === 'string' ? route.query.doc : '';
+    if (
+      !qDoc &&
+      qSpace === space.value &&
+      qLib === libId.value &&
+      qDir === prefix.value &&
+      qFile === selectedDocId.value
+    ) {
+      return;
+    }
+    void applyRoute();
+  },
+);
 
 function onGlobalKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;

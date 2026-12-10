@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
 func TestTool_Call_showFn(t *testing.T) {
@@ -580,13 +582,13 @@ func TestTool_Call_nilBridge(t *testing.T) {
 	}
 }
 
-func TestTool_StreamableCall_returnsError(t *testing.T) {
+func TestTool_NotStreamable(t *testing.T) {
 	b := &stubBridge{}
 	ts := NewToolset(b)
-	toolImpl := ts[0].(*tool)
-	_, err := toolImpl.StreamableCall(context.Background(), []byte(`{}`))
-	if err == nil {
-		t.Fatal("expected error for StreamableCall")
+	for _, item := range ts {
+		if _, ok := any(item).(trpctool.StreamableTool); ok {
+			t.Fatalf("kanban tool %q must not implement StreamableTool", item.Declaration().Name)
+		}
 	}
 }
 

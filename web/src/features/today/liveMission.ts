@@ -7,6 +7,7 @@
  * 3. 状态仅由左侧色条与简洁文字表达，不叠加重复状态点；缺失指标保持 null（界面示 —）。
  */
 import type { InboxAction, InboxItemRow } from '../approval/api';
+import type { Step } from '../chat/v2Types';
 import type { CodingTask, CodingTaskEvent } from '../../services/kratos/agentbridge/v1/index';
 import type { Board, BoardAgent, CompanyNode } from '../company/tree';
 import { toolIcon } from '../fleet/toolIcons';
@@ -90,6 +91,8 @@ export interface MissionAgentNode {
   contextMaxTokens: number | null;
   reasoning: string;
   streamLines: string[];
+  /** 编码任务挂起的权限门审批 ID（用于原位批准或拒绝） */
+  pendingApprovalId?: string;
   /** 仅存放真实工具/命令/权限门调用，不塞汇报理由占位项 */
   tools: MissionToolSpan[];
   /** 与该 Agent 的实时内嵌对话记录 */
@@ -129,6 +132,8 @@ export interface AgentTraceSnapshot {
   sessionId?: string;
   model?: string;
   status?: MissionStatus;
+  tokensPerSec?: number | null;
+  pendingApprovalId?: string;
   progressPct?: number;
   contextRatio?: number | null;
   contextUsedTokens?: number | null;
@@ -162,11 +167,17 @@ const CODING_TOOL_META: Record<string, { name: string; iconId: string }> = {
   codebuddy: { name: 'WorkBuddy', iconId: 'codebuddy' },
   workbuddy: { name: 'WorkBuddy', iconId: 'codebuddy' },
   wb: { name: 'WorkBuddy', iconId: 'codebuddy' },
+  cursor: { name: 'Cursor CLI', iconId: 'cursor' },
+  doubao: { name: '豆包 CLI', iconId: 'doubao' },
   deepseek: { name: 'DeepSeek', iconId: 'deepseek' },
   ds: { name: 'DeepSeek', iconId: 'deepseek' },
   gemini: { name: 'Gemini CLI', iconId: 'gemini' },
   grok: { name: 'Grok', iconId: 'grok' },
   gk: { name: 'Grok', iconId: 'grok' },
+  qwen: { name: 'Qwen CLI', iconId: 'qwen' },
+  trae: { name: 'Trae', iconId: 'trae' },
+  kimi: { name: 'Kimi CLI', iconId: 'kimi' },
+  copilot: { name: 'Copilot CLI', iconId: 'copilot' },
 };
 
 /** 识别不可读的内部 Agent ID / 键名（如 __company_lead_xxx__、UUID、下划线编码键），绝不向界面直出 */
@@ -623,31 +634,131 @@ export function sessionTreeToAgents(
   return out;
 }
 
-/** 将 ACP 编程任务事件转换为工具/步骤快照 */
+/** 估算流式增量文本的近似 Token 数（兼顾中文/英文/代码混合场景） */
+export function estimateTextTokens(text: string): number {
+  if (!text) return 0;
+  let cjk = 0;
+  let other = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0x4e00 && code <= 0x9fff) cjk += 1;
+    else other += 1;
+  }
+  return Math.max(1, Math.round(cjk * 0.65 + other * 0.25));
+}
+
+function stringifyStepPayload(val: unknown): string {
+  if (val == null) return '';
+  if (typeof val === 'string') return val.trim();
+  try {
+    return JSON.stringify(val, null, 2);
+  } catch {
+    return String(val);
+  }
+}
+
+/** 将 WebSocket v2 实时 Step 事件转换为面板工具/权限门调用节点 */
+export function v2StepToToolSpan(step: Step): MissionToolSpan | null {
+  const toolName = (step.ToolName ?? '').trim();
+  const isGate = step.Kind === 'confirm' || step.Status === 'tool_blocked' || step.Status === 'awaiting_input';
+  if (!toolName && step.Kind !== 'action' && !isGate) return null;
+
+  const name = toolName || (isGate ? 'permission_gate' : (step.Content ?? '').trim().slice(0, 48) || 'tool_call');
+  const lower = name.toLowerCase();
+  const kind: MissionToolKind = isGate
+    ? 'gate'
+    : lower.startsWith('mcp:') || lower.startsWith('mcp_')
+      ? 'mcp'
+      : lower.startsWith('skill:') || lower.startsWith('skill_')
+        ? 'skill'
+        : lower.includes('bash') || lower.includes('pty') || lower.includes('shell') || lower.includes('exec')
+          ? 'pty'
+          : lower.includes('edit') || lower.includes('write') || lower.includes('patch')
+            ? 'diff'
+            : 'tool';
+
+  const status: MissionStatus =
+    step.Status === 'failed' || Boolean(step.ToolErrorCode)
+      ? 'alert'
+      : isGate
+        ? 'watch'
+        : step.Status === 'running' || step.Status === 'tool_running' || step.Status === 'pending'
+          ? 'running'
+          : 'ok';
+
+  let durationMs: number | null = step.ToolDurationMs > 0 ? step.ToolDurationMs : null;
+  if (durationMs === null && step.StartedAt) {
+    const startMs = new Date(step.StartedAt).getTime();
+    const endMs = step.CompletedAt ? new Date(step.CompletedAt).getTime() : Date.now();
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+      durationMs = Math.round(endMs - startMs);
+    }
+  }
+
+  return {
+    id: step.ID || step.ToolCallID || `step-${step.Seq}`,
+    name,
+    kind,
+    status,
+    durationMs,
+    occurredAt: step.StartedAt || step.UpdatedAt || '',
+    inputJson: stringifyStepPayload(step.ToolArgs),
+    outputText: stringifyStepPayload(step.ToolResult) || (step.Content ?? '').trim(),
+    tags: step.ToolErrorCode ? [step.ToolErrorCode] : [],
+  };
+}
+
+/** 将 ACP 编程任务事件转换为工具/步骤快照（自动推算步骤耗时与活跃流式速率） */
 export function codingEventsToTrace(task: CodingTask | null, events: readonly CodingTaskEvent[]): AgentTraceSnapshot {
   const tools: MissionToolSpan[] = [];
   const streamLines: string[] = [];
   let reasoning = task?.summary || task?.prompt || '';
+  const nowMs = Date.now();
+  let recentTokens = 0;
+  let earliestRecentMs = Number.POSITIVE_INFINITY;
 
-  for (const ev of events) {
+  for (let i = 0; i < events.length; i += 1) {
+    const ev = events[i]!;
     const kind = (ev.kind ?? '').toLowerCase();
     const title = (ev.title ?? '').trim();
     const text = (ev.text ?? '').trim();
     if (kind === 'heartbeat') continue;
+
+    const evMs = ev.createdAt ? new Date(ev.createdAt).getTime() : NaN;
+    if (Number.isFinite(evMs) && nowMs - evMs <= 6_000 && (text || title)) {
+      recentTokens += estimateTextTokens(text || title);
+      if (evMs < earliestRecentMs) earliestRecentMs = evMs;
+    }
+
     if (kind.includes('tool') || kind.includes('plan') || kind.includes('perm') || kind.includes('err')) {
+      const isLast = i === events.length - 1;
       const spanStatus: MissionStatus = kind.includes('err')
         ? 'alert'
         : kind.includes('perm')
           ? 'watch'
-          : task?.status === 'running' && ev === events.at(-1)
+          : task?.status === 'running' && isLast
             ? 'running'
             : 'ok';
+
+      let durationMs: number | null = null;
+      if (Number.isFinite(evMs)) {
+        const nextEv = events[i + 1];
+        const nextMs = nextEv?.createdAt
+          ? new Date(nextEv.createdAt).getTime()
+          : spanStatus === 'running'
+            ? nowMs
+            : NaN;
+        if (Number.isFinite(nextMs) && nextMs > evMs) {
+          durationMs = Math.round(nextMs - evMs);
+        }
+      }
+
       tools.push({
         id: ev.id || `cev-${ev.seq ?? tools.length}`,
         name: title || kind,
         kind: kind.includes('perm') ? 'gate' : kind.includes('plan') ? 'step' : 'pty',
         status: spanStatus,
-        durationMs: null,
+        durationMs,
         occurredAt: ev.createdAt ?? '',
         inputJson: '',
         outputText: text || title,
@@ -674,8 +785,16 @@ export function codingEventsToTrace(task: CodingTask | null, events: readonly Co
             ? 'ok'
             : 'idle';
 
+  let tokensPerSec: number | null = null;
+  if (mappedStatus === 'running' && recentTokens > 0 && Number.isFinite(earliestRecentMs)) {
+    const windowSec = Math.max(0.8, (nowMs - earliestRecentMs) / 1000);
+    tokensPerSec = Math.max(1, Math.min(160, Math.round(recentTokens / windowSec)));
+  }
+
   return {
     status: mappedStatus,
+    tokensPerSec,
+    pendingApprovalId: task?.pendingApprovalId || '',
     activity: task?.lastExcerpt || tools.at(-1)?.name || task?.summary || '',
     reasoning,
     streamLines: streamLines.slice(-10),
@@ -764,11 +883,21 @@ function applyTraceToAgent(
               : 18
       : base.progressPct);
 
+  const tokensPerSec =
+    effective?.tokensPerSec !== undefined
+      ? effective.tokensPerSec
+      : nextStatus !== 'running'
+        ? null
+        : base.tokensPerSec;
+
   return {
     ...base,
     sessionId,
     model: effective?.model || base.model,
     status: nextStatus,
+    tokensPerSec,
+    pendingApprovalId:
+      effective?.pendingApprovalId !== undefined ? effective.pendingApprovalId : base.pendingApprovalId,
     activity,
     progressPct,
     costMicroUsd: effective?.costMicroUsd ?? base.costMicroUsd,
@@ -804,15 +933,25 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
     return normAgentsCache;
   };
 
-  // 1. 实时交办与编码运行任务
+  // 1. 实时交办与编码运行任务（同项目并行多路编码 Agent 自动聚合为一张多 Agent 协同任务卡）
+  const groupedCodingIdxByProject = new Map<string, number>();
+  const projectCodingCounts = new Map<string, number>();
+  for (const del of input.delegatedRows) {
+    const cTask = codingById.get(del.codingTaskId || del.id);
+    const proj = cTask?.projectName?.trim() || '';
+    if (proj) projectCodingCounts.set(proj, (projectCodingCounts.get(proj) ?? 0) + 1);
+  }
+
   for (const del of input.delegatedRows) {
     const missionId = `del:${del.id}`;
-    const coding = codingById.get(del.id) ?? null;
+    const coding = codingById.get(del.codingTaskId || del.id) ?? null;
     const status: MissionStatus =
       del.state === 'running' ? 'running' : del.state === 'stuck' ? (del.waiting ? 'watch' : 'alert') : 'watch';
 
-    const rawKey = coding?.agentKey || del.agentKey || '';
-    const byIdHit = del.assigneeId ? input.agentById.get(del.assigneeId) : undefined;
+    const rawKey =
+      coding?.agentKey || (del.assigneeKind === 'tool' ? del.assigneeId || '' : '') || del.agentKey || '';
+    const byIdHit =
+      del.assigneeKind !== 'tool' && del.assigneeId ? input.agentById.get(del.assigneeId) : undefined;
     const resolved = byIdHit
       ? {
           id: byIdHit.id,
@@ -823,7 +962,7 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
           contextWindow: byIdHit.contextWindow,
           isCodingTool: false,
         }
-      : humanizeAgentKey(rawKey, input.agentByKey);
+      : humanizeAgentKey(rawKey.replace(/^fleet:/, ''), input.agentByKey, del.agentKey);
 
     const fallbackTools: MissionToolSpan[] = [];
     if (coding && (coding.worktreeBranch || coding.lastExcerpt || coding.error)) {
@@ -844,57 +983,87 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
     const activeSid = del.sessionId || coding?.sessionId || '';
     const agentTraceKeys: string[] = [];
     if (coding?.id) agentTraceKeys.push(`coding:${coding.id}`);
-    if (del.sessionId) agentTraceKeys.push(`session:${del.sessionId}`);
+    if (activeSid) agentTraceKeys.push(`session:${activeSid}`);
     if (resolved.id) agentTraceKeys.push(`agent:${resolved.id}`);
 
-    const agents: MissionAgentNode[] = [
-      {
-        id: `${missionId}:ag:0`,
-        agentId: resolved.id,
-        sessionId: activeSid,
-        codingTaskId: coding?.id ?? '',
-        rawKey: byIdHit?.key || rawKey,
-        displayName: resolved.name,
-        deptName: '',
-        avatarIcon: resolved.avatarIcon,
-        toolLogoSrc: resolved.toolLogoSrc,
-        role: resolved.isCodingTool ? 'coding_worker' : 'specialist',
-        model: resolved.model || '—',
-        status,
-        tokensPerSec: null,
-        activity: rawAct !== del.title ? rawAct : '',
-        progressPct: status === 'running' ? 64 : status === 'alert' ? 45 : 82,
-        callsToday: coding?.progressCount ?? null,
-        costMicroUsd: null,
-        contextRatio: null,
-        contextUsedTokens: null,
-        contextMaxTokens: resolved.contextWindow ?? null,
-        reasoning: coding?.summary || coding?.prompt || del.detail || '',
-        streamLines: coding?.lastExcerpt ? [coding.lastExcerpt] : [],
-        tools: fallbackTools,
-        messages: [],
-      },
-    ];
+    const agentNode: MissionAgentNode = {
+      id: `${missionId}:ag:0`,
+      agentId: resolved.id,
+      sessionId: activeSid,
+      codingTaskId: coding?.id ?? '',
+      rawKey: byIdHit?.key || rawKey,
+      displayName: resolved.name,
+      deptName: '',
+      avatarIcon: resolved.avatarIcon,
+      toolLogoSrc: resolved.toolLogoSrc,
+      role: resolved.isCodingTool ? 'coding_worker' : 'specialist',
+      model: resolved.model || '—',
+      status,
+      tokensPerSec: null,
+      pendingApprovalId: coding?.pendingApprovalId ?? '',
+      activity: rawAct !== del.title ? rawAct : '',
+      progressPct: status === 'running' ? 64 : status === 'alert' ? 45 : 82,
+      callsToday: coding?.progressCount ?? null,
+      costMicroUsd: null,
+      contextRatio: null,
+      contextUsedTokens: null,
+      contextMaxTokens: resolved.contextWindow ?? null,
+      reasoning: coding?.summary || coding?.prompt || del.detail || '',
+      streamLines: coding?.lastExcerpt ? [coding.lastExcerpt] : [],
+      tools: fallbackTools,
+      messages: [],
+    };
 
+    const projName = coding?.projectName?.trim() || '';
+    if (projName && (projectCodingCounts.get(projName) ?? 0) > 1) {
+      const existingIdx = groupedCodingIdxByProject.get(projName);
+      if (existingIdx !== undefined) {
+        const targetRec = out[existingIdx]!;
+        // 若同名编码工具多 worktree 并行，补充分支后缀区分
+        if (
+          coding?.worktreeBranch &&
+          targetRec.mission.agents.some((existing) => existing.displayName === agentNode.displayName)
+        ) {
+          agentNode.displayName = `${agentNode.displayName} (${coding.worktreeBranch})`;
+        }
+        targetRec.mission.agents.push(agentNode);
+        targetRec.agentMetas.push({ traceKeys: agentTraceKeys, fallbackTools, dedupTitle: del.title });
+        for (const wk of agentTraceKeys) {
+          if (!targetRec.watchKeys.includes(wk)) targetRec.watchKeys.push(wk);
+        }
+        if (status === 'running' || (status === 'alert' && targetRec.mission.status !== 'running')) {
+          targetRec.mission.status = status;
+          targetRec.mission.diagnosisKind = status === 'running' ? 'delegated_running' : 'delegated_stuck';
+        }
+        continue;
+      }
+      groupedCodingIdxByProject.set(projName, out.length);
+    }
+
+    const agents: MissionAgentNode[] = [agentNode];
     const rawSummary = coding?.error || coding?.summary || del.detail || '';
     const { errorCode, cleanText } = extractSummaryParts(rawSummary !== del.title ? rawSummary : '');
     const diagKind: MissionDiagnosisKind =
       del.state === 'running' ? 'delegated_running' : del.state === 'review' ? 'delegated_review' : 'delegated_stuck';
     const treeKey = del.sessionId ? `tree:${del.sessionId}` : '';
     const watchKeys = treeKey ? [treeKey, ...agentTraceKeys] : [...agentTraceKeys];
+    const displayTitle =
+      projName && (projectCodingCounts.get(projName) ?? 0) > 1 && !del.title.includes(projName)
+        ? `${del.title} · ${projName}`
+        : del.title;
 
     out.push({
       mission: {
         id: missionId,
         origin: 'delegated',
-        title: del.title,
+        title: displayTitle,
         summary: cleanText,
         errorCode,
         diagnosisKind: diagKind,
-        lineName: coding?.projectName || '',
+        lineName: projName,
         status,
         riskLevel: status === 'alert' ? 'high' : status === 'watch' ? 'medium' : 'low',
-        source: coding ? 'coding_task' : 'delegated',
+        source: coding || del.assigneeKind === 'tool' ? 'coding_task' : 'delegated',
         kind: del.state,
         requester: '',
         createdAt: coding?.createdAt || del.at,
@@ -1216,7 +1385,14 @@ export function applyMissionTraces(
         agents: nextAgents,
       };
     } else if (nextAgents !== rec.mission.agents) {
-      nextMission = { ...rec.mission, agents: nextAgents };
+      const derivedStatus: MissionStatus = nextAgents.some((a) => a.status === 'running')
+        ? 'running'
+        : nextAgents.some((a) => a.status === 'alert')
+          ? 'alert'
+          : nextAgents.some((a) => a.status === 'watch')
+            ? 'watch'
+            : rec.mission.status;
+      nextMission = { ...rec.mission, status: derivedStatus, agents: nextAgents };
     }
 
     out[i] = nextMission;

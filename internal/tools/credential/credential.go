@@ -162,10 +162,6 @@ func (t *tool) Call(ctx context.Context, args []byte) (any, error) {
 	}, nil
 }
 
-func (t *tool) StreamableCall(ctx context.Context, _ []byte) (*trpctool.StreamReader, error) {
-	return nil, apierror.BadRequest(apierror.DomainTool, t.name+": credential tools are not streamable")
-}
-
 func firstNonEmpty(a, b string) string {
 	if strings.TrimSpace(a) != "" {
 		return strings.TrimSpace(a)

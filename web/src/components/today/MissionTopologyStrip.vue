@@ -1,14 +1,12 @@
 <template>
   <section class="tm-topo" :class="{ 'tm-topo--paused': paused }" :aria-label="t('today.mission.topoAria')">
-    <!-- 顶部光学地平线与底层折射光斑（让半透玻璃卡片透出真实折射层次） -->
+    <!-- 顶部光学地平线 -->
     <span class="tm-topo__horizon" aria-hidden="true" />
-    <span class="tm-topo__orb tm-topo__orb--a" aria-hidden="true" />
-    <span class="tm-topo__orb tm-topo__orb--b" aria-hidden="true" />
 
     <div class="tm-topo__stage" role="group" :aria-label="mission.title">
       <!-- 态 A：多 Agent 协同拓扑（统筹主脑 ──▶ 多路子 Agent / 部门主管 ──▶ 拍板汇总门） -->
       <div v-if="workers.length > 0" class="tm-topo__grid">
-        <!-- 左端：统筹主脑卡片 -->
+        <!-- 左端：统筹主脑卡片（若存在主脑角色）或并列协同触发源卡片（如多路编码工具并行） -->
         <div class="tm-topo__col tm-topo__col--side">
           <button
             v-if="leadAgent"
@@ -33,6 +31,29 @@
               class="tm-topo__port tm-topo__port--right"
               :class="{
                 'tm-topo__port--active': isLeadSelected || hasSelectedWorker || hasRunningWorker,
+              }"
+              aria-hidden="true"
+            />
+          </button>
+
+          <button
+            v-else
+            type="button"
+            class="tm-topo__card tm-topo__card--anchor tm-topo__card--ok"
+            :title="`${triggerLabel} · ${engineLabel}`"
+            @click="emit('selectTask')"
+          >
+            <span class="tm-topo__card-top">
+              <span class="tm-topo__label">{{ triggerLabel }}</span>
+              <span class="tm-topo__dot" aria-hidden="true" />
+            </span>
+            <span class="tm-topo__card-foot">
+              <span class="tm-topo__meta" translate="no">{{ engineLabel }}</span>
+            </span>
+            <span
+              class="tm-topo__port tm-topo__port--right"
+              :class="{
+                'tm-topo__port--active': hasSelectedWorker || hasRunningWorker,
               }"
               aria-hidden="true"
             />
@@ -152,7 +173,7 @@
           <button
             type="button"
             class="tm-topo__card tm-topo__card--anchor tm-topo__card--gate"
-            :class="[`tm-topo__card--${mission.status}`, { 'tm-topo__card--selected': isGateSelected }]"
+            :class="[`tm-topo__card--${gateStatus}`, { 'tm-topo__card--selected': isGateSelected }]"
             :aria-pressed="isGateSelected"
             :title="`${t('today.mission.gateShort')} · ${gateSubLabel}`"
             @click="emit('selectTask')"
@@ -163,8 +184,8 @@
               class="tm-topo__port tm-topo__port--left"
               :class="{
                 'tm-topo__port--active': isGateSelected || hasSelectedWorker || hasRunningWorker,
-                'tm-topo__port--warn': mission.status === 'watch' && !isGateSelected,
-                'tm-topo__port--alert': mission.status === 'alert',
+                'tm-topo__port--warn': gateStatus === 'watch' && !isGateSelected,
+                'tm-topo__port--alert': gateStatus === 'alert',
               }"
               aria-hidden="true"
             />
@@ -350,11 +371,19 @@ const emit = defineEmits<{
 
 const { t, te } = useI18n();
 
-const leadAgent = computed(() => props.mission.agents[0] ?? null);
-const workers = computed(() => props.mission.agents.slice(1, 5));
+// 若多 Agent 中首节点并非统筹主脑（如 Claude Code + Codex 多 worktree 并行对等协作），全部作为并行中段节点绘制，避免误画为上下级串联
+const hasExplicitLead = computed(() => props.mission.agents.length > 1 && props.mission.agents[0]?.role === 'lead');
+const leadAgent = computed(() => {
+  if (props.mission.agents.length <= 1) return props.mission.agents[0] ?? null;
+  return hasExplicitLead.value ? (props.mission.agents[0] ?? null) : null;
+});
+const workers = computed(() => {
+  if (props.mission.agents.length <= 1) return [];
+  return hasExplicitLead.value ? props.mission.agents.slice(1, 5) : props.mission.agents.slice(0, 4);
+});
 
 const isLeadSelected = computed(
-  () => Boolean(leadAgent.value) && props.selectedAgentId === leadAgent.value.id && props.selectionKind !== 'task',
+  () => Boolean(leadAgent.value && props.selectedAgentId === leadAgent.value.id) && props.selectionKind !== 'task',
 );
 const isGateSelected = computed(() => props.selectionKind === 'task');
 const hasSelectedWorker = computed(() => workers.value.some((w) => isWorkerSelected(w)));
@@ -390,7 +419,13 @@ const singleAgentMeta = computed(() => {
   return statusShort(ag);
 });
 
-const gateSubLabel = computed(() => statusText(props.mission.status));
+const gateStatus = computed<MissionStatus>(() => {
+  if (props.mission.status === 'alert' || workers.value.some((w) => w.status === 'alert')) return 'alert';
+  if (props.mission.status === 'watch' || workers.value.some((w) => w.status === 'watch')) return 'watch';
+  return props.mission.status;
+});
+
+const gateSubLabel = computed(() => statusText(gateStatus.value));
 
 function isWorkerSelected(worker: MissionAgentNode): boolean {
   return props.selectedAgentId === worker.id && props.selectionKind !== 'task';
@@ -493,30 +528,6 @@ function statusShort(agent: MissionAgentNode): string {
     transparent 100%
   );
   pointer-events: none;
-}
-
-/* 底层透射光斑：横跨卡片边缘下方，透过清透玻璃产生柔和色彩折射 */
-.tm-topo__orb {
-  position: absolute;
-  border-radius: var(--nt-radius-pill);
-  pointer-events: none;
-  filter: blur(24px);
-}
-
-.tm-topo__orb--a {
-  top: -12px;
-  left: 14%;
-  width: 220px;
-  height: 112px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--nt-accent) 30%, transparent) 0%, transparent 70%);
-}
-
-.tm-topo__orb--b {
-  right: 12%;
-  bottom: -18px;
-  width: 240px;
-  height: 120px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--nt-accent-2) 30%, transparent) 0%, transparent 70%);
 }
 
 .tm-topo__stage {
@@ -1176,7 +1187,6 @@ function statusShort(agent: MissionAgentNode): string {
   box-shadow: none;
 }
 
-:global(html[data-visual-quality='eco']) .tm-topo__orb,
 :global(html[data-visual-quality='eco']) .tm-topo__card::before,
 :global(html[data-visual-quality='eco']) .tm-topo__card--selected::after,
 :global(html[data-visual-quality='eco']) .tm-topo__wire-glow,

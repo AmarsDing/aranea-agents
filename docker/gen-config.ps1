@@ -40,15 +40,20 @@ $t = [IO.File]::ReadAllText($src, [Text.Encoding]::UTF8)
 $t = [regex]::Replace($t, '(?m)^(\s*min_ready:\s*)\d+[^\r\n]*', '${1}-1                # 不预热：用时才建、用完即删')
 
 if ($Target -eq 'host') {
-  # 宿主机上有运行台（能在本机开终端），所以只绑回环，不对局域网开放
-  $t = $t.Replace('0.0.0.0:8800', '127.0.0.1:8810')
-  $t = $t.Replace('0.0.0.0:9900', '127.0.0.1:9910')
-  $t = $t.Replace('0.0.0.0:8802', '127.0.0.1:8812')
+  # 宿主机上有运行台（能在本机开终端），统一号段 9310-9350，只绑回环不对局域网开放（HTTP 9320 / gRPC 9321 / WS 9322）
+  $t = $t.Replace('0.0.0.0:8800', '127.0.0.1:9320')
+  $t = $t.Replace('0.0.0.0:9900', '127.0.0.1:9321')
+  $t = $t.Replace('0.0.0.0:8802', '127.0.0.1:9322')
   $t = $t.Replace('./bin/logs', './docker/volumes/logs')
   # 日志已落文件；stdout 由 host.ps1 收进一个每次启动覆盖的小文件，只留启动报错和 panic
   $t = $t.Replace('stdout_enabled: true', 'stdout_enabled: false')
   [IO.File]::WriteAllText($dst, $t, (New-Object System.Text.UTF8Encoding($false)))
-  Write-Host "宿主机配置已生成: $dst" -ForegroundColor Green
+  # 同步从 web\nginx.conf 生成宿主机模式专用 nginx.conf（反代上游指向宿主机 9320）
+  $nginxSrc = Join-Path $repo 'web\nginx.conf'
+  $nginxDst = Join-Path $dstDir 'nginx.conf'
+  $nginxText = [IO.File]::ReadAllText($nginxSrc, [Text.Encoding]::UTF8).Replace('http://aranea-admin:8810', 'http://aranea-admin:9320')
+  [IO.File]::WriteAllText($nginxDst, $nginxText, (New-Object System.Text.UTF8Encoding($false)))
+  Write-Host "宿主机配置已生成: $dst (nginx: $nginxDst)" -ForegroundColor Green
   return
 }
 

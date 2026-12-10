@@ -64,8 +64,10 @@ describe('看板总览（一张图管全部公司）', () => {
     expect(folded.emitted('toggleCompany')).toEqual([['电商公司']]);
   });
 
-  it('部门展开后列出 Agent；点公司、部门、Agent 都发出选中', async () => {
+  it('部门展开后列出 Agent；点公司、部门均同时触发选中与展开/收起切换，不再渲染独立折叠按钮', async () => {
     const wrapper = mountTree([], ['运营部']);
+    expect(wrapper.find('.kb-fold').exists()).toBe(false);
+    expect(wrapper.find('.kb-cyber-core').exists()).toBe(true);
     expect(wrapper.findAll('.kb-agent__name').map((el) => el.text())).toEqual(['店长甲']);
     expect(wrapper.find('.kb-agent__val').text()).toBe('拍板 1');
     await wrapper.get('.kb-co__body').trigger('click');
@@ -78,6 +80,8 @@ describe('看板总览（一张图管全部公司）', () => {
       ['agent:电商公司:运营部:a1'],
       ['me'],
     ]);
+    expect(wrapper.emitted('toggleCompany')).toEqual([['电商公司']]);
+    expect(wrapper.emitted('toggleDept')).toEqual([['运营部']]);
   });
 });
 
@@ -146,16 +150,22 @@ describe('总经理巡视 / 汇报（后端 org-graph 给出 gm 时）', () => {
     ],
   };
 
-  it('公司卡写巡视与汇报的时间，两小时内巡视过雷达才转；定时任务停了写「没在巡视」', () => {
+  it('公司卡右上展示 Token 计数与花费，并以最严重状态指示灯替代文字标签', () => {
     const wrapper = mount(CompanyTree, {
       props: { board: withGm, now, selected: '', folded: new Set<string>(), opened: new Set<string>() },
       global: { plugins: [i18n], stubs },
     });
-    const lines = wrapper.findAll('.kb-ceo__time').map((el) => el.text());
-    expect(lines).toEqual(['巡视 08:10 · 汇报 08:20 → 12:20', '没在巡视']);
-    const radars = wrapper.findAll('.kb-radar');
-    expect(radars[0]!.classes()).toContain('kb-radar--on');
-    expect(radars[1]!.classes()).not.toContain('kb-radar--on');
+    expect(wrapper.find('.kb-ceo').exists()).toBe(false);
+    expect(wrapper.find('.kb-co__body .kb-state').exists()).toBe(false);
+    const topStats = wrapper.findAll('.kb-co__top-stats').map((el) => el.text().replace(/\s+/g, ''));
+    expect(topStats).toHaveLength(2);
+    expect(topStats[0]).toContain('0tok');
+    expect(topStats[0]).toContain('$0');
+    const lamps = wrapper.findAll('.kb-status-lamp');
+    expect(lamps).toHaveLength(2);
+    // 第一家公司有 1 件待拍板 → warn 灯；第二家公司有 1 件运行中 → run 灯
+    expect(lamps[0]!.classes()).toContain('kb-status-lamp--warn');
+    expect(lamps[1]!.classes()).toContain('kb-status-lamp--run');
   });
 
   it('公司检视栏顶部是总经理最近汇报：结论、理由，未读时指向收件箱', () => {

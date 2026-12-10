@@ -78,7 +78,60 @@ async function loadUsage(): Promise<UsageInput[]> {
   const rows = await listTopAgentUsage({ range: 'today', limit: USAGE_LIMIT });
   return rows
     .filter((row) => row.agent_id)
-    .map((row) => ({ agentId: row.agent_id, calls: row.call_count, costMicro: row.total_cost_micro_usd }));
+    .map((row) => ({
+      agentId: row.agent_id,
+      calls: row.call_count,
+      tokens: row.total_tokens,
+      costMicro: row.total_cost_micro_usd,
+    }));
+}
+
+/** 若后端 org-graph 尚未重编返回 tokens 字段，由前端今日用量表按 agent_id 补齐并向上汇总。 */
+function backfillBoardTokens(board: Board, usageRows: readonly UsageInput[]): Board {
+  if (!usageRows.length) return board;
+  const hasNativeTokens =
+    (board.me.tokens ?? 0) > 0 || board.companies.some((c) => (c.tokens ?? 0) > 0);
+  if (hasNativeTokens) return board;
+  const tokById = new Map(usageRows.map((u) => [u.agentId, u.tokens ?? 0]));
+  let meTokens = 0;
+  const seenMe = new Set<string>();
+  const companies = board.companies.map((co) => {
+    const seenCo = new Set<string>();
+    let coTokens = 0;
+    const patchAgent = (a: typeof co.ceo) => {
+      if (!a) return null;
+      const tok = a.tokens || tokById.get(a.id) || 0;
+      if (!seenCo.has(a.id)) {
+        seenCo.add(a.id);
+        coTokens += tok;
+      }
+      if (!seenMe.has(a.id)) {
+        seenMe.add(a.id);
+        meTokens += tok;
+      }
+      return { ...a, tokens: tok };
+    };
+    const ceo = patchAgent(co.ceo);
+    const depts = co.depts.map((d) => {
+      const seenDept = new Set<string>();
+      let deptTokens = 0;
+      const agents = d.agents.map((ag) => {
+        const patched = patchAgent(ag)!;
+        if (!seenDept.has(patched.id)) {
+          seenDept.add(patched.id);
+          deptTokens += patched.tokens;
+        }
+        return patched;
+      });
+      const lead = d.lead ? (agents.find((x) => x.id === d.lead?.id) ?? patchAgent(d.lead)) : null;
+      return { ...d, lead, agents, tokens: d.tokens || deptTokens };
+    });
+    return { ...co, ceo, depts, tokens: co.tokens || coTokens };
+  });
+  return {
+    companies,
+    me: { ...board.me, tokens: board.me.tokens || meTokens },
+  };
 }
 
 export function useCompanyTree() {
@@ -103,11 +156,16 @@ export function useCompanyTree() {
   async function refresh(): Promise<void> {
     lastRefresh = Date.now();
     // 后端一次拼好的图（含总经理巡视 / 汇报）优先；读不到（含旧后端 404）回落到下面的七接口拼装。
-    const [graphRes, signalRes] = await Promise.allSettled([fetchOrgGraph(), fetchCompanySnapshot()]);
+    const [graphRes, signalRes, usageRes] = await Promise.allSettled([
+      fetchOrgGraph(),
+      fetchCompanySnapshot(),
+      loadUsage(),
+    ]);
     if (signalRes.status === 'fulfilled') signals.value = signalRes.value.anomalies ?? [];
     if (graphRes.status === 'fulfilled') {
       const { companies, me, partial: graphPartial } = graphRes.value;
-      graph.value = { companies, me };
+      const rawBoard: Board = { companies, me };
+      graph.value = usageRes.status === 'fulfilled' ? backfillBoardTokens(rawBoard, usageRes.value) : rawBoard;
       nowIso.value = new Date().toISOString();
       partial.value = [...(graphPartial ?? []), ...(signalRes.status === 'rejected' ? (['signals'] as const) : [])];
       status.value = 'ok';

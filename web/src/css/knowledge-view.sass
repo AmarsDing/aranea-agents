@@ -1,0 +1,1483 @@
+// AI 底座 › 能力 › 知识库（/knowledge）2026-12-08 界面重设计。类名前缀 kbv-。
+// 版面：一条工具栏 → 一个视图占满剩余高度；面板内部滚动，标题栏 36px（AGENTS.md §6 第 21 条）。
+// 颜色只用 --nt-*：冰青 = 可操作 / 当前对象；淡紫 = 模型产出的内容（实体）；钢蓝 = 数据；
+// 青绿 = 检索路径；琥珀 / 红 = 要人处理。间距取 --nt-space-*，圆角取 --nt-radius-*。
+// 材质：一级面板用半透明毛玻璃（--nt-glass-panel），表格等数据块用 --nt-data-bg 实底。
+
+// ───────── 通用 ─────────
+.kbv-num
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+
+.kbv-muted
+  color: var(--nt-text-3)
+
+.kbv-up
+  color: var(--nt-success)
+
+.kbv-down
+  color: var(--nt-danger)
+
+.kbv-on
+  background: var(--nt-tab-active-bg)
+  color: var(--nt-accent)
+
+.kbv-panel
+  display: flex
+  flex-direction: column
+  min-width: 0
+  min-height: 0
+  overflow: hidden
+  background: var(--nt-glass-panel, var(--nt-bg-1))
+  border: 1px solid var(--nt-glass-border, var(--nt-border-1))
+  border-radius: var(--nt-radius-l)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight, transparent)
+  backdrop-filter: var(--nt-glass-filter, none)
+
+// 节能档：不做模糊，换成实底
+html[data-visual-quality='eco'] .kbv-panel
+  background: var(--nt-bg-1)
+  backdrop-filter: none
+
+.kbv-panel__head
+  flex: none
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  height: 36px
+  padding: 0 var(--nt-space-2) 0 var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-0)
+
+.kbv-panel__title
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-panel)
+  font-weight: 600
+  line-height: 1.35
+  white-space: nowrap
+
+.kbv-panel__count
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.kbv-panel__sp
+  flex: 1 1 auto
+
+.kbv-panel__scroll
+  flex: 1
+  min-height: 0
+  overflow: auto
+
+.kbv-dot
+  flex: none
+  display: inline-block
+  width: 8px
+  height: 8px
+  border-radius: var(--nt-radius-pill)
+  background: var(--nt-info)
+
+  &--ok
+    background: var(--nt-success)
+
+  &--busy
+    background: var(--nt-accent)
+
+  &--wait
+    background: var(--nt-text-3)
+
+  &--err
+    background: var(--nt-danger)
+
+  &--warn
+    background: var(--nt-warn)
+
+  &--topic
+    background: var(--nt-accent-2)
+
+  &--doc
+    background: var(--nt-text-1)
+
+// 实体的记号：菱形
+.kbv-dia
+  flex: none
+  display: inline-block
+  width: 8px
+  height: 8px
+  border-radius: 1px
+  background: var(--nt-ai)
+  transform: rotate(45deg)
+
+  &--lg
+    width: 10px
+    height: 10px
+    margin-right: var(--nt-space-2)
+
+.kbv-ring
+  flex: none
+  display: inline-block
+  width: 8px
+  height: 8px
+  border: 1.5px solid var(--nt-text-3)
+  border-radius: var(--nt-radius-pill)
+
+.kbv-ty
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
+  white-space: nowrap
+
+.kbv-badge
+  display: inline-block
+  min-width: 16px
+  height: 16px
+  padding: 0 var(--nt-space-1)
+  border-radius: var(--nt-radius-pill)
+  background: color-mix(in srgb, var(--nt-warn) 22%, transparent)
+  color: var(--nt-warn)
+  font: var(--nt-fs-micro)/16px var(--nt-font-mono)
+  text-align: center
+
+.kbv-kbd
+  padding: 0 var(--nt-space-1)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-3)
+  font: var(--nt-fs-micro) var(--nt-font-mono)
+  white-space: nowrap
+
+.kbv-rank
+  display: inline-grid
+  place-items: center
+  flex: none
+  width: 20px
+  height: 20px
+  border-radius: var(--nt-radius-pill)
+  background: color-mix(in srgb, var(--nt-run) 18%, transparent)
+  color: var(--nt-run)
+  font: 600 var(--nt-fs-micro) var(--nt-font-mono)
+
+.kbv-note
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.5
+
+.kbv-alert
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  padding: var(--nt-space-2) var(--nt-space-3)
+  color: var(--nt-danger)
+  font-size: var(--nt-fs-caption)
+
+.kbv-empty
+  padding: var(--nt-space-8) var(--nt-space-4)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  text-align: center
+
+// 浮层菜单：继承工具栏的玻璃材质
+html body .kbv-menu
+  min-width: 220px
+  background: var(--nt-glass-bg, var(--nt-bg-2))
+  border: 1px solid var(--nt-glass-border, var(--nt-border-1))
+
+// ───────── 分段切换 ─────────
+.kbv-seg
+  display: inline-flex
+  flex: none
+  gap: calc(var(--nt-space-1) / 2)
+  padding: calc(var(--nt-space-1) / 2)
+  background: var(--nt-tab-track-bg, var(--nt-tile-bg))
+  border: 1px solid var(--nt-tab-track-border, var(--nt-border-1))
+  border-radius: var(--nt-radius-m)
+
+  button
+    display: inline-flex
+    align-items: center
+    justify-content: center
+    gap: var(--nt-space-1)
+    height: 24px
+    padding: 0 var(--nt-space-2)
+    background: none
+    border: 1px solid transparent
+    border-radius: var(--nt-radius-s)
+    color: var(--nt-text-2)
+    font: inherit
+    font-size: var(--nt-fs-caption)
+    white-space: nowrap
+    cursor: pointer
+    transition: background-color var(--nt-transition), color var(--nt-transition)
+
+    &:hover
+      background: var(--nt-tile-hover, var(--nt-accent-soft))
+      color: var(--nt-text-0)
+
+    &.kbv-seg__on
+      background: var(--nt-tab-active-bg, var(--nt-accent-soft))
+      border-color: var(--nt-tab-active-border, var(--nt-accent-border))
+      color: var(--nt-text-0)
+
+  &--lg button
+    height: 28px
+    padding: 0 var(--nt-space-3)
+
+  &--fill
+    display: flex
+    width: 100%
+
+    button
+      flex: 1 1 0
+      min-width: 0
+
+// ───────── 小标签 ─────────
+.kbv-chips
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-1)
+
+.kbv-chip
+  display: inline-flex
+  align-items: center
+  flex: none
+  gap: var(--nt-space-1)
+  height: 22px
+  padding: 0 var(--nt-space-2)
+  background: none
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover
+    border-color: var(--nt-border-2)
+    color: var(--nt-text-0)
+
+  &--on
+    background: var(--nt-tab-active-bg)
+    border-color: var(--nt-tab-active-border)
+    color: var(--nt-text-0)
+
+  &--static
+    cursor: default
+
+    &:hover
+      border-color: var(--nt-border-1)
+      color: var(--nt-text-2)
+
+// ───────── 工具栏：一行、不折行 ─────────
+.kbv-bar
+  flex: none
+  flex-direction: row
+  align-items: center
+  gap: var(--nt-space-2)
+  height: 44px
+  padding: 0 var(--nt-space-2)
+  overflow: visible
+
+  .q-btn
+    flex-shrink: 0
+    white-space: nowrap
+
+.kbv-bar__vault
+  max-width: 260px
+  color: var(--nt-text-0)
+  font-weight: 600
+
+.kbv-bar__sync
+  display: inline-flex
+  align-items: center
+  flex: none
+  gap: var(--nt-space-1)
+  height: 24px
+  padding: 0 var(--nt-space-2)
+  background: none
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+
+  &[data-state='unreachable'], &[data-state='error']
+    color: var(--nt-danger)
+
+.kbv-bar__sp
+  flex: 1 1 auto
+
+.kbv-bar__search
+  display: inline-flex
+  align-items: center
+  flex: 0 1 260px
+  gap: var(--nt-space-2)
+  min-width: 36px
+  height: 30px
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-field-bg)
+  border: 1px solid var(--nt-field-border)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-3)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  cursor: text
+
+  &:hover
+    border-color: var(--nt-border-2)
+
+.kbv-bar__search-text
+  flex: 1
+  min-width: 0
+  text-align: left
+
+.kbv-bar__blabel
+  margin-left: var(--nt-space-1)
+
+.kbv-bar__drawer-item
+  display: none
+
+// ───────── 文档视图 ─────────
+.kbv-side__tree
+  flex: 1
+  min-height: 0
+  display: flex
+  flex-direction: column
+
+  // 树组件自带的卡片皮在这里褪掉，由外层面板承载
+  .knowledge-vault-tree.app-pane-card
+    flex: 1
+    min-height: 0
+    background: transparent
+    border: 0
+    border-radius: 0
+    box-shadow: none
+
+.kbv-doctable
+  flex: 1
+  min-height: 0
+  display: flex
+  flex-direction: column
+
+  &--drop .kbv-tblwrap
+    box-shadow: inset 0 0 0 1px var(--nt-accent)
+
+.kbv-scope
+  flex: none
+  display: flex
+  align-items: center
+  gap: var(--nt-space-3)
+  height: 36px
+  padding: 0 var(--nt-space-3)
+  min-width: 0
+
+.kbv-scope__path
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+  b
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-panel)
+
+.kbv-scope__sep
+  flex: none
+  color: var(--nt-text-3)
+
+.kbv-scope__crumb
+  padding: 0
+  background: none
+  border: 0
+  color: inherit
+  font: inherit
+  cursor: pointer
+
+  &:hover
+    color: var(--nt-accent)
+
+.kbv-scope__st
+  display: flex
+  flex: none
+  gap: var(--nt-space-3)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+
+  b
+    margin-right: calc(var(--nt-space-1) / 2)
+    color: var(--nt-text-1)
+    font-size: var(--nt-fs-caption)
+    font-weight: 600
+
+.kbv-scope__fail b
+  color: var(--nt-danger)
+
+.kbv-tool
+  flex: none
+  display: flex
+  align-items: center
+  flex-wrap: nowrap
+  gap: var(--nt-space-2)
+  height: 40px
+  padding: 0 var(--nt-space-2) 0 var(--nt-space-3)
+  min-width: 0
+
+  > .q-btn
+    flex-shrink: 0
+
+html body .kbv-tool__find
+  flex: 0 1 220px
+  min-width: 120px
+
+.kbv-tool__chips
+  display: flex
+  flex-wrap: nowrap
+  gap: var(--nt-space-1)
+  min-width: 0
+  overflow: hidden
+
+.kbv-tool__bulk
+  flex: 1
+  min-width: 0
+  margin: 0
+
+.kbv-tool__sp
+  flex: 1 1 auto
+
+.kbv-tblwrap
+  position: relative
+  flex: 1
+  min-height: 0
+  margin: 0 var(--nt-space-2) var(--nt-space-2)
+  overflow: auto
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+
+.kbv-tbl
+  width: 100%
+  border-collapse: collapse
+  font-size: var(--nt-fs-caption)
+
+  th
+    position: sticky
+    top: 0
+    z-index: 1
+    height: 30px
+    padding: 0 var(--nt-space-2)
+    background: var(--nt-data-raised)
+    border-bottom: 1px solid var(--nt-border-1)
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-caption)
+    font-weight: 600
+    text-align: left
+    white-space: nowrap
+
+  td
+    height: 34px
+    padding: 0 var(--nt-space-2)
+    border-bottom: 1px solid var(--nt-border-0)
+    color: var(--nt-text-1)
+    white-space: nowrap
+
+  &--mini
+    th, td
+      height: 26px
+
+.kbv-tbl__th
+  display: inline-flex
+  align-items: center
+  gap: calc(var(--nt-space-1) / 2)
+  padding: 0
+  background: none
+  border: 0
+  color: inherit
+  font: inherit
+  font-weight: 600
+  cursor: pointer
+
+  &:hover
+    color: var(--nt-text-0)
+
+  .q-icon
+    color: var(--nt-accent)
+
+.kbv-tbl th.kbv-tbl__r, .kbv-tbl td.kbv-tbl__r
+  text-align: right
+
+.kbv-tbl__check
+  width: 30px
+
+.kbv-tbl__menu
+  width: 36px
+
+.kbv-tbl__rank
+  width: 36px
+
+.kbv-tbl__score
+  width: 132px
+
+.kbv-tbl__delta
+  width: 72px
+
+// 名称列吃掉剩余宽度；max-width: 0 让里面的省略号生效
+.kbv-tbl td.kbv-tbl__name
+  width: 44%
+  max-width: 0
+
+.kbv-tbl__namewrap
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-width: 0
+
+  .q-icon
+    flex: none
+    color: var(--nt-text-3)
+
+// 文件名先占位、不参与收缩（哪怕收 1px 也会触发省略号），放不下的是后面的路径 / 摘要。
+.kbv-tbl__n
+  flex: 0 0 auto
+  min-width: 0
+  max-width: 72%
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-body)
+
+.kbv-tbl__d
+  flex: 1 1 0
+  min-width: 0
+  color: var(--nt-text-3)
+
+// 检索命中：一行里文档名和命中的那段各占一半左右
+.kbv-tbl__namewrap--snip .kbv-tbl__n
+  max-width: 46%
+
+.kbv-tbl--hit td.kbv-tbl__name
+  width: 56%
+
+.kbv-tbl__row
+  cursor: pointer
+
+  &:hover td
+    background: var(--nt-tile-hover)
+
+  &--active td
+    background: var(--nt-tile-bg)
+
+  &--sel td
+    background: var(--nt-accent-soft)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: -2px
+
+.kbv-cb
+  display: inline-grid
+  place-items: center
+  width: 16px
+  height: 16px
+  padding: 0
+  background: none
+  border: 1px solid var(--nt-border-2)
+  border-radius: 4px
+  color: transparent
+  cursor: pointer
+  vertical-align: middle
+
+  &--on
+    background: var(--nt-accent-hover)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
+
+.kbv-tblfoot
+  display: flex
+  align-items: center
+  gap: var(--nt-space-3)
+  height: 36px
+  padding: 0 var(--nt-space-3)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+// ───────── 检视：分节、列表、指标 ─────────
+.kbv-sec
+  padding: var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-0)
+
+  &:last-child
+    border-bottom: 0
+
+  &--flush
+    padding: 0
+
+.kbv-sec__t
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  margin: 0 0 var(--nt-space-2)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  line-height: 1.35
+
+.kbv-sec__n
+  margin-left: auto
+  color: var(--nt-text-3)
+  font: 400 var(--nt-fs-micro) var(--nt-font-mono)
+
+.kbv-li
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  min-height: 28px
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2)
+  background: none
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  text-align: left
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+  .q-icon
+    flex: none
+    color: var(--nt-text-3)
+
+.kbv-li__name
+  flex: 0 1 auto
+  min-width: 0
+
+  &--fixed
+    flex: 0 1 150px
+
+.kbv-li__dir
+  flex: 0 100 auto
+  min-width: 0
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.kbv-li__n
+  flex: none
+  margin-left: auto
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+  // 文字备注（如「解析失败」「689 段」）：不换行、不被名字挤掉
+  &--note
+    flex: none
+    white-space: nowrap
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-micro)
+
+// 检视列表里的迷你横条（被引用最多那一栏）
+.kbv-minibar
+  flex: 1
+  display: block
+  height: 4px
+  min-width: 24px
+  overflow: hidden
+  background: var(--nt-field-bg)
+  border-radius: var(--nt-radius-pill)
+
+  i
+    display: block
+    height: 100%
+    background: var(--nt-accent-2)
+    border-radius: var(--nt-radius-pill)
+
+.kbv-tiles
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: var(--nt-space-2)
+
+  &--6
+    grid-template-columns: repeat(6, minmax(0, 1fr))
+
+.kbv-tile
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  color: inherit
+  font: inherit
+  text-align: left
+
+  &:is(button)
+    cursor: pointer
+
+    &:hover
+      background: var(--nt-tile-hover)
+      border-color: var(--nt-border-1)
+
+  &--warn .kbv-tile__v
+    color: var(--nt-warn)
+
+  &--err .kbv-tile__v
+    color: var(--nt-danger)
+
+.kbv-tile__k
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.kbv-tile__v
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-num-lg)
+  font-weight: 600
+  line-height: 1.3
+
+  small
+    margin-left: var(--nt-space-1)
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-caption)
+    font-weight: 400
+
+.kbv-insp__head
+  padding: var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-0)
+
+.kbv-insp__kicker
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.kbv-insp__title
+  display: flex
+  align-items: center
+  margin: 0
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-panel)
+  font-weight: 600
+  line-height: 1.35
+  overflow-wrap: anywhere
+
+.kbv-insp__path
+  margin: calc(var(--nt-space-1) / 2) 0 var(--nt-space-2)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  overflow-wrap: anywhere
+
+.kbv-insp__acts
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-1)
+  margin-top: var(--nt-space-2)
+
+.kbv-metrics
+  display: grid
+  grid-template-columns: repeat(4, minmax(0, 1fr))
+  gap: var(--nt-space-1)
+  margin: var(--nt-space-2) 0
+
+  &--2
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+
+  > div
+    padding: var(--nt-space-1) var(--nt-space-2)
+    background: var(--nt-tile-bg)
+    border-radius: var(--nt-radius-s)
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-micro)
+
+  b
+    display: block
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-panel)
+    font-weight: 600
+
+.kbv-kv
+  display: grid
+  grid-template-columns: 72px minmax(0, 1fr)
+  gap: var(--nt-space-1) var(--nt-space-2)
+  margin: 0
+  font-size: var(--nt-fs-caption)
+
+  dt
+    color: var(--nt-text-3)
+
+  dd
+    margin: 0
+    min-width: 0
+    color: var(--nt-text-0)
+
+  &--scores
+    grid-template-columns: 56px minmax(0, 1fr)
+    margin: var(--nt-space-2) 0
+
+// ───────── 图谱 ─────────
+.kbv-graph
+  display: grid
+  grid-template-columns: 232px minmax(0, 1fr) 300px
+  gap: var(--nt-space-2)
+  min-height: 0
+
+  // 全屏：只留画布和检视
+  &--full
+    position: fixed
+    inset: 0
+    z-index: 6000
+    padding: var(--nt-space-2)
+    background: var(--nt-bg-0)
+    grid-template-columns: minmax(0, 1fr) 300px
+
+    .kbv-graph__ctl
+      display: none
+
+.kbv-graph__stage
+  position: relative
+  background: linear-gradient(var(--nt-data-inset), var(--nt-bg-0))
+  backdrop-filter: none
+
+.kbv-topo-canvas
+  position: absolute
+  inset: 0
+  display: block
+  width: 100%
+  height: 100%
+  cursor: grab
+  outline: none
+
+  &--grabbing
+    cursor: grabbing
+
+  &--point
+    cursor: pointer
+
+  &:focus-visible
+    box-shadow: inset 0 0 0 2px var(--nt-warn)
+
+.kbv-graph__find
+  position: absolute
+  top: var(--nt-space-3)
+  left: var(--nt-space-3)
+  z-index: 2
+  width: min(280px, calc(100% - 24px))
+
+  .q-field__control
+    background: var(--nt-glass-bg, var(--nt-bg-2))
+
+.kbv-graph__find-res
+  margin-top: var(--nt-space-1)
+  padding: var(--nt-space-1)
+  max-height: 260px
+  overflow: auto
+  background: var(--nt-glass-bg, var(--nt-bg-2))
+  border: 1px solid var(--nt-glass-border, var(--nt-border-1))
+  border-radius: var(--nt-radius-m)
+  box-shadow: var(--nt-shadow-depth)
+
+.kbv-graph__trace
+  position: absolute
+  top: 50px
+  left: var(--nt-space-3)
+  z-index: 2
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  height: 30px
+  max-width: min(440px, calc(100% - 24px))
+  padding: 0 var(--nt-space-1) 0 var(--nt-space-3)
+  background: var(--nt-glass-bg, var(--nt-bg-2))
+  border: 1px solid color-mix(in srgb, var(--nt-run) 50%, transparent)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+
+  > .q-icon
+    color: var(--nt-run)
+
+// 目录位置（下钻后出现）：紧挨在定位框右边
+.kbv-graph__crumbs
+  position: absolute
+  top: var(--nt-space-3)
+  left: calc(var(--nt-space-3) + 280px + var(--nt-space-2))
+  z-index: 2
+  display: flex
+  align-items: center
+  gap: calc(var(--nt-space-1) / 2)
+  height: 40px
+  max-width: calc(100% - 280px - 280px)
+  padding: 0 var(--nt-space-2) 0 var(--nt-space-1)
+  background: var(--nt-glass-bg, var(--nt-bg-2))
+  border: 1px solid var(--nt-glass-border, var(--nt-border-1))
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+
+.kbv-graph__crumb
+  flex: 0 1 auto
+  min-width: 0
+  padding: 0 var(--nt-space-1)
+  height: 28px
+  background: none
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font: inherit
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+
+.kbv-graph__crumb-sep
+  flex: none
+  color: var(--nt-text-3)
+
+.kbv-graph__crumb-cur
+  flex: 0 1 auto
+  min-width: 0
+  padding: 0 var(--nt-space-1)
+  color: var(--nt-text-0)
+  font-weight: 600
+
+// 悬停卡片：跟着鼠标下的对象，不拦点击
+.kbv-graph__card
+  position: absolute
+  z-index: 3
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  width: max-content
+  max-width: 248px
+  padding: var(--nt-space-2) var(--nt-space-3)
+  // 卡片压在图上的标签和连线上面，用实底，半透明的话字会和底下的字叠在一起
+  background: var(--nt-data-bg, var(--nt-bg-2))
+  border: 1px solid var(--nt-glass-border, var(--nt-border-1))
+  border-radius: var(--nt-radius-m)
+  box-shadow: var(--nt-shadow-depth)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  line-height: 1.35
+  pointer-events: none
+
+.kbv-graph__card-t
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+  color: var(--nt-text-0)
+  font-weight: 600
+
+.kbv-graph__card-s
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.kbv-graph__card-m
+  display: flex
+  flex-wrap: wrap
+  gap: var(--nt-space-1) var(--nt-space-3)
+
+  b
+    margin-right: calc(var(--nt-space-1) / 2)
+    color: var(--nt-text-0)
+    font-weight: 600
+
+.kbv-graph__card-h
+  padding-top: var(--nt-space-1)
+  border-top: 1px solid var(--nt-border-0)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.kbv-graph__tools
+  position: absolute
+  top: var(--nt-space-3)
+  right: var(--nt-space-3)
+  z-index: 2
+  display: flex
+  align-items: center
+  gap: calc(var(--nt-space-1) / 2)
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-1)
+  background: var(--nt-glass-bg, var(--nt-bg-2))
+  border: 1px solid var(--nt-glass-border, var(--nt-border-1))
+  border-radius: var(--nt-radius-m)
+
+.kbv-graph__state
+  position: absolute
+  inset: 0
+  z-index: 1
+  display: flex
+  flex-direction: column
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-2)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  pointer-events: none
+
+  &--err
+    color: var(--nt-danger)
+    pointer-events: auto
+
+.kbv-graph__busy
+  position: absolute
+  top: 0
+  right: 0
+  left: 0
+  z-index: 3
+
+.kbv-graph__foot
+  position: absolute
+  bottom: var(--nt-space-2)
+  left: var(--nt-space-3)
+  z-index: 2
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  pointer-events: none
+
+.kbv-row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-height: 28px
+
+.kbv-row__label
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-2)
+
+.kbv-row__n
+  margin-left: auto
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  white-space: nowrap
+
+html body .kbv-pick
+  width: 100%
+  justify-content: flex-start
+  background: var(--nt-field-bg)
+  border: 1px solid var(--nt-field-border)
+  border-radius: var(--nt-radius-m)
+
+  .q-btn__content
+    justify-content: flex-start
+    flex-wrap: nowrap
+
+  .q-btn-dropdown__arrow
+    margin-left: auto
+
+.kbv-legend
+  margin-top: var(--nt-space-2)
+
+.kbv-legend__row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  height: 24px
+  padding: 0 var(--nt-space-1)
+  background: none
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  text-align: left
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+
+  &--off
+    opacity: 0.42
+    text-decoration: line-through
+
+.kbv-legend__ends
+  display: flex
+  justify-content: space-between
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.kbv-grad
+  height: 8px
+  margin: var(--nt-space-1) 0
+  background: linear-gradient(90deg, var(--nt-bg-3), var(--nt-accent))
+  border-radius: var(--nt-radius-pill)
+
+// ───────── 检索测试 ─────────
+.kbv-hit
+  display: grid
+  grid-template-columns: 220px minmax(0, 1fr) 320px
+  gap: var(--nt-space-2)
+  min-height: 0
+
+.kbv-hit__caselist
+  padding: var(--nt-space-1)
+
+.kbv-hit__case
+  padding: var(--nt-space-2)
+  border-radius: var(--nt-radius-s)
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+
+  &--on
+    background: var(--nt-accent-soft)
+    box-shadow: inset 2px 0 0 var(--nt-accent)
+
+.kbv-hit__case-name
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+
+.kbv-hit__case-q
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+.kbv-hit__case-meta
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+
+.kbv-hit__nocase
+  padding: var(--nt-space-3)
+
+.kbv-hit__qbar
+  flex: none
+  display: flex
+  align-items: center
+  flex-wrap: nowrap
+  gap: var(--nt-space-2)
+  height: 48px
+  padding: 0 var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-0)
+
+html body .kbv-hit__q
+  flex: 1 1 200px
+  min-width: 140px
+
+html body .kbv-hit__topk
+  flex: none
+  width: 92px
+
+html body .kbv-hit__scope
+  flex: 0 1 180px
+  min-width: 110px
+
+.kbv-hit__run
+  flex: none
+  white-space: nowrap
+
+.kbv-hit__sum
+  flex: none
+  display: flex
+  align-items: center
+  gap: var(--nt-space-3)
+  height: 32px
+  padding: 0 var(--nt-space-3)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+  overflow: hidden
+
+  b
+    color: var(--nt-text-1)
+    font-weight: 600
+
+.kbv-hit__tip
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+
+.kbv-hit__text
+  margin: 0
+  padding: var(--nt-space-2) var(--nt-space-3)
+  max-height: 320px
+  overflow: auto
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+  color: var(--nt-text-1)
+  font: var(--nt-fs-caption)/1.6 var(--nt-font-sans)
+  white-space: pre-wrap
+  overflow-wrap: anywhere
+
+  mark
+    padding: 0 2px
+    background: color-mix(in srgb, var(--nt-warn) 24%, transparent)
+    border-radius: 3px
+    color: var(--nt-text-0)
+
+.kbv-score
+  display: inline-flex
+  align-items: center
+  justify-content: flex-end
+  gap: var(--nt-space-2)
+  width: 100%
+
+.kbv-score__bar
+  flex: 1
+  display: block
+  height: 4px
+  min-width: 24px
+  max-width: 64px
+  overflow: hidden
+  background: var(--nt-field-bg)
+  border-radius: var(--nt-radius-pill)
+
+  i
+    display: block
+    height: 100%
+    border-radius: var(--nt-radius-pill)
+
+.kbv-score__v
+  flex: none
+  min-width: 44px
+  text-align: right
+
+.kbv-score--dense .kbv-score__bar i
+  background: var(--nt-accent-2)
+
+.kbv-score--sparse .kbv-score__bar i
+  background: var(--nt-line-3)
+
+.kbv-score--final .kbv-score__bar i
+  background: var(--nt-run)
+
+// ───────── 治理 ─────────
+.kbv-gov
+  display: grid
+  grid-template-columns: 200px minmax(0, 1fr)
+  gap: var(--nt-space-2)
+  min-height: 0
+
+.kbv-gov__nav .kbv-panel__scroll
+  padding: var(--nt-space-1)
+
+.kbv-gov__item
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  height: 32px
+  padding: 0 var(--nt-space-2)
+  background: none
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  text-align: left
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+
+  &--on
+    background: var(--nt-accent-soft)
+    box-shadow: inset 2px 0 0 var(--nt-accent)
+    color: var(--nt-text-0)
+
+  .kbv-badge
+    margin-left: auto
+
+.kbv-gov__row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  min-height: 32px
+
+.kbv-gov__h
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-panel)
+  font-weight: 600
+  line-height: 1.35
+
+.kbv-gov__card
+  overflow: hidden
+  background: var(--nt-data-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-m)
+
+.kbv-gov__line
+  display: flex
+  align-items: center
+  gap: var(--nt-space-3)
+  min-height: 52px
+  padding: var(--nt-space-2) var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-0)
+
+  &:last-child
+    border-bottom: 0
+
+  > .q-icon
+    flex: none
+    color: var(--nt-text-3)
+
+.kbv-gov__line-main
+  flex: 1
+  min-width: 0
+
+.kbv-gov__line-t
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+
+.kbv-gov__line-n
+  flex: none
+  min-width: 28px
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-panel)
+  text-align: right
+
+.kbv-gov__w-basis
+  width: 120px
+
+.kbv-gov__w-sim
+  width: 90px
+
+.kbv-gov__w-act
+  width: 120px
+
+// ───────── 响应式 ─────────
+// 只在窄屏出现的入口（左栏收成浮层后的开关）
+html body .kbv-narrow-only
+  display: none
+
+@media (max-width: 1360px)
+  .kbv-tiles--6
+    grid-template-columns: repeat(3, minmax(0, 1fr))
+
+  .kbv-bar__search
+    flex-basis: 180px
+
+@media (max-width: 1100px)
+  .kbv-graph
+    grid-template-columns: minmax(0, 1fr) 280px
+
+  html body .kbv-narrow-only
+    display: inline-flex
+
+  // 左栏（看图选项 / 测试用例）收成浮层，由画布工具、查询栏里的开关打开
+  .kbv-graph, .kbv-hit
+    position: relative
+
+  .kbv-graph__ctl, .kbv-hit__cases
+    display: none
+
+  .kbv-graph--ctl-open .kbv-graph__ctl, .kbv-hit--cases-open .kbv-hit__cases
+    display: flex
+    position: absolute
+    z-index: 4
+    top: 52px
+    left: var(--nt-space-2)
+    bottom: var(--nt-space-2)
+    width: min(248px, calc(100% - 16px))
+    background: var(--nt-glass-bg, var(--nt-bg-2))
+    backdrop-filter: none
+    box-shadow: var(--nt-shadow-depth)
+
+  // 画布不够宽：目录位置挪到定位框下面一行
+  .kbv-graph__crumbs
+    top: 58px
+    left: var(--nt-space-3)
+    height: 32px
+    max-width: calc(100% - 24px)
+
+  // 检索测试：结果在上，选中的分段在下
+  .kbv-hit
+    grid-template-columns: minmax(0, 1fr)
+    grid-template-rows: minmax(0, 1fr) minmax(0, 40%)
+
+  .kbv-bar__drawer-item
+    display: flex
+
+@media (max-width: 760px)
+  .kbv-bar
+    overflow-x: auto
+
+  .kbv-bar__vlabel, .kbv-bar__blabel, .kbv-bar__search-text, .kbv-bar__search .kbv-kbd, .kbv-bar__sync
+    display: none
+
+  .kbv-bar__search
+    flex: none
+    width: 36px
+    justify-content: center
+
+  .kbv-graph
+    grid-template-columns: minmax(0, 1fr)
+    grid-template-rows: minmax(0, 1fr) minmax(0, 36%)
+
+  // 治理子页导航横过来，放在内容上面
+  .kbv-gov
+    grid-template-columns: minmax(0, 1fr)
+    grid-template-rows: auto minmax(0, 1fr)
+
+  .kbv-gov__nav .kbv-panel__scroll
+    display: flex
+    gap: var(--nt-space-1)
+    overflow-x: auto
+    overflow-y: hidden
+
+  .kbv-gov__item
+    flex: none
+    width: auto
+
+  // 画布顶上：定位框让出工具条的位置，次要按钮不显示
+  .kbv-graph__find
+    right: 196px
+    width: auto
+
+  html body .kbv-wide-only
+    display: none
+
+  .kbv-scope__path > .kbv-scope__crumb, .kbv-scope__sep
+    display: none
+
+  .kbv-tool
+    overflow-x: auto
+
+  .kbv-tbl__type, .kbv-tbl__check, .kbv-tbl__d
+    display: none
+
+  // 窄屏只留名称、状态、分段三列
+  .kbv-doctable .kbv-tbl
+    th:nth-child(n+6):not(:last-child), td:nth-child(n+6):not(:last-child)
+      display: none
+
+    td.kbv-tbl__name
+      width: 99%
+
+  // 查询栏折成几行：问题独占第一行（全局的窄屏规则会把输入框的 min-width 清零，单行里它会被挤成 0）
+  .kbv-hit__qbar
+    flex-wrap: wrap
+    height: auto
+    padding: var(--nt-space-2) var(--nt-space-3)
+
+  html body .kbv-hit__q
+    flex: 1 0 calc(100% - 52px)
+
+  html body .kbv-hit__scope
+    flex: 1 0 110px
+
+  // 命中表窄屏只留最终分：向量分、词法分在下面的分段详情里看
+  .kbv-tbl--hit
+    th:nth-child(3), td:nth-child(3), th:nth-child(4), td:nth-child(4)
+      display: none
+
+  .kbv-tiles--6
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+
+@media (prefers-reduced-motion: reduce)
+  .kbv-seg button, .kbv-chip
+    transition: none

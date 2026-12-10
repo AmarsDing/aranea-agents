@@ -9,27 +9,6 @@
     :class="{ 'kb-page--insp': selected || previewLane }"
     @keydown.esc="previewLane && closePreview()"
   >
-    <Teleport defer to="#app-tab-actions">
-      <q-btn
-        flat
-        dense
-        round
-        icon="unfold_less"
-        :title="t('company.foldAll')"
-        :aria-label="t('company.foldAll')"
-        @click="foldAll"
-      />
-      <q-btn
-        flat
-        dense
-        round
-        icon="unfold_more"
-        :title="t('company.unfoldAll')"
-        :aria-label="t('company.unfoldAll')"
-        @click="unfoldAll"
-      />
-    </Teleport>
-
     <p v-if="status === 'error'" class="kb-note kb-note--danger" role="alert">{{ t('company.loadFailed') }}</p>
     <p v-else-if="status === 'loading'" class="kb-note" role="status">{{ t('company.loading') }}</p>
     <template v-else>
@@ -383,16 +362,6 @@ function flip(set: ReadonlySet<string>, id: string): Set<string> {
   return next;
 }
 
-function foldAll() {
-  opened.value = new Set();
-  folded.value = new Set(board.value.companies.map((c) => c.id));
-}
-
-function unfoldAll() {
-  folded.value = new Set();
-  opened.value = new Set(board.value.companies.flatMap((c) => c.depts.map((d) => d.id)));
-}
-
 watch([folded, opened], () => {
   try {
     localStorage.setItem(FOLD_KEY, JSON.stringify({ folded: [...folded.value], opened: [...opened.value] }));
@@ -407,26 +376,27 @@ watch([folded, opened], () => {
   :deep(.kb-preview-root)
     cursor: default
   :deep(.kb-preview-identity)
-    display: flex
-    flex: 1 1 auto
+    display: inline-flex
+    justify-self: start
     align-items: center
-    gap: var(--nt-space-3)
     min-width: 0
     padding: 0
     background: none
     border: 0
+    border-radius: var(--nt-radius-pill)
     color: inherit
-    text-align: left
     cursor: pointer
   :deep(.kb-preview-root-loop)
     overflow: visible
   :deep(.kb-preview-cell)
     position: relative
+    align-items: center
+    justify-content: center
     height: auto
-    min-height: 52px
+    min-height: 54px
     border: 1px solid transparent
     color: var(--nt-text-1)
-    text-align: left
+    text-align: center
     font: inherit
     cursor: pointer
     &:first-child
@@ -443,8 +413,6 @@ watch([folded, opened], () => {
     &[aria-pressed='true']
       border-color: var(--nt-accent-border)
       background: var(--nt-bg-2)
-      .kb-preview-cell-arrow
-        color: var(--nt-accent)
     b
       color: var(--nt-accent)
       font-size: var(--nt-fs-title)
@@ -460,11 +428,7 @@ watch([folded, opened], () => {
     outline-offset: 4px
   :deep(.kb-preview-cell-label)
     font-size: var(--nt-fs-micro)
-  :deep(.kb-preview-cell-arrow)
-    position: absolute
-    right: var(--nt-space-1)
-    top: var(--nt-space-1)
-    color: var(--nt-text-3)
+    text-align: center
 
 .kb-preview-layout
   display: flex

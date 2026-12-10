@@ -54,23 +54,22 @@
         :options="statusOptions"
         @update:model-value="onFilterChange"
       />
-      <q-input
+      <AppDateTimePicker
         v-model="from"
         class="app-page-toolbar__field app-page-toolbar__field--time"
         dense
-        outlined
         clearable
-        type="datetime-local"
+        :default-hour="0"
         :label="t('pluginsPage.runs.filterFrom')"
         @update:model-value="onFilterChange"
       />
-      <q-input
+      <AppDateTimePicker
         v-model="to"
         class="app-page-toolbar__field app-page-toolbar__field--time"
         dense
-        outlined
         clearable
-        type="datetime-local"
+        :default-hour="23"
+        :default-minute="59"
         :label="t('pluginsPage.runs.filterTo')"
         @update:model-value="onFilterChange"
       />
@@ -191,6 +190,7 @@
 import { computed } from 'vue';
 import { Dialog } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import AppDateTimePicker from '../components/common/AppDateTimePicker.vue';
 import AppPageToolbar from '../components/layout/AppPageToolbar.vue';
 import AppRegistryTable from '../components/layout/AppRegistryTable.vue';
 import AppRegistryHoverTip from '../components/layout/AppRegistryHoverTip.vue';

@@ -18,208 +18,499 @@
     <AppStatePanel v-if="forbidden" class="ml-forbidden" variant="forbidden" />
 
     <template v-else>
-      <!-- ============ 左：写信 · 收信 / 视图 / 账户 ============ -->
+      <!-- ============ 左：写信 · 收信 / 视图 / 账户 / 底部工具栏 ============ -->
       <nav class="ml-panel ml-nav" :aria-label="t('mailPage.navAria')">
         <div class="ml-nav__top">
-          <q-btn
-            unelevated
-            no-caps
-            color="primary"
-            icon="edit"
-            class="ml-nav__compose"
-            :label="t('mailPage.compose')"
-            @click="startCompose('new')"
-          />
-          <q-btn
-            outline
-            no-caps
-            icon="sync"
-            class="ml-nav__fetch"
-            :label="t('mailPage.fetch')"
-            :loading="fetching"
-            :disable="fetching"
+          <button type="button" class="ml-nav__btn ml-nav__compose" @click="startCompose('new')">
+            <svg
+              class="ml-svg-ic"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
+              <path d="M18.38 3.62a2.12 2.12 0 0 1 3 3L12.5 15.5 9 16.5l1-3.5 8.38-9.38Z" />
+            </svg>
+            <span>{{ t('mailPage.compose') }}</span>
+          </button>
+          <button
+            type="button"
+            class="ml-nav__btn ml-nav__fetch"
+            :disabled="fetching"
             :aria-busy="fetching"
             @click="fetchNow()"
           >
+            <svg
+              class="ml-svg-ic"
+              :class="{ 'ml-svg-ic--spin': fetching }"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 12a9 9 0 0 0-15.36-6.36L3 8" />
+              <path d="M3 3v5h5" />
+              <path d="M3 12a9 9 0 0 0 15.36 6.36L21 16" />
+              <path d="M21 21v-5h-5" />
+            </svg>
+            <span>{{ t('mailPage.fetch') }}</span>
             <q-tooltip>{{ t('mailPage.fetchHint') }}</q-tooltip>
-          </q-btn>
+          </button>
         </div>
-        <button
-          v-for="v in VIEWS"
-          :key="v"
-          type="button"
-          class="ml-nv"
-          :class="{ 'ml-nv--on': view === v && !accountFilter }"
-          :aria-current="view === v && !accountFilter ? 'page' : undefined"
-          @click="setView(v)"
-        >
-          <q-icon :name="VIEW_ICON[v]" size="18px" aria-hidden="true" />
-          <span>{{ t(`mailPage.view.${v}`) }}</span>
-          <span v-if="viewCount(v)" class="ml-nv__n ml-num">{{ viewCount(v) }}</span>
-          <q-menu touch-position context-menu @contextmenu.stop>
-            <q-list dense class="ml-ctx">
-              <q-item v-close-popup clickable @click="setView(v)">
-                <q-item-section avatar><q-icon :name="VIEW_ICON[v]" size="18px" /></q-item-section>
-                <q-item-section>{{ t(`mailPage.view.${v}`) }}</q-item-section>
-              </q-item>
-              <q-item v-close-popup clickable @click="fetchNow()">
-                <q-item-section avatar><q-icon name="sync" size="18px" /></q-item-section>
-                <q-item-section>{{ t('mailPage.fetch') }}</q-item-section>
-              </q-item>
-              <q-item
-                v-if="v !== 'sent' && v !== 'drafts' && v !== 'trash'"
-                v-close-popup
-                clickable
-                @click="markViewReadFor(v, '', '')"
-              >
-                <q-item-section avatar><q-icon name="done_all" size="18px" /></q-item-section>
-                <q-item-section>{{ t('mailPage.markAllRead') }}</q-item-section>
-              </q-item>
-              <template v-if="v === 'trash' || v === 'spam'">
-                <q-separator />
-                <q-item v-close-popup clickable class="text-negative" @click="emptySpecificView(v)">
-                  <q-item-section avatar><q-icon name="delete_forever" size="18px" /></q-item-section>
-                  <q-item-section>{{ t(v === 'trash' ? 'mailPage.emptyTrash' : 'mailPage.emptySpam') }}</q-item-section>
-                </q-item>
-              </template>
-            </q-list>
-          </q-menu>
-        </button>
 
-        <div class="ml-sect">{{ t('mailPage.accounts') }}</div>
-        <div v-for="a in accounts" :key="a.id" class="ml-acct" @contextmenu.stop>
+        <div class="ml-nav__body">
           <button
+            v-for="v in VIEWS"
+            :key="v"
             type="button"
             class="ml-nv"
-            :class="{ 'ml-nv--on': accountFilter === a.id }"
-            :title="a.email || a.username"
-            @click="setAccount(a.id)"
+            :class="{ 'ml-nv--on': (view === v || (v === 'inbox' && view === 'unread')) && !label }"
+            :aria-current="(view === v || (v === 'inbox' && view === 'unread')) && !label ? 'page' : undefined"
+            @click="setView(v)"
           >
-            <span class="ml-dot" :class="`ml-dot--${dotOf(a)}`" aria-hidden="true" />
-            <span class="ml-nv__name">{{ a.name || a.email || a.username }}</span>
-            <span v-if="a.status === 'auth_failed' || a.status === 'unreachable'" class="ml-nv__n ml-nv__n--bad">
-              {{ t(`mailPage.status.${a.status}`) }}
-            </span>
-            <span v-else-if="summary?.accounts[a.id]" class="ml-nv__n ml-num">{{ summary?.accounts[a.id] }}</span>
+            <q-icon :name="VIEW_ICON[v]" size="18px" aria-hidden="true" />
+            <span>{{ t(`mailPage.view.${v}`) }}</span>
+            <span v-if="viewCount(v)" class="ml-nv__n ml-num">{{ viewCount(v) }}</span>
+            <q-menu touch-position context-menu @contextmenu.stop>
+              <q-list dense class="ml-ctx">
+                <q-item v-close-popup clickable @click="setView(v)">
+                  <q-item-section avatar><q-icon :name="VIEW_ICON[v]" size="18px" /></q-item-section>
+                  <q-item-section>{{ t(`mailPage.view.${v}`) }}</q-item-section>
+                </q-item>
+                <q-item v-close-popup clickable @click="fetchNow()">
+                  <q-item-section avatar><q-icon name="sync" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('mailPage.fetch') }}</q-item-section>
+                </q-item>
+                <q-item
+                  v-if="v !== 'sent' && v !== 'drafts' && v !== 'trash'"
+                  v-close-popup
+                  clickable
+                  @click="markViewReadFor(v, accountFilter, '')"
+                >
+                  <q-item-section avatar><q-icon name="done_all" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('mailPage.markAllRead') }}</q-item-section>
+                </q-item>
+                <template v-if="v === 'trash' || v === 'spam'">
+                  <q-separator />
+                  <q-item v-close-popup clickable class="text-negative" @click="emptySpecificView(v)">
+                    <q-item-section avatar><q-icon name="delete_forever" size="18px" /></q-item-section>
+                    <q-item-section>{{
+                      t(v === 'trash' ? 'mailPage.emptyTrash' : 'mailPage.emptySpam')
+                    }}</q-item-section>
+                  </q-item>
+                </template>
+              </q-list>
+            </q-menu>
           </button>
-          <q-menu touch-position context-menu>
-            <q-list dense class="ml-ctx">
-              <q-item v-close-popup clickable @click="fetchNow([a])">
-                <q-item-section avatar><q-icon name="sync" size="18px" /></q-item-section>
-                <q-item-section>{{ t('mailPage.syncNow') }}</q-item-section>
-              </q-item>
-              <q-item v-if="a.smtp_host" v-close-popup clickable @click="composeWithAccount(a)">
-                <q-item-section avatar><q-icon name="edit" size="18px" /></q-item-section>
-                <q-item-section>{{ t('mailPage.composeWithAccount') }}</q-item-section>
-              </q-item>
-              <q-item v-close-popup clickable @click="markViewReadFor('inbox', a.id, '')">
-                <q-item-section avatar><q-icon name="done_all" size="18px" /></q-item-section>
-                <q-item-section>{{ t('mailPage.markAllRead') }}</q-item-section>
-              </q-item>
-              <q-separator />
-              <q-item v-close-popup clickable @click="openSettings(a.id)">
-                <q-item-section avatar><q-icon name="tune" size="18px" /></q-item-section>
-                <q-item-section>{{ t('mailPage.settings.accountEntry') }}</q-item-section>
-              </q-item>
-              <q-item v-close-popup clickable @click="testAccount(a)">
-                <q-item-section avatar><q-icon name="network_check" size="18px" /></q-item-section>
-                <q-item-section>{{ t('mailPage.testConn') }}</q-item-section>
-              </q-item>
-              <q-item v-close-popup clickable @click="editAccount(a)">
-                <q-item-section avatar><q-icon name="edit_note" size="18px" /></q-item-section>
-                <q-item-section>{{ t('mailPage.editAccount') }}</q-item-section>
-              </q-item>
-              <q-separator />
-              <q-item v-close-popup clickable class="text-negative" @click="removeAccount(a)">
-                <q-item-section avatar><q-icon name="delete_outline" size="18px" /></q-item-section>
-                <q-item-section>{{ t('mailPage.deleteAccount') }}</q-item-section>
-              </q-item>
-            </q-list>
-          </q-menu>
-          <q-btn
-            flat
-            dense
-            round
-            size="sm"
-            icon="more_horiz"
-            class="ml-acct__more"
-            :aria-label="t('mailPage.accountMenu', { name: a.name })"
-          >
-            <q-menu anchor="bottom right" self="top right">
-              <q-list dense>
-                <q-item v-close-popup clickable @click="fetchNow([a])">
+
+          <div class="ml-sect ml-sect--acct">
+            <span>{{ t('mailPage.accounts') }}</span>
+            <span v-if="!activeAccount && hasBadAccount" class="ml-dot ml-dot--bad" aria-hidden="true" />
+          </div>
+          <div class="ml-acct-box" @contextmenu.stop>
+            <button
+              type="button"
+              class="ml-acct-sel"
+              :class="{ 'ml-acct-sel--filtered': !!activeAccount, 'ml-acct-sel--open': acctMenuOpen }"
+              :aria-label="t('mailPage.accountFilterAria')"
+              :aria-expanded="acctMenuOpen"
+              aria-haspopup="listbox"
+              :title="activeAccount ? accountAddress(activeAccount) : t('mailPage.allAccounts')"
+            >
+              <template v-if="activeAccount">
+                <span class="ml-dot" :class="`ml-dot--${dotOf(activeAccount)}`" aria-hidden="true" />
+                <span class="ml-acct-sel__text ml-acct-sel__text--addr">{{ accountAddress(activeAccount) }}</span>
+                <span
+                  v-if="activeAccount.status === 'auth_failed' || activeAccount.status === 'unreachable'"
+                  class="ml-nv__n ml-nv__n--bad"
+                >
+                  {{ t(`mailPage.status.${activeAccount.status}`) }}
+                </span>
+                <span v-else-if="summary?.accounts[activeAccount.id]" class="ml-nv__n ml-num">
+                  {{ summary.accounts[activeAccount.id] }}
+                </span>
+              </template>
+              <template v-else>
+                <svg
+                  class="ml-svg-ic ml-acct-sel__ic"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="4" width="18" height="11" rx="2" />
+                  <path d="M3 11h5l1.5 2h5L16 11h5" />
+                  <path d="M5 19h14" />
+                </svg>
+                <span class="ml-acct-sel__text">{{ t('mailPage.allAccounts') }}</span>
+                <span v-if="summary?.inbox_unread" class="ml-nv__n ml-num">{{ summary.inbox_unread }}</span>
+              </template>
+              <svg
+                class="ml-svg-ic ml-acct-sel__chev"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+
+            <q-menu v-model="acctMenuOpen" anchor="bottom left" self="top left" :offset="[0, 6]" class="ml-acct-pop">
+              <div class="ml-acct-list" role="listbox" :aria-label="t('mailPage.accounts')">
+                <button
+                  type="button"
+                  role="option"
+                  class="ml-acct-opt"
+                  :class="{ 'ml-acct-opt--on': !accountFilter }"
+                  :aria-selected="!accountFilter"
+                  @click="selectAccount('')"
+                >
+                  <svg
+                    class="ml-svg-ic ml-acct-opt__ic"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="3" y="4" width="18" height="11" rx="2" />
+                    <path d="M3 11h5l1.5 2h5L16 11h5" />
+                    <path d="M5 19h14" />
+                  </svg>
+                  <span class="ml-acct-opt__info">
+                    <span class="ml-acct-opt__title">{{ t('mailPage.allAccounts') }}</span>
+                  </span>
+                  <span v-if="summary?.inbox_unread" class="ml-nv__n ml-num">{{ summary.inbox_unread }}</span>
+                </button>
+
+                <div v-if="accounts.length" class="ml-acct-sep" role="separator" />
+
+                <div
+                  v-for="a in accounts"
+                  :key="a.id"
+                  class="ml-acct-row"
+                  :class="{ 'ml-acct-row--on': accountFilter === a.id }"
+                  @contextmenu.stop
+                >
+                  <button
+                    type="button"
+                    role="option"
+                    class="ml-acct-opt"
+                    :class="{ 'ml-acct-opt--on': accountFilter === a.id }"
+                    :aria-selected="accountFilter === a.id"
+                    :title="accountAddress(a)"
+                    @click="selectAccount(a.id)"
+                  >
+                    <span class="ml-dot" :class="`ml-dot--${dotOf(a)}`" aria-hidden="true" />
+                    <span class="ml-acct-opt__info">
+                      <span class="ml-acct-opt__addr">{{ accountAddress(a) }}</span>
+                      <span v-if="accountSubLabel(a)" class="ml-acct-opt__sub">{{ accountSubLabel(a) }}</span>
+                    </span>
+                    <span
+                      v-if="a.status === 'auth_failed' || a.status === 'unreachable'"
+                      class="ml-nv__n ml-nv__n--bad"
+                    >
+                      {{ t(`mailPage.status.${a.status}`) }}
+                    </span>
+                    <span v-else-if="summary?.accounts[a.id]" class="ml-nv__n ml-num">
+                      {{ summary.accounts[a.id] }}
+                    </span>
+                  </button>
+                  <q-menu touch-position context-menu>
+                    <q-list dense class="ml-ctx">
+                      <q-item v-close-popup="2" clickable @click="fetchNow([a])">
+                        <q-item-section avatar><q-icon name="sync" size="18px" /></q-item-section>
+                        <q-item-section>{{ t('mailPage.syncNow') }}</q-item-section>
+                      </q-item>
+                      <q-item v-close-popup="2" clickable @click="syncAccountContacts(a)">
+                        <q-item-section avatar><q-icon name="contacts" size="18px" /></q-item-section>
+                        <q-item-section>{{ t('mailPage.syncAccountContacts') }}</q-item-section>
+                      </q-item>
+                      <q-item v-if="a.smtp_host" v-close-popup="2" clickable @click="composeWithAccount(a)">
+                        <q-item-section avatar><q-icon name="edit" size="18px" /></q-item-section>
+                        <q-item-section>{{ t('mailPage.composeWithAccount') }}</q-item-section>
+                      </q-item>
+                      <q-item v-close-popup="2" clickable @click="markViewReadFor('inbox', a.id, '')">
+                        <q-item-section avatar><q-icon name="done_all" size="18px" /></q-item-section>
+                        <q-item-section>{{ t('mailPage.markAllRead') }}</q-item-section>
+                      </q-item>
+                      <q-separator />
+                      <q-item v-close-popup="2" clickable @click="openSettings(a.id)">
+                        <q-item-section avatar><q-icon name="tune" size="18px" /></q-item-section>
+                        <q-item-section>{{ t('mailPage.settings.accountEntry') }}</q-item-section>
+                      </q-item>
+                      <q-item v-close-popup="2" clickable @click="testAccount(a)">
+                        <q-item-section avatar><q-icon name="network_check" size="18px" /></q-item-section>
+                        <q-item-section>{{ t('mailPage.testConn') }}</q-item-section>
+                      </q-item>
+                      <q-item v-close-popup="2" clickable @click="editAccount(a)">
+                        <q-item-section avatar><q-icon name="edit_note" size="18px" /></q-item-section>
+                        <q-item-section>{{ t('mailPage.editAccount') }}</q-item-section>
+                      </q-item>
+                      <q-separator />
+                      <q-item v-close-popup="2" clickable class="text-negative" @click="removeAccount(a)">
+                        <q-item-section avatar><q-icon name="delete_outline" size="18px" /></q-item-section>
+                        <q-item-section>{{ t('mailPage.deleteAccount') }}</q-item-section>
+                      </q-item>
+                    </q-list>
+                  </q-menu>
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    size="sm"
+                    icon="more_horiz"
+                    class="ml-acct-row__more"
+                    :aria-label="t('mailPage.accountMenu', { name: accountAddress(a) })"
+                    @click.stop
+                  >
+                    <q-menu anchor="bottom right" self="top right">
+                      <q-list dense class="ml-ctx">
+                        <q-item v-close-popup="2" clickable @click="fetchNow([a])">
+                          <q-item-section avatar><q-icon name="sync" size="18px" /></q-item-section>
+                          <q-item-section>{{ t('mailPage.syncNow') }}</q-item-section>
+                        </q-item>
+                        <q-item v-if="a.smtp_host" v-close-popup="2" clickable @click="composeWithAccount(a)">
+                          <q-item-section avatar><q-icon name="edit" size="18px" /></q-item-section>
+                          <q-item-section>{{ t('mailPage.composeWithAccount') }}</q-item-section>
+                        </q-item>
+                        <q-item v-close-popup="2" clickable @click="markViewReadFor('inbox', a.id, '')">
+                          <q-item-section avatar><q-icon name="done_all" size="18px" /></q-item-section>
+                          <q-item-section>{{ t('mailPage.markAllRead') }}</q-item-section>
+                        </q-item>
+                        <q-separator />
+                        <q-item v-close-popup="2" clickable @click="openSettings(a.id)">
+                          <q-item-section avatar><q-icon name="tune" size="18px" /></q-item-section>
+                          <q-item-section>{{ t('mailPage.settings.accountEntry') }}</q-item-section>
+                        </q-item>
+                        <q-item v-close-popup="2" clickable @click="testAccount(a)">
+                          <q-item-section avatar><q-icon name="network_check" size="18px" /></q-item-section>
+                          <q-item-section>{{ t('mailPage.testConn') }}</q-item-section>
+                        </q-item>
+                        <q-item v-close-popup="2" clickable @click="editAccount(a)">
+                          <q-item-section avatar><q-icon name="edit_note" size="18px" /></q-item-section>
+                          <q-item-section>{{ t('mailPage.editAccount') }}</q-item-section>
+                        </q-item>
+                        <q-separator />
+                        <q-item v-close-popup="2" clickable class="text-negative" @click="removeAccount(a)">
+                          <q-item-section avatar><q-icon name="delete_outline" size="18px" /></q-item-section>
+                          <q-item-section>{{ t('mailPage.deleteAccount') }}</q-item-section>
+                        </q-item>
+                      </q-list>
+                    </q-menu>
+                  </q-btn>
+                </div>
+              </div>
+            </q-menu>
+
+            <q-menu v-if="activeAccount" touch-position context-menu>
+              <q-list dense class="ml-ctx">
+                <q-item v-close-popup clickable @click="fetchNow([activeAccount])">
+                  <q-item-section avatar><q-icon name="sync" size="18px" /></q-item-section>
                   <q-item-section>{{ t('mailPage.syncNow') }}</q-item-section>
                 </q-item>
-                <q-item v-close-popup clickable @click="openSettings(a.id)">
+                <q-item v-close-popup clickable @click="syncAccountContacts(activeAccount)">
+                  <q-item-section avatar><q-icon name="contacts" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('mailPage.syncAccountContacts') }}</q-item-section>
+                </q-item>
+                <q-item
+                  v-if="activeAccount.smtp_host"
+                  v-close-popup
+                  clickable
+                  @click="composeWithAccount(activeAccount)"
+                >
+                  <q-item-section avatar><q-icon name="edit" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('mailPage.composeWithAccount') }}</q-item-section>
+                </q-item>
+                <q-item v-close-popup clickable @click="markViewReadFor('inbox', activeAccount.id, '')">
+                  <q-item-section avatar><q-icon name="done_all" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('mailPage.markAllRead') }}</q-item-section>
+                </q-item>
+                <q-separator />
+                <q-item v-close-popup clickable @click="openSettings(activeAccount.id)">
+                  <q-item-section avatar><q-icon name="tune" size="18px" /></q-item-section>
                   <q-item-section>{{ t('mailPage.settings.accountEntry') }}</q-item-section>
                 </q-item>
-                <q-item v-close-popup clickable @click="testAccount(a)">
+                <q-item v-close-popup clickable @click="testAccount(activeAccount)">
+                  <q-item-section avatar><q-icon name="network_check" size="18px" /></q-item-section>
                   <q-item-section>{{ t('mailPage.testConn') }}</q-item-section>
                 </q-item>
-                <q-item v-close-popup clickable @click="editAccount(a)">
+                <q-item v-close-popup clickable @click="editAccount(activeAccount)">
+                  <q-item-section avatar><q-icon name="edit_note" size="18px" /></q-item-section>
                   <q-item-section>{{ t('mailPage.editAccount') }}</q-item-section>
                 </q-item>
-                <q-item v-close-popup clickable class="text-negative" @click="removeAccount(a)">
+                <q-separator />
+                <q-item v-close-popup clickable class="text-negative" @click="removeAccount(activeAccount)">
+                  <q-item-section avatar><q-icon name="delete_outline" size="18px" /></q-item-section>
                   <q-item-section>{{ t('mailPage.deleteAccount') }}</q-item-section>
                 </q-item>
               </q-list>
             </q-menu>
-          </q-btn>
+          </div>
+
+          <template v-if="summary?.labels.length">
+            <div class="ml-sect">{{ t('mailPage.labels') }}</div>
+            <button
+              v-for="l in summary.labels"
+              :key="l.name"
+              type="button"
+              class="ml-nv"
+              :class="{ 'ml-nv--on': label === l.name }"
+              :aria-current="label === l.name ? 'page' : undefined"
+              @click="setLabel(l.name)"
+            >
+              <q-icon name="label_outline" size="18px" aria-hidden="true" />
+              <span class="ml-nv__name">{{ l.name }}</span>
+              <span class="ml-nv__n ml-num">{{ l.count }}</span>
+              <q-menu touch-position context-menu @contextmenu.stop>
+                <q-list dense class="ml-ctx">
+                  <q-item v-close-popup clickable @click="setLabel(l.name)">
+                    <q-item-section avatar><q-icon name="label_outline" size="18px" /></q-item-section>
+                    <q-item-section>{{ label === l.name ? t('mailPage.clearLabel') : l.name }}</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable @click="markViewReadFor('inbox', accountFilter, l.name)">
+                    <q-item-section avatar><q-icon name="done_all" size="18px" /></q-item-section>
+                    <q-item-section>{{ t('mailPage.markAllRead') }}</q-item-section>
+                  </q-item>
+                </q-list>
+              </q-menu>
+            </button>
+          </template>
         </div>
-        <button type="button" class="ml-nv ml-nv--add" @click="addAccount">
-          <q-icon name="add" size="18px" aria-hidden="true" />
-          <span>{{ t('mailPage.addAccount') }}</span>
-        </button>
 
-        <template v-if="summary?.labels.length">
-          <div class="ml-sect">{{ t('mailPage.labels') }}</div>
-          <button
-            v-for="l in summary.labels"
-            :key="l.name"
-            type="button"
-            class="ml-nv"
-            :class="{ 'ml-nv--on': label === l.name }"
-            :aria-current="label === l.name ? 'page' : undefined"
-            @click="setLabel(l.name)"
-          >
-            <q-icon name="label_outline" size="18px" aria-hidden="true" />
-            <span class="ml-nv__name">{{ l.name }}</span>
-            <span class="ml-nv__n ml-num">{{ l.count }}</span>
-            <q-menu touch-position context-menu @contextmenu.stop>
-              <q-list dense class="ml-ctx">
-                <q-item v-close-popup clickable @click="setLabel(l.name)">
-                  <q-item-section avatar><q-icon name="label_outline" size="18px" /></q-item-section>
-                  <q-item-section>{{ label === l.name ? t('mailPage.clearLabel') : l.name }}</q-item-section>
-                </q-item>
-                <q-item v-close-popup clickable @click="markViewReadFor('inbox', '', l.name)">
-                  <q-item-section avatar><q-icon name="done_all" size="18px" /></q-item-section>
-                  <q-item-section>{{ t('mailPage.markAllRead') }}</q-item-section>
-                </q-item>
-              </q-list>
-            </q-menu>
+        <div class="ml-nav__tools" role="toolbar" :aria-label="t('mailPage.navMore')">
+          <button type="button" class="ml-tool-btn" :aria-label="t('mailPage.addAccount')" @click="addAccount">
+            <svg
+              class="ml-svg-ic"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.65"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 12.5V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7.5" />
+              <path d="m3.5 6.5 7.4 5.15a1.9 1.9 0 0 0 2.2 0l7.4-5.15" />
+              <path d="M18.5 15.5v6" />
+              <path d="M15.5 18.5h6" />
+            </svg>
+            <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]">
+              {{ t('mailPage.addAccountHint') }}
+            </q-tooltip>
           </button>
-        </template>
 
-        <div class="ml-sect">{{ t('mailPage.alsoCan') }}</div>
-        <q-btn
-          flat
-          dense
-          no-caps
-          icon="tune"
-          class="ml-nav__import"
-          :label="t('mailPage.settings.title')"
-          @click="openSettings('')"
-        />
-        <p class="ml-hint ml-nav__hint">{{ t('mailPage.dropHint') }}</p>
-        <q-btn
-          flat
-          dense
-          no-caps
-          icon="upload_file"
-          class="ml-nav__import"
-          :label="t('mailPage.importEml')"
-          @click="emlPicker?.click()"
-        />
+          <button
+            type="button"
+            class="ml-tool-btn"
+            :aria-label="t('mailPage.contactsTitle')"
+            @click="openContacts(null)"
+          >
+            <svg
+              class="ml-svg-ic"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.65"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="5" y="3" width="15" height="18" rx="2" />
+              <path d="M3 7h2" />
+              <path d="M3 12h2" />
+              <path d="M3 17h2" />
+              <circle cx="12.5" cy="10" r="2.5" />
+              <path d="M8.8 16.5a4 4 0 0 1 7.4 0" />
+            </svg>
+            <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]">
+              {{ t('mailPage.contactsHint') }}
+            </q-tooltip>
+          </button>
+
+          <button
+            type="button"
+            class="ml-tool-btn"
+            :aria-label="t('mailPage.settings.title')"
+            @click="openSettings('')"
+          >
+            <svg
+              class="ml-svg-ic"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.65"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"
+              />
+            </svg>
+            <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]">
+              {{ t('mailPage.settingsHint') }}
+            </q-tooltip>
+          </button>
+
+          <button type="button" class="ml-tool-btn" :aria-label="t('mailPage.importEml')" @click="emlPicker?.click()">
+            <svg
+              class="ml-svg-ic"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.65"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M14 3H7a2 2 0 0 0-2 2v4" />
+              <path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
+              <path d="M14 3v5h5" />
+              <path d="M3 13h9" />
+              <path d="m9 10 3 3-3 3" />
+            </svg>
+            <q-tooltip anchor="top middle" self="bottom middle" :offset="[0, 6]">
+              {{ t('mailPage.importEmlHint') }}
+            </q-tooltip>
+          </button>
+        </div>
+
         <input ref="emlPicker" type="file" accept=".eml,message/rfc822" multiple class="ml-sr" @change="onEmlPicked" />
         <q-menu touch-position context-menu>
           <q-list dense class="ml-ctx">
@@ -235,6 +526,10 @@
             <q-item v-close-popup clickable @click="addAccount">
               <q-item-section avatar><q-icon name="add" size="18px" /></q-item-section>
               <q-item-section>{{ t('mailPage.addAccount') }}</q-item-section>
+            </q-item>
+            <q-item v-close-popup clickable @click="openContacts(null)">
+              <q-item-section avatar><q-icon name="contacts" size="18px" /></q-item-section>
+              <q-item-section>{{ t('mailPage.contactsTitle') }}</q-item-section>
             </q-item>
             <q-item v-close-popup clickable @click="openSettings('')">
               <q-item-section avatar><q-icon name="tune" size="18px" /></q-item-section>
@@ -795,6 +1090,10 @@
                 <q-item-section>{{ t('mailPage.addLabel') }}</q-item-section>
               </q-item>
               <q-separator />
+              <q-item v-close-popup clickable @click="saveSenderToContacts(detail.message.sender)">
+                <q-item-section avatar><q-icon name="person_add_alt" size="18px" /></q-item-section>
+                <q-item-section>{{ t('mailPage.saveToContacts') }}</q-item-section>
+              </q-item>
               <q-item v-close-popup clickable @click="copyText(parseAddr(detail.message.sender).address)">
                 <q-item-section avatar><q-icon name="content_copy" size="18px" /></q-item-section>
                 <q-item-section>{{ t('mailPage.copySender') }}</q-item-section>
@@ -862,17 +1161,34 @@
               <span class="ml-read__name">
                 <b>{{ displayName(detail.message.sender) || t('mailPage.unknownSender') }}</b>
                 <span class="ml-read__addr ml-num">{{ parseAddr(detail.message.sender).address }}</span>
+                <q-btn
+                  v-if="parseAddr(detail.message.sender).address"
+                  flat
+                  dense
+                  round
+                  size="xs"
+                  icon="person_add_alt"
+                  class="ml-read__save-contact"
+                  :aria-label="t('mailPage.saveToContacts')"
+                  @click="saveSenderToContacts(detail.message.sender)"
+                >
+                  <q-tooltip>{{ t('mailPage.saveToContacts') }}</q-tooltip>
+                </q-btn>
               </span>
               <span class="ml-read__time ml-num">{{ fullTime(detail.message.received_at) }}</span>
               <span class="ml-read__to">
                 <template v-if="detail.message.to">{{ t('mailPage.sentTo', { to: detail.message.to }) }}</template>
                 <template v-if="detail.message.cc"> · {{ t('mailPage.ccTo', { cc: detail.message.cc }) }}</template>
+                <template v-if="detail.message.bcc"> · {{ t('mailPage.bccTo', { bcc: detail.message.bcc }) }}</template>
                 <template v-if="accountName(detail.message.account_id)">
                   · {{ accountName(detail.message.account_id) }}</template
                 >
               </span>
             </div>
-            <div v-if="detail.message.labels.length" class="ml-read__labels">
+            <div v-if="detail.message.trashed || detail.message.labels.length" class="ml-read__labels">
+              <span v-if="detail.message.trashed" class="ml-chip ml-chip--q1">
+                <q-icon name="delete_outline" size="13px" aria-hidden="true" />{{ t('mailPage.inTrash') }}
+              </span>
               <span v-for="l in detail.message.labels" :key="l" class="ml-chip">
                 <q-icon name="label_outline" size="13px" aria-hidden="true" />{{ l }}
                 <q-btn
@@ -1006,119 +1322,316 @@
             </div>
           </div>
 
-          <footer v-if="detail.message.trashed" class="ml-read__bar">
-            <span class="ml-hint">{{ t('mailPage.inTrash') }}</span>
-            <span class="ml-sp" />
-            <q-btn
-              unelevated
-              no-caps
-              color="primary"
-              icon="restore_from_trash"
-              :label="t('mailPage.restore')"
-              :disable="acting"
-              @click="restoreMessage"
-            />
-            <q-btn
-              flat
-              no-caps
-              color="negative"
-              icon="delete_forever"
-              :label="t('mailPage.purge')"
-              :disable="acting"
-              @click="removeMessage"
-            />
-          </footer>
-          <footer v-else class="ml-read__bar">
-            <template v-if="detail.message.folder !== 'drafts'">
-              <q-btn
-                unelevated
-                no-caps
-                color="primary"
-                icon="reply"
-                :label="t('mailPage.reply')"
-                @click="startCompose('reply')"
-              />
-              <q-btn flat no-caps icon="reply_all" :label="t('mailPage.replyAll')" @click="startCompose('replyAll')" />
-              <q-btn flat no-caps icon="forward" :label="t('mailPage.forward')" @click="startCompose('forward')" />
+          <!-- 右侧悬浮竖向毛玻璃工具栏（顶层、纯图标、悬停左侧浮现功能说明） -->
+          <aside class="ml-read__dock" role="toolbar" :aria-label="t('mailPage.more')">
+            <template v-if="detail.message.trashed">
+              <button
+                type="button"
+                class="ml-dock-btn ml-dock-btn--primary"
+                :disabled="acting"
+                :aria-label="t('mailPage.restore')"
+                @click="restoreMessage"
+              >
+                <svg class="ml-svg-ic" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path
+                    d="M4.5 7.5v8a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5v-8M3.2 5.2h13.6M7.6 5.2V3.8a1 1 0 0 1 1-1h2.8a1 1 0 0 1 1 1v1.4"
+                    stroke="currentColor"
+                    stroke-width="1.65"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="M10 14V9.2m0 0L7.8 11.4M10 9.2l2.2 2.2"
+                    stroke="currentColor"
+                    stroke-width="1.65"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
+                  t('mailPage.restore')
+                }}</q-tooltip>
+              </button>
+
+              <div class="ml-dock-sep" role="separator" />
+
+              <button
+                type="button"
+                class="ml-dock-btn ml-dock-btn--danger"
+                :disabled="acting"
+                :aria-label="t('mailPage.purge')"
+                @click="removeMessage"
+              >
+                <svg class="ml-svg-ic" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path
+                    d="M4.5 6.2v9.3A1.5 1.5 0 0 0 6 17h8a1.5 1.5 0 0 0 1.5-1.5V6.2M3.2 5.2h13.6M7.6 5.2V3.8a1 1 0 0 1 1-1h2.8a1 1 0 0 1 1 1v1.4M8.1 9.4l3.8 3.8m0-3.8l-3.8 3.8"
+                    stroke="currentColor"
+                    stroke-width="1.65"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
+                  t('mailPage.purge')
+                }}</q-tooltip>
+              </button>
             </template>
-            <span class="ml-sp" />
-            <q-btn
-              flat
-              no-caps
-              icon="task_alt"
-              :label="detail.message.task_ref ? t('mailPage.taskLinked') : t('mailPage.toTask')"
-              :disable="!!detail.message.task_ref || acting"
-              @click="toTask"
-            />
-            <q-btn
-              flat
-              dense
-              round
-              :icon="detail.message.flagged ? 'star' : 'star_border'"
-              :class="{ 'ml-star': detail.message.flagged }"
-              :aria-pressed="detail.message.flagged"
-              :aria-label="t('mailPage.flag')"
-              :title="t('mailPage.flag')"
-              @click="toggleFlag"
-            />
-            <q-btn
-              flat
-              dense
-              round
-              :icon="detail.message.archived ? 'unarchive' : 'archive'"
-              :aria-label="detail.message.archived ? t('mailPage.unarchive') : t('mailPage.archive')"
-              :title="detail.message.archived ? t('mailPage.unarchive') : t('mailPage.archive')"
-              @click="toggleArchive"
-            />
-            <q-btn
-              v-if="detail.message.folder !== 'drafts' && detail.message.folder !== 'sent'"
-              flat
-              dense
-              round
-              :icon="detail.message.spam ? 'report_off' : 'report'"
-              :aria-label="detail.message.spam ? t('mailPage.notSpam') : t('mailPage.markSpam')"
-              @click="toggleSpam"
-            >
-              <q-tooltip>{{ detail.message.spam ? t('mailPage.notSpam') : t('mailPage.markSpam') }}</q-tooltip>
-            </q-btn>
-            <q-btn flat dense round icon="more_horiz" :aria-label="t('mailPage.more')">
-              <q-menu anchor="top right" self="bottom right">
-                <q-list dense>
-                  <q-item v-close-popup clickable @click="markUnread">
-                    <q-item-section>{{ t('mailPage.markUnread') }}</q-item-section>
-                  </q-item>
-                  <q-item v-close-popup clickable @click="exportEml">
-                    <q-item-section>{{ t('mailPage.exportEml') }}</q-item-section>
-                  </q-item>
-                  <q-item v-close-popup clickable @click="newLabel([detail.message.id])">
-                    <q-item-section>{{ t('mailPage.addLabel') }}</q-item-section>
-                  </q-item>
-                  <q-item v-close-popup clickable @click="printMessage">
-                    <q-item-section>{{ t('mailPage.print') }}</q-item-section>
-                  </q-item>
-                  <q-item
-                    v-if="detail.message.folder !== 'sent' && detail.message.folder !== 'drafts'"
-                    v-close-popup
-                    clickable
-                    class="text-negative"
-                    @click="blockCurrent"
-                  >
-                    <q-item-section>{{ t('mailPage.blockSender') }}</q-item-section>
-                  </q-item>
-                </q-list>
-              </q-menu>
-            </q-btn>
-            <q-btn
-              flat
-              dense
-              round
-              icon="delete_outline"
-              color="negative"
-              :aria-label="t('mailPage.delete')"
-              :title="t('mailPage.delete')"
-              @click="removeMessage"
-            />
-          </footer>
+
+            <template v-else>
+              <template v-if="detail.message.folder !== 'drafts'">
+                <button
+                  type="button"
+                  class="ml-dock-btn ml-dock-btn--primary"
+                  :aria-label="t('mailPage.reply')"
+                  @click="startCompose('reply')"
+                >
+                  <svg class="ml-svg-ic" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path
+                      d="M8.2 5.2L3.6 9.5l4.6 4.3"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                    <path
+                      d="M4.2 9.5h7.2a4.8 4.8 0 0 1 4.8 4.8v.5"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                  <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
+                    t('mailPage.reply')
+                  }}</q-tooltip>
+                </button>
+
+                <button
+                  type="button"
+                  class="ml-dock-btn"
+                  :aria-label="t('mailPage.replyAll')"
+                  @click="startCompose('replyAll')"
+                >
+                  <svg class="ml-svg-ic" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path
+                      d="M6.4 5.5L2.3 9.5l4.1 4M10.1 5.2L5.8 9.5l4.3 4.3"
+                      stroke="currentColor"
+                      stroke-width="1.65"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                    <path
+                      d="M6.4 9.5h5.8a4.6 4.6 0 0 1 4.6 4.6v.6"
+                      stroke="currentColor"
+                      stroke-width="1.65"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                  <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
+                    t('mailPage.replyAll')
+                  }}</q-tooltip>
+                </button>
+
+                <button
+                  type="button"
+                  class="ml-dock-btn"
+                  :aria-label="t('mailPage.forward')"
+                  @click="startCompose('forward')"
+                >
+                  <svg class="ml-svg-ic" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path
+                      d="M11.8 5.2l4.6 4.3-4.6 4.3"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                    <path
+                      d="M15.8 9.5H8.6a4.8 4.8 0 0 0-4.8 4.8v.5"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                  <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
+                    t('mailPage.forward')
+                  }}</q-tooltip>
+                </button>
+
+                <div class="ml-dock-sep" role="separator" />
+              </template>
+
+              <button
+                type="button"
+                class="ml-dock-btn"
+                :class="{ 'ml-dock-btn--linked': !!detail.message.task_ref }"
+                :disabled="!!detail.message.task_ref || acting"
+                :aria-label="detail.message.task_ref ? t('mailPage.taskLinked') : t('mailPage.toTask')"
+                @click="toTask"
+              >
+                <svg class="ml-svg-ic" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <circle cx="10" cy="10" r="6.8" stroke="currentColor" stroke-width="1.65" />
+                  <path
+                    d="M7.1 10.1l2 2 3.9-4"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
+                  detail.message.task_ref ? t('mailPage.taskLinked') : t('mailPage.toTask')
+                }}</q-tooltip>
+              </button>
+
+              <button
+                type="button"
+                class="ml-dock-btn"
+                :class="{ 'ml-dock-btn--star': detail.message.flagged }"
+                :aria-pressed="detail.message.flagged"
+                :aria-label="detail.message.flagged ? t('mailPage.unflag') : t('mailPage.flag')"
+                @click="toggleFlag"
+              >
+                <svg class="ml-svg-ic" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path
+                    d="M10 2.9l2.15 4.36 4.81.7-3.48 3.39.82 4.79L10 13.88l-4.3 2.26.82-4.79L3.04 7.96l4.81-.7L10 2.9z"
+                    :fill="detail.message.flagged ? 'currentColor' : 'none'"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
+                  detail.message.flagged ? t('mailPage.unflag') : t('mailPage.flag')
+                }}</q-tooltip>
+              </button>
+
+              <button
+                type="button"
+                class="ml-dock-btn"
+                :class="{ 'ml-dock-btn--on': detail.message.archived }"
+                :aria-pressed="detail.message.archived"
+                :aria-label="detail.message.archived ? t('mailPage.unarchive') : t('mailPage.archive')"
+                @click="toggleArchive"
+              >
+                <svg class="ml-svg-ic" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <rect x="3" y="3.6" width="14" height="3.2" rx="1" stroke="currentColor" stroke-width="1.6" />
+                  <path
+                    d="M4.3 6.8v8.1a1.5 1.5 0 0 0 1.5 1.5h8.4a1.5 1.5 0 0 0 1.5-1.5V6.8"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    :d="detail.message.archived ? 'M10 13.8V9.4m0 0L8 11.4m2-2l2 2' : 'M10 9.2v4.4m0 0l-2-2m2 2l2-2'"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
+                  detail.message.archived ? t('mailPage.unarchive') : t('mailPage.archive')
+                }}</q-tooltip>
+              </button>
+
+              <button
+                v-if="detail.message.folder !== 'drafts' && detail.message.folder !== 'sent'"
+                type="button"
+                class="ml-dock-btn"
+                :class="{ 'ml-dock-btn--warn': detail.message.spam }"
+                :aria-pressed="detail.message.spam"
+                :aria-label="detail.message.spam ? t('mailPage.notSpam') : t('mailPage.markSpam')"
+                @click="toggleSpam"
+              >
+                <svg class="ml-svg-ic" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path
+                    d="M7.2 3.2h5.6l4 4v5.6l-4 4H7.2l-4-4V7.2l4-4z"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    v-if="!detail.message.spam"
+                    d="M10 6.7v3.9m0 2.7h.01"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    v-else
+                    d="M7.3 10.2l1.8 1.8 3.6-3.7"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
+                  detail.message.spam ? t('mailPage.notSpam') : t('mailPage.markSpam')
+                }}</q-tooltip>
+              </button>
+
+              <button type="button" class="ml-dock-btn" :aria-label="t('mailPage.more')">
+                <svg class="ml-svg-ic" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <circle cx="5.2" cy="10" r="1.4" fill="currentColor" />
+                  <circle cx="10" cy="10" r="1.4" fill="currentColor" />
+                  <circle cx="14.8" cy="10" r="1.4" fill="currentColor" />
+                </svg>
+                <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
+                  t('mailPage.more')
+                }}</q-tooltip>
+                <q-menu anchor="center left" self="center right" :offset="[10, 0]">
+                  <q-list dense class="ml-ctx">
+                    <q-item v-close-popup clickable @click="markUnread">
+                      <q-item-section avatar><q-icon name="mark_email_unread" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.markUnread') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable @click="exportEml">
+                      <q-item-section avatar><q-icon name="download" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.exportEml') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable @click="newLabel([detail.message.id])">
+                      <q-item-section avatar><q-icon name="label_outline" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.addLabel') }}</q-item-section>
+                    </q-item>
+                    <q-item v-close-popup clickable @click="printMessage">
+                      <q-item-section avatar><q-icon name="print" size="18px" /></q-item-section>
+                      <q-item-section>{{ t('mailPage.print') }}</q-item-section>
+                    </q-item>
+                    <template v-if="detail.message.folder !== 'sent' && detail.message.folder !== 'drafts'">
+                      <q-separator />
+                      <q-item v-close-popup clickable class="text-negative" @click="blockCurrent">
+                        <q-item-section avatar><q-icon name="block" size="18px" /></q-item-section>
+                        <q-item-section>{{ t('mailPage.blockSender') }}</q-item-section>
+                      </q-item>
+                    </template>
+                  </q-list>
+                </q-menu>
+              </button>
+
+              <div class="ml-dock-sep" role="separator" />
+
+              <button
+                type="button"
+                class="ml-dock-btn ml-dock-btn--danger"
+                :aria-label="t('mailPage.delete')"
+                @click="removeMessage"
+              >
+                <svg class="ml-svg-ic" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path
+                    d="M4.8 6h10.4l-.7 9.6a1.5 1.5 0 0 1-1.5 1.4H7a1.5 1.5 0 0 1-1.5-1.4L4.8 6zM3.4 5.2h13.2M7.6 5.2V3.8a1 1 0 0 1 1-1h2.8a1 1 0 0 1 1 1v1.4M8.4 8.8v5M11.6 8.8v5"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
+                  t('mailPage.delete')
+                }}</q-tooltip>
+              </button>
+            </template>
+          </aside>
         </template>
 
         <MailComposer
@@ -1134,6 +1647,7 @@
     </template>
 
     <MailAccountWizard v-model="wizardOpen" :account="wizardAccount" @saved="onAccountSaved" />
+    <MailContactsDialog v-model="contactsOpen" :seed-contact="contactsSeed" @compose="composeToContact" />
     <MailSettingsDialog
       v-model="settingsOpen"
       :accounts="accounts"
@@ -1225,6 +1739,7 @@ import {
   markMailMessages,
   purgeMailMessages,
   syncMailAccount,
+  syncMailContacts,
   testMailAccount,
 } from '../features/office/api';
 import type {
@@ -1237,10 +1752,13 @@ import type {
 } from '../features/office/types';
 import MailAccountWizard from '../features/mail/components/MailAccountWizard.vue';
 import MailComposer from '../features/mail/components/MailComposer.vue';
+import MailContactsDialog from '../features/mail/components/MailContactsDialog.vue';
 import MailHtmlView from '../features/mail/components/MailHtmlView.vue';
 import MailSettingsDialog from '../features/mail/components/MailSettingsDialog.vue';
 import { prompt } from '../composables/useAppPrompt';
 import {
+  accountAddress,
+  accountSubLabel,
   attachmentSrcdoc,
   avatarTone,
   displayName,
@@ -1418,7 +1936,6 @@ onBeforeUnmount(() => {
 
 function setView(v: MailView) {
   view.value = v;
-  accountFilter.value = '';
   label.value = '';
   void loadList(true);
 }
@@ -1431,7 +1948,6 @@ function setLabel(name: string) {
   label.value = label.value === name ? '' : name;
   if (label.value) {
     view.value = 'inbox';
-    accountFilter.value = '';
   }
   void loadList(true);
 }
@@ -1679,19 +2195,75 @@ function openSettings(id: string) {
   settingsOpen.value = true;
 }
 
+const contactsOpen = ref(false);
+const contactsSeed = ref<{ name: string; address: string } | null>(null);
+function openContacts(seed: { name: string; address: string } | null) {
+  contactsSeed.value = seed;
+  contactsOpen.value = true;
+}
+
+function saveSenderToContacts(rawSender: string) {
+  const parsed = parseAddr(rawSender);
+  if (!parsed.address) return;
+  openContacts({ name: parsed.name || displayName(rawSender), address: parsed.address });
+}
+
+function composeToContact(formattedAddr: string) {
+  composeKey.value += 1;
+  compose.value = { kind: 'new', initialTo: formattedAddr };
+}
+
+async function syncAccountContacts(a: MailAccountRow) {
+  try {
+    const r = await syncMailContacts(a.id);
+    $q.notify({
+      type: r.imported_count > 0 ? 'positive' : 'info',
+      message:
+        r.imported_count > 0
+          ? t('mailPage.syncContactsDone', {
+              n: r.imported_count,
+              dav: r.carddav_count,
+              sent: r.imap_sent_count,
+            })
+          : t('mailPage.syncContactsNone'),
+    });
+  } catch (e) {
+    fail(e);
+  }
+}
+
 // ---------- 会话 ----------
 
 const thread = ref<MailMessageRow[]>([]);
+const acctMenuOpen = ref(false);
 
-function setAccount(id: string) {
-  accountFilter.value = accountFilter.value === id ? '' : id;
-  view.value = 'inbox';
+const activeAccount = computed(() =>
+  accountFilter.value ? (accounts.value.find((a) => a.id === accountFilter.value) ?? null) : null,
+);
+
+const hasBadAccount = computed(() =>
+  accounts.value.some((a) => a.status === 'auth_failed' || a.status === 'unreachable'),
+);
+
+const activeInboxUnread = computed(() => {
+  const s = summary.value;
+  if (!s) return 0;
+  return accountFilter.value ? (s.accounts[accountFilter.value] ?? 0) : s.inbox_unread;
+});
+
+function selectAccount(id: string) {
+  acctMenuOpen.value = false;
+  if (accountFilter.value === id) return;
+  accountFilter.value = id;
   void loadList(true);
 }
 
 function viewCount(v: MailView): number {
   const s = summary.value;
   if (!s) return 0;
+  if (accountFilter.value) {
+    return v === 'inbox' || v === 'unread' ? (s.accounts[accountFilter.value] ?? 0) : 0;
+  }
   return {
     inbox: s.inbox_unread,
     unread: s.inbox_unread,
@@ -1715,21 +2287,20 @@ const segOptions = computed(() => [
   { value: 'inbox', label: t('mailPage.segAll') },
   {
     value: 'unread',
-    label: summary.value?.inbox_unread
-      ? t('mailPage.segUnreadN', { n: summary.value.inbox_unread })
-      : t('mailPage.segUnread'),
+    label: activeInboxUnread.value ? t('mailPage.segUnreadN', { n: activeInboxUnread.value }) : t('mailPage.segUnread'),
   },
 ]);
 
 // 窄屏（左栏收起）时，视图改成列表头上的下拉
 const narrowOptions = computed(() => [
   ...VIEWS.map((v) => ({ value: `view:${v}`, label: t(`mailPage.view.${v}`) })),
-  ...accounts.value.map((a) => ({ value: `acct:${a.id}`, label: a.name || a.email })),
+  { value: 'acct:', label: t('mailPage.allAccounts') },
+  ...accounts.value.map((a) => ({ value: `acct:${a.id}`, label: accountAddress(a) })),
 ]);
 const narrowView = computed({
   get: () =>
     accountFilter.value ? `acct:${accountFilter.value}` : `view:${view.value === 'unread' ? 'inbox' : view.value}`,
-  set: (v: string) => (v.startsWith('acct:') ? setAccount(v.slice(5)) : setView(v.slice(5) as MailView)),
+  set: (v: string) => (v.startsWith('acct:') ? selectAccount(v.slice(5)) : setView(v.slice(5) as MailView)),
 });
 
 function dotOf(a: MailAccountRow): string {
@@ -1740,7 +2311,7 @@ function dotOf(a: MailAccountRow): string {
 
 function accountName(id: string): string {
   const a = accounts.value.find((x) => x.id === id);
-  return a ? a.name || a.email : '';
+  return a ? accountAddress(a) : '';
 }
 
 const groups = computed(() => groupByDate(rows.value, now.value));

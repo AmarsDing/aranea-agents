@@ -8,10 +8,13 @@
   grid-template-columns: 220px var(--lb-list-w, 320px) minmax(0, 1fr)
   gap: var(--nt-space-3)
   height: 0
-  padding: var(--nt-space-3) var(--nt-space-4) var(--nt-space-4)
   color: var(--nt-text-1)
   font-family: var(--nt-font-sans)
   font-size: var(--nt-fs-body)
+
+// 外边距与工作台「今日」「任务」统一：上 8 / 左右 12 / 底留指令窗安全区；权重 (0,2,2) 压过壳层 .app-standard-page 默认页边距
+html body .app-standard-page.lb-page
+  padding: var(--nt-space-2) var(--nt-space-3) max(var(--nt-space-2), calc(var(--app-dock-space, 0px) - var(--nt-space-3)))
 
 .lb-full
   grid-column: 1 / -1
@@ -496,6 +499,23 @@
     white-space: nowrap
 
 // 路径太长时省略中间看不到的开头不如省略结尾：从左往右读，盘符和资料库在前
+.lb-pv__path-row
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  min-width: 0
+
+.lb-pv__hosted-badge
+  flex: none
+  padding: 0 var(--nt-space-1)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+  line-height: 1.4
+  white-space: nowrap
+
 .lb-pv__path
   overflow: hidden
   color: var(--nt-text-3)
@@ -525,6 +545,11 @@
 
 // 编辑态：外层不滚，由左侧编辑器和右侧实时预览各自独立滚动并同步
 .lb-pv__body--edit
+  overflow: hidden
+
+// Office 套件（Word / Excel / PPT）：铺满预览区，由内部工作区独立管理功能区、画布与状态栏
+.lb-pv__body--office
+  padding: 0
   overflow: hidden
 
 // PDF / 图片 / 音视频：铺满，不留边
@@ -786,6 +811,8 @@
 @media (max-width: 799px)
   .lb-page
     grid-template-columns: minmax(0, 1fr)
+
+  html body .app-standard-page.lb-page
     padding: var(--nt-space-2)
 
   .lb-nav
@@ -1252,3 +1279,990 @@
 
 .lb-ctx
   min-width: 210px
+
+// ——— Office 套件工作区（Word A4 纸面 / Excel 电子表格 / PowerPoint 幻灯片舞台） ———
+.ofc-suite
+  --ofc-paper-bg: var(--nt-ink-inverse)
+  --ofc-paper-ink: color-mix(in srgb, var(--nt-ink) 90%, var(--nt-ink-inverse))
+  --ofc-paper-muted: color-mix(in srgb, var(--nt-ink) 56%, var(--nt-ink-inverse))
+  --ofc-paper-border: color-mix(in srgb, var(--nt-ink) 16%, var(--nt-ink-inverse))
+  --ofc-paper-grid: color-mix(in srgb, var(--nt-ink) 12%, var(--nt-ink-inverse))
+  --ofc-paper-head: color-mix(in srgb, var(--nt-ink) 6%, var(--nt-ink-inverse))
+  --ofc-paper-head-on: color-mix(in srgb, var(--nt-accent-2) 18%, var(--nt-ink-inverse))
+  --ofc-brand: var(--nt-accent-2)
+  display: flex
+  flex: 1
+  flex-direction: column
+  width: 100%
+  min-width: 0
+  min-height: 0
+  overflow: hidden
+  background: var(--nt-data-inset)
+
+.ofc-suite--xlsx
+  --ofc-brand: var(--nt-down)
+
+.ofc-suite--pptx
+  --ofc-brand: var(--nt-line-1)
+
+// 顶部单行功能区（AGENTS §6 #19：单行 nowrap、按钮不折行）
+.ofc-ribbon
+  display: flex
+  flex: none
+  flex-wrap: nowrap
+  align-items: center
+  gap: var(--nt-space-1)
+  min-height: 38px
+  padding: var(--nt-space-1) var(--nt-space-3)
+  overflow-x: auto
+  background: var(--nt-data-bg)
+  border-bottom: 1px solid var(--nt-border-1)
+
+.ofc-ribbon__grp
+  display: inline-flex
+  flex: none
+  flex-wrap: nowrap
+  align-items: center
+  gap: calc(var(--nt-space-1) / 2)
+
+.ofc-ribbon__sep
+  flex: none
+  width: 1px
+  height: 18px
+  margin: 0 var(--nt-space-1)
+  background: var(--nt-border-1)
+
+.ofc-ribbon__stat
+  flex: none
+  padding: 0 var(--nt-space-1)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  font-variant-numeric: tabular-nums
+  white-space: nowrap
+
+.ofc-rbtn
+  display: inline-flex
+  flex-shrink: 0
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-1)
+  min-width: 28px
+  height: 28px
+  padding: 0 var(--nt-space-2)
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+  cursor: pointer
+  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  &:hover:not(:disabled)
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &:disabled
+    opacity: 0.42
+    cursor: not-allowed
+
+.ofc-rbtn--on
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+  color: var(--nt-text-0)
+
+.ofc-rbtn--primary
+  background: color-mix(in srgb, var(--ofc-brand) 18%, transparent)
+  border-color: color-mix(in srgb, var(--ofc-brand) 48%, transparent)
+  color: var(--nt-text-0)
+  font-weight: 600
+
+  &:hover:not(:disabled)
+    background: color-mix(in srgb, var(--ofc-brand) 28%, transparent)
+    border-color: color-mix(in srgb, var(--ofc-brand) 72%, transparent)
+
+.ofc-rbtn--zoom
+  min-width: 48px
+  font-variant-numeric: tabular-nums
+
+.ofc-rsel
+  flex-shrink: 0
+  height: 28px
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-field-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  cursor: pointer
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  option
+    background: var(--nt-bg-2)
+    color: var(--nt-text-0)
+
+.ofc-rsel--font
+  width: 112px
+
+.ofc-rsel--sz
+  width: 68px
+
+.ofc-palette
+  display: grid
+  grid-template-columns: repeat(4, 24px)
+  gap: var(--nt-space-1)
+  padding: var(--nt-space-2)
+  background: var(--nt-bg-2)
+
+.ofc-swatch
+  width: 24px
+  height: 24px
+  padding: 0
+  border: 1px solid var(--nt-border-2)
+  border-radius: var(--nt-radius-s)
+  cursor: pointer
+
+  &:hover
+    transform: scale(1.08)
+
+// ——— Word 视图 ———
+.ofc-word-stage
+  display: flex
+  flex: 1
+  min-width: 0
+  min-height: 0
+  overflow: hidden
+
+.ofc-word-nav
+  display: flex
+  flex: none
+  flex-direction: column
+  width: 210px
+  min-height: 0
+  background: var(--nt-data-bg)
+  border-right: 1px solid var(--nt-border-1)
+
+.ofc-word-nav__head
+  display: flex
+  align-items: center
+  gap: calc(var(--nt-space-1) / 2)
+  height: 34px
+  padding: 0 var(--nt-space-2) 0 var(--nt-space-3)
+  border-bottom: 1px solid var(--nt-border-1)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+
+.ofc-word-nav__hbtn
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 24px
+  height: 24px
+  padding: 0
+  background: transparent
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.ofc-word-nav__list
+  display: flex
+  flex: 1
+  flex-direction: column
+  gap: calc(var(--nt-space-1) / 2)
+  padding: var(--nt-space-2) var(--nt-space-1)
+  overflow-y: auto
+
+.ofc-word-nav__row
+  display: flex
+  align-items: center
+  min-width: 0
+
+.ofc-word-nav__tog
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 20px
+  height: 24px
+  padding: 0
+  background: transparent
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-3)
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.ofc-word-nav__tog-spacer
+  flex: none
+  width: 20px
+  height: 24px
+
+.ofc-word-nav__it
+  display: flex
+  flex: 1
+  min-width: 0
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  min-height: 26px
+  padding: var(--nt-space-1) var(--nt-space-2) var(--nt-space-1) calc(var(--nt-space-1) / 2)
+  background: transparent
+  border: 0
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-1)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  text-align: left
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+  small
+    flex: none
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-micro)
+
+.ofc-word-nav__txt
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ofc-word-nav__empty
+  margin: 0
+  padding: var(--nt-space-3)
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-caption)
+
+.ofc-word-desk
+  display: flex
+  flex: 1
+  flex-direction: column
+  align-items: stretch
+  min-width: 0
+  min-height: 0
+  overflow: auto
+  background: var(--ofc-paper-head)
+
+// Word 水平标尺（铺满无侧隙）
+.ofc-ruler
+  position: sticky
+  top: 0
+  z-index: 3
+  display: flex
+  width: 100%
+  padding: 0
+  background: var(--ofc-paper-head)
+  border-bottom: 1px solid var(--ofc-paper-border)
+
+.ofc-ruler__track
+  display: flex
+  justify-content: space-between
+  box-sizing: border-box
+  width: 100%
+  height: 18px
+  padding: 0 var(--nt-space-6)
+  background: var(--ofc-paper-head)
+  color: var(--ofc-paper-muted)
+  color-scheme: light
+  font-family: var(--nt-font-mono)
+  font-size: 9.5px
+  line-height: 18px
+
+.ofc-ruler__tick
+  position: relative
+  user-select: none
+
+.ofc-papers
+  display: flex
+  flex-direction: column
+  align-items: stretch
+  gap: var(--nt-space-2)
+  width: 100%
+  padding: 0
+
+.ofc-paper
+  position: relative
+  display: flex
+  flex-direction: column
+  justify-content: space-between
+  box-sizing: border-box
+  width: 100%
+  max-width: none
+  background: var(--ofc-paper-bg)
+  border-bottom: 1px solid var(--ofc-paper-border)
+  color: var(--ofc-paper-ink)
+  color-scheme: light
+  font-family: 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', serif
+  line-height: 1.72
+
+.ofc-paper__content
+  flex: 1
+  min-height: 240px
+  outline: none
+  word-break: break-word
+
+  &[contenteditable='true']
+    cursor: text
+
+  h1, h2, h3, h4, h5, h6
+    margin: 0.85em 0 0.4em
+    color: var(--ofc-paper-ink)
+    font-weight: 700
+    line-height: 1.35
+
+  h1
+    font-size: 1.65em
+
+  h2
+    font-size: 1.35em
+
+  h3
+    font-size: 1.15em
+
+  h4, h5, h6
+    font-size: 1.02em
+
+  p
+    margin: 0 0 0.55em
+
+  a
+    color: var(--nt-accent-2)
+    text-decoration: underline
+
+  .ofc-li
+    margin-bottom: 0.35em
+
+  .ofc-list-marker
+    color: var(--ofc-paper-muted)
+    user-select: none
+
+.ofc-docx-tbl
+  width: 100%
+  margin: var(--nt-space-3) 0
+  border-collapse: collapse
+  color: var(--ofc-paper-ink)
+  font-size: 0.94em
+
+  td, th
+    padding: var(--nt-space-2) var(--nt-space-3)
+    border: 1px solid color-mix(in srgb, var(--nt-ink) 26%, var(--nt-ink-inverse))
+    color: var(--ofc-paper-ink)
+    vertical-align: top
+
+    p
+      color: inherit
+
+    p:last-child
+      margin-bottom: 0
+
+.ofc-docx-img
+  display: inline-block
+  max-width: 100%
+  height: auto
+  margin: var(--nt-space-1) 0
+
+.ofc-paper__foot
+  margin-top: var(--nt-space-4)
+  padding-top: var(--nt-space-2)
+  border-top: 1px dashed var(--ofc-paper-border)
+  color: var(--ofc-paper-muted)
+  font-size: var(--nt-fs-micro)
+  text-align: right
+  user-select: none
+
+// ——— Excel 视图 ———
+.ofc-search-inline
+  display: inline-flex
+  align-items: center
+  gap: var(--nt-space-1)
+  height: 28px
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-field-bg)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+
+  &:focus-within
+    border-color: var(--nt-accent-border)
+
+.ofc-search-inline__in
+  width: 150px
+  background: transparent
+  border: 0
+  outline: none
+  color: var(--nt-text-0)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+
+.ofc-search-inline__clr
+  display: inline-flex
+  align-items: center
+  padding: 0
+  background: transparent
+  border: 0
+  color: var(--nt-text-3)
+  cursor: pointer
+
+.ofc-fxbar
+  display: flex
+  flex: none
+  align-items: center
+  height: 32px
+  background: var(--ofc-paper-head)
+  border-bottom: 1px solid var(--ofc-paper-border)
+  color: var(--ofc-paper-ink)
+  color-scheme: light
+
+.ofc-fxbar__coord
+  display: flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 72px
+  height: 100%
+  border-right: 1px solid var(--ofc-paper-border)
+  font-size: var(--nt-fs-caption)
+  font-weight: 600
+  font-variant-numeric: tabular-nums
+
+.ofc-fxbar__fx
+  display: flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 36px
+  height: 100%
+  border-right: 1px solid var(--ofc-paper-border)
+  color: var(--ofc-paper-muted)
+  font-size: var(--nt-fs-caption)
+  font-style: italic
+  font-weight: 700
+
+.ofc-fxbar__in
+  flex: 1
+  min-width: 0
+  height: 100%
+  padding: 0 var(--nt-space-3)
+  background: var(--ofc-paper-bg)
+  border: 0
+  outline: none
+  color: var(--ofc-paper-ink)
+  font-size: var(--nt-fs-caption)
+
+.ofc-grid-wrap
+  flex: 1
+  min-width: 0
+  min-height: 0
+  overflow: auto
+  background: var(--ofc-paper-bg)
+  color-scheme: light
+
+.ofc-grid
+  border-collapse: separate
+  border-spacing: 0
+  table-layout: fixed
+  background: var(--ofc-paper-bg)
+  color: var(--ofc-paper-ink)
+
+.ofc-grid__corner
+  position: sticky
+  top: 0
+  left: 0
+  z-index: 4
+  width: 44px
+  min-width: 44px
+  height: 26px
+  background: var(--ofc-paper-head)
+  border-right: 1px solid var(--ofc-paper-border)
+  border-bottom: 1px solid var(--ofc-paper-border)
+
+.ofc-grid__colh
+  position: sticky
+  top: 0
+  z-index: 3
+  height: 26px
+  padding: 0 var(--nt-space-1)
+  background: var(--ofc-paper-head)
+  border-right: 1px solid var(--ofc-paper-border)
+  border-bottom: 1px solid var(--ofc-paper-border)
+  color: var(--ofc-paper-muted)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  text-align: center
+  user-select: none
+
+.ofc-grid__colh--on
+  background: var(--ofc-paper-head-on)
+  color: var(--ofc-paper-ink)
+  border-bottom: 2px solid var(--ofc-brand)
+
+.ofc-grid__rowh
+  position: sticky
+  left: 0
+  z-index: 2
+  width: 44px
+  min-width: 44px
+  height: 25px
+  padding: 0 var(--nt-space-1)
+  background: var(--ofc-paper-head)
+  border-right: 1px solid var(--ofc-paper-border)
+  border-bottom: 1px solid var(--ofc-paper-border)
+  color: var(--ofc-paper-muted)
+  font-size: var(--nt-fs-micro)
+  font-weight: 500
+  font-variant-numeric: tabular-nums
+  text-align: center
+  user-select: none
+
+.ofc-grid__rowh--on
+  background: var(--ofc-paper-head-on)
+  color: var(--ofc-paper-ink)
+  border-right: 2px solid var(--ofc-brand)
+
+.ofc-grid__td
+  position: relative
+  height: 25px
+  padding: 0 var(--nt-space-2)
+  overflow: hidden
+  border-right: 1px solid var(--ofc-paper-grid)
+  border-bottom: 1px solid var(--ofc-paper-grid)
+  color: var(--ofc-paper-ink)
+  vertical-align: middle
+  white-space: nowrap
+  cursor: cell
+
+.ofc-grid__td--num
+  font-family: var(--nt-font-mono)
+  font-variant-numeric: tabular-nums
+  text-align: right
+
+.ofc-grid__td--on
+  outline: 2px solid var(--ofc-brand)
+  outline-offset: -2px
+  z-index: 1
+
+.ofc-grid__val
+  display: block
+  overflow: hidden
+  text-overflow: ellipsis
+
+.ofc-grid__editor
+  position: absolute
+  inset: 0
+  width: 100%
+  height: 100%
+  padding: 0 var(--nt-space-2)
+  background: var(--ofc-paper-bg)
+  border: 2px solid var(--ofc-brand)
+  outline: none
+  color: var(--ofc-paper-ink)
+  font: inherit
+
+.ofc-grid__handle
+  position: absolute
+  right: -1px
+  bottom: -1px
+  width: 6px
+  height: 6px
+  background: var(--ofc-brand)
+  pointer-events: none
+
+.ofc-sheetbar
+  display: flex
+  flex: none
+  align-items: center
+  gap: var(--nt-space-2)
+  min-height: 32px
+  padding: 0 var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border-top: 1px solid var(--nt-border-1)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+
+.ofc-sheetbar__tabs
+  display: flex
+  align-items: center
+  gap: var(--nt-space-1)
+  overflow-x: auto
+
+.ofc-sheettab
+  height: 26px
+  padding: 0 var(--nt-space-3)
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-1)
+  border-bottom: 2px solid transparent
+  border-radius: var(--nt-radius-s) var(--nt-radius-s) 0 0
+  color: var(--nt-text-2)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+  white-space: nowrap
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.ofc-sheettab--on
+  background: var(--ofc-paper-bg)
+  border-color: var(--nt-border-2)
+  border-bottom-color: var(--ofc-brand)
+  color: var(--ofc-paper-ink)
+  font-weight: 600
+
+.ofc-sheetbar__add
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 24px
+  height: 24px
+  padding: 0
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-text-0)
+
+.ofc-sheetbar__tag
+  padding: 0 var(--nt-space-2)
+  background: var(--nt-tile-bg)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-accent)
+
+// ——— PowerPoint 视图 ———
+.ofc-ppt-main
+  display: flex
+  flex: 1
+  min-width: 0
+  min-height: 0
+  overflow: hidden
+
+.ofc-ppt-rail
+  display: flex
+  flex: none
+  flex-direction: column
+  gap: var(--nt-space-2)
+  width: 176px
+  min-height: 0
+  padding: var(--nt-space-3) var(--nt-space-2)
+  overflow-y: auto
+  background: var(--nt-data-bg)
+  border-right: 1px solid var(--nt-border-1)
+
+.ofc-ppt-thumb
+  display: grid
+  grid-template-columns: 18px minmax(0, 1fr)
+  gap: var(--nt-space-1)
+  align-items: start
+  padding: var(--nt-space-1)
+  background: transparent
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-m)
+  color: inherit
+  font: inherit
+  text-align: left
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+
+.ofc-ppt-thumb--on
+  background: var(--nt-accent-soft)
+  border-color: var(--ofc-brand)
+
+.ofc-ppt-thumb__num
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  text-align: right
+
+.ofc-ppt-thumb__card
+  display: flex
+  flex-direction: column
+  justify-content: center
+  gap: calc(var(--nt-space-1) / 2)
+  padding: var(--nt-space-2)
+  overflow: hidden
+  background: var(--ofc-paper-bg)
+  border: 1px solid var(--ofc-paper-border)
+  border-radius: var(--nt-radius-s)
+  color: var(--ofc-paper-ink)
+
+.ofc-ppt-thumb__t
+  overflow: hidden
+  font-size: 10px
+  font-weight: 700
+  line-height: 1.25
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ofc-ppt-thumb__sub
+  overflow: hidden
+  color: var(--ofc-paper-muted)
+  font-size: 8.5px
+  line-height: 1.2
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ofc-ppt-center
+  display: flex
+  flex: 1
+  flex-direction: column
+  min-width: 0
+  min-height: 0
+
+.ofc-ppt-desk
+  display: flex
+  flex: 1
+  align-items: center
+  justify-content: center
+  min-height: 0
+  padding: var(--nt-space-2)
+  overflow: auto
+  background: color-mix(in srgb, var(--nt-bg-0) 78%, var(--nt-ink))
+
+.ofc-slide-canvas
+  position: relative
+  flex: none
+  max-width: 100%
+  overflow: hidden
+  background: var(--ofc-paper-bg)
+  border: 1px solid var(--ofc-paper-border)
+  border-radius: var(--nt-radius-s)
+  box-shadow: var(--nt-shadow-depth)
+  color: var(--ofc-paper-ink)
+  color-scheme: light
+
+.ofc-slide-canvas--show
+  width: min(92vw, 1440px)
+  max-height: 86vh
+
+.ofc-slide-el
+  position: absolute
+  box-sizing: border-box
+
+.ofc-slide-el--text
+  padding: var(--nt-space-1) var(--nt-space-2)
+  border: 1px solid transparent
+  border-radius: var(--nt-radius-s)
+
+.ofc-slide-el--editable:hover
+  border-color: color-mix(in srgb, var(--ofc-brand) 45%, transparent)
+  border-style: dashed
+
+.ofc-slide-el--sel
+  border: 2px solid var(--ofc-brand)
+  border-style: solid
+
+.ofc-slide-para
+  outline: none
+  line-height: 1.4
+  word-break: break-word
+
+.ofc-slide-el--img
+  object-fit: contain
+
+.ofc-slide-el--tbl
+  overflow: auto
+
+.ofc-ppt-table
+  width: 100%
+  border-collapse: collapse
+  background: var(--ofc-paper-bg)
+  color: var(--ofc-paper-ink)
+  font-size: var(--nt-fs-caption)
+
+  td
+    padding: var(--nt-space-1) var(--nt-space-2)
+    border: 1px solid var(--ofc-paper-border)
+    color: var(--ofc-paper-ink)
+    outline: none
+
+  tr:first-child td
+    background: var(--ofc-paper-head)
+    font-weight: 700
+
+.ofc-ppt-notes
+  display: flex
+  flex: none
+  flex-direction: column
+  gap: var(--nt-space-1)
+  height: 92px
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border-top: 1px solid var(--nt-border-1)
+
+.ofc-ppt-notes__lbl
+  color: var(--nt-text-3)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+
+.ofc-ppt-notes__in
+  flex: 1
+  width: 100%
+  resize: none
+  background: transparent
+  border: 0
+  outline: none
+  color: var(--nt-text-1)
+  font: inherit
+  font-size: var(--nt-fs-caption)
+
+.ofc-statusbar
+  display: flex
+  flex: none
+  align-items: center
+  gap: var(--nt-space-2)
+  height: 28px
+  padding: 0 var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border-top: 1px solid var(--nt-border-1)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-micro)
+
+.ofc-statusbar__sep
+  color: var(--nt-text-3)
+
+.ofc-statusbar__title
+  overflow: hidden
+  max-width: 260px
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.ofc-slideshow
+  position: fixed
+  inset: 0
+  z-index: 6500
+  display: flex
+  flex-direction: column
+  align-items: center
+  justify-content: center
+  gap: var(--nt-space-3)
+  padding: var(--nt-space-4)
+  background: color-mix(in srgb, var(--nt-ink) 92%, var(--nt-bg-0))
+
+.ofc-slideshow__top
+  display: flex
+  align-items: center
+  justify-content: space-between
+  width: min(92vw, 1440px)
+  color: var(--nt-text-1)
+
+// 旧版二进制 Office（.doc/.xls/.ppt）提取文本纸面回退
+.ofc-legacy-wrap
+  display: flex
+  flex: 1
+  flex-direction: column
+  align-items: stretch
+  padding: 0
+  overflow-y: auto
+  background: var(--ofc-paper-bg)
+
+.ofc-legacy-banner
+  display: flex
+  align-items: center
+  gap: var(--nt-space-2)
+  width: 100%
+  padding: var(--nt-space-2) var(--nt-space-3)
+  background: var(--nt-data-bg)
+  border-bottom: 1px solid var(--nt-border-1)
+  color: var(--nt-text-2)
+  font-size: var(--nt-fs-caption)
+
+.ofc-paper__plain
+  color: inherit
+
+// 外部离线桌面级 Office 容器宿主（ONLYOFFICE Docs / Collabora Online WOPI）—— 100% 贴边无侧隙
+.ofc-ext
+  position: relative
+  display: flex
+  flex: 1
+  flex-direction: column
+  width: 100%
+  height: 100%
+  min-width: 0
+  min-height: 0
+  overflow: hidden
+  background: var(--ofc-paper-bg)
+
+.ofc-ext__stage
+  display: flex
+  flex: 1
+  width: 100%
+  height: 100%
+  min-width: 0
+  min-height: 0
+
+  iframe
+    width: 100% !important
+    height: 100% !important
+    border: 0
+
+.ofc-ext__host
+  width: 100%
+  height: 100%
+
+.ofc-ext__frame
+  flex: 1
+  width: 100%
+  height: 100%
+  border: 0
+
+.ofc-ext__form
+  display: none
+
+.ofc-ext__loading
+  position: absolute
+  inset: 0 0 auto
+  z-index: 5
+  display: flex
+  flex-direction: column
+  gap: var(--nt-space-1)
+  pointer-events: none
+
+.ofc-ext__loading-txt
+  align-self: center
+  padding: calc(var(--nt-space-1) / 2) var(--nt-space-3)
+  background: var(--nt-bg-2)
+  border: 1px solid var(--nt-border-1)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-text-1)
+  font-size: var(--nt-fs-micro)
+
+.lb-pv__engine-badge
+  display: inline-flex
+  flex: none
+  align-items: center
+  height: 18px
+  padding: 0 var(--nt-space-2)
+  background: color-mix(in srgb, var(--nt-accent) 16%, transparent)
+  border: 1px solid color-mix(in srgb, var(--nt-accent) 36%, transparent)
+  border-radius: var(--nt-radius-pill)
+  color: var(--nt-accent)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  letter-spacing: 0.02em
+  white-space: nowrap

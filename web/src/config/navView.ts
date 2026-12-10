@@ -55,7 +55,15 @@ const RUN_ENTRIES: NavLeaf[] = [
   },
 ];
 
-// 任务页与今日页同源（我的任务、交办中），不单独进后端菜单目录，可见性跟随今日页
+// 项目页与任务页均与今日页同源，不单独进后端菜单目录，可见性跟随今日页
+const PROJECTS_ENTRY: NavLeaf = {
+  to: '/projects',
+  icon: 'rocket_launch',
+  labelKey: 'shell.nav.tab.projects',
+  derived: true,
+  derivedFrom: '/workbench',
+};
+
 const TASKS_ENTRY: NavLeaf = {
   to: '/tasks',
   icon: 'checklist',
@@ -88,7 +96,7 @@ const SECTION_DEFS: Record<string, SectionDef[]> = {
       key: 'today',
       labelKey: 'shell.nav.section.today',
       paths: ['/workbench', '/overview', '/approvals'],
-      derived: [TASKS_ENTRY],
+      derived: [PROJECTS_ENTRY, TASKS_ENTRY],
     },
     {
       key: 'collab',

@@ -8,10 +8,13 @@
   gap: var(--nt-space-3)
   // 高度跟着 q-page 的 min-height 走（一屏）
   height: 0
-  padding: var(--nt-space-3) var(--nt-space-4) var(--nt-space-4)
   color: var(--nt-text-1)
   font-family: var(--nt-font-sans)
   font-size: var(--nt-fs-body)
+
+// 外边距与工作台「今日」「任务」统一：上 8 / 左右 12 / 底留指令窗安全区；权重 (0,2,2) 压过壳层 .app-standard-page 默认页边距
+html body .app-standard-page.sch-page
+  padding: var(--nt-space-2) var(--nt-space-3) max(var(--nt-space-2), calc(var(--app-dock-space, 0px) - var(--nt-space-3)))
 
 .sch-forbidden
   grid-column: 1 / -1
@@ -650,7 +653,7 @@
 
 // 窄屏：格子里只留状态点，文字看当天面板
 @media (max-width: 559px)
-  .sch-page
+  html body .app-standard-page.sch-page
     padding: var(--nt-space-2)
 
   .sch-days

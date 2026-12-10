@@ -9,23 +9,37 @@ import { uploadArtifact } from '../artifact/api';
 import { readFileAsBase64 } from '../artifact/fileBase64';
 import { ARTIFACT_MAX_BYTES } from '../artifact/limits';
 import {
+  cancelCodingTask,
+  dispatchCodingTask,
+  getCodingTask,
+  listCodingTaskEvents,
+  resumeCodingSession,
+} from '../coding/api';
+import { isAbsPath } from '../conversations/handoff';
+import { cancelGraphExecution, executeGraph, getGraphExecution } from '../graph/api';
+import {
   createSession,
   deleteSession,
   listSessionChatMessages,
   listSessions,
   listTeamSessions,
+  patchSessionMetadata,
   type Session,
 } from '../session/api';
+import { SPIRIT_AGENT_KEY } from '../spirit/types';
 import { commandTitle, recipientRef, sessionLink, type Recipient } from '../today/command';
 import { parseKratosApiError } from '../../utils/kratosError';
 import { randomUUID } from '../../utils/uuid';
 import type { WsSessionStream } from '../../realtime/createWsSessionStream';
 import { retrySession, sendMessage, stopGeneration } from './api';
 import { renderChatMarkdown, stripStreamingFactMarks } from './chatMessageMarkdown';
+import { CC_REFRESH_EVENT } from './composables/useComposerDispatch';
+import { lastProject, loadDispatchData } from './composerTarget';
 import { createChatStream, createTeamStream } from './useEnvelopeStream';
 import type { StepCreatedPayload, StepKind, StepStreamingPayload, StepUpdatedPayload, V2WsEnvelope } from './v2Types';
 
 const TARGET_STORE_KEY = 'aranea.dock.chatTarget';
+const TARGET_OBJ_STORE_KEY = 'aranea.dock.chatTargetObj';
 const POD_OPEN_KEY = 'aranea.dock.podOpen';
 const SESSIONS_MAP_KEY = 'aranea.dock.sessions';
 /** 标记用户主动点了「新建对话」，下次发消息前不再自动回填旧历史会话 */
@@ -68,6 +82,48 @@ interface TargetConversation {
   hydrating: boolean;
   hydratedOnce: boolean;
   lastUserText: string;
+  activeCodingTaskId?: string;
+  codingEventSeq?: number;
+  activeFlowExecutionId?: string;
+}
+
+function readStoredTargetObj(): Recipient | null {
+  try {
+    const raw = window.localStorage.getItem(TARGET_OBJ_STORE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<Recipient> | null;
+    if (
+      p &&
+      (p.kind === 'agent' || p.kind === 'team' || p.kind === 'tool' || p.kind === 'flow') &&
+      typeof p.id === 'string' &&
+      p.id &&
+      typeof p.name === 'string' &&
+      p.name
+    ) {
+      return {
+        kind: p.kind,
+        id: p.id,
+        key: typeof p.key === 'string' ? p.key : p.id,
+        name: p.name,
+        project: typeof p.project === 'string' ? p.project : undefined,
+        icon: typeof p.icon === 'string' ? p.icon : undefined,
+        flowInputKeys: Array.isArray(p.flowInputKeys) ? p.flowInputKeys.map(String) : undefined,
+        flowRequiredFields: Array.isArray(p.flowRequiredFields) ? p.flowRequiredFields.map(String) : undefined,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredTargetObj(target: Recipient | null) {
+  try {
+    if (target) window.localStorage.setItem(TARGET_OBJ_STORE_KEY, JSON.stringify(target));
+    else window.localStorage.removeItem(TARGET_OBJ_STORE_KEY);
+  } catch {
+    /* ignore */
+  }
 }
 
 function readStoredTarget(): string {
@@ -167,6 +223,7 @@ export function useDockChat(opts: {
   noAgentText: () => string;
 }) {
   const selectedRef = ref(readStoredTarget());
+  const selectedObj = ref<Recipient | null>(readStoredTargetObj());
   const podOpen = ref(readPodOpen());
   const conversations = reactive(new Map<string, TargetConversation>());
 
@@ -174,6 +231,7 @@ export function useDockChat(opts: {
 
   let activeStream: WsSessionStream | null = null;
   let activeStreamSessionId = '';
+  let codingPollTimer: ReturnType<typeof setTimeout> | null = null;
   let streamEpoch = 0;
   let sendInFlight = false;
   const stepBuffers = new Map<string, StepBuffer>();
@@ -181,14 +239,20 @@ export function useDockChat(opts: {
   const defaultTarget = computed<Recipient | null>(() => {
     const list = opts.recipients.value;
     if (!list.length) return null;
-    return list.find((r) => r.kind === 'agent' && r.key === '__spirit__') ?? list[0] ?? null;
+    return list.find((r) => r.kind === 'agent' && r.key === SPIRIT_AGENT_KEY) ?? list[0] ?? null;
   });
 
   const currentTarget = computed<Recipient | null>(() => {
     const list = opts.recipients.value;
     if (selectedRef.value) {
       const matched = list.find((r) => recipientRef(r) === selectedRef.value);
-      if (matched) return matched;
+      if (matched) {
+        const snap = selectedObj.value && recipientRef(selectedObj.value) === selectedRef.value ? selectedObj.value : null;
+        return snap ? { ...matched, icon: matched.icon || snap.icon, project: snap.project || matched.project } : matched;
+      }
+      if (selectedObj.value && recipientRef(selectedObj.value) === selectedRef.value) {
+        return selectedObj.value;
+      }
     }
     return defaultTarget.value;
   });
@@ -226,14 +290,23 @@ export function useDockChat(opts: {
     const sid = sessionId.value;
     if (target && sid) return sessionLink(target, sid);
     if (target) {
+      if (target.kind === 'tool' || target.kind === 'flow') return '/chat';
       const owner = target.kind === 'team' ? 'team' : 'agent';
       return `/chat?${owner}=${encodeURIComponent(target.id)}`;
     }
     return '/chat';
   });
 
+  function clearCodingPollTimer() {
+    if (codingPollTimer !== null) {
+      clearTimeout(codingPollTimer);
+      codingPollTimer = null;
+    }
+  }
+
   function disconnectStream() {
     streamEpoch += 1;
+    clearCodingPollTimer();
     stepBuffers.clear();
     if (activeStream) {
       activeStream.disconnect();
@@ -263,6 +336,7 @@ export function useDockChat(opts: {
   }
 
   async function refreshRecentSessions(target: Recipient, conv: TargetConversation): Promise<DockRecentSession[]> {
+    if (target.kind === 'tool' || target.kind === 'flow') return conv.recentSessions;
     try {
       const rows = target.kind === 'team' ? await listTeamSessions(target.id, 15) : await listSessions(target.id, 15);
       const filtered = rows
@@ -515,6 +589,15 @@ export function useDockChat(opts: {
 
   async function selectTarget(target: Recipient) {
     const nextRef = recipientRef(target);
+    selectedObj.value = { ...target };
+    writeStoredTargetObj(selectedObj.value);
+    if (target.kind === 'tool' && target.project) {
+      try {
+        window.localStorage.setItem('aranea.composer.lastProject', target.project);
+      } catch {
+        /* ignore */
+      }
+    }
     if (selectedRef.value !== nextRef) {
       selectedRef.value = nextRef;
       writeStoredTarget(nextRef);
@@ -522,8 +605,23 @@ export function useDockChat(opts: {
     }
     await ensureHydrated();
     const conv = getOrCreateConv(nextRef);
-    if (conv.sessionId && conv.streaming) {
+    if (target.kind !== 'tool' && target.kind !== 'flow' && conv.sessionId && conv.streaming) {
       attachStream(conv, target, conv.sessionId);
+    }
+  }
+
+  function setToolProject(project: string) {
+    const cur = currentTarget.value;
+    if (!cur || cur.kind !== 'tool') return;
+    const updated: Recipient = { ...cur, project };
+    selectedObj.value = updated;
+    writeStoredTargetObj(updated);
+    if (project) {
+      try {
+        window.localStorage.setItem('aranea.composer.lastProject', project);
+      } catch {
+        /* ignore */
+      }
     }
   }
 
@@ -549,6 +647,9 @@ export function useDockChat(opts: {
     conv.messages.splice(0, conv.messages.length);
     conv.streaming = false;
     conv.lastUserText = '';
+    conv.activeCodingTaskId = '';
+    conv.codingEventSeq = 0;
+    conv.activeFlowExecutionId = '';
     if (target) {
       writeStoredSession(recipientRef(target), NEW_SESSION_SENTINEL);
     }
@@ -594,6 +695,338 @@ export function useDockChat(opts: {
         }
       }
     }
+    return true;
+  }
+
+  function startCodingTaskMonitor(
+    conv: TargetConversation,
+    target: Recipient,
+    taskId: string,
+    projectQuery: string,
+    aiMsg: DockChatMessage,
+  ) {
+    clearCodingPollTimer();
+    const epoch = ++streamEpoch;
+    let outputChunks: string[] = [];
+
+    const tick = async () => {
+      if (epoch !== streamEpoch) return;
+      try {
+        const afterSeq = conv.codingEventSeq ?? 0;
+        const [events, task] = await Promise.all([
+          listCodingTaskEvents(taskId, afterSeq, 100).catch(() => []),
+          getCodingTask(taskId, { skipErrorNotify: true }),
+        ]);
+        if (epoch !== streamEpoch) return;
+
+        for (const ev of events) {
+          const seq = Number(ev.seq ?? 0);
+          if (seq > (conv.codingEventSeq ?? 0)) conv.codingEventSeq = seq;
+          const kind = (ev.kind ?? '').toLowerCase();
+          const text = (ev.text ?? ev.title ?? '').trim();
+          if ((kind.includes('tool') || kind.includes('command')) && text) {
+            aiMsg.activeTool = text.slice(0, 48);
+          } else if ((kind.includes('assistant') || kind.includes('message') || kind.includes('output')) && text) {
+            outputChunks.push(text);
+          }
+        }
+
+        if (outputChunks.length > 0) {
+          const joined = outputChunks.join('\n\n');
+          aiMsg.content = joined;
+          aiMsg.html = renderChatMarkdown(joined);
+        }
+
+        const st = (task.status ?? '').toLowerCase();
+        if (st === 'awaiting_approval') {
+          aiMsg.activeTool = '等待权限确认（可点击右上在对话页完整打开审批）';
+        }
+
+        if (st === 'done' || st === 'completed') {
+          conv.streaming = false;
+          aiMsg.activeTool = '';
+          aiMsg.thinking = '';
+          const finalText =
+            outputChunks.join('\n\n').trim() ||
+            (task.summary ?? '').trim() ||
+            `已完成编码任务（${target.name} · ${projectQuery}）`;
+          aiMsg.content = finalText;
+          aiMsg.html = renderChatMarkdown(finalText);
+          aiMsg.status = 'done';
+          window.dispatchEvent(new CustomEvent(CC_REFRESH_EVENT));
+          return;
+        }
+
+        if (st === 'failed' || st === 'cancelled' || st === 'canceled') {
+          conv.streaming = false;
+          aiMsg.activeTool = '';
+          aiMsg.thinking = '';
+          if (!aiMsg.content.trim()) {
+            aiMsg.status = 'error';
+            aiMsg.errorMessage = task.error || opts.fallbackErrorText();
+          } else {
+            aiMsg.status = 'done';
+          }
+          window.dispatchEvent(new CustomEvent(CC_REFRESH_EVENT));
+          return;
+        }
+      } catch {
+        /* transient poll failure; retry next tick */
+      }
+      if (epoch === streamEpoch && conv.streaming) {
+        codingPollTimer = setTimeout(() => void tick(), 1400);
+      }
+    };
+
+    codingPollTimer = setTimeout(() => void tick(), 700);
+  }
+
+  async function sendToolChat(
+    conv: TargetConversation,
+    target: Recipient,
+    key: string,
+    effectiveText: string,
+    files: readonly File[],
+    aiMsg: DockChatMessage,
+    nowIso: string,
+  ): Promise<boolean> {
+    let projectQuery = (target.project ?? '').trim() || lastProject().trim();
+    if (!projectQuery) {
+      const data = await loadDispatchData().catch(() => null);
+      projectQuery = (data?.projects?.[0]?.name ?? '').trim();
+    }
+    if (!projectQuery) {
+      conv.streaming = false;
+      aiMsg.status = 'error';
+      aiMsg.errorMessage = '尚未登记本地编码项目，请先在「项目」面板添加仓库目录';
+      return false;
+    }
+
+    // 为编码工具会话建立/复用精灵留痕锚点会话，使上传文件拥有本机路径且支持一键跳转完整对话页
+    if (!conv.sessionId) {
+      const spirit =
+        opts.recipients.value.find((r) => r.kind === 'agent' && r.key === SPIRIT_AGENT_KEY) ??
+        opts.recipients.value.find((r) => r.kind === 'agent');
+      if (spirit?.id) {
+        const title = commandTitle(effectiveText || files[0]?.name || target.name);
+        const created = await createSession({
+          owner_type: 'agent',
+          agent_id: spirit.id,
+          title,
+          metadata_json: JSON.stringify({ cc_role: 'task_record' }),
+        }).catch(() => null);
+        if (created?.id) {
+          conv.sessionId = created.id;
+          conv.sessionTitle = created.title || title;
+          conv.hydratedOnce = true;
+          writeStoredSession(key, created.id);
+          conv.recentSessions.unshift({ id: created.id, title: conv.sessionTitle, updatedAt: nowIso });
+        }
+      }
+    }
+
+    const localFileLines: string[] = [];
+    if (files.length && conv.sessionId) {
+      for (const file of files) {
+        if (file.size > ARTIFACT_MAX_BYTES) continue;
+        const meta = await uploadArtifact({
+          session_id: conv.sessionId,
+          name: file.name,
+          mime_type: file.type || 'application/octet-stream',
+          data_base64: await readFileAsBase64(file),
+        });
+        if (isAbsPath(meta.storage_uri)) {
+          localFileLines.push(`- ${file.name}: ${meta.storage_uri}`);
+        }
+      }
+    }
+
+    const prompt = localFileLines.length
+      ? `${effectiveText}\n\n附加资料：\n${localFileLines.join('\n')}`
+      : effectiveText || files.map((f) => f.name).join(', ');
+
+    aiMsg.thinking = `${target.name} · ${projectQuery}`;
+
+    let dispatchedTaskId = '';
+    if (conv.activeCodingTaskId && !files.length) {
+      const resumed = await resumeCodingSession(conv.activeCodingTaskId, prompt).catch(() => null);
+      if (resumed?.id && resumed.status !== 'failed' && resumed.status !== 'cancelled') {
+        dispatchedTaskId = resumed.id;
+      }
+    }
+
+    if (!dispatchedTaskId) {
+      const res = await dispatchCodingTask({
+        sessionId: conv.sessionId || undefined,
+        agentKey: target.key,
+        projectQuery,
+        prompt,
+        origin: 'composer',
+        requestId: randomUUID(),
+      });
+      if (!res.task?.id) {
+        conv.streaming = false;
+        aiMsg.status = 'error';
+        aiMsg.errorMessage = `未匹配到编码项目：${projectQuery}`;
+        return false;
+      }
+      if (res.task.status === 'failed' || res.task.status === 'cancelled') {
+        conv.streaming = false;
+        aiMsg.status = 'error';
+        aiMsg.errorMessage = res.task.error || opts.fallbackErrorText();
+        return false;
+      }
+      dispatchedTaskId = res.task.id;
+      conv.codingEventSeq = 0;
+    }
+
+    conv.activeCodingTaskId = dispatchedTaskId;
+    window.dispatchEvent(new CustomEvent(CC_REFRESH_EVENT));
+    startCodingTaskMonitor(conv, target, dispatchedTaskId, projectQuery, aiMsg);
+    return true;
+  }
+
+  function extractFlowFinalOutput(stateObj: Record<string, unknown>, stepCount: number, flowName: string): string {
+    for (const candidateKey of ['output', 'summary', 'review_result', 'result', 'final_output', 'intermediate']) {
+      const val = stateObj[candidateKey];
+      if (typeof val === 'string' && val.trim()) return val.trim();
+    }
+    return `已完成流程「${flowName}」（共执行 ${stepCount} 个节点）`;
+  }
+
+  function startFlowExecutionMonitor(
+    conv: TargetConversation,
+    target: Recipient,
+    executionId: string,
+    aiMsg: DockChatMessage,
+  ) {
+    clearCodingPollTimer();
+    const epoch = ++streamEpoch;
+
+    const tick = async () => {
+      if (epoch !== streamEpoch) return;
+      try {
+        const exec = await getGraphExecution(executionId);
+        if (epoch !== streamEpoch) return;
+
+        const st = (exec.status ?? '').toLowerCase();
+        if (st === 'running' || st === 'pending') {
+          aiMsg.activeTool = exec.currentNode
+            ? `${target.name} · 节点 ${exec.currentNode}（已完成 ${exec.steps.length} 步）`
+            : `${target.name} · 流程运行中`;
+        } else if (st === 'interrupted') {
+          conv.streaming = false;
+          aiMsg.activeTool = '';
+          aiMsg.thinking = '';
+          const waitNode = exec.interruptNode || exec.currentNode || '审批门';
+          const waitText = `流程「${target.name}」已到达人工审批节点 **${waitNode}**，请点击右上「在对话页完整打开」或前往流程运行页确认后继续。`;
+          aiMsg.content = waitText;
+          aiMsg.html = renderChatMarkdown(waitText);
+          aiMsg.status = 'done';
+          window.dispatchEvent(new CustomEvent(CC_REFRESH_EVENT));
+          return;
+        } else if (st === 'completed' || st === 'done' || st === 'succeeded') {
+          conv.streaming = false;
+          aiMsg.activeTool = '';
+          aiMsg.thinking = '';
+          const outText = extractFlowFinalOutput(exec.currentState ?? {}, exec.steps.length, target.name);
+          aiMsg.content = outText;
+          aiMsg.html = renderChatMarkdown(outText);
+          aiMsg.status = 'done';
+          window.dispatchEvent(new CustomEvent(CC_REFRESH_EVENT));
+          return;
+        } else if (st === 'failed' || st === 'cancelled' || st === 'canceled') {
+          conv.streaming = false;
+          aiMsg.activeTool = '';
+          aiMsg.thinking = '';
+          aiMsg.status = 'error';
+          aiMsg.errorMessage = exec.errorMessage || opts.fallbackErrorText();
+          window.dispatchEvent(new CustomEvent(CC_REFRESH_EVENT));
+          return;
+        }
+      } catch {
+        /* transient poll error; retry on next tick */
+      }
+      if (epoch === streamEpoch && conv.streaming) {
+        codingPollTimer = setTimeout(() => void tick(), 1500);
+      }
+    };
+
+    codingPollTimer = setTimeout(() => void tick(), 700);
+  }
+
+  async function sendFlowChat(
+    conv: TargetConversation,
+    target: Recipient,
+    key: string,
+    effectiveText: string,
+    files: readonly File[],
+    aiMsg: DockChatMessage,
+    nowIso: string,
+  ): Promise<boolean> {
+    if (!conv.sessionId) {
+      const spirit =
+        opts.recipients.value.find((r) => r.kind === 'agent' && r.key === SPIRIT_AGENT_KEY) ??
+        opts.recipients.value.find((r) => r.kind === 'agent');
+      if (spirit?.id) {
+        const title = commandTitle(effectiveText || files[0]?.name || target.name);
+        const created = await createSession({
+          owner_type: 'agent',
+          agent_id: spirit.id,
+          title,
+          metadata_json: JSON.stringify({ cc_role: 'task_record' }),
+        }).catch(() => null);
+        if (created?.id) {
+          conv.sessionId = created.id;
+          conv.sessionTitle = created.title || title;
+          conv.hydratedOnce = true;
+          writeStoredSession(key, created.id);
+          conv.recentSessions.unshift({ id: created.id, title: conv.sessionTitle, updatedAt: nowIso });
+        }
+      }
+    }
+    if (!conv.sessionId) {
+      conv.streaming = false;
+      aiMsg.status = 'error';
+      aiMsg.errorMessage = opts.noAgentText();
+      return false;
+    }
+
+    for (const file of files) {
+      if (file.size > ARTIFACT_MAX_BYTES) continue;
+      await uploadArtifact({
+        session_id: conv.sessionId,
+        name: file.name,
+        mime_type: file.type || 'application/octet-stream',
+        data_base64: await readFileAsBase64(file),
+      });
+    }
+
+    const prompt = files.length
+      ? `${effectiveText}\n\n附件：${files.map((f) => f.name).join('、')}`
+      : effectiveText;
+    const inputKeys = target.flowInputKeys?.length ? target.flowInputKeys : ['user_input', 'input'];
+    const initialState: Record<string, unknown> = Object.fromEntries(inputKeys.map((k) => [k, prompt]));
+    for (const reqField of target.flowRequiredFields ?? []) {
+      initialState[reqField] = commandTitle(effectiveText);
+    }
+
+    aiMsg.thinking = `${target.name} · 启动工作流…`;
+    const run = await executeGraph(target.id, conv.sessionId, initialState);
+    if (!run.executionId) {
+      conv.streaming = false;
+      aiMsg.status = 'error';
+      aiMsg.errorMessage = run.status || opts.fallbackErrorText();
+      return false;
+    }
+    conv.activeFlowExecutionId = run.executionId;
+    await patchSessionMetadata(conv.sessionId, {
+      append: {
+        cc_links: [{ kind: 'flow', id: run.executionId, hand: prompt, graphId: target.id, name: target.name }],
+      },
+    }).catch(() => undefined);
+    window.dispatchEvent(new CustomEvent(CC_REFRESH_EVENT));
+    startFlowExecutionMonitor(conv, target, run.executionId, aiMsg);
     return true;
   }
 
@@ -656,10 +1089,17 @@ export function useDockChat(opts: {
       stepBuffers.clear();
 
       try {
+        if (target.kind === 'tool') {
+          return await sendToolChat(conv, target, key, effectiveText, files, aiMsg, nowIso);
+        }
+        if (target.kind === 'flow') {
+          return await sendFlowChat(conv, target, key, effectiveText, files, aiMsg, nowIso);
+        }
+
         if (!conv.sessionId) {
           const title = commandTitle(effectiveText || files[0]?.name || target.name);
           const created = await createSession({
-            owner_type: target.kind,
+            owner_type: target.kind === 'team' ? 'team' : 'agent',
             agent_id: target.kind === 'agent' ? target.id : undefined,
             team_id: target.kind === 'team' ? target.id : undefined,
             title,
@@ -719,12 +1159,33 @@ export function useDockChat(opts: {
   async function stopChat() {
     const conv = activeConv.value;
     const sid = conv.sessionId;
+    const codingTaskId = conv.activeCodingTaskId;
+    const flowExecId = conv.activeFlowExecutionId;
+    const curKind = currentTarget.value?.kind;
+    clearCodingPollTimer();
+    streamEpoch += 1;
     conv.streaming = false;
     const msg = currentAssistantMessage(conv);
     if (msg && msg.status === 'streaming') {
       msg.thinking = '';
       msg.activeTool = '';
       msg.status = 'done';
+    }
+    if (curKind === 'tool' && codingTaskId) {
+      try {
+        await cancelCodingTask(codingTaskId);
+      } catch {
+        /* ignore cancel error when coding task already finished */
+      }
+      return;
+    }
+    if (curKind === 'flow' && flowExecId) {
+      try {
+        await cancelGraphExecution(flowExecId);
+      } catch {
+        /* ignore cancel error when flow already finished */
+      }
+      return;
     }
     if (sid) {
       try {
@@ -739,7 +1200,7 @@ export function useDockChat(opts: {
     const conv = activeConv.value;
     if (conv.streaming) return;
     const lastAi = currentAssistantMessage(conv);
-    if (!conv.sessionId) {
+    if (!conv.sessionId || currentTarget.value?.kind === 'tool' || currentTarget.value?.kind === 'flow') {
       const seed = conv.lastUserText;
       if (!seed) return;
       conv.messages.splice(Math.max(0, conv.messages.length - 2), 2);
@@ -804,6 +1265,7 @@ export function useDockChat(opts: {
     fullChatLink,
     ensureHydrated,
     selectTarget,
+    setToolProject,
     switchSession,
     startNewChat,
     removeSession,

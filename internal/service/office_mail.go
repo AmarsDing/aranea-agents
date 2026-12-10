@@ -243,6 +243,7 @@ func mailMessageToProto(m *office.MailMessage) *v1.MailMessage {
 		CreatedAt:      timestamppb.New(m.CreatedAt),
 		To:             m.To,
 		Cc:             m.Cc,
+		Bcc:            m.Bcc,
 		Seen:           m.Seen,
 		Flagged:        m.Flagged,
 		Archived:       m.ArchivedAt != nil,
@@ -427,7 +428,7 @@ func (s *OfficeMailService) SendMail(ctx context.Context, req *v1.SendMailReques
 		return nil, mailErr(err)
 	}
 	out := &office.MailOutgoing{
-		AccountID: req.GetAccountId(), To: req.GetTo(), Cc: req.GetCc(), Subject: req.GetSubject(), Body: req.GetBody(),
+		AccountID: req.GetAccountId(), To: req.GetTo(), Cc: req.GetCc(), Bcc: req.GetBcc(), Subject: req.GetSubject(), Body: req.GetBody(),
 		ReplyToID: req.GetReplyToId(), ForwardOfID: req.GetForwardOfId(), DraftID: req.GetDraftId(),
 		Attachments: outgoingAttachments(req.GetAttachments()), BodyHTML: req.GetBodyHtml(),
 		ExcludeAttachmentIDs: req.GetExcludeAttachmentIds(),
@@ -454,7 +455,7 @@ func (s *OfficeMailService) SaveDraft(ctx context.Context, req *v1.SaveDraftRequ
 		return nil, mailErr(err)
 	}
 	id, err := s.syncer.SaveDraft(ctx, userID, &office.MailOutgoing{
-		AccountID: req.GetAccountId(), To: req.GetTo(), Cc: req.GetCc(), Subject: req.GetSubject(), Body: req.GetBody(),
+		AccountID: req.GetAccountId(), To: req.GetTo(), Cc: req.GetCc(), Bcc: req.GetBcc(), Subject: req.GetSubject(), Body: req.GetBody(),
 		ReplyToID: req.GetReplyToId(), ForwardOfID: req.GetForwardOfId(), DraftID: req.GetDraftId(),
 		Attachments: outgoingAttachments(req.GetAttachments()), BodyHTML: req.GetBodyHtml(),
 		ExcludeAttachmentIDs: req.GetExcludeAttachmentIds(),
@@ -555,20 +556,112 @@ func (s *OfficeMailService) ListThread(ctx context.Context, req *v1.ListThreadRe
 	return out, nil
 }
 
+func mailContactToProto(h office.MailContactHit) *v1.MailContact {
+	return &v1.MailContact{
+		Id:        h.ID,
+		Name:      h.Name,
+		Address:   h.Address,
+		Count:     int32(h.Count),
+		Source:    h.Source,
+		Company:   h.Company,
+		GroupName: h.GroupName,
+		Note:      h.Note,
+		Starred:   h.Starred,
+	}
+}
+
 func (s *OfficeMailService) SuggestContacts(ctx context.Context, req *v1.SuggestContactsRequest) (*v1.SuggestContactsResponse, error) {
-	userID, _, err := officeSubject(ctx)
+	userID, ws, err := officeSubject(ctx)
 	if err != nil {
 		return nil, mailErr(err)
 	}
-	hits, err := s.messages.SuggestContacts(ctx, userID, req.GetQ(), int(req.GetLimit()))
+	hits, err := s.messages.SuggestContactsInWorkspace(ctx, userID, ws, req.GetQ(), int(req.GetLimit()))
 	if err != nil {
 		return nil, mailErr(err)
 	}
 	out := &v1.SuggestContactsResponse{Items: make([]*v1.MailContact, 0, len(hits))}
 	for _, h := range hits {
-		out.Items = append(out.Items, &v1.MailContact{Name: h.Name, Address: h.Address, Count: int32(h.Count)})
+		out.Items = append(out.Items, mailContactToProto(h))
 	}
 	return out, nil
+}
+
+func (s *OfficeMailService) ListContacts(ctx context.Context, req *v1.ListContactsRequest) (*v1.ListContactsResponse, error) {
+	userID, ws, err := officeSubject(ctx)
+	if err != nil {
+		return nil, mailErr(err)
+	}
+	hits, err := s.messages.ListContacts(ctx, userID, ws, req.GetQ(), req.GetGroupName(), req.GetIncludeSuggested())
+	if err != nil {
+		return nil, mailErr(err)
+	}
+	out := &v1.ListContactsResponse{Items: make([]*v1.MailContact, 0, len(hits))}
+	for _, h := range hits {
+		out.Items = append(out.Items, mailContactToProto(h))
+	}
+	return out, nil
+}
+
+func (s *OfficeMailService) UpsertContact(ctx context.Context, req *v1.UpsertContactRequest) (*v1.MailContact, error) {
+	userID, ws, err := officeSubject(ctx)
+	if err != nil {
+		return nil, mailErr(err)
+	}
+	hit, err := s.messages.UpsertContact(ctx, &office.MailContact{
+		ID:          req.GetId(),
+		WorkspaceID: ws,
+		UserID:      userID,
+		Name:        req.GetName(),
+		Address:     req.GetAddress(),
+		Company:     req.GetCompany(),
+		GroupName:   req.GetGroupName(),
+		Note:        req.GetNote(),
+		Starred:     req.GetStarred(),
+	})
+	if err != nil {
+		return nil, mailErr(err)
+	}
+	return mailContactToProto(*hit), nil
+}
+
+func (s *OfficeMailService) DeleteContact(ctx context.Context, req *v1.DeleteContactRequest) (*emptypb.Empty, error) {
+	userID, _, err := officeSubject(ctx)
+	if err != nil {
+		return nil, mailErr(err)
+	}
+	if err := s.messages.DeleteContact(ctx, req.GetId(), userID); err != nil {
+		return nil, mailErr(err)
+	}
+	return &emptypb.Empty{}, nil
+}
+
+func (s *OfficeMailService) SyncContacts(ctx context.Context, req *v1.SyncContactsRequest) (*v1.SyncContactsResponse, error) {
+	userID, ws, err := officeSubject(ctx)
+	if err != nil {
+		return nil, mailErr(err)
+	}
+	res, err := s.syncer.SyncContacts(context.WithoutCancel(ctx), userID, ws, req.GetAccountId())
+	if err != nil {
+		return nil, mailErr(err)
+	}
+	return &v1.SyncContactsResponse{
+		ImportedCount: int32(res.ImportedCount),
+		CarddavCount:  int32(res.CardDAVCount),
+		ImapSentCount: int32(res.ImapSentCount),
+		Warnings:      res.Warnings,
+	}, nil
+}
+
+func (s *OfficeMailService) ImportContacts(ctx context.Context, req *v1.ImportContactsRequest) (*v1.ImportContactsResponse, error) {
+	userID, ws, err := officeSubject(ctx)
+	if err != nil {
+		return nil, mailErr(err)
+	}
+	n, err := s.messages.ImportContactsFile(ctx, userID, ws, req.GetFilename(), req.GetContent(), req.GetGroupName())
+	if err != nil {
+		return nil, mailErr(err)
+	}
+	return &v1.ImportContactsResponse{ImportedCount: int32(n)}, nil
 }
 
 func (s *OfficeMailService) ListBlockedSenders(ctx context.Context, _ *emptypb.Empty) (*v1.ListBlockedSendersResponse, error) {

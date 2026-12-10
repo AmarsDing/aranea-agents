@@ -6,11 +6,19 @@
 export type CommandIntent = 'delegate' | 'task' | 'note';
 
 export type Recipient = {
-  kind: 'agent' | 'team';
+  kind: 'agent' | 'team' | 'tool' | 'flow';
   id: string;
-  /** agent_key / team_key，发消息与 @ 匹配时用 */
+  /** agent_key / team_key / coding tool agentKey / graphId，发消息与 @ 匹配时用 */
   key: string;
   name: string;
+  /** 编码工具目标项目名（可选；空则取上次使用或首个已登记项目） */
+  project?: string;
+  /** 展示图标（Agent icon 或编码工具 logo 路径） */
+  icon?: string;
+  /** 流程（kind === 'flow'）专用：写入的初始状态键与必填参数 */
+  flowInputKeys?: string[];
+  flowRequiredFields?: string[];
+  flowState?: Record<string, string>;
 };
 
 export type ParsedCommand = {
@@ -88,6 +96,9 @@ export function commandTitle(text: string, max = TITLE_MAX): string {
 
 /** 交办后打开会话的站内链接。 */
 export function sessionLink(recipient: Pick<Recipient, 'kind' | 'id'>, sessionId: string): string {
+  if (recipient.kind === 'tool' || recipient.kind === 'flow') {
+    return sessionId ? `/chat?session=${encodeURIComponent(sessionId)}` : '/tasks';
+  }
   const owner = recipient.kind === 'team' ? 'team' : 'agent';
   return `/chat?session=${encodeURIComponent(sessionId)}&${owner}=${encodeURIComponent(recipient.id)}`;
 }

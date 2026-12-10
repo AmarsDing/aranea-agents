@@ -134,6 +134,10 @@ func ProvideKnowledgeUsecase(repo KnowledgeRepo, filer *knowledge.VaultFiler, bl
 	if temporalGraphLinks, tgok := repo.(knowledge.TemporalCollectionLinkReader); tgok {
 		uc.SetTemporalGraphRepo(temporalGraphLinks)
 	}
+	// 2026-12-08 分层拓扑：实体层与全貌数字的只读聚合（未接线时拓扑降级为两层）。
+	if topo, tok := repo.(knowledge.TopologyReader); tok {
+		uc.SetTopologyRepo(topo)
+	}
 	// G-32 T4 item 4：全量时态 chunk 读腿（repo 已实现 ChunkTemporalReader 时
 	// 接线，时针 nil → time.Now；未接线时 Usecase 时态读显式 ErrUnavailable，
 	// 不蜕化为 current 快报）。

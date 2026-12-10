@@ -33,6 +33,7 @@ type graphFields struct {
 	linkUsage          LinkUsageRepo
 	promoteReader      PromoteBlockReader
 	promoteWriter      PromoteLineageWriter
+	topology           TopologyReader // 分层拓扑聚合窄口（2026-12-08）；未接线时拓扑只有主题和文档两层
 }
 
 type writeBackFields struct {

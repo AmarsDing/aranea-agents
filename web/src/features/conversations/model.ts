@@ -118,11 +118,19 @@ const TOOL_NAMES: Record<string, string> = {
   wb: 'WorkBuddy',
   ds: 'DeepSeek Harness',
   gk: 'Grok',
+  doubao: '豆包 CLI',
+  gemini: 'Gemini CLI',
+  qoder: 'Qoder CLI',
+  cursor: 'Cursor CLI',
+  trae: 'TRAE CLI',
 };
 export const KNOWN_TOOLS = ['cc', 'cx', 'wb', 'ds', 'gk'] as const;
-export const toolKey = (raw: string) => TOOL_KEYS[raw] ?? raw;
+export const toolKey = (raw: string) => {
+  const clean = raw.trim().replace(/^(fleet:|cli_)/, '');
+  return TOOL_KEYS[raw] ?? TOOL_KEYS[clean] ?? clean;
+};
 export const toolName = (key: string, presets: AgentPreset[] = []) =>
-  TOOL_NAMES[key] ?? presets.find((p) => p.id === key)?.label ?? key;
+  presets.find((p) => p.id === key)?.label ?? TOOL_NAMES[key] ?? key;
 /** 执行者筛选用的分组：本平台智能体 / 团队都归「ag」，各个流程都归「flow」 */
 export const executorGroup = (executor: string) =>
   executor.startsWith('agent:') || executor.startsWith('team:')
@@ -196,6 +204,83 @@ export function fromSession(s: Session, src: Pick<Sources, 'agentNames' | 'teamN
   };
 }
 
+// ——— 编码任务用户输入提纯（剥离后台自动注入的 <coding_memory>、接力长模板与【任务】结构化外壳） ———
+export interface ParsedCodingPrompt {
+  /** 用户真实输入的核心文本（对话气泡直接展示） */
+  userText: string;
+  /** 左侧列表与执行卡片上的单行清爽标题 */
+  headline: string;
+  /** 接力任务时提取的上一轮简短要求（仅作折叠轻标签，不混入用户气泡正文） */
+  previousAsk: string;
+  /** 结构化派单里的期望交付物（【做完交回】） */
+  deliverable: string;
+  /** 是否剥离过后台自动注入的 <coding_memory> */
+  hasMemoryCue: boolean;
+}
+
+const CODING_MEMORY_BLOCK_RE = /<coding_memory>[\s\S]*?(?:<\/coding_memory>\s*|$)/gi;
+const CONTINUE_HEADER_RE = /^这是(?:接着上一轮的编码任务继续做|接手\s+.+?\s+没做完的编码任务|从检查点重新做一次)。/;
+
+function stripMemoryBlocks(raw: string): { text: string; stripped: boolean } {
+  let stripped = false;
+  const cleaned = raw.replace(CODING_MEMORY_BLOCK_RE, () => {
+    stripped = true;
+    return '';
+  });
+  return { text: cleaned.trim(), stripped };
+}
+
+function cleanHeadline(text: string): string {
+  const first =
+    text
+      .split('\n')
+      .map((l) => l.replace(/^[#>*\-\d.\s]+/, '').trim())
+      .find(Boolean) ?? '';
+  return first.slice(0, 80);
+}
+
+export function extractUserPrompt(rawPrompt: string): ParsedCodingPrompt {
+  const { text: withoutMem, stripped } = stripMemoryBlocks(rawPrompt ?? '');
+  let body = withoutMem;
+  let previousAsk = '';
+  let deliverable = '';
+
+  // 1. 剥离「接着做 / 接手 / 检查点重来」自动生成的长交接包装，只取 `## 这次要做的` 下的真实用户输入
+  if (CONTINUE_HEADER_RE.test(body) || body.includes('\n## 这次要做的\n')) {
+    const prevMatch = body.match(/##\s*上一轮的要求\s*\n([\s\S]*?)(?=\n##\s*(?:上一轮的结果|这次要做的)|$)/);
+    if (prevMatch?.[1]) {
+      const prevClean = stripMemoryBlocks(prevMatch[1]).text;
+      previousAsk = cleanHeadline(prevClean);
+    }
+    const curIdx = body.lastIndexOf('## 这次要做的');
+    if (curIdx >= 0) {
+      body = body.slice(curIdx + '## 这次要做的'.length).trim();
+    }
+  }
+
+  // 2. 拆解会话中心结构化派单外壳（【任务】… / 【补充】… / 【做完交回】…）
+  if (body.startsWith('【任务】')) {
+    const delivIdx = body.indexOf('\n【做完交回】');
+    let mainPart = body;
+    if (delivIdx >= 0) {
+      deliverable = body.slice(delivIdx + '\n【做完交回】'.length).trim();
+      mainPart = body.slice(0, delivIdx).trim();
+    }
+    mainPart = mainPart.replace(/^【任务】\s*/, '');
+    mainPart = mainPart.replace(/\n+【补充】\s*/g, '\n\n');
+    body = mainPart.trim();
+  }
+
+  const userText = body || withoutMem || (rawPrompt ?? '').trim();
+  return {
+    userText,
+    headline: cleanHeadline(userText) || cleanHeadline(withoutMem),
+    previousAsk,
+    deliverable,
+    hasMemoryCue: stripped,
+  };
+}
+
 export function fromCodingTask(t: CodingTask, presets: AgentPreset[] = []): Execution {
   const raw = t.status ?? '';
   const status: ExecStatus =
@@ -208,13 +293,14 @@ export function fromCodingTask(t: CodingTask, presets: AgentPreset[] = []): Exec
           : 'running';
   const key = toolKey(t.agentKey ?? '');
   const prompt = (t.prompt ?? '').trim();
+  const parsed = extractUserPrompt(prompt);
   return {
     id: `bridge:${t.id}`,
     kind: 'bridge',
     refId: t.id ?? '',
     executor: key,
     executorName: toolName(key, presets),
-    what: prompt.split('\n')[0]?.slice(0, 80) ?? '',
+    what: parsed.headline,
     model: t.agentKey ?? '',
     status,
     reason: status === 'waiting' ? 'approval' : raw === 'cancelled' ? 'cancelled' : '',
@@ -230,8 +316,8 @@ export function fromCodingTask(t: CodingTask, presets: AgentPreset[] = []): Exec
     workspaceId: '',
     parentSessionId: t.sessionId ?? '',
     project: t.projectName ?? '',
-    // 会话里 LLM 派的（chat）提示是模型写的，不算交接单；工作台 / 会话中心派的才是
-    hand: t.origin === 'chat' ? '' : prompt,
+    // 会话里 LLM 派的（chat）提示是模型写的，不算交接单；工作台 / 会话中心派的展示提纯后的用户要求
+    hand: t.origin === 'chat' ? '' : parsed.userText,
     reviewed: t.reviewStatus === 'approved' || t.reviewStatus === 'archived',
   };
 }
@@ -327,8 +413,11 @@ export function buildTasks(src: Sources): ConvTask[] {
     src.sessions.filter((s) => meta.get(s.id)?.cc_role !== 'task_record').map((s) => [s.id, fromSession(s, src)]),
   );
   const bridge = src.codingTasks.map((t) => fromCodingTask(t, src.presets));
+  // role === 'coding' 是编码工具桥任务（CodingTask）在运行台拉起的底层伴生终端，已由 bridge 承载，不再拆成第二条独立任务
   const terminals = new Map(
-    src.terminals.filter((t) => t.agent && t.agent !== 'shell').map((t) => [t.id, fromTerminal(t, src)]),
+    src.terminals
+      .filter((t) => t.agent && t.agent !== 'shell' && t.role !== 'coding')
+      .map((t) => [t.id, fromTerminal(t, src)]),
   );
   const used = new Set<string>();
   const take = (e: Execution | undefined) => {

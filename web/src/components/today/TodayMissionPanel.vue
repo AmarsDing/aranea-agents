@@ -132,6 +132,7 @@
             @pick-task="pickTask"
             @pick-agent="pickAgent"
             @pick-tool="pickTool"
+            @contextmenu.prevent.stop="emit('itemContextmenu', $event, m)"
           />
         </div>
 
@@ -172,6 +173,7 @@
         @accept-delegated="emit('acceptDelegated', $event)"
         @steer="onStageSteer"
         @retry-sim="emit('retrySim', $event)"
+        @confirm-gate="onStageConfirmGate"
       />
       <p v-else class="today-empty">{{ t('today.inbox.selectHint') }}</p>
     </div>
@@ -221,6 +223,8 @@ const emit = defineEmits<{
   toggleDemo: [];
   toggleFocus: [];
   retrySim: [missionId: string];
+  confirmGate: [mission: MissionItem, agent: MissionAgentNode, decision: 'approve' | 'deny'];
+  itemContextmenu: [event: MouseEvent, mission: MissionItem];
 }>();
 
 const { t, te } = useI18n();
@@ -332,7 +336,7 @@ watch(
       sel.missionId = first.id;
       sel.agentId = first.agents[0]?.id ?? '';
       sel.toolId = '';
-      sel.kind = first.origin === 'sim' || first.status === 'running' ? 'agent' : 'task';
+      sel.kind = 'task';
       emit('inspect', first, first.agents[0] ?? null);
     }
   },
@@ -413,6 +417,11 @@ function onStageDecide(action: InboxAction, note: string) {
 function onStageSteer(agent: MissionAgentNode, text: string) {
   const m = currentMission.value;
   if (m) emit('steer', m, agent, text);
+}
+
+function onStageConfirmGate(agent: MissionAgentNode, decision: 'approve' | 'deny') {
+  const m = currentMission.value;
+  if (m) emit('confirmGate', m, agent, decision);
 }
 
 function sourceLabel(source: string): string {

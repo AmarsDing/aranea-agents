@@ -61,9 +61,33 @@ func runGitCombined(ctx context.Context, dir string, args ...string) (string, er
 	return string(out), err
 }
 
-func isGitRepo(ctx context.Context, path string) bool {
+func evalOrCleanPath(path string) string {
+	cleaned := filepath.Clean(path)
+	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return cleaned
+}
+
+// isGitWorkTree 报告目录是否位于任意 Git 工作树内（含子目录与独立 worktree）。
+func isGitWorkTree(ctx context.Context, path string) bool {
 	out, err := runGit(ctx, path, "rev-parse", "--is-inside-work-tree")
 	return err == nil && strings.TrimSpace(out) == "true"
+}
+
+// isGitRepo 报告 path 本身是否为 Git 仓库或工作树的顶层根目录。
+// 若登记的是大仓库下的子文件夹（如 E:\gamework\Docs），不将其当作可单独建 git worktree 的仓库根，
+// 避免 git worktree add 检出整个上层母仓并丢失子目录作用域。
+func isGitRepo(ctx context.Context, path string) bool {
+	top, err := runGit(ctx, path, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return false
+	}
+	topPath := strings.TrimSpace(top)
+	if topPath == "" {
+		return false
+	}
+	return sameCheckoutPath(evalOrCleanPath( filepath.FromSlash(topPath) ), evalOrCleanPath(path))
 }
 
 // defaultBranch：优先本地默认分支（不依赖网络），其次 origin/HEAD。
@@ -415,7 +439,7 @@ type DiffResult struct {
 }
 
 func gitDiff(ctx context.Context, dir, base string) (DiffResult, error) {
-	if !isGitRepo(ctx, dir) {
+	if !isGitWorkTree(ctx, dir) {
 		return DiffResult{BaseRef: base}, nil
 	}
 	mb := mergeBase(ctx, dir, base)

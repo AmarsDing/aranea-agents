@@ -1,7 +1,10 @@
 // 输入框「交给谁」：默认交给精灵（和原来一样）；也可以直接交给编码工具（不经精灵，挂在这段对话下），
 // 或交给同事 / 团队（作为这段对话的下一步）。选过编码工具的对话记住它，直到改回。样稿：
 // docs/aranea-agents/design/assets/2026-12-08-composer-dispatch-bar/index.html
+import { listAgents } from '../agents/api';
 import { listDispatchTargets } from '../coding/api';
+import { SPIRIT_AGENT_KEY } from '../spirit/types';
+import { listTeams } from '../teams/api';
 import type { CodingProject, DispatchTarget } from '../../services/kratos/agentbridge/v1';
 
 export type ToolTarget = {
@@ -20,8 +23,18 @@ export type ToolTarget = {
 };
 
 export type PeerTarget = { kind: 'agent' | 'team'; id: string; key: string; name: string };
+export type FlowTarget = {
+  kind: 'flow';
+  graphId: string;
+  name: string;
+  inputKeys: string[];
+  requiredFields: string[];
+  state: Record<string, string>;
+};
+export type PeerCatalogItem = PeerTarget & { icon: string; overview: string };
+export type PeerCatalog = { spiritIcon: string; spiritOverview: string; peers: PeerCatalogItem[] };
 
-export type ComposerTarget = { kind: 'spirit' } | ToolTarget | PeerTarget;
+export type ComposerTarget = { kind: 'spirit' } | ToolTarget | PeerTarget | FlowTarget;
 
 export const SPIRIT_TARGET: ComposerTarget = { kind: 'spirit' };
 
@@ -51,6 +64,22 @@ export function loadTarget(sessionId?: string): ComposerTarget {
     }
     if ((raw?.kind === 'agent' || raw?.kind === 'team') && str(raw.id)) {
       return { kind: raw.kind, id: str(raw.id), key: str(raw.key), name: str(raw.name) || str(raw.id) };
+    }
+    if (raw?.kind === 'flow' && str(raw.graphId)) {
+      const rawState =
+        raw.state && typeof raw.state === 'object' && !Array.isArray(raw.state)
+          ? Object.fromEntries(
+              Object.entries(raw.state as Record<string, unknown>).map(([k, v]) => [k, str(v)]),
+            )
+          : {};
+      return {
+        kind: 'flow',
+        graphId: str(raw.graphId),
+        name: str(raw.name) || str(raw.graphId),
+        inputKeys: Array.isArray(raw.inputKeys) ? raw.inputKeys.map(str).filter(Boolean) : ['user_input', 'input'],
+        requiredFields: Array.isArray(raw.requiredFields) ? raw.requiredFields.map(str).filter(Boolean) : [],
+        state: rawState,
+      };
     }
   } catch {
     /* 坏数据按精灵处理 */
@@ -107,4 +136,46 @@ export function loadDispatchData(force = false) {
 /** 测试用：清掉缓存 */
 export function resetDispatchDataCache() {
   cache = null;
+}
+
+function teamOverviewOf(tm: { task_description?: string; definition_json?: string }): string {
+  const taskDesc = tm.task_description?.trim();
+  if (taskDesc) return taskDesc;
+  if (!tm.definition_json) return '';
+  try {
+    const parsed = JSON.parse(tm.definition_json) as { description?: unknown };
+    return typeof parsed?.description === 'string' ? parsed.description.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+/** 读取可交给的同事（Agent）与团队（含头像与能力概述），以及精灵自身的头像与概述 */
+export async function loadPeerCatalog(): Promise<PeerCatalog> {
+  const [agents, teams] = await Promise.all([listAgents({}).catch(() => []), listTeams().catch(() => [])]);
+  const spirit = agents.find((a) => a.agent_key === SPIRIT_AGENT_KEY);
+  return {
+    spiritIcon: spirit?.icon ?? '',
+    spiritOverview: spirit?.agent_description?.trim() || '',
+    peers: [
+      ...agents
+        .filter((a) => a.agent_key !== SPIRIT_AGENT_KEY)
+        .map((a) => ({
+          kind: 'agent' as const,
+          id: a.id,
+          key: a.agent_key,
+          name: a.display_name || a.agent_key,
+          icon: a.icon ?? '',
+          overview: a.agent_description?.trim() || a.variant_description?.trim() || '',
+        })),
+      ...teams.map((tm) => ({
+        kind: 'team' as const,
+        id: tm.id,
+        key: '',
+        name: tm.display_name || tm.team_key || tm.id,
+        icon: '',
+        overview: teamOverviewOf(tm),
+      })),
+    ],
+  };
 }

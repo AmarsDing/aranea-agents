@@ -822,6 +822,7 @@ type MailMessage struct {
 	Spam           bool                   `protobuf:"varint,19,opt,name=spam,proto3" json:"spam,omitempty"`                  // 垃圾邮件
 	Labels         []string               `protobuf:"bytes,20,rep,name=labels,proto3" json:"labels,omitempty"`               // 自己加的标签
 	SendAt         *timestamppb.Timestamp `protobuf:"bytes,21,opt,name=send_at,json=sendAt,proto3" json:"send_at,omitempty"` // 定时发送的草稿：到点自动发出；空 = 普通草稿
+	Bcc            string                 `protobuf:"bytes,22,opt,name=bcc,proto3" json:"bcc,omitempty"`                     // 密送（仅保存在发件人本地草稿与已发送记录，不写入发出的 MIME 头）
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -1001,6 +1002,13 @@ func (x *MailMessage) GetSendAt() *timestamppb.Timestamp {
 		return x.SendAt
 	}
 	return nil
+}
+
+func (x *MailMessage) GetBcc() string {
+	if x != nil {
+		return x.Bcc
+	}
+	return ""
 }
 
 type ListMessagesRequest struct {
@@ -1698,8 +1706,8 @@ func (x *ListThreadRequest) GetId() string {
 
 type SuggestContactsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Q             string                 `protobuf:"bytes,1,opt,name=q,proto3" json:"q,omitempty"`          // 名字或地址里的片段；空 = 最常联系的
-	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"` // <=0 默认 8，>20 截 20
+	Q             string                 `protobuf:"bytes,1,opt,name=q,proto3" json:"q,omitempty"`          // 名字、地址、公司或分组片段；空 = 星标/已存联系人 + 团队成员 + 常联系往来
+	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"` // <=0 默认 12，>100 截 100
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1752,7 +1760,13 @@ type MailContact struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Address       string                 `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
-	Count         int32                  `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"` // 来往次数
+	Count         int32                  `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`                         // 来往次数
+	Id            string                 `protobuf:"bytes,4,opt,name=id,proto3" json:"id,omitempty"`                                // 通讯录持久化记录 id（未保存的聚合联系人为 ""）
+	Source        string                 `protobuf:"bytes,5,opt,name=source,proto3" json:"source,omitempty"`                        // saved（通讯录）| workspace（同空间成员）| frequent（往来邮件）| account（本人邮箱）
+	Company       string                 `protobuf:"bytes,6,opt,name=company,proto3" json:"company,omitempty"`                      // 公司 / 部门
+	GroupName     string                 `protobuf:"bytes,7,opt,name=group_name,json=groupName,proto3" json:"group_name,omitempty"` // 分组（如：客户、团队、合作伙伴）
+	Note          string                 `protobuf:"bytes,8,opt,name=note,proto3" json:"note,omitempty"`                            // 备注
+	Starred       bool                   `protobuf:"varint,9,opt,name=starred,proto3" json:"starred,omitempty"`                     // 星标常用联系人
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1808,6 +1822,48 @@ func (x *MailContact) GetCount() int32 {
 	return 0
 }
 
+func (x *MailContact) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *MailContact) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *MailContact) GetCompany() string {
+	if x != nil {
+		return x.Company
+	}
+	return ""
+}
+
+func (x *MailContact) GetGroupName() string {
+	if x != nil {
+		return x.GroupName
+	}
+	return ""
+}
+
+func (x *MailContact) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+func (x *MailContact) GetStarred() bool {
+	if x != nil {
+		return x.Starred
+	}
+	return false
+}
+
 type SuggestContactsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Items         []*MailContact         `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
@@ -1852,6 +1908,462 @@ func (x *SuggestContactsResponse) GetItems() []*MailContact {
 	return nil
 }
 
+type ListContactsRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Q                string                 `protobuf:"bytes,1,opt,name=q,proto3" json:"q,omitempty"`
+	GroupName        string                 `protobuf:"bytes,2,opt,name=group_name,json=groupName,proto3" json:"group_name,omitempty"`
+	IncludeSuggested bool                   `protobuf:"varint,3,opt,name=include_suggested,json=includeSuggested,proto3" json:"include_suggested,omitempty"` // true = 同时合并同工作区成员与历史往来联系人
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *ListContactsRequest) Reset() {
+	*x = ListContactsRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListContactsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListContactsRequest) ProtoMessage() {}
+
+func (x *ListContactsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListContactsRequest.ProtoReflect.Descriptor instead.
+func (*ListContactsRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ListContactsRequest) GetQ() string {
+	if x != nil {
+		return x.Q
+	}
+	return ""
+}
+
+func (x *ListContactsRequest) GetGroupName() string {
+	if x != nil {
+		return x.GroupName
+	}
+	return ""
+}
+
+func (x *ListContactsRequest) GetIncludeSuggested() bool {
+	if x != nil {
+		return x.IncludeSuggested
+	}
+	return false
+}
+
+type ListContactsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*MailContact         `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListContactsResponse) Reset() {
+	*x = ListContactsResponse{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListContactsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListContactsResponse) ProtoMessage() {}
+
+func (x *ListContactsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListContactsResponse.ProtoReflect.Descriptor instead.
+func (*ListContactsResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ListContactsResponse) GetItems() []*MailContact {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type UpsertContactRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // 空 = 新增（若同邮箱已存在则按邮箱幂等更新）
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Address       string                 `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`
+	Company       string                 `protobuf:"bytes,4,opt,name=company,proto3" json:"company,omitempty"`
+	GroupName     string                 `protobuf:"bytes,5,opt,name=group_name,json=groupName,proto3" json:"group_name,omitempty"`
+	Note          string                 `protobuf:"bytes,6,opt,name=note,proto3" json:"note,omitempty"`
+	Starred       bool                   `protobuf:"varint,7,opt,name=starred,proto3" json:"starred,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpsertContactRequest) Reset() {
+	*x = UpsertContactRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpsertContactRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpsertContactRequest) ProtoMessage() {}
+
+func (x *UpsertContactRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpsertContactRequest.ProtoReflect.Descriptor instead.
+func (*UpsertContactRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *UpsertContactRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UpsertContactRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *UpsertContactRequest) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *UpsertContactRequest) GetCompany() string {
+	if x != nil {
+		return x.Company
+	}
+	return ""
+}
+
+func (x *UpsertContactRequest) GetGroupName() string {
+	if x != nil {
+		return x.GroupName
+	}
+	return ""
+}
+
+func (x *UpsertContactRequest) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+func (x *UpsertContactRequest) GetStarred() bool {
+	if x != nil {
+		return x.Starred
+	}
+	return false
+}
+
+type DeleteContactRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteContactRequest) Reset() {
+	*x = DeleteContactRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteContactRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteContactRequest) ProtoMessage() {}
+
+func (x *DeleteContactRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteContactRequest.ProtoReflect.Descriptor instead.
+func (*DeleteContactRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *DeleteContactRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type SyncContactsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"` // 空 = 同步全部已接入邮箱；非空 = 仅同步指定邮箱
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncContactsRequest) Reset() {
+	*x = SyncContactsRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncContactsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncContactsRequest) ProtoMessage() {}
+
+func (x *SyncContactsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncContactsRequest.ProtoReflect.Descriptor instead.
+func (*SyncContactsRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *SyncContactsRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+type SyncContactsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ImportedCount int32                  `protobuf:"varint,1,opt,name=imported_count,json=importedCount,proto3" json:"imported_count,omitempty"`   // 新增或更新入通讯录的总人数
+	CarddavCount  int32                  `protobuf:"varint,2,opt,name=carddav_count,json=carddavCount,proto3" json:"carddav_count,omitempty"`      // 从邮箱服务器 CardDAV 云端通讯录拉取的人数
+	ImapSentCount int32                  `protobuf:"varint,3,opt,name=imap_sent_count,json=imapSentCount,proto3" json:"imap_sent_count,omitempty"` // 从邮箱服务器「已发送」及往来邮件提取的人数
+	Warnings      []string               `protobuf:"bytes,4,rep,name=warnings,proto3" json:"warnings,omitempty"`                                   // 部分邮箱未开 CardDAV 等非致命提示
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncContactsResponse) Reset() {
+	*x = SyncContactsResponse{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncContactsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncContactsResponse) ProtoMessage() {}
+
+func (x *SyncContactsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncContactsResponse.ProtoReflect.Descriptor instead.
+func (*SyncContactsResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *SyncContactsResponse) GetImportedCount() int32 {
+	if x != nil {
+		return x.ImportedCount
+	}
+	return 0
+}
+
+func (x *SyncContactsResponse) GetCarddavCount() int32 {
+	if x != nil {
+		return x.CarddavCount
+	}
+	return 0
+}
+
+func (x *SyncContactsResponse) GetImapSentCount() int32 {
+	if x != nil {
+		return x.ImapSentCount
+	}
+	return 0
+}
+
+func (x *SyncContactsResponse) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+type ImportContactsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Filename      string                 `protobuf:"bytes,1,opt,name=filename,proto3" json:"filename,omitempty"`
+	Content       string                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`                      // .vcf 或 .csv 文本内容（UTF-8）
+	GroupName     string                 `protobuf:"bytes,3,opt,name=group_name,json=groupName,proto3" json:"group_name,omitempty"` // 可选默认分组
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportContactsRequest) Reset() {
+	*x = ImportContactsRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportContactsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportContactsRequest) ProtoMessage() {}
+
+func (x *ImportContactsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportContactsRequest.ProtoReflect.Descriptor instead.
+func (*ImportContactsRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *ImportContactsRequest) GetFilename() string {
+	if x != nil {
+		return x.Filename
+	}
+	return ""
+}
+
+func (x *ImportContactsRequest) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *ImportContactsRequest) GetGroupName() string {
+	if x != nil {
+		return x.GroupName
+	}
+	return ""
+}
+
+type ImportContactsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ImportedCount int32                  `protobuf:"varint,1,opt,name=imported_count,json=importedCount,proto3" json:"imported_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportContactsResponse) Reset() {
+	*x = ImportContactsResponse{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportContactsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportContactsResponse) ProtoMessage() {}
+
+func (x *ImportContactsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportContactsResponse.ProtoReflect.Descriptor instead.
+func (*ImportContactsResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ImportContactsResponse) GetImportedCount() int32 {
+	if x != nil {
+		return x.ImportedCount
+	}
+	return 0
+}
+
 type BlockSenderRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Address       string                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
@@ -1861,7 +2373,7 @@ type BlockSenderRequest struct {
 
 func (x *BlockSenderRequest) Reset() {
 	*x = BlockSenderRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[22]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1873,7 +2385,7 @@ func (x *BlockSenderRequest) String() string {
 func (*BlockSenderRequest) ProtoMessage() {}
 
 func (x *BlockSenderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[22]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1886,7 +2398,7 @@ func (x *BlockSenderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlockSenderRequest.ProtoReflect.Descriptor instead.
 func (*BlockSenderRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{22}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *BlockSenderRequest) GetAddress() string {
@@ -1905,7 +2417,7 @@ type BlockSenderResponse struct {
 
 func (x *BlockSenderResponse) Reset() {
 	*x = BlockSenderResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[23]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1917,7 +2429,7 @@ func (x *BlockSenderResponse) String() string {
 func (*BlockSenderResponse) ProtoMessage() {}
 
 func (x *BlockSenderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[23]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1930,7 +2442,7 @@ func (x *BlockSenderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlockSenderResponse.ProtoReflect.Descriptor instead.
 func (*BlockSenderResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{23}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *BlockSenderResponse) GetMarked() int64 {
@@ -1949,7 +2461,7 @@ type ListBlockedSendersResponse struct {
 
 func (x *ListBlockedSendersResponse) Reset() {
 	*x = ListBlockedSendersResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[24]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1961,7 +2473,7 @@ func (x *ListBlockedSendersResponse) String() string {
 func (*ListBlockedSendersResponse) ProtoMessage() {}
 
 func (x *ListBlockedSendersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[24]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1974,7 +2486,7 @@ func (x *ListBlockedSendersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBlockedSendersResponse.ProtoReflect.Descriptor instead.
 func (*ListBlockedSendersResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{24}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListBlockedSendersResponse) GetAddresses() []string {
@@ -1993,7 +2505,7 @@ type MarkMessagesResponse struct {
 
 func (x *MarkMessagesResponse) Reset() {
 	*x = MarkMessagesResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[25]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2005,7 +2517,7 @@ func (x *MarkMessagesResponse) String() string {
 func (*MarkMessagesResponse) ProtoMessage() {}
 
 func (x *MarkMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[25]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2018,7 +2530,7 @@ func (x *MarkMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkMessagesResponse.ProtoReflect.Descriptor instead.
 func (*MarkMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{25}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *MarkMessagesResponse) GetUpdated() int64 {
@@ -2039,7 +2551,7 @@ type PurgeMessagesRequest struct {
 
 func (x *PurgeMessagesRequest) Reset() {
 	*x = PurgeMessagesRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[26]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2051,7 +2563,7 @@ func (x *PurgeMessagesRequest) String() string {
 func (*PurgeMessagesRequest) ProtoMessage() {}
 
 func (x *PurgeMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[26]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2064,7 +2576,7 @@ func (x *PurgeMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PurgeMessagesRequest.ProtoReflect.Descriptor instead.
 func (*PurgeMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{26}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *PurgeMessagesRequest) GetView() string {
@@ -2090,7 +2602,7 @@ type PurgeMessagesResponse struct {
 
 func (x *PurgeMessagesResponse) Reset() {
 	*x = PurgeMessagesResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[27]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2102,7 +2614,7 @@ func (x *PurgeMessagesResponse) String() string {
 func (*PurgeMessagesResponse) ProtoMessage() {}
 
 func (x *PurgeMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[27]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2115,7 +2627,7 @@ func (x *PurgeMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PurgeMessagesResponse.ProtoReflect.Descriptor instead.
 func (*PurgeMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{27}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *PurgeMessagesResponse) GetDeleted() int64 {
@@ -2145,7 +2657,7 @@ type MailProviderInfo struct {
 
 func (x *MailProviderInfo) Reset() {
 	*x = MailProviderInfo{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[28]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2157,7 +2669,7 @@ func (x *MailProviderInfo) String() string {
 func (*MailProviderInfo) ProtoMessage() {}
 
 func (x *MailProviderInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[28]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2170,7 +2682,7 @@ func (x *MailProviderInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MailProviderInfo.ProtoReflect.Descriptor instead.
 func (*MailProviderInfo) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{28}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *MailProviderInfo) GetFound() bool {
@@ -2259,7 +2771,7 @@ type DetectProviderRequest struct {
 
 func (x *DetectProviderRequest) Reset() {
 	*x = DetectProviderRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[29]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2271,7 +2783,7 @@ func (x *DetectProviderRequest) String() string {
 func (*DetectProviderRequest) ProtoMessage() {}
 
 func (x *DetectProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[29]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2284,7 +2796,7 @@ func (x *DetectProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DetectProviderRequest.ProtoReflect.Descriptor instead.
 func (*DetectProviderRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{29}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *DetectProviderRequest) GetEmail() string {
@@ -2303,7 +2815,7 @@ type ListProvidersResponse struct {
 
 func (x *ListProvidersResponse) Reset() {
 	*x = ListProvidersResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[30]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2315,7 +2827,7 @@ func (x *ListProvidersResponse) String() string {
 func (*ListProvidersResponse) ProtoMessage() {}
 
 func (x *ListProvidersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[30]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2328,7 +2840,7 @@ func (x *ListProvidersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProvidersResponse.ProtoReflect.Descriptor instead.
 func (*ListProvidersResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{30}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ListProvidersResponse) GetItems() []*MailProviderInfo {
@@ -2357,7 +2869,7 @@ type TestAccountRequest struct {
 
 func (x *TestAccountRequest) Reset() {
 	*x = TestAccountRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[31]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2369,7 +2881,7 @@ func (x *TestAccountRequest) String() string {
 func (*TestAccountRequest) ProtoMessage() {}
 
 func (x *TestAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[31]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2382,7 +2894,7 @@ func (x *TestAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestAccountRequest.ProtoReflect.Descriptor instead.
 func (*TestAccountRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{31}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *TestAccountRequest) GetId() string {
@@ -2462,7 +2974,7 @@ type TestAccountResponse struct {
 
 func (x *TestAccountResponse) Reset() {
 	*x = TestAccountResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[32]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2474,7 +2986,7 @@ func (x *TestAccountResponse) String() string {
 func (*TestAccountResponse) ProtoMessage() {}
 
 func (x *TestAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[32]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2487,7 +2999,7 @@ func (x *TestAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestAccountResponse.ProtoReflect.Descriptor instead.
 func (*TestAccountResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{32}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *TestAccountResponse) GetImapOk() bool {
@@ -2543,7 +3055,7 @@ type OutgoingAttachment struct {
 
 func (x *OutgoingAttachment) Reset() {
 	*x = OutgoingAttachment{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[33]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2555,7 +3067,7 @@ func (x *OutgoingAttachment) String() string {
 func (*OutgoingAttachment) ProtoMessage() {}
 
 func (x *OutgoingAttachment) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[33]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2568,7 +3080,7 @@ func (x *OutgoingAttachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutgoingAttachment.ProtoReflect.Descriptor instead.
 func (*OutgoingAttachment) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{33}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *OutgoingAttachment) GetFilename() string {
@@ -2605,13 +3117,14 @@ type SaveDraftRequest struct {
 	Attachments          []*OutgoingAttachment  `protobuf:"bytes,9,rep,name=attachments,proto3" json:"attachments,omitempty"`
 	BodyHtml             string                 `protobuf:"bytes,10,opt,name=body_html,json=bodyHtml,proto3" json:"body_html,omitempty"`
 	ExcludeAttachmentIds []string               `protobuf:"bytes,11,rep,name=exclude_attachment_ids,json=excludeAttachmentIds,proto3" json:"exclude_attachment_ids,omitempty"` // 从旧草稿 / 原信中移除的已有附件 id
+	Bcc                  string                 `protobuf:"bytes,12,opt,name=bcc,proto3" json:"bcc,omitempty"`                                                                 // 密送
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
 
 func (x *SaveDraftRequest) Reset() {
 	*x = SaveDraftRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[34]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2623,7 +3136,7 @@ func (x *SaveDraftRequest) String() string {
 func (*SaveDraftRequest) ProtoMessage() {}
 
 func (x *SaveDraftRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[34]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2636,7 +3149,7 @@ func (x *SaveDraftRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveDraftRequest.ProtoReflect.Descriptor instead.
 func (*SaveDraftRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{34}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *SaveDraftRequest) GetDraftId() string {
@@ -2716,6 +3229,13 @@ func (x *SaveDraftRequest) GetExcludeAttachmentIds() []string {
 	return nil
 }
 
+func (x *SaveDraftRequest) GetBcc() string {
+	if x != nil {
+		return x.Bcc
+	}
+	return ""
+}
+
 type SaveDraftResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	DraftId       string                 `protobuf:"bytes,1,opt,name=draft_id,json=draftId,proto3" json:"draft_id,omitempty"`
@@ -2725,7 +3245,7 @@ type SaveDraftResponse struct {
 
 func (x *SaveDraftResponse) Reset() {
 	*x = SaveDraftResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[35]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2737,7 +3257,7 @@ func (x *SaveDraftResponse) String() string {
 func (*SaveDraftResponse) ProtoMessage() {}
 
 func (x *SaveDraftResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[35]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2750,7 +3270,7 @@ func (x *SaveDraftResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveDraftResponse.ProtoReflect.Descriptor instead.
 func (*SaveDraftResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{35}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SaveDraftResponse) GetDraftId() string {
@@ -2769,7 +3289,7 @@ type DeleteMessageRequest struct {
 
 func (x *DeleteMessageRequest) Reset() {
 	*x = DeleteMessageRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[36]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2781,7 +3301,7 @@ func (x *DeleteMessageRequest) String() string {
 func (*DeleteMessageRequest) ProtoMessage() {}
 
 func (x *DeleteMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[36]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2794,7 +3314,7 @@ func (x *DeleteMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMessageRequest.ProtoReflect.Descriptor instead.
 func (*DeleteMessageRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{36}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *DeleteMessageRequest) GetId() string {
@@ -2818,7 +3338,7 @@ type MailAttachment struct {
 
 func (x *MailAttachment) Reset() {
 	*x = MailAttachment{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[37]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2830,7 +3350,7 @@ func (x *MailAttachment) String() string {
 func (*MailAttachment) ProtoMessage() {}
 
 func (x *MailAttachment) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[37]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2843,7 +3363,7 @@ func (x *MailAttachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MailAttachment.ProtoReflect.Descriptor instead.
 func (*MailAttachment) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{37}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *MailAttachment) GetId() string {
@@ -2897,7 +3417,7 @@ type ListAttachmentsRequest struct {
 
 func (x *ListAttachmentsRequest) Reset() {
 	*x = ListAttachmentsRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[38]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2909,7 +3429,7 @@ func (x *ListAttachmentsRequest) String() string {
 func (*ListAttachmentsRequest) ProtoMessage() {}
 
 func (x *ListAttachmentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[38]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2922,7 +3442,7 @@ func (x *ListAttachmentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAttachmentsRequest.ProtoReflect.Descriptor instead.
 func (*ListAttachmentsRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{38}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ListAttachmentsRequest) GetMessageId() string {
@@ -2941,7 +3461,7 @@ type ListAttachmentsResponse struct {
 
 func (x *ListAttachmentsResponse) Reset() {
 	*x = ListAttachmentsResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[39]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2953,7 +3473,7 @@ func (x *ListAttachmentsResponse) String() string {
 func (*ListAttachmentsResponse) ProtoMessage() {}
 
 func (x *ListAttachmentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[39]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2966,7 +3486,7 @@ func (x *ListAttachmentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAttachmentsResponse.ProtoReflect.Descriptor instead.
 func (*ListAttachmentsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{39}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ListAttachmentsResponse) GetItems() []*MailAttachment {
@@ -2985,7 +3505,7 @@ type GetAttachmentRequest struct {
 
 func (x *GetAttachmentRequest) Reset() {
 	*x = GetAttachmentRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[40]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2997,7 +3517,7 @@ func (x *GetAttachmentRequest) String() string {
 func (*GetAttachmentRequest) ProtoMessage() {}
 
 func (x *GetAttachmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[40]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3010,7 +3530,7 @@ func (x *GetAttachmentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAttachmentRequest.ProtoReflect.Descriptor instead.
 func (*GetAttachmentRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{40}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *GetAttachmentRequest) GetId() string {
@@ -3030,7 +3550,7 @@ type ImportEmlRequest struct {
 
 func (x *ImportEmlRequest) Reset() {
 	*x = ImportEmlRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[41]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3042,7 +3562,7 @@ func (x *ImportEmlRequest) String() string {
 func (*ImportEmlRequest) ProtoMessage() {}
 
 func (x *ImportEmlRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[41]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3055,7 +3575,7 @@ func (x *ImportEmlRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportEmlRequest.ProtoReflect.Descriptor instead.
 func (*ImportEmlRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{41}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ImportEmlRequest) GetEml() []byte {
@@ -3074,7 +3594,7 @@ type ExportEmlRequest struct {
 
 func (x *ExportEmlRequest) Reset() {
 	*x = ExportEmlRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[42]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3086,7 +3606,7 @@ func (x *ExportEmlRequest) String() string {
 func (*ExportEmlRequest) ProtoMessage() {}
 
 func (x *ExportEmlRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[42]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3099,7 +3619,7 @@ func (x *ExportEmlRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportEmlRequest.ProtoReflect.Descriptor instead.
 func (*ExportEmlRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{42}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *ExportEmlRequest) GetId() string {
@@ -3120,7 +3640,7 @@ type MailToTaskRequest struct {
 
 func (x *MailToTaskRequest) Reset() {
 	*x = MailToTaskRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[43]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3132,7 +3652,7 @@ func (x *MailToTaskRequest) String() string {
 func (*MailToTaskRequest) ProtoMessage() {}
 
 func (x *MailToTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[43]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3145,7 +3665,7 @@ func (x *MailToTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MailToTaskRequest.ProtoReflect.Descriptor instead.
 func (*MailToTaskRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{43}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *MailToTaskRequest) GetId() string {
@@ -3171,7 +3691,7 @@ type MailToTaskResponse struct {
 
 func (x *MailToTaskResponse) Reset() {
 	*x = MailToTaskResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[44]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3183,7 +3703,7 @@ func (x *MailToTaskResponse) String() string {
 func (*MailToTaskResponse) ProtoMessage() {}
 
 func (x *MailToTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[44]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3196,7 +3716,7 @@ func (x *MailToTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MailToTaskResponse.ProtoReflect.Descriptor instead.
 func (*MailToTaskResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{44}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *MailToTaskResponse) GetTaskRef() string {
@@ -3217,7 +3737,7 @@ type AttachmentToKnowledgeRequest struct {
 
 func (x *AttachmentToKnowledgeRequest) Reset() {
 	*x = AttachmentToKnowledgeRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[45]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3229,7 +3749,7 @@ func (x *AttachmentToKnowledgeRequest) String() string {
 func (*AttachmentToKnowledgeRequest) ProtoMessage() {}
 
 func (x *AttachmentToKnowledgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[45]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3242,7 +3762,7 @@ func (x *AttachmentToKnowledgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentToKnowledgeRequest.ProtoReflect.Descriptor instead.
 func (*AttachmentToKnowledgeRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{45}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *AttachmentToKnowledgeRequest) GetId() string {
@@ -3268,7 +3788,7 @@ type AttachmentToKnowledgeResponse struct {
 
 func (x *AttachmentToKnowledgeResponse) Reset() {
 	*x = AttachmentToKnowledgeResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[46]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3280,7 +3800,7 @@ func (x *AttachmentToKnowledgeResponse) String() string {
 func (*AttachmentToKnowledgeResponse) ProtoMessage() {}
 
 func (x *AttachmentToKnowledgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[46]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3293,7 +3813,7 @@ func (x *AttachmentToKnowledgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentToKnowledgeResponse.ProtoReflect.Descriptor instead.
 func (*AttachmentToKnowledgeResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{46}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *AttachmentToKnowledgeResponse) GetKnowledgeDocId() string {
@@ -3318,13 +3838,14 @@ type SendMailRequest struct {
 	BodyHtml             string                 `protobuf:"bytes,10,opt,name=body_html,json=bodyHtml,proto3" json:"body_html,omitempty"`                                       // 带格式的正文（同时发 body 纯文本）；空 = 纯文本
 	SendAt               *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=send_at,json=sendAt,proto3" json:"send_at,omitempty"`                                             // 定时发送：晚于现在就存成定时草稿，到点自动发
 	ExcludeAttachmentIds []string               `protobuf:"bytes,12,rep,name=exclude_attachment_ids,json=excludeAttachmentIds,proto3" json:"exclude_attachment_ids,omitempty"` // 从草稿 / 转发原信中排除的已有附件 id
+	Bcc                  string                 `protobuf:"bytes,13,opt,name=bcc,proto3" json:"bcc,omitempty"`                                                                 // 密送（仅进入 SMTP RCPT TO 与本地已发送/草稿记录，不进 MIME 头）
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
 
 func (x *SendMailRequest) Reset() {
 	*x = SendMailRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[47]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3336,7 +3857,7 @@ func (x *SendMailRequest) String() string {
 func (*SendMailRequest) ProtoMessage() {}
 
 func (x *SendMailRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[47]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3349,7 +3870,7 @@ func (x *SendMailRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMailRequest.ProtoReflect.Descriptor instead.
 func (*SendMailRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{47}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *SendMailRequest) GetAccountId() string {
@@ -3436,6 +3957,13 @@ func (x *SendMailRequest) GetExcludeAttachmentIds() []string {
 	return nil
 }
 
+func (x *SendMailRequest) GetBcc() string {
+	if x != nil {
+		return x.Bcc
+	}
+	return ""
+}
+
 type SendMailResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SendId        string                 `protobuf:"bytes,1,opt,name=send_id,json=sendId,proto3" json:"send_id,omitempty"` // 「已发送」里那封信的 id
@@ -3445,7 +3973,7 @@ type SendMailResponse struct {
 
 func (x *SendMailResponse) Reset() {
 	*x = SendMailResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[48]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3457,7 +3985,7 @@ func (x *SendMailResponse) String() string {
 func (*SendMailResponse) ProtoMessage() {}
 
 func (x *SendMailResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[48]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3470,7 +3998,7 @@ func (x *SendMailResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMailResponse.ProtoReflect.Descriptor instead.
 func (*SendMailResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{48}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *SendMailResponse) GetSendId() string {
@@ -3489,7 +4017,7 @@ type ClassifyMessageRequest struct {
 
 func (x *ClassifyMessageRequest) Reset() {
 	*x = ClassifyMessageRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[49]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3501,7 +4029,7 @@ func (x *ClassifyMessageRequest) String() string {
 func (*ClassifyMessageRequest) ProtoMessage() {}
 
 func (x *ClassifyMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[49]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3514,7 +4042,7 @@ func (x *ClassifyMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClassifyMessageRequest.ProtoReflect.Descriptor instead.
 func (*ClassifyMessageRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{49}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ClassifyMessageRequest) GetId() string {
@@ -3536,7 +4064,7 @@ type ClassifyMessageResponse struct {
 
 func (x *ClassifyMessageResponse) Reset() {
 	*x = ClassifyMessageResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[50]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3548,7 +4076,7 @@ func (x *ClassifyMessageResponse) String() string {
 func (*ClassifyMessageResponse) ProtoMessage() {}
 
 func (x *ClassifyMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[50]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3561,7 +4089,7 @@ func (x *ClassifyMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClassifyMessageResponse.ProtoReflect.Descriptor instead.
 func (*ClassifyMessageResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{50}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *ClassifyMessageResponse) GetQuadrant() string {
@@ -3602,7 +4130,7 @@ type GenerateReplyDraftRequest struct {
 
 func (x *GenerateReplyDraftRequest) Reset() {
 	*x = GenerateReplyDraftRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[51]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3614,7 +4142,7 @@ func (x *GenerateReplyDraftRequest) String() string {
 func (*GenerateReplyDraftRequest) ProtoMessage() {}
 
 func (x *GenerateReplyDraftRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[51]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3627,7 +4155,7 @@ func (x *GenerateReplyDraftRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenerateReplyDraftRequest.ProtoReflect.Descriptor instead.
 func (*GenerateReplyDraftRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{51}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *GenerateReplyDraftRequest) GetId() string {
@@ -3656,7 +4184,7 @@ type GenerateReplyDraftResponse struct {
 
 func (x *GenerateReplyDraftResponse) Reset() {
 	*x = GenerateReplyDraftResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[52]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3668,7 +4196,7 @@ func (x *GenerateReplyDraftResponse) String() string {
 func (*GenerateReplyDraftResponse) ProtoMessage() {}
 
 func (x *GenerateReplyDraftResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[52]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3681,7 +4209,7 @@ func (x *GenerateReplyDraftResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenerateReplyDraftResponse.ProtoReflect.Descriptor instead.
 func (*GenerateReplyDraftResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{52}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *GenerateReplyDraftResponse) GetSubject() string {
@@ -3712,6 +4240,142 @@ func (x *GenerateReplyDraftResponse) GetSource() string {
 	return ""
 }
 
+type ComposeAssistRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Mode          string                 `protobuf:"bytes,1,opt,name=mode,proto3" json:"mode,omitempty"`                              // draft | formal | concise | polite | translate_en | translate_zh
+	Instruction   string                 `protobuf:"bytes,2,opt,name=instruction,proto3" json:"instruction,omitempty"`                // 写信意图或修改指令
+	Subject       string                 `protobuf:"bytes,3,opt,name=subject,proto3" json:"subject,omitempty"`                        // 当前主题
+	Body          string                 `protobuf:"bytes,4,opt,name=body,proto3" json:"body,omitempty"`                              // 当前草稿正文（不含签名与引用块）
+	ReplyToId     string                 `protobuf:"bytes,5,opt,name=reply_to_id,json=replyToId,proto3" json:"reply_to_id,omitempty"` // 可选：关联的原邮件 id（受 L3+ 本地脱敏保护）
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ComposeAssistRequest) Reset() {
+	*x = ComposeAssistRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComposeAssistRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComposeAssistRequest) ProtoMessage() {}
+
+func (x *ComposeAssistRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComposeAssistRequest.ProtoReflect.Descriptor instead.
+func (*ComposeAssistRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{61}
+}
+
+func (x *ComposeAssistRequest) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
+func (x *ComposeAssistRequest) GetInstruction() string {
+	if x != nil {
+		return x.Instruction
+	}
+	return ""
+}
+
+func (x *ComposeAssistRequest) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *ComposeAssistRequest) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *ComposeAssistRequest) GetReplyToId() string {
+	if x != nil {
+		return x.ReplyToId
+	}
+	return ""
+}
+
+type ComposeAssistResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Subject       string                 `protobuf:"bytes,1,opt,name=subject,proto3" json:"subject,omitempty"`
+	Body          string                 `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`
+	Source        string                 `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"` // llm | template
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ComposeAssistResponse) Reset() {
+	*x = ComposeAssistResponse{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComposeAssistResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComposeAssistResponse) ProtoMessage() {}
+
+func (x *ComposeAssistResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComposeAssistResponse.ProtoReflect.Descriptor instead.
+func (*ComposeAssistResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *ComposeAssistResponse) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *ComposeAssistResponse) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *ComposeAssistResponse) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
 // OfficeTask 个人任务（负责人是调用者本人；邮件转任务与手工新建同表）。
 type OfficeTask struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
@@ -3731,13 +4395,14 @@ type OfficeTask struct {
 	SessionId     string                 `protobuf:"bytes,12,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`          // AI 执行的承载会话；没派给 AI 为空
 	DueAt         *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=due_at,json=dueAt,proto3" json:"due_at,omitempty"`                      // 到期时间；空 = 没设
 	FileCount     int32                  `protobuf:"varint,14,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`         // 附件数
+	ProjectId     string                 `protobuf:"bytes,15,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`          // 归属项目 id（office_projects.id）；空 = 未归属项目
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *OfficeTask) Reset() {
 	*x = OfficeTask{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[53]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3749,7 +4414,7 @@ func (x *OfficeTask) String() string {
 func (*OfficeTask) ProtoMessage() {}
 
 func (x *OfficeTask) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[53]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3762,7 +4427,7 @@ func (x *OfficeTask) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OfficeTask.ProtoReflect.Descriptor instead.
 func (*OfficeTask) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{53}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *OfficeTask) GetId() string {
@@ -3863,19 +4528,27 @@ func (x *OfficeTask) GetFileCount() int32 {
 	return 0
 }
 
+func (x *OfficeTask) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
 type ListOfficeTasksRequest struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Status string                 `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"` // 空 = open；doing | done；active = open + doing
 	Limit  int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`  // 缺省 50，上限 200
 	// 空 = 我的任务（manual + mail，且没派给 AI）；delegate = 派给了 AI 的；note = 随手记录
 	Source        string `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	ProjectId     string `protobuf:"bytes,4,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"` // 非空 = 仅筛归属该项目的任务
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListOfficeTasksRequest) Reset() {
 	*x = ListOfficeTasksRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[54]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3887,7 +4560,7 @@ func (x *ListOfficeTasksRequest) String() string {
 func (*ListOfficeTasksRequest) ProtoMessage() {}
 
 func (x *ListOfficeTasksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[54]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3900,7 +4573,7 @@ func (x *ListOfficeTasksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOfficeTasksRequest.ProtoReflect.Descriptor instead.
 func (*ListOfficeTasksRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{54}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *ListOfficeTasksRequest) GetStatus() string {
@@ -3924,6 +4597,13 @@ func (x *ListOfficeTasksRequest) GetSource() string {
 	return ""
 }
 
+func (x *ListOfficeTasksRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
 type ListOfficeTasksResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Items         []*OfficeTask          `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
@@ -3933,7 +4613,7 @@ type ListOfficeTasksResponse struct {
 
 func (x *ListOfficeTasksResponse) Reset() {
 	*x = ListOfficeTasksResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[55]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3945,7 +4625,7 @@ func (x *ListOfficeTasksResponse) String() string {
 func (*ListOfficeTasksResponse) ProtoMessage() {}
 
 func (x *ListOfficeTasksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[55]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3958,7 +4638,7 @@ func (x *ListOfficeTasksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOfficeTasksResponse.ProtoReflect.Descriptor instead.
 func (*ListOfficeTasksResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{55}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ListOfficeTasksResponse) GetItems() []*OfficeTask {
@@ -3980,13 +4660,14 @@ type CreateOfficeTaskRequest struct {
 	AssigneeId    string                 `protobuf:"bytes,6,opt,name=assignee_id,json=assigneeId,proto3" json:"assignee_id,omitempty"`
 	AssigneeName  string                 `protobuf:"bytes,7,opt,name=assignee_name,json=assigneeName,proto3" json:"assignee_name,omitempty"`
 	DueAt         *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=due_at,json=dueAt,proto3" json:"due_at,omitempty"`
+	ProjectId     string                 `protobuf:"bytes,9,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateOfficeTaskRequest) Reset() {
 	*x = CreateOfficeTaskRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[56]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3998,7 +4679,7 @@ func (x *CreateOfficeTaskRequest) String() string {
 func (*CreateOfficeTaskRequest) ProtoMessage() {}
 
 func (x *CreateOfficeTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[56]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4011,7 +4692,7 @@ func (x *CreateOfficeTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateOfficeTaskRequest.ProtoReflect.Descriptor instead.
 func (*CreateOfficeTaskRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{56}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *CreateOfficeTaskRequest) GetTitle() string {
@@ -4070,6 +4751,13 @@ func (x *CreateOfficeTaskRequest) GetDueAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *CreateOfficeTaskRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
 type SetOfficeTaskStatusRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -4080,7 +4768,7 @@ type SetOfficeTaskStatusRequest struct {
 
 func (x *SetOfficeTaskStatusRequest) Reset() {
 	*x = SetOfficeTaskStatusRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[57]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4092,7 +4780,7 @@ func (x *SetOfficeTaskStatusRequest) String() string {
 func (*SetOfficeTaskStatusRequest) ProtoMessage() {}
 
 func (x *SetOfficeTaskStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[57]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4105,7 +4793,7 @@ func (x *SetOfficeTaskStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetOfficeTaskStatusRequest.ProtoReflect.Descriptor instead.
 func (*SetOfficeTaskStatusRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{57}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *SetOfficeTaskStatusRequest) GetId() string {
@@ -4129,14 +4817,15 @@ type UpdateOfficeTaskRequest struct {
 	Title         *string                `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
 	Body          *string                `protobuf:"bytes,3,opt,name=body,proto3,oneof" json:"body,omitempty"`
 	DueAt         *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=due_at,json=dueAt,proto3" json:"due_at,omitempty"`
-	ClearDue      bool                   `protobuf:"varint,5,opt,name=clear_due,json=clearDue,proto3" json:"clear_due,omitempty"` // true = 清掉到期时间（优先于 due_at）
+	ClearDue      bool                   `protobuf:"varint,5,opt,name=clear_due,json=clearDue,proto3" json:"clear_due,omitempty"`         // true = 清掉到期时间（优先于 due_at）
+	ProjectId     *string                `protobuf:"bytes,6,opt,name=project_id,json=projectId,proto3,oneof" json:"project_id,omitempty"` // 传空串 = 解除项目归属；不传 = 不改
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateOfficeTaskRequest) Reset() {
 	*x = UpdateOfficeTaskRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[58]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4148,7 +4837,7 @@ func (x *UpdateOfficeTaskRequest) String() string {
 func (*UpdateOfficeTaskRequest) ProtoMessage() {}
 
 func (x *UpdateOfficeTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[58]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4161,7 +4850,7 @@ func (x *UpdateOfficeTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateOfficeTaskRequest.ProtoReflect.Descriptor instead.
 func (*UpdateOfficeTaskRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{58}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *UpdateOfficeTaskRequest) GetId() string {
@@ -4199,6 +4888,13 @@ func (x *UpdateOfficeTaskRequest) GetClearDue() bool {
 	return false
 }
 
+func (x *UpdateOfficeTaskRequest) GetProjectId() string {
+	if x != nil && x.ProjectId != nil {
+		return *x.ProjectId
+	}
+	return ""
+}
+
 // AssignOfficeTaskRequest 派给 AI：assignee_kind 为 agent / team，带上承载会话；
 // assignee_kind 为空 = 收回自己做。
 type AssignOfficeTaskRequest struct {
@@ -4214,7 +4910,7 @@ type AssignOfficeTaskRequest struct {
 
 func (x *AssignOfficeTaskRequest) Reset() {
 	*x = AssignOfficeTaskRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[59]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4226,7 +4922,7 @@ func (x *AssignOfficeTaskRequest) String() string {
 func (*AssignOfficeTaskRequest) ProtoMessage() {}
 
 func (x *AssignOfficeTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[59]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4239,7 +4935,7 @@ func (x *AssignOfficeTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssignOfficeTaskRequest.ProtoReflect.Descriptor instead.
 func (*AssignOfficeTaskRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{59}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *AssignOfficeTaskRequest) GetId() string {
@@ -4286,7 +4982,7 @@ type DeleteOfficeTaskRequest struct {
 
 func (x *DeleteOfficeTaskRequest) Reset() {
 	*x = DeleteOfficeTaskRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[60]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4298,7 +4994,7 @@ func (x *DeleteOfficeTaskRequest) String() string {
 func (*DeleteOfficeTaskRequest) ProtoMessage() {}
 
 func (x *DeleteOfficeTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[60]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4311,7 +5007,7 @@ func (x *DeleteOfficeTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteOfficeTaskRequest.ProtoReflect.Descriptor instead.
 func (*DeleteOfficeTaskRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{60}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *DeleteOfficeTaskRequest) GetId() string {
@@ -4336,7 +5032,7 @@ type OfficeTaskFile struct {
 
 func (x *OfficeTaskFile) Reset() {
 	*x = OfficeTaskFile{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[61]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4348,7 +5044,7 @@ func (x *OfficeTaskFile) String() string {
 func (*OfficeTaskFile) ProtoMessage() {}
 
 func (x *OfficeTaskFile) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[61]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4361,7 +5057,7 @@ func (x *OfficeTaskFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OfficeTaskFile.ProtoReflect.Descriptor instead.
 func (*OfficeTaskFile) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{61}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *OfficeTaskFile) GetId() string {
@@ -4415,7 +5111,7 @@ type ListOfficeTaskFilesRequest struct {
 
 func (x *ListOfficeTaskFilesRequest) Reset() {
 	*x = ListOfficeTaskFilesRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[62]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4427,7 +5123,7 @@ func (x *ListOfficeTaskFilesRequest) String() string {
 func (*ListOfficeTaskFilesRequest) ProtoMessage() {}
 
 func (x *ListOfficeTaskFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[62]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4440,7 +5136,7 @@ func (x *ListOfficeTaskFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOfficeTaskFilesRequest.ProtoReflect.Descriptor instead.
 func (*ListOfficeTaskFilesRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{62}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *ListOfficeTaskFilesRequest) GetTaskId() string {
@@ -4459,7 +5155,7 @@ type ListOfficeTaskFilesResponse struct {
 
 func (x *ListOfficeTaskFilesResponse) Reset() {
 	*x = ListOfficeTaskFilesResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[63]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4471,7 +5167,7 @@ func (x *ListOfficeTaskFilesResponse) String() string {
 func (*ListOfficeTaskFilesResponse) ProtoMessage() {}
 
 func (x *ListOfficeTaskFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[63]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4484,7 +5180,7 @@ func (x *ListOfficeTaskFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOfficeTaskFilesResponse.ProtoReflect.Descriptor instead.
 func (*ListOfficeTaskFilesResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{63}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *ListOfficeTaskFilesResponse) GetItems() []*OfficeTaskFile {
@@ -4508,7 +5204,7 @@ type UploadOfficeTaskFileRequest struct {
 
 func (x *UploadOfficeTaskFileRequest) Reset() {
 	*x = UploadOfficeTaskFileRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[64]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4520,7 +5216,7 @@ func (x *UploadOfficeTaskFileRequest) String() string {
 func (*UploadOfficeTaskFileRequest) ProtoMessage() {}
 
 func (x *UploadOfficeTaskFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[64]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4533,7 +5229,7 @@ func (x *UploadOfficeTaskFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadOfficeTaskFileRequest.ProtoReflect.Descriptor instead.
 func (*UploadOfficeTaskFileRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{64}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *UploadOfficeTaskFileRequest) GetTaskId() string {
@@ -4573,7 +5269,7 @@ type OfficeTaskFileRequest struct {
 
 func (x *OfficeTaskFileRequest) Reset() {
 	*x = OfficeTaskFileRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[65]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4585,7 +5281,7 @@ func (x *OfficeTaskFileRequest) String() string {
 func (*OfficeTaskFileRequest) ProtoMessage() {}
 
 func (x *OfficeTaskFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[65]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4598,7 +5294,7 @@ func (x *OfficeTaskFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OfficeTaskFileRequest.ProtoReflect.Descriptor instead.
 func (*OfficeTaskFileRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{65}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *OfficeTaskFileRequest) GetId() string {
@@ -4628,7 +5324,7 @@ type OfficeTaskExecution struct {
 
 func (x *OfficeTaskExecution) Reset() {
 	*x = OfficeTaskExecution{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[66]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4640,7 +5336,7 @@ func (x *OfficeTaskExecution) String() string {
 func (*OfficeTaskExecution) ProtoMessage() {}
 
 func (x *OfficeTaskExecution) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[66]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4653,7 +5349,7 @@ func (x *OfficeTaskExecution) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OfficeTaskExecution.ProtoReflect.Descriptor instead.
 func (*OfficeTaskExecution) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{66}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *OfficeTaskExecution) GetId() string {
@@ -4723,7 +5419,7 @@ type ListOfficeTaskExecutionsRequest struct {
 
 func (x *ListOfficeTaskExecutionsRequest) Reset() {
 	*x = ListOfficeTaskExecutionsRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[67]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4735,7 +5431,7 @@ func (x *ListOfficeTaskExecutionsRequest) String() string {
 func (*ListOfficeTaskExecutionsRequest) ProtoMessage() {}
 
 func (x *ListOfficeTaskExecutionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[67]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4748,7 +5444,7 @@ func (x *ListOfficeTaskExecutionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOfficeTaskExecutionsRequest.ProtoReflect.Descriptor instead.
 func (*ListOfficeTaskExecutionsRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{67}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *ListOfficeTaskExecutionsRequest) GetTaskId() string {
@@ -4774,7 +5470,7 @@ type ListOfficeTaskExecutionsResponse struct {
 
 func (x *ListOfficeTaskExecutionsResponse) Reset() {
 	*x = ListOfficeTaskExecutionsResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[68]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4786,7 +5482,7 @@ func (x *ListOfficeTaskExecutionsResponse) String() string {
 func (*ListOfficeTaskExecutionsResponse) ProtoMessage() {}
 
 func (x *ListOfficeTaskExecutionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[68]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4799,7 +5495,7 @@ func (x *ListOfficeTaskExecutionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOfficeTaskExecutionsResponse.ProtoReflect.Descriptor instead.
 func (*ListOfficeTaskExecutionsResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{68}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ListOfficeTaskExecutionsResponse) GetItems() []*OfficeTaskExecution {
@@ -4823,7 +5519,7 @@ type AddOfficeTaskExecutionRequest struct {
 
 func (x *AddOfficeTaskExecutionRequest) Reset() {
 	*x = AddOfficeTaskExecutionRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[69]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4835,7 +5531,7 @@ func (x *AddOfficeTaskExecutionRequest) String() string {
 func (*AddOfficeTaskExecutionRequest) ProtoMessage() {}
 
 func (x *AddOfficeTaskExecutionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[69]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4848,7 +5544,7 @@ func (x *AddOfficeTaskExecutionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddOfficeTaskExecutionRequest.ProtoReflect.Descriptor instead.
 func (*AddOfficeTaskExecutionRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{69}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *AddOfficeTaskExecutionRequest) GetTaskId() string {
@@ -4902,7 +5598,7 @@ type OfficeTaskExecutionRequest struct {
 
 func (x *OfficeTaskExecutionRequest) Reset() {
 	*x = OfficeTaskExecutionRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[70]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4914,7 +5610,7 @@ func (x *OfficeTaskExecutionRequest) String() string {
 func (*OfficeTaskExecutionRequest) ProtoMessage() {}
 
 func (x *OfficeTaskExecutionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[70]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4927,10 +5623,1316 @@ func (x *OfficeTaskExecutionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OfficeTaskExecutionRequest.ProtoReflect.Descriptor instead.
 func (*OfficeTaskExecutionRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{70}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *OfficeTaskExecutionRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type OfficeProjectMilestone struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	ProjectId     string                 `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	TargetDate    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=target_date,json=targetDate,proto3" json:"target_date,omitempty"`
+	Done          bool                   `protobuf:"varint,5,opt,name=done,proto3" json:"done,omitempty"`
+	DoneAt        *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=done_at,json=doneAt,proto3" json:"done_at,omitempty"`
+	SortOrder     int32                  `protobuf:"varint,7,opt,name=sort_order,json=sortOrder,proto3" json:"sort_order,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OfficeProjectMilestone) Reset() {
+	*x = OfficeProjectMilestone{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[81]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OfficeProjectMilestone) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OfficeProjectMilestone) ProtoMessage() {}
+
+func (x *OfficeProjectMilestone) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[81]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OfficeProjectMilestone.ProtoReflect.Descriptor instead.
+func (*OfficeProjectMilestone) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{81}
+}
+
+func (x *OfficeProjectMilestone) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *OfficeProjectMilestone) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *OfficeProjectMilestone) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *OfficeProjectMilestone) GetTargetDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.TargetDate
+	}
+	return nil
+}
+
+func (x *OfficeProjectMilestone) GetDone() bool {
+	if x != nil {
+		return x.Done
+	}
+	return false
+}
+
+func (x *OfficeProjectMilestone) GetDoneAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DoneAt
+	}
+	return nil
+}
+
+func (x *OfficeProjectMilestone) GetSortOrder() int32 {
+	if x != nil {
+		return x.SortOrder
+	}
+	return 0
+}
+
+func (x *OfficeProjectMilestone) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+type OfficeProject struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Code  string                 `protobuf:"bytes,2,opt,name=code,proto3" json:"code,omitempty"`
+	Name  string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// 项目类型：product_rd（产品研发）| business_ops（业务经营）| infra_internal（基建与内部专项）
+	Category string `protobuf:"bytes,4,opt,name=category,proto3" json:"category,omitempty"`
+	// 生命周期五阶段：planning（规划中）| active（进行中）| review（待验收）| paused（已暂停）| completed（已完成）
+	Stage string `protobuf:"bytes,5,opt,name=stage,proto3" json:"stage,omitempty"`
+	// 登记健康度：on_track（正常）| at_risk（有风险）| delayed（已延期）
+	Health string `protobuf:"bytes,6,opt,name=health,proto3" json:"health,omitempty"`
+	// 有效健康度（服务端叠加自动逾期判定后的最终健康状态：on_track | at_risk | delayed）
+	EffectiveHealth string `protobuf:"bytes,7,opt,name=effective_health,json=effectiveHealth,proto3" json:"effective_health,omitempty"`
+	// 逾期天数（未逾期或已暂停/已完成时为 0）
+	OverdueDays int32 `protobuf:"varint,8,opt,name=overdue_days,json=overdueDays,proto3" json:"overdue_days,omitempty"`
+	// 优先级：urgent | high | normal
+	Priority             string                    `protobuf:"bytes,9,opt,name=priority,proto3" json:"priority,omitempty"`
+	Goal                 string                    `protobuf:"bytes,10,opt,name=goal,proto3" json:"goal,omitempty"`
+	RiskNote             string                    `protobuf:"bytes,11,opt,name=risk_note,json=riskNote,proto3" json:"risk_note,omitempty"`
+	CompanyId            string                    `protobuf:"bytes,12,opt,name=company_id,json=companyId,proto3" json:"company_id,omitempty"`
+	CompanyName          string                    `protobuf:"bytes,13,opt,name=company_name,json=companyName,proto3" json:"company_name,omitempty"`
+	OwnerKind            string                    `protobuf:"bytes,14,opt,name=owner_kind,json=ownerKind,proto3" json:"owner_kind,omitempty"` // me | agent | team
+	OwnerId              string                    `protobuf:"bytes,15,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
+	OwnerName            string                    `protobuf:"bytes,16,opt,name=owner_name,json=ownerName,proto3" json:"owner_name,omitempty"`
+	CodingProjectName    string                    `protobuf:"bytes,17,opt,name=coding_project_name,json=codingProjectName,proto3" json:"coding_project_name,omitempty"`
+	RepoPath             string                    `protobuf:"bytes,18,opt,name=repo_path,json=repoPath,proto3" json:"repo_path,omitempty"`
+	ProgressPct          int32                     `protobuf:"varint,19,opt,name=progress_pct,json=progressPct,proto3" json:"progress_pct,omitempty"`                              // 手动基准进度 0..100
+	EffectiveProgressPct int32                     `protobuf:"varint,20,opt,name=effective_progress_pct,json=effectiveProgressPct,proto3" json:"effective_progress_pct,omitempty"` // 结合里程碑与关联任务推算的有效进度 0..100
+	StartDate            *timestamppb.Timestamp    `protobuf:"bytes,21,opt,name=start_date,json=startDate,proto3" json:"start_date,omitempty"`
+	TargetDate           *timestamppb.Timestamp    `protobuf:"bytes,22,opt,name=target_date,json=targetDate,proto3" json:"target_date,omitempty"`
+	CompletedAt          *timestamppb.Timestamp    `protobuf:"bytes,23,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
+	TaskTotal            int32                     `protobuf:"varint,24,opt,name=task_total,json=taskTotal,proto3" json:"task_total,omitempty"`
+	TaskDone             int32                     `protobuf:"varint,25,opt,name=task_done,json=taskDone,proto3" json:"task_done,omitempty"`
+	TaskDoing            int32                     `protobuf:"varint,26,opt,name=task_doing,json=taskDoing,proto3" json:"task_doing,omitempty"`
+	MilestoneTotal       int32                     `protobuf:"varint,27,opt,name=milestone_total,json=milestoneTotal,proto3" json:"milestone_total,omitempty"`
+	MilestoneDone        int32                     `protobuf:"varint,28,opt,name=milestone_done,json=milestoneDone,proto3" json:"milestone_done,omitempty"`
+	Milestones           []*OfficeProjectMilestone `protobuf:"bytes,29,rep,name=milestones,proto3" json:"milestones,omitempty"`
+	CreatedAt            *timestamppb.Timestamp    `protobuf:"bytes,30,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt            *timestamppb.Timestamp    `protobuf:"bytes,31,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *OfficeProject) Reset() {
+	*x = OfficeProject{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[82]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OfficeProject) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OfficeProject) ProtoMessage() {}
+
+func (x *OfficeProject) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[82]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OfficeProject.ProtoReflect.Descriptor instead.
+func (*OfficeProject) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{82}
+}
+
+func (x *OfficeProject) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetStage() string {
+	if x != nil {
+		return x.Stage
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetHealth() string {
+	if x != nil {
+		return x.Health
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetEffectiveHealth() string {
+	if x != nil {
+		return x.EffectiveHealth
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetOverdueDays() int32 {
+	if x != nil {
+		return x.OverdueDays
+	}
+	return 0
+}
+
+func (x *OfficeProject) GetPriority() string {
+	if x != nil {
+		return x.Priority
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetGoal() string {
+	if x != nil {
+		return x.Goal
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetRiskNote() string {
+	if x != nil {
+		return x.RiskNote
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetCompanyId() string {
+	if x != nil {
+		return x.CompanyId
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetCompanyName() string {
+	if x != nil {
+		return x.CompanyName
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetOwnerKind() string {
+	if x != nil {
+		return x.OwnerKind
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetOwnerId() string {
+	if x != nil {
+		return x.OwnerId
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetOwnerName() string {
+	if x != nil {
+		return x.OwnerName
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetCodingProjectName() string {
+	if x != nil {
+		return x.CodingProjectName
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetRepoPath() string {
+	if x != nil {
+		return x.RepoPath
+	}
+	return ""
+}
+
+func (x *OfficeProject) GetProgressPct() int32 {
+	if x != nil {
+		return x.ProgressPct
+	}
+	return 0
+}
+
+func (x *OfficeProject) GetEffectiveProgressPct() int32 {
+	if x != nil {
+		return x.EffectiveProgressPct
+	}
+	return 0
+}
+
+func (x *OfficeProject) GetStartDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartDate
+	}
+	return nil
+}
+
+func (x *OfficeProject) GetTargetDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.TargetDate
+	}
+	return nil
+}
+
+func (x *OfficeProject) GetCompletedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CompletedAt
+	}
+	return nil
+}
+
+func (x *OfficeProject) GetTaskTotal() int32 {
+	if x != nil {
+		return x.TaskTotal
+	}
+	return 0
+}
+
+func (x *OfficeProject) GetTaskDone() int32 {
+	if x != nil {
+		return x.TaskDone
+	}
+	return 0
+}
+
+func (x *OfficeProject) GetTaskDoing() int32 {
+	if x != nil {
+		return x.TaskDoing
+	}
+	return 0
+}
+
+func (x *OfficeProject) GetMilestoneTotal() int32 {
+	if x != nil {
+		return x.MilestoneTotal
+	}
+	return 0
+}
+
+func (x *OfficeProject) GetMilestoneDone() int32 {
+	if x != nil {
+		return x.MilestoneDone
+	}
+	return 0
+}
+
+func (x *OfficeProject) GetMilestones() []*OfficeProjectMilestone {
+	if x != nil {
+		return x.Milestones
+	}
+	return nil
+}
+
+func (x *OfficeProject) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *OfficeProject) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+type ListOfficeProjectsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Stage         string                 `protobuf:"bytes,1,opt,name=stage,proto3" json:"stage,omitempty"`                          // 空 = 全部阶段
+	Health        string                 `protobuf:"bytes,2,opt,name=health,proto3" json:"health,omitempty"`                        // 空 = 全部健康度（按 effective_health 过滤）
+	CompanyId     string                 `protobuf:"bytes,3,opt,name=company_id,json=companyId,proto3" json:"company_id,omitempty"` // 空 = 全部归属
+	Category      string                 `protobuf:"bytes,4,opt,name=category,proto3" json:"category,omitempty"`                    // 空 = 全部类型
+	Limit         int32                  `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListOfficeProjectsRequest) Reset() {
+	*x = ListOfficeProjectsRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[83]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListOfficeProjectsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListOfficeProjectsRequest) ProtoMessage() {}
+
+func (x *ListOfficeProjectsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[83]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListOfficeProjectsRequest.ProtoReflect.Descriptor instead.
+func (*ListOfficeProjectsRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{83}
+}
+
+func (x *ListOfficeProjectsRequest) GetStage() string {
+	if x != nil {
+		return x.Stage
+	}
+	return ""
+}
+
+func (x *ListOfficeProjectsRequest) GetHealth() string {
+	if x != nil {
+		return x.Health
+	}
+	return ""
+}
+
+func (x *ListOfficeProjectsRequest) GetCompanyId() string {
+	if x != nil {
+		return x.CompanyId
+	}
+	return ""
+}
+
+func (x *ListOfficeProjectsRequest) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *ListOfficeProjectsRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type ListOfficeProjectsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*OfficeProject       `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListOfficeProjectsResponse) Reset() {
+	*x = ListOfficeProjectsResponse{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[84]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListOfficeProjectsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListOfficeProjectsResponse) ProtoMessage() {}
+
+func (x *ListOfficeProjectsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[84]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListOfficeProjectsResponse.ProtoReflect.Descriptor instead.
+func (*ListOfficeProjectsResponse) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{84}
+}
+
+func (x *ListOfficeProjectsResponse) GetItems() []*OfficeProject {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type GetOfficeProjectRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetOfficeProjectRequest) Reset() {
+	*x = GetOfficeProjectRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[85]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetOfficeProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetOfficeProjectRequest) ProtoMessage() {}
+
+func (x *GetOfficeProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[85]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetOfficeProjectRequest.ProtoReflect.Descriptor instead.
+func (*GetOfficeProjectRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{85}
+}
+
+func (x *GetOfficeProjectRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type CreateOfficeProjectMilestoneInput struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	TargetDate    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=target_date,json=targetDate,proto3" json:"target_date,omitempty"`
+	Done          bool                   `protobuf:"varint,3,opt,name=done,proto3" json:"done,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateOfficeProjectMilestoneInput) Reset() {
+	*x = CreateOfficeProjectMilestoneInput{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[86]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateOfficeProjectMilestoneInput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateOfficeProjectMilestoneInput) ProtoMessage() {}
+
+func (x *CreateOfficeProjectMilestoneInput) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[86]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateOfficeProjectMilestoneInput.ProtoReflect.Descriptor instead.
+func (*CreateOfficeProjectMilestoneInput) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{86}
+}
+
+func (x *CreateOfficeProjectMilestoneInput) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectMilestoneInput) GetTargetDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.TargetDate
+	}
+	return nil
+}
+
+func (x *CreateOfficeProjectMilestoneInput) GetDone() bool {
+	if x != nil {
+		return x.Done
+	}
+	return false
+}
+
+type CreateOfficeProjectRequest struct {
+	state             protoimpl.MessageState               `protogen:"open.v1"`
+	Name              string                               `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Code              string                               `protobuf:"bytes,2,opt,name=code,proto3" json:"code,omitempty"`
+	Category          string                               `protobuf:"bytes,3,opt,name=category,proto3" json:"category,omitempty"`
+	Stage             string                               `protobuf:"bytes,4,opt,name=stage,proto3" json:"stage,omitempty"`
+	Health            string                               `protobuf:"bytes,5,opt,name=health,proto3" json:"health,omitempty"`
+	Priority          string                               `protobuf:"bytes,6,opt,name=priority,proto3" json:"priority,omitempty"`
+	Goal              string                               `protobuf:"bytes,7,opt,name=goal,proto3" json:"goal,omitempty"`
+	RiskNote          string                               `protobuf:"bytes,8,opt,name=risk_note,json=riskNote,proto3" json:"risk_note,omitempty"`
+	CompanyId         string                               `protobuf:"bytes,9,opt,name=company_id,json=companyId,proto3" json:"company_id,omitempty"`
+	CompanyName       string                               `protobuf:"bytes,10,opt,name=company_name,json=companyName,proto3" json:"company_name,omitempty"`
+	OwnerKind         string                               `protobuf:"bytes,11,opt,name=owner_kind,json=ownerKind,proto3" json:"owner_kind,omitempty"`
+	OwnerId           string                               `protobuf:"bytes,12,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
+	OwnerName         string                               `protobuf:"bytes,13,opt,name=owner_name,json=ownerName,proto3" json:"owner_name,omitempty"`
+	CodingProjectName string                               `protobuf:"bytes,14,opt,name=coding_project_name,json=codingProjectName,proto3" json:"coding_project_name,omitempty"`
+	RepoPath          string                               `protobuf:"bytes,15,opt,name=repo_path,json=repoPath,proto3" json:"repo_path,omitempty"`
+	ProgressPct       int32                                `protobuf:"varint,16,opt,name=progress_pct,json=progressPct,proto3" json:"progress_pct,omitempty"`
+	StartDate         *timestamppb.Timestamp               `protobuf:"bytes,17,opt,name=start_date,json=startDate,proto3" json:"start_date,omitempty"`
+	TargetDate        *timestamppb.Timestamp               `protobuf:"bytes,18,opt,name=target_date,json=targetDate,proto3" json:"target_date,omitempty"`
+	Milestones        []*CreateOfficeProjectMilestoneInput `protobuf:"bytes,19,rep,name=milestones,proto3" json:"milestones,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *CreateOfficeProjectRequest) Reset() {
+	*x = CreateOfficeProjectRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[87]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateOfficeProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateOfficeProjectRequest) ProtoMessage() {}
+
+func (x *CreateOfficeProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[87]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateOfficeProjectRequest.ProtoReflect.Descriptor instead.
+func (*CreateOfficeProjectRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{87}
+}
+
+func (x *CreateOfficeProjectRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetStage() string {
+	if x != nil {
+		return x.Stage
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetHealth() string {
+	if x != nil {
+		return x.Health
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetPriority() string {
+	if x != nil {
+		return x.Priority
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetGoal() string {
+	if x != nil {
+		return x.Goal
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetRiskNote() string {
+	if x != nil {
+		return x.RiskNote
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetCompanyId() string {
+	if x != nil {
+		return x.CompanyId
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetCompanyName() string {
+	if x != nil {
+		return x.CompanyName
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetOwnerKind() string {
+	if x != nil {
+		return x.OwnerKind
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetOwnerId() string {
+	if x != nil {
+		return x.OwnerId
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetOwnerName() string {
+	if x != nil {
+		return x.OwnerName
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetCodingProjectName() string {
+	if x != nil {
+		return x.CodingProjectName
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetRepoPath() string {
+	if x != nil {
+		return x.RepoPath
+	}
+	return ""
+}
+
+func (x *CreateOfficeProjectRequest) GetProgressPct() int32 {
+	if x != nil {
+		return x.ProgressPct
+	}
+	return 0
+}
+
+func (x *CreateOfficeProjectRequest) GetStartDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartDate
+	}
+	return nil
+}
+
+func (x *CreateOfficeProjectRequest) GetTargetDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.TargetDate
+	}
+	return nil
+}
+
+func (x *CreateOfficeProjectRequest) GetMilestones() []*CreateOfficeProjectMilestoneInput {
+	if x != nil {
+		return x.Milestones
+	}
+	return nil
+}
+
+type UpdateOfficeProjectRequest struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name              *string                `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Code              *string                `protobuf:"bytes,3,opt,name=code,proto3,oneof" json:"code,omitempty"`
+	Category          *string                `protobuf:"bytes,4,opt,name=category,proto3,oneof" json:"category,omitempty"`
+	Stage             *string                `protobuf:"bytes,5,opt,name=stage,proto3,oneof" json:"stage,omitempty"`
+	Health            *string                `protobuf:"bytes,6,opt,name=health,proto3,oneof" json:"health,omitempty"`
+	Priority          *string                `protobuf:"bytes,7,opt,name=priority,proto3,oneof" json:"priority,omitempty"`
+	Goal              *string                `protobuf:"bytes,8,opt,name=goal,proto3,oneof" json:"goal,omitempty"`
+	RiskNote          *string                `protobuf:"bytes,9,opt,name=risk_note,json=riskNote,proto3,oneof" json:"risk_note,omitempty"`
+	CompanyId         *string                `protobuf:"bytes,10,opt,name=company_id,json=companyId,proto3,oneof" json:"company_id,omitempty"`
+	CompanyName       *string                `protobuf:"bytes,11,opt,name=company_name,json=companyName,proto3,oneof" json:"company_name,omitempty"`
+	OwnerKind         *string                `protobuf:"bytes,12,opt,name=owner_kind,json=ownerKind,proto3,oneof" json:"owner_kind,omitempty"`
+	OwnerId           *string                `protobuf:"bytes,13,opt,name=owner_id,json=ownerId,proto3,oneof" json:"owner_id,omitempty"`
+	OwnerName         *string                `protobuf:"bytes,14,opt,name=owner_name,json=ownerName,proto3,oneof" json:"owner_name,omitempty"`
+	CodingProjectName *string                `protobuf:"bytes,15,opt,name=coding_project_name,json=codingProjectName,proto3,oneof" json:"coding_project_name,omitempty"`
+	RepoPath          *string                `protobuf:"bytes,16,opt,name=repo_path,json=repoPath,proto3,oneof" json:"repo_path,omitempty"`
+	ProgressPct       *int32                 `protobuf:"varint,17,opt,name=progress_pct,json=progressPct,proto3,oneof" json:"progress_pct,omitempty"`
+	StartDate         *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=start_date,json=startDate,proto3" json:"start_date,omitempty"`
+	ClearStartDate    bool                   `protobuf:"varint,19,opt,name=clear_start_date,json=clearStartDate,proto3" json:"clear_start_date,omitempty"`
+	TargetDate        *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=target_date,json=targetDate,proto3" json:"target_date,omitempty"`
+	ClearTargetDate   bool                   `protobuf:"varint,21,opt,name=clear_target_date,json=clearTargetDate,proto3" json:"clear_target_date,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *UpdateOfficeProjectRequest) Reset() {
+	*x = UpdateOfficeProjectRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[88]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateOfficeProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateOfficeProjectRequest) ProtoMessage() {}
+
+func (x *UpdateOfficeProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[88]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateOfficeProjectRequest.ProtoReflect.Descriptor instead.
+func (*UpdateOfficeProjectRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{88}
+}
+
+func (x *UpdateOfficeProjectRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetName() string {
+	if x != nil && x.Name != nil {
+		return *x.Name
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetCode() string {
+	if x != nil && x.Code != nil {
+		return *x.Code
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetCategory() string {
+	if x != nil && x.Category != nil {
+		return *x.Category
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetStage() string {
+	if x != nil && x.Stage != nil {
+		return *x.Stage
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetHealth() string {
+	if x != nil && x.Health != nil {
+		return *x.Health
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetPriority() string {
+	if x != nil && x.Priority != nil {
+		return *x.Priority
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetGoal() string {
+	if x != nil && x.Goal != nil {
+		return *x.Goal
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetRiskNote() string {
+	if x != nil && x.RiskNote != nil {
+		return *x.RiskNote
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetCompanyId() string {
+	if x != nil && x.CompanyId != nil {
+		return *x.CompanyId
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetCompanyName() string {
+	if x != nil && x.CompanyName != nil {
+		return *x.CompanyName
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetOwnerKind() string {
+	if x != nil && x.OwnerKind != nil {
+		return *x.OwnerKind
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetOwnerId() string {
+	if x != nil && x.OwnerId != nil {
+		return *x.OwnerId
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetOwnerName() string {
+	if x != nil && x.OwnerName != nil {
+		return *x.OwnerName
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetCodingProjectName() string {
+	if x != nil && x.CodingProjectName != nil {
+		return *x.CodingProjectName
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetRepoPath() string {
+	if x != nil && x.RepoPath != nil {
+		return *x.RepoPath
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectRequest) GetProgressPct() int32 {
+	if x != nil && x.ProgressPct != nil {
+		return *x.ProgressPct
+	}
+	return 0
+}
+
+func (x *UpdateOfficeProjectRequest) GetStartDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartDate
+	}
+	return nil
+}
+
+func (x *UpdateOfficeProjectRequest) GetClearStartDate() bool {
+	if x != nil {
+		return x.ClearStartDate
+	}
+	return false
+}
+
+func (x *UpdateOfficeProjectRequest) GetTargetDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.TargetDate
+	}
+	return nil
+}
+
+func (x *UpdateOfficeProjectRequest) GetClearTargetDate() bool {
+	if x != nil {
+		return x.ClearTargetDate
+	}
+	return false
+}
+
+type SetOfficeProjectStageRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Stage         string                 `protobuf:"bytes,2,opt,name=stage,proto3" json:"stage,omitempty"` // 空 = 不改阶段（仅改健康度）
+	Health        *string                `protobuf:"bytes,3,opt,name=health,proto3,oneof" json:"health,omitempty"`
+	RiskNote      *string                `protobuf:"bytes,4,opt,name=risk_note,json=riskNote,proto3,oneof" json:"risk_note,omitempty"`
+	TargetDate    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=target_date,json=targetDate,proto3" json:"target_date,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetOfficeProjectStageRequest) Reset() {
+	*x = SetOfficeProjectStageRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[89]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetOfficeProjectStageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetOfficeProjectStageRequest) ProtoMessage() {}
+
+func (x *SetOfficeProjectStageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[89]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetOfficeProjectStageRequest.ProtoReflect.Descriptor instead.
+func (*SetOfficeProjectStageRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{89}
+}
+
+func (x *SetOfficeProjectStageRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SetOfficeProjectStageRequest) GetStage() string {
+	if x != nil {
+		return x.Stage
+	}
+	return ""
+}
+
+func (x *SetOfficeProjectStageRequest) GetHealth() string {
+	if x != nil && x.Health != nil {
+		return *x.Health
+	}
+	return ""
+}
+
+func (x *SetOfficeProjectStageRequest) GetRiskNote() string {
+	if x != nil && x.RiskNote != nil {
+		return *x.RiskNote
+	}
+	return ""
+}
+
+func (x *SetOfficeProjectStageRequest) GetTargetDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.TargetDate
+	}
+	return nil
+}
+
+type DeleteOfficeProjectRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteOfficeProjectRequest) Reset() {
+	*x = DeleteOfficeProjectRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[90]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteOfficeProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteOfficeProjectRequest) ProtoMessage() {}
+
+func (x *DeleteOfficeProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[90]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteOfficeProjectRequest.ProtoReflect.Descriptor instead.
+func (*DeleteOfficeProjectRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{90}
+}
+
+func (x *DeleteOfficeProjectRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type AddOfficeProjectMilestoneRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	TargetDate    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=target_date,json=targetDate,proto3" json:"target_date,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddOfficeProjectMilestoneRequest) Reset() {
+	*x = AddOfficeProjectMilestoneRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[91]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddOfficeProjectMilestoneRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddOfficeProjectMilestoneRequest) ProtoMessage() {}
+
+func (x *AddOfficeProjectMilestoneRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[91]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddOfficeProjectMilestoneRequest.ProtoReflect.Descriptor instead.
+func (*AddOfficeProjectMilestoneRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{91}
+}
+
+func (x *AddOfficeProjectMilestoneRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *AddOfficeProjectMilestoneRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *AddOfficeProjectMilestoneRequest) GetTargetDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.TargetDate
+	}
+	return nil
+}
+
+type UpdateOfficeProjectMilestoneRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title           *string                `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	Done            *bool                  `protobuf:"varint,3,opt,name=done,proto3,oneof" json:"done,omitempty"`
+	TargetDate      *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=target_date,json=targetDate,proto3" json:"target_date,omitempty"`
+	ClearTargetDate bool                   `protobuf:"varint,5,opt,name=clear_target_date,json=clearTargetDate,proto3" json:"clear_target_date,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *UpdateOfficeProjectMilestoneRequest) Reset() {
+	*x = UpdateOfficeProjectMilestoneRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[92]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateOfficeProjectMilestoneRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateOfficeProjectMilestoneRequest) ProtoMessage() {}
+
+func (x *UpdateOfficeProjectMilestoneRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[92]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateOfficeProjectMilestoneRequest.ProtoReflect.Descriptor instead.
+func (*UpdateOfficeProjectMilestoneRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{92}
+}
+
+func (x *UpdateOfficeProjectMilestoneRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectMilestoneRequest) GetTitle() string {
+	if x != nil && x.Title != nil {
+		return *x.Title
+	}
+	return ""
+}
+
+func (x *UpdateOfficeProjectMilestoneRequest) GetDone() bool {
+	if x != nil && x.Done != nil {
+		return *x.Done
+	}
+	return false
+}
+
+func (x *UpdateOfficeProjectMilestoneRequest) GetTargetDate() *timestamppb.Timestamp {
+	if x != nil {
+		return x.TargetDate
+	}
+	return nil
+}
+
+func (x *UpdateOfficeProjectMilestoneRequest) GetClearTargetDate() bool {
+	if x != nil {
+		return x.ClearTargetDate
+	}
+	return false
+}
+
+type DeleteOfficeProjectMilestoneRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteOfficeProjectMilestoneRequest) Reset() {
+	*x = DeleteOfficeProjectMilestoneRequest{}
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[93]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteOfficeProjectMilestoneRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteOfficeProjectMilestoneRequest) ProtoMessage() {}
+
+func (x *DeleteOfficeProjectMilestoneRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[93]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteOfficeProjectMilestoneRequest.ProtoReflect.Descriptor instead.
+func (*DeleteOfficeProjectMilestoneRequest) Descriptor() ([]byte, []int) {
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{93}
+}
+
+func (x *DeleteOfficeProjectMilestoneRequest) GetId() string {
 	if x != nil {
 		return x.Id
 	}
@@ -4946,7 +6948,7 @@ type TriggerDigestRequest struct {
 
 func (x *TriggerDigestRequest) Reset() {
 	*x = TriggerDigestRequest{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[71]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4958,7 +6960,7 @@ func (x *TriggerDigestRequest) String() string {
 func (*TriggerDigestRequest) ProtoMessage() {}
 
 func (x *TriggerDigestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[71]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4971,7 +6973,7 @@ func (x *TriggerDigestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TriggerDigestRequest.ProtoReflect.Descriptor instead.
 func (*TriggerDigestRequest) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{71}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *TriggerDigestRequest) GetSince() *timestamppb.Timestamp {
@@ -4991,7 +6993,7 @@ type TriggerDigestResponse struct {
 
 func (x *TriggerDigestResponse) Reset() {
 	*x = TriggerDigestResponse{}
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[72]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5003,7 +7005,7 @@ func (x *TriggerDigestResponse) String() string {
 func (*TriggerDigestResponse) ProtoMessage() {}
 
 func (x *TriggerDigestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kratos_office_v1_mail_proto_msgTypes[72]
+	mi := &file_kratos_office_v1_mail_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5016,7 +7018,7 @@ func (x *TriggerDigestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TriggerDigestResponse.ProtoReflect.Descriptor instead.
 func (*TriggerDigestResponse) Descriptor() ([]byte, []int) {
-	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{72}
+	return file_kratos_office_v1_mail_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *TriggerDigestResponse) GetMessageCount() int32 {
@@ -5111,7 +7113,7 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"a\n" +
 	"\x13SyncAccountResponse\x12%\n" +
 	"\x0eimported_count\x18\x01 \x01(\x05R\rimportedCount\x12#\n" +
-	"\rskipped_count\x18\x02 \x01(\x05R\fskippedCount\"\xd3\x04\n" +
+	"\rskipped_count\x18\x02 \x01(\x05R\fskippedCount\"\xe5\x04\n" +
 	"\vMailMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -5137,7 +7139,8 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\atrashed\x18\x12 \x01(\bR\atrashed\x12\x12\n" +
 	"\x04spam\x18\x13 \x01(\bR\x04spam\x12\x16\n" +
 	"\x06labels\x18\x14 \x03(\tR\x06labels\x123\n" +
-	"\asend_at\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\x06sendAt\"\xc5\x01\n" +
+	"\asend_at\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\x06sendAt\x12\x10\n" +
+	"\x03bcc\x18\x16 \x01(\tR\x03bcc\"\xc5\x01\n" +
 	"\x13ListMessagesRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
@@ -5203,13 +7206,53 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"<\n" +
 	"\x16SuggestContactsRequest\x12\f\n" +
 	"\x01q\x18\x01 \x01(\tR\x01q\x12\x14\n" +
-	"\x05limit\x18\x02 \x01(\x05R\x05limit\"Q\n" +
+	"\x05limit\x18\x02 \x01(\x05R\x05limit\"\xe0\x01\n" +
 	"\vMailContact\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x14\n" +
-	"\x05count\x18\x03 \x01(\x05R\x05count\"N\n" +
+	"\x05count\x18\x03 \x01(\x05R\x05count\x12\x0e\n" +
+	"\x02id\x18\x04 \x01(\tR\x02id\x12\x16\n" +
+	"\x06source\x18\x05 \x01(\tR\x06source\x12\x18\n" +
+	"\acompany\x18\x06 \x01(\tR\acompany\x12\x1d\n" +
+	"\n" +
+	"group_name\x18\a \x01(\tR\tgroupName\x12\x12\n" +
+	"\x04note\x18\b \x01(\tR\x04note\x12\x18\n" +
+	"\astarred\x18\t \x01(\bR\astarred\"N\n" +
 	"\x17SuggestContactsResponse\x123\n" +
-	"\x05items\x18\x01 \x03(\v2\x1d.kratos.office.v1.MailContactR\x05items\"4\n" +
+	"\x05items\x18\x01 \x03(\v2\x1d.kratos.office.v1.MailContactR\x05items\"o\n" +
+	"\x13ListContactsRequest\x12\f\n" +
+	"\x01q\x18\x01 \x01(\tR\x01q\x12\x1d\n" +
+	"\n" +
+	"group_name\x18\x02 \x01(\tR\tgroupName\x12+\n" +
+	"\x11include_suggested\x18\x03 \x01(\bR\x10includeSuggested\"K\n" +
+	"\x14ListContactsResponse\x123\n" +
+	"\x05items\x18\x01 \x03(\v2\x1d.kratos.office.v1.MailContactR\x05items\"\xc1\x01\n" +
+	"\x14UpsertContactRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1e\n" +
+	"\aaddress\x18\x03 \x01(\tB\x04\xe2A\x01\x02R\aaddress\x12\x18\n" +
+	"\acompany\x18\x04 \x01(\tR\acompany\x12\x1d\n" +
+	"\n" +
+	"group_name\x18\x05 \x01(\tR\tgroupName\x12\x12\n" +
+	"\x04note\x18\x06 \x01(\tR\x04note\x12\x18\n" +
+	"\astarred\x18\a \x01(\bR\astarred\",\n" +
+	"\x14DeleteContactRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"4\n" +
+	"\x13SyncContactsRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\"\xa6\x01\n" +
+	"\x14SyncContactsResponse\x12%\n" +
+	"\x0eimported_count\x18\x01 \x01(\x05R\rimportedCount\x12#\n" +
+	"\rcarddav_count\x18\x02 \x01(\x05R\fcarddavCount\x12&\n" +
+	"\x0fimap_sent_count\x18\x03 \x01(\x05R\rimapSentCount\x12\x1a\n" +
+	"\bwarnings\x18\x04 \x03(\tR\bwarnings\"r\n" +
+	"\x15ImportContactsRequest\x12\x1a\n" +
+	"\bfilename\x18\x01 \x01(\tR\bfilename\x12\x1e\n" +
+	"\acontent\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\acontent\x12\x1d\n" +
+	"\n" +
+	"group_name\x18\x03 \x01(\tR\tgroupName\"?\n" +
+	"\x16ImportContactsResponse\x12%\n" +
+	"\x0eimported_count\x18\x01 \x01(\x05R\rimportedCount\"4\n" +
 	"\x12BlockSenderRequest\x12\x1e\n" +
 	"\aaddress\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\aaddress\"-\n" +
 	"\x13BlockSenderResponse\x12\x16\n" +
@@ -5264,7 +7307,7 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\x12OutgoingAttachment\x12\x1a\n" +
 	"\bfilename\x18\x01 \x01(\tR\bfilename\x12!\n" +
 	"\fcontent_type\x18\x02 \x01(\tR\vcontentType\x12\x18\n" +
-	"\acontent\x18\x03 \x01(\fR\acontent\"\xff\x02\n" +
+	"\acontent\x18\x03 \x01(\fR\acontent\"\x91\x03\n" +
 	"\x10SaveDraftRequest\x12\x19\n" +
 	"\bdraft_id\x18\x01 \x01(\tR\adraftId\x12#\n" +
 	"\n" +
@@ -5278,7 +7321,8 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\vattachments\x18\t \x03(\v2$.kratos.office.v1.OutgoingAttachmentR\vattachments\x12\x1b\n" +
 	"\tbody_html\x18\n" +
 	" \x01(\tR\bbodyHtml\x124\n" +
-	"\x16exclude_attachment_ids\x18\v \x03(\tR\x14excludeAttachmentIds\".\n" +
+	"\x16exclude_attachment_ids\x18\v \x03(\tR\x14excludeAttachmentIds\x12\x10\n" +
+	"\x03bcc\x18\f \x01(\tR\x03bcc\".\n" +
 	"\x11SaveDraftResponse\x12\x19\n" +
 	"\bdraft_id\x18\x01 \x01(\tR\adraftId\",\n" +
 	"\x14DeleteMessageRequest\x12\x14\n" +
@@ -5311,7 +7355,7 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12&\n" +
 	"\x0eclassification\x18\x02 \x01(\x05R\x0eclassification\"I\n" +
 	"\x1dAttachmentToKnowledgeResponse\x12(\n" +
-	"\x10knowledge_doc_id\x18\x01 \x01(\tR\x0eknowledgeDocId\"\xb9\x03\n" +
+	"\x10knowledge_doc_id\x18\x01 \x01(\tR\x0eknowledgeDocId\"\xcb\x03\n" +
 	"\x0fSendMailRequest\x12#\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\taccountId\x12\x14\n" +
@@ -5326,7 +7370,8 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\tbody_html\x18\n" +
 	" \x01(\tR\bbodyHtml\x123\n" +
 	"\asend_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x06sendAt\x124\n" +
-	"\x16exclude_attachment_ids\x18\f \x03(\tR\x14excludeAttachmentIds\"+\n" +
+	"\x16exclude_attachment_ids\x18\f \x03(\tR\x14excludeAttachmentIds\x12\x10\n" +
+	"\x03bcc\x18\r \x01(\tR\x03bcc\"+\n" +
 	"\x10SendMailResponse\x12\x17\n" +
 	"\asend_id\x18\x01 \x01(\tR\x06sendId\".\n" +
 	"\x16ClassifyMessageRequest\x12\x14\n" +
@@ -5343,7 +7388,17 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\asubject\x18\x01 \x01(\tR\asubject\x12\x0e\n" +
 	"\x02to\x18\x02 \x01(\tR\x02to\x12\x12\n" +
 	"\x04body\x18\x03 \x01(\tR\x04body\x12\x16\n" +
-	"\x06source\x18\x04 \x01(\tR\x06source\"\xe7\x03\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\"\x9a\x01\n" +
+	"\x14ComposeAssistRequest\x12\x12\n" +
+	"\x04mode\x18\x01 \x01(\tR\x04mode\x12 \n" +
+	"\vinstruction\x18\x02 \x01(\tR\vinstruction\x12\x18\n" +
+	"\asubject\x18\x03 \x01(\tR\asubject\x12\x12\n" +
+	"\x04body\x18\x04 \x01(\tR\x04body\x12\x1e\n" +
+	"\vreply_to_id\x18\x05 \x01(\tR\treplyToId\"]\n" +
+	"\x15ComposeAssistResponse\x12\x18\n" +
+	"\asubject\x18\x01 \x01(\tR\asubject\x12\x12\n" +
+	"\x04body\x18\x02 \x01(\tR\x04body\x12\x16\n" +
+	"\x06source\x18\x03 \x01(\tR\x06source\"\x86\x04\n" +
 	"\n" +
 	"OfficeTask\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -5366,13 +7421,17 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"session_id\x18\f \x01(\tR\tsessionId\x121\n" +
 	"\x06due_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\x05dueAt\x12\x1d\n" +
 	"\n" +
-	"file_count\x18\x0e \x01(\x05R\tfileCount\"^\n" +
+	"file_count\x18\x0e \x01(\x05R\tfileCount\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x0f \x01(\tR\tprojectId\"}\n" +
 	"\x16ListOfficeTasksRequest\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x16\n" +
-	"\x06source\x18\x03 \x01(\tR\x06source\"M\n" +
+	"\x06source\x18\x03 \x01(\tR\x06source\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x04 \x01(\tR\tprojectId\"M\n" +
 	"\x17ListOfficeTasksResponse\x122\n" +
-	"\x05items\x18\x01 \x03(\v2\x1c.kratos.office.v1.OfficeTaskR\x05items\"\x9e\x02\n" +
+	"\x05items\x18\x01 \x03(\v2\x1c.kratos.office.v1.OfficeTaskR\x05items\"\xbd\x02\n" +
 	"\x17CreateOfficeTaskRequest\x12\x1a\n" +
 	"\x05title\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x05title\x12\x12\n" +
 	"\x04body\x18\x02 \x01(\tR\x04body\x12\x16\n" +
@@ -5383,18 +7442,23 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\vassignee_id\x18\x06 \x01(\tR\n" +
 	"assigneeId\x12#\n" +
 	"\rassignee_name\x18\a \x01(\tR\fassigneeName\x121\n" +
-	"\x06due_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x05dueAt\"P\n" +
+	"\x06due_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x05dueAt\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\t \x01(\tR\tprojectId\"P\n" +
 	"\x1aSetOfficeTaskStatusRequest\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12\x1c\n" +
-	"\x06status\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\x06status\"\xc6\x01\n" +
+	"\x06status\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\x06status\"\xf9\x01\n" +
 	"\x17UpdateOfficeTaskRequest\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x17\n" +
 	"\x04body\x18\x03 \x01(\tH\x01R\x04body\x88\x01\x01\x121\n" +
 	"\x06due_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x05dueAt\x12\x1b\n" +
-	"\tclear_due\x18\x05 \x01(\bR\bclearDueB\b\n" +
+	"\tclear_due\x18\x05 \x01(\bR\bclearDue\x12\"\n" +
+	"\n" +
+	"project_id\x18\x06 \x01(\tH\x02R\tprojectId\x88\x01\x01B\b\n" +
 	"\x06_titleB\a\n" +
-	"\x05_body\"\xb9\x01\n" +
+	"\x05_bodyB\r\n" +
+	"\v_project_id\"\xb9\x01\n" +
 	"\x17AssignOfficeTaskRequest\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12#\n" +
 	"\rassignee_kind\x18\x02 \x01(\tR\fassigneeKind\x12\x1f\n" +
@@ -5447,6 +7511,183 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\rexecutor_name\x18\x05 \x01(\tR\fexecutorName\x12\x12\n" +
 	"\x04hand\x18\x06 \x01(\tR\x04hand\"2\n" +
 	"\x1aOfficeTaskExecutionRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"\xbd\x02\n" +
+	"\x16OfficeProjectMilestone\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x02 \x01(\tR\tprojectId\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12;\n" +
+	"\vtarget_date\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"targetDate\x12\x12\n" +
+	"\x04done\x18\x05 \x01(\bR\x04done\x123\n" +
+	"\adone_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x06doneAt\x12\x1d\n" +
+	"\n" +
+	"sort_order\x18\a \x01(\x05R\tsortOrder\x129\n" +
+	"\n" +
+	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x8f\t\n" +
+	"\rOfficeProject\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04code\x18\x02 \x01(\tR\x04code\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1a\n" +
+	"\bcategory\x18\x04 \x01(\tR\bcategory\x12\x14\n" +
+	"\x05stage\x18\x05 \x01(\tR\x05stage\x12\x16\n" +
+	"\x06health\x18\x06 \x01(\tR\x06health\x12)\n" +
+	"\x10effective_health\x18\a \x01(\tR\x0feffectiveHealth\x12!\n" +
+	"\foverdue_days\x18\b \x01(\x05R\voverdueDays\x12\x1a\n" +
+	"\bpriority\x18\t \x01(\tR\bpriority\x12\x12\n" +
+	"\x04goal\x18\n" +
+	" \x01(\tR\x04goal\x12\x1b\n" +
+	"\trisk_note\x18\v \x01(\tR\briskNote\x12\x1d\n" +
+	"\n" +
+	"company_id\x18\f \x01(\tR\tcompanyId\x12!\n" +
+	"\fcompany_name\x18\r \x01(\tR\vcompanyName\x12\x1d\n" +
+	"\n" +
+	"owner_kind\x18\x0e \x01(\tR\townerKind\x12\x19\n" +
+	"\bowner_id\x18\x0f \x01(\tR\aownerId\x12\x1d\n" +
+	"\n" +
+	"owner_name\x18\x10 \x01(\tR\townerName\x12.\n" +
+	"\x13coding_project_name\x18\x11 \x01(\tR\x11codingProjectName\x12\x1b\n" +
+	"\trepo_path\x18\x12 \x01(\tR\brepoPath\x12!\n" +
+	"\fprogress_pct\x18\x13 \x01(\x05R\vprogressPct\x124\n" +
+	"\x16effective_progress_pct\x18\x14 \x01(\x05R\x14effectiveProgressPct\x129\n" +
+	"\n" +
+	"start_date\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\tstartDate\x12;\n" +
+	"\vtarget_date\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"targetDate\x12=\n" +
+	"\fcompleted_at\x18\x17 \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\x12\x1d\n" +
+	"\n" +
+	"task_total\x18\x18 \x01(\x05R\ttaskTotal\x12\x1b\n" +
+	"\ttask_done\x18\x19 \x01(\x05R\btaskDone\x12\x1d\n" +
+	"\n" +
+	"task_doing\x18\x1a \x01(\x05R\ttaskDoing\x12'\n" +
+	"\x0fmilestone_total\x18\x1b \x01(\x05R\x0emilestoneTotal\x12%\n" +
+	"\x0emilestone_done\x18\x1c \x01(\x05R\rmilestoneDone\x12H\n" +
+	"\n" +
+	"milestones\x18\x1d \x03(\v2(.kratos.office.v1.OfficeProjectMilestoneR\n" +
+	"milestones\x129\n" +
+	"\n" +
+	"created_at\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
+	"\n" +
+	"updated_at\x18\x1f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\x9a\x01\n" +
+	"\x19ListOfficeProjectsRequest\x12\x14\n" +
+	"\x05stage\x18\x01 \x01(\tR\x05stage\x12\x16\n" +
+	"\x06health\x18\x02 \x01(\tR\x06health\x12\x1d\n" +
+	"\n" +
+	"company_id\x18\x03 \x01(\tR\tcompanyId\x12\x1a\n" +
+	"\bcategory\x18\x04 \x01(\tR\bcategory\x12\x14\n" +
+	"\x05limit\x18\x05 \x01(\x05R\x05limit\"S\n" +
+	"\x1aListOfficeProjectsResponse\x125\n" +
+	"\x05items\x18\x01 \x03(\v2\x1f.kratos.office.v1.OfficeProjectR\x05items\"/\n" +
+	"\x17GetOfficeProjectRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"\x90\x01\n" +
+	"!CreateOfficeProjectMilestoneInput\x12\x1a\n" +
+	"\x05title\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x05title\x12;\n" +
+	"\vtarget_date\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"targetDate\x12\x12\n" +
+	"\x04done\x18\x03 \x01(\bR\x04done\"\xb9\x05\n" +
+	"\x1aCreateOfficeProjectRequest\x12\x18\n" +
+	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x04name\x12\x12\n" +
+	"\x04code\x18\x02 \x01(\tR\x04code\x12\x1a\n" +
+	"\bcategory\x18\x03 \x01(\tR\bcategory\x12\x14\n" +
+	"\x05stage\x18\x04 \x01(\tR\x05stage\x12\x16\n" +
+	"\x06health\x18\x05 \x01(\tR\x06health\x12\x1a\n" +
+	"\bpriority\x18\x06 \x01(\tR\bpriority\x12\x12\n" +
+	"\x04goal\x18\a \x01(\tR\x04goal\x12\x1b\n" +
+	"\trisk_note\x18\b \x01(\tR\briskNote\x12\x1d\n" +
+	"\n" +
+	"company_id\x18\t \x01(\tR\tcompanyId\x12!\n" +
+	"\fcompany_name\x18\n" +
+	" \x01(\tR\vcompanyName\x12\x1d\n" +
+	"\n" +
+	"owner_kind\x18\v \x01(\tR\townerKind\x12\x19\n" +
+	"\bowner_id\x18\f \x01(\tR\aownerId\x12\x1d\n" +
+	"\n" +
+	"owner_name\x18\r \x01(\tR\townerName\x12.\n" +
+	"\x13coding_project_name\x18\x0e \x01(\tR\x11codingProjectName\x12\x1b\n" +
+	"\trepo_path\x18\x0f \x01(\tR\brepoPath\x12!\n" +
+	"\fprogress_pct\x18\x10 \x01(\x05R\vprogressPct\x129\n" +
+	"\n" +
+	"start_date\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\tstartDate\x12;\n" +
+	"\vtarget_date\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"targetDate\x12S\n" +
+	"\n" +
+	"milestones\x18\x13 \x03(\v23.kratos.office.v1.CreateOfficeProjectMilestoneInputR\n" +
+	"milestones\"\xf4\a\n" +
+	"\x1aUpdateOfficeProjectRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12\x17\n" +
+	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x17\n" +
+	"\x04code\x18\x03 \x01(\tH\x01R\x04code\x88\x01\x01\x12\x1f\n" +
+	"\bcategory\x18\x04 \x01(\tH\x02R\bcategory\x88\x01\x01\x12\x19\n" +
+	"\x05stage\x18\x05 \x01(\tH\x03R\x05stage\x88\x01\x01\x12\x1b\n" +
+	"\x06health\x18\x06 \x01(\tH\x04R\x06health\x88\x01\x01\x12\x1f\n" +
+	"\bpriority\x18\a \x01(\tH\x05R\bpriority\x88\x01\x01\x12\x17\n" +
+	"\x04goal\x18\b \x01(\tH\x06R\x04goal\x88\x01\x01\x12 \n" +
+	"\trisk_note\x18\t \x01(\tH\aR\briskNote\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"company_id\x18\n" +
+	" \x01(\tH\bR\tcompanyId\x88\x01\x01\x12&\n" +
+	"\fcompany_name\x18\v \x01(\tH\tR\vcompanyName\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"owner_kind\x18\f \x01(\tH\n" +
+	"R\townerKind\x88\x01\x01\x12\x1e\n" +
+	"\bowner_id\x18\r \x01(\tH\vR\aownerId\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"owner_name\x18\x0e \x01(\tH\fR\townerName\x88\x01\x01\x123\n" +
+	"\x13coding_project_name\x18\x0f \x01(\tH\rR\x11codingProjectName\x88\x01\x01\x12 \n" +
+	"\trepo_path\x18\x10 \x01(\tH\x0eR\brepoPath\x88\x01\x01\x12&\n" +
+	"\fprogress_pct\x18\x11 \x01(\x05H\x0fR\vprogressPct\x88\x01\x01\x129\n" +
+	"\n" +
+	"start_date\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\tstartDate\x12(\n" +
+	"\x10clear_start_date\x18\x13 \x01(\bR\x0eclearStartDate\x12;\n" +
+	"\vtarget_date\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"targetDate\x12*\n" +
+	"\x11clear_target_date\x18\x15 \x01(\bR\x0fclearTargetDateB\a\n" +
+	"\x05_nameB\a\n" +
+	"\x05_codeB\v\n" +
+	"\t_categoryB\b\n" +
+	"\x06_stageB\t\n" +
+	"\a_healthB\v\n" +
+	"\t_priorityB\a\n" +
+	"\x05_goalB\f\n" +
+	"\n" +
+	"_risk_noteB\r\n" +
+	"\v_company_idB\x0f\n" +
+	"\r_company_nameB\r\n" +
+	"\v_owner_kindB\v\n" +
+	"\t_owner_idB\r\n" +
+	"\v_owner_nameB\x16\n" +
+	"\x14_coding_project_nameB\f\n" +
+	"\n" +
+	"_repo_pathB\x0f\n" +
+	"\r_progress_pct\"\xdf\x01\n" +
+	"\x1cSetOfficeProjectStageRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12\x14\n" +
+	"\x05stage\x18\x02 \x01(\tR\x05stage\x12\x1b\n" +
+	"\x06health\x18\x03 \x01(\tH\x00R\x06health\x88\x01\x01\x12 \n" +
+	"\trisk_note\x18\x04 \x01(\tH\x01R\briskNote\x88\x01\x01\x12;\n" +
+	"\vtarget_date\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"targetDateB\t\n" +
+	"\a_healthB\f\n" +
+	"\n" +
+	"_risk_note\"2\n" +
+	"\x1aDeleteOfficeProjectRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"\xa0\x01\n" +
+	" AddOfficeProjectMilestoneRequest\x12#\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\tprojectId\x12\x1a\n" +
+	"\x05title\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\x05title\x12;\n" +
+	"\vtarget_date\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"targetDate\"\xeb\x01\n" +
+	"#UpdateOfficeProjectMilestoneRequest\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\x12\x19\n" +
+	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x17\n" +
+	"\x04done\x18\x03 \x01(\bH\x01R\x04done\x88\x01\x01\x12;\n" +
+	"\vtarget_date\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"targetDate\x12*\n" +
+	"\x11clear_target_date\x18\x05 \x01(\bR\x0fclearTargetDateB\b\n" +
+	"\x06_titleB\a\n" +
+	"\x05_done\";\n" +
+	"#DeleteOfficeProjectMilestoneRequest\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x02id\"H\n" +
 	"\x14TriggerDigestRequest\x120\n" +
 	"\x05since\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"V\n" +
@@ -5457,7 +7698,7 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\x14TLS_MODE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fTLS_MODE_TLS\x10\x01\x12\x15\n" +
 	"\x11TLS_MODE_STARTTLS\x10\x02\x12\x11\n" +
-	"\rTLS_MODE_NONE\x10\x032\xa13\n" +
+	"\rTLS_MODE_NONE\x10\x032\xb2E\n" +
 	"\x11OfficeMailService\x12\x81\x01\n" +
 	"\fListAccounts\x12\x16.google.protobuf.Empty\x1a&.kratos.office.v1.ListAccountsResponse\"1\xca\xf3\x18\r\n" +
 	"\voffice.mail\x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/office/mail/accounts\x12\x8c\x01\n" +
@@ -5523,7 +7764,19 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\x0fClassifyMessage\x12(.kratos.office.v1.ClassifyMessageRequest\x1a).kratos.office.v1.ClassifyMessageResponse\"B\xca\xf3\x18\r\n" +
 	"\voffice.mail\x82\xd3\xe4\x93\x02+:\x01*\"&/v1/office/mail/messages/{id}:classify\x12\xb5\x01\n" +
 	"\x12GenerateReplyDraft\x12+.kratos.office.v1.GenerateReplyDraftRequest\x1a,.kratos.office.v1.GenerateReplyDraftResponse\"D\xca\xf3\x18\r\n" +
-	"\voffice.mail\x82\xd3\xe4\x93\x02-:\x01*\"(/v1/office/mail/messages/{id}:draftReply\x12\x86\x01\n" +
+	"\voffice.mail\x82\xd3\xe4\x93\x02-:\x01*\"(/v1/office/mail/messages/{id}:draftReply\x12\x9b\x01\n" +
+	"\rComposeAssist\x12&.kratos.office.v1.ComposeAssistRequest\x1a'.kratos.office.v1.ComposeAssistResponse\"9\xca\xf3\x18\r\n" +
+	"\voffice.mail\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/v1/office/mail:composeAssist\x12\x94\x01\n" +
+	"\fListContacts\x12%.kratos.office.v1.ListContactsRequest\x1a&.kratos.office.v1.ListContactsResponse\"5\xca\xf3\x18\r\n" +
+	"\voffice.mail\x82\xd3\xe4\x93\x02\x1e\x12\x1c/v1/office/mail/address-book\x12\x90\x01\n" +
+	"\rUpsertContact\x12&.kratos.office.v1.UpsertContactRequest\x1a\x1d.kratos.office.v1.MailContact\"8\xca\xf3\x18\r\n" +
+	"\voffice.mail\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/v1/office/mail/address-book\x12\x8b\x01\n" +
+	"\rDeleteContact\x12&.kratos.office.v1.DeleteContactRequest\x1a\x16.google.protobuf.Empty\":\xca\xf3\x18\r\n" +
+	"\voffice.mail\x82\xd3\xe4\x93\x02#*!/v1/office/mail/address-book/{id}\x12\x9c\x01\n" +
+	"\fSyncContacts\x12%.kratos.office.v1.SyncContactsRequest\x1a&.kratos.office.v1.SyncContactsResponse\"=\xca\xf3\x18\r\n" +
+	"\voffice.mail\x82\xd3\xe4\x93\x02&:\x01*\"!/v1/office/mail/address-book:sync\x12\xa4\x01\n" +
+	"\x0eImportContacts\x12'.kratos.office.v1.ImportContactsRequest\x1a(.kratos.office.v1.ImportContactsResponse\"?\xca\xf3\x18\r\n" +
+	"\voffice.mail\x82\xd3\xe4\x93\x02(:\x01*\"#/v1/office/mail/address-book:import\x12\x86\x01\n" +
 	"\x0fListOfficeTasks\x12(.kratos.office.v1.ListOfficeTasksRequest\x1a).kratos.office.v1.ListOfficeTasksResponse\"\x1e\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/office/tasks\x12~\n" +
 	"\x10CreateOfficeTask\x12).kratos.office.v1.CreateOfficeTaskRequest\x1a\x1c.kratos.office.v1.OfficeTask\"!\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x15:\x01*\"\x10/v1/office/tasks\x12\x93\x01\n" +
 	"\x13SetOfficeTaskStatus\x12,.kratos.office.v1.SetOfficeTaskStatusRequest\x1a\x1c.kratos.office.v1.OfficeTask\"0\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/office/tasks/{id}:setStatus\x12\x83\x01\n" +
@@ -5536,7 +7789,16 @@ const file_kratos_office_v1_mail_proto_rawDesc = "" +
 	"\x14DeleteOfficeTaskFile\x12'.kratos.office.v1.OfficeTaskFileRequest\x1a\x16.google.protobuf.Empty\"(\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x1c*\x1a/v1/office/task-files/{id}\x12\xab\x01\n" +
 	"\x18ListOfficeTaskExecutions\x121.kratos.office.v1.ListOfficeTaskExecutionsRequest\x1a2.kratos.office.v1.ListOfficeTaskExecutionsResponse\"(\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x1c\x12\x1a/v1/office/task-executions\x12\xa8\x01\n" +
 	"\x16AddOfficeTaskExecution\x12/.kratos.office.v1.AddOfficeTaskExecutionRequest\x1a%.kratos.office.v1.OfficeTaskExecution\"6\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02*:\x01*\"%/v1/office/tasks/{task_id}/executions\x12\x90\x01\n" +
-	"\x19RemoveOfficeTaskExecution\x12,.kratos.office.v1.OfficeTaskExecutionRequest\x1a\x16.google.protobuf.Empty\"-\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02!*\x1f/v1/office/task-executions/{id}B?\n" +
+	"\x19RemoveOfficeTaskExecution\x12,.kratos.office.v1.OfficeTaskExecutionRequest\x1a\x16.google.protobuf.Empty\"-\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02!*\x1f/v1/office/task-executions/{id}\x12\x92\x01\n" +
+	"\x12ListOfficeProjects\x12+.kratos.office.v1.ListOfficeProjectsRequest\x1a,.kratos.office.v1.ListOfficeProjectsResponse\"!\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/office/projects\x12\x86\x01\n" +
+	"\x10GetOfficeProject\x12).kratos.office.v1.GetOfficeProjectRequest\x1a\x1f.kratos.office.v1.OfficeProject\"&\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/office/projects/{id}\x12\x8a\x01\n" +
+	"\x13CreateOfficeProject\x12,.kratos.office.v1.CreateOfficeProjectRequest\x1a\x1f.kratos.office.v1.OfficeProject\"$\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/v1/office/projects\x12\x8f\x01\n" +
+	"\x13UpdateOfficeProject\x12,.kratos.office.v1.UpdateOfficeProjectRequest\x1a\x1f.kratos.office.v1.OfficeProject\")\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x1d:\x01*2\x18/v1/office/projects/{id}\x12\x9c\x01\n" +
+	"\x15SetOfficeProjectStage\x12..kratos.office.v1.SetOfficeProjectStageRequest\x1a\x1f.kratos.office.v1.OfficeProject\"2\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02&:\x01*\"!/v1/office/projects/{id}:setStage\x12\x83\x01\n" +
+	"\x13DeleteOfficeProject\x12,.kratos.office.v1.DeleteOfficeProjectRequest\x1a\x16.google.protobuf.Empty\"&\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02\x1a*\x18/v1/office/projects/{id}\x12\xb7\x01\n" +
+	"\x19AddOfficeProjectMilestone\x122.kratos.office.v1.AddOfficeProjectMilestoneRequest\x1a(.kratos.office.v1.OfficeProjectMilestone\"<\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x020:\x01*\"+/v1/office/projects/{project_id}/milestones\x12\xb4\x01\n" +
+	"\x1cUpdateOfficeProjectMilestone\x125.kratos.office.v1.UpdateOfficeProjectMilestoneRequest\x1a(.kratos.office.v1.OfficeProjectMilestone\"3\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02':\x01*2\"/v1/office/project-milestones/{id}\x12\x9f\x01\n" +
+	"\x1cDeleteOfficeProjectMilestone\x125.kratos.office.v1.DeleteOfficeProjectMilestoneRequest\x1a\x16.google.protobuf.Empty\"0\xca\xf3\x18\x02\x10\x01\x82\xd3\xe4\x93\x02$*\"/v1/office/project-milestones/{id}B?\n" +
 	"\x14api.kratos.office.v1P\x01Z%aranea-agents/api/kratos/office/v1;v1b\x06proto3"
 
 var (
@@ -5552,218 +7814,291 @@ func file_kratos_office_v1_mail_proto_rawDescGZIP() []byte {
 }
 
 var file_kratos_office_v1_mail_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_kratos_office_v1_mail_proto_msgTypes = make([]protoimpl.MessageInfo, 73)
+var file_kratos_office_v1_mail_proto_msgTypes = make([]protoimpl.MessageInfo, 96)
 var file_kratos_office_v1_mail_proto_goTypes = []any{
-	(TlsMode)(0),                             // 0: kratos.office.v1.TlsMode
-	(*MailAccount)(nil),                      // 1: kratos.office.v1.MailAccount
-	(*CreateAccountRequest)(nil),             // 2: kratos.office.v1.CreateAccountRequest
-	(*UpdateAccountRequest)(nil),             // 3: kratos.office.v1.UpdateAccountRequest
-	(*GetAccountRequest)(nil),                // 4: kratos.office.v1.GetAccountRequest
-	(*DeleteAccountRequest)(nil),             // 5: kratos.office.v1.DeleteAccountRequest
-	(*ListAccountsResponse)(nil),             // 6: kratos.office.v1.ListAccountsResponse
-	(*SyncAccountRequest)(nil),               // 7: kratos.office.v1.SyncAccountRequest
-	(*SyncAccountResponse)(nil),              // 8: kratos.office.v1.SyncAccountResponse
-	(*MailMessage)(nil),                      // 9: kratos.office.v1.MailMessage
-	(*ListMessagesRequest)(nil),              // 10: kratos.office.v1.ListMessagesRequest
-	(*ListMessagesResponse)(nil),             // 11: kratos.office.v1.ListMessagesResponse
-	(*GetMessageRequest)(nil),                // 12: kratos.office.v1.GetMessageRequest
-	(*MailMessageDetail)(nil),                // 13: kratos.office.v1.MailMessageDetail
-	(*MailboxSummary)(nil),                   // 14: kratos.office.v1.MailboxSummary
-	(*MailLabelCount)(nil),                   // 15: kratos.office.v1.MailLabelCount
-	(*MailAccountUnread)(nil),                // 16: kratos.office.v1.MailAccountUnread
-	(*MarkMessagesRequest)(nil),              // 17: kratos.office.v1.MarkMessagesRequest
-	(*MarkAllReadRequest)(nil),               // 18: kratos.office.v1.MarkAllReadRequest
-	(*ListThreadRequest)(nil),                // 19: kratos.office.v1.ListThreadRequest
-	(*SuggestContactsRequest)(nil),           // 20: kratos.office.v1.SuggestContactsRequest
-	(*MailContact)(nil),                      // 21: kratos.office.v1.MailContact
-	(*SuggestContactsResponse)(nil),          // 22: kratos.office.v1.SuggestContactsResponse
-	(*BlockSenderRequest)(nil),               // 23: kratos.office.v1.BlockSenderRequest
-	(*BlockSenderResponse)(nil),              // 24: kratos.office.v1.BlockSenderResponse
-	(*ListBlockedSendersResponse)(nil),       // 25: kratos.office.v1.ListBlockedSendersResponse
-	(*MarkMessagesResponse)(nil),             // 26: kratos.office.v1.MarkMessagesResponse
-	(*PurgeMessagesRequest)(nil),             // 27: kratos.office.v1.PurgeMessagesRequest
-	(*PurgeMessagesResponse)(nil),            // 28: kratos.office.v1.PurgeMessagesResponse
-	(*MailProviderInfo)(nil),                 // 29: kratos.office.v1.MailProviderInfo
-	(*DetectProviderRequest)(nil),            // 30: kratos.office.v1.DetectProviderRequest
-	(*ListProvidersResponse)(nil),            // 31: kratos.office.v1.ListProvidersResponse
-	(*TestAccountRequest)(nil),               // 32: kratos.office.v1.TestAccountRequest
-	(*TestAccountResponse)(nil),              // 33: kratos.office.v1.TestAccountResponse
-	(*OutgoingAttachment)(nil),               // 34: kratos.office.v1.OutgoingAttachment
-	(*SaveDraftRequest)(nil),                 // 35: kratos.office.v1.SaveDraftRequest
-	(*SaveDraftResponse)(nil),                // 36: kratos.office.v1.SaveDraftResponse
-	(*DeleteMessageRequest)(nil),             // 37: kratos.office.v1.DeleteMessageRequest
-	(*MailAttachment)(nil),                   // 38: kratos.office.v1.MailAttachment
-	(*ListAttachmentsRequest)(nil),           // 39: kratos.office.v1.ListAttachmentsRequest
-	(*ListAttachmentsResponse)(nil),          // 40: kratos.office.v1.ListAttachmentsResponse
-	(*GetAttachmentRequest)(nil),             // 41: kratos.office.v1.GetAttachmentRequest
-	(*ImportEmlRequest)(nil),                 // 42: kratos.office.v1.ImportEmlRequest
-	(*ExportEmlRequest)(nil),                 // 43: kratos.office.v1.ExportEmlRequest
-	(*MailToTaskRequest)(nil),                // 44: kratos.office.v1.MailToTaskRequest
-	(*MailToTaskResponse)(nil),               // 45: kratos.office.v1.MailToTaskResponse
-	(*AttachmentToKnowledgeRequest)(nil),     // 46: kratos.office.v1.AttachmentToKnowledgeRequest
-	(*AttachmentToKnowledgeResponse)(nil),    // 47: kratos.office.v1.AttachmentToKnowledgeResponse
-	(*SendMailRequest)(nil),                  // 48: kratos.office.v1.SendMailRequest
-	(*SendMailResponse)(nil),                 // 49: kratos.office.v1.SendMailResponse
-	(*ClassifyMessageRequest)(nil),           // 50: kratos.office.v1.ClassifyMessageRequest
-	(*ClassifyMessageResponse)(nil),          // 51: kratos.office.v1.ClassifyMessageResponse
-	(*GenerateReplyDraftRequest)(nil),        // 52: kratos.office.v1.GenerateReplyDraftRequest
-	(*GenerateReplyDraftResponse)(nil),       // 53: kratos.office.v1.GenerateReplyDraftResponse
-	(*OfficeTask)(nil),                       // 54: kratos.office.v1.OfficeTask
-	(*ListOfficeTasksRequest)(nil),           // 55: kratos.office.v1.ListOfficeTasksRequest
-	(*ListOfficeTasksResponse)(nil),          // 56: kratos.office.v1.ListOfficeTasksResponse
-	(*CreateOfficeTaskRequest)(nil),          // 57: kratos.office.v1.CreateOfficeTaskRequest
-	(*SetOfficeTaskStatusRequest)(nil),       // 58: kratos.office.v1.SetOfficeTaskStatusRequest
-	(*UpdateOfficeTaskRequest)(nil),          // 59: kratos.office.v1.UpdateOfficeTaskRequest
-	(*AssignOfficeTaskRequest)(nil),          // 60: kratos.office.v1.AssignOfficeTaskRequest
-	(*DeleteOfficeTaskRequest)(nil),          // 61: kratos.office.v1.DeleteOfficeTaskRequest
-	(*OfficeTaskFile)(nil),                   // 62: kratos.office.v1.OfficeTaskFile
-	(*ListOfficeTaskFilesRequest)(nil),       // 63: kratos.office.v1.ListOfficeTaskFilesRequest
-	(*ListOfficeTaskFilesResponse)(nil),      // 64: kratos.office.v1.ListOfficeTaskFilesResponse
-	(*UploadOfficeTaskFileRequest)(nil),      // 65: kratos.office.v1.UploadOfficeTaskFileRequest
-	(*OfficeTaskFileRequest)(nil),            // 66: kratos.office.v1.OfficeTaskFileRequest
-	(*OfficeTaskExecution)(nil),              // 67: kratos.office.v1.OfficeTaskExecution
-	(*ListOfficeTaskExecutionsRequest)(nil),  // 68: kratos.office.v1.ListOfficeTaskExecutionsRequest
-	(*ListOfficeTaskExecutionsResponse)(nil), // 69: kratos.office.v1.ListOfficeTaskExecutionsResponse
-	(*AddOfficeTaskExecutionRequest)(nil),    // 70: kratos.office.v1.AddOfficeTaskExecutionRequest
-	(*OfficeTaskExecutionRequest)(nil),       // 71: kratos.office.v1.OfficeTaskExecutionRequest
-	(*TriggerDigestRequest)(nil),             // 72: kratos.office.v1.TriggerDigestRequest
-	(*TriggerDigestResponse)(nil),            // 73: kratos.office.v1.TriggerDigestResponse
-	(*timestamppb.Timestamp)(nil),            // 74: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                    // 75: google.protobuf.Empty
-	(*httpbody.HttpBody)(nil),                // 76: google.api.HttpBody
+	(TlsMode)(0),                                // 0: kratos.office.v1.TlsMode
+	(*MailAccount)(nil),                         // 1: kratos.office.v1.MailAccount
+	(*CreateAccountRequest)(nil),                // 2: kratos.office.v1.CreateAccountRequest
+	(*UpdateAccountRequest)(nil),                // 3: kratos.office.v1.UpdateAccountRequest
+	(*GetAccountRequest)(nil),                   // 4: kratos.office.v1.GetAccountRequest
+	(*DeleteAccountRequest)(nil),                // 5: kratos.office.v1.DeleteAccountRequest
+	(*ListAccountsResponse)(nil),                // 6: kratos.office.v1.ListAccountsResponse
+	(*SyncAccountRequest)(nil),                  // 7: kratos.office.v1.SyncAccountRequest
+	(*SyncAccountResponse)(nil),                 // 8: kratos.office.v1.SyncAccountResponse
+	(*MailMessage)(nil),                         // 9: kratos.office.v1.MailMessage
+	(*ListMessagesRequest)(nil),                 // 10: kratos.office.v1.ListMessagesRequest
+	(*ListMessagesResponse)(nil),                // 11: kratos.office.v1.ListMessagesResponse
+	(*GetMessageRequest)(nil),                   // 12: kratos.office.v1.GetMessageRequest
+	(*MailMessageDetail)(nil),                   // 13: kratos.office.v1.MailMessageDetail
+	(*MailboxSummary)(nil),                      // 14: kratos.office.v1.MailboxSummary
+	(*MailLabelCount)(nil),                      // 15: kratos.office.v1.MailLabelCount
+	(*MailAccountUnread)(nil),                   // 16: kratos.office.v1.MailAccountUnread
+	(*MarkMessagesRequest)(nil),                 // 17: kratos.office.v1.MarkMessagesRequest
+	(*MarkAllReadRequest)(nil),                  // 18: kratos.office.v1.MarkAllReadRequest
+	(*ListThreadRequest)(nil),                   // 19: kratos.office.v1.ListThreadRequest
+	(*SuggestContactsRequest)(nil),              // 20: kratos.office.v1.SuggestContactsRequest
+	(*MailContact)(nil),                         // 21: kratos.office.v1.MailContact
+	(*SuggestContactsResponse)(nil),             // 22: kratos.office.v1.SuggestContactsResponse
+	(*ListContactsRequest)(nil),                 // 23: kratos.office.v1.ListContactsRequest
+	(*ListContactsResponse)(nil),                // 24: kratos.office.v1.ListContactsResponse
+	(*UpsertContactRequest)(nil),                // 25: kratos.office.v1.UpsertContactRequest
+	(*DeleteContactRequest)(nil),                // 26: kratos.office.v1.DeleteContactRequest
+	(*SyncContactsRequest)(nil),                 // 27: kratos.office.v1.SyncContactsRequest
+	(*SyncContactsResponse)(nil),                // 28: kratos.office.v1.SyncContactsResponse
+	(*ImportContactsRequest)(nil),               // 29: kratos.office.v1.ImportContactsRequest
+	(*ImportContactsResponse)(nil),              // 30: kratos.office.v1.ImportContactsResponse
+	(*BlockSenderRequest)(nil),                  // 31: kratos.office.v1.BlockSenderRequest
+	(*BlockSenderResponse)(nil),                 // 32: kratos.office.v1.BlockSenderResponse
+	(*ListBlockedSendersResponse)(nil),          // 33: kratos.office.v1.ListBlockedSendersResponse
+	(*MarkMessagesResponse)(nil),                // 34: kratos.office.v1.MarkMessagesResponse
+	(*PurgeMessagesRequest)(nil),                // 35: kratos.office.v1.PurgeMessagesRequest
+	(*PurgeMessagesResponse)(nil),               // 36: kratos.office.v1.PurgeMessagesResponse
+	(*MailProviderInfo)(nil),                    // 37: kratos.office.v1.MailProviderInfo
+	(*DetectProviderRequest)(nil),               // 38: kratos.office.v1.DetectProviderRequest
+	(*ListProvidersResponse)(nil),               // 39: kratos.office.v1.ListProvidersResponse
+	(*TestAccountRequest)(nil),                  // 40: kratos.office.v1.TestAccountRequest
+	(*TestAccountResponse)(nil),                 // 41: kratos.office.v1.TestAccountResponse
+	(*OutgoingAttachment)(nil),                  // 42: kratos.office.v1.OutgoingAttachment
+	(*SaveDraftRequest)(nil),                    // 43: kratos.office.v1.SaveDraftRequest
+	(*SaveDraftResponse)(nil),                   // 44: kratos.office.v1.SaveDraftResponse
+	(*DeleteMessageRequest)(nil),                // 45: kratos.office.v1.DeleteMessageRequest
+	(*MailAttachment)(nil),                      // 46: kratos.office.v1.MailAttachment
+	(*ListAttachmentsRequest)(nil),              // 47: kratos.office.v1.ListAttachmentsRequest
+	(*ListAttachmentsResponse)(nil),             // 48: kratos.office.v1.ListAttachmentsResponse
+	(*GetAttachmentRequest)(nil),                // 49: kratos.office.v1.GetAttachmentRequest
+	(*ImportEmlRequest)(nil),                    // 50: kratos.office.v1.ImportEmlRequest
+	(*ExportEmlRequest)(nil),                    // 51: kratos.office.v1.ExportEmlRequest
+	(*MailToTaskRequest)(nil),                   // 52: kratos.office.v1.MailToTaskRequest
+	(*MailToTaskResponse)(nil),                  // 53: kratos.office.v1.MailToTaskResponse
+	(*AttachmentToKnowledgeRequest)(nil),        // 54: kratos.office.v1.AttachmentToKnowledgeRequest
+	(*AttachmentToKnowledgeResponse)(nil),       // 55: kratos.office.v1.AttachmentToKnowledgeResponse
+	(*SendMailRequest)(nil),                     // 56: kratos.office.v1.SendMailRequest
+	(*SendMailResponse)(nil),                    // 57: kratos.office.v1.SendMailResponse
+	(*ClassifyMessageRequest)(nil),              // 58: kratos.office.v1.ClassifyMessageRequest
+	(*ClassifyMessageResponse)(nil),             // 59: kratos.office.v1.ClassifyMessageResponse
+	(*GenerateReplyDraftRequest)(nil),           // 60: kratos.office.v1.GenerateReplyDraftRequest
+	(*GenerateReplyDraftResponse)(nil),          // 61: kratos.office.v1.GenerateReplyDraftResponse
+	(*ComposeAssistRequest)(nil),                // 62: kratos.office.v1.ComposeAssistRequest
+	(*ComposeAssistResponse)(nil),               // 63: kratos.office.v1.ComposeAssistResponse
+	(*OfficeTask)(nil),                          // 64: kratos.office.v1.OfficeTask
+	(*ListOfficeTasksRequest)(nil),              // 65: kratos.office.v1.ListOfficeTasksRequest
+	(*ListOfficeTasksResponse)(nil),             // 66: kratos.office.v1.ListOfficeTasksResponse
+	(*CreateOfficeTaskRequest)(nil),             // 67: kratos.office.v1.CreateOfficeTaskRequest
+	(*SetOfficeTaskStatusRequest)(nil),          // 68: kratos.office.v1.SetOfficeTaskStatusRequest
+	(*UpdateOfficeTaskRequest)(nil),             // 69: kratos.office.v1.UpdateOfficeTaskRequest
+	(*AssignOfficeTaskRequest)(nil),             // 70: kratos.office.v1.AssignOfficeTaskRequest
+	(*DeleteOfficeTaskRequest)(nil),             // 71: kratos.office.v1.DeleteOfficeTaskRequest
+	(*OfficeTaskFile)(nil),                      // 72: kratos.office.v1.OfficeTaskFile
+	(*ListOfficeTaskFilesRequest)(nil),          // 73: kratos.office.v1.ListOfficeTaskFilesRequest
+	(*ListOfficeTaskFilesResponse)(nil),         // 74: kratos.office.v1.ListOfficeTaskFilesResponse
+	(*UploadOfficeTaskFileRequest)(nil),         // 75: kratos.office.v1.UploadOfficeTaskFileRequest
+	(*OfficeTaskFileRequest)(nil),               // 76: kratos.office.v1.OfficeTaskFileRequest
+	(*OfficeTaskExecution)(nil),                 // 77: kratos.office.v1.OfficeTaskExecution
+	(*ListOfficeTaskExecutionsRequest)(nil),     // 78: kratos.office.v1.ListOfficeTaskExecutionsRequest
+	(*ListOfficeTaskExecutionsResponse)(nil),    // 79: kratos.office.v1.ListOfficeTaskExecutionsResponse
+	(*AddOfficeTaskExecutionRequest)(nil),       // 80: kratos.office.v1.AddOfficeTaskExecutionRequest
+	(*OfficeTaskExecutionRequest)(nil),          // 81: kratos.office.v1.OfficeTaskExecutionRequest
+	(*OfficeProjectMilestone)(nil),              // 82: kratos.office.v1.OfficeProjectMilestone
+	(*OfficeProject)(nil),                       // 83: kratos.office.v1.OfficeProject
+	(*ListOfficeProjectsRequest)(nil),           // 84: kratos.office.v1.ListOfficeProjectsRequest
+	(*ListOfficeProjectsResponse)(nil),          // 85: kratos.office.v1.ListOfficeProjectsResponse
+	(*GetOfficeProjectRequest)(nil),             // 86: kratos.office.v1.GetOfficeProjectRequest
+	(*CreateOfficeProjectMilestoneInput)(nil),   // 87: kratos.office.v1.CreateOfficeProjectMilestoneInput
+	(*CreateOfficeProjectRequest)(nil),          // 88: kratos.office.v1.CreateOfficeProjectRequest
+	(*UpdateOfficeProjectRequest)(nil),          // 89: kratos.office.v1.UpdateOfficeProjectRequest
+	(*SetOfficeProjectStageRequest)(nil),        // 90: kratos.office.v1.SetOfficeProjectStageRequest
+	(*DeleteOfficeProjectRequest)(nil),          // 91: kratos.office.v1.DeleteOfficeProjectRequest
+	(*AddOfficeProjectMilestoneRequest)(nil),    // 92: kratos.office.v1.AddOfficeProjectMilestoneRequest
+	(*UpdateOfficeProjectMilestoneRequest)(nil), // 93: kratos.office.v1.UpdateOfficeProjectMilestoneRequest
+	(*DeleteOfficeProjectMilestoneRequest)(nil), // 94: kratos.office.v1.DeleteOfficeProjectMilestoneRequest
+	(*TriggerDigestRequest)(nil),                // 95: kratos.office.v1.TriggerDigestRequest
+	(*TriggerDigestResponse)(nil),               // 96: kratos.office.v1.TriggerDigestResponse
+	(*timestamppb.Timestamp)(nil),               // 97: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                       // 98: google.protobuf.Empty
+	(*httpbody.HttpBody)(nil),                   // 99: google.api.HttpBody
 }
 var file_kratos_office_v1_mail_proto_depIdxs = []int32{
-	0,  // 0: kratos.office.v1.MailAccount.tls_mode:type_name -> kratos.office.v1.TlsMode
-	74, // 1: kratos.office.v1.MailAccount.last_sync_at:type_name -> google.protobuf.Timestamp
-	74, // 2: kratos.office.v1.MailAccount.created_at:type_name -> google.protobuf.Timestamp
-	0,  // 3: kratos.office.v1.MailAccount.smtp_tls:type_name -> kratos.office.v1.TlsMode
-	74, // 4: kratos.office.v1.MailAccount.sync_since:type_name -> google.protobuf.Timestamp
-	0,  // 5: kratos.office.v1.CreateAccountRequest.tls_mode:type_name -> kratos.office.v1.TlsMode
-	0,  // 6: kratos.office.v1.CreateAccountRequest.smtp_tls:type_name -> kratos.office.v1.TlsMode
-	74, // 7: kratos.office.v1.CreateAccountRequest.sync_since:type_name -> google.protobuf.Timestamp
-	0,  // 8: kratos.office.v1.UpdateAccountRequest.tls_mode:type_name -> kratos.office.v1.TlsMode
-	0,  // 9: kratos.office.v1.UpdateAccountRequest.smtp_tls:type_name -> kratos.office.v1.TlsMode
-	1,  // 10: kratos.office.v1.ListAccountsResponse.items:type_name -> kratos.office.v1.MailAccount
-	74, // 11: kratos.office.v1.MailMessage.created_at:type_name -> google.protobuf.Timestamp
-	74, // 12: kratos.office.v1.MailMessage.send_at:type_name -> google.protobuf.Timestamp
-	9,  // 13: kratos.office.v1.ListMessagesResponse.items:type_name -> kratos.office.v1.MailMessage
-	9,  // 14: kratos.office.v1.MailMessageDetail.message:type_name -> kratos.office.v1.MailMessage
-	16, // 15: kratos.office.v1.MailboxSummary.accounts:type_name -> kratos.office.v1.MailAccountUnread
-	15, // 16: kratos.office.v1.MailboxSummary.labels:type_name -> kratos.office.v1.MailLabelCount
-	21, // 17: kratos.office.v1.SuggestContactsResponse.items:type_name -> kratos.office.v1.MailContact
-	0,  // 18: kratos.office.v1.MailProviderInfo.imap_tls:type_name -> kratos.office.v1.TlsMode
-	0,  // 19: kratos.office.v1.MailProviderInfo.smtp_tls:type_name -> kratos.office.v1.TlsMode
-	29, // 20: kratos.office.v1.ListProvidersResponse.items:type_name -> kratos.office.v1.MailProviderInfo
-	0,  // 21: kratos.office.v1.TestAccountRequest.tls_mode:type_name -> kratos.office.v1.TlsMode
-	0,  // 22: kratos.office.v1.TestAccountRequest.smtp_tls:type_name -> kratos.office.v1.TlsMode
-	34, // 23: kratos.office.v1.SaveDraftRequest.attachments:type_name -> kratos.office.v1.OutgoingAttachment
-	38, // 24: kratos.office.v1.ListAttachmentsResponse.items:type_name -> kratos.office.v1.MailAttachment
-	34, // 25: kratos.office.v1.SendMailRequest.attachments:type_name -> kratos.office.v1.OutgoingAttachment
-	74, // 26: kratos.office.v1.SendMailRequest.send_at:type_name -> google.protobuf.Timestamp
-	74, // 27: kratos.office.v1.OfficeTask.created_at:type_name -> google.protobuf.Timestamp
-	74, // 28: kratos.office.v1.OfficeTask.updated_at:type_name -> google.protobuf.Timestamp
-	74, // 29: kratos.office.v1.OfficeTask.due_at:type_name -> google.protobuf.Timestamp
-	54, // 30: kratos.office.v1.ListOfficeTasksResponse.items:type_name -> kratos.office.v1.OfficeTask
-	74, // 31: kratos.office.v1.CreateOfficeTaskRequest.due_at:type_name -> google.protobuf.Timestamp
-	74, // 32: kratos.office.v1.UpdateOfficeTaskRequest.due_at:type_name -> google.protobuf.Timestamp
-	74, // 33: kratos.office.v1.OfficeTaskFile.created_at:type_name -> google.protobuf.Timestamp
-	62, // 34: kratos.office.v1.ListOfficeTaskFilesResponse.items:type_name -> kratos.office.v1.OfficeTaskFile
-	74, // 35: kratos.office.v1.OfficeTaskExecution.created_at:type_name -> google.protobuf.Timestamp
-	67, // 36: kratos.office.v1.ListOfficeTaskExecutionsResponse.items:type_name -> kratos.office.v1.OfficeTaskExecution
-	74, // 37: kratos.office.v1.TriggerDigestRequest.since:type_name -> google.protobuf.Timestamp
-	75, // 38: kratos.office.v1.OfficeMailService.ListAccounts:input_type -> google.protobuf.Empty
-	2,  // 39: kratos.office.v1.OfficeMailService.CreateAccount:input_type -> kratos.office.v1.CreateAccountRequest
-	3,  // 40: kratos.office.v1.OfficeMailService.UpdateAccount:input_type -> kratos.office.v1.UpdateAccountRequest
-	5,  // 41: kratos.office.v1.OfficeMailService.DeleteAccount:input_type -> kratos.office.v1.DeleteAccountRequest
-	7,  // 42: kratos.office.v1.OfficeMailService.SyncAccount:input_type -> kratos.office.v1.SyncAccountRequest
-	10, // 43: kratos.office.v1.OfficeMailService.ListMessages:input_type -> kratos.office.v1.ListMessagesRequest
-	12, // 44: kratos.office.v1.OfficeMailService.GetMessage:input_type -> kratos.office.v1.GetMessageRequest
-	37, // 45: kratos.office.v1.OfficeMailService.DeleteMessage:input_type -> kratos.office.v1.DeleteMessageRequest
-	39, // 46: kratos.office.v1.OfficeMailService.ListAttachments:input_type -> kratos.office.v1.ListAttachmentsRequest
-	41, // 47: kratos.office.v1.OfficeMailService.GetAttachment:input_type -> kratos.office.v1.GetAttachmentRequest
-	42, // 48: kratos.office.v1.OfficeMailService.ImportEml:input_type -> kratos.office.v1.ImportEmlRequest
-	43, // 49: kratos.office.v1.OfficeMailService.ExportEml:input_type -> kratos.office.v1.ExportEmlRequest
-	44, // 50: kratos.office.v1.OfficeMailService.MailToTask:input_type -> kratos.office.v1.MailToTaskRequest
-	46, // 51: kratos.office.v1.OfficeMailService.AttachmentToKnowledge:input_type -> kratos.office.v1.AttachmentToKnowledgeRequest
-	48, // 52: kratos.office.v1.OfficeMailService.SendMail:input_type -> kratos.office.v1.SendMailRequest
-	35, // 53: kratos.office.v1.OfficeMailService.SaveDraft:input_type -> kratos.office.v1.SaveDraftRequest
-	75, // 54: kratos.office.v1.OfficeMailService.GetMailboxSummary:input_type -> google.protobuf.Empty
-	17, // 55: kratos.office.v1.OfficeMailService.MarkMessages:input_type -> kratos.office.v1.MarkMessagesRequest
-	18, // 56: kratos.office.v1.OfficeMailService.MarkAllRead:input_type -> kratos.office.v1.MarkAllReadRequest
-	19, // 57: kratos.office.v1.OfficeMailService.ListThread:input_type -> kratos.office.v1.ListThreadRequest
-	20, // 58: kratos.office.v1.OfficeMailService.SuggestContacts:input_type -> kratos.office.v1.SuggestContactsRequest
-	75, // 59: kratos.office.v1.OfficeMailService.ListBlockedSenders:input_type -> google.protobuf.Empty
-	23, // 60: kratos.office.v1.OfficeMailService.BlockSender:input_type -> kratos.office.v1.BlockSenderRequest
-	23, // 61: kratos.office.v1.OfficeMailService.UnblockSender:input_type -> kratos.office.v1.BlockSenderRequest
-	27, // 62: kratos.office.v1.OfficeMailService.PurgeMessages:input_type -> kratos.office.v1.PurgeMessagesRequest
-	30, // 63: kratos.office.v1.OfficeMailService.DetectProvider:input_type -> kratos.office.v1.DetectProviderRequest
-	75, // 64: kratos.office.v1.OfficeMailService.ListProviders:input_type -> google.protobuf.Empty
-	32, // 65: kratos.office.v1.OfficeMailService.TestAccount:input_type -> kratos.office.v1.TestAccountRequest
-	72, // 66: kratos.office.v1.OfficeMailService.TriggerDigest:input_type -> kratos.office.v1.TriggerDigestRequest
-	50, // 67: kratos.office.v1.OfficeMailService.ClassifyMessage:input_type -> kratos.office.v1.ClassifyMessageRequest
-	52, // 68: kratos.office.v1.OfficeMailService.GenerateReplyDraft:input_type -> kratos.office.v1.GenerateReplyDraftRequest
-	55, // 69: kratos.office.v1.OfficeMailService.ListOfficeTasks:input_type -> kratos.office.v1.ListOfficeTasksRequest
-	57, // 70: kratos.office.v1.OfficeMailService.CreateOfficeTask:input_type -> kratos.office.v1.CreateOfficeTaskRequest
-	58, // 71: kratos.office.v1.OfficeMailService.SetOfficeTaskStatus:input_type -> kratos.office.v1.SetOfficeTaskStatusRequest
-	59, // 72: kratos.office.v1.OfficeMailService.UpdateOfficeTask:input_type -> kratos.office.v1.UpdateOfficeTaskRequest
-	60, // 73: kratos.office.v1.OfficeMailService.AssignOfficeTask:input_type -> kratos.office.v1.AssignOfficeTaskRequest
-	61, // 74: kratos.office.v1.OfficeMailService.DeleteOfficeTask:input_type -> kratos.office.v1.DeleteOfficeTaskRequest
-	63, // 75: kratos.office.v1.OfficeMailService.ListOfficeTaskFiles:input_type -> kratos.office.v1.ListOfficeTaskFilesRequest
-	65, // 76: kratos.office.v1.OfficeMailService.UploadOfficeTaskFile:input_type -> kratos.office.v1.UploadOfficeTaskFileRequest
-	66, // 77: kratos.office.v1.OfficeMailService.DownloadOfficeTaskFile:input_type -> kratos.office.v1.OfficeTaskFileRequest
-	66, // 78: kratos.office.v1.OfficeMailService.DeleteOfficeTaskFile:input_type -> kratos.office.v1.OfficeTaskFileRequest
-	68, // 79: kratos.office.v1.OfficeMailService.ListOfficeTaskExecutions:input_type -> kratos.office.v1.ListOfficeTaskExecutionsRequest
-	70, // 80: kratos.office.v1.OfficeMailService.AddOfficeTaskExecution:input_type -> kratos.office.v1.AddOfficeTaskExecutionRequest
-	71, // 81: kratos.office.v1.OfficeMailService.RemoveOfficeTaskExecution:input_type -> kratos.office.v1.OfficeTaskExecutionRequest
-	6,  // 82: kratos.office.v1.OfficeMailService.ListAccounts:output_type -> kratos.office.v1.ListAccountsResponse
-	1,  // 83: kratos.office.v1.OfficeMailService.CreateAccount:output_type -> kratos.office.v1.MailAccount
-	1,  // 84: kratos.office.v1.OfficeMailService.UpdateAccount:output_type -> kratos.office.v1.MailAccount
-	75, // 85: kratos.office.v1.OfficeMailService.DeleteAccount:output_type -> google.protobuf.Empty
-	8,  // 86: kratos.office.v1.OfficeMailService.SyncAccount:output_type -> kratos.office.v1.SyncAccountResponse
-	11, // 87: kratos.office.v1.OfficeMailService.ListMessages:output_type -> kratos.office.v1.ListMessagesResponse
-	13, // 88: kratos.office.v1.OfficeMailService.GetMessage:output_type -> kratos.office.v1.MailMessageDetail
-	75, // 89: kratos.office.v1.OfficeMailService.DeleteMessage:output_type -> google.protobuf.Empty
-	40, // 90: kratos.office.v1.OfficeMailService.ListAttachments:output_type -> kratos.office.v1.ListAttachmentsResponse
-	76, // 91: kratos.office.v1.OfficeMailService.GetAttachment:output_type -> google.api.HttpBody
-	9,  // 92: kratos.office.v1.OfficeMailService.ImportEml:output_type -> kratos.office.v1.MailMessage
-	76, // 93: kratos.office.v1.OfficeMailService.ExportEml:output_type -> google.api.HttpBody
-	45, // 94: kratos.office.v1.OfficeMailService.MailToTask:output_type -> kratos.office.v1.MailToTaskResponse
-	47, // 95: kratos.office.v1.OfficeMailService.AttachmentToKnowledge:output_type -> kratos.office.v1.AttachmentToKnowledgeResponse
-	49, // 96: kratos.office.v1.OfficeMailService.SendMail:output_type -> kratos.office.v1.SendMailResponse
-	36, // 97: kratos.office.v1.OfficeMailService.SaveDraft:output_type -> kratos.office.v1.SaveDraftResponse
-	14, // 98: kratos.office.v1.OfficeMailService.GetMailboxSummary:output_type -> kratos.office.v1.MailboxSummary
-	26, // 99: kratos.office.v1.OfficeMailService.MarkMessages:output_type -> kratos.office.v1.MarkMessagesResponse
-	26, // 100: kratos.office.v1.OfficeMailService.MarkAllRead:output_type -> kratos.office.v1.MarkMessagesResponse
-	11, // 101: kratos.office.v1.OfficeMailService.ListThread:output_type -> kratos.office.v1.ListMessagesResponse
-	22, // 102: kratos.office.v1.OfficeMailService.SuggestContacts:output_type -> kratos.office.v1.SuggestContactsResponse
-	25, // 103: kratos.office.v1.OfficeMailService.ListBlockedSenders:output_type -> kratos.office.v1.ListBlockedSendersResponse
-	24, // 104: kratos.office.v1.OfficeMailService.BlockSender:output_type -> kratos.office.v1.BlockSenderResponse
-	75, // 105: kratos.office.v1.OfficeMailService.UnblockSender:output_type -> google.protobuf.Empty
-	28, // 106: kratos.office.v1.OfficeMailService.PurgeMessages:output_type -> kratos.office.v1.PurgeMessagesResponse
-	29, // 107: kratos.office.v1.OfficeMailService.DetectProvider:output_type -> kratos.office.v1.MailProviderInfo
-	31, // 108: kratos.office.v1.OfficeMailService.ListProviders:output_type -> kratos.office.v1.ListProvidersResponse
-	33, // 109: kratos.office.v1.OfficeMailService.TestAccount:output_type -> kratos.office.v1.TestAccountResponse
-	73, // 110: kratos.office.v1.OfficeMailService.TriggerDigest:output_type -> kratos.office.v1.TriggerDigestResponse
-	51, // 111: kratos.office.v1.OfficeMailService.ClassifyMessage:output_type -> kratos.office.v1.ClassifyMessageResponse
-	53, // 112: kratos.office.v1.OfficeMailService.GenerateReplyDraft:output_type -> kratos.office.v1.GenerateReplyDraftResponse
-	56, // 113: kratos.office.v1.OfficeMailService.ListOfficeTasks:output_type -> kratos.office.v1.ListOfficeTasksResponse
-	54, // 114: kratos.office.v1.OfficeMailService.CreateOfficeTask:output_type -> kratos.office.v1.OfficeTask
-	54, // 115: kratos.office.v1.OfficeMailService.SetOfficeTaskStatus:output_type -> kratos.office.v1.OfficeTask
-	54, // 116: kratos.office.v1.OfficeMailService.UpdateOfficeTask:output_type -> kratos.office.v1.OfficeTask
-	54, // 117: kratos.office.v1.OfficeMailService.AssignOfficeTask:output_type -> kratos.office.v1.OfficeTask
-	75, // 118: kratos.office.v1.OfficeMailService.DeleteOfficeTask:output_type -> google.protobuf.Empty
-	64, // 119: kratos.office.v1.OfficeMailService.ListOfficeTaskFiles:output_type -> kratos.office.v1.ListOfficeTaskFilesResponse
-	62, // 120: kratos.office.v1.OfficeMailService.UploadOfficeTaskFile:output_type -> kratos.office.v1.OfficeTaskFile
-	76, // 121: kratos.office.v1.OfficeMailService.DownloadOfficeTaskFile:output_type -> google.api.HttpBody
-	75, // 122: kratos.office.v1.OfficeMailService.DeleteOfficeTaskFile:output_type -> google.protobuf.Empty
-	69, // 123: kratos.office.v1.OfficeMailService.ListOfficeTaskExecutions:output_type -> kratos.office.v1.ListOfficeTaskExecutionsResponse
-	67, // 124: kratos.office.v1.OfficeMailService.AddOfficeTaskExecution:output_type -> kratos.office.v1.OfficeTaskExecution
-	75, // 125: kratos.office.v1.OfficeMailService.RemoveOfficeTaskExecution:output_type -> google.protobuf.Empty
-	82, // [82:126] is the sub-list for method output_type
-	38, // [38:82] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	0,   // 0: kratos.office.v1.MailAccount.tls_mode:type_name -> kratos.office.v1.TlsMode
+	97,  // 1: kratos.office.v1.MailAccount.last_sync_at:type_name -> google.protobuf.Timestamp
+	97,  // 2: kratos.office.v1.MailAccount.created_at:type_name -> google.protobuf.Timestamp
+	0,   // 3: kratos.office.v1.MailAccount.smtp_tls:type_name -> kratos.office.v1.TlsMode
+	97,  // 4: kratos.office.v1.MailAccount.sync_since:type_name -> google.protobuf.Timestamp
+	0,   // 5: kratos.office.v1.CreateAccountRequest.tls_mode:type_name -> kratos.office.v1.TlsMode
+	0,   // 6: kratos.office.v1.CreateAccountRequest.smtp_tls:type_name -> kratos.office.v1.TlsMode
+	97,  // 7: kratos.office.v1.CreateAccountRequest.sync_since:type_name -> google.protobuf.Timestamp
+	0,   // 8: kratos.office.v1.UpdateAccountRequest.tls_mode:type_name -> kratos.office.v1.TlsMode
+	0,   // 9: kratos.office.v1.UpdateAccountRequest.smtp_tls:type_name -> kratos.office.v1.TlsMode
+	1,   // 10: kratos.office.v1.ListAccountsResponse.items:type_name -> kratos.office.v1.MailAccount
+	97,  // 11: kratos.office.v1.MailMessage.created_at:type_name -> google.protobuf.Timestamp
+	97,  // 12: kratos.office.v1.MailMessage.send_at:type_name -> google.protobuf.Timestamp
+	9,   // 13: kratos.office.v1.ListMessagesResponse.items:type_name -> kratos.office.v1.MailMessage
+	9,   // 14: kratos.office.v1.MailMessageDetail.message:type_name -> kratos.office.v1.MailMessage
+	16,  // 15: kratos.office.v1.MailboxSummary.accounts:type_name -> kratos.office.v1.MailAccountUnread
+	15,  // 16: kratos.office.v1.MailboxSummary.labels:type_name -> kratos.office.v1.MailLabelCount
+	21,  // 17: kratos.office.v1.SuggestContactsResponse.items:type_name -> kratos.office.v1.MailContact
+	21,  // 18: kratos.office.v1.ListContactsResponse.items:type_name -> kratos.office.v1.MailContact
+	0,   // 19: kratos.office.v1.MailProviderInfo.imap_tls:type_name -> kratos.office.v1.TlsMode
+	0,   // 20: kratos.office.v1.MailProviderInfo.smtp_tls:type_name -> kratos.office.v1.TlsMode
+	37,  // 21: kratos.office.v1.ListProvidersResponse.items:type_name -> kratos.office.v1.MailProviderInfo
+	0,   // 22: kratos.office.v1.TestAccountRequest.tls_mode:type_name -> kratos.office.v1.TlsMode
+	0,   // 23: kratos.office.v1.TestAccountRequest.smtp_tls:type_name -> kratos.office.v1.TlsMode
+	42,  // 24: kratos.office.v1.SaveDraftRequest.attachments:type_name -> kratos.office.v1.OutgoingAttachment
+	46,  // 25: kratos.office.v1.ListAttachmentsResponse.items:type_name -> kratos.office.v1.MailAttachment
+	42,  // 26: kratos.office.v1.SendMailRequest.attachments:type_name -> kratos.office.v1.OutgoingAttachment
+	97,  // 27: kratos.office.v1.SendMailRequest.send_at:type_name -> google.protobuf.Timestamp
+	97,  // 28: kratos.office.v1.OfficeTask.created_at:type_name -> google.protobuf.Timestamp
+	97,  // 29: kratos.office.v1.OfficeTask.updated_at:type_name -> google.protobuf.Timestamp
+	97,  // 30: kratos.office.v1.OfficeTask.due_at:type_name -> google.protobuf.Timestamp
+	64,  // 31: kratos.office.v1.ListOfficeTasksResponse.items:type_name -> kratos.office.v1.OfficeTask
+	97,  // 32: kratos.office.v1.CreateOfficeTaskRequest.due_at:type_name -> google.protobuf.Timestamp
+	97,  // 33: kratos.office.v1.UpdateOfficeTaskRequest.due_at:type_name -> google.protobuf.Timestamp
+	97,  // 34: kratos.office.v1.OfficeTaskFile.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 35: kratos.office.v1.ListOfficeTaskFilesResponse.items:type_name -> kratos.office.v1.OfficeTaskFile
+	97,  // 36: kratos.office.v1.OfficeTaskExecution.created_at:type_name -> google.protobuf.Timestamp
+	77,  // 37: kratos.office.v1.ListOfficeTaskExecutionsResponse.items:type_name -> kratos.office.v1.OfficeTaskExecution
+	97,  // 38: kratos.office.v1.OfficeProjectMilestone.target_date:type_name -> google.protobuf.Timestamp
+	97,  // 39: kratos.office.v1.OfficeProjectMilestone.done_at:type_name -> google.protobuf.Timestamp
+	97,  // 40: kratos.office.v1.OfficeProjectMilestone.created_at:type_name -> google.protobuf.Timestamp
+	97,  // 41: kratos.office.v1.OfficeProject.start_date:type_name -> google.protobuf.Timestamp
+	97,  // 42: kratos.office.v1.OfficeProject.target_date:type_name -> google.protobuf.Timestamp
+	97,  // 43: kratos.office.v1.OfficeProject.completed_at:type_name -> google.protobuf.Timestamp
+	82,  // 44: kratos.office.v1.OfficeProject.milestones:type_name -> kratos.office.v1.OfficeProjectMilestone
+	97,  // 45: kratos.office.v1.OfficeProject.created_at:type_name -> google.protobuf.Timestamp
+	97,  // 46: kratos.office.v1.OfficeProject.updated_at:type_name -> google.protobuf.Timestamp
+	83,  // 47: kratos.office.v1.ListOfficeProjectsResponse.items:type_name -> kratos.office.v1.OfficeProject
+	97,  // 48: kratos.office.v1.CreateOfficeProjectMilestoneInput.target_date:type_name -> google.protobuf.Timestamp
+	97,  // 49: kratos.office.v1.CreateOfficeProjectRequest.start_date:type_name -> google.protobuf.Timestamp
+	97,  // 50: kratos.office.v1.CreateOfficeProjectRequest.target_date:type_name -> google.protobuf.Timestamp
+	87,  // 51: kratos.office.v1.CreateOfficeProjectRequest.milestones:type_name -> kratos.office.v1.CreateOfficeProjectMilestoneInput
+	97,  // 52: kratos.office.v1.UpdateOfficeProjectRequest.start_date:type_name -> google.protobuf.Timestamp
+	97,  // 53: kratos.office.v1.UpdateOfficeProjectRequest.target_date:type_name -> google.protobuf.Timestamp
+	97,  // 54: kratos.office.v1.SetOfficeProjectStageRequest.target_date:type_name -> google.protobuf.Timestamp
+	97,  // 55: kratos.office.v1.AddOfficeProjectMilestoneRequest.target_date:type_name -> google.protobuf.Timestamp
+	97,  // 56: kratos.office.v1.UpdateOfficeProjectMilestoneRequest.target_date:type_name -> google.protobuf.Timestamp
+	97,  // 57: kratos.office.v1.TriggerDigestRequest.since:type_name -> google.protobuf.Timestamp
+	98,  // 58: kratos.office.v1.OfficeMailService.ListAccounts:input_type -> google.protobuf.Empty
+	2,   // 59: kratos.office.v1.OfficeMailService.CreateAccount:input_type -> kratos.office.v1.CreateAccountRequest
+	3,   // 60: kratos.office.v1.OfficeMailService.UpdateAccount:input_type -> kratos.office.v1.UpdateAccountRequest
+	5,   // 61: kratos.office.v1.OfficeMailService.DeleteAccount:input_type -> kratos.office.v1.DeleteAccountRequest
+	7,   // 62: kratos.office.v1.OfficeMailService.SyncAccount:input_type -> kratos.office.v1.SyncAccountRequest
+	10,  // 63: kratos.office.v1.OfficeMailService.ListMessages:input_type -> kratos.office.v1.ListMessagesRequest
+	12,  // 64: kratos.office.v1.OfficeMailService.GetMessage:input_type -> kratos.office.v1.GetMessageRequest
+	45,  // 65: kratos.office.v1.OfficeMailService.DeleteMessage:input_type -> kratos.office.v1.DeleteMessageRequest
+	47,  // 66: kratos.office.v1.OfficeMailService.ListAttachments:input_type -> kratos.office.v1.ListAttachmentsRequest
+	49,  // 67: kratos.office.v1.OfficeMailService.GetAttachment:input_type -> kratos.office.v1.GetAttachmentRequest
+	50,  // 68: kratos.office.v1.OfficeMailService.ImportEml:input_type -> kratos.office.v1.ImportEmlRequest
+	51,  // 69: kratos.office.v1.OfficeMailService.ExportEml:input_type -> kratos.office.v1.ExportEmlRequest
+	52,  // 70: kratos.office.v1.OfficeMailService.MailToTask:input_type -> kratos.office.v1.MailToTaskRequest
+	54,  // 71: kratos.office.v1.OfficeMailService.AttachmentToKnowledge:input_type -> kratos.office.v1.AttachmentToKnowledgeRequest
+	56,  // 72: kratos.office.v1.OfficeMailService.SendMail:input_type -> kratos.office.v1.SendMailRequest
+	43,  // 73: kratos.office.v1.OfficeMailService.SaveDraft:input_type -> kratos.office.v1.SaveDraftRequest
+	98,  // 74: kratos.office.v1.OfficeMailService.GetMailboxSummary:input_type -> google.protobuf.Empty
+	17,  // 75: kratos.office.v1.OfficeMailService.MarkMessages:input_type -> kratos.office.v1.MarkMessagesRequest
+	18,  // 76: kratos.office.v1.OfficeMailService.MarkAllRead:input_type -> kratos.office.v1.MarkAllReadRequest
+	19,  // 77: kratos.office.v1.OfficeMailService.ListThread:input_type -> kratos.office.v1.ListThreadRequest
+	20,  // 78: kratos.office.v1.OfficeMailService.SuggestContacts:input_type -> kratos.office.v1.SuggestContactsRequest
+	98,  // 79: kratos.office.v1.OfficeMailService.ListBlockedSenders:input_type -> google.protobuf.Empty
+	31,  // 80: kratos.office.v1.OfficeMailService.BlockSender:input_type -> kratos.office.v1.BlockSenderRequest
+	31,  // 81: kratos.office.v1.OfficeMailService.UnblockSender:input_type -> kratos.office.v1.BlockSenderRequest
+	35,  // 82: kratos.office.v1.OfficeMailService.PurgeMessages:input_type -> kratos.office.v1.PurgeMessagesRequest
+	38,  // 83: kratos.office.v1.OfficeMailService.DetectProvider:input_type -> kratos.office.v1.DetectProviderRequest
+	98,  // 84: kratos.office.v1.OfficeMailService.ListProviders:input_type -> google.protobuf.Empty
+	40,  // 85: kratos.office.v1.OfficeMailService.TestAccount:input_type -> kratos.office.v1.TestAccountRequest
+	95,  // 86: kratos.office.v1.OfficeMailService.TriggerDigest:input_type -> kratos.office.v1.TriggerDigestRequest
+	58,  // 87: kratos.office.v1.OfficeMailService.ClassifyMessage:input_type -> kratos.office.v1.ClassifyMessageRequest
+	60,  // 88: kratos.office.v1.OfficeMailService.GenerateReplyDraft:input_type -> kratos.office.v1.GenerateReplyDraftRequest
+	62,  // 89: kratos.office.v1.OfficeMailService.ComposeAssist:input_type -> kratos.office.v1.ComposeAssistRequest
+	23,  // 90: kratos.office.v1.OfficeMailService.ListContacts:input_type -> kratos.office.v1.ListContactsRequest
+	25,  // 91: kratos.office.v1.OfficeMailService.UpsertContact:input_type -> kratos.office.v1.UpsertContactRequest
+	26,  // 92: kratos.office.v1.OfficeMailService.DeleteContact:input_type -> kratos.office.v1.DeleteContactRequest
+	27,  // 93: kratos.office.v1.OfficeMailService.SyncContacts:input_type -> kratos.office.v1.SyncContactsRequest
+	29,  // 94: kratos.office.v1.OfficeMailService.ImportContacts:input_type -> kratos.office.v1.ImportContactsRequest
+	65,  // 95: kratos.office.v1.OfficeMailService.ListOfficeTasks:input_type -> kratos.office.v1.ListOfficeTasksRequest
+	67,  // 96: kratos.office.v1.OfficeMailService.CreateOfficeTask:input_type -> kratos.office.v1.CreateOfficeTaskRequest
+	68,  // 97: kratos.office.v1.OfficeMailService.SetOfficeTaskStatus:input_type -> kratos.office.v1.SetOfficeTaskStatusRequest
+	69,  // 98: kratos.office.v1.OfficeMailService.UpdateOfficeTask:input_type -> kratos.office.v1.UpdateOfficeTaskRequest
+	70,  // 99: kratos.office.v1.OfficeMailService.AssignOfficeTask:input_type -> kratos.office.v1.AssignOfficeTaskRequest
+	71,  // 100: kratos.office.v1.OfficeMailService.DeleteOfficeTask:input_type -> kratos.office.v1.DeleteOfficeTaskRequest
+	73,  // 101: kratos.office.v1.OfficeMailService.ListOfficeTaskFiles:input_type -> kratos.office.v1.ListOfficeTaskFilesRequest
+	75,  // 102: kratos.office.v1.OfficeMailService.UploadOfficeTaskFile:input_type -> kratos.office.v1.UploadOfficeTaskFileRequest
+	76,  // 103: kratos.office.v1.OfficeMailService.DownloadOfficeTaskFile:input_type -> kratos.office.v1.OfficeTaskFileRequest
+	76,  // 104: kratos.office.v1.OfficeMailService.DeleteOfficeTaskFile:input_type -> kratos.office.v1.OfficeTaskFileRequest
+	78,  // 105: kratos.office.v1.OfficeMailService.ListOfficeTaskExecutions:input_type -> kratos.office.v1.ListOfficeTaskExecutionsRequest
+	80,  // 106: kratos.office.v1.OfficeMailService.AddOfficeTaskExecution:input_type -> kratos.office.v1.AddOfficeTaskExecutionRequest
+	81,  // 107: kratos.office.v1.OfficeMailService.RemoveOfficeTaskExecution:input_type -> kratos.office.v1.OfficeTaskExecutionRequest
+	84,  // 108: kratos.office.v1.OfficeMailService.ListOfficeProjects:input_type -> kratos.office.v1.ListOfficeProjectsRequest
+	86,  // 109: kratos.office.v1.OfficeMailService.GetOfficeProject:input_type -> kratos.office.v1.GetOfficeProjectRequest
+	88,  // 110: kratos.office.v1.OfficeMailService.CreateOfficeProject:input_type -> kratos.office.v1.CreateOfficeProjectRequest
+	89,  // 111: kratos.office.v1.OfficeMailService.UpdateOfficeProject:input_type -> kratos.office.v1.UpdateOfficeProjectRequest
+	90,  // 112: kratos.office.v1.OfficeMailService.SetOfficeProjectStage:input_type -> kratos.office.v1.SetOfficeProjectStageRequest
+	91,  // 113: kratos.office.v1.OfficeMailService.DeleteOfficeProject:input_type -> kratos.office.v1.DeleteOfficeProjectRequest
+	92,  // 114: kratos.office.v1.OfficeMailService.AddOfficeProjectMilestone:input_type -> kratos.office.v1.AddOfficeProjectMilestoneRequest
+	93,  // 115: kratos.office.v1.OfficeMailService.UpdateOfficeProjectMilestone:input_type -> kratos.office.v1.UpdateOfficeProjectMilestoneRequest
+	94,  // 116: kratos.office.v1.OfficeMailService.DeleteOfficeProjectMilestone:input_type -> kratos.office.v1.DeleteOfficeProjectMilestoneRequest
+	6,   // 117: kratos.office.v1.OfficeMailService.ListAccounts:output_type -> kratos.office.v1.ListAccountsResponse
+	1,   // 118: kratos.office.v1.OfficeMailService.CreateAccount:output_type -> kratos.office.v1.MailAccount
+	1,   // 119: kratos.office.v1.OfficeMailService.UpdateAccount:output_type -> kratos.office.v1.MailAccount
+	98,  // 120: kratos.office.v1.OfficeMailService.DeleteAccount:output_type -> google.protobuf.Empty
+	8,   // 121: kratos.office.v1.OfficeMailService.SyncAccount:output_type -> kratos.office.v1.SyncAccountResponse
+	11,  // 122: kratos.office.v1.OfficeMailService.ListMessages:output_type -> kratos.office.v1.ListMessagesResponse
+	13,  // 123: kratos.office.v1.OfficeMailService.GetMessage:output_type -> kratos.office.v1.MailMessageDetail
+	98,  // 124: kratos.office.v1.OfficeMailService.DeleteMessage:output_type -> google.protobuf.Empty
+	48,  // 125: kratos.office.v1.OfficeMailService.ListAttachments:output_type -> kratos.office.v1.ListAttachmentsResponse
+	99,  // 126: kratos.office.v1.OfficeMailService.GetAttachment:output_type -> google.api.HttpBody
+	9,   // 127: kratos.office.v1.OfficeMailService.ImportEml:output_type -> kratos.office.v1.MailMessage
+	99,  // 128: kratos.office.v1.OfficeMailService.ExportEml:output_type -> google.api.HttpBody
+	53,  // 129: kratos.office.v1.OfficeMailService.MailToTask:output_type -> kratos.office.v1.MailToTaskResponse
+	55,  // 130: kratos.office.v1.OfficeMailService.AttachmentToKnowledge:output_type -> kratos.office.v1.AttachmentToKnowledgeResponse
+	57,  // 131: kratos.office.v1.OfficeMailService.SendMail:output_type -> kratos.office.v1.SendMailResponse
+	44,  // 132: kratos.office.v1.OfficeMailService.SaveDraft:output_type -> kratos.office.v1.SaveDraftResponse
+	14,  // 133: kratos.office.v1.OfficeMailService.GetMailboxSummary:output_type -> kratos.office.v1.MailboxSummary
+	34,  // 134: kratos.office.v1.OfficeMailService.MarkMessages:output_type -> kratos.office.v1.MarkMessagesResponse
+	34,  // 135: kratos.office.v1.OfficeMailService.MarkAllRead:output_type -> kratos.office.v1.MarkMessagesResponse
+	11,  // 136: kratos.office.v1.OfficeMailService.ListThread:output_type -> kratos.office.v1.ListMessagesResponse
+	22,  // 137: kratos.office.v1.OfficeMailService.SuggestContacts:output_type -> kratos.office.v1.SuggestContactsResponse
+	33,  // 138: kratos.office.v1.OfficeMailService.ListBlockedSenders:output_type -> kratos.office.v1.ListBlockedSendersResponse
+	32,  // 139: kratos.office.v1.OfficeMailService.BlockSender:output_type -> kratos.office.v1.BlockSenderResponse
+	98,  // 140: kratos.office.v1.OfficeMailService.UnblockSender:output_type -> google.protobuf.Empty
+	36,  // 141: kratos.office.v1.OfficeMailService.PurgeMessages:output_type -> kratos.office.v1.PurgeMessagesResponse
+	37,  // 142: kratos.office.v1.OfficeMailService.DetectProvider:output_type -> kratos.office.v1.MailProviderInfo
+	39,  // 143: kratos.office.v1.OfficeMailService.ListProviders:output_type -> kratos.office.v1.ListProvidersResponse
+	41,  // 144: kratos.office.v1.OfficeMailService.TestAccount:output_type -> kratos.office.v1.TestAccountResponse
+	96,  // 145: kratos.office.v1.OfficeMailService.TriggerDigest:output_type -> kratos.office.v1.TriggerDigestResponse
+	59,  // 146: kratos.office.v1.OfficeMailService.ClassifyMessage:output_type -> kratos.office.v1.ClassifyMessageResponse
+	61,  // 147: kratos.office.v1.OfficeMailService.GenerateReplyDraft:output_type -> kratos.office.v1.GenerateReplyDraftResponse
+	63,  // 148: kratos.office.v1.OfficeMailService.ComposeAssist:output_type -> kratos.office.v1.ComposeAssistResponse
+	24,  // 149: kratos.office.v1.OfficeMailService.ListContacts:output_type -> kratos.office.v1.ListContactsResponse
+	21,  // 150: kratos.office.v1.OfficeMailService.UpsertContact:output_type -> kratos.office.v1.MailContact
+	98,  // 151: kratos.office.v1.OfficeMailService.DeleteContact:output_type -> google.protobuf.Empty
+	28,  // 152: kratos.office.v1.OfficeMailService.SyncContacts:output_type -> kratos.office.v1.SyncContactsResponse
+	30,  // 153: kratos.office.v1.OfficeMailService.ImportContacts:output_type -> kratos.office.v1.ImportContactsResponse
+	66,  // 154: kratos.office.v1.OfficeMailService.ListOfficeTasks:output_type -> kratos.office.v1.ListOfficeTasksResponse
+	64,  // 155: kratos.office.v1.OfficeMailService.CreateOfficeTask:output_type -> kratos.office.v1.OfficeTask
+	64,  // 156: kratos.office.v1.OfficeMailService.SetOfficeTaskStatus:output_type -> kratos.office.v1.OfficeTask
+	64,  // 157: kratos.office.v1.OfficeMailService.UpdateOfficeTask:output_type -> kratos.office.v1.OfficeTask
+	64,  // 158: kratos.office.v1.OfficeMailService.AssignOfficeTask:output_type -> kratos.office.v1.OfficeTask
+	98,  // 159: kratos.office.v1.OfficeMailService.DeleteOfficeTask:output_type -> google.protobuf.Empty
+	74,  // 160: kratos.office.v1.OfficeMailService.ListOfficeTaskFiles:output_type -> kratos.office.v1.ListOfficeTaskFilesResponse
+	72,  // 161: kratos.office.v1.OfficeMailService.UploadOfficeTaskFile:output_type -> kratos.office.v1.OfficeTaskFile
+	99,  // 162: kratos.office.v1.OfficeMailService.DownloadOfficeTaskFile:output_type -> google.api.HttpBody
+	98,  // 163: kratos.office.v1.OfficeMailService.DeleteOfficeTaskFile:output_type -> google.protobuf.Empty
+	79,  // 164: kratos.office.v1.OfficeMailService.ListOfficeTaskExecutions:output_type -> kratos.office.v1.ListOfficeTaskExecutionsResponse
+	77,  // 165: kratos.office.v1.OfficeMailService.AddOfficeTaskExecution:output_type -> kratos.office.v1.OfficeTaskExecution
+	98,  // 166: kratos.office.v1.OfficeMailService.RemoveOfficeTaskExecution:output_type -> google.protobuf.Empty
+	85,  // 167: kratos.office.v1.OfficeMailService.ListOfficeProjects:output_type -> kratos.office.v1.ListOfficeProjectsResponse
+	83,  // 168: kratos.office.v1.OfficeMailService.GetOfficeProject:output_type -> kratos.office.v1.OfficeProject
+	83,  // 169: kratos.office.v1.OfficeMailService.CreateOfficeProject:output_type -> kratos.office.v1.OfficeProject
+	83,  // 170: kratos.office.v1.OfficeMailService.UpdateOfficeProject:output_type -> kratos.office.v1.OfficeProject
+	83,  // 171: kratos.office.v1.OfficeMailService.SetOfficeProjectStage:output_type -> kratos.office.v1.OfficeProject
+	98,  // 172: kratos.office.v1.OfficeMailService.DeleteOfficeProject:output_type -> google.protobuf.Empty
+	82,  // 173: kratos.office.v1.OfficeMailService.AddOfficeProjectMilestone:output_type -> kratos.office.v1.OfficeProjectMilestone
+	82,  // 174: kratos.office.v1.OfficeMailService.UpdateOfficeProjectMilestone:output_type -> kratos.office.v1.OfficeProjectMilestone
+	98,  // 175: kratos.office.v1.OfficeMailService.DeleteOfficeProjectMilestone:output_type -> google.protobuf.Empty
+	117, // [117:176] is the sub-list for method output_type
+	58,  // [58:117] is the sub-list for method input_type
+	58,  // [58:58] is the sub-list for extension type_name
+	58,  // [58:58] is the sub-list for extension extendee
+	0,   // [0:58] is the sub-list for field type_name
 }
 
 func init() { file_kratos_office_v1_mail_proto_init() }
@@ -5773,14 +8108,17 @@ func file_kratos_office_v1_mail_proto_init() {
 	}
 	file_kratos_office_v1_mail_proto_msgTypes[2].OneofWrappers = []any{}
 	file_kratos_office_v1_mail_proto_msgTypes[16].OneofWrappers = []any{}
-	file_kratos_office_v1_mail_proto_msgTypes[58].OneofWrappers = []any{}
+	file_kratos_office_v1_mail_proto_msgTypes[68].OneofWrappers = []any{}
+	file_kratos_office_v1_mail_proto_msgTypes[88].OneofWrappers = []any{}
+	file_kratos_office_v1_mail_proto_msgTypes[89].OneofWrappers = []any{}
+	file_kratos_office_v1_mail_proto_msgTypes[92].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kratos_office_v1_mail_proto_rawDesc), len(file_kratos_office_v1_mail_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   73,
+			NumMessages:   96,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -25,9 +25,20 @@ type evalRow struct {
 	Gold      map[string]string `json:"gold,omitempty"`
 	Incumbent map[string]string `json:"incumbent,omitempty"`
 	Tag       string            `json:"tag,omitempty"`
+	// Group keeps related rows (for example variants of one coding task) on
+	// the same side of the fit / evaluation split; empty means the row id.
+	Group string `json:"group,omitempty"`
 	// TeacherProbs is filled by `jevtool label`: the teacher's vote share per
 	// option, per question.
 	TeacherProbs map[string]map[string]float64 `json:"teacher_probs,omitempty"`
+}
+
+// splitKey is the key SplitFit uses for this row.
+func (r evalRow) splitKey() string {
+	if g := strings.TrimSpace(r.Group); g != "" {
+		return g
+	}
+	return r.ID
 }
 
 func (r evalRow) questionIDs() []string {
@@ -264,7 +275,7 @@ func evalOneRow(dec decide.Decider, r evalRow, variants map[string]decide.Questi
 			return nil, fmt.Errorf("endpoint did not return real probabilities")
 		}
 		out = append(out, decide.EvalSample{
-			RowID: r.ID, QuestionID: id, Gold: r.Gold[id], Incumbent: r.Incumbent[id],
+			RowID: r.splitKey(), QuestionID: id, Gold: r.Gold[id], Incumbent: r.Incumbent[id],
 			Primary: a.Probabilities, Reversed: b.Probabilities, LatencyMS: lat, Tag: r.Tag,
 		})
 	}

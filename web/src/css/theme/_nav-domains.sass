@@ -440,31 +440,59 @@ html body .app-domain-tabs__actions
 html body .app-domain-tabs__list,
 html body .app-domain-tabs__sub
   display: flex
-  gap: calc(var(--nt-space-1) / 2)
   margin: 0
   padding: 0
   list-style: none
+
+html body .app-domain-tabs__list
+  gap: var(--nt-space-2)
+
+html body .app-domain-tabs__sub
+  gap: calc(var(--nt-space-1) / 2)
+
+html body .app-domain-tabs__item
+  display: flex
+
+html body .app-domain-tabs__list--dragging
+  user-select: none
+
+  .app-domain-tabs__tab
+    cursor: grabbing
 
 html body .app-domain-tabs__tab
   position: relative
   display: inline-flex
   align-items: center
+  justify-content: center
   gap: var(--nt-space-1)
+  min-width: 78px
   min-height: 42px
-  padding: 0 var(--nt-space-3)
+  padding: 0 var(--nt-space-5)
   color: var(--nt-text-2)
   font-size: var(--nt-fs-body)
   text-decoration: none
   white-space: nowrap
-  transition: color var(--nt-transition)
+  user-select: none
+  -webkit-user-drag: none
+  transition: color var(--nt-transition), background var(--nt-transition), transform var(--nt-transition)
 
   &:hover
     color: var(--nt-text-0)
+    background: var(--nt-tile-hover)
 
   &:focus-visible
     outline: var(--focus-ring)
     outline-offset: -4px
     border-radius: var(--nt-radius-s)
+
+html body .app-domain-tabs__tab--dragging
+  background: var(--nt-tab-active-bg)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-0)
+  box-shadow: var(--nt-shadow-depth)
+  transform: translateY(-1px)
+  cursor: grabbing
+  z-index: 2
 
 html body .app-domain-tabs__badge
   padding: 1px var(--nt-space-1)
@@ -482,9 +510,9 @@ html body .app-domain-tabs__tab--active
   &::after
     content: ''
     position: absolute
-    right: var(--nt-space-3)
+    right: var(--nt-space-4)
     bottom: 0
-    left: var(--nt-space-3)
+    left: var(--nt-space-4)
     height: 2px
     border-radius: var(--nt-radius-pill)
     background: var(--nt-accent)
@@ -728,6 +756,17 @@ html body .app-dock__agent-btn
     outline: var(--focus-ring)
     outline-offset: 2px
 
+html body .app-dock__agent-logo
+  width: 16px
+  height: 16px
+  border-radius: var(--nt-radius-s)
+  object-fit: cover
+  flex: none
+
+html body .app-dock__proj-select
+  flex: 0 1 auto
+  max-width: 148px
+
 html body .app-dock__hist-btn
   display: inline-flex
   flex: 0 1 auto
@@ -901,6 +940,7 @@ html body .app-dock__chat-acts
   flex: none
   align-items: center
   gap: calc(var(--nt-space-1) / 2)
+  margin-left: auto
 
 html body .app-dock__head-icon
   display: grid
@@ -1390,6 +1430,47 @@ html body .app-dock__icon-btn
   &:disabled
     opacity: 0.45
     cursor: not-allowed
+
+html body .app-dock__assign-wrap
+  display: inline-flex
+  flex: none
+  align-items: center
+  gap: 2px
+
+html body .app-dock__assign--picked
+  width: auto
+  max-width: 148px
+  padding: 0 var(--nt-space-2)
+  display: inline-flex
+  align-items: center
+  gap: 5px
+  background: var(--nt-accent-soft)
+  border-color: var(--nt-accent-border)
+  color: var(--nt-accent)
+
+html body .app-dock__assign-name
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  color: var(--nt-text-0)
+
+html body .app-dock__assign-clear
+  display: grid
+  place-items: center
+  width: 20px
+  height: 20px
+  padding: 0
+  border: 0
+  border-radius: var(--nt-radius-pill)
+  background: transparent
+  color: var(--nt-text-3)
+  cursor: pointer
+
+  &:hover
+    background: var(--nt-tile-hover)
+    color: var(--nt-danger)
 
 // 发送按钮：32×32px 同心圆座；空置时微凹柔和不抢戏，可发送时实色冰青点亮，图标光学重心校准居中
 html body .app-dock__send

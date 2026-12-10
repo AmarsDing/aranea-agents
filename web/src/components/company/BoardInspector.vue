@@ -5,6 +5,9 @@
   -->
   <aside class="kb-insp" role="region" :aria-labelledby="headId" @keydown.esc.stop="emit('close')">
     <header class="kb-insp__head">
+      <span class="kb-insp__avatar" :class="`kb-insp__avatar--${detail.state}`" aria-hidden="true">
+        <q-icon :name="detailIcon" size="18px" />
+      </span>
       <div class="kb-insp__titles">
         <span class="kb-insp__kicker">{{ detail.kicker }}</span>
         <h2 :id="headId" ref="headEl" class="kb-insp__title" tabindex="-1">{{ detail.title }}</h2>
@@ -14,8 +17,29 @@
     </header>
 
     <div class="kb-insp__body">
-      <p class="kb-insp__now">{{ detail.now }}</p>
+      <div class="kb-insp__banner" :class="`kb-insp__banner--${detail.state}`">
+        <span class="kb-dot" :class="`kb-dot--${detail.state}`" aria-hidden="true" />
+        <p class="kb-insp__now">{{ detail.now }}</p>
+      </div>
       <BoardLoop :loop="detail.loop" />
+
+      <div class="kb-insp__actions">
+        <q-btn
+          v-for="(action, index) in detail.actions"
+          :key="action.to ?? action.label"
+          no-caps
+          dense
+          :unelevated="index === 0"
+          :outline="index > 0"
+          :color="index === 0 ? 'primary' : undefined"
+          :text-color="index === 0 ? 'dark' : undefined"
+          :icon="action.icon"
+          class="kb-insp__act-btn"
+          :label="action.label"
+          :to="action.to"
+          @click="action.run?.()"
+        />
+      </div>
 
       <section v-if="detail.report" class="kb-insp__sec kb-insp__report">
         <h3>{{ t('company.gm.reportTitle', { at: time(detail.report.at) }) }}</h3>
@@ -32,26 +56,11 @@
       </section>
 
       <dl class="kb-insp__facts">
-        <template v-for="fact in detail.facts" :key="fact.label">
+        <div v-for="fact in detail.facts" :key="fact.label" class="kb-insp__fact-card">
           <dt>{{ fact.label }}</dt>
           <dd :class="{ 'kb-mono': fact.mono }">{{ fact.value }}</dd>
-        </template>
+        </div>
       </dl>
-
-      <div class="kb-insp__actions">
-        <q-btn
-          v-for="(action, index) in detail.actions"
-          :key="action.to ?? action.label"
-          no-caps
-          dense
-          :unelevated="index === 0"
-          :outline="index > 0"
-          color="primary"
-          :label="action.label"
-          :to="action.to"
-          @click="action.run?.()"
-        />
-      </div>
 
       <section v-if="detail.waiting.length" class="kb-insp__sec">
         <h3>{{ t('company.sec.waiting', { n: detail.waiting.length }) }}</h3>
@@ -104,7 +113,7 @@
       <section v-if="detail.children.length" class="kb-insp__sec">
         <h3>{{ detail.childrenTitle }}</h3>
         <ul class="kb-insp__list">
-          <li v-for="child in detail.children" :key="child.id">
+          <li v-for="child in detail.children" :key="child.id" class="kb-insp__child-row">
             <button type="button" class="kb-insp__item" @click="emit('select', child.id)">
               <span class="kb-dot" :class="`kb-dot--${child.state}`" aria-hidden="true" />
               <span class="kb-insp__item-title">{{ child.name }}</span>
@@ -116,6 +125,15 @@
                 {{ child.value }}
               </span>
             </button>
+            <router-link
+              v-if="child.agentId"
+              class="kb-insp__quick-chat"
+              :to="chat(child.agentId)"
+              :title="t('company.openChat')"
+              :aria-label="t('company.openChat')"
+            >
+              <q-icon name="forum" size="14px" />
+            </router-link>
           </li>
         </ul>
       </section>
@@ -123,7 +141,6 @@
       <p v-if="partial.length" class="kb-insp__foot">
         {{ t('company.partial', { sources: partial.map((s) => t(`company.source.${s}`)).join('、') }) }}
       </p>
-      <p class="kb-insp__foot">{{ t('company.footnote') }}</p>
     </div>
   </aside>
 </template>
@@ -156,7 +173,7 @@ import {
 const LIST_LIMIT = 6;
 
 type Fact = { label: string; value: string; mono?: boolean };
-type Child = { id: string; name: string; state: NodeState; value: string };
+type Child = { id: string; name: string; state: NodeState; value: string; agentId?: string };
 type Signal = { id: string; level: string; text: string; to: string };
 type Detail = {
   kicker: string;
@@ -166,7 +183,7 @@ type Detail = {
   loop: Loop;
   facts: Fact[];
   /** to = 跳转；run = 当场做（打开交办面板） */
-  actions: { label: string; to?: string; run?: () => void }[];
+  actions: { label: string; icon?: string; to?: string; run?: () => void }[];
   waiting: InboxInput[];
   work: WorkInput[];
   signals: Signal[];
@@ -297,11 +314,12 @@ function companyDetail(co: CompanyNode): Detail {
     actions: [
       {
         label: t('domains.boardLoop.assignToLead'),
+        icon: 'send',
         run: () => openAssign(co.ceo ? { to: 'agent', prefer: `agent:${co.ceo.id}` } : { to: 'spirit' }),
       },
-      ...(co.loop.waiting > 0 ? [{ label: t('company.goDecide'), to: '/workbench' }] : []),
-      ...(co.ceo ? [{ label: t('company.askCeo'), to: chat(co.ceo.id) }] : []),
-      { label: t('company.goOrg'), to: '/settings/organization' },
+      ...(co.ceo ? [{ label: t('company.askCeo'), icon: 'forum', to: chat(co.ceo.id) }] : []),
+      ...(co.loop.waiting > 0 ? [{ label: t('company.goDecide'), icon: 'gavel', to: '/workbench' }] : []),
+      { label: t('company.goOrg'), icon: 'account_tree', to: '/settings/organization' },
     ],
     waiting: co.waitingItems,
     work: co.workItems,
@@ -346,10 +364,11 @@ function deptDetail(co: CompanyNode, d: DeptNode): Detail {
     actions: [
       {
         label: t('domains.boardLoop.assignToLead'),
+        icon: 'send',
         run: () => openAssign(d.lead ? { to: 'agent', prefer: `agent:${d.lead.id}` } : { to: 'spirit' }),
       },
-      ...(d.loop.waiting > 0 ? [{ label: t('company.goDecide'), to: '/workbench' }] : []),
-      ...(d.lead ? [{ label: t('company.askLead'), to: chat(d.lead.id) }] : []),
+      ...(d.lead ? [{ label: t('company.askLead'), icon: 'forum', to: chat(d.lead.id) }] : []),
+      ...(d.loop.waiting > 0 ? [{ label: t('company.goDecide'), icon: 'gavel', to: '/workbench' }] : []),
     ],
     waiting: d.waitingItems,
     work: d.workItems,
@@ -362,6 +381,7 @@ function deptDetail(co: CompanyNode, d: DeptNode): Detail {
       name: a.name,
       state: a.state,
       value: agentValue(a),
+      agentId: a.id,
     })),
   };
 }
@@ -384,10 +404,10 @@ function agentDetail(co: CompanyNode, d: DeptNode | undefined, a: BoardAgent): D
       },
     ],
     actions: [
-      { label: t('company.assignTo'), run: () => openAssign({ to: 'agent', prefer: `agent:${a.id}` }) },
-      { label: t('company.openChat'), to: chat(a.id) },
-      ...(a.loop.waiting > 0 ? [{ label: t('company.goDecide'), to: '/workbench' }] : []),
-      { label: t('company.agentSettings'), to: `/agents/${encodeURIComponent(a.id)}/settings` },
+      { label: t('company.openChat'), icon: 'forum', to: chat(a.id) },
+      { label: t('company.assignTo'), icon: 'send', run: () => openAssign({ to: 'agent', prefer: `agent:${a.id}` }) },
+      ...(a.loop.waiting > 0 ? [{ label: t('company.goDecide'), icon: 'gavel', to: '/workbench' }] : []),
+      { label: t('company.agentSettings'), icon: 'tune', to: `/agents/${encodeURIComponent(a.id)}/settings` },
     ],
     waiting: a.waitingItems,
     work: a.workItems,
@@ -444,6 +464,14 @@ function meDetail(): Detail {
     })),
   };
 }
+
+const detailIcon = computed(() => {
+  const [kind] = props.selected.split(':');
+  if (kind === 'co') return 'corporate_fare';
+  if (kind === 'dept') return 'account_tree';
+  if (kind === 'agent') return 'smart_toy';
+  return 'person';
+});
 
 const detail = computed<Detail>(() => {
   const [kind, coId, deptId, agentId] = props.selected.split(':');

@@ -24,3 +24,16 @@ export async function fetchVoiceAvailability(): Promise<boolean | null> {
     return null;
   }
 }
+
+/**
+ * 仅探测流式 ASR 听写可用性（聊天输入框麦克风听写无需 TTS）。
+ * 返回 null = 探测异常。
+ */
+export async function fetchAsrAvailability(): Promise<boolean | null> {
+  try {
+    const { data } = await kratosApi.get<VoiceStatusResponse>('/v1/voice/status');
+    return data.asr_available === true;
+  } catch {
+    return null;
+  }
+}

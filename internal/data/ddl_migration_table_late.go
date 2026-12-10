@@ -800,4 +800,12 @@ var ddlMigrationsLate = []ddlMigration{
 	// 20261380 llmgateway_key_purpose（多套餐汇聚 P0）：虚拟密钥加用途列，编码套餐只给
 	// 编码命令行的密钥用；空值 = 平台自己的 Agent。20261373–20261379 留给并行会话。幂等。
 	{Version: 20261380, Name: "llmgateway_key_purpose", SQL: "sql/migrations/20261380_llmgateway_key_purpose.sql"},
+	// 20261381 office_projects（工作台 › 项目）：新增 office_projects（五阶段 + 三态健康度双维度）、
+	// office_project_milestones（里程碑）、office_project_seeds（首次示例幂等记账），
+	// 以及 office_tasks.project_id 关联列。幂等。
+	{Version: 20261381, Name: "office_projects", SQL: "sql/migrations/20261381_office_projects.sql"},
+	// 20261382 office_project_seed_v2：示例账本增加 seed_version 列，增量补齐覆盖全五阶段的 8 条模拟项目。幂等。
+	{Version: 20261382, Name: "office_project_seed_v2", SQL: "sql/migrations/20261382_office_project_seed_v2.sql"},
+	// 20261383 office_mail_contacts_and_bcc：邮件写信通讯录联系人表（office_mail_contacts）与密送列（bcc_addrs）。幂等。
+	{Version: 20261383, Name: "office_mail_contacts_and_bcc", SQL: "sql/migrations/20261383_office_mail_contacts_and_bcc.sql"},
 }

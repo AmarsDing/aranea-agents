@@ -10,9 +10,9 @@ services:
 
   web:
     depends_on: !reset []
-    # nginx.conf 里的上游名字 aranea-admin 不改，让它指向宿主机（后端在 127.0.0.1:8810）
+    # nginx.conf 里的上游名字 aranea-admin 不改，让它指向宿主机（后端在 127.0.0.1:9320）
     extra_hosts:
       - "aranea-admin:host-gateway"
-    # 用仓库里的 nginx.conf（含 /v1/fleet/cli 的拒绝规则），改它不必重建 web 镜像
+    # 使用 gen-config.ps1 -Target host 生成的宿主机反代配置（含 /v1/fleet/cli 拒绝规则及 :9320 端口）
     volumes:
-      - ./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./docker/volumes/host/nginx.conf:/etc/nginx/conf.d/default.conf:ro

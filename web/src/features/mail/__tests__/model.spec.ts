@@ -1,22 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import type { MailMessageRow } from '../../office/types';
 import {
+  accountAddress,
+  accountSubLabel,
   attachmentSrcdoc,
   avatarTone,
   countBlockedImages,
   dateGroup,
   displayName,
   fileBadge,
+  formatAddr,
   groupByDate,
   initial,
+  isValidEmail,
   listTime,
   mailSrcdoc,
+  mentionsAttachmentWithoutFiles,
   parseAddr,
+  parseRecipientChips,
   prefixedSubject,
   previewKind,
   quotedOriginal,
   replyRecipients,
   splitAddrs,
+  splitComposeBodyParts,
   syncSinceFor,
 } from '../model';
 
@@ -140,5 +147,37 @@ describe('mail model', () => {
     const doc = attachmentSrcdoc('<script>x()</script><img src="https://t.example/a.png">');
     expect(doc).toContain("default-src 'none'");
     expect(doc).toContain('img-src data:;');
+  });
+
+  it('邮箱账户展示：优先显示邮箱账号地址，有独立显示名时作为副标签', () => {
+    expect(accountAddress({ email: 'alice@126.com', username: 'alice', name: '网易 126 邮箱' })).toBe('alice@126.com');
+    expect(accountSubLabel({ email: 'alice@126.com', username: 'alice', name: '网易 126 邮箱' })).toBe('网易 126 邮箱');
+    expect(accountSubLabel({ email: 'alice@126.com', username: 'alice@126.com', name: 'ALICE@126.COM' })).toBe('');
+    expect(accountAddress({ email: '', username: 'bob@company.com', name: '阿里企业邮' })).toBe('bob@company.com');
+  });
+
+  it('胶囊收件人解析、去重、语法校验与发信前防漏检', () => {
+    expect(isValidEmail('alice@126.com')).toBe(true);
+    expect(isValidEmail('bad-email')).toBe(false);
+    expect(formatAddr('Li, Zhuo', 'li@partner.cn')).toBe('"Li, Zhuo" <li@partner.cn>');
+
+    const chips = parseRecipientChips('李卓 <li@partner.cn>, LI@partner.cn; invalid_addr\n王敏 <wm@company.cn>');
+    expect(chips).toHaveLength(3);
+    expect(chips[0]).toMatchObject({ name: '李卓', address: 'li@partner.cn', valid: true });
+    expect(chips[1]).toMatchObject({ raw: 'invalid_addr', valid: false });
+    expect(chips[2]).toMatchObject({ name: '王敏', address: 'wm@company.cn', valid: true });
+
+    // 正文提及附件且附件数为 0 时触发提醒；仅在 > 引用原信中出现时不误报
+    expect(mentionsAttachmentWithoutFiles('修订版合同详见附件，请审阅。', 0)).toBe(true);
+    expect(mentionsAttachmentWithoutFiles('修订版合同详见附件，请审阅。', 1)).toBe(false);
+    expect(mentionsAttachmentWithoutFiles('好的，收到。\n> 详见附件', 0)).toBe(false);
+
+    // 拆分草稿正文、签名与引用原文，保证 AI 润色不覆盖签名与原信引用
+    const parts = splitComposeBodyParts(
+      '初稿正文\n\n-- \n张三 | 产品总监\n\n—— 原始邮件 ——\n发件人: li@x.cn\n\n> 你好',
+    );
+    expect(parts.draft).toBe('初稿正文');
+    expect(parts.signatureBlock).toBe('\n\n-- \n张三 | 产品总监');
+    expect(parts.quoteBlock).toContain('—— 原始邮件 ——');
   });
 });

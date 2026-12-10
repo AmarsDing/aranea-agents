@@ -414,6 +414,7 @@ export type MailMessage = {
   spam: boolean | undefined;
   labels: string[] | undefined;
   sendAt: wellKnownTimestamp | undefined;
+  bcc: string | undefined;
 };
 
 export type ListMessagesRequest = {
@@ -507,10 +508,67 @@ export type MailContact = {
   name: string | undefined;
   address: string | undefined;
   count: number | undefined;
+  id: string | undefined;
+  source: string | undefined;
+  company: string | undefined;
+  groupName: string | undefined;
+  note: string | undefined;
+  starred: boolean | undefined;
 };
 
 export type SuggestContactsResponse = {
   items: MailContact[] | undefined;
+};
+
+export type ListContactsRequest = {
+  q: string | undefined;
+  groupName: string | undefined;
+  includeSuggested: boolean | undefined;
+};
+
+export type ListContactsResponse = {
+  items: MailContact[] | undefined;
+};
+
+export type UpsertContactRequest = {
+  id: string | undefined;
+  name: string | undefined;
+  //
+  // Behaviors: REQUIRED
+  address: string | undefined;
+  company: string | undefined;
+  groupName: string | undefined;
+  note: string | undefined;
+  starred: boolean | undefined;
+};
+
+export type DeleteContactRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+};
+
+export type SyncContactsRequest = {
+  accountId: string | undefined;
+};
+
+export type SyncContactsResponse = {
+  importedCount: number | undefined;
+  carddavCount: number | undefined;
+  imapSentCount: number | undefined;
+  warnings: string[] | undefined;
+};
+
+export type ImportContactsRequest = {
+  filename: string | undefined;
+  //
+  // Behaviors: REQUIRED
+  content: string | undefined;
+  groupName: string | undefined;
+};
+
+export type ImportContactsResponse = {
+  importedCount: number | undefined;
 };
 
 export type BlockSenderRequest = {
@@ -611,6 +669,7 @@ export type SaveDraftRequest = {
   attachments: OutgoingAttachment[] | undefined;
   bodyHtml: string | undefined;
   excludeAttachmentIds: string[] | undefined;
+  bcc: string | undefined;
 };
 
 export type SaveDraftResponse = {
@@ -703,6 +762,7 @@ export type SendMailRequest = {
   bodyHtml: string | undefined;
   sendAt: wellKnownTimestamp | undefined;
   excludeAttachmentIds: string[] | undefined;
+  bcc: string | undefined;
 };
 
 export type SendMailResponse = {
@@ -736,6 +796,20 @@ export type GenerateReplyDraftResponse = {
   source: string | undefined;
 };
 
+export type ComposeAssistRequest = {
+  mode: string | undefined;
+  instruction: string | undefined;
+  subject: string | undefined;
+  body: string | undefined;
+  replyToId: string | undefined;
+};
+
+export type ComposeAssistResponse = {
+  subject: string | undefined;
+  body: string | undefined;
+  source: string | undefined;
+};
+
 // OfficeTask 个人任务（负责人是调用者本人；邮件转任务与手工新建同表）。
 export type OfficeTask = {
   id: string | undefined;
@@ -754,6 +828,7 @@ export type OfficeTask = {
   sessionId: string | undefined;
   dueAt: wellKnownTimestamp | undefined;
   fileCount: number | undefined;
+  projectId: string | undefined;
 };
 
 export type ListOfficeTasksRequest = {
@@ -761,6 +836,7 @@ export type ListOfficeTasksRequest = {
   limit: number | undefined;
   // 空 = 我的任务（manual + mail，且没派给 AI）；delegate = 派给了 AI 的；note = 随手记录
   source: string | undefined;
+  projectId: string | undefined;
 };
 
 export type ListOfficeTasksResponse = {
@@ -780,6 +856,7 @@ export type CreateOfficeTaskRequest = {
   assigneeId: string | undefined;
   assigneeName: string | undefined;
   dueAt: wellKnownTimestamp | undefined;
+  projectId: string | undefined;
 };
 
 export type SetOfficeTaskStatusRequest = {
@@ -800,6 +877,7 @@ export type UpdateOfficeTaskRequest = {
   body?: string;
   dueAt: wellKnownTimestamp | undefined;
   clearDue: boolean | undefined;
+  projectId?: string;
 };
 
 // AssignOfficeTaskRequest 派给 AI：assignee_kind 为 agent / team，带上承载会话；
@@ -903,6 +981,175 @@ export type OfficeTaskExecutionRequest = {
   id: string | undefined;
 };
 
+export type OfficeProjectMilestone = {
+  id: string | undefined;
+  projectId: string | undefined;
+  title: string | undefined;
+  targetDate: wellKnownTimestamp | undefined;
+  done: boolean | undefined;
+  doneAt: wellKnownTimestamp | undefined;
+  sortOrder: number | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+};
+
+export type OfficeProject = {
+  id: string | undefined;
+  code: string | undefined;
+  name: string | undefined;
+  // 项目类型：product_rd（产品研发）| business_ops（业务经营）| infra_internal（基建与内部专项）
+  category: string | undefined;
+  // 生命周期五阶段：planning（规划中）| active（进行中）| review（待验收）| paused（已暂停）| completed（已完成）
+  stage: string | undefined;
+  // 登记健康度：on_track（正常）| at_risk（有风险）| delayed（已延期）
+  health: string | undefined;
+  // 有效健康度（服务端叠加自动逾期判定后的最终健康状态：on_track | at_risk | delayed）
+  effectiveHealth: string | undefined;
+  // 逾期天数（未逾期或已暂停/已完成时为 0）
+  overdueDays: number | undefined;
+  // 优先级：urgent | high | normal
+  priority: string | undefined;
+  goal: string | undefined;
+  riskNote: string | undefined;
+  companyId: string | undefined;
+  companyName: string | undefined;
+  ownerKind: string | undefined;
+  ownerId: string | undefined;
+  ownerName: string | undefined;
+  codingProjectName: string | undefined;
+  repoPath: string | undefined;
+  progressPct: number | undefined;
+  effectiveProgressPct: number | undefined;
+  startDate: wellKnownTimestamp | undefined;
+  targetDate: wellKnownTimestamp | undefined;
+  completedAt: wellKnownTimestamp | undefined;
+  taskTotal: number | undefined;
+  taskDone: number | undefined;
+  taskDoing: number | undefined;
+  milestoneTotal: number | undefined;
+  milestoneDone: number | undefined;
+  milestones: OfficeProjectMilestone[] | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  updatedAt: wellKnownTimestamp | undefined;
+};
+
+export type ListOfficeProjectsRequest = {
+  stage: string | undefined;
+  health: string | undefined;
+  companyId: string | undefined;
+  category: string | undefined;
+  limit: number | undefined;
+};
+
+export type ListOfficeProjectsResponse = {
+  items: OfficeProject[] | undefined;
+};
+
+export type GetOfficeProjectRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+};
+
+export type CreateOfficeProjectMilestoneInput = {
+  //
+  // Behaviors: REQUIRED
+  title: string | undefined;
+  targetDate: wellKnownTimestamp | undefined;
+  done: boolean | undefined;
+};
+
+export type CreateOfficeProjectRequest = {
+  //
+  // Behaviors: REQUIRED
+  name: string | undefined;
+  code: string | undefined;
+  category: string | undefined;
+  stage: string | undefined;
+  health: string | undefined;
+  priority: string | undefined;
+  goal: string | undefined;
+  riskNote: string | undefined;
+  companyId: string | undefined;
+  companyName: string | undefined;
+  ownerKind: string | undefined;
+  ownerId: string | undefined;
+  ownerName: string | undefined;
+  codingProjectName: string | undefined;
+  repoPath: string | undefined;
+  progressPct: number | undefined;
+  startDate: wellKnownTimestamp | undefined;
+  targetDate: wellKnownTimestamp | undefined;
+  milestones: CreateOfficeProjectMilestoneInput[] | undefined;
+};
+
+export type UpdateOfficeProjectRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+  name?: string;
+  code?: string;
+  category?: string;
+  stage?: string;
+  health?: string;
+  priority?: string;
+  goal?: string;
+  riskNote?: string;
+  companyId?: string;
+  companyName?: string;
+  ownerKind?: string;
+  ownerId?: string;
+  ownerName?: string;
+  codingProjectName?: string;
+  repoPath?: string;
+  progressPct?: number;
+  startDate: wellKnownTimestamp | undefined;
+  clearStartDate: boolean | undefined;
+  targetDate: wellKnownTimestamp | undefined;
+  clearTargetDate: boolean | undefined;
+};
+
+export type SetOfficeProjectStageRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+  stage: string | undefined;
+  health?: string;
+  riskNote?: string;
+  targetDate: wellKnownTimestamp | undefined;
+};
+
+export type DeleteOfficeProjectRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+};
+
+export type AddOfficeProjectMilestoneRequest = {
+  //
+  // Behaviors: REQUIRED
+  projectId: string | undefined;
+  //
+  // Behaviors: REQUIRED
+  title: string | undefined;
+  targetDate: wellKnownTimestamp | undefined;
+};
+
+export type UpdateOfficeProjectMilestoneRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+  title?: string;
+  done?: boolean;
+  targetDate: wellKnownTimestamp | undefined;
+  clearTargetDate: boolean | undefined;
+};
+
+export type DeleteOfficeProjectMilestoneRequest = {
+  //
+  // Behaviors: REQUIRED
+  id: string | undefined;
+};
+
 export type TriggerDigestRequest = {
   since: wellKnownTimestamp | undefined;
 };
@@ -952,6 +1199,12 @@ export interface OfficeMailService {
   TriggerDigest(request: TriggerDigestRequest): Promise<TriggerDigestResponse>;
   ClassifyMessage(request: ClassifyMessageRequest): Promise<ClassifyMessageResponse>;
   GenerateReplyDraft(request: GenerateReplyDraftRequest): Promise<GenerateReplyDraftResponse>;
+  ComposeAssist(request: ComposeAssistRequest): Promise<ComposeAssistResponse>;
+  ListContacts(request: ListContactsRequest): Promise<ListContactsResponse>;
+  UpsertContact(request: UpsertContactRequest): Promise<MailContact>;
+  DeleteContact(request: DeleteContactRequest): Promise<wellKnownEmpty>;
+  SyncContacts(request: SyncContactsRequest): Promise<SyncContactsResponse>;
+  ImportContacts(request: ImportContactsRequest): Promise<ImportContactsResponse>;
   // 个人任务（工作台「我的任务」）：只读写调用者本人的任务，仅需登录。
   ListOfficeTasks(request: ListOfficeTasksRequest): Promise<ListOfficeTasksResponse>;
   CreateOfficeTask(request: CreateOfficeTaskRequest): Promise<OfficeTask>;
@@ -971,6 +1224,16 @@ export interface OfficeMailService {
   // AddOfficeTaskExecution 把一条执行记录挂到任务下；重复挂同一条是幂等的。
   AddOfficeTaskExecution(request: AddOfficeTaskExecutionRequest): Promise<OfficeTaskExecution>;
   RemoveOfficeTaskExecution(request: OfficeTaskExecutionRequest): Promise<wellKnownEmpty>;
+  // 工作台 › 项目（五阶段生命周期 + 三态健康度 + 里程碑）：只读写调用者本人项目，仅需登录。
+  ListOfficeProjects(request: ListOfficeProjectsRequest): Promise<ListOfficeProjectsResponse>;
+  GetOfficeProject(request: GetOfficeProjectRequest): Promise<OfficeProject>;
+  CreateOfficeProject(request: CreateOfficeProjectRequest): Promise<OfficeProject>;
+  UpdateOfficeProject(request: UpdateOfficeProjectRequest): Promise<OfficeProject>;
+  SetOfficeProjectStage(request: SetOfficeProjectStageRequest): Promise<OfficeProject>;
+  DeleteOfficeProject(request: DeleteOfficeProjectRequest): Promise<wellKnownEmpty>;
+  AddOfficeProjectMilestone(request: AddOfficeProjectMilestoneRequest): Promise<OfficeProjectMilestone>;
+  UpdateOfficeProjectMilestone(request: UpdateOfficeProjectMilestoneRequest): Promise<OfficeProjectMilestone>;
+  DeleteOfficeProjectMilestone(request: DeleteOfficeProjectMilestoneRequest): Promise<wellKnownEmpty>;
 }
 
 export function createOfficeMailServiceClient(
@@ -1573,6 +1836,120 @@ export function createOfficeMailServiceClient(
         method: "GenerateReplyDraft",
       }) as Promise<GenerateReplyDraftResponse>;
     },
+    ComposeAssist(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/office/mail:composeAssist`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "ComposeAssist",
+      }) as Promise<ComposeAssistResponse>;
+    },
+    ListContacts(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/office/mail/address-book`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.q) {
+        queryParams.push(`q=${encodeURIComponent(request.q.toString())}`)
+      }
+      if (request.groupName) {
+        queryParams.push(`groupName=${encodeURIComponent(request.groupName.toString())}`)
+      }
+      if (request.includeSuggested) {
+        queryParams.push(`includeSuggested=${encodeURIComponent(request.includeSuggested.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "ListContacts",
+      }) as Promise<ListContactsResponse>;
+    },
+    UpsertContact(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/office/mail/address-book`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "UpsertContact",
+      }) as Promise<MailContact>;
+    },
+    DeleteContact(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/office/mail/address-book/${request.id}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "DELETE",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "DeleteContact",
+      }) as Promise<wellKnownEmpty>;
+    },
+    SyncContacts(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/office/mail/address-book:sync`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "SyncContacts",
+      }) as Promise<SyncContactsResponse>;
+    },
+    ImportContacts(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/office/mail/address-book:import`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "ImportContacts",
+      }) as Promise<ImportContactsResponse>;
+    },
     ListOfficeTasks(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `v1/office/tasks`; // eslint-disable-line quotes
       const body = null;
@@ -1585,6 +1962,9 @@ export function createOfficeMailServiceClient(
       }
       if (request.source) {
         queryParams.push(`source=${encodeURIComponent(request.source.toString())}`)
+      }
+      if (request.projectId) {
+        queryParams.push(`projectId=${encodeURIComponent(request.projectId.toString())}`)
       }
       let uri = path;
       if (queryParams.length > 0) {
@@ -1837,6 +2217,195 @@ export function createOfficeMailServiceClient(
       }, {
         service: "OfficeMailService",
         method: "RemoveOfficeTaskExecution",
+      }) as Promise<wellKnownEmpty>;
+    },
+    ListOfficeProjects(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/office/projects`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.stage) {
+        queryParams.push(`stage=${encodeURIComponent(request.stage.toString())}`)
+      }
+      if (request.health) {
+        queryParams.push(`health=${encodeURIComponent(request.health.toString())}`)
+      }
+      if (request.companyId) {
+        queryParams.push(`companyId=${encodeURIComponent(request.companyId.toString())}`)
+      }
+      if (request.category) {
+        queryParams.push(`category=${encodeURIComponent(request.category.toString())}`)
+      }
+      if (request.limit) {
+        queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "ListOfficeProjects",
+      }) as Promise<ListOfficeProjectsResponse>;
+    },
+    GetOfficeProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/office/projects/${request.id}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "GetOfficeProject",
+      }) as Promise<OfficeProject>;
+    },
+    CreateOfficeProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `v1/office/projects`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "CreateOfficeProject",
+      }) as Promise<OfficeProject>;
+    },
+    UpdateOfficeProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/office/projects/${request.id}`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "PATCH",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "UpdateOfficeProject",
+      }) as Promise<OfficeProject>;
+    },
+    SetOfficeProjectStage(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/office/projects/${request.id}:setStage`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "SetOfficeProjectStage",
+      }) as Promise<OfficeProject>;
+    },
+    DeleteOfficeProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/office/projects/${request.id}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "DELETE",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "DeleteOfficeProject",
+      }) as Promise<wellKnownEmpty>;
+    },
+    AddOfficeProjectMilestone(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.projectId) {
+        throw new Error("missing required field request.project_id");
+      }
+      const path = `v1/office/projects/${request.projectId}/milestones`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "AddOfficeProjectMilestone",
+      }) as Promise<OfficeProjectMilestone>;
+    },
+    UpdateOfficeProjectMilestone(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/office/project-milestones/${request.id}`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "PATCH",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "UpdateOfficeProjectMilestone",
+      }) as Promise<OfficeProjectMilestone>;
+    },
+    DeleteOfficeProjectMilestone(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `v1/office/project-milestones/${request.id}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "DELETE",
+        body,
+      }, {
+        service: "OfficeMailService",
+        method: "DeleteOfficeProjectMilestone",
       }) as Promise<wellKnownEmpty>;
     },
   };

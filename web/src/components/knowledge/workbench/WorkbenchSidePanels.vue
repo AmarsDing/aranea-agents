@@ -1,44 +1,47 @@
 <template>
-  <div class="kb-side-panels">
-    <!-- 无活动 tab：玻璃空态 -->
-    <GlassPanel v-if="!activeTab" class="kb-side-panels__empty">
-      <div class="kb-side-panels__empty-inner">
-        <q-icon name="dashboard_customize" size="36px" />
-        <div>{{ t('knowledgePage.workbench.panels.empty') }}</div>
+  <div v-if="activeTab" class="kbv-panel kb-side-panels">
+    <div class="kb-side-panels__tabs">
+      <div class="kbv-seg kbv-seg--fill" role="tablist" :aria-label="t('kbView.inspector.aria')">
+        <button
+          v-for="p in TABS"
+          :key="p"
+          type="button"
+          role="tab"
+          :aria-selected="tab === p"
+          :class="{ 'kbv-seg__on': tab === p }"
+          :data-test="`insp-tab-${p}`"
+          @click="setTab(p)"
+        >
+          {{ t(`kbView.inspector.${p}`) }}
+          <span v-if="p === 'rel' && relCount" class="kbv-num kbv-muted">{{ relCount }}</span>
+        </button>
       </div>
-    </GlassPanel>
+    </div>
 
-    <template v-else>
-      <DocumentSummaryCard
-        v-if="summary || docType || tags.length"
-        class="kb-side-panels__summary"
-        :summary="summary"
-        :tags="tags"
-        :doc-type="docType"
-      />
-      <GlassPanel
-        v-for="p in panelDefs"
-        :key="p.key"
-        :title="t(`knowledgePage.workbench.panels.${p.key}`)"
-        :icon="p.icon"
-        :flush="p.key !== 'localGraph'"
-        class="kb-side-panels__panel"
-        :class="{ 'kb-side-panels__panel--collapsed': collapsed.has(p.key) }"
-      >
-        <template #header-actions>
-          <q-btn
-            flat
-            dense
-            round
-            size="xs"
-            :icon="collapsed.has(p.key) ? 'expand_more' : 'expand_less'"
-            class="kb-side-panels__fold"
-            @click="toggle(p.key)"
+    <div class="kb-side-panels__body">
+      <!-- 关联：局部关系、被引用、引用了 -->
+      <template v-if="tab === 'rel'">
+        <section class="kbv-sec">
+          <h4 class="kbv-sec__t">{{ t('kbView.inspector.localGraph') }}</h4>
+          <!-- 没有直接关系时不画只有一个点的图 -->
+          <div v-if="rel.nodes.length <= 1" class="kbv-note">{{ t('kbView.inspector.noDirect') }}</div>
+          <PanelLocalGraph
+            v-else
+            :nodes="rel.nodes"
+            :edges="rel.edges"
+            :root-id="activeTab.docId"
+            :hops="hops"
+            @update:hops="hops = $event"
+            @open-doc-id="(id: string) => $emit('open-doc-id', id)"
+            @expand="$emit('expand-graph', activeTab.docId)"
           />
-        </template>
-        <template v-if="!collapsed.has(p.key)">
+        </section>
+        <section class="kbv-sec">
+          <h4 class="kbv-sec__t">
+            <q-icon name="login" size="14px" />{{ t('kbView.inspector.backlinks')
+            }}<span class="kbv-sec__n">{{ backlinkCount }}</span>
+          </h4>
           <PanelBacklinks
-            v-if="p.key === 'backlinks'"
             :groups="backlinkGroups"
             :dangling="danglingHere"
             :mentions="mentions"
@@ -46,39 +49,51 @@
             @open-doc-at="(id: string, ctx: string, raw: string) => $emit('open-doc-at', id, ctx, raw)"
             @apply-autolink="$emit('apply-autolink')"
           />
-          <PanelOutlinks
-            v-else-if="p.key === 'outlinks'"
-            :links="outlinks"
-            @open-doc-id="(id: string) => $emit('open-doc-id', id)"
-          />
-          <PanelOutline
-            v-else-if="p.key === 'outline'"
-            :items="outlineItems"
-            @jump="(offset: number) => $emit('jump-outline', offset)"
-          />
-          <PanelProperties v-else-if="p.key === 'properties'" :frontmatter="frontmatter" />
-          <PanelLocalGraph
-            v-else-if="p.key === 'localGraph'"
-            :nodes="localNodes"
-            :edges="localEdges"
-            :root-id="activeTab.docId"
-            :hops="hops"
-            @update:hops="hops = $event"
-            @open-doc-id="(id: string) => $emit('open-doc-id', id)"
-            @expand="$emit('expand-graph', activeTab.docId)"
-          />
-        </template>
-      </GlassPanel>
-    </template>
+        </section>
+        <section class="kbv-sec">
+          <h4 class="kbv-sec__t">
+            <q-icon name="logout" size="14px" />{{ t('kbView.inspector.outlinks')
+            }}<span class="kbv-sec__n">{{ directOutlinks.length }}</span>
+          </h4>
+          <PanelOutlinks :links="directOutlinks" @open-doc-id="(id: string) => $emit('open-doc-id', id)" />
+          <!-- 实体共现不逐条列（一篇文档常有上百条），只给个数，要看去图谱 -->
+          <button
+            v-if="coOccurCount"
+            type="button"
+            class="kbv-li kbv-muted"
+            @click="$emit('expand-graph', activeTab.docId)"
+          >
+            <span class="kbv-dia" />
+            <span class="kbv-li__name">{{ t('kbView.inspector.coOccur', { n: coOccurCount }) }}</span>
+            <q-icon name="chevron_right" size="14px" class="kbv-li__n" />
+          </button>
+        </section>
+      </template>
+
+      <!-- 大纲 -->
+      <section v-else-if="tab === 'outline'" class="kbv-sec kbv-sec--flush">
+        <PanelOutline :items="outlineItems" @jump="(offset: number) => $emit('jump-outline', offset)" />
+      </section>
+
+      <!-- 属性：摘要卡 + frontmatter -->
+      <template v-else>
+        <section v-if="summary || docType || tags.length" class="kbv-sec">
+          <DocumentSummaryCard :summary="summary" :tags="tags" :doc-type="docType" />
+        </section>
+        <section class="kbv-sec kbv-sec--flush">
+          <PanelProperties :frontmatter="frontmatter" />
+        </section>
+      </template>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-// 右栏五面板（SP2 §SP2-8）：纯展示；联动数据由 useWorkbenchSidePanels 收口（store 缓存 + 竞态守卫 + 防抖解析）。
-// 折叠态持久化 localStorage（纯 UI 状态，不进 composable）。
+// 文档右侧检视（2026-12-08 界面重设计）：关联 / 大纲 / 属性三个页签。
+// 原来是五个各限高 320px 的折叠面板；数据仍由 useWorkbenchSidePanels 收口（缓存 + 竞态守卫 + 防抖解析）。
+// 没有打开的文档时整栏不渲染，把宽度还给文档表。
 import { computed, ref, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
-import GlassPanel from '../effects/GlassPanel.vue';
 import DocumentSummaryCard from '../DocumentSummaryCard.vue';
 import PanelBacklinks from '../panels/PanelBacklinks.vue';
 import PanelOutlinks from '../panels/PanelOutlinks.vue';
@@ -86,12 +101,13 @@ import PanelOutline from '../panels/PanelOutline.vue';
 import PanelProperties from '../panels/PanelProperties.vue';
 import PanelLocalGraph from '../panels/PanelLocalGraph.vue';
 import { useWorkbenchSidePanels } from '../../../features/knowledge/useWorkbenchSidePanels';
+import { directNeighborhood } from '../../../features/knowledge/kbViewUi';
 import type { WorkbenchTab } from '../../../features/knowledge/useKnowledgeWorkbench';
 
 const props = defineProps<{
   activeTab: WorkbenchTab | null;
   collectionId: string;
-  /** SP2-8：图谱增量刷新信号（knowledge.graph.delta → 页面失效缓存后 +1，本栏据此重拉）。 */
+  /** 图谱增量刷新信号（knowledge.graph.delta → 页面失效缓存后 +1，本栏据此重拉）。 */
   refreshNonce?: number;
   summary?: string;
   tags?: string[];
@@ -100,7 +116,7 @@ const props = defineProps<{
 
 defineEmits<{
   'open-doc-id': [docId: string];
-  /** G-18：反链项点击 → 打开来源文档并滚动到引用现场。 */
+  /** 反链项点击 → 打开来源文档并滚动到引用现场。 */
   'open-doc-at': [docId: string, context: string, rawTarget: string];
   'expand-graph': [docId: string];
   'jump-outline': [offset: number];
@@ -119,36 +135,35 @@ const { outlinks, mentions, hops, localNodes, localEdges, backlinkGroups, dangli
     refreshNonce: toRef(props, 'refreshNonce'),
   });
 
-const panelDefs = [
-  { key: 'backlinks', icon: 'link' },
-  { key: 'outlinks', icon: 'call_made' },
-  { key: 'outline', icon: 'format_list_bulleted' },
-  { key: 'properties', icon: 'sell' },
-  { key: 'localGraph', icon: 'hub' },
-] as const;
+// 「引用了」只列显式链接和语义近邻；实体共现只报个数。局部关系图同理（见 directNeighborhood）。
+const directOutlinks = computed(() => outlinks.value.filter((l) => l.link_type !== 'entity'));
+const coOccurCount = computed(() => outlinks.value.length - directOutlinks.value.length);
+const rel = computed(() =>
+  directNeighborhood(localNodes.value, localEdges.value, props.activeTab?.docId ?? '', hops.value),
+);
 
-type PanelKey = (typeof panelDefs)[number]['key'];
+const backlinkCount = computed(() => backlinkGroups.value.reduce((s, g) => s + g.items.length, 0));
+const relCount = computed(() => backlinkCount.value + directOutlinks.value.length);
 
-// ---------- 折叠态持久化 ----------
-const collapsed = ref<Set<PanelKey>>(loadCollapsed());
+// ---------- 当前页签（记住上次选的） ----------
+const TABS = ['rel', 'outline', 'prop'] as const;
+type InspTab = (typeof TABS)[number];
+const STORE_KEY = 'kb-insp-tab';
 
-function loadCollapsed(): Set<PanelKey> {
+function loadTab(): InspTab {
   try {
-    const raw = localStorage.getItem('kb-panels-collapsed');
-    const arr = raw ? (JSON.parse(raw) as string[]) : [];
-    return new Set(arr.filter((x): x is PanelKey => panelDefs.some((p) => p.key === x)));
+    const raw = localStorage.getItem(STORE_KEY);
+    return (TABS as readonly string[]).includes(raw ?? '') ? (raw as InspTab) : 'rel';
   } catch {
-    return new Set();
+    return 'rel';
   }
 }
+const tab = ref<InspTab>(loadTab());
 
-function toggle(key: PanelKey) {
-  const next = new Set(collapsed.value);
-  if (next.has(key)) next.delete(key);
-  else next.add(key);
-  collapsed.value = next;
+function setTab(p: InspTab) {
+  tab.value = p;
   try {
-    localStorage.setItem('kb-panels-collapsed', JSON.stringify([...next]));
+    localStorage.setItem(STORE_KEY, p);
   } catch {
     // localStorage 不可用时静默（隐私模式）
   }
@@ -159,31 +174,19 @@ function toggle(key: PanelKey) {
 .kb-side-panels
   display: flex
   flex-direction: column
-  gap: var(--nt-space-3)
   height: 100%
   min-height: 0
-  overflow-y: auto
 
-  &__empty
-    flex: 1
-
-  &__empty-inner
-    display: flex
-    flex-direction: column
-    align-items: center
-    justify-content: center
-    gap: var(--nt-space-3)
-    height: 100%
-    color: var(--kb-text-dim)
-    font-size: var(--nt-fs-panel)
-
-  &__panel
+  &__tabs
     flex: none
-    max-height: 320px
+    display: flex
+    align-items: center
+    height: 40px
+    padding: 0 var(--nt-space-2)
+    border-bottom: 1px solid var(--nt-border-0)
 
-    &--collapsed
-      max-height: none
-
-  &__fold
-    color: var(--kb-text-dim)
+  &__body
+    flex: 1
+    min-height: 0
+    overflow-y: auto
 </style>

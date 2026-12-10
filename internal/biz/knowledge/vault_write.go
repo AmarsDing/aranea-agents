@@ -477,31 +477,40 @@ func (u *Usecase) ResolveDocumentAsset(ctx context.Context, docID string) (Docum
 		return DocumentAssetRef{}, err
 	}
 	name := sourceFileName(doc.Source)
+	if name == "" && doc.RelPath != "" {
+		name = sourceFileName(doc.RelPath)
+	}
 	if doc.RelPath != "" {
-		col, err := u.requireVaultCollection(ctx, doc.CollectionID)
-		if err != nil {
-			return DocumentAssetRef{}, err
+		colCheck, colErr := u.collections.GetCollection(ctx, doc.CollectionID)
+		if colErr != nil {
+			return DocumentAssetRef{}, colErr
 		}
-		rel, err := SanitizeRelPath(doc.RelPath)
-		if err != nil {
-			return DocumentAssetRef{}, err
-		}
-		abs, err := resolve(col.RootPath, rel)
-		if err != nil {
-			return DocumentAssetRef{}, err
-		}
-		info, err := os.Stat(abs)
-		if err != nil {
-			if os.IsNotExist(err) {
-				return DocumentAssetRef{}, apierror.NotFound("knowledge", "asset file missing: %s", rel)
+		if strings.TrimSpace(colCheck.RootPath) != "" {
+			col, err := u.requireVaultCollection(ctx, doc.CollectionID)
+			if err != nil {
+				return DocumentAssetRef{}, err
 			}
-			return DocumentAssetRef{}, apierror.Internal("knowledge", "vault: stat asset %s", rel).WithCause(err)
+			rel, err := SanitizeRelPath(doc.RelPath)
+			if err != nil {
+				return DocumentAssetRef{}, err
+			}
+			abs, err := resolve(col.RootPath, rel)
+			if err != nil {
+				return DocumentAssetRef{}, err
+			}
+			info, err := os.Stat(abs)
+			if err != nil {
+				if os.IsNotExist(err) {
+					return DocumentAssetRef{}, apierror.NotFound("knowledge", "asset file missing: %s", rel)
+				}
+				return DocumentAssetRef{}, apierror.Internal("knowledge", "vault: stat asset %s", rel).WithCause(err)
+			}
+			// Vault 文档以当前 rel_path 末段为权威文件名（改名只更新 rel_path，source 可能仍是旧名）。
+			if base := filepath.Base(abs); base != "" && base != "." {
+				name = base
+			}
+			return DocumentAssetRef{AbsPath: abs, Name: name, MimeType: doc.MimeType, ModTime: info.ModTime()}, nil
 		}
-		// Vault 文档以当前 rel_path 末段为权威文件名（改名只更新 rel_path，source 可能仍是旧名）。
-		if base := filepath.Base(abs); base != "" && base != "." {
-			name = base
-		}
-		return DocumentAssetRef{AbsPath: abs, Name: name, MimeType: doc.MimeType, ModTime: info.ModTime()}, nil
 	}
 	if doc.AssetURI == "" {
 		return DocumentAssetRef{}, apierror.NotFound("knowledge", "document has no asset: %s", docID)
@@ -510,4 +519,53 @@ func (u *Usecase) ResolveDocumentAsset(ctx context.Context, docID string) (Docum
 		name = doc.AssetURI
 	}
 	return DocumentAssetRef{AssetURI: doc.AssetURI, Name: name, MimeType: doc.MimeType}, nil
+}
+
+// DocumentAssetMetaUpdater 团队/托管库二进制原件覆盖后的元数据回写窄接口。
+// Stability: Internal
+type DocumentAssetMetaUpdater interface {
+	UpdateDocumentAssetMeta(ctx context.Context, id, assetURI, contentText, contentHash string, sizeBytes int64) error
+}
+
+// UpdateVaultDocumentBinary 在线编辑保存二进制原件（如 docx/xlsx/pptx）：
+// 先把旧版备份进 .aranea/trash，原子替换磁盘原件，并在 applier 已接线时立即重新编译入库。
+func (u *Usecase) UpdateVaultDocumentBinary(ctx context.Context, docID string, raw []byte) (Document, error) {
+	if err := u.requireRepo(); err != nil {
+		return Document{}, err
+	}
+	if u.filer == nil {
+		return Document{}, apierror.Unavailable("KNOWLEDGE", "vault filer not configured")
+	}
+	doc, col, err := u.requireVaultDocument(ctx, docID)
+	if err != nil {
+		return Document{}, err
+	}
+	if err := u.filer.OverwriteRaw(col.RootPath, doc.RelPath, raw); err != nil {
+		return Document{}, err
+	}
+	if u.applier == nil {
+		doc.SizeBytes = int64(len(raw))
+		doc.ContentHash = HashContent(string(raw))
+		return doc, nil
+	}
+	if err := u.applier.ApplyOne(ctx, col, doc.RelPath); err != nil {
+		return Document{}, apierror.Wrap(err, apierror.CodeInternal, apierror.DomainKnowledge)
+	}
+	updated, err := u.documents.GetDocumentByRelPath(ctx, col.ID, doc.RelPath)
+	if err != nil {
+		return Document{}, err
+	}
+	updated.SizeBytes = int64(len(raw))
+	return updated, nil
+}
+
+// UpdateDocumentAssetMeta 更新非本地库（team / AssetStore）二进制原件的字节数、哈希、抽取正文与 asset_uri。
+func (u *Usecase) UpdateDocumentAssetMeta(ctx context.Context, docID, assetURI, contentText, contentHash string, sizeBytes int64) error {
+	if err := u.requireRepo(); err != nil {
+		return err
+	}
+	if updater, ok := u.documents.(DocumentAssetMetaUpdater); ok {
+		return updater.UpdateDocumentAssetMeta(ctx, docID, assetURI, contentText, contentHash, sizeBytes)
+	}
+	return u.documents.UpdateDocumentContent(ctx, docID, contentText, false)
 }

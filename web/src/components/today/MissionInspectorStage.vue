@@ -130,6 +130,28 @@
                 </button>
 
                 <button
+                  v-if="pendingGateAgent"
+                  type="button"
+                  class="tm-quick-chip tm-quick-chip--accent"
+                  :disabled="busy"
+                  data-test="tm-approve-gate"
+                  @click="emit('confirmGate', pendingGateAgent, 'approve')"
+                >
+                  <span>{{ `${t('today.mission.approveGate')} · ${pendingGateAgent.displayName}` }}</span>
+                </button>
+
+                <button
+                  v-if="pendingGateAgent"
+                  type="button"
+                  class="tm-quick-chip"
+                  :disabled="busy"
+                  data-test="tm-deny-gate"
+                  @click="emit('confirmGate', pendingGateAgent, 'deny')"
+                >
+                  <span>{{ t('today.mission.denyGate') }}</span>
+                </button>
+
+                <button
                   v-if="mission.origin === 'sim' && hasFailedAgent"
                   type="button"
                   class="tm-quick-chip tm-quick-chip--accent"
@@ -373,7 +395,8 @@
               :class="{ 'tm-target-menu__item--active': ag.id === chatTargetAgent.id }"
               @click="chatAgentOverrideId = ag.id"
             >
-              <AgentAvatarQ :icon="ag.avatarIcon" :alt="ag.displayName" size="20px" />
+              <img v-if="ag.toolLogoSrc" :src="ag.toolLogoSrc" :alt="ag.displayName" class="tm-chat-target__img" />
+              <AgentAvatarQ v-else :icon="ag.avatarIcon" :alt="ag.displayName" size="20px" />
               <span>{{ ag.displayName }}</span>
               <span class="tm-target-menu__st today-mono" :class="`tm-text--${ag.status}`">
                 {{ agentStatusLabel(ag) }}
@@ -531,6 +554,18 @@
         </button>
 
         <button
+          v-else-if="pendingGateAgent"
+          type="button"
+          class="tm-icon-btn tm-icon-btn--danger"
+          :disabled="busy"
+          :aria-label="t('today.mission.denyGate')"
+          @click="emit('confirmGate', pendingGateAgent, 'deny')"
+        >
+          <q-icon name="close" size="16px" />
+          <q-tooltip>{{ `${t('today.mission.denyGate')} · ${pendingGateAgent.displayName}` }}</q-tooltip>
+        </button>
+
+        <button
           v-if="inboxPrimary"
           type="button"
           class="tm-icon-btn tm-icon-btn--primary"
@@ -540,6 +575,18 @@
         >
           <q-icon name="check" size="17px" />
           <q-tooltip>{{ t(`today.action.${inboxPrimary}`) }}</q-tooltip>
+        </button>
+
+        <button
+          v-else-if="pendingGateAgent"
+          type="button"
+          class="tm-icon-btn tm-icon-btn--primary"
+          :disabled="busy"
+          :aria-label="t('today.mission.approveGate')"
+          @click="emit('confirmGate', pendingGateAgent, 'approve')"
+        >
+          <q-icon name="check" size="17px" />
+          <q-tooltip>{{ `${t('today.mission.approveGate')} · ${pendingGateAgent.displayName}` }}</q-tooltip>
         </button>
 
         <button
@@ -606,6 +653,7 @@ const emit = defineEmits<{
   acceptDelegated: [row: DelegatedRow];
   steer: [agent: MissionAgentNode, text: string];
   retrySim: [missionId: string];
+  confirmGate: [agent: MissionAgentNode, decision: 'approve' | 'deny'];
 }>();
 
 const { t, te } = useI18n();
@@ -778,12 +826,35 @@ const modelShortLabel = computed(() => {
   return '—';
 });
 
+const totalMissionCostMicro = computed(() => {
+  let sum = 0;
+  for (const ag of props.mission.agents) {
+    if (ag.costMicroUsd && ag.costMicroUsd > 0) sum += ag.costMicroUsd;
+  }
+  return sum > 0 ? sum : null;
+});
+
 const costOrStepsShort = computed(() => {
+  if (props.selectionKind === 'task' && props.mission.agents.length > 1 && totalMissionCostMicro.value) {
+    return formatUsdCompact(totalMissionCostMicro.value);
+  }
   const ag = activeAgent.value;
   if (ag?.costMicroUsd && ag.costMicroUsd > 0) return formatUsdCompact(ag.costMicroUsd);
   if (ag?.callsToday && ag.callsToday > 0) return `${ag.callsToday}`;
   if (ag && ag.tools.length > 0) return `${ag.tools.length}`;
   return '—';
+});
+
+function hasPendingGate(ag: MissionAgentNode): boolean {
+  if (ag.pendingApprovalId) return true;
+  return ag.status === 'watch' && ag.tools.some((tl) => tl.kind === 'gate' && tl.status === 'watch');
+}
+
+const pendingGateAgent = computed<MissionAgentNode | null>(() => {
+  if (props.selectionKind === 'agent' && activeAgent.value && hasPendingGate(activeAgent.value)) {
+    return activeAgent.value;
+  }
+  return props.mission.agents.find((a) => hasPendingGate(a)) ?? null;
 });
 
 const inboxPrimary = computed<InboxAction | ''>(() =>

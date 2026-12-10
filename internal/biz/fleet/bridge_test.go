@@ -76,15 +76,20 @@ func TestLaunchArgvModesAndSettings(t *testing.T) {
 		t.Fatalf("readiness not restored from store: %q", AgentReadiness("codex"))
 	}
 	for screen, want := range map[string]string{
-		"Press any key to log in...":                                ReadyNeedLogin,
-		"请使用豆包移动端扫码并在手机上确认":                                         ReadyNeedLogin,
-		"[a] Trust this workspace\n[q] Quit":                        ReadyNeedTrust,
-		"› 1. Trust and continue":                                   ReadyNeedTrust,
-		"Run this command?\nNot in allowlist: echo\nRun (once) (y)": "",
+		"Press any key to log in...":                                    ReadyNeedLogin,
+		"请使用豆包移动端扫码并在手机上确认":                                             ReadyNeedLogin,
+		"[a] Trust this workspace\n[q] Quit":                            ReadyNeedTrust,
+		"› 1. Trust and continue":                                       ReadyNeedTrust,
+		"检测到豆包 CLI 有可用的新版本：2.39.2 -> 2.40.2。\n是否现在更新？ [Y/N]":          ReadySelfUpdate,
+		"请输入 Y 开始更新，或输入 N 跳过并继续。\n是否现在更新？ [Y/N]":                      ReadySelfUpdate,
+		"Run this command?\nNot in allowlist: echo\nRun (once) (y)":     "",
 	} {
 		if got := classifyWaiting(screen); got != want {
 			t.Fatalf("classifyWaiting(%q) = %q, want %q", screen, got, want)
 		}
+	}
+	if !wantsYesNoLine("是否现在更新？ [Y/N]") || !wantsYesNoLine("Continue? (y/n)") || wantsYesNoLine("Press Enter to continue") {
+		t.Fatal("wantsYesNoLine classification mismatch")
 	}
 }
 

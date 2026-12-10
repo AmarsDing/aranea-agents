@@ -75,14 +75,16 @@ type NewOfficeTaskInput struct {
 	AssigneeID   string
 	AssigneeName string
 	DueAt        *time.Time
+	ProjectID    string
 }
 
 // UpdateOfficeTaskInput 改任务：nil 字段不动；ClearDue 清空到期时间（优先于 DueAt）。
 type UpdateOfficeTaskInput struct {
-	Title    *string
-	Body     *string
-	DueAt    *time.Time
-	ClearDue bool
+	Title     *string
+	Body      *string
+	DueAt     *time.Time
+	ClearDue  bool
+	ProjectID *string
 }
 
 // AssignOfficeTaskInput 派给 AI：Kind 为空 = 收回自己做（其余字段忽略）。
@@ -140,11 +142,28 @@ func normalizeOfficeTaskStatus(status string) (string, error) {
 
 // ListTasks 返回本人任务；status 为空按 open（active = open + doing），source 为空按
 // 「我的任务」，delegate / note 需显式指定。
-func (u *MailMessageUsecase) ListTasks(ctx context.Context, userID, status, source string, limit int) ([]*OfficeTask, error) {
-	filter, err := officeTaskListFilter(status, source)
-	if err != nil {
-		return nil, err
+func (u *MailMessageUsecase) ListTasks(ctx context.Context, userID, status, source string, limit int, projectID ...string) ([]*OfficeTask, error) {
+	var pid string
+	if len(projectID) > 0 {
+		pid = strings.TrimSpace(projectID[0])
 	}
+	var filter OfficeTaskFilter
+	var err error
+	if pid != "" && strings.TrimSpace(source) == "" {
+		// 指定 project_id 且未限 source 时：返回该项目下的全部任务（我的 + AI 交办的，排除随手记录）
+		filter, err = officeTaskListFilter(status, OfficeTaskSourceManual)
+		if err != nil {
+			return nil, err
+		}
+		filter.Sources = []string{OfficeTaskSourceManual, OfficeTaskSourceMail, OfficeTaskSourceDelegate}
+		filter.Assigned = 0
+	} else {
+		filter, err = officeTaskListFilter(status, source)
+		if err != nil {
+			return nil, err
+		}
+	}
+	filter.ProjectID = pid
 	if limit <= 0 {
 		limit = officeTaskDefaultLimit
 	}
@@ -193,6 +212,7 @@ func (u *MailMessageUsecase) CreateTask(ctx context.Context, userID, workspaceID
 	switch source {
 	case OfficeTaskSourceManual:
 		task.DueAt = in.DueAt
+		task.ProjectID = clipRunes(strings.TrimSpace(in.ProjectID), 64)
 	case OfficeTaskSourceNote:
 		// 负责人是本人，不记来源引用、交办对象与到期。
 	case OfficeTaskSourceDelegate:
@@ -203,6 +223,7 @@ func (u *MailMessageUsecase) CreateTask(ctx context.Context, userID, workspaceID
 		}
 		task.SourceRef = task.SessionID
 		task.DueAt = in.DueAt
+		task.ProjectID = clipRunes(strings.TrimSpace(in.ProjectID), 64)
 	default:
 		return nil, ErrOfficeTaskSourceInvalid
 	}
@@ -278,6 +299,9 @@ func (u *MailMessageUsecase) UpdateTask(ctx context.Context, id, userID string, 
 		task.DueAt = nil
 	case in.DueAt != nil:
 		task.DueAt = in.DueAt
+	}
+	if in.ProjectID != nil {
+		task.ProjectID = clipRunes(strings.TrimSpace(*in.ProjectID), 64)
 	}
 	task.UpdatedAt = u.now()
 	if err := u.tasks.UpdateOfficeTask(ctx, task); err != nil {

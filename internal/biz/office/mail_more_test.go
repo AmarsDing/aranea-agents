@@ -33,7 +33,7 @@ func (f *mailFakeRepos) ListRecentAddressFields(_ context.Context, userID string
 	var out []string
 	for _, m := range f.messages {
 		if m.UserID == userID && !m.Spam {
-			for _, s := range []string{m.Sender, m.To, m.Cc} {
+			for _, s := range []string{m.Sender, m.To, m.Cc, m.Bcc} {
 				if s != "" {
 					out = append(out, s)
 				}
@@ -331,4 +331,167 @@ func TestBuildEmlPreservesHeadersHTMLAndFilenames(t *testing.T) {
 	if strings.Contains(raw, `filename="报价"单.pdf"`) {
 		t.Fatalf("buildEml did not sanitize/encode attachment filename:\n%s", raw)
 	}
+}
+
+type fakeContactRepo struct {
+	saved   map[string]*MailContact
+	members []*MailContact
+}
+
+func newFakeContactRepo() *fakeContactRepo {
+	return &fakeContactRepo{saved: map[string]*MailContact{}}
+}
+
+func (f *fakeContactRepo) ListSavedContacts(_ context.Context, userID, groupName string) ([]*MailContact, error) {
+	var out []*MailContact
+	for _, c := range f.saved {
+		if c.UserID == userID && (groupName == "" || c.GroupName == groupName) {
+			cp := *c
+			out = append(out, &cp)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeContactRepo) UpsertMailContact(_ context.Context, c *MailContact) (*MailContact, error) {
+	for id, cur := range f.saved {
+		if cur.UserID == c.UserID && (id == c.ID || strings.EqualFold(cur.Address, c.Address)) {
+			cp := *c
+			cp.ID = cur.ID
+			f.saved[cur.ID] = &cp
+			return &cp, nil
+		}
+	}
+	cp := *c
+	f.saved[cp.ID] = &cp
+	return &cp, nil
+}
+
+func (f *fakeContactRepo) DeleteMailContact(_ context.Context, id, userID string) error {
+	cur, ok := f.saved[id]
+	if !ok || cur.UserID != userID {
+		return ErrMailContactNotFound
+	}
+	delete(f.saved, id)
+	return nil
+}
+
+func (f *fakeContactRepo) ListWorkspaceMemberContacts(_ context.Context, _ string) ([]*MailContact, error) {
+	return f.members, nil
+}
+
+func TestMailContactsMultiSourceAndCRUD(t *testing.T) {
+	repo := newMailFakeRepos()
+	crepo := newFakeContactRepo()
+	crepo.members = []*MailContact{
+		{Name: "陈工", Address: "chen@team.cn", Company: "研发部"},
+	}
+	ctx := context.Background()
+	now := time.Now()
+	// 含引号内逗号与一个畸形地址的历史邮件头：正常联系人不应被连带丢弃
+	repo.messages["m1"] = &MailMessage{
+		ID: "m1", UserID: "u1", Folder: MailFolderInbox,
+		Sender: `"Li, Zhuo" <li@partner.cn>`,
+		To:     `broken_addr_without_domain, 王敏 <wm@partner.cn>`,
+		ReceivedAt: &now, CreatedAt: now,
+	}
+	uc := NewMailMessageUsecase(repo, repo, repo, nil, nil).WithContacts(crepo)
+
+	// 保存一个星标通讯录联系人
+	saved, err := uc.UpsertContact(ctx, &MailContact{
+		UserID: "u1", WorkspaceID: "ws1", Name: "赵总", Address: "Zhao@VIP.cn",
+		Company: "星瀚科技", GroupName: "核心客户", Starred: true,
+	})
+	if err != nil {
+		t.Fatalf("upsert contact: %v", err)
+	}
+	if saved.Address != "zhao@vip.cn" || !saved.Starred {
+		t.Fatalf("unexpected saved contact: %+v", saved)
+	}
+
+	hits, err := uc.SuggestContactsInWorkspace(ctx, "u1", "ws1", "", 20)
+	if err != nil {
+		t.Fatalf("suggest: %v", err)
+	}
+	if len(hits) != 4 {
+		t.Fatalf("expected 4 merged contacts (saved + workspace + 2 valid header addrs), got %d: %+v", len(hits), hits)
+	}
+	if hits[0].Address != "zhao@vip.cn" || hits[0].Source != MailContactSourceSaved {
+		t.Fatalf("starred saved contact should rank first, got %+v", hits[0])
+	}
+	if hits[1].Address != "chen@team.cn" || hits[1].Source != MailContactSourceWorkspace {
+		t.Fatalf("workspace member should rank second, got %+v", hits[1])
+	}
+
+	// 按部门搜索团队成员
+	deptHits, err := uc.SuggestContactsInWorkspace(ctx, "u1", "ws1", "研发部", 10)
+	if err != nil || len(deptHits) != 1 || deptHits[0].Address != "chen@team.cn" {
+		t.Fatalf("search by dept failed: %+v err=%v", deptHits, err)
+	}
+
+	// 删除通讯录联系人
+	if err := uc.DeleteContact(ctx, saved.ID, "u1"); err != nil {
+		t.Fatalf("delete contact: %v", err)
+	}
+	onlySaved, err := uc.ListContacts(ctx, "u1", "ws1", "", "", false)
+	if err != nil || len(onlySaved) != 0 {
+		t.Fatalf("expected 0 saved contacts after delete, got %+v", onlySaved)
+	}
+}
+
+func TestMailSendBccDeliveredButOmittedFromMIMEHeaders(t *testing.T) {
+	ctx, repo, syncer, smtp, acc, _ := newSendFixture(t)
+
+	sentID, err := syncer.Send(ctx, "u-1", &MailOutgoing{
+		AccountID: acc.ID,
+		To:        "alice@x.cn",
+		Cc:        "bob@x.cn",
+		Bcc:       "老板 <boss@x.cn>, alice@x.cn", // alice 重复，RCPT 应自动去重
+		Subject:   "季度汇报",
+		Body:      "请查收",
+	})
+	if err != nil {
+		t.Fatalf("send with bcc: %v", err)
+	}
+	if len(smtp.rcpts) != 3 || smtp.rcpts[2] != "boss@x.cn" {
+		t.Fatalf("expected 3 deduplicated envelope rcpts including bcc, got %v", smtp.rcpts)
+	}
+	gotRaw := string(smtp.data)
+	if strings.Contains(strings.ToLower(gotRaw), "bcc:") || strings.Contains(gotRaw, "boss@x.cn") {
+		t.Fatalf("RFC5322 violation: Bcc leaked into MIME payload:\n%s", gotRaw)
+	}
+	if repo.messages[sentID].Bcc != "老板 <boss@x.cn>, alice@x.cn" {
+		t.Fatalf("sender local sent record should retain Bcc, got %q", repo.messages[sentID].Bcc)
+	}
+}
+
+func TestComposeMailAssist_ModesAndDLP(t *testing.T) {
+	ctx := context.Background()
+	res := ComposeMailAssist(ctx, MailComposeAssistInput{
+		Mode:        "draft",
+		Instruction: "通知客户周五下午三点评审第三期合同",
+	}, nil, nil)
+	if res.Subject == "" || !strings.Contains(res.Body, "周五下午三点") {
+		t.Fatalf("fallback draft assist unexpected: %+v", res)
+	}
+
+	// L3 机密原信必须跳过外部云端模型
+	calledCloud := false
+	fakeAI := mailAICompleterFunc(func(_ context.Context, _, _ string) (string, error) {
+		calledCloud = true
+		return "cloud output", nil
+	})
+	secretOrig := &MailMessage{ID: "m_sec", Subject: "并购条款", Classification: 3, Body: "机密金额"}
+	dlpRes := ComposeMailAssist(ctx, MailComposeAssistInput{
+		Mode: "formal", Body: "我方同意第 2 条。", ReplyToID: "m_sec",
+	}, secretOrig, fakeAI)
+	if calledCloud || dlpRes.Source != "template" {
+		t.Fatalf("L3 confidential mail must not call cloud AI: called=%v source=%s", calledCloud, dlpRes.Source)
+	}
+}
+
+type mailAICompleterFunc func(ctx context.Context, sys, usr string) (string, error)
+
+func (fn mailAICompleterFunc) CompleteMailPrompt(ctx context.Context, sys, usr string) (string, error) {
+	return fn(ctx, sys, usr)
 }

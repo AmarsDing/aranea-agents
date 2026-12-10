@@ -1,6 +1,7 @@
 import { i18n as workflowI18n } from '../../i18n';
 import { computed } from 'vue';
 import { createAgentBridgeService } from '../../services';
+import { kratosApi } from '../../services/axiosHandler';
 import type {
   CodingAgent,
   CodingProject,
@@ -71,6 +72,11 @@ export async function getCodingTask(id: string, options?: { skipErrorNotify?: bo
 
 export async function cancelCodingTask(id: string): Promise<CodingTask> {
   return bridge.CancelTask({ id });
+}
+
+/** 删除一条编码任务记录（若仍在运行，后端会先自动停止底层进程与工作树占用再物理清理记录） */
+export async function deleteCodingTask(id: string): Promise<void> {
+  await kratosApi.delete(`/v1/agentbridge/tasks/${encodeURIComponent(id)}`);
 }
 
 export async function dispatchCodingTask(req: {

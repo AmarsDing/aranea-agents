@@ -72,9 +72,15 @@ const mountDrawer = async (task: OfficeTaskRow, run: DelegatedRow | null = null)
       directives: { 'close-popup': {} },
       stubs: {
         AppDialog: {
-          props: ['title', 'subtitle', 'modelValue'],
+          props: {
+            title: String,
+            subtitle: String,
+            modelValue: Boolean,
+            icon: String,
+            inlineSubtitle: Boolean,
+          },
           template:
-            '<div class="app-dialog-stub" :data-subtitle="subtitle"><slot /><div class="actions"><slot name="actions" /></div></div>',
+            '<div class="app-dialog-stub" :data-subtitle="subtitle" :data-icon="icon" :data-inline-subtitle="String(inlineSubtitle)"><slot /><div class="actions"><slot name="actions" /></div></div>',
         },
         TaskRecipientMenu: true,
         'q-icon': { props: ['name'], template: '<i class="q-icon-stub" :data-icon="name" />' },
@@ -140,6 +146,19 @@ describe('TaskDetailDrawer（第三版蓝图排版与业务交互）', () => {
     expect(wrapper.find('.tk-exec__note-panel').exists()).toBe(false);
     await wrapper.get('.tk-exec__note-toggle').trigger('click');
     expect(wrapper.find('.tk-exec__note-panel').exists()).toBe(true);
+
+    // 顶部待办图标与「下达任务 月日 时分」同行、第二行「任务：」前缀、底部倒数第二行行动卡 + 最底行阶段进度轨
+    const dialogStub = wrapper.get('.app-dialog-stub');
+    expect(dialogStub.attributes('data-icon')).toBe('pending_actions');
+    expect(dialogStub.attributes('data-inline-subtitle')).toBe('true');
+    expect(dialogStub.attributes('data-subtitle')).toMatch(/^下达任务 \d{2}月\d{2}日 \d{2}:\d{2}$/);
+    expect(wrapper.get('.tk-detail__title-prefix').text()).toBe('任务：');
+    const detailHtml = wrapper.get('.tk-detail').html();
+    const schedIdx = detailHtml.indexOf('日程安排');
+    const execIdx = detailHtml.indexOf('tk-exec__title');
+    const stepsIdx = detailHtml.indexOf('tk-steps--bottom');
+    expect(execIdx).toBeGreaterThan(schedIdx);
+    expect(stepsIdx).toBeGreaterThan(execIdx);
   });
 
   it('AI 待验收任务：展示 4 步进度轨、当前步骤播报与退回修改表单', async () => {

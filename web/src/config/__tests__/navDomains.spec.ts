@@ -52,18 +52,20 @@ describe('三个模块与领域', () => {
     expect(children).toBeGreaterThan(0);
   });
 
-  it('工作台是设计稿的 6 个页签，退休的冗余入口已移除且保留核心子页签', () => {
+  it('工作台是设计稿的 7 个页签（项目在日程之后），退休的冗余入口已移除且保留核心子页签', () => {
     const workbench = buildNavDomains(all).find((d) => d.key === 'workbench');
     expect(workbench?.primaries.map((p) => p.to)).toEqual([
       '/workbench',
       '/tasks',
       '/chat',
       '/schedule',
+      '/projects',
       '/mail',
       '/knowledge',
     ]);
     expect(workbench?.primaries[0].children.map((c) => c.to)).toEqual(['/approvals']);
     expect(workbench?.primaries[1].children).toEqual([]);
+    expect(workbench?.primaries[4].children).toEqual([]);
     const fleet = buildNavDomains(all)
       .find((d) => d.key === 'orchestrate')
       ?.primaries.find((p) => p.to === '/fleet');
@@ -79,6 +81,7 @@ describe('三个模块与领域', () => {
       '/tasks',
       '/chat',
       '/schedule',
+      '/projects',
       '/mail',
       '/knowledge',
     ]);
@@ -130,12 +133,14 @@ describe('三个模块与领域', () => {
     expect(proEcommerce?.badgeKey).toBe('shell.nav.tab.sampleBadge');
   });
 
-  it('任务页不在后端菜单目录里，可见性跟随今日页', () => {
+  it('项目页与任务页不在后端菜单目录里，可见性跟随今日页', () => {
     const tabs = (isVisible: (path: string) => boolean) =>
       buildNavDomains(isVisible)
         .find((d) => d.key === 'workbench')
         ?.primaries.map((p) => p.to) ?? [];
+    expect(tabs((path) => path !== '/projects' && path !== '/tasks')).toContain('/projects');
     expect(tabs((path) => path !== '/tasks')).toContain('/tasks');
+    expect(tabs((path) => path !== '/workbench')).not.toContain('/projects');
     expect(tabs((path) => path !== '/workbench')).not.toContain('/tasks');
   });
 

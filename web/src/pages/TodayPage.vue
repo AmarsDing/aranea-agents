@@ -1,7 +1,10 @@
 <template>
   <!--
-    工作台 · 今日（照设计稿）：一屏三列。上面四张摘要卡，下面左列待我处理（列表 + 处理台），
-    中列今日时间线和我的任务，右列最新邮件和交办中。日期在顶栏，指令入口是底部正中的半圆按钮。
+    工作台 · 今日：一屏三列。
+      顶部四张摘要卡：待我处理 / 今天到期 / 进行中 / 今天完成（AI · 我 · 花费）
+      左列：动态任务舱（待我处理 + 检视台）
+      中列：项目面板（研发项目 + 业务公司）+ 我的任务（弹框新建 + 优化卡片）
+      右列：一周日程（周条 + 农历 + 当日日程）+ 进行中（交办中 + 我在做）
   -->
   <q-page
     class="app-standard-page today-page"
@@ -11,7 +14,6 @@
     }"
     @contextmenu="onPageContextMenu"
   >
-    <!-- 不再有「更新于 / 刷新」一行：数据每 30 秒和切回页面时自动刷新；操作结果浮在右上角 -->
     <p
       class="today-live"
       :class="{ 'today-live--on': feedback.text }"
@@ -33,7 +35,13 @@
     />
 
     <div class="today-sum">
-      <router-link v-for="card in summary" :key="card.key" class="today-sum__card" :to="card.to">
+      <router-link
+        v-for="card in summary"
+        :key="card.key"
+        class="today-sum__card"
+        :to="card.to"
+        @contextmenu.prevent.stop="openSummaryContextMenu($event, card)"
+      >
         <span class="today-sum__icon"><q-icon :name="card.icon" size="20px" aria-hidden="true" /></span>
         <span class="today-sum__top">
           {{ card.label }}
@@ -73,20 +81,24 @@
         @toggle-demo="onToggleMissionDemo"
         @toggle-focus="onToggleMissionFocus"
         @retry-sim="onRetryMissionSim"
+        @confirm-gate="onConfirmMissionGate"
+        @item-contextmenu="openMissionContextMenu"
       />
       <div class="today-side">
-        <TodayTimeline
+        <TodayProjects
           class="today-panel"
-          :entries="timeline"
-          :status="side.eventsStatus.value"
-          :now="nowIso"
-          @pick="pickFromTimeline"
-          @item-contextmenu="openTimelineContextMenu"
+          :projects="projStore.projects.value"
+          :status="projStore.status.value"
+          @open="openProjectDetail"
+          @create="openCreateProject"
+          @refresh="projStore.load()"
+          @item-contextmenu="openProjectContextMenu"
         />
         <TodayTasks
           class="today-panel"
           part="tasks"
           v-bind="taskProps"
+          @create="openCreateTask()"
           @open="openTask"
           @complete="onComplete"
           @move="onMove"
@@ -94,15 +106,17 @@
           @undo="onUndo"
           @dismiss-note="side.dismissNote($event.id)"
           @item-contextmenu="openTaskContextMenu"
+          @panel-contextmenu="openTasksPanelContextMenu"
         />
       </div>
       <div class="today-side">
-        <TodayMail
+        <TodayWeekSchedule
+          ref="weekEl"
           class="today-panel"
-          :mails="side.mails.value"
-          :total="side.mailTotal.value"
-          :status="side.mailsStatus.value"
-          @item-contextmenu="openMailContextMenu"
+          :now="now"
+          @day-contextmenu="openWeekDayContextMenu"
+          @event-contextmenu="openWeekEventContextMenu"
+          @say="say"
         />
         <TodayTasks
           class="today-panel"
@@ -118,14 +132,53 @@
       </div>
     </div>
 
+    <TaskCreateDialog
+      :open="createTaskOpen"
+      :initial-prefix="createTaskPrefix"
+      :initial-project-id="createTaskProjectId"
+      @close="createTaskOpen = false"
+      @created="onTaskCreated"
+    />
+
     <TaskDetailDrawer
       :open="Boolean(detailTask)"
       :task="detailTask"
       :run="detailRun"
       :now="now"
       @close="detailId = ''"
-      @changed="side.refresh()"
+      @changed="onTaskChangedInDrawer"
       @updated="lastDetail = $event"
+      @say="say"
+    />
+
+    <ProjectFormDialog
+      :open="projectFormOpen"
+      :project="editingProject"
+      :companies="projStore.companies.value"
+      :coding-dirs="projStore.codingDirs.value"
+      :owner-options="projStore.ownerOptions.value"
+      @close="projectFormOpen = false"
+      @submit-create="onProjectSubmitCreate"
+      @submit-update="onProjectSubmitUpdate"
+    />
+
+    <ProjectDetailDrawer
+      :open="Boolean(detailProject)"
+      :project="detailProject"
+      :linked-tasks="detailProjectTasks"
+      :busy="Boolean(detailProject && projStore.busyIds.value.has(detailProject.id))"
+      @close="detailProjectId = ''"
+      @edit="openEditProject"
+      @set-stage="onProjectSetStage"
+      @set-health="onProjectSetHealth"
+      @save-risk-note="onProjectSaveRiskNote"
+      @extend7d="onProjectExtend7d"
+      @add-milestone="onProjectAddMilestone"
+      @toggle-milestone="onProjectToggleMilestone"
+      @remove-milestone="onProjectRemoveMilestone"
+      @create-task="openCreateTaskForProject"
+      @open-task="onOpenTaskFromProject"
+      @delete="onProjectDelete"
       @say="say"
     />
 
@@ -146,35 +199,42 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import ProjectDetailDrawer from '../components/today/ProjectDetailDrawer.vue';
 import TodayMissionPanel from '../components/today/TodayMissionPanel.vue';
-import TodayMail from '../components/today/TodayMail.vue';
 import TodayOnboardingCard from '../components/today/TodayOnboardingCard.vue';
+import TodayProjects from '../components/today/TodayProjects.vue';
 import TodayTasks, { type TodayTaskContextTarget } from '../components/today/TodayTasks.vue';
-import TodayTimeline from '../components/today/TodayTimeline.vue';
+import TodayWeekSchedule from '../components/today/TodayWeekSchedule.vue';
+import TaskCreateDialog from '../components/tasks/TaskCreateDialog.vue';
 import AppContextMenu, { type AppContextMenuItem } from '../components/common/AppContextMenu.vue';
 import { shouldAllowNativeContextMenu } from '../composables/useContextMenuGuard';
 import TaskDetailDrawer from '../features/tasks/components/TaskDetailDrawer.vue';
 import { openAssign } from '../features/conversations/assign';
 import type { InboxAction, InboxItemRow } from '../features/approval/api';
-import type { MailMessageRow, OfficeTaskRow } from '../features/office/types';
+import type { CreateOfficeProjectInput, UpdateOfficeProjectPatch } from '../features/office/api';
+import type {
+  OfficeEventRow,
+  OfficeProjectHealth,
+  OfficeProjectMilestoneRow,
+  OfficeProjectRow,
+  OfficeProjectStage,
+  OfficeTaskRow,
+} from '../features/office/types';
+import ProjectFormDialog from '../features/projects/components/ProjectFormDialog.vue';
+import { filterTasksForProject } from '../features/projects/model';
+import { useProjects } from '../features/projects/useProjects';
 import type { BoardColumn } from '../features/tasks/board';
 import { useTaskDispatch } from '../features/tasks/useTaskDispatch';
 import type { Recipient } from '../features/today/command';
 import type { MissionAgentNode, MissionItem } from '../features/today/liveMission';
-import {
-  batchableLowRisk,
-  buildTimeline,
-  clock,
-  dayBounds,
-  inboxHeadline,
-  type DelegatedRow,
-  type TimelineEntry,
-} from '../features/today/logic';
+import { batchableLowRisk, clock, dayBounds, inboxHeadline, type DelegatedRow } from '../features/today/logic';
 import { COMMAND_DONE_EVENT, type CommandDoneDetail } from '../features/today/useCommandRunner';
 import { useInbox } from '../features/today/useInbox';
 import { useLiveMission } from '../features/today/useLiveMission';
 import { useTodayOnboarding, type OnboardingStep } from '../features/today/useTodayOnboarding';
 import { useTodaySide } from '../features/today/useTodaySide';
+import { formatUsdCompact } from '../features/usage/moneyFormat';
+import { parseKratosApiError } from '../utils/kratosError';
 
 const { t } = useI18n();
 const router = useRouter();
@@ -201,15 +261,178 @@ function onOnboardingAction(step: OnboardingStep) {
 }
 
 const missionEl = ref<{ focusList: () => void; selectInboxId: (id: string) => void } | null>(null);
+const weekEl = ref<{
+  openQuickAdd: (dateKey: string) => void;
+  refresh: () => Promise<void>;
+  toggleDone: (ev: OfficeEventRow) => Promise<void>;
+} | null>(null);
+
 const missionFocus = ref(false);
 const steerBusy = ref(false);
+const createTaskOpen = ref(false);
+const createTaskPrefix = ref('');
+const createTaskProjectId = ref('');
+const projectFormOpen = ref(false);
+const editingProject = ref<OfficeProjectRow | null>(null);
+const detailProjectId = ref('');
+const fetchedProjectTasks = ref<OfficeTaskRow[]>([]);
 const feedback = reactive({ text: '', error: false, link: '' });
 const lastDone = ref<OfficeTaskRow | null>(null);
+const allActiveOfficeTasks = computed(() => [...side.tasks.value, ...side.aiTasks.value]);
 
-// 每分钟推进一次「现在」，驱动时间线分隔线与逾期判断。
+function openCreateTask(prefix = '', projectId = '') {
+  createTaskPrefix.value = prefix;
+  createTaskProjectId.value = projectId;
+  createTaskOpen.value = true;
+}
+
+function openCreateTaskForProject(project: OfficeProjectRow) {
+  openCreateTask('', project.id);
+}
+
+function onOpenTaskFromProject(task: OfficeTaskRow) {
+  detailProjectId.value = '';
+  openTask(task);
+}
+
 const nowIso = ref(new Date().toISOString());
+const now = computed(() => new Date(nowIso.value));
+const projStore = useProjects(() => now.value);
+
+const detailProject = computed<OfficeProjectRow | null>(
+  () => projStore.projects.value.find((p) => p.id === detailProjectId.value) ?? null,
+);
+
+const detailProjectTasks = computed<OfficeTaskRow[]>(() => {
+  if (!detailProject.value) return [];
+  if (fetchedProjectTasks.value.length > 0) return fetchedProjectTasks.value;
+  return filterTasksForProject(detailProject.value, allActiveOfficeTasks.value);
+});
+
+watch(detailProjectId, async (pid) => {
+  if (!pid) {
+    fetchedProjectTasks.value = [];
+    return;
+  }
+  fetchedProjectTasks.value = await projStore.fetchLinkedTasks(pid);
+});
+
+function openProjectDetail(project: OfficeProjectRow) {
+  detailProjectId.value = project.id;
+}
+
+function openCreateProject() {
+  editingProject.value = null;
+  projectFormOpen.value = true;
+}
+
+function openEditProject(project: OfficeProjectRow) {
+  editingProject.value = project;
+  projectFormOpen.value = true;
+}
+
+async function onProjectSubmitCreate(input: CreateOfficeProjectInput, done: (err?: unknown) => void) {
+  try {
+    const created = await projStore.create(input);
+    done();
+    say(t('projects.createdToast', { name: created.name }));
+  } catch (err) {
+    done(err);
+  }
+}
+
+async function onProjectSubmitUpdate(id: string, patch: UpdateOfficeProjectPatch, done: (err?: unknown) => void) {
+  try {
+    const updated = await projStore.update(id, patch);
+    done();
+    say(t('projects.updatedToast', { name: updated.name }));
+  } catch (err) {
+    done(err);
+  }
+}
+
+async function onProjectSetStage(proj: OfficeProjectRow, stage: OfficeProjectStage) {
+  try {
+    await projStore.setStage(proj.id, { stage });
+    say(t('projects.stageChangedToast', { name: proj.name, stage: t(`projects.stage.${stage}`) }));
+  } catch (err) {
+    say(parseKratosApiError(err).message || t('today.projects.failed'), true);
+  }
+}
+
+async function onProjectSetHealth(proj: OfficeProjectRow, health: OfficeProjectHealth) {
+  try {
+    await projStore.setStage(proj.id, { health });
+    say(t('projects.healthChangedToast', { name: proj.name, health: t(`projects.health.${health}`) }));
+  } catch (err) {
+    say(parseKratosApiError(err).message || t('today.projects.failed'), true);
+  }
+}
+
+async function onProjectSaveRiskNote(proj: OfficeProjectRow, riskNote: string) {
+  try {
+    await projStore.setStage(proj.id, { risk_note: riskNote });
+    say(t('projects.updatedToast', { name: proj.name }));
+  } catch (err) {
+    say(parseKratosApiError(err).message || t('today.projects.failed'), true);
+  }
+}
+
+async function onProjectExtend7d(proj: OfficeProjectRow) {
+  try {
+    const base = proj.target_date ? new Date(proj.target_date) : new Date();
+    const anchor = base.getTime() < Date.now() ? new Date() : base;
+    anchor.setDate(anchor.getDate() + 7);
+    anchor.setHours(18, 0, 0, 0);
+    await projStore.setStage(proj.id, { target_date: anchor.toISOString(), health: 'on_track' });
+    say(t('projects.extendedToast', { name: proj.name }));
+  } catch (err) {
+    say(parseKratosApiError(err).message || t('today.projects.failed'), true);
+  }
+}
+
+async function onProjectAddMilestone(proj: OfficeProjectRow, title: string, targetIso: string) {
+  try {
+    await projStore.addMilestone(proj.id, title, targetIso);
+  } catch (err) {
+    say(parseKratosApiError(err).message || t('today.projects.failed'), true);
+  }
+}
+
+async function onProjectToggleMilestone(proj: OfficeProjectRow, ms: OfficeProjectMilestoneRow, done: boolean) {
+  try {
+    await projStore.toggleMilestone(proj.id, ms, done);
+  } catch (err) {
+    say(parseKratosApiError(err).message || t('today.projects.failed'), true);
+  }
+}
+
+async function onProjectRemoveMilestone(proj: OfficeProjectRow, milestoneId: string) {
+  try {
+    await projStore.removeMilestone(proj.id, milestoneId);
+  } catch (err) {
+    say(parseKratosApiError(err).message || t('today.projects.failed'), true);
+  }
+}
+
+async function onProjectDelete(proj: OfficeProjectRow) {
+  try {
+    await projStore.remove(proj.id);
+    if (detailProjectId.value === proj.id) detailProjectId.value = '';
+    say(t('projects.deletedToast', { name: proj.name }));
+  } catch (err) {
+    say(parseKratosApiError(err).message || t('today.projects.failed'), true);
+  }
+}
+
+function onTaskChangedInDrawer() {
+  void side.refresh();
+  void projStore.load();
+}
+
 let clockTimer: ReturnType<typeof setInterval> | null = null;
 onMounted(() => {
+  void projStore.load();
   clockTimer = setInterval(() => (nowIso.value = new Date().toISOString()), 60_000);
   window.addEventListener(COMMAND_DONE_EVENT, onCommandDone);
 });
@@ -217,21 +440,29 @@ onUnmounted(() => {
   if (clockTimer) clearInterval(clockTimer);
   window.removeEventListener(COMMAND_DONE_EVENT, onCommandDone);
 });
-
-const now = computed(() => new Date(nowIso.value));
-
 const headline = computed(() => inboxHeadline(inbox.rows.value, inbox.total.value, now.value));
 
-// 四张摘要卡（点了去对应的页）：数字都来自下面几块已经取回的数据，取不到的写明，不显示成 0
-const summary = computed(() => {
+type SummaryCard = {
+  key: string;
+  to: string;
+  icon: string;
+  label: string;
+  value: string;
+  warn: boolean;
+  sub: string;
+};
+
+// 四张摘要卡：待我处理 / 今天到期 / 进行中 / 今天完成
+const summary = computed<SummaryCard[]>(() => {
   const { total, dueToday, highRisk } = headline.value;
   const end = dayBounds(now.value).end.getTime();
   const nextDue = inbox.rows.value
     .filter((row) => row.due_at && new Date(row.due_at).getTime() < end)
     .sort((a, b) => new Date(a.due_at).getTime() - new Date(b.due_at).getTime())[0];
   const counts = side.delegatedCounts.value;
-  const latestMail = side.mails.value[0];
-  const mailReady = side.mailsStatus.value === 'ok';
+  const done = side.doneToday.value;
+  const doneReady = done.status === 'ok';
+  const doneCost = done.costReady && done.costMicroUsd > 0 ? formatUsdCompact(done.costMicroUsd) : '';
   return [
     {
       key: 'inbox',
@@ -266,30 +497,20 @@ const summary = computed(() => {
       sub: t('today.summary.delegatedSub', { stuck: counts.stuck, review: counts.review }),
     },
     {
-      key: 'mail',
-      to: '/mail',
-      icon: 'mail',
-      label: t('today.summary.mail'),
-      value: mailReady ? String(side.mailTotal.value) : '—',
+      key: 'doneToday',
+      to: '/tasks',
+      icon: 'check_circle_outline',
+      label: t('today.summary.doneToday'),
+      value: doneReady ? String(done.total) : '—',
       warn: false,
-      sub: !mailReady
-        ? t(side.mailsStatus.value === 'denied' ? 'today.mail.denied' : 'today.mail.failed')
-        : latestMail
-          ? t('today.summary.mailSub', { subject: latestMail.subject || t('today.mail.noSubject') })
-          : t('today.mail.empty'),
+      sub: !doneReady
+        ? t('today.summary.doneLoading')
+        : doneCost
+          ? t('today.summary.doneSubCost', { ai: done.ai, me: done.me, cost: doneCost })
+          : t('today.summary.doneSub', { ai: done.ai, me: done.me }),
     },
   ];
 });
-
-const timeline = computed(() =>
-  buildTimeline({
-    events: side.events.value,
-    inbox: inbox.rows.value,
-    cron: side.cron.value,
-    tasks: side.tasks.value,
-    now: now.value,
-  }),
-);
 
 // 两块任务列表共用的入参
 const taskProps = computed(() => ({
@@ -304,9 +525,8 @@ const taskProps = computed(() => ({
   now: now.value,
 }));
 
-// ——— 任务详情抽屉：按 id 记，列表刷新后跟着拿最新那一行 ———
+// ——— 任务详情抽屉 ———
 const detailId = ref('');
-// 刷新间隙里（任务刚从「我的」挪到「AI 的」，两张表还没都读回来）先用上一次的那行，抽屉不会闪关
 const lastDetail = ref<OfficeTaskRow | null>(null);
 const detailTask = computed(() => {
   const hit = [...side.tasks.value, ...side.aiTasks.value].find((task) => task.id === detailId.value);
@@ -322,11 +542,26 @@ function openTask(task: OfficeTaskRow | null) {
   if (task) detailId.value = task.id;
 }
 
+function onTaskCreated(payload: { task: OfficeTaskRow; dispatched: boolean; link?: string; warning?: string }) {
+  if (payload.warning) {
+    say(t('taskBoard.dispatch.failed', { message: payload.warning }), true, payload.link || '');
+  } else if (payload.dispatched) {
+    say(t('taskBoard.dispatch.ok', { name: payload.task.assignee_name || 'AI' }), false, payload.link || '');
+  } else {
+    say(t('taskBoard.createDialog.created', { title: payload.task.title }));
+  }
+  void side.refresh();
+  void projStore.load();
+}
+
 async function onMove(task: OfficeTaskRow, to: BoardColumn) {
   const status = to === 'doing' ? 'doing' : to === 'done' ? 'done' : 'open';
   const error = await side.setTaskStatus(task.id, status);
   if (error) say(t('today.tasks.saveFailed', { message: error }), true);
-  else if (status === 'done') lastDone.value = task;
+  else if (status === 'done') {
+    lastDone.value = task;
+    void side.loadDoneToday();
+  }
 }
 
 async function onDispatch(task: OfficeTaskRow, recipient: Recipient) {
@@ -362,7 +597,11 @@ function onRetryMissionSim(missionId: string) {
   liveMission.retrySimNode(missionId);
 }
 
-// 同步任务态势与指令注入
+async function onConfirmMissionGate(mission: MissionItem, agent: MissionAgentNode, decision: 'approve' | 'deny') {
+  const res = await liveMission.confirmGateDecision(mission, agent, decision);
+  if (res.message) say(res.message, !res.ok);
+}
+
 async function onMissionSteer(mission: MissionItem, agent: MissionAgentNode, text: string) {
   if (steerBusy.value) return;
   steerBusy.value = true;
@@ -375,7 +614,6 @@ async function onMissionSteer(mission: MissionItem, agent: MissionAgentNode, tex
   }
 }
 
-// 操作结果浮在页面右上角，过一会儿自己收起（出错的多留一会儿）
 let sayTimer: ReturnType<typeof setTimeout> | undefined;
 onUnmounted(() => clearTimeout(sayTimer));
 function say(text: string, error = false, link = '') {
@@ -386,7 +624,6 @@ function say(text: string, error = false, link = '') {
   sayTimer = setTimeout(() => (feedback.text = ''), error ? 10_000 : 5_000);
 }
 
-// 指令窗 / Ctrl+K 指令面板执行完指令都会广播，这里统一更新列表
 function onCommandDone(event: Event) {
   const detail = (event as CustomEvent<CommandDoneDetail>).detail;
   if (detail) side.ingest(detail.intent, detail.task);
@@ -395,7 +632,10 @@ function onCommandDone(event: Event) {
 async function onAccept(row: DelegatedRow) {
   const error = await side.acceptDelegated(row.officeTaskId);
   if (error) say(t('today.tasks.saveFailed', { message: error }), true);
-  else say(t(row.state === 'review' ? 'today.delegated.accepted' : 'today.delegated.dropped', { title: row.title }));
+  else {
+    say(t(row.state === 'review' ? 'today.delegated.accepted' : 'today.delegated.dropped', { title: row.title }));
+    void side.loadDoneToday();
+  }
 }
 
 async function onDecide(row: InboxItemRow, action: InboxAction, note: string) {
@@ -410,7 +650,6 @@ async function onDecide(row: InboxItemRow, action: InboxAction, note: string) {
   }
 }
 
-/** 同来源的低风险条目逐条批准（服务端逐条校验；任一失败不影响其余）。 */
 async function onBatch(source: string) {
   const targets = batchableLowRisk(inbox.rows.value, source);
   let ok = 0;
@@ -422,10 +661,6 @@ async function onBatch(source: string) {
   missionEl.value?.focusList();
 }
 
-function pickFromTimeline(inboxId: string) {
-  missionEl.value?.selectInboxId(inboxId);
-}
-
 async function onComplete(task: OfficeTaskRow) {
   const error = await side.completeTask(task.id);
   if (error) say(t('today.tasks.saveFailed', { message: error }), true);
@@ -435,12 +670,38 @@ async function onComplete(task: OfficeTaskRow) {
 async function onUndo(task: OfficeTaskRow) {
   lastDone.value = null;
   await side.reopenTask(task.id);
+  void side.loadDoneToday();
 }
 
+async function setTaskDuePreset(task: OfficeTaskRow, offsetDays: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  d.setHours(18, 0, 0, 0);
+  const err = await side.patchTask(task.id, { dueAt: d.toISOString() });
+  if (err) say(t('today.tasks.saveFailed', { message: err }), true);
+  else say(t('workbenchCtx.dueUpdated'));
+}
+
+async function onDeleteTask(task: OfficeTaskRow) {
+  const err = await side.removeTask(task.id);
+  if (err) say(t('today.tasks.saveFailed', { message: err }), true);
+  else say(t('workbenchCtx.taskDeleted', { title: task.title }));
+}
+
+function refreshAllPanels() {
+  void Promise.all([inbox.refresh(), side.refresh(), projStore.load(), weekEl.value?.refresh()]);
+  say(t('workbenchCtx.refreshed'));
+}
+
+// ——— 全局自定义右键菜单 ———
 type TodayCtxTarget =
   | TodayTaskContextTarget
-  | { kind: 'timeline'; entry: TimelineEntry }
-  | { kind: 'mail'; mail: MailMessageRow };
+  | { kind: 'summary'; card: SummaryCard }
+  | { kind: 'mission'; mission: MissionItem }
+  | { kind: 'project'; project: OfficeProjectRow }
+  | { kind: 'weekDay'; dateKey: string }
+  | { kind: 'weekEvent'; event: OfficeEventRow }
+  | { kind: 'tasksPanel' };
 
 const ctxMenu = ref<{ visible: boolean; x: number; y: number; target: TodayCtxTarget | null }>({
   visible: false,
@@ -459,33 +720,54 @@ function onPageContextMenu(event: MouseEvent) {
   closeContextMenu();
 }
 
+function openSummaryContextMenu(event: MouseEvent, card: SummaryCard) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'summary', card } };
+}
+
+function openMissionContextMenu(event: MouseEvent, mission: MissionItem) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'mission', mission } };
+}
+
+function openProjectContextMenu(event: MouseEvent, project: OfficeProjectRow) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'project', project } };
+}
+
+function openWeekDayContextMenu(event: MouseEvent, dateKey: string) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'weekDay', dateKey } };
+}
+
+function openWeekEventContextMenu(event: MouseEvent, item: OfficeEventRow) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'weekEvent', event: item } };
+}
+
+function openTasksPanelContextMenu(event: MouseEvent) {
+  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'tasksPanel' } };
+}
+
 function openTaskContextMenu(event: MouseEvent, target: TodayTaskContextTarget) {
   ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target };
-}
-
-function openTimelineContextMenu(event: MouseEvent, entry: TimelineEntry) {
-  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'timeline', entry } };
-}
-
-function openMailContextMenu(event: MouseEvent, mail: MailMessageRow) {
-  ctxMenu.value = { visible: true, x: event.clientX, y: event.clientY, target: { kind: 'mail', mail } };
 }
 
 const ctxMenuTitle = computed(() => {
   const tgt = ctxMenu.value.target;
   if (!tgt) return '';
+  if (tgt.kind === 'summary') return tgt.card.label;
+  if (tgt.kind === 'mission') return tgt.mission.title;
+  if (tgt.kind === 'project') return tgt.project.name;
+  if (tgt.kind === 'weekDay') return tgt.dateKey;
+  if (tgt.kind === 'weekEvent') return tgt.event.title;
+  if (tgt.kind === 'tasksPanel') return t('today.tasks.title');
   if (tgt.kind === 'task') return tgt.task.title;
   if (tgt.kind === 'run') return tgt.run.title;
-  if (tgt.kind === 'note') return tgt.note.title;
-  if (tgt.kind === 'timeline') return tgt.entry.title;
-  return tgt.mail.subject || t('today.mail.noSubject');
+  return tgt.note.title;
 });
 
 const ctxMenuMeta = computed(() => {
   const tgt = ctxMenu.value.target;
   if (!tgt) return '';
-  if (tgt.kind === 'timeline') return clock(tgt.entry.at);
-  if (tgt.kind === 'mail') return tgt.mail.sender;
+  if (tgt.kind === 'summary') return tgt.card.value;
+  if (tgt.kind === 'project') return t(`projects.stage.${tgt.project.stage}`);
+  if (tgt.kind === 'weekEvent') return tgt.event.all_day ? t('today.weekSchedule.allDay') : clock(tgt.event.start_at);
   if (tgt.kind === 'run') return t(`today.delegated.state.${tgt.run.state}`);
   return '';
 });
@@ -494,25 +776,136 @@ const ctxMenuItems = computed<AppContextMenuItem[]>(() => {
   const tgt = ctxMenu.value.target;
   if (!tgt) return [];
 
+  if (tgt.kind === 'summary') {
+    return [
+      { key: 'openSummary', label: t('workbenchCtx.openTargetPage'), icon: 'open_in_new' },
+      { key: 'refreshAll', label: t('workbenchCtx.refresh'), icon: 'refresh', dividerBefore: true },
+    ];
+  }
+
+  if (tgt.kind === 'mission') {
+    const items: AppContextMenuItem[] = [
+      { key: 'inspectMission', label: t('workbenchCtx.focusItem'), icon: 'center_focus_strong' },
+    ];
+    if (tgt.mission.inboxRow && tgt.mission.inboxRow.risk_level === 'low') {
+      items.push({
+        key: 'approveMission',
+        label: t('today.action.approve'),
+        icon: 'check_circle_outline',
+        dividerBefore: true,
+      });
+    }
+    if (tgt.mission.delegatedRow?.sessionId) {
+      items.push({
+        key: 'openMissionSession',
+        label: t('workbenchCtx.openConversation'),
+        icon: 'chat_bubble_outline',
+        dividerBefore: true,
+      });
+    }
+    items.push({ key: 'assignMission', label: t('workbenchCtx.assignToAi'), icon: 'send', dividerBefore: true });
+    items.push({ key: 'copy', label: t('workbenchCtx.copyTitle'), icon: 'content_copy', dividerBefore: true });
+    return items;
+  }
+
+  if (tgt.kind === 'project') {
+    const p = tgt.project;
+    const items: AppContextMenuItem[] = [
+      { key: 'openProject', label: t('workbenchCtx.openDetail'), icon: 'visibility' },
+      { key: 'editProject', label: t('common.edit'), icon: 'edit' },
+      { key: 'newProjectTask', label: t('today.projects.createProjectTask'), icon: 'add_task', dividerBefore: true },
+      { key: 'dispatchProject', label: t('projects.actions.dispatchAi'), icon: 'smart_toy' },
+    ];
+    if (p.stage !== 'active') {
+      items.push({
+        key: 'stage:active',
+        label: t('projects.actions.startActive'),
+        icon: 'play_arrow',
+        dividerBefore: true,
+      });
+    } else {
+      items.push({
+        key: 'stage:review',
+        label: t('projects.actions.submitReview'),
+        icon: 'rate_review',
+        dividerBefore: true,
+      });
+    }
+    if (p.effective_health === 'delayed') {
+      items.push({ key: 'extend7d', label: t('projects.actions.extend7d'), icon: 'update', dividerBefore: true });
+    } else if (p.stage !== 'completed') {
+      items.push({
+        key: 'health:delayed',
+        label: t('projects.actions.markDelayed'),
+        icon: 'warning_amber',
+        dividerBefore: true,
+      });
+    }
+    items.push({
+      key: 'openProjectPage',
+      label: t('today.delegated.viewAll'),
+      icon: 'open_in_new',
+      dividerBefore: true,
+    });
+    if (p.repo_path) {
+      items.push({ key: 'copyProjectInfo', label: t('workbenchCtx.copyPath'), icon: 'content_copy' });
+    }
+    return items;
+  }
+
+  if (tgt.kind === 'weekDay') {
+    return [
+      { key: 'addDayEvent', label: t('today.weekSchedule.addEvent'), icon: 'add' },
+      { key: 'openDaySchedule', label: t('workbenchCtx.openSchedule'), icon: 'event', dividerBefore: true },
+    ];
+  }
+
+  if (tgt.kind === 'weekEvent') {
+    return [
+      {
+        key: 'toggleEventDone',
+        label: tgt.event.status === 'done' ? t('workbenchCtx.reopenTask') : t('workbenchCtx.markDone'),
+        icon: tgt.event.status === 'done' ? 'undo' : 'check_circle_outline',
+      },
+      { key: 'openEventSchedule', label: t('workbenchCtx.openSchedule'), icon: 'event', dividerBefore: true },
+      { key: 'assignEvent', label: t('workbenchCtx.assignToAi'), icon: 'send' },
+      { key: 'copy', label: t('workbenchCtx.copyTitle'), icon: 'content_copy', dividerBefore: true },
+    ];
+  }
+
+  if (tgt.kind === 'tasksPanel') {
+    return [
+      { key: 'newTask', label: t('workbenchCtx.newTask'), icon: 'add_task' },
+      { key: 'openTaskBoard', label: t('workbenchCtx.openTaskBoard'), icon: 'view_kanban', dividerBefore: true },
+      { key: 'refreshAll', label: t('workbenchCtx.refresh'), icon: 'refresh' },
+    ];
+  }
+
   if (tgt.kind === 'task') {
     const busy = side.taskBusy.value.has(tgt.task.id);
-    const items: AppContextMenuItem[] = [
+    return [
       { key: 'openTask', label: t('workbenchCtx.openDetail'), icon: 'visibility' },
       tgt.task.status === 'doing'
         ? { key: 'moveTodo', label: t('workbenchCtx.backToTodo'), icon: 'undo', disabled: busy, dividerBefore: true }
-        : { key: 'moveDoing', label: t('workbenchCtx.startTask'), icon: 'play_arrow', disabled: busy, dividerBefore: true },
+        : {
+            key: 'moveDoing',
+            label: t('workbenchCtx.startTask'),
+            icon: 'play_arrow',
+            disabled: busy,
+            dividerBefore: true,
+          },
       { key: 'completeTask', label: t('workbenchCtx.markDone'), icon: 'check_circle_outline', disabled: busy },
+      { key: 'dueToday', label: t('workbenchCtx.setDueToday'), icon: 'today', disabled: busy, dividerBefore: true },
+      { key: 'dueTomorrow', label: t('workbenchCtx.setDueTomorrow'), icon: 'event', disabled: busy },
       { key: 'assignTask', label: t('workbenchCtx.assignToAi'), icon: 'send', dividerBefore: true },
       { key: 'copy', label: t('workbenchCtx.copyTitle'), icon: 'content_copy', dividerBefore: true },
+      { key: 'deleteTask', label: t('workbenchCtx.deleteTask'), icon: 'delete_outline', danger: true, disabled: busy },
     ];
-    return items;
   }
 
   if (tgt.kind === 'run') {
     const busy = Boolean(tgt.run.officeTaskId && side.taskBusy.value.has(tgt.run.officeTaskId));
-    const items: AppContextMenuItem[] = [
-      { key: 'openRun', label: t('workbenchCtx.openDetail'), icon: 'visibility' },
-    ];
+    const items: AppContextMenuItem[] = [{ key: 'openRun', label: t('workbenchCtx.openDetail'), icon: 'visibility' }];
     if (tgt.run.state === 'review' && tgt.run.officeTaskId) {
       items.push({
         key: 'acceptRun',
@@ -534,29 +927,10 @@ const ctxMenuItems = computed<AppContextMenuItem[]>(() => {
     return items;
   }
 
-  if (tgt.kind === 'note') {
-    return [
-      { key: 'assignNote', label: t('workbenchCtx.assignToAi'), icon: 'send' },
-      { key: 'copy', label: t('workbenchCtx.copyContent'), icon: 'content_copy', dividerBefore: true },
-      { key: 'dismissNote', label: t('workbenchCtx.dismissNote'), icon: 'close', dividerBefore: true },
-    ];
-  }
-
-  if (tgt.kind === 'timeline') {
-    const items: AppContextMenuItem[] = [];
-    if (tgt.entry.inboxId) {
-      items.push({ key: 'pickTimeline', label: t('workbenchCtx.focusItem'), icon: 'center_focus_strong' });
-    } else if (tgt.entry.to) {
-      items.push({ key: 'openTimelineTo', label: t('workbenchCtx.openSchedule'), icon: 'event' });
-    }
-    items.push({ key: 'copy', label: t('workbenchCtx.copyTitle'), icon: 'content_copy', dividerBefore: items.length > 0 });
-    return items;
-  }
-
   return [
-    { key: 'openMail', label: t('workbenchCtx.openMail'), icon: 'mail' },
-    { key: 'assignMail', label: t('workbenchCtx.assignToAi'), icon: 'send', dividerBefore: true },
-    { key: 'copy', label: t('workbenchCtx.copyTitle'), icon: 'content_copy', dividerBefore: true },
+    { key: 'assignNote', label: t('workbenchCtx.assignToAi'), icon: 'send' },
+    { key: 'copy', label: t('workbenchCtx.copyContent'), icon: 'content_copy', dividerBefore: true },
+    { key: 'dismissNote', label: t('workbenchCtx.dismissNote'), icon: 'close', dividerBefore: true },
   ];
 });
 
@@ -578,21 +952,104 @@ function onContextMenuAction(action: string) {
     void copyTodayText(ctxMenuTitle.value);
     return;
   }
+  if (action === 'refreshAll') {
+    refreshAllPanels();
+    return;
+  }
+  if (action === 'newTask') {
+    openCreateTask();
+    return;
+  }
+  if (action === 'openTaskBoard') {
+    void router.push('/tasks');
+    return;
+  }
+
+  if (tgt.kind === 'summary') {
+    if (action === 'openSummary') void router.push(tgt.card.to);
+    return;
+  }
+
+  if (tgt.kind === 'mission') {
+    if (action === 'inspectMission') {
+      if (tgt.mission.inboxRow) missionEl.value?.selectInboxId(tgt.mission.inboxRow.id);
+      else onMissionInspect(tgt.mission, tgt.mission.agents[0] ?? null);
+    } else if (action === 'approveMission' && tgt.mission.inboxRow) {
+      void onDecide(tgt.mission.inboxRow, 'approve', '');
+    } else if (action === 'openMissionSession' && tgt.mission.delegatedRow?.sessionId) {
+      const dr = tgt.mission.delegatedRow;
+      const owner = dr.assigneeKind === 'team' ? 'team' : 'agent';
+      void router.push({
+        path: '/chat',
+        query: dr.assigneeId ? { session: dr.sessionId, [owner]: dr.assigneeId } : { session: dr.sessionId },
+      });
+    } else if (action === 'assignMission') {
+      openAssign({ text: tgt.mission.title });
+    }
+    return;
+  }
+
+  if (tgt.kind === 'project') {
+    const p = tgt.project;
+    if (action === 'openProject') openProjectDetail(p);
+    else if (action === 'editProject') openEditProject(p);
+    else if (action === 'newProjectTask') openCreateTaskForProject(p);
+    else if (action === 'dispatchProject') {
+      openAssign({
+        to: p.owner_kind === 'agent' && p.owner_id ? 'agent' : undefined,
+        prefer: p.owner_kind === 'agent' && p.owner_id ? `agent:${p.owner_id}` : undefined,
+        text: `[${p.name}] `,
+      });
+    } else if (action.startsWith('stage:')) {
+      void onProjectSetStage(p, action.slice(6) as OfficeProjectStage);
+    } else if (action.startsWith('health:')) {
+      void onProjectSetHealth(p, action.slice(7) as OfficeProjectHealth);
+    } else if (action === 'extend7d') {
+      void onProjectExtend7d(p);
+    } else if (action === 'openProjectPage') {
+      void router.push('/projects');
+    } else if (action === 'copyProjectInfo') {
+      void copyTodayText(p.repo_path || p.name);
+    }
+    return;
+  }
+
+  if (tgt.kind === 'weekDay') {
+    if (action === 'addDayEvent') weekEl.value?.openQuickAdd(tgt.dateKey);
+    else if (action === 'openDaySchedule') void router.push({ path: '/schedule', query: { date: tgt.dateKey } });
+    return;
+  }
+
+  if (tgt.kind === 'weekEvent') {
+    if (action === 'toggleEventDone') void weekEl.value?.toggleDone(tgt.event);
+    else if (action === 'openEventSchedule') void router.push({ path: '/schedule', query: { event: tgt.event.id } });
+    else if (action === 'assignEvent') openAssign({ text: tgt.event.title });
+    return;
+  }
 
   if (tgt.kind === 'task') {
-    if (action === 'openTask') openTask(tgt.task, null);
+    if (action === 'openTask') openTask(tgt.task);
     else if (action === 'moveDoing') void onMove(tgt.task, 'doing');
     else if (action === 'moveTodo') void onMove(tgt.task, 'todo');
     else if (action === 'completeTask') void onComplete(tgt.task);
+    else if (action === 'dueToday') void setTaskDuePreset(tgt.task, 0);
+    else if (action === 'dueTomorrow') void setTaskDuePreset(tgt.task, 1);
     else if (action === 'assignTask') openAssign({ text: tgt.task.title });
+    else if (action === 'deleteTask') void onDeleteTask(tgt.task);
     return;
   }
 
   if (tgt.kind === 'run') {
-    if (action === 'openRun') openTask(tgt.task, tgt.run);
+    if (action === 'openRun') openTask(tgt.task);
     else if (action === 'acceptRun') void onAccept(tgt.run);
     else if (action === 'openRunSession' && tgt.run.sessionId) {
-      void router.push({ path: '/conversations', query: { session: tgt.run.sessionId } });
+      const owner = tgt.run.assigneeKind === 'team' ? 'team' : 'agent';
+      void router.push({
+        path: '/chat',
+        query: tgt.run.assigneeId
+          ? { session: tgt.run.sessionId, [owner]: tgt.run.assigneeId }
+          : { session: tgt.run.sessionId },
+      });
     }
     return;
   }
@@ -600,16 +1057,6 @@ function onContextMenuAction(action: string) {
   if (tgt.kind === 'note') {
     if (action === 'assignNote') openAssign({ text: tgt.note.title });
     else if (action === 'dismissNote') void side.dismissNote(tgt.note.id);
-    return;
   }
-
-  if (tgt.kind === 'timeline') {
-    if (action === 'pickTimeline' && tgt.entry.inboxId) pickFromTimeline(tgt.entry.inboxId);
-    else if (action === 'openTimelineTo' && tgt.entry.to) void router.push(tgt.entry.to);
-    return;
-  }
-
-  if (action === 'openMail') void router.push('/mail');
-  else if (action === 'assignMail') openAssign({ text: tgt.mail.subject || t('today.mail.noSubject') });
 }
 </script>

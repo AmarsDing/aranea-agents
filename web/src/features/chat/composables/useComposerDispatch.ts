@@ -25,6 +25,10 @@ export interface ComposerDispatchDeps {
   removeAttachment: (id: string) => void;
   /** 精灵的 agent id（没有会话时新建资料袋用） */
   spiritId: () => string;
+  /** 空白页直派编码工具时按需补建锚点会话，使任务能落进会话中心并立刻跳转查看 */
+  createAnchorSession?: (title: string) => Promise<string>;
+  /** 派发成功后的路由/焦点回调（新建会话或切换到被交接同事的流式对话） */
+  onDispatched?: (info: { anchorId?: string; sessionId?: string; codingTaskId?: string }) => void;
   t: Translate;
 }
 
@@ -85,11 +89,15 @@ export function useComposerDispatch(deps: ComposerDispatchDeps) {
           Notify.create({ type: 'warning', message: deps.t('chat.to.noLocalPath') });
           return;
         }
+        let effectiveSid = sid;
+        if (!effectiveSid && deps.createAnchorSession) {
+          effectiveSid = (await deps.createAnchorSession(firstLine(text)).catch(() => '')) || undefined;
+        }
         const prompt = metas.length
           ? `${text}\n\n${deps.t('chat.to.materials')}\n${metas.map((m) => `- ${m.name}: ${m.storage_uri}`).join('\n')}`
           : text;
         const res = await dispatchCodingTask({
-          sessionId: sid,
+          sessionId: effectiveSid,
           agentKey: tg.agentKey,
           projectQuery: tg.project,
           prompt,
@@ -112,8 +120,44 @@ export function useComposerDispatch(deps: ComposerDispatchDeps) {
           return;
         }
         done(tg.name);
+        deps.onDispatched?.({ anchorId: effectiveSid, sessionId: effectiveSid, codingTaskId: res.task.id });
         return;
       }
+      if (tg.kind === 'flow') {
+        const filledState: Record<string, string> = { ...tg.state };
+        for (const reqKey of tg.requiredFields) {
+          if (!filledState[reqKey]?.trim()) filledState[reqKey] = firstLine(text);
+        }
+        const flowOut = await dispatchTask({
+          mode: sid ? 'handoff' : 'new',
+          anchorId: sid || undefined,
+          title: firstLine(text),
+          body: text,
+          target: {
+            kind: 'flow',
+            graphId: tg.graphId,
+            name: tg.name,
+            inputKeys: tg.inputKeys.length ? tg.inputKeys : ['user_input', 'input'],
+            state: filledState,
+          },
+          materials: metas.map((meta) => ({ meta })),
+          deliver: [],
+          buildHand: () => text,
+          spiritId: deps.spiritId(),
+          recordTitle: firstLine(text),
+        });
+        if (!flowOut.ok) {
+          Notify.create({
+            type: 'negative',
+            message: deps.t('chat.to.failed', { msg: flowOut.message || flowOut.code }),
+          });
+          return;
+        }
+        done(tg.name);
+        deps.onDispatched?.({ anchorId: flowOut.anchorId, sessionId: flowOut.anchorId });
+        return;
+      }
+
       const out = await dispatchTask({
         mode: sid ? 'handoff' : 'new',
         anchorId: sid || undefined,
@@ -131,6 +175,7 @@ export function useComposerDispatch(deps: ComposerDispatchDeps) {
         return;
       }
       done(tg.name);
+      deps.onDispatched?.({ anchorId: out.anchorId, sessionId: out.sessionId });
     } catch (err) {
       Notify.create({ type: 'negative', message: deps.t('chat.to.failed', { msg: parseKratosApiError(err).message }) });
     } finally {

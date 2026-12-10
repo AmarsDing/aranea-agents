@@ -13,6 +13,7 @@ import (
 
 	"aranea-agents/internal/biz/agentbridge"
 	"aranea-agents/internal/biz/fleet"
+	"aranea-agents/internal/biz/knowledge"
 	"aranea-agents/internal/conf"
 	"aranea-agents/internal/data"
 	"aranea-agents/internal/service"
@@ -36,6 +37,22 @@ func fleetProjectWorkspace(ctx context.Context) string {
 	return workspace.DefaultWorkspaceID
 }
 
+func resolveFleetProjectPath(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if info, err := os.Stat(trimmed); err == nil && info.IsDir() {
+		return trimmed
+	}
+	if mapped, ok := knowledge.ResolveVaultRoot(trimmed); ok {
+		if info, err := os.Stat(mapped); err == nil && info.IsDir() {
+			return mapped
+		}
+	}
+	return trimmed
+}
+
 func (s fleetProjectSource) ListProjects(ctx context.Context) ([]fleet.Project, error) {
 	if s.repo == nil {
 		return nil, nil
@@ -49,7 +66,7 @@ func (s fleetProjectSource) ListProjects(ctx context.Context) ([]fleet.Project, 
 		if p == nil {
 			continue
 		}
-		out = append(out, fleet.Project{ID: p.ID, Name: p.Name, Path: p.Path})
+		out = append(out, fleet.Project{ID: p.ID, Name: p.Name, Path: resolveFleetProjectPath(p.Path)})
 	}
 	return out, nil
 }

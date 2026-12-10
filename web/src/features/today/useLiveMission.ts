@@ -9,7 +9,16 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch, type Ref } fr
 import { listAgentsPaged } from '../agents/api';
 import { fetchOrgGraph } from '../ceoboard/company';
 import { sendMessage } from '../chat/api';
+import type {
+  MemberSessionEventPayload,
+  StepCreatedPayload,
+  StepStreamingPayload,
+  StepUpdatedPayload,
+  TurnEventPayload,
+  V2WsEnvelope,
+} from '../chat/v2Types';
 import {
+  confirmCodingPermission,
   getCodingTask,
   listCodingTaskEvents,
   listCodingTasks,
@@ -36,13 +45,16 @@ import {
   applyMissionTraces,
   buildBaseMissionList,
   codingEventsToTrace,
+  estimateTextTokens,
   sessionTreeToAgents,
   timelineToTrace,
+  v2StepToToolSpan,
   type AgentDirectoryEntry,
   type AgentTraceSnapshot,
   type MissionAgentNode,
   type MissionChatTurn,
   type MissionItem,
+  type MissionToolSpan,
   type MissionTraceApplyCache,
 } from './liveMission';
 
@@ -95,6 +107,17 @@ export function useLiveMission(opts: {
   const inflightKeys = new Set<string>();
   const traceFetchedAt = new Map<string, number>();
   const traceApplyCache: MissionTraceApplyCache = new Map();
+
+  // 实时流式速率计与 Step 归属会话映射（将 WS step.streaming 转化为真实 tok/s 与流式行）
+  interface SessionStreamMeter {
+    buckets: Array<{ ts: number; tokens: number }>;
+    lastEmitMs: number;
+    lastChunkMs: number;
+    stepText: Map<string, string>;
+  }
+  const streamMeters = new Map<string, SessionStreamMeter>();
+  const stepSessionMap = new Map<string, string>();
+  const prefetchedRunningIds = new Set<string>();
 
   function putTrace(key: string, patch: AgentTraceSnapshot) {
     const next = new Map(traces.value);
@@ -860,6 +883,7 @@ export function useLiveMission(opts: {
             model: 'codex-mini',
             status: 'watch',
             tokensPerSec: null,
+            pendingApprovalId: 'sim-perm-make-api',
             activity: 'permission_gate: make api',
             progressPct: 48,
             callsToday: 5,
@@ -893,6 +917,80 @@ export function useLiveMission(opts: {
     const next = force ?? !demoMode.value;
     demoMode.value = next;
     if (next) simItems.value = buildDemoMissions();
+  }
+
+  async function confirmGateDecision(
+    mission: MissionItem,
+    agent: MissionAgentNode,
+    decision: 'approve' | 'deny',
+  ): Promise<{ ok: boolean; message: string }> {
+    if (mission.origin === 'sim') {
+      const m = simItems.value.find((x) => x.id === mission.id);
+      const ag = m?.agents.find((a) => a.id === agent.id);
+      if (!ag) return { ok: false, message: '' };
+      ag.pendingApprovalId = '';
+      if (decision === 'deny') {
+        ag.status = 'idle';
+        ag.tokensPerSec = null;
+        ag.activity = opts.t('today.mission.gateDenied');
+        for (const tl of ag.tools) {
+          if (tl.kind === 'gate' && tl.status === 'watch') {
+            tl.status = 'alert';
+            tl.outputText = 'Denied by operator.';
+          }
+        }
+        return { ok: true, message: opts.t('today.mission.gateDenied') };
+      }
+
+      ag.status = 'running';
+      ag.tokensPerSec = 46;
+      ag.progressPct = 76;
+      ag.activity = 'make api -> protoc-gen-aranea-auth';
+      for (const tl of ag.tools) {
+        if (tl.kind === 'gate' && tl.status === 'watch') {
+          tl.status = 'running';
+          tl.outputText = 'Running make api...';
+        }
+      }
+      setTimeout(() => {
+        ag.status = 'ok';
+        ag.tokensPerSec = null;
+        ag.progressPct = 100;
+        ag.activity = 'make api: permission_registry_gen.go verified (0 drift)';
+        ag.streamLines = [...ag.streamLines, '[OK] make api completed · 0 permission drift'];
+        for (const tl of ag.tools) {
+          if (tl.kind === 'gate' && tl.status === 'running') {
+            tl.status = 'ok';
+            tl.durationMs = 780;
+            tl.outputText = 'make api succeeded: permission_registry_gen.go is up to date.';
+          }
+        }
+      }, 1_300);
+      return { ok: true, message: opts.t('today.mission.gateApproved') };
+    }
+
+    if (!agent.codingTaskId || !agent.pendingApprovalId) {
+      return { ok: false, message: opts.t('today.mission.steerUnsupported') };
+    }
+    try {
+      await confirmCodingPermission(agent.codingTaskId, agent.pendingApprovalId, decision);
+      const key = `coding:${agent.codingTaskId}`;
+      traceFetchedAt.delete(key);
+      putTrace(key, {
+        pendingApprovalId: '',
+        status: decision === 'approve' ? 'running' : 'idle',
+      });
+      setTimeout(() => {
+        void loadCodingTasksOnly();
+        void inspectNode(mission, agent);
+      }, 900);
+      return {
+        ok: true,
+        message: opts.t(decision === 'approve' ? 'today.mission.gateApproved' : 'today.mission.gateDenied'),
+      };
+    } catch (err) {
+      return { ok: false, message: parseKratosApiError(err).message || 'error' };
+    }
   }
 
   function retrySimNode(missionId: string) {
@@ -940,16 +1038,242 @@ export function useLiveMission(opts: {
 
   const missions = computed(() => (demoMode.value ? simItems.value : realMissions.value));
 
-  const hasRunningMission = computed(() => missions.value.some((m) => m.status === 'running' || m.origin === 'sim'));
+  const hasRunningMission = computed(() =>
+    missions.value.some((m) => m.status === 'running' || m.origin === 'sim' || m.agents.some((a) => a.status === 'running')),
+  );
 
-  function scheduleWsRefresh() {
+  function scheduleWsRefresh(delayMs = WS_DEBOUNCE_MS) {
     if (streamPaused.value || document.hidden) return;
     if (wsDebounceTimer) return;
     wsDebounceTimer = setTimeout(() => {
       wsDebounceTimer = null;
       void opts.refreshUpstream();
       void loadCodingTasksOnly();
-    }, WS_DEBOUNCE_MS);
+    }, delayMs);
+  }
+
+  function refreshSessionTreeLive(rootSid: string) {
+    if (!rootSid) return;
+    const rec = baseMissions.value.find(
+      (r) => r.mission.delegatedRow?.sessionId === rootSid || r.mission.agents.some((a) => a.sessionId === rootSid),
+    );
+    if (!rec) return;
+    const treeKey = `tree:${rootSid}`;
+    traceFetchedAt.delete(treeKey);
+    if (inflightKeys.has(treeKey)) return;
+    inflightKeys.add(treeKey);
+    getSessionTree(rootSid)
+      .then((root) => {
+        traceFetchedAt.set(treeKey, Date.now());
+        const childAgents = sessionTreeToAgents(rec.mission.id, root, agentByKey.value, agentById.value, traces.value);
+        if (childAgents.length > 0) {
+          putTrace(treeKey, { childAgents });
+        }
+      })
+      .catch(() => {})
+      .finally(() => inflightKeys.delete(treeKey));
+  }
+
+  function handleV2Event(envelope: V2WsEnvelope) {
+    if (streamPaused.value) return;
+    const kind = envelope.kind;
+    const rootSid = (envelope.session_id ?? '').trim();
+    const now = Date.now();
+
+    if (kind === 'step.streaming') {
+      const p = envelope.payload as StepStreamingPayload;
+      const chunk = p?.DeltaChunk ?? '';
+      if (!chunk) return;
+      const targetSid = (p.StepID && stepSessionMap.get(p.StepID)) || rootSid;
+      if (!targetSid) return;
+
+      let meter = streamMeters.get(targetSid);
+      if (!meter) {
+        meter = { buckets: [], lastEmitMs: 0, lastChunkMs: now, stepText: new Map() };
+        streamMeters.set(targetSid, meter);
+      }
+      meter.lastChunkMs = now;
+      meter.buckets.push({ ts: now, tokens: estimateTextTokens(chunk) });
+      const cutoff = now - 2_500;
+      while (meter.buckets.length > 1 && (meter.buckets[0]?.ts ?? now) < cutoff) {
+        meter.buckets.shift();
+      }
+      if (p.StepID) {
+        const prevText = meter.stepText.get(p.StepID) ?? '';
+        const merged = (prevText + chunk).slice(-480);
+        meter.stepText.set(p.StepID, merged);
+        if (meter.stepText.size > 16) {
+          const oldestKey = meter.stepText.keys().next().value;
+          if (oldestKey) meter.stepText.delete(oldestKey);
+        }
+      }
+
+      if (now - meter.lastEmitMs >= 240) {
+        meter.lastEmitMs = now;
+        const sumTokens = meter.buckets.reduce((acc, b) => acc + b.tokens, 0);
+        const spanSec = Math.max(0.45, (now - (meter.buckets[0]?.ts ?? now)) / 1000);
+        const tps = Math.max(1, Math.min(180, Math.round(sumTokens / spanSec)));
+        const key = `session:${targetSid}`;
+        const prevSnap = traces.value.get(key);
+        const liveBuf = p.StepID ? (meter.stepText.get(p.StepID) ?? '').trim() : '';
+        const tailLines = liveBuf
+          ? liveBuf
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .filter(Boolean)
+              .slice(-6)
+              .map((l) => l.slice(0, 140))
+          : undefined;
+        putTrace(key, {
+          sessionId: targetSid,
+          status: 'running',
+          tokensPerSec: tps,
+          ...(liveBuf ? { reasoning: liveBuf.slice(0, 360) } : {}),
+          ...(tailLines && tailLines.length > 0
+            ? { streamLines: [...(prevSnap?.streamLines ?? []).slice(-4), ...tailLines].slice(-8) }
+            : {}),
+        });
+      }
+      return;
+    }
+
+    if (kind === 'step.created' || kind === 'step.updated' || kind === 'step.completed' || kind === 'step.failed') {
+      const step = (envelope.payload as StepCreatedPayload | StepUpdatedPayload)?.Step;
+      if (!step) return;
+      const targetSid = (step.SessionID || rootSid).trim();
+      if (step.ID && targetSid) {
+        stepSessionMap.set(step.ID, targetSid);
+        if (stepSessionMap.size > 256) {
+          const firstKey = stepSessionMap.keys().next().value;
+          if (firstKey) stepSessionMap.delete(firstKey);
+        }
+      }
+      if (!targetSid) return;
+      const key = `session:${targetSid}`;
+      const prev = traces.value.get(key);
+      const span = v2StepToToolSpan(step);
+      if (span) {
+        const prevTools = prev?.tools ? [...prev.tools] : [];
+        const idx = prevTools.findIndex((t) => t.id === span.id);
+        if (idx >= 0) prevTools[idx] = span;
+        else prevTools.push(span);
+        const nextTools: MissionToolSpan[] = prevTools.slice(-12);
+        const agStatus = span.status === 'alert' ? 'alert' : span.status === 'watch' ? 'watch' : 'running';
+        putTrace(key, {
+          sessionId: targetSid,
+          status: agStatus,
+          activity: span.name,
+          tools: nextTools,
+        });
+      } else {
+        const body = (step.Content || step.Reasoning || '').trim();
+        if (body) {
+          const firstLine = body.split(/\r?\n/)[0]?.slice(0, 140) ?? '';
+          const nextLines = firstLine ? [...(prev?.streamLines ?? []), firstLine].slice(-8) : prev?.streamLines;
+          putTrace(key, {
+            sessionId: targetSid,
+            reasoning: body.slice(0, 360),
+            ...(nextLines ? { streamLines: nextLines } : {}),
+          });
+        }
+      }
+      if (kind === 'step.completed' || kind === 'step.failed') {
+        scheduleWsRefresh();
+      }
+      return;
+    }
+
+    if (
+      kind === 'member_session.created' ||
+      kind === 'member_session.updated' ||
+      kind === 'team_stage.created' ||
+      kind === 'team_stage.updated'
+    ) {
+      const ms = (envelope.payload as MemberSessionEventPayload)?.MemberSession;
+      const treeSid = rootSid || (ms as unknown as { ParentSessionID?: string })?.ParentSessionID || '';
+      if (treeSid) refreshSessionTreeLive(treeSid);
+      scheduleWsRefresh(800);
+      return;
+    }
+
+    if (kind === 'turn.started') {
+      const turn = (envelope.payload as TurnEventPayload)?.Turn;
+      const sid = (turn?.SessionID || rootSid).trim();
+      if (sid) {
+        putTrace(`session:${sid}`, { sessionId: sid, status: 'running' });
+      }
+      if (rootSid && turn?.ParentTurnID) refreshSessionTreeLive(rootSid);
+      scheduleWsRefresh(800);
+      return;
+    }
+
+    if (
+      kind === 'turn.completed' ||
+      kind === 'turn.failed' ||
+      kind === 'task.completed' ||
+      kind === 'task.failed' ||
+      kind === 'task.cancelled'
+    ) {
+      const turn = (envelope.payload as TurnEventPayload)?.Turn;
+      const sid = (turn?.SessionID || rootSid).trim();
+      if (sid) {
+        streamMeters.delete(sid);
+        const endStatus = kind.endsWith('.failed') ? 'alert' : 'ok';
+        putTrace(`session:${sid}`, {
+          sessionId: sid,
+          status: endStatus,
+          tokensPerSec: null,
+          ...(endStatus === 'ok' ? { progressPct: 100 } : {}),
+        });
+      }
+      scheduleWsRefresh(450);
+      return;
+    }
+
+    scheduleWsRefresh();
+  }
+
+  // 对当前处于「运行中」的真实任务自动预热一次工具链与子会话拓扑，使左卡无需点击即可直接浮现真实工具列表
+  watch(
+    baseMissions,
+    (records) => {
+      let prefetched = 0;
+      for (const rec of records) {
+        if (rec.mission.status !== 'running') continue;
+        if (prefetched >= 4) break;
+        prefetched += 1;
+        if (prefetchedRunningIds.has(rec.mission.id)) continue;
+        prefetchedRunningIds.add(rec.mission.id);
+        for (const ag of rec.mission.agents) {
+          void runInspectNode(rec.mission, ag, inspectSeq);
+        }
+      }
+    },
+    { immediate: true },
+  );
+
+  async function refreshActiveCodingTraces(): Promise<void> {
+    const active = codingTasks.value.filter((c) => c.id && (c.status === 'running' || c.status === 'dispatched'));
+    if (active.length === 0) return;
+    await loadCodingTasksOnly();
+    await Promise.all(
+      active.slice(0, 4).map(async (ct) => {
+        if (!ct.id) return;
+        const key = `coding:${ct.id}`;
+        if (inflightKeys.has(key)) return;
+        inflightKeys.add(key);
+        try {
+          const [detail, events] = await Promise.all([
+            getCodingTask(ct.id, { skipErrorNotify: true }).catch(() => ct),
+            listCodingTaskEvents(ct.id, 0, 80).catch(() => []),
+          ]);
+          traceFetchedAt.set(key, Date.now());
+          putTrace(key, codingEventsToTrace(detail, events));
+        } finally {
+          inflightKeys.delete(key);
+        }
+      }),
+    );
   }
 
   async function refreshNow(): Promise<void> {
@@ -969,7 +1293,7 @@ export function useLiveMission(opts: {
         wsConnected.value = false;
       },
       onMonitorEvent: () => scheduleWsRefresh(),
-      onV2Event: () => scheduleWsRefresh(),
+      onV2Event: (envelope) => handleV2Event(envelope),
     });
 
     pollTimer = setInterval(() => {
@@ -982,8 +1306,8 @@ export function useLiveMission(opts: {
 
     clockTimer = setInterval(() => {
       if (streamPaused.value || document.hidden) return;
-      // 仅在真正有运行中任务或演练沙箱时才推进秒级时钟，静止态零重渲染
-      if (!demoMode.value && !hasRunningMission.value) return;
+      // 仅在真正有运行中任务、流式计量器未归零或演练沙箱时才推进秒级时钟，静止态零重渲染
+      if (!demoMode.value && !hasRunningMission.value && streamMeters.size === 0) return;
       pulseTick.value += 1;
       if (demoMode.value) {
         for (const m of simItems.value) {
@@ -994,6 +1318,24 @@ export function useLiveMission(opts: {
             }
           }
         }
+        return;
+      }
+
+      // 真实流：超过 2.6 秒无新增量时自动将 tok/s 清零，避免流暂停后残留旧速率
+      const now = Date.now();
+      for (const [sid, meter] of streamMeters.entries()) {
+        if (now - meter.lastChunkMs > 2_600) {
+          streamMeters.delete(sid);
+          const key = `session:${sid}`;
+          if (traces.value.get(key)?.tokensPerSec != null) {
+            putTrace(key, { tokensPerSec: null });
+          }
+        }
+      }
+
+      // 真实运行中的 ACP 编码工具（Claude Code / Codex）每 3 秒增量同步工具步骤与速率
+      if (pulseTick.value % 3 === 0) {
+        void refreshActiveCodingTraces();
       }
     }, 1_000);
   });
@@ -1023,6 +1365,7 @@ export function useLiveMission(opts: {
     traceLoadingKey,
     inspectNode,
     steerAgent,
+    confirmGateDecision,
     toggleDemoMode,
     retrySimNode,
     refreshNow,

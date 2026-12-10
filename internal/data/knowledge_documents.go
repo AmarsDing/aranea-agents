@@ -298,6 +298,20 @@ func (r *knowledgeRepo) UpdateDocumentContent(ctx context.Context, id, contentTe
 	return entErrToBizErr(err, "knowledge")
 }
 
+// UpdateDocumentAssetMeta 回写团队/托管库二进制原件覆盖后的 asset_uri、正文、哈希与字节大小。
+func (r *knowledgeRepo) UpdateDocumentAssetMeta(ctx context.Context, id, assetURI, contentText, contentHash string, sizeBytes int64) error {
+	_, err := r.knowledgeDB(ctx).ExecContext(ctx,
+		`UPDATE knowledge_documents
+		 SET asset_uri = CASE WHEN $2 <> '' THEN $2 ELSE asset_uri END,
+		     content_text = $3,
+		     content_hash = $4,
+		     size_bytes = $5,
+		     stale_at = NULL,
+		     updated_at = NOW()
+		 WHERE id = $1`, id, assetURI, contentText, contentHash, sizeBytes)
+	return entErrToBizErr(err, "knowledge")
+}
+
 func (r *knowledgeRepo) ListDocuments(ctx context.Context, collectionID string, limit, offset int) ([]biz.KnowledgeDocument, int, error) {
 	countACL, countACLArgs := docRowVisibilityClause(ctx, 2)
 	countSQL := `SELECT COUNT(*) FROM knowledge_documents WHERE (collection_id = $1 OR $1 = '') ` + countACL

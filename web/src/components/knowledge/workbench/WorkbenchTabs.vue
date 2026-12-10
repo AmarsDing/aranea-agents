@@ -1,20 +1,34 @@
 <template>
-  <div class="kb-tabs">
-    <!-- 标签页条 -->
-    <div v-if="tabs.length" class="kb-tabs__bar">
+  <div class="kbv-panel kb-tabs">
+    <!-- 标签条：第一个固定是「文档列表」，后面是打开的文档 -->
+    <div class="kb-tabs__bar" role="tablist">
+      <div
+        class="kb-tabs__tab kb-tabs__tab--pin"
+        :class="{ 'kb-tabs__tab--active': showList }"
+        role="tab"
+        :tabindex="showList ? 0 : -1"
+        :aria-selected="showList"
+        data-test="tab-list"
+        @click="$emit('activate-list')"
+        @keydown.enter.self.prevent="$emit('activate-list')"
+        @keydown.space.self.prevent="$emit('activate-list')"
+      >
+        <q-icon name="table_rows" size="14px" />
+        <span class="kb-tabs__tab-title">{{ t('kbView.docs.listTab') }}</span>
+      </div>
       <div
         v-for="(tab, i) in tabs"
         :key="tab.docId"
         class="kb-tabs__tab"
         :class="{
-          'kb-tabs__tab--active': tab.docId === activeTabId,
+          'kb-tabs__tab--active': !showList && tab.docId === activeTabId,
           'kb-tabs__tab--dirty': tab.dirty,
           'kb-tabs__tab--dragging': i === dragIndex,
           'kb-tabs__tab--drop-target': i === dropIndex && i !== dragIndex,
         }"
         role="tab"
-        :tabindex="tab.docId === activeTabId ? 0 : -1"
-        :aria-selected="tab.docId === activeTabId"
+        :tabindex="!showList && tab.docId === activeTabId ? 0 : -1"
+        :aria-selected="!showList && tab.docId === activeTabId"
         draggable="true"
         @click="$emit('activate', tab.docId)"
         @keydown.enter.self.prevent="$emit('activate', tab.docId)"
@@ -25,6 +39,7 @@
         @drop.prevent="onDrop(i)"
         @dragend="onDragEnd"
       >
+        <q-icon name="description" size="14px" />
         <span class="kb-tabs__tab-title ellipsis" :title="tab.relPath">{{ tab.title }}</span>
         <span v-if="tab.dirty" class="kb-tabs__dirty-dot" />
         <q-icon
@@ -34,66 +49,97 @@
           class="kb-tabs__conflict"
           :title="t('knowledgePage.workbench.conflictHint')"
         />
-        <q-btn flat dense round size="xs" icon="close" class="kb-tabs__close" @click.stop="onCloseClick(tab.docId)" />
+        <q-btn
+          flat
+          dense
+          round
+          size="xs"
+          icon="close"
+          class="kb-tabs__close"
+          :aria-label="t('kbView.docs.closeTab')"
+          @click.stop="onCloseClick(tab.docId)"
+        />
       </div>
-
-      <div class="kb-tabs__bar-spacer" />
-
-      <!-- 活动 tab 工具 -->
-      <template v-if="activeTab">
-        <q-btn
-          flat
-          dense
-          no-caps
-          size="sm"
-          icon="view_agenda"
-          :label="chunkViewDocId === activeTab.docId ? '正文' : '分段'"
-          class="kb-tabs__tool"
-          @click="toggleChunkView(activeTab.docId)"
-        >
-          <q-tooltip>切换文档索引分段检查器（字数、向量状态、引用次数）</q-tooltip>
-        </q-btn>
-        <q-btn
-          v-if="activeTab.editable"
-          flat
-          dense
-          no-caps
-          size="sm"
-          :icon="activeTab.mode === 'edit' ? 'visibility' : 'edit'"
-          :label="
-            activeTab.mode === 'edit' ? t('knowledgePage.workbench.tabPreview') : t('knowledgePage.workbench.tabEdit')
-          "
-          class="kb-tabs__tool"
-          @click="$emit('toggle-mode', activeTab.docId)"
-        >
-          <q-tooltip>Ctrl+E</q-tooltip>
-        </q-btn>
-        <q-btn
-          v-if="activeTab.editable"
-          flat
-          dense
-          no-caps
-          size="sm"
-          icon="save"
-          :label="t('knowledgePage.workbench.save')"
-          :loading="activeTab.saving"
-          :disable="!activeTab.dirty"
-          class="kb-tabs__tool"
-          @click="onSaveClick(activeTab.docId)"
-        >
-          <q-tooltip>Ctrl+S</q-tooltip>
-        </q-btn>
-      </template>
     </div>
 
-    <!-- 内容区 -->
     <div class="kb-tabs__body">
-      <template v-if="activeTab">
+      <!-- 文档列表（父组件经插槽放 DocTable） -->
+      <div v-show="showList" class="kb-tabs__list">
+        <slot name="list" />
+      </div>
+
+      <template v-if="!showList && activeTab">
+        <!-- 文档头：名字、路径、阅读 / 编辑 / 分段、保存 -->
+        <div class="kb-tabs__head">
+          <q-icon name="description" size="16px" class="kb-tabs__head-icon" />
+          <h3 class="kb-tabs__head-title ellipsis">{{ activeTab.title }}</h3>
+          <span class="kb-tabs__head-path kbv-num ellipsis">{{ dirOfPath(activeTab.relPath) }}</span>
+          <div class="kbv-seg" role="tablist" :aria-label="t('kbView.docs.modeAria')">
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="docMode === 'read'"
+              :class="{ 'kbv-seg__on': docMode === 'read' }"
+              data-test="doc-mode-read"
+              @click="setDocMode('read')"
+            >
+              <q-icon name="visibility" size="14px" />{{ t('kbView.docs.modeRead') }}
+            </button>
+            <button
+              v-if="activeTab.editable"
+              type="button"
+              role="tab"
+              :aria-selected="docMode === 'edit'"
+              :class="{ 'kbv-seg__on': docMode === 'edit' }"
+              data-test="doc-mode-edit"
+              @click="setDocMode('edit')"
+            >
+              <q-icon name="edit" size="14px" />{{ t('kbView.docs.modeEdit') }}
+              <q-tooltip>Ctrl+E</q-tooltip>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="docMode === 'chunk'"
+              :class="{ 'kbv-seg__on': docMode === 'chunk' }"
+              data-test="doc-mode-chunk"
+              @click="setDocMode('chunk')"
+            >
+              <q-icon name="view_agenda" size="14px" />{{ t('kbView.docs.modeChunk') }}
+            </button>
+          </div>
+          <q-btn
+            v-if="activeTab.editable"
+            flat
+            dense
+            round
+            size="sm"
+            icon="save"
+            :loading="activeTab.saving"
+            :disable="!activeTab.dirty"
+            :aria-label="t('knowledgePage.workbench.save')"
+            @click="onSaveClick(activeTab.docId)"
+          >
+            <q-tooltip>{{ t('knowledgePage.workbench.save') }} · Ctrl+S</q-tooltip>
+          </q-btn>
+          <q-btn
+            flat
+            dense
+            round
+            size="sm"
+            icon="layers"
+            :aria-label="t('kbView.docs.ctx.locate')"
+            @click="$emit('locate', activeTab.docId)"
+          >
+            <q-tooltip>{{ t('kbView.docs.ctx.locate') }}</q-tooltip>
+          </q-btn>
+        </div>
+
         <div v-if="!activeTab.editable" class="kb-tabs__conflict-banner">
           <q-icon name="lock_outline" size="16px" />
           <span>{{ t('knowledgeWorkflow.originalReadOnly') }}</span>
         </div>
-        <div v-if="activeTab.conflict" class="kb-tabs__conflict-banner">
+        <div v-if="activeTab.conflict" class="kb-tabs__conflict-banner" role="alert">
           <q-icon name="warning_amber" size="16px" />
           <span>{{ t('knowledgePage.workbench.conflictHint') }}</span>
           <q-btn
@@ -105,7 +151,20 @@
             @click="$emit('reload', activeTab.docId)"
           />
         </div>
-        <ChunkInspectorView v-if="chunkViewDocId === activeTab.docId" :doc-id="activeTab.docId" />
+
+        <!-- 分段对照：左原文、右每一段入库的内容 -->
+        <div v-if="docMode === 'chunk'" class="kb-tabs__split">
+          <NotePreview
+            ref="previewRef"
+            :key="`${activeTab.docId}:chunk`"
+            class="kb-tabs__split-src"
+            :content="activeTab.content"
+            :candidates="candidates"
+            @open-doc="(target: string, heading?: string) => $emit('open-doc', target, heading)"
+            @create-doc="(target: string) => $emit('create-doc', target)"
+          />
+          <ChunkInspectorView class="kb-tabs__split-chunks" :doc-id="activeTab.docId" />
+        </div>
         <NoteEditor
           v-else-if="activeTab.mode === 'edit'"
           ref="editorRef"
@@ -131,75 +190,37 @@
           @create-doc="(target: string) => $emit('create-doc', target)"
         />
       </template>
-
-      <!-- 空态（SP3）：标准空态 + 近期文档平铺列表 + 主 CTA -->
-      <div v-else class="kb-tabs__empty">
-        <q-icon name="auto_stories" size="48px" class="kb-tabs__empty-icon" />
-        <div class="kb-tabs__empty-title">{{ t('knowledgePage.workbench.emptyTitle') }}</div>
-        <div class="kb-tabs__empty-hint">{{ t('knowledgePage.workbench.emptyHint') }}</div>
-        <div v-if="recentDocs?.length" class="kb-tabs__recent">
-          <div class="kb-tabs__recent-title">{{ t('knowledgePage.workbench.emptyRecent') }}</div>
-          <button
-            v-for="d in recentDocs"
-            :key="d.id"
-            type="button"
-            class="kb-tabs__recent-item"
-            @click="$emit('open-doc-id', d.id)"
-          >
-            <q-icon name="description" size="16px" class="kb-tabs__recent-icon" />
-            <span class="kb-tabs__recent-name ellipsis">{{ baseNameOf(d) }}</span>
-            <span class="kb-tabs__recent-path ellipsis">{{ dirOf(d) }}</span>
-          </button>
-        </div>
-        <p class="text-caption">{{ t('knowledgeWorkflow.importHint') }}</p>
-        <q-btn
-          unelevated
-          no-caps
-          color="primary"
-          icon="upload_file"
-          :label="t('knowledgeWorkflow.upload')"
-          @click="$emit('upload')"
-        />
-        <q-btn
-          flat
-          no-caps
-          color="primary"
-          icon="add"
-          class="kb-tabs__empty-cta"
-          :label="t('knowledgePage.workbench.commands.new-note')"
-          @click="$emit('create-note')"
-        />
-      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-// SP2 §SP2-1 中栏：笔记标签页条 + 编辑/预览内容区（编辑器本体 SP2-4 接入 CM6）。
-import { computed, ref } from 'vue';
+// 文档视图中栏（2026-12-08 界面重设计）：标签条 + 文档列表 / 文档内容。
+// 「文档列表」是固定的第一个标签，所以这一栏永远有内容，不再有空态。
+// 文档头的三个模式：阅读 / 编辑对应状态机里的 preview / edit；分段是本组件的局部状态，和原文左右并排。
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import NoteEditor from './NoteEditor.vue';
 import NotePreview from './NotePreview.vue';
 import ChunkInspectorView from './ChunkInspectorView.vue';
 import type { WorkbenchTab } from '../../../features/knowledge/useKnowledgeWorkbench';
-import type { KnowledgeDocument } from '../../../features/knowledge/types';
 
 const props = defineProps<{
   tabs: WorkbenchTab[];
   activeTabId: string;
-  /** wikilink 补全/存在性判定候选（当前库文档 relPath） */
+  /** 当前显示的是文档列表（而不是某个文档标签）。 */
+  listActive: boolean;
+  /** wikilink 补全 / 存在性判定候选（当前库文档 relPath） */
   candidates: string[];
-  /** 空态近期文档列表（SP3） */
-  recentDocs?: KnowledgeDocument[];
-  /** P2-5：`[[target#` 标题补全数据源 */
+  /** `[[target#` 标题补全数据源 */
   getHeadings?: (target: string) => string[];
-  /** B4 #8：空查询 [[ 补全的最近引用名次（归一化名 → 名次，0=最近） */
+  /** 空查询 [[ 补全的最近引用名次（归一化名 → 名次，0 = 最近） */
   linkRecencyRank?: ReadonlyMap<string, number>;
 }>();
 
 const emit = defineEmits<{
-  upload: [];
   activate: [docId: string];
+  'activate-list': [];
   close: [docId: string];
   save: [docId: string];
   reload: [docId: string];
@@ -207,37 +228,61 @@ const emit = defineEmits<{
   'update-content': [docId: string, content: string];
   'open-doc': [target: string, heading?: string];
   'create-doc': [target: string];
-  'open-doc-id': [docId: string];
   reorder: [from: number, to: number];
-  /** B4 #8：wikilink 补全落链（原始候选 relPath，供上报 recency） */
+  /** wikilink 补全落链（原始候选 relPath，供上报 recency） */
   'pick-link': [target: string];
-  /** V3：空态主 CTA「新建笔记」（父级弹新建对话框） */
-  'create-note': [];
+  /** 在图谱里定位当前文档 */
+  locate: [docId: string];
 }>();
 
 const { t } = useI18n();
 
 const activeTab = computed(() => props.tabs.find((x) => x.docId === props.activeTabId) ?? null);
-const chunkViewDocId = ref<string | null>(null);
-function toggleChunkView(docId: string) {
-  chunkViewDocId.value = chunkViewDocId.value === docId ? null : docId;
-}
+/** 没有打开的文档时一定显示列表。 */
+const showList = computed(() => props.listActive || !activeTab.value);
 
-/** 空态近期文档：取 relPath 末段名。 */
-function baseNameOf(d: KnowledgeDocument): string {
-  const rel = d.rel_path || d.source;
-  const i = rel.lastIndexOf('/');
-  return i >= 0 ? rel.slice(i + 1) : rel;
-}
-
-/** 空态近期文档：所在目录（根目录为空串）。 */
-function dirOf(d: KnowledgeDocument): string {
-  const rel = d.rel_path || d.source;
+function dirOfPath(rel: string): string {
   const i = rel.lastIndexOf('/');
   return i >= 0 ? rel.slice(0, i) : '';
 }
 
-// ---------- 标签页拖拽重排（P1-4，原生 HTML5 DnD，零依赖） ----------
+// ---------- 阅读 / 编辑 / 分段 ----------
+const chunkViewDocId = ref<string | null>(null);
+type DocMode = 'read' | 'edit' | 'chunk';
+const docMode = computed<DocMode>(() => {
+  const tab = activeTab.value;
+  if (!tab) return 'read';
+  if (chunkViewDocId.value === tab.docId) return 'chunk';
+  return tab.mode === 'edit' ? 'edit' : 'read';
+});
+
+function setDocMode(mode: DocMode) {
+  const tab = activeTab.value;
+  if (!tab || mode === docMode.value) return;
+  if (mode === 'chunk') {
+    flushPendingContent();
+    chunkViewDocId.value = tab.docId;
+    return;
+  }
+  chunkViewDocId.value = null;
+  const want = mode === 'edit' ? 'edit' : 'preview';
+  if (tab.mode !== want) emit('toggle-mode', tab.docId);
+}
+
+// Ctrl+E 等外部切换模式时退出分段对照，不然看起来没反应。
+watch(
+  () => activeTab.value?.mode,
+  (mode, prev) => {
+    if (prev && mode !== prev) chunkViewDocId.value = null;
+  },
+);
+
+/** 打开某篇文档的分段对照（文档表右键「检查分段」）。 */
+function showChunks(docId: string) {
+  chunkViewDocId.value = docId;
+}
+
+// ---------- 标签页拖拽重排（原生 HTML5 DnD，零依赖） ----------
 const dragIndex = ref(-1);
 const dropIndex = ref(-1);
 
@@ -262,47 +307,51 @@ function onDragEnd() {
   dropIndex.value = -1;
 }
 
-/** 右栏大纲跳转透传（SP2-5）：编辑/预览两模式各自实现 scrollToOffset。 */
+/** 右栏大纲跳转透传：编辑 / 预览两模式各自实现 scrollToOffset。 */
 const editorRef = ref<InstanceType<typeof NoteEditor> | null>(null);
 const previewRef = ref<InstanceType<typeof NotePreview> | null>(null);
 
+/** 当前内容区是不是预览组件在渲染（阅读和分段对照都是）。 */
+function usingPreview(): boolean {
+  return docMode.value !== 'edit';
+}
+
 function scrollToOffset(offset: number) {
-  if (activeTab.value?.mode === 'preview') previewRef.value?.scrollToOffset(offset);
+  if (usingPreview()) previewRef.value?.scrollToOffset(offset);
   else editorRef.value?.scrollToOffset(offset);
 }
 
-/** G-17 引用锚定：按 offset 精确块级定位 + 闪烁（preview/editor 各自实现，均含 flash）。 */
+/** 引用锚定：按 offset 精确块级定位 + 闪烁。 */
 function scrollToOffsetExact(offset: number) {
-  if (activeTab.value?.mode === 'preview') previewRef.value?.scrollToOffsetExact(offset);
+  if (usingPreview()) previewRef.value?.scrollToOffsetExact(offset);
   else editorRef.value?.scrollToOffsetExact(offset);
 }
 
-/** 二轮复核 F9：被动定位——锚点失效兜底只滚到文档头，编辑态 tab 不得被抢焦点/
- *  落 caret（preview 模式 scrollToOffset 本就无焦点副作用，契约已对齐）。 */
+/** 被动定位——锚点失效兜底只滚到文档头，编辑态不抢焦点。 */
 function scrollToOffsetPassive(offset: number) {
-  if (activeTab.value?.mode === 'preview') previewRef.value?.scrollToOffset(offset);
+  if (usingPreview()) previewRef.value?.scrollToOffset(offset);
   else editorRef.value?.scrollToOffsetPassive(offset);
 }
 
-/** C6：保存前 flush 编辑器挂起的防抖写回（工具栏/命令面板保存路径不走编辑器内 Mod-s）；
- *  预览模式无写回（NotePreview.flushPendingContent 为 no-op 契约对齐）。 */
+/** 保存前 flush 编辑器挂起的防抖写回；预览模式无写回。 */
 function flushPendingContent() {
-  if (activeTab.value?.mode === 'preview') previewRef.value?.flushPendingContent();
+  if (usingPreview()) previewRef.value?.flushPendingContent();
   else editorRef.value?.flushPendingContent();
 }
 
 function onCloseClick(docId: string) {
   flushPendingContent();
+  if (chunkViewDocId.value === docId) chunkViewDocId.value = null;
   emit('close', docId);
 }
 
-/** 工具栏保存按钮：先 flush 再上报 save，保证父级 tab.content 为最新。 */
+/** 保存按钮：先 flush 再上报 save，保证父级 tab.content 为最新。 */
 function onSaveClick(docId: string) {
   flushPendingContent();
   emit('save', docId);
 }
 
-defineExpose({ scrollToOffset, scrollToOffsetPassive, scrollToOffsetExact, flushPendingContent });
+defineExpose({ scrollToOffset, scrollToOffsetPassive, scrollToOffsetExact, flushPendingContent, showChunks });
 </script>
 
 <style lang="sass" scoped>
@@ -311,53 +360,53 @@ defineExpose({ scrollToOffset, scrollToOffsetPassive, scrollToOffsetExact, flush
   flex-direction: column
   min-height: 0
   height: 100%
-  // SP3：编辑区扁平纯净——纯色底 + 发丝边框，零玻璃零模糊
-  background: var(--kb-bg-deep)
-  border: 1px solid var(--kb-line-hairline)
-  border-radius: 8px
 
   &__bar
     display: flex
     align-items: center
     gap: calc(var(--nt-space-1) / 2)
-    padding: var(--nt-space-1) var(--nt-space-2)
-    border-bottom: 1px solid var(--kb-glass-border)
+    height: 36px
+    padding: 0 var(--nt-space-2)
+    border-bottom: 1px solid var(--nt-border-0)
     overflow-x: auto
     flex: none
 
     &::-webkit-scrollbar
       height: 4px
 
-  &__bar-spacer
-    flex: 1
-
   &__tab
     display: flex
     align-items: center
-    gap: var(--nt-space-2)
-    max-width: 200px
-    padding: var(--nt-space-1) var(--nt-space-2) var(--nt-space-1) var(--nt-space-3)
-    border-radius: var(--nt-radius-m)
-    color: var(--kb-text-dim)
-    font-size: var(--nt-fs-body)
+    gap: var(--nt-space-1)
+    height: 28px
+    max-width: 220px
+    padding: 0 var(--nt-space-1) 0 var(--nt-space-2)
+    border: 1px solid transparent
+    border-radius: var(--nt-radius-s)
+    color: var(--nt-text-2)
+    font-size: var(--nt-fs-caption)
     cursor: pointer
     user-select: none
     flex: none
-    transition: background 0.15s ease, color 0.15s ease
+    transition: background-color var(--nt-transition), color var(--nt-transition)
 
     &:hover
-      background: var(--kb-glass-highlight)
+      background: var(--nt-tile-hover)
+      color: var(--nt-text-0)
+
+    &--pin
+      padding-right: var(--nt-space-2)
 
     &--active
-      background: color-mix(in srgb, var(--color-accent) 12%, transparent)
-      color: var(--kb-text-primary)
-      box-shadow: inset 0 -2px 0 var(--kb-accent-cyan)
+      background: var(--nt-tab-active-bg)
+      border-color: var(--nt-tab-active-border)
+      color: var(--nt-text-0)
 
     &--dragging
       opacity: 0.45
 
     &--drop-target
-      box-shadow: inset 2px 0 0 var(--kb-accent-cyan)
+      box-shadow: inset 2px 0 0 var(--nt-accent)
 
   &__tab-title
     min-width: 0
@@ -367,28 +416,15 @@ defineExpose({ scrollToOffset, scrollToOffsetPassive, scrollToOffsetExact, flush
     width: 6px
     height: 6px
     border-radius: 50%
-    background: var(--kb-accent-cyan)
+    background: var(--nt-accent)
 
   &__conflict
     flex: none
-    color: var(--kb-warn)
+    color: var(--nt-warn)
 
   &__close
     flex: none
-    opacity: 0
-    transition: opacity 0.15s ease
-    color: var(--kb-text-dim)
-
-  &__tab:hover &__close,
-  &__tab--active &__close
-    opacity: 1
-
-  &__tool
-    color: var(--kb-text-dim)
-    flex: none
-
-    &:hover
-      color: var(--kb-accent-cyan)
+    color: var(--nt-text-3)
 
   &__body
     flex: 1
@@ -396,82 +432,74 @@ defineExpose({ scrollToOffset, scrollToOffsetPassive, scrollToOffsetExact, flush
     display: flex
     flex-direction: column
 
+  &__list
+    flex: 1
+    min-height: 0
+    display: flex
+    flex-direction: column
+
+  &__head
+    display: flex
+    align-items: center
+    gap: var(--nt-space-2)
+    height: 40px
+    padding: 0 var(--nt-space-2) 0 var(--nt-space-3)
+    border-bottom: 1px solid var(--nt-border-0)
+    flex: none
+
+  &__head-icon
+    flex: none
+    color: var(--nt-text-3)
+
+  &__head-title
+    flex: 0 1 auto
+    max-width: 56%
+    margin: 0
+    color: var(--nt-text-0)
+    font-size: var(--nt-fs-panel)
+    font-weight: 600
+    line-height: 1.35
+
+  &__head-path
+    flex: 1 1 0
+    min-width: 0
+    color: var(--nt-text-3)
+    font-size: var(--nt-fs-micro)
+
   &__conflict-banner
     display: flex
     align-items: center
     gap: var(--nt-space-2)
     padding: var(--nt-space-2) var(--nt-space-4)
     font-size: var(--nt-fs-caption)
-    color: var(--kb-warn)
-    background: color-mix(in srgb, var(--color-warning) 8%, transparent)
-    border-bottom: 1px solid color-mix(in srgb, var(--color-warning) 20%, transparent)
+    color: var(--nt-warn)
+    background: color-mix(in srgb, var(--nt-warn) 8%, transparent)
+    border-bottom: 1px solid color-mix(in srgb, var(--nt-warn) 20%, transparent)
     flex: none
 
-  &__empty
+  &__split
     flex: 1
-    display: flex
-    flex-direction: column
-    align-items: center
-    justify-content: center
-    gap: var(--nt-space-2)
-    color: var(--kb-text-dim)
+    min-height: 0
+    display: grid
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 36%)
 
-  &__empty-icon
-    color: var(--kb-accent-cyan)
-    opacity: 0.6
-
-  &__empty-title
-    font-size: var(--nt-fs-title)
-    color: var(--kb-text-primary)
-
-  &__empty-hint
-    font-size: var(--nt-fs-caption)
-
-  &__empty-cta
-    margin-top: var(--nt-space-3)
-
-  &__recent
-    display: flex
-    flex-direction: column
-    gap: calc(var(--nt-space-1) / 2)
-    width: min(320px, 80%)
-    margin-top: var(--nt-space-3)
-
-  &__recent-title
-    font-size: var(--nt-fs-micro)
-    letter-spacing: 0.06em
-    text-transform: uppercase
-    color: var(--kb-text-faint)
-    padding: 0 var(--nt-space-2) var(--nt-space-1)
-
-  &__recent-item
-    display: flex
-    align-items: center
-    gap: var(--nt-space-2)
-    padding: var(--nt-space-1) var(--nt-space-2)
-    border: 0
-    border-radius: 8px
-    background: transparent
-    color: var(--kb-text-primary)
-    font-size: var(--nt-fs-panel)
-    text-align: left
-    cursor: pointer
-    transition: background 0.15s ease
-
-    &:hover
-      background: var(--kb-bg-hover)
-
-  &__recent-icon
-    flex: none
-    color: var(--kb-text-dim)
-
-  &__recent-name
-    flex: 1
+  &__split-src
     min-width: 0
+    min-height: 0
+    border-right: 1px solid var(--nt-border-0)
 
-  &__recent-path
-    flex: none
-    max-width: 40%
-    font-size: var(--nt-fs-micro)
-    color: var(--kb-text-faint)
+  &__split-chunks
+    min-width: 0
+    min-height: 0
+    overflow: auto
+
+@media (max-width: 900px)
+  .kb-tabs__split
+    grid-template-columns: minmax(0, 1fr)
+
+  .kb-tabs__split-src
+    display: none
+
+  .kb-tabs__head-path
+    display: none
 </style>

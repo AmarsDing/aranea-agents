@@ -28,10 +28,12 @@ const wrappers: VueWrapper[] = [];
 afterEach(() => {
   wrappers.splice(0).forEach((w) => w.unmount());
   pushMock.mockReset();
+  localStorage.clear();
+  vi.useRealTimers();
 });
 
-describe('AppDomainTabs Alt+1..9 shortcuts', () => {
-  it('switches Workbench tabs with Alt+1..9', () => {
+describe('AppDomainTabs Alt+1..9 shortcuts & long-press drag reorder', () => {
+  it('places Projects right after Schedule by default and switches Workbench tabs with Alt+1..9', () => {
     const domains = buildNavDomains(() => true);
     const trail = findDomainTrail('/workbench', domains);
     const wrapper = mount(AppDomainTabs, {
@@ -40,8 +42,60 @@ describe('AppDomainTabs Alt+1..9 shortcuts', () => {
     });
     wrappers.push(wrapper);
 
+    const paths = wrapper.findAll('li[data-tab-path]').map((el) => el.attributes('data-tab-path'));
+    expect(paths).toEqual(['/workbench', '/tasks', '/chat', '/schedule', '/projects', '/mail', '/knowledge']);
+
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '2', altKey: true }));
     expect(pushMock).toHaveBeenCalledWith('/tasks');
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '5', altKey: true }));
+    expect(pushMock).toHaveBeenCalledWith('/projects');
+  });
+
+  it('reorders primary tabs on mouse long-press drag and remembers custom order across remounts', async () => {
+    vi.useFakeTimers();
+    const domains = buildNavDomains(() => true);
+    const trail = findDomainTrail('/workbench', domains);
+    const wrapper = mount(AppDomainTabs, {
+      props: { trail },
+      global: { plugins: [i18n], stubs: { 'router-link': { template: '<a><slot /></a>' }, 'q-tooltip': true } },
+    });
+    wrappers.push(wrapper);
+
+    // 长按「项目」（默认第 5 个，index 4），拖动到第 2 位（index 1）
+    const projItem = wrapper.find('li[data-tab-path="/projects"]');
+    await projItem.trigger('mousedown', { button: 0, clientX: 360, clientY: 20 });
+    vi.advanceTimersByTime(220);
+    await wrapper.vm.$nextTick();
+
+    const secondItem = wrapper.findAll('li[data-tab-path]')[1];
+    await secondItem.trigger('mouseenter');
+    window.dispatchEvent(new MouseEvent('mouseup'));
+    await wrapper.vm.$nextTick();
+
+    const reordered = wrapper.findAll('li[data-tab-path]').map((el) => el.attributes('data-tab-path'));
+    expect(reordered).toEqual(['/workbench', '/projects', '/tasks', '/chat', '/schedule', '/mail', '/knowledge']);
+
+    // Alt+2 同步跟随拖动后的新位置切到 /projects
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '2', altKey: true }));
+    expect(pushMock).toHaveBeenCalledWith('/projects');
+
+    // 卸载重新挂载，验证下次打开按记住的顺序展示
+    wrapper.unmount();
+    const remounted = mount(AppDomainTabs, {
+      props: { trail },
+      global: { plugins: [i18n], stubs: { 'router-link': { template: '<a><slot /></a>' }, 'q-tooltip': true } },
+    });
+    wrappers.push(remounted);
+    expect(remounted.findAll('li[data-tab-path]').map((el) => el.attributes('data-tab-path'))).toEqual([
+      '/workbench',
+      '/projects',
+      '/tasks',
+      '/chat',
+      '/schedule',
+      '/mail',
+      '/knowledge',
+    ]);
   });
 
   it('switches visible domain items inside AI Base (Harness) with Alt+1..9', () => {

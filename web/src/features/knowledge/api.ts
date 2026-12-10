@@ -310,6 +310,105 @@ export async function fetchDocumentAsset(id: string): Promise<{ blob: Blob; file
   return { blob: res.data as Blob, filename };
 }
 
+/** saveDocumentAsset 在线编辑二进制原件（如 docx/xlsx/pptx）后写回服务端并触发重新索引。 */
+export async function saveDocumentAsset(
+  id: string,
+  blob: Blob,
+  mimeType = 'application/octet-stream',
+): Promise<{ id: string; size_bytes: number; status: string }> {
+  const res = await kratosApi.put(`/v1/knowledge/documents/${encodeURIComponent(id)}/asset`, blob, {
+    headers: { 'Content-Type': blob.type || mimeType },
+    skipErrorNotify: true,
+  });
+  const r = asRecord(res.data);
+  return {
+    id: pickStr(r, 'id', 'id') || id,
+    size_bytes: pickI64(r, 'size_bytes', 'sizeBytes') || blob.size,
+    status: pickStr(r, 'status', 'status') || 'indexed',
+  };
+}
+
+export type OfficeProviderKind = 'onlyoffice' | 'collabora' | 'builtin';
+
+export interface OfficeSessionResponse {
+  provider: OfficeProviderKind;
+  available: boolean;
+  can_edit: boolean;
+  public_url?: string;
+  script_url?: string;
+  onlyoffice?: {
+    config: Record<string, unknown>;
+  };
+  collabora?: {
+    iframe_url: string;
+    wopi_src?: string;
+    access_token: string;
+    access_token_ttl: number;
+  };
+}
+
+export interface OfficeEngineConfigResponse {
+  configured_mode: string;
+  active_provider: OfficeProviderKind;
+  onlyoffice: { public_url: string; healthy: boolean };
+  collabora: { public_url: string; healthy: boolean };
+}
+
+/** createDocumentOfficeSession 请求后端签发 ONLYOFFICE 或 Collabora Online (WOPI) 会话；未启动外部容器时返回 builtin。 */
+export async function createDocumentOfficeSession(
+  id: string,
+  opts: { provider?: string; mode?: 'edit' | 'view'; lang?: string; origin?: string } = {},
+): Promise<OfficeSessionResponse> {
+  const res = await kratosApi.post(`/v1/knowledge/documents/${encodeURIComponent(id)}/office-session`, opts, {
+    skipErrorNotify: true,
+  });
+  const r = asRecord(res.data);
+  const rawProvider = pickStr(r, 'provider', 'provider');
+  const provider: OfficeProviderKind =
+    rawProvider === 'onlyoffice' || rawProvider === 'collabora' ? rawProvider : 'builtin';
+  const oo = r.onlyoffice ? asRecord(r.onlyoffice) : undefined;
+  const co = r.collabora ? asRecord(r.collabora) : undefined;
+  return {
+    provider,
+    available: pickBool(r, 'available', 'available'),
+    can_edit: pickBool(r, 'can_edit', 'canEdit'),
+    public_url: pickStr(r, 'public_url', 'publicUrl') || undefined,
+    script_url: pickStr(r, 'script_url', 'scriptUrl') || undefined,
+    onlyoffice: oo ? { config: asRecord(oo.config) } : undefined,
+    collabora: co
+      ? {
+          iframe_url: pickStr(co, 'iframe_url', 'iframeUrl'),
+          wopi_src: pickStr(co, 'wopi_src', 'wopiSrc') || undefined,
+          access_token: pickStr(co, 'access_token', 'accessToken'),
+          access_token_ttl: pickNum(co, 'access_token_ttl', 'accessTokenTtl'),
+        }
+      : undefined,
+  };
+}
+
+/** getOfficeEngineConfig 查询当前 ONLYOFFICE / Collabora 双引擎配置与健康状态。 */
+export async function getOfficeEngineConfig(): Promise<OfficeEngineConfigResponse> {
+  const res = await kratosApi.get('/v1/knowledge/office-config', { skipErrorNotify: true });
+  const r = asRecord(res.data);
+  const activeRaw = pickStr(r, 'active_provider', 'activeProvider');
+  const active_provider: OfficeProviderKind =
+    activeRaw === 'onlyoffice' || activeRaw === 'collabora' ? activeRaw : 'builtin';
+  const oo = asRecord(r.onlyoffice);
+  const co = asRecord(r.collabora);
+  return {
+    configured_mode: pickStr(r, 'configured_mode', 'configuredMode') || 'auto',
+    active_provider,
+    onlyoffice: {
+      public_url: pickStr(oo, 'public_url', 'publicUrl'),
+      healthy: pickBool(oo, 'healthy', 'healthy'),
+    },
+    collabora: {
+      public_url: pickStr(co, 'public_url', 'publicUrl'),
+      healthy: pickBool(co, 'healthy', 'healthy'),
+    },
+  };
+}
+
 export async function deleteDocument(id: string): Promise<void> {
   await svc.DeleteDocument({ id });
 }

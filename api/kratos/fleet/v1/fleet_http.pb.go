@@ -153,7 +153,7 @@ func RegisterFleetServiceHTTPServer(s *http.Server, srv FleetServiceHTTPServer) 
 	r.GET("/v1/fleet/gateway/choices", _FleetService_ListGatewayChoices0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/agents/{id}/models", _FleetService_ListToolModels0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/agents/{id}/install", _FleetService_InstallAgent0_HTTP_Handler(srv))
-	r.GET("/v1/fleet/projects", _FleetService_ListProjects0_HTTP_Handler(srv))
+	r.GET("/v1/fleet/projects", _FleetService_ListProjects1_HTTP_Handler(srv))
 	r.POST("/v1/fleet/projects", _FleetService_AddProject0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/projects/{project_id}/refs", _FleetService_ListRefs0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/workspaces", _FleetService_ListWorkspaces0_HTTP_Handler(srv))
@@ -179,14 +179,14 @@ func RegisterFleetServiceHTTPServer(s *http.Server, srv FleetServiceHTTPServer) 
 	r.POST("/v1/fleet/workspaces/{workspace_id}/git/unstage", _FleetService_UnstageFiles0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/workspaces/{workspace_id}/git/commit", _FleetService_Commit0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/workspaces/{workspace_id}/git/push", _FleetService_Push0_HTTP_Handler(srv))
-	r.GET("/v1/fleet/events", _FleetService_ListEvents0_HTTP_Handler(srv))
+	r.GET("/v1/fleet/events", _FleetService_ListEvents1_HTTP_Handler(srv))
 	r.POST("/v1/fleet/events/read", _FleetService_MarkEventsRead0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/usage", _FleetService_GetUsage0_HTTP_Handler(srv))
 	r.GET("/v1/fleet/credits", _FleetService_ListCredits0_HTTP_Handler(srv))
 	r.PUT("/v1/fleet/credits/{platform}", _FleetService_SetCredit0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/runs", _FleetService_CreateRun0_HTTP_Handler(srv))
-	r.GET("/v1/fleet/runs", _FleetService_ListRuns0_HTTP_Handler(srv))
-	r.GET("/v1/fleet/runs/{id}", _FleetService_GetRun0_HTTP_Handler(srv))
+	r.GET("/v1/fleet/runs", _FleetService_ListRuns1_HTTP_Handler(srv))
+	r.GET("/v1/fleet/runs/{id}", _FleetService_GetRun1_HTTP_Handler(srv))
 	r.POST("/v1/fleet/runs/{id}/stop", _FleetService_StopRun0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/runs/{id}/resume", _FleetService_ResumeRun0_HTTP_Handler(srv))
 	r.POST("/v1/fleet/messages/{message_id}/answer", _FleetService_AnswerQuestion0_HTTP_Handler(srv))
@@ -475,7 +475,7 @@ func _FleetService_InstallAgent0_HTTP_Handler(srv FleetServiceHTTPServer) func(c
 	}
 }
 
-func _FleetService_ListProjects0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+func _FleetService_ListProjects1_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in emptypb.Empty
 		if err := ctx.BindQuery(&in); err != nil {
@@ -1074,7 +1074,7 @@ func _FleetService_Push0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.
 	}
 }
 
-func _FleetService_ListEvents0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+func _FleetService_ListEvents1_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in ListEventsRequest
 		if err := ctx.BindQuery(&in); err != nil {
@@ -1200,7 +1200,7 @@ func _FleetService_CreateRun0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx 
 	}
 }
 
-func _FleetService_ListRuns0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+func _FleetService_ListRuns1_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in emptypb.Empty
 		if err := ctx.BindQuery(&in); err != nil {
@@ -1219,7 +1219,7 @@ func _FleetService_ListRuns0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx h
 	}
 }
 
-func _FleetService_GetRun0_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
+func _FleetService_GetRun1_HTTP_Handler(srv FleetServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in RunIdRequest
 		if err := ctx.BindQuery(&in); err != nil {

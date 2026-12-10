@@ -45,7 +45,7 @@
         @action="loadCollections"
       />
 
-      <!-- SP2-8：深空液态玻璃工作台（薄壳页面唯一的常驻主体） -->
+      <!-- 工作台：一条工具栏 + 文档 / 图谱 / 检索测试 / 治理四个视图（2026-12-08 界面重设计） -->
       <KnowledgeWorkbench
         ref="workbenchRef"
         class="knowledge-page-wb__main"
@@ -62,11 +62,14 @@
         :tree-error="explorerTreeError"
         :load-error="error"
         :drag-file="explorerDragFile"
-        :files="explorerFiles"
         :current-prefix="explorerPrefix"
         :panels-refresh-nonce="panelsRefreshNonce"
         :documents-truncated="documentsTruncated"
+        :docs-loading="docsLoading"
         :issue-count="lintIssueCount"
+        :doc-stats="docStats"
+        :initial-view="initialView"
+        :initial-gov="initialGov"
         @switch-vault="onSwitchVault"
         @select-node="selectExplorerTreeNode"
         @update:expanded-keys="(v: string[]) => (explorerExpandedKeys = v)"
@@ -76,11 +79,9 @@
         @drop-node="onExplorerDropNode"
         @retry="refreshExplorerTree"
         @refresh-tree="refreshExplorerTree"
-        @open-graph="onOpenGraph"
-        @open-settings="settingsOpen = true"
+        @refresh-docs="onRefreshDocs"
+        @load-more="loadMoreDocuments"
         @upload="openFileUpload"
-        @open-hit-test="hitTestOpen = true"
-        @open-lint="lintOpen = true"
         @ask-vault="onAskCurrentVault"
         @promote-active="openPromoteDialog"
         @ingest-text="ingestOpen = true"
@@ -88,8 +89,10 @@
         @file-drag-start="explorerDragStart"
         @file-drag-end="explorerDragEnd"
         @drop-current-dir="onDropCurrentDir"
+        @reembed="(docId: string) => confirmReembed([docId])"
+        @view-change="onViewChange"
       >
-        <!-- 上传队列收纳进左栏底部（SP2-8 插槽） -->
+        <!-- 上传队列收在左栏底部 -->
         <template #left-footer>
           <knowledge-upload-queue
             v-if="uploadTasks.length"
@@ -99,71 +102,12 @@
             @retry-task="retryUploadTask"
           />
         </template>
+        <!-- 治理 › 检索模型（平台管理员） -->
+        <template #gov-model>
+          <knowledge-embedder-panel :config="embedderConfig" :saving="embedderSaving" @save="saveEmbedderConfig" />
+        </template>
       </KnowledgeWorkbench>
     </template>
-
-    <!-- G5 图谱全屏覆盖（SP2-8）：顶栏 / ⌘K / 局部图谱「展开全屏」进入，ESC 或关闭按钮退出 -->
-    <knowledge-graph-3-d
-      v-if="graphFullscreen"
-      v-model:fullscreen="graphFullscreen"
-      :collections="collections"
-      :collection-id="graphCollectionId"
-      :link-types="graphLinkTypes"
-      :path-prefix="graphPathPrefix"
-      :nodes="graphRenderNodes"
-      :edges="graphRenderEdges"
-      :legend-nodes="graphViewGraph.nodes"
-      :hidden-groups="graphHiddenGroups"
-      :total-nodes="graphAllNodes.length"
-      :total-edges="graphAllEdges.length"
-      :hidden-isolated="graphHiddenIsolated"
-      :loading="graphLoading"
-      :error="graphError"
-      :generation="graphGeneration"
-      :show-isolated="graphShowIsolated"
-      :node-query="graphNodeQuery"
-      :node-list="graphNodeList"
-      :selected-node-id="graphSelectedNodeId"
-      :selected-node="graphSelectedNode"
-      :focus-signal="graphFocusSignal"
-      :scope-nodes="graphScopeNodes"
-      :auto-rotate="graphAutoRotate"
-      :show-labels="graphShowLabels"
-      :neighborhood-hops="graphNeighborhoodHops"
-      :neighborhood-root-name="graphNeighborhoodRootName"
-      :merge-suggestions="graphMergeSuggestions"
-      :merging="graphMerging"
-      :last-merge-result="graphLastMergeResult"
-      @select-collection="graph.selectCollection"
-      @toggle-link-type="graph.toggleLinkType"
-      @set-path-prefix="graph.setPathPrefix"
-      @update:show-isolated="(v: boolean) => (graphShowIsolated = v)"
-      @update:node-query="(v: string) => (graphNodeQuery = v)"
-      @select-node="graph.selectNode"
-      @focus-node="graph.focusNode"
-      @open-in-explorer="onGraphOpenInWorkbench"
-      @scope-lazy-load="graph.onScopeLazyLoad"
-      @update:auto-rotate="(v: boolean) => (graphAutoRotate = v)"
-      @update:show-labels="(v: boolean) => (graphShowLabels = v)"
-      @focus-neighborhood="onGraphFocusNeighborhood"
-      @reset-global-view="graph.resetGlobalView"
-      @merge-entities="(p: { keeperId: number; mergeeId: number }) => graph.mergeEntities(p.keeperId, p.mergeeId)"
-      @reembed-node="(docId: string) => confirmReembed([docId])"
-      @toggle-group="onGraphToggleGroup"
-      @focus-group="onGraphFocusGroup"
-    />
-
-    <!-- 设置浮层（SP3）：Embedder 配置，全站标准玻璃对话框 -->
-    <AppDialog v-model="settingsOpen" size="sm" :title="t('knowledgePage.tabSettings')">
-      <knowledge-embedder-panel :config="embedderConfig" :saving="embedderSaving" @save="saveEmbedderConfig" />
-      <!-- G-38 W8：外部源同步连接器（明线设置区先例——禁命令面板暗线） -->
-      <knowledge-connectors-panel class="q-mt-lg" />
-    </AppDialog>
-
-    <!-- G-19 hit-test：检索排查面板（同 query 的 dense/sparse/RRF 三策略对比；不落 access_log） -->
-    <AppDialog v-model="hitTestOpen" size="md" :title="hitTestTitle">
-      <knowledge-hit-test-panel v-if="selectedId" :collection-id="selectedId" />
-    </AppDialog>
 
     <knowledge-create-dialog
       v-model:open="createOpen"
@@ -223,14 +167,6 @@
       :loading="moveConflictLoading"
       @resolve="onMoveConflictResolve"
     />
-    <!-- E2/D6/E4/D1 知识库体检、告警清单、收录规则试算清理与规约弹框 -->
-    <knowledge-lint-dialog
-      v-model:open="lintOpen"
-      :collection-id="selectedId"
-      @open-doc="onOpenDocFromLint"
-      @refreshed="refreshExplorerTree"
-      @switch-vault="onSwitchVaultFromLint"
-    />
     <!-- G1 树 hover「上传文件到此」：隐藏文件输入，pendingUploadTarget 置位时触发 -->
     <input ref="uploadFileInput" type="file" multiple class="hidden" @change="onUploadInputChange" />
     <!-- U0-3：OS 文件拖入本页时的全页提示遮罩（纯视觉；drop 数据走下方 window 监听） -->
@@ -239,26 +175,21 @@
 </template>
 
 <script setup lang="ts">
-// SP2-8：薄壳页面——持有 composable（页面级状态）+ 装配 KnowledgeWorkbench / 全屏图谱 / 设置浮层 / 既有对话框。
-// 旧 Tab 管理后台（浏览/图谱/设置三页签）已退役，职责分别由工作台、全屏覆盖图谱、设置浮层吸收。
+// 薄壳页面：持有页面级状态（库、文档、目录树、上传、各对话框），装配 KnowledgeWorkbench。
+// 2026-12-08 界面重设计后，图谱、检索测试、治理都是工作台里的视图，不再是全屏层和弹框。
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
-import AppDialog from '../components/common/AppDialog.vue';
 import AppStatePanel from '../components/common/AppStatePanel.vue';
 import KnowledgeEmbedderPanel from '../components/knowledge/KnowledgeEmbedderPanel.vue';
-import KnowledgeConnectorsPanel from '../features/knowledge/KnowledgeConnectorsPanel.vue';
-import KnowledgeHitTestPanel from '../components/knowledge/KnowledgeHitTestPanel.vue';
 import KnowledgeWorkbench from '../components/knowledge/workbench/KnowledgeWorkbench.vue';
-import KnowledgeGraph3D from '../components/knowledge/KnowledgeGraph3D.vue';
 import KnowledgeCreateDialog from '../components/knowledge/KnowledgeCreateDialog.vue';
 import KnowledgeIngestDialog from '../components/knowledge/KnowledgeIngestDialog.vue';
 import KnowledgeUploadQueue from '../components/knowledge/KnowledgeUploadQueue.vue';
 import KnowledgeMoveDialog from '../components/knowledge/KnowledgeMoveDialog.vue';
 import KnowledgeMoveConflictDialog from '../components/knowledge/KnowledgeMoveConflictDialog.vue';
 import KnowledgePromoteDialog from '../components/knowledge/KnowledgePromoteDialog.vue';
-import KnowledgeLintDialog from '../components/knowledge/KnowledgeLintDialog.vue';
 import UploadDropOverlay from '../components/knowledge/UploadDropOverlay.vue';
 import { useKnowledgePage } from '../features/knowledge/useKnowledgePage';
 import { useKnowledgeDraftGuard } from '../features/knowledge/useKnowledgeDraftGuard';
@@ -267,8 +198,9 @@ import { getBackendOrigin } from '../config/runtime';
 import { useKnowledgeSharing } from '../features/knowledge/useKnowledgeSharing';
 import KnowledgeSharingDialog from '../components/knowledge/KnowledgeSharingDialog.vue';
 import { collectDropFiles, isOsFileDrag } from '../features/knowledge/dragFiles';
-import { filterGraphByGroups } from '../features/knowledge/graph3d/model';
-import { useKnowledgeGraph } from '../features/knowledge/useKnowledgeGraph';
+import { getCollectionDocStats } from '../features/knowledge/topology/api';
+import type { DocStat } from '../features/knowledge/topology/types';
+import type { GovSection, KbView } from '../features/knowledge/kbViewUi';
 import { useKnowledgeGraphDeltaWs } from '../features/knowledge/useKnowledgeGraphDeltaWs';
 import { createKnowledgeWorkbench } from '../features/knowledge/useKnowledgeWorkbench';
 import type { MoveDropResult, VaultQTreeNode } from '../features/knowledge/useVaultExplorer';
@@ -282,7 +214,6 @@ const {
   documentsTruncated,
   docsLoading,
   loading,
-  DOCUMENTS_PAGE_LIMIT,
   error,
   forbidden,
   unavailable,
@@ -298,6 +229,7 @@ const {
   saveEmbedderConfig,
   loadCollections,
   loadDocument,
+  loadDocuments,
   loadMoreDocuments,
   loadEmbedderConfig,
   openCreateCollection,
@@ -340,7 +272,6 @@ const {
   rootNodes: explorerRootNodes,
   expandedKeys: explorerExpandedKeys,
   selectedKey: explorerSelectedKey,
-  currentFiles: explorerFiles,
   treeLoading: explorerTreeLoading,
   treeError: explorerTreeError,
   onLazyLoad: onExplorerLazyLoad,
@@ -368,8 +299,7 @@ const pageState = computed(() =>
 const auth = useAuthStore();
 const sharing = useKnowledgeSharing();
 
-// E2/D6/E6：知识库体检弹框、告警计数、就当前库提问入口
-const lintOpen = ref(false);
+// 工具栏「治理」上的告警数、就当前库提问入口
 const lintIssueCount = computed(() => {
   const cur = collections.value.find((c) => c.id === selectedId.value);
   let n = 0;
@@ -383,13 +313,6 @@ function onAskCurrentVault() {
   void router.push({ path: '/chat', query: selectedId.value ? { kb: selectedId.value } : undefined });
 }
 
-function onOpenDocFromLint(docId: string) {
-  lintOpen.value = false;
-  const doc = documents.value.find((d) => d.id === docId);
-  if (doc) {
-    void workbench.openDoc(doc);
-  }
-}
 const draftStorage = (() => {
   try {
     return window.localStorage;
@@ -406,6 +329,8 @@ const workbench = createKnowledgeWorkbench(
         key: `knowledge-drafts:${getBackendOrigin() || window.location.origin}:${auth.user.id}`,
       }
     : undefined,
+  // 知识库里打开文档默认是阅读；要改再切到编辑。
+  { defaultMode: 'preview' },
 );
 const route = useRoute();
 const router = useRouter();
@@ -441,16 +366,11 @@ watch(removedDocId, (id) => {
   if (id) workbench.onDocRemoved(id);
 });
 
-/** 体检弹框「打开编译库」：切到编译结果所在的团队库并关闭弹框。 */
-async function onSwitchVaultFromLint(id: string) {
-  lintOpen.value = false;
-  // 编译库可能是本次任务刚建的：先刷新库列表再切换。
-  await loadCollections();
-  onSwitchVault(id);
-}
-
-function onSwitchVault(id: string) {
-  if (id && id !== selectedId.value) selectedId.value = id;
+/** 切库。目标库可能是刚建的（比如知识编译的产出库），列表里还没有时先刷新库列表。 */
+async function onSwitchVault(id: string) {
+  if (!id || id === selectedId.value) return;
+  if (!collections.value.some((c) => c.id === id)) await loadCollections();
+  selectedId.value = id;
 }
 
 /** 文件行菜单/详情操作需要完整 KnowledgeDocument；列表未覆盖时按节点合成。 */
@@ -476,185 +396,68 @@ function onFileAction(action: string, node: VaultTreeNode) {
   else if (action === 'sharing') void sharing.show(doc.id);
 }
 
-// ---------- G5 深空知识图谱（全屏覆盖模式） ----------
+// ---------- 文档表上的入链 / 出链 / 实体数 ----------
 
-const graph = useKnowledgeGraph({ collections, friendlyError });
+/** null = 后端没有这个接口（表里显示「—」）；{} = 有接口但都是 0。 */
+const docStats = ref<Record<string, DocStat> | null>(null);
+let docStatsSeq = 0;
 
-const {
-  collectionId: graphCollectionId,
-  linkTypes: graphLinkTypes,
-  pathPrefix: graphPathPrefix,
-  nodes: graphAllNodes,
-  edges: graphAllEdges,
-  loading: graphLoading,
-  error: graphError,
-  generation: graphGeneration,
-  showIsolated: graphShowIsolated,
-  viewGraph: graphViewGraph,
-  neighborhoodHops: graphNeighborhoodHops,
-  neighborhoodRootId: graphNeighborhoodRootId,
-  nodeQuery: graphNodeQuery,
-  nodeList: graphNodeList,
-  selectedNodeId: graphSelectedNodeId,
-  selectedNode: graphSelectedNode,
-  focusSignal: graphFocusSignal,
-  scopeNodes: graphScopeNodes,
-  mergeSuggestions: graphMergeSuggestions,
-  merging: graphMerging,
-  lastMergeResult: graphLastMergeResult,
-} = graph;
-
-// ---------- M5：doc_type 组隐藏（图例点击切换，localStorage 持久化） ----------
-
-/** 读取持久化的隐藏组（隐私模式/脏数据退化为空）。 */
-function readGraphHiddenGroups(): string[] {
+async function loadDocStats() {
+  const id = selectedId.value;
+  const mine = ++docStatsSeq;
+  if (!id) {
+    docStats.value = null;
+    return;
+  }
   try {
-    const raw = localStorage.getItem('kg3d-hidden-groups');
-    const v: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
+    const res = await getCollectionDocStats(id);
+    if (mine === docStatsSeq) docStats.value = res;
+  } catch (e) {
+    // 这三列是辅助信息，失败不挡文档表。
+    console.warn('[knowledge] load doc stats failed', e);
+    if (mine === docStatsSeq) docStats.value = null;
   }
 }
 
-const graphHiddenGroups = ref<string[]>(readGraphHiddenGroups());
+watch(selectedId, () => void loadDocStats(), { immediate: true });
 
-watch(graphHiddenGroups, (v) => {
-  try {
-    localStorage.setItem('kg3d-hidden-groups', JSON.stringify(v));
-  } catch {
-    /* 隐私模式忽略 */
-  }
+// ---------- 超过一页的库：剩下的页自动接着载 ----------
+// 文档表的篇数、目录计数、类型筛选都按「已载入的文档」算，只载第一页的话这些数都偏小。
+// 上限一万篇，再多就留给表尾的「加载更多」。
+const AUTO_LOAD_DOC_CAP = 10000;
+let autoLoadKey = '';
+watch([documentsTruncated, docsLoading, selectedId], ([more, busy, id]) => {
+  const n = documents.value.length;
+  if (!more || busy || !id || n === 0 || n >= AUTO_LOAD_DOC_CAP) return;
+  // 同一个位置只接一次：上一页没载到新的（出错了）就停，不反复重试。
+  const key = `${id}:${n}`;
+  if (key === autoLoadKey) return;
+  autoLoadKey = key;
+  void loadMoreDocuments();
 });
 
-/** 图例点击：切换 doc_type 组隐藏。 */
-function onGraphToggleGroup(docType: string) {
-  const i = graphHiddenGroups.value.indexOf(docType);
-  if (i >= 0) graphHiddenGroups.value.splice(i, 1);
-  else graphHiddenGroups.value.push(docType);
+function onRefreshDocs() {
+  autoLoadKey = '';
+  void loadDocuments();
+  void loadCollections();
+  void loadDocStats();
 }
 
-/** 缺口4：点击超点 → 组聚焦（过滤节点列表只显示该组 + 相机飞组）。
- *  通过图例的 toggle-group 机制实现：隐藏所有其他组，只保留目标组可见。 */
-function onGraphFocusGroup(groupName: string) {
-  // 如果当前只显示该组（其他全隐藏），则恢复全显（再点一次取消聚焦）
-  const allGroups = new Set(graphViewGraph.value.nodes.map((n) => n.doc_type || ''));
-  const others = [...allGroups].filter((g) => g !== groupName);
-  const isFocused =
-    graphHiddenGroups.value.length === others.length && others.every((g) => graphHiddenGroups.value.includes(g));
-  if (isFocused) {
-    // 取消聚焦：恢复全显
-    graphHiddenGroups.value = [];
-  } else {
-    // 聚焦：隐藏其他组
-    graphHiddenGroups.value = others;
+// ---------- 视图 ↔ 地址参数 ----------
+
+const initialView = typeof route.query.view === 'string' ? route.query.view : '';
+const initialGov = typeof route.query.gov === 'string' ? route.query.gov : '';
+
+/** 视图变了就写回地址（replace，不进历史），刷新或分享链接能回到同一个视图。 */
+function onViewChange(view: KbView, gov: GovSection) {
+  const query: Record<string, string> = {};
+  for (const [k, v] of Object.entries(route.query)) {
+    if (k !== 'view' && k !== 'gov' && typeof v === 'string') query[k] = v;
   }
+  if (view !== 'docs') query.view = view;
+  if (view === 'gov' && gov !== 'lint') query.gov = gov;
+  void router.replace({ path: route.path, query }).catch(() => undefined);
 }
-
-// 渲染视图派生（viewGraph = 孤立裁剪 + 邻域裁剪；computed 解构后模板自动解包）。
-// M5 过滤管线：viewGraph → filterGraphByGroups（doc_type 组隐藏 + 边级联排除）。
-const graphFiltered = computed(() => {
-  const view = graphViewGraph.value;
-  if (!graphHiddenGroups.value.length) return view;
-  const out = filterGraphByGroups(
-    view.nodes.map((n) => ({ docId: n.doc_id, name: n.name, relPath: n.rel_path, docType: n.doc_type })),
-    view.edges,
-    new Set(graphHiddenGroups.value),
-  );
-  const keptIds = new Set(out.nodes.map((n) => n.docId));
-  return {
-    nodes: view.nodes.filter((n) => keptIds.has(n.doc_id)),
-    edges: out.edges,
-    hiddenIsolated: view.hiddenIsolated,
-  };
-});
-const graphRenderNodes = computed(() => graphFiltered.value.nodes);
-const graphRenderEdges = computed(() => graphFiltered.value.edges);
-const graphHiddenIsolated = computed(() => graphFiltered.value.hiddenIsolated);
-
-// G5-E HUD 开关（纯 UI 状态，页面持有）。
-const graphAutoRotate = ref(false);
-const graphShowLabels = ref(true);
-
-/** 局部图谱根节点名（统计行提示；根已被删时回退 id）。 */
-const graphNeighborhoodRootName = computed(() => {
-  const id = graphNeighborhoodRootId.value;
-  return graphAllNodes.value.find((n) => n.doc_id === id)?.name ?? id;
-});
-
-/** 聚焦邻域：邻域模式下根锁定（改跳数不换根），否则以当前选中为根。 */
-function onGraphFocusNeighborhood(hops: number) {
-  const root =
-    graphNeighborhoodHops.value > 0 && graphNeighborhoodRootId.value
-      ? graphNeighborhoodRootId.value
-      : graphSelectedNodeId.value;
-  if (root) graph.focusNeighborhood(root, hops);
-}
-
-// ---------- SP2-8：图谱全屏覆盖 ----------
-
-const graphFullscreen = ref(false);
-/** 「展开全屏并定位」待聚焦节点：切库后 loadGraph 异步，待数据就绪再聚焦。 */
-const pendingGraphFocusId = ref('');
-
-/** 打开图谱全屏：集合对齐当前 vault；带 focusDocId 时数据就绪后聚焦该节点。 */
-function onOpenGraph(focusDocId?: string) {
-  if (selectedId.value && graphCollectionId.value !== selectedId.value) {
-    graph.selectCollection(selectedId.value);
-  }
-  if (focusDocId) pendingGraphFocusId.value = focusDocId;
-  graphFullscreen.value = true;
-}
-
-watch([graphFullscreen, graphGeneration], () => {
-  const id = pendingGraphFocusId.value;
-  if (!graphFullscreen.value || !id) return;
-  if (graphAllNodes.value.some((n) => n.doc_id === id)) {
-    graph.focusNode(id);
-    pendingGraphFocusId.value = '';
-  }
-});
-
-/** 图谱「在浏览中打开」→ 工作台打开该笔记（跨库时先切库），并退出全屏。 */
-function onGraphOpenInWorkbench(payload: { docId: string; relPath: string }) {
-  if (graphCollectionId.value && selectedId.value !== graphCollectionId.value) {
-    selectedId.value = graphCollectionId.value;
-  }
-  const doc =
-    documents.value.find((d) => d.id === payload.docId) ??
-    ({
-      id: payload.docId,
-      source: payload.relPath,
-      rel_path: payload.relPath,
-      collection_id: graphCollectionId.value,
-      mime_type: '',
-    } as KnowledgeDocument);
-  graphFullscreen.value = false;
-  void workbench.openDoc(doc);
-}
-
-// ---------- SP2-8：设置浮层 ----------
-
-const settingsOpen = ref(false);
-
-// ---------- G-19：hit-test 检索排查浮层 ----------
-
-const hitTestOpen = ref(false);
-// 面板标题用组件内消息（全局 locale 文件归并行会话维护，不动）。
-let hitTestTitleFn: (key: string) => string;
-try {
-  hitTestTitleFn = useI18n({
-    useScope: 'local',
-    inheritLocale: true,
-    messages: {
-      'zh-CN': { hitTestTitle: '检索排查（hit-test）' },
-      'en-US': { hitTestTitle: 'Retrieval hit-test' },
-    },
-  }).t;
-} catch {
-  hitTestTitleFn = (key) => key;
-}
-const hitTestTitle = computed(() => hitTestTitleFn('hitTestTitle'));
 
 // ---------- SP1-I（I-4）：knowledge.graph.delta WS 增量 ----------
 
@@ -664,9 +467,8 @@ const panelsRefreshNonce = ref(0);
 useKnowledgeGraphDeltaWs((delta) => {
   const affected = applyGraphDelta(delta);
   panelsRefreshNonce.value++;
-  if (graphCollectionId.value && affected.collectionIds.includes(graphCollectionId.value)) {
-    void graph.loadGraph();
-  }
+  // 链接变了：文档表上的入链 / 出链跟着重拉（图谱视图不自动重排，避免看着看着图跳了）。
+  if (selectedId.value && affected.collectionIds.includes(selectedId.value)) void loadDocStats();
 });
 
 // ---------- G3-F 拖拽移动（V12.5） ----------
@@ -801,16 +603,6 @@ onMounted(() => {
   &__main {
     flex: 1 1 0;
     min-height: 0;
-  }
-
-  &__settings {
-    width: 640px;
-    max-width: 92vw;
-  }
-
-  &__hit-test {
-    width: 1080px;
-    max-width: 94vw;
   }
 }
 </style>

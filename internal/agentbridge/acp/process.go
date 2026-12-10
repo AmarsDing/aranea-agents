@@ -50,9 +50,9 @@ var spawnEnvWhitelist = []string{
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
 }
 
-// buildChildEnv 组装子进程环境：宿主环境过白名单，再叠加显式注入键（后者覆盖同名键）。
+// buildChildEnv 组装子进程环境：宿主环境过白名单，再叠加显式注入键（后者大小写不敏感覆盖同名键，避免 Windows 下重复 PATH）。
 func buildChildEnv(extra map[string]string) []string {
-	seen := make(map[string]struct{}, len(spawnEnvWhitelist))
+	idxByUpper := make(map[string]int, len(spawnEnvWhitelist)+len(extra))
 	env := make([]string, 0, len(spawnEnvWhitelist)+len(extra))
 	for _, kv := range os.Environ() {
 		key, _, ok := strings.Cut(kv, "=")
@@ -62,8 +62,8 @@ func buildChildEnv(extra map[string]string) []string {
 		for _, w := range spawnEnvWhitelist {
 			if strings.EqualFold(key, w) {
 				up := strings.ToUpper(key)
-				if _, dup := seen[up]; !dup {
-					seen[up] = struct{}{}
+				if _, dup := idxByUpper[up]; !dup {
+					idxByUpper[up] = len(env)
 					env = append(env, kv)
 				}
 				break
@@ -73,10 +73,12 @@ func buildChildEnv(extra map[string]string) []string {
 	for k, v := range extra {
 		kv := k + "=" + v
 		up := strings.ToUpper(k)
-		if _, dup := seen[up]; !dup {
-			seen[up] = struct{}{}
+		if idx, exists := idxByUpper[up]; exists {
+			env[idx] = kv
+		} else {
+			idxByUpper[up] = len(env)
+			env = append(env, kv)
 		}
-		env = append(env, kv)
 	}
 	return env
 }

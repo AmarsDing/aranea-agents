@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { KnowledgeChunk, KnowledgeDocument, VaultTreeNode } from '../../knowledge/types';
+import type { KnowledgeChunk, KnowledgeCollection, KnowledgeDocument, VaultTreeNode } from '../../knowledge/types';
 import {
+  buildLibraryDeepLink,
   crumbsOf,
   dirOf,
   fileKind,
+  hostedPathOf,
+  isCompiledLibrary,
   localPathOf,
   mdHeadings,
   mergeSearchHits,
   nameMatches,
   previewMode,
   pushRecent,
+  sortLibraries,
   sortNodes,
   spaceOf,
   toggleFav,
@@ -58,8 +62,38 @@ describe('library model', () => {
     expect(dirOf('合同/2026/a.docx')).toBe('合同/2026/');
     expect(dirOf('a.docx')).toBe('');
     expect(localPathOf('D:\\公司资料', '合同/a.docx')).toBe('D:\\公司资料\\合同\\a.docx');
+    expect(localPathOf('E:/gamework/Docs/', 'sub/plan.docx')).toBe('E:\\gamework\\Docs\\sub\\plan.docx');
     expect(localPathOf('/home/me/docs', 'a.md')).toBe('/home/me/docs/a.md');
     expect(localPathOf('', 'a.md')).toBe('');
+    expect(hostedPathOf('工作区文档 · 知识编译', 'entries/company.md')).toBe(
+      '/工作区文档 · 知识编译/entries/company.md',
+    );
+    expect(hostedPathOf('工作区文档 · 知识编译', '方案.docx')).toBe('/工作区文档 · 知识编译/方案.docx');
+  });
+
+  it('sortLibraries：本机文件夹库优先，自动编译派生库排最后', () => {
+    const libs = [
+      { id: '1', name: '工作区文档 · 知识编译', vault_backend: 'team', root_path: '' },
+      { id: '2', name: '团队共享库', vault_backend: 'team', root_path: '' },
+      { id: '3', name: '工作区文档', vault_backend: 'local', root_path: 'E:\\teamwork\\docs' },
+    ] as KnowledgeCollection[];
+    expect(isCompiledLibrary(libs[0]!)).toBe(true);
+    expect(isCompiledLibrary(libs[1]!)).toBe(false);
+    expect(sortLibraries(libs).map((c) => c.id)).toEqual(['3', '2', '1']);
+  });
+
+  it('buildLibraryDeepLink：干净根哈希深链 + 优先采用真实服务 Origin', () => {
+    expect(
+      buildLibraryDeepLink({
+        pageOrigin: 'http://127.0.0.1:59432',
+        preferredOrigin: 'http://127.0.0.1:9310/',
+        hashMode: true,
+        space: 'mine',
+        lib: 'lib1',
+        dir: 'entries/',
+        file: 'doc1',
+      }),
+    ).toBe('http://127.0.0.1:9310/#/knowledge?space=mine&lib=lib1&dir=entries%2F&file=doc1');
   });
 
   it('validFileName', () => {
@@ -105,7 +139,9 @@ describe('快速访问与目录', () => {
   });
   it('Markdown 标题，跳过代码块与 YAML frontmatter，清理行内格式', () => {
     expect(
-      mdHeadings('---\ntitle: demo\n# yaml comment\n---\n# **一**\ntext\n```\n# 不是\n```\n### [三](https://example.com) `code` ##\n'),
+      mdHeadings(
+        '---\ntitle: demo\n# yaml comment\n---\n# **一**\ntext\n```\n# 不是\n```\n### [三](https://example.com) `code` ##\n',
+      ),
     ).toEqual([
       { level: 1, text: '一' },
       { level: 3, text: '三 code' },

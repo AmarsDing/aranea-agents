@@ -31,59 +31,74 @@
         <!-- 原地向上浮起的轻量对话舱 -->
         <div v-if="showChatPod" class="app-dock__chat" role="region" :aria-label="t('shell.nav.dockChatPanel')">
           <header class="app-dock__chat-head">
-            <!-- 切换 Agent（固定紧凑最大高度 220px + 快速检索） -->
+            <!-- 切换对话对象（统一使用全站公共 AppTargetPickerPopover 级联面板） -->
             <button
               type="button"
               class="app-dock__agent-btn"
+              data-test="dock-chat-target-btn"
               :aria-label="t('shell.nav.dockChatSwitchAgent')"
-              @click="onOpenAgentMenu"
             >
-              <span class="app-dock__agent-badge" aria-hidden="true">◆</span>
+              <img
+                v-if="chat.currentTarget.value?.kind === 'tool' && chat.currentTarget.value.icon"
+                :src="chat.currentTarget.value.icon"
+                alt=""
+                class="app-dock__agent-logo"
+              />
+              <q-icon
+                v-else-if="isSpiritTarget(chat.currentTarget.value)"
+                name="auto_awesome"
+                size="14px"
+                class="app-dock__agent-badge"
+                aria-hidden="true"
+              />
+              <q-icon
+                v-else-if="chat.currentTarget.value?.kind === 'flow'"
+                name="account_tree"
+                size="14px"
+                class="app-dock__agent-badge"
+                aria-hidden="true"
+              />
+              <q-icon
+                v-else-if="chat.currentTarget.value?.kind === 'team'"
+                name="groups"
+                size="14px"
+                class="app-dock__agent-badge"
+                aria-hidden="true"
+              />
+              <span v-else class="app-dock__agent-badge" aria-hidden="true">◆</span>
               <span class="app-dock__agent-name">{{ activeAgentName }}</span>
               <q-icon name="expand_more" size="14px" aria-hidden="true" />
               <q-menu
+                v-model="chatTargetMenuOpen"
                 anchor="top left"
                 self="bottom left"
-                max-height="220px"
                 :offset="[0, 6]"
-                class="app-dock__agent-menu"
-                @show="onMenuShow"
-                @hide="onMenuHide"
+                class="tk-pick"
+                @before-show="onChatTargetMenuShow"
+                @hide="onChatTargetMenuHide"
               >
-                <div v-if="recipients.length > 6" class="app-dock__menu-search" @click.stop>
-                  <q-icon name="search" size="14px" aria-hidden="true" />
-                  <input
-                    v-model.trim="agentQuery"
-                    type="search"
-                    autocomplete="off"
-                    :placeholder="t('shell.nav.dockChatFilterAgent')"
-                    :aria-label="t('shell.nav.dockChatFilterAgent')"
-                  />
-                </div>
-                <q-list dense class="app-dock__menu-list">
-                  <q-item
-                    v-for="r in filteredRecipients"
-                    :key="`${r.kind}:${r.id}`"
-                    v-close-popup
-                    clickable
-                    :active="chat.currentTarget.value?.id === r.id && chat.currentTarget.value?.kind === r.kind"
-                    @click="onPickTarget(r)"
-                  >
-                    <q-item-section avatar class="app-dock__menu-avatar">
-                      <span class="app-dock__agent-badge" aria-hidden="true">{{ r.kind === 'team' ? '◈' : '◆' }}</span>
-                    </q-item-section>
-                    <q-item-section>
-                      <q-item-label class="ellipsis">{{ r.name }}</q-item-label>
-                    </q-item-section>
-                  </q-item>
-                  <q-item v-if="!filteredRecipients.length" dense>
-                    <q-item-section>
-                      <q-item-label caption>{{ t('shell.nav.dockChatNoAgent') }}</q-item-label>
-                    </q-item-section>
-                  </q-item>
-                </q-list>
+                <AppTargetPickerPopover
+                  ref="chatPickerRef"
+                  :selected-key="activeChatTargetKey"
+                  :project="activeToolProject"
+                  @pick="onPickTarget"
+                />
               </q-menu>
             </button>
+
+            <AppSelect
+              v-if="chat.currentTarget.value?.kind === 'tool' && codingProjects.length > 0"
+              size="xs"
+              icon="folder_open"
+              class="app-dock__proj-select"
+              :model-value="activeToolProject"
+              :options="codingProjectOptions"
+              :aria-label="t('taskBoard.createDialog.projectLabel')"
+              :searchable="codingProjects.length >= 6"
+              @update:model-value="onToolProjectPick"
+              @menu-show="onMenuShow"
+              @menu-hide="onMenuHide"
+            />
 
             <!-- 紧凑历史对话切换下拉（点击切回旧对话，行内小 × 可单条删除） -->
             <button
@@ -323,22 +338,26 @@
               type="button"
               class="app-dock__mode-btn"
               :class="{ 'app-dock__mode-btn--active': mode === 'chat' }"
+              data-test="dock-mode-chat"
               :aria-pressed="mode === 'chat'"
               @click="onChatModeClick"
             >
               <q-icon name="chat_bubble_outline" size="14px" aria-hidden="true" />
               <span>{{ t('shell.nav.dockModeChat') }}</span>
               <span v-if="chat.streaming.value && !showChatPod" class="app-dock__mode-dot" aria-hidden="true" />
+              <q-tooltip :delay="200">{{ t('shell.nav.dockModeChatTip') }}</q-tooltip>
             </button>
             <button
               type="button"
               class="app-dock__mode-btn"
               :class="{ 'app-dock__mode-btn--active': mode === 'task' }"
+              data-test="dock-mode-task"
               :aria-pressed="mode === 'task'"
               @click="setMode('task')"
             >
               <q-icon name="bolt" size="14px" aria-hidden="true" />
               <span>{{ t('shell.nav.dockModeTask') }}</span>
+              <q-tooltip :delay="200">{{ t('shell.nav.dockModeTaskTip') }}</q-tooltip>
             </button>
           </div>
 
@@ -365,32 +384,77 @@
             @focus="onInputFocus"
           />
 
-          <button
-            type="button"
-            class="app-dock__icon-btn app-dock__tool app-dock__assign"
-            :aria-label="t('shell.nav.dockAssign')"
-            :disabled="busy"
-            @click="openPanel"
-          >
-            <svg
-              class="app-dock__handover-svg"
-              viewBox="0 0 20 20"
-              width="18"
-              height="18"
-              fill="none"
-              aria-hidden="true"
+          <div class="app-dock__assign-wrap">
+            <button
+              type="button"
+              class="app-dock__icon-btn app-dock__tool app-dock__assign"
+              :class="{ 'app-dock__assign--picked': mode === 'task' && Boolean(taskAssignee) }"
+              data-test="dock-handoff-btn"
+              :aria-label="
+                mode === 'task' && taskAssignee
+                  ? t('shell.nav.dockAssignedTo', { name: taskAssignee.name })
+                  : t('shell.nav.dockAssign')
+              "
+              :disabled="busy"
             >
-              <circle cx="7.6" cy="6.4" r="2.7" stroke="currentColor" stroke-width="1.6" />
-              <path
-                d="M2.8 16.2C3.1 13.5 5.1 11.8 7.6 11.8C8.8 11.8 9.9 12.1 10.7 12.7M12.2 13.6H17.4M17.4 13.6L15.2 11.4M17.4 13.6L15.2 15.8"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-            <q-tooltip>{{ t('shell.nav.dockAssign') }}</q-tooltip>
-          </button>
+              <svg
+                class="app-dock__handover-svg"
+                viewBox="0 0 20 20"
+                width="18"
+                height="18"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle cx="7.6" cy="6.4" r="2.7" stroke="currentColor" stroke-width="1.6" />
+                <path
+                  d="M2.8 16.2C3.1 13.5 5.1 11.8 7.6 11.8C8.8 11.8 9.9 12.1 10.7 12.7M12.2 13.6H17.4M17.4 13.6L15.2 11.4M17.4 13.6L15.2 15.8"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span v-if="mode === 'task' && taskAssignee" class="app-dock__assign-name">
+                {{ isSpiritTarget(taskAssignee) ? t('chat.to.spirit') : taskAssignee.name }}
+              </span>
+              <q-tooltip v-if="!handoffMenuOpen">
+                {{
+                  mode === 'task' && taskAssignee
+                    ? t('shell.nav.dockAssignedTo', { name: taskAssignee.name })
+                    : t('shell.nav.dockAssign')
+                }}
+              </q-tooltip>
+
+              <q-menu
+                v-model="handoffMenuOpen"
+                anchor="top right"
+                self="bottom right"
+                :offset="[0, 8]"
+                class="tk-pick"
+                @before-show="onHandoffMenuShow"
+                @hide="onHandoffMenuHide"
+              >
+                <AppTargetPickerPopover
+                  ref="handoffPickerRef"
+                  :selected-key="handoffSelectedKey"
+                  :project="handoffProject"
+                  @pick="onPickHandoffTarget"
+                />
+              </q-menu>
+            </button>
+
+            <button
+              v-if="mode === 'task' && taskAssignee"
+              type="button"
+              class="app-dock__assign-clear"
+              data-test="dock-handoff-clear"
+              :aria-label="t('shell.nav.dockAssignClear')"
+              @click.stop="taskAssignee = null"
+            >
+              <q-icon name="close" size="12px" aria-hidden="true" />
+              <q-tooltip>{{ t('shell.nav.dockAssignClear') }}</q-tooltip>
+            </button>
+          </div>
 
           <button
             type="button"
@@ -482,19 +546,24 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useDockChat } from '../../features/chat/useDockChat';
 import { openAssign } from '../../features/conversations/assign';
+import { SPIRIT_AGENT_KEY } from '../../features/spirit/types';
 import { fileIcon, fileSize } from '../../features/tasks/board';
 import { acceptFiles, OPEN_DOCK_EVENT, quickAdd, quickAddPlan } from '../../features/tasks/quickAdd';
+import { useDispatchCatalog } from '../../features/tasks/useDispatchCatalog';
 import { useTaskDispatch } from '../../features/tasks/useTaskDispatch';
-import type { Recipient } from '../../features/today/command';
+import { recipientRef, type Recipient } from '../../features/today/command';
+import AppSelect, { type AppSelectOption } from '../common/AppSelect.vue';
+import AppTargetPickerPopover from '../common/AppTargetPickerPopover.vue';
 
 const STORE_KEY = 'aranea.dock.open';
-const MODE_KEY = 'aranea.dock.mode';
+const MODE_KEY = 'aranea.dock.mode.v2';
 export type DockMode = 'chat' | 'task';
 
 const { t } = useI18n();
 const $q = useQuasar();
 const router = useRouter();
 const { recipients, ensureRecipients, dispatch } = useTaskDispatch();
+const { catalog, ensureCatalog } = useDispatchCatalog();
 
 const chat = useDockChat({
   recipients,
@@ -513,16 +582,18 @@ function readOpen(): boolean {
 
 function readMode(): DockMode {
   try {
-    return window.localStorage.getItem(MODE_KEY) === 'task' ? 'task' : 'chat';
+    return window.localStorage.getItem(MODE_KEY) === 'chat' ? 'chat' : 'task';
   } catch {
-    return 'chat';
+    return 'task';
   }
 }
 
 const open = ref(readOpen());
 const mode = ref<DockMode>(readMode());
 const text = ref('');
-const agentQuery = ref('');
+const taskAssignee = ref<Recipient | null>(null);
+const chatTargetMenuOpen = ref(false);
+const handoffMenuOpen = ref(false);
 const files = ref<{ key: string; file: File; url: string }[]>([]);
 const busy = ref(false);
 const dragging = ref(false);
@@ -536,6 +607,8 @@ const inputEl = ref<HTMLInputElement | null>(null);
 const tabEl = ref<HTMLButtonElement | null>(null);
 const fileEl = ref<HTMLInputElement | null>(null);
 const chatBodyEl = ref<HTMLElement | null>(null);
+const chatPickerRef = ref<{ focusSearch: () => void; closeFlyoutNow: () => void } | null>(null);
+const handoffPickerRef = ref<{ focusSearch: () => void; closeFlyoutNow: () => void } | null>(null);
 
 let dragDepth = 0;
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -546,14 +619,42 @@ const isConversing = computed(
   () => busy.value || chat.streaming.value || dragging.value || text.value.trim().length > 0 || files.value.length > 0,
 );
 const isEngaged = computed(() => isSelected.value || isConversing.value);
-const activeAgentName = computed(() => chat.currentTarget.value?.name || t('shell.nav.dockDefaultAgent'));
+const activeAgentName = computed(() => {
+  const cur = chat.currentTarget.value;
+  if (!cur) return t('shell.nav.dockDefaultAgent');
+  return isSpiritTarget(cur) ? t('chat.to.spirit') : cur.name;
+});
 const canSend = computed(() => Boolean(text.value.trim()) || (mode.value === 'chat' && files.value.length > 0));
 
-const filteredRecipients = computed(() => {
-  const q = agentQuery.value.toLowerCase();
-  if (!q) return recipients.value;
-  return recipients.value.filter((r) => r.name.toLowerCase().includes(q) || r.key.toLowerCase().includes(q));
+const codingProjects = computed(() => catalog.value?.projects ?? []);
+const codingProjectOptions = computed<AppSelectOption[]>(() =>
+  codingProjects.value
+    .filter((proj) => Boolean(proj.name))
+    .map((proj) => ({
+      value: proj.name ?? '',
+      label: proj.name ?? '',
+      caption: proj.path || undefined,
+      icon: 'folder_open',
+    })),
+);
+const activeToolProject = computed(
+  () => chat.currentTarget.value?.project || catalog.value?.defaultProject || '',
+);
+const activeChatTargetKey = computed(() =>
+  chat.currentTarget.value ? recipientRef(chat.currentTarget.value) : 'spirit',
+);
+const handoffSelectedKey = computed(() => {
+  if (mode.value === 'chat') return activeChatTargetKey.value;
+  return taskAssignee.value ? recipientRef(taskAssignee.value) : '';
 });
+const handoffProject = computed(() =>
+  mode.value === 'chat' ? activeToolProject.value : (taskAssignee.value?.project || catalog.value?.defaultProject || ''),
+);
+
+function isSpiritTarget(r: Recipient | null | undefined): boolean {
+  if (!r || r.kind !== 'agent') return false;
+  return r.key === SPIRIT_AGENT_KEY || r.key === 'spirit' || r.name.includes('精灵');
+}
 
 const currentSessionLabel = computed(() => {
   if (!chat.sessionId.value) return t('shell.nav.dockChatNew');
@@ -576,7 +677,10 @@ const sendTip = computed(() => {
   if (mode.value === 'chat') {
     return t('shell.nav.dockSendChat', { name: activeAgentName.value });
   }
-  const plan = quickAddPlan(text.value, recipients.value, files.value.length > 0);
+  const plan = quickAddPlan(text.value, recipients.value, files.value.length > 0, null, {
+    explicitRecipient: taskAssignee.value,
+    requireAtForInlineDelegate: true,
+  });
   if (plan.kind === 'delegate') return t('taskBoard.composer.willDelegate', { name: plan.recipient?.name ?? '' });
   if (plan.kind === 'note') return t('shell.nav.dockWillNote');
   return t('shell.nav.dockSend');
@@ -676,9 +780,26 @@ async function onInputFocus() {
   void ensureRecipients();
 }
 
-function onOpenAgentMenu() {
-  agentQuery.value = '';
-  void ensureRecipients();
+function onChatTargetMenuShow() {
+  onMenuShow();
+  void ensureCatalog();
+  chatPickerRef.value?.focusSearch();
+}
+
+function onChatTargetMenuHide() {
+  onMenuHide();
+  chatPickerRef.value?.closeFlyoutNow();
+}
+
+function onHandoffMenuShow() {
+  onMenuShow();
+  void ensureCatalog();
+  handoffPickerRef.value?.focusSearch();
+}
+
+function onHandoffMenuHide() {
+  onMenuHide();
+  handoffPickerRef.value?.closeFlyoutNow();
 }
 
 function minimizeChatPod() {
@@ -687,8 +808,25 @@ function minimizeChatPod() {
 }
 
 async function onPickTarget(r: Recipient) {
+  chatTargetMenuOpen.value = false;
   await chat.selectTarget(r);
   inputEl.value?.focus();
+}
+
+async function onPickHandoffTarget(r: Recipient) {
+  handoffMenuOpen.value = false;
+  if (mode.value === 'chat') {
+    chat.podOpen.value = true;
+    await chat.selectTarget(r);
+    inputEl.value?.focus();
+    return;
+  }
+  taskAssignee.value = r;
+  inputEl.value?.focus();
+}
+
+function onToolProjectPick(val: string) {
+  chat.setToolProject(val);
 }
 
 async function onSwitchSession(sid: string) {
@@ -745,8 +883,19 @@ function convertToTask(specificContent?: string) {
   openAssign({
     text: text.value.trim() || seed,
     files: files.value.map((item) => item.file),
-    to: target ? 'agent' : 'spirit',
-    prefer: target ? `${target.kind}:${target.id}` : undefined,
+    to:
+      target?.kind === 'tool'
+        ? 'tool'
+        : target?.kind === 'flow'
+          ? 'flow'
+          : target
+            ? 'agent'
+            : 'spirit',
+    prefer: target
+      ? target.kind === 'tool'
+        ? target.key
+        : `${target.kind}:${target.id}`
+      : undefined,
   });
   text.value = '';
   clearFiles();
@@ -881,13 +1030,7 @@ function onDrop(event: DragEvent) {
   inputEl.value?.focus();
 }
 
-function openPanel() {
-  openAssign({ text: text.value.trim(), files: files.value.map((item) => item.file) });
-  text.value = '';
-  clearFiles();
-}
-
-// ——— 发送：对话模式直连流式会话；派任务模式走 quickAdd 记进任务 / 派发 ———
+// ——— 发送：对话模式直连流式会话；派任务模式默认记入待办（不立马执行），显式选了交接对象或 @某人时派发 ———
 
 async function send() {
   const raw = text.value.trim();
@@ -919,6 +1062,8 @@ async function send() {
     await ensureRecipients();
     const outcome = await quickAdd(raw, currentFiles, {
       recipients: recipients.value,
+      explicitRecipient: taskAssignee.value,
+      requireAtForInlineDelegate: true,
       dispatch: (task, recipient) => dispatch(task, recipient),
     });
     if (!outcome.ok) {
@@ -926,6 +1071,7 @@ async function send() {
       return;
     }
     text.value = '';
+    taskAssignee.value = null;
     clearFiles();
     if (outcome.failedFiles.length)
       notify(t('taskBoard.composer.uploadFailed', { names: outcome.failedFiles.join(', ') }), false);

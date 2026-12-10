@@ -11,6 +11,9 @@ import type {
   MailAccountRow,
   MailAttachmentRow,
   MailboxSummaryRow,
+  MailComposeAssistMode,
+  MailComposeAssistResult,
+  MailContactSource,
   MailMessageRow,
   MailProviderRow,
   MailReplyDraftResult,
@@ -26,6 +29,13 @@ import type {
   OfficeEventSource,
   OfficeEventStatus,
   OfficeNotificationRow,
+  OfficeProjectCategory,
+  OfficeProjectHealth,
+  OfficeProjectMilestoneRow,
+  OfficeProjectOwnerKind,
+  OfficeProjectPriority,
+  OfficeProjectRow,
+  OfficeProjectStage,
   OfficeTaskFileRow,
   OfficeTaskRow,
   OfficeTaskStatus,
@@ -406,6 +416,7 @@ function wireToMailMessage(raw: Record<string, unknown>): MailMessageRow {
     has_attachments: Boolean(raw.hasAttachments ?? raw.has_attachments ?? false),
     to: String(raw.to ?? ''),
     cc: String(raw.cc ?? ''),
+    bcc: String(raw.bcc ?? ''),
     seen: Boolean(raw.seen ?? false),
     flagged: Boolean(raw.flagged ?? false),
     archived: Boolean(raw.archived ?? false),
@@ -617,22 +628,139 @@ export async function generateMailReplyDraft(id: string, instruction = ''): Prom
   };
 }
 
+/** 写信全场景 AI 辅助：按要点起草、商务正式润色、精简、委婉改写、中英互译（不直接发信）。 */
+export async function composeMailAssist(input: {
+  mode: MailComposeAssistMode;
+  instruction?: string;
+  subject?: string;
+  body?: string;
+  reply_to_id?: string;
+}): Promise<MailComposeAssistResult> {
+  const res = (await createOfficeMailService().ComposeAssist({
+    mode: input.mode,
+    instruction: input.instruction ?? '',
+    subject: input.subject ?? '',
+    body: input.body ?? '',
+    replyToId: input.reply_to_id ?? '',
+  })) as Record<string, unknown>;
+  return {
+    subject: String(res.subject ?? ''),
+    body: String(res.body ?? ''),
+    source: String(res.source ?? ''),
+  };
+}
+
 /** 同一会话（主题去掉 Re: / 回复: 后相同）的往来，按时间正序。 */
 export async function listMailThread(id: string): Promise<MailMessageRow[]> {
   const res = await createOfficeMailService().ListThread({ id });
   return (res.items ?? []).map((row) => wireToMailMessage(row as Record<string, unknown>));
 }
 
-export type MailContactRow = { name: string; address: string; count: number };
+export type MailContactRow = {
+  id: string;
+  name: string;
+  address: string;
+  count: number;
+  source: MailContactSource;
+  company: string;
+  group_name: string;
+  note: string;
+  starred: boolean;
+};
 
-/** 收件人联想：从来往邮件里统计。 */
-export async function suggestMailContacts(q: string, limit = 8): Promise<MailContactRow[]> {
+function wireToMailContact(raw: Record<string, unknown>): MailContactRow {
+  return {
+    id: String(raw.id ?? ''),
+    name: String(raw.name ?? ''),
+    address: String(raw.address ?? ''),
+    count: Number(rOr(raw.count, 0)),
+    source: String(raw.source ?? ''),
+    company: String(raw.company ?? ''),
+    group_name: String(raw.groupName ?? raw.group_name ?? ''),
+    note: String(raw.note ?? ''),
+    starred: Boolean(raw.starred ?? false),
+  };
+}
+
+function rOr(v: unknown, fallback: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** 收件人多源联想（通讯录星标/保存 + 同工作区成员 + 往来邮件 + 本人邮箱）。 */
+export async function suggestMailContacts(q: string, limit = 12): Promise<MailContactRow[]> {
   const res = await createOfficeMailService().SuggestContacts({ q, limit });
-  return (res.items ?? []).map((r) => ({
-    name: String(r.name ?? ''),
-    address: String(r.address ?? ''),
-    count: Number(r.count ?? 0),
-  }));
+  return (res.items ?? []).map((r) => wireToMailContact(r as Record<string, unknown>));
+}
+
+/** 通讯录查询（includeSuggested=true 时合并团队成员与历史往来联系人）。 */
+export async function listMailContacts(
+  input: { q?: string; group_name?: string; include_suggested?: boolean } = {},
+): Promise<MailContactRow[]> {
+  const res = await createOfficeMailService().ListContacts({
+    q: input.q ?? '',
+    groupName: input.group_name ?? '',
+    includeSuggested: input.include_suggested ?? true,
+  });
+  return (res.items ?? []).map((r) => wireToMailContact(r as Record<string, unknown>));
+}
+
+export type MailContactInput = {
+  id?: string;
+  name: string;
+  address: string;
+  company?: string;
+  group_name?: string;
+  note?: string;
+  starred?: boolean;
+};
+
+/** 新增或更新通讯录联系人。 */
+export async function upsertMailContact(input: MailContactInput): Promise<MailContactRow> {
+  const res = await createOfficeMailService().UpsertContact({
+    id: input.id ?? '',
+    name: input.name,
+    address: input.address,
+    company: input.company ?? '',
+    groupName: input.group_name ?? '',
+    note: input.note ?? '',
+    starred: input.starred ?? false,
+  });
+  return wireToMailContact(res as Record<string, unknown>);
+}
+
+/** 删除通讯录已保存联系人。 */
+export async function deleteMailContact(id: string): Promise<void> {
+  await createOfficeMailService().DeleteContact({ id });
+}
+
+export type SyncMailContactsResult = {
+  imported_count: number;
+  carddav_count: number;
+  imap_sent_count: number;
+  warnings: string[];
+};
+
+/** 同步邮箱联系人（优先走邮箱服务器 CardDAV 云端通讯录，同时提取 IMAP「已发送」真实往来联系人）。 */
+export async function syncMailContacts(accountId = ''): Promise<SyncMailContactsResult> {
+  const res = (await createOfficeMailService().SyncContacts({ accountId })) as Record<string, unknown>;
+  return {
+    imported_count: Number(res.importedCount ?? res.imported_count ?? 0),
+    carddav_count: Number(res.carddavCount ?? res.carddav_count ?? 0),
+    imap_sent_count: Number(res.imapSentCount ?? res.imap_sent_count ?? 0),
+    warnings: Array.isArray(res.warnings) ? res.warnings.map(String) : [],
+  };
+}
+
+/** 导入网页邮箱导出的 .vcf（vCard）或 .csv 通讯录文件。 */
+export async function importMailContactsFile(file: File, groupName = ''): Promise<number> {
+  const content = await file.text();
+  const res = (await createOfficeMailService().ImportContacts({
+    filename: file.name,
+    content,
+    groupName,
+  })) as Record<string, unknown>;
+  return Number(res.importedCount ?? res.imported_count ?? 0);
 }
 
 export async function listBlockedSenders(): Promise<string[]> {
@@ -684,6 +812,7 @@ export type MailOutgoingInput = {
   account_id: string;
   to: string;
   cc: string;
+  bcc?: string;
   subject: string;
   body: string;
   reply_to_id?: string;
@@ -711,6 +840,7 @@ async function outgoingWire(input: MailOutgoingInput) {
     accountId: input.account_id,
     to: input.to,
     cc: input.cc,
+    bcc: input.bcc ?? '',
     subject: input.subject,
     body: input.body,
     replyToId: input.reply_to_id ?? '',
@@ -871,6 +1001,7 @@ function wireToTask(raw: Record<string, unknown>): OfficeTaskRow {
     assignee_id: String(raw.assigneeId ?? raw.assignee_id ?? ''),
     assignee_name: String(raw.assigneeName ?? raw.assignee_name ?? ''),
     session_id: String(raw.sessionId ?? raw.session_id ?? ''),
+    project_id: String(raw.projectId ?? raw.project_id ?? ''),
     due_at: String(raw.dueAt ?? raw.due_at ?? ''),
     file_count: Number(raw.fileCount ?? raw.file_count ?? 0),
     created_at: String(raw.createdAt ?? raw.created_at ?? ''),
@@ -886,8 +1017,14 @@ export async function listOfficeTasks(
   status: OfficeTaskStatus | 'active' = 'open',
   limit = 50,
   source: '' | 'delegate' | 'note' = '',
+  projectId = '',
 ): Promise<OfficeTaskRow[]> {
-  const res = await createOfficeMailService().ListOfficeTasks({ status, limit, source: source || undefined });
+  const res = await createOfficeMailService().ListOfficeTasks({
+    status,
+    limit,
+    source: source || undefined,
+    projectId: projectId || undefined,
+  });
   return (res.items ?? []).map((row) => wireToTask(row as Record<string, unknown>));
 }
 
@@ -908,6 +1045,7 @@ export async function createOfficeTask(
   body = '',
   kind: 'manual' | 'note' | OfficeTaskDelegation = 'manual',
   dueAt = '',
+  projectId = '',
 ): Promise<OfficeTaskRow> {
   const delegation = typeof kind === 'object' ? kind : null;
   const res = await createOfficeMailService().CreateOfficeTask({
@@ -919,6 +1057,7 @@ export async function createOfficeTask(
     assigneeId: delegation?.assigneeId,
     assigneeName: delegation?.assigneeName,
     dueAt: dueAt || undefined,
+    projectId: projectId || undefined,
   });
   return wireToTask(res as Record<string, unknown>);
 }
@@ -990,10 +1129,10 @@ export async function setOfficeTaskStatus(id: string, status: OfficeTaskStatus):
   return wireToTask(res as Record<string, unknown>);
 }
 
-/** 改标题 / 说明 / 到期；dueAt 传 null = 清掉到期，undefined = 不动。 */
+/** 改标题 / 说明 / 到期 / 所属项目；dueAt 传 null = 清掉到期，undefined = 不动。 */
 export async function updateOfficeTask(
   id: string,
-  patch: { title?: string; body?: string; dueAt?: string | null },
+  patch: { title?: string; body?: string; dueAt?: string | null; projectId?: string },
 ): Promise<OfficeTaskRow> {
   const res = await createOfficeMailService().UpdateOfficeTask({
     id,
@@ -1001,6 +1140,7 @@ export async function updateOfficeTask(
     body: patch.body,
     dueAt: patch.dueAt || undefined,
     clearDue: patch.dueAt === null ? true : undefined,
+    projectId: patch.projectId,
   });
   return wireToTask(res as Record<string, unknown>);
 }
@@ -1101,4 +1241,234 @@ export async function scheduleTask(
 export async function listTaskEvents(taskId: string): Promise<OfficeEventRow[]> {
   const res = await createOfficeScheduleService().ListTaskEvents({ taskRef: taskId });
   return (res.items ?? []).map((row) => wireToEvent(row as Record<string, unknown>));
+}
+
+// ---------- 工作台 › 项目（五阶段生命周期 + 独立三态健康度 + 里程碑） ----------
+
+function wireToProjectMilestone(raw: Record<string, unknown>): OfficeProjectMilestoneRow {
+  return {
+    id: String(raw.id ?? ''),
+    project_id: String(raw.projectId ?? raw.project_id ?? ''),
+    title: String(raw.title ?? ''),
+    target_date: String(raw.targetDate ?? raw.target_date ?? ''),
+    done: Boolean(raw.done ?? false),
+    done_at: String(raw.doneAt ?? raw.done_at ?? ''),
+    sort_order: Number(raw.sortOrder ?? raw.sort_order ?? 0),
+    created_at: String(raw.createdAt ?? raw.created_at ?? ''),
+  };
+}
+
+function wireToProject(raw: Record<string, unknown>): OfficeProjectRow {
+  const milestonesRaw = Array.isArray(raw.milestones) ? raw.milestones : [];
+  const stageRaw = String(raw.stage ?? 'active');
+  const healthRaw = String(raw.health ?? 'on_track');
+  const effHealthRaw = String(raw.effectiveHealth ?? raw.effective_health ?? healthRaw);
+  return {
+    id: String(raw.id ?? ''),
+    code: String(raw.code ?? ''),
+    name: String(raw.name ?? ''),
+    category: (String(raw.category ?? 'product_rd') || 'product_rd') as OfficeProjectCategory,
+    stage: (stageRaw || 'active') as OfficeProjectStage,
+    health: (healthRaw || 'on_track') as OfficeProjectHealth,
+    effective_health: (effHealthRaw || 'on_track') as OfficeProjectHealth,
+    overdue_days: Number(raw.overdueDays ?? raw.overdue_days ?? 0),
+    priority: (String(raw.priority ?? 'normal') || 'normal') as OfficeProjectPriority,
+    goal: String(raw.goal ?? ''),
+    risk_note: String(raw.riskNote ?? raw.risk_note ?? ''),
+    company_id: String(raw.companyId ?? raw.company_id ?? ''),
+    company_name: String(raw.companyName ?? raw.company_name ?? ''),
+    owner_kind: (String(raw.ownerKind ?? raw.owner_kind ?? 'me') || 'me') as OfficeProjectOwnerKind,
+    owner_id: String(raw.ownerId ?? raw.owner_id ?? ''),
+    owner_name: String(raw.ownerName ?? raw.owner_name ?? ''),
+    coding_project_name: String(raw.codingProjectName ?? raw.coding_project_name ?? ''),
+    repo_path: String(raw.repoPath ?? raw.repo_path ?? ''),
+    progress_pct: Number(raw.progressPct ?? raw.progress_pct ?? 0),
+    effective_progress_pct: Number(raw.effectiveProgressPct ?? raw.effective_progress_pct ?? raw.progressPct ?? 0),
+    start_date: String(raw.startDate ?? raw.start_date ?? ''),
+    target_date: String(raw.targetDate ?? raw.target_date ?? ''),
+    completed_at: String(raw.completedAt ?? raw.completed_at ?? ''),
+    task_total: Number(raw.taskTotal ?? raw.task_total ?? 0),
+    task_done: Number(raw.taskDone ?? raw.task_done ?? 0),
+    task_doing: Number(raw.taskDoing ?? raw.task_doing ?? 0),
+    milestone_total: Number(raw.milestoneTotal ?? raw.milestone_total ?? milestonesRaw.length),
+    milestone_done: Number(raw.milestoneDone ?? raw.milestone_done ?? 0),
+    milestones: milestonesRaw.map((m) => wireToProjectMilestone(m as Record<string, unknown>)),
+    created_at: String(raw.createdAt ?? raw.created_at ?? ''),
+    updated_at: String(raw.updatedAt ?? raw.updated_at ?? ''),
+  };
+}
+
+export async function listOfficeProjects(filter?: {
+  stage?: OfficeProjectStage | '';
+  health?: OfficeProjectHealth | '';
+  companyId?: string;
+  category?: OfficeProjectCategory | '';
+  limit?: number;
+}): Promise<OfficeProjectRow[]> {
+  const res = await createOfficeMailService().ListOfficeProjects({
+    stage: filter?.stage || undefined,
+    health: filter?.health || undefined,
+    companyId: filter?.companyId || undefined,
+    category: filter?.category || undefined,
+    limit: filter?.limit,
+  });
+  return (res.items ?? []).map((row) => wireToProject(row as Record<string, unknown>));
+}
+
+export async function getOfficeProject(id: string): Promise<OfficeProjectRow> {
+  const res = await createOfficeMailService().GetOfficeProject({ id });
+  return wireToProject(res as Record<string, unknown>);
+}
+
+export type CreateOfficeProjectInput = {
+  name: string;
+  code?: string;
+  category?: OfficeProjectCategory;
+  stage?: OfficeProjectStage;
+  health?: OfficeProjectHealth;
+  priority?: OfficeProjectPriority;
+  goal?: string;
+  risk_note?: string;
+  company_id?: string;
+  company_name?: string;
+  owner_kind?: OfficeProjectOwnerKind;
+  owner_id?: string;
+  owner_name?: string;
+  coding_project_name?: string;
+  repo_path?: string;
+  progress_pct?: number;
+  start_date?: string;
+  target_date?: string;
+  milestones?: Array<{ title: string; target_date?: string; done?: boolean }>;
+};
+
+export async function createOfficeProject(input: CreateOfficeProjectInput): Promise<OfficeProjectRow> {
+  const res = await createOfficeMailService().CreateOfficeProject({
+    name: input.name,
+    code: input.code || undefined,
+    category: input.category || undefined,
+    stage: input.stage || undefined,
+    health: input.health || undefined,
+    priority: input.priority || undefined,
+    goal: input.goal || undefined,
+    riskNote: input.risk_note || undefined,
+    companyId: input.company_id || undefined,
+    companyName: input.company_name || undefined,
+    ownerKind: input.owner_kind || undefined,
+    ownerId: input.owner_id || undefined,
+    ownerName: input.owner_name || undefined,
+    codingProjectName: input.coding_project_name || undefined,
+    repoPath: input.repo_path || undefined,
+    progressPct: input.progress_pct,
+    startDate: input.start_date || undefined,
+    targetDate: input.target_date || undefined,
+    milestones: (input.milestones ?? []).map((m) => ({
+      title: m.title,
+      targetDate: m.target_date || undefined,
+      done: m.done ?? false,
+    })),
+  });
+  return wireToProject(res as Record<string, unknown>);
+}
+
+export type UpdateOfficeProjectPatch = {
+  name?: string;
+  code?: string;
+  category?: OfficeProjectCategory;
+  stage?: OfficeProjectStage;
+  health?: OfficeProjectHealth;
+  priority?: OfficeProjectPriority;
+  goal?: string;
+  risk_note?: string;
+  company_id?: string;
+  company_name?: string;
+  owner_kind?: OfficeProjectOwnerKind;
+  owner_id?: string;
+  owner_name?: string;
+  coding_project_name?: string;
+  repo_path?: string;
+  progress_pct?: number;
+  start_date?: string | null;
+  target_date?: string | null;
+};
+
+export async function updateOfficeProject(id: string, patch: UpdateOfficeProjectPatch): Promise<OfficeProjectRow> {
+  const res = await createOfficeMailService().UpdateOfficeProject({
+    id,
+    name: patch.name,
+    code: patch.code,
+    category: patch.category,
+    stage: patch.stage,
+    health: patch.health,
+    priority: patch.priority,
+    goal: patch.goal,
+    riskNote: patch.risk_note,
+    companyId: patch.company_id,
+    companyName: patch.company_name,
+    ownerKind: patch.owner_kind,
+    ownerId: patch.owner_id,
+    ownerName: patch.owner_name,
+    codingProjectName: patch.coding_project_name,
+    repoPath: patch.repo_path,
+    progressPct: patch.progress_pct,
+    startDate: patch.start_date || undefined,
+    clearStartDate: patch.start_date === null ? true : undefined,
+    targetDate: patch.target_date || undefined,
+    clearTargetDate: patch.target_date === null ? true : undefined,
+  });
+  return wireToProject(res as Record<string, unknown>);
+}
+
+export async function setOfficeProjectStage(
+  id: string,
+  input: {
+    stage?: OfficeProjectStage | '';
+    health?: OfficeProjectHealth;
+    risk_note?: string;
+    target_date?: string;
+  },
+): Promise<OfficeProjectRow> {
+  const res = await createOfficeMailService().SetOfficeProjectStage({
+    id,
+    stage: input.stage || undefined,
+    health: input.health,
+    riskNote: input.risk_note,
+    targetDate: input.target_date || undefined,
+  });
+  return wireToProject(res as Record<string, unknown>);
+}
+
+export async function deleteOfficeProject(id: string): Promise<void> {
+  await createOfficeMailService().DeleteOfficeProject({ id });
+}
+
+export async function addOfficeProjectMilestone(
+  projectId: string,
+  title: string,
+  targetDate = '',
+): Promise<OfficeProjectMilestoneRow> {
+  const res = await createOfficeMailService().AddOfficeProjectMilestone({
+    projectId,
+    title,
+    targetDate: targetDate || undefined,
+  });
+  return wireToProjectMilestone(res as Record<string, unknown>);
+}
+
+export async function updateOfficeProjectMilestone(
+  id: string,
+  patch: { title?: string; done?: boolean; target_date?: string | null },
+): Promise<OfficeProjectMilestoneRow> {
+  const res = await createOfficeMailService().UpdateOfficeProjectMilestone({
+    id,
+    title: patch.title,
+    done: patch.done,
+    targetDate: patch.target_date || undefined,
+    clearTargetDate: patch.target_date === null ? true : undefined,
+  });
+  return wireToProjectMilestone(res as Record<string, unknown>);
+}
+
+export async function deleteOfficeProjectMilestone(id: string): Promise<void> {
+  await createOfficeMailService().DeleteOfficeProjectMilestone({ id });
 }

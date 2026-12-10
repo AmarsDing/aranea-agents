@@ -206,6 +206,53 @@ func (f *VaultFiler) WriteRaw(root, relPath string, data []byte) error {
 	return nil
 }
 
+// OverwriteRaw 覆盖写入任意二进制文件（如在线编辑后的 docx/xlsx/pptx）：
+// 目标已存在时先备份旧版本到 .aranea/trash（与 WriteDoc 历史版本对齐），再 tmp+rename 原子替换。
+func (f *VaultFiler) OverwriteRaw(root, relPath string, data []byte) error {
+	if err := assertVaultWritable(root); err != nil {
+		return err
+	}
+	if trimmed := strings.TrimSpace(relPath); strings.HasSuffix(trimmed, "/") || strings.HasSuffix(trimmed, `\`) {
+		return apierror.BadRequest("knowledge", "vault: path is a directory: %q", relPath)
+	}
+	rel, err := SanitizeRelPath(relPath)
+	if err != nil {
+		return err
+	}
+	target, err := resolve(root, rel)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(target); err == nil {
+		if err := f.backupToTrash(root, target, rel); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return apierror.Internal("knowledge", "vault: mkdir").WithCause(err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".aranea-tmp-*")
+	if err != nil {
+		return apierror.Internal("knowledge", "vault: create tmp").WithCause(err)
+	}
+	tmpName := tmp.Name()
+	defer func() { _ = os.Remove(tmpName) }()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return apierror.Internal("knowledge", "vault: write tmp").WithCause(err)
+	}
+	if err := tmp.Close(); err != nil {
+		return apierror.Internal("knowledge", "vault: close tmp").WithCause(err)
+	}
+	_ = os.Remove(target)
+	if err := os.Rename(tmpName, target); err != nil {
+		return apierror.Internal("knowledge", "vault: rename").WithCause(err)
+	}
+	f.markSelfWrite(rel, HashContent(string(data)), false)
+	f.lg.Debug("vault raw file overwritten", loggateway.Str("rel_path", rel))
+	return nil
+}
+
 // RemoveDoc 删除文件（G1-B3 上传补偿：落盘成功但入库失败时回滚 FS）。
 // 幂等：文件不存在不报错（补偿路径允许重入）。
 func (f *VaultFiler) RemoveDoc(root, relPath string) error {

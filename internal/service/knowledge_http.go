@@ -2,15 +2,21 @@ package service
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
+	"aranea-agents/internal/biz"
 	bizknowledge "aranea-agents/internal/biz/knowledge"
+	"aranea-agents/internal/knowledge"
 	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/apierror"
+	"aranea-agents/pkg/appctx"
 	"aranea-agents/pkg/loggateway"
+	"aranea-agents/pkg/safego"
 )
 
 func writeKnowledgeJSON(w http.ResponseWriter, status int, v any) {
@@ -29,6 +35,10 @@ func writeKnowledgeJSONError(w http.ResponseWriter, err error) {
 		writeKnowledgeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	case apierror.IsCode(err, apierror.CodeConflict):
 		writeKnowledgeJSON(w, http.StatusConflict, map[string]string{"error": "conflict"})
+	case apierror.IsCode(err, apierror.CodeFailedPrecondition):
+		writeKnowledgeJSON(w, http.StatusPreconditionFailed, map[string]string{"error": err.Error()})
+	case apierror.IsCode(err, apierror.CodeUnavailable):
+		writeKnowledgeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "service unavailable"})
 	default:
 		writeKnowledgeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 	}
@@ -338,4 +348,167 @@ func (s *KnowledgeService) ServeDocumentVisibility(w http.ResponseWriter, r *htt
 		"owner_user_id": updated.OwnerUserID,
 		"shared_with":   updated.SharedWith,
 	})
+}
+
+// ServeUpdateDocumentAsset PUT /v1/knowledge/documents/{id}/asset
+// 在线编辑 Office 等二进制原件后写回：本地 Vault 先把旧文件备份进 .aranea/trash 再原子替换并触发重索引；
+// 团队/托管库写回 AssetStore 原件并同步更新正文抽取与检索分块。
+func (s *KnowledgeService) ServeUpdateDocumentAsset(w http.ResponseWriter, r *http.Request, docID string) {
+	ctx := r.Context()
+	doc, col, err := s.requireDocumentRead(ctx, docID)
+	if err != nil {
+		writeKnowledgeJSONError(w, err)
+		return
+	}
+	if err := s.assertCollectionMutateAccess(ctx, col); err != nil {
+		writeKnowledgeJSONError(w, err)
+		return
+	}
+	rawBody, err := io.ReadAll(io.LimitReader(r.Body, maxIngestBytes+1))
+	if err != nil {
+		writeKnowledgeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read body"})
+		return
+	}
+	if len(rawBody) > maxIngestBytes {
+		writeKnowledgeJSON(w, http.StatusBadRequest, map[string]string{"error": "file too large: max 32MB"})
+		return
+	}
+	raw := rawBody
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if strings.HasPrefix(ct, "application/json") {
+		var payload struct {
+			ContentBase64 string `json:"content_base64"`
+		}
+		if decErr := json.Unmarshal(rawBody, &payload); decErr != nil {
+			writeKnowledgeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json payload"})
+			return
+		}
+		decoded, decErr := base64.StdEncoding.DecodeString(strings.TrimSpace(payload.ContentBase64))
+		if decErr != nil {
+			writeKnowledgeJSON(w, http.StatusBadRequest, map[string]string{"error": "content_base64 is not valid base64"})
+			return
+		}
+		raw = decoded
+	}
+	updatedAt, persistErr := s.persistUpdatedDocumentBinary(ctx, doc, col, raw)
+	if persistErr != nil {
+		writeKnowledgeJSONError(w, persistErr)
+		return
+	}
+	writeKnowledgeJSON(w, http.StatusOK, map[string]any{
+		"id":         doc.ID,
+		"size_bytes": len(raw),
+		"status":     "indexed",
+		"updated_at": updatedAt.UTC().Format(time.RFC3339),
+	})
+}
+
+// persistUpdatedDocumentBinary 统一处理二进制文档保存回写（供内置编辑器 PUT /asset、
+// ONLYOFFICE callback 与 Collabora Online WOPI PutFile 共用）：
+// - 本地 Vault：旧文件移入 .aranea/trash 后原子覆盖，并同步 ApplyOne 重建索引；
+// - 团队托管库：更新 AssetStore 原件、重抽正文并异步刷新分块与向量。
+func (s *KnowledgeService) persistUpdatedDocumentBinary(
+	ctx context.Context,
+	doc bizknowledge.Document,
+	col bizknowledge.Collection,
+	raw []byte,
+) (time.Time, error) {
+	if len(raw) == 0 {
+		return time.Time{}, apierror.BadRequest(apierror.DomainKnowledge, "content is empty")
+	}
+	fileName := doc.RelPath
+	if strings.TrimSpace(fileName) == "" {
+		fileName = doc.Source
+	}
+	detected := http.DetectContentType(raw[:min(512, len(raw))])
+	if !resolveIngestMIMEAllowed(detected, doc.MimeType, fileName) {
+		return time.Time{}, apierror.BadRequest(apierror.DomainKnowledge, "unsupported content type")
+	}
+
+	if doc.RelPath != "" && col.RootPath != "" {
+		updated, upErr := s.uc.UpdateVaultDocumentBinary(ctx, doc.ID, raw)
+		if upErr != nil {
+			return time.Time{}, upErr
+		}
+		if parsed, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(updated.UpdatedAt)); parseErr == nil && !parsed.IsZero() {
+			return parsed, nil
+		}
+		return time.Now().UTC(), nil
+	}
+
+	if s.assets == nil {
+		return time.Time{}, apierror.Unavailable(apierror.DomainKnowledge, "asset store not configured")
+	}
+	uri, saveErr := s.assets.Save(doc.ID, fileName, raw)
+	if saveErr != nil || uri == "" {
+		return time.Time{}, apierror.Internal(apierror.DomainKnowledge, "failed to persist asset")
+	}
+
+	text := doc.ContentText
+	if s.extractors != nil && s.extractors.Supports(fileName, doc.MimeType) {
+		if extracted, extErr := s.extractText(ctx, raw, fileName, doc.MimeType); extErr == nil {
+			text = s.uc.MaybeAutolinkOutgoing(ctx, col.ID, doc.ID, fileName, extracted)
+		} else {
+			s.lg.Warn("在线保存原件后文本重提取降级，保留原索引文本",
+				loggateway.StepID("knowledge.asset.extract_warn"),
+				loggateway.Str("doc_id", doc.ID),
+				loggateway.Err(extErr),
+			)
+		}
+	}
+	hashSource := text
+	if strings.TrimSpace(hashSource) == "" {
+		hashSource = string(raw)
+	}
+	contentHash := biz.KnowledgeHashContent(hashSource)
+	if metaErr := s.uc.UpdateDocumentAssetMeta(ctx, doc.ID, uri, text, contentHash, int64(len(raw))); metaErr != nil {
+		return time.Time{}, metaErr
+	}
+
+	// 后台刷新分块与向量（已索引文档 docDelta=0，防集合文档计数漂移）。
+	if strings.TrimSpace(text) != "" {
+		docDelta := 0
+		if doc.Status != "indexed" {
+			docDelta = 1
+		}
+		embedder := s.embedder
+		if strings.TrimSpace(col.EmbeddingModel) == "" {
+			embedder = nil
+		}
+		params := knowledge.IngestParams{
+			DocID:          doc.ID,
+			CollectionID:   col.ID,
+			Text:           text,
+			MetadataJSON:   "{}",
+			Strategy:       knowledge.ParseChunkStrategy(doc.ChunkStrategy),
+			ChunkSize:      doc.ChunkSize,
+			ChunkOverlap:   doc.ChunkOverlap,
+			Classification: doc.Classification,
+		}
+		params.ApplyDefaults()
+		flow := s.knowledgeFlow(ctx)
+		bgCtx := appctx.Ctx()
+		uc := s.uc
+		safego.Go(bgCtx, "knowledge-asset-reindex", func() {
+			chunks, buildErr := knowledge.BuildIndexedChunks(bgCtx, embedder, params, flow)
+			if buildErr != nil {
+				s.lg.Warn("原件保存后分块重建失败",
+					loggateway.StepID("knowledge.asset.reindex_fail"),
+					loggateway.Str("doc_id", doc.ID),
+					loggateway.Err(buildErr),
+				)
+				return
+			}
+			if _, commitErr := uc.CommitIndexedDocument(bgCtx, col.ID, doc.ID, chunks, docDelta); commitErr != nil {
+				s.lg.Warn("原件保存后分块提交失败",
+					loggateway.StepID("knowledge.asset.commit_fail"),
+					loggateway.Str("doc_id", doc.ID),
+					loggateway.Err(commitErr),
+				)
+				return
+			}
+			_ = uc.RebuildBlockIndex(bgCtx, col.ID, doc.ID, text)
+		})
+	}
+	return time.Now().UTC(), nil
 }

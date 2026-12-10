@@ -94,6 +94,7 @@ type Cron struct {
 type Usage struct {
 	AgentID   string
 	Calls     int64
+	Tokens    int64
 	CostMicro int64
 }
 
@@ -128,6 +129,7 @@ type BoardAgent struct {
 	LastRunAt    string      `json:"lastRunAt"`
 	NextRunAt    string      `json:"nextRunAt"`
 	Calls        int64       `json:"calls"`
+	Tokens       int64       `json:"tokens"`
 	CostMicro    int64       `json:"costMicro"`
 	State        string      `json:"state"`
 	Loop         Loop        `json:"loop"`
@@ -141,6 +143,7 @@ type Rollup struct {
 	ActiveToday  int         `json:"activeToday"`
 	Failed       int         `json:"failed"`
 	Calls        int64       `json:"calls"`
+	Tokens       int64       `json:"tokens"`
 	CostMicro    int64       `json:"costMicro"`
 	Loop         Loop        `json:"loop"`
 	State        string      `json:"state"`
@@ -190,6 +193,7 @@ type Me struct {
 	AgentCount  int   `json:"agentCount"`
 	ActiveToday int   `json:"activeToday"`
 	Calls       int64 `json:"calls"`
+	Tokens      int64 `json:"tokens"`
 	CostMicro   int64 `json:"costMicro"`
 }
 
@@ -350,6 +354,7 @@ func rollup(members []*BoardAgent) Rollup {
 			r.Failed++
 		}
 		r.Calls += a.Calls
+		r.Tokens += a.Tokens
 		r.CostMicro += a.CostMicro
 		r.LastRunAt = later(r.LastRunAt, a.LastRunAt)
 		r.NextRunAt = earlier(r.NextRunAt, a.NextRunAt)
@@ -475,6 +480,7 @@ func Build(in Input) Board {
 			LastRunAt:    a.LastRunAt,
 			NextRunAt:    nextRunByID[a.ID],
 			Calls:        use.Calls,
+			Tokens:       use.Tokens,
 			CostMicro:    use.CostMicro,
 			State:        stateOf(1, active, fail, loop),
 			Loop:         loop,
@@ -614,6 +620,7 @@ func Build(in Input) Board {
 			AgentCount:   all.AgentCount,
 			ActiveToday:  all.ActiveToday,
 			Calls:        all.Calls,
+			Tokens:       all.Tokens,
 			CostMicro:    all.CostMicro,
 		},
 	}

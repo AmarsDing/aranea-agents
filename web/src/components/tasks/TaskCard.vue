@@ -3,7 +3,14 @@
     一条任务（今日页的两块列表和任务页看板共用）。点标题打开详情；右侧放当前阶段最常用的一两个动作。
     AI 在做的显示执行者、当前步骤和状态点；卡住 / 等你回复的红边排最前。
   -->
-  <article class="tk-card" :class="[`tk-card--${state}`, { 'tk-card--busy': busy }]">
+  <article
+    class="tk-card"
+    :class="[
+      `tk-card--${state}`,
+      due ? `tk-card--due-${due}` : '',
+      { 'tk-card--busy': busy, 'tk-card--ai': Boolean(run || chatTo) },
+    ]"
+  >
     <q-checkbox
       v-if="checkable"
       :model-value="false"
@@ -13,6 +20,9 @@
       :aria-label="t('today.tasks.complete', { title })"
       @update:model-value="emit('complete')"
     />
+    <span v-else-if="state === 'done'" class="tk-card__done-icon" aria-hidden="true">
+      <q-icon name="check_circle" size="18px" />
+    </span>
     <component
       :is="mainTag"
       class="tk-card__main"
@@ -21,9 +31,10 @@
       @click="onMain"
     >
       <span class="tk-card__title">{{ title }}</span>
-      <span class="tk-card__meta">
-        <!-- 待办不再挂「待办」小标：栏名 / 面板名已经说了 -->
-        <span v-if="state !== 'todo'" class="today-state" :class="`today-state--${badge}`">
+      <span v-if="snippet" class="tk-card__snippet">{{ snippet }}</span>
+      <span v-if="hasMeta" class="tk-card__meta">
+        <!-- 待办和已完成不再重复挂状态小标：栏名已经写明，已完成由左侧绿钩表达 -->
+        <span v-if="state !== 'todo' && state !== 'done'" class="today-state" :class="`today-state--${badge}`">
           <span v-if="state === 'running'" class="tk-live" aria-hidden="true" />
           {{ t(`taskBoard.state.${state}`) }}
         </span>
@@ -46,6 +57,21 @@
     </component>
 
     <div class="tk-card__acts">
+      <q-btn
+        v-if="chatTo"
+        flat
+        dense
+        no-caps
+        size="sm"
+        icon="forum"
+        class="tk-card__act tk-card__act--chat"
+        :class="{ 'tk-card__act--primary': state === 'running' || state === 'waiting' || state === 'stuck' }"
+        :label="t(state === 'waiting' ? 'taskBoard.actions.replyChat' : 'taskBoard.actions.openChat')"
+        :to="chatTo"
+        :aria-label="t('taskBoard.detail.openSession')"
+      >
+        <q-tooltip>{{ t('taskBoard.detail.openSession') }}</q-tooltip>
+      </q-btn>
       <q-btn
         v-if="state === 'todo'"
         flat
@@ -169,6 +195,23 @@ const { t } = useI18n();
 
 const run = computed(() => props.run ?? null);
 const title = computed(() => props.task?.title || run.value?.title || '');
+const sessionId = computed(() => run.value?.sessionId || props.task?.session_id || '');
+const chatTo = computed(() => {
+  if (!sessionId.value) return null;
+  const kind = run.value?.assigneeKind || props.task?.assignee_kind || 'agent';
+  const id = run.value?.assigneeId || props.task?.assignee_id || '';
+  const owner = kind === 'team' ? 'team' : 'agent';
+  return id
+    ? { path: '/chat', query: { session: sessionId.value, [owner]: id } }
+    : { path: '/chat', query: { session: sessionId.value } };
+});
+/** 个人任务若有说明正文，在卡片上给出一行摘要，减少盲点抽屉 */
+const snippet = computed(() => {
+  if (run.value?.detail) return '';
+  const raw = props.task?.body?.trim() ?? '';
+  if (!raw) return '';
+  return raw.replace(/\s+/g, ' ');
+});
 /** 在运行台 / 流程页直接发起后登记进来的任务，标一下从哪发起的 */
 const origin = computed(() => harnessOrigin(props.task));
 
@@ -214,6 +257,19 @@ const stamp = computed(() => {
   if (state.value === 'done' && props.task) return dayOrClock(props.task.updated_at, props.now);
   return '';
 });
+
+const hasMeta = computed(() =>
+  Boolean(
+    (state.value !== 'todo' && state.value !== 'done') ||
+      run.value?.agentKey ||
+      due.value ||
+      props.task?.file_count ||
+      props.task?.source === 'mail' ||
+      origin.value ||
+      (!props.task && run.value) ||
+      stamp.value,
+  ),
+);
 
 // 编码任务没有工作台任务：点了去它自己的页面
 const mainTag = computed(() => (!props.task && run.value ? 'router-link' : 'button'));

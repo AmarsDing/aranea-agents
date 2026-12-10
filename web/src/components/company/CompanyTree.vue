@@ -1,8 +1,9 @@
 <template>
   <!--
-    看板总览：一张图管全部公司。我 → 各公司（总经理 Agent 并在公司卡里）→ 部门 → Agent。
-    我到各公司的连线按卡片实际位置计算（直角圆弧、外侧先拐，互不交叉）；公司以下用竖线串起来。
-    公司可收起部门，部门可展开 Agent；点任何节点在右侧看详情。
+    看板总览：一张图管全部公司。
+      顶栏：左侧科技感动态核心图标，正中闭环四格卡片居中，右侧总花费
+      公司卡：点击展开/收起下属部门并检视；右上角展示 Token 计数 + 花费 + 最严重状态指示灯
+      下属层级：宽度收窄为公司卡一半并居中悬挂；全层级采用半透明毛玻璃与边缘流光
   -->
   <section ref="treeEl" class="kb-tree" :aria-label="t('company.treeLabel')">
     <svg class="kb-wires" aria-hidden="true">
@@ -22,16 +23,20 @@
       </template>
     </svg>
 
-    <div class="kb-node kb-me kb-preview-root">
-      <button type="button" class="kb-preview-identity" :aria-pressed="selected === 'me'" @click="emit('select', 'me')">
-        <span class="kb-me__av" aria-hidden="true">{{ t('company.me.title') }}</span>
-        <span class="kb-node__main">
-          <span class="kb-node__name">{{ t('company.me.title') }}</span>
-          <span class="kb-node__sub">
-            {{ t('company.me.sub', { companies: board.companies.length, agents: board.me.agentCount }) }}
-          </span>
+    <div class="kb-node kb-me kb-preview-root kb-glass-flow">
+      <button
+        type="button"
+        class="kb-preview-identity"
+        :aria-label="t('company.me.title')"
+        :title="t('company.me.title')"
+        :aria-pressed="selected === 'me'"
+        @click="emit('select', 'me')"
+      >
+        <span class="kb-cyber-core" aria-hidden="true">
+          <img src="/assets/board-command-core.png" alt="" class="kb-cyber-core__img" decoding="async" />
         </span>
       </button>
+
       <div class="kb-loop kb-preview-root-loop" role="group" :aria-label="t('company.attention.queueFilters')">
         <button
           v-for="entry in queueModes"
@@ -45,12 +50,11 @@
         >
           <span class="kb-preview-cell-label">{{ t(`company.loop.${entry}`) }}</span>
           <b class="kb-mono">{{ queueCounts[entry] }}</b>
-          <q-icon name="chevron_right" class="kb-preview-cell-arrow" aria-hidden="true" />
         </button>
       </div>
-      <span class="kb-me__cost kb-mono">
+
+      <span class="kb-me__cost kb-mono" :title="t('company.costToday')">
         <b>{{ money(board.me.costMicro) }}</b>
-        <small>{{ t('company.costToday') }}</small>
       </span>
     </div>
 
@@ -78,57 +82,35 @@
         <article class="kb-co" :class="[`kb-co--${co.state}`, { 'kb-co--folded': folded.has(co.id) }]">
           <button
             type="button"
-            class="kb-node kb-co__body"
+            class="kb-node kb-co__body kb-glass-flow"
             :aria-pressed="selected === `co:${co.id}`"
-            @click="emit('select', `co:${co.id}`)"
+            :aria-expanded="!folded.has(co.id)"
+            @click="onClickCompany(co.id)"
           >
-            <span class="kb-row">
+            <span class="kb-row kb-co__head">
               <span class="kb-co__mark" aria-hidden="true" />
               <span class="kb-node__name" :title="co.name">{{ co.name }}</span>
-              <span class="kb-state" :class="`kb-state--${co.state}`">{{ t(`company.state.${co.state}`) }}</span>
-            </span>
-            <span class="kb-row kb-ceo" :class="{ 'kb-ceo--unset': !co.ceo }">
-              <span class="kb-radar" :class="{ 'kb-radar--on': radarOn(co) }" aria-hidden="true" />
-              <template v-if="co.ceo">
-                <span class="kb-node__sub kb-ceo__name" :title="co.ceo.name">{{ co.ceo.name }}</span>
-                <span class="kb-node__sub kb-mono kb-ceo__time" :title="ceoLine(co)">{{
-                  activeQueue ? shortCeoLine(co) : ceoLine(co)
-                }}</span>
-              </template>
-              <span v-else class="kb-node__sub">{{
-                t(co.ceoConfigured ? 'company.ceo.missing' : 'company.ceo.unset')
-              }}</span>
-            </span>
-            <span class="kb-row kb-row--figure">
-              <span class="kb-co__metric">
-                <span class="kb-figure kb-mono"
-                  >{{ co.activeToday }}<small>/{{ co.agentCount }}</small></span
-                >
-                <span class="kb-co__metric-label">{{ t('company.activeLabel') }}</span>
+              <span class="kb-co__top-stats kb-mono">
+                <span class="kb-co__top-tokens">{{ compactTokens(co.tokens) }}</span>
+                <span class="kb-co__top-sep" aria-hidden="true">·</span>
+                <span class="kb-co__top-spend" :title="t('company.costToday')">{{ money(co.costMicro) }}</span>
               </span>
-              <span class="kb-co__metric kb-co__cost">
-                <span class="kb-co__spend kb-mono" :title="t('company.costToday')">{{ money(co.costMicro) }}</span>
-                <span class="kb-co__metric-label kb-mono">{{ t('company.calls', { n: co.calls }) }}</span>
-              </span>
+              <span
+                class="kb-status-lamp"
+                :class="`kb-status-lamp--${companySeverity(co)}`"
+                role="img"
+                :title="companySeverityLabel(co)"
+                :aria-label="companySeverityLabel(co)"
+              />
             </span>
             <BoardLoop :loop="co.loop" small />
-          </button>
-          <button
-            type="button"
-            class="kb-fold"
-            :aria-expanded="!folded.has(co.id)"
-            :aria-label="t(folded.has(co.id) ? 'company.unfoldCompany' : 'company.foldCompany', { name: co.name })"
-            :title="t(folded.has(co.id) ? 'company.unfoldCompany' : 'company.foldCompany', { name: co.name })"
-            @click="emit('toggleCompany', co.id)"
-          >
-            <q-icon :name="folded.has(co.id) ? 'unfold_more' : 'unfold_less'" size="18px" />
           </button>
         </article>
 
         <button
           v-if="folded.has(co.id)"
           type="button"
-          class="kb-folded"
+          class="kb-folded kb-glass-flow"
           :aria-label="t('company.unfoldCompany', { name: co.name })"
           @click="emit('toggleCompany', co.id)"
         >
@@ -139,12 +121,16 @@
         <ul v-else class="kb-spine">
           <li v-if="co.depts.length === 0" class="kb-branch kb-empty">{{ t('company.noDepts') }}</li>
           <li v-for="dept in co.depts" :key="dept.id" class="kb-branch">
-            <div class="kb-dept" :class="`kb-dept--${dept.state}`">
+            <div
+              class="kb-dept kb-glass-flow"
+              :class="[`kb-dept--${dept.state}`, { 'kb-dept--opened': opened.has(dept.id) }]"
+            >
               <button
                 type="button"
                 class="kb-dept__body"
                 :aria-pressed="selected === `dept:${co.id}:${dept.id}`"
-                @click="emit('select', `dept:${co.id}:${dept.id}`)"
+                :aria-expanded="dept.agents.length ? opened.has(dept.id) : undefined"
+                @click="onClickDept(co.id, dept)"
               >
                 <span class="kb-dot" :class="`kb-dot--${dept.state}`" aria-hidden="true" />
                 <span class="kb-dept__name" :title="dept.name">{{ dept.name }}</span>
@@ -163,22 +149,12 @@
                   {{ dept.agentCount ? `${dept.activeToday}/${dept.agentCount}` : t('company.leaf.empty') }}
                 </span>
               </button>
-              <button
-                v-if="dept.agents.length"
-                type="button"
-                class="kb-fold kb-fold--sm"
-                :aria-expanded="opened.has(dept.id)"
-                :aria-label="t(opened.has(dept.id) ? 'company.foldDept' : 'company.unfoldDept', { name: dept.name })"
-                @click="emit('toggleDept', dept.id)"
-              >
-                <q-icon :name="opened.has(dept.id) ? 'expand_less' : 'expand_more'" size="18px" />
-              </button>
             </div>
             <ul v-if="opened.has(dept.id)" class="kb-spine kb-spine--agents">
               <li v-for="agent in dept.agents" :key="agent.id" class="kb-branch">
                 <button
                   type="button"
-                  class="kb-agent"
+                  class="kb-agent kb-glass-flow"
                   :class="`kb-agent--${agent.state}`"
                   :aria-pressed="selected === `agent:${co.id}:${dept.id}:${agent.id}`"
                   @click="emit('select', `agent:${co.id}:${dept.id}:${agent.id}`)"
@@ -186,7 +162,6 @@
                   <span class="kb-dot" :class="`kb-dot--${agent.state}`" aria-hidden="true" />
                   <span class="kb-agent__main">
                     <span class="kb-agent__name" :title="agent.name">{{ agent.name }}</span>
-                    <!-- 多数 Agent 以岗位命名，岗位名与名字相同时不重复写 -->
                     <span v-if="agent.id === dept.lead?.id" class="kb-agent__pos">{{ t('company.deptLead') }}</span>
                     <span v-else-if="agent.position && agent.position !== agent.name" class="kb-agent__pos">{{
                       agent.position
@@ -210,6 +185,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import BoardLoop from './BoardLoop.vue';
 import {
+  compactTokens,
   money,
   shortTime,
   type Board,
@@ -222,7 +198,9 @@ import {
 const LINE_COLORS = 6;
 
 type QueueLane = 'waiting' | 'running' | 'stuck' | 'review';
+type SeverityLamp = 'danger' | 'warn' | 'run' | 'ok' | 'idle';
 const queueModes: QueueLane[] = ['waiting', 'running', 'stuck', 'review'];
+
 const props = withDefaults(
   defineProps<{
     activeQueue?: QueueLane | null;
@@ -247,39 +225,37 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-/** 公司识别色：只用于连线、竖线和色点，状态仍然用文字表达。 */
 function lineColor(index: number): string {
   return `var(--nt-line-${(index % LINE_COLORS) + 1})`;
 }
 
 const inFlight = (loop: Loop) => loop.running + loop.stuck + loop.review;
-const lastRun = (iso: string) => shortTime(iso, props.now) || t('company.neverRan');
 
-// 总经理巡视过才转雷达：两小时内巡视过（每小时一次，留一次容错）；没有巡视数据时退回「今天跑过」
-const RADAR_WINDOW_MS = 2 * 60 * 60 * 1000;
-function radarOn(co: CompanyNode): boolean {
-  if (!co.gm) return Boolean(co.ceo?.ranToday);
-  const at = Date.parse(co.gm.lastPatrolAt);
-  return co.gm.enabled && Number.isFinite(at) && props.now.getTime() - at < RADAR_WINDOW_MS;
+/** 点击公司卡：单击切换展开/折叠并同步在右侧检视 */
+function onClickCompany(companyId: string) {
+  emit('select', `co:${companyId}`);
+  emit('toggleCompany', companyId);
 }
 
-/** 总经理一行：巡视 11:10 · 汇报 12:20 → 20:20；没有巡视数据时写上次运行时间。 */
-function ceoLine(co: CompanyNode): string {
-  const gm = co.gm;
-  if (!gm) return lastRun(co.ceo?.lastRunAt ?? '');
-  if (!gm.enabled) return t('company.gm.off');
-  const short = (iso: string) => shortTime(iso, props.now);
-  // 还没汇报过时只有下次，也带箭头，免得把「下次 23:20」读成「上次 23:20」
-  const last = short(gm.lastReport?.at ?? '');
-  const next = short(gm.nextReportAt);
-  const report = last && next ? `${last} → ${next}` : last || (next ? `→ ${next}` : '');
-  const patrol = t('company.gm.patrol', { at: short(gm.lastPatrolAt) || t('company.gm.notYet') });
-  return report ? `${patrol} · ${t('company.gm.report', { at: report })}` : patrol;
+/** 点击部门卡：单击切换下属 Agent 展开/折叠并同步在右侧检视 */
+function onClickDept(companyId: string, dept: DeptNode) {
+  emit('select', `dept:${companyId}:${dept.id}`);
+  if (dept.agents.length > 0) {
+    emit('toggleDept', dept.id);
+  }
 }
 
-function shortCeoLine(co: CompanyNode): string {
-  if (!co.gm?.enabled) return ceoLine(co);
-  return t('company.gm.patrol', { at: shortTime(co.gm.lastPatrolAt, props.now) || t('company.gm.notYet') });
+/** 按严重程度取最重的一种作为右上角状态指示灯：卡住/失败 > 待拍板/需关注 > 运行/待验收 > 正常 > 空闲 */
+function companySeverity(co: CompanyNode): SeverityLamp {
+  if (co.loop.stuck > 0 || co.failed > 0) return 'danger';
+  if (co.loop.waiting > 0 || co.state === 'attention') return 'warn';
+  if (co.loop.running > 0 || co.loop.review > 0) return 'run';
+  if (co.state === 'ok') return 'ok';
+  return 'idle';
+}
+
+function companySeverityLabel(co: CompanyNode): string {
+  return t(`company.state.${co.state}`);
 }
 
 function badges(dept: DeptNode): { key: string; n: number }[] {
@@ -299,6 +275,7 @@ function agentValue(agent: BoardAgent): string {
   if (agent.failed) return t('company.agentFailed');
   if (agent.loop.review > 0) return t('company.badge.review', { n: agent.loop.review });
   if (agent.loop.running > 0) return t('company.badge.running', { n: agent.loop.running });
+  if ((agent.tokens ?? 0) > 0) return compactTokens(agent.tokens);
   if (agent.calls > 0) return t('company.calls', { n: agent.calls });
   return shortTime(agent.lastRunAt, props.now) || t('company.neverRan');
 }
@@ -308,7 +285,6 @@ type Dot = { key: string; color: string; up: boolean; dur: number; delay: number
 type Wire = { key: string; d: string; color: string; dots: Dot[] };
 const treeEl = ref<HTMLElement | null>(null);
 const wires = ref<Wire[]>([]);
-// 系统设置了「减少动效」时不画沿线移动的小圆点
 const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function draw() {
@@ -336,7 +312,6 @@ function draw() {
     const color = lineColor(i);
     const sx = me.cx + (i - mid) * gap;
     const dir = Math.sign(lab.cx - sx) || 1;
-    // k = 0 是最外侧的线，层最高（最先拐弯），所以线与线不交叉
     const k = Math.floor(mid - Math.abs(i - mid));
     const span = lab.t - me.b;
     const level = me.b + span * (0.28 + (levels > 1 ? (0.44 * k) / (levels - 1) : 0));
@@ -345,7 +320,6 @@ function draw() {
       Math.abs(lab.cx - sx) < 1
         ? `M${sx},${me.b} L${lab.cx},${lab.t}`
         : `M${sx},${me.b} L${sx},${level - r} Q${sx},${level} ${sx + dir * r},${level} L${lab.cx - dir * r},${level} Q${lab.cx},${level} ${lab.cx},${level + r} L${lab.cx},${lab.t}`;
-    // 有事在转才有流动：往下是交出去的事，往上是等我拍板的事
     const dots: Dot[] = [];
     if (!calm && inFlight(co.loop) > 0) dots.push({ key: 'down', color, up: false, dur: 3.4, delay: i * 0.7 });
     if (!calm && co.loop.waiting > 0)
@@ -363,7 +337,6 @@ onMounted(() => {
     observer = new ResizeObserver(draw);
     observer.observe(treeEl.value);
   }
-  // 字体加载完后卡片宽度会变，再画一次
   void document.fonts?.ready.then(draw);
 });
 onBeforeUnmount(() => observer?.disconnect());

@@ -63,6 +63,8 @@ const SPLIT_LOCALES = [
   { file: 'ui-capability.ts', prefix: 'cap', name: 'uiCapability' },
   { file: 'ui-library.ts', prefix: 'library', name: 'uiLibrary' },
   { file: 'ui-memory.ts', prefix: 'memoryPage', name: 'uiMemory' },
+  { file: 'ui-knowledge.ts', prefix: 'kbView', name: 'uiKnowledge' },
+  { file: 'ui-projects.ts', prefix: 'projects', name: 'uiProjects' },
   { file: 'ui-execution-workflows.ts', prefix: '', name: 'uiExecutionWorkflows' },
 ];
 const LOCALES = ['zh-CN', 'en-US'].map((name) => ({

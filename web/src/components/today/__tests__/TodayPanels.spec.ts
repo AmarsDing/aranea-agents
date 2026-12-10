@@ -131,7 +131,7 @@ describe('工作台今日 · 最新邮件与任务两张卡', () => {
     expect(text('ok')).toContain('还没有邮件');
   });
 
-  it('同一个任务组件按生命周期分两块：我的任务只列待办（新任务在底部指令窗里写），进行中列我在做的和 AI 在做的', () => {
+  it('同一个任务组件按生命周期分两块：我的任务只列待办（点 + 弹框新建），进行中列我在做的和 AI 在做的', async () => {
     const row = (id: string, status: string) => ({
       id,
       title: id,
@@ -179,7 +179,9 @@ describe('工作台今日 · 最新邮件与任务两张卡', () => {
     expect(mine.text()).toContain('我的任务');
     expect(mine.findAll('.tk-card__title').map((el) => el.text())).toEqual(['写周报']);
     expect(mine.find('textarea').exists()).toBe(false);
-    expect(mine.find('[aria-label="新任务（在底部指令窗里写）"]').exists()).toBe(true);
+    expect(mine.find('[aria-label="新建任务"]').exists()).toBe(true);
+    await mine.find('[aria-label="新建任务"]').trigger('click');
+    expect(mine.emitted('create')).toHaveLength(1);
     const doing = mountPart('delegated');
     expect(doing.text()).toContain('进行中');
     expect(doing.findAll('.tk-card__title').map((el) => el.text())).toEqual(['竞品分析', '改合同']);

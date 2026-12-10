@@ -91,23 +91,25 @@
             <CcGlyph executor="tr" name="Trae" size="xs" />
           </span>
           <span class="cc-fl__tools">
-            <label
-              class="cc-sel"
-              :class="{ 'cc-sel--on': project }"
+            <AppSelect
+              v-model="project"
+              size="xs"
+              icon="folder_open"
+              active-highlight
+              :options="projectFilterOptions"
+              :aria-label="t('cc.projectLabel')"
               :title="t('cc.projectTitle', { p: project || t('cc.allProjects') })"
-            >
-              <q-icon name="folder_open" size="18px" aria-hidden="true" />
-              <select v-model="project" :aria-label="t('cc.projectLabel')">
-                <option value="">{{ t('cc.allProjects') }}</option>
-                <option v-for="p in projects" :key="p" :value="p">{{ p }}</option>
-              </select>
-            </label>
-            <label class="cc-sel" :class="{ 'cc-sel--on': sort !== 'last' }" :title="t(`cc.sort.${sort}`)">
-              <q-icon name="sort" size="18px" aria-hidden="true" />
-              <select v-model="sort" :aria-label="t('cc.sortLabel')">
-                <option v-for="s in SORTS" :key="s" :value="s">{{ t(`cc.sort.${s}`) }}</option>
-              </select>
-            </label>
+            />
+            <AppSelect
+              size="xs"
+              icon="sort"
+              :active-highlight="sort !== 'last'"
+              :model-value="sort"
+              :options="sortFilterOptions"
+              :aria-label="t('cc.sortLabel')"
+              :title="t(`cc.sort.${sort}`)"
+              @update:model-value="(v) => (sort = v as (typeof SORTS)[number])"
+            />
             <button type="button" class="cc-sel" :aria-label="t('cc.import.open')" @click="importOpen = true">
               <q-icon name="move_down" size="18px" aria-hidden="true" />
               <q-tooltip>{{ t('cc.import.open') }}</q-tooltip>
@@ -399,7 +401,12 @@
         <div v-if="chatMounted" v-show="exec?.kind === 'session'" class="cc-chat">
           <ChatWorkspace embedded />
         </div>
-        <CcBridgeView v-if="exec?.kind === 'bridge'" :exec="exec" @changed="cc.refresh" />
+        <CcBridgeView
+          v-if="exec?.kind === 'bridge'"
+          :exec="exec"
+          @changed="cc.refresh"
+          @continued="onBridgeContinued"
+        />
         <CcTerminalView v-else-if="exec?.kind === 'terminal'" :exec="exec" />
         <CcFlowView v-else-if="exec?.kind === 'flow'" :exec="exec" @changed="cc.refresh" />
       </CcTaskDetail>
@@ -497,6 +504,7 @@ import CcGlyph from '../components/conversations/CcGlyph.vue';
 import CcTaskDetail, { type DetailTab } from '../components/conversations/CcTaskDetail.vue';
 import AppDialog from '../components/common/AppDialog.vue';
 import AppContextMenu, { type AppContextMenuItem } from '../components/common/AppContextMenu.vue';
+import AppSelect, { type AppSelectOption } from '../components/common/AppSelect.vue';
 import { shouldAllowNativeContextMenu } from '../composables/useContextMenuGuard';
 import AddEvalCaseDialog from '../components/evaluation/AddEvalCaseDialog.vue';
 import CcTerminalView from '../features/conversations/components/CcTerminalView.vue';
@@ -710,6 +718,13 @@ const executors = computed(() => {
   return [...seen.values()].sort((a, b) => rank(a.key) - rank(b.key) || a.name.localeCompare(b.name));
 });
 const projects = computed(() => [...new Set(allTasks.value.map((t) => t.project).filter(Boolean))].sort());
+const projectFilterOptions = computed<AppSelectOption[]>(() => [
+  { value: '', label: t('cc.allProjects') },
+  ...projects.value.map((p) => ({ value: p, label: p, icon: 'folder_open' })),
+]);
+const sortFilterOptions = computed<AppSelectOption[]>(() =>
+  SORTS.map((s) => ({ value: s, label: t(`cc.sort.${s}`) })),
+);
 
 const chips = computed(() => {
   const out: { key: 'q' | 'executor' | 'project'; label: string }[] = [];
@@ -957,6 +972,18 @@ watch(
   },
   { immediate: true },
 );
+
+async function onBridgeContinued(newTaskId: string) {
+  await cc.refresh();
+  const targetExecId = `bridge:${newTaskId}`;
+  const holder = allTasks.value.find((x) => flat(x).some((e) => e.id === targetExecId));
+  if (holder) {
+    if (!visible.value.some((x) => x.id === holder.id)) view.value = 'all';
+    await nextTick();
+    selId.value = holder.id;
+    selectExec(targetExecId);
+  }
+}
 
 async function onCommandDone(ev: Event) {
   const detail = (ev as CustomEvent<CommandDoneDetail>).detail;

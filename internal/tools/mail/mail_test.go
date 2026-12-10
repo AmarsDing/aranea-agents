@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"aranea-agents/internal/biz/decision"
+
+	trpctool "trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
 type fakeService struct {
@@ -122,5 +124,63 @@ func TestMailToolset_CallThrough(t *testing.T) {
 	}
 	if res2.(map[string]any)["task_id"] != "otk_1" {
 		t.Fatalf("task result: %v", res2)
+	}
+}
+
+type fakeSendService struct {
+	fakeService
+	sentIn SendMailInput
+}
+
+func (f *fakeSendService) LookupContacts(_ context.Context, _, query string, _ int) ([]ContactView, []AccountView, error) {
+	return []ContactView{{Name: "Dingsheng", Address: "dingsheng@metled.com.cn", Count: 3}},
+		[]AccountView{{ID: "omac_1", Name: "Work", Email: "dingsheng@metled.com.cn", CanSend: true}},
+		nil
+}
+
+func (f *fakeSendService) SendMyMail(_ context.Context, _ string, in SendMailInput) (*SendMailReceipt, error) {
+	f.sentIn = in
+	return &SendMailReceipt{
+		Status:          "sent",
+		Sent:            true,
+		SentMessageID:   "om_sent_1",
+		AccountID:       "omac_1",
+		From:            "dingsheng@metled.com.cn",
+		To:              in.To,
+		Subject:         in.Subject,
+		AttachedFiles:   []string{"image.png"},
+		AttachmentCount: 1,
+		SentAt:          "2026-12-09T10:00:00Z",
+	}, nil
+}
+
+func TestMailToolset_SendAndContacts_NotStreamable(t *testing.T) {
+	svc := &fakeSendService{}
+	tools := NewToolset(svc)
+	if len(tools) != 5 {
+		t.Fatalf("expected 5 tools when SendService implemented, got %d", len(tools))
+	}
+	for _, tl := range tools {
+		if _, ok := any(tl).(trpctool.StreamableTool); ok {
+			t.Fatalf("tool %q must not implement StreamableTool", tl.Declaration().Name)
+		}
+	}
+	ctx := decision.WithGateSessionID(context.Background(), "sess-send")
+	contactsRes, err := tools[3].Call(ctx, []byte(`{"query":"dingsheng"}`))
+	if err != nil {
+		t.Fatalf("mail_contacts: %v", err)
+	}
+	cm := contactsRes.(map[string]any)
+	if len(cm["contacts"].([]ContactView)) != 1 {
+		t.Fatalf("unexpected contacts: %+v", cm)
+	}
+
+	sendRes, err := tools[4].Call(ctx, []byte(`{"to":"dingsheng@metled.com.cn","subject":"图片","body":"请查收","attach_session_files":true}`))
+	if err != nil {
+		t.Fatalf("mail_send: %v", err)
+	}
+	receipt := sendRes.(*SendMailReceipt)
+	if !receipt.Sent || receipt.SentMessageID != "om_sent_1" || !svc.sentIn.AttachSessionFiles {
+		t.Fatalf("unexpected receipt: %+v / input: %+v", receipt, svc.sentIn)
 	}
 }

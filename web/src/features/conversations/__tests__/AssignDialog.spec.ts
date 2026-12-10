@@ -11,17 +11,11 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
 }));
 
-vi.mock('../../fleet/useFleet', () => ({
-  useFleet: () => ({
-    state: { presets: [], workspaces: [] },
-    refreshAll: vi.fn(async () => undefined),
-  }),
-}));
-
-const CcComposerStub = defineComponent({
-  name: 'CcComposer',
-  emits: ['sent', 'close'],
-  template: '<div class="cc-composer-stub" />',
+const TaskCreateDialogStub = defineComponent({
+  name: 'TaskCreateDialog',
+  props: ['open', 'initialPrefix', 'initialMode', 'initialTo', 'initialPrefer', 'initialFiles'],
+  emits: ['created', 'close'],
+  template: '<div v-if="open" class="task-create-dialog-stub" :data-mode="initialMode" :data-prefix="initialPrefix" />',
 });
 
 describe('AssignDialog', () => {
@@ -31,25 +25,28 @@ describe('AssignDialog', () => {
     pushMock.mockReset();
   });
 
-  it('navigates straight to streaming chat session when dispatching to Spirit / Agent / Team', async () => {
+  it('opens unified TaskCreateDialog and navigates straight to streaming chat session when dispatching to Spirit / Agent / Team', async () => {
     const wrapper = mount(AssignDialog, {
       global: {
         stubs: {
-          'q-dialog': { props: ['modelValue'], template: '<div v-if="modelValue"><slot /></div>' },
-          CcComposer: CcComposerStub,
+          TaskCreateDialog: TaskCreateDialogStub,
         },
       },
     });
 
-    openAssign({ text: '帮我写一份架构评审' });
+    openAssign({ text: '帮我写一份架构评审', to: 'spirit' });
     await flushPromises();
 
-    const composer = wrapper.findComponent(CcComposerStub);
-    expect(composer.exists()).toBe(true);
-    composer.vm.$emit('sent', {
-      anchorId: 'anchor-1',
-      sessionId: 'sess-spirit-42',
-      executor: 'agent:__spirit__',
+    const dialog = wrapper.findComponent(TaskCreateDialogStub);
+    expect(dialog.exists()).toBe(true);
+    expect(dialog.attributes('data-mode')).toBe('ai');
+    expect(dialog.attributes('data-prefix')).toBe('帮我写一份架构评审');
+
+    dialog.vm.$emit('created', {
+      task: { id: 't-1', title: '帮我写一份架构评审' },
+      dispatched: true,
+      link: '/chat?session=sess-spirit-42&agent=sp-1',
+      recipient: { kind: 'agent', id: 'sp-1', key: '__spirit__', name: '精灵助手' },
     });
     await flushPromises();
 

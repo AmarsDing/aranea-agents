@@ -18,6 +18,19 @@ export function isLocalLibrary(c: Pick<KnowledgeCollection, 'vault_backend' | 'r
   return c.vault_backend !== 'team' && !!c.root_path;
 }
 
+/** 知识编译自动派生的只读摘要库（「<源库> · 知识编译」）：排在用户真实本机资料库后面，避免默认落入派生托管库。 */
+export function isCompiledLibrary(c: Pick<KnowledgeCollection, 'name' | 'vault_backend'>): boolean {
+  return c.vault_backend === 'team' && /·\s*知识编译$/.test((c.name ?? '').trim()); // i18n-exempt: backend compileTargetSuffix protocol
+}
+
+/** 资料库展示与默认选中顺序：本机文件夹库优先 → 普通托管库 → 自动编译派生库。 */
+export function sortLibraries<T extends Pick<KnowledgeCollection, 'name' | 'vault_backend' | 'root_path'>>(
+  libs: readonly T[],
+): T[] {
+  const rank = (c: T): number => (isLocalLibrary(c) ? 0 : isCompiledLibrary(c) ? 2 : 1);
+  return [...libs].sort((a, b) => rank(a) - rank(b));
+}
+
 export type FileKind = 'doc' | 'xls' | 'ppt' | 'pdf' | 'md' | 'txt' | 'img' | 'av' | 'zip' | 'file';
 
 export const KIND_LABEL: Record<FileKind, string> = {
@@ -147,13 +160,51 @@ export function dirOf(relPath: string): string {
   return i >= 0 ? relPath.slice(0, i + 1) : '';
 }
 
-/** 本机完整路径（展示用）：按根目录的分隔符拼接。 */
+/** 本机完整路径（展示与复制用）：统一根目录与子路径分隔符，避免 E:/docs\a.docx 混用正反斜杠。 */
 export function localPathOf(root: string, rel: string): string {
-  if (!root) return '';
-  const sep = root.includes('\\') || /^[A-Za-z]:/.test(root) ? '\\' : '/';
-  const tail = rel.split('/').filter(Boolean).join(sep);
-  if (!tail) return root;
-  return root.endsWith(sep) ? root + tail : root + sep + tail;
+  const trimmedRoot = root.trim();
+  if (!trimmedRoot) return '';
+  const isWin = trimmedRoot.includes('\\') || /^[A-Za-z]:/.test(trimmedRoot);
+  const sep = isWin ? '\\' : '/';
+  const normalizedRoot = trimmedRoot.replace(/[\\/]+/g, sep).replace(isWin ? /\\+$/ : /\/+$/, '');
+  const cleanRoot = isWin && /^[A-Za-z]:$/.test(normalizedRoot) ? `${normalizedRoot}\\` : normalizedRoot || sep;
+  const tail = rel.replace(/\\/g, '/').split('/').filter(Boolean).join(sep);
+  if (!tail) return cleanRoot;
+  return cleanRoot.endsWith(sep) ? cleanRoot + tail : cleanRoot + sep + tail;
+}
+
+/** 系统托管库（无本机磁盘目录）的规范库内路径：/<资料库名>/<相对路径>，不掺杂多余空格。 */
+export function hostedPathOf(libraryName: string, rel: string): string {
+  const lib = libraryName.trim().replace(/^\/+|\/+$/g, '');
+  const tail = rel.replace(/\\/g, '/').split('/').filter(Boolean).join('/');
+  const parts = [lib, tail].filter(Boolean);
+  return parts.length ? `/${parts.join('/')}` : '';
+}
+
+/**
+ * 构造干净的资料定位深链：
+ * - 统一从根路径 `/` 出发拼 `#/knowledge?...`（hash 路由）或 `/knowledge?...`（history 路由），
+ *   彻底杜绝从 `/knowledge` 进入 hash 路由时拼出 `/knowledge#/knowledge?...` 的畸形地址；
+ * - 桌面端（Tauri 随机回环端口）优先采用真实后端/Web 服务地址，确保复制出的链接跨窗口/浏览器可访问。
+ */
+export function buildLibraryDeepLink(opts: {
+  pageOrigin: string;
+  preferredOrigin?: string;
+  hashMode?: boolean;
+  space: LibrarySpace;
+  lib?: string;
+  dir?: string;
+  file?: string;
+}): string {
+  const rawOrigin = (opts.preferredOrigin?.trim() || opts.pageOrigin.trim()).replace(/\/+$/, '');
+  const params = new URLSearchParams();
+  params.set('space', opts.space);
+  if (opts.lib) params.set('lib', opts.lib);
+  if (opts.dir) params.set('dir', opts.dir);
+  if (opts.file) params.set('file', opts.file);
+  const qs = params.toString();
+  const routePart = (opts.hashMode ?? true) ? `/#/knowledge?${qs}` : `/knowledge?${qs}`;
+  return `${rawOrigin}${routePart}`;
 }
 
 /** 新文件名的合法性：不能为空、不能带路径分隔符或 Windows 保留字符。 */

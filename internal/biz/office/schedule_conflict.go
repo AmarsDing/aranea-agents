@@ -42,6 +42,11 @@ func CheckEventConflicts(ctx context.Context, candidate *Event, existing []*Even
 			(candidate.ID != "" && ev.ID == candidate.ID) {
 			continue
 		}
+		// Skip legacy/corrupt non-recurring rows whose stored timestamps are zero or inverted
+		// so they do not permanently block new calendar event creation.
+		if strings.TrimSpace(ev.RRule) == "" && (ev.StartAt.IsZero() || ev.EndAt.IsZero() || !ev.EndAt.After(ev.StartAt)) {
+			continue
+		}
 		b, err := newConflictEvent(ev)
 		if err != nil {
 			return err // Bad stored rules must not silently disappear from checking.

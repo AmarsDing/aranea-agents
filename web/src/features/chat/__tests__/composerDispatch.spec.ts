@@ -156,6 +156,46 @@ describe('useComposerDispatch', () => {
     expect(inputText.value).toBe('');
   });
 
+  it('dispatches to a deterministic Flow workflow and notifies navigation callback', async () => {
+    const onDispatched = vi.fn();
+    const sid = ref<string | undefined>(undefined);
+    const inputText = ref('按顺序流水线生成季度经营分析报告');
+    const atts = ref<ChatAttachment[]>([]);
+    const d = useComposerDispatch({
+      sessionId: sid,
+      inputText,
+      attachments: atts,
+      removeAttachment: () => undefined,
+      spiritId: () => 'spirit-1',
+      onDispatched,
+      t,
+    });
+    dispatchTask.mockResolvedValue({ ok: true, anchorId: 'anchor-flow-9', sessionId: '', registered: true });
+    d.setTarget({
+      kind: 'flow',
+      graphId: 'pipeline',
+      name: '顺序流水线',
+      inputKeys: ['user_input', 'input'],
+      requiredFields: [],
+      state: {},
+    });
+    await d.dispatch();
+    expect(dispatchTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: 'new',
+        target: {
+          kind: 'flow',
+          graphId: 'pipeline',
+          name: '顺序流水线',
+          inputKeys: ['user_input', 'input'],
+          state: {},
+        },
+      }),
+    );
+    expect(onDispatched).toHaveBeenCalledWith({ anchorId: 'anchor-flow-9', sessionId: 'anchor-flow-9' });
+    expect(inputText.value).toBe('');
+  });
+
   it('switching conversations loads that conversation’s choice', async () => {
     saveTarget('s2', { kind: 'team', id: 't1', key: '', name: '评审团队' });
     const { d, sid } = setup('s1');

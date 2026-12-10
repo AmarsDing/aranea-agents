@@ -308,6 +308,7 @@ func newApp(
 		unifiedMemoryHooks.captionCache = data.NewMediaCaptionCacheRepo(d)
 		unifiedMemoryHooks.crossModalUC = cmUC
 		unifiedMemoryHooks.artifacts = artsUC
+		service.BindOfficeMailArtifacts(artsUC)
 		unifiedMemoryHooks.sceneStore = data.NewMemorySceneRepo(d)
 		unifiedMemoryHooks.sceneFactLister = data.NewMemoryPreferenceLister(d)
 		unifiedMemoryHooks.entityBridge = data.NewEntityFactBridgeRepo(d)

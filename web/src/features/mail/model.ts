@@ -1,7 +1,19 @@
 // 邮件页纯逻辑（设计 docs/aranea-agents/design/2026-11-17-三大模块重设计/09-邮件.md §3）。
 // 地址解析、按日期分组、回复 / 转发预填、HTML 正文的 iframe 文档（CSP）都在这里，便于单测。
 
-import type { MailAttachmentRow, MailMessageRow } from '../office/types';
+import type { MailAccountRow, MailAttachmentRow, MailMessageRow } from '../office/types';
+
+/** 邮箱账户主展示串：优先显示邮箱账号地址（email → username → name）。 */
+export function accountAddress(a: Pick<MailAccountRow, 'email' | 'username' | 'name'>): string {
+  return a.email.trim() || a.username.trim() || a.name.trim();
+}
+
+/** 邮箱账户副标签：若配置了与邮箱账号不同的显示名（如「网易 126 邮箱」），返回该显示名，否则返回空串。 */
+export function accountSubLabel(a: Pick<MailAccountRow, 'email' | 'username' | 'name'>): string {
+  const addr = accountAddress(a);
+  const name = a.name.trim();
+  return name && name.toLowerCase() !== addr.toLowerCase() ? name : '';
+}
 
 export type MailAddr = { name: string; address: string };
 
@@ -19,7 +31,7 @@ export function parseAddr(raw: string): MailAddr {
   return { name: '', address: s.replace(/^"(.*)"$/, '$1') };
 }
 
-/** 按逗号 / 分号（含全角）切地址，引号和尖括号里的不切。 */
+/** 按逗号 / 分号（含全角）或换行切地址，引号和尖括号里的不切。 */
 export function splitAddrs(list: string): string[] {
   const out: string[] = [];
   let cur = '';
@@ -27,9 +39,9 @@ export function splitAddrs(list: string): string[] {
   let angle = false;
   for (const ch of list) {
     if (ch === '"') quote = !quote;
-    else if (ch === '<') angle = true;
-    else if (ch === '>') angle = false;
-    if (!quote && !angle && (ch === ',' || ch === ';' || ch === '，' || ch === '；')) {
+    else if (!quote && ch === '<') angle = true;
+    else if (!quote && ch === '>') angle = false;
+    if (!quote && !angle && (ch === ',' || ch === ';' || ch === '，' || ch === '；' || ch === '\n' || ch === '\r')) {
       if (cur.trim()) out.push(cur.trim());
       cur = '';
       continue;
@@ -38,6 +50,88 @@ export function splitAddrs(list: string): string[] {
   }
   if (cur.trim()) out.push(cur.trim());
   return out;
+}
+
+const EMAIL_RE = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/;
+
+/** 判断邮箱地址语法是否有效。 */
+export function isValidEmail(address: string): boolean {
+  return EMAIL_RE.test(address.trim());
+}
+
+/** 格式化联系人为标准地址串（名字含分隔符时自动加双引号）。 */
+export function formatAddr(name: string, address: string): string {
+  const cleanAddr = address.trim();
+  const cleanName = name.trim().replace(/"/g, '');
+  if (!cleanName || cleanName.toLowerCase() === cleanAddr.toLowerCase()) return cleanAddr;
+  const safeName = /[,;，；<>]/.test(cleanName) ? `"${cleanName}"` : cleanName;
+  return `${safeName} <${cleanAddr}>`;
+}
+
+export type RecipientChip = {
+  raw: string;
+  name: string;
+  address: string;
+  valid: boolean;
+};
+
+/** 将地址串解析为去重后的收件人胶囊列表（按小写邮箱去重，保留无效项以便界面标红修正）。 */
+export function parseRecipientChips(rawList: string): RecipientChip[] {
+  const tokens = splitAddrs(rawList);
+  const seen = new Set<string>();
+  const out: RecipientChip[] = [];
+  for (const raw of tokens) {
+    const parsed = parseAddr(raw);
+    const addr = parsed.address.trim();
+    const valid = isValidEmail(addr);
+    const dedupeKey = valid ? addr.toLowerCase() : `raw:${raw.toLowerCase()}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    out.push({
+      raw: valid ? formatAddr(parsed.name, addr) : raw.trim(),
+      name: parsed.name,
+      address: addr,
+      valid,
+    });
+  }
+  return out;
+}
+
+/** 正文提及「附件」但尚未添加任何附件时返回 true（发信前防漏检）。 */
+const ATTACHMENT_MENTION_RE =
+  /(见附件|详见附件|附件如下|随信附上|附上.{0,12}(文件|文档|表格|合同|资料|报告)|请查收附件|附后|\bsee\s+attach(ed|ment)\b|\battached\s+(herewith|file|document)\b|\benclosed\s+please\s+find\b)/i;
+
+export function mentionsAttachmentWithoutFiles(bodyText: string, attachmentCount: number): boolean {
+  if (attachmentCount > 0) return false;
+  // 只检查用户自己写的正文部分（排除「—— 原始邮件 ——」或 > 引用行，避免回复原信含“见附件”时误报）
+  const ownLines = bodyText.split('\n').filter((l) => !l.trimStart().startsWith('>'));
+  const ownText = ownLines.join('\n').split(/\n——\s*.+?\s*——\n/)[0] ?? '';
+  return ATTACHMENT_MENTION_RE.test(ownText);
+}
+
+/** 拆分写信正文中的「当前草稿正文」「签名块（-- \n...）」与「引用原信块（—— ... ——）」，便于 AI 润色或插入模板时不破坏签名与引用。 */
+export function splitComposeBodyParts(text: string): { draft: string; signatureBlock: string; quoteBlock: string } {
+  let rest = text;
+  let quoteBlock = '';
+  const quoteMatch = /\n\n——\s*[^\n]+?\s*——\n[\s\S]*$/.exec(rest);
+  if (quoteMatch && quoteMatch.index !== undefined) {
+    quoteBlock = rest.slice(quoteMatch.index);
+    rest = rest.slice(0, quoteMatch.index);
+  }
+  let signatureBlock = '';
+  const sigIdx = rest.lastIndexOf('\n\n-- \n');
+  if (sigIdx >= 0) {
+    signatureBlock = rest.slice(sigIdx);
+    rest = rest.slice(0, sigIdx);
+  } else if (rest.startsWith('-- \n')) {
+    signatureBlock = `\n\n${rest}`;
+    rest = '';
+  }
+  return {
+    draft: rest.trim(),
+    signatureBlock,
+    quoteBlock,
+  };
 }
 
 /** 列表里显示的名字：有名字用名字，没有用地址 @ 前面那段。 */
@@ -122,6 +216,10 @@ export type ComposeSeed = {
   bodyHtml?: string;
   /** AI 起草的回复正文（插入在引用原文前面） */
   draftBody?: string;
+  /** 打开新邮件时预填的收件人（如从通讯录 / 阅读区点发信） */
+  initialTo?: string;
+  /** 打开新邮件时预填的主题 */
+  initialSubject?: string;
 };
 
 // 主题前缀：Re: / 回复： 和 Fwd: / 转发：（中文写成 \u 转义，免得被文案检查当成界面文字）

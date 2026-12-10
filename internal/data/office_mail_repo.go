@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+	"sync"
 	"time"
 
 	"aranea-agents/internal/biz/office"
@@ -22,23 +23,51 @@ import (
 // ============================================================================
 
 type OfficeMailRepo struct {
-	data *Data
+	data       *Data
+	schemaOnce sync.Once
 }
 
 var (
 	_ office.MailAccountRepo    = (*OfficeMailRepo)(nil)
 	_ office.MailMessageRepo    = (*OfficeMailRepo)(nil)
 	_ office.MailAttachmentRepo = (*OfficeMailRepo)(nil)
+	_ office.MailContactRepo    = (*OfficeMailRepo)(nil)
 	_ office.OfficeTaskRepo     = (*OfficeMailRepo)(nil)
+	_ office.OfficeProjectRepo  = (*OfficeMailRepo)(nil)
 )
 
 func NewOfficeMailRepo(d *Data) *OfficeMailRepo { return &OfficeMailRepo{data: d} }
+
+func (r *OfficeMailRepo) ensureExtendedMailSchema(ctx context.Context) {
+	r.schemaOnce.Do(func() {
+		wdb := r.data.RWDB().WriteDB(ctx)
+		if wdb == nil {
+			return
+		}
+		_, _ = wdb.ExecContext(ctx, `ALTER TABLE office_mail_messages ADD COLUMN IF NOT EXISTS "bcc_addrs" TEXT NOT NULL DEFAULT ''`)
+		_, _ = wdb.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS office_mail_contacts (
+			"id"           TEXT PRIMARY KEY,
+			"workspace_id" TEXT NOT NULL DEFAULT '',
+			"user_id"      TEXT NOT NULL,
+			"name"         TEXT NOT NULL DEFAULT '',
+			"address"      TEXT NOT NULL,
+			"company"      TEXT NOT NULL DEFAULT '',
+			"group_name"   TEXT NOT NULL DEFAULT '',
+			"note"         TEXT NOT NULL DEFAULT '',
+			"starred"      BOOLEAN NOT NULL DEFAULT FALSE,
+			"created_at"   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			"updated_at"   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			UNIQUE ("user_id", "address")
+		)`)
+	})
+}
 
 func (r *OfficeMailRepo) readDB(ctx context.Context) (execer, error) {
 	db := r.data.RWDB().ReadDB(ctx)
 	if db == nil {
 		return nil, apierror.Internal(office.DomainOffice, "repository unavailable")
 	}
+	r.ensureExtendedMailSchema(ctx)
 	return db, nil
 }
 
@@ -47,6 +76,7 @@ func (r *OfficeMailRepo) writeDB(ctx context.Context) (execer, error) {
 	if db == nil {
 		return nil, apierror.Internal(office.DomainOffice, "repository unavailable")
 	}
+	r.ensureExtendedMailSchema(ctx)
 	return db, nil
 }
 
@@ -223,14 +253,14 @@ func (r *OfficeMailRepo) UpdateMailJunkCursor(ctx context.Context, id string, la
 
 // ---------- 邮件 ----------
 
-const officeMailMessageCols = `id, workspace_id, user_id, account_id, uid, subject, sender, body, snippet, received_at, classification, quadrant, task_ref, created_at, to_addrs, cc_addrs, seen, flagged, archived_at, folder, body_html, message_id_hdr, references_hdr, trashed_at, spam, labels, send_at`
+const officeMailMessageCols = `id, workspace_id, user_id, account_id, uid, subject, sender, body, snippet, received_at, classification, quadrant, task_ref, created_at, to_addrs, cc_addrs, bcc_addrs, seen, flagged, archived_at, folder, body_html, message_id_hdr, references_hdr, trashed_at, spam, labels, send_at`
 
 func scanOfficeMailMessage(row interface{ Scan(...any) error }) (*office.MailMessage, error) {
 	var m office.MailMessage
 	var receivedAt, archivedAt, trashedAt, sendAt sql.NullTime
 	if err := row.Scan(&m.ID, &m.WorkspaceID, &m.UserID, &m.AccountID, &m.UID, &m.Subject,
 		&m.Sender, &m.Body, &m.Snippet, &receivedAt, &m.Classification, &m.Quadrant, &m.TaskRef, &m.CreatedAt,
-		&m.To, &m.Cc, &m.Seen, &m.Flagged, &archivedAt, &m.Folder, &m.BodyHTML, &m.MessageIDHdr, &m.ReferencesHdr,
+		&m.To, &m.Cc, &m.Bcc, &m.Seen, &m.Flagged, &archivedAt, &m.Folder, &m.BodyHTML, &m.MessageIDHdr, &m.ReferencesHdr,
 		&trashedAt, &m.Spam, &m.Labels, &sendAt); err != nil {
 		return nil, err
 	}
@@ -258,11 +288,11 @@ func scanOfficeMailMessage(row interface{ Scan(...any) error }) (*office.MailMes
 // 不指定冲突目标，两个索引都当仲裁）。
 func (r *OfficeMailRepo) insertMailMessageOn(ctx context.Context, db execer, m *office.MailMessage) (bool, error) {
 	res, err := db.ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(
-		`INSERT INTO office_mail_messages (`+officeMailMessageCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		`INSERT INTO office_mail_messages (`+officeMailMessageCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		 ON CONFLICT DO NOTHING`),
 		m.ID, m.WorkspaceID, m.UserID, m.AccountID, m.UID, m.Subject, m.Sender,
 		m.Body, m.Snippet, m.ReceivedAt, m.Classification, m.Quadrant, m.TaskRef, m.CreatedAt,
-		m.To, m.Cc, m.Seen, m.Flagged, m.ArchivedAt, mailFolderOrInbox(m.Folder), m.BodyHTML, m.MessageIDHdr, m.ReferencesHdr,
+		m.To, m.Cc, m.Bcc, m.Seen, m.Flagged, m.ArchivedAt, mailFolderOrInbox(m.Folder), m.BodyHTML, m.MessageIDHdr, m.ReferencesHdr,
 		m.TrashedAt, m.Spam, m.Labels, m.SendAt)
 	if err != nil {
 		return false, err
@@ -377,9 +407,9 @@ func (r *OfficeMailRepo) QueryMailMessages(ctx context.Context, userID string, q
 	}
 	if q.Keyword != "" {
 		like := "%" + escapeMailLike(q.Keyword) + "%"
-		where += ` AND (subject ILIKE ? OR sender ILIKE ? OR to_addrs ILIKE ? OR cc_addrs ILIKE ? OR body ILIKE ?
+		where += ` AND (subject ILIKE ? OR sender ILIKE ? OR to_addrs ILIKE ? OR cc_addrs ILIKE ? OR bcc_addrs ILIKE ? OR body ILIKE ?
 		 OR EXISTS (SELECT 1 FROM office_mail_attachments a WHERE a.message_id=office_mail_messages.id AND a.filename ILIKE ?))`
-		args = append(args, like, like, like, like, like, like)
+		args = append(args, like, like, like, like, like, like, like)
 	}
 	var total int64
 	if _, err := scanOne(ctx, db, r.data.Dialect().RenumberPlaceholders(
@@ -891,9 +921,9 @@ func (r *OfficeMailRepo) SetMailAttachmentKnowledgeDoc(ctx context.Context, id, 
 func (r *OfficeMailRepo) insertOfficeTaskOn(ctx context.Context, db execer, t *office.OfficeTask) error {
 	_, err := db.ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(
 		`INSERT INTO office_tasks (`+officeTaskColumns+`)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`),
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`),
 		t.ID, t.WorkspaceID, t.UserID, t.Title, t.Body, t.Source, t.SourceRef, t.Status,
-		t.AssigneeKind, t.AssigneeID, t.AssigneeName, t.SessionID, t.DueAt, t.CreatedAt, t.UpdatedAt)
+		t.AssigneeKind, t.AssigneeID, t.AssigneeName, t.SessionID, t.ProjectID, t.DueAt, t.CreatedAt, t.UpdatedAt)
 	return err
 }
 
@@ -1001,7 +1031,7 @@ func (r *OfficeMailRepo) ListRecentAddressFields(ctx context.Context, userID str
 		return nil, err
 	}
 	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(
-		`SELECT sender, to_addrs, cc_addrs FROM office_mail_messages
+		`SELECT sender, to_addrs, cc_addrs, bcc_addrs FROM office_mail_messages
 		 WHERE user_id=? AND spam=FALSE ORDER BY created_at DESC LIMIT ?`), userID, limit)
 	if err != nil {
 		return nil, err
@@ -1009,11 +1039,11 @@ func (r *OfficeMailRepo) ListRecentAddressFields(ctx context.Context, userID str
 	defer rows.Close()
 	out := make([]string, 0)
 	for rows.Next() {
-		var a, b, c string
-		if err := rows.Scan(&a, &b, &c); err != nil {
+		var a, b, c, d string
+		if err := rows.Scan(&a, &b, &c, &d); err != nil {
 			return nil, err
 		}
-		for _, f := range []string{a, b, c} {
+		for _, f := range []string{a, b, c, d} {
 			if f != "" {
 				out = append(out, f)
 			}
@@ -1188,4 +1218,149 @@ func (r *OfficeMailRepo) UnblockSender(ctx context.Context, userID, address stri
 	_, err = db.ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(
 		`DELETE FROM office_mail_blocked WHERE user_id=? AND address=?`), userID, address)
 	return err
+}
+
+// ---------- 通讯录联系人（office_mail_contacts + 同空间团队成员） ----------
+
+const officeMailContactCols = `id, workspace_id, user_id, name, address, company, group_name, note, starred, created_at, updated_at`
+
+func scanOfficeMailContact(row interface{ Scan(...any) error }) (*office.MailContact, error) {
+	var c office.MailContact
+	if err := row.Scan(&c.ID, &c.WorkspaceID, &c.UserID, &c.Name, &c.Address, &c.Company, &c.GroupName, &c.Note, &c.Starred, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+func (r *OfficeMailRepo) ListSavedContacts(ctx context.Context, userID, groupName string) ([]*office.MailContact, error) {
+	db, err := r.readDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	where := `user_id=?`
+	args := []any{userID}
+	if strings.TrimSpace(groupName) != "" {
+		where += ` AND group_name=?`
+		args = append(args, strings.TrimSpace(groupName))
+	}
+	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(
+		`SELECT `+officeMailContactCols+` FROM office_mail_contacts
+		 WHERE `+where+` ORDER BY starred DESC, updated_at DESC, address ASC`), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]*office.MailContact, 0)
+	for rows.Next() {
+		c, err := scanOfficeMailContact(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (r *OfficeMailRepo) UpsertMailContact(ctx context.Context, c *office.MailContact) (*office.MailContact, error) {
+	db, err := r.writeDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// 若传了既有 id（编辑原记录，可能修改了邮箱地址），先按 id+user_id 更新；未命中再按 (user_id, address) 幂等 UPSERT。
+	if strings.TrimSpace(c.ID) != "" {
+		rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(
+			`UPDATE office_mail_contacts
+			 SET name=?, address=?, company=?, group_name=?, note=?, starred=?, updated_at=?
+			 WHERE id=? AND user_id=?
+			 RETURNING `+officeMailContactCols),
+			c.Name, c.Address, c.Company, c.GroupName, c.Note, c.Starred, c.UpdatedAt, c.ID, c.UserID)
+		if err == nil {
+			if rows.Next() {
+				saved, scanErr := scanOfficeMailContact(rows)
+				rows.Close()
+				if scanErr != nil {
+					return nil, scanErr
+				}
+				return saved, nil
+			}
+			rows.Close()
+		}
+	}
+	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(
+		`INSERT INTO office_mail_contacts (`+officeMailContactCols+`)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?)
+		 ON CONFLICT (user_id, address) DO UPDATE SET
+		   name = CASE WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE office_mail_contacts.name END,
+		   company = CASE WHEN EXCLUDED.company <> '' THEN EXCLUDED.company ELSE office_mail_contacts.company END,
+		   group_name = CASE WHEN EXCLUDED.group_name <> '' THEN EXCLUDED.group_name ELSE office_mail_contacts.group_name END,
+		   note = CASE WHEN EXCLUDED.note <> '' THEN EXCLUDED.note ELSE office_mail_contacts.note END,
+		   starred = EXCLUDED.starred,
+		   updated_at = EXCLUDED.updated_at
+		 RETURNING `+officeMailContactCols),
+		c.ID, c.WorkspaceID, c.UserID, c.Name, c.Address, c.Company, c.GroupName, c.Note, c.Starred, c.CreatedAt, c.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return nil, office.ErrMailContactNotFound
+	}
+	return scanOfficeMailContact(rows)
+}
+
+func (r *OfficeMailRepo) DeleteMailContact(ctx context.Context, id, userID string) error {
+	db, err := r.writeDB(ctx)
+	if err != nil {
+		return err
+	}
+	res, err := db.ExecContext(ctx, r.data.Dialect().RenumberPlaceholders(
+		`DELETE FROM office_mail_contacts WHERE id=? AND user_id=?`), id, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return office.ErrMailContactNotFound
+	}
+	return nil
+}
+
+// ListWorkspaceMemberContacts 从同工作区活跃用户（admins 表）提取含有效邮箱的成员作为团队联系人。
+// 若在纯 raw-SQL 测试隔离 schema 中无 admins 表，安静返回空切片。
+func (r *OfficeMailRepo) ListWorkspaceMemberContacts(ctx context.Context, workspaceID string) ([]*office.MailContact, error) {
+	if strings.TrimSpace(workspaceID) == "" {
+		return nil, nil
+	}
+	db, err := r.readDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var reg sql.NullString
+	if _, err := scanOne(ctx, db, `SELECT to_regclass('admins')::text`, nil, &reg); err != nil || !reg.Valid || reg.String == "" {
+		return nil, nil
+	}
+	rows, err := db.QueryContext(ctx, r.data.Dialect().RenumberPlaceholders(
+		`SELECT name, email, dept FROM admins
+		 WHERE workspace_id=? AND status='active' AND email<>'' AND position('@' in email)>1
+		 ORDER BY name ASC, email ASC LIMIT 200`), workspaceID)
+	if err != nil {
+		return nil, nil
+	}
+	defer rows.Close()
+	out := make([]*office.MailContact, 0)
+	for rows.Next() {
+		var name, email, dept string
+		if err := rows.Scan(&name, &email, &dept); err != nil {
+			continue
+		}
+		out = append(out, &office.MailContact{
+			WorkspaceID: workspaceID,
+			Name:        strings.TrimSpace(name),
+			Address:     strings.ToLower(strings.TrimSpace(email)),
+			Company:     strings.TrimSpace(dept),
+		})
+	}
+	return out, nil
 }

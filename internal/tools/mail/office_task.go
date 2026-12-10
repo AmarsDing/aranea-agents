@@ -112,10 +112,6 @@ func (t *taskListTool) Call(ctx context.Context, args []byte) (any, error) {
 	return map[string]any{"tasks": items, "count": len(items)}, nil
 }
 
-func (t *taskListTool) StreamableCall(ctx context.Context, _ []byte) (*trpctool.StreamReader, error) {
-	return nil, apierror.BadRequest(apierror.DomainTool, "office_task_list: not streamable")
-}
-
 // ---------- office_task_create ----------
 
 type taskCreateTool struct{ svc TaskService }
@@ -177,10 +173,6 @@ func (t *taskCreateTool) Call(ctx context.Context, args []byte) (any, error) {
 	return map[string]any{"task": created}, nil
 }
 
-func (t *taskCreateTool) StreamableCall(ctx context.Context, _ []byte) (*trpctool.StreamReader, error) {
-	return nil, apierror.BadRequest(apierror.DomainTool, "office_task_create: not streamable")
-}
-
 // ---------- office_task_update ----------
 
 type taskUpdateTool struct{ svc TaskService }
@@ -224,8 +216,4 @@ func (t *taskUpdateTool) Call(ctx context.Context, args []byte) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"task": updated}, nil
-}
-
-func (t *taskUpdateTool) StreamableCall(ctx context.Context, _ []byte) (*trpctool.StreamReader, error) {
-	return nil, apierror.BadRequest(apierror.DomainTool, "office_task_update: not streamable")
 }

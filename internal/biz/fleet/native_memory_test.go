@@ -75,4 +75,8 @@ func TestNativeMemoryIsolationForCommandACP(t *testing.T) {
 	if !slices.Contains(env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1") {
 		t.Fatalf("expected env disable for claude-agent-acp, got %v", env)
 	}
+	grokArgs, _ := NativeMemoryIsolationForCommand(`D:\Program Files\CLI\npm\grok.cmd`, nil, nil)
+	if !slices.Contains(grokArgs, "--no-memory") {
+		t.Fatalf("expected grok.cmd to receive --no-memory, got %v", grokArgs)
+	}
 }

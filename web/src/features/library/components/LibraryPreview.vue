@@ -22,10 +22,21 @@
         <span class="lb-fi" :class="`lb-fi--${kind}`" aria-hidden="true">{{ KIND_LABEL[kind] }}</span>
         <div class="lb-pv__title">
           <b :title="node.name">{{ node.name }}</b>
-          <span class="lb-pv__path lb-mono" :title="fullPath">{{ fullPath }}</span>
+          <div class="lb-pv__path-row">
+            <span v-if="!local && library" class="lb-pv__hosted-badge">
+              {{ t('library.preview.hostedBadge') }}
+              <q-tooltip>{{ t('library.preview.hostedPathHint') }}</q-tooltip>
+            </span>
+            <span class="lb-pv__path lb-mono" :title="fullPath">{{ fullPath }}</span>
+          </div>
         </div>
         <div class="lb-pv__acts" role="toolbar" :aria-label="t('library.preview.toolbar')">
-          <span v-if="editing && dirty" class="lb-pv__dirty" role="status">{{ t('library.preview.unsaved') }}</span>
+          <span
+            v-if="(editing && dirty) || (officeEditing && officeDirty) || externalOfficeDirty"
+            class="lb-pv__dirty"
+            role="status"
+            >{{ t('library.preview.unsaved') }}</span
+          >
           <q-btn
             v-for="a in actions"
             :key="a.key"
@@ -92,6 +103,23 @@
                   <q-item-section avatar><q-icon name="history" size="18px" /></q-item-section>
                   <q-item-section>{{ t('library.preview.history') }}</q-item-section>
                 </q-item>
+                <q-item v-if="externalOfficeSession" v-close-popup clickable @click="switchToBuiltinOffice">
+                  <q-item-section avatar><q-icon name="chrome_reader_mode" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('library.office.switchToBuiltin') }}</q-item-section>
+                </q-item>
+                <q-item
+                  v-else-if="preferBuiltinOffice && isExternalOfficeFile"
+                  v-close-popup
+                  clickable
+                  @click="switchToExternalOffice"
+                >
+                  <q-item-section avatar><q-icon name="desktop_windows" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('library.office.switchToExternal') }}</q-item-section>
+                </q-item>
+                <q-item v-if="canConvertEdit" v-close-popup clickable @click="emit('convertMd')">
+                  <q-item-section avatar><q-icon name="article" size="18px" /></q-item-section>
+                  <q-item-section>{{ t('library.preview.convertMd') }}</q-item-section>
+                </q-item>
                 <q-item v-close-popup clickable @click="emit('visibility')">
                   <q-item-section avatar><q-icon name="visibility" size="18px" /></q-item-section>
                   <q-item-section>{{ t('library.preview.visibility') }}</q-item-section>
@@ -106,7 +134,14 @@
         </div>
       </header>
 
-      <div class="lb-pv__body" :class="{ 'lb-pv__body--fill': fills, 'lb-pv__body--edit': editing }">
+      <div
+        class="lb-pv__body"
+        :class="{
+          'lb-pv__body--fill': fills,
+          'lb-pv__body--edit': editing,
+          'lb-pv__body--office': !!externalOfficeSession || (!!officeBlob && !!officeKind),
+        }"
+      >
         <q-linear-progress v-if="loading" indeterminate size="2px" color="primary" />
         <p v-else-if="loadError" class="lb-hint lb-pv__msg" role="alert">{{ loadError }}</p>
         <template v-else>
@@ -177,62 +212,30 @@
             />
           </div>
 
-          <!-- Excel：多工作表标签页切换 + 表内搜索筛选 -->
-          <div v-else-if="excelSheets.length" class="lb-office lb-pv__doc lb-pv__doc--wide">
-            <div class="lb-xlsx__bar">
-              <div class="lb-xlsx__tabs" role="tablist">
-                <button
-                  v-for="(s, idx) in excelSheets"
-                  :key="s.name + idx"
-                  type="button"
-                  role="tab"
-                  class="lb-xlsx__tab"
-                  :class="{ 'lb-xlsx__tab--on': idx === activeSheet }"
-                  :aria-selected="idx === activeSheet"
-                  @click="activeSheet = idx"
-                >
-                  {{ s.name }}
-                </button>
-              </div>
-              <q-input
-                v-model="sheetQuery"
-                dense
-                outlined
-                clearable
-                class="lb-xlsx__search"
-                :placeholder="t('library.preview.sheetFilter')"
-                @update:model-value="sheetQuery = String($event ?? '')"
-              >
-                <template #prepend><q-icon name="search" size="16px" /></template>
-              </q-input>
-              <span class="lb-hint lb-mono">{{
-                t('library.preview.sheetStats', { rows: filteredSheetRows.length, cols: currentSheet?.colCount ?? 0 })
-              }}</span>
-            </div>
-            <div class="lb-xlsx__scroll">
-              <table v-if="currentSheet" class="ofc-table ofc-sheet">
-                <thead>
-                  <tr>
-                    <th />
-                    <th v-for="ci in currentSheet.colCount" :key="ci">{{ colLabel(ci - 1) }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="row in filteredSheetRows" :key="row.rowNum">
-                    <th>{{ row.rowNum }}</th>
-                    <td v-for="(cell, ci) in row.cells" :key="ci">{{ cell }}</td>
-                  </tr>
-                </tbody>
-              </table>
-              <p v-if="currentSheet && !filteredSheetRows.length" class="lb-hint lb-pv__msg">
-                {{ t('library.preview.sheetEmpty') }}
-              </p>
-            </div>
-          </div>
+          <!-- 桌面级离线 Office 双引擎（ONLYOFFICE Docs / Collabora Online WOPI） -->
+          <ExternalOfficeEditor
+            v-else-if="externalOfficeSession"
+            :doc-id="node.doc_id"
+            :file-name="node.name"
+            :session="externalOfficeSession"
+            @saved="emit('saved')"
+            @dirty-change="externalOfficeDirty = $event"
+            @fallback-builtin="onExternalOfficeFallback"
+          />
 
-          <!-- Word / PPT：浏览器里解开文件按原结构出（标题、表格、每页幻灯片），只含转义过的文字 -->
-          <!-- eslint-disable-next-line vue/no-v-html -->
-          <div v-else-if="officeHtml" class="lb-office lb-pv__doc lb-pv__doc--wide" v-html="officeHtml" />
+          <!-- 内置轻量 Office 套件（未部署/停用外部容器时的无损兜底视图 + 在线编辑） -->
+          <OfficeSuiteWorkspace
+            v-else-if="officeBlob && officeKind"
+            ref="officeSuiteRef"
+            :kind="officeKind"
+            :blob="officeBlob"
+            :file-name="node.name"
+            :saving="saving"
+            @save-blob="saveOfficeBlob"
+            @dirty-change="officeDirty = $event"
+            @editing-change="officeEditing = $event"
+            @parse-error="onOfficeParseError"
+          />
 
           <iframe v-else-if="mode === 'pdf' && assetUrl" class="lb-pv__frame" :src="assetUrl" :title="node.name" />
           <img
@@ -250,6 +253,18 @@
             <p v-if="node.status === 'error'" class="lb-hint lb-pv__msg" role="alert">
               {{ t('library.preview.errorText', { reason: node.error_message || node.status }) }}
             </p>
+            <div
+              v-else-if="isLegacyBinaryOffice && (content?.raw_content || content?.content_text)"
+              class="ofc-legacy-wrap"
+            >
+              <div class="ofc-legacy-banner">
+                <q-icon name="info_outline" size="16px" />
+                <span>{{ t('library.office.legacyBanner') }}</span>
+              </div>
+              <article class="ofc-paper" :style="{ width: '794px', minHeight: '860px', padding: '56px 64px' }">
+                <div class="lb-pv__text ofc-paper__plain">{{ content?.raw_content || content?.content_text }}</div>
+              </article>
+            </div>
             <div v-else-if="content?.raw_content || content?.content_text" class="lb-pv__doc">
               <p v-if="!canEdit" class="lb-hint">{{ t('library.preview.textNote') }}</p>
               <div class="lb-pv__text">{{ content?.raw_content || content?.content_text }}</div>
@@ -270,17 +285,23 @@ import AppStatePanel from '../../../components/common/AppStatePanel.vue';
 import { confirm } from '../../../composables/useAppConfirm';
 import NoteEditor, { type NoteFormatAction } from '../../../components/knowledge/workbench/NoteEditor.vue';
 import NotePreview from '../../../components/knowledge/workbench/NotePreview.vue';
+import ExternalOfficeEditor from './ExternalOfficeEditor.vue';
+import OfficeSuiteWorkspace from './OfficeSuiteWorkspace.vue';
 import {
+  createDocumentOfficeSession,
   fetchDocumentAsset,
   getDocumentContent,
   openDocumentLocally,
+  saveDocumentAsset,
   updateDocumentContent,
+  type OfficeSessionResponse,
 } from '../../knowledge/api';
 import type { KnowledgeCollection, KnowledgeDocumentContent, VaultTreeNode } from '../../knowledge/types';
 import { fileSize, fullTime } from '../../mail/model';
 import { parseKratosApiError } from '../../../utils/kratosError';
-import { fileKind, isLocalLibrary, KIND_LABEL, localPathOf, mdHeadings, previewMode } from '../model';
-import { colLabel, officeKindOf, officeToHtml, officeToSheets, type OfficeSheet } from '../office';
+import { fileKind, hostedPathOf, isLocalLibrary, KIND_LABEL, localPathOf, mdHeadings, previewMode } from '../model';
+import { officeKindOf, type OfficeKind } from '../office';
+import { OFFICE_MIME } from '../officeSuite';
 
 const props = defineProps<{
   node: VaultTreeNode | null;
@@ -308,7 +329,7 @@ const emit = defineEmits<{
   convertMd: [];
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const $q = useQuasar();
 
 const content = ref<KnowledgeDocumentContent | null>(null);
@@ -321,8 +342,20 @@ const baseHash = ref('');
 const saving = ref(false);
 const opening = ref(false);
 const downloading = ref(false);
+const officeBlob = ref<Blob | null>(null);
+const officeEditing = ref(false);
+const officeDirty = ref(false);
+const officeSuiteRef = ref<InstanceType<typeof OfficeSuiteWorkspace> | null>(null);
+const externalOfficeSession = ref<OfficeSessionResponse | null>(null);
+const externalOfficeDirty = ref(false);
+const preferBuiltinOffice = ref(false);
 
 const kind = computed(() => fileKind(props.node?.name ?? ''));
+const officeKind = computed<OfficeKind | ''>(() => officeKindOf(props.node?.name ?? ''));
+const isExternalOfficeFile = computed(() =>
+  /\.(docx|doc|odt|rtf|docm|dotx|xlsx|xls|ods|xlsm|xltx|pptx|ppt|odp|pptm|potx)$/i.test(props.node?.name ?? ''),
+);
+const isLegacyBinaryOffice = computed(() => !officeKind.value && ['doc', 'xls', 'ppt'].includes(kind.value));
 const mode = computed(() => previewMode(kind.value));
 const isVideo = computed(() => /\.(mp4|mov|mkv|webm|avi)$/i.test(props.node?.name ?? ''));
 const local = computed(() => !!props.library && isLocalLibrary(props.library));
@@ -337,35 +370,35 @@ const isEditableTextFile = computed(() => {
 });
 const baseContent = computed(() => content.value?.raw_content || content.value?.content_text || '');
 const canEdit = computed(
-  () =>
-    isEditableTextFile.value &&
-    !officeHtml.value &&
-    !excelSheets.value.length &&
-    content.value !== null,
+  () => isEditableTextFile.value && !officeBlob.value && !externalOfficeSession.value && content.value !== null,
 );
+const canEditOffice = computed(() => !externalOfficeSession.value && !!officeBlob.value && !!officeKind.value);
 const canConvertEdit = computed(
   () => !isEditableTextFile.value && local.value && ['doc', 'xls', 'ppt', 'pdf'].includes(kind.value),
 );
 function onClickEdit() {
-  if (canEdit.value) {
+  if (canEditOffice.value) {
+    officeSuiteRef.value?.startEdit();
+  } else if (canEdit.value) {
     startEdit();
   } else if (canConvertEdit.value) {
     emit('convertMd');
   }
 }
 const dirty = computed(() => editing.value && draft.value !== baseContent.value);
+const anyDirty = computed(() => dirty.value || (officeEditing.value && officeDirty.value) || externalOfficeDirty.value);
 const statusLabel = computed(() => {
   const s = props.node?.status ?? '';
   return ['indexed', 'pending', 'indexing', 'error'].includes(s) ? t(`library.status.${s}`) : s || '—';
 });
 
-watch(dirty, (v) => emit('dirty', v));
+watch(anyDirty, (v) => emit('dirty', v));
 
-/** 标题栏里显示、可复制的完整位置：本机资料库是磁盘路径，团队资料库是「资料库 / 相对路径」。 */
+/** 标题栏里显示、可复制的完整位置：本机资料库是标准磁盘路径，系统托管库是规范库内逻辑路径（无多余空格）。 */
 const fullPath = computed(() => {
   if (!props.node) return '';
   if (localPath.value) return localPath.value;
-  return [props.library?.name ?? '', props.node.path.replace(/^\/+/, '')].filter(Boolean).join(' / ');
+  return hostedPathOf(props.library?.name ?? '', props.node.path || props.node.name);
 });
 
 /** PDF / 图片 / 音视频铺满预览区，不留内边距。 */
@@ -399,7 +432,24 @@ type PreviewAction = {
 
 const actions = computed<PreviewAction[]>(() => {
   const out: PreviewAction[] = [];
-  if (editing.value) {
+  if (officeEditing.value) {
+    out.push(
+      {
+        key: 'save',
+        icon: 'save',
+        label: t('library.office.saveFile'),
+        loading: saving.value,
+        disable: !officeDirty.value,
+        run: () => void officeSuiteRef.value?.saveNow(),
+      },
+      {
+        key: 'stop',
+        icon: 'edit_off',
+        label: t('library.office.exitEdit'),
+        run: () => void officeSuiteRef.value?.requestStopEdit(),
+      },
+    );
+  } else if (editing.value) {
     out.push(
       {
         key: 'save',
@@ -411,11 +461,15 @@ const actions = computed<PreviewAction[]>(() => {
       },
       { key: 'stop', icon: 'edit_off', label: t('library.preview.stopEdit'), run: () => void stopEdit() },
     );
-  } else if (canEdit.value || canConvertEdit.value) {
+  } else if (canEditOffice.value || canEdit.value || canConvertEdit.value) {
     out.push({
       key: 'edit',
       icon: 'edit',
-      label: canEdit.value ? t('library.preview.editHere') : t('library.preview.convertMd'),
+      label: canEditOffice.value
+        ? t('library.office.enterEdit')
+        : canEdit.value
+          ? t('library.preview.editHere')
+          : t('library.preview.convertMd'),
       loading: !!props.converting,
       disable: loading.value || !!props.converting,
       run: onClickEdit,
@@ -437,7 +491,12 @@ const actions = computed<PreviewAction[]>(() => {
       loading: downloading.value,
       run: () => void download(),
     },
-    { key: 'copy', icon: 'content_copy', label: t('library.preview.copyPath'), run: () => void copyPath() },
+    {
+      key: 'copy',
+      icon: 'content_copy',
+      label: local.value ? t('library.preview.copyPath') : t('library.preview.copyHostedPath'),
+      run: () => void copyPath(),
+    },
     { key: 'link', icon: 'link', label: t('library.preview.copyLink'), run: () => emit('copyLink') },
     {
       key: 'fav',
@@ -470,7 +529,7 @@ const actions = computed<PreviewAction[]>(() => {
 async function copyPath() {
   try {
     await copyToClipboard(fullPath.value);
-    $q.notify({ type: 'positive', message: t('library.preview.copied') });
+    $q.notify({ type: 'positive', message: t('library.preview.copiedPathDetail', { path: fullPath.value }) });
   } catch {
     $q.notify({ type: 'negative', message: t('library.preview.copyFailed') });
   }
@@ -493,18 +552,6 @@ function scrollToHeading(i: number) {
   el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-const officeHtml = ref('');
-const excelSheets = ref<OfficeSheet[]>([]);
-const activeSheet = ref(0);
-const sheetQuery = ref('');
-const currentSheet = computed(() => excelSheets.value[activeSheet.value] ?? null);
-const filteredSheetRows = computed(() => {
-  const s = currentSheet.value;
-  if (!s) return [];
-  const k = sheetQuery.value.trim().toLowerCase();
-  if (!k) return s.rows;
-  return s.rows.filter((row) => row.cells.some((c) => c.toLowerCase().includes(k)));
-});
 const zoomed = ref(false);
 
 // ---------- 可视化编辑器工具栏 + 分屏双向滚动同步 ----------
@@ -695,12 +742,13 @@ async function load() {
   const node = props.node;
   const seq = ++loadSeq;
   editing.value = false;
+  officeEditing.value = false;
+  officeDirty.value = false;
+  officeBlob.value = null;
+  externalOfficeSession.value = null;
+  externalOfficeDirty.value = false;
   content.value = null;
   loadError.value = '';
-  officeHtml.value = '';
-  excelSheets.value = [];
-  activeSheet.value = 0;
-  sheetQuery.value = '';
   zoomed.value = false;
   revokeAsset();
   if (!node?.doc_id) {
@@ -709,25 +757,29 @@ async function load() {
   }
   loading.value = true;
   try {
-    const office = officeKindOf(node.name);
-    if (office === 'xlsx') {
+    // 1. 优先尝试离线桌面级双引擎（ONLYOFFICE / Collabora Online WOPI）；未启用时无感降级到内置套件
+    if (isExternalOfficeFile.value && !preferBuiltinOffice.value) {
       try {
-        const { blob } = await fetchDocumentAsset(node.doc_id);
-        const sheets = await officeToSheets(blob);
-        if (seq === loadSeq && sheets.length) {
-          excelSheets.value = sheets;
+        const sess = await createDocumentOfficeSession(node.doc_id, {
+          lang: String(locale.value || 'zh-CN').startsWith('en') ? 'en' : 'zh-CN',
+          origin: typeof window !== 'undefined' ? window.location.origin : '',
+        });
+        if (seq === loadSeq && sess.available && (sess.provider === 'onlyoffice' || sess.provider === 'collabora')) {
+          externalOfficeSession.value = sess;
           return;
         }
       } catch {
-        // 往下走抽出来的文字
+        // 外部引擎暂不可达 -> 继续走下方内置 OfficeSuiteWorkspace 兜底
       }
-    } else if (office) {
-      // 先按原结构出；文件坏了 / 加密了就退回看抽出来的文字
+    }
+
+    const office = officeKindOf(node.name);
+    if (office) {
+      // 拉取原文件 ZIP 交给内置 Office 套件渲染与在线编辑；损坏或加密时自动退回抽取文本
       try {
         const { blob } = await fetchDocumentAsset(node.doc_id);
-        const html = await officeToHtml(office, blob);
-        if (seq === loadSeq && html) {
-          officeHtml.value = html;
+        if (seq === loadSeq && blob.size > 0) {
+          officeBlob.value = blob;
           return;
         }
       } catch {
@@ -751,19 +803,46 @@ async function load() {
       loading.value = false;
       if (pendingEdit) {
         pendingEdit = false;
-        if (canEdit.value) startEdit();
+        if (canEditOffice.value) officeSuiteRef.value?.startEdit();
+        else if (canEdit.value) startEdit();
       }
     }
   }
 }
 
-watch(() => props.node?.doc_id, load, { immediate: true });
+function onExternalOfficeFallback() {
+  preferBuiltinOffice.value = true;
+  void load();
+}
+
+function switchToBuiltinOffice() {
+  preferBuiltinOffice.value = true;
+  void load();
+}
+
+function switchToExternalOffice() {
+  preferBuiltinOffice.value = false;
+  void load();
+}
+
+watch(
+  () => props.node?.doc_id,
+  () => {
+    preferBuiltinOffice.value = false;
+    void load();
+  },
+  { immediate: true },
+);
 onBeforeUnmount(revokeAsset);
 defineExpose({ reload: load, startEdit });
 
 function startEdit() {
   if (loading.value) {
     pendingEdit = true;
+    return;
+  }
+  if (canEditOffice.value) {
+    officeSuiteRef.value?.startEdit();
     return;
   }
   if (!canEdit.value) return;
@@ -804,6 +883,36 @@ async function save() {
       type: res.conflict ? 'warning' : 'positive',
       message: t(res.conflict ? 'library.preview.savedConflict' : 'library.preview.saved'),
     });
+    emit('saved');
+  } catch (e) {
+    $q.notify({ type: 'negative', message: parseKratosApiError(e).message });
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function onOfficeParseError() {
+  const node = props.node;
+  officeBlob.value = null;
+  if (!node?.doc_id) return;
+  try {
+    const c = await getDocumentContent(node.doc_id);
+    if (props.node?.doc_id === node.doc_id) {
+      content.value = c;
+      baseHash.value = c.base_hash;
+    }
+  } catch {
+    loadError.value = t('library.preview.loadFailed');
+  }
+}
+
+async function saveOfficeBlob(nextBlob: Blob) {
+  if (!props.node || !officeKind.value || saving.value) return;
+  saving.value = true;
+  try {
+    await saveDocumentAsset(props.node.doc_id, nextBlob, OFFICE_MIME[officeKind.value]);
+    officeSuiteRef.value?.markSavedClean();
+    $q.notify({ type: 'positive', message: t('library.preview.saved') });
     emit('saved');
   } catch (e) {
     $q.notify({ type: 'negative', message: parseKratosApiError(e).message });

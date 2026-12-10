@@ -99,6 +99,22 @@ CREATE TABLE IF NOT EXISTS office_mail_blocked (
   "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY ("user_id", "address")
 );
+-- 镜像 20261383_office_mail_contacts_and_bcc.sql
+ALTER TABLE office_mail_messages ADD COLUMN IF NOT EXISTS "bcc_addrs" TEXT NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS office_mail_contacts (
+  "id"           TEXT PRIMARY KEY,
+  "workspace_id" TEXT NOT NULL DEFAULT '',
+  "user_id"      TEXT NOT NULL,
+  "name"         TEXT NOT NULL DEFAULT '',
+  "address"      TEXT NOT NULL,
+  "company"      TEXT NOT NULL DEFAULT '',
+  "group_name"   TEXT NOT NULL DEFAULT '',
+  "note"         TEXT NOT NULL DEFAULT '',
+  "starred"      BOOLEAN NOT NULL DEFAULT FALSE,
+  "created_at"   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updated_at"   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE ("user_id", "address")
+);
 
 CREATE TABLE IF NOT EXISTS office_mail_attachments (
   "id"                TEXT PRIMARY KEY,
@@ -143,6 +159,54 @@ CREATE TABLE IF NOT EXISTS office_task_files (
   "created_at"   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_office_task_files_task ON office_task_files ("task_id", "created_at");
+
+-- 镜像 20261381_office_projects.sql
+CREATE TABLE IF NOT EXISTS office_projects (
+  "id"                  TEXT PRIMARY KEY,
+  "workspace_id"        TEXT NOT NULL DEFAULT 'default',
+  "user_id"             TEXT NOT NULL,
+  "code"                TEXT NOT NULL DEFAULT '',
+  "name"                TEXT NOT NULL,
+  "category"            TEXT NOT NULL DEFAULT 'product_rd',
+  "stage"               TEXT NOT NULL DEFAULT 'active',
+  "health"              TEXT NOT NULL DEFAULT 'on_track',
+  "priority"            TEXT NOT NULL DEFAULT 'normal',
+  "goal"                TEXT NOT NULL DEFAULT '',
+  "risk_note"           TEXT NOT NULL DEFAULT '',
+  "company_id"          TEXT NOT NULL DEFAULT '',
+  "company_name"        TEXT NOT NULL DEFAULT '',
+  "owner_kind"          TEXT NOT NULL DEFAULT 'me',
+  "owner_id"            TEXT NOT NULL DEFAULT '',
+  "owner_name"          TEXT NOT NULL DEFAULT '',
+  "coding_project_name" TEXT NOT NULL DEFAULT '',
+  "repo_path"           TEXT NOT NULL DEFAULT '',
+  "progress_pct"        INTEGER NOT NULL DEFAULT 0,
+  "start_date"          TIMESTAMPTZ,
+  "target_date"         TIMESTAMPTZ,
+  "completed_at"        TIMESTAMPTZ,
+  "created_at"          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updated_at"          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_office_projects_user_stage ON office_projects ("user_id", "stage", "updated_at" DESC);
+CREATE TABLE IF NOT EXISTS office_project_milestones (
+  "id"          TEXT PRIMARY KEY,
+  "project_id"  TEXT NOT NULL REFERENCES office_projects("id") ON DELETE CASCADE,
+  "user_id"     TEXT NOT NULL,
+  "title"       TEXT NOT NULL,
+  "target_date" TIMESTAMPTZ,
+  "done"        BOOLEAN NOT NULL DEFAULT FALSE,
+  "done_at"     TIMESTAMPTZ,
+  "sort_order"  INTEGER NOT NULL DEFAULT 0,
+  "created_at"  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_office_project_milestones_proj ON office_project_milestones ("project_id", "sort_order", "created_at");
+CREATE TABLE IF NOT EXISTS office_project_seeds (
+  "user_id"      TEXT PRIMARY KEY,
+  "seeded_at"    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "seed_version" INTEGER NOT NULL DEFAULT 1
+);
+ALTER TABLE office_tasks ADD COLUMN IF NOT EXISTS "project_id" TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_office_tasks_project ON office_tasks ("user_id", "project_id");
 `)
 	if err != nil {
 		t.Fatalf("create office mail mirror DDL: %v", err)
