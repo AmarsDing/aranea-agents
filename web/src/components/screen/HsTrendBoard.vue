@@ -1,16 +1,15 @@
 <template>
-  <section class="hs-panel hs-trend">
-    <header class="hs-head">
-      <span class="hs-head__icon hs-head__icon--ai" aria-hidden="true">
-        <HsIcon name="trend" :size="15" />
-      </span>
-      <h2 class="hs-head__title">{{ t('harnessScreen.trend.title') }}</h2>
-      <span class="hs-head__tag">{{ t(hourly ? 'harnessScreen.trend.hourly' : 'harnessScreen.trend.daily') }}</span>
-      <RouterLink v-if="to" :to="to" class="hs-pill-link hs-head__link">
+  <AppGlassPanel :title="t('harnessScreen.trend.title')" icon="trend" tone="ai" class="hs-panel hs-trend">
+    <template #header>
+      <span class="ui-pill ui-pill--xs">{{ t(hourly ? 'harnessScreen.trend.hourly' : 'harnessScreen.trend.daily') }}</span>
+    </template>
+    <template #actions>
+      <RouterLink v-if="to" :to="to" class="ui-pill-btn ui-pill-btn--sm">
         <span>{{ t('harnessScreen.detail') }}</span>
-        <HsIcon name="chevron_right" :size="13" />
+        <AppIcon name="chevron_right" :size="13" />
       </RouterLink>
-    </header>
+    </template>
+
     <div v-if="!labels.length" class="hs-empty">{{ t('harnessScreen.trend.empty') }}</div>
     <HsChart
       v-else
@@ -19,14 +18,15 @@
       :deps="[labels, calls, costsUsd]"
       :label="t('harnessScreen.trend.title')"
     />
-  </section>
+  </AppGlassPanel>
 </template>
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
+import AppGlassPanel from '../common/AppGlassPanel.vue';
+import AppIcon from '../common/AppIcon.vue';
 import HsChart from './HsChart.vue';
-import HsIcon from './HsIcon.vue';
 import { trendOption } from './hsCharts';
 
 const props = defineProps<{ labels: string[]; calls: number[]; costsUsd: number[]; hourly: boolean; to?: string }>();

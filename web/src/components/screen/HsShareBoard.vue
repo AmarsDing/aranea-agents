@@ -1,40 +1,31 @@
 <template>
-  <section class="hs-panel hs-share">
-    <header class="hs-head">
-      <span class="hs-head__icon" aria-hidden="true">
-        <HsIcon name="donut_large" :size="15" />
-      </span>
-      <h2 class="hs-head__title">{{ t('harnessScreen.share.title') }}</h2>
-      <span v-if="rows.length" class="hs-head__tag">{{
+  <AppGlassPanel :title="t('harnessScreen.share.title')" icon="donut_large" tone="accent" class="hs-panel hs-share">
+    <template #header>
+      <span v-if="rows.length" class="ui-pill ui-pill--xs">{{
         t(byCost ? 'harnessScreen.share.byCost' : 'harnessScreen.share.byTokens')
       }}</span>
-      <div class="hs-seg hs-seg--sm hs-head__tail" role="radiogroup" :aria-label="t('harnessScreen.share.title')">
-        <button
-          type="button"
-          role="radio"
-          class="hs-seg__btn"
-          :class="{ 'hs-seg__btn--active': mode === 'model' }"
-          :aria-checked="mode === 'model'"
-          @click="$emit('update:mode', 'model')"
-        >
-          {{ t('harnessScreen.share.model') }}
-        </button>
-        <button
-          type="button"
-          role="radio"
-          class="hs-seg__btn"
-          :class="{ 'hs-seg__btn--active': mode === 'agent' }"
-          :aria-checked="mode === 'agent'"
-          @click="$emit('update:mode', 'agent')"
-        >
-          {{ t('harnessScreen.share.agent') }}
-        </button>
-      </div>
-      <RouterLink v-if="to" :to="to" class="hs-pill-link hs-head__link">
+    </template>
+    <template #actions>
+      <q-btn-toggle
+        class="ui-seg--sm"
+        :model-value="mode"
+        dense
+        no-caps
+        unelevated
+        toggle-color="primary"
+        :options="[
+          { label: t('harnessScreen.share.model'), value: 'model' },
+          { label: t('harnessScreen.share.agent'), value: 'agent' },
+        ]"
+        :aria-label="t('harnessScreen.share.title')"
+        @update:model-value="(v) => $emit('update:mode', v)"
+      />
+      <RouterLink v-if="to" :to="to" class="ui-pill-btn ui-pill-btn--sm">
         <span>{{ t('harnessScreen.detail') }}</span>
-        <HsIcon name="chevron_right" :size="13" />
+        <AppIcon name="chevron_right" :size="13" />
       </RouterLink>
-    </header>
+    </template>
+
     <div v-if="!rows.length" class="hs-empty">{{ t('harnessScreen.share.empty') }}</div>
     <div v-else class="hs-share__body">
       <div class="hs-share__donut">
@@ -45,7 +36,7 @@
         </div>
       </div>
       <ol class="hs-share__list">
-        <li v-for="(r, i) in rows" :key="r.key" class="hs-share__row">
+        <li v-for="(r, i) in rows" :key="r.key" class="hs-share__row ui-tile">
           <i class="hs-dot" :class="`hs-dot--${(i % 6) + 1}`" aria-hidden="true" />
           <span class="hs-share__name" :title="r.label">{{ r.label }}</span>
           <span class="hs-share__pct hs-num">{{ pct(r.share) }}</span>
@@ -55,20 +46,21 @@
           <span class="hs-share__meta hs-num">{{
             t('harnessScreen.share.meta', { tokens: r.tokens, calls: r.calls })
           }}</span>
-          <span class="hs-share__bar" aria-hidden="true">
+          <span class="hs-share__bar ui-meter" aria-hidden="true">
             <i :class="`hs-fill hs-fill--${(i % 6) + 1}`" :style="{ width: `${Math.max(r.share * 100, 1)}%` }" />
           </span>
         </li>
       </ol>
     </div>
-  </section>
+  </AppGlassPanel>
 </template>
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
+import AppGlassPanel from '../common/AppGlassPanel.vue';
+import AppIcon from '../common/AppIcon.vue';
 import HsChart from './HsChart.vue';
-import HsIcon from './HsIcon.vue';
 import { donutOption } from './hsCharts';
 import type { HsShareRow } from './hsTypes';
 

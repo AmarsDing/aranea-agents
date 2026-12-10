@@ -25,7 +25,7 @@
           @projects="(stage, event, health) => openProjects(stage, event, '', health)"
         />
 
-        <section class="kb-canvas kb-glass" :aria-label="t('company.overview.organization')">
+        <section class="kb-canvas ui-glass" :aria-label="t('company.overview.organization')">
           <p v-if="status === 'error'" class="kb-note kb-note--danger" role="alert">{{ t('company.loadFailed') }}</p>
           <p v-else-if="status === 'loading'" class="kb-note" role="status">{{ t('company.loading') }}</p>
           <template v-else>
@@ -59,7 +59,7 @@
       <div class="kb-board-side">
         <BoardAttention
           v-if="status === 'ok' && previewLane"
-          class="kb-glass"
+          class="ui-glass"
           :lane="previewLane"
           :items="queueItems[previewLane]"
           :active="previewItem"

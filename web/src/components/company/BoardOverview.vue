@@ -1,7 +1,7 @@
 <template>
   <aside class="kb-overview" :aria-label="t('company.overview.summary')">
     <!-- 1. 普通用户视角：我的待办、待拍板审批、优先级与截止日期 -->
-    <BoardGlassCard
+    <AppGlassPanel
       :title="t('company.command.userView')"
       :heading-id="`${headingId}-you`"
       icon="assignment_ind"
@@ -11,25 +11,25 @@
     >
       <template #actions>
         <router-link
-          class="kb-dock-btn kb-dock-btn--xs"
+          class="ui-orb-btn ui-orb-btn--xs"
           :to="{ name: 'workbench' }"
           :aria-label="t('menu.cockpit')"
         >
-          <BoardIcon name="open_in_new" :size="14" />
+          <AppIcon name="open_in_new" :size="14" />
           <q-tooltip>{{ t('menu.cockpit') }}</q-tooltip>
         </router-link>
       </template>
 
       <div class="kb-personal-counters">
-        <button type="button" class="kb-counter-pill" @click="emit('queue', 'waiting', $event)">
+        <button type="button" class="kb-counter-pill ui-tile ui-tile--interactive" @click="emit('queue', 'waiting', $event)">
           <span>{{ t('company.loop.waiting') }}</span>
           <strong class="kb-mono kb-text--warn">{{ queueValue('waiting') }}</strong>
         </button>
-        <button type="button" class="kb-counter-pill" @click="emit('queue', 'review', $event)">
+        <button type="button" class="kb-counter-pill ui-tile ui-tile--interactive" @click="emit('queue', 'review', $event)">
           <span>{{ t('company.loop.review') }}</span>
           <strong class="kb-mono kb-text--accent">{{ queueValue('review') }}</strong>
         </button>
-        <router-link class="kb-counter-pill" :to="{ name: 'tasks' }">
+        <router-link class="kb-counter-pill ui-tile ui-tile--interactive" :to="{ name: 'tasks' }">
           <span>{{ t('company.command.personalTodoCount') }}</span>
           <strong class="kb-mono">{{ personalTodoTotal }}</strong>
         </router-link>
@@ -42,7 +42,7 @@
           :key="item.id"
           :to="item.to"
           :type="item.to ? undefined : 'button'"
-          class="kb-inbox-pick"
+          class="kb-inbox-pick ui-tile ui-tile--interactive"
           :data-todo="item.rawId"
           @click="!item.to && item.lane && emit('item', item.lane, item.rawId, $event)"
         >
@@ -70,10 +70,10 @@
           {{ t('company.attention.empty') }}
         </p>
       </div>
-    </BoardGlassCard>
+    </AppGlassPanel>
 
     <!-- 2. 项目负责人 & 管理者双模面板：排期偏差阻塞 ↔ 部门工作负载 -->
-    <BoardGlassCard
+    <AppGlassPanel
       :title="opsTab === 'project' ? t('company.command.projectView') : t('company.command.managerView')"
       :heading-id="`${headingId}-ops`"
       :icon="opsTab === 'project' ? 'view_timeline' : 'groups'"
@@ -82,7 +82,7 @@
       class="kb-overview__panel"
     >
       <template #actions>
-        <div class="kb-seg-switch" role="tablist">
+        <div class="ui-seg ui-seg--sm" role="tablist">
           <button
             type="button"
             role="tab"
@@ -109,7 +109,7 @@
           <router-link
             v-for="project in focusProjects"
             :key="project.id"
-            class="kb-ops-row"
+            class="kb-ops-row ui-tile ui-tile--interactive"
             :to="{ name: 'projects', query: { project: project.id } }"
           >
             <span class="kb-ops-row__main">
@@ -137,7 +137,7 @@
             v-for="dept in topDepartments"
             :key="`${dept.companyId}:${dept.deptId}`"
             type="button"
-            class="kb-ops-row"
+            class="kb-ops-row ui-tile ui-tile--interactive"
             @click="emit('selectNode', `dept:${dept.companyId}:${dept.deptId}`)"
           >
             <span class="kb-ops-row__main">
@@ -157,10 +157,10 @@
         </div>
         <p v-else class="kb-overview__state">{{ t('company.command.noDepts') }}</p>
       </template>
-    </BoardGlassCard>
+    </AppGlassPanel>
 
     <!-- 3. 风险预警中心（真实项目风险 + 卡住交办 + 失败 Agent + 预算/调用异常） -->
-    <BoardGlassCard
+    <AppGlassPanel
       :title="t('company.command.riskView')"
       :heading-id="`${headingId}-risk`"
       icon="warning_amber"
@@ -170,7 +170,7 @@
       <template #actions>
         <button
           type="button"
-          class="kb-mini-tag kb-mini-tag--danger kb-mono"
+          class="ui-pill ui-pill--xs ui-pill--danger kb-mono"
           :aria-label="t('company.overview.openRisks')"
           @click="emit('risks', $event)"
         >
@@ -197,10 +197,10 @@
       <p v-else class="kb-overview__state" role="status">
         {{ t('company.command.noRisks') }}
       </p>
-    </BoardGlassCard>
+    </AppGlassPanel>
 
     <!-- 4. AI 系统视角：智能遥测与诊断分析建议 -->
-    <BoardGlassCard
+    <AppGlassPanel
       :title="t('company.command.aiView')"
       :heading-id="`${headingId}-ai`"
       icon="auto_awesome"
@@ -210,11 +210,11 @@
     >
       <template #actions>
         <router-link
-          class="kb-dock-btn kb-dock-btn--xs"
+          class="ui-orb-btn ui-orb-btn--xs"
           :to="{ name: 'usage-events' }"
           :aria-label="t('company.overview.openUsage')"
         >
-          <BoardIcon name="open_in_new" :size="14" />
+          <AppIcon name="open_in_new" :size="14" />
           <q-tooltip>{{ t('company.overview.openUsage') }}</q-tooltip>
         </router-link>
       </template>
@@ -264,7 +264,7 @@
           </div>
         </dl>
       </details>
-    </BoardGlassCard>
+    </AppGlassPanel>
   </aside>
 </template>
 
@@ -272,9 +272,9 @@
 import { computed, ref, useId, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { RouteLocationRaw } from 'vue-router';
+import AppGlassPanel from '../common/AppGlassPanel.vue';
+import AppIcon from '../common/AppIcon.vue';
 import OverviewSparkline from '../overview/OverviewSparkline.vue';
-import BoardGlassCard from './BoardGlassCard.vue';
-import BoardIcon from './BoardIcon.vue';
 import type {
   AiDiagnosticInsight,
   CommandPerspective,

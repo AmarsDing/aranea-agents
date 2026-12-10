@@ -1,0 +1,652 @@
+// 全站唯一公共 UI 组件与控件样式体系（Apple 圆润液态磨砂玻璃 · Blueprint 皮肤）。
+// 设计原则：
+//   1. 所有 UI 组件（卡片/面板/微光内嵌格/紧凑标题栏/圆形图标座/进度槽/状态胶囊/浮层弹框）
+//      与所有基础控件（q-btn / q-btn--round / q-btn-toggle / q-field / q-select / q-tabs / q-chip / q-badge / q-menu / q-dialog）
+//      均在本文件统一赋形，单页样式只负责网格排版与业务尺寸，禁止单页重造材质与按钮体系。
+//   2. 严格遵循 AGENTS.md §6：零裸色值（只走 --nt-* 令牌）、圆角仅 6/8/12/999px、
+//      表格/代码块保留 --nt-data-bg 可读背板、eco 节能档统一降级实底并停掉模糊与光晕。
+
+// ——— 1. 公共细线矢量图标与旋转动效 ———
+.ui-svg-ic
+  flex: none
+  display: block
+
+@keyframes ui-spin
+  to
+    transform: rotate(360deg)
+
+.ui-svg-ic--spin
+  animation: ui-spin 0.9s linear infinite
+
+html[data-motion='reduced'] .ui-svg-ic--spin
+  animation: none
+
+// ——— 2. 统一语义色调变量映射 ———
+.ui-tone--accent
+  --ui-tone: var(--nt-accent)
+.ui-tone--data
+  --ui-tone: var(--nt-accent-2)
+.ui-tone--run
+  --ui-tone: var(--nt-run)
+.ui-tone--warn
+  --ui-tone: var(--nt-warn)
+.ui-tone--success,
+.ui-tone--ok
+  --ui-tone: var(--nt-success)
+.ui-tone--danger
+  --ui-tone: var(--nt-danger)
+.ui-tone--ai
+  --ui-tone: var(--nt-ai)
+.ui-tone--info
+  --ui-tone: var(--nt-info)
+.ui-tone--neutral
+  --ui-tone: var(--nt-text-2)
+
+// ——— 3. 全站一级面板与卡片：三段烟熏深海蓝通透液态磨砂玻璃 + 双斜面高光 ———
+$ui-glass-surfaces: '.ui-glass, .q-card:not(.app-dialog--drawer):not(.app-dialog--maximized), .app-glass-panel, .app-pane-card, .app-page-toolbar, .app-registry-panel, .app-registry-card, .app-metrics-card, .apm-stat-card, .app-state-panel, .ui-bento-card, .hs-panel, .hs-kpi.ov-tile, .kb-glass, .kb-board-glass, .kb-workbench .kb-glass, .today-panel, .today-sum__card, .cc-panel, .sch-panel, .ml-panel, .ml-read__dock, .lb-panel, .ar-panel, .ar-card, .bz-panel, .op-panel, .op-kpi, .cap-card, .cap-stats, .cx-guide, .a2a-panel, .mem-card, .kbv-panel, .kbv-gov__card, .sys-card, .ceo-biz-card, .ceo-graph-panel, .ov-verdict, .ov-lane, .ov-red__group, .ov-trend__panel, .ov-tile, .ntf-panel, .qm-panel, .catalog-card, .graph-card:not(.graph-card--add), .agent-card, .team-card, .position-card, .taxonomy-industry-card, .monitor-card'
+
+html:root body
+  #{$ui-glass-surfaces}
+    background: var(--nt-glass-surface)
+    -webkit-backdrop-filter: var(--nt-glass-filter)
+    backdrop-filter: var(--nt-glass-filter)
+    border: 1px solid var(--nt-glass-rim)
+    border-radius: var(--nt-radius-l)
+    box-shadow: var(--nt-glass-bevel)
+    transition: border-color var(--nt-transition), box-shadow var(--nt-transition), background var(--nt-transition), transform var(--nt-transition)
+
+  // 全圆角胶囊容器（如悬浮动作舱、顶部指挥胶囊栏）
+  .ui-glass--pill,
+  .kb-glass--pill,
+  .ml-read__dock
+    border-radius: var(--nt-radius-pill)
+
+  // 聚焦高亮与可交互悬停态
+  .ui-glass--focused,
+  .kb-glass--focused,
+  .cap-card--selected,
+  .app-registry-card--selected,
+  .graph-card--selected,
+  .catalog-card.catalog-card--selected
+    border-color: color-mix(in srgb, var(--ui-tone, var(--kb-tone, var(--nt-accent))) 62%, var(--nt-glass-border))
+    box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ui-tone, var(--kb-tone, var(--nt-accent))) 36%, var(--nt-glass-highlight)), inset 0 -1px 1px color-mix(in srgb, var(--nt-shell) 55%, transparent), var(--nt-glow-soft), var(--nt-shadow-depth)
+
+  .ui-glass--interactive:hover,
+  .kb-glass--interactive:hover,
+  .cap-card:hover,
+  .ar-card:hover,
+  .app-registry-card--clickable:hover,
+  .apm-stat-card--clickable:hover,
+  .ov-tile--clickable:hover,
+  .hs-kpi.ov-tile--clickable:hover
+    border-color: color-mix(in srgb, var(--nt-accent) 52%, var(--nt-glass-border))
+    box-shadow: inset 0 1px 1px color-mix(in srgb, var(--nt-accent) 30%, var(--nt-glass-highlight)), inset 0 -1px 1px color-mix(in srgb, var(--nt-shell) 55%, transparent), var(--nt-glow-soft), var(--nt-shadow-depth)
+    transform: translateY(-1px)
+
+  // 嵌套子卡片自动降级为 180deg 微光内嵌块（同心圆角 8px，不叠加第二层 backdrop-filter）
+  :is(.ui-glass, .q-card, .app-dialog, .hs-panel, .op-panel, .today-panel, .sys-card, .kb-glass, .kbv-panel, .ar-panel, .bz-panel, .ml-panel, .lb-panel, .cc-panel, .sch-panel) :is(.q-card, .ov-tile, .sys-card, .apm-stat-card, .ntf-card, .qm-card)
+    background: var(--nt-tile-surface)
+    -webkit-backdrop-filter: none
+    backdrop-filter: none
+    border-color: var(--nt-tile-rim)
+    border-radius: var(--nt-radius-m)
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+
+  // 数据密集表格与日志背板（AGENTS.md §6 #1/#9：内部表格保留近不透明 --nt-data-bg 保对比度，外框配磨砂高光细边）
+  .q-table__container,
+  .app-registry-table-shell,
+  .app-data-table-shell
+    background: var(--nt-data-bg)
+    border: 1px solid var(--nt-glass-rim)
+    border-radius: var(--nt-radius-l)
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
+
+// ——— 4. 公共微光内嵌格 / 条目小卡（.ui-tile） ———
+html:root body
+  .ui-tile
+    background: var(--nt-tile-surface)
+    border: 1px solid var(--nt-tile-rim)
+    border-radius: var(--nt-radius-m)
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-glass-highlight) 82%, transparent)
+    transition: background var(--nt-transition), border-color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
+
+  .ui-tile--live
+    border-color: color-mix(in srgb, var(--ui-tone, var(--nt-accent)) 34%, var(--nt-glass-border))
+    background: linear-gradient(180deg, color-mix(in srgb, var(--ui-tone, var(--nt-accent)) 12%, transparent), color-mix(in srgb, var(--nt-text-0) 3%, transparent))
+
+  .ui-tile--missing
+    border-color: color-mix(in srgb, var(--nt-border-1) 78%, transparent)
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 5%, transparent), color-mix(in srgb, var(--nt-text-0) 1.5%, transparent))
+
+  .ui-tile--spotlight
+    border-color: color-mix(in srgb, var(--ui-tone, var(--nt-accent)) 44%, var(--nt-glass-border))
+    background: linear-gradient(165deg, color-mix(in srgb, var(--ui-tone, var(--nt-accent)) 15%, transparent), color-mix(in srgb, var(--nt-shell) 46%, transparent))
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ui-tone, var(--nt-accent)) 28%, var(--nt-glass-highlight))
+
+  .ui-tile--interactive
+    cursor: pointer
+
+    &:hover
+      border-color: color-mix(in srgb, var(--nt-accent) 48%, var(--nt-glass-border))
+      background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 15%, transparent), var(--nt-accent-soft))
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 26%, var(--nt-glass-highlight)), var(--nt-glow-soft)
+      transform: translateY(-1px)
+
+// ——— 5. 公共紧凑单行面板标题栏与圆形语义图标座（AGENTS.md §6 #21：总高 32–38px） ———
+html:root body
+  .ui-panel-head
+    position: relative
+    display: flex
+    align-items: center
+    justify-content: space-between
+    gap: var(--nt-space-2)
+    min-width: 0
+    min-height: 32px
+    padding-bottom: 8px
+    margin-bottom: 10px
+    flex-shrink: 0
+
+    &::after
+      content: ''
+      position: absolute
+      inset: auto 0 0 0
+      height: 1px
+      background: linear-gradient(90deg, color-mix(in srgb, var(--nt-border-2) 78%, transparent), color-mix(in srgb, var(--nt-border-1) 42%, transparent) 68%, transparent)
+      pointer-events: none
+
+  .ui-panel-head--flush
+    margin-bottom: 0
+
+  .ui-panel-head__main
+    display: flex
+    align-items: center
+    gap: var(--nt-space-2)
+    min-width: 0
+    flex: 1 1 auto
+
+  .ui-panel-head__actions
+    display: inline-flex
+    align-items: center
+    gap: var(--nt-space-2)
+    flex-shrink: 0
+    margin-left: auto
+
+  .ui-panel-title
+    margin: 0
+    font-size: var(--nt-fs-panel)
+    font-weight: 700
+    line-height: 1.35
+    color: var(--nt-text-0)
+    white-space: nowrap
+    overflow: hidden
+    text-overflow: ellipsis
+
+  // 圆形磨砂语义图标徽章座（28px 标准 / 26px 紧凑 / 32px 醒目）
+  .ui-medallion,
+  .cap-card__icon,
+  .ov-section-head__icon,
+  .ov-lane__seat
+    display: inline-grid
+    place-items: center
+    flex: none
+    width: 28px
+    height: 28px
+    border-radius: var(--nt-radius-pill)
+    border: 1px solid color-mix(in srgb, var(--ui-tone, var(--kb-tone, var(--nt-accent))) 42%, var(--nt-glass-border))
+    background: linear-gradient(180deg, color-mix(in srgb, var(--ui-tone, var(--kb-tone, var(--nt-accent))) 24%, transparent), color-mix(in srgb, var(--ui-tone, var(--kb-tone, var(--nt-accent))) 8%, transparent))
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ui-tone, var(--kb-tone, var(--nt-accent))) 30%, var(--nt-glass-highlight))
+    color: var(--ui-tone, var(--kb-tone, var(--nt-accent)))
+
+  .ui-medallion--sm
+    width: 26px
+    height: 26px
+
+  .ui-medallion--lg,
+  .cap-card__icon,
+  .ov-section-head__icon
+    width: 32px
+    height: 32px
+
+// ——— 6. 全站按钮体系（q-btn / 圆形触感按钮 .ui-orb-btn / 胶囊按钮 .ui-pill-btn） ———
+html:root body
+  // 主按钮（Primary / Accent）：180deg 冰青通透磨砂 + 高光描边
+  .q-btn.bg-primary:not(.q-btn--outline):not(.q-btn--flat),
+  .q-btn.bg-accent:not(.q-btn--outline):not(.q-btn--flat),
+  .chat-primary-btn:not(.q-btn--outline):not(.q-btn--flat),
+  .app-btn-primary:not(.q-btn--outline):not(.q-btn--flat),
+  .ui-pill-btn--primary
+    background: var(--nt-seg-active-surface) !important
+    border: 1px solid var(--nt-seg-active-rim)
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 36%, var(--nt-glass-highlight)), var(--nt-glow-soft)
+    color: var(--button-primary-text, var(--nt-accent)) !important
+    font-weight: 600
+
+    &:not(.disabled):not(:disabled):hover
+      background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 36%, transparent), var(--button-primary-hover)) !important
+      border-color: var(--button-primary-border-hover, var(--nt-accent))
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 44%, var(--nt-glass-highlight)), var(--nt-glow-accent)
+      transform: translateY(-1px)
+
+  // 次要线框与扁平按钮：180deg 微光磨砂面 + 细腻边线
+  .q-btn.q-btn--outline:not(.q-btn--round),
+  .q-btn.q-btn--flat:not(.q-btn--round):not(.q-tab):not(.text-primary):not(.text-negative):not(.text-positive):not(.text-warning):not(.text-accent)
+    background: var(--nt-orb-surface)
+    border: 1px solid color-mix(in srgb, var(--nt-border-1) 88%, transparent)
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+    color: var(--nt-text-1)
+
+    &::before
+      border: 0
+      box-shadow: none
+
+    &:not(.disabled):not(:disabled):hover
+      background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 20%, transparent), var(--nt-accent-soft))
+      border-color: var(--nt-accent-border)
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 28%, var(--nt-glass-highlight)), var(--nt-glow-soft)
+      color: var(--nt-text-0)
+      transform: translateY(-1px)
+
+  // 胶囊圆角按钮（<q-btn rounded> 与 .ui-pill-btn）
+  .q-btn.q-btn--rounded
+    border-radius: var(--nt-radius-pill)
+
+  .ui-pill-btn
+    display: inline-flex
+    align-items: center
+    justify-content: center
+    gap: 5px
+    flex-shrink: 0
+    height: 30px
+    padding: 0 var(--nt-space-3)
+    border-radius: var(--nt-radius-pill)
+    border: 1px solid var(--nt-orb-rim)
+    background: var(--nt-orb-surface)
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+    color: var(--nt-text-1)
+    font-family: inherit
+    font-size: var(--nt-fs-caption)
+    font-weight: 600
+    white-space: nowrap
+    text-decoration: none
+    cursor: pointer
+    transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
+
+    &:hover:not(:disabled)
+      background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 22%, transparent), var(--nt-accent-soft))
+      border-color: var(--nt-accent-border)
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 30%, var(--nt-glass-highlight)), var(--nt-glow-soft)
+      color: var(--nt-text-0)
+      transform: translateY(-1px)
+
+    &:active:not(:disabled)
+      transform: translateY(1px) scale(0.98)
+
+    &:disabled
+      opacity: 0.48
+      cursor: not-allowed
+
+  .ui-pill-btn--sm
+    height: 24px
+    padding: 0 9px
+    gap: 3px
+    font-size: var(--nt-fs-micro)
+
+  .ui-pill-btn--warn
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 22%, transparent), color-mix(in srgb, var(--nt-warn) 8%, transparent))
+    border-color: color-mix(in srgb, var(--nt-warn) 48%, transparent)
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-warn) 28%, var(--nt-glass-highlight))
+    color: var(--nt-warn)
+
+    &:hover:not(:disabled)
+      background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 30%, transparent), color-mix(in srgb, var(--nt-warn) 14%, transparent))
+      border-color: var(--nt-warn)
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-warn) 36%, var(--nt-glass-highlight)), var(--nt-glow-warn)
+      color: var(--nt-warn)
+
+  .ui-pill-btn--danger
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-danger) 20%, transparent), color-mix(in srgb, var(--nt-danger) 7%, transparent))
+    border-color: color-mix(in srgb, var(--nt-danger) 46%, transparent)
+    color: var(--nt-danger)
+
+  // 圆形触感玻璃图标按钮（全局 q-btn--round + .ui-orb-btn + 邮件 .ml-dock-btn 同源统一；输入框内部后缀图标除外）
+  .q-btn.q-btn--round:not(.q-field__focusable-action),
+  .ui-orb-btn,
+  .ml-dock-btn
+    display: inline-flex
+    flex: none
+    align-items: center
+    justify-content: center
+    width: 34px
+    min-width: 34px
+    height: 34px
+    min-height: 34px
+    padding: 0
+    border-radius: var(--nt-radius-pill)
+    border: 1px solid var(--nt-orb-rim)
+    background: var(--nt-orb-surface)
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+    color: var(--nt-text-1)
+    text-decoration: none
+    cursor: pointer
+    transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
+
+    &::before
+      border: 0
+      box-shadow: none
+
+    &:hover:not(.disabled):not(:disabled)
+      background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 24%, transparent), var(--nt-accent-soft))
+      border-color: var(--nt-accent-border)
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 32%, var(--nt-glass-highlight)), var(--nt-glow-soft)
+      color: var(--nt-accent)
+      transform: translateY(-1px)
+
+    &:active:not(.disabled):not(:disabled)
+      transform: translateY(1px) scale(0.96)
+      background: var(--nt-accent-hover)
+
+    &:disabled,
+    &.disabled
+      opacity: 0.45
+      cursor: not-allowed
+
+  // 输入框/选择器内部后缀圆钮保持轻量无框，不挤压输入文字
+  .q-field__marginal .q-btn.q-btn--round
+    width: 26px
+    min-width: 26px
+    height: 26px
+    min-height: 26px
+    border-radius: var(--nt-radius-pill)
+    background: transparent
+    border-color: transparent
+    box-shadow: none
+
+    &:hover:not(.disabled)
+      background: var(--nt-tile-hover)
+      border-color: transparent
+      box-shadow: none
+      transform: none
+
+  .q-btn.q-btn--round.q-btn--dense:not(.q-field__focusable-action),
+  .ui-orb-btn--sm
+    width: 30px
+    min-width: 30px
+    height: 30px
+    min-height: 30px
+    border-radius: var(--nt-radius-pill)
+
+  .ui-orb-btn--xs
+    width: 24px
+    min-width: 24px
+    height: 24px
+    min-height: 24px
+
+  .ui-orb-btn--lg,
+  .ml-dock-btn
+    width: 36px
+    min-width: 36px
+    height: 36px
+    min-height: 36px
+
+  .ui-orb-btn--primary,
+  .ml-dock-btn--primary
+    background: var(--nt-seg-active-surface)
+    border-color: var(--nt-seg-active-rim)
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 36%, var(--nt-glass-highlight)), var(--nt-glow-soft)
+    color: var(--nt-accent)
+
+  .ui-orb-btn--on,
+  .ml-dock-btn--on
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 22%, transparent), var(--nt-accent-soft))
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
+
+  .ui-orb-btn--success,
+  .ml-dock-btn--linked
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-success) 20%, transparent), color-mix(in srgb, var(--nt-success) 9%, transparent))
+    border-color: color-mix(in srgb, var(--nt-success) 46%, transparent)
+    color: var(--nt-success)
+
+  .ui-orb-btn--warn,
+  .ml-dock-btn--warn,
+  .ml-dock-btn--star
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 22%, transparent), color-mix(in srgb, var(--nt-warn) 9%, transparent))
+    border-color: color-mix(in srgb, var(--nt-warn) 48%, transparent)
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-warn) 30%, var(--nt-glass-highlight))
+    color: var(--nt-warn)
+
+  .ui-orb-btn--danger,
+  .ml-dock-btn--danger
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-danger) 18%, transparent), color-mix(in srgb, var(--nt-danger) 6%, transparent))
+    border-color: color-mix(in srgb, var(--nt-danger) 42%, var(--nt-border-1))
+    color: var(--nt-danger)
+
+    &:hover:not(:disabled)
+      background: linear-gradient(180deg, color-mix(in srgb, var(--nt-danger) 28%, transparent), color-mix(in srgb, var(--nt-danger) 12%, transparent))
+      border-color: color-mix(in srgb, var(--nt-danger) 62%, transparent)
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-danger) 30%, var(--nt-glass-highlight)), var(--nt-glow-danger)
+      color: var(--nt-danger)
+
+// ——— 7. 全站胶囊分段切换器（q-btn-toggle / .ui-seg 及各模块分段条统一接管） ———
+$ui-seg-tracks: '.q-btn-toggle, .ui-seg, .cap-seg, .kbv-seg, .sys-seg, .mem-seg, .ar-view-seg, .ceo-viewswitch, .app-registry-viewswitch, .app-view-toggle, .chat-side__toggle, .kb-lens-track, .kb-seg-switch'
+
+html:root body
+  #{$ui-seg-tracks}
+    display: inline-flex
+    align-items: center
+    gap: 2px
+    padding: 3px
+    border-radius: var(--nt-radius-pill)
+    background: var(--nt-seg-surface)
+    -webkit-backdrop-filter: var(--nt-glass-filter)
+    backdrop-filter: var(--nt-glass-filter)
+    border: 1px solid var(--nt-glass-rim)
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+    overflow: visible
+
+    > .q-btn,
+    > button
+      min-height: 26px
+      padding: 0 var(--nt-space-3)
+      border: 1px solid transparent
+      border-radius: var(--nt-radius-pill)
+      background: transparent
+      box-shadow: none
+      color: var(--nt-text-2)
+      font-weight: 600
+      white-space: nowrap
+      transform: none
+      transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition)
+
+      &::before
+        border: 0
+        box-shadow: none
+
+      &:hover:not([aria-pressed='true']):not([aria-checked='true']):not([aria-selected='true']):not(.is-active):not(.on):not(.kbv-seg__on):not(.ui-seg__btn--active):not(.bg-primary)
+        color: var(--nt-text-0)
+        background: color-mix(in srgb, var(--nt-text-0) 6%, transparent)
+        border-color: transparent
+        box-shadow: none
+        transform: none
+
+    > .q-btn[aria-pressed='true'],
+    > .q-btn.bg-primary,
+    > button[aria-pressed='true'],
+    > button[aria-checked='true'],
+    > button[aria-selected='true'],
+    > button.is-active,
+    > button.on,
+    > button.kbv-seg__on,
+    > button.ui-seg__btn--active
+      background: linear-gradient(180deg, color-mix(in srgb, var(--ui-tone, var(--nt-accent)) 28%, transparent), color-mix(in srgb, var(--ui-tone, var(--nt-accent)) 12%, transparent)) !important
+      border-color: color-mix(in srgb, var(--ui-tone, var(--nt-accent)) 56%, var(--nt-glass-border)) !important
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ui-tone, var(--nt-accent)) 34%, var(--nt-glass-highlight)), var(--nt-glow-soft) !important
+      color: var(--nt-text-0) !important
+
+  .ui-seg--sm,
+  .q-btn-toggle.ui-seg--sm,
+  .kb-seg-switch
+    padding: 2px
+
+    > .q-btn,
+    > button
+      min-height: 22px
+      height: 22px
+      padding: 0 var(--nt-space-2)
+      font-size: var(--nt-fs-micro)
+
+  .kbv-seg.kbv-seg--fill
+    display: flex
+    width: 100%
+
+// ——— 8. 全站输入框、选择器与快速搜索胶囊（凹槽磨砂质感） ———
+html:root body
+  .q-field--outlined .q-field__control,
+  .q-field--filled .q-field__control
+    background: var(--nt-field-surface)
+    border-radius: var(--nt-radius-m)
+    box-shadow: inset 0 1px 2px color-mix(in srgb, var(--nt-bg-0) 58%, transparent), inset 0 -1px 0 var(--nt-glass-highlight)
+
+    &::before
+      border: 1px solid var(--nt-field-border)
+
+    &:hover::before
+      border-color: var(--nt-border-2)
+
+  .app-registry-quick
+    background: var(--nt-field-surface)
+    border: 1px solid var(--nt-field-border)
+    border-radius: var(--nt-radius-pill)
+    box-shadow: inset 0 1px 2px color-mix(in srgb, var(--nt-bg-0) 58%, transparent), inset 0 -1px 0 var(--nt-glass-highlight)
+
+// ——— 9. 全站胶囊徽章、状态标签与凹槽进度槽（.ui-pill / AppStatusChip / .ui-meter / q-linear-progress） ———
+html:root body
+  .ui-pill,
+  .app-status-chip,
+  .app-stat-chip
+    display: inline-flex
+    align-items: center
+    gap: 5px
+    height: 22px
+    padding: 0 9px
+    border-radius: var(--nt-radius-pill)
+    border: 1px solid color-mix(in srgb, var(--nt-border-2) 82%, transparent)
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 8%, transparent), color-mix(in srgb, var(--nt-text-0) 2%, transparent))
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
+    font-size: var(--nt-fs-micro)
+    font-weight: 600
+    line-height: 1
+    color: var(--nt-text-2)
+    white-space: nowrap
+
+  .ui-pill--xs
+    height: 18px
+    padding: 0 7px
+    font-size: 10px
+
+  .ui-pill--success,
+  .ui-pill--ok,
+  .app-status-chip--success
+    color: var(--nt-success)
+    border-color: color-mix(in srgb, var(--nt-success) 45%, var(--nt-glass-border))
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-success) 18%, transparent), color-mix(in srgb, var(--nt-success) 6%, transparent))
+
+  .ui-pill--warn,
+  .app-status-chip--warning
+    color: var(--nt-warn)
+    border-color: color-mix(in srgb, var(--nt-warn) 46%, var(--nt-glass-border))
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 18%, transparent), color-mix(in srgb, var(--nt-warn) 6%, transparent))
+
+  .ui-pill--danger,
+  .app-status-chip--danger
+    color: var(--nt-danger)
+    border-color: color-mix(in srgb, var(--nt-danger) 48%, var(--nt-glass-border))
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-danger) 18%, transparent), color-mix(in srgb, var(--nt-danger) 6%, transparent))
+
+  .ui-pill--info,
+  .ui-pill--accent,
+  .app-status-chip--info,
+  .app-stat-chip.is-active
+    color: var(--nt-accent)
+    border-color: color-mix(in srgb, var(--nt-accent) 45%, var(--nt-glass-border))
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 18%, transparent), color-mix(in srgb, var(--nt-accent) 6%, transparent))
+
+  .app-status-chip--neutral
+    color: var(--nt-text-2)
+
+  // 凹槽磨砂胶囊进度槽
+  .ui-meter,
+  .q-linear-progress
+    border-radius: var(--nt-radius-pill)
+    border: 1px solid color-mix(in srgb, var(--nt-border-1) 70%, transparent)
+    background: color-mix(in srgb, var(--nt-bg-0) 58%, transparent)
+    box-shadow: inset 0 1px 2px color-mix(in srgb, var(--nt-bg-0) 75%, transparent)
+    overflow: hidden
+
+  .ui-meter
+    display: block
+    height: 6px
+
+    > i
+      display: block
+      height: 100%
+      border-radius: inherit
+      background: linear-gradient(90deg, color-mix(in srgb, var(--nt-accent-2) 82%, var(--nt-accent)), var(--nt-accent-2))
+
+    > i.ui-meter__fill--ok
+      background: var(--nt-success)
+
+    > i.ui-meter__fill--warn
+      background: var(--nt-warn)
+
+    > i.ui-meter__fill--danger
+      background: var(--nt-danger)
+
+    > i.ui-meter__fill--ai
+      background: linear-gradient(90deg, var(--nt-accent), var(--nt-ai))
+
+// ——— 10. 浮层弹框、抽屉、菜单与悬停提示（统一烟熏磨砂浮层质感） ———
+html:root body
+  .q-dialog .q-card:not(.app-dialog--drawer):not(.app-dialog--maximized),
+  .app-dialog:not(.app-dialog--drawer):not(.app-dialog--maximized)
+    background: linear-gradient(165deg, color-mix(in srgb, var(--nt-bg-1) 86%, var(--nt-glass-highlight)), color-mix(in srgb, var(--nt-shell) 90%, transparent))
+    -webkit-backdrop-filter: var(--nt-glass-filter)
+    backdrop-filter: var(--nt-glass-filter)
+    border: 1px solid var(--nt-glass-rim)
+    border-radius: var(--nt-radius-l)
+    box-shadow: var(--nt-glass-bevel)
+
+  .q-dialog .q-card.app-dialog--drawer,
+  .q-drawer--right
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-bg-1) 90%, var(--nt-glass-highlight)), color-mix(in srgb, var(--nt-shell) 94%, transparent))
+    -webkit-backdrop-filter: var(--nt-glass-filter)
+    backdrop-filter: var(--nt-glass-filter)
+    border-left: 1px solid var(--nt-glass-rim)
+    box-shadow: var(--nt-shadow-depth)
+
+  .q-menu,
+  .app-context-menu
+    background: linear-gradient(165deg, color-mix(in srgb, var(--nt-bg-1) 88%, var(--nt-glass-highlight)), color-mix(in srgb, var(--nt-shell) 92%, transparent))
+    -webkit-backdrop-filter: var(--nt-glass-filter)
+    backdrop-filter: var(--nt-glass-filter)
+    border: 1px solid var(--nt-glass-rim)
+    border-radius: var(--nt-radius-m)
+    box-shadow: var(--nt-glass-bevel)
+
+  .q-tooltip
+    background: color-mix(in srgb, var(--nt-shell) 92%, var(--nt-bg-2))
+    -webkit-backdrop-filter: var(--nt-glass-filter)
+    backdrop-filter: var(--nt-glass-filter)
+    border: 1px solid var(--nt-glass-rim)
+    border-radius: var(--nt-radius-s)
+    box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
+    color: var(--nt-text-0)
+
+// 触屏可点热区保底（≥44px）
+@media (pointer: coarse)
+  html:root body
+    .ui-orb-btn,
+    .ui-pill-btn,
+    .q-btn.q-btn--round:not(.q-field__focusable-action)
+      min-width: 44px
+      min-height: 44px

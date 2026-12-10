@@ -1775,33 +1775,16 @@ html[data-visual-quality='eco'] .sys-settings-bar
 .sys-span-full
   grid-column: 1 / -1
 
-// 蓝图子卡片：严格遵守 32–40px 紧凑标题栏（AGENTS.md §6 第 21 条）
+// 蓝图子卡片：面板表面与输入框全部继承全局 _ui-common.sass，仅保留布局与等宽数字规则
 .sys-card
   display: flex
   flex-direction: column
   min-width: 0
   padding: var(--nt-space-4)
-  border: 1px solid var(--nt-border-1)
-  border-radius: var(--nt-radius-l)
-  background: color-mix(in srgb, var(--nt-bg-2) 48%, var(--nt-bg-1))
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
-
-  .q-field--outlined .q-field__control
-    background: var(--nt-field-bg)
-    border-radius: var(--nt-radius-m)
-
-    &::before
-      border: 1px solid var(--nt-field-border)
-
-    &:hover::before
-      border-color: var(--nt-border-2)
 
   .q-field input[type='number']
     font-family: var(--nt-font-mono)
     font-variant-numeric: tabular-nums
-
-body:not(.body--dark) .sys-card
-  background: var(--nt-bg-1)
 
 .sys-card--inline
   flex-direction: row
@@ -1996,41 +1979,11 @@ body:not(.body--dark) .sys-card
   font-weight: 600
   color: var(--nt-text-2)
 
-// 通用紧凑分段切换（语音鉴权 / 模型目录子视图 / 体检筛选）
-.sys-seg
-  display: inline-flex
-  align-items: center
-  gap: 2px
-  padding: 2px
-  border: 1px solid var(--nt-tab-track-border)
-  border-radius: var(--nt-radius-m)
-  background: var(--nt-tab-track-bg)
-
+// 通用紧凑分段切换（胶囊轨道与激活态继承全局 _ui-common.sass）
 .sys-seg__btn
   display: inline-flex
   align-items: center
   gap: var(--nt-space-1)
-  height: 26px
-  padding: 0 var(--nt-space-2)
-  border: 1px solid transparent
-  border-radius: var(--nt-radius-s)
-  background: transparent
-  color: var(--nt-text-2)
-  font-size: var(--nt-fs-caption)
-  font-weight: 500
-  white-space: nowrap
-  cursor: pointer
-  transition: background var(--nt-transition), color var(--nt-transition), border-color var(--nt-transition)
-
-  &:hover
-    color: var(--nt-text-0)
-    background: var(--nt-tile-hover)
-
-  &.is-active
-    border-color: var(--nt-tab-active-border)
-    background: var(--nt-tab-active-bg)
-    color: var(--nt-accent)
-    font-weight: 600
 
 .sys-seg__count
   font-size: var(--nt-fs-micro)

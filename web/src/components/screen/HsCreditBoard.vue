@@ -1,41 +1,46 @@
 <template>
-  <section class="hs-panel hs-credit">
-    <header class="hs-head">
-      <span class="hs-head__icon hs-head__icon--warn" aria-hidden="true">
-        <HsIcon name="coins" :size="15" />
-      </span>
-      <h2 class="hs-head__title">{{ t('harnessScreen.quota.title') }}</h2>
-      <AppHintTip :text="t('harnessScreen.credits.cap')" />
+  <AppGlassPanel
+    :title="t('harnessScreen.quota.title')"
+    icon="coins"
+    tone="warn"
+    :hint="t('harnessScreen.credits.cap')"
+    class="hs-panel hs-credit"
+  >
+    <template #actions>
       <span
         v-if="platformRows.length"
-        class="hs-credit__summary hs-num"
-        :class="{ 'hs-credit__summary--live': readyCount > 0 }"
+        class="hs-credit__summary ui-pill hs-num"
+        :class="{ 'ui-pill--success': readyCount > 0 }"
       >
         <i class="hs-credit__summary-dot" aria-hidden="true" />
         {{ t('harnessScreen.credits.readySummary', { ready: readyCount, total: platformRows.length }) }}
       </span>
-    </header>
+    </template>
 
     <div v-if="loading && !rows.length" class="hs-empty">{{ t('harnessScreen.loading') }}</div>
     <div v-else class="hs-credit__body">
-      <!-- 预算总览高光卡（配置了预算时置顶展示） -->
-      <div v-if="budgetRow" class="hs-credit__budget" :class="`hs-credit__budget--${budgetRow.tone}`">
+      <!-- 预算总览高光卡（复用公共 .ui-tile--spotlight 与 .ui-meter） -->
+      <div
+        v-if="budgetRow"
+        class="hs-credit__budget ui-tile ui-tile--spotlight"
+        :class="`ui-tone--${budgetRow.tone === 'neutral' ? 'accent' : budgetRow.tone}`"
+      >
         <div class="hs-credit__budget-top">
-          <span class="hs-credit__monogram hs-credit__monogram--budget" aria-hidden="true">
-            <HsIcon name="wallet" :size="14" />
+          <span class="ui-medallion ui-medallion--sm ui-tone--accent" aria-hidden="true">
+            <AppIcon name="wallet" :size="14" />
           </span>
           <div class="hs-credit__who">
             <div class="hs-credit__name-line">
               <span class="hs-credit__title">{{ budgetRow.title }}</span>
-              <span v-if="budgetRow.sub" class="hs-credit__tag">{{ budgetRow.sub }}</span>
+              <span v-if="budgetRow.sub" class="ui-pill ui-pill--xs">{{ budgetRow.sub }}</span>
             </div>
           </div>
           <div class="hs-credit__side">
             <span class="hs-credit__value hs-num" :class="`hs-tone--${budgetRow.tone}`">{{ budgetRow.value }}</span>
             <span
               v-if="budgetRow.used !== null"
-              class="hs-credit__pct-pill hs-num"
-              :class="`hs-tone--${budgetRow.tone}`"
+              class="hs-credit__pct-pill ui-pill ui-pill--xs hs-num"
+              :class="`ui-pill--${budgetRow.tone}`"
             >
               {{ Math.round(budgetRow.used * 100) }}%
             </span>
@@ -43,11 +48,11 @@
         </div>
         <span
           v-if="budgetRow.used !== null"
-          class="hs-credit__bar hs-credit__bar--budget"
+          class="hs-credit__bar hs-credit__bar--budget ui-meter"
           role="img"
           :aria-label="t('harnessScreen.credits.usedAria', { name: budgetRow.title, pct: Math.round(budgetRow.used * 100) })"
         >
-          <i :class="`hs-meter--${budgetRow.tone}`" :style="{ width: `${Math.max(budgetRow.used * 100, 2)}%` }" />
+          <i :class="`ui-meter__fill--${budgetRow.tone}`" :style="{ width: `${Math.max(budgetRow.used * 100, 2)}%` }" />
         </span>
       </div>
 
@@ -55,8 +60,8 @@
       <div v-for="group in groups" :key="group.key" class="hs-credit__group">
         <div class="hs-credit__group-head">
           <span class="hs-credit__group-label">
-            <HsIcon v-if="group.key === 'auto'" name="bolt" :size="11" />
-            <HsIcon v-else name="edit" :size="11" />
+            <AppIcon v-if="group.key === 'auto'" name="bolt" :size="11" />
+            <AppIcon v-else name="edit" :size="11" />
             <span>{{ group.label }}</span>
           </span>
           <i class="hs-credit__hairline" aria-hidden="true" />
@@ -67,23 +72,27 @@
           <li
             v-for="r in group.items"
             :key="r.key"
-            class="hs-credit__card"
+            class="hs-credit__card ui-tile"
             :class="[
-              { 'hs-credit__card--missing': r.missing },
-              { 'hs-credit__card--live': !r.missing },
-              { 'hs-credit__card--actionable': r.missing && r.editable && !!r.platform },
+              { 'ui-tile--missing hs-credit__card--missing': r.missing },
+              { 'ui-tile--live': !r.missing },
+              { 'ui-tile--interactive': r.missing && r.editable && !!r.platform },
             ]"
             @click="onCardClick(r)"
           >
             <div class="hs-credit__card-main">
-              <span class="hs-credit__monogram" :class="`hs-credit__monogram--${providerSlot(r.key)}`" aria-hidden="true">
+              <span
+                class="hs-credit__monogram ui-medallion ui-medallion--sm"
+                :class="`hs-credit__monogram--${providerSlot(r.key)}`"
+                aria-hidden="true"
+              >
                 {{ providerMonogram(r.key, r.title) }}
               </span>
 
               <div class="hs-credit__who">
                 <div class="hs-credit__name-line">
                   <span class="hs-credit__title">{{ r.title }}</span>
-                  <span v-if="r.stale" class="hs-credit__tag hs-credit__tag--warn">
+                  <span v-if="r.stale" class="hs-credit__tag--warn ui-pill ui-pill--xs ui-pill--warn">
                     {{ t('harnessScreen.credits.staleShort') }}
                   </span>
                 </div>
@@ -97,51 +106,55 @@
               </div>
 
               <div class="hs-credit__side">
-                <!-- 手填未登记：直接呈现触感胶囊「+ 登记」按钮 -->
+                <!-- 手填未登记：复用公共胶囊按钮 .ui-pill-btn -->
                 <button
                   v-if="r.missing && r.editable && r.platform"
                   type="button"
-                  class="hs-credit__register-btn"
+                  class="hs-credit__register-btn ui-pill-btn ui-pill-btn--sm"
                   :aria-label="t('harnessScreen.credits.edit', { name: r.title })"
                   @click.stop="$emit('edit', r.platform)"
                 >
-                  <HsIcon name="plus" :size="11" />
+                  <AppIcon name="plus" :size="11" />
                   <span>{{ t('harnessScreen.credits.register') }}</span>
                 </button>
 
-                <!-- 自动探测未接入：柔和磨砂状态胶囊替代裸露短横线 -->
-                <span v-else-if="r.missing" class="hs-credit__status-pill">
+                <!-- 自动探测未接入：复用公共胶囊徽章 .ui-pill -->
+                <span v-else-if="r.missing" class="hs-credit__status-pill ui-pill">
                   {{ t('harnessScreen.credits.unlinked') }}
                 </span>
 
-                <!-- 已就绪平台：等宽余额 / 窗口占比 + 圆形触感编辑钮 -->
+                <!-- 已就绪平台：等宽余额 + 复用公共圆形按钮 .ui-orb-btn -->
                 <template v-else>
                   <span class="hs-credit__value hs-num" :class="`hs-tone--${r.tone}`">{{ r.value }}</span>
                   <button
                     v-if="r.editable && r.platform"
                     type="button"
-                    class="hs-orb-btn hs-orb-btn--xs hs-credit__edit"
+                    class="hs-credit__edit ui-orb-btn ui-orb-btn--xs"
                     :aria-label="t('harnessScreen.credits.edit', { name: r.title })"
                     @click.stop="$emit('edit', r.platform)"
                   >
-                    <HsIcon name="edit" :size="12" />
+                    <AppIcon name="edit" :size="12" />
                   </button>
                 </template>
               </div>
             </div>
 
-            <!-- 仅在平台已就绪且存在有效进度/窗口/非零走势时渲染指标条（消除未接入时的幽灵横线） -->
             <div v-if="hasMeters(r)" class="hs-credit__meters">
               <OverviewSparkline v-if="hasLiveSpark(r)" class="hs-credit__spark" :points="r.spark" />
               <span
                 v-if="r.used !== null"
-                class="hs-credit__bar"
+                class="hs-credit__bar ui-meter"
                 role="img"
                 :aria-label="t('harnessScreen.credits.usedAria', { name: r.title, pct: Math.round(r.used * 100) })"
               >
-                <i :class="`hs-meter--${r.tone}`" :style="{ width: `${Math.max(r.used * 100, 2)}%` }" />
+                <i :class="`ui-meter__fill--${r.tone}`" :style="{ width: `${Math.max(r.used * 100, 2)}%` }" />
               </span>
-              <span v-for="w in r.windows" :key="w.label" class="hs-credit__win hs-num" :class="`hs-tone--${w.tone}`">
+              <span
+                v-for="w in r.windows"
+                :key="w.label"
+                class="hs-credit__win ui-pill ui-pill--xs hs-num"
+                :class="`ui-pill--${w.tone}`"
+              >
                 {{ w.label }} {{ Math.round(w.pct) }}%
               </span>
             </div>
@@ -155,15 +168,15 @@
     </div>
 
     <p v-if="unavailable" class="hs-quota__note">{{ t('harnessScreen.credits.unavailable') }}</p>
-  </section>
+  </AppGlassPanel>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import AppHintTip from '../common/AppHintTip.vue';
+import AppGlassPanel from '../common/AppGlassPanel.vue';
+import AppIcon from '../common/AppIcon.vue';
 import OverviewSparkline from '../overview/OverviewSparkline.vue';
-import HsIcon from './HsIcon.vue';
 import type { HsCreditRow } from './hsTypes';
 
 const props = defineProps<{ rows: HsCreditRow[]; loading: boolean; unavailable: boolean }>();
@@ -235,17 +248,15 @@ function hasMeters(r: HsCreditRow): boolean {
   return !r.missing && (r.used !== null || r.windows.length > 0 || hasLiveSpark(r));
 }
 
-/**
- * 精简卡片内单行副文（完整说明在悬停 Tooltip 中呈现）：
- * 1. 未接入自动平台若带「近 7 天用了 0 … · 原因」，剥离无意义的前导 0 消耗段；
- * 2. 剥离括号内的长配置路径说明，保持卡片干净利落。
- */
 function shortSub(r: HsCreditRow): string {
   if (!r.sub) return '';
   let text = r.sub;
   if (r.missing) {
     const parts = text.split(' \u00B7 ');
-    if (parts.length > 1 && /(?:^|\s)0(?:\s|$)/.test(parts[0]) || (parts.length > 1 && /0/.test(parts[0]) && !/[1-9]/.test(parts[0]))) {
+    if (
+      (parts.length > 1 && /(?:^|\s)0(?:\s|$)/.test(parts[0])) ||
+      (parts.length > 1 && /0/.test(parts[0]) && !/[1-9]/.test(parts[0]))
+    ) {
       text = parts.slice(1).join(' \u00B7 ');
     }
     const parenIdx = text.search(/[(\uFF08]/);

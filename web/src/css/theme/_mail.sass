@@ -833,7 +833,7 @@ html[data-visual-quality='eco'] .ml-acct-pop
   white-space: pre-wrap
   overflow-wrap: anywhere
 
-// ——— 阅读面板右侧悬浮竖向磨砂玻璃胶囊工具栏（两头全圆角、通透磨砂、纯图标） ———
+// ——— 阅读面板右侧悬浮竖向胶囊工具栏（仅定义位置与内边距；磨砂玻璃表面与圆形徽章按钮全部继承全局 _ui-common.sass） ———
 .ml-read__dock
   position: absolute
   top: 56%
@@ -847,27 +847,10 @@ html[data-visual-quality='eco'] .ml-acct-pop
   padding: var(--nt-space-6) var(--nt-space-3)
   overflow-y: auto
   scrollbar-width: none
-  background: linear-gradient(165deg, color-mix(in srgb, var(--nt-shell) 56%, var(--nt-glass-highlight)), color-mix(in srgb, var(--nt-shell) 68%, transparent) 52%, color-mix(in srgb, var(--nt-bg-0) 74%, transparent))
-  border: 1px solid color-mix(in srgb, var(--nt-glass-border) 86%, var(--nt-text-0))
-  border-radius: var(--nt-radius-pill)
-  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--nt-glass-highlight) 82%, var(--nt-text-0)), inset 0 -1px 1px color-mix(in srgb, var(--nt-shell) 55%, transparent), var(--nt-shadow-depth)
-  backdrop-filter: var(--nt-glass-filter)
   transform: translateY(-50%)
 
   &::-webkit-scrollbar
     display: none
-
-html body:not(.body--dark) .ml-read__dock
-  background: linear-gradient(165deg, color-mix(in srgb, var(--nt-bg-2) 62%, var(--nt-glass-highlight)), color-mix(in srgb, var(--nt-bg-3) 74%, transparent))
-  border-color: var(--nt-border-2)
-  box-shadow: inset 0 1px 1px var(--nt-glass-highlight), var(--nt-shadow-depth)
-
-html[data-visual-quality='eco'] .ml-read__dock
-  background: var(--nt-shell)
-  backdrop-filter: none
-
-html[data-visual-quality='eco'] body:not(.body--dark) .ml-read__dock
-  background: var(--nt-bg-2)
 
 .ml-dock-sep
   flex: none
@@ -876,100 +859,8 @@ html[data-visual-quality='eco'] body:not(.body--dark) .ml-read__dock
   margin: 0
   background: linear-gradient(90deg, transparent, var(--nt-border-2), transparent)
 
-.ml-dock-btn
-  display: inline-flex
-  flex: none
-  align-items: center
-  justify-content: center
-  width: 36px
-  height: 36px
-  min-height: 36px
-  padding: 0
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 10%, transparent), color-mix(in srgb, var(--nt-text-0) 3%, transparent))
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 90%, transparent)
-  border-radius: var(--nt-radius-pill)
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
-  color: var(--nt-text-1)
-  cursor: pointer
-  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
-
-  &:hover:not(:disabled)
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 24%, transparent), var(--nt-accent-soft))
-    border-color: var(--nt-accent-border)
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 32%, var(--nt-glass-highlight)), var(--nt-glow-soft)
-    color: var(--nt-accent)
-    transform: translateY(-1px)
-
-  &:active:not(:disabled)
-    transform: translateY(1px) scale(0.96)
-    background: var(--nt-accent-hover)
-
-  &:focus-visible
-    outline: 2px solid var(--nt-warn)
-    outline-offset: 2px
-
-  &:disabled
-    opacity: 0.45
-    cursor: not-allowed
-
-html[data-motion='reduced'] .ml-dock-btn
-  transition: none
-
-  &:hover:not(:disabled),
-  &:active:not(:disabled)
-    transform: none
-
-.ml-dock-btn--primary
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 28%, transparent), color-mix(in srgb, var(--nt-accent) 12%, transparent))
-  border-color: var(--nt-accent-border)
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 36%, var(--nt-glass-highlight)), var(--nt-glow-soft)
-  color: var(--button-primary-text, var(--nt-accent))
-
-  &:hover:not(:disabled)
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 36%, transparent), var(--button-primary-hover))
-    border-color: var(--button-primary-border-hover, var(--nt-accent))
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 44%, var(--nt-glass-highlight)), var(--nt-glow-accent)
-
-.ml-dock-btn--on
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 22%, transparent), var(--nt-accent-soft))
-  border-color: var(--nt-accent-border)
-  color: var(--nt-accent)
-
-.ml-dock-btn--linked
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-success) 20%, transparent), color-mix(in srgb, var(--nt-success) 10%, transparent))
-  border-color: color-mix(in srgb, var(--nt-success) 46%, transparent)
-  color: var(--nt-success)
-
-  &:disabled
-    opacity: 0.85
-
-.ml-dock-btn--star
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 22%, transparent), color-mix(in srgb, var(--nt-warn) 10%, transparent))
-  border-color: color-mix(in srgb, var(--nt-warn) 48%, transparent)
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-warn) 30%, var(--nt-glass-highlight))
-  color: var(--nt-warn)
-
-  &:hover:not(:disabled)
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 30%, transparent), color-mix(in srgb, var(--nt-warn) 16%, transparent))
-    border-color: var(--nt-warn)
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-warn) 38%, var(--nt-glass-highlight)), var(--nt-glow-warn)
-    color: var(--nt-warn)
-
-.ml-dock-btn--warn
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 20%, transparent), color-mix(in srgb, var(--nt-warn) 10%, transparent))
-  border-color: color-mix(in srgb, var(--nt-warn) 46%, transparent)
-  color: var(--nt-warn)
-
-.ml-dock-btn--danger
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-danger) 12%, transparent), color-mix(in srgb, var(--nt-danger) 4%, transparent))
-  border-color: color-mix(in srgb, var(--nt-danger) 28%, var(--nt-border-1))
-  color: var(--nt-danger)
-
-  &:hover:not(:disabled)
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-danger) 24%, transparent), color-mix(in srgb, var(--nt-danger) 12%, transparent))
-    border-color: color-mix(in srgb, var(--nt-danger) 56%, transparent)
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-danger) 30%, var(--nt-glass-highlight)), var(--nt-glow-danger)
-    color: var(--nt-danger)
+.ml-dock-btn--linked:disabled
+  opacity: 0.85
 
 // HTML 正文：白纸放在 iframe 里，外面只管圆角与提示条
 .ml-html__bar

@@ -35,17 +35,12 @@
 .kb-workbench
   +kb-tokens
 
-  // ── 通用玻璃表面（标准 Tech Night 单层玻璃：18px blur + 内缘高光，无装饰层）──
+  // ── 通用玻璃表面已统一由全局 _ui-common.sass 提供；strong 档保留抬升微调 ──
   .kb-glass
     position: relative
-    background: var(--kb-bg-glass)
-    backdrop-filter: blur(var(--kb-blur)) saturate(1.08)
-    border: 1px solid var(--kb-glass-border)
-    border-radius: var(--kb-radius-glass)
-    box-shadow: var(--glass-inner-highlight)
 
   .kb-glass--strong
-    background: var(--kb-bg-glass-strong)
+    border-color: var(--kb-glass-border-strong)
 
   // ── 文本阶梯工具类 ──────────────
   .kb-text-dim

@@ -32,34 +32,25 @@ html body .app-standard-page.kb-command-page
   clip-path: inset(50%)
   white-space: nowrap
 
-// ——— 细线 SVG 图标与刷新旋转动效 ———
-.kb-svg-ic
-  flex: none
-  display: block
-
-@keyframes kb-spin
-  to
-    transform: rotate(360deg)
-
-.kb-svg-ic--spin
-  animation: kb-spin 0.9s linear infinite
-
-html[data-motion='reduced'] .kb-svg-ic--spin
-  animation: none
-
-// ——— 语义色调变量映射 ———
+// ——— 语义色调变量映射（面板、胶囊、圆形徽章按钮与微光条目均复用全局 _ui-common.sass） ———
 .kb-tone--accent
   --kb-tone: var(--nt-accent)
+  --ui-tone: var(--nt-accent)
 .kb-tone--run
   --kb-tone: var(--nt-run)
+  --ui-tone: var(--nt-run)
 .kb-tone--warn
   --kb-tone: var(--nt-warn)
+  --ui-tone: var(--nt-warn)
 .kb-tone--success
   --kb-tone: var(--nt-success)
+  --ui-tone: var(--nt-success)
 .kb-tone--danger
   --kb-tone: var(--nt-danger)
+  --ui-tone: var(--nt-danger)
 .kb-tone--ai
   --kb-tone: var(--nt-ai)
+  --ui-tone: var(--nt-ai)
 
 .kb-text--warn
   color: var(--nt-warn)
@@ -83,196 +74,13 @@ html[data-motion='reduced'] .kb-svg-ic--spin
     outline: var(--focus-ring)
     outline-offset: 2px
 
-// ——— 核心材质基元：复刻邮件悬浮舱的通透双斜面磨砂玻璃（深浅主题 + eco 降级） ———
-.kb-glass,
-.kb-board-glass
-  background: linear-gradient(165deg, color-mix(in srgb, var(--nt-shell) 54%, var(--nt-glass-highlight)), color-mix(in srgb, var(--nt-shell) 68%, transparent) 52%, color-mix(in srgb, var(--nt-bg-0) 76%, transparent))
-  -webkit-backdrop-filter: var(--nt-glass-filter)
-  backdrop-filter: var(--nt-glass-filter)
-  border: 1px solid color-mix(in srgb, var(--nt-glass-border) 86%, var(--nt-text-0))
-  border-radius: var(--nt-radius-l)
-  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--nt-glass-highlight) 82%, var(--nt-text-0)), inset 0 -1px 1px color-mix(in srgb, var(--nt-shell) 55%, transparent), var(--nt-shadow-depth)
-  transition: border-color var(--nt-transition), box-shadow var(--nt-transition), background var(--nt-transition)
-
-.kb-glass--pill
-  border-radius: var(--nt-radius-pill)
-
-.kb-glass--focused
-  border-color: color-mix(in srgb, var(--kb-tone, var(--nt-accent)) 62%, var(--nt-glass-border))
-  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--kb-tone, var(--nt-accent)) 36%, var(--nt-glass-highlight)), inset 0 -1px 1px color-mix(in srgb, var(--nt-shell) 55%, transparent), var(--nt-glow-soft), var(--nt-shadow-depth)
-
-.kb-glass--interactive:hover
-  border-color: color-mix(in srgb, var(--nt-accent) 42%, var(--nt-border-2))
-
-html body:not(.body--dark) .kb-glass,
-html body:not(.body--dark) .kb-board-glass
-  background: linear-gradient(165deg, color-mix(in srgb, var(--nt-bg-1) 86%, var(--nt-glass-highlight)), color-mix(in srgb, var(--nt-bg-2) 78%, transparent))
-  border-color: var(--nt-border-2)
-  box-shadow: inset 0 1px 1px var(--nt-glass-highlight), var(--nt-shadow-depth)
-
-html[data-visual-quality='eco'] .kb-glass,
-html[data-visual-quality='eco'] .kb-board-glass
-  background: var(--nt-bg-1)
-  -webkit-backdrop-filter: none
-  backdrop-filter: none
-  box-shadow: none
-
-// ——— 圆形触感玻璃按钮与徽章图标座（复刻 .ml-dock-btn 180deg 微光与立体按压） ———
-.kb-dock-btn
-  display: inline-flex
-  flex: none
-  align-items: center
-  justify-content: center
-  width: 36px
-  height: 36px
-  min-height: 36px
-  padding: 0
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 10%, transparent), color-mix(in srgb, var(--nt-text-0) 3%, transparent))
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 92%, transparent)
-  border-radius: var(--nt-radius-pill)
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
-  color: var(--nt-text-1)
-  text-decoration: none
-  cursor: pointer
-  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
-
-  &:hover:not(:disabled)
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 24%, transparent), var(--nt-accent-soft))
-    border-color: var(--nt-accent-border)
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 32%, var(--nt-glass-highlight)), var(--nt-glow-soft)
-    color: var(--nt-accent)
-    transform: translateY(-1px)
-
-  &:active:not(:disabled)
-    transform: translateY(1px) scale(0.96)
-    background: var(--nt-accent-hover)
-
-  &:disabled
-    opacity: 0.42
-    cursor: not-allowed
-
-.kb-dock-btn--sm
-  width: 32px
-  height: 32px
-  min-height: 32px
-
-.kb-dock-btn--xs
-  width: 26px
-  height: 26px
-  min-height: 26px
-
-.kb-dock-btn--primary
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 28%, transparent), color-mix(in srgb, var(--nt-accent) 12%, transparent))
-  border-color: var(--nt-accent-border)
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 36%, var(--nt-glass-highlight)), var(--nt-glow-soft)
-  color: var(--button-primary-text, var(--nt-accent))
-
-  &:hover:not(:disabled)
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 36%, transparent), var(--button-primary-hover))
-    border-color: var(--button-primary-border-hover, var(--nt-accent))
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 44%, var(--nt-glass-highlight)), var(--nt-glow-accent)
-
-.kb-dock-btn--on
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 22%, transparent), var(--nt-accent-soft))
-  border-color: var(--nt-accent-border)
-  color: var(--nt-accent)
-
-.kb-dock-btn--warn
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 22%, transparent), color-mix(in srgb, var(--nt-warn) 9%, transparent))
-  border-color: color-mix(in srgb, var(--nt-warn) 48%, transparent)
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-warn) 30%, var(--nt-glass-highlight))
-  color: var(--nt-warn)
-
-  &:hover:not(:disabled)
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 30%, transparent), color-mix(in srgb, var(--nt-warn) 16%, transparent))
-    border-color: var(--nt-warn)
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-warn) 38%, var(--nt-glass-highlight)), var(--nt-glow-warn)
-    color: var(--nt-warn)
-
-.kb-dock-btn--danger
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-danger) 16%, transparent), color-mix(in srgb, var(--nt-danger) 5%, transparent))
-  border-color: color-mix(in srgb, var(--nt-danger) 36%, var(--nt-border-1))
-  color: var(--nt-danger)
-
-  &:hover:not(:disabled)
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-danger) 26%, transparent), color-mix(in srgb, var(--nt-danger) 12%, transparent))
-    border-color: color-mix(in srgb, var(--nt-danger) 58%, transparent)
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-danger) 30%, var(--nt-glass-highlight)), var(--nt-glow-danger)
-    color: var(--nt-danger)
-
-html[data-motion='reduced'] .kb-dock-btn
-  transition: none
-
-  &:hover:not(:disabled),
-  &:active:not(:disabled)
-    transform: none
-
+// 玻璃面板、圆形徽章按钮（.ui-orb-btn）、语义图标座（.ui-medallion）与紧凑标题栏（.ui-panel-head）均由 _ui-common.sass 统一提供
 .kb-dock-sep
   flex: none
   width: 22px
   height: 1px
   margin: 0
   background: linear-gradient(90deg, transparent, var(--nt-border-2), transparent)
-
-// 面板标题栏左侧圆形语义玻璃图标座（28px 精细尺寸，对齐邮件圆形按钮质感）
-.kb-medallion
-  display: inline-flex
-  flex: none
-  align-items: center
-  justify-content: center
-  width: 26px
-  height: 26px
-  background: linear-gradient(180deg, color-mix(in srgb, var(--kb-tone, var(--nt-accent)) 22%, transparent), color-mix(in srgb, var(--kb-tone, var(--nt-accent)) 7%, transparent))
-  border: 1px solid color-mix(in srgb, var(--kb-tone, var(--nt-accent)) 42%, var(--nt-border-1))
-  border-radius: var(--nt-radius-pill)
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--kb-tone, var(--nt-accent)) 30%, var(--nt-glass-highlight))
-  color: var(--kb-tone, var(--nt-accent))
-
-// 紧凑卡片标题栏（AGENTS.md §6 #21：单行标题栏总高 34px，字号 14px，line-height 1.35，同排底线水平齐平）
-.kb-glass__head
-  display: flex
-  align-items: center
-  justify-content: space-between
-  gap: var(--nt-space-2)
-  min-height: 34px
-  padding-bottom: var(--nt-space-2)
-
-.kb-glass__title-wrap
-  display: flex
-  align-items: center
-  gap: var(--nt-space-2)
-  min-width: 0
-
-.kb-glass__title
-  margin: 0
-  overflow: hidden
-  color: var(--nt-text-0)
-  font-size: var(--nt-fs-panel)
-  font-weight: 600
-  line-height: 1.35
-  text-overflow: ellipsis
-  white-space: nowrap
-
-.kb-glass__actions
-  display: flex
-  align-items: center
-  gap: calc(var(--nt-space-1) * 1.5)
-  flex-shrink: 0
-
-.kb-mini-tag
-  display: inline-flex
-  align-items: center
-  height: 24px
-  padding: 0 var(--nt-space-2)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 9%, transparent), color-mix(in srgb, var(--nt-text-0) 3%, transparent))
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 92%, transparent)
-  border-radius: var(--nt-radius-pill)
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
-  color: var(--nt-text-1)
-  font-size: var(--nt-fs-micro)
-  font-weight: 600
-  line-height: 1
-  white-space: nowrap
   cursor: pointer
   transition: background var(--nt-transition), border-color var(--nt-transition), transform var(--nt-transition)
 
@@ -348,16 +156,6 @@ html[data-motion='reduced'] .kb-dock-btn
   min-width: 0
 
 .kb-toolbar__orb
-  display: grid
-  flex: none
-  place-items: center
-  width: 32px
-  height: 32px
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 22%, transparent), color-mix(in srgb, var(--nt-accent) 6%, transparent))
-  border: 1px solid color-mix(in srgb, var(--nt-accent) 44%, var(--nt-glass-border))
-  border-radius: var(--nt-radius-pill)
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 32%, var(--nt-glass-highlight))
-
   img
     width: 22px
     height: 22px
@@ -371,19 +169,11 @@ html[data-motion='reduced'] .kb-dock-btn
   line-height: 1.35
   white-space: nowrap
 
-// 全圆角胶囊角色视角切换轨
+// 角色视角切换轨（轨道、激活态与圆角由全局 .ui-seg 统一提供，仅保留溢出横向滚动布局）
 .kb-lens-track
-  display: inline-flex
-  align-items: center
-  gap: 3px
   min-width: 0
-  padding: 3px
   overflow-x: auto
   scrollbar-width: none
-  background: color-mix(in srgb, var(--nt-shell) 52%, transparent)
-  border: 1px solid var(--nt-border-1)
-  border-radius: var(--nt-radius-pill)
-  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--nt-shell) 60%, transparent)
 
   &::-webkit-scrollbar
     display: none
@@ -393,36 +183,14 @@ html[data-motion='reduced'] .kb-dock-btn
   align-items: center
   gap: 6px
   flex-shrink: 0
-  height: 30px
-  padding: 0 var(--nt-space-3)
-  background: transparent
-  border: 1px solid transparent
-  border-radius: var(--nt-radius-pill)
-  color: var(--nt-text-2)
-  font: inherit
-  font-size: var(--nt-fs-caption)
-  font-weight: 500
-  white-space: nowrap
-  cursor: pointer
-  transition: background var(--nt-transition), color var(--nt-transition), border-color var(--nt-transition), box-shadow var(--nt-transition)
+  height: 28px
 
-  .kb-svg-ic
+  .ui-svg-ic
     color: var(--nt-text-3)
     transition: color var(--nt-transition)
 
-  &:hover
-    background: color-mix(in srgb, var(--nt-text-0) 7%, transparent)
-    color: var(--nt-text-0)
-
-.kb-lens-pill--active
-  background: linear-gradient(180deg, color-mix(in srgb, var(--kb-tone, var(--nt-accent)) 26%, transparent), color-mix(in srgb, var(--kb-tone, var(--nt-accent)) 10%, transparent))
-  border-color: color-mix(in srgb, var(--kb-tone, var(--nt-accent)) 52%, transparent)
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--kb-tone, var(--nt-accent)) 36%, var(--nt-glass-highlight)), var(--nt-glow-soft)
-  color: var(--nt-text-0)
-  font-weight: 600
-
-  .kb-svg-ic
-    color: var(--kb-tone, var(--nt-accent))
+  &.ui-seg__btn--active .ui-svg-ic
+    color: var(--ui-tone, var(--nt-accent))
 
 .kb-toolbar__actions
   display: flex
@@ -431,68 +199,6 @@ html[data-motion='reduced'] .kb-dock-btn
   flex-shrink: 0
   flex-wrap: nowrap
   margin-left: auto
-
-.kb-act-pill
-  display: inline-flex
-  align-items: center
-  gap: 6px
-  flex-shrink: 0
-  height: 32px
-  padding: 0 var(--nt-space-3)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 10%, transparent), color-mix(in srgb, var(--nt-text-0) 3%, transparent))
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 92%, transparent)
-  border-radius: var(--nt-radius-pill)
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
-  color: var(--nt-text-1)
-  font: inherit
-  font-size: var(--nt-fs-caption)
-  font-weight: 500
-  white-space: nowrap
-  cursor: pointer
-  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
-
-  b
-    padding-left: 2px
-    color: var(--nt-text-0)
-    font-weight: 600
-
-  &:hover
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 20%, transparent), var(--nt-accent-soft))
-    border-color: var(--nt-accent-border)
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 28%, var(--nt-glass-highlight)), var(--nt-glow-soft)
-    color: var(--nt-text-0)
-    transform: translateY(-1px)
-
-  &:active
-    transform: translateY(1px) scale(0.98)
-
-.kb-act-pill--primary
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 28%, transparent), color-mix(in srgb, var(--nt-accent) 12%, transparent))
-  border-color: var(--nt-accent-border)
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 36%, var(--nt-glass-highlight)), var(--nt-glow-soft)
-  color: var(--button-primary-text, var(--nt-accent))
-  font-weight: 600
-
-  &:hover
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 36%, transparent), var(--button-primary-hover))
-    border-color: var(--button-primary-border-hover, var(--nt-accent))
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 44%, var(--nt-glass-highlight)), var(--nt-glow-accent)
-    color: var(--button-primary-text, var(--nt-accent))
-
-.kb-act-pill--alert
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 22%, transparent), color-mix(in srgb, var(--nt-warn) 8%, transparent))
-  border-color: color-mix(in srgb, var(--nt-warn) 48%, transparent)
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-warn) 28%, var(--nt-glass-highlight))
-  color: var(--nt-warn)
-
-  b
-    color: var(--nt-warn)
-
-  &:hover
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-warn) 30%, transparent), color-mix(in srgb, var(--nt-warn) 14%, transparent))
-    border-color: var(--nt-warn)
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-warn) 36%, var(--nt-glass-highlight)), var(--nt-glow-warn)
-    color: var(--nt-warn)
 
 .kb-command-error
   margin: 0
@@ -1638,27 +1344,16 @@ html[data-visual-quality='eco'] .kb-lab
   justify-content: center
   gap: 2px
   padding: 6px var(--nt-space-2)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 9%, transparent), color-mix(in srgb, var(--nt-text-0) 2.5%, transparent))
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 86%, transparent)
-  border-radius: var(--nt-radius-m)
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
   color: var(--nt-text-2)
   font: inherit
   font-size: var(--nt-fs-micro)
   text-decoration: none
-  cursor: pointer
-  transition: background var(--nt-transition), border-color var(--nt-transition), transform var(--nt-transition)
 
   strong
     color: var(--nt-text-0)
     font-size: var(--nt-fs-title)
     font-weight: 600
     line-height: 1.2
-
-  &:hover
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 18%, transparent), var(--nt-accent-soft))
-    border-color: var(--nt-accent-border)
-    transform: translateY(-1px)
 
 .kb-personal-next
   display: grid
@@ -1672,28 +1367,17 @@ html[data-visual-quality='eco'] .kb-lab
   width: 100%
   min-height: 42px
   padding: 6px var(--nt-space-2)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 7.5%, transparent), color-mix(in srgb, var(--nt-text-0) 2%, transparent))
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 84%, transparent)
-  border-radius: var(--nt-radius-m)
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
   color: var(--nt-text-1)
   font: inherit
   text-align: start
   text-decoration: none
-  cursor: pointer
-  transition: background var(--nt-transition), border-color var(--nt-transition), transform var(--nt-transition)
 
   .q-icon
     color: var(--nt-text-3)
     transition: color var(--nt-transition)
 
-  &:hover
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 16%, transparent), var(--nt-accent-soft))
-    border-color: var(--nt-accent-border)
-    transform: translateY(-1px)
-
-    .q-icon
-      color: var(--nt-accent)
+  &:hover .q-icon
+    color: var(--nt-accent)
 
 .kb-inbox-pick__main
   display: grid
@@ -1744,37 +1428,7 @@ html[data-visual-quality='eco'] .kb-lab
   border-color: color-mix(in srgb, var(--nt-accent) 38%, transparent)
   color: var(--nt-accent)
 
-// 2. 项目负责人 / 管理者全圆角胶囊分段切换与玻璃条目
-.kb-seg-switch
-  display: inline-flex
-  align-items: center
-  gap: 2px
-  padding: 2px
-  background: color-mix(in srgb, var(--nt-shell) 56%, transparent)
-  border: 1px solid var(--nt-border-1)
-  border-radius: var(--nt-radius-pill)
-  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--nt-shell) 60%, transparent)
-
-  button
-    height: 22px
-    padding: 0 var(--nt-space-2)
-    background: transparent
-    border: 1px solid transparent
-    border-radius: var(--nt-radius-pill)
-    color: var(--nt-text-2)
-    font: inherit
-    font-size: var(--nt-fs-micro)
-    font-weight: 500
-    white-space: nowrap
-    cursor: pointer
-    transition: background var(--nt-transition), color var(--nt-transition), border-color var(--nt-transition)
-
-    &.is-active
-      background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 24%, transparent), var(--nt-accent-soft))
-      border-color: var(--nt-accent-border)
-      color: var(--nt-text-0)
-      font-weight: 600
-
+// 2. 项目负责人 / 管理者列表排版（分段切换器与玻璃条目由全局 .ui-seg / .ui-tile 提供）
 .kb-ops-list
   display: grid
   gap: 6px
@@ -1787,21 +1441,10 @@ html[data-visual-quality='eco'] .kb-lab
   width: 100%
   min-height: 42px
   padding: 6px var(--nt-space-2)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 7.5%, transparent), color-mix(in srgb, var(--nt-text-0) 2%, transparent))
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 84%, transparent)
-  border-radius: var(--nt-radius-m)
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
   color: var(--nt-text-1)
   font: inherit
   text-align: start
   text-decoration: none
-  cursor: pointer
-  transition: background var(--nt-transition), border-color var(--nt-transition), transform var(--nt-transition)
-
-  &:hover
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 16%, transparent), var(--nt-accent-soft))
-    border-color: var(--nt-accent-border)
-    transform: translateY(-1px)
 
 .kb-ops-row__main
   display: grid

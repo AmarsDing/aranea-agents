@@ -1,168 +1,18 @@
-// Harness「大屏显示」（/overview）：类名 hs- 前缀，全部色值/圆角/阴影/字阶严格走 --nt-* 令牌（零裸色值）。
-// 视觉语言：对齐邮件阅读器 .ml-read__dock 与企业指挥看板的 Apple 圆润液态磨砂玻璃体系——
-//   1. 三段烟熏深海蓝通透渐变 + 提亮磨砂银蓝细边 + 上亮下暗双斜面内高光 + 背景模糊折射
-//   2. 全圆角胶囊（--nt-radius-pill）分段切换器、圆形触感徽章图标座与 180deg 微光玻璃内嵌块
-//   3. 渐隐发丝分隔线（tapered hairline）与 1.65px 圆头细线矢量图标
-// 版面（一屏不变）：页头一行 → 五张数字卡 → 两排图卡（模型消耗｜工具消耗｜积分与额度；费用与调用趋势｜执行任务量）。
-
-=hs-glass
-  position: relative
-  background: linear-gradient(165deg, color-mix(in srgb, var(--nt-shell) 54%, var(--nt-glass-highlight)), color-mix(in srgb, var(--nt-shell) 68%, transparent) 52%, color-mix(in srgb, var(--nt-bg-0) 76%, transparent))
-  -webkit-backdrop-filter: var(--nt-glass-filter)
-  backdrop-filter: var(--nt-glass-filter)
-  border: 1px solid color-mix(in srgb, var(--nt-glass-border) 86%, var(--nt-text-0))
-  border-radius: var(--nt-radius-l)
-  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--nt-glass-highlight) 82%, var(--nt-text-0)), inset 0 -1px 1px color-mix(in srgb, var(--nt-shell) 55%, transparent), var(--nt-shadow-depth)
-  transition: border-color var(--nt-transition), box-shadow var(--nt-transition), background var(--nt-transition), transform var(--nt-transition)
+// Harness「大屏显示」（/overview）：本文件仅保留大屏一屏网格排版与字段列宽，
+// 全部面板玻璃材质、圆形徽章图标座、紧凑标题栏、微光内嵌格、胶囊分段切换器、圆形/胶囊按钮与进度槽均由全局公共样式 _ui-common.sass 统一提供。
 
 .hs-page
   display: flex
   flex-direction: column
   gap: var(--nt-space-3)
-  // 与今日页同一个办法：高度取 q-page 的 min-height（视口减顶栏），子块按比例分
   height: 0
   padding: var(--nt-space-3) var(--nt-space-page) var(--nt-space-4)
-
-  button:focus-visible,
-  a:focus-visible,
-  [role='radio']:focus-visible,
-  [role='button']:focus-visible
-    position: relative
-    z-index: 2
-    outline: var(--focus-ring)
-    outline-offset: 2px
 
 .hs-num
   font-family: var(--nt-font-mono)
   font-variant-numeric: tabular-nums
 
-// ——— 细线 SVG 图标与刷新旋转动效 ———
-.hs-svg-ic
-  flex: none
-  display: block
-
-@keyframes hs-spin
-  to
-    transform: rotate(360deg)
-
-.hs-svg-ic--spin
-  animation: hs-spin 0.9s linear infinite
-
-html[data-motion='reduced'] .hs-svg-ic--spin
-  animation: none
-
-// ——— 全圆角胶囊分段切换器（复刻液态磨砂轨道 + 高亮胶囊滑块） ———
-.hs-seg
-  display: inline-flex
-  align-items: center
-  gap: 2px
-  padding: 3px
-  border-radius: var(--nt-radius-pill)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-shell) 66%, transparent), color-mix(in srgb, var(--nt-bg-0) 78%, transparent))
-  -webkit-backdrop-filter: var(--nt-glass-filter)
-  backdrop-filter: var(--nt-glass-filter)
-  border: 1px solid color-mix(in srgb, var(--nt-glass-border) 82%, var(--nt-text-0))
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
-  flex-shrink: 0
-
-.hs-seg__btn
-  display: inline-flex
-  align-items: center
-  justify-content: center
-  height: 26px
-  padding: 0 var(--nt-space-3)
-  border: 1px solid transparent
-  border-radius: var(--nt-radius-pill)
-  background: transparent
-  color: var(--nt-text-2)
-  font-family: inherit
-  font-size: var(--nt-fs-caption)
-  font-weight: 600
-  white-space: nowrap
-  cursor: pointer
-  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition)
-
-  &:hover:not(.hs-seg__btn--active)
-    color: var(--nt-text-1)
-    background: color-mix(in srgb, var(--nt-text-0) 6%, transparent)
-
-.hs-seg__btn--active
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 28%, transparent), color-mix(in srgb, var(--nt-accent) 12%, transparent))
-  border-color: color-mix(in srgb, var(--nt-accent) 56%, var(--nt-glass-border))
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 34%, var(--nt-glass-highlight)), var(--nt-glow-soft)
-  color: var(--nt-text-0)
-
-.hs-seg--sm
-  padding: 2px
-
-  .hs-seg__btn
-    height: 22px
-    padding: 0 var(--nt-space-2)
-    font-size: var(--nt-fs-micro)
-
-// ——— 圆形触感玻璃按钮（复刻邮件 .ml-dock-btn 180deg 微光与立体按压） ———
-.hs-orb-btn
-  display: inline-flex
-  flex: none
-  align-items: center
-  justify-content: center
-  width: 32px
-  height: 32px
-  padding: 0
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-glass-border) 88%, var(--nt-text-0))
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 11%, transparent), color-mix(in srgb, var(--nt-text-0) 3%, transparent))
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
-  color: var(--nt-text-1)
-  cursor: pointer
-  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
-
-  &:hover:not(:disabled)
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 24%, transparent), var(--nt-accent-soft))
-    border-color: var(--nt-accent-border)
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 32%, var(--nt-glass-highlight)), var(--nt-glow-soft)
-    color: var(--nt-accent)
-    transform: translateY(-1px)
-
-  &:active:not(:disabled)
-    transform: translateY(1px) scale(0.96)
-    background: var(--nt-accent-hover)
-
-  &:disabled
-    opacity: 0.55
-    cursor: default
-
-.hs-orb-btn--xs
-  width: 24px
-  height: 24px
-
-// ——— 胶囊下钻链接按钮（「明细 >」） ———
-.hs-pill-link
-  display: inline-flex
-  align-items: center
-  gap: 3px
-  height: 24px
-  padding: 0 var(--nt-space-2) 0 10px
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-border-2) 86%, transparent)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 9%, transparent), color-mix(in srgb, var(--nt-text-0) 2%, transparent))
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
-  color: var(--nt-text-2)
-  font-size: var(--nt-fs-micro)
-  font-weight: 600
-  white-space: nowrap
-  text-decoration: none
-  flex-shrink: 0
-  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
-
-  &:hover
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 22%, transparent), var(--nt-accent-soft))
-    border-color: var(--nt-accent-border)
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 28%, var(--nt-glass-highlight)), var(--nt-glow-soft)
-    color: var(--nt-text-0)
-    transform: translateY(-1px)
-
-// ——— 顶部控制栏 ———
+// ——— 顶部单行控制条 ———
 .hs-bar
   position: relative
   display: flex
@@ -179,21 +29,9 @@ html[data-motion='reduced'] .hs-svg-ic--spin
 
 .hs-bar__updated
   margin-left: auto
-  display: inline-flex
-  align-items: center
-  gap: 6px
   height: 28px
   padding: 0 var(--nt-space-3)
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 88%, transparent)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-shell) 54%, transparent), color-mix(in srgb, var(--nt-bg-0) 62%, transparent))
-  -webkit-backdrop-filter: var(--nt-glass-filter)
-  backdrop-filter: var(--nt-glass-filter)
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
-  font-size: var(--nt-fs-micro)
   font-variant-numeric: tabular-nums
-  white-space: nowrap
-  color: var(--nt-text-2)
   flex-shrink: 0
 
 .hs-bar__live-dot
@@ -207,7 +45,7 @@ html[data-motion='reduced'] .hs-svg-ic--spin
 .hs-error
   flex-shrink: 0
 
-// ——— 五张数字卡（圆润双斜面液态玻璃 + 顶部渐隐折射细光） ———
+// ——— 五张数字卡排版 ———
 .hs-kpis
   position: relative
   display: grid
@@ -216,13 +54,11 @@ html[data-motion='reduced'] .hs-svg-ic--spin
   flex-shrink: 0
 
 .hs-kpi.ov-tile
-  +hs-glass
   padding: var(--nt-space-3) var(--nt-space-4)
 
   &::after
     content: none
 
-  // 用顶部渐隐高光弦替代左侧生硬 2px 竖条，契合 12px 圆角液态玻璃
   &::before
     inset: 0 14% auto 14%
     width: auto
@@ -241,11 +77,6 @@ html[data-motion='reduced'] .hs-svg-ic--spin
 
 .hs-kpi.ov-tile--info::before
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--nt-info) 78%, var(--nt-glass-highlight)), transparent)
-
-.hs-kpi.ov-tile--clickable:hover
-  border-color: color-mix(in srgb, var(--nt-accent) 52%, var(--nt-glass-border))
-  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--nt-accent) 30%, var(--nt-glass-highlight)), inset 0 -1px 1px color-mix(in srgb, var(--nt-shell) 55%, transparent), var(--nt-glow-soft), var(--nt-shadow-depth)
-  transform: translateY(-1px)
 
 .hs-kpi .ov-tile__label
   font-size: var(--nt-fs-caption)
@@ -271,10 +102,8 @@ html[data-motion='reduced'] .hs-svg-ic--spin
   position: absolute
   top: var(--nt-space-3)
   right: var(--nt-space-3)
-  border-radius: var(--nt-radius-pill)
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
 
-// ——— 图卡网格（布局比例保持 100% 不变） ———
+// ——— 图卡 12 列两排网格 ———
 .hs-grid
   position: relative
   flex: 1
@@ -290,7 +119,6 @@ html[data-motion='reduced'] .hs-svg-ic--spin
 .hs-grid__tools
   grid-column: span 4
 
-// 积分是主看项：占右侧整列（两排高），趋势和任务量分下排剩下的 9 列
 .hs-grid__quota
   grid-column: span 3
   grid-row: span 2
@@ -302,123 +130,12 @@ html[data-motion='reduced'] .hs-svg-ic--spin
   grid-column: span 4
 
 .hs-panel
-  +hs-glass
   display: flex
   flex-direction: column
   min-width: 0
   min-height: 0
   padding: var(--nt-space-3) var(--nt-space-4)
   overflow: hidden
-
-// 深浅主题与节能档适配
-html body:not(.body--dark)
-  .hs-kpi.ov-tile,
-  .hs-panel
-    background: linear-gradient(165deg, color-mix(in srgb, var(--nt-bg-1) 88%, var(--nt-glass-highlight)), color-mix(in srgb, var(--nt-bg-2) 80%, transparent))
-    border-color: var(--nt-border-2)
-    box-shadow: inset 0 1px 1px var(--nt-glass-highlight), var(--nt-shadow-depth)
-
-  .hs-seg,
-  .hs-bar__updated
-    background: color-mix(in srgb, var(--nt-bg-1) 86%, transparent)
-    border-color: var(--nt-border-2)
-
-html[data-visual-quality='eco']
-  .hs-kpi.ov-tile,
-  .hs-panel,
-  .hs-seg,
-  .hs-bar__updated
-    background: var(--nt-bg-1)
-    -webkit-backdrop-filter: none
-    backdrop-filter: none
-    box-shadow: none
-
-// ——— 紧凑单行面板标题栏（32–36px，AGENTS.md §6 #21） ———
-.hs-head
-  position: relative
-  display: flex
-  align-items: center
-  gap: var(--nt-space-2)
-  min-width: 0
-  min-height: 32px
-  padding-bottom: 8px
-  margin-bottom: 10px
-  flex-shrink: 0
-
-  &::after
-    content: ''
-    position: absolute
-    inset: auto 0 0 0
-    height: 1px
-    background: linear-gradient(90deg, color-mix(in srgb, var(--nt-border-2) 78%, transparent), color-mix(in srgb, var(--nt-border-1) 42%, transparent) 68%, transparent)
-    pointer-events: none
-
-.hs-head__icon
-  --hs-ic-tone: var(--nt-accent)
-  display: grid
-  place-items: center
-  width: 28px
-  height: 28px
-  flex-shrink: 0
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--hs-ic-tone) 42%, var(--nt-glass-border))
-  background: linear-gradient(180deg, color-mix(in srgb, var(--hs-ic-tone) 24%, transparent), color-mix(in srgb, var(--hs-ic-tone) 8%, transparent))
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--hs-ic-tone) 30%, var(--nt-glass-highlight))
-  color: var(--hs-ic-tone)
-
-.hs-head__icon--data
-  --hs-ic-tone: var(--nt-accent-2)
-
-.hs-head__icon--warn
-  --hs-ic-tone: var(--nt-warn)
-
-.hs-head__icon--ai
-  --hs-ic-tone: var(--nt-ai)
-
-.hs-head__icon--ok
-  --hs-ic-tone: var(--nt-success)
-
-.hs-head__title
-  margin: 0
-  font-size: var(--nt-fs-panel)
-  font-weight: 700
-  line-height: 1.35
-  color: var(--nt-text-1)
-  white-space: nowrap
-  flex-shrink: 0
-
-.hs-head__tag
-  display: inline-flex
-  align-items: center
-  height: 20px
-  padding: 0 8px
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 84%, transparent)
-  background: color-mix(in srgb, var(--nt-text-0) 5%, transparent)
-  font-size: var(--nt-fs-micro)
-  color: var(--nt-text-3)
-  white-space: nowrap
-  overflow: hidden
-  text-overflow: ellipsis
-
-.hs-head__cap
-  min-width: 0
-  overflow: hidden
-  text-overflow: ellipsis
-  white-space: nowrap
-  font-size: var(--nt-fs-caption)
-  color: var(--nt-text-3)
-
-.hs-head__tail
-  margin-left: auto
-  flex-shrink: 0
-
-.hs-head__link
-  margin-left: auto
-  flex-shrink: 0
-
-.hs-head__tail + .hs-head__link
-  margin-left: 0
 
 .hs-empty
   flex: 1
@@ -432,17 +149,6 @@ html[data-visual-quality='eco']
   width: 100%
   height: 100%
 
-.hs-legend
-  display: inline-flex
-  align-items: center
-  gap: var(--nt-space-1)
-  padding: 2px 8px
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 72%, transparent)
-  background: color-mix(in srgb, var(--nt-text-0) 4%, transparent)
-  font-size: var(--nt-fs-micro)
-  color: var(--nt-text-3)
-
 .hs-legend__swatch
   display: inline-block
   width: 7px
@@ -453,13 +159,12 @@ html[data-visual-quality='eco']
 .hs-legend .hs-legend__swatch:not(:first-child)
   margin-left: 6px
 
-// 分类色：与 hsCharts.ts 的 seriesColors() 同一组令牌、同一顺序
 @for $i from 1 through 6
   .hs-dot--#{$i},
   .hs-fill--#{$i}
     background: var(--nt-line-#{$i})
 
-// ——— 模型消耗：环图 + 排名 ———
+// ——— 模型消耗排版 ———
 .hs-share__body
   flex: 1
   min-height: 0
@@ -513,17 +218,12 @@ html[data-visual-quality='eco']
   column-gap: var(--nt-space-2)
   row-gap: var(--nt-space-1)
   padding: 6px 8px
-  border-radius: var(--nt-radius-m)
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 52%, transparent)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 5%, transparent), color-mix(in srgb, var(--nt-text-0) 2%, transparent))
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-glass-highlight) 60%, transparent)
 
 .hs-dot
   grid-area: dot
   width: 9px
   height: 9px
   border-radius: var(--nt-radius-pill)
-  box-shadow: 0 0 8px color-mix(in srgb, currentColor 35%, transparent)
 
 .hs-share__name
   grid-area: name
@@ -561,17 +261,8 @@ html[data-visual-quality='eco']
 .hs-share__bar
   grid-area: bar
   height: 5px
-  border-radius: var(--nt-radius-pill)
-  background: color-mix(in srgb, var(--nt-bg-0) 55%, var(--nt-border-1))
-  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--nt-bg-0) 70%, transparent)
-  overflow: hidden
 
-.hs-share__bar > i
-  display: block
-  height: 100%
-  border-radius: inherit
-
-// ——— 工具消耗：凹槽玻璃轨道 + 横向分段条 ———
+// ——— 工具消耗排版 ———
 .hs-tools__list
   list-style: none
   margin: 0
@@ -594,7 +285,7 @@ html[data-visual-quality='eco']
   transition: background var(--nt-transition)
 
   &:hover
-    background: color-mix(in srgb, var(--nt-text-0) 5%, transparent)
+    background: var(--nt-tile-hover)
 
 .hs-tools__name
   overflow: hidden
@@ -605,11 +296,6 @@ html[data-visual-quality='eco']
 
 .hs-tools__track
   height: 10px
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 70%, transparent)
-  background: color-mix(in srgb, var(--nt-bg-0) 55%, transparent)
-  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--nt-bg-0) 75%, transparent)
-  overflow: hidden
 
 .hs-tools__bar
   display: flex
@@ -645,39 +331,13 @@ html[data-visual-quality='eco']
   font-size: var(--nt-fs-caption)
   color: var(--nt-text-3)
 
-// ——— 积分与额度：深度重塑（就绪胶囊 + 预算高光卡 + 自动同步/手动登记分组微光卡） ———
-.hs-credit__summary
-  margin-left: auto
-  display: inline-flex
-  align-items: center
-  gap: 5px
-  height: 22px
-  padding: 0 9px
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-border-2) 85%, transparent)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 8%, transparent), color-mix(in srgb, var(--nt-text-0) 2%, transparent))
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
-  font-size: var(--nt-fs-micro)
-  font-weight: 600
-  color: var(--nt-text-3)
-  white-space: nowrap
-  flex-shrink: 0
-
+// ——— 积分与额度内部排版 ———
 .hs-credit__summary-dot
   width: 6px
   height: 6px
   border-radius: var(--nt-radius-pill)
-  background: var(--nt-text-3)
+  background: currentColor
   flex-shrink: 0
-
-.hs-credit__summary--live
-  border-color: color-mix(in srgb, var(--nt-success) 45%, var(--nt-glass-border))
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-success) 16%, transparent), color-mix(in srgb, var(--nt-success) 6%, transparent))
-  color: var(--nt-text-1)
-
-  .hs-credit__summary-dot
-    background: var(--nt-success)
-    box-shadow: 0 0 6px color-mix(in srgb, var(--nt-success) 68%, transparent)
 
 .hs-credit__body
   flex: 1
@@ -689,25 +349,12 @@ html[data-visual-quality='eco']
   gap: 10px
   padding-right: 2px
 
-// 置顶预算高光卡
 .hs-credit__budget
   display: flex
   flex-direction: column
   gap: 7px
   padding: 8px 10px
-  border-radius: var(--nt-radius-m)
-  border: 1px solid color-mix(in srgb, var(--nt-accent) 40%, var(--nt-glass-border))
-  background: linear-gradient(165deg, color-mix(in srgb, var(--nt-accent) 15%, transparent), color-mix(in srgb, var(--nt-shell) 46%, transparent))
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 28%, var(--nt-glass-highlight))
   flex-shrink: 0
-
-.hs-credit__budget--warn
-  border-color: color-mix(in srgb, var(--nt-warn) 46%, var(--nt-glass-border))
-  background: linear-gradient(165deg, color-mix(in srgb, var(--nt-warn) 14%, transparent), color-mix(in srgb, var(--nt-shell) 46%, transparent))
-
-.hs-credit__budget--danger
-  border-color: color-mix(in srgb, var(--nt-danger) 50%, var(--nt-glass-border))
-  background: linear-gradient(165deg, color-mix(in srgb, var(--nt-danger) 15%, transparent), color-mix(in srgb, var(--nt-shell) 46%, transparent))
 
 .hs-credit__budget-top
   display: flex
@@ -715,27 +362,6 @@ html[data-visual-quality='eco']
   gap: var(--nt-space-2)
   min-width: 0
 
-.hs-credit__pct-pill
-  display: inline-flex
-  align-items: center
-  height: 20px
-  padding: 0 7px
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-border-2) 85%, transparent)
-  background: color-mix(in srgb, var(--nt-bg-0) 45%, transparent)
-  font-size: var(--nt-fs-micro)
-  font-weight: 700
-  color: var(--nt-text-1)
-
-.hs-credit__pct-pill.hs-tone--warn
-  color: var(--nt-warn)
-  border-color: color-mix(in srgb, var(--nt-warn) 45%, transparent)
-
-.hs-credit__pct-pill.hs-tone--danger
-  color: var(--nt-danger)
-  border-color: color-mix(in srgb, var(--nt-danger) 48%, transparent)
-
-// 分组栏（自动同步 / 手动登记）
 .hs-credit__group
   display: flex
   flex-direction: column
@@ -767,7 +393,6 @@ html[data-visual-quality='eco']
   color: var(--nt-text-3)
   white-space: nowrap
 
-// 平台微光玻璃条目卡
 .hs-credit__list
   list-style: none
   margin: 0
@@ -781,33 +406,6 @@ html[data-visual-quality='eco']
   flex-direction: column
   gap: 6px
   padding: 7px 10px
-  border-radius: var(--nt-radius-m)
-  border: 1px solid color-mix(in srgb, var(--nt-glass-border) 74%, transparent)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 8%, transparent), color-mix(in srgb, var(--nt-text-0) 2.5%, transparent))
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-glass-highlight) 78%, transparent)
-  transition: background var(--nt-transition), border-color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
-
-.hs-credit__card--live
-  border-color: color-mix(in srgb, var(--nt-accent) 32%, var(--nt-glass-border))
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 11%, transparent), color-mix(in srgb, var(--nt-text-0) 3%, transparent))
-
-.hs-credit__card--missing
-  border-color: color-mix(in srgb, var(--nt-border-1) 78%, transparent)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 5%, transparent), color-mix(in srgb, var(--nt-text-0) 1.5%, transparent))
-
-.hs-credit__card--actionable
-  cursor: pointer
-
-  &:hover
-    border-color: color-mix(in srgb, var(--nt-accent) 48%, var(--nt-glass-border))
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 14%, transparent), color-mix(in srgb, var(--nt-text-0) 3%, transparent))
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 26%, var(--nt-glass-highlight)), var(--nt-glow-soft)
-    transform: translateY(-1px)
-
-    .hs-credit__register-btn
-      background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 28%, transparent), var(--nt-accent-soft))
-      border-color: var(--nt-accent-border)
-      color: var(--nt-text-0)
 
 .hs-credit__card-main
   display: flex
@@ -815,36 +413,18 @@ html[data-visual-quality='eco']
   gap: 8px
   min-width: 0
 
-// 圆形平台字母徽章座（26×26px）
 .hs-credit__monogram
-  --hs-mono-tone: var(--nt-accent)
-  display: inline-flex
-  align-items: center
-  justify-content: center
-  width: 26px
-  height: 26px
-  flex-shrink: 0
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--hs-mono-tone) 42%, var(--nt-glass-border))
-  background: linear-gradient(180deg, color-mix(in srgb, var(--hs-mono-tone) 24%, transparent), color-mix(in srgb, var(--hs-mono-tone) 7%, transparent))
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--hs-mono-tone) 28%, var(--nt-glass-highlight))
   font-family: var(--nt-font-mono)
   font-size: 10px
   font-weight: 700
   letter-spacing: -0.02em
-  color: var(--hs-mono-tone)
 
 .hs-credit__card--missing .hs-credit__monogram
-  border-color: color-mix(in srgb, var(--hs-mono-tone) 24%, var(--nt-border-1))
-  background: linear-gradient(180deg, color-mix(in srgb, var(--hs-mono-tone) 13%, transparent), color-mix(in srgb, var(--hs-mono-tone) 4%, transparent))
-  color: color-mix(in srgb, var(--hs-mono-tone) 76%, var(--nt-text-2))
+  opacity: 0.78
 
 @for $i from 1 through 6
   .hs-credit__monogram--#{$i}
-    --hs-mono-tone: var(--nt-line-#{$i})
-
-.hs-credit__monogram--budget
-  --hs-mono-tone: var(--nt-accent)
+    --ui-tone: var(--nt-line-#{$i})
 
 .hs-credit__who
   flex: 1
@@ -867,25 +447,6 @@ html[data-visual-quality='eco']
   font-weight: 600
   line-height: 1.3
   color: var(--nt-text-1)
-
-.hs-credit__tag
-  display: inline-flex
-  align-items: center
-  height: 16px
-  padding: 0 6px
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-border-2) 80%, transparent)
-  background: color-mix(in srgb, var(--nt-text-0) 5%, transparent)
-  font-size: 10px
-  font-weight: 600
-  color: var(--nt-text-3)
-  white-space: nowrap
-  flex-shrink: 0
-
-.hs-credit__tag--warn
-  border-color: color-mix(in srgb, var(--nt-warn) 48%, transparent)
-  background: color-mix(in srgb, var(--nt-warn) 12%, transparent)
-  color: var(--nt-warn)
 
 .hs-credit__sub
   overflow: hidden
@@ -916,47 +477,6 @@ html[data-visual-quality='eco']
 .hs-credit__value.hs-tone--danger
   color: var(--nt-danger)
 
-// 自动平台未接入柔和状态胶囊
-.hs-credit__status-pill
-  display: inline-flex
-  align-items: center
-  height: 22px
-  padding: 0 8px
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 82%, transparent)
-  background: color-mix(in srgb, var(--nt-bg-0) 42%, transparent)
-  font-size: var(--nt-fs-micro)
-  color: var(--nt-text-3)
-  white-space: nowrap
-
-// 手填未登记触感胶囊按钮
-.hs-credit__register-btn
-  display: inline-flex
-  align-items: center
-  gap: 3px
-  height: 24px
-  padding: 0 9px 0 7px
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-glass-border) 88%, var(--nt-text-0))
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 11%, transparent), color-mix(in srgb, var(--nt-text-0) 3%, transparent))
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
-  color: var(--nt-text-2)
-  font-family: inherit
-  font-size: var(--nt-fs-micro)
-  font-weight: 600
-  white-space: nowrap
-  cursor: pointer
-  transition: background var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition), box-shadow var(--nt-transition)
-
-  &:hover
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nt-accent) 26%, transparent), var(--nt-accent-soft))
-    border-color: var(--nt-accent-border)
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nt-accent) 30%, var(--nt-glass-highlight)), var(--nt-glow-soft)
-    color: var(--nt-text-0)
-
-.hs-credit__edit
-  flex-shrink: 0
-
 .hs-credit__meters
   display: flex
   align-items: center
@@ -967,58 +487,15 @@ html[data-visual-quality='eco']
 .hs-credit__bar
   flex: 1
   min-width: 40px
-  height: 6px
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 68%, transparent)
-  background: color-mix(in srgb, var(--nt-bg-0) 58%, transparent)
-  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--nt-bg-0) 75%, transparent)
-  overflow: hidden
 
 .hs-credit__bar--budget
   height: 7px
 
-.hs-credit__bar > i
-  display: block
-  height: 100%
-  border-radius: inherit
-
-// 已用条：数据色；≥70% 琥珀、≥90% 红
-.hs-meter--ok,
-.hs-meter--neutral
-  background: linear-gradient(90deg, color-mix(in srgb, var(--nt-accent-2) 82%, var(--nt-accent)), var(--nt-accent-2))
-
-.hs-meter--warn
-  background: var(--nt-warn)
-
-.hs-meter--danger
-  background: var(--nt-danger)
-
-// 近 30 天剩余走势：数据色，往下走就是在消耗
 .hs-credit__spark
   flex-shrink: 0
   width: 64px
   height: 16px
   color: var(--nt-accent-2)
-
-.hs-credit__win
-  flex-shrink: 0
-  height: 18px
-  display: inline-flex
-  align-items: center
-  padding: 0 7px
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-border-2) 82%, transparent)
-  background: color-mix(in srgb, var(--nt-bg-0) 40%, transparent)
-  font-size: 10px
-  color: var(--nt-text-2)
-
-.hs-credit__win.hs-tone--warn
-  color: var(--nt-warn)
-  border-color: color-mix(in srgb, var(--nt-warn) 45%, transparent)
-
-.hs-credit__win.hs-tone--danger
-  color: var(--nt-danger)
-  border-color: color-mix(in srgb, var(--nt-danger) 45%, transparent)
 
 .hs-quota__note
   margin: var(--nt-space-1) 0 0
@@ -1026,7 +503,6 @@ html[data-visual-quality='eco']
   line-height: 1.5
   color: var(--nt-text-3)
 
-// 手填积分表单
 .hs-credit-form
   display: flex
   flex-direction: column
@@ -1042,20 +518,11 @@ html[data-visual-quality='eco']
   font-size: var(--nt-fs-caption)
   color: var(--nt-danger)
 
-// 触屏：交互按钮至少 44px
-@media (pointer: coarse)
-  .hs-credit__edit,
-  .hs-credit__register-btn,
-  .hs-orb-btn
-    min-width: 44px
-    min-height: 44px
-
-// ——— 趋势 ———
+// ——— 趋势与任务排版 ———
 .hs-trend__chart
   flex: 1
   min-height: 0
 
-// ——— 执行任务量（微光磨砂指标小卡 + 凹槽状态栈） ———
 .hs-task__stats
   display: grid
   grid-template-columns: repeat(3, minmax(0, 1fr))
@@ -1068,10 +535,6 @@ html[data-visual-quality='eco']
   gap: calc(var(--nt-space-1) / 2)
   min-width: 0
   padding: var(--nt-space-2) var(--nt-space-3)
-  border-radius: var(--nt-radius-m)
-  border: 1px solid color-mix(in srgb, var(--nt-glass-border) 76%, transparent)
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-text-0) 9%, transparent), color-mix(in srgb, var(--nt-text-0) 2.5%, transparent))
-  box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
 
 .hs-task__stat-value
   font-size: var(--nt-fs-num-lg)
@@ -1114,11 +577,6 @@ html[data-visual-quality='eco']
   gap: 2px
   height: 12px
   padding: 2px
-  border-radius: var(--nt-radius-pill)
-  border: 1px solid color-mix(in srgb, var(--nt-border-1) 74%, transparent)
-  background: color-mix(in srgb, var(--nt-bg-0) 56%, transparent)
-  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--nt-bg-0) 75%, transparent)
-  overflow: hidden
 
 .hs-task__stack > i
   display: block
@@ -1160,7 +618,7 @@ html[data-visual-quality='eco']
 .hs-st--completed
   background: var(--nt-success)
 
-// ——— 笔记本宽度（1200–1599）：仍是一屏，收紧字号与排名行（占比条让位给 Token / 次数） ———
+// ——— 响应式断点（仅控制栅格列数与字号） ———
 @media (max-width: 1599px)
   .hs-kpi .ov-tile__value
     font-size: var(--nt-fs-hero)
@@ -1190,7 +648,6 @@ html[data-visual-quality='eco']
   .hs-task__stat-value
     font-size: var(--nt-fs-title)
 
-// ——— 矮屏（高度不到 900）：去掉数字卡里的小走势，行距收紧，让下面两排图卡多一点高度 ———
 @media (max-height: 899px)
   .hs-page,
   .hs-grid,
@@ -1203,9 +660,6 @@ html[data-visual-quality='eco']
 
   .hs-kpi .ov-tile__spark
     display: none
-
-  .hs-head
-    margin-bottom: var(--nt-space-2)
 
   .hs-panel
     padding: var(--nt-space-2) var(--nt-space-3)
@@ -1232,7 +686,6 @@ html[data-visual-quality='eco']
   .hs-credit__sub
     display: none
 
-// ——— 窄屏 / 矮屏：改成上下排，整页滚动 ———
 @media (max-width: 1199px), (max-height: 639px)
   .hs-page
     height: auto

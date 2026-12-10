@@ -183,15 +183,6 @@ html body .cap-page
     min-height: 34px
     white-space: nowrap
 
-  .q-btn--round
-    width: 34px
-    min-width: 34px
-    height: 34px
-    min-height: 34px
-    border-radius: var(--nt-radius-m)
-    background: var(--button-secondary-bg, transparent)
-    border: 1px solid var(--nt-border-0, transparent)
-
 .cap-bar__meta
   color: var(--nt-text-2)
   font-size: var(--nt-fs-caption)
@@ -220,39 +211,7 @@ html body .cap-page
     background: color-mix(in srgb, var(--nt-danger) 20%, transparent)
     border-color: color-mix(in srgb, var(--nt-danger) 64%, transparent)
 
-// 一组互斥的快捷筛选（全部 / 已启用 / 停用 …）
-.cap-seg
-  display: inline-flex
-  gap: calc(var(--nt-space-1) / 2)
-  padding: calc(var(--nt-space-1) / 2)
-  background: var(--nt-tab-track-bg, var(--nt-tile-bg))
-  border: 1px solid var(--nt-tab-track-border, var(--nt-border-1))
-  border-radius: var(--nt-radius-pill)
-
-  button
-    min-height: 28px
-    padding: 0 var(--nt-space-3)
-    background: none
-    border: 0
-    border-radius: var(--nt-radius-pill)
-    color: var(--nt-text-2)
-    font: inherit
-    font-size: var(--nt-fs-caption)
-    cursor: pointer
-    white-space: nowrap
-
-    &:hover
-      color: var(--nt-text-0)
-
-    &[aria-pressed='true']
-      background: var(--nt-accent-soft)
-      color: var(--nt-accent)
-
-    &:focus-visible
-      outline: 2px solid var(--nt-focus-ring)
-      outline-offset: 1px
-
-// ——— 构件卡 ———
+// 快捷筛选分段器、构件卡表面与圆形图标座全部继承全局 _ui-common.sass
 .cap-grid
   display: grid
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr))
@@ -266,27 +225,8 @@ html body .cap-page
   height: 100%
   min-width: 0
   padding: var(--nt-space-3) var(--nt-space-4)
-  background: var(--nt-glass-panel, var(--nt-bg-1))
-  border: 1px solid var(--nt-border-1)
-  border-radius: var(--nt-radius-l)
   cursor: pointer
   outline: none
-  transition: border-color var(--nt-transition), box-shadow var(--nt-transition), transform var(--nt-transition)
-
-  &:hover
-    border-color: var(--nt-accent-border)
-    box-shadow: var(--nt-glow-soft)
-    transform: translateY(-1px)
-
-  &:focus-visible
-    outline: var(--focus-ring)
-    outline-offset: 2px
-    border-color: var(--nt-warn)
-    box-shadow: none
-
-.cap-card--selected
-  background: linear-gradient(180deg, var(--nt-accent-soft), transparent 70%), var(--nt-glass-panel, var(--nt-bg-1))
-  border-color: var(--nt-accent-border)
 
 // 停用的对象整体退后一档，仍可点开
 .cap-card--off
@@ -305,17 +245,7 @@ html body .cap-page
   margin-left: calc(var(--nt-space-2) * -1)
 
 .cap-card__icon
-  display: inline-flex
-  flex: none
-  align-items: center
-  justify-content: center
-  width: 32px
-  height: 32px
   overflow: hidden
-  background: var(--nt-accent-soft)
-  border: 1px solid var(--nt-accent-border)
-  border-radius: var(--nt-radius-m)
-  color: var(--nt-accent)
 
   img
     width: 100%

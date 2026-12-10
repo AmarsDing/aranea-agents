@@ -1,9 +1,9 @@
 <template>
   <div class="kb-command-summary">
     <!-- 单行磨砂玻璃胶囊指挥栏（AGENTS.md §6 #19/#20：操作同排右对齐不折行，说明收敛为 18px 感叹号 Tooltip） -->
-    <header class="kb-toolbar kb-glass kb-glass--pill">
+    <header class="kb-toolbar ui-glass ui-glass--pill">
       <div class="kb-toolbar__brand">
-        <span class="kb-toolbar__orb" aria-hidden="true">
+        <span class="ui-medallion ui-medallion--lg ui-tone--accent kb-toolbar__orb" aria-hidden="true">
           <img src="/assets/board-command-core.png" alt="" width="22" height="22" />
         </span>
         <h1 class="kb-toolbar__title">{{ t('company.command.title') }}</h1>
@@ -11,7 +11,7 @@
       </div>
 
       <div
-        class="kb-lens-track"
+        class="kb-lens-track ui-seg"
         role="radiogroup"
         :aria-label="t('company.command.perspectiveLabel')"
       >
@@ -21,11 +21,11 @@
           type="button"
           role="radio"
           class="kb-lens-pill"
-          :class="[`kb-tone--${lens.tone}`, { 'kb-lens-pill--active': perspective === lens.id }]"
+          :class="[`ui-tone--${lens.tone}`, { 'ui-seg__btn--active': perspective === lens.id }]"
           :aria-checked="perspective === lens.id"
           @click="emit('update:perspective', lens.id)"
         >
-          <BoardIcon :name="lens.icon" :size="15" />
+          <AppIcon :name="lens.icon" :size="15" />
           <span>{{ t(`company.command.perspectives.${lens.id}`) }}</span>
           <q-tooltip :delay="350">{{ t(`company.command.perspectiveHints.${lens.id}`) }}</q-tooltip>
         </button>
@@ -34,44 +34,44 @@
       <div class="kb-toolbar__actions">
         <button
           type="button"
-          class="kb-act-pill"
-          :class="hasRisks ? 'kb-act-pill--alert' : ''"
+          class="ui-pill-btn"
+          :class="hasRisks ? 'ui-pill-btn--warn' : ''"
           :aria-label="t('company.overview.openRisks')"
           @click="emit('risks', $event)"
         >
-          <BoardIcon name="warning_amber" :size="15" />
+          <AppIcon name="warning_amber" :size="15" />
           <span>{{ t('company.command.quickRisks') }}</span>
           <b class="kb-mono">{{ riskValue }}</b>
         </button>
 
         <button
           type="button"
-          class="kb-act-pill"
+          class="ui-pill-btn"
           :aria-label="t('company.overview.openProjects')"
           @click="emit('projects', '', $event)"
         >
-          <BoardIcon name="folder_open" :size="15" />
+          <AppIcon name="folder_open" :size="15" />
           <span>{{ t('company.command.quickProjects') }}</span>
           <b class="kb-mono">{{ projectValue(rows.length) }}</b>
         </button>
 
         <button
           type="button"
-          class="kb-act-pill kb-act-pill--primary"
+          class="ui-pill-btn ui-pill-btn--primary"
           @click="emit('assign')"
         >
-          <BoardIcon name="send" :size="15" />
+          <AppIcon name="send" :size="15" />
           <span>{{ t('company.command.quickAssign') }}</span>
         </button>
 
         <button
           type="button"
-          class="kb-dock-btn kb-dock-btn--sm"
+          class="ui-orb-btn ui-orb-btn--sm"
           :disabled="refreshing"
           :aria-label="t('company.overview.refresh')"
           @click="emit('refresh')"
         >
-          <BoardIcon name="refresh" :size="16" :spin="refreshing" />
+          <AppIcon name="refresh" :size="16" :spin="refreshing" />
           <q-tooltip>{{
             updatedAt ? t('company.overview.updated', { at: updatedAt }) : t('company.overview.refresh')
           }}</q-tooltip>
@@ -86,7 +86,7 @@
     <!-- 五维经营与 AI 核心指标矩阵（每面板标题栏 34px 水平齐平，圆润徽章图标座，--nt-text-0 主指标 ≤ 1 组） -->
     <div class="kb-bento">
       <!-- 1. 老板视角：经营、成本与预算 -->
-      <BoardGlassCard
+      <AppGlassPanel
         :title="t('company.command.execCard')"
         heading-id="kb-exec-heading"
         icon="account_balance"
@@ -97,11 +97,11 @@
       >
         <template #actions>
           <router-link
-            class="kb-dock-btn kb-dock-btn--xs"
+            class="ui-orb-btn ui-orb-btn--xs"
             :to="{ name: 'usage-events' }"
             :aria-label="t('company.overview.openUsage')"
           >
-            <BoardIcon name="open_in_new" :size="14" />
+            <AppIcon name="open_in_new" :size="14" />
             <q-tooltip>{{ t('company.overview.openUsage') }}</q-tooltip>
           </router-link>
         </template>
@@ -111,7 +111,7 @@
             quota ? t('company.command.budgetCap', { cap: money(quota.total_cap_micro_usd) }) : t('company.command.budgetUnset')
           }}</span>
         </div>
-        <div class="kb-command-track" aria-hidden="true">
+        <div class="ui-meter" aria-hidden="true">
           <i :style="{ width: `${quota ? quotaRatio : spendActivityRatio}%` }" />
         </div>
         <div class="kb-metric-foot">
@@ -127,10 +127,10 @@
             }}
           </span>
         </div>
-      </BoardGlassCard>
+      </AppGlassPanel>
 
       <!-- 2. 项目负责人视角：项目健康度与排期偏差 -->
-      <BoardGlassCard
+      <AppGlassPanel
         :title="t('company.command.health')"
         heading-id="kb-health-heading"
         icon="donut_large"
@@ -143,7 +143,7 @@
           <button
             v-if="blockedCount > 0"
             type="button"
-            class="kb-mini-tag kb-mini-tag--warn kb-mono"
+            class="ui-pill ui-pill--xs ui-pill--warn kb-mono"
             @click="emit('update:perspective', 'project')"
           >
             {{ t('company.command.laggingProjects', { n: blockedCount }) }}
@@ -170,10 +170,10 @@
             </button>
           </div>
         </div>
-      </BoardGlassCard>
+      </AppGlassPanel>
 
       <!-- 3. 项目产出与交付趋势（立项/结项 + 任务与里程碑达成） -->
-      <BoardGlassCard
+      <AppGlassPanel
         :title="t('company.command.taskProgress')"
         heading-id="kb-progress-heading"
         icon="trending_up"
@@ -191,7 +191,7 @@
         <div class="kb-output-split">
           <div class="kb-output-main">
             <strong class="kb-command-primary kb-mono">{{ taskTotal ? percent(taskDone / taskTotal) : '—' }}</strong>
-            <div class="kb-command-track" aria-hidden="true">
+            <div class="ui-meter" aria-hidden="true">
               <i :style="{ width: taskTotal ? percent(taskDone / taskTotal) : '0%' }" />
             </div>
           </div>
@@ -216,10 +216,10 @@
             <b class="kb-mono">{{ projects ? `${number(milestoneDone)}/${number(milestoneTotal)}` : '—' }}</b>
           </span>
         </div>
-      </BoardGlassCard>
+      </AppGlassPanel>
 
       <!-- 4. 管理者视角：组织工作负载与人员效率 -->
-      <BoardGlassCard
+      <AppGlassPanel
         :title="t('company.command.resources')"
         heading-id="kb-resource-heading"
         icon="groups"
@@ -231,12 +231,12 @@
         <template #actions>
           <button
             type="button"
-            class="kb-dock-btn kb-dock-btn--xs"
-            :class="{ 'kb-dock-btn--on': perspective === 'manager' }"
+            class="ui-orb-btn ui-orb-btn--xs"
+            :class="{ 'ui-orb-btn--on': perspective === 'manager' }"
             :aria-label="t('company.command.managerView')"
             @click="emit('update:perspective', 'manager')"
           >
-            <BoardIcon name="tune" :size="14" />
+            <AppIcon name="tune" :size="14" />
             <q-tooltip>{{ t('company.command.managerView') }}</q-tooltip>
           </button>
         </template>
@@ -248,7 +248,7 @@
             {{ treeReady ? `${number(board.me.activeToday)} / ${number(board.me.agentCount)}` : '—' }}
           </span>
         </div>
-        <div class="kb-command-track" aria-hidden="true">
+        <div class="ui-meter" aria-hidden="true">
           <i
             :style="{
               width: treeReady && board.me.agentCount ? percent(board.me.activeToday / board.me.agentCount) : '0%',
@@ -265,10 +265,10 @@
             <b class="kb-mono">{{ treeReady ? number(constrainedDeptCount) : '—' }}</b>
           </span>
         </div>
-      </BoardGlassCard>
+      </AppGlassPanel>
 
       <!-- 5. AI 系统视角：Token 消耗与执行质量 -->
-      <BoardGlassCard
+      <AppGlassPanel
         :title="t('company.command.aiCard')"
         heading-id="kb-ai-heading"
         icon="auto_awesome"
@@ -279,11 +279,11 @@
       >
         <template #actions>
           <router-link
-            class="kb-dock-btn kb-dock-btn--xs"
+            class="ui-orb-btn ui-orb-btn--xs"
             :to="{ name: 'usage-events' }"
             :aria-label="t('company.overview.openUsage')"
           >
-            <BoardIcon name="open_in_new" :size="14" />
+            <AppIcon name="open_in_new" :size="14" />
             <q-tooltip>{{ t('company.overview.openUsage') }}</q-tooltip>
           </router-link>
         </template>
@@ -293,8 +293,8 @@
             {{ t('company.command.monthTokens') }} {{ monthTokensLabel }}
           </span>
         </div>
-        <div class="kb-command-track kb-command-track--ai" aria-hidden="true">
-          <i :style="{ width: `${successRatePct}%` }" />
+        <div class="ui-meter" aria-hidden="true">
+          <i class="ui-meter__fill--ai" :style="{ width: `${successRatePct}%` }" />
         </div>
         <div class="kb-metric-foot">
           <span>
@@ -306,7 +306,7 @@
             <b class="kb-mono">{{ latencyLabel }}</b>
           </span>
         </div>
-      </BoardGlassCard>
+      </AppGlassPanel>
     </div>
   </div>
 </template>
@@ -314,10 +314,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
+import AppGlassPanel from '../common/AppGlassPanel.vue';
 import AppHintTip from '../common/AppHintTip.vue';
+import AppIcon from '../common/AppIcon.vue';
 import OverviewSparkline from '../overview/OverviewSparkline.vue';
-import BoardGlassCard from './BoardGlassCard.vue';
-import BoardIcon from './BoardIcon.vue';
 import {
   COMMAND_PERSPECTIVES,
   type CommandPerspective,
