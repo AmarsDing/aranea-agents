@@ -80,12 +80,13 @@ html body .app-standard-page.lb-page
 
 // ——— 文件类型色块：DOC 蓝、XLS 绿、PDF 红、PPT 橙、MD 灰、图片紫 ———
 .lb-fi
+  --lb-kind-c: var(--nt-text-3)
   display: grid
   flex: none
   place-items: center
   width: 26px
   height: 30px
-  background: color-mix(in srgb, var(--nt-text-3) 40%, var(--nt-bg-1))
+  background: color-mix(in srgb, var(--lb-kind-c) 50%, var(--nt-bg-1))
   border-radius: var(--nt-radius-s)
   color: var(--nt-text-0)
   font: 700 var(--nt-fs-micro) var(--nt-font-mono)
@@ -97,18 +98,23 @@ html body .app-standard-page.lb-page
   font-size: var(--nt-fs-micro)
 
 .lb-fi--doc
+  --lb-kind-c: var(--nt-line-2)
   background: color-mix(in srgb, var(--nt-line-2) 55%, var(--nt-bg-1))
 
 .lb-fi--xls
+  --lb-kind-c: var(--nt-line-5)
   background: color-mix(in srgb, var(--nt-line-5) 55%, var(--nt-bg-1))
 
 .lb-fi--pdf
+  --lb-kind-c: var(--nt-danger)
   background: color-mix(in srgb, var(--nt-danger) 55%, var(--nt-bg-1))
 
 .lb-fi--ppt
+  --lb-kind-c: var(--nt-line-1)
   background: color-mix(in srgb, var(--nt-line-1) 55%, var(--nt-bg-1))
 
 .lb-fi--img
+  --lb-kind-c: var(--nt-line-4)
   background: color-mix(in srgb, var(--nt-line-4) 55%, var(--nt-bg-1))
 
 .lb-fi--folder
@@ -480,46 +486,77 @@ html body .app-standard-page.lb-page
   display: flex
   flex: none
   align-items: center
-  gap: var(--nt-space-3)
-  min-height: 52px
-  padding: 6px 8px 6px var(--nt-space-4)
+  gap: var(--nt-space-2)
+  height: 36px
+  min-height: 36px
+  padding: 0 var(--nt-space-3)
   border-bottom: 1px solid var(--nt-border-1)
+
+.lb-pv__head > .lb-pv__fi
+  width: auto
+  min-width: 24px
+  height: 18px
+  padding: 0 var(--nt-space-1)
+  background: color-mix(in srgb, var(--lb-kind-c) 18%, var(--nt-tile-bg))
+  border: 1px solid color-mix(in srgb, var(--lb-kind-c) 46%, var(--nt-border-1))
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-micro)
+  font-weight: 600
+  line-height: 1
 
 .lb-pv__title
   display: flex
   flex: 1
-  flex-direction: column
-  min-width: 0
-
-  b
-    overflow: hidden
-    color: var(--nt-text-0)
-    font-size: var(--nt-fs-panel)
-    text-overflow: ellipsis
-    white-space: nowrap
-
-// 路径太长时省略中间看不到的开头不如省略结尾：从左往右读，盘符和资料库在前
-.lb-pv__path-row
-  display: flex
+  flex-direction: row
   align-items: center
-  gap: var(--nt-space-1)
+  gap: var(--nt-space-2)
   min-width: 0
+  overflow: hidden
+
+.lb-pv__name
+  flex: 0 1 auto
+  max-width: 56%
+  overflow: hidden
+  color: var(--nt-text-0)
+  font-size: var(--nt-fs-panel)
+  font-weight: 600
+  line-height: 1.35
+  text-overflow: ellipsis
+  white-space: nowrap
+
+// 路径与托管微标同行紧随文件名右侧展示，过长自动省略尾部
+.lb-pv__path-row
+  display: inline-flex
+  flex: 1 1 0
+  align-items: center
+  gap: calc(var(--nt-space-1) * 1.5)
+  min-width: 0
+  overflow: hidden
+  padding-left: var(--nt-space-2)
+  border-left: 1px solid var(--nt-border-1)
 
 .lb-pv__hosted-badge
+  display: inline-flex
   flex: none
+  align-items: center
+  height: 18px
   padding: 0 var(--nt-space-1)
   background: var(--nt-tile-bg)
   border: 1px solid var(--nt-border-1)
   border-radius: var(--nt-radius-s)
   color: var(--nt-text-2)
   font-size: var(--nt-fs-micro)
-  line-height: 1.4
+  line-height: 1
   white-space: nowrap
 
 .lb-pv__path
+  flex: 1 1 0
+  min-width: 0
   overflow: hidden
   color: var(--nt-text-3)
   font-size: var(--nt-fs-micro)
+  line-height: 1.35
   text-overflow: ellipsis
   white-space: nowrap
 
@@ -527,10 +564,56 @@ html body .app-standard-page.lb-page
   display: flex
   flex: none
   align-items: center
-  gap: 0
+  gap: calc(var(--nt-space-1) * 1.5)
+  margin-left: var(--nt-space-2)
+
+.lb-pv__act-btn
+  display: inline-flex
+  flex: none
+  align-items: center
+  justify-content: center
+  width: 26px
+  height: 26px
+  padding: 0
+  background: var(--nt-tile-bg)
+  border: 1px solid var(--nt-border-0)
+  border-radius: var(--nt-radius-s)
+  color: var(--nt-text-2)
+  cursor: pointer
+  transition: background-color var(--nt-transition), border-color var(--nt-transition), color var(--nt-transition)
+
+  .q-icon
+    width: 16px
+    height: 16px
+    font-size: 16px !important
+    line-height: 1
+
+  &:hover:not(:disabled)
+    background: var(--nt-tile-hover)
+    border-color: var(--nt-border-2)
+    color: var(--nt-text-0)
+
+  &:focus-visible
+    outline: var(--focus-ring)
+    outline-offset: 2px
+
+  &:disabled
+    opacity: 0.42
+    cursor: default
+
+  &[aria-pressed='true'],
+  &--primary
+    background: var(--nt-accent-soft)
+    border-color: var(--nt-accent-border)
+    color: var(--nt-accent)
+
+  &--warn
+    background: color-mix(in srgb, var(--nt-warn) 12%, transparent)
+    border-color: color-mix(in srgb, var(--nt-warn) 42%, transparent)
+    color: var(--nt-warn)
 
 .lb-pv__dirty
-  margin-right: var(--nt-space-2)
+  margin-right: var(--nt-space-1)
   color: var(--nt-warn)
   font-size: var(--nt-fs-micro)
   white-space: nowrap

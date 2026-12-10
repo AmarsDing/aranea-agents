@@ -17,11 +17,11 @@
       :description="t('library.preview.pickDesc')"
     />
     <template v-else>
-      <!-- 标题栏：一行——文件名与完整路径在左，操作全是小图标（悬停看说明）在右 -->
+      <!-- 紧凑单行预览标题栏：精细文件类型微标 + 文件名与路径同行内联 + 右侧等大等间距操作按钮 -->
       <header class="lb-pv__head">
-        <span class="lb-fi" :class="`lb-fi--${kind}`" aria-hidden="true">{{ KIND_LABEL[kind] }}</span>
+        <span class="lb-fi lb-pv__fi" :class="`lb-fi--${kind}`" aria-hidden="true">{{ KIND_LABEL[kind] }}</span>
         <div class="lb-pv__title">
-          <b :title="node.name">{{ node.name }}</b>
+          <b class="lb-pv__name" :title="node.name">{{ node.name }}</b>
           <div class="lb-pv__path-row">
             <span v-if="!local && library" class="lb-pv__hosted-badge">
               {{ t('library.preview.hostedBadge') }}
@@ -37,24 +37,26 @@
             role="status"
             >{{ t('library.preview.unsaved') }}</span
           >
-          <q-btn
+          <button
             v-for="a in actions"
             :key="a.key"
-            flat
-            dense
-            round
-            size="sm"
-            :icon="a.icon"
-            :color="a.color"
-            :loading="a.loading"
-            :disable="a.disable"
+            type="button"
+            class="lb-pv__act-btn"
+            :class="[
+              a.color === 'warning' ? 'lb-pv__act-btn--warn' : '',
+              a.color === 'primary' ? 'lb-pv__act-btn--primary' : '',
+            ]"
+            :disabled="a.disable || a.loading"
             :aria-label="a.label"
             :aria-pressed="a.pressed"
             @click="a.run"
           >
+            <q-spinner v-if="a.loading" size="14px" />
+            <q-icon v-else :name="a.icon" size="16px" aria-hidden="true" />
             <q-tooltip>{{ a.label }}</q-tooltip>
-          </q-btn>
-          <q-btn flat dense round size="sm" icon="info_outline" :aria-label="t('library.preview.info')">
+          </button>
+          <button type="button" class="lb-pv__act-btn" :aria-label="t('library.preview.info')">
+            <q-icon name="info_outline" size="16px" aria-hidden="true" />
             <q-tooltip>{{ t('library.preview.info') }}</q-tooltip>
             <q-menu anchor="bottom right" self="top right" class="lb-pv-info-menu">
               <div class="lb-pv__info">
@@ -86,8 +88,9 @@
                 </dl>
               </div>
             </q-menu>
-          </q-btn>
-          <q-btn flat dense round size="sm" icon="more_horiz" :aria-label="t('library.preview.more')">
+          </button>
+          <button type="button" class="lb-pv__act-btn" :aria-label="t('library.preview.more')">
+            <q-icon name="more_horiz" size="16px" aria-hidden="true" />
             <q-tooltip>{{ t('library.preview.more') }}</q-tooltip>
             <q-menu anchor="bottom right" self="top right">
               <q-list dense>
@@ -130,7 +133,7 @@
                 </q-item>
               </q-list>
             </q-menu>
-          </q-btn>
+          </button>
         </div>
       </header>
 

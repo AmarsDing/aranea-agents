@@ -12,6 +12,11 @@
 
     <!-- 快捷入口 -->
     <div class="app-acct__group">
+      <button v-close-popup type="button" class="app-acct__action" @click="$emit('open-palette')">
+        <q-icon name="search" size="18px" class="app-acct__icon" aria-hidden="true" />
+        <span class="app-acct__action-label">{{ t('shell.command.open') }}</span>
+        <kbd class="app-acct__kbd">{{ t('shell.command.hint') }}</kbd>
+      </button>
       <button v-close-popup type="button" class="app-acct__action" @click="$emit('open-pairing')">
         <q-icon name="qr_code_2" size="18px" class="app-acct__icon" aria-hidden="true" />
         <span class="app-acct__action-label">{{ t('mobile.pairingMenuItem') }}</span>
@@ -132,6 +137,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  'open-palette': [];
   'open-pairing': [];
   'open-shortcuts': [];
   'set-theme': [mode: ThemeMode];

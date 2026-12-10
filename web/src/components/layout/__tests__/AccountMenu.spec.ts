@@ -112,12 +112,15 @@ describe('AccountMenu', () => {
     expect(wrapper.emitted('toggle-eco')).toHaveLength(1);
 
     const actions = wrapper.findAll('.app-acct__action');
-    expect(actions).toHaveLength(3);
-    expect(wrapper.find('.app-acct__kbd').text()).toBe('?');
+    expect(actions).toHaveLength(4);
+    const kbds = wrapper.findAll('.app-acct__kbd').map((el) => el.text());
+    expect(kbds).toEqual(['Ctrl K', '?']);
 
     await actions[0]!.trigger('click');
     await actions[1]!.trigger('click');
     await actions[2]!.trigger('click');
+    await actions[3]!.trigger('click');
+    expect(wrapper.emitted('open-palette')).toHaveLength(1);
     expect(wrapper.emitted('open-pairing')).toHaveLength(1);
     expect(wrapper.emitted('open-shortcuts')).toHaveLength(1);
     expect(wrapper.emitted('logout')).toHaveLength(1);

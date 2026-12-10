@@ -1,11 +1,10 @@
 <template>
   <q-layout view="lHh LpR fFf" class="app-layout-root">
     <a href="#app-main-content" class="app-skip-link">{{ t('uiSystem.skipContent') }}</a>
-    <!-- 顶栏只占一行：模块代号 · 模块名 › 页面，右边是日期和指令入口。工作台、看板的页签是它的第二行 -->
+    <!-- 桌面端去掉占空间的顶部模块标题栏；窄屏（左侧抽屉收起时）仅保留汉堡菜单与快捷搜索 -->
     <q-header :elevated="false" :class="isDark ? 'dark-header' : 'cream-header'">
-      <q-toolbar class="app-topbar">
+      <q-toolbar v-if="$q.screen.lt.md" class="app-topbar app-topbar--mobile">
         <q-btn
-          v-if="$q.screen.lt.md"
           flat
           dense
           round
@@ -14,16 +13,6 @@
           :aria-expanded="drawerOpen"
           aria-controls="app-navigation"
           @click="drawerOpen = !drawerOpen"
-        />
-        <q-btn
-          v-if="activeModule === 'harness' && !onShellPage && $q.screen.gt.sm"
-          flat
-          dense
-          round
-          :icon="drawerMini ? 'chevron_right' : 'chevron_left'"
-          :aria-label="t('common.expandSidebar')"
-          :aria-expanded="!drawerMini"
-          @click="drawerMini = !drawerMini"
         />
         <div class="app-topbar__crumb">
           <span v-if="crumb.code" class="app-topbar__code" aria-hidden="true">{{ crumb.code }}</span>
@@ -34,45 +23,13 @@
           </template>
         </div>
         <q-space />
-        <span class="app-topbar__date">{{ todayLabel }}</span>
-        <div class="app-topbar__quick" role="group" :aria-label="t('shell.prefs.title')">
-          <button
-            type="button"
-            class="app-topbar__pill"
-            :class="{ 'app-topbar__pill--on': proMode }"
-            :aria-pressed="proMode"
-            :aria-label="t('shell.prefs.pro')"
-            @click="toggleProMode"
-          >
-            <q-icon name="engineering" size="16px" aria-hidden="true" />
-            <span>{{ proMode ? t('shell.prefs.modePro') : t('shell.prefs.modeStd') }}</span>
-            <q-tooltip>{{ t('shell.prefs.pro') }} · {{ t('shell.prefs.proTip') }}</q-tooltip>
-          </button>
-          <button
-            type="button"
-            class="app-topbar__icon-btn"
-            :aria-label="isDark ? t('shell.prefs.switchToLight') : t('shell.prefs.switchToDark')"
-            @click="toggleDarkLight"
-          >
-            <q-icon :name="isDark ? 'light_mode' : 'dark_mode'" size="18px" aria-hidden="true" />
-            <q-tooltip>{{ isDark ? t('shell.prefs.switchToLight') : t('shell.prefs.switchToDark') }}</q-tooltip>
-          </button>
-          <button
-            type="button"
-            class="app-topbar__icon-btn"
-            :class="{ 'app-topbar__icon-btn--on': a11yPrefs.visualQuality === 'eco' }"
-            :aria-pressed="a11yPrefs.visualQuality === 'eco'"
-            :aria-label="t('shell.prefs.eco')"
-            @click="toggleVisualQuality"
-          >
-            <q-icon name="eco" size="18px" aria-hidden="true" />
-            <q-tooltip>{{ t('shell.prefs.eco') }}</q-tooltip>
-          </button>
-        </div>
-        <button type="button" class="app-topbar__cmd" :aria-label="t('shell.command.open')" @click="openPalette()">
-          <q-icon name="search" size="16px" aria-hidden="true" />
-          <span>{{ t('shell.command.placeholder') }}</span>
-          <kbd>{{ t('shell.command.hint') }}</kbd>
+        <button
+          type="button"
+          class="app-topbar__icon-btn"
+          :aria-label="t('shell.command.open')"
+          @click="openPalette()"
+        >
+          <q-icon name="search" size="18px" aria-hidden="true" />
         </button>
       </q-toolbar>
       <AppDomainTabs :trail="domainTrail" :harness-domains="harnessDomains" />
@@ -169,6 +126,7 @@
                 :colorvision-safe="a11yPrefs.colorvision === 'safe'"
                 :reduced-motion="a11yPrefs.motion === 'reduced'"
                 :eco-visual="a11yPrefs.visualQuality === 'eco'"
+                @open-palette="openPalette()"
                 @open-pairing="pairingOpen = true"
                 @open-shortcuts="shortcutsOpen = true"
                 @set-theme="setTheme"
@@ -186,7 +144,20 @@
 
         <!-- AI 底座（Harness）的二级侧栏：领域 → 页面。手风琴，同时只展开一个领域；底部提供专业模式一键切换 -->
         <nav v-if="showDrail" class="app-drail" :aria-label="t('shell.nav.module.harness')">
-          <p class="app-drail__head">{{ t('shell.nav.module.harness') }} · {{ t('shell.nav.domains') }}</p>
+          <div class="app-drail__head-row">
+            <p class="app-drail__head">{{ t('shell.nav.module.harness') }} · {{ t('shell.nav.domains') }}</p>
+            <button
+              v-if="$q.screen.gt.sm"
+              type="button"
+              class="app-drail__fold"
+              :aria-label="t('common.expandSidebar')"
+              :aria-expanded="!drawerMini"
+              @click="drawerMini = true"
+            >
+              <q-icon name="chevron_left" size="16px" aria-hidden="true" />
+              <q-tooltip>{{ t('common.expandSidebar') }}</q-tooltip>
+            </button>
+          </div>
           <div class="app-sidebar-nav app-sidebar-domains app-drail__list">
             <div
               v-for="domain in harnessDomains"
@@ -408,10 +379,6 @@ useGlobalInboundNotifications();
 // B7: Theme management via useTheme composable (auto/dark/light modes).
 const { themeMode, isDark, setTheme } = useTheme();
 
-function toggleDarkLight() {
-  setTheme(isDark.value ? 'light' : 'dark');
-}
-
 // 显示偏好：密度 / 色觉安全 / 动效 / 节能视觉，写入 <html data-*>，由 _nt-tokens.css 与 _visual-registers.sass 消费。
 const { prefs: a11yPrefs, setDensity, setColorvision, setMotion, setVisualQuality } = useA11yPrefs();
 
@@ -509,6 +476,14 @@ const showDrail = computed(
   () => activeModule.value === 'harness' && !onShellPage.value && !($q.screen.gt.sm && drawerMini.value),
 );
 function onModuleClick(key: NavModuleKey) {
+  if (key === 'harness' && activeModule.value === 'harness' && !onShellPage.value && $q.screen.gt.sm) {
+    if (drawerMini.value) {
+      drawerMini.value = false;
+      return;
+    }
+  } else if (key === 'harness' && drawerMini.value) {
+    drawerMini.value = false;
+  }
   activeModule.value = key;
   const to = moduleLanding(key, navDomains.value);
   if (to) void navigateTo(to);
@@ -544,9 +519,6 @@ const crumb = computed(() => {
   if (trail.domain.module === 'harness' && trail.domain.primaries.length > 1) parts.unshift(t(trail.domain.labelKey));
   return { code: mod.code, module: t(trail.domain.moduleLabelKey), page: parts.join(' › ') };
 });
-const todayLabel = computed(() =>
-  new Intl.DateTimeFormat(String(locale.value), { month: 'long', day: 'numeric', weekday: 'short' }).format(new Date()),
-);
 
 // 「我」菜单身份副标题与角色标签
 const accountSubtitle = computed(() => {
