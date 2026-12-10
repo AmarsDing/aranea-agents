@@ -286,23 +286,51 @@ func (s *SIOrchestratorFeedbackSink) EscalateTriggerCooldown(_ context.Context, 
 	return nil
 }
 
+// SIAgentEvoOption configures optional dependencies on SIAgentEvoMonitorSink.
+type SIAgentEvoOption func(*SIAgentEvoMonitorSink)
+
+// WithSIAgentEvoUnifiedStore wires the unified evolution store so triaged-out
+// platform suggestions close cleanly and business-agent findings create real L3
+// evolve_agent proposals for EvolutionDrafter.
+func WithSIAgentEvoUnifiedStore(store biz.UnifiedEvolutionStore) SIAgentEvoOption {
+	return func(s *SIAgentEvoMonitorSink) {
+		s.store = store
+	}
+}
+
+// WithSIAgentEvoAgents wires the agent catalog lookup so scope/agent_key values
+// resolve to real Agent IDs (and readonly system governance agents are recognized).
+func WithSIAgentEvoAgents(agents biz.AgentRepository) SIAgentEvoOption {
+	return func(s *SIAgentEvoMonitorSink) {
+		s.agents = agents
+	}
+}
+
 // SIAgentEvoMonitorSink implements biz.SIAgentEvolutionSink: records agent/skill-scoped
-// triage findings as monitor events so operators & Agent Evolution can act on them
-// without touching platform source code.
+// triage findings as monitor events and forwards mutable business-agent findings into
+// UnifiedEvolutionStore without touching platform source code.
 type SIAgentEvoMonitorSink struct {
 	events biz.MonitorEventRepo
+	store  biz.UnifiedEvolutionStore
+	agents biz.AgentRepository
 	lg     loggateway.Logger
 }
 
-func NewSIAgentEvoMonitorSink(events biz.MonitorEventRepo, lg loggateway.Logger) *SIAgentEvoMonitorSink {
+func NewSIAgentEvoMonitorSink(events biz.MonitorEventRepo, lg loggateway.Logger, opts ...SIAgentEvoOption) *SIAgentEvoMonitorSink {
 	if lg == nil {
 		lg = loggateway.NewNoop()
 	}
-	return &SIAgentEvoMonitorSink{events: events, lg: lg.With(loggateway.Domain("si_agent_evo_sink"))}
+	sink := &SIAgentEvoMonitorSink{events: events, lg: lg.With(loggateway.Domain("si_agent_evo_sink"))}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(sink)
+		}
+	}
+	return sink
 }
 
 func (s *SIAgentEvoMonitorSink) DelegateAgentEvolution(ctx context.Context, run *biz.SelfImprovementRun, diag *biz.Diagnosis) error {
-	if s == nil || s.events == nil || run == nil || diag == nil {
+	if s == nil || run == nil || diag == nil {
 		return nil
 	}
 	meta := siRunEventMetadata(run)
@@ -310,6 +338,22 @@ func (s *SIAgentEvoMonitorSink) DelegateAgentEvolution(ctx context.Context, run 
 	meta["fix_strategy"] = diag.FixStrategy
 	meta["problem_points"] = diag.ProblemPoints
 	meta["solution_steps"] = diag.SolutionSteps
+
+	if s.store != nil && strings.TrimSpace(run.SuggestionID) != "" {
+		if sug, err := s.store.GetByID(ctx, run.SuggestionID); err == nil && sug != nil {
+			if sug.Status == string(biz.UnifiedEvolutionStatePending) {
+				if uerr := s.store.UpdateStatus(ctx, sug.ID, string(biz.UnifiedEvolutionStateRejected), "si_triage", "delegated_to_agent_evolution"); uerr != nil {
+					s.lg.Warn("si agent evo sink: close source platform suggestion failed",
+						loggateway.Str("suggestion_id", sug.ID), loggateway.Err(uerr))
+				}
+			}
+			s.forwardToAgentEvolution(ctx, sug, diag, meta)
+		}
+	}
+
+	if s.events == nil {
+		return nil
+	}
 	return s.events.InsertMonitorEvent(ctx, bizmonitor.EventWrite{
 		EventKey:     "self_improvement.delegate_agent",
 		Name:         "自改进转交 Agent 进化",
@@ -317,6 +361,81 @@ func (s *SIAgentEvoMonitorSink) DelegateAgentEvolution(ctx context.Context, run 
 		Status:       "info",
 		MetadataJSON: siMarshalMetadata(meta),
 	})
+}
+
+func (s *SIAgentEvoMonitorSink) forwardToAgentEvolution(ctx context.Context, sug *biz.UnifiedEvolutionSuggestion, diag *biz.Diagnosis, meta map[string]any) {
+	if s.store == nil || s.agents == nil || sug == nil {
+		return
+	}
+	sugMeta := siSuggestionMeta(sug)
+	candidate := strings.TrimSpace(firstNonEmpty(
+		metaString(sugMeta, "agent_id"),
+		metaString(sugMeta, "scope"),
+		metaString(sugMeta, "component"),
+	))
+	if candidate == "" {
+		return
+	}
+	ag, err := s.agents.GetAgentByID(ctx, candidate)
+	if err != nil || ag.ID == "" {
+		ag, err = s.agents.GetAgentByAgentKey(ctx, candidate)
+	}
+	if err != nil || ag.ID == "" {
+		meta["delegated_action"] = "unresolved_target"
+		meta["delegated_candidate"] = candidate
+		return
+	}
+	meta["target_agent_id"] = ag.ID
+	meta["target_agent_key"] = ag.AgentKey
+	if ag.Readonly || strings.HasPrefix(ag.AgentKey, "__") {
+		meta["delegated_action"] = "skipped_readonly_system_agent"
+		return
+	}
+	if pending, perr := s.store.HasPendingForTarget(ctx, string(biz.EvolutionTargetAgent), ag.ID); perr == nil && pending {
+		meta["delegated_action"] = "existing_pending_proposal"
+		return
+	}
+	title := fmt.Sprintf("自改进转交诊断：%s", ag.DisplayName)
+	if strings.TrimSpace(ag.DisplayName) == "" {
+		title = fmt.Sprintf("自改进转交诊断：%s", ag.AgentKey)
+	}
+	var body strings.Builder
+	body.WriteString("根因诊断：")
+	body.WriteString(strings.TrimSpace(diag.RootCause))
+	if fs := strings.TrimSpace(diag.FixStrategy); fs != "" {
+		body.WriteString("\n优化策略：")
+		body.WriteString(fs)
+	}
+	if len(diag.SolutionSteps) > 0 {
+		body.WriteString("\n建议步骤：\n- ")
+		body.WriteString(strings.Join(diag.SolutionSteps, "\n- "))
+	}
+	propMeta, _ := json.Marshal(map[string]any{
+		biz.EvoMetaLegacyType: "prompt_optimization",
+		biz.EvoMetaTitle:      title,
+		"source_si_sug_id":    sug.ID,
+	})
+	proposal := biz.UnifiedEvolutionSuggestion{
+		ID:              uuid.NewString(),
+		TargetType:      biz.EvolutionTargetAgent,
+		TargetID:        ag.ID,
+		ActionType:      biz.EvolutionActionEvolve,
+		TriggerSource:   "agent_config",
+		TriggerReason:   title,
+		Status:          string(biz.UnifiedEvolutionStatePending),
+		Priority:        1,
+		DraftBody:       body.String(),
+		LifecycleStatus: "draft",
+		Metadata:        propMeta,
+		CreatedAt:       time.Now().UTC(),
+	}
+	if cerr := s.store.Create(ctx, proposal); cerr != nil {
+		s.lg.Warn("si agent evo sink: create agent evolution proposal failed",
+			loggateway.Str("agent_id", ag.ID), loggateway.Err(cerr))
+		return
+	}
+	meta["delegated_action"] = "created_agent_proposal"
+	meta["delegated_proposal_id"] = proposal.ID
 }
 
 // SIRepoRuntimeReloader implements biz.SIRuntimeReloader: notifies the runtime

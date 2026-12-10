@@ -115,15 +115,16 @@ func (r *SelfImprovementSignalRepo) GetStepLatencyStats(ctx context.Context, bas
 	baseStart := now.Add(-baseDur).Format(time.RFC3339Nano)
 
 	filterClause, filterArgs := siUsageFilterSQL(ctx)
+	latExpr := "COALESCE(NULLIF(model_latency_ms, 0), latency_ms)"
 	query := `WITH cur AS (
-			SELECT agent_key, percentile_cont(0.95) WITHIN GROUP (ORDER BY COALESCE(NULLIF(model_latency_ms, 0), latency_ms)) AS p95, COUNT(*) AS n
+			SELECT agent_key, percentile_cont(0.95) WITHIN GROUP (ORDER BY ` + latExpr + `) AS p95, COUNT(*) AS n
 			FROM model_token_usage_events
-			WHERE occurred_at >= ? AND agent_key <> '' AND ` + filterClause + `
+			WHERE occurred_at >= ? AND agent_key <> '' AND ` + latExpr + ` > 0 AND ` + filterClause + `
 			GROUP BY agent_key
 		), base AS (
-			SELECT agent_key, percentile_cont(0.95) WITHIN GROUP (ORDER BY COALESCE(NULLIF(model_latency_ms, 0), latency_ms)) AS p95
+			SELECT agent_key, percentile_cont(0.95) WITHIN GROUP (ORDER BY ` + latExpr + `) AS p95
 			FROM model_token_usage_events
-			WHERE occurred_at >= ? AND occurred_at < ? AND agent_key <> '' AND ` + filterClause + `
+			WHERE occurred_at >= ? AND occurred_at < ? AND agent_key <> '' AND ` + latExpr + ` > 0 AND ` + filterClause + `
 			GROUP BY agent_key
 		)
 		SELECT c.agent_key, COALESCE(b.p95, 0), c.p95, c.n
@@ -169,15 +170,17 @@ func (r *SelfImprovementSignalRepo) GetTokenUsageStats(ctx context.Context, base
 	baseStart := now.Add(-baseDur).Format(time.RFC3339Nano)
 
 	filterClause, filterArgs := siUsageFilterSQL(ctx)
+	// Exclude 0-token pre-call failures so aborted runs before reaching the LLM
+	// never dilute the 7d baseline average and cause false 1.5x spike alerts.
 	query := `WITH cur AS (
 			SELECT agent_key, AVG(total_tokens) AS avg_tokens, COUNT(*) AS n
 			FROM model_token_usage_events
-			WHERE occurred_at >= ? AND agent_key <> '' AND ` + filterClause + `
+			WHERE occurred_at >= ? AND agent_key <> '' AND total_tokens > 0 AND ` + filterClause + `
 			GROUP BY agent_key
 		), base AS (
 			SELECT agent_key, AVG(total_tokens) AS avg_tokens
 			FROM model_token_usage_events
-			WHERE occurred_at >= ? AND occurred_at < ? AND agent_key <> '' AND ` + filterClause + `
+			WHERE occurred_at >= ? AND occurred_at < ? AND agent_key <> '' AND total_tokens > 0 AND ` + filterClause + `
 			GROUP BY agent_key
 		)
 		SELECT c.agent_key, COALESCE(b.avg_tokens, 0), c.avg_tokens, c.n

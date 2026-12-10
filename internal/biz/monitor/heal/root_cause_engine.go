@@ -111,6 +111,8 @@ func reportToStepID(report *FailureReport) string {
 		return "build*"
 	case FailureTypeTest:
 		return "test*"
+	case FailureTypePerf:
+		return "llm*"
 	case FailureTypeRuntime:
 		// Use the Job field to infer step ID for runtime errors
 		job := strings.ToLower(report.Job)

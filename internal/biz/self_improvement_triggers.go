@@ -264,6 +264,11 @@ func (t *PerfBottleneckTrigger) ActionType() EvolutionActionType { return Evolut
 // TriggerSource implements EvolutionTrigger.
 func (t *PerfBottleneckTrigger) TriggerSource() string { return TriggerSourcePerfBottleneck }
 
+// siMinPerfSampleCount guards PerfBottleneckTrigger against 1–2 turn statistical
+// jitter firing false-positive platform bottleneck runs (SampleCount == 0 in unit
+// mocks remains exempt).
+const siMinPerfSampleCount = 3
+
 // Check implements EvolutionTrigger.
 func (t *PerfBottleneckTrigger) Check(ctx context.Context, _ string) ([]UnifiedEvolutionSuggestion, error) {
 	if t == nil || t.reader == nil {
@@ -276,7 +281,7 @@ func (t *PerfBottleneckTrigger) Check(ctx context.Context, _ string) ([]UnifiedE
 		t.lg.Warn("perf trigger: GetStepLatencyStats failed", loggateway.Err(err))
 	}
 	for _, s := range latency {
-		if s.BaselineP95MS <= 0 || s.CurrentP95MS < s.BaselineP95MS*t.latencyFactor {
+		if (s.SampleCount > 0 && s.SampleCount < siMinPerfSampleCount) || s.BaselineP95MS <= 0 || s.CurrentP95MS < s.BaselineP95MS*t.latencyFactor {
 			continue
 		}
 		sig := siSignature(TriggerSourcePerfBottleneck, "latency", s.StepID)
@@ -299,7 +304,7 @@ func (t *PerfBottleneckTrigger) Check(ctx context.Context, _ string) ([]UnifiedE
 		t.lg.Warn("perf trigger: GetTokenUsageStats failed", loggateway.Err(err))
 	}
 	for _, a := range tokens {
-		if a.BaselineTokens <= 0 || a.CurrentTokens < a.BaselineTokens*t.tokenFactor {
+		if (a.SampleCount > 0 && a.SampleCount < siMinPerfSampleCount) || a.BaselineTokens <= 0 || a.CurrentTokens < a.BaselineTokens*t.tokenFactor {
 			continue
 		}
 		sig := siSignature(TriggerSourcePerfBottleneck, "token", a.Scope)

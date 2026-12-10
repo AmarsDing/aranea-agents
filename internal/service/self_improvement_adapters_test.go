@@ -353,6 +353,18 @@ func TestSIFailureReportFromSuggestion_OrchestrationTrace(t *testing.T) {
 	}
 }
 
+func TestSIFailureReportFromSuggestion_PerfBottleneckUsesPerfType(t *testing.T) {
+	sug := &biz.UnifiedEvolutionSuggestion{
+		TriggerSource: biz.TriggerSourcePerfBottleneck,
+		TriggerReason: `范围 "__company_lead_digital_content_media__" token 用量 11050 超基线 4806 的 1.5 倍`,
+		Metadata:      []byte(`{"signal":"token","scope":"__company_lead_digital_content_media__"}`),
+	}
+	report := siFailureReportFromSuggestion(&biz.SelfImprovementRun{TriggerSource: biz.TriggerSourcePerfBottleneck}, sug)
+	if report == nil || report.Type != heal.FailureTypePerf || report.Source != "metrics" || report.ErrorCode != "TOKEN_ANOMALY" {
+		t.Fatalf("perf bottleneck must not masquerade as runtime_error: %+v", report)
+	}
+}
+
 func TestSIAnalystAgent_WriteToolRejected(t *testing.T) {
 	root := t.TempDir()
 	caller := &fakeLLMCaller{queue: []fakeLLMReply{

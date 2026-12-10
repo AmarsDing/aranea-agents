@@ -48,7 +48,7 @@ export const uiConnectZh = {
     allGroups: '全部',
     configureAction: '去配置',
     lockdownBtn: '安全校验',
-    lockdownBtnTip: '校验外部群聊回复的防注入、防全员 @ 与敏感密钥自动脱敏规则',
+    lockdownBtnTip: "校验外部群聊回复的防注入、防全员 {'@'} 与敏感密钥自动脱敏规则",
     lockdownDialogTitle: 'IM 安全脱敏校验',
     emptyFilterPlatform: '没有匹配的平台，试试其他关键词或切换分类。',
     facts: {
@@ -594,7 +594,7 @@ export const uiConnectEn: typeof uiConnectZh = {
     allGroups: 'All',
     configureAction: 'Configure',
     lockdownBtn: 'Security check',
-    lockdownBtnTip: 'Verify anti-injection, anti-@all, and secret redaction rules for external IM replies',
+    lockdownBtnTip: "Verify anti-injection, anti-{'@'}all, and secret redaction rules for external IM replies",
     lockdownDialogTitle: 'IM Security & Redaction Check',
     emptyFilterPlatform: 'No matching platforms. Try another keyword or category.',
     facts: {

@@ -248,6 +248,10 @@ func TestSignalRepo_GetTokenUsageStats(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		insertUsageEvent(t, repo, ctx, fmt.Sprintf("tb-%d", i), now.Add(-time.Duration(30+i)*time.Hour), "agent-a", 1000, 10, "success", "", "")
 	}
+	// 0-token pre-call failures in baseline window must NOT dilute BaselineTokens.
+	for i := 0; i < 6; i++ {
+		insertUsageEvent(t, repo, ctx, fmt.Sprintf("tb-zero-%d", i), now.Add(-time.Duration(45+i)*time.Hour), "agent-a", 0, 0, "failed", "endpoint_down", "unreachable")
+	}
 	for i := 0; i < 10; i++ {
 		insertUsageEvent(t, repo, ctx, fmt.Sprintf("tc-%d", i), now.Add(-time.Duration(i)*time.Hour), "agent-a", 2000, 10, "success", "", "")
 	}

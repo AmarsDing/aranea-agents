@@ -246,7 +246,8 @@ func TestPerfBottleneckTrigger_LatencyBoundaries(t *testing.T) {
 func TestPerfBottleneckTrigger_TokenAnomaly(t *testing.T) {
 	m := &mockPerfMetricsReader{tokens: []TokenAnomaly{
 		{Scope: "agent:coder", BaselineTokens: 1000, CurrentTokens: 1600, SampleCount: 30},
-		{Scope: "agent:chat", BaselineTokens: 1000, CurrentTokens: 1400, SampleCount: 30}, // 1.4x < 1.5x
+		{Scope: "agent:chat", BaselineTokens: 1000, CurrentTokens: 1400, SampleCount: 30},    // 1.4x < 1.5x
+		{Scope: "agent:low_sample", BaselineTokens: 1000, CurrentTokens: 2500, SampleCount: 2}, // < 3 samples skipped
 	}}
 	tr := NewPerfBottleneckTrigger(m, 2.0, 1.5, loggateway.NewNoop())
 	got, err := tr.Check(context.Background(), "platform")
@@ -254,7 +255,7 @@ func TestPerfBottleneckTrigger_TokenAnomaly(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got) != 1 {
-		t.Fatalf("len = %d, want 1 (only 1.6x fires)", len(got))
+		t.Fatalf("len = %d, want 1 (only 1.6x with >=3 samples fires)", len(got))
 	}
 	assertPlatformSuggestion(t, got[0], TriggerSourcePerfBottleneck, EvolutionActionTuneConfig)
 }

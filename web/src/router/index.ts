@@ -102,4 +102,42 @@ router.afterEach(async (to, from, failure) => {
   });
 });
 
+// 发版后若旧标签页切到尚未加载过的懒路由，旧 hash chunk 已不存在；捕获一次自动刷新拿新入口（60s 防死循环）。
+const CHUNK_RELOAD_KEY = 'aranea:chunk-reload-at';
+function reloadOnceOnStaleChunk(targetFullPath?: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) ?? '0');
+    const now = Date.now();
+    if (now - last < 60_000) return false;
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now));
+    if (targetFullPath) {
+      window.location.hash = `#${targetFullPath.startsWith('/') ? targetFullPath : `/${targetFullPath}`}`;
+    }
+    window.location.reload();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isChunkLoadFailure(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS/i.test(
+    msg,
+  );
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    if (reloadOnceOnStaleChunk()) event.preventDefault();
+  });
+}
+
+router.onError((err, to) => {
+  if (isChunkLoadFailure(err)) {
+    reloadOnceOnStaleChunk(to?.fullPath);
+  }
+});
+
 export default router;

@@ -6400,7 +6400,7 @@ export default {
       progress_mode: {
         label: 'Progress mode',
         help: 'How IM updates during quiet periods: off, text heartbeat, or steps (team member summaries).',
-        example: 'text for single agent; steps for team @mentions',
+        example: "text for single agent; steps for team {'@'}mentions",
       },
       progress_quiet_sec: {
         label: 'Progress quiet interval',
@@ -6546,7 +6546,7 @@ export default {
       },
       telegram_bot_token: {
         label: 'Bot Token',
-        help: 'HTTP API token obtained from @BotFather.',
+        help: "HTTP API token obtained from {'@'}BotFather.",
       },
       discord_bot_token: {
         label: 'Bot Token',
@@ -6641,7 +6641,7 @@ export default {
         'Allowed user IDs (JSON array or comma-separated); leave empty for no restriction. Feishu: open_id (ou_xxx) or user_id',
       allowedGroupIds:
         'Allowed group chat_ids (Feishu oc_xxx), JSON or comma-separated; leave empty for no restriction. DMs are not affected',
-      requireMention: 'Require @bot mention in group chats (Feishu/DingTalk etc.)',
+      requireMention: "Require {'@'}bot mention in group chats (Feishu/DingTalk etc.)",
       wechatILinkBotToken: 'Auto-filled after QR-code login; you can also paste an iLink bot_token manually',
       avatarIcon: 'Leave empty to use platform default icon',
     },
@@ -6705,7 +6705,7 @@ export default {
       feishuOpsReasoningDesc: 'Transcript + reasoning chain; tool card append; auto-paging for overflow',
       agentHeavyTools: 'Single Agent · Heavy tools / long generation',
       agentHeavyToolsDesc: 'Same as Feishu IM Preview; 10-min Turn, 120s first byte',
-      teamPipeline: 'Team pipeline · Group @',
+      teamPipeline: "Team pipeline · Group {'@'}",
       teamPipelineDesc: 'Team member inline summary; 15-min Turn',
       asyncBackground: 'Ultra-long task · Graph/Cron async',
       asyncBackgroundDesc: 'All inbound goes async; fill in async_team_id, async_graph_id, or async_cron_task_id',

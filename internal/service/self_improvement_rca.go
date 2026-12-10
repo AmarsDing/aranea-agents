@@ -111,9 +111,11 @@ func siFailureReportFromSuggestion(run *biz.SelfImprovementRun, sug *biz.Unified
 		report.ErrorCode = "EVAL_REGRESSION"
 		report.Message = sugReason(sug)
 	case biz.TriggerSourcePerfBottleneck:
-		report.Type = heal.FailureTypeRuntime
+		report.Type = heal.FailureTypePerf
+		report.Source = "metrics"
 		report.Job = firstNonEmpty(metaString(meta, "step_id"), metaString(meta, "scope"), "perf")
-		report.ErrorCode = firstNonEmpty(metaString(meta, "signal"), "PERF")
+		sig := strings.ToUpper(firstNonEmpty(metaString(meta, "signal"), "PERF"))
+		report.ErrorCode = sig + "_ANOMALY"
 		report.Message = sugReason(sug)
 	case biz.TriggerSourceOrchestrationTrace:
 		report.Type = heal.FailureTypeRuntime

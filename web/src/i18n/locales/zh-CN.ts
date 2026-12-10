@@ -6552,7 +6552,7 @@ export default {
       },
       telegram_bot_token: {
         label: 'Bot Token',
-        help: '通过 @BotFather 创建机器人获取的 HTTP API Token。',
+        help: "通过 {'@'}BotFather 创建机器人获取的 HTTP API Token。",
       },
       discord_bot_token: {
         label: 'Bot Token',

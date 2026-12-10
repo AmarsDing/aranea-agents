@@ -11,6 +11,7 @@ const (
 	FailureTypeBuild     FailureType = "build_failure"
 	FailureTypeProtoSync FailureType = "proto_sync"
 	FailureTypeRuntime   FailureType = "runtime_error"
+	FailureTypePerf      FailureType = "perf_bottleneck"
 )
 
 // FailureReport is a standardized error representation that unifies CI and
