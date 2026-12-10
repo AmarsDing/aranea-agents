@@ -8340,6 +8340,12 @@ export default {
     },
     credits: {
       cap: 'DeepSeek, Codex, and Claude are automatic; the rest are entered by hand',
+      readySummary: '{ready}/{total} ready',
+      groupAuto: 'Auto-synced',
+      groupManual: 'Manual quota',
+      unlinked: 'Unlinked',
+      register: 'Record',
+      staleShort: 'Outdated',
       amount: '{value} credits',
       plan: 'Plan {plan}',
       of: 'of {total}',

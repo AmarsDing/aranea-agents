@@ -8186,6 +8186,12 @@ export default {
     },
     credits: {
       cap: 'DeepSeek、Codex、Claude 自动取，其余手填',
+      readySummary: '{ready}/{total} 就绪',
+      groupAuto: '自动同步',
+      groupManual: '手动登记',
+      unlinked: '未接入',
+      register: '登记',
+      staleShort: '待更新',
       amount: '{value} 积分',
       plan: '套餐 {plan}',
       of: '共 {total}',

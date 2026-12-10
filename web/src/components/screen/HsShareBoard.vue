@@ -1,36 +1,39 @@
 <template>
   <section class="hs-panel hs-share">
     <header class="hs-head">
-      <q-icon name="donut_large" size="18px" class="hs-head__icon" />
+      <span class="hs-head__icon" aria-hidden="true">
+        <HsIcon name="donut_large" :size="15" />
+      </span>
       <h2 class="hs-head__title">{{ t('harnessScreen.share.title') }}</h2>
-      <span v-if="rows.length" class="hs-head__cap">{{
+      <span v-if="rows.length" class="hs-head__tag">{{
         t(byCost ? 'harnessScreen.share.byCost' : 'harnessScreen.share.byTokens')
       }}</span>
-      <q-btn-toggle
-        class="hs-head__tail"
-        :model-value="mode"
-        dense
-        no-caps
-        unelevated
-        toggle-color="primary"
-        :options="[
-          { label: t('harnessScreen.share.model'), value: 'model' },
-          { label: t('harnessScreen.share.agent'), value: 'agent' },
-        ]"
-        :aria-label="t('harnessScreen.share.title')"
-        @update:model-value="(v) => $emit('update:mode', v)"
-      />
-      <q-btn
-        v-if="to"
-        class="hs-head__link"
-        flat
-        dense
-        no-caps
-        size="sm"
-        icon-right="chevron_right"
-        :to="to"
-        :label="t('harnessScreen.detail')"
-      />
+      <div class="hs-seg hs-seg--sm hs-head__tail" role="radiogroup" :aria-label="t('harnessScreen.share.title')">
+        <button
+          type="button"
+          role="radio"
+          class="hs-seg__btn"
+          :class="{ 'hs-seg__btn--active': mode === 'model' }"
+          :aria-checked="mode === 'model'"
+          @click="$emit('update:mode', 'model')"
+        >
+          {{ t('harnessScreen.share.model') }}
+        </button>
+        <button
+          type="button"
+          role="radio"
+          class="hs-seg__btn"
+          :class="{ 'hs-seg__btn--active': mode === 'agent' }"
+          :aria-checked="mode === 'agent'"
+          @click="$emit('update:mode', 'agent')"
+        >
+          {{ t('harnessScreen.share.agent') }}
+        </button>
+      </div>
+      <RouterLink v-if="to" :to="to" class="hs-pill-link hs-head__link">
+        <span>{{ t('harnessScreen.detail') }}</span>
+        <HsIcon name="chevron_right" :size="13" />
+      </RouterLink>
     </header>
     <div v-if="!rows.length" class="hs-empty">{{ t('harnessScreen.share.empty') }}</div>
     <div v-else class="hs-share__body">
@@ -63,7 +66,9 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
+import { RouterLink } from 'vue-router';
 import HsChart from './HsChart.vue';
+import HsIcon from './HsIcon.vue';
 import { donutOption } from './hsCharts';
 import type { HsShareRow } from './hsTypes';
 

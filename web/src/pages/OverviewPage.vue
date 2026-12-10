@@ -5,29 +5,37 @@
   -->
   <q-page class="app-standard-page ov-page hs-page">
     <div class="hs-bar">
-      <q-btn-toggle
-        :model-value="range"
-        dense
-        no-caps
-        unelevated
-        toggle-color="primary"
-        :options="rangeOptions"
-        :aria-label="t('harnessScreen.rangeAria')"
-        @update:model-value="setRange"
-      />
+      <div class="hs-seg" role="radiogroup" :aria-label="t('harnessScreen.rangeAria')">
+        <button
+          v-for="opt in rangeOptions"
+          :key="opt.value"
+          type="button"
+          role="radio"
+          class="hs-seg__btn"
+          :class="{ 'hs-seg__btn--active': range === opt.value }"
+          :aria-checked="range === opt.value"
+          @click="setRange(opt.value)"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
       <span class="hs-bar__note">{{ t('harnessScreen.utcNote', { time: dayStartLocal }) }}</span>
       <span class="hs-bar__updated" aria-live="polite">
+        <i class="hs-bar__live-dot" aria-hidden="true" />
         {{ updatedAt ? t('harnessScreen.updated', { time: clock(updatedAt) }) : t('harnessScreen.loading') }}
       </span>
-      <q-btn
-        flat
-        round
-        dense
-        icon="refresh"
-        :loading="loading"
+      <button
+        type="button"
+        class="hs-orb-btn"
+        :disabled="loading"
         :aria-label="t('harnessScreen.refresh')"
         @click="refresh"
-      />
+      >
+        <HsIcon name="refresh" :size="15" :spin="loading" />
+        <q-tooltip anchor="bottom middle" self="top middle" :offset="[0, 6]">
+          {{ t('harnessScreen.refresh') }}
+        </q-tooltip>
+      </button>
     </div>
 
     <q-banner v-if="error" class="ov-error hs-error" role="alert">
@@ -88,6 +96,7 @@ import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useHarnessScreen } from '../features/usage/useHarnessScreen';
 import OverviewStatTile from '../components/overview/OverviewStatTile.vue';
+import HsIcon from '../components/screen/HsIcon.vue';
 import HsShareBoard from '../components/screen/HsShareBoard.vue';
 import HsToolBoard from '../components/screen/HsToolBoard.vue';
 import HsCreditBoard from '../components/screen/HsCreditBoard.vue';

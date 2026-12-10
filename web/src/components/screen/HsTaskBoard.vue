@@ -1,20 +1,15 @@
 <template>
   <section class="hs-panel hs-task">
     <header class="hs-head">
-      <q-icon name="assignment_turned_in" size="18px" class="hs-head__icon" />
+      <span class="hs-head__icon hs-head__icon--ok" aria-hidden="true">
+        <HsIcon name="task_done" :size="15" />
+      </span>
       <h2 class="hs-head__title">{{ t('harnessScreen.task.title') }}</h2>
-      <span class="hs-head__cap">{{ t('harnessScreen.task.cap') }}</span>
-      <q-btn
-        v-if="to"
-        class="hs-head__link"
-        flat
-        dense
-        no-caps
-        size="sm"
-        icon-right="chevron_right"
-        :to="to"
-        :label="t('harnessScreen.detail')"
-      />
+      <AppHintTip :text="t('harnessScreen.task.cap')" />
+      <RouterLink v-if="to" :to="to" class="hs-pill-link hs-head__link">
+        <span>{{ t('harnessScreen.detail') }}</span>
+        <HsIcon name="chevron_right" :size="13" />
+      </RouterLink>
     </header>
     <div class="hs-task__stats">
       <div v-for="s in stats" :key="s.key" class="hs-task__stat" :class="s.tone && `hs-tone--${s.tone}`">
@@ -43,6 +38,9 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
+import { RouterLink } from 'vue-router';
+import AppHintTip from '../common/AppHintTip.vue';
+import HsIcon from './HsIcon.vue';
 import type { HsStat, HsTaskBar } from './hsTypes';
 
 defineProps<{ stats: HsStat[]; bars: HsTaskBar[]; total: number; to?: string }>();

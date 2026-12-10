@@ -1,25 +1,20 @@
 <template>
   <section class="hs-panel hs-tools">
     <header class="hs-head">
-      <q-icon name="handyman" size="18px" class="hs-head__icon" />
+      <span class="hs-head__icon hs-head__icon--data" aria-hidden="true">
+        <HsIcon name="handyman" :size="15" />
+      </span>
       <h2 class="hs-head__title">{{ t('harnessScreen.tools.title') }}</h2>
-      <span class="hs-head__cap">{{ t('harnessScreen.tools.cap') }}</span>
+      <AppHintTip :text="t('harnessScreen.tools.cap')" />
       <span class="hs-legend hs-head__tail" aria-hidden="true">
         <i class="hs-legend__swatch hs-seg--ok" />{{ t('harnessScreen.tools.ok') }}
         <i class="hs-legend__swatch hs-seg--fail" />{{ t('harnessScreen.tools.fail') }}
         <i class="hs-legend__swatch hs-seg--block" />{{ t('harnessScreen.tools.block') }}
       </span>
-      <q-btn
-        v-if="to"
-        class="hs-head__link"
-        flat
-        dense
-        no-caps
-        size="sm"
-        icon-right="chevron_right"
-        :to="to"
-        :label="t('harnessScreen.detail')"
-      />
+      <RouterLink v-if="to" :to="to" class="hs-pill-link hs-head__link">
+        <span>{{ t('harnessScreen.detail') }}</span>
+        <HsIcon name="chevron_right" :size="13" />
+      </RouterLink>
     </header>
     <div v-if="rows === undefined" class="hs-empty">{{ t('harnessScreen.loading') }}</div>
     <div v-else-if="rows === null" class="hs-empty">{{ t('harnessScreen.tools.unavailable') }}</div>
@@ -48,6 +43,9 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
+import { RouterLink } from 'vue-router';
+import AppHintTip from '../common/AppHintTip.vue';
+import HsIcon from './HsIcon.vue';
 import type { HsToolRow } from './hsTypes';
 
 defineProps<{ rows: HsToolRow[] | null | undefined; to?: string }>();

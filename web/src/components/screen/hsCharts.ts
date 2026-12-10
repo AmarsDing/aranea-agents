@@ -30,10 +30,11 @@ export function donutOption(items: Array<{ label: string; share: number; tip: st
       {
         type: 'pie',
         radius: ['64%', '88%'],
+        padAngle: 1.5,
         avoidLabelOverlap: false,
         label: { show: false },
         labelLine: { show: false },
-        itemStyle: { borderColor: css('--nt-bg-1'), borderWidth: 2 },
+        itemStyle: { borderColor: 'transparent', borderWidth: 0, borderRadius: 5 },
         emphasis: { scale: true, scaleSize: 4 },
         data: items.map((it, i) => ({
           name: it.label,
@@ -103,7 +104,7 @@ export function trendOption(
         type: 'bar',
         data: calls,
         barMaxWidth: 14,
-        itemStyle: { color: css('--nt-accent-2'), opacity: 0.55, borderRadius: [3, 3, 0, 0] },
+        itemStyle: { color: css('--nt-accent-2'), opacity: 0.62, borderRadius: [5, 5, 0, 0] },
       },
       {
         name: names.cost,
