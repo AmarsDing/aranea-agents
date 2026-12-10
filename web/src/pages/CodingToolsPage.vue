@@ -13,7 +13,20 @@
         @click="loadAll(true)"
       />
       <q-btn
+        v-if="updatableAgents.length > 1"
+        outline
+        rounded
+        dense
+        no-caps
+        icon="upgrade"
+        :loading="batchUpdating"
+        :disable="loading || Boolean(updatingId)"
+        :label="t('cap.coding.tool.update.batchAll', { n: updatableAgents.length })"
+        @click="updateAllTools"
+      />
+      <q-btn
         unelevated
+        rounded
         dense
         no-caps
         color="primary"
@@ -60,6 +73,7 @@
           @test="openTest(agent)"
           @probe="probe(agent)"
           @update="update(agent)"
+          @view-log="openInstallLog(agent)"
           @edit="openEdit(agent)"
           @remove="confirmDeleteAgent(agent)"
         />
@@ -92,6 +106,33 @@
       @saved="onSaved"
       @login="switchToLogin"
     />
+
+    <!-- 安装 / 更新实时日志弹窗（可随时从卡片点开查看失败根因或一键重试） -->
+    <AppDialog
+      v-model="logOpen"
+      size="lg"
+      :title="t('cap.coding.tool.update.logTitle', { name: logPreset?.label || logAgent?.displayName || '' })"
+    >
+      <CodingToolConsole
+        :title="t('cap.coding.tool.add.console')"
+        :text="logPreset?.installLog || ''"
+        :placeholder="t('cap.coding.tool.add.idle')"
+        :busy="logPreset?.installState === 'running'"
+      />
+      <template #actions>
+        <q-btn flat rounded no-caps :label="t('cap.coding.form.cancel')" @click="logOpen = false" />
+        <q-btn
+          v-if="logAgent && logPreset?.installState !== 'running'"
+          color="primary"
+          rounded
+          unelevated
+          no-caps
+          icon="refresh"
+          :label="t('cap.coding.tool.update.retry')"
+          @click="retryFromLog"
+        />
+      </template>
+    </AppDialog>
 
     <!-- 自定义接入（ACP / OpenAI 兼容）：命令、参数、环境变量都要自己填 -->
     <AppDialog
@@ -238,6 +279,7 @@ import CodingToolAddDialog from '../features/coding/components/CodingToolAddDial
 import CodingToolTestDialog from '../features/coding/components/CodingToolTestDialog.vue';
 import CodingToolLoginDialog from '../features/coding/components/CodingToolLoginDialog.vue';
 import CodingToolEditDialog from '../features/coding/components/CodingToolEditDialog.vue';
+import CodingToolConsole from '../features/coding/components/CodingToolConsole.vue';
 import CodingWorkspacePicker from '../features/coding/components/CodingWorkspacePicker.vue';
 import { resolvePageState } from './pageState';
 import {
@@ -267,6 +309,16 @@ const presets = ref<AgentPreset[]>([]);
 const togglingKey = ref('');
 const probingKey = ref('');
 const updatingId = ref('');
+const batchUpdating = ref(false);
+const logOpen = ref(false);
+const logAgent = ref<CodingAgent | null>(null);
+const logPreset = computed(() => (logAgent.value ? presetFor(logAgent.value) : undefined));
+const updatableAgents = computed(() =>
+  agents.value.filter((a) => {
+    const p = presetFor(a);
+    return Boolean(p?.install && p.updateAvailable);
+  }),
+);
 
 const pageState = computed(() =>
   resolvePageState({
@@ -389,23 +441,71 @@ async function probe(agent: CodingAgent) {
   }
 }
 
+function openInstallLog(agent: CodingAgent) {
+  logAgent.value = agent;
+  logOpen.value = true;
+}
+
+function retryFromLog() {
+  if (!logAgent.value) return;
+  void update(logAgent.value);
+}
+
+function extractInstallFailure(installLog = ''): string {
+  const lines = installLog
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!;
+    const colonIdx = line.search(/[:\uFF1A]/);
+    if (colonIdx > 0 && colonIdx <= 4) {
+      return line.slice(colonIdx + 1).trim() || line;
+    }
+  }
+  return lines[lines.length - 1] || '';
+}
+
 // 更新 = 重新安装最新版（后台跑）；装完前每 2 秒刷新一次清单，卡上的版本与更新时间随之变化
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
-// 装完前每 2 秒刷新一次清单（卡片上的进度条跟着走）；装完提示结果
+async function waitInstallDone(watchId: string): Promise<AgentPreset | undefined> {
+  for (;;) {
+    presets.value = await listPresets().catch(() => presets.value);
+    if (!presets.value.some((p) => p.installState === 'running')) {
+      return presets.value.find((x) => x.id === watchId);
+    }
+    await new Promise<void>((resolve) => {
+      pollTimer = setTimeout(resolve, 2000);
+    });
+  }
+}
+
 async function pollInstalls(watchId = '') {
-  presets.value = await listPresets().catch(() => presets.value);
-  if (presets.value.some((p) => p.installState === 'running')) {
-    pollTimer = setTimeout(() => void pollInstalls(watchId), 2000);
+  const p = await waitInstallDone(watchId);
+  updatingId.value = '';
+  if (!p) return;
+  if (p.installState === 'ok') {
+    $q.notify({ type: 'positive', message: t('cap.coding.tool.update.done', { name: p.label, v: p.version }) });
     return;
   }
-  updatingId.value = '';
-  const p = presets.value.find((x) => x.id === watchId);
-  if (!p) return;
-  $q.notify(
-    p.installState === 'ok'
-      ? { type: 'positive', message: t('cap.coding.tool.update.done', { name: p.label, v: p.version }) }
-      : { type: 'negative', message: t('cap.coding.tool.update.failed', { name: p.label }) },
-  );
+  const reason = extractInstallFailure(p.installLog);
+  const targetAgent = agents.value.find((a) => presetFor(a)?.id === p.id);
+  $q.notify({
+    type: 'negative',
+    timeout: 6500,
+    message: reason
+      ? t('cap.coding.tool.update.failedReason', { name: p.label, reason })
+      : t('cap.coding.tool.update.failed', { name: p.label }),
+    actions: targetAgent
+      ? [
+          {
+            label: t('cap.coding.tool.update.viewLog'),
+            color: 'white',
+            handler: () => openInstallLog(targetAgent),
+          },
+        ]
+      : undefined,
+  });
 }
 onBeforeUnmount(() => clearTimeout(pollTimer));
 
@@ -440,7 +540,43 @@ async function update(agent: CodingAgent) {
     await pollInstalls(p.id);
   } catch (err) {
     updatingId.value = '';
-    $q.notify({ type: 'negative', message: parseKratosApiError(err).message || t('cap.coding.msg.saveFailed') });
+    $q.notify({
+      type: 'negative',
+      timeout: 6500,
+      message: parseKratosApiError(err).message || t('cap.coding.msg.saveFailed'),
+    });
+  }
+}
+
+async function updateAllTools() {
+  const queue = [...updatableAgents.value];
+  if (!queue.length || batchUpdating.value) return;
+  batchUpdating.value = true;
+  let ok = 0;
+  let fail = 0;
+  try {
+    for (const agent of queue) {
+      const p = presetFor(agent);
+      if (!p) continue;
+      updatingId.value = p.id;
+      try {
+        await installAgent(p.id);
+        const done = await waitInstallDone(p.id);
+        if (done?.installState === 'ok') ok++;
+        else fail++;
+      } catch {
+        fail++;
+      }
+    }
+    $q.notify({
+      type: fail > 0 ? 'warning' : 'positive',
+      timeout: 5000,
+      message: t('cap.coding.tool.update.batchDone', { ok, fail }),
+    });
+  } finally {
+    updatingId.value = '';
+    batchUpdating.value = false;
+    await loadAll();
   }
 }
 

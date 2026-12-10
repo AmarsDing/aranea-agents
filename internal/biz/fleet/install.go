@@ -77,6 +77,9 @@ func (u *Usecase) InstallAgent(id string) error {
 	if root == "" {
 		return apierror.FailedPrecondition(domain, "未配置 ARANEA_FLEET_CLI_ROOT")
 	}
+	if err := preflightInstall(p, root); err != nil {
+		return apierror.FailedPrecondition(domain, err.Error())
+	}
 	installMu.Lock()
 	if j := installJobs[id]; j != nil && j.state == InstallRunning {
 		installMu.Unlock()
@@ -114,6 +117,68 @@ func (u *Usecase) InstallAgent(id string) error {
 	return nil
 }
 
+func isDockerContainer() bool {
+	return runtime.GOOS == "linux" && fileExists("/.dockerenv")
+}
+
+// preflightInstall 在启动后台安装协程前同步检查运行环境（Node/npm、平台下载器、目录可写），
+// 避免精简容器或缺少 Node 时先弹「开始更新」再后台秒败。
+func preflightInstall(p AgentPreset, root string) error {
+	if _, ok := strings.CutPrefix(p.Install, "npm:"); ok {
+		if _, _, err := resolveNpmRunner(); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Join(root, "npm"), 0o755); err != nil {
+			return fmt.Errorf("无法创建 CLI 安装目录 %s：%w", filepath.Join(root, "npm"), err)
+		}
+		return nil
+	}
+	fn := archiveInstallers[p.Install]
+	if fn == nil {
+		return fmt.Errorf("未知安装方式 %q", p.Install)
+	}
+	if runtime.GOOS != "windows" {
+		if isDockerContainer() {
+			return fmt.Errorf("当前后端运行在精简容器内，无法管理宿主机 Windows 编码工具（%s），请切换到宿主机模式（docker/host.ps1 -Action up）", p.Label)
+		}
+		return fmt.Errorf("%s 的下载器只支持 Windows，其他系统请用官方安装脚本", p.Label)
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return fmt.Errorf("无法创建 CLI 安装目录 %s：%w", root, err)
+	}
+	return nil
+}
+
+// resolveNpmRunner 兼容 Windows（<nodeDir>\node_modules\npm\bin\npm-cli.js）与
+// Linux/macOS（../lib/node_modules/npm/bin/npm-cli.js 或 PATH 上的 npm）。
+// Windows 上优先直接用 node 跑 npm-cli.js，规避 cmd.exe 剥掉带空格路径（Program Files）引号的问题。
+func resolveNpmRunner() (exe string, baseArgs []string, err error) {
+	node, lerr := exec.LookPath("node")
+	if lerr != nil {
+		if isDockerContainer() {
+			return "", nil, fmt.Errorf("当前后端运行在精简容器内（未安装 Node.js 且无宿主机 CLI 目录），请切换到宿主机模式（docker/host.ps1 -Action up）后再更新编码工具")
+		}
+		return "", nil, fmt.Errorf("找不到 node（npm 包需要安装 Node.js 18+）")
+	}
+	nodeDir := filepath.Dir(node)
+	candidates := []string{
+		filepath.Join(nodeDir, "node_modules", "npm", "bin", "npm-cli.js"),
+		filepath.Join(nodeDir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
+		filepath.Join(nodeDir, "..", "lib", "node", "node_modules", "npm", "bin", "npm-cli.js"),
+	}
+	for _, cli := range candidates {
+		if fileExists(cli) {
+			return node, []string{cli}, nil
+		}
+	}
+	if runtime.GOOS != "windows" {
+		if npmBin, nerr := exec.LookPath("npm"); nerr == nil {
+			return npmBin, nil, nil
+		}
+	}
+	return "", nil, fmt.Errorf("找不到 npm（已检查 %s）", candidates[0])
+}
+
 func runInstall(ctx context.Context, p AgentPreset, root string, out io.Writer) error {
 	if pkgs, ok := strings.CutPrefix(p.Install, "npm:"); ok { // 可写多个包，空格分隔
 		return npmInstall(ctx, strings.Fields(pkgs), filepath.Join(root, "npm"), out)
@@ -128,29 +193,111 @@ func runInstall(ctx context.Context, p AgentPreset, root string, out io.Writer) 
 	return fn(ctx, filepath.Join(root, p.ID), out)
 }
 
-// npmInstall 直接用 node 跑 npm-cli.js：npm.cmd 经 cmd.exe 时，带空格的路径
-// （C:\Program Files\nodejs、D:\Program Files\CLI）引号会被 cmd 剥掉。
-func npmInstall(ctx context.Context, pkgs []string, prefix string, out io.Writer) error {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		return fmt.Errorf("找不到 node（npm 包需要 Node.js 18+）")
+// cleanStaleNpmTempDirs 清理 Windows 上中断升级遗留的 node_modules/.pkg-xxxx 临时目录，避免下次更新触发 ENOTEMPTY。
+func cleanStaleNpmTempDirs(prefix string, pkgs []string) {
+	nm := filepath.Join(prefix, "node_modules")
+	targets := map[string]string{} // dir -> dotPrefix
+	for _, spec := range pkgs {
+		name := spec
+		if at := strings.LastIndex(name, "@"); at > 0 {
+			name = name[:at]
+		}
+		if strings.HasPrefix(name, "@") {
+			if slash := strings.IndexByte(name, '/'); slash > 1 {
+				scope, sub := name[:slash], name[slash+1:]
+				targets[filepath.Join(nm, scope)] = "." + sub + "-"
+				continue
+			}
+		}
+		targets[nm] = "." + name + "-"
 	}
-	npmCLI := filepath.Join(filepath.Dir(node), "node_modules", "npm", "bin", "npm-cli.js")
-	if _, err := os.Stat(npmCLI); err != nil {
-		return fmt.Errorf("找不到 npm：%s", npmCLI)
+	for dir, dotPrefix := range targets {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() && strings.HasPrefix(e.Name(), dotPrefix) {
+				_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+}
+
+func summarizeNpmInstallErr(runErr error, output string) error {
+	low := strings.ToLower(output)
+	switch {
+	case strings.Contains(low, "ebusy") || strings.Contains(low, "eperm") || strings.Contains(low, "access is denied"):
+		return fmt.Errorf("目标工具正在运行或文件被占用，请先关闭正在使用它的终端/任务后再更新（%v）", runErr)
+	case strings.Contains(low, "eacces"):
+		return fmt.Errorf("安装目录没有写入权限（EACCES）：%v", runErr)
+	case containsAny(low, "etimedout", "econnreset", "enotfound", "eai_again", "network request", "fetch failed"):
+		return fmt.Errorf("连接 npm 仓库超时或网络中断，请检查网络/代理后重试（%v）", runErr)
+	}
+	for _, line := range slicesReverse(nonEmptyLines(output)) {
+		trimmed := strings.TrimSpace(line)
+		l := strings.ToLower(trimmed)
+		if strings.HasPrefix(l, "npm error ") || strings.HasPrefix(l, "npm err! ") {
+			msg := strings.TrimSpace(trimmed[strings.IndexByte(trimmed, ' ')+1:])
+			msg = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(msg, "error"), "ERR!"))
+			if msg != "" && !strings.HasPrefix(strings.ToLower(msg), "a complete log of this run") {
+				return fmt.Errorf("%s", msg)
+			}
+		}
+	}
+	return runErr
+}
+
+func slicesReverse(in []string) []string {
+	out := make([]string, len(in))
+	for i := range in {
+		out[len(in)-1-i] = in[i]
+	}
+	return out
+}
+
+// npmInstall 直接用 resolveNpmRunner 跑 npm：Windows 上用 node 调 npm-cli.js 规避带空格路径引号问题，
+// 自动清理残留 .pkg-* 临时目录并在命中 ENOTEMPTY 时自动重试一次。
+func npmInstall(ctx context.Context, pkgs []string, prefix string, out io.Writer) error {
+	exe, baseArgs, err := resolveNpmRunner()
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(prefix, 0o755); err != nil {
 		return err
 	}
+	cleanStaleNpmTempDirs(prefix, pkgs)
 	// 下载缓存也放进 CLI 根目录，不占 C 盘；http 级日志当进度看
 	cache := filepath.Join(filepath.Dir(prefix), ".npm-cache")
-	args := []string{npmCLI, "install", "-g", "--prefix", prefix, "--cache", cache, "--no-fund", "--no-audit", "--loglevel=http"}
-	for _, p := range pkgs {
-		args = append(args, p+"@latest")
+	runOnce := func() (string, error) {
+		args := append([]string(nil), baseArgs...)
+		args = append(args, "install", "-g", "--prefix", prefix, "--cache", cache, "--no-fund", "--no-audit", "--loglevel=http")
+		for _, p := range pkgs {
+			args = append(args, p+"@latest")
+		}
+		var buf strings.Builder
+		cmd := exec.CommandContext(ctx, exe, args...)
+		cmd.Env = append(os.Environ(),
+			"NPM_CONFIG_UPDATE_NOTIFIER=false",
+			"NPM_CONFIG_FUND=false",
+			"NPM_CONFIG_AUDIT=false",
+			"CI=1",
+		)
+		w := io.MultiWriter(out, &buf)
+		cmd.Stdout, cmd.Stderr = w, w
+		err := cmd.Run()
+		return buf.String(), err
 	}
-	cmd := exec.CommandContext(ctx, node, args...)
-	cmd.Stdout, cmd.Stderr = out, out
-	return cmd.Run()
+	rawOut, runErr := runOnce()
+	if runErr != nil && strings.Contains(strings.ToLower(rawOut), "enotempty") {
+		_, _ = fmt.Fprintln(out, "检测到残留临时目录（ENOTEMPTY），自动清理并重试…")
+		cleanStaleNpmTempDirs(prefix, pkgs)
+		rawOut, runErr = runOnce()
+	}
+	if runErr != nil {
+		return summarizeNpmInstallErr(runErr, rawOut)
+	}
+	return nil
 }
 
 // archiveInstallers 是不走 npm 的官方安装来源。两家官方脚本都写死装到 %LOCALAPPDATA% 并改用户 PATH，

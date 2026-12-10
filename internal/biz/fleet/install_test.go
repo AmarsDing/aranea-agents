@@ -128,3 +128,41 @@ func TestMoveAsideTraeV1(t *testing.T) {
 		t.Fatal("a 2.0 install must be left alone")
 	}
 }
+
+func TestCleanStaleNpmTempDirsAndErrorSummary(t *testing.T) {
+	prefix := t.TempDir()
+	scopedStale := filepath.Join(prefix, "node_modules", "@anthropic-ai", ".claude-code-a1b2c3")
+	scopedKeep := filepath.Join(prefix, "node_modules", "@anthropic-ai", "claude-code")
+	plainStale := filepath.Join(prefix, "node_modules", ".opencode-ai-z9y8")
+	plainKeep := filepath.Join(prefix, "node_modules", "opencode-ai")
+	for _, d := range []string{scopedStale, scopedKeep, plainStale, plainKeep} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cleanStaleNpmTempDirs(prefix, []string{"@anthropic-ai/claude-code", "opencode-ai"})
+	if fileExists(scopedStale) || fileExists(plainStale) {
+		t.Fatal("stale npm temp directories should have been cleaned")
+	}
+	if !fileExists(scopedKeep) || !fileExists(plainKeep) {
+		t.Fatal("active package directories must not be touched")
+	}
+
+	busyErr := summarizeNpmInstallErr(os.ErrPermission, "npm error code EBUSY\nnpm error syscall rename")
+	if !strings.Contains(busyErr.Error(), "正在运行或文件被占用") {
+		t.Fatalf("unexpected busy error summary: %v", busyErr)
+	}
+	customErr := summarizeNpmInstallErr(os.ErrInvalid, "npm error 404 Not Found - GET https://registry.npmjs.org/foo\nnpm error A complete log of this run can be found in: /tmp/x.log")
+	if !strings.Contains(customErr.Error(), "404 Not Found") {
+		t.Fatalf("expected meaningful npm error line, got: %v", customErr)
+	}
+}
+
+func TestPreflightInstallRejectsMissingNodeSynchronously(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("PATH", root) // 空 PATH，确保找不到 node
+	err := preflightInstall(AgentPreset{ID: "claude", Label: "Claude Code", Install: "npm:@anthropic-ai/claude-code"}, root)
+	if err == nil || !strings.Contains(err.Error(), "node") && !strings.Contains(err.Error(), "Node.js") {
+		t.Fatalf("expected synchronous node missing error, got: %v", err)
+	}
+}

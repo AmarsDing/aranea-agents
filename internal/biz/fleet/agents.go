@@ -122,7 +122,11 @@ func cliDirs() []string {
 	if root == "" {
 		return nil
 	}
-	dirs := []string{filepath.Join(root, "npm")}
+	var dirs []string
+	if runtime.GOOS != "windows" {
+		dirs = append(dirs, filepath.Join(root, "npm", "bin"))
+	}
+	dirs = append(dirs, filepath.Join(root, "npm"))
 	for id := range archiveInstallers {
 		dirs = append(dirs, filepath.Join(root, id))
 	}

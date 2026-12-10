@@ -1,5 +1,5 @@
 <template>
-  <article class="tool-card" :class="{ 'is-off': !agent.enabled }">
+  <article class="tool-card ui-glass" :class="{ 'is-off': !agent.enabled }">
     <header class="tool-card__head">
       <img v-if="icon" :src="icon" class="tool-card__logo" alt="" />
       <span v-else class="tool-card__logo tool-card__logo--letter" aria-hidden="true">{{ title.slice(0, 1) }}</span>
@@ -38,7 +38,7 @@
       }}</span>
       <span v-if="updatedAt" class="mono">{{ t('cap.coding.tool.updatedAt', { at: updatedAt }) }}</span>
     </p>
-    <!-- 更新中：进度条 + 安装日志最后一行 -->
+    <!-- 更新中：进度条 + 安装日志最后一行（可点开完整日志） -->
     <div v-if="installing" class="tool-card__progress" role="status" aria-live="polite">
       <q-linear-progress
         rounded
@@ -46,7 +46,33 @@
         :indeterminate="percent < 0"
         :value="percent < 0 ? undefined : percent / 100"
       />
-      <span class="mono">{{ lastLogLine }}</span>
+      <div class="tool-card__progress-line">
+        <span class="mono">{{ lastLogLine }}</span>
+        <q-btn
+          v-if="preset?.installLog"
+          flat
+          dense
+          rounded
+          no-caps
+          size="xs"
+          :label="t('cap.coding.tool.update.viewLog')"
+          @click="emit('viewLog')"
+        />
+      </div>
+    </div>
+    <!-- 更新失败：直接展示失败原因与完整日志入口，不再静默消失 -->
+    <div v-else-if="installFailed" class="tool-card__install-err" role="alert">
+      <span class="tool-card__install-err-text" :title="installErrorLine">{{ installErrorLine }}</span>
+      <q-btn
+        flat
+        dense
+        rounded
+        no-caps
+        size="xs"
+        color="warning"
+        :label="t('cap.coding.tool.update.viewLog')"
+        @click="emit('viewLog')"
+      />
     </div>
     <p v-if="status === 'failed' && agent.lastProbeError" class="tool-card__error" role="note">
       {{ agent.lastProbeError }}
@@ -87,6 +113,7 @@ const emit = defineEmits<{
   update: [];
   edit: [];
   remove: [];
+  viewLog: [];
 }>();
 const { t, te } = useI18n();
 
@@ -106,6 +133,7 @@ const DOT: Record<string, string> = {
   failed: 'cap-dot--alert',
   needLogin: 'cap-dot--watch',
   never: 'cap-dot--pending',
+  missing: 'cap-dot--watch',
 };
 
 const isFleet = computed(() => (props.agent.command ?? '').startsWith('fleet:'));
@@ -117,6 +145,7 @@ const icon = computed(() => toolIcon(props.preset?.id ?? '') || props.agent.icon
 
 const status = computed(() => {
   if (!props.agent.enabled) return 'disabled';
+  if (isFleet.value && props.preset && !props.preset.available) return 'missing';
   if (!props.agent.lastProbeOk && props.agent.lastProbeError) return 'failed';
   if (props.preset?.readiness === 'need_login') return 'needLogin';
   if (props.agent.lastProbeOk) return 'ok';
@@ -145,8 +174,16 @@ type Action = {
   color?: string;
 };
 const installing = computed(() => props.preset?.installState === 'running');
+const installFailed = computed(() => props.preset?.installState === 'failed' && Boolean(props.preset?.installLog));
 const percent = computed(() => installPercent(props.preset?.installLog ?? ''));
 const lastLogLine = computed(() => (props.preset?.installLog ?? '').trim().split('\n').pop()?.trim() ?? '');
+const installErrorLine = computed(() => {
+  const lines = (props.preset?.installLog ?? '')
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return lines[lines.length - 1] || t('cap.coding.tool.update.failed', { name: title.value });
+});
 // 更新按钮四种样子：检查中（转圈）/ 更新中（进度）/ 有新版（醒目）/ 已是最新或没查过（点了先查）
 const updateAction = computed<Action>(() => {
   const p = props.preset as AgentPreset;
@@ -222,9 +259,6 @@ const updatedAt = computed(() => {
   flex-direction: column
   gap: var(--nt-space-2)
   padding: var(--nt-space-3)
-  border: 1px solid var(--nt-border-1)
-  border-radius: var(--nt-radius-l)
-  background: var(--nt-tile-bg, var(--nt-bg-2))
   &.is-off
     opacity: 0.72
 .tool-card__head
@@ -264,7 +298,7 @@ const updatedAt = computed(() => {
   font-size: var(--nt-fs-caption)
   &.is-failed
     color: var(--nt-danger)
-  &.is-needLogin
+  &.is-needLogin, &.is-missing
     color: var(--nt-warn)
   &.is-ok
     color: var(--nt-success)
@@ -291,12 +325,35 @@ const updatedAt = computed(() => {
   display: flex
   flex-direction: column
   gap: var(--nt-space-1)
+.tool-card__progress-line
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  min-width: 0
   span
     overflow: hidden
     color: var(--nt-text-2)
     font-size: var(--nt-fs-micro)
     text-overflow: ellipsis
     white-space: nowrap
+.tool-card__install-err
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: var(--nt-space-2)
+  padding: 4px 8px
+  border-radius: var(--nt-radius-s)
+  border: 1px solid color-mix(in srgb, var(--nt-danger) 42%, var(--nt-border-1))
+  background: color-mix(in srgb, var(--nt-danger) 12%, transparent)
+.tool-card__install-err-text
+  flex: 1
+  min-width: 0
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+  color: var(--nt-danger)
+  font-size: var(--nt-fs-micro)
 .tool-card__error
   display: -webkit-box
   margin: 0

@@ -107,19 +107,18 @@ func remoteVersion(ctx context.Context, p AgentPreset) (string, error) {
 	return "", fmt.Errorf("未知安装方式 %q", p.Install)
 }
 
-// npmLatest 用 npm view 查 npm 仓库上的最新版本（同 npmInstall，直接跑 npm-cli.js）。
+// npmLatest 用 npm view 查 npm 仓库上的最新版本（复用 resolveNpmRunner 兼容 Windows 与 Linux/macOS）。
 func npmLatest(ctx context.Context, pkg string) (string, error) {
-	node, err := exec.LookPath("node")
+	exe, baseArgs, err := resolveNpmRunner()
 	if err != nil {
-		return "", fmt.Errorf("找不到 node")
+		return "", err
 	}
-	npmCLI := filepath.Join(filepath.Dir(node), "node_modules", "npm", "bin", "npm-cli.js")
-	args := []string{npmCLI, "view", pkg, "version"}
+	args := append(append([]string(nil), baseArgs...), "view", pkg, "version")
 	if root := CLIRoot(); root != "" {
 		args = append(args, "--cache", filepath.Join(root, ".npm-cache"))
 	}
-	cmd := exec.CommandContext(ctx, node, args...)
-	cmd.Env = os.Environ()
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.Env = append(os.Environ(), "NPM_CONFIG_UPDATE_NOTIFIER=false")
 	b, err := cmd.Output()
 	v := strings.TrimSpace(string(b))
 	if err != nil || !versionNumRe.MatchString(v) {

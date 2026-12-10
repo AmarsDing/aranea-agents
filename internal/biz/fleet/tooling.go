@@ -284,14 +284,22 @@ func runTool(ctx context.Context, p AgentPreset, args []string, dir string, env 
 
 // ---------- 版本与自动更新 ----------
 
-// recordInstalled 在安装成功后记下版本与时间（版本取 --version 第一行）。
+// recordInstalled 在安装成功后记下版本与时间（版本取 --version 第一行；若 --version 为空则保留已知远端版本，避免覆盖为空串）。
 func (u *Usecase) recordInstalled(id string) {
 	p, ok := findPreset(id)
 	if !ok || !p.Available {
 		return
 	}
 	s := u.GetAgentSetting(context.Background(), id)
-	s.Version, s.UpdatedAt = u.toolVersion(p), nowString()
+	if ver := u.toolVersion(p); ver != "" {
+		s.Version = ver
+		if core := versionCore(ver); core != "" && (s.LatestVersion == "" || newerVersion(s.LatestVersion, core)) {
+			s.LatestVersion = core
+		}
+	} else if s.LatestVersion != "" && newerVersion(s.Version, s.LatestVersion) {
+		s.Version = s.LatestVersion
+	}
+	s.UpdatedAt = nowString()
 	_ = putDoc(context.Background(), u.store, kindAgentSetting, id, s)
 }
 

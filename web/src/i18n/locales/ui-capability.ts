@@ -627,7 +627,14 @@ export const uiCapabilityZh = {
     emptyDesc: '点「添加工具」勾选要用的工具：没装的会自动下载安装，装好后登记并探测，之后就能派活。',
     modes: { manual: '逐项审批', auto_edit: '自动改文件', full: '完全放权' },
     tool: {
-      status: { disabled: '已停用', ok: '可用', failed: '探测失败', needLogin: '要登录', never: '未探测' },
+      status: {
+        disabled: '已停用',
+        ok: '可用',
+        failed: '探测失败',
+        needLogin: '要登录',
+        never: '未探测',
+        missing: '本机未装',
+      },
       effortLevel: {
         none: '关闭',
         minimal: '极低',
@@ -661,7 +668,13 @@ export const uiCapabilityZh = {
         upToDate: '已是最新：本机 {local}，最新 {remote}',
         started: '开始更新 {name} 到 {remote}',
         done: '{name} 已更新：{v}',
-        failed: '{name} 更新失败，详情见「添加工具」或运行台的安装日志',
+        failed: '{name} 更新失败，点击卡片「查看日志」排查原因',
+        failedReason: '{name} 更新失败：{reason}',
+        viewLog: '查看日志',
+        logTitle: '{name} 安装与更新日志',
+        retry: '重试更新',
+        batchAll: '全部更新 ({n})',
+        batchDone: '批量更新完成：成功 {ok} 个，失败 {fail} 个',
       },
       add: {
         title: '添加工具',
@@ -1607,6 +1620,7 @@ export const uiCapabilityEn: typeof uiCapabilityZh = {
         failed: 'Probe failed',
         needLogin: 'Needs login',
         never: 'Not probed',
+        missing: 'CLI missing',
       },
       effortLevel: {
         none: 'Off',
@@ -1641,7 +1655,13 @@ export const uiCapabilityEn: typeof uiCapabilityZh = {
         upToDate: 'Up to date: local {local}, latest {remote}',
         started: 'Updating {name} to {remote}',
         done: '{name} updated: {v}',
-        failed: '{name} update failed; see the install log in Add tool or the run console',
+        failed: '{name} update failed; click View log on the card for details',
+        failedReason: '{name} update failed: {reason}',
+        viewLog: 'View log',
+        logTitle: '{name} install & update log',
+        retry: 'Retry update',
+        batchAll: 'Update all ({n})',
+        batchDone: 'Batch update finished: {ok} updated, {fail} failed',
       },
       add: {
         title: 'Add tools',
