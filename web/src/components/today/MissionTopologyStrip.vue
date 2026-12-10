@@ -175,7 +175,7 @@
             class="tm-topo__card tm-topo__card--anchor tm-topo__card--gate"
             :class="[`tm-topo__card--${gateStatus}`, { 'tm-topo__card--selected': isGateSelected }]"
             :aria-pressed="isGateSelected"
-            :title="`${t('today.mission.gateShort')} · ${gateSubLabel}`"
+            :title="`${gateTitleLabel} · ${gateSubLabel}`"
             @click="emit('selectTask')"
           >
             <span v-if="isGateSelected" class="tm-topo__prism" aria-hidden="true" />
@@ -190,7 +190,7 @@
               aria-hidden="true"
             />
             <span class="tm-topo__card-top">
-              <span class="tm-topo__label">{{ t('today.mission.gateShort') }}</span>
+              <span class="tm-topo__label">{{ gateTitleLabel }}</span>
               <span class="tm-topo__dot" aria-hidden="true" />
             </span>
             <span class="tm-topo__card-foot">
@@ -320,7 +320,7 @@
             class="tm-topo__card tm-topo__card--anchor tm-topo__card--gate"
             :class="[`tm-topo__card--${mission.status}`, { 'tm-topo__card--selected': isGateSelected }]"
             :aria-pressed="isGateSelected"
-            :title="`${mission.errorCode || t('today.mission.gateShort')} · ${gateSubLabel}`"
+            :title="`${mission.errorCode || gateTitleLabel} · ${gateSubLabel}`"
             @click="emit('selectTask')"
           >
             <span v-if="isGateSelected" class="tm-topo__prism" aria-hidden="true" />
@@ -335,7 +335,7 @@
               aria-hidden="true"
             />
             <span class="tm-topo__card-top">
-              <span class="tm-topo__label">{{ mission.errorCode || t('today.mission.gateShort') }}</span>
+              <span class="tm-topo__label">{{ mission.errorCode || gateTitleLabel }}</span>
               <span class="tm-topo__dot" aria-hidden="true" />
             </span>
             <span class="tm-topo__card-foot">
@@ -424,6 +424,10 @@ const gateStatus = computed<MissionStatus>(() => {
   if (props.mission.status === 'watch' || workers.value.some((w) => w.status === 'watch')) return 'watch';
   return props.mission.status;
 });
+
+const gateTitleLabel = computed(() =>
+  gateStatus.value === 'ok' ? t('today.mission.status.ok') : t('today.mission.gateShort'),
+);
 
 const gateSubLabel = computed(() => statusText(gateStatus.value));
 

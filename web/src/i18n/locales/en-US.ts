@@ -11134,6 +11134,7 @@ export default {
         running: 'Running',
         watch: 'Needs you',
         alert: 'Alerts',
+        ok: 'Done',
       },
       demoBtn: 'Live Demo',
       demoHint: 'Toggle multi-agent parallel streaming sandbox (read-only preview)',
@@ -11269,6 +11270,12 @@ export default {
       denyGate: '✕ Deny execution',
       gateApproved: 'Permission approved; continuing execution',
       gateDenied: 'Permission request denied',
+      stopRun: 'Stop',
+      stopSent: 'Stopped execution for {name}',
+      procRunning: 'Executing process steps',
+      procDone: 'Executed reasoning & tool steps',
+      procExpand: 'Steps',
+      procCollapse: 'Hide',
       demo: {
         t1Title: 'GM Briefing & Matrix Schedule · Digital Content & Media Co.',
         t1Summary:

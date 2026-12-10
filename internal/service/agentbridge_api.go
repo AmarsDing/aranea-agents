@@ -345,6 +345,11 @@ func (a *AgentBridgeAPI) DispatchTask(ctx context.Context, req *v1.DispatchTaskR
 	if err != nil {
 		return nil, err
 	}
+	if res != nil && res.Task != nil && res.Task.ID != "" {
+		if actor, _, err := officeSubject(ctx); err == nil && actor != "" {
+			rememberCodingTaskOwner(res.Task.ID, actor)
+		}
+	}
 	out := &v1.DispatchTaskResponse{}
 	if len(res.Candidates) > 0 {
 		out.Candidates = make([]*v1.ProjectCandidate, 0, len(res.Candidates))

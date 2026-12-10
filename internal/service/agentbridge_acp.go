@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
@@ -471,8 +472,60 @@ func (s *acpSession) ProcessPID() int { return s.client.Proc().PID() }
 type acpEventCollector struct {
 	h agentbridge.EventHandler
 
-	mu   sync.Mutex
-	text strings.Builder
+	mu            sync.Mutex
+	text          strings.Builder
+	seenToolCalls map[string]string // toolCallId -> 已发出的最佳标题，避免 tool_call_update 刷屏重复空壳事件
+}
+
+func isPlaceholderToolTitle(s string) bool {
+	t := strings.TrimSpace(s)
+	switch strings.ToLower(t) {
+	case "", "tool_call", "tool_call_update", "thinking", "working", "running":
+		return true
+	}
+	return t == "继续处理任务中" || t == "正在处理" || t == "处理中"
+}
+
+func summarizeToolInput(toolKind string, raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil {
+		return ""
+	}
+	pickStr := func(keys ...string) string {
+		for _, k := range keys {
+			if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
+				return strings.TrimSpace(v)
+			}
+		}
+		return ""
+	}
+	if cmd := pickStr("command", "cmd", "script"); cmd != "" {
+		firstLine := strings.TrimSpace(strings.SplitN(cmd, "\n", 2)[0])
+		if len([]rune(firstLine)) > 96 {
+			firstLine = string([]rune(firstLine)[:96]) + "…"
+		}
+		return "$ " + firstLine
+	}
+	if p := pickStr("path", "file_path", "filePath", "target_file", "filename"); p != "" {
+		switch strings.ToLower(toolKind) {
+		case "edit", "write":
+			return "编辑 " + p
+		case "read":
+			return "读取 " + p
+		default:
+			return p
+		}
+	}
+	if q := pickStr("query", "pattern", "url", "description"); q != "" {
+		if len([]rune(q)) > 80 {
+			q = string([]rune(q)[:80]) + "…"
+		}
+		return q
+	}
+	return ""
 }
 
 func (c *acpEventCollector) setHandler(h agentbridge.EventHandler) {
@@ -494,14 +547,51 @@ func (c *acpEventCollector) OnUpdate(_ context.Context, n acp.SessionNotificatio
 	if n.Update.Content != nil {
 		text = n.Update.Content.Text
 	}
-	// 03 P0：tool_call 步骤需要标题（「正在修改 xxx.ts」的看板摘要来源）——
-	// ACP SessionUpdate.Title 与 Content.Text 分离，这里合成「标题\n详情」，
-	// 下游事件持久化拆回首行作 title（service splitFirstLine）。
-	if kind == "tool_call" && n.Update.Title != "" {
-		if text != "" {
-			text = n.Update.Title + "\n" + text
-		} else {
-			text = n.Update.Title
+	if kind == "tool_call" || kind == "tool_call_update" {
+		title := strings.TrimSpace(n.Update.Title)
+		inputHint := summarizeToolInput(n.Update.ToolKind, n.Update.RawInput)
+		if isPlaceholderToolTitle(title) {
+			if inputHint != "" {
+				title = inputHint
+			} else if n.Update.ToolKind != "" {
+				title = "工具 · " + n.Update.ToolKind
+			}
+		} else if inputHint != "" && text == "" {
+			text = inputHint
+		}
+		// tool_call_update 是同一工具调用的进度帧：只在补充了新标题/失败诊断时才再记一次，杜绝「tool_call_update」空壳刷屏
+		if kind == "tool_call_update" {
+			c.mu.Lock()
+			prev := ""
+			if c.seenToolCalls != nil && n.Update.ToolCallID != "" {
+				prev = c.seenToolCalls[n.Update.ToolCallID]
+			}
+			sameOrEmpty := (isPlaceholderToolTitle(title) || title == prev) && n.Update.Status != "failed"
+			if !sameOrEmpty && n.Update.ToolCallID != "" {
+				if c.seenToolCalls == nil {
+					c.seenToolCalls = map[string]string{}
+				}
+				c.seenToolCalls[n.Update.ToolCallID] = title
+			}
+			c.mu.Unlock()
+			if sameOrEmpty {
+				return
+			}
+			kind = "tool_call"
+		} else if n.Update.ToolCallID != "" {
+			c.mu.Lock()
+			if c.seenToolCalls == nil {
+				c.seenToolCalls = map[string]string{}
+			}
+			c.seenToolCalls[n.Update.ToolCallID] = title
+			c.mu.Unlock()
+		}
+		if title != "" {
+			if text != "" && text != title {
+				text = title + "\n" + text
+			} else {
+				text = title
+			}
 		}
 	}
 	if kind == "agent_message_chunk" && text != "" {

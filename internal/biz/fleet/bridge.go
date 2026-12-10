@@ -144,6 +144,23 @@ func (u *Usecase) ResolveBridgeACP(agent *agentbridge.CodingAgent, overrideModel
 		}
 		outArgs = append(outArgs, setting.Args...)
 		acpModel, acpEffort = chosenModel, chosenEffort
+	case "antigravity":
+		switch effectiveMode {
+		case PermFull:
+			outArgs = append(outArgs, "--dangerously-skip-permissions")
+		case PermAutoEdit:
+			outArgs = append(outArgs, "--mode", "accept-edits")
+		}
+		outArgs = append(outArgs, withModel(p, chosenModel, chosenEffort, setting.Args)...)
+		acpModel, acpEffort = chosenModel, chosenEffort
+	case "deepseek":
+		if u.toolKey(p) == "" && dshHasLocalAccountCred() {
+			if patchFile := writeDeepSeekPatch("acp-account.patch.yml", "- id: acp\n  config:\n    provider: deepseek-account\n    model: deepseek-v4-flash\n"); patchFile != "" {
+				outArgs = append(outArgs, "--patch", patchFile)
+			}
+		}
+		outArgs = append(outArgs, setting.Args...)
+		acpModel, acpEffort = chosenModel, chosenEffort
 	default:
 		outArgs = append(outArgs, setting.Args...)
 		acpModel, acpEffort = chosenModel, chosenEffort

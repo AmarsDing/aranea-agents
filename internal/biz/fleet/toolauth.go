@@ -393,6 +393,10 @@ func (u *Usecase) StartToolLogin(id, email string) (TerminalInfo, error) {
 			args = append(args, p.EmailFlag, email)
 		}
 		spec.Argv = rawArgv(p, args)
+	} else if p.Available {
+		// 没有独立 login 子命令的工具（如 DeepSeek Harness 的 dsh --profile web）：
+		// 原样使用 LaunchArgs 启动登录界面，禁止追加 --approval-policy / --yolo 等仅执行态认识的权限参数导致退出。
+		spec.Argv = rawArgv(p, p.LaunchArgs)
 	}
 	u.closeLogin(id)
 	info, err := u.startTerminal(w, spec)
@@ -607,6 +611,41 @@ func readQR(text string) string {
 		return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)
 	}
 	return ""
+}
+
+// writeDeepSeekPatch 把 DeepSeek Harness 所需的 Cordis 覆盖层落盘到 <CLI 根>\.keyhome\deepseek\<name>。
+func writeDeepSeekPatch(name, content string) string {
+	base := CLIRoot()
+	if base == "" {
+		base = os.TempDir()
+	}
+	f := filepath.Join(base, ".keyhome", "deepseek", name)
+	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+		return ""
+	}
+	if err := os.WriteFile(f, []byte(content), 0o600); err != nil {
+		return ""
+	}
+	return f
+}
+
+// dshHasLocalAccountCred 判断本机 $DSH_HOME/.credentials.yaml 是否已登记 DeepSeek 账号登录态且无 API Key。
+func dshHasLocalAccountCred() bool {
+	home := strings.TrimSpace(os.Getenv("DSH_HOME"))
+	if home == "" {
+		if u, err := os.UserHomeDir(); err == nil && u != "" {
+			home = filepath.Join(u, ".dsh")
+		}
+	}
+	if home == "" {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".credentials.yaml"))
+	if err != nil {
+		return false
+	}
+	s := string(b)
+	return strings.Contains(s, "deepseek-account") && !strings.Contains(s, "DEEPSEEK_API_KEY")
 }
 
 // rawArgv 原样拼启动参数（不加档位参数）；Windows 上 .cmd 垫片经 cmd.exe。

@@ -140,6 +140,11 @@ func (a *AgentBridgeAPI) ContinueTask(ctx context.Context, req *v1.ContinueTaskR
 	if err != nil {
 		return nil, err
 	}
+	if res != nil && res.Task != nil && res.Task.ID != "" {
+		if actor, _, err := officeSubject(ctx); err == nil && actor != "" {
+			rememberCodingTaskOwner(res.Task.ID, actor)
+		}
+	}
 	out := &v1.DispatchTaskResponse{RouteReason: res.RouteReason}
 	for _, c := range res.Candidates {
 		out.Candidates = append(out.Candidates, &v1.ProjectCandidate{Id: c.ID, Name: c.Name, Path: c.Path, Description: c.Description})

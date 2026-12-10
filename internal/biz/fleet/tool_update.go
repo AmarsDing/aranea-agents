@@ -106,6 +106,19 @@ func remoteVersion(ctx context.Context, p AgentPreset) (string, error) {
 			return v, nil
 		}
 		return "", fmt.Errorf("TRAE 发布清单里没有版本号")
+	case "antigravity":
+		manURL, err := antigravityManifestURL()
+		if err != nil {
+			return "", err
+		}
+		var man antigravityManifest
+		if err := fetchJSON(ctx, manURL, &man); err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(man.Version) != "" {
+			return strings.TrimSpace(man.Version), nil
+		}
+		return "", fmt.Errorf("Antigravity 发布清单里没有版本号")
 	}
 	return "", fmt.Errorf("未知安装方式 %q", p.Install)
 }

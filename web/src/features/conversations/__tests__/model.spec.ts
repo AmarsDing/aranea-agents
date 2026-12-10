@@ -4,6 +4,7 @@ import type { RunDetail, Terminal } from '../../fleet/api';
 import type { OfficeTaskRow } from '../../office/types';
 import type { Session } from '../../session/types';
 import {
+  buildBridgeTurnView,
   buildTasks,
   defaultExecution,
   extractUserPrompt,
@@ -430,5 +431,30 @@ describe('status lights', () => {
         { kind: '_aranea/screen', text: '│ ♦ │' },
       ]),
     ).toEqual([{ kind: 'note', text: '在运行台里启动' }]);
+  });
+
+  it('preserves original task headline when continuation prompt is a short directive like 继续, and collapses multi-step ReAct events into one trajectory + one final answer', () => {
+    const contPrompt =
+      '这是接着上一轮的编码任务继续做。\n\n## 上一轮的要求\n查看一下今天的邮件\n\n## 上一轮的结果\n失败\n\n## 这次要做的\n继续';
+    const parsed = extractUserPrompt(contPrompt);
+    expect(parsed.userText).toBe('继续');
+    expect(parsed.headline).toBe('查看一下今天的邮件');
+
+    const blocks = groupBridgeEvents([
+      { kind: 'agent_message_chunk', text: '先检查 lark-cli 状态。' },
+      { kind: 'tool_call', title: '继续处理任务中', text: '' },
+      { kind: 'tool_call', title: 'tool_call_update', text: '' },
+      { kind: 'agent_message_chunk', text: '改用 fleetctl mail-list 查询工作台收件箱。' },
+      { kind: 'tool_call', title: '$ fleetctl mail-list --today', text: '命中 2 封邮件' },
+      { kind: 'agent_message_chunk', text: '结论：今日共收到 **2 封** 工作台邮件。' },
+    ]);
+
+    const endedView = buildBridgeTurnView(blocks, { live: false });
+    expect(endedView.finalAnswer).toBe('结论：今日共收到 **2 封** 工作台邮件。');
+    expect(endedView.thoughtCount).toBe(2);
+    expect(endedView.toolCallCount).toBe(3);
+    // 连续两个无具体命令的占位步骤合并为 1 条 repeatCount=2 的轨迹项
+    const placeholderStep = endedView.trajectory.find((s) => s.label === '执行工具步骤');
+    expect(placeholderStep?.repeatCount).toBe(2);
   });
 });

@@ -158,14 +158,43 @@ func (u *Usecase) runSmokeTest(p AgentPreset, set AgentSetting, dir string, j *i
 		lead = 1
 	}
 	args := append(append(append([]string(nil), test[:lead]...), withModel(p, set.Model, set.Effort, set.Args)...), test[lead:]...)
+	env := append(append(u.terminalEnv("tooltest", ""), u.toolKeyEnv(p)...), extraEnv...)
+	hasDeepSeekEnvKey := false
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "DEEPSEEK_API_KEY=") && len(kv) > len("DEEPSEEK_API_KEY=") {
+			hasDeepSeekEnvKey = true
+			break
+		}
+	}
+	// DeepSeek Harness 的 headless 默认关闭了交互凭据库（credentials / deepseek-account）；
+	// 未注入环境变量 Key 时自动挂载凭据库，让用户在 dsh web 里保存的 API Key 或账号登录态都能通过连通验证。
+	if p.ID == "deepseek" && !hasDeepSeekEnvKey {
+		patchContent := "- id: credentials\n  disabled: false\n- id: authorization\n  disabled: false\n- id: deepseek-account\n  disabled: false\n"
+		if dshHasLocalAccountCred() {
+			patchContent += "- id: agent-default-model\n  config:\n    provider: deepseek-account\n    model: deepseek-v4-flash\n"
+		}
+		if patchFile := writeDeepSeekPatch("headless-auth.patch.yml", patchContent); patchFile != "" {
+			args = append([]string{"--patch", patchFile}, args...)
+		}
+	}
 	j.logf("$ %s %s", p.Command, strings.Join(args, " "))
 	j.logf("（在 %s 里运行，最长 120 秒）", dir)
 	ctx, cancel := context.WithTimeout(u.ctx, 120*time.Second)
 	defer cancel()
 	var buf strings.Builder
 	start := time.Now()
-	env := append(append(u.terminalEnv("tooltest", ""), u.toolKeyEnv(p)...), extraEnv...)
 	err := runTool(ctx, p, args, dir, env, io.MultiWriter(j, &buf))
+	// 若用户在 dsh web 里走的是 DeepSeek 账号登录而非 API Key，自动切 deepseek-account 路由复测一次
+	if p.ID == "deepseek" && !hasDeepSeekEnvKey && err != nil && strings.Contains(buf.String(), "MISSING_CREDENTIAL") && !dshHasLocalAccountCred() {
+		acctPatch := writeDeepSeekPatch("headless-account.patch.yml",
+			"- id: credentials\n  disabled: false\n- id: authorization\n  disabled: false\n- id: deepseek-account\n  disabled: false\n"+
+				"- id: agent-default-model\n  config:\n    provider: deepseek-account\n    model: deepseek-v4-flash\n")
+		if acctPatch != "" {
+			retryArgs := append(append([]string{"--patch", acctPatch}, test[:lead]...), append(withModel(p, set.Model, set.Effort, set.Args), test[lead:]...)...)
+			buf.Reset()
+			err = runTool(ctx, p, retryArgs, dir, env, io.MultiWriter(j, &buf))
+		}
+	}
 	res := TestResult{DurationMS: time.Since(start).Milliseconds()}
 	out := stripNodeTeardownNoise(StripANSI(buf.String()))
 	res.Reply = lastLines(out, 6)
@@ -176,6 +205,7 @@ func (u *Usecase) runSmokeTest(p AgentPreset, set AgentSetting, dir string, j *i
 	authFailed := classifyWaiting(out) == ReadyNeedLogin || containsAny(low,
 		"not logged in", "/login", "auth method", "not authenticated",
 		"api key not valid", "api_key_invalid", "invalid api key", "invalid x-api-key",
+		"missing_credential", "account_sign_in_required", "account_token_invalid",
 		"status: 401", "status 401", "\"code\":401", "unauthorized", "authentication_error",
 		"no trae auth token", "cli-authenticate",
 	)

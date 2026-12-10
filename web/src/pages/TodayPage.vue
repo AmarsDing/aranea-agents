@@ -82,6 +82,7 @@
         @toggle-focus="onToggleMissionFocus"
         @retry-sim="onRetryMissionSim"
         @retry-mission="onRetryMission"
+        @stop-mission="onStopMission"
         @reassign-mission="onReassignMission"
         @open-chat="onOpenMissionChat"
         @open-detail="onOpenMissionDetail"
@@ -667,6 +668,19 @@ async function onRetryMission(mission: MissionItem, agent: MissionAgentNode | nu
   }
 }
 
+async function onStopMission(mission: MissionItem, agent: MissionAgentNode | null) {
+  const target = agent ?? mission.agents[0] ?? null;
+  const res = await liveMission.stopMission(mission, agent);
+  if (res.ok) {
+    const msg = t('today.mission.stopSent', { name: target?.displayName || mission.title });
+    say(msg);
+    Notify.create({ type: 'info', message: msg });
+  } else if (res.message) {
+    say(res.message, true);
+    Notify.create({ type: 'negative', message: res.message });
+  }
+}
+
 function onReassignMission(mission: MissionItem, agent: MissionAgentNode | null) {
   const target = agent ?? mission.agents[0] ?? null;
   openAssign({
@@ -722,7 +736,11 @@ function onCommandDone(event: Event) {
 }
 
 async function onAccept(row: DelegatedRow) {
-  const error = await side.acceptDelegated(row.officeTaskId);
+  const error = row.officeTaskId
+    ? await side.acceptDelegated(row.officeTaskId)
+    : row.codingTaskId
+      ? await liveMission.dismissCodingDelegated(row.codingTaskId)
+      : '';
   if (error) say(t('today.tasks.saveFailed', { message: error }), true);
   else {
     say(t(row.state === 'review' ? 'today.delegated.accepted' : 'today.delegated.dropped', { title: row.title }));

@@ -94,15 +94,15 @@
             </div>
           </div>
 
-          <!-- 2) 什么问题 / 核心结论 -->
-          <div class="tm-diag__row">
+          <!-- 2) 什么问题 / 核心结论（已完成且无异常时不在顶部重复铺长文，完整回复统一展示在下方对话区） -->
+          <div v-if="showIssueRow" class="tm-diag__row">
             <span class="tm-diag__k">{{ t('today.mission.issueLabel') }}</span>
             <div class="tm-diag__v">
               <div class="tm-diag__headline">
                 <span v-if="mission.errorCode" class="tm-err-code today-mono" translate="no">
                   {{ mission.errorCode }}
                 </span>
-                <span class="tm-diag__summary">{{ mission.summary || mission.title }}</span>
+                <span class="tm-diag__summary tm-diag__summary--clamp">{{ mission.summary || mission.title }}</span>
               </div>
               <ul v-if="mission.reasons.length > 0" class="tm-diag__reasons">
                 <li v-for="(reason, rIdx) in mission.reasons" :key="rIdx">{{ reason }}</li>
@@ -111,11 +111,10 @@
             </div>
           </div>
 
-          <!-- 3) 怎么处理 + 一键快捷操作 -->
+          <!-- 3) 一键快捷处理动作（去除冗余说明段落，直接呈现操作） -->
           <div class="tm-diag__row tm-diag__row--fix">
             <span class="tm-diag__k tm-diag__k--accent">{{ t('today.mission.howFixLabel') }}</span>
             <div class="tm-diag__v">
-              <p class="tm-diag__guide">{{ t(`today.mission.guide.${mission.diagnosisKind}`) }}</p>
               <div class="tm-quick-chips">
                 <button
                   v-for="qp in quickPrompts"
@@ -202,11 +201,10 @@
           </div>
         </section>
 
-        <!-- 各参战 Agent 执行情况（始终展示，清晰交代每个 Agent 的角色、状态与当前动作） -->
+        <!-- 各参战 Agent 执行情况 -->
         <section class="tm-wf-section">
           <header class="tm-sec-head">
             <span class="tm-sec-head__title">{{ t('today.mission.agentMatrixTitle') }}</span>
-            <span class="tm-sec-head__sub">{{ t('today.mission.agentMatrixHint') }}</span>
           </header>
 
           <div class="tm-wf-grid">
@@ -244,13 +242,6 @@
               </div>
 
               <div class="tm-wf-card__foot">
-                <button type="button" class="tm-card-link today-mono" @click="emit('selectAgent', ag.id)">
-                  {{
-                    ag.tools.length > 0
-                      ? t('today.mission.stepsCount', { n: ag.tools.length })
-                      : t('today.mission.inspectSteps')
-                  }}
-                </button>
                 <div class="tm-wf-card__actions">
                   <button
                     type="button"
@@ -285,7 +276,12 @@
 
         <div v-if="activeAgent.tools.length > 0" class="tm-steps">
           <div v-for="span in activeAgent.tools" :key="span.id" class="tm-step" :class="`tm-step--${span.status}`">
-            <button type="button" class="tm-step__head" @click="emit('selectTool', activeAgent.id, span.id)">
+            <button
+              type="button"
+              class="tm-step__head"
+              :data-mission-node="`tool:${mission.id}:${activeAgent.id}:${span.id}`"
+              @click="emit('selectTool', activeAgent.id, span.id)"
+            >
               <span class="tm-step__name today-mono" translate="no">{{ span.name }}</span>
               <span class="tm-step__kind" translate="no">{{ span.kind.toUpperCase() }}</span>
               <span class="tm-step__spacer" />
@@ -361,8 +357,11 @@
         </section>
       </template>
 
-      <!-- ★ 实时内嵌对话气泡流：发送指令后原位展示我与该 Agent 的多轮问答 ★ -->
-      <section v-if="selectionKind !== 'tool' && activeChatTurns.length > 0" class="tm-chat-thread">
+      <!-- ★ 实时内嵌对话与执行过程轨迹区（Antigravity / DSH 风格可折叠步骤箱 + Markdown 回复气泡） ★ -->
+      <section
+        v-if="selectionKind !== 'tool' && (activeChatTurns.length > 0 || activeProcessTools.length > 0)"
+        class="tm-chat-thread"
+      >
         <header class="tm-sec-head">
           <span class="tm-sec-head__title">
             {{ `${t('today.mission.chatThreadTitle')} · ${chatTargetAgent?.displayName ?? ''}` }}
@@ -378,14 +377,114 @@
         </header>
 
         <div class="tm-chat-list">
-          <div v-for="turn in activeChatTurns" :key="turn.id" class="tm-bubble" :class="`tm-bubble--${turn.role}`">
-            <div class="tm-bubble__meta">
-              <strong>{{ turn.role === 'user' ? 'Me' : turn.speaker }}</strong>
+          <template v-for="(turn, tIdx) in activeChatTurns" :key="turn.id">
+            <div class="tm-bubble" :class="`tm-bubble--${turn.role}`">
+              <div class="tm-bubble__meta">
+                <strong>{{ turn.role === 'user' ? 'Me' : turn.speaker }}</strong>
+              </div>
+              <p v-if="turn.pending" class="tm-bubble__text">{{ t('today.mission.thinking') }}</p>
+              <p v-else-if="turn.role === 'user'" class="tm-bubble__text">{{ turn.content }}</p>
+              <!-- eslint-disable-next-line vue/no-v-html -- sanitized via DOMPurify in renderChatMarkdown -->
+              <div
+                v-else
+                class="tm-bubble__md chat-message-prose"
+                v-html="renderBubbleMarkdown(turn.content)"
+              />
             </div>
-            <p class="tm-bubble__text">
-              <template v-if="turn.pending">{{ t('today.mission.thinking') }}</template>
-              <template v-else>{{ turn.content }}</template>
-            </p>
+
+            <!-- 执行过程收纳在首条用户提问与最终回复之间，默认折叠、展开后内部限高滚动 -->
+            <div
+              v-if="tIdx === 0 && turn.role === 'user' && activeProcessTools.length > 0"
+              class="tm-chat-proc"
+              :class="{ 'tm-chat-proc--live': isTargetRunning }"
+            >
+              <button
+                type="button"
+                class="tm-chat-proc__bar"
+                :aria-expanded="chatProcOpen"
+                data-test="tm-chat-proc-toggle"
+                @click="chatProcOpen = !chatProcOpen"
+              >
+                <span v-if="isTargetRunning" class="tm-chat-proc__spin" aria-hidden="true" />
+                <q-icon
+                  v-else
+                  name="check_circle_outline"
+                  size="14px"
+                  class="tm-chat-proc__ico"
+                  aria-hidden="true"
+                />
+                <span class="tm-chat-proc__title">
+                  {{
+                    isTargetRunning
+                      ? `${t('today.mission.procRunning')} · ${activeProcessTools[activeProcessTools.length - 1]?.name ?? ''}`
+                      : t('today.mission.procDone')
+                  }}
+                </span>
+                <span class="tm-chat-proc__badge today-mono">
+                  {{ t('today.mission.stepsCount', { n: activeProcessTools.length }) }}
+                </span>
+                <span class="tm-chat-proc__chev">
+                  {{ chatProcOpen ? t('today.mission.procCollapse') : t('today.mission.procExpand') }}
+                  <q-icon :name="chatProcOpen ? 'expand_less' : 'expand_more'" size="15px" />
+                </span>
+              </button>
+              <ul v-if="chatProcOpen" class="tm-chat-proc__list">
+                <li
+                  v-for="sp in activeProcessTools"
+                  :key="sp.id"
+                  class="tm-chat-proc__item"
+                  @click="chatTargetAgent && emit('selectTool', chatTargetAgent.id, sp.id)"
+                >
+                  <span class="tm-chat-proc__kind today-mono" translate="no">{{ sp.kind.toUpperCase() }}</span>
+                  <span class="tm-chat-proc__name today-mono" translate="no">{{ sp.name }}</span>
+                  <span class="tm-chat-proc__dur today-mono" :class="`tm-text--${sp.status}`">
+                    {{ formatSpanDuration(sp) }}
+                  </span>
+                </li>
+              </ul>
+            </div>
+          </template>
+
+          <!-- 无用户气泡但已有执行步骤时（如定时巡检/后台子 Agent），同样在聊天框展示折叠执行过程 -->
+          <div
+            v-if="(activeChatTurns.length === 0 || activeChatTurns[0]?.role !== 'user') && activeProcessTools.length > 0"
+            class="tm-chat-proc"
+            :class="{ 'tm-chat-proc--live': isTargetRunning }"
+          >
+            <button
+              type="button"
+              class="tm-chat-proc__bar"
+              :aria-expanded="chatProcOpen"
+              data-test="tm-chat-proc-toggle"
+              @click="chatProcOpen = !chatProcOpen"
+            >
+              <span v-if="isTargetRunning" class="tm-chat-proc__spin" aria-hidden="true" />
+              <q-icon v-else name="check_circle_outline" size="14px" class="tm-chat-proc__ico" aria-hidden="true" />
+              <span class="tm-chat-proc__title">
+                {{ isTargetRunning ? t('today.mission.procRunning') : t('today.mission.procDone') }}
+              </span>
+              <span class="tm-chat-proc__badge today-mono">
+                {{ t('today.mission.stepsCount', { n: activeProcessTools.length }) }}
+              </span>
+              <span class="tm-chat-proc__chev">
+                {{ chatProcOpen ? t('today.mission.procCollapse') : t('today.mission.procExpand') }}
+                <q-icon :name="chatProcOpen ? 'expand_less' : 'expand_more'" size="15px" />
+              </span>
+            </button>
+            <ul v-if="chatProcOpen" class="tm-chat-proc__list">
+              <li
+                v-for="sp in activeProcessTools"
+                :key="sp.id"
+                class="tm-chat-proc__item"
+                @click="chatTargetAgent && emit('selectTool', chatTargetAgent.id, sp.id)"
+              >
+                <span class="tm-chat-proc__kind today-mono" translate="no">{{ sp.kind.toUpperCase() }}</span>
+                <span class="tm-chat-proc__name today-mono" translate="no">{{ sp.name }}</span>
+                <span class="tm-chat-proc__dur today-mono" :class="`tm-text--${sp.status}`">
+                  {{ formatSpanDuration(sp) }}
+                </span>
+              </li>
+            </ul>
           </div>
         </div>
       </section>
@@ -468,6 +567,20 @@
         class="tm-chat-bar__input"
         :placeholder="t('today.mission.steerPlaceholder', { name: chatTargetAgent.displayName })"
       />
+
+      <button
+        v-if="isMissionRunning"
+        type="button"
+        class="tm-stop-btn"
+        data-test="tm-stop-mission"
+        :disabled="busy"
+        :aria-label="t('today.mission.stopRun')"
+        @click="emit('stopMission', chatTargetAgent)"
+      >
+        <q-icon name="stop" size="15px" />
+        <span>{{ t('today.mission.stopRun') }}</span>
+        <q-tooltip>{{ t('today.mission.stopRun') }}</q-tooltip>
+      </button>
 
       <button
         type="submit"
@@ -576,6 +689,19 @@
 
       <div class="tm-icon-actions">
         <button
+          v-if="isMissionRunning"
+          type="button"
+          class="tm-icon-btn tm-icon-btn--danger"
+          data-test="tm-stop-icon"
+          :disabled="busy"
+          :aria-label="t('today.mission.stopRun')"
+          @click="emit('stopMission', chatTargetAgent)"
+        >
+          <q-icon name="stop" size="16px" />
+          <q-tooltip>{{ t('today.mission.stopRun') }}</q-tooltip>
+        </button>
+
+        <button
           v-if="hasFailedAgent || mission.status === 'alert'"
           type="button"
           class="tm-icon-btn"
@@ -660,7 +786,10 @@
         </button>
 
         <button
-          v-else-if="mission.delegatedRow?.officeTaskId && mission.delegatedRow.state !== 'running'"
+          v-else-if="
+            (mission.delegatedRow?.officeTaskId || mission.delegatedRow?.codingTaskId) &&
+            mission.delegatedRow.state !== 'running'
+          "
           type="button"
           class="tm-icon-btn tm-icon-btn--primary"
           :disabled="busy"
@@ -693,6 +822,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AgentAvatarQ from '../avatar/AgentAvatarQ.vue';
+import { renderChatMarkdown } from '../../features/chat/chatMessageMarkdown';
 import { clock, dayBounds, primaryAction, type DelegatedRow } from '../../features/today/logic';
 import type {
   InboxAction,
@@ -726,6 +856,7 @@ const emit = defineEmits<{
   steer: [agent: MissionAgentNode, text: string, done?: (ok: boolean) => void];
   retrySim: [missionId: string];
   retryMission: [agent: MissionAgentNode | null];
+  stopMission: [agent: MissionAgentNode | null];
   reassignMission: [agent: MissionAgentNode | null];
   openChat: [agent: MissionAgentNode | null];
   openDetail: [];
@@ -742,6 +873,7 @@ const rejecting = ref(false);
 const rejectNote = ref('');
 const noteMissing = ref(false);
 const copiedKey = ref('');
+const chatProcOpen = ref(false);
 const openPop = ref<'' | 'ctx' | 'model' | 'cost' | 'target'>('');
 const noteEl = ref<{ focus: () => void } | null>(null);
 
@@ -754,6 +886,7 @@ watch([() => props.mission.id, () => props.selectedAgentId], ([missionId, agentI
     rejecting.value = false;
     rejectNote.value = '';
     noteMissing.value = false;
+    chatProcOpen.value = false;
     chatAgentOverrideId.value = agentId || '';
     return;
   }
@@ -773,6 +906,21 @@ const chatTargetAgent = computed<MissionAgentNode | null>(() => {
 });
 
 const activeChatTurns = computed(() => chatTargetAgent.value?.messages ?? []);
+const activeProcessTools = computed(() => chatTargetAgent.value?.tools ?? []);
+const isTargetRunning = computed(() => chatTargetAgent.value?.status === 'running');
+const isMissionRunning = computed(
+  () => props.mission.status === 'running' || props.mission.agents.some((a) => a.status === 'running'),
+);
+const showIssueRow = computed(() => {
+  if (props.mission.status === 'ok' && !props.mission.errorCode && props.mission.reasons.length === 0) {
+    return false;
+  }
+  return true;
+});
+
+function renderBubbleMarkdown(raw: string): string {
+  return renderChatMarkdown(raw || '');
+}
 
 const draftSlotKey = computed(() => `${props.mission.id}::${chatTargetAgent.value?.id ?? 'default'}`);
 const steerText = computed({
@@ -1560,7 +1708,7 @@ defineExpose({ openReject });
 .tm-wf-card__foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--nt-space-2);
   padding-top: var(--nt-space-1);
   border-top: 1px solid var(--nt-border-0);
@@ -1860,6 +2008,182 @@ defineExpose({ openReject });
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.tm-bubble__md {
+  color: var(--nt-text-0);
+  font-size: var(--nt-fs-caption);
+  line-height: 1.58;
+  overflow-wrap: anywhere;
+}
+
+.tm-bubble__md :deep(p) {
+  margin: 0 0 6px;
+}
+
+.tm-bubble__md :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.tm-bubble__md :deep(ul),
+.tm-bubble__md :deep(ol) {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+}
+
+.tm-bubble__md :deep(code) {
+  padding: 1px 4px;
+  border-radius: var(--nt-radius-s);
+  background: var(--nt-data-inset);
+  color: var(--nt-accent);
+  font-family: var(--nt-font-mono);
+  font-size: var(--nt-fs-micro);
+}
+
+.tm-diag__summary--clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.tm-chat-proc {
+  border: 1px solid var(--nt-border-0);
+  border-radius: var(--nt-radius-s);
+  background: var(--nt-data-inset);
+  overflow: hidden;
+}
+
+.tm-chat-proc--live {
+  border-color: var(--nt-accent-border);
+}
+
+.tm-chat-proc__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--nt-space-2);
+  width: 100%;
+  padding: 6px var(--nt-space-3);
+  border: 0;
+  background: transparent;
+  color: var(--nt-text-2);
+  font-size: var(--nt-fs-micro);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tm-chat-proc__bar:hover {
+  background: var(--nt-tile-hover);
+  color: var(--nt-text-0);
+}
+
+.tm-chat-proc__spin {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--nt-accent-soft);
+  border-top-color: var(--nt-run);
+  border-radius: var(--nt-radius-pill);
+  animation: tm-proc-spin 0.85s linear infinite;
+}
+
+@keyframes tm-proc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tm-chat-proc__ico {
+  flex: none;
+  color: var(--nt-success);
+}
+
+.tm-chat-proc__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tm-chat-proc__badge {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--nt-border-0);
+  border-radius: var(--nt-radius-pill);
+  background: var(--nt-data-raised);
+  color: var(--nt-text-2);
+}
+
+.tm-chat-proc__chev {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.tm-chat-proc__list {
+  max-height: 200px;
+  margin: 0;
+  padding: 4px var(--nt-space-3) 8px;
+  overflow-y: auto;
+  list-style: none;
+  border-top: 1px solid var(--nt-border-0);
+}
+
+.tm-chat-proc__item {
+  display: flex;
+  align-items: center;
+  gap: var(--nt-space-2);
+  padding: 4px 0;
+  font-size: var(--nt-fs-micro);
+  cursor: pointer;
+}
+
+.tm-chat-proc__item + .tm-chat-proc__item {
+  border-top: 1px dashed var(--nt-border-0);
+}
+
+.tm-chat-proc__kind {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--nt-border-1);
+  border-radius: var(--nt-radius-s);
+  color: var(--nt-text-3);
+}
+
+.tm-chat-proc__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--nt-text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tm-chat-proc__dur {
+  flex: none;
+}
+
+.tm-stop-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--nt-danger) 55%, var(--nt-border-1));
+  border-radius: var(--nt-radius-s);
+  background: color-mix(in srgb, var(--nt-danger) 14%, var(--nt-data-raised));
+  color: var(--nt-danger);
+  font-size: var(--nt-fs-micro);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tm-stop-btn:hover:not(:disabled) {
+  border-color: var(--nt-danger);
 }
 
 .tm-inline-drawer {

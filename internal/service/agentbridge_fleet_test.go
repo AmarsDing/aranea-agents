@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"aranea-agents/internal/agentbridge/acp"
 	"aranea-agents/internal/biz/agentbridge"
 	"aranea-agents/pkg/apierror"
 )
@@ -56,5 +58,44 @@ func TestResolveCodingProjectPath_VaultPathMapFallback(t *testing.T) {
 	direct := t.TempDir()
 	if got := resolveCodingProjectPath(direct); got != direct {
 		t.Fatalf("resolveCodingProjectPath(%q) = %q, want direct %q", direct, got, direct)
+	}
+}
+
+type recordACPHandler struct {
+	updates [][2]string
+}
+
+func (r *recordACPHandler) OnUpdate(kind, text string) {
+	r.updates = append(r.updates, [2]string{kind, text})
+}
+
+func (r *recordACPHandler) OnPermission(context.Context, string, []agentbridge.PermissionOption) (string, error) {
+	return "", nil
+}
+
+func TestACPEventCollectorDecodesArrayContentAndReplacesPlaceholderTitles(t *testing.T) {
+	rec := &recordACPHandler{}
+	col := &acpEventCollector{h: rec}
+
+	var n1 acp.SessionNotification
+	raw1 := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-1","title":"继续处理任务中","kind":"execute","rawInput":{"command":"fleetctl mail-list --today"},"content":[{"type":"content","content":{"type":"text","text":"running"}}]}}`
+	if err := json.Unmarshal([]byte(raw1), &n1); err != nil {
+		t.Fatalf("unmarshal array tool_call content: %v", err)
+	}
+	col.OnUpdate(context.Background(), n1)
+
+	// 同一 toolCallId 的空壳 tool_call_update 不应重复刷屏
+	var n2 acp.SessionNotification
+	raw2 := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-1","title":"继续处理任务中","status":"in_progress"}}`
+	if err := json.Unmarshal([]byte(raw2), &n2); err != nil {
+		t.Fatalf("unmarshal tool_call_update: %v", err)
+	}
+	col.OnUpdate(context.Background(), n2)
+
+	if len(rec.updates) != 1 {
+		t.Fatalf("expected 1 deduplicated tool_call update, got %d: %+v", len(rec.updates), rec.updates)
+	}
+	if rec.updates[0][0] != "tool_call" || !strings.Contains(rec.updates[0][1], "$ fleetctl mail-list --today") {
+		t.Fatalf("expected extracted command in tool_call text, got %+v", rec.updates[0])
 	}
 }

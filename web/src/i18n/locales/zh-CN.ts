@@ -10918,6 +10918,7 @@ export default {
         running: '运行中',
         watch: '待拍板',
         alert: '异常',
+        ok: '已完成',
       },
       demoBtn: '演练流',
       demoHint: '切换多 Agent 高速并发流式演练沙箱（不写数据库）',
@@ -11049,6 +11050,12 @@ export default {
       denyGate: '✕ 拒绝执行',
       gateApproved: '已批准执行命令并继续推进',
       gateDenied: '已拒绝该权限请求',
+      stopRun: '停止',
+      stopSent: '已停止 {name} 的当前执行',
+      procRunning: '正在执行过程步骤',
+      procDone: '已执行思考与工具过程',
+      procExpand: '展开过程',
+      procCollapse: '收起',
       demo: {
         t1Title: '总经理汇报与矩阵排期 · 数字内容与媒体传播公司',
         t1Summary:

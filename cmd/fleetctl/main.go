@@ -21,8 +21,9 @@ const usage = `fleetctl <命令> [--键 值 ...]
 协调者：task-create  worker-start [--runner ID]  runners  status  check [--all]  worker-read  send  answer  worker-stop  done
 worker：report  ask [--human]  check  status  checkpoint [--status S --comment C | --read]
 钩子：hook-status --status working|needs_input|done|idle [--detail D]   （或 --source claude --stdin / --source codex --payload JSON，由运行台注入）
-编码任务：report  checkpoint
+编码任务：report  checkpoint  delegate  delegate-status
 编码记忆：memory --query "<报错首行、文件或函数名>"   查本仓库同类问题的已验证修法
+工作台邮箱：mail-list [--today] [--unread] [--query "<关键词>"] [--limit 20]  |  mail-read --id <邮件ID>
 
 示例：
   fleetctl task-create --title "补单测" --spec "给 office 模块补单元测试，覆盖率 ≥80%"

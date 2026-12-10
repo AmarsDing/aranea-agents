@@ -15,6 +15,7 @@ import {
   type MissionTraceApplyCache,
 } from '../../../features/today/liveMission';
 import type { InboxItemRow } from '../../../features/approval/api';
+import { classifyDelegated } from '../../../features/today/logic';
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -418,8 +419,12 @@ describe('工作台 · 实时动态任务与多 Agent 检视面板', () => {
       global: { plugins: [i18n], stubs, directives: { 'close-popup': {} } },
     });
 
-    // 左卡同时展示 Codex 的卡点工具与 Claude Code 的工具，底部汇总两路花费 $0.16 ($0.157)
-    expect(wrapper.find('.tm-group').text()).toContain('permission_gate("make api")');
+    // 左卡仅汇总遥测（Tokens、花费 $0.157 与实时状态），不再在左侧平铺具体工具过程；具体过程收敛在右侧聊天框折叠轨迹中
+    expect(wrapper.find('.tm-group .tm-tool-list').exists()).toBe(false);
+    expect(wrapper.find('.tm-group').text()).toContain('$0.157');
+    expect(wrapper.find('.tm-group').text()).toContain('55 tok/s');
+    await wrapper.get('[data-test="tm-chat-proc-toggle"]').trigger('click');
+    expect(wrapper.find('.tm-chat-proc').text()).toContain('permission_gate("make api")');
     const approveBtn = wrapper.get('[data-test="tm-approve-gate"]');
     expect(approveBtn.text()).toContain('Codex');
     await approveBtn.trigger('click');
@@ -549,5 +554,115 @@ describe('工作台 · 实时动态任务与多 Agent 检视面板', () => {
 
     await wrapper.get('[data-test="tm-open-detail"]').trigger('click');
     expect(wrapper.emitted('openDetail')).toHaveLength(1);
+  });
+
+  it('已完成交办任务显示绿色「已完成」而非「待拍板」，接力「继续」保留原任务标题，运行中提供一键「停止」按钮', async () => {
+    const completedRows = classifyDelegated(
+      [
+        {
+          id: 'ct-done',
+          agentKey: 'cli_doubao',
+          projectName: '工作区文档',
+          prompt:
+            '这是接着上一轮的编码任务继续做。\n\n## 上一轮的要求\n查看一下今天的邮件\n\n## 上一轮的结果\n失败\n\n## 这次要做的\n继续',
+          status: 'done',
+          summary: '已通过 `fleetctl mail-list --today` 查到今日 3 封未读邮件。',
+          createdAt: new Date().toISOString(),
+          completedAt: new Date().toISOString(),
+        },
+        {
+          id: 'ct-run',
+          agentKey: 'cli_deepseek',
+          projectName: '工作区文档',
+          prompt: '排查构建耗时',
+          status: 'running',
+          createdAt: new Date().toISOString(),
+          lastActiveAt: new Date().toISOString(),
+        },
+      ],
+      new Date(),
+    );
+    const doneDelegated = completedRows.find((r) => r.id === 'ct-done')!;
+    expect(doneDelegated.title).toBe('查看一下今天的邮件');
+
+    const traces = new Map<string, AgentTraceSnapshot>([
+      [
+        'coding:ct-done',
+        codingEventsToTrace(
+          {
+            id: 'ct-done',
+            agentKey: 'cli_doubao',
+            prompt:
+              '这是接着上一轮的编码任务继续做。\n\n## 上一轮的要求\n查看一下今天的邮件\n\n## 这次要做的\n继续',
+            status: 'done',
+            summary: '已通过 **fleetctl mail-list** 查到今日邮件。',
+          } as never,
+          [
+            { id: 'e1', seq: 1, kind: 'tool_call', title: '继续处理任务中', text: '' } as never,
+            { id: 'e2', seq: 2, kind: 'tool_call', title: 'tool_call_update', text: '' } as never,
+          ],
+        ),
+      ],
+    ]);
+
+    const missions = buildMissionList({
+      inboxRows: [],
+      delegatedRows: completedRows,
+      codingTasks: [
+        {
+          id: 'ct-done',
+          agentKey: 'cli_doubao',
+          prompt: '查看一下今天的邮件',
+          status: 'done',
+          summary: '已通过 **fleetctl mail-list** 查到今日邮件。',
+        } as never,
+        {
+          id: 'ct-run',
+          agentKey: 'cli_deepseek',
+          prompt: '排查构建耗时',
+          status: 'running',
+        } as never,
+      ],
+      orgBoard: null,
+      agentByKey: new Map(),
+      agentById: new Map(),
+      traces,
+    });
+
+    const doneMission = missions.find((m) => m.id === 'del:ct-done')!;
+    expect(doneMission.status).toBe('ok');
+    expect(doneMission.agents[0]!.status).toBe('ok');
+    expect(doneMission.agents[0]!.activity).not.toContain('继续处理任务中');
+
+    const wrapper = mount(TodayMissionPanel, {
+      props: {
+        missions,
+        inboxRows: [],
+        inboxTotal: 0,
+        loaded: true,
+        failed: false,
+        degraded: [],
+        busyIds: new Set<string>(),
+        taskBusyIds: new Set<string>(),
+        wsConnected: true,
+        paused: false,
+        demoMode: false,
+        focusMode: false,
+        pulseTick: 1,
+        loadingTraceKey: '',
+        steerBusy: false,
+      },
+      global: { plugins: [i18n], stubs, directives: { 'close-popup': {} } },
+    });
+
+    // 已清理三处冗余说明文案
+    expect(wrapper.find('.tm-diag__guide').exists()).toBe(false);
+    expect(wrapper.find('.tm-sec-head__sub').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('执行明细 ▸');
+
+    // 切换到运行中任务，验证「停止」按钮可见并能发射 stopMission
+    await wrapper.get('[data-mission-node="task:del:ct-run"]').trigger('click');
+    await wrapper.get('[data-test="tm-stop-mission"]').trigger('click');
+    expect(wrapper.emitted('stopMission')).toHaveLength(1);
   });
 });

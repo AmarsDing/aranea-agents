@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -908,6 +909,230 @@ func (s *AgentBridgeService) DelegateStatus(ctx context.Context, parentTaskID, c
 }
 
 var _ fleet.CodingDelegator = (*AgentBridgeService)(nil)
+var _ fleet.WorkbenchMailReader = (*AgentBridgeService)(nil)
+
+var (
+	codingTaskOwnerMu  sync.RWMutex
+	codingTaskOwnerMap = map[string]string{}
+)
+
+func rememberCodingTaskOwner(taskID, userID string) {
+	id, uid := strings.TrimSpace(taskID), strings.TrimSpace(userID)
+	if id == "" || uid == "" {
+		return
+	}
+	codingTaskOwnerMu.Lock()
+	if len(codingTaskOwnerMap) > 2048 {
+		codingTaskOwnerMap = map[string]string{}
+	}
+	codingTaskOwnerMap[id] = uid
+	codingTaskOwnerMu.Unlock()
+}
+
+func lookupCodingTaskOwner(taskID string) string {
+	codingTaskOwnerMu.RLock()
+	defer codingTaskOwnerMu.RUnlock()
+	return codingTaskOwnerMap[strings.TrimSpace(taskID)]
+}
+
+func (s *AgentBridgeService) resolveTaskMailOwner(ctx context.Context, taskID, fallbackWorkspace string) (string, string, error) {
+	tool := codingOfficeTool.Load()
+	if tool == nil || tool.messages == nil {
+		return "", "", apierror.Unavailable(apierror.DomainAgentBridge, "工作台邮件服务未启用")
+	}
+	ws := strings.TrimSpace(fallbackWorkspace)
+	if ws == "" {
+		ws = workspace.DefaultWorkspaceID
+	}
+	uc, err := s.usecase()
+	if err == nil && strings.TrimSpace(taskID) != "" {
+		curID := strings.TrimSpace(taskID)
+		fl := fleetBridge.Load()
+		for depth := 0; depth < 6 && curID != ""; depth++ {
+			if actor, aerr := uc.DispatchActorOf(ctx, curID); aerr == nil && actor != "" {
+				if t, terr := uc.GetTask(ctx, curID); terr == nil && t != nil && t.Workspace != "" {
+					ws = t.Workspace
+				}
+				return actor, ws, nil
+			}
+			if actor := lookupCodingTaskOwner(curID); actor != "" {
+				if t, terr := uc.GetTask(ctx, curID); terr == nil && t != nil && t.Workspace != "" {
+					ws = t.Workspace
+				}
+				return actor, ws, nil
+			}
+			t, terr := uc.GetTask(ctx, curID)
+			if terr != nil || t == nil {
+				break
+			}
+			if t.Workspace != "" {
+				ws = t.Workspace
+			}
+			if t.SessionID != "" {
+				if uid, sessWS, oerr := tool.resolveOwner(ctx, t.SessionID); oerr == nil && uid != "" {
+					if sessWS != "" {
+						ws = sessWS
+					}
+					return uid, ws, nil
+				}
+			}
+			if fl == nil {
+				break
+			}
+			lin, ok, lerr := fl.CodingLineageOf(ctx, curID)
+			if lerr != nil || !ok || lin.FromTaskID == "" || lin.FromTaskID == curID {
+				break
+			}
+			curID = lin.FromTaskID
+		}
+	}
+	officeMailExtra.mu.RLock()
+	accUC := officeMailExtra.accounts
+	officeMailExtra.mu.RUnlock()
+	if accUC != nil {
+		if singleOwner := accUC.SingleWorkspaceOwner(ctx, ws); singleOwner != "" {
+			return singleOwner, ws, nil
+		}
+	}
+	return "", "", apierror.FailedPrecondition(apierror.DomainAgentBridge, "当前任务未关联用户身份（多用户工作区需在会话或任务交办中发起），无法读取个人邮箱")
+}
+
+// MailList 实现 fleet.WorkbenchMailReader：供编码 CLI 通过 fleetctl mail-list 查询当前工作台已同步邮件。
+func (s *AgentBridgeService) MailList(ctx context.Context, taskID, workspaceID string, args map[string]string) (string, error) {
+	userID, ws, err := s.resolveTaskMailOwner(ctx, taskID, workspaceID)
+	if err != nil {
+		return "", err
+	}
+	ctx = workspace.WithContext(ctx, ws)
+	tool := codingOfficeTool.Load()
+	limit := 20
+	if raw := strings.TrimSpace(args["limit"]); raw != "" {
+		if n, perr := strconv.Atoi(raw); perr == nil && n > 0 {
+			if n > 100 {
+				n = 100
+			}
+			limit = n
+		}
+	}
+	view := office.MailViewInbox
+	if args["unread"] == "true" {
+		view = office.MailViewUnread
+	}
+	query := strings.TrimSpace(args["query"])
+	onlyToday := args["today"] == "true"
+	fetchSize := limit
+	if onlyToday && fetchSize < 80 {
+		fetchSize = 80
+	}
+	items, total, err := tool.messages.Query(ctx, userID, office.MailQuery{
+		View:     view,
+		Keyword:  query,
+		Page:     1,
+		PageSize: fetchSize,
+	})
+	if err != nil {
+		return "", err
+	}
+	nowLocal := time.Now().Local()
+	y, m, d := nowLocal.Date()
+	var filtered []*office.MailMessage
+	for _, msg := range items {
+		if msg == nil {
+			continue
+		}
+		if onlyToday {
+			ts := msg.CreatedAt.Local()
+			if msg.ReceivedAt != nil {
+				ts = msg.ReceivedAt.Local()
+			}
+			my, mm, md := ts.Date()
+			if my != y || mm != m || md != d {
+				continue
+			}
+		}
+		filtered = append(filtered, msg)
+		if len(filtered) >= limit {
+			break
+		}
+	}
+	var b strings.Builder
+	if onlyToday {
+		fmt.Fprintf(&b, "工作台邮箱今日邮件（%s，共命中 %d 封；收件箱总计 %d 封）：\n", nowLocal.Format("2006-01-02"), len(filtered), total)
+		if len(filtered) == 0 {
+			if total > 0 && len(items) > 0 {
+				latest := items[0].CreatedAt.Local()
+				if items[0].ReceivedAt != nil {
+					latest = items[0].ReceivedAt.Local()
+				}
+				fmt.Fprintf(&b, "今日暂无新邮件（最近一封收件时间为 %s，可运行 `fleetctl mail-list --limit 10` 查看最近邮件）。", latest.Format("2006-01-02 15:04"))
+			} else {
+				b.WriteString("今日暂无邮件。")
+			}
+			return b.String(), nil
+		}
+	} else {
+		fmt.Fprintf(&b, "工作台邮箱列表（返回 %d / 总计 %d 封）：\n", len(filtered), total)
+		if len(filtered) == 0 {
+			b.WriteString("未查到匹配的邮件。")
+			return b.String(), nil
+		}
+	}
+	for i, msg := range filtered {
+		ts := msg.CreatedAt.Local()
+		if msg.ReceivedAt != nil {
+			ts = msg.ReceivedAt.Local()
+		}
+		stateTag := "已读"
+		if !msg.Seen {
+			stateTag = "未读"
+		}
+		subj := strings.TrimSpace(msg.Subject)
+		if subj == "" {
+			subj = "（无主题）"
+		}
+		fmt.Fprintf(&b, "%d. [%s] %s | ID: %s\n   发件人: %s\n   主题: %s\n",
+			i+1, stateTag, ts.Format("2006-01-02 15:04"), msg.ID, strings.TrimSpace(msg.Sender), subj)
+		if snip := strings.TrimSpace(msg.Snippet); snip != "" {
+			fmt.Fprintf(&b, "   摘要: %s\n", clip(strings.ReplaceAll(snip, "\n", " "), 160))
+		}
+	}
+	b.WriteString("\n提示：如需阅读某封邮件完整正文，请运行 `fleetctl mail-read --id <邮件ID>`。")
+	return b.String(), nil
+}
+
+// MailRead 实现 fleet.WorkbenchMailReader：供编码 CLI 通过 fleetctl mail-read --id <ID> 读取单封邮件全文。
+func (s *AgentBridgeService) MailRead(ctx context.Context, taskID, workspaceID, messageID string) (string, error) {
+	userID, ws, err := s.resolveTaskMailOwner(ctx, taskID, workspaceID)
+	if err != nil {
+		return "", err
+	}
+	ctx = workspace.WithContext(ctx, ws)
+	tool := codingOfficeTool.Load()
+	msg, err := tool.messages.Get(ctx, strings.TrimSpace(messageID), userID)
+	if err != nil {
+		return "", err
+	}
+	ts := msg.CreatedAt.Local()
+	if msg.ReceivedAt != nil {
+		ts = msg.ReceivedAt.Local()
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "邮件 ID: %s\n主题: %s\n发件人: %s\n", msg.ID, strings.TrimSpace(msg.Subject), strings.TrimSpace(msg.Sender))
+	if strings.TrimSpace(msg.To) != "" {
+		fmt.Fprintf(&b, "收件人: %s\n", strings.TrimSpace(msg.To))
+	}
+	if strings.TrimSpace(msg.Cc) != "" {
+		fmt.Fprintf(&b, "抄送: %s\n", strings.TrimSpace(msg.Cc))
+	}
+	fmt.Fprintf(&b, "时间: %s\n", ts.Format("2006-01-02 15:04:05"))
+	body := strings.TrimSpace(msg.Body)
+	if body == "" {
+		body = strings.TrimSpace(msg.Snippet)
+	}
+	b.WriteString("\n--- 正文 ---\n")
+	b.WriteString(clip(body, 8000))
+	return b.String(), nil
+}
 
 // ---------- 会话工厂：接着做的工作树与检查点 ----------
 
@@ -1009,9 +1234,10 @@ func errClaudeACPNeedsKey() error {
 			"请在编码工具页给它配 API Key，或改用运行台里的 Claude Code")
 }
 
-// delegateHint 告诉 ACP 方式运行的工具可以转派（与运行台终端里给的说明同义）。
-const delegateHint = "\n\n需要另一个编码工具帮忙（换个模型复核、并行调研一块）时，可在终端运行 fleetctl delegate --agent <工具 key> --task \"<要它做的事>\"：" +
-	"它在你当前进度的副本上单独做，不会改你的工作树；之后用 fleetctl delegate-status --task <返回的任务 id> 看结果。"
+// delegateHint 告诉 ACP 方式运行的工具可以转派及查询当前工作台已同步的邮箱（与运行台终端里给的说明同义）。
+const delegateHint = "\n\n[Aranea 平台工具提示]\n" +
+	"1) 协同转派：需要另一个编码工具帮忙时，可在终端运行 `fleetctl delegate --agent <工具 key> --task \"<要它做的事>\"`（在当前进度副本上独立执行），并用 `fleetctl delegate-status --task <任务 id>` 查看结果。\n" +
+	"2) 工作台邮箱：当用户要求查看/检索邮件时，直接运行 `fleetctl mail-list --today`（或 `fleetctl mail-list --limit 20` / `--unread` / `--query \"关键词\"`）以及 `fleetctl mail-read --id <邮件ID>` 读取 Aranea 工作台已同步的邮箱，无需依赖本机邮件客户端或飞书邮箱。"
 
 // ---------- 本机命令行会话：接着做 ----------
 

@@ -225,13 +225,12 @@ function firstLine(text: string | undefined, max = 60): string {
   return line.length > max ? `${line.slice(0, max)}…` : line;
 }
 
-/** 清洗 PTY 编码工具产出的裸框线/单字符噪声摘要，优先提取人类可读任务标题 */
+import { extractUserPrompt } from '../conversations/model';
+
+/** 清洗 PTY 编码工具产出的裸框线/单字符噪声摘要与接力包装，优先提取人类可读原始任务标题 */
 function cleanCodingTitle(task: DelegatedTaskInput): string {
-  const promptHead = (task.prompt ?? '')
-    .trim()
-    .split(/\r?\n/)
-    .map((l) => l.replace(/^【任务】\s*/, '').trim())
-    .find(Boolean);
+  const parsed = extractUserPrompt(task.prompt ?? '');
+  const promptHead = parsed.headline.trim();
   const summaryHead = (task.summary ?? '')
     .trim()
     .split(/\r?\n/)

@@ -24,17 +24,61 @@ type CodingDelegator interface {
 	DelegateStatus(ctx context.Context, parentTaskID, childTaskID string) (string, error)
 }
 
+// WorkbenchMailReader 为运行台终端与 ACP 编码工具提供只读的工作台收件箱查询能力（严格按任务属主隔离）。
+type WorkbenchMailReader interface {
+	MailList(ctx context.Context, taskID, workspaceID string, args map[string]string) (string, error)
+	MailRead(ctx context.Context, taskID, workspaceID, messageID string) (string, error)
+}
+
 type delegatorBox struct{ d CodingDelegator }
+type mailReaderBox struct{ r WorkbenchMailReader }
 
-var codingDelegatorPtr atomic.Pointer[delegatorBox]
+var (
+	codingDelegatorPtr     atomic.Pointer[delegatorBox]
+	workbenchMailReaderPtr atomic.Pointer[mailReaderBox]
+)
 
-// SetCodingDelegator 登记转派实现（nil 清除）。
+// SetCodingDelegator 登记转派实现（nil 清除）；若同时实现了 WorkbenchMailReader 则一并登记。
 func SetCodingDelegator(d CodingDelegator) {
 	if d == nil {
 		codingDelegatorPtr.Store(nil)
 		return
 	}
 	codingDelegatorPtr.Store(&delegatorBox{d: d})
+	if mr, ok := any(d).(WorkbenchMailReader); ok {
+		SetWorkbenchMailReader(mr)
+	}
+}
+
+// SetWorkbenchMailReader 登记工作台邮件只读查询实现（nil 清除）。
+func SetWorkbenchMailReader(r WorkbenchMailReader) {
+	if r == nil {
+		workbenchMailReaderPtr.Store(nil)
+		return
+	}
+	workbenchMailReaderPtr.Store(&mailReaderBox{r: r})
+}
+
+func (u *Usecase) workbenchMailReader() WorkbenchMailReader {
+	if b := workbenchMailReaderPtr.Load(); b != nil {
+		return b.r
+	}
+	return nil
+}
+
+func (u *Usecase) cliWorkbenchMail(ctx context.Context, info TerminalInfo, cmd string, args map[string]string) (string, error) {
+	r := u.workbenchMailReader()
+	if r == nil {
+		return "", apierror.Unavailable(domain, "工作台邮件查询服务未就绪")
+	}
+	if cmd == "mail-read" {
+		id := strings.TrimSpace(args["id"])
+		if id == "" {
+			return "", apierror.BadRequest(domain, "mail-read 需要 --id <邮件 ID>")
+		}
+		return r.MailRead(ctx, info.TaskID, info.WorkspaceID, id)
+	}
+	return r.MailList(ctx, info.TaskID, info.WorkspaceID, args)
 }
 
 func (u *Usecase) codingDelegator() CodingDelegator {

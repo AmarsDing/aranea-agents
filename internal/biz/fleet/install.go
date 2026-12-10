@@ -3,6 +3,8 @@ package fleet
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha512"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -153,11 +155,16 @@ func preflightInstall(p AgentPreset, root string) error {
 	if fn == nil {
 		return fmt.Errorf("未知安装方式 %q", p.Install)
 	}
-	if runtime.GOOS != "windows" {
-		if isDockerContainer() {
-			return fmt.Errorf("当前后端运行在精简容器内，无法管理宿主机 Windows 编码工具（%s），请切换到宿主机模式（docker/host.ps1 -Action up）", p.Label)
-		}
+	if isDockerContainer() {
+		return fmt.Errorf("当前后端运行在精简容器内，无法管理宿主机编码工具（%s），请切换到宿主机模式（docker/host.ps1 -Action up）", p.Label)
+	}
+	if runtime.GOOS != "windows" && !crossPlatformInstallers[p.Install] {
 		return fmt.Errorf("%s 的下载器只支持 Windows，其他系统请用官方安装脚本", p.Label)
+	}
+	if p.Install == "antigravity" {
+		if _, err := antigravityPlatform(); err != nil {
+			return err
+		}
 	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return fmt.Errorf("无法创建 CLI 安装目录 %s：%w", root, err)
@@ -206,7 +213,7 @@ func runInstall(ctx context.Context, p AgentPreset, root string, out io.Writer) 
 	if fn == nil {
 		return fmt.Errorf("未知安装方式 %q", p.Install)
 	}
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS != "windows" && !crossPlatformInstallers[p.Install] {
 		return fmt.Errorf("%s 的下载器只支持 Windows，其他系统请用官方安装脚本", p.Label)
 	}
 	return fn(ctx, filepath.Join(root, p.ID), out)
@@ -341,11 +348,119 @@ func npmInstall(ctx context.Context, pkgs []string, prefix string, out io.Writer
 	return nil
 }
 
-// archiveInstallers 是不走 npm 的官方安装来源。两家官方脚本都写死装到 %LOCALAPPDATA% 并改用户 PATH，
-// 所以只照搬脚本里的下载地址与目录布局，装到 dir。
+// archiveInstallers 是不走 npm 的官方安装来源。官方脚本多写死装到 %LOCALAPPDATA% 并改用户 PATH，
+// 所以照搬官方发布清单与校验逻辑，统一落盘到 <CLI 根>\<id>。
 var archiveInstallers = map[string]func(ctx context.Context, dir string, out io.Writer) error{
-	"trae":   installTrae,
-	"cursor": installCursor,
+	"trae":        installTrae,
+	"cursor":      installCursor,
+	"antigravity": installAntigravity,
+}
+
+// crossPlatformInstallers 标记同时支持 Windows / Linux / macOS 的内置官方下载器。
+var crossPlatformInstallers = map[string]bool{
+	"antigravity": true,
+}
+
+// 来源：https://antigravity.google/cli/install.ps1（官方自动更新清单服务，按 <os>_<arch>.json 下发版本、签名下载地址与 SHA-512）
+var antigravityManifestBaseURL = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
+
+type antigravityManifest struct {
+	Version string `json:"version"`
+	URL     string `json:"url"`
+	SHA512  string `json:"sha512"`
+}
+
+func antigravityPlatform() (string, error) {
+	switch runtime.GOOS {
+	case "windows", "linux", "darwin":
+	default:
+		return "", fmt.Errorf("Antigravity CLI 暂不支持当前操作系统 %s", runtime.GOOS)
+	}
+	switch runtime.GOARCH {
+	case "amd64", "arm64":
+	default:
+		return "", fmt.Errorf("Antigravity CLI 暂不支持当前架构 %s", runtime.GOARCH)
+	}
+	return runtime.GOOS + "_" + runtime.GOARCH, nil
+}
+
+func antigravityManifestURL() (string, error) {
+	plat, err := antigravityPlatform()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(antigravityManifestBaseURL, "/") + "/" + plat + ".json", nil
+}
+
+func installAntigravity(ctx context.Context, dir string, out io.Writer) error {
+	manURL, err := antigravityManifestURL()
+	if err != nil {
+		return err
+	}
+	var man antigravityManifest
+	if err := fetchJSON(ctx, manURL, &man); err != nil {
+		return fmt.Errorf("获取 Antigravity 发布清单失败：%w", err)
+	}
+	if strings.TrimSpace(man.URL) == "" || strings.TrimSpace(man.Version) == "" {
+		return fmt.Errorf("Antigravity 发布清单缺少下载地址或版本号")
+	}
+	fmt.Fprintf(out, "下载 Antigravity CLI %s（%s）\n", man.Version, man.URL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, man.URL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("下载失败：HTTP %d", resp.StatusCode)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	binName := "agy"
+	if runtime.GOOS == "windows" {
+		binName = "agy.exe"
+	}
+	stagePath := filepath.Join(dir, binName+".download")
+	_ = os.Remove(stagePath)
+	f, err := os.OpenFile(stagePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(stagePath)
+	hasher := sha512.New()
+	n, copyErr := io.Copy(io.MultiWriter(f, hasher), io.TeeReader(resp.Body, &progress{out: out, total: resp.ContentLength}))
+	closeErr := f.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if want := strings.ToLower(strings.TrimSpace(man.SHA512)); want != "" {
+		got := hex.EncodeToString(hasher.Sum(nil))
+		if got != want {
+			return fmt.Errorf("SHA-512 校验失败（期望 %s，实际 %s）", want[:min(16, len(want))], got[:min(16, len(got))])
+		}
+	}
+	dstPath := filepath.Join(dir, binName)
+	oldPath := dstPath + ".old"
+	_ = os.Remove(oldPath)
+	if fileExists(dstPath) {
+		if err := os.Rename(dstPath, oldPath); err != nil {
+			return fmt.Errorf("旧版 agy 正在运行，请先关闭使用它的任务或终端后再更新：%w", err)
+		}
+	}
+	if err := os.Rename(stagePath, dstPath); err != nil {
+		_ = os.Rename(oldPath, dstPath)
+		return err
+	}
+	_ = os.Remove(oldPath)
+	fmt.Fprintf(out, "已安装 Antigravity CLI %s（%.1f MB）\n", man.Version, float64(n)/(1<<20))
+	return nil
 }
 
 // moveAsideTraeV1 在 dir 是 1.0（有 trae-cli.exe，此外只有它的两个别名和早先装 2.0 失败留下的 state 目录）时

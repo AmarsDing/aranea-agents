@@ -153,6 +153,31 @@ func (u *MailAccountUsecase) Get(ctx context.Context, id, userID string) (*MailA
 	return u.accounts.GetMailAccount(ctx, id, userID)
 }
 
+// SingleWorkspaceOwner 在指定工作区仅登记了唯一一位用户的邮箱账号时返回该 userID；
+// 多用户或无账号时一律返回空串（安全闭合，绝不跨用户混读）。
+func (u *MailAccountUsecase) SingleWorkspaceOwner(ctx context.Context, workspaceID string) string {
+	ws := strings.TrimSpace(workspaceID)
+	if u == nil || u.accounts == nil || ws == "" {
+		return ""
+	}
+	all, err := u.accounts.ListAllMailAccounts(ctx)
+	if err != nil {
+		return ""
+	}
+	owner := ""
+	for _, a := range all {
+		if a == nil || a.WorkspaceID != ws || strings.TrimSpace(a.UserID) == "" {
+			continue
+		}
+		if owner == "" {
+			owner = a.UserID
+		} else if owner != a.UserID {
+			return ""
+		}
+	}
+	return owner
+}
+
 func normalizeMailTLSMode(mode string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "", MailTLSTLS:

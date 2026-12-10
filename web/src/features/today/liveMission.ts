@@ -10,6 +10,12 @@ import type { InboxAction, InboxItemRow } from '../approval/api';
 import type { Step } from '../chat/v2Types';
 import type { CodingTask, CodingTaskEvent } from '../../services/kratos/agentbridge/v1/index';
 import type { Board, BoardAgent, CompanyNode } from '../company/tree';
+import {
+  buildBridgeTurnView,
+  extractUserPrompt,
+  groupBridgeEvents,
+  isPlaceholderStepLabel,
+} from '../conversations/model';
 import { toolIcon } from '../fleet/toolIcons';
 import type { Session, SessionTimelineItem, SessionTreeNode } from '../session/types';
 import type { DelegatedRow } from './logic';
@@ -89,6 +95,7 @@ export interface MissionAgentNode {
   contextRatio: number | null;
   contextUsedTokens: number | null;
   contextMaxTokens: number | null;
+  totalTokens?: number | null;
   reasoning: string;
   streamLines: string[];
   /** 编码任务挂起的权限门审批 ID（用于原位批准或拒绝） */
@@ -644,6 +651,7 @@ export function sessionTreeToAgents(
         contextRatio: trace?.contextRatio ?? (s.context_used_ratio > 0 ? Math.min(1, s.context_used_ratio) : null),
         contextUsedTokens: trace?.contextUsedTokens ?? s.context_used_tokens ?? null,
         contextMaxTokens: trace?.contextMaxTokens ?? s.last_context_window_tokens ?? resolved.contextWindow ?? null,
+        totalTokens: trace?.totalTokens ?? (s.total_tokens > 0 ? s.total_tokens : null),
         reasoning: trace?.reasoning || s.summary || '',
         streamLines: trace?.streamLines ?? [],
         tools: trace?.tools ?? [],
@@ -737,6 +745,7 @@ export function codingEventsToTrace(task: CodingTask | null, events: readonly Co
   let reasoning = task?.summary || task?.prompt || '';
   const nowMs = Date.now();
   let recentTokens = 0;
+  let estTotalTokens = task?.prompt ? estimateTextTokens(task.prompt) : 0;
   let earliestRecentMs = Number.POSITIVE_INFINITY;
 
   for (let i = 0; i < events.length; i += 1) {
@@ -746,6 +755,9 @@ export function codingEventsToTrace(task: CodingTask | null, events: readonly Co
     const text = (ev.text ?? '').trim();
     if (kind === 'heartbeat') continue;
 
+    if (text || title) {
+      estTotalTokens += estimateTextTokens(text || title);
+    }
     const evMs = ev.createdAt ? new Date(ev.createdAt).getTime() : NaN;
     if (Number.isFinite(evMs) && nowMs - evMs <= 6_000 && (text || title)) {
       recentTokens += estimateTextTokens(text || title);
@@ -775,15 +787,39 @@ export function codingEventsToTrace(task: CodingTask | null, events: readonly Co
         }
       }
 
+      const firstDetail = (text.split(/\r?\n/)[0] ?? '').trim();
+      const cleanName = !isPlaceholderStepLabel(title)
+        ? title
+        : firstDetail && !isPlaceholderStepLabel(firstDetail)
+          ? firstDetail
+          : kind.includes('perm')
+            ? 'permission_gate'
+            : kind.includes('plan')
+              ? 'plan'
+              : 'tool_exec';
+
+      const prevTool = tools[tools.length - 1];
+      if (
+        prevTool &&
+        prevTool.name === cleanName &&
+        cleanName === 'tool_exec' &&
+        prevTool.status === spanStatus
+      ) {
+        if (durationMs !== null) {
+          prevTool.durationMs = (prevTool.durationMs ?? 0) + durationMs;
+        }
+        continue;
+      }
+
       tools.push({
         id: ev.id || `cev-${ev.seq ?? tools.length}`,
-        name: title || kind,
+        name: cleanName,
         kind: kind.includes('perm') ? 'gate' : kind.includes('plan') ? 'step' : 'pty',
         status: spanStatus,
         durationMs,
         occurredAt: ev.createdAt ?? '',
         inputJson: '',
-        outputText: text || title,
+        outputText: text && !isPlaceholderStepLabel(text) ? text : '',
         tags: [kind],
       });
     } else if (text) {
@@ -813,12 +849,14 @@ export function codingEventsToTrace(task: CodingTask | null, events: readonly Co
     tokensPerSec = Math.max(1, Math.min(160, Math.round(recentTokens / windowSec)));
   }
 
+  const turnView = buildBridgeTurnView(groupBridgeEvents([...events]), {
+    live: mappedStatus === 'running',
+  });
+
   const messages: MissionChatTurn[] = [];
   if (task?.prompt?.trim()) {
-    const cleanPrompt = task.prompt
-      .trim()
-      .replace(/^【任务】\s*/, '')
-      .slice(0, 600);
+    const parsedPrompt = extractUserPrompt(task.prompt);
+    const cleanPrompt = (parsedPrompt.userText || parsedPrompt.headline).slice(0, 600);
     if (cleanPrompt) {
       messages.push({
         id: `ct-prompt:${task.id ?? '0'}`,
@@ -829,25 +867,33 @@ export function codingEventsToTrace(task: CodingTask | null, events: readonly Co
       });
     }
   }
-  const replyText = (task?.summary || task?.error || '').trim();
+  const replyText = (turnView.finalAnswer || task?.error || task?.summary || '').trim();
   if (replyText) {
     messages.push({
       id: `ct-reply:${task?.id ?? '0'}`,
       role: 'assistant',
       speaker: task?.agentKey ? humanizeAgentKey(task.agentKey, new Map()).name : 'CLI',
-      content: replyText.slice(0, 900),
+      content: replyText.slice(0, 4000),
       createdAt: task?.completedAt || task?.lastActiveAt || task?.createdAt || '',
     });
   }
 
+  const rawExcerpt = (task?.lastExcerpt ?? '').trim();
+  const cleanExcerpt = isPlaceholderStepLabel(rawExcerpt) ? '' : rawExcerpt;
+  const cleanActivity =
+    mappedStatus === 'ok'
+      ? ''
+      : cleanExcerpt || turnView.latestHeadline || (tools.at(-1)?.name !== 'tool_exec' ? tools.at(-1)?.name : '') || '';
+
   return {
     status: mappedStatus,
     tokensPerSec,
+    totalTokens: estTotalTokens > 0 ? estTotalTokens : null,
     pendingApprovalId: task?.pendingApprovalId || '',
-    activity: task?.lastExcerpt || tools.at(-1)?.name || task?.summary || '',
+    activity: cleanActivity,
     reasoning,
     streamLines: streamLines.slice(-10),
-    tools: tools.slice(-12),
+    tools: tools.slice(-20),
     ...(messages.length > 0 ? { messages } : {}),
   };
 }
@@ -985,6 +1031,7 @@ function applyTraceToAgent(
     contextRatio: effective?.contextRatio ?? base.contextRatio,
     contextUsedTokens: effective?.contextUsedTokens ?? base.contextUsedTokens,
     contextMaxTokens: effective?.contextMaxTokens ?? base.contextMaxTokens,
+    totalTokens: effective?.totalTokens ?? base.totalTokens ?? null,
     reasoning: effective?.reasoning || base.reasoning,
     streamLines: effective?.streamLines ?? base.streamLines,
     tools,
@@ -1035,8 +1082,17 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
   for (const del of input.delegatedRows) {
     const missionId = `del:${del.id}`;
     const coding = codingById.get(del.codingTaskId || del.id) ?? null;
+    const needsHumanGate = Boolean(del.waiting) || Boolean(coding?.pendingApprovalId);
     const status: MissionStatus =
-      del.state === 'running' ? 'running' : del.state === 'stuck' ? (del.waiting ? 'watch' : 'alert') : 'watch';
+      del.state === 'running'
+        ? 'running'
+        : del.state === 'stuck'
+          ? needsHumanGate
+            ? 'watch'
+            : 'alert'
+          : needsHumanGate
+            ? 'watch'
+            : 'ok';
 
     const rawKey =
       coding?.agentKey || (del.assigneeKind === 'tool' ? del.assigneeId || '' : '') || del.agentKey || '';
@@ -1074,7 +1130,8 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
       });
     }
 
-    const rawAct = coding?.lastExcerpt || coding?.error || del.detail || '';
+    const rawActCandidate = coding?.error || (status === 'ok' ? '' : coding?.lastExcerpt) || del.detail || '';
+    const rawAct = isPlaceholderStepLabel(rawActCandidate) ? '' : rawActCandidate;
     const activeSid = del.sessionId || coding?.sessionId || '';
     const agentNodeId = `${missionId}:ag:0`;
     const localTurnKey = `mission-agent:${missionId}:${resolved.id || agentNodeId}`;
@@ -1099,12 +1156,15 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
       tokensPerSec: null,
       pendingApprovalId: coding?.pendingApprovalId ?? '',
       activity: rawAct !== del.title ? rawAct : '',
-      progressPct: status === 'running' ? 64 : status === 'alert' ? 45 : 82,
+      progressPct: status === 'ok' ? 100 : status === 'running' ? 64 : status === 'alert' ? 45 : 82,
       callsToday: coding?.progressCount ?? null,
       costMicroUsd: null,
       contextRatio: null,
       contextUsedTokens: null,
       contextMaxTokens: resolved.contextWindow ?? null,
+      totalTokens: coding
+        ? estimateTextTokens(`${coding.prompt ?? ''}\n${coding.summary ?? ''}`) || null
+        : null,
       reasoning: coding?.summary || coding?.prompt || del.detail || '',
       streamLines: coding?.lastExcerpt ? [coding.lastExcerpt] : [],
       tools: fallbackTools,
@@ -1499,7 +1559,9 @@ export function applyMissionTraces(
           ? 'alert'
           : nextAgents.some((a) => a.status === 'watch')
             ? 'watch'
-            : rec.mission.status;
+            : nextAgents.length > 0 && nextAgents.every((a) => a.status === 'ok')
+              ? 'ok'
+              : rec.mission.status;
       nextMission = { ...rec.mission, status: derivedStatus, agents: nextAgents };
     }
 

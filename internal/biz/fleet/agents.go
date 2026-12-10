@@ -85,9 +85,9 @@ var builtinPresets = []AgentPreset{
 		Install: "npm:@openai/codex", ApproveKey: "y", TrustKey: "\r", LoginHint: "首次启动选「Sign in with ChatGPT」或在终端运行 codex login"},
 	{ID: "gemini", Label: "Gemini", Command: "gemini", FullAccessFlag: "--yolo", AutoEditFlag: "--approval-mode auto_edit",
 		ACPArgs: []string{"--acp"}, Install: "npm:@google/gemini-cli", LoginHint: "首次启动选「Sign in with Google」，或设置 GEMINI_API_KEY"},
-	// Google Antigravity CLI（agy 2.0）：支持原生 agy acp、非交互 -p、模型列表 agy models、额度查询 agy usage --json 与自带升级 agy update
+	// Google Antigravity CLI（agy 2.0）：支持原生 agy acp、非交互 -p、模型列表 agy models、额度查询 agy usage --json 与官方清单一键下载升级
 	{ID: "antigravity", Label: "Antigravity", Command: "agy", FullAccessFlag: "--dangerously-skip-permissions", AutoEditFlag: "--mode accept-edits",
-		ACPArgs: []string{"acp"}, Install: "cmd:agy update", LoginHint: "首次在终端运行 agy 按引导使用 Google 账号完成登录"},
+		ACPArgs: []string{"acp"}, Install: "antigravity", LoginHint: "首次在终端运行 agy 按引导使用 Google 账号完成登录"},
 	{ID: "grok", Label: "Grok", Command: "grok", FullAccessFlag: "--permission-mode bypassPermissions", AutoEditFlag: "--permission-mode acceptEdits", Install: "npm:@xai-official/grok", LoginHint: "首次启动会打开浏览器登录 x.ai，或设置 XAI_API_KEY"},
 	{ID: "cursor", Label: "Cursor", Command: "cursor-agent", FullAccessFlag: "--force", AutoEditFlag: "--auto-review", Install: "cursor",
 		ApproveKey: "y", TrustKey: "a", LoginHint: "首次启动按任意键，在浏览器里登录 Cursor 账号"}, // 拒绝用默认 Esc：确认框和随后的「改做什么」输入框都认 Esc，按 n 会被当成输入
@@ -102,12 +102,12 @@ var builtinPresets = []AgentPreset{
 	{ID: "qwen", Label: "Qwen Code", Command: "qwen", FullAccessFlag: "--yolo", Install: "npm:@qwen-code/qwen-code"},
 	{ID: "copilot", Label: "GitHub Copilot", Command: "copilot", FullAccessFlag: "--allow-all-tools", Install: "npm:@github/copilot"},
 	{ID: "opencode", Label: "OpenCode", Command: "opencode", FullAccessFlag: "--auto", ACPArgs: []string{"acp"}, Install: "npm:opencode-ai"},
-	// DeepSeek 官方 DeepSeek Harness（2026-11-21 核对 0.2.2-rc.5）：交互走本机 Web 界面（dsh web，
-	// 登录 DeepSeek 账号、填 API Key、选模型都在那里）；派活走 ACP（dsh --profile acp），连通测试用 headless。
+	// DeepSeek 官方 DeepSeek Harness（2026-11-21 核对 0.2.2-rc.5）：交互走本机 Web 界面（dsh --profile web，
+	// 登录 DeepSeek 账号、填 API Key、选模型都在那里；--no-open --port 0 避开端口冲突并直接打出带鉴权令牌的登录链接）；
+	// 派活走 ACP（dsh --profile acp），连通测试用 headless（注意 web 模式不接受 headless 专属权限参数）。
 	{ID: "deepseek", Label: "DeepSeek Harness", Command: "dsh", Install: "npm:@deepseek-ai/dsh",
-		FullAccessFlag: "--approval-policy never", AutoEditFlag: "--permission-mode workspace-write",
-		LaunchArgs: []string{"web"}, ACPArgs: []string{"--profile", "acp"},
-		LoginHint: "在它的 Web 界面里登录 DeepSeek 账号，或在「设置 → 模型」填 API Key"},
+		LaunchArgs: []string{"--profile", "web", "--no-open", "--port", "0"}, ACPArgs: []string{"--profile", "acp"},
+		LoginHint: "点「打开登录页」进入本机 Web 界面登录 DeepSeek 账号，或在切页里直接填 API Key"},
 	{ID: "kimi", Label: "Kimi Code", Command: "kimi"},
 	{ID: "amp", Label: "Amp", Command: "amp", Install: "npm:@sourcegraph/amp"},
 	{ID: "droid", Label: "Droid", Command: "droid"},
@@ -143,9 +143,31 @@ func cliDirs() []string {
 	return dirs
 }
 
-// lookCommand 先在一键安装目录里找，再找 PATH。
+// extraSystemCLIDirs 返回官方脚本默认落盘的用户级目录（如 Antigravity 官方 install.ps1 的 %LOCALAPPDATA%\agy\bin），
+// 用户事先通过官方脚本装过但后端进程尚未继承最新用户 PATH 时也能立即识别。
+func extraSystemCLIDirs() []string {
+	var dirs []string
+	if runtime.GOOS == "windows" {
+		if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+			dirs = append(dirs, filepath.Join(localApp, "agy", "bin"))
+		}
+	} else if home, err := os.UserHomeDir(); err == nil && home != "" {
+		dirs = append(dirs, filepath.Join(home, ".local", "bin"))
+	}
+	return dirs
+}
+
+// lookCommand 先在一键安装目录里找，再找系统 PATH，最后兜底官方脚本默认用户目录。
 func lookCommand(cmd string) (string, error) {
 	for _, d := range cliDirs() {
+		if p, err := exec.LookPath(filepath.Join(d, cmd)); err == nil {
+			return p, nil
+		}
+	}
+	if p, err := exec.LookPath(cmd); err == nil {
+		return p, nil
+	}
+	for _, d := range extraSystemCLIDirs() {
 		if p, err := exec.LookPath(filepath.Join(d, cmd)); err == nil {
 			return p, nil
 		}

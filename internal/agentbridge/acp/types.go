@@ -169,15 +169,87 @@ type SessionNotification struct {
 	Meta json.RawMessage `json:"_meta,omitempty"`
 }
 
-// SessionUpdate 是流式更新载荷（只保留关心字段，未知字段忽略）。
+// SessionUpdate 是流式更新载荷（兼容 ACP v1 的对象型 content 与数组型 tool_call content）。
 type SessionUpdate struct {
-	Kind       string        `json:"sessionUpdate"`     // agent_message_chunk / tool_call / plan / ...
-	Content    *ContentBlock `json:"content,omitempty"` // agent_message_chunk 的文本
-	Title      string        `json:"title,omitempty"`   // tool_call 标题
-	ToolCallID string        `json:"toolCallId,omitempty"`
+	Kind       string          `json:"sessionUpdate"` // agent_message_chunk / agent_thought_chunk / tool_call / tool_call_update / plan / ...
+	Content    *ContentBlock   `json:"-"`             // 解码后的文本内容（兼容单对象与 ToolCallContent 数组）
+	RawContent json.RawMessage `json:"content,omitempty"`
+	Title      string          `json:"title,omitempty"` // tool_call 标题
+	ToolCallID string          `json:"toolCallId,omitempty"`
+	ToolKind   string          `json:"kind,omitempty"`     // execute / read / edit / search / fetch / ...
+	Status     string          `json:"status,omitempty"`   // pending / in_progress / completed / failed
+	RawInput   json.RawMessage `json:"rawInput,omitempty"` // 工具调用原始入参 JSON
 	// Meta 厂商扩展透传（M4 设计 §F：update 内 _meta 保留原文，供活跃性/
 	// 降级诊断消费；不认识的 key 不得丢弃）。
 	Meta json.RawMessage `json:"_meta,omitempty"`
+}
+
+type rawSessionUpdate SessionUpdate
+
+// UnmarshalJSON 同时兼容 content 为单个 ContentBlock 对象（agent_message_chunk）
+// 与 ToolCallContent 数组（ACP v1 的 tool_call / tool_call_update），避免数组型帧在反序列化阶段被静默丢弃。
+func (u *SessionUpdate) UnmarshalJSON(data []byte) error {
+	var raw rawSessionUpdate
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*u = SessionUpdate(raw)
+	u.Content = decodeFlexibleContent(raw.RawContent)
+	return nil
+}
+
+func decodeFlexibleContent(raw json.RawMessage) *ContentBlock {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	switch raw[0] {
+	case '{':
+		var cb ContentBlock
+		if err := json.Unmarshal(raw, &cb); err == nil && (cb.Text != "" || cb.Type != "") {
+			return &cb
+		}
+		var wrapped struct {
+			Type    string        `json:"type"`
+			Content *ContentBlock `json:"content"`
+			Path    string        `json:"path"`
+		}
+		if err := json.Unmarshal(raw, &wrapped); err == nil {
+			if wrapped.Content != nil && wrapped.Content.Text != "" {
+				return wrapped.Content
+			}
+			if wrapped.Path != "" {
+				return &ContentBlock{Type: wrapped.Type, Text: wrapped.Path}
+			}
+		}
+	case '[':
+		var items []struct {
+			Type    string        `json:"type"`
+			Text    string        `json:"text"`
+			Path    string        `json:"path"`
+			Content *ContentBlock `json:"content"`
+		}
+		if err := json.Unmarshal(raw, &items); err == nil {
+			var parts []string
+			for _, it := range items {
+				switch {
+				case it.Content != nil && it.Content.Text != "":
+					parts = append(parts, it.Content.Text)
+				case it.Text != "":
+					parts = append(parts, it.Text)
+				case it.Path != "":
+					parts = append(parts, it.Path)
+				}
+			}
+			if len(parts) > 0 {
+				text := parts[0]
+				for i := 1; i < len(parts); i++ {
+					text += "\n" + parts[i]
+				}
+				return &ContentBlock{Type: "text", Text: text}
+			}
+		}
+	}
+	return nil
 }
 
 // ToolCallInfo 是 request_permission 中的工具调用信息。

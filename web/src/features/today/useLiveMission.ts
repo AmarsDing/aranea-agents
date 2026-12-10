@@ -8,7 +8,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch, type Ref } from 'vue';
 import { listAgentsPaged } from '../agents/api';
 import { fetchOrgGraph } from '../ceoboard/company';
-import { sendMessage } from '../chat/api';
+import { sendMessage, stopGeneration } from '../chat/api';
 import { lastProject, loadDispatchData } from '../chat/composerTarget';
 import type {
   MemberSessionEventPayload,
@@ -19,6 +19,7 @@ import type {
   V2WsEnvelope,
 } from '../chat/v2Types';
 import {
+  cancelCodingTask,
   confirmCodingPermission,
   continueCodingTask,
   dispatchCodingTask,
@@ -1559,6 +1560,61 @@ export function useLiveMission(opts: {
     );
   }
 
+  async function stopMission(
+    mission: MissionItem,
+    agent: MissionAgentNode | null,
+  ): Promise<{ ok: boolean; message?: string }> {
+    const target = agent ?? mission.agents[0] ?? null;
+    if (mission.origin === 'sim') {
+      simItems.value = simItems.value.map((m) =>
+        m.id === mission.id
+          ? {
+              ...m,
+              status: 'watch',
+              agents: m.agents.map((a) =>
+                a.status === 'running' ? { ...a, status: 'watch', tokensPerSec: null } : a,
+              ),
+            }
+          : m,
+      );
+      return { ok: true };
+    }
+    const codingId = target?.codingTaskId || mission.delegatedRow?.codingTaskId || '';
+    if (codingId) {
+      try {
+        await cancelCodingTask(codingId);
+        putTrace(`coding:${codingId}`, { status: 'alert', tokensPerSec: null });
+        await refreshNow();
+        return { ok: true };
+      } catch (err: unknown) {
+        return { ok: false, message: parseKratosApiError(err).message };
+      }
+    }
+    const sid = target?.sessionId || mission.delegatedRow?.sessionId || '';
+    if (sid) {
+      try {
+        await stopGeneration(sid);
+        putTrace(`session:${sid}`, { status: 'watch', tokensPerSec: null });
+        await refreshNow();
+        return { ok: true };
+      } catch (err: unknown) {
+        return { ok: false, message: parseKratosApiError(err).message };
+      }
+    }
+    return { ok: false, message: opts.t('today.mission.steerUnsupported') };
+  }
+
+  async function dismissCodingDelegated(codingTaskId: string): Promise<string> {
+    if (!codingTaskId) return '';
+    try {
+      await reviewCodingTask(codingTaskId, 'approve');
+      await refreshNow();
+      return '';
+    } catch (err: unknown) {
+      return parseKratosApiError(err).message;
+    }
+  }
+
   async function refreshNow(): Promise<void> {
     await Promise.all([opts.refreshUpstream(), loadDirectoryAndBoard()]);
   }
@@ -1652,6 +1708,8 @@ export function useLiveMission(opts: {
     toggleDemoMode,
     retrySimNode,
     retryMission,
+    stopMission,
+    dismissCodingDelegated,
     resolveConversationRoute,
     refreshNow,
   };

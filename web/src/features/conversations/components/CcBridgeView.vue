@@ -79,48 +79,113 @@
             </div>
           </article>
 
-          <!-- 按语义展示过程摘要与 AI 回复（支持完整 Markdown 列表/标题/表格/代码） -->
-          <template v-for="(item, i) in displayItems" :key="i">
-            <details v-if="item.kind === 'process'" class="cc-proc-box">
-              <summary class="cc-proc-box__sum">
-                <q-icon name="bolt" size="14px" class="cc-proc-box__ico" aria-hidden="true" />
-                <span class="cc-proc-box__title">{{ item.summary }}</span>
-                <span class="cc-proc-box__cnt">{{ item.steps.length }} 项记录</span>
-              </summary>
-              <ul class="cc-proc-box__list">
-                <li v-for="(step, j) in item.steps" :key="j">
-                  <b v-if="step.label">{{ step.label }}</b>
-                  <span>{{ step.text }}</span>
-                </li>
-              </ul>
-            </details>
+          <!-- ★ Antigravity / DeepSeek Harness 风格：单一可折叠执行轨迹 + 单一最终交付回复 ★ -->
+          <section
+            v-if="turnView.trajectory.length > 0"
+            class="cc-traj"
+            :class="{ 'cc-traj--live': live, 'cc-traj--open': trajOpen }"
+          >
+            <header class="cc-traj__bar">
+              <button
+                type="button"
+                class="cc-traj__toggle"
+                :aria-expanded="trajOpen"
+                data-test="cc-traj-toggle"
+                @click="trajOpen = !trajOpen"
+              >
+                <span v-if="live" class="cc-traj__spinner" aria-hidden="true" />
+                <q-icon
+                  v-else
+                  :name="exec.status === 'failed' ? 'error_outline' : 'check_circle_outline'"
+                  size="15px"
+                  class="cc-traj__status-ico"
+                  :class="exec.status === 'failed' ? 'cc-traj__status-ico--err' : 'cc-traj__status-ico--ok'"
+                  aria-hidden="true"
+                />
+                <span class="cc-traj__headline">
+                  <template v-if="live">
+                    正在思考与执行<template v-if="turnView.latestHeadline"> · {{ turnView.latestHeadline }}</template>
+                  </template>
+                  <template v-else>已执行思考与工具过程</template>
+                </span>
+                <span class="cc-traj__badges">
+                  <span v-if="turnView.thoughtCount > 0" class="cc-traj__pill">{{ turnView.thoughtCount }} 次进展</span>
+                  <span v-if="turnView.toolCallCount > 0" class="cc-traj__pill">{{ turnView.toolCallCount }} 次工具</span>
+                  <span v-if="!turnView.thoughtCount && !turnView.toolCallCount" class="cc-traj__pill">
+                    {{ turnView.trajectory.length }} 步
+                  </span>
+                </span>
+                <span class="cc-traj__chev">
+                  <span>{{ trajOpen ? '收起' : '展开轨迹' }}</span>
+                  <q-icon :name="trajOpen ? 'expand_less' : 'expand_more'" size="16px" aria-hidden="true" />
+                </span>
+              </button>
+              <button
+                v-if="live"
+                type="button"
+                class="cc-traj__stop"
+                data-test="cc-traj-stop"
+                :disabled="busy"
+                @click.stop="run(stop)"
+              >
+                <q-icon name="stop" size="14px" aria-hidden="true" />
+                <span>{{ t('cc.action.stop') }}</span>
+              </button>
+            </header>
 
-            <div v-else-if="item.kind === 'ai'" class="cc-ai-card">
-              <div class="cc-ai-card__head">
-                <CcGlyph :executor="exec.executor" :name="exec.executorName" size="sm" />
-                <b class="cc-ai-card__who">{{ exec.executorName }}</b>
-                <button
-                  type="button"
-                  class="cc-ai-card__act"
-                  :class="{ 'cc-ai-card__act--ok': copiedIndex === i }"
-                  @click="copyBlock(i, item.text)"
-                >
-                  <q-icon :name="copiedIndex === i ? 'check' : 'content_copy'" size="13px" aria-hidden="true" />
-                  <span>{{ copiedIndex === i ? '已复制' : '复制内容' }}</span>
-                </button>
+            <!-- 运行中折叠态：仅滚动预览最近 2 条动态，既能实时感知进展又绝不撑爆对话框 -->
+            <div v-if="live && !trajOpen && livePreviewSteps.length > 0" class="cc-traj__ticker">
+              <div v-for="(st, pIdx) in livePreviewSteps" :key="`pv-${pIdx}`" class="cc-traj__tick-row">
+                <span class="cc-traj__tag" :class="`cc-traj__tag--${st.kind}`">{{ stepKindLabel(st.kind) }}</span>
+                <span class="cc-traj__tick-txt">{{ st.text ? `${st.label !== '思考进展' ? `${st.label} · ` : ''}${st.text}` : st.label }}</span>
+                <span v-if="st.repeatCount > 1" class="cc-traj__rep">×{{ st.repeatCount }}</span>
               </div>
-              <!-- eslint-disable-next-line vue/no-v-html -- sanitized via DOMPurify in renderChatMarkdown -->
-              <div class="cc-ai-card__md chat-message-prose" v-html="item.html" />
             </div>
 
-            <div v-else-if="item.kind === 'plan'" class="cc-plan">
-              <b>{{ item.title || t('cc.bridge.plan') }}</b>
-              <!-- eslint-disable-next-line vue/no-v-html -- sanitized via DOMPurify in renderChatMarkdown -->
-              <div class="cc-ai-card__md chat-message-prose" v-html="item.html" />
-            </div>
+            <!-- 展开态：定高内部滚动时间线（最高 300px，哪怕 200 步也不会把外层聊天框拉爆） -->
+            <ol v-if="trajOpen" class="cc-traj__timeline">
+              <li
+                v-for="(step, j) in turnView.trajectory"
+                :key="j"
+                class="cc-traj__step"
+                :class="`cc-traj__step--${step.kind}`"
+              >
+                <span class="cc-traj__rail-dot" aria-hidden="true" />
+                <div class="cc-traj__step-body">
+                  <div class="cc-traj__step-head">
+                    <span class="cc-traj__tag" :class="`cc-traj__tag--${step.kind}`">{{ stepKindLabel(step.kind) }}</span>
+                    <strong v-if="step.kind !== 'thought'" class="cc-traj__step-label">{{ step.label }}</strong>
+                    <span v-if="step.repeatCount > 1" class="cc-traj__rep">×{{ step.repeatCount }}</span>
+                  </div>
+                  <p v-if="step.text" class="cc-traj__step-text">{{ step.text }}</p>
+                </div>
+              </li>
+            </ol>
+          </section>
 
-            <div v-else-if="item.kind === 'err'" class="cc-err">{{ item.title }} {{ item.text }}</div>
-          </template>
+          <!-- 唯一主回复卡片（支持完整 Markdown 列表/标题/表格/代码） -->
+          <div v-if="finalAnswerHtml" class="cc-ai-card">
+            <div class="cc-ai-card__head">
+              <CcGlyph :executor="exec.executor" :name="exec.executorName" size="sm" />
+              <b class="cc-ai-card__who">{{ exec.executorName }}</b>
+              <span v-if="live" class="cc-ai-card__streaming">生成中…</span>
+              <button
+                type="button"
+                class="cc-ai-card__act"
+                :class="{ 'cc-ai-card__act--ok': copiedIndex === 0 }"
+                @click="copyBlock(0, turnView.finalAnswer)"
+              >
+                <q-icon :name="copiedIndex === 0 ? 'check' : 'content_copy'" size="13px" aria-hidden="true" />
+                <span>{{ copiedIndex === 0 ? '已复制' : '复制内容' }}</span>
+              </button>
+            </div>
+            <!-- eslint-disable-next-line vue/no-v-html -- sanitized via DOMPurify in renderChatMarkdown -->
+            <div class="cc-ai-card__md chat-message-prose" v-html="finalAnswerHtml" />
+          </div>
+
+          <div v-for="(errItem, eIdx) in turnView.errors" :key="`err-${eIdx}`" class="cc-err" role="alert">
+            {{ errItem.title }} {{ errItem.text }}
+          </div>
 
           <!-- 本轮追问或发往终端的即时输入回显 -->
           <article v-for="(sent, idx) in localInputs" :key="`in-${idx}`" class="cc-user-card cc-user-card--follow">
@@ -187,7 +252,10 @@
               </button>
             </div>
           </div>
-          <p v-else-if="loaded && !displayItems.length && !live && exec.status !== 'failed'" class="cc-xview__empty">
+          <p
+            v-else-if="loaded && !hasRenderedContent && !live && exec.status !== 'failed'"
+            class="cc-xview__empty"
+          >
             {{ t('cc.bridge.noEvents') }}
           </p>
           <div v-if="exec.status === 'failed' && exec.detail" class="cc-err" role="alert">
@@ -209,7 +277,7 @@
         </div>
       </div>
 
-      <!-- 常驻底部对话/终端输入栏 -->
+      <!-- 常驻底部对话/终端输入栏：运行中始终在手边提供一键「停止」按钮 -->
       <form class="cc-bridge-composer" @submit.prevent="submitInput">
         <textarea
           ref="inputEl"
@@ -221,6 +289,19 @@
           @keydown.enter.exact.prevent="submitInput"
         />
         <button
+          v-if="live"
+          type="button"
+          class="cc-bridge-composer__stop"
+          data-test="cc-bridge-stop"
+          :disabled="busy"
+          :aria-label="t('cc.action.stop')"
+          @click="run(stop)"
+        >
+          <q-icon name="stop" size="16px" aria-hidden="true" />
+          <span>{{ t('cc.action.stop') }}</span>
+        </button>
+        <button
+          v-if="!live || terminalInteractive || canResumeSession"
           type="submit"
           class="cc-bridge-composer__send"
           :disabled="!canSubmitInput"
@@ -254,7 +335,14 @@ import {
   resumeCodingSession,
   type PermissionDecision,
 } from '../../coding/api';
-import { extractUserPrompt, groupBridgeEvents, toolKey, type Execution } from '../model';
+import {
+  buildBridgeTurnView,
+  extractUserPrompt,
+  groupBridgeEvents,
+  toolKey,
+  type Execution,
+  type TrajectoryStepKind,
+} from '../model';
 import type { CodingTaskEvent } from '../../../services/kratos/agentbridge/v1';
 import { parseKratosApiError } from '../../../utils/kratosError';
 import { randomUUID } from '../../../utils/uuid';
@@ -317,67 +405,42 @@ const askBody = computed(() => {
   const text = b && b.kind === 'ask' ? b.text : '';
   return text.split('\n').slice(1).join('\n').trim() || text;
 });
-const askLine = (text: string) =>
-  text
-    .split('\n')
-    .slice(1)
-    .map((l) => l.trim())
-    .find(Boolean) ?? '';
+const trajOpen = ref(false);
 
-type DisplayItem =
-  | { kind: 'process'; summary: string; steps: Array<{ label: string; text: string }> }
-  | { kind: 'ai'; text: string; html: string }
-  | { kind: 'plan'; title: string; html: string }
-  | { kind: 'err'; title: string; text: string };
+const turnView = computed(() =>
+  buildBridgeTurnView(blocks.value, {
+    live: live.value,
+    pendingAskIndex: pendingAsk.value,
+  }),
+);
 
-// 将零散的平台启动说明、历史已处理确认、工具调用收敛成紧凑可折叠的「执行过程」步骤箱；
-// AI 正式回复走完整 Markdown 排版渲染（列表、标题、代码块、表格）。
-const displayItems = computed<DisplayItem[]>(() => {
-  const out: DisplayItem[] = [];
-  let pendingSteps: Array<{ label: string; text: string }> = [];
+const finalAnswerHtml = computed(() =>
+  turnView.value.finalAnswer ? renderChatMarkdown(turnView.value.finalAnswer) : '',
+);
 
-  const flushSteps = () => {
-    if (!pendingSteps.length) return;
-    // 去重连续完全相同的自动确认日志行，避免噪音刷屏
-    const deduped: Array<{ label: string; text: string }> = [];
-    for (const st of pendingSteps) {
-      const prev = deduped[deduped.length - 1];
-      if (prev && prev.label === st.label && prev.text === st.text) continue;
-      deduped.push(st);
-    }
-    const last = deduped[deduped.length - 1]!;
-    const summary = last.label ? `${last.label} · ${last.text}` : last.text;
-    out.push({
-      kind: 'process',
-      summary: summary.slice(0, 72),
-      steps: deduped,
-    });
-    pendingSteps = [];
-  };
+const livePreviewSteps = computed(() => turnView.value.trajectory.slice(-2));
 
-  blocks.value.forEach((b, idx) => {
-    if (b.kind === 'note') {
-      pendingSteps.push({ label: '', text: b.text });
-    } else if (b.kind === 'ask' && idx !== pendingAsk.value) {
-      pendingSteps.push({ label: '权限确认', text: askLine(b.text) });
-    } else if (b.kind === 'tools') {
-      for (const item of b.items) {
-        pendingSteps.push({ label: item.title || '工具调用', text: item.text });
-      }
-    } else if (b.kind === 'ai') {
-      flushSteps();
-      out.push({ kind: 'ai', text: b.text, html: renderChatMarkdown(b.text) });
-    } else if (b.kind === 'plan') {
-      flushSteps();
-      out.push({ kind: 'plan', title: b.title, html: renderChatMarkdown(b.text) });
-    } else if (b.kind === 'err') {
-      flushSteps();
-      out.push({ kind: 'err', title: b.title, text: b.text });
-    }
-  });
-  flushSteps();
-  return out;
-});
+const hasRenderedContent = computed(
+  () =>
+    turnView.value.trajectory.length > 0 ||
+    Boolean(turnView.value.finalAnswer) ||
+    turnView.value.errors.length > 0,
+);
+
+function stepKindLabel(kind: TrajectoryStepKind): string {
+  switch (kind) {
+    case 'thought':
+      return '思考';
+    case 'tool':
+      return '工具';
+    case 'plan':
+      return '计划';
+    case 'perm':
+      return '权限';
+    default:
+      return '环境';
+  }
+}
 
 const friendlyFailureDetail = computed(() => {
   const raw = props.exec.detail || '';
@@ -455,6 +518,7 @@ async function load(id: string) {
   pendingApprovalId.value = '';
   canResumeSession.value = false;
   viewMode.value = 'chat';
+  trajOpen.value = false;
   loaded.value = false;
   try {
     const [task] = await Promise.all([getCodingTask(id), loadMore()]);
@@ -768,58 +832,245 @@ async function run(fn: () => Promise<unknown>) {
   font-size: 12px;
 }
 
-/* 执行过程折叠摘要条 */
-.cc-proc-box {
-  margin-bottom: 12px;
+/* Antigravity / DeepSeek Harness 风格单一执行轨迹箱 */
+.cc-traj {
+  margin-bottom: 14px;
+  overflow: hidden;
   border: 1px solid var(--nt-border-0);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--nt-data-bg, var(--nt-bg-1));
 }
 
-.cc-proc-box__sum {
+.cc-traj--live {
+  border-color: var(--nt-border-accent);
+}
+
+.cc-traj__bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  color: var(--nt-text-2);
-  font-size: 12px;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 10px 4px 12px;
+}
+
+.cc-traj__toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--nt-text-1);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
   cursor: pointer;
-  user-select: none;
 }
 
-.cc-proc-box__ico {
+.cc-traj__spinner {
   flex: none;
-  color: var(--nt-accent);
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--nt-accent-soft);
+  border-top-color: var(--nt-accent);
+  border-radius: 999px;
+  animation: cc-spin 0.85s linear infinite;
 }
 
-.cc-proc-box__title {
+@keyframes cc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cc-traj__status-ico--ok {
+  color: var(--nt-up-alt, var(--nt-success, var(--nt-accent)));
+}
+
+.cc-traj__status-ico--err {
+  color: var(--nt-down, var(--nt-danger));
+}
+
+.cc-traj__headline {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+  color: var(--nt-text-1);
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.cc-proc-box__cnt {
+.cc-traj__badges {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: 5px;
+}
+
+.cc-traj__pill {
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--nt-border-0);
+  border-radius: 999px;
+  background: var(--nt-bg-1);
+  color: var(--nt-text-2);
+  font-family: var(--nt-font-mono);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.cc-traj__chev {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--nt-text-2);
+  font-size: 11.5px;
+}
+
+.cc-traj__stop {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--nt-down, var(--nt-border-strong));
+  border-radius: 6px;
+  background: var(--nt-down-soft, transparent);
+  color: var(--nt-down, var(--nt-text-0));
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cc-traj__ticker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px 8px;
+  border-top: 1px solid var(--nt-border-0);
+  background: var(--nt-bg-1);
+}
+
+.cc-traj__tick-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.cc-traj__tick-txt {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--nt-text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-traj__timeline {
+  max-height: 300px;
+  margin: 0;
+  padding: 8px 14px 10px;
+  overflow-y: auto;
+  list-style: none;
+  border-top: 1px solid var(--nt-border-0);
+}
+
+.cc-traj__step {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 0 7px;
+}
+
+.cc-traj__step + .cc-traj__step {
+  border-top: 1px dashed var(--nt-border-0);
+}
+
+.cc-traj__rail-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--nt-text-3);
+}
+
+.cc-traj__step--tool .cc-traj__rail-dot {
+  background: var(--nt-accent);
+}
+
+.cc-traj__step--plan .cc-traj__rail-dot,
+.cc-traj__step--perm .cc-traj__rail-dot {
+  background: var(--nt-warn);
+}
+
+.cc-traj__step-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cc-traj__step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cc-traj__tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--nt-bg-2);
+  color: var(--nt-text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cc-traj__tag--tool {
+  background: var(--nt-accent-soft);
+  color: var(--nt-accent);
+}
+
+.cc-traj__step-label {
+  color: var(--nt-text-1);
+  font-family: var(--nt-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cc-traj__rep {
   color: var(--nt-text-3);
   font-family: var(--nt-font-mono);
   font-size: 11px;
 }
 
-.cc-proc-box__list {
-  margin: 0;
-  padding: 4px 16px 10px 30px;
-  border-top: 1px solid var(--nt-border-0);
+.cc-traj__step-text {
+  margin: 3px 0 0;
   color: var(--nt-text-2);
-  font-family: var(--nt-font-mono);
-  font-size: 11.5px;
-  line-height: 1.75;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.cc-proc-box__list b {
-  margin-right: 6px;
-  color: var(--nt-text-1);
+.cc-ai-card__streaming {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--nt-accent-soft);
+  color: var(--nt-accent);
+  font-size: 11px;
 }
 
 /* AI 回复卡片与 Markdown 列表增强排版 */
@@ -956,6 +1207,35 @@ async function run(fn: () => Promise<unknown>) {
   }
 }
 
+.cc-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--nt-border-accent);
+  border-radius: 8px;
+  background: var(--nt-accent-soft);
+  color: var(--nt-text-1);
+  font-size: 12.5px;
+}
+
+.cc-live__stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--nt-down, var(--nt-border-strong));
+  border-radius: 6px;
+  background: var(--nt-down-soft, transparent);
+  color: var(--nt-down, var(--nt-text-0));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .cc-live__dot {
   flex: none;
   width: 8px;
@@ -1053,6 +1333,33 @@ async function run(fn: () => Promise<unknown>) {
 
 .cc-bridge-composer__input:disabled {
   opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cc-bridge-composer__stop {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--nt-down, var(--nt-border-strong));
+  border-radius: 8px;
+  background: var(--nt-down-soft, var(--nt-bg-2));
+  color: var(--nt-down, var(--nt-text-0));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cc-bridge-composer__stop:hover:not(:disabled) {
+  border-color: var(--nt-down, var(--nt-accent));
+}
+
+.cc-bridge-composer__stop:disabled {
+  opacity: 0.5;
   cursor: not-allowed;
 }
 

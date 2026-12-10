@@ -3,6 +3,11 @@ package fleet
 import (
 	"bytes"
 	"context"
+	"crypto/sha512"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -26,7 +31,7 @@ func TestBuiltinAntigravityAndDeepSeekPresets(t *testing.T) {
 	if agy == nil {
 		t.Fatal("missing built-in antigravity preset")
 	}
-	if agy.Command != "agy" || len(agy.ACPArgs) != 1 || agy.ACPArgs[0] != "acp" || agy.Install != "cmd:agy update" {
+	if agy.Command != "agy" || len(agy.ACPArgs) != 1 || agy.ACPArgs[0] != "acp" || agy.Install != "antigravity" {
 		t.Fatalf("unexpected antigravity preset: %+v", *agy)
 	}
 	if agy.ModelFlag != "--model" || len(agy.TestArgs) == 0 {
@@ -37,6 +42,96 @@ func TestBuiltinAntigravityAndDeepSeekPresets(t *testing.T) {
 	}
 	if dsh.Command != "dsh" || len(dsh.ACPArgs) != 2 || dsh.ACPArgs[1] != "acp" {
 		t.Fatalf("unexpected deepseek preset: %+v", *dsh)
+	}
+	if dsh.FullAccessFlag != "" || dsh.AutoEditFlag != "" || len(dsh.LaunchArgs) < 4 || dsh.LaunchArgs[1] != "web" {
+		t.Fatalf("deepseek preset must keep headless flags off web launch: %+v", *dsh)
+	}
+}
+
+func TestInstallAntigravityAndRemoteVersion(t *testing.T) {
+	payload := []byte("fake-agy-binary-v1.5.28")
+	sum := sha512.Sum512(payload)
+	hexSum := hex.EncodeToString(sum[:])
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, ".json"):
+			_ = json.NewEncoder(w).Encode(antigravityManifest{
+				Version: "1.5.28",
+				URL:     srv.URL + "/bin/agy",
+				SHA512:  hexSum,
+			})
+		case r.URL.Path == "/bin/agy":
+			_, _ = w.Write(payload)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	prevURL := antigravityManifestBaseURL
+	antigravityManifestBaseURL = srv.URL
+	t.Cleanup(func() { antigravityManifestBaseURL = prevURL })
+
+	ver, err := remoteVersion(context.Background(), AgentPreset{ID: "antigravity", Install: "antigravity"})
+	if err != nil || ver != "1.5.28" {
+		t.Fatalf("remoteVersion antigravity: ver=%q err=%v", ver, err)
+	}
+
+	dir := t.TempDir()
+	var logBuf bytes.Buffer
+	if err := installAntigravity(context.Background(), dir, &logBuf); err != nil {
+		t.Fatalf("installAntigravity: %v", err)
+	}
+	binName := "agy"
+	if runtime.GOOS == "windows" {
+		binName = "agy.exe"
+	}
+	got, err := os.ReadFile(filepath.Join(dir, binName))
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("installed binary mismatch: err=%v got=%q", err, got)
+	}
+}
+
+type fakeMailAndDelegator struct{}
+
+func (fakeMailAndDelegator) Delegate(context.Context, string, string, string) (string, error) {
+	return "ct-child", nil
+}
+func (fakeMailAndDelegator) DelegateStatus(context.Context, string, string) (string, error) {
+	return "done", nil
+}
+func (fakeMailAndDelegator) MailList(_ context.Context, taskID, _ string, args map[string]string) (string, error) {
+	return "mail-list:" + taskID + ":today=" + args["today"], nil
+}
+func (fakeMailAndDelegator) MailRead(_ context.Context, taskID, _, msgID string) (string, error) {
+	return "mail-read:" + taskID + ":" + msgID, nil
+}
+
+func TestHandleCLI_WorkbenchMailFromACPTaskToken(t *testing.T) {
+	u := newTestUsecase(t, t.TempDir())
+	u.opts.ServerURL = "http://127.0.0.1:9320"
+	SetCodingDelegator(fakeMailAndDelegator{})
+	t.Cleanup(func() {
+		SetCodingDelegator(nil)
+		SetWorkbenchMailReader(nil)
+		RevokeTaskTokens("ct-mail-1")
+	})
+
+	env := u.TaskCLIEnv("ct-mail-1", "")
+	tok := env["ARANEA_FLEET_TOKEN"]
+	if tok == "" {
+		t.Fatal("expected non-empty ARANEA_FLEET_TOKEN")
+	}
+
+	listOut, err := u.HandleCLI(context.Background(), tok, "mail-list", map[string]string{"today": "true"})
+	if err != nil || listOut != "mail-list:ct-mail-1:today=true" {
+		t.Fatalf("HandleCLI mail-list: out=%q err=%v", listOut, err)
+	}
+	readOut, err := u.HandleCLI(context.Background(), tok, "mail-read", map[string]string{"id": "msg-42"})
+	if err != nil || readOut != "mail-read:ct-mail-1:msg-42" {
+		t.Fatalf("HandleCLI mail-read: out=%q err=%v", readOut, err)
 	}
 }
 

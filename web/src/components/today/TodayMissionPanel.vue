@@ -174,6 +174,7 @@
         @steer="onStageSteer"
         @retry-sim="emit('retrySim', $event)"
         @retry-mission="onStageRetryMission"
+        @stop-mission="onStageStopMission"
         @reassign-mission="onStageReassignMission"
         @open-chat="onStageOpenChat"
         @open-detail="onStageOpenDetail"
@@ -228,6 +229,7 @@ const emit = defineEmits<{
   toggleFocus: [];
   retrySim: [missionId: string];
   retryMission: [mission: MissionItem, agent: MissionAgentNode | null];
+  stopMission: [mission: MissionItem, agent: MissionAgentNode | null];
   reassignMission: [mission: MissionItem, agent: MissionAgentNode | null];
   openChat: [mission: MissionItem, agent: MissionAgentNode | null];
   openDetail: [mission: MissionItem];
@@ -242,7 +244,7 @@ const listEl = ref<HTMLElement | null>(null);
 const searchEl = ref<HTMLInputElement | null>(null);
 const stageEl = ref<{ openReject: () => void } | null>(null);
 
-const filter = ref<'all' | 'running' | 'watch' | 'alert'>('all');
+const filter = ref<'all' | 'running' | 'watch' | 'alert' | 'ok'>('all');
 const keyword = ref('');
 
 const sel = reactive<{
@@ -264,17 +266,23 @@ const filterTabs = computed(() => {
   let running = 0;
   let watchCount = 0;
   let alertCount = 0;
+  let okCount = 0;
   for (const m of props.missions) {
     if (m.status === 'running' || m.agents.some((a) => a.status === 'running')) running += 1;
     if (m.status === 'watch' || m.agents.some((a) => a.status === 'watch')) watchCount += 1;
     if (m.status === 'alert' || m.agents.some((a) => a.status === 'alert')) alertCount += 1;
+    if (m.status === 'ok') okCount += 1;
   }
-  return [
-    { key: 'all' as const, label: t('today.inbox.filter.all'), count: props.missions.length },
-    { key: 'running' as const, label: t('today.mission.filter.running'), count: running },
-    { key: 'watch' as const, label: t('today.mission.filter.watch'), count: watchCount },
-    { key: 'alert' as const, label: t('today.mission.filter.alert'), count: alertCount },
+  const tabs: Array<{ key: 'all' | 'running' | 'watch' | 'alert' | 'ok'; label: string; count: number }> = [
+    { key: 'all', label: t('today.inbox.filter.all'), count: props.missions.length },
+    { key: 'running', label: t('today.mission.filter.running'), count: running },
+    { key: 'watch', label: t('today.mission.filter.watch'), count: watchCount },
+    { key: 'alert', label: t('today.mission.filter.alert'), count: alertCount },
   ];
+  if (okCount > 0 || filter.value === 'ok') {
+    tabs.push({ key: 'ok', label: t('today.mission.filter.ok'), count: okCount });
+  }
+  return tabs;
 });
 
 const filteredMissions = computed(() => {
@@ -287,6 +295,9 @@ const filteredMissions = computed(() => {
       return false;
     }
     if (filter.value === 'alert' && m.status !== 'alert' && !m.agents.some((a) => a.status === 'alert')) {
+      return false;
+    }
+    if (filter.value === 'ok' && m.status !== 'ok') {
       return false;
     }
     if (!q) return true;
@@ -430,6 +441,11 @@ function onStageSteer(agent: MissionAgentNode, text: string, done?: (ok: boolean
 function onStageRetryMission(agent: MissionAgentNode | null) {
   const m = currentMission.value;
   if (m) emit('retryMission', m, agent);
+}
+
+function onStageStopMission(agent: MissionAgentNode | null) {
+  const m = currentMission.value;
+  if (m) emit('stopMission', m, agent);
 }
 
 function onStageReassignMission(agent: MissionAgentNode | null) {

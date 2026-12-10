@@ -242,6 +242,15 @@ function cleanHeadline(text: string): string {
   return first.slice(0, 80);
 }
 
+function isShortContinuationReply(s: string): boolean {
+  const clean = s.replace(/^\[Follow-up\]\s*/i, '').trim();
+  if (!clean) return true;
+  if (/^(继续|重试|再试一次|接着做|继续执行|重新执行|好|好的|可以|行|继续吧|continue|retry|ok|yes)$/i.test(clean)) {
+    return true;
+  }
+  return clean.length <= 4;
+}
+
 export function extractUserPrompt(rawPrompt: string): ParsedCodingPrompt {
   const { text: withoutMem, stripped } = stripMemoryBlocks(rawPrompt ?? '');
   let body = withoutMem;
@@ -250,10 +259,16 @@ export function extractUserPrompt(rawPrompt: string): ParsedCodingPrompt {
 
   // 1. 剥离「接着做 / 接手 / 检查点重来」自动生成的长交接包装，只取 `## 这次要做的` 下的真实用户输入
   if (CONTINUE_HEADER_RE.test(body) || body.includes('\n## 这次要做的\n')) {
-    const prevMatch = body.match(/##\s*上一轮的要求\s*\n([\s\S]*?)(?=\n##\s*(?:上一轮的结果|这次要做的)|$)/);
-    if (prevMatch?.[1]) {
-      const prevClean = stripMemoryBlocks(prevMatch[1]).text;
-      previousAsk = cleanHeadline(prevClean);
+    const prevMatches = [...body.matchAll(/##\s*上一轮的要求\s*\n([\s\S]*?)(?=\n##\s*(?:上一轮的结果|这次要做的)|$)/g)];
+    for (const m of prevMatches) {
+      if (m[1]) {
+        const candidate = cleanHeadline(stripMemoryBlocks(m[1]).text);
+        if (candidate && !isShortContinuationReply(candidate)) {
+          previousAsk = candidate;
+          break;
+        }
+        if (candidate && !previousAsk) previousAsk = candidate;
+      }
     }
     const curIdx = body.lastIndexOf('## 这次要做的');
     if (curIdx >= 0) {
@@ -274,10 +289,12 @@ export function extractUserPrompt(rawPrompt: string): ParsedCodingPrompt {
     body = mainPart.trim();
   }
 
-  const userText = body || withoutMem || (rawPrompt ?? '').trim();
+  const userText = (body || withoutMem || (rawPrompt ?? '').trim()).replace(/^\[Follow-up\]\s*/i, '').trim();
+  const rawHead = cleanHeadline(userText) || cleanHeadline(withoutMem);
+  const headline = previousAsk && isShortContinuationReply(rawHead) ? previousAsk : rawHead;
   return {
-    userText,
-    headline: cleanHeadline(userText) || cleanHeadline(withoutMem),
+    userText: userText || rawHead,
+    headline,
     previousAsk,
     deliverable,
     hasMemoryCue: stripped,
@@ -310,8 +327,9 @@ export function fromCodingTask(t: CodingTask, presets: AgentPreset[] = []): Exec
     detail: status === 'failed' ? (t.error ?? '') : t.lastExcerpt || t.summary || '',
     start: t.createdAt ?? '',
     last: t.lastActiveAt || t.completedAt || t.createdAt || '',
-    turns: n(t.progressCount),
+    turns: 1,
     tokens: 0,
+    toolCalls: n(t.progressCount),
     costUsd: 0,
     bucket: t.reviewStatus === 'archived' ? 'archived' : 'active',
     pinned: false,
@@ -793,4 +811,152 @@ export function groupBridgeEvents(events: { kind?: string; title?: string; text?
     }
   }
   return out;
+}
+
+// ——— Antigravity / DeepSeek Harness 风格的单轮执行轨迹聚合 ———
+// 将多步 ReAct 循环里的「中间播报思考 + 工具调用 + 计划 + 权限记录」收敛为单一可折叠轨迹时间线，
+// 仅把最终综合结论作为主回复卡片呈现，彻底杜绝 30+ 碎片卡片撑爆对话框。
+export type TrajectoryStepKind = 'thought' | 'tool' | 'plan' | 'perm' | 'note';
+
+export interface TrajectoryStep {
+  kind: TrajectoryStepKind;
+  label: string;
+  text: string;
+  repeatCount: number;
+}
+
+export interface BridgeTurnView {
+  trajectory: TrajectoryStep[];
+  toolCallCount: number;
+  thoughtCount: number;
+  latestHeadline: string;
+  finalAnswer: string;
+  errors: Array<{ title: string; text: string }>;
+}
+
+const PLACEHOLDER_TOOL_NAMES = new Set([
+  '',
+  'tool_call',
+  'tool_call_update',
+  '继续处理任务中',
+  '正在处理',
+  '处理中',
+  'thinking',
+  'working',
+]);
+
+export function isPlaceholderStepLabel(s: string): boolean {
+  return PLACEHOLDER_TOOL_NAMES.has(s.trim().toLowerCase()) || PLACEHOLDER_TOOL_NAMES.has(s.trim());
+}
+
+function firstNonEmptyLine(text: string): string {
+  return (
+    text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find(Boolean) ?? ''
+  );
+}
+
+export function buildBridgeTurnView(
+  blocks: readonly BridgeBlock[],
+  opts: { live: boolean; pendingAskIndex?: number },
+): BridgeTurnView {
+  const pendingAsk = opts.pendingAskIndex ?? -1;
+  // 识别最终交付回复：
+  // - 已结束时：最后一个非空 ai 块即为最终回复，此前所有被工具调用打断的 ai 块均归入思考进展轨迹；
+  // - 运行中时：仅当末尾正在流式输出 ai 块时作为实时回复卡展示；一旦后续触发新工具调用，前序文本自动收纳进轨迹。
+  let finalAiIdx = -1;
+  if (opts.live) {
+    const tailIdx = blocks.length - 1;
+    if (tailIdx >= 0 && blocks[tailIdx]!.kind === 'ai' && (blocks[tailIdx] as { text: string }).text.trim()) {
+      finalAiIdx = tailIdx;
+    }
+  } else {
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const b = blocks[i]!;
+      if (b.kind === 'ai' && b.text.trim()) {
+        finalAiIdx = i;
+        break;
+      }
+    }
+  }
+
+  const trajectory: TrajectoryStep[] = [];
+  const errors: Array<{ title: string; text: string }> = [];
+  let toolCallCount = 0;
+  let thoughtCount = 0;
+  let finalAnswer = '';
+
+  const pushStep = (kind: TrajectoryStepKind, label: string, text: string) => {
+    const cleanLabel = label.trim();
+    const cleanText = text.trim();
+    if (!cleanLabel && !cleanText) return;
+    const prev = trajectory[trajectory.length - 1];
+    if (prev && prev.kind === kind && prev.label === cleanLabel && prev.text === cleanText) {
+      prev.repeatCount += 1;
+      return;
+    }
+    trajectory.push({
+      kind,
+      label: cleanLabel,
+      text: cleanText,
+      repeatCount: 1,
+    });
+  };
+
+  blocks.forEach((b, idx) => {
+    switch (b.kind) {
+      case 'note':
+        pushStep('note', '环境', b.text);
+        break;
+      case 'ask':
+        if (idx !== pendingAsk) {
+          pushStep('perm', '权限', firstNonEmptyLine(b.text.split('\n').slice(1).join('\n')) || b.title || b.text);
+        }
+        break;
+      case 'plan':
+        pushStep('plan', b.title || '执行计划', b.text);
+        break;
+      case 'tools':
+        for (const item of b.items) {
+          toolCallCount += 1;
+          const rawTitle = (item.title ?? '').trim();
+          const rawText = (item.text ?? '').trim();
+          const cleanDetail = rawText === rawTitle ? '' : rawText;
+          if (isPlaceholderStepLabel(rawTitle)) {
+            const detailLine = firstNonEmptyLine(cleanDetail);
+            pushStep('tool', detailLine && !isPlaceholderStepLabel(detailLine) ? detailLine : '执行工具步骤', '');
+          } else {
+            pushStep('tool', rawTitle, cleanDetail);
+          }
+        }
+        break;
+      case 'ai':
+        if (idx === finalAiIdx) {
+          finalAnswer = b.text.trim();
+        } else if (b.text.trim()) {
+          thoughtCount += 1;
+          pushStep('thought', '思考进展', b.text.trim());
+        }
+        break;
+      case 'err':
+        errors.push({ title: b.title, text: b.text });
+        break;
+    }
+  });
+
+  const lastStep = trajectory[trajectory.length - 1];
+  const latestHeadline = lastStep
+    ? firstNonEmptyLine(lastStep.text || lastStep.label).slice(0, 72)
+    : '';
+
+  return {
+    trajectory,
+    toolCallCount,
+    thoughtCount,
+    latestHeadline,
+    finalAnswer,
+    errors,
+  };
 }

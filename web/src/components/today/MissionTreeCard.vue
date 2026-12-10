@@ -23,7 +23,7 @@
       </span>
     </button>
 
-    <!-- 第 2 层：任务下属 Agent（仅展示头像，清爽不重复，点击切换右侧 Agent 执行检视） -->
+    <!-- 第 2 层：任务下属 Agent 头像 + 实时遥测（Tokens · 花费 · 实时状态），具体执行步骤收敛在右侧聊天框 -->
     <div v-if="mission.agents.length > 0" class="tm-avatar-bar" role="group">
       <button
         v-for="ag in mission.agents"
@@ -45,38 +45,14 @@
         <AgentAvatarQ v-else :icon="ag.avatarIcon" :alt="ag.displayName" size="24px" avatar-class="tm-agent-avatar" />
       </button>
 
-      <span
-        v-if="cardMeta"
-        class="tm-avatar-bar__speed today-mono"
-        :class="`tm-text--${mission.status}`"
-        translate="no"
-      >
-        {{ cardMeta }}
+      <span class="tm-card-metrics today-mono" translate="no">
+        <span v-if="tokenLabel" class="tm-card-metric">{{ tokenLabel }}</span>
+        <span v-if="costLabel" class="tm-card-metric">{{ costLabel }}</span>
+        <span v-if="statusMetaLabel" class="tm-card-state" :class="`tm-text--${mission.status}`">
+          {{ statusMetaLabel }}
+        </span>
       </span>
     </div>
-
-    <!-- 第 3 层：展示选中 Agent 或各并行 Agent 当前运行中 / 待拍板 / 异常的真实工具调用 -->
-    <ul v-if="visibleToolEntries.length > 0" class="tm-tool-list" role="group">
-      <li v-for="entry in visibleToolEntries" :key="`${entry.owner.id}:${entry.tool.id}`">
-        <button
-          type="button"
-          class="tm-tool-btn"
-          :class="[
-            `tm-tool-btn--${entry.tool.status}`,
-            {
-              'tm-tool-btn--selected': selectedToolId === entry.tool.id && selectedAgentId === entry.owner.id,
-            },
-          ]"
-          :data-mission-node="`tool:${mission.id}:${entry.owner.id}:${entry.tool.id}`"
-          @click="emit('pickTool', mission, entry.owner, entry.tool)"
-        >
-          <span class="tm-tool-btn__name today-mono" translate="no">{{ entry.tool.name }}</span>
-          <span class="tm-tool-btn__dur today-mono" :class="`tm-text--${entry.tool.status}`">
-            {{ toolRightTag(entry.tool) }}
-          </span>
-        </button>
-      </li>
-    </ul>
   </section>
 </template>
 
@@ -86,6 +62,7 @@ import { useI18n } from 'vue-i18n';
 import AgentAvatarQ from '../avatar/AgentAvatarQ.vue';
 import { clock } from '../../features/today/logic';
 import type { MissionAgentNode, MissionItem, MissionToolSpan } from '../../features/today/liveMission';
+import { formatUsdCompact } from '../../features/usage/moneyFormat';
 
 const props = defineProps<{
   mission: MissionItem;
@@ -107,50 +84,30 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-const isCardCurrent = computed(() => props.isSelectedTask || props.isActiveParent);
-
-const TOOL_STATUS_PRIORITY: Record<string, number> = {
-  alert: 0,
-  watch: 1,
-  running: 2,
-  ok: 3,
-  idle: 4,
-};
-
-const visibleToolEntries = computed<Array<{ owner: MissionAgentNode; tool: MissionToolSpan }>>(() => {
-  const m = props.mission;
-  const hasUrgentAgent = m.agents.some((a) => a.status === 'running' || a.status === 'watch' || a.status === 'alert');
-  if (!isCardCurrent.value && m.status !== 'running' && !hasUrgentAgent) return [];
-
-  // 若已显式点选某个子 Agent，仅聚焦展示该子 Agent 的工具栈
-  if (props.isActiveParent && props.selectedAgentId) {
-    const focused = m.agents.find((a) => a.id === props.selectedAgentId);
-    if (focused && focused.tools.length > 0) {
-      return focused.tools.slice(0, 4).map((tool) => ({ owner: focused, tool }));
-    }
+const tokenLabel = computed(() => {
+  let sum = 0;
+  for (const ag of props.mission.agents) {
+    const tok = ag.totalTokens || ag.contextUsedTokens || 0;
+    if (tok > 0) sum += tok;
   }
-
-  // 任务全景或未选中运行卡：汇总各参战 Agent 的关键工具（优先卡点权限门/报错/运行中，确保多路并行时不漏掉待拍板项）
-  if (m.agents.length > 1) {
-    const all: Array<{ owner: MissionAgentNode; tool: MissionToolSpan; prio: number }> = [];
-    for (const ag of m.agents) {
-      for (const tool of ag.tools) {
-        all.push({ owner: ag, tool, prio: TOOL_STATUS_PRIORITY[tool.status] ?? 4 });
-      }
-    }
-    all.sort((a, b) => a.prio - b.prio);
-    return all.slice(0, 4).map(({ owner, tool }) => ({ owner, tool }));
-  }
-
-  const single = m.agents[0];
-  return single && single.tools.length > 0 ? single.tools.slice(0, 4).map((tool) => ({ owner: single, tool })) : [];
+  if (sum <= 0) return '';
+  if (sum >= 1_000_000) return `${(sum / 1_000_000).toFixed(1)}M tok`;
+  if (sum >= 1_000) return `${(sum / 1_000).toFixed(1)}k tok`;
+  return `${sum} tok`;
 });
 
-const cardMeta = computed(() => {
+const costLabel = computed(() => {
+  let sum = 0;
+  for (const ag of props.mission.agents) {
+    if (ag.costMicroUsd && ag.costMicroUsd > 0) sum += ag.costMicroUsd;
+  }
+  return sum > 0 ? formatUsdCompact(sum) : '';
+});
+
+const statusMetaLabel = computed(() => {
   const m = props.mission;
   const runner = m.agents.find((a) => a.status === 'running' && a.tokensPerSec !== null);
-  if (runner) return `${runner.tokensPerSec} tok/s`;
-  if (m.agents.length > 1) return `${m.agents.length} ${t('today.mission.agentsUnit')}`;
+  if (runner) return `${t('today.mission.status.running')} · ${runner.tokensPerSec} tok/s`;
   return t(`today.mission.status.${m.status}`);
 });
 
@@ -191,13 +148,6 @@ function agentTipText(ag: MissionAgentNode): string {
       ? `${ag.tokensPerSec} tok/s`
       : t(`today.mission.status.${ag.status}`);
   return `${ag.displayName} · ${tag}`;
-}
-
-function toolRightTag(tl: MissionToolSpan): string {
-  if (tl.durationMs !== null && tl.durationMs > 0) {
-    return tl.durationMs >= 1000 ? `${(tl.durationMs / 1000).toFixed(1)}s` : `${tl.durationMs}ms`;
-  }
-  return t(`today.mission.status.${tl.status}`);
 }
 </script>
 
@@ -345,77 +295,27 @@ function toolRightTag(tl: MissionToolSpan): string {
   object-fit: cover;
 }
 
-.tm-avatar-bar__speed {
-  margin-left: auto;
-  color: var(--nt-run);
-  font-size: var(--nt-fs-micro);
-}
-
-/* 第 3 层：工具子节点（左侧 2px 色边表状态，无圆点） */
-.tm-tool-list {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--nt-space-1) / 2);
-  margin: 0 var(--nt-space-2) var(--nt-space-2) var(--nt-space-3);
-  padding: 0 0 0 var(--nt-space-2);
-  list-style: none;
-  border-left: 1px dashed var(--nt-border-1);
-}
-
-.tm-tool-btn {
-  display: flex;
+.tm-card-metrics {
+  display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--nt-space-2);
-  width: 100%;
-  padding: calc(var(--nt-space-1) / 2) var(--nt-space-2);
-  border: 1px solid transparent;
-  border-left: 2px solid var(--nt-border-2);
-  border-radius: var(--nt-radius-s);
-  background: transparent;
-  color: var(--nt-text-2);
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
   font-size: var(--nt-fs-micro);
-  text-align: left;
-  cursor: pointer;
 }
 
-.tm-tool-btn--running {
-  border-left-color: var(--nt-run);
+.tm-card-metric {
+  padding: 0 5px;
+  border: 1px solid var(--nt-border-0);
+  border-radius: var(--nt-radius-s);
+  background: var(--nt-data-inset);
+  color: var(--nt-text-2);
+  line-height: 1.5;
 }
 
-.tm-tool-btn--watch {
-  border-left-color: var(--nt-warn);
-}
-
-.tm-tool-btn--alert {
-  border-left-color: var(--nt-danger);
-}
-
-.tm-tool-btn--ok {
-  border-left-color: var(--nt-success);
-}
-
-.tm-tool-btn:hover {
-  background: var(--nt-tile-hover);
-  color: var(--nt-text-0);
-}
-
-.tm-tool-btn--selected {
-  border-color: var(--nt-accent-border);
-  border-left-width: 2px;
-  background: var(--nt-accent-soft);
-  color: var(--nt-text-0);
-}
-
-.tm-tool-btn__name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tm-tool-btn__dur {
-  flex: none;
+.tm-card-state {
+  font-weight: 600;
 }
 
 .tm-text--running {
