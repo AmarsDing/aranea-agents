@@ -178,28 +178,6 @@
       <circle cx="12.8" cy="13.5" r="2" fill="var(--nt-shell)" stroke="currentColor" stroke-width="1.65" />
     </template>
 
-    <!-- 全部展开 -->
-    <template v-else-if="name === 'unfold_more'">
-      <path
-        d="M7 7.2L10 4.2l3 3M7 12.8l3 3 3-3"
-        stroke="currentColor"
-        stroke-width="1.65"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      />
-    </template>
-
-    <!-- 全部收起 -->
-    <template v-else-if="name === 'unfold_less'">
-      <path
-        d="M7 4.4L10 7.4l3-3M7 15.6l3-3 3 3"
-        stroke="currentColor"
-        stroke-width="1.65"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      />
-    </template>
-
     <!-- 雷达巡视 -->
     <template v-else-if="name === 'radar'">
       <circle cx="10" cy="10" r="6.5" stroke="currentColor" stroke-width="1.55" />

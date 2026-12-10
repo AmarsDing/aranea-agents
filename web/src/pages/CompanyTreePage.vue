@@ -25,118 +25,35 @@
           @projects="(stage, event, health) => openProjects(stage, event, '', health)"
         />
 
-        <div class="kb-stage">
-          <section class="kb-canvas kb-glass" :aria-label="t('company.overview.organization')">
-            <p v-if="status === 'error'" class="kb-note kb-note--danger" role="alert">{{ t('company.loadFailed') }}</p>
-            <p v-else-if="status === 'loading'" class="kb-note" role="status">{{ t('company.loading') }}</p>
-            <template v-else>
-              <p v-if="treeStale" class="kb-note kb-note--danger" role="alert">
-                {{ t('company.overview.previousTree') }}
-              </p>
-              <CompanyTree
-                :perspective="perspective"
-                :personal-todo-count="openPersonalTasks.length"
-                :board="board"
-                :now="now"
-                :selected="previewItem?.node ?? selected"
-                :folded="folded"
-                :opened="opened"
-                :active-queue="previewLane"
-                :projects-by-company="companyProjects"
-                :projects-capped="(projectRows?.length ?? 0) >= BOARD_PROJECT_LIMIT"
-                :queue-counts="queueCounts"
-                :partial="partial"
-                @projects="(id, event) => openProjects('', event, id)"
-                @select="onSelect"
-                @queue="togglePreview"
-                @toggle-company="folded = flip(folded, $event)"
-                @toggle-dept="opened = flip(opened, $event)"
-                @context="onNodeContext"
-              />
-            </template>
-          </section>
-
-          <!-- 拓扑画布右侧悬浮竖向磨砂玻璃胶囊工具栏（复刻邮件阅读器 .ml-read__dock 圆润通透毛玻璃与左侧悬停提示） -->
-          <aside class="kb-canvas-dock" role="toolbar" :aria-label="t('company.command.title')">
-            <button
-              type="button"
-              class="kb-dock-btn kb-dock-btn--primary"
-              :aria-label="t('company.command.quickAssign')"
-              @click="openAssign()"
-            >
-              <BoardIcon name="send" :size="18" />
-              <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
-                t('company.command.quickAssign')
-              }}</q-tooltip>
-            </button>
-
-            <button
-              type="button"
-              class="kb-dock-btn"
-              :disabled="!expandableDeptIds.length && folded.size === 0"
-              :aria-label="t('company.command.ctx.expandAllDepts')"
-              @click="expandAllNodes"
-            >
-              <BoardIcon name="unfold_more" :size="18" />
-              <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
-                t('company.command.ctx.expandAllDepts')
-              }}</q-tooltip>
-            </button>
-
-            <button
-              type="button"
-              class="kb-dock-btn"
-              :disabled="opened.size === 0"
-              :aria-label="t('company.command.ctx.collapseAllDepts')"
-              @click="opened = new Set()"
-            >
-              <BoardIcon name="unfold_less" :size="18" />
-              <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
-                t('company.command.ctx.collapseAllDepts')
-              }}</q-tooltip>
-            </button>
-
-            <div class="kb-dock-sep" role="separator" />
-
-            <button
-              type="button"
-              class="kb-dock-btn"
-              :aria-label="t('company.overview.openProjects')"
-              @click="openProjects('', $event)"
-            >
-              <BoardIcon name="folder_open" :size="18" />
-              <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
-                t('company.overview.openProjects')
-              }}</q-tooltip>
-            </button>
-
-            <button
-              type="button"
-              class="kb-dock-btn"
-              :class="riskCount > 0 ? 'kb-dock-btn--warn' : ''"
-              :aria-label="t('company.overview.openRisks')"
-              @click="openRisks"
-            >
-              <BoardIcon name="warning_amber" :size="18" />
-              <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
-                t('company.overview.openRisks')
-              }}</q-tooltip>
-            </button>
-
-            <button
-              type="button"
-              class="kb-dock-btn"
-              :disabled="refreshing"
-              :aria-label="t('company.overview.refresh')"
-              @click="refresh"
-            >
-              <BoardIcon name="refresh" :size="18" :spin="refreshing" />
-              <q-tooltip anchor="center left" self="center right" :offset="[10, 0]">{{
-                t('company.overview.refresh')
-              }}</q-tooltip>
-            </button>
-          </aside>
-        </div>
+        <section class="kb-canvas kb-glass" :aria-label="t('company.overview.organization')">
+          <p v-if="status === 'error'" class="kb-note kb-note--danger" role="alert">{{ t('company.loadFailed') }}</p>
+          <p v-else-if="status === 'loading'" class="kb-note" role="status">{{ t('company.loading') }}</p>
+          <template v-else>
+            <p v-if="treeStale" class="kb-note kb-note--danger" role="alert">
+              {{ t('company.overview.previousTree') }}
+            </p>
+            <CompanyTree
+              :perspective="perspective"
+              :personal-todo-count="openPersonalTasks.length"
+              :board="board"
+              :now="now"
+              :selected="previewItem?.node ?? selected"
+              :folded="folded"
+              :opened="opened"
+              :active-queue="previewLane"
+              :projects-by-company="companyProjects"
+              :projects-capped="(projectRows?.length ?? 0) >= BOARD_PROJECT_LIMIT"
+              :queue-counts="queueCounts"
+              :partial="partial"
+              @projects="(id, event) => openProjects('', event, id)"
+              @select="onSelect"
+              @queue="togglePreview"
+              @toggle-company="folded = flip(folded, $event)"
+              @toggle-dept="opened = flip(opened, $event)"
+              @context="onNodeContext"
+            />
+          </template>
+        </section>
       </div>
 
       <div class="kb-board-side">
@@ -250,7 +167,6 @@ import BoardInspector from '../components/company/BoardInspector.vue';
 import BoardAttention from '../components/company/BoardAttention.vue';
 import type { AttentionItem, AttentionTaskState, Lane } from '../components/company/BoardAttention.vue';
 import BoardCommandSummary from '../components/company/BoardCommandSummary.vue';
-import BoardIcon from '../components/company/BoardIcon.vue';
 import BoardProjects from '../components/company/BoardProjects.vue';
 import BoardOverview from '../components/company/BoardOverview.vue';
 import BoardRisks from '../components/company/BoardRisks.vue';
@@ -732,19 +648,10 @@ const ctxMenu = reactive<{
   target: null,
 });
 
-const expandableDeptIds = computed(() =>
-  board.value.companies.flatMap((c) => c.depts.filter((d) => d.agents.length > 0).map((d) => d.id)),
-);
-
-function expandAllNodes() {
-  folded.value = new Set();
-  opened.value = new Set(expandableDeptIds.value);
-}
-
 function onCanvasContextMenu(event: MouseEvent) {
   if (shouldAllowNativeContextMenu(event)) return;
   event.preventDefault();
-  const allDeptIds = expandableDeptIds.value;
+  const allDeptIds = board.value.companies.flatMap((c) => c.depts.filter((d) => d.agents.length > 0).map((d) => d.id));
   ctxMenu.x = event.clientX;
   ctxMenu.y = event.clientY;
   ctxMenu.title = t('company.command.title');
