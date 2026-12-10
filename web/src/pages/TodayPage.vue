@@ -739,7 +739,7 @@ async function onAccept(row: DelegatedRow) {
   const error = row.officeTaskId
     ? await side.acceptDelegated(row.officeTaskId)
     : row.codingTaskId
-      ? await liveMission.dismissCodingDelegated(row.codingTaskId)
+      ? await liveMission.dismissCodingDelegated(row)
       : '';
   if (error) say(t('today.tasks.saveFailed', { message: error }), true);
   else {

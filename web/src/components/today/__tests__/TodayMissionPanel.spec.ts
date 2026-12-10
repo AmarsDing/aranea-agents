@@ -665,4 +665,55 @@ describe('工作台 · 实时动态任务与多 Agent 检视面板', () => {
     await wrapper.get('[data-test="tm-stop-mission"]').trigger('click');
     expect(wrapper.emitted('stopMission')).toHaveLength(1);
   });
+
+  it('同一对话线程的多轮追问只占一张卡：继续/追问生成的新编码任务归并到原卡，且不再重复出现「任务验收」卡', () => {
+    const t0 = '2026-12-10T09:13:00Z';
+    const t1 = '2026-12-10T09:20:00Z';
+    const t2 = '2026-12-10T09:32:00Z';
+    const rows = classifyDelegated(
+      [
+        { id: 'ct-a', agentKey: 'cli_doubao', prompt: '查看一下今天的邮件', status: 'failed', createdAt: t0, completedAt: t0 },
+        {
+          id: 'ct-b',
+          agentKey: 'cli_doubao',
+          prompt: '继续',
+          status: 'done',
+          createdAt: t1,
+          completedAt: t1,
+          continuedFromTaskId: 'ct-a',
+        },
+        {
+          id: 'ct-c',
+          agentKey: 'cli_doubao',
+          prompt: '汇报当前执行进度、已完成步骤与卡点',
+          status: 'done',
+          createdAt: t2,
+          completedAt: t2,
+          continuedFromTaskId: 'ct-b',
+        },
+      ],
+      new Date('2026-12-10T10:00:00Z'),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 'ct-a', codingTaskId: 'ct-c', title: '查看一下今天的邮件', state: 'review' });
+    expect(rows[0]!.threadTaskIds).toEqual(['ct-a', 'ct-b', 'ct-c']);
+
+    const reviewRow = (id: string): InboxItemRow => ({
+      ...sampleInboxRow,
+      id: `task_review:${id}`,
+      source: 'task_review',
+      title: '继续',
+    });
+    const missions = buildMissionList({
+      inboxRows: [reviewRow('ct-b'), reviewRow('ct-c'), sampleInboxRow],
+      delegatedRows: rows,
+      codingTasks: [],
+      orgBoard: null,
+      agentByKey: new Map(),
+      agentById: new Map(),
+      traces: new Map(),
+    });
+    expect(missions.map((m) => m.id)).toEqual(['del:ct-a', 'inbox:gm_report:run-1']);
+    expect(missions[0]!.agents[0]!.codingTaskId).toBe('ct-c');
+  });
 });

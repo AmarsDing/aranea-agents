@@ -153,7 +153,7 @@ describe('会话中心新建的任务', () => {
     expect(t.anchorId).toBe('rec');
     expect(flat(t).map((e) => e.id)).toEqual(['bridge:c1', 'session:s2']);
     expect(flat(t)[1]!.hand).toBe('【任务】接着做');
-    expect(flat(t)[0]!.hand).toBe('【任务】核对账单');
+    expect(flat(t)[0]!.hand).toBe('核对账单');
   });
 
   it('选了交回什么：最后一位做完 → 等你验收；验收后不再等', () => {

@@ -391,6 +391,21 @@ func (u *Usecase) CodingLineageOf(ctx context.Context, taskID string) (CodingLin
 	return getDoc[CodingLineage](ctx, u.store, kindCodingLineage, taskID)
 }
 
+// RecordCodingLineage 只记来历、不建工作树：在项目目录里直接接着做（没有隔离快照）时也要能串成同一段对话。
+// 已有来历（隔离工作树路径先落的）不覆盖；CommitSHA 留空，工作树准备逻辑据此不会把它当起点。
+func (u *Usecase) RecordCodingLineage(ctx context.Context, taskID, fromTaskID, kind string) error {
+	taskID, fromTaskID = strings.TrimSpace(taskID), strings.TrimSpace(fromTaskID)
+	if taskID == "" || fromTaskID == "" || taskID == fromTaskID {
+		return nil
+	}
+	if _, exists, err := getDoc[CodingLineage](ctx, u.store, kindCodingLineage, taskID); err != nil || exists {
+		return err
+	}
+	return putDoc(ctx, u.store, kindCodingLineage, taskID, CodingLineage{
+		TaskID: taskID, FromTaskID: fromTaskID, Kind: kind, CreatedAt: nowString(),
+	})
+}
+
 // deleteCheckpointRefs 工作树和分支都删掉后清掉它的检查点引用（否则对象永远回收不了）。
 func deleteCheckpointRefs(ctx context.Context, repo, workspaceID string) {
 	items, err := listCheckpointRefs(ctx, repo, workspaceID)

@@ -27,6 +27,7 @@ import { parseKratosApiError } from '../../utils/kratosError';
 import {
   classifyDelegated,
   classifyOfficeDelegated,
+  codingThreadRoots,
   dayBounds,
   sortDelegated,
   type CronNextRun,
@@ -193,8 +194,13 @@ export function useTodaySide(scope: 'all' | 'tasks' = 'all') {
       }
     }
     if (coding.status === 'fulfilled') {
+      // 已挂在工作台交办下的编码任务：它所在的整个对话线程（含后续追问轮次）都归交办卡，不再单独成卡
+      const roots = codingThreadRoots(coding.value);
+      const linkedRoots = new Set([...linkedCodingIds].map((id) => roots.get(id) ?? id));
       const standaloneCoding =
-        linkedCodingIds.size > 0 ? coding.value.filter((ct) => !ct.id || !linkedCodingIds.has(ct.id)) : coding.value;
+        linkedRoots.size > 0
+          ? coding.value.filter((ct) => !ct.id || !linkedRoots.has(roots.get(ct.id) ?? ct.id))
+          : coding.value;
       rows.push(...classifyDelegated(standaloneCoding, new Date()));
     }
     delegated.value = sortDelegated(rows);

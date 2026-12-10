@@ -199,6 +199,8 @@ export type DelegatedRow = {
   situation?: string;
   /** 会话说可以重试上一轮（失败 / 中断时） */
   retryAvailable?: boolean;
+  /** 同一对话线程里的全部编码任务（由旧到新；首个为线程根，末个为当前轮次）。卡片 id 固定取线程根 */
+  threadTaskIds?: string[];
 };
 
 /** 交办任务的最小字段（与 agentbridge CodingTask 同名，便于直接传入）。 */
@@ -213,7 +215,86 @@ export type DelegatedTaskInput = {
   completedAt?: string;
   lastActiveAt?: string;
   reviewStatus?: string;
+  /** 接着哪个任务做的（服务端来历记录） */
+  continuedFromTaskId?: string;
 };
+
+// ——— 编码任务对话线程 ———
+// 在动态任务舱里「追问 / 继续 / 重试」会在后端生成新的编码任务（每轮一次执行），但对用户来说仍是同一段对话：
+// 按来历链（continuedFromTaskId，及前端兜底重派时记下的本地关联）把它们归并成一个线程，一个线程只占一张卡。
+const THREAD_LINK_STORAGE_KEY = 'aranea.codingThreadLinks.v1';
+const THREAD_LINK_MAX = 400;
+
+function loadThreadLinks(): Record<string, string> {
+  try {
+    const raw = globalThis.localStorage?.getItem(THREAD_LINK_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 记下「新一轮任务 → 上一轮任务」的关联（前端兜底重派、或服务端未落来历时使用）。 */
+export function rememberCodingThreadLink(childTaskId: string, parentTaskId: string): void {
+  const child = childTaskId.trim();
+  const parent = parentTaskId.trim();
+  if (!child || !parent || child === parent) return;
+  try {
+    const links = loadThreadLinks();
+    links[child] = parent;
+    const keys = Object.keys(links);
+    if (keys.length > THREAD_LINK_MAX) {
+      for (const k of keys.slice(0, keys.length - THREAD_LINK_MAX)) delete links[k];
+    }
+    globalThis.localStorage?.setItem(THREAD_LINK_STORAGE_KEY, JSON.stringify(links));
+  } catch {
+    /* 存储不可用时只依赖服务端来历 */
+  }
+}
+
+/** 每个任务所属线程的根任务 id（沿来历链向上追溯到已加载范围内最早的一轮）。 */
+export function codingThreadRoots(tasks: readonly DelegatedTaskInput[]): Map<string, string> {
+  const links = loadThreadLinks();
+  const known = new Set(tasks.map((t) => t.id ?? '').filter(Boolean));
+  const parentOf = (id: string): string => {
+    const t = tasks.find((x) => x.id === id);
+    return (t?.continuedFromTaskId ?? '').trim() || links[id] || '';
+  };
+  const out = new Map<string, string>();
+  for (const id of known) {
+    let cur = id;
+    const seen = new Set<string>([cur]);
+    for (let depth = 0; depth < 32; depth += 1) {
+      const p = parentOf(cur);
+      if (!p || seen.has(p)) break;
+      seen.add(p);
+      cur = p;
+    }
+    out.set(id, cur);
+  }
+  return out;
+}
+
+/** 把编码任务按对话线程分组，组内由旧到新排列。 */
+export function groupCodingThreads<T extends DelegatedTaskInput>(tasks: readonly T[]): Array<{ rootId: string; tasks: T[] }> {
+  const roots = codingThreadRoots(tasks);
+  const groups = new Map<string, T[]>();
+  for (const t of tasks) {
+    const id = t.id ?? '';
+    if (!id) continue;
+    const root = roots.get(id) ?? id;
+    const list = groups.get(root) ?? [];
+    list.push(t);
+    groups.set(root, list);
+  }
+  const out: Array<{ rootId: string; tasks: T[] }> = [];
+  for (const [rootId, list] of groups) {
+    list.sort((a, b) => (parseMs(a.createdAt) || 0) - (parseMs(b.createdAt) || 0));
+    out.push({ rootId, tasks: list });
+  }
+  return out;
+}
 
 const ACTIVE = new Set(['dispatched', 'running', 'awaiting_approval', 'cancelling']);
 /** 失败或待验收的任务只在这个窗口内算「还在我手上」，更早的不再占版面。 */
@@ -247,9 +328,14 @@ function cleanCodingTitle(task: DelegatedTaskInput): string {
 export function classifyDelegated(tasks: readonly DelegatedTaskInput[], now: Date): DelegatedRow[] {
   const nowMs = now.getTime();
   const out: DelegatedRow[] = [];
-  for (const task of tasks) {
+  // 一个对话线程只出一行：状态看最新一轮，标题取线程里第一句有意义的原始要求，卡片 id 固定为线程根
+  for (const thread of groupCodingThreads(tasks)) {
+    const task = thread.tasks[thread.tasks.length - 1]!;
     const id = task.id ?? '';
     if (!id) continue;
+    const threadTitle =
+      thread.tasks.map((t) => cleanCodingTitle(t)).find((title) => title && !isShortFollowUp(title)) ||
+      cleanCodingTitle(task);
     const status = task.status ?? '';
     const reviewed = Boolean(task.reviewStatus);
     let state: DelegatedState | null = null;
@@ -265,8 +351,8 @@ export function classifyDelegated(tasks: readonly DelegatedTaskInput[], now: Dat
     }
     if (!state) continue;
     out.push({
-      id,
-      title: cleanCodingTitle(task),
+      id: thread.rootId,
+      title: threadTitle,
       agentKey: task.agentKey ?? '',
       state,
       at,
@@ -274,9 +360,18 @@ export function classifyDelegated(tasks: readonly DelegatedTaskInput[], now: Dat
       officeTaskId: '',
       detail: '',
       codingTaskId: id,
+      threadTaskIds: thread.tasks.map((t) => t.id ?? '').filter(Boolean),
     });
   }
   return sortDelegated(out);
+}
+
+function isShortFollowUp(title: string): boolean {
+  const clean = title.replace(/^\[Follow-up\]\s*/i, '').trim();
+  return (
+    clean.length <= 4 ||
+    /^(继续|重试|再试一次|接着做|继续执行|重新执行|汇报当前执行进度.*|continue|retry)$/i.test(clean)
+  );
 }
 
 /** 卡住的最前，其次待验收，再进行中；同态按时间新到旧。 */

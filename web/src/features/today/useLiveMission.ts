@@ -50,6 +50,8 @@ import { parseKratosApiError } from '../../utils/kratosError';
 import { randomUUID } from '../../utils/uuid';
 import type { InboxItemRow } from '../approval/api';
 import type { DelegatedRow } from './logic';
+import { rememberCodingThreadLink } from './logic';
+import { extractUserPrompt } from '../conversations/model';
 import {
   applyMissionTraces,
   buildBaseMissionList,
@@ -74,6 +76,36 @@ const TRACE_TTL_IDLE_MS = 30_000;
 const TRACE_TTL_RUNNING_MS = 5_000;
 const INSPECT_DEBOUNCE_MS = 60;
 const TRACE_LOADING_DELAY_MS = 120;
+
+/** 线程中已结束的前几轮：每轮一条「我」的要求 + 一条工具的结论（由旧到新）。 */
+function threadRoundTurns(tasks: readonly CodingTask[], speaker: string): MissionChatTurn[] {
+  const sorted = [...tasks].sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
+  const out: MissionChatTurn[] = [];
+  for (const t of sorted) {
+    const parsed = extractUserPrompt(t.prompt ?? '');
+    const ask = (parsed.userText || parsed.headline).trim();
+    if (ask) {
+      out.push({
+        id: `ct-prompt:${t.id ?? ''}`,
+        role: 'user',
+        speaker: 'Me',
+        content: ask.slice(0, 600),
+        createdAt: t.createdAt ?? '',
+      });
+    }
+    const reply = (t.summary || t.error || '').trim();
+    if (reply) {
+      out.push({
+        id: `ct-reply:${t.id ?? ''}`,
+        role: 'assistant',
+        speaker,
+        content: reply.slice(0, 4000),
+        createdAt: t.completedAt || t.lastActiveAt || t.createdAt || '',
+      });
+    }
+  }
+  return out;
+}
 
 export function useLiveMission(opts: {
   inboxRows: Ref<InboxItemRow[]>;
@@ -312,12 +344,24 @@ export function useLiveMission(opts: {
       inflightKeys.add(key);
       beginTraceLoading(key, seq, traces.value.has(key));
       try {
-        const [detail, events] = await Promise.all([
+        const priorIds = (target.threadTaskIds ?? []).filter((id) => id && id !== target.codingTaskId).slice(-8);
+        const [detail, events, priorTasks] = await Promise.all([
           getCodingTask(target.codingTaskId, { skipErrorNotify: true }).catch(() => null),
           listCodingTaskEvents(target.codingTaskId, 0, 80).catch(() => []),
+          Promise.all(
+            priorIds.map((id) =>
+              codingTasks.value.find((c) => c.id === id)
+                ? Promise.resolve(codingTasks.value.find((c) => c.id === id)!)
+                : getCodingTask(id, { skipErrorNotify: true }).catch(() => null),
+            ),
+          ),
         ]);
         traceFetchedAt.set(key, Date.now());
-        putTrace(key, codingEventsToTrace(detail, events));
+        const snap = codingEventsToTrace(detail, events);
+        // 同一对话线程的前几轮：按时间顺序把「我的要求 + 工具的结论」接在当前轮之前，同一个聊天框里连续阅读
+        const earlier = threadRoundTurns(priorTasks.filter((t): t is CodingTask => Boolean(t)), target.displayName);
+        if (earlier.length > 0) snap.messages = [...earlier, ...(snap.messages ?? [])];
+        putTrace(key, snap);
       } finally {
         inflightKeys.delete(key);
         endTraceLoading(key);
@@ -453,6 +497,7 @@ export function useLiveMission(opts: {
         requestId: randomUUID(),
       });
       if (contRes.task?.id) {
+        rememberCodingThreadLink(contRes.task.id, codingTaskId);
         if (contRes.task.status === 'failed' || contRes.task.status === 'cancelled') {
           return {
             ok: false,
@@ -499,6 +544,7 @@ export function useLiveMission(opts: {
       if (!dispRes.task?.id) {
         return { ok: false, newTask: null, message: opts.t('today.mission.noCodingProject') };
       }
+      rememberCodingThreadLink(dispRes.task.id, codingTaskId);
       if (dispRes.task.status === 'failed' || dispRes.task.status === 'cancelled') {
         return {
           ok: false,
@@ -1552,7 +1598,14 @@ export function useLiveMission(opts: {
             listCodingTaskEvents(ct.id, 0, 80).catch(() => []),
           ]);
           traceFetchedAt.set(key, Date.now());
-          putTrace(key, codingEventsToTrace(detail, events));
+          const snap = codingEventsToTrace(detail, events);
+          // 保留同一线程前几轮已拼好的对话（只刷新当前轮次的过程与回复）
+          const curRoundIds = new Set([`ct-prompt:${ct.id}`, `ct-reply:${ct.id}`]);
+          const earlier = (traces.value.get(key)?.messages ?? []).filter(
+            (m) => (m.id.startsWith('ct-prompt:') || m.id.startsWith('ct-reply:')) && !curRoundIds.has(m.id),
+          );
+          if (earlier.length > 0) snap.messages = [...earlier, ...(snap.messages ?? [])];
+          putTrace(key, snap);
         } finally {
           inflightKeys.delete(key);
         }
@@ -1604,15 +1657,21 @@ export function useLiveMission(opts: {
     return { ok: false, message: opts.t('today.mission.steerUnsupported') };
   }
 
-  async function dismissCodingDelegated(codingTaskId: string): Promise<string> {
-    if (!codingTaskId) return '';
+  async function dismissCodingDelegated(row: DelegatedRow): Promise<string> {
+    const ids = [...new Set([...(row.threadTaskIds ?? []), row.codingTaskId ?? ''].filter(Boolean))];
+    if (ids.length === 0) return '';
+    // 验收整条对话线程：最新一轮验收失败才报错，前几轮（可能已验收过）失败忽略
+    const latest = row.codingTaskId || ids[ids.length - 1]!;
     try {
-      await reviewCodingTask(codingTaskId, 'approve');
-      await refreshNow();
-      return '';
+      await reviewCodingTask(latest, 'approve');
     } catch (err: unknown) {
       return parseKratosApiError(err).message;
     }
+    await Promise.all(
+      ids.filter((id) => id !== latest).map((id) => reviewCodingTask(id, 'approve').catch(() => undefined)),
+    );
+    await refreshNow();
+    return '';
   }
 
   async function refreshNow(): Promise<void> {

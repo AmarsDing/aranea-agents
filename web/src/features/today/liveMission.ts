@@ -100,6 +100,8 @@ export interface MissionAgentNode {
   streamLines: string[];
   /** 编码任务挂起的权限门审批 ID（用于原位批准或拒绝） */
   pendingApprovalId?: string;
+  /** 同一对话线程的全部编码任务（由旧到新）；codingTaskId 始终指向最新一轮 */
+  threadTaskIds?: string[];
   /** 仅存放真实工具/命令/权限门调用，不塞汇报理由占位项 */
   tools: MissionToolSpan[];
   /** 与该 Agent 的实时内嵌对话记录 */
@@ -963,7 +965,12 @@ function resolveMergedTrace(
 
 function mergeTurnLists(base: readonly MissionChatTurn[], overlay: readonly MissionChatTurn[]): MissionChatTurn[] {
   const out = [...base];
+  const persistedUser = new Set(base.filter((m) => m.role === 'user').map((m) => m.content.trim()));
+  let afterPersistedUser = false;
   for (const turn of overlay) {
+    if (turn.role === 'user') afterPersistedUser = persistedUser.has(turn.content.trim());
+    // 这一轮已经由服务端落库（真实提问 + 过程 + 回复都在），本地乐观占位/回执不再追加
+    if (afterPersistedUser && turn.role === 'assistant' && turn.id.startsWith('p-')) continue;
     const dup = out.some(
       (existing) =>
         existing.id === turn.id ||
@@ -971,7 +978,7 @@ function mergeTurnLists(base: readonly MissionChatTurn[], overlay: readonly Miss
     );
     if (!dup) out.push(turn);
   }
-  return out.slice(-16);
+  return out.slice(-24);
 }
 
 function applyTraceToAgent(
@@ -1144,7 +1151,8 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
       id: agentNodeId,
       agentId: resolved.id,
       sessionId: activeSid,
-      codingTaskId: coding?.id ?? '',
+      codingTaskId: coding?.id || del.codingTaskId || '',
+      threadTaskIds: del.threadTaskIds,
       rawKey: byIdHit?.key || rawKey,
       displayName: resolved.name,
       deptName: '',
@@ -1251,7 +1259,17 @@ export function buildBaseMissionList(input: BuildBaseMissionTreeInput): BaseMiss
   }
 
   // 2. 统一收件箱事项（公司事项挂载「总经理 + 关键部门主管」呈现清晰多 Agent 拓扑，绝不混入无关叶节点或裸 ID）
+  // 编码任务的「任务验收」事项如果已由对应的对话线程卡承载（卡片右下 ✓ 即验收），不再重复成卡
+  const threadOwnedCodingIds = new Set<string>();
+  for (const del of input.delegatedRows) {
+    if (del.codingTaskId) threadOwnedCodingIds.add(del.codingTaskId);
+    for (const tid of del.threadTaskIds ?? []) threadOwnedCodingIds.add(tid);
+  }
   for (const row of input.inboxRows) {
+    if (row.source === 'task_review') {
+      const nativeId = row.id.startsWith(`${row.source}:`) ? row.id.slice(row.source.length + 1) : row.id;
+      if (threadOwnedCodingIds.has(nativeId)) continue;
+    }
     const missionId = `inbox:${row.id}`;
     const ctx = parseInboxContext(row.context_json);
     const company = findMatchingCompanyIndexed(companyIndex, ctx.companyId, row.agent_key, row.title);

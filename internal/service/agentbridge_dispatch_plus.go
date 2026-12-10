@@ -699,11 +699,18 @@ func (s *AgentBridgeService) ContinueTask(ctx context.Context, in ContinueInput)
 	if in.RequestID == "" || in.Actor == "" {
 		officeID = "" // 关联表只在带请求号的派单事务里写
 	}
-	return s.dispatchCodingInput(ctx, agentbridge.DispatchInput{
+	res, err := s.dispatchCodingInput(ctx, agentbridge.DispatchInput{
 		SessionID: from.SessionID, AgentKey: agentKey, ProjectQuery: projectName, Prompt: brief,
 		Origin: orDefaultString(from.Origin, "workbench"), RequestID: in.RequestID, RequestActor: in.Actor,
 		OfficeTaskID: officeID, ContinueFrom: start, CheckpointLabel: prompt,
 	}, continueNote(mode, fromName, toName, cpLabel))
+	if err == nil && start == nil && res != nil && res.Task != nil && !res.Replayed {
+		// 项目目录模式没有隔离快照，也要记下来历：动态任务舱与会话中心据此把多轮追问串成同一段对话
+		if lerr := fl.RecordCodingLineage(ctx, res.Task.ID, from.ID, mode); lerr != nil {
+			s.lg.Warn("record coding lineage failed", loggateway.Str("task_id", res.Task.ID), loggateway.Err(lerr))
+		}
+	}
+	return res, err
 }
 
 func orDefaultString(v, d string) string {
