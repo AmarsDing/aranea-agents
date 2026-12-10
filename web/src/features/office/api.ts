@@ -1018,8 +1018,9 @@ export async function listOfficeTasks(
   limit = 50,
   source: '' | 'delegate' | 'note' = '',
   projectId = '',
+  options?: { skipErrorNotify?: boolean },
 ): Promise<OfficeTaskRow[]> {
-  const res = await createOfficeMailService().ListOfficeTasks({
+  const res = await createOfficeMailService(options).ListOfficeTasks({
     status,
     limit,
     source: source || undefined,

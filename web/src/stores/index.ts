@@ -5,7 +5,6 @@ import { store } from 'quasar/wrappers';
 export default store(() => createPinia());
 
 export { useAppStore } from './app';
-export { useContentInboxStore, useReviewQueueStore, useOpportunityBoardStore, useSourcingBoardStore } from './mvp';
 export { useAuthStore } from './auth';
 export { useAgentsPageStore, useAgentDetailStore } from './agents';
 export { useAgentsCatalogStore } from './agents/catalog';
@@ -53,5 +52,4 @@ export { useSkillIntelligenceStore } from './skillIntelligence';
 export { useSkillEvolutionStore } from './skillEvolution';
 export { useSelfImprovementStore } from './selfImprovement';
 export { useCompanionStore } from './companion';
-export { useEcommerceLoopStore } from './ecommerce-loop';
 export { useAttentionStore } from './usage/attention';

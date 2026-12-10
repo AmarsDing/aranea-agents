@@ -99,7 +99,7 @@ type ServiceRegistry struct {
 	// Fleet 是 Harness 多任务运行台（/v1/fleet/*，复刻 Orca：worktree + agent 终端
 	// + diff 批注 + 编排 + 自动化）。
 	Fleet *service.FleetService
-	// Board 是看板总览的常驻只读聚合（/v1/ceoboard/org-graph、/v1/ceoboard/company，
+	// Board 是看板总览的常驻只读聚合（/v1/ceoboard/org-graph，
 	// 不跟驾驶舱运行时开关；03-看板 §14）。
 	Board *service.BoardService
 }

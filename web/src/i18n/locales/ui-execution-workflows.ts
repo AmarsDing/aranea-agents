@@ -356,6 +356,7 @@ export const uiExecutionWorkflowsZh = {
     tools: {
       title: 'CLI 工具',
       install: '安装',
+      dispatch: '派活',
       quickInstall: '一键装到',
       pathUnchanged: '，不改系统 PATH',
       openToSignIn: '点「打开」在当前 worktree 里启动，按提示登录，每家一次',
@@ -1102,6 +1103,7 @@ export const uiExecutionWorkflowsEn = {
     tools: {
       title: 'CLI tools',
       install: 'Install',
+      dispatch: 'Assign',
       quickInstall: 'Install in',
       pathUnchanged: '. The system PATH stays the same.',
       openToSignIn: 'Select Open to start the tool in this worktree. Follow the sign-in prompt once per provider.',

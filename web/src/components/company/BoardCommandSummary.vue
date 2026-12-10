@@ -1,22 +1,75 @@
 <template>
   <div class="kb-command-summary">
-    <div class="kb-command-top">
-      <header class="kb-command-brand">
-        <img class="kb-command-orb" src="/assets/board-command-core.png" alt="" width="64" height="64" />
-        <div>
-          <h1>{{ t('company.command.title') }}</h1>
-          <nav class="kb-brand-shortcuts" :aria-label="t('company.command.shortcuts')">
-            <button type="button" @click="emit('projects', '', $event)">{{ t('company.command.projectLink') }}</button>
-            <button type="button" @click="emit('organization')">{{ t('company.command.orgLink') }}</button>
-            <button type="button" @click="emit('waiting', $event)">{{ t('company.command.todoLink') }}</button>
-            <router-link :to="{ name: 'ecommerce-loop' }">{{ t('company.command.businessLink') }}</router-link>
-          </nav>
-        </div>
+    <!-- 单行玻璃指挥工具栏（AGENTS.md §6 #19/#20：操作同排右对齐不折行，说明收敛为 18px 感叹号 Tooltip） -->
+    <header class="kb-toolbar kb-glass">
+      <div class="kb-toolbar__brand">
+        <span class="kb-toolbar__orb" aria-hidden="true">
+          <img src="/assets/board-command-core.png" alt="" width="24" height="24" />
+        </span>
+        <h1 class="kb-toolbar__title">{{ t('company.command.title') }}</h1>
+        <AppHintTip :text="t('company.command.titleHint')" />
+      </div>
+
+      <div
+        class="kb-lens-track"
+        role="radiogroup"
+        :aria-label="t('company.command.perspectiveLabel')"
+      >
+        <button
+          v-for="lens in COMMAND_PERSPECTIVES"
+          :key="lens.id"
+          type="button"
+          role="radio"
+          class="kb-lens-pill"
+          :class="[`kb-tone--${lens.tone}`, { 'kb-lens-pill--active': perspective === lens.id }]"
+          :aria-checked="perspective === lens.id"
+          @click="emit('update:perspective', lens.id)"
+        >
+          <q-icon :name="lens.icon" size="16px" aria-hidden="true" />
+          <span>{{ t(`company.command.perspectives.${lens.id}`) }}</span>
+          <q-tooltip :delay="350">{{ t(`company.command.perspectiveHints.${lens.id}`) }}</q-tooltip>
+        </button>
+      </div>
+
+      <div class="kb-toolbar__actions">
+        <button
+          type="button"
+          class="kb-act-pill"
+          :class="hasRisks ? 'kb-act-pill--alert' : ''"
+          :aria-label="t('company.overview.openRisks')"
+          @click="emit('risks', $event)"
+        >
+          <q-icon name="warning_amber" size="16px" aria-hidden="true" />
+          <span>{{ t('company.command.quickRisks') }}</span>
+          <b class="kb-mono">{{ riskValue }}</b>
+        </button>
+
+        <button
+          type="button"
+          class="kb-act-pill"
+          :aria-label="t('company.overview.openProjects')"
+          @click="emit('projects', '', $event)"
+        >
+          <q-icon name="folder_open" size="16px" aria-hidden="true" />
+          <span>{{ t('company.command.quickProjects') }}</span>
+          <b class="kb-mono">{{ projectValue(rows.length) }}</b>
+        </button>
+
+        <button
+          type="button"
+          class="kb-act-pill kb-act-pill--primary"
+          @click="emit('assign')"
+        >
+          <q-icon name="send" size="16px" aria-hidden="true" />
+          <span>{{ t('company.command.quickAssign') }}</span>
+        </button>
+
         <q-btn
           flat
           round
           dense
           icon="refresh"
+          class="kb-toolbar__icon-btn"
           :loading="refreshing"
           :aria-label="t('company.overview.refresh')"
           @click="emit('refresh')"
@@ -25,49 +78,83 @@
             updatedAt ? t('company.overview.updated', { at: updatedAt }) : t('company.overview.refresh')
           }}</q-tooltip>
         </q-btn>
-      </header>
-
-      <div class="kb-command-kpis kb-board-glass" :aria-label="t('company.command.projectMetrics')">
-        <button
-          v-for="metric in kpis"
-          :key="metric.id"
-          type="button"
-          :class="`kb-command-kpi kb-tone--${metric.tone}`"
-          @click="metric.id === 'risks' ? emit('risks', $event) : emit('projects', metric.stage, $event)"
-        >
-          <span class="kb-command-icon"><q-icon :name="metric.icon" size="20px" /></span>
-          <span class="kb-command-kpi__copy">
-            <span>{{ t(`company.command.${metric.id}`) }}</span>
-            <strong class="kb-mono">{{ metric.value }}</strong>
-          </span>
-        </button>
       </div>
-
-      <router-link
-        class="kb-command-quota kb-board-glass"
-        :to="{ name: 'usage-events' }"
-        :title="quota ? t('company.overview.monthlyQuota') : t('usageTelemetry.budgetNone')"
-      >
-        <span class="kb-command-quota__title"
-          ><q-icon name="layers" size="20px" />{{ t('company.command.quota') }}</span
-        >
-        <strong class="kb-mono">{{ quota ? money(quota.total_spent_micro_usd) : '—' }}</strong>
-        <span v-if="quota" class="kb-mono"> / {{ money(quota.total_cap_micro_usd) }}</span>
-        <div class="kb-command-track" aria-hidden="true"><i :style="{ width: `${quotaRatio}%` }" /></div>
-      </router-link>
-    </div>
+    </header>
 
     <p v-if="projectStatus === 'error'" class="kb-command-error" role="alert">
       {{ t(projects ? 'company.overview.previousProjects' : 'company.overview.projectUnavailable') }}
     </p>
-    <div class="kb-command-analysis">
-      <section class="kb-command-card kb-board-glass" aria-labelledby="kb-health-heading">
-        <h2 id="kb-health-heading">{{ t('company.command.health') }}</h2>
+
+    <!-- 五维经营与 AI 核心指标矩阵（每面板标题栏 34px 水平齐平，--nt-text-0 主指标 ≤ 1 组） -->
+    <div class="kb-bento">
+      <!-- 1. 老板视角：经营、成本与预算 -->
+      <BoardGlassCard
+        :title="t('company.command.execCard')"
+        heading-id="kb-exec-heading"
+        icon="account_balance"
+        tone="accent"
+        :hint="t('company.command.execHint')"
+        :focused="perspective === 'executive'"
+        class="kb-bento__card"
+      >
+        <template #actions>
+          <router-link
+            class="kb-card-link"
+            :to="{ name: 'usage-events' }"
+            :aria-label="t('company.overview.openUsage')"
+          >
+            <q-icon name="open_in_new" size="15px" />
+          </router-link>
+        </template>
+        <div class="kb-metric-hero">
+          <strong class="kb-command-primary kb-mono">{{ monthSpendLabel }}</strong>
+          <span class="kb-metric-sub kb-mono">{{
+            quota ? t('company.command.budgetCap', { cap: money(quota.total_cap_micro_usd) }) : t('company.command.budgetUnset')
+          }}</span>
+        </div>
+        <div class="kb-command-track" aria-hidden="true">
+          <i :style="{ width: `${quota ? quotaRatio : spendActivityRatio}%` }" />
+        </div>
+        <div class="kb-metric-foot">
+          <span>
+            {{ t('company.command.todaySpend') }}
+            <b class="kb-mono">{{ todaySpendLabel }}</b>
+          </span>
+          <span class="kb-mono" :class="healthyCompanyCount < board.companies.length ? 'kb-text--warn' : ''">
+            {{
+              treeReady
+                ? t('company.command.healthyCompanies', { ok: healthyCompanyCount, total: board.companies.length })
+                : '—'
+            }}
+          </span>
+        </div>
+      </BoardGlassCard>
+
+      <!-- 2. 项目负责人视角：项目健康度与排期偏差 -->
+      <BoardGlassCard
+        :title="t('company.command.health')"
+        heading-id="kb-health-heading"
+        icon="donut_large"
+        tone="success"
+        :hint="t('company.command.healthHint')"
+        :focused="perspective === 'project'"
+        class="kb-bento__card"
+      >
+        <template #actions>
+          <button
+            v-if="blockedCount > 0"
+            type="button"
+            class="kb-mini-tag kb-mini-tag--warn kb-mono"
+            @click="emit('update:perspective', 'project')"
+          >
+            {{ t('company.command.laggingProjects', { n: blockedCount }) }}
+          </button>
+        </template>
         <div class="kb-command-health">
           <div class="kb-command-donut" :style="healthStyle">
             <div class="kb-command-donut__center">
-              <strong class="kb-mono">{{ health.total ? percent(health.onTrack / health.total) : '—' }}</strong
-              ><small>{{ t('company.command.healthyShare') }}</small>
+              <strong class="kb-mono">{{ activePool.length ? percent(health.onTrack / activePool.length) : '—' }}</strong>
+              <small>{{ t('company.command.healthyShare') }}</small>
             </div>
           </div>
           <div class="kb-command-legend">
@@ -78,88 +165,146 @@
               :class="`kb-tone--${entry.tone}`"
               @click="emit('projects', '', $event, entry.key)"
             >
-              <i aria-hidden="true" /><span>{{ t(`projects.health.${entry.key}`) }}</span>
+              <i aria-hidden="true" />
+              <span>{{ t(`projects.health.${entry.key}`) }}</span>
               <b class="kb-mono">{{ projects ? entry.value : '—' }}</b>
-              <small v-if="health.total" class="kb-mono">{{ percent(entry.value / health.total) }}</small>
             </button>
           </div>
         </div>
-      </section>
-      <section class="kb-command-card kb-board-glass" aria-labelledby="kb-progress-heading">
-        <h2 id="kb-progress-heading">{{ t('company.command.taskProgress') }}</h2>
-        <strong class="kb-command-primary kb-mono">{{ taskTotal ? percent(taskDone / taskTotal) : '—' }}</strong>
+      </BoardGlassCard>
+
+      <!-- 3. 项目产出与交付趋势（立项/结项 + 任务与里程碑达成） -->
+      <BoardGlassCard
+        :title="t('company.command.taskProgress')"
+        heading-id="kb-progress-heading"
+        icon="trending_up"
+        tone="run"
+        :hint="t('company.command.outputHint')"
+        :focused="perspective === 'executive' || perspective === 'project'"
+        class="kb-bento__card"
+      >
+        <template #actions>
+          <span class="kb-mini-meta kb-mono">
+            {{ t('company.command.created') }} {{ projects ? number(trend.createdTotal) : '—' }} ·
+            {{ t('company.command.completed') }} {{ projects ? number(trend.doneTotal) : '—' }}
+          </span>
+        </template>
+        <div class="kb-output-split">
+          <div class="kb-output-main">
+            <strong class="kb-command-primary kb-mono">{{ taskTotal ? percent(taskDone / taskTotal) : '—' }}</strong>
+            <div class="kb-command-track" aria-hidden="true">
+              <i :style="{ width: taskTotal ? percent(taskDone / taskTotal) : '0%' }" />
+            </div>
+          </div>
+          <div
+            v-if="projects"
+            class="kb-command-trend"
+            role="img"
+            :aria-label="t('company.command.trendDescription', { created: trend.createdTotal, done: trend.doneTotal })"
+          >
+            <OverviewSparkline :points="trend.created" :scale-max="trend.max" smooth />
+            <OverviewSparkline :points="trend.done" :scale-max="trend.max" smooth />
+            <q-tooltip>{{ t('company.command.trendWindow') }}</q-tooltip>
+          </div>
+        </div>
+        <div class="kb-metric-foot">
+          <span>
+            {{ t('company.command.tasksCompleted') }}
+            <b class="kb-mono">{{ projects ? `${number(taskDone)}/${number(taskTotal)}` : '—' }}</b>
+          </span>
+          <span>
+            {{ t('company.command.milestonesCompleted') }}
+            <b class="kb-mono">{{ projects ? `${number(milestoneDone)}/${number(milestoneTotal)}` : '—' }}</b>
+          </span>
+        </div>
+      </BoardGlassCard>
+
+      <!-- 4. 管理者视角：组织工作负载与人员效率 -->
+      <BoardGlassCard
+        :title="t('company.command.resources')"
+        heading-id="kb-resource-heading"
+        icon="groups"
+        tone="run"
+        :hint="t('company.command.resourcesHint')"
+        :focused="perspective === 'manager'"
+        class="kb-bento__card"
+      >
+        <template #actions>
+          <button
+            type="button"
+            class="kb-card-link"
+            :aria-label="t('company.command.managerView')"
+            @click="emit('update:perspective', 'manager')"
+          >
+            <q-icon name="tune" size="15px" />
+          </button>
+        </template>
+        <div class="kb-metric-hero">
+          <strong class="kb-command-primary kb-mono">
+            {{ treeReady && board.me.agentCount ? percent(board.me.activeToday / board.me.agentCount) : '—' }}
+          </strong>
+          <span class="kb-metric-sub kb-mono">
+            {{ treeReady ? `${number(board.me.activeToday)} / ${number(board.me.agentCount)}` : '—' }}
+          </span>
+        </div>
         <div class="kb-command-track" aria-hidden="true">
-          <i :style="{ width: taskTotal ? percent(taskDone / taskTotal) : '0%' }" />
-        </div>
-        <span class="kb-command-caption">{{ t('company.command.tasksCompleted') }}</span>
-        <span class="kb-command-caption kb-mono">{{
-          projects ? `${number(taskDone)} / ${number(taskTotal)}` : '—'
-        }}</span>
-      </section>
-      <section class="kb-command-card kb-board-glass" aria-labelledby="kb-trend-heading">
-        <h2 id="kb-trend-heading">{{ t('company.command.deliveryTrend') }}</h2>
-        <div class="kb-command-trend__legend">
-          <span
-            >{{ t('company.command.created') }}
-            <b class="kb-mono">{{ projects ? number(trend.createdTotal) : '—' }}</b></span
-          >
-          <span
-            >{{ t('company.command.completed') }}
-            <b class="kb-mono">{{ projects ? number(trend.doneTotal) : '—' }}</b></span
-          >
-          <small class="kb-trend-bucket">{{ t('company.command.bucketLabel') }}</small>
-        </div>
-        <div
-          v-if="projects"
-          class="kb-command-trend"
-          role="img"
-          :aria-label="t('company.command.trendDescription', { created: trend.createdTotal, done: trend.doneTotal })"
-        >
-          <OverviewSparkline :points="trend.created" :scale-max="trend.max" smooth />
-          <OverviewSparkline :points="trend.done" :scale-max="trend.max" smooth />
-          <q-tooltip>{{ t('company.command.trendWindow') }}</q-tooltip>
-        </div>
-        <p v-else class="kb-command-caption">
-          {{ t(projectStatus === 'loading' ? 'company.overview.reading' : 'company.overview.missing') }}
-        </p>
-      </section>
-      <section class="kb-command-card kb-board-glass" aria-labelledby="kb-resource-heading">
-        <h2 id="kb-resource-heading">{{ t('company.command.resources') }}</h2>
-        <dl class="kb-command-resources">
-          <div>
-            <dt><q-icon name="groups" size="20px" />{{ t('company.command.assigned') }}</dt>
-            <dd class="kb-mono">{{ treeReady ? number(board.me.agentCount) : '—' }}</dd>
-          </div>
-          <div>
-            <dt><q-icon name="bolt" size="20px" />{{ t('company.command.activeRate') }}</dt>
-            <dd class="kb-mono">
-              {{ treeReady && board.me.agentCount ? percent(board.me.activeToday / board.me.agentCount) : '—' }}
-            </dd>
-          </div>
-        </dl>
-        <div class="kb-command-track kb-command-track--resource" aria-hidden="true">
           <i
             :style="{
               width: treeReady && board.me.agentCount ? percent(board.me.activeToday / board.me.agentCount) : '0%',
             }"
           />
         </div>
-      </section>
-      <section class="kb-command-card kb-command-value kb-board-glass" aria-labelledby="kb-value-heading">
-        <h2 id="kb-value-heading">{{ t('company.command.commercial') }}</h2>
-        <component :is="commercialPath ? 'router-link' : 'div'" class="kb-commercial-main" :to="commercialPath">
-          <q-icon name="insights" size="24px" />
-          <strong class="kb-command-primary kb-mono">{{ commercial ? number(commercial.value) : '—' }}</strong>
-          <q-icon v-if="commercialPath" name="chevron_right" size="16px" />
-        </component>
-        <span class="kb-command-caption">{{
-          t(
-            commercial?.id === 'review_approved_today'
-              ? 'company.overview.approvedToday'
-              : 'company.overview.openOpportunities',
-          )
-        }}</span>
-      </section>
+        <div class="kb-metric-foot">
+          <span>
+            {{ t('company.command.inFlightWork') }}
+            <b class="kb-mono">{{ treeReady ? number(inFlightTotal) : '—' }}</b>
+          </span>
+          <span :class="constrainedDeptCount > 0 ? 'kb-text--warn' : ''">
+            {{ t('company.command.hotDepts') }}
+            <b class="kb-mono">{{ treeReady ? number(constrainedDeptCount) : '—' }}</b>
+          </span>
+        </div>
+      </BoardGlassCard>
+
+      <!-- 5. AI 系统视角：Token 消耗与执行质量 -->
+      <BoardGlassCard
+        :title="t('company.command.aiCard')"
+        heading-id="kb-ai-heading"
+        icon="auto_awesome"
+        tone="ai"
+        :hint="t('company.command.aiHint')"
+        :focused="perspective === 'ai'"
+        class="kb-bento__card"
+      >
+        <template #actions>
+          <router-link
+            class="kb-card-link"
+            :to="{ name: 'usage-events' }"
+            :aria-label="t('company.overview.openUsage')"
+          >
+            <q-icon name="open_in_new" size="15px" />
+          </router-link>
+        </template>
+        <div class="kb-metric-hero">
+          <strong class="kb-command-primary kb-mono">{{ todayTokensLabel }}</strong>
+          <span class="kb-metric-sub kb-mono">
+            {{ t('company.command.monthTokens') }} {{ monthTokensLabel }}
+          </span>
+        </div>
+        <div class="kb-command-track kb-command-track--ai" aria-hidden="true">
+          <i :style="{ width: `${successRatePct}%` }" />
+        </div>
+        <div class="kb-metric-foot">
+          <span>
+            {{ t('company.overview.modelSuccess') }}
+            <b class="kb-mono">{{ successRateLabel }}</b>
+          </span>
+          <span>
+            {{ t('company.overview.latency') }}
+            <b class="kb-mono">{{ latencyLabel }}</b>
+          </span>
+        </div>
+      </BoardGlassCard>
     </div>
   </div>
 </template>
@@ -167,75 +312,94 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
+import AppHintTip from '../common/AppHintTip.vue';
 import OverviewSparkline from '../overview/OverviewSparkline.vue';
-import type { CompanySnapshot } from '../../features/ceoboard/types';
-import { businessMetric, businessDrill } from '../../features/company/commandFacts';
+import BoardGlassCard from './BoardGlassCard.vue';
+import {
+  COMMAND_PERSPECTIVES,
+  type CommandPerspective,
+  type DeptWorkloadSummary,
+  type ProjectVarianceRow,
+} from '../../features/company/commandFacts';
 import type { Board } from '../../features/company/tree';
 import { money } from '../../features/company/tree';
 import { BOARD_PROJECT_LIMIT, type TreeStatus } from '../../features/company/useCompanyTree';
-import type { OfficeProjectHealth, OfficeProjectRow, OfficeProjectStage } from '../../features/office/types';
-import type { UsageQuotaDashboard } from '../../features/usage/types';
+import type { OfficeProjectHealth, OfficeProjectStage } from '../../features/office/types';
+import { formatCompactCount, formatLatencyMs } from '../../features/usage/moneyFormat';
+import type { ModelUsageOverview, UsageQuotaDashboard } from '../../features/usage/types';
 
 const props = defineProps<{
-  business?: CompanySnapshot;
+  perspective: CommandPerspective;
   board: Board;
   treeReady: boolean;
   updatedAt?: string;
-  projects?: readonly OfficeProjectRow[];
+  projects?: readonly ProjectVarianceRow[];
   projectStatus: TreeStatus;
+  deptWorkloads: readonly DeptWorkloadSummary[];
   riskValue: string | number;
   now: Date;
   quota?: UsageQuotaDashboard;
+  telemetry?: ModelUsageOverview;
   refreshing: boolean;
 }>();
+
 const emit = defineEmits<{
+  'update:perspective': [value: CommandPerspective];
   refresh: [];
-  organization: [];
-  waiting: [event: MouseEvent];
+  assign: [];
   risks: [event: MouseEvent];
   projects: [stage: OfficeProjectStage | '', event: MouseEvent, health?: OfficeProjectHealth];
 }>();
+
 const { t, locale } = useI18n();
-const commercial = computed(
-  () => businessMetric(props.business, 'opportunity_open') ?? businessMetric(props.business, 'review_approved_today'),
-);
-const commercialPath = computed(() => businessDrill(commercial.value?.drill?.path));
 const number = (value: number) => new Intl.NumberFormat(locale.value).format(value);
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 const projectValue = (n: number) =>
   props.projects ? `${number(n)}${props.projects.length >= BOARD_PROJECT_LIMIT ? '+' : ''}` : '—';
+
+const hasRisks = computed(() => {
+  if (typeof props.riskValue === 'number') return props.riskValue > 0;
+  return props.riskValue !== '0' && props.riskValue !== '—';
+});
+
 const rows = computed(() => props.projects ?? []);
+const activePool = computed(() => rows.value.filter((row) => row.stage !== 'completed'));
 const completed = computed(() => rows.value.filter((row) => row.stage === 'completed' && Date.parse(row.completed_at)));
-const monthComplete = computed(
-  () =>
-    completed.value.filter((row) => {
-      const at = new Date(row.completed_at);
-      return at.getFullYear() === props.now.getFullYear() && at.getMonth() === props.now.getMonth();
-    }).length,
+const blockedCount = computed(() => activePool.value.filter((row) => row.is_blocked).length);
+
+const healthyCompanyCount = computed(() => props.board.companies.filter((c) => c.state !== 'attention').length);
+const inFlightTotal = computed(
+  () => props.board.me.loop.running + props.board.me.loop.review + props.board.me.loop.stuck,
 );
-const kpis = computed(() => [
-  { id: 'total', icon: 'folder', tone: 'accent', stage: '' as const, value: projectValue(rows.value.length) },
-  {
-    id: 'active',
-    icon: 'play_circle',
-    tone: 'run',
-    stage: 'active' as const,
-    value: projectValue(rows.value.filter((row) => row.stage === 'active').length),
-  },
-  { id: 'risks', icon: 'warning_amber', tone: 'danger', stage: '' as const, value: props.riskValue },
-  {
-    id: 'closedMonth',
-    icon: 'check_circle',
-    tone: 'success',
-    stage: 'completed' as const,
-    value: projectValue(monthComplete.value),
-  },
-]);
+const constrainedDeptCount = computed(
+  () => props.deptWorkloads.filter((d) => d.loadLevel === 'blocked' || d.loadLevel === 'busy').length,
+);
+
+const monthSpendLabel = computed(() => {
+  if (props.quota) return money(props.quota.total_spent_micro_usd);
+  if (props.telemetry) return money(props.telemetry.month.total_cost_micro_usd);
+  return '—';
+});
+const todaySpendLabel = computed(() => {
+  if (props.telemetry) return money(props.telemetry.today.total_cost_micro_usd);
+  return props.treeReady ? money(props.board.me.costMicro) : '—';
+});
+const quotaRatio = computed(() =>
+  props.quota?.total_cap_micro_usd
+    ? Math.min(100, Math.max(0, (100 * props.quota.total_spent_micro_usd) / props.quota.total_cap_micro_usd))
+    : 0,
+);
+const spendActivityRatio = computed(() => {
+  const monthCost = props.telemetry?.month.total_cost_micro_usd ?? 0;
+  const todayCost = props.telemetry?.today.total_cost_micro_usd ?? 0;
+  if (monthCost <= 0) return 0;
+  return Math.min(100, Math.max(8, Math.round((todayCost / monthCost) * 100)));
+});
+
 const health = computed(() => ({
-  total: rows.value.length,
-  onTrack: rows.value.filter((row) => row.effective_health === 'on_track').length,
-  atRisk: rows.value.filter((row) => row.effective_health === 'at_risk').length,
-  delayed: rows.value.filter((row) => row.effective_health === 'delayed').length,
+  onTrack: activePool.value.filter((row) => row.effective_health === 'on_track').length,
+  atRisk: activePool.value.filter((row) => row.effective_health === 'at_risk').length,
+  delayed: activePool.value.filter((row) => row.effective_health === 'delayed').length,
 }));
 const healthEntries = computed(
   () =>
@@ -246,17 +410,40 @@ const healthEntries = computed(
     ] as const,
 );
 const healthStyle = computed(() => {
-  const { onTrack, atRisk, total } = health.value;
+  const total = activePool.value.length;
   if (!total) return undefined;
-  return { '--kb-healthy': percent(onTrack / total), '--kb-concern': percent((onTrack + atRisk) / total) };
+  return {
+    '--kb-healthy': percent(health.value.onTrack / total),
+    '--kb-concern': percent((health.value.onTrack + health.value.atRisk) / total),
+  };
 });
+
 const taskTotal = computed(() => rows.value.reduce((sum, row) => sum + row.task_total, 0));
 const taskDone = computed(() => rows.value.reduce((sum, row) => sum + row.task_done, 0));
-const quotaRatio = computed(() =>
-  props.quota?.total_cap_micro_usd
-    ? Math.min(100, Math.max(0, (100 * props.quota.total_spent_micro_usd) / props.quota.total_cap_micro_usd))
-    : 0,
+const milestoneTotal = computed(() => rows.value.reduce((sum, row) => sum + row.milestone_total, 0));
+const milestoneDone = computed(() => rows.value.reduce((sum, row) => sum + row.milestone_done, 0));
+
+const todayTokensLabel = computed(() => {
+  if (props.telemetry) return formatCompactCount(props.telemetry.today.total_tokens);
+  return props.treeReady ? formatCompactCount(props.board.me.tokens) : '—';
+});
+const monthTokensLabel = computed(() =>
+  props.telemetry ? formatCompactCount(props.telemetry.month.total_tokens) : '—',
 );
+const successRatePct = computed(() => {
+  const calls = props.telemetry?.today.call_count ?? 0;
+  if (!calls) return 0;
+  return Math.min(100, Math.max(0, Math.round((props.telemetry?.today.success_rate ?? 0) * 100)));
+});
+const successRateLabel = computed(() => {
+  const usage = props.telemetry?.today;
+  if (!usage || !usage.call_count) return '—';
+  return `${(usage.success_rate * 100).toFixed(1)}%`;
+});
+const latencyLabel = computed(() => {
+  const usage = props.telemetry?.today;
+  return usage?.call_count && usage.avg_latency_ms > 0 ? formatLatencyMs(usage.avg_latency_ms) : '—';
+});
 
 const trend = computed(() => {
   const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;

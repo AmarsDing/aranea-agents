@@ -2,10 +2,8 @@
 //
 // GET /v1/ceoboard/org-graph：一次返回 我 → 公司（含总经理 Agent）→ 部门 → Agent，
 // 口径与前端 web/src/features/company/tree.ts 一致（纯函数在 biz/ceoboard/orggraph）。
-// GET /v1/ceoboard/company：电商经营快照（bizview，只读主库）。
 //
-// 两条都是只读 JSON BFF，挂在常驻的 BoardService 上，不跟驾驶舱运行时（ceoboard 配置段）
-// 开关——驾驶舱关着时经营快照原来会 404（§14.1）。
+// 只读 JSON BFF，挂在常驻的 BoardService 上，不跟驾驶舱运行时（ceoboard 配置段）开关。
 //
 // 装载照 inbox_sources.go 的做法：进程内复用各领域既有的 service 读方法，租户隔离照旧；
 // 对应 RPC 登记了权限码的来源（定时任务 system.cron、用量 usage.read）在这里同码过闸。
@@ -31,10 +29,8 @@ import (
 	usagev1 "aranea-agents/api/kratos/usage/v1"
 	"aranea-agents/internal/biz"
 	"aranea-agents/internal/biz/agentbridge"
-	"aranea-agents/internal/biz/ceoboard/bizview"
 	"aranea-agents/internal/biz/ceoboard/orggraph"
 	"aranea-agents/internal/biz/inbox"
-	"aranea-agents/internal/workspace"
 	"aranea-agents/pkg/auth"
 	loggateway "aranea-agents/pkg/loggateway"
 
@@ -42,9 +38,8 @@ import (
 )
 
 const (
-	orgGraphTimeout        = 8 * time.Second
-	companySnapshotTimeout = 6 * time.Second
-	orgGraphCacheTTL       = 10 * time.Second
+	orgGraphTimeout  = 8 * time.Second
+	orgGraphCacheTTL = 10 * time.Second
 	orgGraphAgentPg        = 500
 	orgGraphFetch          = 100
 	// shortcut: 今日用量只取花费前 200 个 Agent（接口上限）；今天跑过的超过 200 个再分页。
@@ -75,7 +70,6 @@ type BoardDeps struct {
 	Sessions *SessionV2Service
 	Cron     *biz.CronUsecase
 	Usage    *UsageService
-	Biz      *bizview.Builder
 }
 
 // BoardService 承载看板总览的只读聚合接口。
@@ -166,29 +160,6 @@ func orgGraphCacheKey(ctx context.Context) string {
 		return strconv.FormatInt(a.UserID, 10) + "|" + a.EffectiveWorkspaceID()
 	}
 	return "-"
-}
-
-// CompanyViewHTTP 是 GET /v1/ceoboard/company 的处理函数（电商经营快照）。
-func (s *BoardService) CompanyViewHTTP(w http.ResponseWriter, r *http.Request) {
-	if !boardViewAllowed(r) {
-		writeCeoboardHTTPError(w, http.StatusForbidden, "ceoboard.view required")
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), companySnapshotTimeout)
-	defer cancel()
-	if principal, ok := auth.FromContext(ctx); ok && principal != nil {
-		ctx = workspace.WithContext(ctx, principal.EffectiveWorkspaceID())
-	}
-	snap, err := s.deps.Biz.Build(ctx)
-	if err != nil {
-		s.lg.Error("ceoboard company snapshot failed", loggateway.Err(err), loggateway.Domain(ceoboardDomain))
-		writeCeoboardHTTPError(w, http.StatusServiceUnavailable, "business data temporarily unavailable")
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(snap)
 }
 
 // Load 按调用方身份读全部来源并拼成整张图（不走缓存；总经理巡视也用它）。

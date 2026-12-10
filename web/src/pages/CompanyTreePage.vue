@@ -1,25 +1,31 @@
 <template>
-  <q-page class="app-standard-page kb-page kb-preview-page" @keydown.esc="onEscape" @contextmenu="onContextMenu">
-    <div class="kb-preview-layout">
+  <q-page
+    class="app-standard-page kb-page kb-command-page"
+    @keydown.esc="onEscape"
+    @contextmenu="onCanvasContextMenu"
+  >
+    <div class="kb-command-layout">
       <div class="kb-board-main">
         <BoardCommandSummary
+          v-model:perspective="perspective"
           :board="board"
           :tree-ready="status === 'ok'"
           :updated-at="status === 'ok' ? updatedAt : undefined"
           :projects="projectRows"
           :project-status="projects.status.value"
+          :dept-workloads="deptWorkloads"
           :risk-value="riskCountLabel"
           :now="now"
           :quota="quota"
-          :business="business.data.value"
+          :telemetry="telemetry.data.value"
           :refreshing="refreshing"
           @refresh="refresh"
-          @waiting="togglePreview('waiting', $event)"
-          @organization="focusOrganization"
+          @assign="openAssign()"
           @risks="openRisks"
           @projects="(stage, event, health) => openProjects(stage, event, '', health)"
         />
-        <section class="kb-canvas kb-board-glass" :aria-label="t('company.overview.organization')">
+
+        <section class="kb-canvas kb-glass" :aria-label="t('company.overview.organization')">
           <p v-if="status === 'error'" class="kb-note kb-note--danger" role="alert">{{ t('company.loadFailed') }}</p>
           <p v-else-if="status === 'loading'" class="kb-note" role="status">{{ t('company.loading') }}</p>
           <template v-else>
@@ -27,6 +33,8 @@
               {{ t('company.overview.previousTree') }}
             </p>
             <CompanyTree
+              :perspective="perspective"
+              :personal-todo-count="openPersonalTasks.length"
               :board="board"
               :now="now"
               :selected="previewItem?.node ?? selected"
@@ -42,14 +50,16 @@
               @queue="togglePreview"
               @toggle-company="folded = flip(folded, $event)"
               @toggle-dept="opened = flip(opened, $event)"
+              @context="onNodeContext"
             />
           </template>
         </section>
       </div>
+
       <div class="kb-board-side">
         <BoardAttention
           v-if="status === 'ok' && previewLane"
-          class="kb-board-glass"
+          class="kb-glass"
           :lane="previewLane"
           :items="queueItems[previewLane]"
           :active="previewItem"
@@ -69,37 +79,42 @@
         />
         <BoardInspector
           v-else-if="status === 'ok' && selected"
-          class="kb-board-glass"
           :board="board"
           :selected="selected"
           :now="now"
           :signals="signals"
+          :projects-by-company="companyProjects"
           :partial="partial"
           @close="close"
           @select="onSelect"
         />
         <BoardOverview
           v-show="status !== 'ok' || (!selected && !previewLane)"
+          :perspective="perspective"
           :board="board"
           :tree-status="status"
-          :business="business.data.value"
-          :business-status="business.status.value"
           :partial="partial"
           :now="now"
-          :waiting="queueItems.waiting"
+          :waiting-count="queueCounts.waiting"
           :review-count="queueCounts.review"
+          :personal-todo-total="openPersonalTasks.length"
+          :personal-actions="personalActions"
           :stuck="queueItems.stuck"
           :risk-value="riskCountLabel"
-          :risk-projects="riskProjects"
+          :projects="projectRows ?? []"
+          :dept-workloads="deptWorkloads"
+          :signals="signals"
           :telemetry="telemetry.data.value"
           :telemetry-status="telemetry.status.value"
           @risks="openRisks"
           @queue="togglePreview"
-          @signal="showSignal"
           @item="openAttentionItem"
+          @select-node="focusTreeNode"
+          @assign-followup="onAssignFollowup"
         />
       </div>
     </div>
+
     <BoardProjects
       v-model="projectsOpen"
       :companies="board.companies"
@@ -111,6 +126,7 @@
       :initial-health="projectHealth"
       @close="restoreProjectFocus"
     />
+
     <BoardRisks
       v-model="riskOpen"
       :stuck="status === 'ok' ? queueCounts.stuck : undefined"
@@ -118,38 +134,55 @@
       :projects="riskProjects"
       :project-status="projects.status.value"
       :signals="signals"
-      :business-status="business.status.value"
       @close="restoreRiskFocus"
       @queue="openRiskQueue"
-      @signal="showSignal"
+      @select-node="focusTreeNode"
     />
-    <BoardRiskAction v-if="actionSignal" :signal="actionSignal" @close="closeSignal" />
+
+    <!-- 自定义业务右键菜单（AGENTS.md §6 #18：拦截原生右键，按公司/部门/Agent/画布定制快捷操作） -->
+    <AppContextMenu
+      :visible="ctxMenu.visible"
+      :x="ctxMenu.x"
+      :y="ctxMenu.y"
+      :title="ctxMenu.title"
+      :meta="ctxMenu.meta"
+      :items="ctxMenu.items"
+      @select="onCtxSelect"
+      @close="ctxMenu.visible = false"
+    />
   </q-page>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
+import AppContextMenu, { type AppContextMenuItem } from '../components/common/AppContextMenu.vue';
 import { decideInboxItem, isConflictError } from '../features/approval/api';
 import { getCodingTask, type CodingTask } from '../features/coding/api';
+import { openAssign } from '../features/conversations/assign';
 import { createAgentBridgeService } from '../services';
 import BoardInspector from '../components/company/BoardInspector.vue';
 import BoardAttention from '../components/company/BoardAttention.vue';
 import type { AttentionItem, AttentionTaskState, Lane } from '../components/company/BoardAttention.vue';
 import BoardCommandSummary from '../components/company/BoardCommandSummary.vue';
 import BoardProjects from '../components/company/BoardProjects.vue';
-import { groupCompanyProjects } from '../features/company/commandFacts';
-import type { OfficeProjectHealth, OfficeProjectStage } from '../features/office/types';
 import BoardOverview from '../components/company/BoardOverview.vue';
-import BoardRiskAction from '../components/company/BoardRiskAction.vue';
-import type { OpsAnomaly } from '../features/ceoboard/types';
 import BoardRisks from '../components/company/BoardRisks.vue';
-import CompanyTree from '../components/company/CompanyTree.vue';
+import CompanyTree, { type TreeContextEvent } from '../components/company/CompanyTree.vue';
 import { shouldAllowNativeContextMenu } from '../composables/useContextMenuGuard';
 import { attentionQuery, readAttentionLocation, type AttentionTab } from '../features/company/attentionLocation';
+import {
+  buildEnterpriseSignals,
+  buildPersonalActions,
+  computeProjectVariance,
+  groupCompanyProjects,
+  summarizeDepartmentWorkloads,
+  type CommandPerspective,
+} from '../features/company/commandFacts';
 import { BOARD_PROJECT_LIMIT, useCompanyTree } from '../features/company/useCompanyTree';
+import type { OfficeProjectHealth, OfficeProjectStage } from '../features/office/types';
 import { evaluateProjectView } from '../features/projects/model';
 import { isForbiddenApiError, parseKratosApiError } from '../utils/kratosError';
 
@@ -159,12 +192,16 @@ const $q = useQuasar();
 const { t, locale } = useI18n();
 const router = useRouter();
 const route = useRoute();
-const { status, partial, nowIso, board, signals, refresh, refreshing, treeStale, business, projects, telemetry } =
+
+const perspective = ref<CommandPerspective>('all');
+
+const { status, partial, nowIso, board, refresh, refreshing, treeStale, projects, personalTasks, telemetry } =
   useCompanyTree();
 const now = computed(() => new Date(nowIso.value));
 const updatedAt = computed(() =>
   new Intl.DateTimeFormat(locale.value, { dateStyle: 'short', timeStyle: 'short' }).format(now.value),
 );
+
 const riskOpen = ref(false);
 let riskTrigger: HTMLElement | null = null;
 let projectTrigger: HTMLElement | null = null;
@@ -172,60 +209,75 @@ const projectsOpen = ref(false);
 const projectStage = ref<OfficeProjectStage | ''>('');
 const projectCompany = ref('');
 const projectHealth = ref<OfficeProjectHealth | ''>('');
+
 const quota = computed(() => {
   const data = telemetry.data.value?.quota_dashboard;
   return data && data.total_cap_micro_usd > 0 ? data : undefined;
 });
+
 const projectRows = computed(() =>
-  projects.data.value
-    ?.filter((project) => project.company_id)
-    .map((project) => evaluateProjectView(project, now.value)),
+  projects.data.value?.map((project) => computeProjectVariance(evaluateProjectView(project, now.value), now.value)),
 );
 const companyProjects = computed(() => groupCompanyProjects(projectRows.value));
+const deptWorkloads = computed(() => summarizeDepartmentWorkloads(board.value));
+
+const openPersonalTasks = computed(() =>
+  (personalTasks.data.value ?? []).filter((task) => task.status !== 'done' && !task.assignee_kind),
+);
+
 const riskProjects = computed(() =>
   (projectRows.value ?? []).filter(
-    (project) => project.stage !== 'completed' && project.effective_health !== 'on_track',
+    (project) => project.stage !== 'completed' && (project.effective_health !== 'on_track' || project.is_blocked),
   ),
 );
-const riskCount = computed(() => queueCounts.value.stuck + riskProjects.value.length + signals.value.length);
+
+const signals = computed(() =>
+  buildEnterpriseSignals({
+    board: board.value,
+    projects: projectRows.value ?? [],
+    telemetry: telemetry.data.value,
+    labels: {
+      projectDelayed: (name, days) =>
+        days > 0
+          ? t('company.command.signals.projectDelayed', { name, days })
+          : t('company.command.signals.projectDelayedNoDays', { name }),
+      projectAtRisk: (name, dev) =>
+        t('company.command.signals.projectAtRisk', {
+          name,
+          dev: dev !== null && dev < 0 ? `（${t('company.command.deviationLag', { n: Math.abs(dev) })}）` : '',
+        }),
+      agentFailed: (company, dept, count) =>
+        t('company.command.signals.agentFailed', { company, dept, count }),
+      budgetHigh: (pct) => t('company.command.signals.budgetHigh', { pct }),
+      modelFailures: (count) => t('company.command.signals.modelFailures', { count }),
+      gmAttention: (company, text) => t('company.command.signals.gmAttention', { company, text }),
+    },
+  }),
+);
+
+const riskCount = computed(() => queueCounts.value.stuck + signals.value.length);
 const riskCountLabel = computed(() => {
   const incomplete =
     status.value !== 'ok' ||
     treeStale.value ||
     partial.value.includes('delegated') ||
-    business.status.value !== 'ok' ||
     projects.status.value !== 'ok' ||
     (projects.data.value?.length ?? 0) >= BOARD_PROJECT_LIMIT;
   return incomplete ? (riskCount.value ? `${riskCount.value}+` : '—') : riskCount.value;
 });
 
-function focusOrganization() {
-  document.querySelector<HTMLElement>('.kb-preview-identity')?.focus();
-}
-
-function onContextMenu(event: MouseEvent) {
-  if (!shouldAllowNativeContextMenu(event)) event.preventDefault();
-}
-
 function onEscape(event: KeyboardEvent) {
   if (event.defaultPrevented) return;
+  if (ctxMenu.visible) {
+    ctxMenu.visible = false;
+    return;
+  }
   if (previewLane.value) void closePreview();
   else if (selected.value) close();
 }
 
-const actionSignal = ref<OpsAnomaly>();
-let signalTrigger: HTMLElement | null = null;
-function showSignal(signal: OpsAnomaly, event?: Event) {
-  signalTrigger = (event?.currentTarget as HTMLElement | null) ?? riskTrigger;
-  actionSignal.value = signal;
-}
-function closeSignal() {
-  actionSignal.value = undefined;
-  void nextTick(() => signalTrigger?.focus());
-}
-
 function openRisks(event: Event) {
-  riskTrigger = event.currentTarget as HTMLElement;
+  riskTrigger = (event.currentTarget as HTMLElement | null) ?? null;
   riskOpen.value = true;
 }
 
@@ -237,7 +289,7 @@ function openProjects(
 ) {
   projectCompany.value = company;
   projectHealth.value = health;
-  projectTrigger = event.currentTarget as HTMLElement;
+  projectTrigger = (event.currentTarget as HTMLElement | null) ?? null;
   projectStage.value = stage;
   projectsOpen.value = true;
 }
@@ -250,9 +302,26 @@ function restoreProjectFocus() {
   projectTrigger?.focus();
 }
 
+function onAssignFollowup(seedTitle: string) {
+  openAssign({ to: 'spirit', prompt: seedTitle });
+}
+
 /** '' = 右侧检视关着；me / co:<id> / dept:<coId>:<deptId> / agent:<coId>:<deptId>:<agentId> */
 const selected = ref('');
 let trigger: HTMLElement | null = null;
+
+function focusTreeNode(selector: string) {
+  if (previewLane.value) void navigatePreview(null);
+  const parts = selector.split(':');
+  const coId = parts[1];
+  const deptId = parts[2];
+  if (coId && folded.value.has(coId)) folded.value = flip(folded.value, coId);
+  if (deptId && parts[0] === 'agent' && !opened.value.has(deptId)) {
+    opened.value = flip(opened.value, deptId);
+  }
+  selected.value = selector;
+}
+
 const attentionLocation = computed(() => readAttentionLocation(route.query));
 const previewLane = computed(() => {
   const { lane, item } = attentionLocation.value;
@@ -292,6 +361,7 @@ const attentionTaskState = ref<AttentionTaskState>('idle');
 const attentionRefresh = ref(0);
 const decidingAttention = ref(false);
 let previewTrigger: HTMLElement | null = null;
+
 const queueItems = computed(() => {
   const items: Record<Lane, AttentionItem[]> = { waiting: [], running: [], stuck: [], review: [] };
   const seen = new Set<string>();
@@ -355,12 +425,22 @@ const queueItems = computed(() => {
       .sort((a, b) => a.at.localeCompare(b.at)),
   };
 });
+
 const queueCounts = computed(() => ({
   waiting: queueItems.value.waiting.length,
   running: queueItems.value.running.length,
   stuck: queueItems.value.stuck.length,
   review: queueItems.value.review.length,
 }));
+
+const personalActions = computed(() =>
+  buildPersonalActions({
+    waiting: queueItems.value.waiting,
+    review: queueItems.value.review,
+    personalTasks: openPersonalTasks.value,
+    now: now.value,
+  }),
+);
 
 watch(
   [codingId, attentionRefresh],
@@ -405,7 +485,7 @@ async function closePreview() {
 
 function togglePreview(lane: Lane, event?: Event) {
   if (previewLane.value === lane) {
-    closePreview();
+    void closePreview();
     return;
   }
   previewTrigger = (event?.currentTarget ?? document.activeElement) as HTMLElement | null;
@@ -501,7 +581,6 @@ function revealPreview(item: AttentionItem) {
 function onSelect(id: string) {
   if (previewLane.value) void navigatePreview(null);
   if (!selected.value) trigger = document.activeElement as HTMLElement | null;
-  // 再点一次同一个节点就关上
   if (selected.value === id) close();
   else selected.value = id;
 }
@@ -513,7 +592,7 @@ function close() {
   void nextTick(() => back?.isConnected && back.focus());
 }
 
-// ——— 收放：公司收起部门、部门展开 Agent（本机记住，读写失败不影响使用） ———
+// ——— 收放：公司收起部门、部门展开 Agent（本机持久化） ———
 function loadFold(): { folded: string[]; opened: string[] } {
   try {
     const raw = JSON.parse(localStorage.getItem(FOLD_KEY) ?? '{}') as { folded?: unknown; opened?: unknown };
@@ -546,7 +625,223 @@ watch([folded, opened], () => {
   try {
     localStorage.setItem(FOLD_KEY, JSON.stringify({ folded: [...folded.value], opened: [...opened.value] }));
   } catch {
-    // 存不了不影响收放
+    // 忽略存储限制
   }
 });
+
+// ——— 自定义业务右键菜单（AGENTS.md §6 #18） ———
+const ctxMenu = reactive<{
+  visible: boolean;
+  x: number;
+  y: number;
+  title: string;
+  meta: string;
+  items: AppContextMenuItem[];
+  target: Omit<TreeContextEvent, 'event'> | null;
+}>({
+  visible: false,
+  x: 0,
+  y: 0,
+  title: '',
+  meta: '',
+  items: [],
+  target: null,
+});
+
+function onCanvasContextMenu(event: MouseEvent) {
+  if (shouldAllowNativeContextMenu(event)) return;
+  event.preventDefault();
+  const allDeptIds = board.value.companies.flatMap((c) => c.depts.filter((d) => d.agents.length > 0).map((d) => d.id));
+  ctxMenu.x = event.clientX;
+  ctxMenu.y = event.clientY;
+  ctxMenu.title = t('company.command.title');
+  ctxMenu.meta = t('company.overview.companyCount', { n: board.value.companies.length });
+  ctxMenu.target = null;
+  ctxMenu.items = [
+    { key: 'refresh', label: t('company.command.ctx.refreshBoard'), icon: 'refresh' },
+    {
+      key: 'expand-all',
+      label: t('company.command.ctx.expandAllDepts'),
+      icon: 'unfold_more',
+      disabled: allDeptIds.length === 0,
+    },
+    {
+      key: 'collapse-all',
+      label: t('company.command.ctx.collapseAllDepts'),
+      icon: 'unfold_less',
+      disabled: opened.value.size === 0,
+    },
+    { key: 'projects', label: t('company.command.ctx.openAllProjects'), icon: 'folder_open', dividerBefore: true },
+    { key: 'risks', label: t('company.command.ctx.openAllRisks'), icon: 'warning_amber' },
+    { key: 'org', label: t('company.command.ctx.orgSettings'), icon: 'account_tree', dividerBefore: true },
+  ];
+  ctxMenu.visible = true;
+}
+
+function onNodeContext(payload: TreeContextEvent) {
+  const { kind, companyId, deptId, agentId, event } = payload;
+  ctxMenu.x = event.clientX;
+  ctxMenu.y = event.clientY;
+  ctxMenu.target = { kind, companyId, deptId, agentId };
+
+  if (kind === 'co' && companyId) {
+    const co = board.value.companies.find((c) => c.id === companyId);
+    if (!co) return;
+    const isFolded = folded.value.has(co.id);
+    ctxMenu.title = co.name;
+    ctxMenu.meta = `${co.activeToday}/${co.agentCount} Agent`;
+    ctxMenu.items = [
+      { key: 'inspect', label: t('company.command.ctx.inspect'), icon: 'visibility' },
+      { key: 'co-projects', label: t('company.command.ctx.companyProjects'), icon: 'folder_open' },
+      {
+        key: 'toggle-co',
+        label: t(isFolded ? 'company.command.ctx.unfoldCompany' : 'company.command.ctx.foldCompany'),
+        icon: isFolded ? 'unfold_more' : 'unfold_less',
+      },
+      { key: 'assign-lead', label: t('company.command.ctx.assignLead'), icon: 'send', dividerBefore: true },
+      ...(co.ceo ? [{ key: 'chat-lead', label: t('company.command.ctx.chatLead'), icon: 'forum' }] : []),
+      { key: 'org', label: t('company.command.ctx.orgSettings'), icon: 'account_tree', dividerBefore: true },
+    ];
+    ctxMenu.visible = true;
+    return;
+  }
+
+  if (kind === 'dept' && companyId && deptId) {
+    const co = board.value.companies.find((c) => c.id === companyId);
+    const dept = co?.depts.find((d) => d.id === deptId);
+    if (!co || !dept) return;
+    const isOpened = opened.value.has(dept.id);
+    ctxMenu.title = dept.name;
+    ctxMenu.meta = `${co.name} · ${dept.activeToday}/${dept.agentCount}`;
+    ctxMenu.items = [
+      { key: 'inspect', label: t('company.command.ctx.inspect'), icon: 'visibility' },
+      ...(dept.agents.length
+        ? [
+            {
+              key: 'toggle-dept',
+              label: t(isOpened ? 'company.command.ctx.foldDept' : 'company.command.ctx.unfoldDept'),
+              icon: isOpened ? 'unfold_less' : 'unfold_more',
+            },
+          ]
+        : []),
+      { key: 'assign-lead', label: t('company.command.ctx.assignLead'), icon: 'send', dividerBefore: true },
+      ...(dept.lead ? [{ key: 'chat-lead', label: t('company.command.ctx.chatLead'), icon: 'forum' }] : []),
+    ];
+    ctxMenu.visible = true;
+    return;
+  }
+
+  if (kind === 'agent' && companyId && deptId && agentId) {
+    const co = board.value.companies.find((c) => c.id === companyId);
+    const dept = co?.depts.find((d) => d.id === deptId);
+    const ag = dept?.agents.find((a) => a.id === agentId);
+    if (!co || !dept || !ag) return;
+    ctxMenu.title = ag.name;
+    ctxMenu.meta = `${co.name} · ${dept.name}`;
+    ctxMenu.items = [
+      { key: 'inspect', label: t('company.command.ctx.inspect'), icon: 'visibility' },
+      { key: 'chat-agent', label: t('company.command.ctx.openChat'), icon: 'forum', dividerBefore: true },
+      { key: 'assign-agent', label: t('company.command.ctx.assignAgent'), icon: 'send' },
+      { key: 'agent-settings', label: t('company.command.ctx.agentSettings'), icon: 'tune', dividerBefore: true },
+    ];
+    ctxMenu.visible = true;
+    return;
+  }
+
+  // kind === 'me'
+  ctxMenu.title = t('company.overview.myDesk');
+  ctxMenu.meta = t('company.overview.companyCount', { n: board.value.companies.length });
+  ctxMenu.items = [
+    { key: 'inspect', label: t('company.command.ctx.inspect'), icon: 'visibility' },
+    { key: 'projects', label: t('company.command.ctx.openAllProjects'), icon: 'folder_open' },
+    { key: 'risks', label: t('company.command.ctx.openAllRisks'), icon: 'warning_amber' },
+    { key: 'refresh', label: t('company.command.ctx.refreshBoard'), icon: 'refresh', dividerBefore: true },
+  ];
+  ctxMenu.visible = true;
+}
+
+function onCtxSelect(key: string) {
+  const target = ctxMenu.target;
+  if (key === 'refresh') {
+    void refresh();
+    return;
+  }
+  if (key === 'expand-all') {
+    folded.value = new Set();
+    opened.value = new Set(
+      board.value.companies.flatMap((c) => c.depts.filter((d) => d.agents.length > 0).map((d) => d.id)),
+    );
+    return;
+  }
+  if (key === 'collapse-all') {
+    opened.value = new Set();
+    return;
+  }
+  if (key === 'projects') {
+    projectCompany.value = '';
+    projectStage.value = '';
+    projectHealth.value = '';
+    projectsOpen.value = true;
+    return;
+  }
+  if (key === 'risks') {
+    riskOpen.value = true;
+    return;
+  }
+  if (key === 'org') {
+    void router.push('/settings/organization');
+    return;
+  }
+  if (!target) return;
+
+  if (key === 'inspect') {
+    if (target.kind === 'co' && target.companyId) focusTreeNode(`co:${target.companyId}`);
+    else if (target.kind === 'dept' && target.companyId && target.deptId)
+      focusTreeNode(`dept:${target.companyId}:${target.deptId}`);
+    else if (target.kind === 'agent' && target.companyId && target.deptId && target.agentId)
+      focusTreeNode(`agent:${target.companyId}:${target.deptId}:${target.agentId}`);
+    else focusTreeNode('me');
+    return;
+  }
+  if (key === 'co-projects' && target.companyId) {
+    projectCompany.value = target.companyId;
+    projectStage.value = '';
+    projectHealth.value = '';
+    projectsOpen.value = true;
+    return;
+  }
+  if (key === 'toggle-co' && target.companyId) {
+    folded.value = flip(folded.value, target.companyId);
+    return;
+  }
+  if (key === 'toggle-dept' && target.deptId) {
+    opened.value = flip(opened.value, target.deptId);
+    return;
+  }
+  if (key === 'assign-lead') {
+    const co = board.value.companies.find((c) => c.id === target.companyId);
+    const dept = target.deptId ? co?.depts.find((d) => d.id === target.deptId) : undefined;
+    const leadId = dept ? dept.lead?.id : co?.ceo?.id;
+    openAssign(leadId ? { to: 'agent', prefer: `agent:${leadId}` } : { to: 'spirit' });
+    return;
+  }
+  if (key === 'chat-lead') {
+    const co = board.value.companies.find((c) => c.id === target.companyId);
+    const dept = target.deptId ? co?.depts.find((d) => d.id === target.deptId) : undefined;
+    const leadId = dept ? dept.lead?.id : co?.ceo?.id;
+    if (leadId) void router.push(`/chat?agent=${encodeURIComponent(leadId)}`);
+    return;
+  }
+  if (key === 'chat-agent' && target.agentId) {
+    void router.push(`/chat?agent=${encodeURIComponent(target.agentId)}`);
+    return;
+  }
+  if (key === 'assign-agent' && target.agentId) {
+    openAssign({ to: 'agent', prefer: `agent:${target.agentId}` });
+    return;
+  }
+  if (key === 'agent-settings' && target.agentId) {
+    void router.push(`/agents/${encodeURIComponent(target.agentId)}/settings`);
+  }
+}
 </script>

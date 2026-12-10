@@ -297,10 +297,9 @@ func registerProtoServices(srv *kratoshttp.Server, s *ServiceRegistry) {
 //     保留字符时无法经 HTTP 网关寻址；permission 注册表键必须存在于 proto
 //     （arch 测试硬约束），故 ceoboard.view 在 handler 内硬判。不在 no-auth
 //     前缀内，JWT 过滤器照常被验。
-//   - /v1/ceoboard/org-graph + /v1/ceoboard/company: 看板总览只读 JSON BFF
-//     （03-看板 §14）。挂在常驻 BoardService 上，不跟驾驶舱运行时开关（运行时
-//     关着时 company 原来 404）；不改 ceoboard.proto，ceoboard.view 在 handler
-//     内硬判（同 event?uid=），JWT 过滤器照常被验。
+//   - /v1/ceoboard/org-graph: 看板组织树只读 JSON BFF（03-看板 §14）。
+//     挂在常驻 BoardService 上，不跟驾驶舱运行时开关；不改 ceoboard.proto，
+//     ceoboard.view 在 handler 内硬判（同 event?uid=），JWT 过滤器照常被验。
 //
 // All custom routes are explicitly documented here for auditability. New bypass routes
 // MUST be added to this centralized block with justification comments.
@@ -349,10 +348,6 @@ func registerCustomRoutes(
 	}
 	if boardSvc != nil {
 		// 见上方 custom-route 清单：看板总览只读 BFF，ceoboard.view 在 handler 内硬判。
-		srv.Route("/").GET("/v1/ceoboard/company", func(ctx kratoshttp.Context) error {
-			boardSvc.CompanyViewHTTP(ctx.Response(), ctx.Request())
-			return nil
-		})
 		srv.Route("/").GET("/v1/ceoboard/org-graph", func(ctx kratoshttp.Context) error {
 			boardSvc.OrgGraphHTTP(ctx.Response(), ctx.Request())
 			return nil

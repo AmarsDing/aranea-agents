@@ -26,10 +26,6 @@
           @click="drawerMini = !drawerMini"
         />
         <div class="app-topbar__crumb">
-          <span v-if="route.name === 'ceo-company'" class="kb-shell-brand">
-            <img src="/assets/board-command-core.png" alt="" width="24" height="24" />Aranea
-            <span aria-hidden="true">/</span>
-          </span>
           <span v-if="crumb.code" class="app-topbar__code" aria-hidden="true">{{ crumb.code }}</span>
           <span>{{ crumb.module }}</span>
           <template v-if="crumb.page">
@@ -87,36 +83,26 @@
         <!-- 模块栏：上面三个模块，下面是通知、应用、设置、我 -->
         <nav id="app-navigation" class="app-rail" :aria-label="t('uiSystem.mainMenu')">
           <router-link to="/" class="app-rail__brand" :aria-label="t('common.appTitle')">AR</router-link>
-          <template v-for="mod in visibleModules" :key="mod.key">
-            <button
-              type="button"
-              class="app-rail__btn"
-              :class="{ 'app-rail__btn--active': !onShellPage && activeModule === mod.key }"
-              :aria-current="!onShellPage && activeModule === mod.key ? 'true' : undefined"
-              @click="onModuleClick(mod.key)"
-            >
-              <span class="app-rail__icon">
-                <q-icon :name="mod.icon" size="20px" aria-hidden="true" />
-                <span
-                  v-if="mod.key === 'workbench' && inboxBadge > 0"
-                  class="app-sidebar-badge app-sidebar-badge--corner"
-                  :aria-label="t('today.inbox.title') + ' ' + inboxBadge"
-                  >{{ inboxBadge > 99 ? '99+' : inboxBadge }}</span
-                >
-              </span>
-              <span>{{ t(`shell.nav.module.${mod.key}`) }}</span>
-            </button>
-            <template v-if="mod.key === 'board' && route.name === 'ceo-company'">
-              <router-link
-                v-for="entry in boardLinks"
-                :key="entry.to"
-                :to="entry.to"
-                class="app-rail__btn kb-shell-link"
+          <button
+            v-for="mod in visibleModules"
+            :key="mod.key"
+            type="button"
+            class="app-rail__btn"
+            :class="{ 'app-rail__btn--active': !onShellPage && activeModule === mod.key }"
+            :aria-current="!onShellPage && activeModule === mod.key ? 'true' : undefined"
+            @click="onModuleClick(mod.key)"
+          >
+            <span class="app-rail__icon">
+              <q-icon :name="mod.icon" size="20px" aria-hidden="true" />
+              <span
+                v-if="mod.key === 'workbench' && inboxBadge > 0"
+                class="app-sidebar-badge app-sidebar-badge--corner"
+                :aria-label="t('today.inbox.title') + ' ' + inboxBadge"
+                >{{ inboxBadge > 99 ? '99+' : inboxBadge }}</span
               >
-                <q-icon :name="entry.icon" size="20px" /><span>{{ t(entry.label) }}</span>
-              </router-link>
-            </template>
-          </template>
+            </span>
+            <span>{{ t(`shell.nav.module.${mod.key}`) }}</span>
+          </button>
           <div class="app-rail__spacer" />
           <InboundNotificationBell
             :items="inboundStore.items"
@@ -512,12 +498,6 @@ watch(
 );
 const visibleModules = computed(() =>
   NAV_MODULES.filter((mod) => navDomains.value.some((domain) => domain.module === mod.key)),
-);
-const boardLinks = computed(() =>
-  [
-    { to: '/projects', icon: 'folder_open', label: 'shell.nav.tab.projects' },
-    { to: '/tasks', icon: 'assignment_turned_in', label: 'shell.nav.tab.tasks' },
-  ].filter((link) => nav.isPathVisible(link.to)),
 );
 const harnessDomains = computed(() => navDomains.value.filter((domain) => domain.module === 'harness'));
 // 模块栏底部的壳层入口：应用、设置

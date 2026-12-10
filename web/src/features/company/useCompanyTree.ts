@@ -1,17 +1,17 @@
 /**
- * 看板总览的数据编排：组织树 + Agent 名册是骨架（任一读不到就没有图）；
- * 收件箱、交办登记（及其执行态）、定时任务、今日用量、经营信号是挂在骨架上的补充，
- * 各自失败只降级、不拦图。先试后端 GET /v1/ceoboard/org-graph 一次拼好的图（含总经理巡视 / 汇报），
- * 读不到（含旧后端 404）才在前端拼。
+ * 企业级智能业务指挥中心数据编排：
+ *   - 组织树 + Agent 名册（优先 GET /v1/ceoboard/org-graph 一次返回含总经理巡视汇报，回退前端拼装）
+ *   - 全量工作台项目（含已关联子公司与集团直管项目，自动推算健康度与进度偏差）
+ *   - 本人待办任务 + AI 交办队列 + 收件箱待拍板
+ *   - AI 遥测总览（range=7d：一次拿齐今日 / 昨日 / 本月累计 / 7日趋势 / 预算池 / 低效模型洞察）
  */
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import { listAgentsPaged } from '../agents/api';
 import { listInbox } from '../approval/api';
-import { fetchCompanySnapshot, fetchOrgGraph } from '../ceoboard/company';
-import type { CompanySnapshot } from '../ceoboard/types';
+import { fetchOrgGraph } from '../ceoboard/company';
 import { listCronTasks, parseCronMetadata } from '../cron/api';
 import { listOfficeProjects, listOfficeTasks } from '../office/api';
-import type { OfficeProjectRow } from '../office/types';
+import type { OfficeProjectRow, OfficeTaskRow } from '../office/types';
 import { listTaskSituations } from '../session/api';
 import { classifyOfficeDelegated } from '../today/logic';
 import { getModelUsageOverview, listTopAgentUsage } from '../usage/api';
@@ -50,14 +50,11 @@ function boardSource<T>() {
 }
 
 const POLL_INTERVAL_MS = 60_000;
-// 切回页面时的刷新闸：内置浏览器会频繁切换 visibility，避免每两三秒打一轮请求
 const MIN_REFRESH_GAP_MS = 15_000;
 const FETCH_LIMIT = 100;
 const AGENT_PAGE = 500;
-// shortcut: 今日用量只取花费前 200 个 Agent（接口上限）；今天跑过的 Agent 超过 200 个时再改成分页
 const USAGE_LIMIT = 200;
 
-/** 整个名册（接口一页最多 500 个）；只取第一页时多数 Agent 不会出现在图上。 */
 async function loadAllAgents(): Promise<AgentInput[]> {
   const out: AgentInput[] = [];
   for (let offset = 0; ; offset += AGENT_PAGE) {
@@ -68,7 +65,7 @@ async function loadAllAgents(): Promise<AgentInput[]> {
 }
 
 async function loadWork(): Promise<WorkInput[]> {
-  const tasks = await listOfficeTasks('open', FETCH_LIMIT, 'delegate');
+  const tasks = await listOfficeTasks('open', FETCH_LIMIT, 'delegate', '', { skipErrorNotify: true });
   if (tasks.length === 0) return [];
   const { items: situations } = await listTaskSituations({ limit: FETCH_LIMIT });
   const byId = new Map(tasks.map((task) => [task.id, task]));
@@ -98,7 +95,6 @@ async function loadUsage(): Promise<UsageInput[]> {
     }));
 }
 
-/** 若后端 org-graph 尚未重编返回 tokens 字段，由前端今日用量表按 agent_id 补齐并向上汇总。 */
 function backfillBoardTokens(board: Board, usageRows: readonly UsageInput[]): Board {
   if (!usageRows.length) return board;
   const hasNativeTokens = (board.me.tokens ?? 0) > 0 || board.companies.some((c) => (c.tokens ?? 0) > 0);
@@ -149,7 +145,6 @@ export function useCompanyTree() {
   const status = ref<TreeStatus>('loading');
   const partial = ref<PartialSource[]>([]);
   const nowIso = ref(new Date().toISOString());
-  /** 后端 org-graph 给的整张图；为 null 时用下面的七个来源在前端拼 */
   const graph = ref<Board | null>(null);
 
   const orgTree = ref<OrgTreeInput[]>([]);
@@ -159,10 +154,10 @@ export function useCompanyTree() {
   const work = ref<WorkInput[]>([]);
   const cron = ref<CronInput[]>([]);
   const usage = ref<UsageInput[]>([]);
-  const business = boardSource<CompanySnapshot>();
+
   const projects = boardSource<OfficeProjectRow[]>();
+  const personalTasks = boardSource<OfficeTaskRow[]>();
   const telemetry = boardSource<ModelUsageOverview>();
-  const signals = computed(() => business.data.value?.anomalies ?? []);
   const refreshing = ref(false);
   const treeStale = ref(false);
 
@@ -173,23 +168,22 @@ export function useCompanyTree() {
     if (refreshing.value) return;
     refreshing.value = true;
     lastRefresh = Date.now();
-    const businessRead = business.load(fetchCompanySnapshot);
     try {
       await Promise.all([
-        refreshTree(businessRead),
-        projects.load(() =>
-          listOfficeProjects({ limit: BOARD_PROJECT_LIMIT, companyAssignedOnly: true }, { skipErrorNotify: true }),
-        ),
-        telemetry.load(() => getModelUsageOverview({ range: 'today' }, { skipErrorNotify: true })),
+        refreshTree(),
+        // 拉取工作区全量项目（含已关联公司与集团直管项目），不再因 companyAssignedOnly 漏掉未归属公司的项目
+        projects.load(() => listOfficeProjects({ limit: BOARD_PROJECT_LIMIT }, { skipErrorNotify: true })),
+        personalTasks.load(() => listOfficeTasks('active', BOARD_PROJECT_LIMIT, '', '', { skipErrorNotify: true })),
+        // range=7d 同时返回 today / yesterday / month / trends(7d) / quota_dashboard / inefficient_models
+        telemetry.load(() => getModelUsageOverview({ range: '7d' }, { skipErrorNotify: true })),
       ]);
     } finally {
       refreshing.value = false;
     }
   }
 
-  async function refreshTree(businessRead: Promise<boolean>): Promise<void> {
+  async function refreshTree(): Promise<void> {
     if (status.value === 'error') status.value = 'loading';
-    // 后端一次拼好的图（含总经理巡视 / 汇报）优先；读不到（含旧后端 404）回落到下面的七接口拼装。
     const [graphRes, usageRes] = await Promise.allSettled([fetchOrgGraph(), loadUsage()]);
     if (graphRes.status === 'fulfilled') {
       const { companies, me, generatedAt, partial: graphPartial } = graphRes.value;
@@ -199,12 +193,10 @@ export function useCompanyTree() {
       partial.value = graphPartial ?? [];
       status.value = 'ok';
       treeStale.value = false;
-      if (!(await businessRead)) partial.value = [...partial.value, 'signals'];
       return;
     }
     console.warn('[company] org graph unavailable, assembling in the browser', graphRes.reason);
     await assemble();
-    if (!(await businessRead) && !partial.value.includes('signals')) partial.value = [...partial.value, 'signals'];
   }
 
   async function assemble(): Promise<void> {
@@ -218,7 +210,6 @@ export function useCompanyTree() {
     ]);
     if (orgRes.status === 'rejected' || agentRes.status === 'rejected') {
       console.warn('[company] org tree or agents load failed', orgRes, agentRes);
-      // 已有旧图时保留旧图，只有首次就失败才显示读取失败。
       if (status.value !== 'ok') status.value = 'error';
       else treeStale.value = true;
       return;
@@ -278,5 +269,16 @@ export function useCompanyTree() {
     document.removeEventListener('visibilitychange', onVisibility);
   });
 
-  return { status, partial, nowIso, board, signals, refresh, refreshing, treeStale, business, projects, telemetry };
+  return {
+    status,
+    partial,
+    nowIso,
+    board,
+    refresh,
+    refreshing,
+    treeStale,
+    projects,
+    personalTasks,
+    telemetry,
+  };
 }

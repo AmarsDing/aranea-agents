@@ -140,17 +140,6 @@ func NavigationCatalog() []MenuGroup {
 			},
 		},
 		{
-			Key:      "mediaCommerce",
-			LabelKey: "menu.groupMediaCommerce",
-			Items: []MenuEntry{
-				{Key: "ecommerceLoop", Path: "/ecommerce-loop", Icon: "shopping_bag", LabelKey: "menu.ecommerceLoop"},
-				{Key: "contentInbox", Path: "/content-inbox", Icon: "inbox", LabelKey: "menu.contentInbox"},
-				{Key: "reviewQueue", Path: "/review-queue", Icon: "rate_review", LabelKey: "menu.reviewQueue"},
-				{Key: "opportunityBoard", Path: "/opportunity-board", Icon: "storefront", LabelKey: "menu.opportunityBoard"},
-				{Key: "sourcing", Path: "/sourcing", Icon: "travel_explore", LabelKey: "menu.sourcing"},
-			},
-		},
-		{
 			Key:      "knowledge",
 			LabelKey: "menu.groupKnowledge",
 			Items: []MenuEntry{

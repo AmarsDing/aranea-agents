@@ -1,6 +1,6 @@
 package main
 
-// 看板总览 providers（设计稿 03-看板 §14）：常驻看板服务（org-graph + 经营快照）
+// 看板总览 providers（设计稿 03-看板 §14）：常驻看板服务（org-graph）
 // 与总经理 Agent 的巡视 / 汇报执行器。
 //
 // 本文件不带构建标签：wire.go/wire_part2.go（wireinject）与 wire_gen.go
@@ -8,14 +8,9 @@ package main
 // 改动只需维护本文件 + wire_gen.go 的装配调用。
 
 import (
-	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
-
 	"aranea-agents/internal/biz"
-	"aranea-agents/internal/biz/ceoboard/bizview"
 	"aranea-agents/internal/cronrunner"
 	"aranea-agents/internal/data"
-	"aranea-agents/internal/data/ent"
 	"aranea-agents/internal/service"
 	loggateway "aranea-agents/pkg/loggateway"
 )
@@ -31,7 +26,6 @@ func provideGMCronStore(repo biz.CronRepo) service.GMCronStore {
 
 // provideBoardService 装配常驻看板服务，并把总经理执行器挂到定时任务 runner 上
 // （runner 先于这些 service 装配，故在此回填；runner 为 nil = 定时任务被关闭）。
-// 经营快照只读主库：entsql.OpenDB 仅包装共享连接池，同 provideCeoboardStore。
 func provideBoardService(
 	org *service.OrganizationService,
 	agents *service.AgentService,
@@ -47,7 +41,7 @@ func provideBoardService(
 	chat *service.ChatService,
 	lg loggateway.Logger,
 ) *service.BoardService {
-	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, providePrimaryRawDB(d))))
+	_ = d
 	board := service.NewBoardService(service.BoardDeps{
 		Org:      org,
 		Agents:   agents,
@@ -56,7 +50,6 @@ func provideBoardService(
 		Sessions: sessions,
 		Cron:     cron,
 		Usage:    usage,
-		Biz:      bizview.NewBuilder(client),
 	}, lg)
 	runner.WithGM(service.NewGMRunner(board, cron, gmStore, admins, chat, lg))
 	return board

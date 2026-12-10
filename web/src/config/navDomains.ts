@@ -84,21 +84,12 @@ export const NAV_DOMAIN_DEFS: DomainDef[] = [
       { path: '/knowledge', labelKey: 'shell.nav.tab.library', children: ['/artifacts'] },
     ],
   },
-  // ——— 看板：总览 + 示例业务线（专业模式可见，或直达访问） ———
+  // ——— 看板：企业级智能业务指挥中心（单一入口，无顶部二级页签目录） ———
   {
     key: 'business',
     module: 'board',
     icon: 'account_tree',
-    primaries: [
-      { path: '/ceo/company', labelKey: 'shell.nav.tab.boardHome' },
-      {
-        path: '/ecommerce-loop',
-        labelKey: 'shell.nav.tab.ecommerce',
-        badgeKey: 'shell.nav.tab.sampleBadge',
-        proOnly: true,
-        children: ['/content-inbox', '/review-queue', '/opportunity-board', '/sourcing'],
-      },
-    ],
+    primaries: [{ path: '/ceo/company', labelKey: 'shell.nav.tab.boardHome' }],
   },
   // ——— AI 底座：首页 + 五个领域，标准模式只展示核心子集，专业模式展开全部工程能力 ———
   {

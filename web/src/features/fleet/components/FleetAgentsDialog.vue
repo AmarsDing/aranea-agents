@@ -21,7 +21,7 @@
             <span>{{ $t('fleet.tools.approvalHint') }}</span>
           </li>
           <li>
-            <b>{{ $t('ecommerceLoop.loop.dispatch') }}</b>
+            <b>{{ $t('fleet.tools.dispatch') }}</b>
             <span>{{ $t('fleet.tools.registerHint') }}</span>
           </li>
         </ol>

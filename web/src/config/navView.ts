@@ -134,14 +134,6 @@ const SECTION_DEFS: Record<string, SectionDef[]> = {
     },
     { key: 'coding', labelKey: 'shell.nav.section.coding', paths: ['/settings/coding-tools'] },
   ],
-  'menu.groupMediaCommerce': [
-    { key: 'content', labelKey: 'shell.nav.section.content', paths: ['/ecommerce-loop', '/content-inbox'] },
-    {
-      key: 'review',
-      labelKey: 'shell.nav.section.review',
-      paths: ['/review-queue', '/opportunity-board', '/sourcing'],
-    },
-  ],
   'menu.groupKnowledge': [
     {
       key: 'assets',

@@ -536,7 +536,10 @@ function submitReject() {
 <style scoped lang="sass">
 .kb-preview-insp
   --attention-accent: var(--nt-accent)
-  background: var(--nt-bg-1)
+  background: var(--nt-glass-panel)
+  backdrop-filter: var(--nt-glass-filter)
+  border: 1px solid var(--nt-glass-border)
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight), var(--nt-shadow-depth)
   &[data-lane='waiting']
     --attention-accent: var(--nt-warn)
   &[data-lane='running']
@@ -732,8 +735,8 @@ function submitReject() {
 
 .kb-attention-foot
   padding: var(--nt-space-3) var(--nt-space-4)
-  background: var(--nt-bg-1)
-  border-top: 1px solid var(--nt-border-1)
+  background: transparent
+  border-top: 1px solid var(--nt-border-0)
   .q-btn
     width: 100%
 
@@ -741,8 +744,8 @@ function submitReject() {
   display: grid
   gap: var(--nt-space-2)
   padding: var(--nt-space-3) var(--nt-space-4)
-  background: var(--nt-bg-1)
-  border-top: 1px solid var(--nt-border-1)
+  background: transparent
+  border-top: 1px solid var(--nt-border-0)
 
 .kb-attention-decide__btns
   display: flex

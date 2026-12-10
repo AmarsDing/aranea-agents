@@ -28,9 +28,7 @@ const { t } = useI18n();
 const $q = useQuasar();
 const route = useRoute();
 const router = useRouter();
-const { ov, err, notConfigured, loading, drawer, refresh, openNode, closeDrawer } = useCeoboard({
-  includeCompany: false,
-});
+const { ov, err, notConfigured, loading, drawer, refresh, openNode, closeDrawer } = useCeoboard();
 const ops = useFlowOps();
 const { deadLetters, deadPending, deadState, consumers, consumerState, backlog, disconnected, replaying } = ops;
 

@@ -178,36 +178,6 @@ export const routes: RouteRecordRaw[] = [
         meta: { titleKey: 'ops.nav.flows' },
       },
       {
-        path: 'ecommerce-loop',
-        name: 'ecommerce-loop',
-        component: () => import('../pages/EcommerceLoopPage.vue'),
-        meta: { titleKey: 'menu.ecommerceLoop' },
-      },
-      {
-        path: 'content-inbox',
-        name: 'content-inbox',
-        component: () => import('../pages/ContentInboxPage.vue'),
-        meta: { titleKey: 'menu.contentInbox' },
-      },
-      {
-        path: 'review-queue',
-        name: 'review-queue',
-        component: () => import('../pages/ReviewQueuePage.vue'),
-        meta: { titleKey: 'menu.reviewQueue' },
-      },
-      {
-        path: 'opportunity-board',
-        name: 'opportunity-board',
-        component: () => import('../pages/OpportunityBoardPage.vue'),
-        meta: { titleKey: 'menu.opportunityBoard' },
-      },
-      {
-        path: 'sourcing',
-        name: 'sourcing',
-        component: () => import('../pages/SourcingPage.vue'),
-        meta: { titleKey: 'menu.sourcing' },
-      },
-      {
         path: 'usage/events',
         name: 'usage-events',
         component: () => import('../pages/UsageEventsPage.vue'),

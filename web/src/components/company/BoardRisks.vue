@@ -1,6 +1,6 @@
 <template>
   <q-dialog v-model="open" aria-labelledby="kb-risk-heading" @hide="onHide">
-    <q-card class="kb-risk-dialog kb-board-glass">
+    <q-card class="kb-risk-dialog kb-glass">
       <header class="kb-overview__head">
         <h2 id="kb-risk-heading"><q-icon name="warning_amber" size="20px" />{{ t('company.overview.risks') }}</h2>
         <q-btn v-close-popup flat round dense icon="close" :aria-label="t('company.close')" />
@@ -30,33 +30,33 @@
           >
             <q-icon name="flag" size="20px" :class="`kb-overview__${project.effective_health}`" />
             <span>{{ project.name }}</span>
-            <span :class="`kb-overview__${project.effective_health}`">{{
-              t(`projects.health.${project.effective_health}`)
+            <span class="kb-mono" :class="`kb-overview__${project.effective_health}`">{{
+              project.overdue_days > 0
+                ? t('company.command.overdueDays', { n: project.overdue_days })
+                : t(`projects.health.${project.effective_health}`)
             }}</span>
           </router-link>
         </section>
 
         <section aria-labelledby="kb-risk-signals">
-          <h3 id="kb-risk-signals">{{ t('company.overview.business') }}</h3>
-          <p v-if="businessStatus !== 'ok'" class="kb-overview__state" role="status">
-            {{ t(businessStatus === 'loading' ? 'company.overview.reading' : 'company.overview.businessUnavailable') }}
-          </p>
-          <p v-else-if="!signals.length" class="kb-overview__state">{{ t('company.overview.noBusinessRisks') }}</p>
+          <h3 id="kb-risk-signals">{{ t('company.overview.operationalSignals') }}</h3>
+          <p v-if="!nonProjectSignals.length" class="kb-overview__state">{{ t('company.overview.noBusinessRisks') }}</p>
           <component
-            :is="isBoardFollowup(signal) ? 'button' : signal.drill?.path ? 'router-link' : 'div'"
-            v-for="signal in signals"
+            :is="signal.to ? 'router-link' : 'button'"
+            v-for="signal in nonProjectSignals"
             :key="signal.id"
+            :type="signal.to ? undefined : 'button'"
             class="kb-risk-dialog__item"
-            :to="normalizeBoardSignalPath(signal.drill?.path)"
-            @click="openSignal(signal)"
+            :to="signal.to"
+            @click="onSignalClick(signal)"
           >
             <q-icon
               name="warning_amber"
               size="20px"
               :class="signal.level === 'red' ? 'kb-overview__delayed' : 'kb-overview__at_risk'"
             />
-            <span>{{ signalText(signal) }}</span>
-            <q-icon v-if="signal.drill?.path || isBoardFollowup(signal)" name="chevron_right" size="20px" />
+            <span>{{ signal.title }}</span>
+            <q-icon v-if="signal.to || signal.nodeSelector" name="chevron_right" size="20px" />
           </component>
         </section>
       </div>
@@ -65,46 +65,46 @@
 </template>
 
 <script setup lang="ts">
-import { isBoardFollowup } from '../../features/company/commandFacts';
+import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { OpsAnomaly } from '../../features/ceoboard/types';
-import { normalizeBoardSignalPath } from '../../features/company/tree';
+import type { CommandSignal, ProjectVarianceRow } from '../../features/company/commandFacts';
 import type { TreeStatus } from '../../features/company/useCompanyTree';
-import type { OfficeProjectRow } from '../../features/office/types';
 
-defineProps<{
+const props = defineProps<{
   stuck?: number;
   queuePartial: boolean;
-  projects: readonly OfficeProjectRow[];
+  projects: readonly ProjectVarianceRow[];
   projectStatus: TreeStatus;
-  signals: readonly OpsAnomaly[];
-  businessStatus: TreeStatus;
+  signals: readonly CommandSignal[];
 }>();
 const open = defineModel<boolean>({ required: true });
-const emit = defineEmits<{ close: []; queue: []; signal: [value: OpsAnomaly] }>();
-const { t, te } = useI18n();
+const emit = defineEmits<{ close: []; queue: []; selectNode: [selector: string] }>();
+const { t } = useI18n();
+
+const nonProjectSignals = computed(() => props.signals.filter((s) => s.kind !== 'project'));
+
 let openQueueOnHide = false;
+let pendingSelector = '';
 
-function signalText(signal: OpsAnomaly) {
-  const key = `ceoboard.ops.anomalies.${signal.code}`;
-  return te(key) ? t(key, signal.params ?? {}) : signal.text;
+function onSignalClick(signal: CommandSignal) {
+  if (signal.nodeSelector) {
+    pendingSelector = signal.nodeSelector;
+    open.value = false;
+  } else if (signal.to) {
+    open.value = false;
+  }
 }
 
-let chosen: OpsAnomaly | undefined;
-function openSignal(value: OpsAnomaly) {
-  if (isBoardFollowup(value)) chosen = value;
-  if (chosen || value.drill?.path) open.value = false;
-}
 function showQueue() {
   openQueueOnHide = true;
   open.value = false;
 }
 
 function onHide() {
-  if (chosen) {
-    const value = chosen;
-    chosen = undefined;
-    emit('signal', value);
+  if (pendingSelector) {
+    const sel = pendingSelector;
+    pendingSelector = '';
+    emit('selectNode', sel);
     return;
   }
   if (openQueueOnHide) {

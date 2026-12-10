@@ -1,10 +1,19 @@
 <template>
-  <section ref="treeEl" class="kb-tree" :aria-label="t('company.treeLabel')">
+  <section
+    ref="treeEl"
+    class="kb-tree"
+    :data-perspective="perspective"
+    :aria-label="t('company.treeLabel')"
+  >
     <svg class="kb-wires" aria-hidden="true">
       <path v-for="wire in wires" :key="wire.key" :d="wire.d" :style="{ stroke: wire.color }" />
     </svg>
 
-    <div class="kb-node kb-me kb-preview-root">
+    <!-- 集团顶层指挥枢纽：我的拍板/在办闭环 + 个人待办 + 今日总投入 -->
+    <div
+      class="kb-node kb-me kb-preview-root kb-glass"
+      @contextmenu.stop.prevent="emit('context', { kind: 'me', event: $event })"
+    >
       <button
         type="button"
         class="kb-preview-identity"
@@ -14,9 +23,14 @@
         @click="emit('select', 'me')"
       >
         <span class="kb-cyber-core" aria-hidden="true">
-          <img src="/assets/board-command-core.png" alt="" width="48" height="48" />
+          <img src="/assets/board-command-core.png" alt="" width="36" height="36" />
         </span>
-        <span>{{ t('company.overview.myDesk') }}</span>
+        <span class="kb-root-title">
+          <strong>{{ t('company.overview.myDesk') }}</strong>
+          <small class="kb-mono">
+            {{ t('company.overview.companyCount', { n: board.companies.length }) }}
+          </small>
+        </span>
       </button>
 
       <div class="kb-loop kb-preview-root-loop" role="group" :aria-label="t('company.attention.queueFilters')">
@@ -35,10 +49,21 @@
           <span class="kb-preview-cell-label">{{ t(`company.loop.${entry}`) }}</span>
         </button>
       </div>
-      <span class="kb-command-root-spend" :title="t('company.costToday')">
-        <strong class="kb-mono">{{ partial.includes('usage') ? '—' : money(board.me.costMicro) }}</strong>
-        <span>{{ t('company.command.organizationSpend') }}</span>
-      </span>
+
+      <div class="kb-command-root-meta">
+        <router-link
+          v-if="personalTodoCount !== undefined"
+          class="kb-root-stat"
+          :to="{ name: 'tasks' }"
+        >
+          <strong class="kb-mono">{{ personalTodoCount }}</strong>
+          <span>{{ t('company.command.myTodoShort') }}</span>
+        </router-link>
+        <span class="kb-root-stat kb-command-root-spend" :title="t('company.costToday')">
+          <strong class="kb-mono">{{ partial.includes('usage') ? '—' : money(board.me.costMicro) }}</strong>
+          <span>{{ t('company.command.organizationSpend') }}</span>
+        </span>
+      </div>
     </div>
 
     <p v-if="board.companies.length === 0" class="kb-note">
@@ -55,9 +80,9 @@
       >
         <q-icon name="chevron_left" size="16px" />
       </button>
-      <span class="kb-mono" aria-live="polite"
-        >{{ start + 1 }}–{{ start + visibleCompanies.length }} / {{ board.companies.length }}</span
-      >
+      <span class="kb-mono" aria-live="polite">
+        {{ start + 1 }}–{{ start + visibleCompanies.length }} / {{ board.companies.length }}
+      </span>
       <button
         type="button"
         :disabled="start >= lastStart"
@@ -67,6 +92,7 @@
         <q-icon name="chevron_right" size="16px" />
       </button>
     </nav>
+
     <div v-if="board.companies.length" class="kb-cols" :style="{ '--kb-cols': visibleCompanies.length }">
       <div
         v-for="(co, ci) in visibleCompanies"
@@ -89,7 +115,11 @@
           </span>
         </div>
 
-        <article class="kb-co" :class="[`kb-co--${co.state}`, { 'kb-co--folded': folded.has(co.id) }]">
+        <article
+          class="kb-co kb-glass"
+          :class="[`kb-co--${co.state}`, { 'kb-co--folded': folded.has(co.id) }]"
+          @contextmenu.stop.prevent="emit('context', { kind: 'co', companyId: co.id, event: $event })"
+        >
           <button
             type="button"
             class="kb-node kb-co__body"
@@ -129,35 +159,54 @@
           >
             <q-icon :name="folded.has(co.id) ? 'chevron_right' : 'expand_more'" size="16px" />
           </button>
+
+          <!-- 子公司经营、项目进度偏差与总经理巡视状态条 -->
           <div
-            v-if="projectsByCompany && (projectsByCompany.get(co.id)?.length || projectsCapped) && !folded.has(co.id)"
+            v-if="hasCompanyOpsStrip(co) && !folded.has(co.id)"
             class="kb-co-projects"
           >
             <button
+              v-if="projectsByCompany && (projectsByCompany.get(co.id)?.length || projectsCapped)"
               type="button"
               class="kb-co-projects__count"
               :aria-label="t('company.command.companyProjects', { name: co.name })"
               @click="emit('projects', co.id, $event)"
             >
-              <q-icon name="folder_open" size="16px" />{{
+              <q-icon name="folder_open" size="15px" />
+              <span>{{
                 t('company.command.projectsCount', {
                   n: String(projectsByCompany.get(co.id)?.length ?? 0) + (projectsCapped ? '+' : ''),
                 })
-              }}
-              <q-icon name="chevron_right" size="16px" />
+              }}</span>
+              <span v-if="companyAvgProgress(co.id) !== null" class="kb-co-projects__avg kb-mono">
+                {{ companyAvgProgress(co.id) }}%
+              </span>
+              <q-icon name="chevron_right" size="14px" />
             </button>
+
+            <button
+              v-if="co.gm?.lastReport && !co.gm.lastReport.acked"
+              type="button"
+              class="kb-gm-pill kb-gm-pill--unread"
+              @click="emit('select', `co:${co.id}`)"
+            >
+              <q-icon name="radar" size="13px" aria-hidden="true" />
+              <span>{{ t('company.command.gmUnreadBadge') }}</span>
+            </button>
+
             <router-link
-              v-for="project in projectsByCompany.get(co.id)?.slice(0, 1)"
+              v-for="project in projectsByCompany?.get(co.id)?.slice(0, 1)"
               :key="project.id"
               class="kb-co-projects__lead"
               :class="`kb-co-projects__lead--${project.effective_health}`"
               :title="project.name"
               :to="{ name: 'projects', query: { project: project.id } }"
             >
-              <span>{{ project.name }}</span
-              ><small>{{ t(`projects.health.${project.effective_health}`) }}</small>
+              <span>{{ project.name }}</span>
+              <small class="kb-mono">{{ projectLeadBadge(project) }}</small>
             </router-link>
           </div>
+
           <button
             v-if="folded.has(co.id)"
             type="button"
@@ -172,10 +221,17 @@
               })
             }}
           </button>
+
           <ul v-else class="kb-spine">
             <li v-if="co.depts.length === 0" class="kb-branch kb-empty">{{ t('company.noDepts') }}</li>
             <li v-for="dept in co.depts" :key="dept.id" class="kb-branch">
-              <div class="kb-dept" :class="[`kb-dept--${dept.state}`, { 'kb-dept--opened': opened.has(dept.id) }]">
+              <div
+                class="kb-dept"
+                :class="[`kb-dept--${dept.state}`, { 'kb-dept--opened': opened.has(dept.id) }]"
+                @contextmenu.stop.prevent="
+                  emit('context', { kind: 'dept', companyId: co.id, deptId: dept.id, event: $event })
+                "
+              >
                 <button
                   type="button"
                   class="kb-dept__body"
@@ -202,14 +258,15 @@
                     </span>
                   </span>
                   <span class="kb-sr">{{ t(`company.state.${dept.state}`) }}</span>
-                  <span class="kb-dept__meter kb-command-track" aria-hidden="true"
-                    ><i
+                  <span class="kb-dept__meter kb-command-track" aria-hidden="true">
+                    <i
                       :style="{
-                        width: dept.agentCount ? `${Math.min(100, (100 * dept.activeToday) / dept.agentCount)}%` : '0%',
+                        width: deptMeterWidth(dept),
                       }"
-                  /></span>
+                    />
+                  </span>
                   <span class="kb-dept__fig kb-mono" :title="t('company.activeLabel')">
-                    {{ dept.agentCount ? `${dept.activeToday}/${dept.agentCount}` : t('company.leaf.empty') }}
+                    {{ deptFigure(dept) }}
                   </span>
                   <q-icon
                     v-if="dept.agents.length"
@@ -228,6 +285,15 @@
                     :class="`kb-agent--${agent.state}`"
                     :aria-pressed="selected === `agent:${co.id}:${dept.id}:${agent.id}`"
                     @click="emit('select', `agent:${co.id}:${dept.id}:${agent.id}`)"
+                    @contextmenu.stop.prevent="
+                      emit('context', {
+                        kind: 'agent',
+                        companyId: co.id,
+                        deptId: dept.id,
+                        agentId: agent.id,
+                        event: $event,
+                      })
+                    "
                   >
                     <span class="kb-dot" :class="`kb-dot--${agent.state}`" aria-hidden="true" />
                     <span class="kb-agent__main">
@@ -255,6 +321,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import BoardLoop from './BoardLoop.vue';
+import type { CommandPerspective, ProjectVarianceRow } from '../../features/company/commandFacts';
 import {
   compactTokens,
   isIncompleteLane,
@@ -267,24 +334,31 @@ import {
   type Loop,
   type PartialSource,
 } from '../../features/company/tree';
-
 import type { OfficeProjectRow } from '../../features/office/types';
 
+export interface TreeContextEvent {
+  kind: 'me' | 'co' | 'dept' | 'agent';
+  companyId?: string;
+  deptId?: string;
+  agentId?: string;
+  event: MouseEvent;
+}
+
 const departments: [RegExp, string][] = [
-  [/总经|综合|office/i, 'work_outline'],
-  [/策划|创意/, 'lightbulb_outline'],
-  [/美术|品牌|设计/, 'palette'],
-  [/音频|声音/, 'graphic_eq'],
-  [/内容|创作/, 'layers'],
-  [/电商|销售/, 'shopping_cart'],
-  [/媒介|媒体|推广|投放/, 'campaign'],
-  [/财务/, 'account_balance_wallet'],
-  [/客服|支持/, 'headset_mic'],
-  [/社区|运营/, 'groups'],
-  [/Godot|Unity|Unreal|引擎|工程|技术/i, 'code'],
-  [/数据/, 'storage'],
-  [/创新|研究/, 'science'],
-  [/医学|医疗|临床|健康/, 'health_and_safety'],
+  [/总经|综合|office/i, 'work_outline'], // i18n-exempt
+  [/策划|创意/, 'lightbulb_outline'], // i18n-exempt
+  [/美术|品牌|设计/, 'palette'], // i18n-exempt
+  [/音频|声音/, 'graphic_eq'], // i18n-exempt
+  [/内容|创作/, 'layers'], // i18n-exempt
+  [/商务|销售|市场/, 'trending_up'], // i18n-exempt
+  [/媒介|媒体|推广|投放/, 'campaign'], // i18n-exempt
+  [/财务/, 'account_balance_wallet'], // i18n-exempt
+  [/客服|支持/, 'headset_mic'], // i18n-exempt
+  [/社区|运营/, 'groups'], // i18n-exempt
+  [/Godot|Unity|Unreal|引擎|工程|技术/i, 'code'], // i18n-exempt
+  [/数据/, 'storage'], // i18n-exempt
+  [/创新|研究/, 'science'], // i18n-exempt
+  [/医学|医疗|临床|健康/, 'health_and_safety'], // i18n-exempt
 ];
 const departmentIcon = (name: string) => departments.find(([pattern]) => pattern.test(name))?.[1] ?? 'account_tree';
 
@@ -294,9 +368,13 @@ type QueueLane = 'waiting' | 'running' | 'stuck' | 'review';
 type SeverityLamp = 'danger' | 'warn' | 'run' | 'ok' | 'idle';
 const queueModes: QueueLane[] = ['waiting', 'running', 'stuck', 'review'];
 
+type ProjectItem = OfficeProjectRow & Partial<Pick<ProjectVarianceRow, 'deviation_pct'>>;
+
 const props = withDefaults(
   defineProps<{
-    projectsByCompany?: ReadonlyMap<string, OfficeProjectRow[]>;
+    perspective?: CommandPerspective;
+    personalTodoCount?: number;
+    projectsByCompany?: ReadonlyMap<string, ProjectItem[]>;
     projectsCapped?: boolean;
     activeQueue?: QueueLane | null;
     queueCounts?: Record<QueueLane, number>;
@@ -311,6 +389,8 @@ const props = withDefaults(
     partial?: readonly PartialSource[];
   }>(),
   {
+    perspective: 'all',
+    personalTodoCount: undefined,
     projectsByCompany: undefined,
     activeQueue: null,
     queueCounts: () => ({ waiting: 0, running: 0, stuck: 0, review: 0 }),
@@ -323,6 +403,7 @@ const emit = defineEmits<{
   toggleCompany: [id: string];
   toggleDept: [id: string];
   queue: [lane: QueueLane];
+  context: [payload: TreeContextEvent];
 }>();
 
 const { t } = useI18n();
@@ -360,13 +441,48 @@ function lineColor(index: number): string {
 
 const inFlight = (loop: Loop) => loop.running + loop.stuck + loop.review;
 
+function hasCompanyOpsStrip(co: CompanyNode): boolean {
+  const hasProjects = Boolean(props.projectsByCompany && (props.projectsByCompany.get(co.id)?.length || props.projectsCapped));
+  const hasUnreadGm = Boolean(co.gm?.lastReport && !co.gm.lastReport.acked);
+  return hasProjects || hasUnreadGm;
+}
+
+function companyAvgProgress(coId: string): number | null {
+  const list = (props.projectsByCompany?.get(coId) ?? []).filter((p) => p.stage !== 'completed');
+  if (!list.length) return null;
+  return Math.round(list.reduce((sum, p) => sum + p.effective_progress_pct, 0) / list.length);
+}
+
+function projectLeadBadge(project: ProjectItem): string {
+  if (project.overdue_days > 0) return t('company.command.overdueDays', { n: project.overdue_days });
+  if (typeof project.deviation_pct === 'number' && project.deviation_pct <= -15) {
+    return t('company.command.deviationLag', { n: Math.abs(project.deviation_pct) });
+  }
+  if (project.effective_health !== 'on_track') return t(`projects.health.${project.effective_health}`);
+  return `${project.effective_progress_pct}%`;
+}
+
+function deptMeterWidth(dept: DeptNode): string {
+  if (!dept.agentCount) return '0%';
+  if (props.perspective === 'manager') {
+    const busy = Math.min(dept.agentCount, dept.activeToday + dept.loop.running + dept.loop.stuck);
+    return `${Math.min(100, Math.round((100 * busy) / dept.agentCount))}%`;
+  }
+  return `${Math.min(100, (100 * dept.activeToday) / dept.agentCount)}%`;
+}
+
+function deptFigure(dept: DeptNode): string {
+  if (!dept.agentCount) return t('company.leaf.empty');
+  if (props.perspective === 'ai' && dept.tokens > 0) return compactTokens(dept.tokens);
+  return `${dept.activeToday}/${dept.agentCount}`;
+}
+
 function unfoldCompany(companyId: string, event: MouseEvent) {
   const column = (event.currentTarget as HTMLElement).closest('.kb-col');
   emit('toggleCompany', companyId);
   void nextTick(() => column?.querySelector<HTMLElement>('.kb-co__body')?.focus());
 }
 
-/** 点击部门卡：单击切换下属 Agent 展开/折叠并同步在右侧检视 */
 function onClickDept(companyId: string, dept: DeptNode) {
   emit('select', `dept:${companyId}:${dept.id}`);
   if (dept.agents.length > 0) {
@@ -374,7 +490,6 @@ function onClickDept(companyId: string, dept: DeptNode) {
   }
 }
 
-/** 按严重程度取最重的一种作为右上角状态指示灯：卡住/失败 > 待拍板/需关注 > 运行/待验收 > 正常 > 空闲 */
 function companySeverity(co: CompanyNode): SeverityLamp {
   if (co.loop.stuck > 0 || co.failed > 0) return 'danger';
   if (co.loop.waiting > 0 || co.state === 'attention') return 'warn';
@@ -409,7 +524,7 @@ function agentValue(agent: BoardAgent): string {
   return shortTime(agent.lastRunAt, props.now) || t('company.neverRan');
 }
 
-// ——— 我 → 各公司的连线 ———
+// ——— 指挥台 → 各子公司连线 ———
 type Wire = { key: string; d: string; color: string };
 const treeEl = ref<HTMLElement | null>(null);
 const wires = ref<Wire[]>([]);

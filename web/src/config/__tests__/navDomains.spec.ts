@@ -129,8 +129,8 @@ describe('三个模块与领域', () => {
         ?.primaries.find((p) => p.to === '/tools')
         ?.children.map((c) => c.to),
     ).toEqual(['/tools/runs', '/tools/audits']);
-    const proEcommerce = pro.find((d) => d.key === 'business')?.primaries.find((p) => p.to === '/ecommerce-loop');
-    expect(proEcommerce?.badgeKey).toBe('shell.nav.tab.sampleBadge');
+    const proBoard = pro.find((d) => d.key === 'business');
+    expect(proBoard?.primaries.map((p) => p.to)).toEqual(['/ceo/company']);
   });
 
   it('项目页与任务页不在后端菜单目录里，可见性跟随今日页', () => {
@@ -165,7 +165,7 @@ describe('三个模块与领域', () => {
   });
 
   it('无权限的页面不出现，领域下全无可见页面时整个领域隐藏', () => {
-    const domains = buildNavDomains((path) => path !== '/ceo/company' && path !== '/ecommerce-loop');
+    const domains = buildNavDomains((path) => path !== '/ceo/company');
     expect(domains.find((d) => d.key === 'business')).toBeUndefined();
     // 子页的可见性跟随父入口
     const noTools = buildNavDomains((path) => path !== '/tools');

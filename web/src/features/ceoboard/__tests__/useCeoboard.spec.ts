@@ -6,10 +6,8 @@ const svc = {
   GetOverview: vi.fn(),
   GetNode: vi.fn(),
 };
-const fetchCompanySnapshot = vi.fn();
 
 vi.mock('../../../services', () => ({ createCeoboardService: () => svc }));
-vi.mock('../company', () => ({ fetchCompanySnapshot: () => fetchCompanySnapshot() }));
 
 import { useCeoboard } from '../useCeoboard';
 
@@ -26,22 +24,20 @@ describe('useCeoboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     svc.GetOverview.mockResolvedValue(MOCK_OVERVIEW);
-    fetchCompanySnapshot.mockResolvedValue({ company: { name: 'Co' } });
   });
 
-  it('skips fetching /v1/ceoboard/company when includeCompany is false', async () => {
+  it('fetches flow overview cleanly on mount', async () => {
     let board!: ReturnType<typeof useCeoboard>;
     const wrapper = mount(
       defineComponent({
         setup() {
-          board = useCeoboard({ includeCompany: false });
+          board = useCeoboard();
           return () => null;
         },
       }),
     );
     await flushPromises();
     expect(svc.GetOverview).toHaveBeenCalledTimes(1);
-    expect(fetchCompanySnapshot).not.toHaveBeenCalled();
     expect(board.ov.value).not.toBeNull();
     wrapper.unmount();
   });
@@ -67,7 +63,7 @@ describe('useCeoboard', () => {
     const wrapper = mount(
       defineComponent({
         setup() {
-          board = useCeoboard({ includeCompany: false });
+          board = useCeoboard();
           return () => null;
         },
       }),
@@ -81,7 +77,6 @@ describe('useCeoboard', () => {
     expect(board.nodeLoading.value).toBe(false);
     expect(board.drawer.value?.id).toBe('node-2');
 
-    // Stale A resolves late -> must NOT overwrite node-2
     resolveA({
       workflowId: 'wf-1',
       workflowName: 'WF1',

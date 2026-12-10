@@ -54,37 +54,11 @@ html body:not(.body--dark) .app-page-container[data-visual='deck']
   background-image: radial-gradient(ellipse 900px 600px at 6% -8%, var(--nt-ambient-a), transparent 70%), radial-gradient(ellipse 1000px 700px at 100% 108%, var(--nt-ambient-b), transparent 70%), linear-gradient(var(--scifi-grid) 1px, transparent 1px), linear-gradient(90deg, var(--scifi-grid) 1px, transparent 1px)
   background-size: auto, auto, 48px 48px, 48px 48px
 
-html:not([data-visual-quality='eco']) body.body--dark .app-page-container[data-visual='deck']:has(.kb-preview-page)
-  background-color: color-mix(in srgb, var(--nt-shell) 85%, var(--nt-accent-2))
-  background-image: radial-gradient(ellipse 33% 40% at 13% 1%, color-mix(in srgb, var(--nt-line-6) 32%, transparent), transparent 84%), radial-gradient(ellipse 38% 57% at 73% 101%, color-mix(in srgb, var(--nt-line-6) 40%, transparent), transparent 82%), radial-gradient(ellipse 48% 36% at 2% 89%, color-mix(in srgb, var(--nt-accent-2) 24%, transparent), transparent 78%), linear-gradient(118deg, var(--nt-shell), transparent 52%, color-mix(in srgb, var(--nt-bg-0) 58%, transparent))
+// Apple 风格暗色玻璃底景：柔和深海蓝环境渐变，为磨砂玻璃提供克制的层次透底，避免廉价紫光泛滥
+html:not([data-visual-quality='eco']) body.body--dark .app-page-container[data-visual='deck']:has(.kb-command-page)
+  background-color: var(--nt-bg-0)
+  background-image: radial-gradient(ellipse 65% 50% at 16% 0%, color-mix(in srgb, var(--nt-accent-2) 12%, transparent), transparent 76%), radial-gradient(ellipse 60% 55% at 86% 100%, color-mix(in srgb, var(--nt-accent) 9%, transparent), transparent 78%), linear-gradient(168deg, color-mix(in srgb, var(--nt-shell) 72%, var(--nt-bg-0)), var(--nt-bg-0) 56%, color-mix(in srgb, var(--nt-bg-1) 65%, var(--nt-bg-0)))
   background-size: auto
-
-.kb-shell-brand
-  display: inline-flex
-  align-items: center
-  gap: var(--nt-space-2)
-  color: var(--nt-text-1)
-  font-weight: 600
-  img
-    object-fit: contain
-.kb-shell-link
-  text-decoration: none
-
-html:not([data-visual-quality='eco']) body.body--dark .app-layout-root:has(.kb-preview-page)
-  .q-header.dark-header
-    background: radial-gradient(ellipse 38% 500% at 8% 35%, color-mix(in srgb, var(--nt-line-6) 30%, transparent), transparent 78%), var(--nt-shell)
-    border-color: var(--nt-border-0)
-    &::after
-      opacity: .16
-  .app-shellnav
-    background: linear-gradient(175deg, color-mix(in srgb, var(--nt-line-6) 14%, var(--nt-shell)), var(--nt-shell) 48%, color-mix(in srgb, var(--nt-accent-2) 9%, var(--nt-shell)))
-  .app-rail__btn--active
-    background: var(--nt-glass-panel)
-    box-shadow: inset 0 1px 0 var(--nt-glass-highlight)
-  .app-rail__brand
-    background: var(--nt-glass-panel)
-    border-color: var(--nt-border-2)
-    color: var(--nt-text-0)
 
 // ——— 中文标签：不用全大写、不拉宽字距、不用等宽字体 ———
 // 等宽只留给数字、编号与时间；这些标签里大多是中文，拉宽字距只会显得松散。
@@ -201,7 +175,9 @@ html[data-visual-quality='eco']
   body .hs-kpi,
   body .hs-panel,
   body .ar-panel,
-  body .bz-panel
+  body .bz-panel,
+  body .kb-glass,
+  body .kb-board-glass
     -webkit-backdrop-filter: none !important
     backdrop-filter: none !important
 
